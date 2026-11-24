@@ -12,8 +12,24 @@ Forever is built on the **modern Mainline (Midnight 12.x) client**, not Classic 
 Use modern-client APIs and docs, not Classic/vanilla addon guides.
 
 ### Confirmed in game
-- AddOns folder (macOS): `/Applications/World of Warcraft/_forever_/Interface/AddOns/`
+- AddOns folder (macOS default install): `/Applications/World of Warcraft/_forever_/Interface/AddOns/`
 - Font object `GameFontNormalHuge` exists (spec 001).
+
+## Sensitive info
+
+The repo goes to GitHub. Never commit anything that identifies the user or grants access:
+usernames or home-folder paths (`/Users/<name>/...`), email addresses, account or character
+names, Battle.net details, tokens, keys, or passwords. Standard install paths like the one
+above are fine. If something sensitive is needed locally, put it in `CLAUDE.local.md`
+(gitignored) and refer to it from committed files.
+
+## Installing
+
+Installing the addon for an in-game test:
+- Only when the user asks.
+- **Delete** the installed `Couchcraft/` folder, then copy the repo's `Couchcraft/` in.
+  Never copy over it: files removed from the repo would linger and still load.
+- Copy only the `Couchcraft/` folder, not `tests/`, `docs/` or anything else.
 
 ### API notes (from beta-era fan guides, unverified — re-check if something fails)
 - Use `C_` namespaces: `C_Spell.GetSpellInfo`, `C_Item.GetItemInfo`, etc. Old globals like

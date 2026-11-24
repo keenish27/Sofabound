@@ -28,6 +28,9 @@ and existing tests.
    the user performs in game (`/reload`, slash commands, entering combat, zoning,
    relogging, grouping), each with the expected result and the AC it covers.
 
+Install steps follow "Installing" in `CLAUDE.md` (delete, then copy). Follow "Sensitive
+info" in `CLAUDE.md`: no usernames, home-folder paths or account details in test plans.
+
 Tool paths and commands are in the Tooling section of `CLAUDE.md`. If a tool is missing,
 say so plainly.
 Don't report a check as passing if it didn't run.
