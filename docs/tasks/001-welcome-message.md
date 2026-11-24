@@ -102,7 +102,15 @@ Parallelism: T2 depends on T1, so the two tasks run in order.
   test per AC1–AC6 and AC8 as described above. Also add: zoning after the initial login
   doesn't show it again, and a log-in-while-in-combat case (`wow.inCombat = true`) still
   shows it.
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-24
+  - Files: Couchcraft/Welcome.lua (new), Couchcraft/Couchcraft.toc (edit), tests/welcome_spec.lua (new)
+  - Review rounds: 1 (approved first pass, nits only)
+  - Security: PASS (no findings)
+  - Tests: 10 added in welcome_spec.lua (AC1–AC6, AC8, zoning-after-login, login in combat, UIParent untouched); timing test confirmed to fail on wrong hold/fade values; luacheck clean, busted 44 passing
+  - Open nits: if the client stops (not finishes) the fade, e.g. Alt+Z mid-hold, OnFinished may not fire and the text could stay visible (fix: OnStop → Hide); uses `local _, ns = ...` instead of `addonName` because the name is unused; redundant `fadeOut:Stop()` before first play kept for safety
+  - Unverified: `GameFontNormalHuge` exists on Forever (if missing, SetText errors at login → AC7); -120 px offset is an estimate of zone-text position; Alt+Z-during-hold behavior
 
 ## Gaps
 None. Every acceptance criterion (AC1–AC9) maps to a task. AC7 is manual only and is
