@@ -1,6 +1,6 @@
 # 002: Remove the welcome message
 
-Status: Approved
+Status: Built
 Client: WoW Forever, Interface 16001
 
 ## Goal
