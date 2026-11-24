@@ -1,6 +1,6 @@
 # 001: Welcome message on login
 
-Status: Approved
+Status: Built
 Client: WoW Forever, Interface 16001
 
 ## Goal
