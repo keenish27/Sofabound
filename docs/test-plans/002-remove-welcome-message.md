@@ -55,3 +55,12 @@ S4. Start the client and go to character select. Click **AddOns** (bottom left).
 
 - Step numbers that failed, what you saw, and any error text.
 - The exact chat output of step 4.
+
+## Results (2026-11-24, macOS)
+
+Installed by deleting the old folder and copying the repo's `Couchcraft/` in. The installed
+copy matched the repo exactly (`Couchcraft.toc`, `Util.lua`, `Core.lua`).
+
+The user reported "things look good" for the in-game check: no welcome text or chat line
+at login, `/couchcraft help` works, no Lua errors. Individual steps weren't reported
+separately.
