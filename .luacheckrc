@@ -1,0 +1,44 @@
+-- luacheck config: Lua 5.1 plus the WoW globals Couchcraft is allowed to touch.
+std = "lua51"
+max_line_length = 120
+exclude_files = { ".luarocks", "lua_modules" }
+
+-- Globals the addon may create or assign (SavedVariables, slash command registration).
+globals = {
+  "CouchcraftDB",
+  "CouchcraftCharDB",
+  "SLASH_COUCHCRAFT1",
+  SlashCmdList = { fields = { "COUCHCRAFT" } },
+}
+
+-- WoW API the addon may read. Add new APIs here as code starts using them;
+-- an unknown global is a lint error, which catches typos and accidental globals.
+read_globals = {
+  "bit",
+  "C_ChatInfo",
+  "C_Item",
+  "C_Spell",
+  "C_Timer",
+  "CreateFrame",
+  "DEFAULT_CHAT_FRAME",
+  "GetBuildInfo",
+  "GetTime",
+  "hooksecurefunc",
+  "InCombatLockdown",
+  "issecretvalue",
+  "strsplit",
+  "strtrim",
+  "tinsert",
+  "tremove",
+  "UIParent",
+  "UnitName",
+  "wipe",
+}
+
+files["tests/"] = {
+  std = "+busted",
+  -- Tests install and reset WoW API stubs as globals.
+  allow_defined_top = true,
+  globals = { "_G" },
+  ignore = { "111", "112", "121", "122" },
+}

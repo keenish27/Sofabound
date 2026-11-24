@@ -1,0 +1,90 @@
+local wow = require("tests.wow_stubs")
+
+describe("Util.MergeDefaults", function()
+  local ns
+  before_each(function() ns = wow.LoadAddon() end)
+
+  it("creates a table from nil", function()
+    assert.same({ a = 1, nested = { b = 2 } }, ns.Util.MergeDefaults(nil, { a = 1, nested = { b = 2 } }))
+  end)
+
+  it("keeps existing values and adds missing keys", function()
+    local saved = { a = 5 }
+    ns.Util.MergeDefaults(saved, { a = 1, b = 2 })
+    assert.same({ a = 5, b = 2 }, saved)
+  end)
+
+  it("replaces values whose type doesn't match the default", function()
+    local saved = ns.Util.MergeDefaults({ a = "oops", nested = 7 }, { a = 1, nested = { b = 2 } })
+    assert.same({ a = 1, nested = { b = 2 } }, saved)
+  end)
+
+  it("doesn't share default tables with saved data", function()
+    local defaults = { nested = { b = 2 } }
+    local saved = ns.Util.MergeDefaults(nil, defaults)
+    saved.nested.b = 99
+    assert.equal(2, defaults.nested.b)
+  end)
+end)
+
+describe("Core", function()
+  it("TOC lists every addon .lua file", function()
+    local listed = {}
+    for _, f in ipairs(wow.TocFiles()) do listed[f] = true end
+    local handle = io.popen('ls "Couchcraft"')
+    for f in handle:lines() do
+      if f:match("%.lua$") then
+        assert.is_true(listed[f] == true, f .. " is missing from Couchcraft.toc")
+      end
+    end
+    handle:close()
+  end)
+
+  it("initializes SavedVariables on its own ADDON_LOADED only", function()
+    local ns = wow.LoadAddon()
+    wow.FireEvent("ADDON_LOADED", "SomeOtherAddon")
+    assert.is_nil(ns.db)
+    wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+    assert.equal(1, ns.db.schemaVersion)
+    assert.equal(_G.CouchcraftDB, ns.db)
+    assert.is_table(ns.charDB)
+  end)
+
+  it("keeps existing saved data on load", function()
+    local ns = wow.LoadAndInit({ savedVariables = { CouchcraftDB = { schemaVersion = 1, custom = "kept" } } })
+    assert.equal("kept", ns.db.custom)
+  end)
+
+  it("runs OnInitialize callbacks once, after SavedVariables load", function()
+    local ns = wow.LoadAddon()
+    local calls = 0
+    ns.OnInitialize(function()
+      calls = calls + 1
+      assert.is_table(ns.db)
+    end)
+    wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+    wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+    assert.equal(1, calls)
+  end)
+
+  it("dispatches events to every listener", function()
+    local ns = wow.LoadAndInit()
+    local got = {}
+    ns.RegisterEvent("PLAYER_LOGIN", function() got[#got + 1] = "a" end)
+    ns.RegisterEvent("PLAYER_LOGIN", function() got[#got + 1] = "b" end)
+    wow.FireEvent("PLAYER_LOGIN")
+    assert.same({ "a", "b" }, got)
+  end)
+
+  it("routes slash commands and shows help for unknown ones", function()
+    local ns = wow.LoadAndInit()
+    local received
+    ns.RegisterSlashCommand("Echo", function(args) received = args end, "Echo args")
+    _G.SlashCmdList.COUCHCRAFT("  echo   hello world  ")
+    assert.equal("hello world", received)
+
+    wow.chat = {}
+    _G.SlashCmdList.COUCHCRAFT("nonsense")
+    assert.truthy(table.concat(wow.chat, "\n"):find("/couchcraft echo", 1, true))
+  end)
+end)

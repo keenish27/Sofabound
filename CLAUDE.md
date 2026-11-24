@@ -1,0 +1,92 @@
+# Couchcraft
+
+A World of Warcraft addon, written in Lua 5.1 (the WoW client's embedded Lua).
+
+## Target client
+
+- Client: **World of Warcraft: Forever** (Blizzard, launched 2026-11-04; original Azeroth, level 60)
+- Interface version: **16001** (client 1.60.1). Confirm in game: `/dump select(4, GetBuildInfo())`
+- Internal game type "Camelot". TOC suffix `_Camelot.toc` (alias `_Forever.toc`) if we ever ship multi-client.
+
+Forever is built on the **modern Mainline (Midnight 12.x) client**, not Classic Era (11509).
+Use modern-client APIs and docs, not Classic/vanilla addon guides.
+
+### API notes (from beta-era fan guides, unverified — re-check if something fails)
+- Use `C_` namespaces: `C_Spell.GetSpellInfo`, `C_Item.GetItemInfo`, etc. Old globals like
+  `GetSpellInfo` / `GetItemInfo` are reported missing.
+- `C_` data can return nil until cached: request it and wait for the load event.
+- **Secret values**: some unit data (e.g. `UnitHealth`, sometimes names) is returned as a
+  "secret" that addons can't do math/comparisons on. Guard with `issecretvalue()`; pass
+  secrets straight to widgets (e.g. `StatusBar:SetValue`).
+- **Combat log is restricted**: `COMBAT_LOG_EVENT_UNFILTERED` / `CombatLogGetCurrentEventInfo`
+  reported unavailable. Don't design features that depend on it.
+- Addon messages to other players are blocked inside instances; GUIDs are obfuscated.
+- Don't branch on `WOW_PROJECT_ID` alone (value changed between builds).
+- Lua 5.1 sandbox: no `require`, `dofile`, `loadfile`, `io`, `os`, `goto`, bitwise operators (use `bit.*`).
+- Protected/secure frame changes must wait until out of combat; `pcall` doesn't help.
+
+If an API's existence on Forever is uncertain, say so in the spec/task rather than guessing.
+
+## Layout
+
+```
+Couchcraft/            addon folder (copied into Interface/AddOns/)
+  Couchcraft.toc       metadata + file load order + SavedVariables
+  *.lua
+tests/                 busted unit tests; wow_stubs.lua fakes the WoW API
+docs/specs/            NNN-slug.md   requirements (from /spec)
+docs/tasks/            NNN-slug.md   task breakdown (from task-planner)
+docs/test-plans/       NNN-slug.md   manual in-game checklists (from addon-tester)
+```
+
+## Pipeline
+
+The main session orchestrates; subagents can't call each other or talk to the user.
+`/spec` covers step 1; `/build-ticket NNN` runs steps 2–4 automatically.
+
+1. **/spec** (skill, main session) — interviews the user, writes `docs/specs/NNN-*.md`.
+2. **task-planner** — spec → `docs/tasks/NNN-*.md` with ordered tasks.
+3. For each task, in dependency order:
+   1. **lua-coder** — implements the task + unit tests.
+   2. **code-reviewer** and **security-reviewer** — run in parallel, read-only.
+   3. If either requests changes → back to **lua-coder** with the findings. Max 3 loops,
+      then stop and ask the user.
+4. **addon-tester** — verifies the whole spec's acceptance criteria, writes the manual
+   in-game test plan.
+5. User runs the manual test plan in game and reports back.
+
+## Branches
+
+Never build on `main`. Lowercase, hyphen-separated: `<prefix>/<short-name>`.
+
+| Prefix | Use for | Example |
+|---|---|---|
+| `spec/` | anything built from a spec — use the spec file's name exactly | `spec/001-bag-sorter` |
+| `chore/` | setup, tooling, config, agent/skill changes | `chore/luacheck-rules` |
+| `fix/` | a bug fix too small for a spec | `fix/slash-help-sorting` |
+| `docs/` | documentation only | `docs/install-guide` |
+| `refactor/` | restructuring with no behavior change | `refactor/event-dispatch` |
+
+Commit or push only when the user asks.
+
+## Conventions
+
+- One addon namespace: `local addonName, ns = ...` at the top of every file. No other globals.
+- SavedVariables: `CouchcraftDB` (account) / `CouchcraftCharDB` (per character), defaults merged on `ADDON_LOADED`.
+- Pure logic in modules that don't call WoW APIs, so it's unit-testable.
+- Modules hook in via `ns.OnInitialize(fn)`, `ns.RegisterEvent(event, fn)`,
+  `ns.RegisterSlashCommand(name, fn, help)` and `ns.Print(msg)` (see `Couchcraft/Core.lua`).
+
+## Tooling
+
+Installed in `~/.luarocks/bin` (not on PATH — use the full path), running on LuaJIT
+(Lua 5.1-compatible; Homebrew no longer ships plain 5.1). Run from the repo root:
+
+- Lint: `~/.luarocks/bin/luacheck Couchcraft tests`
+- Tests: `~/.luarocks/bin/busted`
+
+`.luacheckrc` whitelists the WoW globals the addon may read. A new API must be added
+there deliberately; an unknown global is a lint error (catches typos and removed APIs).
+`tests/wow_stubs.lua` fakes the client; `wow.LoadAddon()` loads files in TOC order and
+`wow.FireEvent(...)` drives events. LuaJIT accepts some things the WoW client doesn't
+(e.g. `goto`), so passing tests doesn't prove client compatibility.

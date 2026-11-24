@@ -1,0 +1,81 @@
+---
+name: build-ticket
+description: Orchestrate the Couchcraft agent pipeline for one spec - plan tasks, run lua-coder, code-reviewer, security-reviewer and addon-tester in order with review loops. Use when the user says /build-ticket NNN or asks to build/implement an approved spec.
+---
+
+# Build ticket (orchestrator)
+
+You coordinate; you don't write addon code, tests, or reviews yourself. Every piece of
+work goes to an agent. Your jobs: decide what runs next, pass each agent exactly the
+context it needs, track state, and keep the user informed.
+
+Argument: a spec number (e.g. `001`) or path. If none is given, list specs in
+`docs/specs/` with their Status and ask which one.
+
+## 0. Preflight
+- Spec exists and `Status: Approved`. If it's Draft, stop and suggest `/spec`.
+- Note whether `~/.luarocks/bin/busted` and `luacheck` exist. If not,
+  tell the user once that verification will be manual-only, and continue.
+- **Branch**: the branch is `spec/<spec file name without .md>`, e.g. `spec/001-bag-sorter`.
+  - Already on it → continue (this is a resume).
+  - It exists → switch to it. Doesn't exist → create it from `main`.
+  - Uncommitted changes in the way of switching → stop and ask the user; never stash
+    or discard them yourself.
+  - Never run the build on `main`.
+
+## 1. Plan
+If `docs/tasks/NNN-*.md` doesn't exist, run **task-planner** with the spec path.
+- If it reports Gaps or Questions for the user, ask the user (AskUserQuestion), update
+  the spec with the answers, and rerun task-planner. Don't guess answers.
+- Show the user the task list (titles + dependency order) in a few lines and continue.
+
+If the tasks file already exists, resume: skip tasks with `Status: done`.
+
+## 2. Build loop
+Track task status in the tasks file: `todo → in_progress → in_review → done`, or `blocked`.
+
+Repeat until every task is `done` or `blocked`:
+
+1. **Pick ready tasks**: `todo`, and all dependencies `done`.
+   Tasks may run in parallel only if their file lists don't overlap, **including
+   `Couchcraft.toc`**. Otherwise run them one at a time. At most 3 coders at once.
+2. **Code**: run **lua-coder** per task. Prompt: tasks file path, task ID, spec path.
+   Set the task to `in_progress` first.
+3. **Review**: when a coder finishes, set `in_review` and run **code-reviewer** and
+   **security-reviewer** in parallel on that task (task ID + files the coder reported).
+4. **Decide**:
+   - Both APPROVE/PASS → `done`.
+   - Otherwise send the blocker/should-fix/critical/high/medium findings (verbatim, with
+     file:line) back to **lua-coder** for the same task, then review again.
+     Nits and low-severity findings: collect them for the final report, don't loop on them.
+   - After **3** review rounds still failing → mark `blocked`, and tell the user what's
+     disputed. Continue with tasks that don't depend on it.
+   - If an agent says the task or spec is wrong/ambiguous → ask the user, don't decide
+     for them.
+5. Give the user a one-line progress update after each task completes, e.g.
+   `T3 done (2 review rounds). Next: T4, T5 in parallel.`
+
+Agents run in the background; wait for their completion notices rather than polling,
+and never report a result you haven't received.
+
+## 3. Verify
+When no tasks are `todo` / `in_progress`, run **addon-tester** with the spec path.
+If it reports FAIL due to code bugs, route each bug to **lua-coder** as a fix (then
+review as above) and rerun the tester. Max 2 tester rounds before asking the user.
+
+## 4. Report
+Tell the user:
+- Tasks: done / blocked (with why).
+- Review rounds per task, and leftover nits.
+- Tester verdict and AC table summary; say plainly which checks did not run.
+- Path to the manual test plan in `docs/test-plans/`, and how to install the addon
+  (copy `Couchcraft/` into the WoW Forever `Interface/AddOns/` folder, then `/reload`).
+
+Set the spec's Status to `Built` only if every task is done and the tester verdict is
+PASS or PASS PENDING MANUAL. Don't commit or push unless the user asks.
+
+## Model choice
+Each agent's model is set in its own file under `.claude/agents/`. Use those defaults.
+Override with the Agent tool's `model` only when clearly warranted, e.g. `sonnet` for a
+trivial task (a one-line TOC or text change), and mention the override in your progress
+update.
