@@ -11,6 +11,10 @@ A World of Warcraft addon, written in Lua 5.1 (the WoW client's embedded Lua).
 Forever is built on the **modern Mainline (Midnight 12.x) client**, not Classic Era (11509).
 Use modern-client APIs and docs, not Classic/vanilla addon guides.
 
+### Confirmed in game
+- AddOns folder (macOS): `/Applications/World of Warcraft/_forever_/Interface/AddOns/`
+- Font object `GameFontNormalHuge` exists (spec 001).
+
 ### API notes (from beta-era fan guides, unverified — re-check if something fails)
 - Use `C_` namespaces: `C_Spell.GetSpellInfo`, `C_Item.GetItemInfo`, etc. Old globals like
   `GetSpellInfo` / `GetItemInfo` are reported missing.

@@ -61,6 +61,21 @@ S4. Start the client and log in to character select. Click **AddOns** (bottom le
 - AC8 (no new SavedVariables keys): covered by unit test only.
 - AC9 (luacheck + busted): automated, passed.
 
+## Results (2026-11-24, macOS)
+
+| Step | Result |
+|---|---|
+| S2 | Confirmed: `/Applications/World of Warcraft/_forever_/Interface/AddOns/` |
+| 2 | PASS: printed `16001` (plus two extra empty return values) |
+| 3 | PASS: no text after `/reload` |
+| 4–5 | PASS: text appeared at login in a large font (`GameFontNormalHuge` exists on Forever) |
+| 6 | Not reported (text appeared near the top; exact position vs zone text not compared) |
+| 7 | PASS: faded after about 5 seconds |
+| 8 | Not tested in game (unit test only); accepted because this feature is temporary |
+| 9 | PASS: text hid with the UI on Alt+Z, came back, then faded away (the reviewer's stuck-text concern did not happen) |
+| 10 | Not tested in game (unit test only); accepted because this feature is temporary |
+| 12 | PASS: no Lua errors |
+
 ## Results to report
 
 - Step numbers that failed, what you saw, and any error text.
