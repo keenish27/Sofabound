@@ -40,6 +40,34 @@ describe("Core", function()
     handle:close()
   end)
 
+  it("every TOC entry exists on disk; Util and Core load first", function()
+    local files = wow.TocFiles()
+    local seen = {}
+    for _, f in ipairs(files) do
+      assert.is_nil(seen[f], f .. " is listed twice in Couchcraft.toc")
+      seen[f] = true
+      local handle = io.open("Couchcraft/" .. f, "r")
+      assert.is_truthy(handle, f .. " is listed in Couchcraft.toc but missing on disk")
+      if handle then handle:close() end
+    end
+    -- Core depends on ns.Util; every later module depends on Core.
+    assert.equal("Util.lua", files[1])
+    assert.equal("Core.lua", files[2])
+  end)
+
+  it("shows no welcome text and prints nothing on initial login", function()
+    -- LoadAddon resets wow.chat, so this also catches output during ADDON_LOADED.
+    local ns = wow.LoadAndInit()
+    wow.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+    assert.same({}, wow.chat)
+    for _, frame in ipairs(wow.frames) do
+      for _, fontString in ipairs(frame.fontStrings or {}) do
+        assert.not_equal("Welcome to Couchcraft!", fontString:GetText())
+      end
+    end
+    assert.is_nil(ns.Welcome)
+  end)
+
   it("initializes SavedVariables on its own ADDON_LOADED only", function()
     local ns = wow.LoadAddon()
     wow.FireEvent("ADDON_LOADED", "SomeOtherAddon")

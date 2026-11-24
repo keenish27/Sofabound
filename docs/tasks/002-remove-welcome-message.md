@@ -58,7 +58,16 @@ Parallelism: one task, so nothing runs in parallel.
   above, with no chat output, no welcome font string, and `ns.Welcome` nil, and (2) the
   reverse TOC check: every TOC entry exists on disk and the list is exactly Util.lua then
   Core.lua.
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-24
+  - Files: Couchcraft/Welcome.lua (deleted), tests/welcome_spec.lua (deleted), Couchcraft/Couchcraft.toc (edit), tests/core_spec.lua (edit), docs/specs/001-welcome-message.md (edit, Status line only)
+  - Review rounds: 2 (round 1: code-reviewer flagged the exact `{ "Util.lua", "Core.lua" }` TOC assertion as brittle, since every future feature would break it; replaced with durable checks (no duplicates, every entry exists on disk, Util then Core load first), plus the chat check now also covers ADDON_LOADED. Round 2: approved)
+  - Deviation: the TOC test no longer asserts the exact list, unlike the wording above. With the existing on-disk→TOC test, the TOC still must match the .lua files on disk exactly, so a stale `Welcome.lua` entry still fails. AC1's "only Util.lua and Core.lua" was confirmed by `ls`.
+  - Security: PASS (no findings)
+  - Tests: 2 added in core_spec.lua (TOC integrity, no welcome output at login); 10 welcome tests removed with welcome_spec.lua; luacheck clean, busted 36 passing
+  - Open nits: none
+  - Unverified: in game (AC4, AC5). The installed AddOns copy still contains Welcome.lua and must be replaced, not copied over, before testing.
 
 ## Gaps
 None. AC1 through AC8 all map to T1. AC4 and the in-game part of AC5 are manual only. The
