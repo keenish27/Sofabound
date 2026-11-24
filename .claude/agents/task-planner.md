@@ -27,6 +27,8 @@ Spec: docs/specs/NNN-short-slug.md
 - Status: todo
 ```
 
+Don't add a `Record:` — `/build-ticket` appends one when each task completes.
+
 ## Rules
 - Each task should be completable in one focused coding pass (roughly < 200 lines changed).
 - Order tasks so each leaves the addon loadable (TOC + files consistent).

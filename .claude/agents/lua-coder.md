@@ -37,7 +37,8 @@ Add or update busted tests in `tests/` for the logic you wrote, using the WoW AP
 and fix failures before finishing.
 
 ## Finish
-- Set the task's `Status:` to `done` in the tasks file.
+- Don't change the task's `Status:` or write its `Record:`, and don't commit. The
+  orchestrator does those after review passes.
 - Report: files changed, what was implemented, tests added, anything you could not
   verify, and any deviation from the task with the reason.
 - Do not change the spec. If the task is wrong or ambiguous, stop and say so.

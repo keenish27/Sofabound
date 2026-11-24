@@ -28,6 +28,7 @@ If `docs/tasks/NNN-*.md` doesn't exist, run **task-planner** with the spec path.
 - If it reports Gaps or Questions for the user, ask the user (AskUserQuestion), update
   the spec with the answers, and rerun task-planner. Don't guess answers.
 - Show the user the task list (titles + dependency order) in a few lines and continue.
+- Commit the spec and tasks file: `[NNN] Add spec and task plan`.
 
 If the tasks file already exists, resume: skip tasks with `Status: done`.
 
@@ -44,7 +45,23 @@ Repeat until every task is `done` or `blocked`:
 3. **Review**: when a coder finishes, set `in_review` and run **code-reviewer** and
    **security-reviewer** in parallel on that task (task ID + files the coder reported).
 4. **Decide**:
-   - Both APPROVE/PASS → `done`.
+   - Both APPROVE/PASS → **complete the task**:
+     1. Run luacheck and busted yourself (CLAUDE.md Tooling). If either fails, treat it as
+        a blocker finding and send it back to lua-coder.
+     2. Set `Status: done` and add a `Record:` under the task:
+        ```markdown
+        - Record:
+          - Completed: YYYY-MM-DD
+          - Files: <each file, (new) or (edit)>
+          - Review rounds: N (<one line per round on what was flagged and fixed>)
+          - Security: PASS (<findings fixed, or "no findings">)
+          - Tests: <added/updated>, luacheck clean, busted N passing
+          - Open nits: <unfixed nits/low findings, or "none">
+          - Unverified: <anything only checkable in game, or "none">
+        ```
+     3. Commit only this task's files plus the tasks file (`git add <paths>`, never
+        `git add -A`), message `[NNN Tn] <task title>`. The commit is found by its message,
+        so the record doesn't include its own hash.
    - Otherwise send the blocker/should-fix/critical/high/medium findings (verbatim, with
      file:line) back to **lua-coder** for the same task, then review again.
      Nits and low-severity findings: collect them for the final report, don't loop on them.
@@ -72,7 +89,11 @@ Tell the user:
   (copy `Couchcraft/` into the WoW Forever `Interface/AddOns/` folder, then `/reload`).
 
 Set the spec's Status to `Built` only if every task is done and the tester verdict is
-PASS or PASS PENDING MANUAL. Don't commit or push unless the user asks.
+PASS or PASS PENDING MANUAL. Then commit the test plan, any tests the tester added, and
+the spec status: `[NNN] Verify spec: <verdict>`.
+
+Commits happen only on the `spec/NNN-*` branch, only at the points above. Never commit to
+`main`, never push, and never merge — those are the user's call.
 
 ## Model choice
 Each agent's model is set in its own file under `.claude/agents/`. Use those defaults.

@@ -67,7 +67,16 @@ Never build on `main`. Lowercase, hyphen-separated: `<prefix>/<short-name>`.
 | `docs/` | documentation only | `docs/install-guide` |
 | `refactor/` | restructuring with no behavior change | `refactor/event-dispatch` |
 
-Commit or push only when the user asks.
+## Commits
+
+- Commit or push only when the user asks, **except**: `/build-ticket` may commit to its own
+  `spec/NNN-*` branch at the points its skill defines (task plan, each task that passes
+  review, final verification). Never commit to `main`; never push.
+- Spec-branch commit messages start with `[NNN]` or `[NNN Tn]`, e.g.
+  `[001 T2] Show welcome text on initial login`. Find a task's commit with
+  `git log --grep '\[001 T2\]'`.
+- Each completed task gets a **Record** in its tasks file (date, files, review rounds and
+  findings, security result, tests, open nits), committed together with the task's code.
 
 ## Conventions
 
