@@ -44,7 +44,15 @@ Parallelism: T2 depends on T1, so the two tasks run in order.
   - `EnableMouse(false)` -> `IsMouseEnabled()` returns false.
   - Playing an animation group and then calling `wow.FinishAnimations()` fires
     `OnFinished` once, and `IsPlaying()` returns false afterward.
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-24
+  - Files: tests/wow_stubs.lua (edit), tests/stubs_spec.lua (new)
+  - Review rounds: 2 (round 1: code-reviewer flagged that animation groups ignored AdvanceTime, so T2 timing tests couldn't catch a wrong delay; fixed, plus SetPoint defaults, runaway-loop guard, Reset clearing named globals, GetObjectType style. Round 2: approved)
+  - Security: PASS (no findings; test-only files)
+  - Tests: 24 stub tests added in stubs_spec.lua, luacheck clean, busted 34 passing
+  - Open nits: AdvanceTime compares float due times exactly (use whole or exactly representable steps); ApplyFinalAlpha breaks same-order ties by creation order; SetPoint keeps a frame passed by name as a string
+  - Unverified: whether Play() on an already-playing group restarts it in the real client; timer-before-animation tie order is a stub choice
 
 ## T2: Show "Welcome to Couchcraft!" on initial login, then fade and hide
 - Depends on: T1
