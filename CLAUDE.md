@@ -49,6 +49,14 @@ Installing the addon for an in-game test:
 
 If an API's existence on Forever is uncertain, say so in the spec/task rather than guessing.
 
+### Blizzard UI source (reference)
+Blizzard's own interface code for Forever is exported at
+`/Applications/World of Warcraft/_forever_/BlizzardInterfaceCode/Interface/AddOns/`
+(via the console command `ExportInterfaceFiles code` at the login screen). Read it to
+confirm frame names, mixins and behavior instead of guessing. Forever-specific overrides
+live in each addon's `Camelot/` folder. It's reference only: **never copy Blizzard code
+into this repo.** Re-export after game patches.
+
 ## Layout
 
 ```
@@ -102,7 +110,9 @@ Never build on `main`. Lowercase, hyphen-separated: `<prefix>/<short-name>`.
 
 ## Conventions
 
-- One addon namespace: `local addonName, ns = ...` at the top of every file. No other globals.
+- One addon namespace: `local addonName, ns = ...` at the top of every file. No other globals,
+  except frame names that must be global for a Blizzard template to work. Those must start
+  with `Couchcraft` (e.g. `CouchcraftTabIndicators_AuctionHouse`, spec 004).
 - SavedVariables: `CouchcraftDB` (account) / `CouchcraftCharDB` (per character), defaults merged on `ADDON_LOADED`.
 - Pure logic in modules that don't call WoW APIs, so it's unit-testable.
 - Modules hook in via `ns.OnInitialize(fn)`, `ns.RegisterEvent(event, fn)`,
