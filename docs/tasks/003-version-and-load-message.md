@@ -129,7 +129,16 @@ explicitly by T2. The release step added in T3 must not also be run for this spe
 
   Don't hard-code `0.2.0` in the test, so future releases don't break it.
 - Sensitive: no
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-24
+  - Files: Couchcraft/Couchcraft.toc (edit: `## Version:` 0.1.0 → 0.2.0), CHANGELOG.md (new), tests/release_spec.lua (new)
+  - Review rounds: 1 (approved first pass, nits only)
+  - Coder model: sonnet
+  - Security: PASS (no findings; CHANGELOG checked against "Sensitive info")
+  - Tests: release_spec.lua added (heading exists, newest heading = TOC version, strictly descending, every entry has a bullet); luacheck clean, busted 52 passing
+  - Open nits: with no headings, release_spec indexes `entries[1]` before asserting (crashes instead of a clear failure); heading pattern isn't anchored after the patch number
+  - Unverified: none beyond T1's in-game item
 
 ## T3: Add the versioning process to the /spec skill, /build-ticket skill and addon-tester
 - Depends on: none (parallel with T1; files are disjoint)
@@ -178,7 +187,17 @@ explicitly by T2. The release step added in T3 must not also be run for this spe
   and `grep -n 'CHANGELOG' .claude/skills/build-ticket/SKILL.md .claude/agents/addon-tester.md`.
 - Tests: none (markdown only). luacheck and busted are unaffected but must still pass.
 - Sensitive: no
-- Status: in_review
+- Status: done
+- Record:
+  - Completed: 2026-11-24
+  - Files: .claude/skills/spec/SKILL.md (edit), .claude/skills/build-ticket/SKILL.md (edit: new "3. Release", Verify/Report renumbered), .claude/agents/addon-tester.md (edit)
+  - Review rounds: 2 (round 1: code-reviewer found the resume guard would re-bump spec 003 to 0.3.0 because `--grep '\[003\] Release'` misses `[003 T2] Release…`, no handling for a crash between edit and commit, and no rule for blocked tasks; fixed with a branch-based `git log main..HEAD -G'^## Version:'` guard (reviewer verified it in a scratch repo), a crash-recovery path, and skip-on-blocked, plus 5 wording nits. Round 2: approved)
+  - Decision: the release step delegates the TOC bump and CHANGELOG entry to lua-coder; no separate review round, the addon-tester's TOC/CHANGELOG check covers it
+  - Coder model: sonnet
+  - Security: PASS (low, optional: show the user the diff before committing on the crash-recovery path; changelog bullets aren't separately reviewed for sensitive info)
+  - Tests: none (markdown); luacheck clean, busted 52 passing
+  - Open nits: "commit as in step 4" (build-ticket SKILL.md:92) could be misread as section "4. Verify"
+  - Unverified: the new Release step hasn't run in a real /build-ticket yet (first use: spec 004)
 
 ## Gaps
 None. Mapping:
