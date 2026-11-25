@@ -505,7 +505,18 @@ Read them to confirm names. Never copy them into the repo.
 - Tests: tests/tab_switch_windows_spec.lua with an AH section covering the above. Also cover
   that no AH method was wrapped: compare function identities before and after setup.
 - Sensitive: yes (Auction House; taint)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-25
+  - Files: Couchcraft/TabSwitchWindows.lua (new), Couchcraft/Couchcraft.toc (edit), tests/tab_switch_windows_spec.lua (new, 17 tests)
+  - **Deviation:** `isSelected` compares the tab's position in `window.Tabs` with `PanelTemplates_GetSelectedTab(window)`, not `tab:GetID()`. Forever's AH tabs have no `id=` (`GetID()` is 0) and PanelTemplates stores the selection as an index into `Tabs`. Verified against Blizzard's source by both reviewers.
+  - Taint analysis (AC6): `tab:Click()` runs `SetDisplayMode` from addon code. It writes `displayMode` / `selectedTab`, toggles subframes, and calls `StaticPopup_Hide` for AH popups (that only writes when a matching popup is open, and an open popup takes controller focus, which unbinds us). Money actions are hardware-event-restricted `C_AuctionHouse` calls, not protected, with non-secret args, so tainted AH state can't block them. Optional hardening if the taint log ever blames Couchcraft: `SecureActionButtonTemplate` type=click.
+  - Review rounds: 1 (approved first pass, nits only)
+  - Coder model: opus (sensitive)
+  - Security: PASS (low: AH subframe OnShow code runs from addon code after a bumper switch; taint-log pass in the manual plan)
+  - Tests: luacheck clean; busted 185 passing / 0 pending with the export, 170 / 15 (T1's) without
+  - Open nits: if `PanelTemplates_GetSelectedTab` is missing, nothing counts as selected (RB jumps to the first tab); could fall back to `window.selectedTab`
+  - Unverified (in game): AC1 walk Buy→Sell→Auctions and stop at the ends; AC6 buy/bid/post/cancel after bumper use with `/console taintLog 1` (incl. after a buyout confirmation popup); bumpers inert while an AH popup is open; icons line up with the bottom tabs; reopen starts on Buy
 
 ## T4: Support the Group Finder
 - Depends on: T3 (shared TOC and TabSwitchWindows.lua)
