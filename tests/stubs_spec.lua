@@ -325,3 +325,516 @@ describe("wow_stubs C_AddOns", function()
     assert.is_function(_G.C_AddOns.GetAddOnMetadata)
   end)
 end)
+
+describe("wow_stubs controller UI support", function()
+  before_each(function() wow.Reset() end)
+
+  it("IsVisible follows the parent chain", function()
+    local parent = _G.CreateFrame("Frame", nil, _G.UIParent)
+    local child = _G.CreateFrame("Frame", nil, parent)
+    assert.is_true(child:IsVisible())
+    parent:Hide()
+    assert.is_true(child:IsShown())
+    assert.is_false(child:IsVisible())
+    parent:Show()
+    assert.is_true(child:IsVisible())
+  end)
+
+  it("supports GetName and GetID/SetID", function()
+    local frame = _G.CreateFrame("Frame", "CouchcraftStubNamed")
+    assert.equal("CouchcraftStubNamed", frame:GetName())
+    assert.equal(0, frame:GetID())
+    frame:SetID(3)
+    assert.equal(3, frame:GetID())
+  end)
+
+  it("fires OnShow and OnHide only on a state change", function()
+    local frame = _G.CreateFrame("Frame")
+    local log = {}
+    frame:SetScript("OnShow", function() log[#log + 1] = "show" end)
+    frame:SetScript("OnHide", function() log[#log + 1] = "hide" end)
+    frame:Show()
+    frame:Hide()
+    frame:Hide()
+    frame:Show()
+    assert.same({ "hide", "show" }, log)
+  end)
+
+  it("HookScript chains after the existing script", function()
+    local frame = _G.CreateFrame("Frame")
+    local log = {}
+    frame:SetScript("OnHide", function() log[#log + 1] = "orig" end)
+    frame:HookScript("OnHide", function() log[#log + 1] = "hook1" end)
+    frame:HookScript("OnHide", function() log[#log + 1] = "hook2" end)
+    frame:Hide()
+    assert.same({ "orig", "hook1", "hook2" }, log)
+  end)
+
+  it("Button:Click runs OnClick as a left click, and enable state works", function()
+    local button = _G.CreateFrame("Button")
+    local args
+    button:SetScript("OnClick", function(self, ...) args = { self, ... } end)
+    button:Click()
+    assert.same({ button, "LeftButton", false }, args)
+    assert.is_true(button:IsEnabled())
+    button:Disable()
+    assert.is_false(button:IsEnabled())
+    button:Enable()
+    assert.is_true(button:IsEnabled())
+  end)
+
+  it("CheckButton tracks its checked state", function()
+    local check = _G.CreateFrame("CheckButton")
+    assert.is_false(check:GetChecked())
+    check:SetChecked(true)
+    assert.is_true(check:GetChecked())
+    check:Click()
+    assert.is_false(check:GetChecked())
+  end)
+
+  it("errors on an unknown template like the client", function()
+    assert.has_error(function() _G.CreateFrame("Frame", nil, nil, "NoSuchTemplate") end)
+  end)
+
+  -- Inside a test body: marks the test pending (skipped, and listed as such) when Blizzard's
+  -- UI export isn't on this machine.
+  local function RequireBlizzardUI()
+    if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+  end
+
+  -- Runs fn with COUCHCRAFT_BLIZZARD_UI reporting `value`, then restores os.getenv.
+  local function WithExportPath(value, fn)
+    local realGetenv = os.getenv
+    os.getenv = function(key)
+      if key == "COUCHCRAFT_BLIZZARD_UI" then return value end
+      return realGetenv(key)
+    end
+    local ok, err = pcall(fn)
+    os.getenv = realGetenv
+    if not ok then error(err, 0) end
+  end
+
+  it("BlizzardUIPath uses the environment variable, else the standard install", function()
+    WithExportPath("/some/export/AddOns/", function()
+      assert.equal("/some/export/AddOns", wow.BlizzardUIPath())
+    end)
+    WithExportPath(nil, function()
+      assert.equal("/Applications/World of Warcraft/_forever_/BlizzardInterfaceCode/Interface/AddOns",
+        wow.BlizzardUIPath())
+    end)
+    WithExportPath("", function()
+      assert.matches("^/Applications/World of Warcraft/", wow.BlizzardUIPath())
+    end)
+  end)
+
+  it("without the export, InstallGamepadUI installs the fakes but no tab indicators template", function()
+    WithExportPath("/nonexistent/couchcraft/export", function()
+      assert.is_false(wow.HasBlizzardUI())
+      assert.is_false(wow.InstallGamepadUI())
+    end)
+    assert.is_table(_G.GamepadMode)
+    assert.is_function(_G.SmartNavigation_MarkFrameIgnored)
+    assert.is_nil(_G.GamepadTabIndicatorsMixin)
+    assert.has_error(function()
+      _G.CreateFrame("Frame", "CouchcraftStubInd", _G.UIParent, "GamepadTabIndicatorsTemplate")
+    end)
+  end)
+
+  it("SmartNavigation_MarkFrameIgnored sets the ignored flag", function()
+    wow.InstallGamepadUI()
+    local a, b = {}, {}
+    _G.SmartNavigation_MarkFrameIgnored(a)
+    _G.SmartNavigation_MarkFrameIgnored(b, true)
+    assert.is_true(a.smartNavigationIgnored)
+    assert.is_nil(b.smartNavigationIgnored)
+    assert.is_true(b.smartNavigationIgnoredDontPropagate)
+  end)
+
+  it("binding groups reject a non-string button name and record key to name", function()
+    wow.InstallGamepadUI()
+    local group = _G.GamepadMode.CreateBindingGroup("x")
+    assert.has_error(function() group:AddButtonBinding("K", 5) end)
+    group:AddButtonBinding("K", "Name")
+    assert.equal("Name", group.buttonBindings.K)
+  end)
+
+  it("activating an already-active binding group moves it to the top", function()
+    wow.InstallGamepadUI()
+    local GM = _G.GamepadMode
+    local a, b = GM.CreateBindingGroup("a"), GM.CreateBindingGroup("b")
+    GM.ActivateBindingGroup(a)
+    GM.ActivateBindingGroup(b)
+    GM.ActivateBindingGroup(a)
+    assert.same({ b, a }, wow.activeBindingGroups)
+    GM.DeactivateBindingGroup(a)
+    assert.same({ b }, wow.activeBindingGroups)
+  end)
+
+  it("PressBumper uses the most recently activated group that binds the key", function()
+    wow.InstallGamepadUI()
+    local GM = _G.GamepadMode
+    local log = {}
+    local function Bound(groupName, buttonName)
+      local button = _G.CreateFrame("Button", buttonName)
+      button:SetScript("OnClick", function(_, mouse, down) log[#log + 1] = { groupName, mouse, down } end)
+      local group = GM.CreateBindingGroup(groupName)
+      group:AddButtonBinding(_G.GAMEPAD_SHOULDER_RIGHT, buttonName)
+      return group
+    end
+    local a, b = Bound("a", "CouchcraftStubBumperA"), Bound("b", "CouchcraftStubBumperB")
+    assert.is_false(wow.PressBumper("RIGHT"))
+    GM.ActivateBindingGroup(a)
+    GM.ActivateBindingGroup(b)
+    assert.is_true(wow.PressBumper("RIGHT"))
+    GM.ActivateBindingGroup(a)
+    wow.PressBumper("RIGHT")
+    assert.is_false(wow.PressBumper("LEFT"))
+    assert.same({ { "b", "LeftButton", true }, { "a", "LeftButton", true } }, log)
+  end)
+
+  describe("with Blizzard's real tab indicators", function()
+    before_each(function()
+      if wow.HasBlizzardUI() then assert.is_true(wow.InstallGamepadUI()) end
+    end)
+
+    -- busted only allows pending() inside a test body, so each test checks for itself.
+    local function itWithExport(name, fn)
+      it(name, function()
+        RequireBlizzardUI()
+        fn()
+      end)
+    end
+
+    local function MakeIndicators(parent, name)
+      return _G.CreateFrame("Frame", name or "CouchcraftStubInd", parent, "GamepadTabIndicatorsTemplate")
+    end
+
+    local function MakeWindow(count)
+      local window = _G.CreateFrame("Frame", nil, _G.UIParent)
+      local tabs = {}
+      for i = 1, count do
+        tabs[i] = _G.CreateFrame("Button", nil, window)
+        tabs[i]:SetID(i)
+        tabs[i]:SetScript("OnClick", function() window.selectedTab = i end)
+      end
+      window.selectedTab = 1
+      return window, tabs
+    end
+
+    itWithExport("loads both mixins from the export", function()
+      assert.is_function(_G.GamepadTabIndicatorsMixin.SetUpTabs)
+      assert.is_function(_G.GamepadTabIndicatorButtonMixin.OnClick)
+    end)
+
+    itWithExport("builds the template with named Left/Right buttons wired to the button mixin", function()
+      local frame = MakeIndicators(_G.UIParent)
+      assert.equal("GamepadTabIndicatorsTemplate", frame.template)
+      assert.equal("CouchcraftStubIndLeftTabButton", frame.LeftTabButton:GetName())
+      assert.equal(_G.CouchcraftStubIndRightTabButton, frame.RightTabButton)
+      assert.equal(_G.GamepadTabIndicatorButtonMixin.OnClick, frame.LeftTabButton.OnClick)
+      assert.equal(-1, frame.LeftTabButton.offset)
+      assert.equal(1, frame.RightTabButton.offset)
+      assert.equal(1, wow.bindingGroupsCreated)
+    end)
+
+    itWithExport("OnLoad binds the bumpers to the buttons by name", function()
+      local frame = MakeIndicators(_G.UIParent)
+      local bindings = wow.activeBindingGroups[1].buttonBindings
+      assert.equal("CouchcraftStubIndLeftTabButton", bindings[_G.GAMEPAD_SHOULDER_LEFT])
+      assert.equal("CouchcraftStubIndRightTabButton", bindings[_G.GAMEPAD_SHOULDER_RIGHT])
+      assert.equal(_G.GAMEPAD_SHOULDER_LEFT, frame.LeftTabButton.inputKey)
+    end)
+
+    itWithExport("creation under a visible parent activates the binding group", function()
+      MakeIndicators(_G.UIParent)
+      assert.equal(1, #wow.bindingCalls)
+      assert.equal("activate", wow.bindingCalls[1].kind)
+    end)
+
+    itWithExport("OnShow/OnHide activate and deactivate the binding group", function()
+      local frame = MakeIndicators(_G.UIParent)
+      frame:Hide()
+      wow.inCombat = true
+      frame:Show()
+      frame:Show()
+      frame:Hide()
+      local kinds = {}
+      for i, call in ipairs(wow.bindingCalls) do kinds[i] = call.kind end
+      assert.same({ "activate", "deactivate", "activate", "deactivate" }, kinds)
+      assert.is_false(wow.bindingCalls[2].inCombat)
+      assert.is_true(wow.bindingCalls[3].inCombat)
+    end)
+
+    itWithExport("creation under a hidden parent records nothing until the parent shows", function()
+      local parent = _G.CreateFrame("Frame", nil, _G.UIParent)
+      parent:Hide()
+      MakeIndicators(parent)
+      assert.equal(0, #wow.bindingCalls)
+      parent:Show()
+      assert.equal(1, #wow.bindingCalls)
+    end)
+
+    itWithExport("SetUpTabs marks tabs ignored by smart navigation and anchors the buttons to the ends", function()
+      local window, tabs = MakeWindow(3)
+      local ind = MakeIndicators(window)
+      ind:SetUpTabs(tabs)
+      for _, tab in ipairs(tabs) do assert.is_true(tab.smartNavigationIgnored) end
+      assert.equal(3, ind:GetNumTabs())
+      assert.equal(tabs[1], select(2, ind.LeftTabButton:GetPoint(1)))
+      assert.equal(tabs[3], select(2, ind.RightTabButton:GetPoint(1)))
+    end)
+
+    itWithExport("cycles visible tabs, stops at the ends and skips disabled tabs", function()
+      local window, tabs = MakeWindow(4)
+      tabs[2].isDisabled = true
+      tabs[4]:Hide()
+      local ind = MakeIndicators(window)
+      ind:SetUpTabs(tabs)
+      assert.is_false(ind.LeftTabButton.pressable)
+      assert.is_true(ind.RightTabButton.pressable)
+      ind:Tab(1)
+      assert.equal(3, window.selectedTab)
+      assert.is_false(ind.RightTabButton.pressable)
+      ind:Tab(1)
+      assert.equal(3, window.selectedTab)
+      ind:Tab(-1)
+      assert.equal(1, window.selectedTab)
+    end)
+
+    itWithExport("works from a stale position until UpdateTabVisibility or SetCurrentIndex", function()
+      local window, tabs = MakeWindow(3)
+      local ind = MakeIndicators(window)
+      ind:SetUpTabs(tabs)
+      tabs[3]:Click() -- a mouse click on the last tab; the component isn't told
+      ind:Tab(1)      -- still moves on from tab 1
+      assert.equal(2, window.selectedTab)
+      tabs[3]:Click()
+      ind:UpdateTabVisibility()
+      ind:Tab(-1)
+      assert.equal(2, window.selectedTab)
+      ind:SetCurrentIndex(1)
+      ind:Tab(1)
+      assert.equal(2, window.selectedTab)
+    end)
+
+    itWithExport("starts at the first tab when the selected ID is not found; a second SetUpTabs appends", function()
+      local window, tabs = MakeWindow(2)
+      window.selectedTab = 99
+      local ind = MakeIndicators(window)
+      ind:SetUpTabs(tabs)
+      ind:Tab(-1)
+      assert.equal(99, window.selectedTab) -- already at the first tab
+      ind:SetUpTabs(tabs)
+      assert.equal(4, ind:GetNumTabs())
+    end)
+
+    itWithExport("SetUpTabs(tabs, true) orders the tabs in reverse", function()
+      local window, tabs = MakeWindow(2)
+      local ind = MakeIndicators(window)
+      ind:SetUpTabs(tabs, true)
+      assert.equal(tabs[2], select(2, ind.LeftTabButton:GetPoint(1)))
+      ind:Tab(-1) -- tab 1 is last in reversed order; moving left reaches tab 2
+      assert.equal(2, window.selectedTab)
+    end)
+
+    itWithExport("hides both buttons with no visible tabs and honors LockTabs", function()
+      local window, tabs = MakeWindow(2)
+      local ind = MakeIndicators(window)
+      ind:SetUpTabs(tabs)
+      assert.is_true(ind.LeftTabButton:IsShown())
+      ind:LockTabs(true)
+      assert.is_false(ind.RightTabButton.pressable)
+      ind:LockTabs(false)
+      assert.is_true(ind.RightTabButton.pressable)
+      tabs[1]:Hide()
+      tabs[2]:Hide()
+      ind:UpdateTabVisibility()
+      assert.is_false(ind.LeftTabButton:IsShown())
+      assert.is_false(ind.RightTabButton:IsShown())
+    end)
+
+    itWithExport("ClickCurrentTab falls back to MouseDown/MouseUp for tabs without Click", function()
+      local window = _G.CreateFrame("Frame", nil, _G.UIParent)
+      local log = {}
+      local tab = { IsVisible = function() return true end, GetID = function() return 1 end,
+        MouseDown = function() log[#log + 1] = "down" end, MouseUp = function() log[#log + 1] = "up" end }
+      window.selectedTab = 1
+      local ind = MakeIndicators(window)
+      ind:SetUpTabs({ tab })
+      ind:ClickCurrentTab()
+      assert.same({ "down", "up" }, log)
+    end)
+
+    itWithExport("PressBumper reaches the active group's button by name and tabs on key down", function()
+      local window, tabs = MakeWindow(3)
+      local ind = MakeIndicators(window)
+      ind:SetUpTabs(tabs)
+      assert.is_true(wow.PressBumper("RIGHT"))
+      assert.equal(2, window.selectedTab)
+      assert.is_true(wow.PressBumper("LEFT"))
+      assert.equal(1, window.selectedTab)
+      ind:LockTabs(true)
+      wow.PressBumper("RIGHT")
+      assert.equal(1, window.selectedTab)
+      ind:LockTabs(false)
+      ind:Hide() -- inactive group: no response
+      assert.is_false(wow.PressBumper("RIGHT"))
+      assert.equal(1, window.selectedTab)
+      -- a plain click (down == false) does nothing
+      ind:Show()
+      ind.RightTabButton:Click()
+      assert.equal(1, window.selectedTab)
+    end)
+
+    itWithExport("Reset clears the loaded mixins and the template frame", function()
+      MakeIndicators(_G.UIParent)
+      wow.Reset()
+      for _, name in ipairs({ "GamepadTabIndicatorsMixin", "GamepadTabIndicatorButtonMixin",
+        "CouchcraftStubInd", "CouchcraftStubIndLeftTabButton" }) do
+        assert.is_nil(_G[name], name)
+      end
+      assert.is_nil(table.wipe)
+    end)
+  end)
+
+  it("SetGamepadFocus triggers registered callbacks and sets manager state", function()
+    wow.InstallGamepadUI()
+    local window = _G.CreateFrame("Frame")
+    local owner, calls = {}, 0
+    _G.EventRegistry:RegisterCallback("Gamepad.RefreshFrameFocus", function(self)
+      assert.equal(owner, self)
+      calls = calls + 1
+    end, owner)
+    wow.SetGamepadFocus(window, true)
+    local manager = _G.GamepadMode.FrameControlsManager
+    assert.equal(1, calls)
+    assert.equal(window, manager:GetActiveFrame())
+    assert.is_true(manager.isUIFocused)
+    wow.SetGamepadFocus(nil, false)
+    assert.equal(2, calls)
+    assert.is_nil(manager:GetActiveFrame())
+  end)
+
+  it("SetGamepadFocus orders Unfocus, state change, Focus, then the event", function()
+    wow.InstallGamepadUI()
+    local manager = _G.GamepadMode.FrameControlsManager
+    local log = {}
+    local function Window(label)
+      local w = _G.CreateFrame("Frame")
+      local function Note(what) log[#log + 1] = label .. what .. tostring(manager.focusedFrame == w) end
+      function w.FocusGamepad() Note(" focus, active=") end
+      function w.UnfocusGamepad() Note(" unfocus, active=") end
+      return w
+    end
+    local a, b = Window("a"), Window("b")
+    _G.EventRegistry:RegisterCallback("Gamepad.RefreshFrameFocus", function() log[#log + 1] = "event" end, {})
+    wow.SetGamepadFocus(a, true)
+    wow.SetGamepadFocus(b, true)
+    assert.same({ "a focus, active=true", "event", "a unfocus, active=true", "b focus, active=true", "event" }, log)
+  end)
+
+  it("SetGamepadFocus(frame, false) unfocuses but keeps focusedFrame", function()
+    wow.InstallGamepadUI()
+    local manager = _G.GamepadMode.FrameControlsManager
+    local window = _G.CreateFrame("Frame")
+    local unfocused = 0
+    function window.UnfocusGamepad() unfocused = unfocused + 1 end
+    wow.SetGamepadFocus(window, true)
+    wow.SetGamepadFocus(window, false)
+    assert.equal(1, unfocused)
+    assert.equal(window, manager.focusedFrame)
+    assert.is_false(manager.isUIFocused)
+  end)
+
+  it("SetGamepadFocus to another frame unfocuses the old frame even after the UI was unfocused", function()
+    wow.InstallGamepadUI()
+    local a, b = _G.CreateFrame("Frame"), _G.CreateFrame("Frame")
+    local unfocused = 0
+    function a.UnfocusGamepad() unfocused = unfocused + 1 end
+    wow.SetGamepadFocus(a, true)
+    wow.SetGamepadFocus(a, false)
+    assert.equal(1, unfocused)
+    wow.SetGamepadFocus(a, false) -- already unfocused: nothing more
+    assert.equal(1, unfocused)
+    wow.SetGamepadFocus(b, true)
+    assert.equal(2, unfocused)
+    assert.equal(b, _G.GamepadMode.FrameControlsManager.focusedFrame)
+  end)
+
+  it("ClearGamepadFocusState resets the manager without firing the event", function()
+    wow.InstallGamepadUI()
+    local window = _G.CreateFrame("Frame")
+    local calls = 0
+    _G.EventRegistry:RegisterCallback("Gamepad.RefreshFrameFocus", function() calls = calls + 1 end, {})
+    wow.SetGamepadFocus(window, true)
+    wow.ClearGamepadFocusState()
+    assert.equal(1, calls)
+    assert.is_nil(_G.GamepadMode.FrameControlsManager.focusedFrame)
+    assert.is_false(_G.GamepadMode.FrameControlsManager.isUIFocused)
+  end)
+
+  it("EventRegistry keys callbacks by owner, validates arguments and can unregister", function()
+    wow.InstallGamepadUI()
+    local log, owner = {}, {}
+    local registry = _G.EventRegistry
+    registry:RegisterCallback("E", function() log[#log + 1] = "first" end, owner)
+    registry:RegisterCallback("E", function() log[#log + 1] = "second" end, owner)
+    registry:TriggerEvent("E")
+    assert.same({ "second" }, log)
+    assert.has_error(function() registry:RegisterCallback(5, function() end, owner) end)
+    assert.has_error(function() registry:RegisterCallback("E", "nope", owner) end)
+    registry:UnregisterCallback("E", owner)
+    registry:TriggerEvent("E")
+    assert.same({ "second" }, log)
+  end)
+
+  it("hooksecurefunc requires an existing function", function()
+    local t = {}
+    assert.has_error(function() _G.hooksecurefunc(t, "Missing", function() end) end)
+  end)
+
+  it("a disabled button ignores Click", function()
+    local button = _G.CreateFrame("Button")
+    local clicked = 0
+    button:SetScript("OnClick", function() clicked = clicked + 1 end)
+    button:Disable()
+    button:Click()
+    assert.equal(0, clicked)
+    button:Enable()
+    button:Click()
+    assert.equal(1, clicked)
+  end)
+
+  it("SetInputStyle drives C_InputInterfaceStyle.GetCurrentStyle", function()
+    wow.InstallGamepadUI()
+    local types = _G.Enum.InputDeviceInterfaceType
+    assert.equal(types.Mkb, _G.C_InputInterfaceStyle.GetCurrentStyle())
+    wow.SetInputStyle("Gamepad")
+    assert.equal(types.Gamepad, _G.C_InputInterfaceStyle.GetCurrentStyle())
+    assert.has_error(function() wow.SetInputStyle("Touch") end)
+  end)
+
+  it("C_AddOns.IsAddOnLoaded returns loadedOrLoading, loaded for names in loadedAddOns", function()
+    assert.same({ false, false }, { _G.C_AddOns.IsAddOnLoaded("Blizzard_Foo") })
+    wow.loadedAddOns.Blizzard_Foo = true
+    assert.same({ true, true }, { _G.C_AddOns.IsAddOnLoaded("Blizzard_Foo") })
+  end)
+
+  it("Reset clears every controller UI global and recorded state", function()
+    wow.InstallGamepadUI()
+    wow.loadedAddOns.X = true
+    _G.GamepadMode.ActivateBindingGroup(_G.GamepadMode.CreateBindingGroup("x"))
+    wow.Reset()
+    for _, name in ipairs({ "GamepadTabIndicatorsMixin", "GamepadTabIndicatorButtonMixin", "GamepadMode",
+      "EventRegistry", "C_InputInterfaceStyle", "Enum", "PanelTemplates_GetSelectedTab",
+      "GlueTemplates_GetSelectedTab", "InGlue", "SmartNavigation_MarkFrameIgnored",
+      "GAMEPAD_SHOULDER_LEFT", "GAMEPAD_SHOULDER_RIGHT" }) do
+      assert.is_nil(_G[name], name)
+    end
+    assert.is_nil(table.wipe)
+    assert.same({}, wow.loadedAddOns)
+    assert.same({}, wow.bindingCalls)
+    assert.same({}, wow.activeBindingGroups)
+    assert.equal(0, wow.bindingGroupsCreated)
+  end)
+end)

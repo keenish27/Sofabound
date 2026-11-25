@@ -40,6 +40,7 @@ files["tests/"] = {
   std = "+busted",
   -- Tests install and reset WoW API stubs as globals.
   allow_defined_top = true,
-  globals = { "_G" },
+  -- table.wipe: the stubs install it for Blizzard's TabIndicators.lua (loaded from the export).
+  globals = { "_G", table = { fields = { "wipe" } } },
   ignore = { "111", "112", "121", "122" },
 }

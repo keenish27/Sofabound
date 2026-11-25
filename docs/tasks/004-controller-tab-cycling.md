@@ -217,7 +217,17 @@ Read them to confirm names. Never copy them into the repo.
     - `SetGamepadFocus` triggers registered callbacks.
     - `Reset` clears every new global.
 - Sensitive: no
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-25
+  - Files: Couchcraft/TabCycler.lua (new), Couchcraft/Couchcraft.toc (edit), tests/wow_stubs.lua (edit), tests/stubs_spec.lua (edit), tests/tab_cycler_spec.lua (new), .luacheckrc (edit: tests-only `table.wipe`), CLAUDE.md (edit: Tooling note on the Blizzard UI export and 0 pending)
+  - **Deviation from "Do" above (user decision):** the fake `GamepadTabIndicatorsMixin` "from the description" was replaced. Tests now load Blizzard's **real** `TabIndicators.lua` from the local export at test time (`wow.InstallGamepadUI()`, `COUCHCRAFT_BLIZZARD_UI` or the standard path), and those tests are pending when it's missing. Don't reintroduce a reimplementation: the round-2 version was a near-copy of Blizzard's code.
+  - Review rounds: 3 (round 1: code-reviewer found the fakes diverged from Blizzard's real tab component and from client OnShow/OnHide semantics (blockers), plus bindings, focus ordering, smartNavigationIgnored, disabled Click; fixed. Round 2: code APPROVE, security FAIL because the faithful fake was a near line-by-line rewrite of Blizzard's code; the user chose loading the real file. Round 3: both approved)
+  - Coder model: sonnet (rounds 1–2); opus for round 3 (Fable escalation unavailable: the account had no usage credits for Fable; the user chose Opus)
+  - Security: PASS (low notes: loadfile trusts the developer-controlled `COUCHCRAFT_BLIZZARD_UI`; not reachable by players)
+  - Tests: tab_cycler_spec.lua + many stub tests; luacheck clean; busted 105 passing / 0 pending with the export, 90 passing / 15 pending without
+  - Open nits: duplicated assignment line in `wow.Reset` (`M.loadedAddOns, M.bindingCalls, …`); `GetFocusFrameGlow` branch of real `SetUpTabs` not exercised
+  - Unverified: everything in "Unverified on Forever" (in game)
 
 ## T2: Add the TabSwitch module: supported-windows registry, once-only setup, focus tracking
 - Depends on: T1
