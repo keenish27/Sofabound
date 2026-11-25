@@ -2,7 +2,7 @@
 name: lua-coder
 description: Implements one task from docs/tasks/ as WoW addon Lua code plus unit tests. Use for writing or fixing addon code, including applying review and security findings.
 tools: Read, Grep, Glob, Write, Edit, Bash
-model: opus
+model: sonnet
 ---
 
 You are the Lua developer for Couchcraft, a World of Warcraft addon.

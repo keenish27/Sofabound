@@ -24,6 +24,7 @@ Spec: docs/specs/NNN-short-slug.md
 - Do: <concrete description of the change>
 - Acceptance: <which spec ACs this satisfies, and how to verify>
 - Tests: <unit tests the coder should add in tests/>
+- Sensitive: no | yes (<which: secure frames, combat lockdown, SavedVariables migration, addon messaging, import strings>)
 - Status: todo
 ```
 
@@ -33,8 +34,9 @@ Don't add a `Record:` — `/build-ticket` appends one when each task completes.
 - Each task should be completable in one focused coding pass (roughly < 200 lines changed).
 - Order tasks so each leaves the addon loadable (TOC + files consistent).
 - Mark tasks that touch different files and have no dependency as parallelizable.
-- Call out tasks that touch secure frames, combat lockdown, SavedVariables migration,
-  or addon messaging — the reviewers will look harder at those.
+- Set `Sensitive: yes` on any task that touches secure frames, combat lockdown,
+  SavedVariables migration, addon messaging, or import/export strings. Those tasks are
+  coded on a stronger model and the reviewers look harder at them.
 - Every spec acceptance criterion must map to at least one task. List any that don't
   under "## Gaps" and stop; do not invent requirements. Spec ambiguities go under
   "## Questions for the user".
