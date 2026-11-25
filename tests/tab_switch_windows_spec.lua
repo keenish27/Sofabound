@@ -1,4 +1,4 @@
--- The supported-windows entries in TabSwitchWindows.lua (spec 004 T3, T2R+). Each window is a small
+-- The supported-windows entries in TabSwitchWindows.lua (spec 004 T3, T2R, T6). Each window is a small
 -- fake of the Blizzard frame, shaped like Forever's (names and behaviour checked against the
 -- exported UI code, which isn't copied). wow.InstallGamepadUI() is used only for the focus
 -- fakes; its return value (whether the export loaded) gates nothing here.
@@ -134,6 +134,69 @@ local function AssertFieldsUnchanged(before, after, what)
   for k in pairs(before) do
     if not AH_STATE[k] then assert.is_not_nil(after[k], what .. "." .. tostring(k) .. " was removed") end
   end
+end
+
+---------------------------------------------------------------------------
+-- Fake CommunitiesFrame
+---------------------------------------------------------------------------
+-- Shaped like Forever's: five CheckButton tabs (ChatTab, RosterTab, GuildBenefitsTab, GuildInfoTab,
+-- GuildPreferredPlaySettingsTab), top to bottom. UpdateCommunitiesTabs shows Chat and Roster always
+-- and the guild tabs only for a guild, unchecks every tab and checks the one for the display mode.
+-- A tab's OnClick checks itself and switches the display mode (which updates the tabs); Chat's
+-- just unchecks itself when chat isn't accessible. Like a client CheckButton, Click() toggles the
+-- checked state before OnClick. FocusGamepad/UnfocusGamepad/UpdateCommunitiesTabs log their calls,
+-- so tests can see the original bodies still run. Tab clicks are logged in `clicks` (tab key) and
+-- counted in `insecureClicks` when they run outside a secure click (AC15).
+local COMMUNITIES_TABS = { "ChatTab", "RosterTab", "GuildBenefitsTab", "GuildInfoTab", "GuildPreferredPlaySettingsTab" }
+local GUILD_ONLY = { GuildBenefitsTab = true, GuildInfoTab = true, GuildPreferredPlaySettingsTab = true }
+
+local function MakeCommunities(opts)
+  opts = opts or {}
+  local frame = _G.CreateFrame("Frame", "CommunitiesFrame", _G.UIParent)
+  frame.isGuild = opts.guild ~= false
+  frame.chatAccessible = true
+  frame.clicks, frame.insecureClicks, frame.calls = {}, 0, {}
+  function frame:FocusGamepad() self.calls[#self.calls + 1] = "FocusGamepad" end
+  function frame:UnfocusGamepad() self.calls[#self.calls + 1] = "UnfocusGamepad" end
+  function frame:IsChatAccessible() return self.chatAccessible end
+  function frame:UpdateCommunitiesTabs()
+    self.calls[#self.calls + 1] = "UpdateCommunitiesTabs"
+    self:RefreshTabs()
+  end
+  function frame:RefreshTabs()
+    for _, key in ipairs(COMMUNITIES_TABS) do
+      local tab = self[key]
+      if tab then
+        tab:SetShown(not GUILD_ONLY[key] or self.isGuild)
+        tab:SetChecked(tab.displayMode == self.displayMode)
+      end
+    end
+  end
+  function frame:SetDisplayMode(mode)
+    if self.displayMode == mode then return end
+    self.displayMode = mode
+    -- A test may remove UpdateCommunitiesTabs (a patched client); the tabs still update.
+    if self.UpdateCommunitiesTabs then self:UpdateCommunitiesTabs() else self:RefreshTabs() end
+  end
+  for _, key in ipairs(COMMUNITIES_TABS) do
+    if not (opts.without and opts.without[key]) then
+      local tab = _G.CreateFrame("CheckButton", nil, frame)
+      tab.key, tab.displayMode = key, key:gsub("Tab$", "")
+      tab:SetScript("OnClick", function(self)
+        frame.clicks[#frame.clicks + 1] = key
+        if not wow.inSecureClick then frame.insecureClicks = frame.insecureClicks + 1 end
+        if key == "ChatTab" and not frame:IsChatAccessible() then
+          self:SetChecked(false)
+          return
+        end
+        self:SetChecked(true)
+        frame:SetDisplayMode(self.displayMode)
+      end)
+      frame[key] = tab
+    end
+  end
+  frame:SetDisplayMode(opts.mode or "Chat")
+  return frame
 end
 
 local function EnterCombat()
@@ -461,6 +524,346 @@ describe("TabSwitchWindows", function()
       wow.loadedAddOns.Blizzard_AuctionHouseUI = true
       assert.has_no.errors(function() wow.FireEvent("ADDON_LOADED", "Blizzard_AuctionHouseUI") end)
       assert.equal("skipped", ns.TabSwitch.GetStatus("AuctionHouse"))
+    end)
+  end)
+
+  describe("Communities (T6)", function()
+    local comm
+
+    --- Couchcraft initialized, then Blizzard_Communities loads and the window is created.
+    local function LoadCommunities(opts)
+      wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+      comm = MakeCommunities(opts)
+      wow.loadedAddOns.Blizzard_Communities = true
+      wow.FireEvent("ADDON_LOADED", "Blizzard_Communities")
+    end
+
+    --- The displayMode of the checked tab(s), in tab order.
+    local function Checked()
+      local result = {}
+      for _, key in ipairs(COMMUNITIES_TABS) do
+        if comm[key] and comm[key]:GetChecked() then result[#result + 1] = key end
+      end
+      return result
+    end
+
+    local function SwitchLayout(guild)
+      comm.isGuild = guild
+      comm:UpdateCommunitiesTabs()
+    end
+
+    it("is not set up before Blizzard_Communities loads", function()
+      wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+      assert.is_nil(ns.TabSwitch.GetStatus("Communities"))
+      assert.is_nil(Container("Communities"))
+    end)
+
+    it("sets up on ADDON_LOADED with hidden icons and no bindings", function()
+      LoadCommunities()
+      assert.equal("done", ns.TabSwitch.GetStatus("Communities"))
+      assert.equal(comm, Container("Communities"):GetParent())
+      assert.is_false(IsShowing("Communities"))
+      AssertUnbound()
+    end)
+
+    it("FocusGamepad shows the icons and binds the bumpers; UnfocusGamepad undoes both (AC5)", function()
+      LoadCommunities()
+      comm:FocusGamepad()
+      assert.is_true(IsShowing("Communities"))
+      assert.is_true(Left("Communities"):IsVisible())
+      assert.is_true(Right("Communities"):IsVisible())
+      AssertBoundTo("Communities")
+      comm:UnfocusGamepad()
+      assert.is_false(IsShowing("Communities"))
+      AssertUnbound()
+      -- The original bodies still ran.
+      assert.same({ "FocusGamepad", "UnfocusGamepad" }, { comm.calls[2], comm.calls[3] })
+    end)
+
+    it("the controller manager's focus drives it through the same methods", function()
+      LoadCommunities()
+      wow.SetGamepadFocus(comm, true)
+      AssertBoundTo("Communities")
+      wow.SetGamepadFocus(nil, false)
+      AssertUnbound()
+      assert.is_false(IsShowing("Communities"))
+    end)
+
+    it("guild: RB walks every tab down to Guild Play Settings and stops; LB walks back (AC2, AC8)", function()
+      LoadCommunities()
+      comm:FocusGamepad()
+      assert.is_true(IsGreyed(Left("Communities")))
+      assert.is_false(IsGreyed(Right("Communities")))
+      assert.equal(comm.RosterTab, RightClick("Communities"):GetAttribute("clickbutton"))
+      for _ = 1, 5 do wow.PressBumper("RIGHT") end -- the fifth is at the end: nothing
+      assert.same({ "RosterTab", "GuildBenefitsTab", "GuildInfoTab", "GuildPreferredPlaySettingsTab" }, comm.clicks)
+      assert.same({ "GuildPreferredPlaySettingsTab" }, Checked())
+      assert.equal("GuildPreferredPlaySettings", comm.displayMode)
+      assert.is_true(IsGreyed(Right("Communities")))
+      assert.is_false(IsGreyed(Left("Communities")))
+      assert.is_nil(RightClick("Communities"):GetAttribute("clickbutton"))
+
+      for _ = 1, 5 do wow.PressBumper("LEFT") end -- the fifth is at the start: nothing
+      assert.same({ "ChatTab" }, Checked())
+      assert.equal(8, #comm.clicks)
+      assert.is_true(IsGreyed(Left("Communities")))
+      -- AC15: every switch was Blizzard's secure click of the tab, one per press.
+      assert.equal(0, comm.insecureClicks)
+      assert.equal(8, #wow.secureClicks)
+      assert.same({}, wow.blocked)
+    end)
+
+    it("non-guild community: only Chat and Roster are used, and the bumpers stop there (AC2)", function()
+      LoadCommunities({ guild = false })
+      comm:FocusGamepad()
+      wow.PressBumper("RIGHT")
+      wow.PressBumper("RIGHT")
+      assert.same({ "RosterTab" }, comm.clicks)
+      assert.same({ "RosterTab" }, Checked())
+      assert.is_true(IsGreyed(Right("Communities")))
+      wow.PressBumper("LEFT")
+      wow.PressBumper("LEFT")
+      assert.same({ "RosterTab", "ChatTab" }, comm.clicks)
+      assert.equal(0, comm.insecureClicks)
+    end)
+
+    it("anchors LB above Chat and RB below the last visible tab (vertical)", function()
+      LoadCommunities({ guild = false })
+      comm:FocusGamepad()
+      local leftPoint, rightPoint = Left("Communities").points[1], Right("Communities").points[1]
+      assert.same({ "BOTTOM", comm.ChatTab, "TOP" }, { leftPoint[1], leftPoint[2], leftPoint[3] })
+      assert.same({ "TOP", comm.RosterTab, "BOTTOM" }, { rightPoint[1], rightPoint[2], rightPoint[3] })
+    end)
+
+    it("follows UpdateCommunitiesTabs when the community or guild changes", function()
+      LoadCommunities({ mode = "Roster" })
+      comm:FocusGamepad()
+      assert.equal(comm.GuildBenefitsTab, RightClick("Communities"):GetAttribute("clickbutton"))
+      assert.has_no.errors(function() SwitchLayout(false) end) -- a non-guild community is picked
+      assert.equal(comm.RosterTab, Right("Communities").points[1][2])
+      assert.is_nil(RightClick("Communities"):GetAttribute("clickbutton"))
+      assert.is_true(IsGreyed(Right("Communities")))
+      assert.has_no.errors(function() SwitchLayout(true) end) -- back to the guild
+      assert.equal(comm.GuildPreferredPlaySettingsTab, Right("Communities").points[1][2])
+      assert.equal(comm.GuildBenefitsTab, RightClick("Communities"):GetAttribute("clickbutton"))
+      assert.is_false(IsGreyed(Right("Communities")))
+      wow.PressBumper("RIGHT")
+      assert.same({ "GuildBenefitsTab" }, Checked())
+    end)
+
+    it("refreshes on UpdateCommunitiesTabs while unfocused without binding anything", function()
+      LoadCommunities()
+      assert.has_no.errors(function() SwitchLayout(false) end)
+      AssertUnbound()
+      assert.is_false(IsShowing("Communities"))
+      assert.is_nil(RightClick("Communities"):GetAttribute("clickbutton"))
+    end)
+
+    it("a selected tab that becomes hidden: RB goes to the next visible tab, LB to the previous", function()
+      LoadCommunities({ mode = "GuildInfo" })
+      comm:FocusGamepad()
+      comm.GuildInfoTab:Hide() -- hidden but still checked
+      wow.AdvanceTime(0.25)
+      assert.equal(comm.GuildPreferredPlaySettingsTab, RightClick("Communities"):GetAttribute("clickbutton"))
+      assert.equal(comm.GuildBenefitsTab, LeftClick("Communities"):GetAttribute("clickbutton"))
+      wow.PressBumper("RIGHT")
+      assert.same({ "GuildPreferredPlaySettingsTab" }, Checked())
+    end)
+
+    it("skips a disabled tab", function()
+      LoadCommunities({ mode = "Roster" })
+      comm.GuildBenefitsTab:Disable()
+      comm:FocusGamepad()
+      wow.PressBumper("RIGHT")
+      assert.same({ "GuildInfoTab" }, Checked())
+    end)
+
+    it("a mouse tab change is picked up by the poll before the next press", function()
+      LoadCommunities()
+      comm:FocusGamepad()
+      comm.GuildInfoTab:Click() -- the player clicks Guild Info with the cursor
+      wow.AdvanceTime(0.25)
+      wow.PressBumper("LEFT")
+      assert.same({ "GuildBenefitsTab" }, Checked())
+      assert.equal(1, comm.insecureClicks) -- only the test's own mouse click
+    end)
+
+    it("chat that isn't accessible: LB to Chat is the tab's own click, which leaves Roster selected", function()
+      LoadCommunities({ mode = "Roster" })
+      comm.chatAccessible = false
+      comm:FocusGamepad()
+      assert.has_no.errors(function() wow.PressBumper("LEFT") end)
+      assert.same({ "ChatTab" }, comm.clicks)
+      assert.same({ "RosterTab" }, Checked())
+      assert.equal(0, comm.insecureClicks)
+    end)
+
+    it("works when a tab doesn't exist (e.g. after a patch)", function()
+      LoadCommunities({ without = { GuildBenefitsTab = true } })
+      assert.equal("done", ns.TabSwitch.GetStatus("Communities"))
+      comm:FocusGamepad()
+      wow.PressBumper("RIGHT")
+      wow.PressBumper("RIGHT")
+      assert.same({ "RosterTab", "GuildInfoTab" }, comm.clicks)
+    end)
+
+    it("does nothing in combat and comes back afterwards (AC13)", function()
+      LoadCommunities()
+      comm:FocusGamepad()
+      EnterCombat()
+      AssertUnbound()
+      assert.is_false(IsShowing("Communities"))
+      assert.is_false(wow.PressBumper("RIGHT"))
+      comm.RosterTab:Click() -- a mouse click in combat
+      SwitchLayout(false)      -- and a tab update in combat
+      wow.AdvanceTime(1)
+      assert.equal(comm.RosterTab, RightClick("Communities"):GetAttribute("clickbutton"))
+      LeaveCombat()
+      AssertBoundTo("Communities")
+      assert.is_true(IsShowing("Communities"))
+      assert.is_nil(RightClick("Communities"):GetAttribute("clickbutton")) -- Roster is now last
+      assert.equal(comm.ChatTab, LeftClick("Communities"):GetAttribute("clickbutton"))
+      for _, call in ipairs(wow.overrideCalls) do assert.is_false(call.inCombat) end
+      assert.same({}, wow.blocked)
+    end)
+
+    it("focus gained in combat binds only after combat; lost in combat stays unbound (AC13)", function()
+      LoadCommunities()
+      EnterCombat()
+      comm:FocusGamepad()
+      AssertUnbound()
+      LeaveCombat()
+      AssertBoundTo("Communities")
+      EnterCombat()
+      comm:UnfocusGamepad()
+      LeaveCombat()
+      AssertUnbound()
+      assert.same({}, wow.blocked)
+    end)
+
+    it("sets up once when Blizzard_Communities loaded before Couchcraft (AC7)", function()
+      comm = MakeCommunities()
+      wow.loadedAddOns.Blizzard_Communities = true
+      wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+      assert.equal("done", ns.TabSwitch.GetStatus("Communities"))
+      wow.FireEvent("ADDON_LOADED", "Blizzard_Communities")
+      for _, suffix in ipairs({ "", "Left", "Right", "LeftIcon", "RightIcon" }) do
+        assert.equal(1, CountNamed(PREFIX .. "Communities" .. suffix), suffix)
+      end
+      comm:FocusGamepad()
+      AssertBoundTo("Communities")
+      -- Hooked once: one focus call binds once (clear + two sets).
+      assert.equal(3, #wow.overrideCalls)
+    end)
+
+    it("hooks FocusGamepad, UnfocusGamepad and UpdateCommunitiesTabs with hooksecurefunc (AC10)", function()
+      wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+      comm = MakeCommunities()
+      local before, tabsBefore = Fields(comm), {}
+      for _, key in ipairs(COMMUNITIES_TABS) do
+        tabsBefore[key] = { fields = Fields(comm[key]), scripts = Fields(comm[key].scripts) }
+      end
+      local hooked = {}
+      local realHook = _G.hooksecurefunc
+      _G.hooksecurefunc = function(tbl, name, fn)
+        assert.equal(comm, tbl)
+        hooked[#hooked + 1] = name
+        return realHook(tbl, name, fn)
+      end
+      wow.loadedAddOns.Blizzard_Communities = true
+      wow.FireEvent("ADDON_LOADED", "Blizzard_Communities")
+      table.sort(hooked)
+      assert.same({ "FocusGamepad", "UnfocusGamepad", "UpdateCommunitiesTabs" }, hooked)
+
+      comm:FocusGamepad()
+      wow.PressBumper("RIGHT")
+      wow.PressBumper("LEFT")
+      SwitchLayout(false)
+      comm:UnfocusGamepad()
+      comm:Hide()
+
+      local hookedNames = { FocusGamepad = true, UnfocusGamepad = true, UpdateCommunitiesTabs = true }
+      local state = { displayMode = true, shown = true, children = true, isGuild = true }
+      for k, v in pairs(Fields(comm)) do
+        if not (hookedNames[k] or state[k] or type(v) == "table") then
+          assert.equal(before[k], v, "CommunitiesFrame." .. tostring(k))
+        end
+      end
+      assert.equal(before.SetDisplayMode, comm.SetDisplayMode)
+      assert.equal(before.IsChatAccessible, comm.IsChatAccessible)
+      for _, key in ipairs(COMMUNITIES_TABS) do
+        assert.same(tabsBefore[key].scripts, Fields(comm[key].scripts))
+        for k, v in pairs(Fields(comm[key])) do
+          if k ~= "checked" and k ~= "shown" then assert.equal(tabsBefore[key].fields[k], v, key .. "." .. k) end
+        end
+      end
+      -- The originals still ran under the hooks.
+      assert.same({ "FocusGamepad", "UpdateCommunitiesTabs" }, { comm.calls[2], comm.calls[3] })
+      assert.equal(0, comm.insecureClicks)
+      AssertNoBlizzardComponent()
+    end)
+
+    it("sets up without UpdateCommunitiesTabs (the hook is optional)", function()
+      wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+      comm = MakeCommunities()
+      comm.UpdateCommunitiesTabs = nil
+      wow.loadedAddOns.Blizzard_Communities = true
+      assert.has_no.errors(function() wow.FireEvent("ADDON_LOADED", "Blizzard_Communities") end)
+      assert.equal("done", ns.TabSwitch.GetStatus("Communities"))
+      comm:FocusGamepad()
+      wow.PressBumper("RIGHT")
+      assert.same({ "RosterTab" }, comm.clicks)
+    end)
+
+    it("is skipped quietly without FocusGamepad, without tabs, or without the window (AC9)", function()
+      wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+      comm = MakeCommunities()
+      comm.FocusGamepad = nil
+      wow.loadedAddOns.Blizzard_Communities = true
+      assert.has_no.errors(function() wow.FireEvent("ADDON_LOADED", "Blizzard_Communities") end)
+      assert.equal("skipped", ns.TabSwitch.GetStatus("Communities"))
+      assert.is_nil(Container("Communities"))
+
+      ns = wow.LoadAddon()
+      wow.InstallGamepadUI()
+      wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+      local bare = _G.CreateFrame("Frame", "CommunitiesFrame", _G.UIParent)
+      bare.FocusGamepad, bare.UnfocusGamepad = function() end, function() end
+      wow.loadedAddOns.Blizzard_Communities = true
+      assert.has_no.errors(function() wow.FireEvent("ADDON_LOADED", "Blizzard_Communities") end)
+      assert.equal("skipped", ns.TabSwitch.GetStatus("Communities"))
+
+      ns = wow.LoadAddon()
+      wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+      wow.loadedAddOns.Blizzard_Communities = true
+      assert.has_no.errors(function() wow.FireEvent("ADDON_LOADED", "Blizzard_Communities") end)
+      assert.equal("skipped", ns.TabSwitch.GetStatus("Communities"))
+    end)
+
+    it("with the Auction House also open, only the focused window is bound (edge case)", function()
+      LoadCommunities()
+      local ah = MakeAuctionHouse()
+      wow.loadedAddOns.Blizzard_AuctionHouseUI = true
+      wow.FireEvent("ADDON_LOADED", "Blizzard_AuctionHouseUI")
+      wow.SetGamepadFocus(comm, true)
+      AssertBoundTo("Communities")
+      assert.is_false(IsShowing("AuctionHouse"))
+      wow.PressBumper("RIGHT")
+      assert.same({ "RosterTab" }, Checked())
+      assert.same({}, ah.clicks)
+
+      wow.SetGamepadFocus(ah, true) -- Communities is unfocused, then the AH gains focus
+      AssertBoundTo("AuctionHouse")
+      assert.is_false(IsShowing("Communities"))
+      assert.is_true(IsShowing("AuctionHouse"))
+      wow.PressBumper("RIGHT")
+      assert.same({ 2 }, ah.clicks)
+      assert.same({ "RosterTab" }, comm.clicks)
+
+      wow.SetGamepadFocus(comm, true)
+      AssertBoundTo("Communities")
+      assert.is_false(IsShowing("AuctionHouse"))
+      assert.equal(0, comm.insecureClicks + ah.insecureClicks)
     end)
   end)
 end)

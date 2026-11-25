@@ -340,6 +340,18 @@ describe("wow_stubs controller UI support", function()
     assert.is_true(child:IsVisible())
   end)
 
+  it("SetShown shows or hides like Show/Hide, firing OnShow/OnHide", function()
+    local frame = _G.CreateFrame("Frame", nil, _G.UIParent)
+    local log = {}
+    frame:SetScript("OnShow", function() log[#log + 1] = "show" end)
+    frame:SetScript("OnHide", function() log[#log + 1] = "hide" end)
+    frame:SetShown(false)
+    assert.is_false(frame:IsShown())
+    frame:SetShown(true)
+    assert.is_true(frame:IsShown())
+    assert.same({ "hide", "show" }, log)
+  end)
+
   it("supports GetName and GetID/SetID", function()
     local frame = _G.CreateFrame("Frame", "CouchcraftStubNamed")
     assert.equal("CouchcraftStubNamed", frame:GetName())

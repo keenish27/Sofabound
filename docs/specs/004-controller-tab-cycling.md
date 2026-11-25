@@ -10,8 +10,8 @@ windows but do nothing in several other tabbed windows. Make the bumpers switch 
 those windows too, so the controller behaves the same everywhere.
 
 ## User stories
-- As a controller player, when the Auction House, Communities or Group
-  Finder window has controller focus, RB moves to the next tab and LB to the previous one,
+- As a controller player, when the Auction House or Communities
+  window has controller focus, RB moves to the next tab and LB to the previous one,
   just as in the Character window.
 - As a controller player, I see the same LB/RB button icons next to the tabs that
   Blizzard shows on the Character window, so I know the bumpers work there.
@@ -26,7 +26,7 @@ those windows too, so the controller behaves the same everywhere.
 | Auction House | `AuctionHouseFrame` | `Blizzard_AuctionHouseUI` (load-on-demand) | Buy, Sell, Auctions |
 | Communities | `CommunitiesFrame` | `Blizzard_Communities` | Chat, Roster, Guild Benefits, Guild Info, Guild Play Settings (`GuildPreferredPlaySettingsTab`) (only the visible ones) |
 | ~~Collections~~ | `CollectionsJournal` | — | **Dropped during T4 (user decision):** Forever's Collections tabs are Frames that only select on mouse-up, so no secure click can target them. Revisit later. |
-| Group Finder | `LFGParentFrame` (Forever's vanilla-style group finder) | `Blizzard_GroupFinder_VanillaStyle` (load-on-demand) | its visible tabs (Listing, Browse, and Who when shown) |
+| ~~Group Finder~~ | `LFGParentFrame` | — | **Dropped during T4 (user decision):** its hidden bottom tab Buttons call `LFGParentFrame_SetActiveTab`, which is a file-local in Blizzard's code, so clicking them errors; the side tabs are Frames. No secure click target. Revisit after Blizzard patches. |
 
 Achievements (Legacy Challenges on Forever) already support the bumpers. The user
 confirmed this, so they're out of scope.
@@ -41,8 +41,8 @@ confirmed this, so they're out of scope.
    does exactly what clicking it does.
 4. At the last tab, RB does nothing and its icon greys out. LB at the first tab works the
    same way. There's no wrap-around, matching Blizzard's windows.
-5. Hidden tabs are skipped, for example guild tabs when you're not in a guild, or the
-   Group Finder's Who tab when it isn't shown. Disabled tabs are skipped too.
+5. Hidden tabs are skipped, for example guild tabs when you're not in a guild.
+   Disabled tabs are skipped too.
 6. When the window loses controller focus or closes, the icons hide and LB/RB go back to
    their normal controller bindings.
 7. With mouse and keyboard, nothing changes: no icons and no new behavior.
@@ -79,7 +79,7 @@ confirmed this, so they're out of scope.
     - Couchcraft's code only computes targets and updates attributes and icons, out of
       combat, never calling Blizzard tab code itself.
     - For each window the entry names the clickable target button per tab, e.g. the AH tab
-      itself, or the Group Finder's hidden bottom `LFGParentFrameTab<N>` buttons. A window
+      itself, or a Communities tab CheckButton. A window
       whose tabs can't be clicked securely must be called out in its task.
   - Behavior still matches Blizzard's windows: stop at the ends, skip hidden or disabled
     tabs, grey the icon at an end. It's implemented by Couchcraft's `TabCycler` for every
@@ -92,7 +92,7 @@ confirmed this, so they're out of scope.
 - **Hooking focus:**
   - `CommunitiesFrame` already has `FocusGamepad` / `UnfocusGamepad` methods. Run
     Couchcraft's code after them with `hooksecurefunc`. Never replace them.
-  - `AuctionHouseFrame` and `LFGParentFrame` have no focus methods.
+  - `AuctionHouseFrame` has no focus methods.
     The task must choose the taint-safest way to learn when they gain or lose controller
     focus, and explain the choice. Assigning methods onto Blizzard frames is the
     last resort. This is the main risk in this spec (see "Combat & taint").
@@ -102,9 +102,9 @@ confirmed this, so they're out of scope.
   - Group Finder on Forever shows side tabs (`ListingTab`, `BrowsingTab`, `WhoListingTab`).
     These are plain frames that don't respond to a click call, and the standard bottom
     tabs are hidden. The side tabs decide visibility, selection and icon placement. The
-    secure click targets the matching hidden bottom `LFGParentFrameTab<N>` Button, whose
-    `OnClick` selects the same tab. *(Corrected after planning, confirmed by the user, and
-    changed again for secure clicks during T4.)*
+    hidden bottom `LFGParentFrameTab<N>` Buttons call `LFGParentFrame_SetActiveTab`, which
+    is a file-local in Blizzard's code, so clicking them errors. With no secure click
+    target, the Group Finder was **dropped** from this spec (user decision during T4).
   - Collections on Forever uses side tabs that are Frames with a custom mouse-up handler.
     No secure click can select them, so Collections was **dropped** from this spec (user
     decision during T4).
@@ -125,8 +125,7 @@ confirmed this, so they're out of scope.
 None.
 
 ## Events / APIs involved
-- `ADDON_LOADED` for `Blizzard_AuctionHouseUI`, `Blizzard_Communities`,
-  `Blizzard_GroupFinder_VanillaStyle`.
+- `ADDON_LOADED` for `Blizzard_AuctionHouseUI`, `Blizzard_Communities`.
 - `C_AddOns.IsAddOnLoaded` (or the Forever equivalent) to handle a Blizzard addon that
   loaded before Couchcraft.
 - `SetOverrideBindingClick`, `ClearOverrideBindings` (out of combat only), `hooksecurefunc`,
@@ -170,7 +169,7 @@ None.
 - Window opened by mouse, then the controller takes focus, or the reverse: the icons
   follow controller focus, not how the window was opened.
 - Switching between controller and mouse mode while a window is open.
-- Two windows open at once (e.g. Communities and the Group Finder): only the focused one
+- Two windows open at once (e.g. Communities and the Auction House): only the focused one
   responds to the bumpers.
 - Auction House always reopens on Buy: switching starts from whichever tab is showing.
 - Communities tabs change visibility as you switch community or guild: only currently
@@ -196,7 +195,7 @@ None.
   non-guild community, and stop at the ends. *(manual)*
 - [ ] ~~AC3~~ (dropped with Collections): Collections: RB/LB move through the visible side tabs, and each switch shows
   the same content as clicking the tab. *(manual)*
-- [ ] AC4: Group Finder: RB/LB move through its visible tabs. *(manual)*
+- [ ] ~~AC4~~ (dropped with the Group Finder): Group Finder: RB/LB move through its visible tabs. *(manual)*
 - [ ] AC5: The icons and bumper switching appear only while the window has controller
   focus. Closing or unfocusing the window restores the normal bumper bindings, and
   mouse/keyboard play is unchanged. *(manual)*
@@ -207,7 +206,7 @@ None.
   Communities chat message. *(manual)*
 - [ ] AC7: Setup happens once per window, whether the Blizzard addon loads before or after
   Couchcraft, and a repeated `ADDON_LOADED` doesn't set it up twice. *(unit)*
-- [ ] AC8: The adapter logic for Communities and the Group Finder picks the next or previous
+- [ ] AC8: The adapter logic for Communities picks the next or previous
   visible, enabled tab, skips hidden and disabled tabs, and stops at the ends. *(unit)*
 - [ ] AC9: A missing Blizzard frame, method or template is skipped without errors and
   doesn't stop the other windows from being set up. *(unit)*

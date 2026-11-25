@@ -107,6 +107,10 @@ function Region:GetPoint(index) return unpack(self.points[index or 1] or {}) end
 function Region:Show() self.shown = true end
 function Region:Hide() self.shown = false end
 function Region:IsShown() return self.shown end
+--- Like the client's SetShown(shown): Show() or Hide() (so frames fire OnShow/OnHide).
+function Region:SetShown(shown)
+  if shown then self:Show() else self:Hide() end
+end
 --- Shown, and every parent shown (like the client).
 function Region:IsVisible()
   if not self.shown then return false end
