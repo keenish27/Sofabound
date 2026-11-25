@@ -14,6 +14,8 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
 ### Confirmed in game
 - AddOns folder (macOS default install): `/Applications/World of Warcraft/_forever_/Interface/AddOns/`
 - Font object `GameFontNormalHuge` exists (spec 001).
+- `C_AddOns.GetAddOnMetadata(addonName, "Version")` reads the TOC version (spec 003).
+- `PLAYER_ENTERING_WORLD(isInitialLogin, isReloadingUi)` args behave as on retail (specs 001, 003).
 
 ## Sensitive info
 

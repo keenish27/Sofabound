@@ -33,3 +33,17 @@ S4. Start the client. At character select, click **AddOns**: Couchcraft is liste
 | 5 | Type `/couchcraft help`. | The list includes `version` with "Show the addon version". | AC9 |
 | 6 | Walk through a loading screen (zone, or enter and leave an instance or a city). | Nothing is printed. | AC9 |
 | 7 | Check for Lua errors across all steps. | No error popups. | AC9 |
+
+## Results (2026-11-24, macOS)
+
+Installed by deleting the old folder and copying the repo's `Couchcraft/` in. The installed
+copy matched the repo exactly, with the TOC at 0.2.0.
+
+The user reported:
+- PASS: logging in shows the version line with v0.2.0. `C_AddOns.GetAddOnMetadata` works
+  on Forever (no `vunknown`).
+- PASS: `/couchcraft version` and `/couchcraft help` both work.
+- PASS: `/reload` prints nothing.
+- PASS: "Couchcraft" appears in blue as expected.
+- PASS: no Lua errors.
+- Not tested in game: zoning (covered by unit test).
