@@ -1,6 +1,6 @@
 # 003: Version number and load message
 
-Status: Approved
+Status: Built
 Client: WoW Forever, Interface 16001
 Version bump: minor (0.1.0 → 0.2.0)
 
