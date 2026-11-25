@@ -296,3 +296,32 @@ describe("wow_stubs animations", function()
     assert.same({}, wow.animationGroups)
   end)
 end)
+
+describe("wow_stubs C_AddOns", function()
+  before_each(function() wow.Reset() end)
+
+  local function TocVersion()
+    for line in io.lines("Couchcraft/Couchcraft.toc") do
+      local v = line:match("^## Version:%s*(.-)%s*$")
+      if v then return v end
+    end
+  end
+
+  it("TocMetadata reads the TOC Version line", function()
+    assert.is_string(wow.TocMetadata("Version"))
+    assert.equal(TocVersion(), wow.TocMetadata("Version"))
+    assert.is_nil(wow.TocMetadata("NoSuchField"))
+  end)
+
+  it("GetAddOnMetadata returns the TOC value for Couchcraft only", function()
+    assert.equal(TocVersion(), _G.C_AddOns.GetAddOnMetadata("Couchcraft", "Version"))
+    assert.is_nil(_G.C_AddOns.GetAddOnMetadata("Other", "Version"))
+    assert.is_nil(_G.C_AddOns.GetAddOnMetadata("Couchcraft", "NoSuchField"))
+  end)
+
+  it("is reset by Reset", function()
+    _G.C_AddOns = nil
+    wow.Reset()
+    assert.is_function(_G.C_AddOns.GetAddOnMetadata)
+  end)
+end)

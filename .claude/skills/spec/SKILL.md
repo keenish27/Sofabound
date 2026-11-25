@@ -35,6 +35,11 @@ Checklist of things to pin down:
 - **Communication**: does it send/receive addon messages to other players? Which channel?
 - **Dependencies**: libraries (Ace3, LibStub, etc.) or other addons it relies on.
 - **Edge cases**: login/reload, zoning, nil targets, group vs solo, other locales.
+- **Version bump**: propose a bump and ask the user to confirm it. `minor` for new or
+  changed player-facing features, `patch` for bug fixes, `none` for docs, tests, agents
+  and tooling. Versions are semantic (`MAJOR.MINOR.PATCH`) and stay below 1.0.0 until the
+  user decides on a first public release. Show the resulting change, e.g. `minor (0.1.0 → 0.2.0)`,
+  using the TOC's current `## Version:`.
 - **Out of scope**: what this explicitly will NOT do.
 - **Acceptance criteria**: observable, testable statements of "done".
 
@@ -47,6 +52,7 @@ Save to `docs/specs/NNN-short-slug.md`, where NNN is the next free 3-digit numbe
 
 Status: Draft | Approved
 Client: <Interface version>
+Version bump: minor | patch | none (X.Y.Z → X.Y.Z)
 
 ## Goal
 ## User stories

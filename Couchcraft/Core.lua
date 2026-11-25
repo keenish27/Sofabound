@@ -62,10 +62,16 @@ end)
 ---------------------------------------------------------------------------
 -- Chat output
 ---------------------------------------------------------------------------
-local PREFIX = "|cff33ccffCouchcraft|r: "
+ns.NAME_COLORED = "|cff33ccffCouchcraft|r"
+local PREFIX = ns.NAME_COLORED .. ": "
 
 function ns.Print(message)
   DEFAULT_CHAT_FRAME:AddMessage(PREFIX .. tostring(message))
+end
+
+--- Like ns.Print but without the "Couchcraft: " prefix.
+function ns.PrintRaw(message)
+  DEFAULT_CHAT_FRAME:AddMessage(tostring(message))
 end
 
 ---------------------------------------------------------------------------

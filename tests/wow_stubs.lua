@@ -20,7 +20,7 @@ local TOC_PATH = "Couchcraft/Couchcraft.toc"
 local INSTALLED = {
   "CreateFrame", "DEFAULT_CHAT_FRAME", "SlashCmdList", "InCombatLockdown",
   "issecretvalue", "GetTime", "GetBuildInfo", "UnitName", "hooksecurefunc",
-  "wipe", "strsplit", "strtrim", "tinsert", "tremove", "C_Timer", "UIParent",
+  "wipe", "strsplit", "strtrim", "tinsert", "tremove", "C_Timer", "C_AddOns", "UIParent",
   "CouchcraftDB", "CouchcraftCharDB", "SLASH_COUCHCRAFT1",
 }
 
@@ -347,6 +347,11 @@ function M.Reset()
       return unpack(results)
     end
   end
+  _G.C_AddOns = {
+    GetAddOnMetadata = function(name, field)
+      if name == ADDON_NAME then return M.TocMetadata(field) end
+    end,
+  }
   _G.C_Timer = {
     After = TimerAfter, -- queued; run them with M.AdvanceTime(seconds)
   }
@@ -377,6 +382,15 @@ function M.TocFiles()
     end
   end
   return files
+end
+
+--- Returns the trimmed value of the `## <field>: <value>` TOC line, or nil.
+function M.TocMetadata(field)
+  for line in io.lines(TOC_PATH) do
+    local key, value = line:match("^##%s*([^:]-)%s*:%s*(.-)%s*$")
+    if key == field then return value end
+  end
+  return nil
 end
 
 --- Resets stubs and loads every TOC file. Does NOT fire ADDON_LOADED.
