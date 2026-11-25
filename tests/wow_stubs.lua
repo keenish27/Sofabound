@@ -31,6 +31,8 @@ local INSTALLED = {
   "GamepadTabIndicatorsMixin", "GamepadTabIndicatorButtonMixin", "GamepadMode", "EventRegistry",
   "C_InputInterfaceStyle", "Enum", "PanelTemplates_GetSelectedTab", "GlueTemplates_GetSelectedTab",
   "InGlue", "SmartNavigation_MarkFrameIgnored", "GAMEPAD_SHOULDER_LEFT", "GAMEPAD_SHOULDER_RIGHT",
+  -- Override bindings (always installed) and input icons (only after M.InstallInputIcons()).
+  "SetOverrideBindingClick", "ClearOverrideBindings", "InputIconTextureSetUtility", "InputIconTextureState",
 }
 
 M.frames = {}          -- every frame created via CreateFrame
@@ -44,6 +46,9 @@ M.bindingCalls = {}    -- GamepadMode binding activations: { kind, group, inComb
 M.bindingGroupsCreated = 0
 M.activeBindingGroups = {} -- binding groups currently activated, oldest first
 M.inputStyle = "Mkb"
+M.overrideBindings = {} -- owner -> key -> { button, mouse, priority }
+M.overrideCalls = {}    -- every SetOverrideBindingClick/ClearOverrideBindings: { kind, owner, key, button, inCombat }
+M.blocked = {}          -- protected calls made in combat (the client's ADDON_ACTION_BLOCKED); not applied
 
 local timerSeq = 0
 local namedGlobals = {} -- names set in _G by CreateFrame/CreateFontString; cleared on Reset
@@ -74,6 +79,8 @@ function Region:SetPoint(point, a2, a3, a4, a5)
   end
   self.points[#self.points + 1] = { point, relativeTo, relativePoint, x or 0, y or 0 }
 end
+--- Records the region to fill (the parent when omitted).
+function Region:SetAllPoints(relativeTo) self.allPoints = relativeTo or self.parent end
 function Region:ClearAllPoints() self.points = {} end
 function Region:GetNumPoints() return #self.points end
 function Region:GetPoint(index) return unpack(self.points[index or 1] or {}) end
@@ -214,6 +221,12 @@ end
 ---------------------------------------------------------------------------
 -- Font strings
 ---------------------------------------------------------------------------
+local Texture = setmetatable({}, { __index = Region })
+Texture.__index = Texture
+function Texture:SetAtlas(atlas) self.atlas = atlas end
+function Texture:GetAtlas() return self.atlas end
+function Texture.GetObjectType() return "Texture" end
+
 local FontString = setmetatable({}, { __index = Region })
 FontString.__index = FontString
 
@@ -291,6 +304,8 @@ function Button:Click()
   local handler = self.scripts.OnClick
   if handler then handler(self, "LeftButton", false) end
 end
+--- Records which clicks the button reacts to, e.g. { "LeftButtonDown", "LeftButtonUp" }.
+function Button:RegisterForClicks(...) self.registeredClicks = { ... } end
 function Button:Enable() self.enabled = true end
 function Button:Disable() self.enabled = false end
 function Button:IsEnabled() return self.enabled end
@@ -311,6 +326,16 @@ function Frame:CreateFontString(name, layer, template)
   self.fontStrings[#self.fontStrings + 1] = fontString
   SetNamedGlobal(name, fontString)
   return fontString
+end
+
+function Frame:CreateTexture(name, layer)
+  local texture = setmetatable({
+    name = name, layer = layer, parent = self, points = {}, shown = true, alpha = 1,
+  }, Texture)
+  self.textures = self.textures or {}
+  self.textures[#self.textures + 1] = texture
+  SetNamedGlobal(name, texture)
+  return texture
 end
 
 local function RawFrame(frameType, name, parent)
@@ -366,6 +391,12 @@ local function NewFrame(frameType, name, parent, template)
       local frame = RawFrame(frameType, name, parent)
       frame.template = template
       ApplyTabIndicatorsTemplate(frame, name)
+      return frame
+    end
+    if template == "SmartNavigationIgnoredTemplate" then -- key-value only, like the client's
+      local frame = RawFrame(frameType, name, parent)
+      frame.template = template
+      frame.smartNavigationIgnored = true
       return frame
     end
     error("CreateFrame: Couldn't find inherited node \"" .. tostring(template) .. "\"", 2)
@@ -448,6 +479,43 @@ function M.AdvanceTime(seconds)
 end
 
 ---------------------------------------------------------------------------
+-- Override bindings (protected in combat: calls made then are recorded as blocked)
+---------------------------------------------------------------------------
+local function RecordOverride(kind, owner, key, button)
+  local call = { kind = kind, owner = owner, key = key, button = button, inCombat = M.inCombat }
+  M.overrideCalls[#M.overrideCalls + 1] = call
+  if M.inCombat then
+    M.blocked[#M.blocked + 1] = call
+    return false
+  end
+  return true
+end
+
+local function SetOverrideBindingClick(owner, isPriority, key, buttonName, mouseButton)
+  assert(type(owner) == "table", "SetOverrideBindingClick: owner must be a frame")
+  assert(type(key) == "string" and type(buttonName) == "string", "SetOverrideBindingClick: key and button name")
+  if not RecordOverride("set", owner, key, buttonName) then return end
+  M.overrideBindings[owner] = M.overrideBindings[owner] or {}
+  M.overrideBindings[owner][key] = { button = buttonName, mouse = mouseButton, priority = isPriority and true or false }
+end
+
+local function ClearOverrideBindings(owner)
+  assert(type(owner) == "table", "ClearOverrideBindings: owner must be a frame")
+  if not RecordOverride("clear", owner) then return end
+  M.overrideBindings[owner] = nil
+end
+
+--- The override bound to `key` (priority bindings first), or nil.
+local function FindOverride(key)
+  local found
+  for _, keys in pairs(M.overrideBindings) do
+    local binding = keys[key]
+    if binding and (not found or (binding.priority and not found.priority)) then found = binding end
+  end
+  return found
+end
+
+---------------------------------------------------------------------------
 -- Install / reset
 ---------------------------------------------------------------------------
 function M.Reset()
@@ -459,8 +527,11 @@ function M.Reset()
   M.timers, M.animationGroups, timerSeq = {}, {}, 0
   M.loadedAddOns, M.bindingCalls, M.bindingGroupsCreated, M.inputStyle = {}, {}, 0, "Mkb"
   M.activeBindingGroups = {}
+  M.overrideBindings, M.overrideCalls, M.blocked = {}, {}, {}
 
   _G.CreateFrame = NewFrame
+  _G.SetOverrideBindingClick = SetOverrideBindingClick
+  _G.ClearOverrideBindings = ClearOverrideBindings
   _G.UIParent = RawFrame("Frame", "UIParent")
   _G.DEFAULT_CHAT_FRAME = {
     AddMessage = function(_, message) M.chat[#M.chat + 1] = message end,
@@ -676,10 +747,21 @@ function M.SetInputStyle(style)
   M.inputStyle = style
 end
 
---- Presses LB ("LEFT") or RB ("RIGHT"): the most recently activated binding group that binds
---  the key looks up its button frame by name and gets OnClick("LeftButton", true).
+--- Presses LB ("LEFT") or RB ("RIGHT"). An override binding (SetOverrideBindingClick) wins: its
+--  button gets OnClick down, then up. Otherwise the most recently activated binding group that
+--  binds the key looks up its button frame by name and gets OnClick("LeftButton", true).
 function M.PressBumper(side)
   assert(side == "LEFT" or side == "RIGHT", "PressBumper: LEFT or RIGHT")
+  local override = FindOverride(side == "LEFT" and "PADLSHOULDER" or "PADRSHOULDER")
+  if override then
+    local button = _G[override.button]
+    local handler = button and button.scripts.OnClick
+    if handler then
+      handler(button, override.mouse or "LeftButton", true)
+      handler(button, override.mouse or "LeftButton", false)
+    end
+    return handler ~= nil
+  end
   local key = side == "LEFT" and _G.GAMEPAD_SHOULDER_LEFT or _G.GAMEPAD_SHOULDER_RIGHT
   for i = #M.activeBindingGroups, 1, -1 do
     local name = M.activeBindingGroups[i].buttonBindings[key]
@@ -691,6 +773,20 @@ function M.PressBumper(side)
     end
   end
   return false
+end
+
+--- Installs fakes of the controller icon lookup: InputIconTextureState (Normal/Disabled only)
+--  and InputIconTextureSetUtility.GetActiveInputIconButtonTextures(key), which returns made-up
+--  atlas names "test-<key>-normal" / "test-<key>-disabled". Not installed by Reset, so the
+--  default is "no icon lookup" (Couchcraft's text fallback).
+function M.InstallInputIcons()
+  _G.InputIconTextureState = { Normal = 1, Disabled = 5 }
+  _G.InputIconTextureSetUtility = {
+    GetActiveInputIconButtonTextures = function(key)
+      assert(type(key) == "string", "GetActiveInputIconButtonTextures: key must be a string")
+      return { [1] = "test-" .. key .. "-normal", [5] = "test-" .. key .. "-disabled" }
+    end,
+  }
 end
 
 ---------------------------------------------------------------------------

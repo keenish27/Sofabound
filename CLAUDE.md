@@ -111,8 +111,12 @@ Never build on `main`. Lowercase, hyphen-separated: `<prefix>/<short-name>`.
 ## Conventions
 
 - One addon namespace: `local addonName, ns = ...` at the top of every file. No other globals,
-  except frame names that must be global for a Blizzard template to work. Those must start
-  with `Couchcraft` (e.g. `CouchcraftTabIndicators_AuctionHouse`, spec 004).
+  except frame names that must be global for a WoW API to work (e.g. `SetOverrideBindingClick`
+  targets buttons by name). Those must start with `Couchcraft`
+  (e.g. `CouchcraftTabIndicators_AuctionHouseLeft`, spec 004).
+- Never write into Blizzard's shared controller state (`GamepadMode` binding groups, the
+  binding manager, Blizzard UI templates that do so). Taint there spreads to Blizzard's own
+  controller UI (spec 004).
 - SavedVariables: `CouchcraftDB` (account) / `CouchcraftCharDB` (per character), defaults merged on `ADDON_LOADED`.
 - Pure logic in modules that don't call WoW APIs, so it's unit-testable.
 - Modules hook in via `ns.OnInitialize(fn)`, `ns.RegisterEvent(event, fn)`,

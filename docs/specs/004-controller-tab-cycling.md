@@ -34,8 +34,9 @@ confirmed this, so they're out of scope.
 ### What the player sees and does
 1. Open one of the windows in scope while using the controller, so the window has
    controller focus.
-2. LB and RB icons appear next to the first and last visible tabs, in the same style as
-   the Character window.
+2. LB and RB icons appear next to the first and last visible tabs, styled to look like the
+   Character window's as closely as possible without using Blizzard's component (see
+   "How it should be built").
 3. RB selects the next visible, enabled tab. LB selects the previous one. Selecting a tab
    does exactly what clicking it does.
 4. At the last tab, RB does nothing and its icon greys out. LB at the first tab works the
@@ -47,13 +48,31 @@ confirmed this, so they're out of scope.
 7. With mouse and keyboard, nothing changes: no icons and no new behavior.
 
 ### How it should be built (from reading Blizzard's exported UI code)
-- **Reuse Blizzard's component.** Blizzard's windows get this behavior from the
-  `GamepadTabIndicatorsTemplate` frame template (mixin `GamepadTabIndicatorsMixin`,
-  `SetUpTabs(tabs)`). Blizzard's controller system calls the window's optional
-  `FocusGamepad` / `UnfocusGamepad` methods when it gains or loses controller focus, and
-  the window shows or hides its tab indicators there. Couchcraft should do the same, so
-  the icons, the stop-at-the-ends behavior and the skipping of disabled tabs match
-  exactly. Our own code is only an adapter where a window's tabs don't fit the component.
+- **Couchcraft's own bindings and icons. Don't reuse Blizzard's component.**
+  *(Changed during T2 review, chosen by the user.)*
+  - Blizzard's windows get this behavior from `GamepadTabIndicatorsTemplate`
+    (`GamepadTabIndicatorsMixin`). Its `OnLoad`, `OnShow` and `OnHide` write into Blizzard's
+    shared controller-binding state (`GamepadMode.CreateBindingGroup`'s id counter, and the
+    binding manager's `bindingSets` / `bindingSetStack`). From addon code that taints the
+    shared state for the rest of the session, which can get Blizzard's own controller
+    bindings blocked in combat and blamed on Couchcraft.
+  - So Couchcraft must **not** create that template or call `GamepadMode` binding-group
+    functions. Instead:
+    - Couchcraft creates its own icon frame and two buttons under the window. The buttons
+      are Couchcraft-prefixed named globals, per the CLAUDE.md exception.
+    - It binds the bumpers with `SetOverrideBindingClick(<Couchcraft-owned frame>, true,
+      "PADLSHOULDER"/"PADRSHOULDER", "<button name>")` while the window has controller
+      focus, and clears them with `ClearOverrideBindings(<that frame>)` on unfocus, on close
+      and before combat.
+    - It only ever sets or clears these bindings out of combat.
+  - Behavior still matches Blizzard's windows: stop at the ends, skip hidden or disabled
+    tabs, grey the icon at an end. It's implemented by Couchcraft's `TabCycler` for every
+    window.
+  - The icons should look as close to Blizzard's as is practical, using the same bumper icon
+    art if it's available to addons. Exact look is checked in game.
+  - Blizzard's controller system still tells us about focus: it calls the window's optional
+    `FocusGamepad` / `UnfocusGamepad` methods, and fires `"Gamepad.RefreshFrameFocus"`.
+    Couchcraft listens for these without writing to Blizzard's state.
 - **Hooking focus:**
   - `CommunitiesFrame` already has `FocusGamepad` / `UnfocusGamepad` methods. Run
     Couchcraft's code after them with `hooksecurefunc`. Never replace them.
@@ -62,8 +81,8 @@ confirmed this, so they're out of scope.
     focus, and explain the choice. Assigning methods onto Blizzard frames is the
     last resort. This is the main risk in this spec (see "Combat & taint").
 - **Tab fit:**
-  - Auction House uses the standard `PanelTemplates` tab system, which the component
-    expects.
+  - Auction House uses the standard `PanelTemplates` tab system (`PanelTemplates_GetSelectedTab`
+    reads the current tab).
   - Group Finder on Forever shows side tabs (`ListingTab`, `BrowsingTab`, `WhoListingTab`).
     These are plain frames that don't respond to a click call, and the standard bottom
     tabs are hidden. An adapter selects tabs through Blizzard's own `LFGParentFrameTab<N>_OnClick`
@@ -71,9 +90,10 @@ confirmed this, so they're out of scope.
   - Collections on Forever uses side tabs with a custom mouse-up click handler and keeps
     the selected tab on `CollectionsJournal.TabContainer`. Selecting a tab must go through
     Collections' own tab-selection function so it behaves like a click.
-  - Communities uses toggle-button tabs that aren't part of `PanelTemplates`. The
-    component can't read which tab is current, so an adapter must tell it before each
-    switch, or a small Couchcraft switcher with the same behavior is used instead.
+  - Communities uses toggle-button tabs that aren't part of `PanelTemplates`, so its entry
+    reads the current tab from the tabs' checked state.
+  - Every window uses Couchcraft's `TabCycler`. Each entry supplies "which tab is selected"
+    and "select this tab" for its window.
 - **Loading:** each window is created when its Blizzard addon loads. Set up on that
   addon's `ADDON_LOADED`, and also at Couchcraft's own initialization if the addon is
   already loaded. Set up each window at most once.
@@ -91,8 +111,10 @@ None.
   `Blizzard_Collections`, `Blizzard_GroupFinder_VanillaStyle`.
 - `C_AddOns.IsAddOnLoaded` (or the Forever equivalent) to handle a Blizzard addon that
   loaded before Couchcraft.
-- `GamepadTabIndicatorsTemplate` / `GamepadTabIndicatorsMixin` (Blizzard's gamepad shared
-  utility), `hooksecurefunc`, `CreateFrame`.
+- `SetOverrideBindingClick`, `ClearOverrideBindings` (out of combat only), `hooksecurefunc`,
+  `CreateFrame`, `EventRegistry` (`"Gamepad.RefreshFrameFocus"`, read-only use). **Not**
+  `GamepadTabIndicatorsTemplate` or `GamepadMode` binding groups (see "How it should be
+  built").
 - Window methods named above (`FocusGamepad`, `UnfocusGamepad`), Collections' tab-selection
   function, and `PanelTemplates_GetSelectedTab`.
 - Every new global read goes in `.luacheckrc` deliberately. Tests stub what they need.
@@ -105,18 +127,22 @@ None.
   the Auction House is `Sensitive: yes`.
 - Prefer `hooksecurefunc` and Couchcraft-owned child frames. Never overwrite Blizzard
   functions or methods unless the task justifies it and the reviewers accept it.
-- **Off during combat** *(corrected after planning, chosen by the user)*. Blizzard's tab
-  component binds LB/RB with `SetOverrideBindingClick` when it shows or hides, and addon
-  code can't make that call in combat. So the icons and bumper tab switching are turned off
-  while the player is in combat:
+- **No writes to Blizzard's shared controller state.** Don't touch `GamepadMode`
+  binding groups, the binding manager, or Blizzard's tab component. They're shared across
+  Blizzard's whole controller UI, and taint there spreads beyond our windows (see "How it
+  should be built").
+- **Off during combat** *(corrected after planning, chosen by the user)*. Binding the
+  bumpers uses `SetOverrideBindingClick` / `ClearOverrideBindings`, which addon code can't
+  call in combat. So the icons and bumper tab switching are turned off while the player is
+  in combat:
   - they hide when combat starts (`PLAYER_REGEN_DISABLED`);
   - they come back after combat (`PLAYER_REGEN_ENABLED`) if the window still has
     controller focus;
   - nothing is set up or shown while in combat.
   Switching tabs itself is plain UI.
-- **Global frame names (exception):** Blizzard's component looks up its LB/RB buttons by
-  global frame name, so each Couchcraft icon frame gets a global name starting with
-  `Couchcraft` (e.g. `CouchcraftTabIndicators_AuctionHouse`). This is the only allowed
+- **Global frame names (exception):** `SetOverrideBindingClick` targets a button by its
+  global name, so Couchcraft's LB/RB buttons get global names starting with `Couchcraft`
+  (e.g. `CouchcraftTabIndicators_AuctionHouseLeft`). This is the only allowed
   exception to the "no globals besides the addon namespace" rule (recorded in CLAUDE.md).
 
 ## Addon communication
@@ -169,6 +195,11 @@ None.
   doesn't stop the other windows from being set up. *(unit)*
 - [ ] AC10: No Blizzard UI source is copied into the repo, and Blizzard methods are hooked,
   not replaced, unless a task records and justifies an exception. *(review + static)*
+- [ ] AC14: Couchcraft never creates `GamepadTabIndicatorsTemplate` and never calls
+  `GamepadMode` binding-group functions. After using the bumpers in a supported window,
+  Blizzard's own controller bindings (for example the Character window's bumpers and the
+  unit right-click menu) still work in and after combat, and `/console taintLog 1` shows no
+  taint attributed to Couchcraft. *(unit/static + manual)*
 - [ ] AC13: In combat, no icons show and the bumpers don't switch tabs in these windows, and
   nothing is blocked. After combat, with the window still focused, the icons return.
   *(manual + unit for the combat guard)*

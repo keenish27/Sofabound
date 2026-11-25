@@ -2,9 +2,20 @@
 Spec: docs/specs/004-controller-tab-cycling.md
 
 Sensitive areas: focus hooks and taint from Couchcraft code running in Blizzard's controller
-UI, the Auction House, and override key bindings. Blizzard's tab component binds the
-bumpers through `SetOverrideBindingClick`, which is protected in combat. That's why the
-spec turns the feature off during combat (AC13). T2 through T6 are `Sensitive: yes`.
+UI, the Auction House, and override key bindings. Couchcraft binds the bumpers itself with
+`SetOverrideBindingClick` / `ClearOverrideBindings`, which addon code can't call in combat.
+That's why the spec turns the feature off during combat (AC13). Couchcraft never uses
+Blizzard's tab component or `GamepadMode` binding groups (AC14). T2 through T6 are
+`Sensitive: yes`.
+
+Design change (during T2 review, chosen by the user): security found that creating
+`GamepadTabIndicatorsTemplate` from addon code taints Blizzard's shared controller-binding
+state:
+- `CreateBindingGroup`'s `nextBindingGroupId` counter in `InputBindingStack/BindingSetFactory.lua`
+- `InputBindingManager`'s `bindingSets` / `bindingSetStack`, written on Show/Hide
+
+Couchcraft now uses its own icons and override bindings. T2 is being reworked; T3 to T6
+were rewritten so each window supplies "selected" and "select" functions.
 
 Parallelism: none in practice. T1 must come first. T2 depends on T1. T3 to T6 each add a
 new file but also edit the shared `Couchcraft/Couchcraft.toc`, `.luacheckrc` and
@@ -60,35 +71,61 @@ Read them to confirm names. Never copy them into the repo.
      and `"UnfocusGamepad"`, not the event. The manager calls `UnfocusGamepad` while
      `focusedFrame` still points at the window, so mixing the two sources would get it
      wrong. Each registry entry declares exactly one focus source.
-2. **Reusing Blizzard's component.** For each window, Couchcraft creates its own child frame
-   with `CreateFrame("Frame", <name>, <parent>, "GamepadTabIndicatorsTemplate")` and calls
-   `:SetUpTabs(tabs)`. It shows the frame on focus and hides it on unfocus, as
-   `CharacterFrameMixin:FocusGamepad` / `UnfocusGamepad` do with `self.TabIndicators`
-   (`Blizzard_UIPanels_Game/Camelot/CharacterFrame.lua`).
-   - The frame **must have a global name**. The template's `OnLoad` binds the bumpers with
-     `AddButtonBinding(GAMEPAD_SHOULDER_LEFT, self.LeftTabButton:GetName())`, and the child
-     names come from `$parentLeftTabButton`. Use `CouchcraftTabIndicators_<Key>`, for
-     example `CouchcraftTabIndicators_AuctionHouse`. CLAUDE.md Conventions and the spec
-     allow global frame names that start with `Couchcraft`. It isn't a Lua assignment, so
-     luacheck doesn't see it.
-   - The component's `OnShow` / `OnHide` call `GamepadMode.ActivateBindingGroup` /
-     `DeactivateBindingGroup`. That ends in `SetOverrideBindingClick` /
-     `SetOverrideBinding(UIParent, …)` (`InputBindingStack/InputButtonBinding.lua`,
-     `InputBindingManager.lua`), which is **protected in combat**. Couchcraft runs tainted,
-     so showing or hiding our frame in combat would raise `ADDON_ACTION_BLOCKED`. Hiding
-     the parent window in combat would hide our child too. Per the spec ("Off during
-     combat", AC13), T2:
-     - never shows the indicators in combat;
-     - hides them on `PLAYER_REGEN_DISABLED` (protected calls are still allowed in that
-       handler);
-     - re-evaluates on `PLAYER_REGEN_ENABLED`, showing them again if the window still has
-       focus;
-     - sets nothing up while in combat.
-3. **How each window's tabs fit** (checked against Forever's code):
+2. **Couchcraft's own icons and bindings. Never Blizzard's component.**
+   - Per window, Couchcraft creates:
+     - an icon container frame, `CouchcraftTabIndicators_<Key>`, parented to the window
+       (or `getParent(window)`);
+     - two `Button`s, `CouchcraftTabIndicators_<Key>Left` and `…Right`. They need global
+       names because `SetOverrideBindingClick` targets a button by name. CLAUDE.md and the
+       spec allow globals that start with `Couchcraft`. These aren't Lua assignments, so
+       luacheck doesn't see them.
+   - Icons:
+     - Read-only lookup:
+       `InputIconTextureSetUtility.GetActiveInputIconButtonTextures("PADLSHOULDER" / "PADRSHOULDER")`
+       returns a table keyed by `InputIconTextureState` (`Normal`, `Disabled`, …) of
+       **atlas** names (`Blizzard_SharedXML/Shared/InputIcons/InputIconTexture.lua`).
+     - Apply them with `texture:SetAtlas(...)` on a Couchcraft-owned texture. Use
+       `Disabled` for a greyed end and `Normal` otherwise.
+     - Don't inherit `InputIconTextureFrameTemplate`. Its `OnLoad` registers with
+       `InputDeviceIconSetManager`, which is another shared-state write.
+     - If the lookup is missing, or returns nothing, fall back to text: "LB" / "RB" with a
+       grey colour when disabled. Look the atlases up again each time the icons are shown,
+       so a controller-type change is picked up.
+   - The buttons inherit `SmartNavigationIgnoredTemplate`, so D-pad navigation doesn't land
+     on them, as with Blizzard's buttons. It's a key-value-only template
+     (`smartNavigationIgnored = true`) on our own frame, with no shared-state write.
+     **Don't** call `SmartNavigation_MarkFrameIgnored`, which goes through `SecureHelper`.
+   - Bindings:
+     - Use **one** private, Couchcraft-owned binding owner frame for all windows.
+     - While a window is focused (and out of combat), call
+       `SetOverrideBindingClick(owner, true, "PADLSHOULDER", "<Left button name>", "LeftButton")`,
+       and the same for `"PADRSHOULDER"` with the Right button.
+     - On unfocus, close, a mode switch, or `PLAYER_REGEN_DISABLED`, call
+       `ClearOverrideBindings(owner)`.
+     - Call these only from the apply function, guarded by `not InCombatLockdown()`.
+       **Never** call them from an `OnShow` / `OnHide` script. The parent window can hide in
+       combat, and its children's scripts run then.
+   - Never call `GamepadMode.CreateBindingGroup` / `ActivateBindingGroup` /
+     `DeactivateBindingGroup` / `CacheBindingGroup`. Never create
+     `GamepadTabIndicatorsTemplate`. Never use `GamepadTabIndicatorsMixin`. Never write to
+     `GamepadMode`. Reading `GamepadMode.FrameControlsManager` for focus is fine (design
+     decision 1).
+   - Combat (spec "Off during combat", AC13):
+     - Never show the icons or bind in combat.
+     - On `PLAYER_REGEN_DISABLED`, clear the bindings and hide the icons. Protected calls
+       are still allowed in that handler.
+     - On `PLAYER_REGEN_ENABLED`, re-evaluate: icons and bindings come back if the window
+       still has focus.
+     - Set nothing up while in combat.
+3. **How each window's tabs fit** (checked against Forever's code). Every window goes
+   through `TabCycler`. Each entry supplies `isSelected(window, tab)` and
+   `select(window, tab)`.
    - **Auction House**: `AuctionHouseFrame.Tabs` are standard `PanelTemplates` buttons
      (`PanelTemplates_SetNumTabs(self, #self.Tabs)`, `PanelTemplates_SetTab(self, tab)` in
-     `SetDisplayMode`). The component works unchanged: parent is `AuctionHouseFrame`,
-     horizontal.
+     `SetDisplayMode`).
+     - Selected: `tab:GetID() == PanelTemplates_GetSelectedTab(window)`.
+     - Select: `tab:Click()`.
+     - Parent is `AuctionHouseFrame`, horizontal.
    - **Group Finder**: the spec was corrected to match this after planning, and the user
      confirmed the adapter.
      - Forever loads the Mainline family files, and `LFGVANILLA_SETTING_MODERN_STYLE = true`
@@ -96,23 +133,23 @@ Read them to confirm names. Never copy them into the repo.
        `Tab1`..`Tab3`, and the visible tabs are the side tabs `ListingTab`, `BrowsingTab`
        and `WhoListingTab`.
      - Those side tabs are `Frame`s (`LargeSideTabButtonTemplate` with a custom mouse-up
-       handler), not `Button`s. The component's `ClickCurrentTab` therefore can't use
-       `:Click()`.
+       handler), not `Button`s, so `:Click()` doesn't work on them.
      - Selection state is still `PanelTemplates`: `LFGParentFrame.selectedTab`, with tab
-       IDs 1 to 3. So the component's current-tab tracking works. Only the click needs an
-       adapter: call the global `LFGParentFrameTab<ID>_OnClick()`, which is what the tabs
-       do. The local `LFGParentFrame_SetActiveTab` can't be reached.
+       IDs 1 to 3.
+     - Selected: `tab:GetID() == PanelTemplates_GetSelectedTab(window)`.
+     - Select: the global `LFGParentFrameTab<ID>_OnClick()`, which is what the tabs do.
+       The local `LFGParentFrame_SetActiveTab` can't be reached.
    - **Collections**: side tabs in `CollectionsJournal.TabContainer.Tabs`. The custom
      mouse-up handler calls `CollectionsJournal_ClickTab(tab)`, and the selection is in
-     `TabContainer.selectedTab` (`Camelot/Blizzard_CollectionsOverrides.lua`). Per the
-     spec, this goes through the Couchcraft adapter. Read the current tab with
-     `CollectionsJournal_GetTab(CollectionsJournal)` and select with
-     `CollectionsJournal_ClickTab(tab)`.
+     `TabContainer.selectedTab` (`Camelot/Blizzard_CollectionsOverrides.lua`).
+     - Selected: `tab:GetID() == CollectionsJournal_GetTab(CollectionsJournal)`.
+     - Select: `CollectionsJournal_ClickTab(tab)`.
    - **Communities**: `CheckButton` tabs `ChatTab`, `RosterTab`, `GuildBenefitsTab`,
      `GuildInfoTab` and `GuildPreferredPlaySettingsTab`, in that order, vertical. The
-     current tab is `tab:GetChecked()` (set in `CommunitiesFrameMixin:UpdateCommunitiesTabs`).
-     `tab:Click()` does what a click does, including `ChatTab`'s conditional `OnClick`.
-     This goes through the Couchcraft adapter.
+     tabs' checked state is set in `CommunitiesFrameMixin:UpdateCommunitiesTabs`.
+     - Selected: `tab:GetChecked()`.
+     - Select: `tab:Click()`. That does what a click does, including `ChatTab`'s
+       conditional `OnClick`.
 
 ## T1: Add the pure tab-cycling logic and the controller UI test stubs
 - Depends on: none
@@ -231,147 +268,206 @@ Read them to confirm names. Never copy them into the repo.
 
 ## T2: Add the TabSwitch module: supported-windows registry, once-only setup, focus tracking
 - Depends on: T1
-- Files: Couchcraft/TabSwitch.lua (new), Couchcraft/Couchcraft.toc (edit: file list),
-  .luacheckrc (edit), tests/tab_switch_spec.lua (new)
-- Do:
-  - **`Couchcraft/TabSwitch.lua`** (new, after `TabCycler.lua` in the TOC). The header
-    comment states:
+- Files: Couchcraft/TabSwitch.lua (new; currently uncommitted, rework it), Couchcraft/Couchcraft.toc
+  (edit: file list), .luacheckrc (edit), tests/tab_switch_spec.lua (new; rework it),
+  tests/wow_stubs.lua (edit), tests/stubs_spec.lua (edit)
+- Do (reworked for design decision 2; keep what the approved version already does for the
+  registry, once-only setup, focus, combat, deferred setup and mode switch):
+  - **`Couchcraft/TabSwitch.lua`** (after `TabCycler.lua` in the TOC). The header comment
+    states:
     - Blizzard frame names are registry data, resolved through `_G[name]` at setup time.
     - Blizzard code is read for reference only and never copied.
-    - The indicator frames' global names use CLAUDE.md's allowed exception for frame names
-      that start with `Couchcraft` (see design decision 2).
+    - The `Couchcraft…` global button names use the CLAUDE.md exception.
+    - Couchcraft never touches Blizzard's tab component or `GamepadMode` binding groups,
+      and why (one line pointing to the spec).
   - **Registry**: `ns.TabSwitch.RegisterWindow(entry)` appends to a local list. An entry has:
-    - `key`: a unique string, used in the indicator frame name.
+    - `key`: a unique string, used in the frame names.
     - `addon`: the Blizzard addon name.
     - `frameName`: the global window name.
     - `focus`: `"fcm"` or `"methods"`.
     - `getParent(window)`: optional. The default is the window.
-    - `getTabs(window)`: returns an array of tab objects, or nil.
-    - `vertical`: bool.
-    - `adapter`: optional table, with either:
-      - `{ click = function(tab) }`, which only overrides the component's `ClickCurrentTab`
-        on **our** instance; or
-      - `{ isSelected = fn(window, tab), isEnabled = fn(tab) | nil, select = fn(window, tab) }`,
-        a full Couchcraft switcher (see "Adapters" below).
-    - `onSetup(window, indicators, refresh)`: optional, for extra hooks, as in T6.
+    - `getTabs(window)`: an array of tab objects, or nil. It's called fresh on every press
+      and refresh.
+    - `vertical`: a bool, or `fn(window)`.
+    - `isSelected(window, tab)` and `select(window, tab)`: required.
+    - `isEnabled(tab)`: optional. The default is `TabCycler.Snapshot`'s.
+    - `onSetup(window, refresh)`: optional, for extra hooks, as in T6.
 
-    T2 registers **no** real windows. T3 to T6 add them from their own files, and those
-    files load after `TabSwitch.lua`.
-  - **Setup at most once per entry** (AC7):
-    - `ns.OnInitialize` sweeps every entry. Set up when `C_AddOns.IsAddOnLoaded(entry.addon)`
-      is truthy **and** `_G[entry.frameName]` exists.
-    - `ns.RegisterEvent("ADDON_LOADED", fn(name))` sets up matching entries.
-    - Keep a per-entry state: `nil` (not tried), `"done"` or `"skipped"`.
-      - "done": setup succeeded. Never repeat it.
-      - "skipped": the addon is loaded but something is missing.
-    - A repeated `ADDON_LOADED`, or one that arrives after the init sweep, doesn't set up
-      twice.
-    - Look up `C_AddOns`, `GamepadTabIndicatorsMixin`, `EventRegistry`, `GamepadMode` and so
-      on at call time, not as file-load upvalues, so tests can remove them.
-  - **Graceful skip** (AC9): run each entry's setup in `pcall`. Mark the entry `"skipped"`
-    with no chat output and no error, and continue with the next entry, when any of these
-    is true:
+    There are no component adapters (`click` / `ClickCurrentTab`); remove them. T2
+    registers **no** real windows. T3 to T6 add them in `TabSwitchWindows.lua`.
+  - **Setup at most once per entry** (AC7). Unchanged:
+    - init sweep (`C_AddOns.IsAddOnLoaded(entry.addon)` and `_G[entry.frameName]`)
+    - `ADDON_LOADED`
+    - per-entry state `nil` / `"done"` / `"skipped"`
+    - look globals up at call time
+  - **Graceful skip** (AC9): `pcall` per entry. Mark it `"skipped"` quietly and continue
+    when any of these is true:
     - the frame is missing
     - `getTabs` returns nil or an empty list
-    - `GamepadTabIndicatorsMixin` is missing
-    - `CreateFrame` with the template errors
-    - an adapter function named by the entry is missing
-  - **Indicator creation**:
-    - `CreateFrame("Frame", "CouchcraftTabIndicators_" .. key, parent, "GamepadTabIndicatorsTemplate")`
-    - Set `indicators.isVertical = entry.vertical`.
-    - `indicators:Hide()` before calling `SetUpTabs(tabs)`. `SetUpTabs` doesn't show the
-      frame.
-    - Create the frame lazily, on the **first focus**, out of combat. Don't create it at
-      `ADDON_LOADED`. The template's `OnLoad` creates a `GamepadMode` binding group, which
-      writes Blizzard's shared state, so we only do that for players who actually use a
-      controller on that window. (Setup itself, resolving the frame and checking the tabs,
-      still happens on load, out of combat. See "Combat".)
-  - **Adapters** (instance methods on our own indicator frame only, never on Blizzard
-    objects):
-    - `click` adapter: replace `indicators.ClickCurrentTab` with one that calls
-      `adapter.click(indicators.visibleTabs[indicators.currentIndex])`.
-    - Full switcher: replace `indicators.Tab(self, offset)` with one that:
-      1. Builds a fresh `TabCycler.Snapshot(entry.getTabs(window), …)`.
+    - `isSelected` / `select` isn't a function
+    - a `"methods"` entry lacks `FocusGamepad` / `UnfocusGamepad`
+    - `SetOverrideBindingClick` / `ClearOverrideBindings` is missing (then skip every entry)
+    - `CreateFrame` errors
+
+    A missing icon lookup is **not** a skip; use the text fallback.
+  - **Own icons and buttons** (design decision 2). Create them at setup, out of combat,
+    hidden. They're Couchcraft-owned, so creating them early has no shared-state effect.
+    - The container is `CouchcraftTabIndicators_<Key>`.
+    - The buttons are `CreateFrame("Button", "CouchcraftTabIndicators_<Key>Left" / "…Right",
+      container, "SmartNavigationIgnoredTemplate")`. Fall back to no template if that
+      `CreateFrame` errors. Each button has:
+      - a Couchcraft texture, plus a fontstring for the "LB"/"RB" fallback
+      - `RegisterForClicks("LeftButtonDown", "LeftButtonUp")`
+      - an `OnClick(self, mouseButton, down)` that acts only when `down` is true. That
+        matches how Blizzard's indicator buttons respond to the binding click. It calls the
+        internal `Step(entry, -1 | 1)`.
+    - `Step`:
+      1. Builds `TabCycler.Snapshot(getTabs(window), function(tab) return entry.isSelected(window, tab) end, entry.isEnabled)`.
       2. Gets the target from `FindTarget`.
-      3. Does nothing if the target is nil, but still refreshes the icons.
-      4. Otherwise calls `adapter.select(window, tab)`.
-      5. Then refreshes.
+      3. If the target is nil, does nothing and just refreshes.
+      4. Otherwise calls `entry.select(window, tabs[target])`.
+      5. Then refreshes. Ignore the press if the entry isn't currently applied (not focused,
+         or in combat).
+    - `refresh()`:
+      - Re-anchor the Left icon next to the first visible tab and the Right icon next to
+        the last one:
+        - horizontal: left of the first tab, right of the last;
+        - vertical: above the first, below the last.
+      - Hide both icons if no tab is visible.
+      - Set each icon's look (`Normal` or `Disabled` atlas, or the grey text) from
+        `TabCycler.CanMove`.
+      - Re-read the atlases from `InputIconTextureSetUtility.GetActiveInputIconButtonTextures`
+        when `InputIconTextureSetUtility` and `InputIconTextureState` exist. Wrap the
+        lookup in `pcall`, since it asserts on bad input.
+  - **Bindings** (design decision 2):
+    - Use one private owner frame, `CreateFrame("Frame")`, unnamed.
+    - `Apply(entry, focused)` is the only place that touches bindings, and it's idempotent:
+      - focused and out of combat: show the container, `refresh()`,
+        `ClearOverrideBindings(owner)`, then
+        `SetOverrideBindingClick(owner, true, "PADLSHOULDER", leftName, "LeftButton")` and
+        the same for `"PADRSHOULDER"` with `rightName`. Remember which entry is bound.
+      - otherwise: if this entry is bound and out of combat, `ClearOverrideBindings(owner)`;
+        hide the container.
+    - Only one entry is bound at a time. Binding a new entry replaces the old one.
+    - No binding calls in any `OnShow` / `OnHide` script.
+  - **Focus**. Unchanged from the approved version:
+    - `"Gamepad.RefreshFrameFocus"` read-only rule for `"fcm"` entries
+    - `hooksecurefunc` on `FocusGamepad` / `UnfocusGamepad` for `"methods"` entries
+    - `HookScript("OnHide")` on every window
+    - `INPUT_DEVICE_INTERFACE_TRANSITION` with the `C_InputInterfaceStyle` check
 
-      Also replace `indicators.UpdateTabIndicators` with one that uses `TabCycler.CanMove`
-      to call `LeftTabButton:SetDisabled()` / `SetPressable()` (and the same for
-      `RightTabButton`).
-    - Expose `refresh()`: `UpdateTabVisibility()` for the icon positions, then
-      `UpdateTabIndicators()`.
-  - **Focus**:
-    - `"fcm"` entries: register **one** `EventRegistry:RegisterCallback("Gamepad.RefreshFrameFocus",
-      fn, ownerTable)` the first time an `"fcm"` entry is set up. The owner is a private
-      Couchcraft table. In the callback, evaluate every `"done"` `"fcm"` entry with the
-      rule in design decision 1. Also re-evaluate on `INPUT_DEVICE_INTERFACE_TRANSITION`.
-    - `"methods"` entries: `hooksecurefunc(window, "FocusGamepad", …)` sets focused to true,
-      and `hooksecurefunc(window, "UnfocusGamepad", …)` sets it to false. Skip the entry if
-      either method is missing. **Never** assign or replace the methods.
-    - For every entry, `window:HookScript("OnHide", …)` sets focused to false. That's a
-      safety net for the mode-switch case.
-    - Apply the desired state idempotently. Show the indicators (creating them if needed)
-      when focused; hide them when not.
-  - **Combat** (spec "Off during combat", AC13):
-    - When focus is gained while `InCombatLockdown()`, don't show or create anything.
-      Remember the desired state.
-    - On `PLAYER_REGEN_DISABLED`, hide every shown indicator.
-    - On `PLAYER_REGEN_ENABLED`, re-apply the desired states. Show the indicators only if
-      the window still has controller focus.
-    - Never call `Show` / `Hide` on an indicator while `InCombatLockdown()` is true.
-    - Nothing is set up in combat. If an entry's setup would run while `InCombatLockdown()`
-      is true (an `ADDON_LOADED` or the init sweep), defer it. Run it on
-      `PLAYER_REGEN_ENABLED`, still at most once. Setup here means hooks, the
-      `EventRegistry` callback, and frame creation.
-  - **`.luacheckrc`**: add these `read_globals`, in alphabetical order:
-    - `C_InputInterfaceStyle`
-    - `Enum`
-    - `EventRegistry`
-    - `GamepadMode`
-    - `GamepadTabIndicatorsMixin`
-
-    Note: `C_InputInterfaceStyle` and `INPUT_DEVICE_INTERFACE_TRANSITION` existing for
-    addons on Forever is unverified, so guard the C_ API with a nil check.
+    Each signal calls `Apply`.
+  - **Combat** (AC13). Unchanged in behaviour:
+    - Focus gained in combat only records the desired state.
+    - `PLAYER_REGEN_DISABLED`: `ClearOverrideBindings(owner)`, and hide every container.
+    - `PLAYER_REGEN_ENABLED`: run the deferred setups (each at most once), then re-`Apply`
+      every entry from its current focus. Re-evaluate the `"fcm"` rule rather than trusting
+      a stale flag.
+    - Never call `SetOverrideBindingClick` / `ClearOverrideBindings` / `Show` while
+      `InCombatLockdown()`.
+  - **Never** (AC14):
+    - reference `GamepadTabIndicatorsTemplate` or `GamepadTabIndicatorsMixin`;
+    - call any `GamepadMode.*BindingGroup` function;
+    - call `SmartNavigation_MarkFrameIgnored`;
+    - inherit `InputIconTextureFrameTemplate`;
+    - write any field on `GamepadMode`, its manager, or Blizzard tabs/windows.
+  - **`.luacheckrc`** `read_globals`, in alphabetical order:
+    - add `C_InputInterfaceStyle`, `ClearOverrideBindings`, `Enum`, `EventRegistry`,
+      `GamepadMode`, `InputIconTextureSetUtility`, `InputIconTextureState` and
+      `SetOverrideBindingClick`;
+    - **remove** `GamepadTabIndicatorsMixin` if the uncommitted version added it.
+  - **`tests/wow_stubs.lua`**. This must not depend on Blizzard's export; T2 tests run
+    with 0 pending when the export is absent. Keep T1's export-loading `InstallGamepadUI`
+    template path, which is used by stubs_spec only. Add:
+    - `SetOverrideBindingClick(owner, isPriority, key, buttonName, mouseButton)` and
+      `ClearOverrideBindings(owner)`:
+      - Keep a table `M.overrideBindings[owner][key] = { button = buttonName, mouse = mouseButton, priority = isPriority }`.
+      - Append each call to `M.overrideCalls` as `{ kind, owner, key, button, inCombat = M.inCombat }`.
+      - If called while `M.inCombat`, record it in `M.blocked` (as the client's
+        `ADDON_ACTION_BLOCKED`) and don't apply it.
+      - Install both in `Reset()` and list them in `INSTALLED`.
+    - `M.PressBumper(side)`: first look for a `PADLSHOULDER` / `PADRSHOULDER` override in
+      `M.overrideBindings` (any owner, priority first). Fire `OnClick(button, "LeftButton", true)`
+      and then `OnClick(button, "LeftButton", false)` on `_G[buttonName]`. If there's no
+      override, fall back to the existing binding-group lookup, which T1's stub tests use.
+      Return whether something was clicked.
+    - Templates: `"SmartNavigationIgnoredTemplate"` is accepted and sets
+      `smartNavigationIgnored = true`. Unknown templates still error.
+    - Button `RegisterForClicks(...)`, which records its args. Texture `SetAtlas(name)` /
+      `GetAtlas()`, plus `CreateTexture` on frames if it isn't already there.
+    - Optional `M.InstallInputIcons()`: a fake `InputIconTextureState = { Normal = 1, Disabled = 5 }`
+      and `InputIconTextureSetUtility.GetActiveInputIconButtonTextures(key)`, returning
+      made-up atlas names such as `"test-" .. key .. "-normal"`. Not installed by default,
+      so the text fallback is the default path.
+    - `M.bindingCalls` / `M.bindingGroupsCreated` stay. AC14 tests assert they stay empty
+      or zero.
 - Acceptance:
-  - AC7 (unit), with a fake entry backed by a stub window, in three cases:
-    - the window exists before init (loaded before Couchcraft)
-    - it's created later, then `ADDON_LOADED` fires
+  - AC7 (unit). These three cases each give exactly one setup and one set of
+    `Couchcraft…` frames:
+    - the window exists before init
+    - the window is created later, then `ADDON_LOADED` fires
     - `ADDON_LOADED` fires twice
-
-    In each case there's exactly one setup and at most one indicator frame.
-  - AC9 (unit). Each of these leaves no error, and a second, healthy fake entry still sets
-    up and works:
+  - AC9 (unit). Each of these leaves no error, and a healthy second entry still works:
     - missing frame
-    - missing `GamepadTabIndicatorsMixin`
     - missing `getTabs` result
+    - missing `select`
     - missing `FocusGamepad` on a `"methods"` entry
-    - a template `CreateFrame` that throws
+    - `CreateFrame` throwing
+    - missing `InputIconTextureSetUtility` (text fallback, still works)
   - AC5, unit part:
-    - icons show only while the fake manager reports the window as the focused frame with
-      `isUIFocused`
-    - they hide on unfocus, on window hide, and on a style switch to Mkb
-    - with no controller focus ever, no indicator frame is created and no binding group is
-      activated (mouse/keyboard unchanged)
-    - two windows set up: only the focused one shows
-  - AC8, wiring part: the full-switcher adapter calls `select` with the tab `FindTarget`
-    chose, and does nothing at the ends.
-  - AC10: no Blizzard method is assigned. Tests assert that the fake window's
-    `FocusGamepad` is still callable and runs its original body after hooking.
-  - AC13, the unit part (the combat guard). The manual part is in addon-tester's plan.
-  - AC12.
-- Tests: tests/tab_switch_spec.lua, using `wow.InstallGamepadUI()` and fake entries
-  registered through `ns.TabSwitch.RegisterWindow` before `ADDON_LOADED`. Cover everything
-  above, plus combat (AC13):
-  - focus gained in combat shows nothing, and it shows after `PLAYER_REGEN_ENABLED`
-  - focus lost during combat: nothing shows after `PLAYER_REGEN_ENABLED`
-  - `PLAYER_REGEN_DISABLED` hides a shown indicator
-  - `ADDON_LOADED` in combat sets nothing up until `PLAYER_REGEN_ENABLED`, and then sets up
-    exactly once
-  - the recorded binding activations never happen while `wow.inCombat` is true
-- Sensitive: yes (combat lockdown, plus taint from focus hooks and override bindings)
-- Status: todo
+    - Focus binds `PADLSHOULDER` / `PADRSHOULDER` to the entry's buttons on the Couchcraft
+      owner and shows the icons.
+    - Unfocus, window hide, and a style switch to Mkb each clear the bindings
+      (`M.overrideBindings[owner]` empty) and hide the icons.
+    - With no controller focus ever, there are no override calls at all.
+    - With two windows, only the focused one is bound and shown. Moving focus rebinds to
+      the other.
+  - AC8, wiring part: `wow.PressBumper("RIGHT")` / `"LEFT"` calls `select` with the tab
+    `FindTarget` chose; at the ends nothing is selected, and the icon shows disabled. Hidden
+    and disabled tabs are skipped.
+  - AC10: `FocusGamepad` on a fake window still runs its original body after hooking; no
+    Blizzard method is assigned (function identity checks for the other methods).
+  - AC13 (unit):
+    - focus gained in combat binds nothing and shows nothing, and does both after
+      `PLAYER_REGEN_ENABLED`
+    - focus lost during combat: nothing after `PLAYER_REGEN_ENABLED`
+    - `PLAYER_REGEN_DISABLED` clears the bindings and hides the icons
+    - `ADDON_LOADED` in combat defers setup, then sets up once
+    - `M.blocked` is empty and no `M.overrideCalls` entry has `inCombat = true`
+  - AC14 (unit + static):
+    - After full focus, press, unfocus and combat flows, `M.bindingCalls` is empty,
+      `M.bindingGroupsCreated == 0`, and no frame in `wow.frames` has
+      `template == "GamepadTabIndicatorsTemplate"`.
+    - A static test reads every file in `wow.TocFiles()` and asserts none contains
+      `GamepadTabIndicators`, `BindingGroup`, `SmartNavigation_MarkFrameIgnored` or
+      `InputIconTextureFrameTemplate`.
+  - AC12: luacheck clean and busted passes, with and without the Blizzard export present
+    (T2 tests have no pending cases).
+- Tests:
+  - tests/tab_switch_spec.lua: rework it to cover all of the above. Use `wow.InstallGamepadUI()`
+    for `GamepadMode.FrameControlsManager`, `EventRegistry` and `C_InputInterfaceStyle`
+    only. Its return value (whether the export loaded) must not gate any T2 test.
+  - tests/stubs_spec.lua:
+    - override binding set and clear
+    - in-combat calls recorded as blocked and not applied
+    - `PressBumper` uses override bindings (down, then up)
+    - `SmartNavigationIgnoredTemplate` accepted
+    - `SetAtlas` / `RegisterForClicks` recorded
+    - `Reset` clears the new globals
+- Sensitive: yes (combat lockdown, override bindings, focus hooks, taint)
+- Status: done
+- Record:
+  - Completed: 2026-11-25
+  - Files: Couchcraft/TabSwitch.lua (new), Couchcraft/Couchcraft.toc (edit), .luacheckrc (edit), tests/wow_stubs.lua (edit: override-binding fakes, PressBumper via overrides, SmartNavigationIgnoredTemplate, textures/atlas, InstallInputIcons), tests/stubs_spec.lua (edit), tests/tab_switch_spec.lua (new, 56 tests, none export-gated); also spec 004 + CLAUDE.md updated for the design change
+  - **Design change (user decision):** round 1 reused Blizzard's `GamepadTabIndicatorsTemplate`. Security found that its OnLoad/Show/Hide write Blizzard's shared controller-binding state (CreateBindingGroup's id counter, binding manager stacks), tainting it for the session and risking Blizzard's own controller bindings being blocked in combat. Reworked to Couchcraft's own buttons and icons plus `SetOverrideBindingClick`/`ClearOverrideBindings` on a private owner, out of combat only (spec "How it should be built", AC14).
+  - Review rounds: 3 (round 1: code APPROVE, security FAIL on shared-state taint, which led to the redesign above. Round 2: security PASS; code requested always clear+rebind on each focused apply, because Blizzard binds the same keys at the same priority on UIParent and can rebind while we stay focused. Round 3: both approved)
+  - Coder model: opus (sensitive); round 3 stayed on opus because Fable escalation was unavailable (no usage credits) and the user chose Opus earlier
+  - Deviations: `InputIconTextureState` is local in Blizzard's file, so it falls back to Normal=1 / Disabled=5; `RegisterWindow` raises only for a bad key/addon/frameName/focus, and function fields are checked at setup (quiet skip, for AC9); a switch to mouse/keyboard also unbinds "methods" entries (Blizzard's `ResetVars` skips `UnfocusGamepad`); `onSetup(window, refresh)` runs once at setup
+  - Security: PASS (low: if `PLAYER_REGEN_DISABLED` fires already in lockdown, bindings stay until combat ends; presses do nothing then, so no protected call)
+  - Tests: luacheck clean; busted 168 passing / 0 pending with the export, 153 / 15 pending (T1's) without; mutation check showed every guard is covered
+  - Open nits: none
+  - Unverified (in game): priority override beats Blizzard's bumper bindings and clearing restores them; the bound key delivers a down click; icon atlas names render on Forever; `GameFontNormal` exists; icon size and placement; `INPUT_DEVICE_INTERFACE_TRANSITION`, `C_InputInterfaceStyle`, `"Gamepad.RefreshFrameFocus"` for these windows; AC14 taint log run; LB/RB still work after a popup opens and closes while the window keeps focus
+  - Carry to T3–T6: `entry.select` runs Blizzard tab code from our insecure click handler (out of combat only). Each window task must check that the window's selection state isn't something Blizzard relies on in combat; the Auction House (AC6) matters most.
 
 ## T3: Support the Auction House
 - Depends on: T2
@@ -385,22 +481,26 @@ Read them to confirm names. Never copy them into the repo.
     - `key = "AuctionHouse"`, `addon = "Blizzard_AuctionHouseUI"`,
       `frameName = "AuctionHouseFrame"`, `focus = "fcm"`, `vertical = false`
     - `getTabs = window.Tabs`
-    - no adapter, since it's standard `PanelTemplates`
+    - `isSelected(window, tab)`: `tab:GetID() == PanelTemplates_GetSelectedTab(window)`.
+      Resolve `PanelTemplates_GetSelectedTab` through `_G` at call time; if it's missing,
+      return false.
+    - `select(window, tab)`: `tab:Click()`, which is the same as clicking the tab.
   - Change nothing else about the Auction House. Don't hook any AH method, don't touch
-    `SetDisplayMode`, don't read or write AH state beyond `AuctionHouseFrame.Tabs`. The
-    only thing Couchcraft does there is parent its own indicator frame to it.
-  - Add a comment noting that AH always reopens on Buy. The component reads
-    `PanelTemplates_GetSelectedTab` on each show, so switching starts from whichever tab is
-    showing.
+    `SetDisplayMode`, don't read or write AH state beyond `AuctionHouseFrame.Tabs` and its
+    selected tab. The only things Couchcraft adds there are its own container and buttons.
+  - Add a comment noting that AH always reopens on Buy. `isSelected` is read fresh on each
+    press, so switching starts from whichever tab is showing.
 - Acceptance:
   - AC1 is manual (addon-tester's plan). In unit tests, a fake `AuctionHouseFrame` with
-    three `Button` tabs plus `wow.InstallGamepadUI()`:
-    - focus shows the icons
-    - RB from Buy clicks Sell, then Auctions; RB at Auctions does nothing and greys the
-      right icon; LB walks back
-  - AC7: `ADDON_LOADED("Blizzard_AuctionHouseUI")` twice gives one indicator.
-  - AC6 is manual. This task must keep AH interaction to the single indicator child frame,
-    and the reviewers check that.
+    three `Button` tabs whose `OnClick` sets `selectedTab`, plus `wow.InstallGamepadUI()`
+    for focus:
+    - focus shows the icons and binds the bumpers
+    - `wow.PressBumper("RIGHT")` from Buy clicks Sell, then Auctions; RB at Auctions does
+      nothing and greys the right icon; LB walks back
+  - AC7: `ADDON_LOADED("Blizzard_AuctionHouseUI")` twice gives one set of Couchcraft frames.
+  - AC6 is manual. This task must keep AH interaction to Couchcraft's own child frames, a
+    read of the selected tab, and `tab:Click()`. The reviewers check that.
+  - AC14: the AH flow leaves `wow.bindingCalls` empty.
   - AC12.
 - Tests: tests/tab_switch_windows_spec.lua with an AH section covering the above. Also cover
   that no AH method was wrapped: compare function identities before and after setup.
@@ -420,17 +520,18 @@ Read them to confirm names. Never copy them into the repo.
       Otherwise return `{ Tab1, Tab2, Tab3 }`, horizontal. Make `vertical` a function of the
       window, or decide it in `getParent`/setup; extend T2's entry shape minimally if
       needed.
-    - `adapter = { click = fn(tab) }`. It calls
-      `_G["LFGParentFrameTab" .. tab:GetID() .. "_OnClick"]` when that's a function.
-      Otherwise it calls `tab:Click()` if the tab has one. Otherwise it does nothing.
-      Current-tab tracking stays the component's (`PanelTemplates_GetSelectedTab(LFGParentFrame)`).
-  - Hidden tabs, such as Who when it isn't shown, are skipped by the component because it
-    only uses visible tabs.
+    - `isSelected(window, tab)`: `tab:GetID() == PanelTemplates_GetSelectedTab(window)`,
+      resolved through `_G` as in T3.
+    - `select(window, tab)`: call `_G["LFGParentFrameTab" .. tab:GetID() .. "_OnClick"]` when
+      that's a function. Otherwise call `tab:Click()` if the tab has one. Otherwise do
+      nothing.
+  - Hidden tabs, such as Who when it isn't shown, are skipped by `TabCycler`, which only
+    uses visible tabs.
   - `.luacheckrc`: nothing new if you only use `_G[...]` lookups. Keep it that way.
 - Acceptance:
   - AC4 is manual. In unit tests, a fake `LFGParentFrame` with three side-tab `Frame`s
     (no `Click`) and the global `LFGParentFrameTab1_OnClick`..`3`, which set `selectedTab`:
-    - RB/LB call the right global
+    - `wow.PressBumper` RB/LB call the right global
     - hiding `WhoListingTab` drops it from cycling
     - the bottom-tab fallback works when `ListingTab` is absent
   - AC9: a missing `LFGParentFrameTab2_OnClick` doesn't error.
@@ -439,7 +540,7 @@ Read them to confirm names. Never copy them into the repo.
 - Sensitive: yes (controller focus hooks)
 - Status: todo
 
-## T5: Support Collections with the Couchcraft switcher
+## T5: Support Collections
 - Depends on: T4 (shared files)
 - Files: Couchcraft/TabSwitchWindows.lua (edit), .luacheckrc (edit),
   tests/tab_switch_windows_spec.lua (edit)
@@ -449,12 +550,11 @@ Read them to confirm names. Never copy them into the repo.
       `frameName = "CollectionsJournal"`, `focus = "fcm"`, `vertical = true`
     - `getParent = window.TabContainer`, so the icons sit beside the side tabs
     - `getTabs = window.TabContainer and window.TabContainer.Tabs`
-    - full-switcher adapter:
-      - `isSelected(window, tab)` is `tab:GetID() == CollectionsJournal_GetTab(window)`
-      - `isEnabled` uses the T1 default
-      - `select(window, tab)` calls `CollectionsJournal_ClickTab(tab)`. That's Collections'
-        own tab-selection function, the same thing the custom mouse-up handler calls, so it
-        validates the tab, sets the CVar, shows the right journal and plays the sound.
+    - `isSelected(window, tab)`: `tab:GetID() == CollectionsJournal_GetTab(window)`
+    - `isEnabled`: the T1 default
+    - `select(window, tab)`: `CollectionsJournal_ClickTab(tab)`. That's Collections' own
+      tab-selection function, the same thing the custom mouse-up handler calls, so it
+      validates the tab, sets the CVar, shows the right journal and plays the sound.
   - If `CollectionsJournal_ClickTab` or `CollectionsJournal_GetTab` isn't a function at
     setup, skip the entry (AC9).
   - `.luacheckrc`: add `CollectionsJournal_ClickTab` and `CollectionsJournal_GetTab` to
@@ -483,10 +583,9 @@ Read them to confirm names. Never copy them into the repo.
       `frameName = "CommunitiesFrame"`, `focus = "methods"`, `vertical = true`
     - `getTabs`: `{ ChatTab, RosterTab, GuildBenefitsTab, GuildInfoTab, GuildPreferredPlaySettingsTab }`,
       skipping nils
-    - full-switcher adapter:
-      - `isSelected(window, tab)` is `tab:GetChecked()`
-      - `isEnabled` uses the T1 default (`IsEnabled` and not `isDisabled`)
-      - `select(window, tab)` calls `tab:Click()`
+    - `isSelected(window, tab)`: `tab:GetChecked()`
+    - `isEnabled`: the T1 default (`IsEnabled` and not `isDisabled`)
+    - `select(window, tab)`: `tab:Click()`
   - `onSetup`: `hooksecurefunc(window, "UpdateCommunitiesTabs", refresh)`, if that method
     exists, so the icon positions follow tab visibility when the community or guild changes.
     Only hook it, never replace it.
@@ -496,7 +595,8 @@ Read them to confirm names. Never copy them into the repo.
     `FocusGamepad`/`UnfocusGamepad` and `UpdateCommunitiesTabs` methods:
     - Guild layout (all five shown) and non-guild layout (only Chat and Roster): RB/LB move
       through visible tabs only and stop at the ends.
-    - Calling `window:FocusGamepad()` shows the icons and `UnfocusGamepad()` hides them.
+    - Calling `window:FocusGamepad()` shows the icons and binds the bumpers.
+      `UnfocusGamepad()` hides them and clears the bindings.
     - The original method bodies still run.
     - Switching layout and calling `UpdateCommunitiesTabs` refreshes without error.
     - A selected tab that becomes hidden: the next RB goes to the next visible tab.
@@ -518,12 +618,14 @@ None. Mapping:
 - AC5 → T2, with unit coverage in T3 to T6 and the manual plan
 - AC6 → T2 to T6 (manual; reviewers check the taint rules)
 - AC7 → T2, T3, T6
-- AC8 → T1 (pure logic), T2 (wiring), T5 and T6 (window adapters)
+- AC8 → T1 (pure logic), T2 (wiring), T5 and T6 (window entries)
 - AC9 → T2, T4, T5
 - AC10 → T2 and T6 (unit), plus review and the static grep by addon-tester
 - AC11 → the `/build-ticket` release step (no task, by instruction)
 - AC12 → every task
 - AC13 → T2 (the combat guard, unit), plus the manual plan
+- AC14 → T2 (unit + static check), T3 (AH flow check), plus the manual plan (Blizzard's
+  bindings still work in and after combat; `/console taintLog 1` is clean)
 
 ## Questions for the user
 None. The user answered on planning: combat is option A (the spec's "Off during combat",
@@ -539,8 +641,21 @@ Check these in game rather than guess. Each one gets a step in
   Test: `/dump C_InputInterfaceStyle.GetCurrentStyle()`.
 - `C_AddOns.IsAddOnLoaded` exists and returns truthy for an already loaded Blizzard addon.
   Test: `/reload` with Communities already loaded; its bumpers still work.
-- Addon code can create a named frame from `GamepadTabIndicatorsTemplate`, and its LB/RB
-  bindings work. Test: AC1 to AC4 in general.
+- A Couchcraft `SetOverrideBindingClick(owner, true, "PADLSHOULDER"/"PADRSHOULDER", …)`
+  takes priority over the gamepad UI's own priority overrides on `UIParent` while a window
+  is focused. After `ClearOverrideBindings`, LB/RB go back to Blizzard's bindings. Test:
+  AC1 to AC5.
+- The binding click reaches our buttons as a "down" click (`OnClick` with `down == true`).
+  Test: one press moves exactly one tab.
+- `InputIconTextureSetUtility.GetActiveInputIconButtonTextures` and
+  `InputIconTextureState` are readable by addons, and the atlases look like Blizzard's
+  icons. Otherwise the "LB"/"RB" text fallback shows. Test: compare with the Character
+  window.
+- `SmartNavigationIgnoredTemplate` keeps D-pad navigation off Couchcraft's buttons. Test:
+  D-pad around each window; the cursor never lands on the LB/RB icons.
+- AC14: `/console taintLog 1`, then use the bumpers in each window, fight, and use the
+  Character window's bumpers and the unit right-click menu in and after combat. No taint
+  is attributed to Couchcraft.
 - The FrameControlsManager fires `"Gamepad.RefreshFrameFocus"` for the Auction House,
   Collections and Group Finder. Test: the icons follow focus, including LT/RT between two
   open windows.

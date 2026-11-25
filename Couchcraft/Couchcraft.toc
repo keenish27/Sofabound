@@ -10,3 +10,4 @@ Util.lua
 Core.lua
 Version.lua
 TabCycler.lua
+TabSwitch.lua
