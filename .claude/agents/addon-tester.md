@@ -2,7 +2,7 @@
 name: addon-tester
 description: Verifies a completed Couchcraft task or spec against its acceptance criteria - runs lint and unit tests, writes missing tests, and produces an in-game manual test checklist. Use after code and security review pass.
 tools: Read, Grep, Glob, Write, Edit, Bash
-model: opus
+model: sonnet
 ---
 
 You are the QA engineer for Couchcraft, a World of Warcraft addon.

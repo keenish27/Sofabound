@@ -41,7 +41,7 @@ Repeat until every task is `done` or `blocked`:
    Tasks may run in parallel only if their file lists don't overlap, **including
    `Couchcraft.toc`**. Otherwise run them one at a time. At most 3 coders at once.
 2. **Code**: run **lua-coder** per task. Prompt: tasks file path, task ID, spec path.
-   Set the task to `in_progress` first.
+   Set the task to `in_progress` first. Pick the model per "Model choice" below.
 3. **Review**: when a coder finishes, set `in_review` and run **code-reviewer** and
    **security-reviewer** in parallel on that task (task ID + files the coder reported).
 4. **Decide**:
@@ -54,6 +54,7 @@ Repeat until every task is `done` or `blocked`:
           - Completed: YYYY-MM-DD
           - Files: <each file, (new) or (edit)>
           - Review rounds: N (<one line per round on what was flagged and fixed>)
+          - Coder model: <sonnet | opus (sensitive) | fable (escalated in round N)>
           - Security: PASS (<findings fixed, or "no findings">)
           - Tests: <added/updated>, luacheck clean, busted N passing
           - Open nits: <unfixed nits/low findings, or "none">
@@ -86,7 +87,8 @@ Tell the user:
 - Review rounds per task, and leftover nits.
 - Tester verdict and AC table summary; say plainly which checks did not run.
 - Path to the manual test plan in `docs/test-plans/`, and how to install the addon
-  (copy `Couchcraft/` into the WoW Forever `Interface/AddOns/` folder, then `/reload`).
+  (per "Installing" in CLAUDE.md: delete the installed `Couchcraft/`, then copy it in;
+  offer to do it, never do it unasked).
 
 Set the spec's Status to `Built` only if every task is done and the tester verdict is
 PASS or PASS PENDING MANUAL. Then commit the test plan, any tests the tester added, and
@@ -96,7 +98,20 @@ Commits happen only on the `spec/NNN-*` branch, only at the points above. Never 
 `main`, never push, and never merge — those are the user's call.
 
 ## Model choice
-Each agent's model is set in its own file under `.claude/agents/`. Use those defaults.
-Override with the Agent tool's `model` only when clearly warranted, e.g. `sonnet` for a
-trivial task (a one-line TOC or text change), and mention the override in your progress
-update.
+Defaults come from each agent's file under `.claude/agents/`:
+
+| Agent | Default | Why |
+|---|---|---|
+| task-planner | opus | Short runs; a bad plan spoils everything downstream |
+| lua-coder | sonnet | Most output tokens; every change is checked by two Opus reviewers |
+| code-reviewer | opus | Design-level judgment; caught the real issues in specs 001–002 |
+| security-reviewer | opus | Untrusted-input reasoning matters once features talk to other players |
+| addon-tester | sonnet | Mostly mechanical: run checks, map ACs, write a checklist |
+
+Override the **lua-coder** model with the Agent tool's `model` in exactly these cases, and
+say so in the progress update:
+- Task has `Sensitive: yes` → `opus` for every round of that task.
+- Task failed review twice (any model) → `fable` for the third round. This is the last
+  attempt before `blocked`, so the most capable model only runs when something is stuck.
+
+Never downgrade the reviewers or planner to save cost. Don't use haiku for any agent.
