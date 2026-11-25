@@ -1,6 +1,6 @@
 # 004: Controller bumper tab switching for more windows
 
-Status: Approved
+Status: Built
 Client: WoW Forever, Interface 16001
 Version bump: minor (0.2.0 → 0.3.0)
 
