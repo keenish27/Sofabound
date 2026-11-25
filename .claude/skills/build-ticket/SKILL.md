@@ -76,12 +76,43 @@ Repeat until every task is `done` or `blocked`:
 Agents run in the background; wait for their completion notices rather than polling,
 and never report a result you haven't received.
 
-## 3. Verify
+## 3. Release
+Runs once every task is `done`, before the tester. If any task is `blocked`, skip the
+release (no version number for a partial build) and say so in the progress update and the
+Report. Read the spec's `Version bump:` line by its first word (`minor`, `patch`, `none`).
+- Line missing (specs written before spec 003) → stop and ask the user which bump applies;
+  don't guess.
+- `none` → skip this step and say so in the progress update.
+- Already released → skip if this branch already changed the version, i.e.
+  `git log main..HEAD -G'^## Version:' --oneline -- Couchcraft/Couchcraft.toc` is non-empty.
+  This avoids a double bump on resume. Spec 003 bumped its version in T2; the release
+  step doesn't apply to it.
+- Uncommitted changes in `Couchcraft/Couchcraft.toc` or `CHANGELOG.md` (a crash between
+  the lua-coder edit and the commit) → don't recompute. Run luacheck and busted, check the
+  TOC version equals the newest `CHANGELOG.md` heading, then commit as in step 4. If they
+  don't match, ask the user.
+- Otherwise:
+  1. Compute the next version from the TOC's current `## Version:` (`minor`: X.Y+1.0,
+     `patch`: X.Y.Z+1). If the spec's bracketed target (e.g. `(0.1.0 → 0.2.0)`) differs,
+     ask the user.
+  2. Run **lua-coder** (sonnet) with the spec path (no task ID), the current and next
+     version, and these instructions: update `## Version:` in `Couchcraft/Couchcraft.toc`,
+     and add an entry at the top of `CHANGELOG.md` (below `# Changelog`):
+     `## X.Y.Z — YYYY-MM-DD` using today's date, with one to three player-facing bullets
+     written from the spec, not from commit messages. Don't add tests or touch the tasks
+     file. You don't write addon files yourself, so this small metadata edit is delegated
+     too. It gets no separate review round; the addon-tester's TOC/CHANGELOG agreement
+     check covers it.
+  3. Run luacheck and busted yourself. Failures go back to lua-coder, max 2 rounds, then
+     ask the user.
+  4. Commit only `Couchcraft/Couchcraft.toc` and `CHANGELOG.md` as `[NNN] Release vX.Y.Z`.
+
+## 4. Verify
 When no tasks are `todo` / `in_progress`, run **addon-tester** with the spec path.
 If it reports FAIL due to code bugs, route each bug to **lua-coder** as a fix (then
 review as above) and rerun the tester. Max 2 tester rounds before asking the user.
 
-## 4. Report
+## 5. Report
 Tell the user:
 - Tasks: done / blocked (with why).
 - Review rounds per task, and leftover nits.
@@ -94,7 +125,8 @@ Set the spec's Status to `Built` only if every task is done and the tester verdi
 PASS or PASS PENDING MANUAL. Then commit the test plan, any tests the tester added, and
 the spec status: `[NNN] Verify spec: <verdict>`.
 
-Commits happen only on the `spec/NNN-*` branch, only at the points above. Never commit to
+Commits happen only on the `spec/NNN-*` branch, only at the points above (task plan, each
+task that passes review, release `[NNN] Release vX.Y.Z`, final verification). Never commit to
 `main`, never push, and never merge — those are the user's call.
 
 ## Model choice

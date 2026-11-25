@@ -19,7 +19,8 @@ and existing tests.
 1. **Lint**: run luacheck (see CLAUDE.md Tooling). Report warnings.
 2. **Static checks**: every `.lua` file under `Couchcraft/` is listed in the TOC; TOC
    `## Interface:` matches the target in `CLAUDE.md`; SavedVariables in the TOC match
-   what the code uses.
+   what the code uses; the TOC `## Version:` equals the newest `## X.Y.Z` heading in
+   `CHANGELOG.md` (a mismatch is a FAIL).
 3. **Unit tests**: run busted (see CLAUDE.md Tooling). For each acceptance criterion that can be
    tested without the client, make sure a test exists; write missing ones in `tests/`
    (you may extend `tests/wow_stubs.lua`). Only edit test files and stubs, never addon
