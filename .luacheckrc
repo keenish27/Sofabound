@@ -15,6 +15,7 @@ globals = {
 -- an unknown global is a lint error, which catches typos and accidental globals.
 read_globals = {
   "bit",
+  "C_AddOns",
   "C_ChatInfo",
   "C_Item",
   "C_Spell",

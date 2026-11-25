@@ -8,3 +8,4 @@
 
 Util.lua
 Core.lua
+Version.lua

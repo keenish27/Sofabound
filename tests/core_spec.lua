@@ -55,11 +55,11 @@ describe("Core", function()
     assert.equal("Core.lua", files[2])
   end)
 
-  it("shows no welcome text and prints nothing on initial login", function()
+  it("shows no welcome text on initial login, only the version line", function()
     -- LoadAddon resets wow.chat, so this also catches output during ADDON_LOADED.
     local ns = wow.LoadAndInit()
     wow.FireEvent("PLAYER_ENTERING_WORLD", true, false)
-    assert.same({}, wow.chat)
+    assert.same({ "|cff33ccffCouchcraft|r v" .. wow.TocMetadata("Version") .. " loaded." }, wow.chat)
     for _, frame in ipairs(wow.frames) do
       for _, fontString in ipairs(frame.fontStrings or {}) do
         assert.not_equal("Welcome to Couchcraft!", fontString:GetText())

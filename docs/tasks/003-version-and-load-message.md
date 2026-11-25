@@ -84,7 +84,16 @@ explicitly by T2. The release step added in T3 must not also be run for this spe
     - `C_AddOns` is reset by `wow.Reset()`.
   - tests/core_spec.lua: update the initial-login test as described above.
 - Sensitive: no
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-24
+  - Files: Couchcraft/Version.lua (new), Couchcraft/Core.lua (edit: ns.NAME_COLORED, ns.PrintRaw), Couchcraft/Couchcraft.toc (edit: file list), .luacheckrc (edit: C_AddOns), tests/wow_stubs.lua (edit: TocMetadata, C_AddOns stub), tests/version_spec.lua (new), tests/stubs_spec.lua (edit), tests/core_spec.lua (edit)
+  - Review rounds: 1 (approved first pass, nits only)
+  - Coder model: sonnet
+  - Security: PASS (no findings; future note: ns.PrintRaw is for trusted, addon-authored text only. Escape `|` in any remote text before printing)
+  - Tests: version_spec.lua added (AC2–AC6), stub tests added, core_spec login test updated; luacheck clean, busted 48 passing
+  - Open nits: the "no 0.2.0 in Lua" test only scans TOC-listed files (the grep covers the rest); pcall around GetAddOnMetadata goes beyond the spec but is kept
+  - Unverified: `C_AddOns.GetAddOnMetadata` exists on Forever (AC9, in game); literal `v0.2.0` only after T2
 
 ## T2: Release 0.2.0 and add CHANGELOG.md with a TOC/changelog agreement test
 - Depends on: T1 (both edit Couchcraft/Couchcraft.toc)
@@ -169,7 +178,7 @@ explicitly by T2. The release step added in T3 must not also be run for this spe
   and `grep -n 'CHANGELOG' .claude/skills/build-ticket/SKILL.md .claude/agents/addon-tester.md`.
 - Tests: none (markdown only). luacheck and busted are unaffected but must still pass.
 - Sensitive: no
-- Status: todo
+- Status: in_review
 
 ## Gaps
 None. Mapping:
