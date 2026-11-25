@@ -1,4 +1,4 @@
--- TabSwitch (spec 004 T2). None of these tests need Blizzard's UI export: InstallGamepadUI is
+-- TabSwitch (spec 004 T2, secure clicks since T2R). None of these tests need Blizzard's UI export: InstallGamepadUI is
 -- used only for the GamepadMode.FrameControlsManager, EventRegistry and C_InputInterfaceStyle
 -- fakes, and its return value (whether the export loaded) is ignored.
 local wow = require("tests.wow_stubs")
@@ -15,14 +15,22 @@ local function Init()
   wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
 end
 
---- A fake Blizzard window with `count` PanelTemplates-style Button tabs (IDs 1..count).
+--- A fake Blizzard window with `count` PanelTemplates-style Button tabs (IDs 1..count). Each
+--  tab's OnClick selects it and logs it in window.clicks; window.insecureClicks counts the clicks
+--  that ran outside a secure click (AC15).
 local function MakeWindow(name, count)
   local window = _G.CreateFrame("Frame", name, _G.UIParent)
   window.Tabs = {}
+  window.clicks = {}
+  window.insecureClicks = 0
   for i = 1, count or 3 do
     local tab = _G.CreateFrame("Button", nil, window)
     tab:SetID(i)
-    tab:SetScript("OnClick", function() window.selectedTab = i end)
+    tab:SetScript("OnClick", function(self)
+      window.selectedTab = i
+      window.clicks[#window.clicks + 1] = self
+      if not wow.inSecureClick then window.insecureClicks = window.insecureClicks + 1 end
+    end)
     window.Tabs[i] = tab
   end
   window.selectedTab = 1
@@ -30,18 +38,15 @@ local function MakeWindow(name, count)
 end
 
 --- An "fcm" entry for `frameName`: tabs are window.Tabs, selection is window.selectedTab, and
---  select clicks the tab. `entry.selects` records every selected tab.
+--  each tab is its own click target.
 local function Entry(key, frameName, overrides)
   local entry = {
     key = key, addon = "Blizzard_Fake" .. key, frameName = frameName, focus = "fcm",
-    vertical = false, selects = {},
+    vertical = false,
     getTabs = function(window) return window.Tabs end,
     isSelected = function(window, tab) return tab:GetID() == window.selectedTab end,
+    clickTarget = function(_, tab) return tab end,
   }
-  entry.select = function(_, tab)
-    entry.selects[#entry.selects + 1] = tab
-    tab:Click()
-  end
   for k, v in pairs(overrides or {}) do entry[k] = v end
   return entry
 end
@@ -54,8 +59,12 @@ local function Register(ns, entry)
 end
 
 local function Container(key) return _G[PREFIX .. key] end
-local function Left(key) return _G[PREFIX .. key .. "Left"] end
-local function Right(key) return _G[PREFIX .. key .. "Right"] end
+-- The visible LB/RB icons (plain frames under the window).
+local function Left(key) return _G[PREFIX .. key .. "LeftIcon"] end
+local function Right(key) return _G[PREFIX .. key .. "RightIcon"] end
+-- The secure click buttons the bumpers are bound to (on UIParent).
+local function LeftClick(key) return _G[PREFIX .. key .. "Left"] end
+local function RightClick(key) return _G[PREFIX .. key .. "Right"] end
 
 local function IsShowing(key)
   local container = Container(key)
@@ -162,9 +171,9 @@ describe("TabSwitch", function()
 
   describe("setup once per entry (AC7)", function()
     local function AssertOneSetOfFrames(key)
-      assert.equal(1, CountNamed(PREFIX .. key))
-      assert.equal(1, CountNamed(PREFIX .. key .. "Left"))
-      assert.equal(1, CountNamed(PREFIX .. key .. "Right"))
+      for _, suffix in ipairs({ "", "Left", "Right", "LeftIcon", "RightIcon" }) do
+        assert.equal(1, CountNamed(PREFIX .. key .. suffix), suffix)
+      end
     end
 
     it("window that exists before init (addon loaded before Couchcraft)", function()
@@ -256,10 +265,50 @@ describe("TabSwitch", function()
       RunCase(Entry("Bad", "FakeBad"), function() MakeWindow("FakeBad", 0) end)
     end)
 
-    it("select missing", function()
+    it("clickTarget missing", function()
       local entry = Entry("Bad", "FakeBad")
-      entry.select = nil
+      entry.clickTarget = nil
       RunCase(entry, function() MakeWindow("FakeBad", 3) end)
+    end)
+
+    it("clickTarget not a function", function()
+      RunCase(Entry("Bad", "FakeBad", { clickTarget = true }), function() MakeWindow("FakeBad", 3) end)
+    end)
+
+    it("SecureActionButtonTemplate missing", function()
+      local realCreateFrame = _G.CreateFrame
+      _G.CreateFrame = function(frameType, name, parent, template)
+        if name == PREFIX .. "BadLeft" and template and template:find("SecureActionButtonTemplate", 1, true) then
+          error("Couldn't find inherited node")
+        end
+        return realCreateFrame(frameType, name, parent, template)
+      end
+      RunCase(Entry("Bad", "FakeBad"), function() MakeWindow("FakeBad", 3) end)
+    end)
+
+    it("a clickTarget that returns a non-Button gives that side no target, without errors", function()
+      local window = MakeWindow("FakeOdd", 3)
+      -- Tab 1: a real Button. Tab 2: a frame without Click. Tab 3: a table with Click but no frame.
+      local odd = { window.Tabs[1], _G.CreateFrame("Frame"), { Click = function() end } }
+      Register(ns, Entry("Odd", "FakeOdd", { clickTarget = function(_, tab) return odd[tab:GetID()] end }))
+      RegisterHealthy()
+      assert.has_no.errors(function()
+        Init()
+        wow.SetGamepadFocus(window, true)
+        wow.PressBumper("RIGHT") -- tab 2's target isn't usable: nothing happens
+        assert.same({}, window.clicks)
+        assert.same({ 0.5, 0.5, 0.5, 1 }, { Right("Odd").label:GetTextColor() })
+        window.selectedTab = 2
+        wow.AdvanceTime(0.25)
+        assert.is_nil(RightClick("Odd"):GetAttribute("clickbutton")) -- tab 3's target isn't a frame
+        assert.equal(window.Tabs[1], LeftClick("Odd"):GetAttribute("clickbutton"))
+        wow.PressBumper("RIGHT")
+        assert.same({}, window.clicks)
+        wow.PressBumper("LEFT")
+      end)
+      assert.equal("done", ns.TabSwitch.GetStatus("Odd"))
+      assert.same({ window.Tabs[1] }, window.clicks)
+      AssertHealthyWorks()
     end)
 
     it("isSelected missing", function()
@@ -307,15 +356,20 @@ describe("TabSwitch", function()
       assert.equal("skipped", ns.TabSwitch.GetStatus("Healthy"))
     end)
 
-    it("falls back to a plain button if SmartNavigationIgnoredTemplate is missing", function()
+    it("does without SmartNavigationIgnoredTemplate if it's missing", function()
       local realCreateFrame = _G.CreateFrame
       _G.CreateFrame = function(frameType, name, parent, template)
-        if template == "SmartNavigationIgnoredTemplate" then error("Couldn't find inherited node") end
+        if template and template:find("SmartNavigationIgnoredTemplate", 1, true) then
+          error("Couldn't find inherited node")
+        end
         return realCreateFrame(frameType, name, parent, template)
       end
       RegisterHealthy()
       Init()
       AssertHealthyWorks()
+      assert.equal("SecureActionButtonTemplate", RightClick("Healthy").template)
+      assert.is_true(RightClick("Healthy").protected)
+      assert.is_nil(Right("Healthy").template)
     end)
 
     it("skips quietly with no controller UI at all (no GamepadMode or EventRegistry)", function()
@@ -365,6 +419,7 @@ describe("TabSwitch", function()
       assert.equal("LeftButton", binding.PADRSHOULDER.mouse)
       assert.is_true(wow.PressBumper("RIGHT"))
       assert.equal(2, window.selectedTab)
+      assert.equal(0, window.insecureClicks)
     end)
 
     it("unfocus clears the bindings and hides the icons", function()
@@ -553,72 +608,98 @@ describe("TabSwitch", function()
       assert.is_false(Right("Win"):IsShown())
     end)
 
-    it("buttons react to bumper presses (down), not to the release or a plain Click", function()
+    it("icons are plain frames with no click handling", function()
       local window = MakeWindow("FakeWin", 3)
       Register(ns, Entry("Win", "FakeWin"))
       Init()
       wow.SetGamepadFocus(window, true)
-      assert.same({ "LeftButtonDown", "LeftButtonUp" }, Right("Win").registeredClicks)
-      assert.is_true(Right("Win").smartNavigationIgnored)
-      Right("Win"):Click() -- OnClick with down = false
-      assert.equal(1, window.selectedTab)
+      for _, icon in ipairs({ Left("Win"), Right("Win") }) do
+        assert.equal("Frame", icon:GetObjectType())
+        assert.is_nil(icon.protected)
+        assert.is_nil(icon.scripts.OnClick)
+        assert.is_false(icon:IsMouseEnabled())
+        assert.is_true(icon.smartNavigationIgnored)
+        assert.equal(Container("Win"), icon:GetParent())
+      end
     end)
   end)
 
   describe("stepping (AC8 wiring)", function()
-    local window, entry
+    local window
 
     before_each(function()
       window = MakeWindow("FakeWin", 4)
-      entry = Register(ns, Entry("Win", "FakeWin"))
+      Register(ns, Entry("Win", "FakeWin"))
       Init()
       wow.SetGamepadFocus(window, true)
     end)
 
-    it("selects the tab FindTarget picks and stops at the ends with the icon disabled", function()
+    it("clicks the tab FindTarget picks and stops at the ends with the icon disabled", function()
       wow.PressBumper("LEFT")
-      assert.same({}, entry.selects)
+      assert.same({}, window.clicks)
       wow.PressBumper("RIGHT")
       wow.PressBumper("RIGHT")
       wow.PressBumper("RIGHT")
-      assert.same({ window.Tabs[2], window.Tabs[3], window.Tabs[4] }, entry.selects)
+      assert.same({ window.Tabs[2], window.Tabs[3], window.Tabs[4] }, window.clicks)
       assert.same({ 0.5, 0.5, 0.5, 1 }, { Right("Win").label:GetTextColor() })
       wow.PressBumper("RIGHT")
-      assert.equal(3, #entry.selects)
+      assert.equal(3, #window.clicks)
       wow.PressBumper("LEFT")
-      assert.equal(window.Tabs[3], entry.selects[4])
+      assert.equal(window.Tabs[3], window.clicks[4])
+      assert.equal(0, window.insecureClicks)
     end)
 
     it("skips hidden and disabled tabs", function()
       window.Tabs[2]:Hide()
       window.Tabs[3].isDisabled = true
+      wow.AdvanceTime(0.25)
       wow.PressBumper("RIGHT")
-      assert.same({ window.Tabs[4] }, entry.selects)
+      assert.same({ window.Tabs[4] }, window.clicks)
       wow.PressBumper("LEFT")
-      assert.equal(window.Tabs[1], entry.selects[2])
+      assert.equal(window.Tabs[1], window.clicks[2])
     end)
 
     it("a selected tab that became hidden: RB goes to the next visible tab", function()
       window.Tabs[2]:Click()
       window.Tabs[2]:Hide()
+      wow.AdvanceTime(0.25)
       wow.PressBumper("RIGHT")
-      assert.same({ window.Tabs[3] }, entry.selects)
+      assert.same({ window.Tabs[2], window.Tabs[3] }, window.clicks)
     end)
 
     it("uses the entry's isEnabled when given", function()
       ns = Load()
       window = MakeWindow("FakeEn", 3)
-      entry = Register(ns, Entry("En", "FakeEn", { isEnabled = function(tab) return tab:GetID() ~= 2 end }))
+      Register(ns, Entry("En", "FakeEn", { isEnabled = function(tab) return tab:GetID() ~= 2 end }))
       Init()
       wow.SetGamepadFocus(window, true)
       wow.PressBumper("RIGHT")
-      assert.same({ window.Tabs[3] }, entry.selects)
+      assert.same({ window.Tabs[3] }, window.clicks)
     end)
 
-    it("ignores a press on a button that isn't bound", function()
+    it("clicks the entry's clickTarget for the chosen tab, not necessarily the tab", function()
+      ns = Load()
+      window = MakeWindow("FakeSide", 3)
+      local hidden = {}
+      for i = 1, 3 do
+        local button = _G.CreateFrame("Button", nil, window)
+        button:Hide() -- like the Group Finder's hidden bottom tabs
+        button:SetScript("OnClick", function() window.Tabs[i]:Click() end)
+        hidden[i] = button
+      end
+      Register(ns, Entry("Side", "FakeSide", { clickTarget = function(_, tab) return hidden[tab:GetID()] end }))
+      Init()
+      wow.SetGamepadFocus(window, true)
+      assert.equal(hidden[2], RightClick("Side"):GetAttribute("clickbutton"))
+      wow.PressBumper("RIGHT")
+      assert.equal(2, window.selectedTab)
+      assert.equal(hidden[2], wow.secureClicks[1].target)
+    end)
+
+    it("a press after unfocus reaches nothing", function()
       wow.SetGamepadFocus(nil, false)
-      Right("Win").scripts.OnClick(Right("Win"), "LeftButton", true)
-      assert.same({}, entry.selects)
+      assert.is_false(wow.PressBumper("RIGHT"))
+      assert.same({}, window.clicks)
     end)
   end)
 
@@ -765,13 +846,35 @@ describe("TabSwitch", function()
       AssertNothingBlocked()
     end)
 
-    it("a press that arrives in combat does nothing", function()
-      local entry = Register(ns, Entry("Win", "FakeWin"))
+    it("in combat a press reaches nothing and the poll leaves the secure buttons alone", function()
+      Register(ns, Entry("Win", "FakeWin"))
       Init()
       wow.SetGamepadFocus(window, true)
-      wow.inCombat = true -- lockdown without the event having been seen yet
-      Right("Win").scripts.OnClick(Right("Win"), "LeftButton", true)
-      assert.same({}, entry.selects)
+      EnterCombat()
+      assert.is_false(wow.PressBumper("RIGHT"))
+      window.Tabs[3]:Click()
+      wow.AdvanceTime(1)
+      assert.equal(window.Tabs[2], RightClick("Win"):GetAttribute("clickbutton"))
+      assert.same({ window.Tabs[3] }, window.clicks)
+      LeaveCombat()
+      assert.is_nil(RightClick("Win"):GetAttribute("clickbutton"))
+      AssertNothingBlocked()
+    end)
+
+    it("lockdown already on at PLAYER_REGEN_DISABLED: a press is still a secure click, nothing blocked", function()
+      Register(ns, Entry("Win", "FakeWin"))
+      Init()
+      wow.SetGamepadFocus(window, true)
+      wow.inCombat = true -- lockdown before the event: Couchcraft can't unbind any more
+      wow.FireEvent("PLAYER_REGEN_DISABLED")
+      wow.PressBumper("RIGHT")
+      wow.AdvanceTime(1)
+      -- Blizzard's secure code clicked the tab (as a mouse click would); PostClick and the
+      -- poll changed nothing on the protected buttons.
+      assert.same({ window.Tabs[2] }, window.clicks)
+      assert.equal(0, window.insecureClicks)
+      assert.equal(window.Tabs[2], RightClick("Win"):GetAttribute("clickbutton"))
+      assert.same({}, wow.blocked)
     end)
 
     it("methods focus in combat binds after combat; unfocus in combat stays unbound", function()
@@ -823,6 +926,77 @@ describe("TabSwitch", function()
     end)
   end)
 
+  describe("secure click buttons (T2R)", function()
+    local window
+
+    before_each(function()
+      window = MakeWindow("FakeWin", 3)
+      Register(ns, Entry("Win", "FakeWin"))
+      Init()
+    end)
+
+    it("are set up once, out of combat, as hidden-from-view secure click buttons on UIParent", function()
+      for _, button in ipairs({ LeftClick("Win"), RightClick("Win") }) do
+        assert.equal("Button", button:GetObjectType())
+        assert.same({ "SecureActionButtonTemplate", "SmartNavigationIgnoredTemplate" }, button.templates)
+        assert.is_true(button.protected)
+        assert.equal("click", button:GetAttribute("type"))
+        assert.is_true(button:GetAttribute("useOnKeyDown"))
+        assert.same({ "AnyDown", "AnyUp" }, button.registeredClicks)
+        assert.equal(_G.UIParent, button:GetParent())
+        assert.same({}, button.points)
+        assert.is_true(button:IsShown())
+        assert.equal(0, button:GetAlpha())
+        assert.is_false(button:IsMouseEnabled())
+        assert.same({ 1, 1 }, { button:GetSize() })
+        assert.is_function(button.scripts.PostClick)
+        assert.is_nil(button.scripts.PreClick)
+      end
+    end)
+
+    it("one press clicks the target once (on the down) and PostClick moves the targets on", function()
+      wow.SetGamepadFocus(window, true)
+      assert.is_nil(LeftClick("Win"):GetAttribute("clickbutton"))
+      assert.equal(window.Tabs[2], RightClick("Win"):GetAttribute("clickbutton"))
+      wow.PressBumper("RIGHT")
+      assert.equal(1, #wow.secureClicks)
+      assert.same({ window.Tabs[2] }, window.clicks)
+      assert.equal(window.Tabs[1], LeftClick("Win"):GetAttribute("clickbutton"))
+      assert.equal(window.Tabs[3], RightClick("Win"):GetAttribute("clickbutton"))
+    end)
+
+    it("only writes clickbutton when it changes", function()
+      wow.SetGamepadFocus(window, true)
+      local writes = 0
+      local button = RightClick("Win")
+      local realSet = button.SetAttribute
+      button.SetAttribute = function(...) writes = writes + 1 return realSet(...) end
+      wow.AdvanceTime(1)
+      _G.EventRegistry:TriggerEvent("Gamepad.RefreshFrameFocus")
+      assert.equal(0, writes)
+      window.Tabs[2]:Click()
+      wow.AdvanceTime(0.25)
+      assert.equal(1, writes)
+    end)
+
+    it("are never shown, hidden, moved or reparented after setup", function()
+      local calls = 0
+      for _, button in ipairs({ LeftClick("Win"), RightClick("Win") }) do
+        for _, method in ipairs({ "Show", "Hide", "SetPoint", "ClearAllPoints", "SetAllPoints", "SetParent" }) do
+          local real = button[method]
+          button[method] = function(...) calls = calls + 1 return real(...) end
+        end
+      end
+      wow.SetGamepadFocus(window, true)
+      wow.PressBumper("RIGHT")
+      EnterCombat()
+      LeaveCombat()
+      wow.SetGamepadFocus(nil, false)
+      window:Hide()
+      assert.equal(0, calls)
+    end)
+  end)
+
   describe("never uses Blizzard's shared controller state (AC14)", function()
     it("full focus, press, unfocus and combat flows leave binding groups untouched", function()
       local window = MakeWindow("FakeWin", 3)
@@ -857,6 +1031,39 @@ describe("TabSwitch", function()
           assert.is_nil(source:find(banned, 1, true), file .. " mentions " .. banned)
         end
       end
+    end)
+  end)
+
+  describe("tabs switch only through secure clicks (AC15)", function()
+    it("no addon file clicks a Blizzard frame or calls a Blizzard tab function", function()
+      for _, file in ipairs(wow.TocFiles()) do
+        local handle = assert(io.open("Couchcraft/" .. file, "r"))
+        local source = handle:read("*a")
+        handle:close()
+        for _, banned in ipairs({ ":Click(", "_OnClick", "CollectionsJournal_ClickTab", "SetActiveTab",
+          "SetDisplayMode", "PanelTemplates_SetTab" }) do
+          assert.is_nil(source:find(banned, 1, true), file .. " mentions " .. banned)
+        end
+      end
+    end)
+
+    it("every tab click in a full flow runs inside a secure click", function()
+      local window = MakeWindow("FakeWin", 4)
+      Register(ns, Entry("Win", "FakeWin"))
+      wow.SetInputStyle("Gamepad")
+      Init()
+      wow.SetGamepadFocus(window, true)
+      for _, side in ipairs({ "RIGHT", "RIGHT", "LEFT", "RIGHT", "RIGHT", "RIGHT", "LEFT" }) do
+        wow.PressBumper(side)
+      end
+      EnterCombat()
+      wow.PressBumper("RIGHT")
+      LeaveCombat()
+      wow.PressBumper("LEFT")
+      assert.equal(7, #window.clicks)
+      assert.equal(0, window.insecureClicks)
+      assert.equal(#window.clicks, #wow.secureClicks)
+      AssertNothingBlocked()
     end)
   end)
 end)

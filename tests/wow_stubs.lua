@@ -11,6 +11,8 @@
 --                             -- loaded at test time from the local UI export (see
 --                             -- M.BlizzardUIPath); returns false if the export is missing
 --   wow.HasBlizzardUI()       -- tests needing the real component call pending() when false
+--   wow.PressBumper("RIGHT")  -- a bumper press through Couchcraft's override binding
+--   wow.inSecureClick         -- true while a SecureActionButtonTemplate "click" action runs
 --
 -- Extend these stubs as features use more of the API. Keep them faithful to how
 -- the real client behaves (e.g. return nil where the client can return nil).
@@ -49,6 +51,9 @@ M.inputStyle = "Mkb"
 M.overrideBindings = {} -- owner -> key -> { button, mouse, priority }
 M.overrideCalls = {}    -- every SetOverrideBindingClick/ClearOverrideBindings: { kind, owner, key, button, inCombat }
 M.blocked = {}          -- protected calls made in combat (the client's ADDON_ACTION_BLOCKED); not applied
+M.secureClicks = {}     -- every click delegated by a secure "click" action: { button, target, mouse, inCombat }
+M.inSecureClick = false -- true while a secure "click" action is clicking its clickbutton
+M.actionButtonUseKeyDown = true -- the ActionButtonUseKeyDown CVar (used when useOnKeyDown is unset)
 
 local timerSeq = 0
 local namedGlobals = {} -- names set in _G by CreateFrame/CreateFontString; cleared on Reset
@@ -60,6 +65,14 @@ local function SetNamedGlobal(name, object)
   end
 end
 
+--- Protected frames (SecureActionButtonTemplate) can't be changed by addon code in combat: the
+--  call is recorded in M.blocked (the client's ADDON_ACTION_BLOCKED) and not applied.
+local function Blocked(frame, method)
+  if not (frame.protected and M.inCombat) then return false end
+  M.blocked[#M.blocked + 1] = { kind = method, frame = frame, inCombat = true }
+  return true
+end
+
 ---------------------------------------------------------------------------
 -- Region methods shared by frames and font strings
 ---------------------------------------------------------------------------
@@ -69,6 +82,7 @@ local Region = {}
 --  SetPoint(point, relativeTo[, relativePoint[, x, y]]). Missing relativeTo is the
 --  parent, missing relativePoint repeats point, missing offsets are 0.
 function Region:SetPoint(point, a2, a3, a4, a5)
+  if Blocked(self, "SetPoint") then return end
   local relativeTo, relativePoint, x, y
   if type(a2) == "number" then
     relativeTo, relativePoint, x, y = self.parent, point, a2, a3
@@ -80,8 +94,14 @@ function Region:SetPoint(point, a2, a3, a4, a5)
   self.points[#self.points + 1] = { point, relativeTo, relativePoint, x or 0, y or 0 }
 end
 --- Records the region to fill (the parent when omitted).
-function Region:SetAllPoints(relativeTo) self.allPoints = relativeTo or self.parent end
-function Region:ClearAllPoints() self.points = {} end
+function Region:SetAllPoints(relativeTo)
+  if Blocked(self, "SetAllPoints") then return end
+  self.allPoints = relativeTo or self.parent
+end
+function Region:ClearAllPoints()
+  if Blocked(self, "ClearAllPoints") then return end
+  self.points = {}
+end
 function Region:GetNumPoints() return #self.points end
 function Region:GetPoint(index) return unpack(self.points[index or 1] or {}) end
 function Region:Show() self.shown = true end
@@ -291,18 +311,51 @@ local function SetShown(frame, shown)
     end
   end
 end
-function Frame:Show() SetShown(self, true) end
-function Frame:Hide() SetShown(self, false) end
+function Frame:Show()
+  if Blocked(self, "Show") then return end
+  SetShown(self, true)
+end
+function Frame:Hide()
+  if Blocked(self, "Hide") then return end
+  SetShown(self, false)
+end
+
+function Frame:SetAttribute(name, value)
+  if Blocked(self, "SetAttribute") then return end
+  self.attributes[name] = value
+end
+function Frame:GetAttribute(name) return self.attributes[name] end
+
+--- Moves the frame under `parent` (nil: no parent), keeping the children lists in step.
+function Frame:SetParent(parent)
+  if Blocked(self, "SetParent") then return end
+  local old = self.parent
+  if old and old.children then
+    for i, child in ipairs(old.children) do
+      if child == self then table.remove(old.children, i) break end
+    end
+  end
+  self.parent = parent
+  if parent and parent.children then parent.children[#parent.children + 1] = self end
+end
+
+--- One click as the client delivers it: PreClick, OnClick, then PostClick.
+local function RunClick(button, mouseButton, down)
+  local scripts = button.scripts
+  if scripts.PreClick then scripts.PreClick(button, mouseButton, down) end
+  if scripts.OnClick then scripts.OnClick(button, mouseButton, down) end
+  if scripts.PostClick then scripts.PostClick(button, mouseButton, down) end
+end
 
 local Button = setmetatable({}, { __index = Frame })
 Button.__index = Button
 
---- Runs OnClick like a left click.
-function Button:Click()
+--- Like the client's Click([mouseButton[, down]]): PreClick, OnClick, PostClick, as a left
+--  click by default. A disabled button ignores it.
+function Button:Click(mouseButton, down)
   if not self.enabled then return end
   if self.frameType == "CheckButton" then self.checked = not self.checked end
-  local handler = self.scripts.OnClick
-  if handler then handler(self, "LeftButton", false) end
+  RunClick(self, mouseButton or "LeftButton", down and true or false)
 end
 --- Records which clicks the button reacts to, e.g. { "LeftButtonDown", "LeftButtonUp" }.
 function Button:RegisterForClicks(...) self.registeredClicks = { ... } end
@@ -345,7 +398,7 @@ local function RawFrame(frameType, name, parent)
     frameType = frameType, name = name, parent = parent,
     events = {}, scripts = {}, shown = true, frameLevel = 0,
     points = {}, fontStrings = {}, alpha = 1, mouseEnabled = false, strata = "MEDIUM",
-    enabled = true, checked = false, children = {},
+    enabled = true, checked = false, children = {}, attributes = {},
   }, class)
   if parent and parent.children then parent.children[#parent.children + 1] = frame end
   M.frames[#M.frames + 1] = frame
@@ -385,23 +438,58 @@ local function ApplyTabIndicatorsTemplate(frame, name)
   if frame:IsVisible() then frame.scripts.OnShow(frame) end
 end
 
-local function NewFrame(frameType, name, parent, template)
-  if template ~= nil then
-    if template == "GamepadTabIndicatorsTemplate" and _G.GamepadTabIndicatorsMixin then
-      local frame = RawFrame(frameType, name, parent)
-      frame.template = template
-      ApplyTabIndicatorsTemplate(frame, name)
-      return frame
-    end
-    if template == "SmartNavigationIgnoredTemplate" then -- key-value only, like the client's
-      local frame = RawFrame(frameType, name, parent)
-      frame.template = template
-      frame.smartNavigationIgnored = true
-      return frame
-    end
-    error("CreateFrame: Couldn't find inherited node \"" .. tostring(template) .. "\"", 2)
+--- The client's secure "click" action, emulated (behaviour read in Blizzard's SecureTemplates.lua,
+--  not copied): act only on the press that the useOnKeyDown attribute selects (the
+--  ActionButtonUseKeyDown CVar when unset; down when true, up when false); then, for
+--  type "click", click the clickbutton attribute's frame if it has Click. M.inSecureClick is
+--  true while that click runs, and each one is recorded in M.secureClicks.
+local function SecureActionOnClick(self, mouseButton, down)
+  local useOnKeyDown = self.attributes.useOnKeyDown
+  if useOnKeyDown == nil then useOnKeyDown = M.actionButtonUseKeyDown end
+  local acts = (down and useOnKeyDown) or (not down and not useOnKeyDown)
+  if not acts or self.attributes.type ~= "click" then return end
+  local target = self.attributes.clickbutton
+  if type(target) ~= "table" or type(target.Click) ~= "function" then return end
+  M.secureClicks[#M.secureClicks + 1] = { button = self, target = target, mouse = mouseButton, inCombat = M.inCombat }
+  M.inSecureClick = true
+  local ok, err = pcall(target.Click, target, mouseButton)
+  M.inSecureClick = false
+  if not ok then error(err, 0) end
+end
+
+--- Applies one inherited template; unknown names error like the client.
+local function ApplyTemplate(frame, template, name)
+  if template == "GamepadTabIndicatorsTemplate" and _G.GamepadTabIndicatorsMixin then
+    ApplyTabIndicatorsTemplate(frame, name)
+  elseif template == "SmartNavigationIgnoredTemplate" then -- key-value only, like the client's
+    frame.smartNavigationIgnored = true
+  elseif template == "SecureActionButtonTemplate" then
+    frame.protected = true
+    frame.scripts.OnClick = SecureActionOnClick
+  else
+    return false
   end
-  return RawFrame(frameType, name, parent)
+  return true
+end
+
+--- `template` may be a comma-separated list, like the client's. Every name is checked before
+--  the frame is created, so an unknown one creates nothing.
+local function NewFrame(frameType, name, parent, template)
+  if template == nil then return RawFrame(frameType, name, parent) end
+  local names = {}
+  for part in tostring(template):gmatch("[^,]+") do
+    local trimmed = part:gsub("^%s+", ""):gsub("%s+$", "")
+    local known = trimmed == "SmartNavigationIgnoredTemplate" or trimmed == "SecureActionButtonTemplate"
+      or (trimmed == "GamepadTabIndicatorsTemplate" and _G.GamepadTabIndicatorsMixin ~= nil)
+    if not known then
+      error("CreateFrame: Couldn't find inherited node \"" .. trimmed .. "\"", 2)
+    end
+    names[#names + 1] = trimmed
+  end
+  local frame = RawFrame(frameType, name, parent)
+  frame.template, frame.templates = template, names
+  for _, templateName in ipairs(names) do ApplyTemplate(frame, templateName, name) end
+  return frame
 end
 
 --- Fires `event` on every frame registered for it, like the client does.
@@ -452,6 +540,19 @@ end
 
 local MAX_STEPS = 10000
 
+--- Runs OnUpdate(frame, elapsed) once on every visible frame that has one, like one client frame
+--  update of `elapsed` seconds. wow.AdvanceTime calls it once at the end with the whole step.
+function M.RunOnUpdate(elapsed)
+  local due = {}
+  for _, frame in ipairs(M.frames) do
+    if frame.scripts.OnUpdate and frame:IsVisible() then due[#due + 1] = frame end
+  end
+  for _, frame in ipairs(due) do
+    local handler = frame.scripts.OnUpdate
+    if handler then handler(frame, elapsed) end
+  end
+end
+
 --- Test helper: advances GetTime() by `seconds`, running every C_Timer callback
 --  and finishing every animation group that comes due, in due-time order
 --  (a timer runs before a group that ends at the same moment). Work queued
@@ -464,6 +565,7 @@ function M.AdvanceTime(seconds)
     local group, groupEnd = FindDueGroup(target)
     if not timerIndex and not group then
       M.time = target
+      M.RunOnUpdate(seconds)
       return
     end
     if timerIndex and (not group or M.timers[timerIndex].due <= groupEnd) then
@@ -528,6 +630,7 @@ function M.Reset()
   M.loadedAddOns, M.bindingCalls, M.bindingGroupsCreated, M.inputStyle = {}, {}, 0, "Mkb"
   M.activeBindingGroups = {}
   M.overrideBindings, M.overrideCalls, M.blocked = {}, {}, {}
+  M.secureClicks, M.inSecureClick, M.actionButtonUseKeyDown = {}, false, true
 
   _G.CreateFrame = NewFrame
   _G.SetOverrideBindingClick = SetOverrideBindingClick
@@ -748,8 +851,9 @@ function M.SetInputStyle(style)
 end
 
 --- Presses LB ("LEFT") or RB ("RIGHT"). An override binding (SetOverrideBindingClick) wins: its
---  button gets OnClick down, then up. Otherwise the most recently activated binding group that
---  binds the key looks up its button frame by name and gets OnClick("LeftButton", true).
+--  button gets a down click, then an up click (each PreClick, OnClick, PostClick). Otherwise the
+--  most recently activated binding group that binds the key looks up its button frame by name
+--  and gets OnClick("LeftButton", true).
 function M.PressBumper(side)
   assert(side == "LEFT" or side == "RIGHT", "PressBumper: LEFT or RIGHT")
   local override = FindOverride(side == "LEFT" and "PADLSHOULDER" or "PADRSHOULDER")
@@ -757,8 +861,8 @@ function M.PressBumper(side)
     local button = _G[override.button]
     local handler = button and button.scripts.OnClick
     if handler then
-      handler(button, override.mouse or "LeftButton", true)
-      handler(button, override.mouse or "LeftButton", false)
+      RunClick(button, override.mouse or "LeftButton", true)
+      RunClick(button, override.mouse or "LeftButton", false)
     end
     return handler ~= nil
   end

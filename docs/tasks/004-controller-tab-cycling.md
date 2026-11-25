@@ -14,13 +14,25 @@ state:
 - `CreateBindingGroup`'s `nextBindingGroupId` counter in `InputBindingStack/BindingSetFactory.lua`
 - `InputBindingManager`'s `bindingSets` / `bindingSetStack`, written on Show/Hide
 
-Couchcraft now uses its own icons and override bindings. T2 is being reworked; T3 to T6
-were rewritten so each window supplies "selected" and "select" functions.
+Couchcraft now uses its own icons and override bindings.
 
-Parallelism: none in practice. T1 must come first. T2 depends on T1. T3 to T6 each add a
-new file but also edit the shared `Couchcraft/Couchcraft.toc`, `.luacheckrc` and
-`tests/wow_stubs.lua`, so they run one after another in the order listed. The order puts
-the riskiest window, the Auction House, first, so its taint result shows up early.
+Second design change (during T4, chosen by the user): the T4 coder found a problem with
+selecting a tab from Couchcraft's insecure click handler:
+- it taints the window's selection state, for example `LFGParentFrame.selectedTab`;
+- Blizzard's open/close path reads that state (`LFGVanilla_ToggleFrame` / `OnShow` →
+  `ShowUIPanel` / `HideUIPanel`);
+- so opening or closing the window in combat fails after any bumper switch.
+
+The fix: tabs are now switched only by **secure clicks** (`SecureActionButtonTemplate`,
+`type = "click"`, `clickbutton` = Blizzard's tab button; spec AC15). Entries supply
+`clickTarget(window, tab)` instead of `select`. See T2R.
+
+Execution order: T1 → T2 → T3 → **T2R** → T4 → T6. T2R is listed after T3 and before T4
+below. **T5 (Collections) is dropped.** Forever's Collections tabs have no
+secure-clickable button, and the user chose to remove Collections from spec 004.
+
+There's no parallelism: every task edits shared files (`Couchcraft/Couchcraft.toc`,
+`TabSwitch.lua` / `TabSwitchWindows.lua`, `.luacheckrc`, `tests/wow_stubs.lua`).
 
 Release: the 0.3.0 bump and CHANGELOG entry (AC11) are done by `/build-ticket`'s release
 step after T6. There's no task for them.
@@ -30,8 +42,8 @@ step after T6. There's no task for them.
 Reference paths are under `/Applications/World of Warcraft/_forever_/BlizzardInterfaceCode/Interface/AddOns/`.
 Read them to confirm names. Never copy them into the repo.
 
-1. **How we detect controller focus for windows without `FocusGamepad`** (Auction House,
-   Collections, Group Finder). This is the decision the spec left to a task.
+1. **How we detect controller focus for windows without `FocusGamepad`** (Auction House and
+   Group Finder; Collections was dropped). This is the decision the spec left to a task.
    - The approach: register an `EventRegistry` callback for `"Gamepad.RefreshFrameFocus"`.
      `GamepadFrameControlsManagerMixin:RefreshFocus()` fires it after every focus change:
      after `FocusFrame`, `FrameShown`, `FrameHidden` and `SetUIFocusState(true/false)`
@@ -118,13 +130,16 @@ Read them to confirm names. Never copy them into the repo.
        still has focus.
      - Set nothing up while in combat.
 3. **How each window's tabs fit** (checked against Forever's code). Every window goes
-   through `TabCycler`. Each entry supplies `isSelected(window, tab)` and
-   `select(window, tab)`.
+   through `TabCycler`. Each entry supplies `isSelected(window, tab)` and, since T2R,
+   `clickTarget(window, tab)`: the Blizzard **Button** that Blizzard's secure code clicks via
+   our `clickbutton` attribute. The `select` lines below are the original T2/T3 design,
+   superseded by T2R.
    - **Auction House**: `AuctionHouseFrame.Tabs` are standard `PanelTemplates` buttons
      (`PanelTemplates_SetNumTabs(self, #self.Tabs)`, `PanelTemplates_SetTab(self, tab)` in
      `SetDisplayMode`).
-     - Selected: `tab:GetID() == PanelTemplates_GetSelectedTab(window)`.
-     - Select: `tab:Click()`.
+     - Selected: the tab's index in `Tabs` equals `PanelTemplates_GetSelectedTab(window)`
+       (see the T3 record).
+     - Click target (T2R): the tab itself.
      - Parent is `AuctionHouseFrame`, horizontal.
    - **Group Finder**: the spec was corrected to match this after planning, and the user
      confirmed the adapter.
@@ -137,19 +152,20 @@ Read them to confirm names. Never copy them into the repo.
      - Selection state is still `PanelTemplates`: `LFGParentFrame.selectedTab`, with tab
        IDs 1 to 3.
      - Selected: `tab:GetID() == PanelTemplates_GetSelectedTab(window)`.
-     - Select: the global `LFGParentFrameTab<ID>_OnClick()`, which is what the tabs do.
-       The local `LFGParentFrame_SetActiveTab` can't be reached.
+     - Click target (T4): the hidden bottom button `LFGParentFrameTab<ID>`, whose
+       `OnClick` calls `LFGParentFrame_SetActiveTab(tabIndex)`.
    - **Collections**: side tabs in `CollectionsJournal.TabContainer.Tabs`. The custom
      mouse-up handler calls `CollectionsJournal_ClickTab(tab)`, and the selection is in
      `TabContainer.selectedTab` (`Camelot/Blizzard_CollectionsOverrides.lua`).
      - Selected: `tab:GetID() == CollectionsJournal_GetTab(CollectionsJournal)`.
-     - Select: `CollectionsJournal_ClickTab(tab)`.
+     - Click target: **none on Forever** (the tabs are Frames), so Collections was
+       dropped from spec 004 (T5).
    - **Communities**: `CheckButton` tabs `ChatTab`, `RosterTab`, `GuildBenefitsTab`,
      `GuildInfoTab` and `GuildPreferredPlaySettingsTab`, in that order, vertical. The
      tabs' checked state is set in `CommunitiesFrameMixin:UpdateCommunitiesTabs`.
      - Selected: `tab:GetChecked()`.
-     - Select: `tab:Click()`. That does what a click does, including `ChatTab`'s
-       conditional `OnClick`.
+     - Click target (T6): the tab itself (a `CheckButton`). Its `OnClick` handles
+       `ChatTab`'s conditions too.
 
 ## T1: Add the pure tab-cycling logic and the controller UI test stubs
 - Depends on: none
@@ -518,75 +534,236 @@ Read them to confirm names. Never copy them into the repo.
   - Open nits: if `PanelTemplates_GetSelectedTab` is missing, nothing counts as selected (RB jumps to the first tab); could fall back to `window.selectedTab`
   - Unverified (in game): AC1 walk Buy→Sell→Auctions and stop at the ends; AC6 buy/bid/post/cancel after bumper use with `/console taintLog 1` (incl. after a buyout confirmation popup); bumpers inert while an AH popup is open; icons line up with the bottom tabs; reopen starts on Buy
 
-## T4: Support the Group Finder
-- Depends on: T3 (shared TOC and TabSwitchWindows.lua)
-- Files: Couchcraft/TabSwitchWindows.lua (edit), .luacheckrc (edit),
-  tests/tab_switch_windows_spec.lua (edit)
+## T2R: Switch TabSwitch and the AH entry to secure clicks
+- Depends on: T3. Execution order is T3 → T2R → T4.
+- Files: Couchcraft/TabSwitch.lua (edit), Couchcraft/TabSwitchWindows.lua (edit: AH entry;
+  also remove or adapt the uncommitted T4 Group Finder entry so the tree stays loadable;
+  T4 redoes it), .luacheckrc (edit), tests/wow_stubs.lua (edit), tests/stubs_spec.lua (edit),
+  tests/tab_switch_spec.lua (edit), tests/tab_switch_windows_spec.lua (edit)
 - Do:
+  - **Background, checked in the export:**
+    - `SECURE_ACTIONS.click` (`Blizzard_FrameXML/SecureTemplates.lua`) reads the
+      `clickbutton` attribute and calls `delegate:Click(button)`, if the delegate has no
+      access constraints or forbidden aspects.
+    - `SecureActionButton_OnClick` acts on the down or the up press depending on the
+      `useOnKeyDown` attribute, falling back to the `ActionButtonUseKeyDown` CVar.
+    - So the bumper press, a hardware event through our override binding, makes Blizzard's
+      secure code click the tab. The tab's own `OnClick` runs untainted.
+  - **Secure buttons.** Split T2's per-window Left/Right buttons into two parts:
+    - **Click targets (new, protected).**
+      - Create them with `CreateFrame("Button", "CouchcraftTabIndicators_<Key>Left" / "…Right",
+        UIParent, "SecureActionButtonTemplate, SmartNavigationIgnoredTemplate")` at setup,
+        out of combat.
+      - Parent them to **`UIParent`, not the Blizzard window**, and never anchor them to
+        Blizzard frames. A protected child or anchor would make the Blizzard window
+        protected or anchor-restricted in combat, which is new combat risk for AH,
+        Communities and LFG.
+      - Make them 1×1, alpha 0 and `EnableMouse(false)`. Show them once at setup and never
+        `Show`, `Hide` or move them again. (Whether a binding click reaches a *hidden*
+        button is unverified, so keep them shown.)
+      - Attributes: `type = "click"`, `useOnKeyDown = true`. Call
+        `RegisterForClicks("AnyDown", "AnyUp")`, so exactly one click fires per press, on
+        the down.
+      - The override bindings from T2 now target these names. The binding owner and its
+        timing don't change.
+    - **Icons (T2's visible parts).** These stay plain, unprotected frames and textures
+      parented to the window or `getParent(window)`. They're positioned, greyed and
+      shown/hidden exactly as in T2, but have no click handler and no `OnClick` script.
+      Rename them so they don't clash with the secure buttons' names (for example
+      `…LeftIcon`, or unnamed).
+  - **Remove every insecure selection path.**
+    - Delete `Step`'s call to `entry.select` and the icon buttons' `OnClick`.
+    - Replace the entry field `select` with `clickTarget(window, tab)`, which returns the
+      Blizzard **Button** whose `OnClick` selects that tab, or nil. Keep `getTabs`,
+      `isSelected` and `isEnabled`.
+    - At setup, `clickTarget` must be a function; otherwise skip the entry quietly (AC9).
+    - Couchcraft code never calls `:Click()` on Blizzard frames, any Blizzard tab function,
+      or `SetDisplayMode` (AC15).
+  - **`UpdateTargets(entry)`.** Run it only out of combat, and only while the entry is
+    bound:
+    1. Build `Snapshot(getTabs(window), isSelected, isEnabled)`.
+    2. Get `prev = FindTarget(states, -1)` and `next = FindTarget(states, 1)`.
+    3. Map each to `clickTarget(window, tabs[i])`. Accept it only if it's a frame with a
+       `Click` method; otherwise treat it as nil.
+    4. `SetAttribute("clickbutton", target)`, or `nil` to clear it, on each secure button,
+       but only when the value changed.
+    5. Grey the icon on a side with no target. Greying now follows the actual click target
+       rather than `CanMove` alone.
+
+    Call it from:
+    - `Apply` when binding.
+    - `refresh()`.
+    - A `PostClick` script on each secure button, set with `SetScript("PostClick", …)` on
+      our own frame; never use `PreClick`. It runs after the secure click, once the
+      selection has changed synchronously.
+    - A throttled `OnUpdate` on a private Couchcraft frame. It runs every ~0.2 s, only
+      while an entry is bound and out of combat. It catches selection changes made by the
+      mouse, the A button or Blizzard code, so the next press never uses a stale target.
+      It's cheap: only changed attributes get written.
+  - **Combat.** The secure buttons are protected, so `SetAttribute` / `Show` / `Hide` /
+    `SetPoint` on them are only allowed out of combat.
+    - `UpdateTargets` and the poll do nothing while `InCombatLockdown()`.
+    - On `PLAYER_REGEN_DISABLED`, clear the bindings as before. Leave the `clickbutton`
+      attributes as they are; with no binding, nothing can press the buttons.
+    - On `PLAYER_REGEN_ENABLED`, re-apply as before, which runs `UpdateTargets`.
+  - **AH entry** (`TabSwitchWindows.lua`):
+    - `clickTarget(window, tab)` returns `tab`. AH tabs are `Button`s
+      (`AuctionHouseFrameTabTemplate` inherits `PanelTabButtonTemplate`, Mainline family).
+    - Remove `select`.
+    - Keep T3's index-based `isSelected`.
+    - Optionally add a shared local `SelectedTab(window)` helper that uses
+      `PanelTemplates_GetSelectedTab` and falls back to `window.selectedTab`. That fixes
+      T3's open nit, and T4 can reuse it.
+  - **`.luacheckrc`**: nothing new is expected. `CreateFrame` / `UIParent` are already
+    there, and templates are strings. Keep any additions deliberate.
+  - **`tests/wow_stubs.lua`** (no Blizzard export needed):
+    - `CreateFrame` accepts a comma-separated template list. `"SecureActionButtonTemplate"`
+      makes a protected button:
+      - `frame.protected = true`
+      - `SetAttribute` / `GetAttribute`
+      - an `OnClick(self, mouseButton, down)` that emulates the secure click action: act
+        only on the press the `useOnKeyDown` attribute selects. Then, if `type == "click"`
+        and `clickbutton` has `Click`, set `M.inSecureClick = true`, call
+        `clickbutton:Click(mouseButton)`, and reset the flag. Then run `PostClick` if set.
+      - Record each delegated click in `M.secureClicks`.
+    - Protected-frame rule: `SetAttribute`, `Show`, `Hide`, `SetPoint`, `ClearAllPoints`
+      and `SetParent` on a protected frame while `M.inCombat` are recorded in `M.blocked`
+      and not applied.
+    - `M.inSecureClick` lets tests assert that every Blizzard tab `OnClick` ran inside a
+      secure click.
+    - Keep `PressBumper` (override binding → named button → `OnClick` down, then up).
+      Reset clears the new state.
+- Acceptance:
+  - AC15 (unit):
+    - In the AH flow, every fake tab's `OnClick` runs with `wow.inSecureClick == true`.
+    - No tab `OnClick` runs outside a secure click.
+    - Focus, RB, RB, LB, and the ends behave as in T3: no click at the ends, and the icon
+      greys.
+  - AC15 (static): a test reads every file in `wow.TocFiles()` and asserts that none
+    contains any of these:
+    - `:Click(`
+    - `_OnClick`
+    - `CollectionsJournal_ClickTab`
+    - `SetActiveTab`
+    - `SetDisplayMode`
+    - `PanelTemplates_SetTab`
+  - Stale-target safety: in a test, change the AH selection the way Blizzard would (call
+    the fake tab's `OnClick` directly, outside a secure click), then `wow.AdvanceTime(0.25)`.
+    The next RB goes to the tab after the new selection.
+  - AC13 / combat: no `M.blocked` entries in any flow, including focus gained in combat,
+    `PLAYER_REGEN_DISABLED` / `ENABLED`, and the poll during combat. `clickbutton` never
+    changes while `wow.inCombat`.
+  - The secure buttons' parent is `UIParent`, and they're never anchored to a Blizzard frame
+    (unit assertion on the stub's recorded points).
+  - AC7, AC9 (missing `clickTarget`, or a `clickTarget` returning a non-Button), AC14: T2's
+    and T3's tests still pass, adapted from `select` to `clickTarget`.
+  - AC12.
+- Tests: update tests/tab_switch_spec.lua and tests/tab_switch_windows_spec.lua (AH
+  section) for all of the above. tests/stubs_spec.lua covers:
+  - the template list
+  - the protected-in-combat rule
+  - the secure click delegation, including the `useOnKeyDown` gating (one click per
+    down/up pair)
+  - `PostClick` order
+  - `Reset`
+- Sensitive: yes (secure frames, combat lockdown, override bindings, Auction House taint)
+- Status: done
+- Record:
+  - Completed: 2026-11-25
+  - Files: Couchcraft/TabSwitch.lua (edit), Couchcraft/TabSwitchWindows.lua (edit: AH `clickTarget` = tab; shared `SelectedTab` helper falling back to `window.selectedTab`, which closes T3's nit), tests/wow_stubs.lua (secure-template emulation, protected-in-combat rules, PreClick/OnClick/PostClick, OnUpdate via AdvanceTime), tests/stubs_spec.lua, tests/tab_switch_spec.lua, tests/tab_switch_windows_spec.lua; spec 004 Group Finder "Tab fit" bullet updated for secure clicks
+  - Why (user decision during T4): selecting tabs from Couchcraft's insecure code taints selection state that Blizzard's open/close path reads, so the window can't open or close in combat. Now our LB/RB are `SecureActionButtonTemplate` buttons (`type="click"`, `useOnKeyDown=true`, `RegisterForClicks("AnyDown","AnyUp")`) on UIParent, never anchored, 1×1 alpha 0 mouse off, shown once at setup. `clickbutton` is set out of combat on apply/refresh/PostClick/0.2 s poll; the tab's OnClick runs untainted from Blizzard's secure handler (verified in `SecureTemplates.lua`). Icons are plain frames on the window.
+  - Deviations: secure buttons never anchored at all; if the nearest tab in a direction has no usable click target, that side has no target (no skipping); if `PLAYER_REGEN_DISABLED` ever arrives already locked, bindings stay and a press makes a secure (untainted) tab click in combat; outside tab changes are picked up within ~0.2 s
+  - Review rounds: 1 (approved first pass, nits only)
+  - Coder model: opus (sensitive)
+  - Security: PASS (low: static AC15 ban list could add `.Click(`, `"Click"`, other `PanelTemplates_*` setters, `ShowUIPanel`/`HideUIPanel`)
+  - Tests: luacheck clean; busted 214 passing / 0 pending with the export, 199 / 15 (T1's) without; mutation checks on every guard
+  - Open nits: stub delivers down+up regardless of `RegisterForClicks` (a test asserts the registration instead); static ban misses `%.Click%(`
+  - Unverified (in game): one press moves exactly one tab (binding click reaches the shown, unanchored, alpha-0 secure button; `useOnKeyDown` prevents a double); `HasAccessConstraints`/`HasAnyForbiddenAspects` exist and accept AH tabs; mouse tab change then RB after ~0.2 s goes from the new tab; after bumper use, closing/opening the AH in combat works with `/console taintLog 1` clean (AC15); secure buttons on UIParent don't restrict the AH; D-pad navigation skips icons/buttons; `/click` on our buttons while unbound is harmless
+
+## T4: Support the Group Finder
+- Depends on: T2R (secure clicks; shared TabSwitchWindows.lua)
+- Files: Couchcraft/TabSwitchWindows.lua (edit), tests/tab_switch_windows_spec.lua (edit)
+- Do:
+  - The uncommitted T4 implementation (`select` via `LFGParentFrameTab<N>_OnClick`) is
+    superseded. Redo it on top of T2R.
   - Register:
     - `key = "GroupFinder"`, `addon = "Blizzard_GroupFinder_VanillaStyle"`,
       `frameName = "LFGParentFrame"`, `focus = "fcm"`.
     - `getTabs`: if `window.ListingTab` exists (Forever's modern style), return
-      `{ ListingTab, BrowsingTab, WhoListingTab }` (skipping nils) and set `vertical = true`.
-      Otherwise return `{ Tab1, Tab2, Tab3 }`, horizontal. Make `vertical` a function of the
-      window, or decide it in `getParent`/setup; extend T2's entry shape minimally if
-      needed.
-    - `isSelected(window, tab)`: `tab:GetID() == PanelTemplates_GetSelectedTab(window)`,
-      resolved through `_G` as in T3.
-    - `select(window, tab)`: call `_G["LFGParentFrameTab" .. tab:GetID() .. "_OnClick"]` when
-      that's a function. Otherwise call `tab:Click()` if the tab has one. Otherwise do
-      nothing.
+      `{ ListingTab, BrowsingTab, WhoListingTab }` (skipping nils), vertical. These are the
+      visible side tabs, used for visibility, selection and icon placement. Otherwise
+      return `{ Tab1, Tab2, Tab3 }`, horizontal.
+    - `isSelected(window, tab)`: `tab:GetID() == SelectedTab(window)`, using the shared
+      helper from T2R (`PanelTemplates_GetSelectedTab`, falling back to `window.selectedTab`).
+    - `clickTarget(window, tab)`: return the **bottom tab button** `window["Tab" .. id]`
+      (global `LFGParentFrameTab<id>`) for `id = tab:GetID()`. Keep the coder's ID guard:
+      `id` must be 1, 2 or 3, and the target must exist and have `Click`; otherwise
+      return nil.
+  - Why the bottom tabs, checked in the export:
+    - `Mainline/Blizzard_LFGVanilla_ParentFrame.xml` defines `LFGParentFrameTab1`..`3` as
+      `Button`s inheriting `LFGVanillaTabButtonTemplate`, with `tabIndex` 1..3.
+    - That template (`Mainline/Templates.xml` / `Templates.lua`, loaded on camelot) has an
+      `OnClick` that calls `LFGParentFrame_SetActiveTab(self.tabIndex)` and plays the tab
+      sound. That's the same selection the side tabs' mouse-up handler performs.
+    - On Forever they're **hidden** (`UpdateTabs()` hides `Tab1`..`Tab3` in modern style).
+      `Click()` on a hidden button is expected to still fire `OnClick`; that's unverified
+      in game, so it's listed below.
+    - The side tabs are `Frame`s with no `Click`, so they can't be targets.
   - Hidden tabs, such as Who when it isn't shown, are skipped by `TabCycler`, which only
-    uses visible tabs.
-  - `.luacheckrc`: nothing new if you only use `_G[...]` lookups. Keep it that way.
+    looks at the visible side tabs.
+  - `.luacheckrc`: nothing new; use `_G` / window field lookups.
 - Acceptance:
-  - AC4 is manual. In unit tests, a fake `LFGParentFrame` with three side-tab `Frame`s
-    (no `Click`) and the global `LFGParentFrameTab1_OnClick`..`3`, which set `selectedTab`:
-    - `wow.PressBumper` RB/LB call the right global
+  - AC4 is manual. In unit tests, a fake `LFGParentFrame` with three side-tab `Frame`s (no
+    `Click`) and three **hidden** bottom `Button`s `Tab1`..`Tab3`, whose `OnClick` sets
+    `selectedTab`:
+    - RB/LB (`wow.PressBumper`) click the right bottom button, inside a secure click (AC15)
     - hiding `WhoListingTab` drops it from cycling
-    - the bottom-tab fallback works when `ListingTab` is absent
-  - AC9: a missing `LFGParentFrameTab2_OnClick` doesn't error.
+    - the bottom-tab-only fallback works when `ListingTab` is absent
+    - the ends do nothing, and the icon greys
+  - AC9: a missing `Tab2` button (or one with no `Click`) leaves no error. That side has no
+    target, and other entries still work.
+  - AC15 (static): T2R's check still passes. No `LFGParentFrameTab%d_OnClick` reference
+    remains.
   - AC12.
 - Tests: a Group Finder section in tests/tab_switch_windows_spec.lua covering the above.
-- Sensitive: yes (controller focus hooks)
-- Status: todo
+- Sensitive: yes (secure clicks, controller focus)
+- Status: todo (the uncommitted in-progress work is superseded by T2R)
 
-## T5: Support Collections
-- Depends on: T4 (shared files)
-- Files: Couchcraft/TabSwitchWindows.lua (edit), .luacheckrc (edit),
-  tests/tab_switch_windows_spec.lua (edit)
-- Do:
+## T5: Support Collections (DROPPED)
+- Depends on: T4 (shared files). Not applicable: the task is dropped.
+- Files: Couchcraft/TabSwitchWindows.lua (edit), tests/tab_switch_windows_spec.lua (edit)
+- Finding, checked in the export:
+  - On camelot, `Blizzard_Collections.toc` loads `Camelot/Blizzard_CollectionsTabs.xml`
+    and excludes `Shared/Blizzard_CollectionsTabs.xml`.
+  - The Camelot file declares the five tabs as `<Frame name="$parentTab1..5" inherits="CollectionsJournalTab">`.
+    The element is a **Frame**, so the objects are Frames even though the virtual template
+    is a Button. They have no `Click`.
+  - Selection happens only in the custom mouse-up handler
+    (`CollectionsJournalTabMixin:OnLoad` → `CollectionsJournal_ClickTab`).
+  - The Shared file's `Button` tabs with `OnClick = CollectionsJournal_ClickTab` are **not
+    loaded** on Forever.
+  - No other Button in Blizzard_Collections selects a journal tab.
+  - So there's **no secure-clickable target**. `SECURE_ACTIONS.click` needs a delegate
+    with `Click`, and a secure action can't call `CollectionsJournal_ClickTab`.
+- Do (only if the user picks option B in Q1; for option A, remove this task and drop the
+  Collections bits from the mapping):
   - Register:
     - `key = "Collections"`, `addon = "Blizzard_Collections"`,
       `frameName = "CollectionsJournal"`, `focus = "fcm"`, `vertical = true`
-    - `getParent = window.TabContainer`, so the icons sit beside the side tabs
+    - `getParent = window.TabContainer`
     - `getTabs = window.TabContainer and window.TabContainer.Tabs`
-    - `isSelected(window, tab)`: `tab:GetID() == CollectionsJournal_GetTab(window)`
-    - `isEnabled`: the T1 default
-    - `select(window, tab)`: `CollectionsJournal_ClickTab(tab)`. That's Collections' own
-      tab-selection function, the same thing the custom mouse-up handler calls, so it
-      validates the tab, sets the CVar, shows the right journal and plays the sound.
-  - If `CollectionsJournal_ClickTab` or `CollectionsJournal_GetTab` isn't a function at
-    setup, skip the entry (AC9).
-  - `.luacheckrc`: add `CollectionsJournal_ClickTab` and `CollectionsJournal_GetTab` to
-    `read_globals` only if you call them directly. Otherwise resolve them through `_G` at
-    call time, which is preferred so a patch that removes them skips quietly.
-- Acceptance:
-  - AC3 is manual. In unit tests, a fake `CollectionsJournal.TabContainer` with six tabs,
-    two of them hidden (as on Forever), and a fake `CollectionsJournal_ClickTab` that
-    records the tab and sets `TabContainer.selectedTab`:
-    - RB/LB select only visible tabs through `CollectionsJournal_ClickTab`
-    - they stop at the ends, with the icons greyed
-    - a disabled tab is skipped
-  - AC8 for Collections.
-  - AC9: missing functions skip the entry, and other entries still work.
-  - AC12.
-- Tests: a Collections section in tests/tab_switch_windows_spec.lua covering the above.
-- Sensitive: yes (controller focus hooks)
-- Status: todo
+    - `isSelected(window, tab)`: `tab:GetID() == CollectionsJournal_GetTab(window)`,
+      resolved through `_G`
+    - `clickTarget` per the chosen option
+- Acceptance (option B): AC3 manual; AC8 for Collections; AC9; AC15 per the user's
+  decision; AC12.
+- Tests: a Collections section in tests/tab_switch_windows_spec.lua.
+- Sensitive: yes (secure clicks, controller focus)
+- Status: dropped. Forever's Collections tabs have no secure-clickable button, and the
+  user chose option A: Collections is removed from spec 004.
 
 ## T6: Support Communities with secure hooks on FocusGamepad/UnfocusGamepad
-- Depends on: T5 (shared files)
+- Depends on: T4 (shared TabSwitchWindows.lua; secure clicks from T2R)
 - Files: Couchcraft/TabSwitchWindows.lua (edit), tests/tab_switch_windows_spec.lua (edit)
 - Do:
   - Register:
@@ -596,10 +773,16 @@ Read them to confirm names. Never copy them into the repo.
       skipping nils
     - `isSelected(window, tab)`: `tab:GetChecked()`
     - `isEnabled`: the T1 default (`IsEnabled` and not `isDisabled`)
-    - `select(window, tab)`: `tab:Click()`
+    - `clickTarget(window, tab)`: `tab`. Checked in the export: the tabs are `CheckButton`s
+      (`CommunitiesFrameTabTemplate`, `CommunitiesTabs.xml`), and their `OnClick`
+      (`CommunitiesFrameTabMixin:OnClick`) calls `SetDisplayMode(self.displayMode)`. The
+      secure click delegates to `Click()`, which runs that `OnClick`.
+      `CommunitiesChatTabMixin:OnClick` keeps its conditions: Shift opens settings;
+      inaccessible chat just unchecks the tab. That's exactly what a click does.
   - `onSetup`: `hooksecurefunc(window, "UpdateCommunitiesTabs", refresh)`, if that method
-    exists, so the icon positions follow tab visibility when the community or guild changes.
-    Only hook it, never replace it.
+    exists. The icon positions and click targets then follow tab visibility when the
+    community or guild changes. `refresh` runs `UpdateTargets` out of combat. Only hook it,
+    never replace it.
   - `Blizzard_Communities` may load before Couchcraft. T2's init sweep covers that.
 - Acceptance:
   - AC2 is manual. In unit tests, a fake `CommunitiesFrame` with five `CheckButton` tabs,
@@ -611,37 +794,46 @@ Read them to confirm names. Never copy them into the repo.
     - The original method bodies still run.
     - Switching layout and calling `UpdateCommunitiesTabs` refreshes without error.
     - A selected tab that becomes hidden: the next RB goes to the next visible tab.
+    - Every tab `OnClick` runs inside a secure click (`wow.inSecureClick`, AC15).
   - AC7: loaded before Couchcraft (frame exists at init, `IsAddOnLoaded` true) gives one
     setup.
   - AC8 for Communities.
   - AC10: `FocusGamepad`/`UnfocusGamepad` are hooked via `hooksecurefunc`, not assigned.
   - AC12.
 - Tests: a Communities section in tests/tab_switch_windows_spec.lua covering the above.
-- Sensitive: yes (secure hooks on Blizzard focus methods)
+- Sensitive: yes (secure hooks on Blizzard focus methods, secure clicks)
 - Status: todo
 
 ## Gaps
-None. Mapping:
-- AC1 → T3 (manual)
+None. AC3 (Collections) was struck from the spec, so there's no task for it, and T5 is
+dropped. Mapping:
+- AC1 → T3, T2R (manual)
 - AC2 → T6 (manual)
-- AC3 → T5 (manual)
+- AC3 → struck from the spec (Collections dropped)
 - AC4 → T4 (manual)
-- AC5 → T2, with unit coverage in T3 to T6 and the manual plan
-- AC6 → T2 to T6 (manual; reviewers check the taint rules)
+- AC5 → T2, with unit coverage in T3, T2R, T4 and T6, plus the manual plan
+- AC6 → T2, T3, T2R, T4 and T6 (manual; reviewers check the taint rules)
 - AC7 → T2, T3, T6
-- AC8 → T1 (pure logic), T2 (wiring), T5 and T6 (window entries)
-- AC9 → T2, T4, T5
+- AC8 → T1 (pure logic), T2 / T2R (wiring), T6 (Communities)
+- AC9 → T2, T2R, T4
 - AC10 → T2 and T6 (unit), plus review and the static grep by addon-tester
 - AC11 → the `/build-ticket` release step (no task, by instruction)
 - AC12 → every task
 - AC13 → T2 (the combat guard, unit), plus the manual plan
 - AC14 → T2 (unit + static check), T3 (AH flow check), plus the manual plan (Blizzard's
   bindings still work in and after combat; `/console taintLog 1` is clean)
+- AC15 → T2R (unit: tab clicks only inside secure clicks; static: no Blizzard tab calls),
+  T4 and T6 (per-window unit checks), plus the manual plan (open and close each window in
+  combat after bumper use)
 
 ## Questions for the user
-None. The user answered on planning: combat is option A (the spec's "Off during combat",
-AC13), and the Group Finder adapter is confirmed. Both are now in the spec, and the
-`Couchcraft`-prefixed global frame names are allowed in CLAUDE.md.
+None. Every answer is now in the spec:
+- combat is option A (AC13)
+- the Group Finder approach is confirmed
+- `Couchcraft`-prefixed globals are allowed
+- tabs switch by secure clicks only (AC15)
+- Collections is dropped (Q1, option A), because Forever's Collections tabs have no
+  secure-clickable button
 
 ## Unverified on Forever (for addon-tester's in-game plan)
 Check these in game rather than guess. Each one gets a step in
@@ -656,8 +848,23 @@ Check these in game rather than guess. Each one gets a step in
   takes priority over the gamepad UI's own priority overrides on `UIParent` while a window
   is focused. After `ClearOverrideBindings`, LB/RB go back to Blizzard's bindings. Test:
   AC1 to AC5.
-- The binding click reaches our buttons as a "down" click (`OnClick` with `down == true`).
-  Test: one press moves exactly one tab.
+- Secure click from a bound key (AC15): `SetOverrideBindingClick` on the shown, invisible
+  `SecureActionButtonTemplate` button (`type = "click"`, `useOnKeyDown = true`) fires once
+  on the press and makes Blizzard's code click the `clickbutton` tab. Test: one press moves
+  exactly one tab in each window.
+- Group Finder: `Click()` on the **hidden** bottom tabs `LFGParentFrameTab1`..`3` still
+  runs their `OnClick` and switches the visible side tab. Test: AC4.
+- `clickbutton` attributes set out of combat persist and keep working until changed.
+  Targets update after a mouse or A-button tab change, within about 0.2 s. Test: switch
+  tabs with the cursor, then press RB; it goes to the tab after the new one.
+- Combat open/close per window (AC15): after using the bumpers, enter combat and open and
+  close the window via its key binding and its micro/minimap button.
+  - Auction House: close only (it opens at an NPC).
+  - Group Finder and Communities.
+  - Expect no "Interface action failed" and no `ADDON_ACTION_BLOCKED`, and
+    `/console taintLog 1` blames nothing on Couchcraft.
+- Having Couchcraft's protected buttons on `UIParent` doesn't make the Blizzard windows
+  restricted. Test: move or close each window in combat as above.
 - `InputIconTextureSetUtility.GetActiveInputIconButtonTextures` and
   `InputIconTextureState` are readable by addons, and the atlases look like Blizzard's
   icons. Otherwise the "LB"/"RB" text fallback shows. Test: compare with the Character
@@ -667,8 +874,8 @@ Check these in game rather than guess. Each one gets a step in
 - AC14: `/console taintLog 1`, then use the bumpers in each window, fight, and use the
   Character window's bumpers and the unit right-click menu in and after combat. No taint
   is attributed to Couchcraft.
-- The FrameControlsManager fires `"Gamepad.RefreshFrameFocus"` for the Auction House,
-  Collections and Group Finder. Test: the icons follow focus, including LT/RT between two
+- The FrameControlsManager fires `"Gamepad.RefreshFrameFocus"` for the Auction House and
+  the Group Finder. Test: the icons follow focus, including LT/RT between two
   open windows.
 - Combat (AC13 and AC6): enter combat with a supported window focused.
   - No `ADDON_ACTION_BLOCKED`, and the icons hide.

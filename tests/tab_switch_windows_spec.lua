@@ -1,4 +1,4 @@
--- The supported-windows entries in TabSwitchWindows.lua (spec 004 T3+). Each window is a small
+-- The supported-windows entries in TabSwitchWindows.lua (spec 004 T3, T2R+). Each window is a small
 -- fake of the Blizzard frame, shaped like Forever's (names and behaviour checked against the
 -- exported UI code, which isn't copied). wow.InstallGamepadUI() is used only for the focus
 -- fakes; its return value (whether the export loaded) gates nothing here.
@@ -7,8 +7,12 @@ local wow = require("tests.wow_stubs")
 local PREFIX = "CouchcraftTabIndicators_"
 
 local function Container(key) return _G[PREFIX .. key] end
-local function Left(key) return _G[PREFIX .. key .. "Left"] end
-local function Right(key) return _G[PREFIX .. key .. "Right"] end
+-- The visible LB/RB icons (plain frames under the window).
+local function Left(key) return _G[PREFIX .. key .. "LeftIcon"] end
+local function Right(key) return _G[PREFIX .. key .. "RightIcon"] end
+-- The secure click buttons the bumpers are bound to (on UIParent).
+local function LeftClick(key) return _G[PREFIX .. key .. "Left"] end
+local function RightClick(key) return _G[PREFIX .. key .. "Right"] end
 
 local function IsShowing(key)
   local container = Container(key)
@@ -65,13 +69,15 @@ end
 -- Shaped like Forever's: three PanelTemplates Button tabs in .Tabs (Buy, Sell, Auctions) with no
 -- IDs (GetID() is 0, as the tabs set none), selection kept as the index in frame.selectedTab, the
 -- selected tab disabled and the others enabled (as PanelTemplates does), and each tab's OnClick
--- switching the display mode. OnShow reopens on Buy.
+-- switching the display mode. OnShow reopens on Buy. Each tab click is logged in `clicks` (tab
+-- index) and, when it ran outside a secure click, counted in `insecureClicks` (AC15).
 local MODES = { "Buy", "ItemSell", "Auctions" }
 
 local function MakeAuctionHouse()
   local frame = _G.CreateFrame("Frame", "AuctionHouseFrame", _G.UIParent)
   frame.Tabs = {}
   frame.clicks = {}
+  frame.insecureClicks = 0
   function frame:SetDisplayMode(mode)
     self.displayMode = mode
     for i, tabMode in ipairs(MODES) do
@@ -87,6 +93,7 @@ local function MakeAuctionHouse()
     tab.displayMode = mode
     tab:SetScript("OnClick", function(self)
       frame.clicks[#frame.clicks + 1] = i
+      if not wow.inSecureClick then frame.insecureClicks = frame.insecureClicks + 1 end
       frame:SetDisplayMode(self.displayMode)
     end)
     frame.Tabs[i] = tab
@@ -115,7 +122,8 @@ end
 
 -- Fields the fake itself changes as tabs switch and the window shows/hides; the stub's own
 -- bookkeeping of children is updated when Couchcraft parents its container to the window.
-local AH_STATE = { selectedTab = true, displayMode = true, shown = true, enabled = true, children = true }
+local AH_STATE = { selectedTab = true, displayMode = true, shown = true, enabled = true, children = true,
+  insecureClicks = true }
 
 local function AssertFieldsUnchanged(before, after, what)
   for k, v in pairs(after) do
@@ -215,6 +223,8 @@ describe("TabSwitchWindows", function()
     it("RB walks Buy -> Sell -> Auctions by clicking the tabs, stops there, and LB walks back (AC1)", function()
       LoadAuctionHouse()
       Focus()
+      assert.equal(ah.Tabs[2], RightClick("AuctionHouse"):GetAttribute("clickbutton"))
+      assert.is_nil(LeftClick("AuctionHouse"):GetAttribute("clickbutton"))
       assert.is_true(wow.PressBumper("RIGHT"))
       assert.equal(2, ah.selectedTab)
       assert.equal("ItemSell", ah.displayMode)
@@ -235,12 +245,17 @@ describe("TabSwitchWindows", function()
       assert.is_true(IsGreyed(Left("AuctionHouse")))
       wow.PressBumper("LEFT") -- at the start: nothing
       assert.same({ 2, 3, 2, 1 }, ah.clicks)
+      -- AC15: every switch was Blizzard's secure click of the tab, one per press.
+      assert.equal(0, ah.insecureClicks)
+      assert.equal(4, #wow.secureClicks)
+      assert.same({}, wow.blocked)
     end)
 
     it("starts from whichever tab is showing (mouse switch, then reopen on Buy)", function()
       LoadAuctionHouse()
       Focus()
       ah.Tabs[3]:Click() -- the player clicks Auctions with the mouse
+      wow.AdvanceTime(0.25) -- the poll picks up the new selection
       wow.PressBumper("LEFT")
       assert.equal(2, ah.selectedTab)
 
@@ -279,22 +294,28 @@ describe("TabSwitchWindows", function()
       EnterCombat()
       AssertUnbound()
       assert.is_false(IsShowing("AuctionHouse"))
-      Left("AuctionHouse").scripts.OnClick(Left("AuctionHouse"), "LeftButton", true)
-      Right("AuctionHouse").scripts.OnClick(Right("AuctionHouse"), "LeftButton", true)
-      assert.equal(1, ah.selectedTab)
-      assert.same({}, ah.clicks)
+      assert.is_false(wow.PressBumper("RIGHT"))
+      assert.is_false(wow.PressBumper("LEFT"))
+      ah.Tabs[2]:Click() -- a mouse click in combat; the poll must not touch the secure buttons
+      wow.AdvanceTime(1)
+      assert.equal(ah.Tabs[2], RightClick("AuctionHouse"):GetAttribute("clickbutton"))
+      assert.same({ 2 }, ah.clicks)
       LeaveCombat()
       AssertBoundTo("AuctionHouse")
       assert.is_true(IsShowing("AuctionHouse"))
       for _, call in ipairs(wow.overrideCalls) do assert.is_false(call.inCombat) end
+      assert.same({}, wow.blocked)
+      -- After combat the targets follow the selection made during it.
+      assert.equal(ah.Tabs[3], RightClick("AuctionHouse"):GetAttribute("clickbutton"))
+      assert.equal(ah.Tabs[1], LeftClick("AuctionHouse"):GetAttribute("clickbutton"))
     end)
 
     it("ADDON_LOADED twice gives one set of Couchcraft frames (AC7)", function()
       LoadAuctionHouse()
       wow.FireEvent("ADDON_LOADED", "Blizzard_AuctionHouseUI")
-      assert.equal(1, CountNamed(PREFIX .. "AuctionHouse"))
-      assert.equal(1, CountNamed(PREFIX .. "AuctionHouseLeft"))
-      assert.equal(1, CountNamed(PREFIX .. "AuctionHouseRight"))
+      for _, suffix in ipairs({ "", "Left", "Right", "LeftIcon", "RightIcon" }) do
+        assert.equal(1, CountNamed(PREFIX .. "AuctionHouse" .. suffix), suffix)
+      end
     end)
 
     it("sets up once when the AH is already loaded at Couchcraft's init (AC7)", function()
@@ -336,14 +357,94 @@ describe("TabSwitchWindows", function()
       AssertNoBlizzardComponent()
     end)
 
-    it("selects nothing without PanelTemplates_GetSelectedTab, and doesn't error", function()
+    it("falls back to the selectedTab field without PanelTemplates_GetSelectedTab", function()
       LoadAuctionHouse()
       _G.PanelTemplates_GetSelectedTab = nil
       Focus()
-      -- Nothing counts as selected, so RB goes to the first visible, enabled tab (Sell; Buy
-      -- is disabled while selected) rather than erroring.
+      assert.is_true(IsGreyed(Left("AuctionHouse"))) -- Buy is still recognised as selected
       assert.has_no.errors(function() wow.PressBumper("RIGHT") end)
       assert.equal(2, ah.selectedTab)
+      wow.PressBumper("LEFT")
+      assert.equal(1, ah.selectedTab)
+    end)
+
+    describe("secure clicks (T2R, AC15)", function()
+      it("points the secure buttons at the neighbouring tabs; tab handlers run only in secure clicks", function()
+        LoadAuctionHouse()
+        Focus()
+        wow.PressBumper("RIGHT")
+        assert.equal(ah.Tabs[1], LeftClick("AuctionHouse"):GetAttribute("clickbutton"))
+        assert.equal(ah.Tabs[3], RightClick("AuctionHouse"):GetAttribute("clickbutton"))
+        wow.PressBumper("RIGHT")
+        assert.is_nil(RightClick("AuctionHouse"):GetAttribute("clickbutton"))
+        for _, click in ipairs(wow.secureClicks) do
+          assert.is_true(click.button == LeftClick("AuctionHouse") or click.button == RightClick("AuctionHouse"))
+          assert.is_false(click.inCombat)
+        end
+        assert.same({ ah.Tabs[2], ah.Tabs[3] }, { wow.secureClicks[1].target, wow.secureClicks[2].target })
+        assert.equal(0, ah.insecureClicks)
+      end)
+
+      it("a selection changed by Blizzard code is picked up by the poll before the next press", function()
+        LoadAuctionHouse()
+        Focus()
+        -- Blizzard (or the A button) switches to Auctions outside any secure click.
+        ah.Tabs[3].scripts.OnClick(ah.Tabs[3], "LeftButton", false)
+        assert.equal(1, ah.insecureClicks)
+        wow.AdvanceTime(0.25)
+        assert.equal(ah.Tabs[2], LeftClick("AuctionHouse"):GetAttribute("clickbutton"))
+        assert.is_true(IsGreyed(Right("AuctionHouse")))
+        wow.PressBumper("LEFT")
+        assert.equal(2, ah.selectedTab)
+        assert.equal(1, ah.insecureClicks) -- the press itself was secure
+      end)
+
+      it("the poll is throttled and stops once unbound", function()
+        LoadAuctionHouse()
+        Focus()
+        ah.Tabs[2].scripts.OnClick(ah.Tabs[2], "LeftButton", false)
+        wow.AdvanceTime(0.1)
+        assert.equal(ah.Tabs[2], RightClick("AuctionHouse"):GetAttribute("clickbutton")) -- not yet
+        wow.AdvanceTime(0.15)
+        assert.equal(ah.Tabs[3], RightClick("AuctionHouse"):GetAttribute("clickbutton"))
+        ah:Hide()
+        ah:Show()
+        ah.Tabs[1].scripts.OnClick(ah.Tabs[1], "LeftButton", false)
+        wow.AdvanceTime(1)
+        assert.equal(ah.Tabs[3], RightClick("AuctionHouse"):GetAttribute("clickbutton")) -- unbound: untouched
+      end)
+
+      it("the secure buttons sit on UIParent, unanchored, invisible and shown; never under the AH", function()
+        LoadAuctionHouse()
+        Focus()
+        wow.PressBumper("RIGHT")
+        wow.SetGamepadFocus(nil, false)
+        for _, button in ipairs({ LeftClick("AuctionHouse"), RightClick("AuctionHouse") }) do
+          assert.is_true(button.protected)
+          assert.equal(_G.UIParent, button:GetParent())
+          assert.same({}, button.points)
+          assert.is_nil(button.allPoints)
+          assert.is_true(button:IsShown())
+          assert.equal(0, button:GetAlpha())
+          assert.is_false(button:IsMouseEnabled())
+        end
+        for _, child in ipairs(ah.children) do assert.is_nil(child.protected) end
+      end)
+
+      it("never changes a secure button in combat, including focus gained in combat (AC13)", function()
+        LoadAuctionHouse()
+        EnterCombat()
+        Focus()
+        assert.is_false(wow.PressBumper("RIGHT"))
+        wow.AdvanceTime(1)
+        assert.is_nil(RightClick("AuctionHouse"):GetAttribute("clickbutton"))
+        LeaveCombat()
+        assert.equal(ah.Tabs[2], RightClick("AuctionHouse"):GetAttribute("clickbutton"))
+        wow.PressBumper("RIGHT")
+        assert.equal(2, ah.selectedTab)
+        assert.same({}, wow.blocked)
+        assert.equal(0, ah.insecureClicks)
+      end)
     end)
 
     it("is skipped quietly when AuctionHouseFrame has no Tabs (AC9)", function()
