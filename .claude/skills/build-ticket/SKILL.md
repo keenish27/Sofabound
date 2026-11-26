@@ -54,7 +54,7 @@ Repeat until every task is `done` or `blocked`:
           - Completed: YYYY-MM-DD
           - Files: <each file, (new) or (edit)>
           - Review rounds: N (<one line per round on what was flagged and fixed>)
-          - Coder model: <sonnet | opus (sensitive) | fable (escalated in round N)>
+          - Coder model: <sonnet | opus (sensitive) | fable (escalated in round N) | opus (round N; fable unavailable)>
           - Security: PASS (<findings fixed, or "no findings">)
           - Tests: <added/updated>, luacheck clean, busted N passing
           - Open nits: <unfixed nits/low findings, or "none">
@@ -145,5 +145,14 @@ say so in the progress update:
 - Task has `Sensitive: yes` → `opus` for every round of that task.
 - Task failed review twice (any model) → `fable` for the third round. This is the last
   attempt before `blocked`, so the most capable model only runs when something is stuck.
+  - **Fable unavailable:** if the Fable run fails because the model can't be used (e.g. an
+    API error saying it requires usage credits, a rate limit, or the model isn't offered),
+    rerun the same third round on `opus` right away. Don't stop to ask the user.
+    - Before rerunning, check the working tree: a run that failed at once has changed
+      nothing. If the failed run left partial edits, tell the user and ask before
+      continuing.
+    - Say "Fable unavailable, ran round 3 on Opus" in the progress update, and record it in
+      the task's `Coder model:` line.
+    - Any other failure is a real problem: report it and ask the user.
 
 Never downgrade the reviewers or planner to save cost. Don't use haiku for any agent.
