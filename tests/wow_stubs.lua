@@ -10,6 +10,7 @@
 --   wow.InstallGamepadUI()    -- controller UI fakes + Blizzard's real TabIndicators.lua,
 --                             -- loaded at test time from the local UI export (see
 --                             -- M.BlizzardUIPath); returns false if the export is missing
+--   wow.InstallSettings()     -- fake Blizzard Settings API; assertions via wow.settingsUI
 --   wow.HasBlizzardUI()       -- tests needing the real component call pending() when false
 --   wow.PressBumper("RIGHT")  -- a bumper press through Couchcraft's override binding
 --   wow.inSecureClick         -- true while a SecureActionButtonTemplate "click" action runs
@@ -35,6 +36,8 @@ local INSTALLED = {
   "InGlue", "SmartNavigation_MarkFrameIgnored", "GAMEPAD_SHOULDER_LEFT", "GAMEPAD_SHOULDER_RIGHT",
   -- Override bindings (always installed) and input icons (only after M.InstallInputIcons()).
   "SetOverrideBindingClick", "ClearOverrideBindings", "InputIconTextureSetUtility", "InputIconTextureState",
+  -- Settings API; only present after M.InstallSettings().
+  "Settings", "CreateSettingsListSectionHeaderInitializer",
 }
 
 M.frames = {}          -- every frame created via CreateFrame
@@ -624,6 +627,11 @@ end
 ---------------------------------------------------------------------------
 -- Install / reset
 ---------------------------------------------------------------------------
+local function NewSettingsUI()
+  return { categories = {}, addOnCategories = {}, settings = {}, opened = {} }
+end
+M.settingsUI = NewSettingsUI()
+
 function M.Reset()
   for _, name in ipairs(INSTALLED) do _G[name] = nil end
   table.wipe = nil -- installed by InstallGamepadUI
@@ -635,6 +643,7 @@ function M.Reset()
   M.activeBindingGroups = {}
   M.overrideBindings, M.overrideCalls, M.blocked = {}, {}, {}
   M.secureClicks, M.inSecureClick, M.actionButtonUseKeyDown = {}, false, true
+  M.settingsUI = NewSettingsUI()
 
   _G.CreateFrame = NewFrame
   _G.SetOverrideBindingClick = SetOverrideBindingClick
@@ -919,6 +928,107 @@ function M.TocMetadata(field)
     if key == field then return value end
   end
   return nil
+end
+
+---------------------------------------------------------------------------
+-- Settings API (only after M.InstallSettings())
+---------------------------------------------------------------------------
+
+local function NewInitializer(kind, name, tooltip, setting)
+  local init = { kind = kind }
+  local predicates = {}
+  function init.GetName() return name end
+  function init.GetTooltip() return tooltip end
+  function init.GetSetting() return setting end
+  function init:GetParentInitializer() return self.parent end
+  function init.AddModifyPredicate(_, fn)
+    assert(type(fn) == "function", "AddModifyPredicate: predicate must be a function")
+    predicates[#predicates + 1] = fn
+  end
+  function init:SetParentInitializer(parent, predicate)
+    assert(parent ~= nil and parent ~= self, "SetParentInitializer: invalid parent")
+    self.parent = parent
+    if predicate then self:AddModifyPredicate(predicate) end
+  end
+  function init.EvaluateModifyPredicates()
+    for _, fn in ipairs(predicates) do
+      if not fn() then return false end
+    end
+    return true
+  end
+  return init
+end
+
+local function RegisterAddOnSetting(category, variable, variableKey, variableTbl, variableType, name, defaultValue)
+  -- Checks all seven slots (ipairs would stop at the first nil). Unlike the client, this doesn't
+  -- derive variableType from defaultValue when it's nil: callers pass Settings.VarType explicitly.
+  local args = { category, variable, variableKey, variableTbl, variableType, name, defaultValue }
+  for i = 1, 7 do
+    assert(type(args[i]) ~= "function", "RegisterAddOnSetting: function arguments are not allowed")
+  end
+  assert(type(variableTbl) == "table", "RegisterAddOnSetting: variableTbl must be a table")
+  assert(not M.settingsUI.settings[variable],
+    "RegisterAddOnSetting: variable already registered: " .. tostring(variable))
+  if variableTbl[variableKey] == nil then variableTbl[variableKey] = defaultValue end
+  local callbacks = {}
+  local setting = {}
+  function setting.GetVariable() return variable end
+  function setting.GetVariableType() return variableType end
+  function setting.GetName() return name end
+  function setting.GetValue() return variableTbl[variableKey] end
+  function setting.SetValueChangedCallback(_, fn)
+    assert(type(fn) == "function", "SetValueChangedCallback: callback must be a function")
+    callbacks[#callbacks + 1] = fn
+  end
+  function setting:SetValue(value)
+    assert(type(value) == variableType, "SetValue: expected " .. tostring(variableType) .. ", got " .. type(value))
+    variableTbl[variableKey] = value
+    for _, fn in ipairs(callbacks) do fn(self, value) end
+  end
+  M.settingsUI.settings[variable] = setting
+  return setting
+end
+
+--- Installs a fake of Blizzard's Settings API (category/layout, add-on settings, checkbox,
+--  section header, parent initializers, OpenToCategory). Faithful where the client is strict:
+--  RegisterAddOnSetting rejects function arguments, a non-table variableTbl and duplicate
+--  variables, and writes the default only into a nil slot. Not installed by Reset, so the
+--  default is "the Settings API is missing". Assertions go through M.settingsUI.
+function M.InstallSettings()
+  local nextId = 0
+  _G.Settings = {
+    VarType = { Boolean = "boolean", String = "string", Number = "number" },
+    Default = { True = true, False = false },
+    RegisterVerticalLayoutCategory = function(name)
+      nextId = nextId + 1
+      local id = nextId
+      local category = {}
+      function category.GetID() return id end
+      function category.GetName() return name end
+      local layout = { initializers = {} }
+      function layout:AddInitializer(init) self.initializers[#self.initializers + 1] = init end
+      category.layout = layout
+      M.settingsUI.categories[#M.settingsUI.categories + 1] = category
+      return category, layout
+    end,
+    RegisterAddOnCategory = function(category)
+      M.settingsUI.addOnCategories[#M.settingsUI.addOnCategories + 1] = category
+    end,
+    RegisterAddOnSetting = RegisterAddOnSetting,
+    CreateCheckbox = function(category, setting, tooltip)
+      assert(setting:GetVariableType() == "boolean", "CreateCheckbox: setting must be boolean")
+      local init = NewInitializer("checkbox", setting:GetName(), tooltip, setting)
+      category.layout:AddInitializer(init)
+      return init
+    end,
+    GetSetting = function(variable) return M.settingsUI.settings[variable] end,
+    OpenToCategory = function(id, scrollTo)
+      M.settingsUI.opened[#M.settingsUI.opened + 1] = { id = id, scrollTo = scrollTo, inCombat = M.inCombat }
+    end,
+  }
+  _G.CreateSettingsListSectionHeaderInitializer = function(name, tooltip)
+    return NewInitializer("header", name, tooltip)
+  end
 end
 
 --- Resets stubs and loads every TOC file. Does NOT fire ADDON_LOADED.

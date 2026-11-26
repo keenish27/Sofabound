@@ -126,7 +126,7 @@ Facts the tasks rely on:
   tab_switch_spec or core_spec fits.
 - Sensitive: yes (combat lockdown, override bindings, secure button attributes; new
   SavedVariables keys, no migration)
-- Status: todo
+- Status: in_progress
 
 ## T2: Stub Blizzard's Settings API for tests
 - Depends on: none (parallel with T1: no shared files)
@@ -181,7 +181,17 @@ Facts the tasks rely on:
   rejects a non-boolean setting, parent predicate evaluation, header initializer,
   `OpenToCategory` recorded with the combat flag); the export signature check.
 - Sensitive: no
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-25
+  - Files: tests/wow_stubs.lua (edit: `M.InstallSettings`, `M.settingsUI`, Settings API fake), tests/stubs_spec.lua (edit: +9 tests incl. an export-gated signature check of 8 Blizzard Settings functions)
+  - Review rounds: 2 (round 1: code-reviewer found the function-argument check used ipairs and stopped at the first nil, unlike the client's check of all seven args; fixed with a numeric loop and a test, plus a comment on the explicit VarType. Round 2: approved)
+  - Coder model: sonnet
+  - Security: PASS (no findings; test-only, no Blizzard code copied, file reads limited to fixed names under the export folder)
+  - Tests: luacheck clean; busted 276 passing / 0 pending with the export (incl. T1's in-progress tests in the tree), 260 / 16 without
+  - Open nits: on a duplicate registration the client writes the default before raising, the stub raises first
+  - Carry to T3 (reviewer guidance): in the client, registrations run inside a forbidden frame's attribute handler, and a failed `RegisterAddOnSetting` may return the previous call's result instead of raising. Don't rely on `pcall`: validate arguments first (no functions, table `variableTbl`, unique `Couchcraft_`-prefixed variables) and check `setting:GetVariable()` afterwards. Manual: `/reload` twice and confirm no "previously registered" error.
+  - Unverified: none (test-only)
 
 ## T3: Register the Couchcraft Settings page and `/couchcraft settings`
 - Depends on: T1, T2
