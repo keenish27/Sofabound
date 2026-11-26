@@ -7,6 +7,12 @@
 --   wow.FireEvent("ADDON_LOADED", "Couchcraft")
 --   wow.AdvanceTime(5)        -- runs C_Timer.After callbacks that come due
 --   wow.FinishAnimations()    -- completes every playing animation group
+--   wow.InstallGamepadUI()    -- controller UI fakes + Blizzard's real TabIndicators.lua,
+--                             -- loaded at test time from the local UI export (see
+--                             -- M.BlizzardUIPath); returns false if the export is missing
+--   wow.HasBlizzardUI()       -- tests needing the real component call pending() when false
+--   wow.PressBumper("RIGHT")  -- a bumper press through Couchcraft's override binding
+--   wow.inSecureClick         -- true while a SecureActionButtonTemplate "click" action runs
 --
 -- Extend these stubs as features use more of the API. Keep them faithful to how
 -- the real client behaves (e.g. return nil where the client can return nil).
@@ -22,6 +28,13 @@ local INSTALLED = {
   "issecretvalue", "GetTime", "GetBuildInfo", "UnitName", "hooksecurefunc",
   "wipe", "strsplit", "strtrim", "tinsert", "tremove", "C_Timer", "C_AddOns", "UIParent",
   "CouchcraftDB", "CouchcraftCharDB", "SLASH_COUCHCRAFT1",
+  -- Controller UI; only present after M.InstallGamepadUI(). The two mixins are defined by
+  -- Blizzard's TabIndicators.lua when it's loaded from the export.
+  "GamepadTabIndicatorsMixin", "GamepadTabIndicatorButtonMixin", "GamepadMode", "EventRegistry",
+  "C_InputInterfaceStyle", "Enum", "PanelTemplates_GetSelectedTab", "GlueTemplates_GetSelectedTab",
+  "InGlue", "SmartNavigation_MarkFrameIgnored", "GAMEPAD_SHOULDER_LEFT", "GAMEPAD_SHOULDER_RIGHT",
+  -- Override bindings (always installed) and input icons (only after M.InstallInputIcons()).
+  "SetOverrideBindingClick", "ClearOverrideBindings", "InputIconTextureSetUtility", "InputIconTextureState",
 }
 
 M.frames = {}          -- every frame created via CreateFrame
@@ -30,6 +43,17 @@ M.inCombat = false     -- toggle to simulate combat lockdown
 M.time = 0             -- value returned by GetTime()
 M.timers = {}          -- pending C_Timer.After callbacks: { due, seq, fn }
 M.animationGroups = {} -- every group created via CreateAnimationGroup
+M.loadedAddOns = {}    -- addon names C_AddOns.IsAddOnLoaded reports as loaded (tests set these)
+M.bindingCalls = {}    -- GamepadMode binding activations: { kind, group, inCombat }
+M.bindingGroupsCreated = 0
+M.activeBindingGroups = {} -- binding groups currently activated, oldest first
+M.inputStyle = "Mkb"
+M.overrideBindings = {} -- owner -> key -> { button, mouse, priority }
+M.overrideCalls = {}    -- every SetOverrideBindingClick/ClearOverrideBindings: { kind, owner, key, button, inCombat }
+M.blocked = {}          -- protected calls made in combat (the client's ADDON_ACTION_BLOCKED); not applied
+M.secureClicks = {}     -- every click delegated by a secure "click" action: { button, target, mouse, inCombat }
+M.inSecureClick = false -- true while a secure "click" action is clicking its clickbutton
+M.actionButtonUseKeyDown = true -- the ActionButtonUseKeyDown CVar (used when useOnKeyDown is unset)
 
 local timerSeq = 0
 local namedGlobals = {} -- names set in _G by CreateFrame/CreateFontString; cleared on Reset
@@ -41,6 +65,14 @@ local function SetNamedGlobal(name, object)
   end
 end
 
+--- Protected frames (SecureActionButtonTemplate) can't be changed by addon code in combat: the
+--  call is recorded in M.blocked (the client's ADDON_ACTION_BLOCKED) and not applied.
+local function Blocked(frame, method)
+  if not (frame.protected and M.inCombat) then return false end
+  M.blocked[#M.blocked + 1] = { kind = method, frame = frame, inCombat = true }
+  return true
+end
+
 ---------------------------------------------------------------------------
 -- Region methods shared by frames and font strings
 ---------------------------------------------------------------------------
@@ -50,6 +82,7 @@ local Region = {}
 --  SetPoint(point, relativeTo[, relativePoint[, x, y]]). Missing relativeTo is the
 --  parent, missing relativePoint repeats point, missing offsets are 0.
 function Region:SetPoint(point, a2, a3, a4, a5)
+  if Blocked(self, "SetPoint") then return end
   local relativeTo, relativePoint, x, y
   if type(a2) == "number" then
     relativeTo, relativePoint, x, y = self.parent, point, a2, a3
@@ -60,12 +93,34 @@ function Region:SetPoint(point, a2, a3, a4, a5)
   end
   self.points[#self.points + 1] = { point, relativeTo, relativePoint, x or 0, y or 0 }
 end
-function Region:ClearAllPoints() self.points = {} end
+--- Records the region to fill (the parent when omitted).
+function Region:SetAllPoints(relativeTo)
+  if Blocked(self, "SetAllPoints") then return end
+  self.allPoints = relativeTo or self.parent
+end
+function Region:ClearAllPoints()
+  if Blocked(self, "ClearAllPoints") then return end
+  self.points = {}
+end
 function Region:GetNumPoints() return #self.points end
 function Region:GetPoint(index) return unpack(self.points[index or 1] or {}) end
 function Region:Show() self.shown = true end
 function Region:Hide() self.shown = false end
 function Region:IsShown() return self.shown end
+--- Like the client's SetShown(shown): Show() or Hide() (so frames fire OnShow/OnHide).
+function Region:SetShown(shown)
+  if shown then self:Show() else self:Hide() end
+end
+--- Shown, and every parent shown (like the client).
+function Region:IsVisible()
+  if not self.shown then return false end
+  local parent = self.parent
+  if parent and not parent:IsVisible() then return false end
+  return true
+end
+function Region:GetName() return self.name end
+function Region:SetID(id) self.id = id end
+function Region:GetID() return self.id or 0 end
 function Region:SetAlpha(alpha) self.alpha = alpha end
 function Region:GetAlpha() return self.alpha end
 function Region:GetParent() return self.parent end
@@ -190,6 +245,12 @@ end
 ---------------------------------------------------------------------------
 -- Font strings
 ---------------------------------------------------------------------------
+local Texture = setmetatable({}, { __index = Region })
+Texture.__index = Texture
+function Texture:SetAtlas(atlas) self.atlas = atlas end
+function Texture:GetAtlas() return self.atlas end
+function Texture.GetObjectType() return "Texture" end
+
 local FontString = setmetatable({}, { __index = Region })
 FontString.__index = FontString
 
@@ -220,6 +281,98 @@ function Frame:GetFrameStrata() return self.strata end
 function Frame:EnableMouse(enable) self.mouseEnabled = enable and true or false end
 function Frame:IsMouseEnabled() return self.mouseEnabled end
 function Frame:GetObjectType() return self.frameType end
+function Frame:SetFrameLevel(level) self.frameLevel = level end
+function Frame:GetFrameLevel() return self.frameLevel end
+
+--- Chains `fn` after any existing script, like the client.
+function Frame:HookScript(name, fn)
+  local original = self.scripts[name]
+  self.scripts[name] = function(...)
+    if original then original(...) end
+    fn(...)
+  end
+end
+
+--- Frame plus every descendant frame, depth first.
+local function CollectTree(frame, list)
+  list[#list + 1] = frame
+  for _, child in ipairs(frame.children) do CollectTree(child, list) end
+  return list
+end
+
+--- Shows or hides `frame`, then fires OnShow/OnHide on it and every descendant whose
+--  effective visibility changed, like the client.
+local function SetShown(frame, shown)
+  local tree = CollectTree(frame, {})
+  local before = {}
+  for i, f in ipairs(tree) do before[i] = f:IsVisible() end
+  frame.shown = shown
+  for i, f in ipairs(tree) do
+    local now = f:IsVisible()
+    if now ~= before[i] then
+      local handler = f.scripts[now and "OnShow" or "OnHide"]
+      if handler then handler(f) end
+    end
+  end
+end
+function Frame:Show()
+  if Blocked(self, "Show") then return end
+  SetShown(self, true)
+end
+function Frame:Hide()
+  if Blocked(self, "Hide") then return end
+  SetShown(self, false)
+end
+
+function Frame:SetAttribute(name, value)
+  if Blocked(self, "SetAttribute") then return end
+  self.attributes[name] = value
+end
+function Frame:GetAttribute(name) return self.attributes[name] end
+
+--- Moves the frame under `parent` (nil: no parent), keeping the children lists in step.
+function Frame:SetParent(parent)
+  if Blocked(self, "SetParent") then return end
+  local old = self.parent
+  if old and old.children then
+    for i, child in ipairs(old.children) do
+      if child == self then table.remove(old.children, i) break end
+    end
+  end
+  self.parent = parent
+  if parent and parent.children then parent.children[#parent.children + 1] = self end
+end
+
+--- One click as the client delivers it: PreClick, OnClick, then PostClick.
+local function RunClick(button, mouseButton, down)
+  local scripts = button.scripts
+  if scripts.PreClick then scripts.PreClick(button, mouseButton, down) end
+  if scripts.OnClick then scripts.OnClick(button, mouseButton, down) end
+  if scripts.PostClick then scripts.PostClick(button, mouseButton, down) end
+end
+
+local Button = setmetatable({}, { __index = Frame })
+Button.__index = Button
+
+--- Like the client's Click([mouseButton[, down]]): PreClick, OnClick, PostClick, as a left
+--  click by default. A disabled button ignores it.
+function Button:Click(mouseButton, down)
+  if not self.enabled then return end
+  if self.frameType == "CheckButton" then self.checked = not self.checked end
+  RunClick(self, mouseButton or "LeftButton", down and true or false)
+end
+--- Records which clicks the button reacts to, e.g. { "LeftButtonDown", "LeftButtonUp" }.
+function Button:RegisterForClicks(...) self.registeredClicks = { ... } end
+function Button:Enable() self.enabled = true end
+function Button:Disable() self.enabled = false end
+function Button:IsEnabled() return self.enabled end
+
+local CheckButton = setmetatable({}, { __index = Button })
+CheckButton.__index = CheckButton
+function CheckButton:SetChecked(checked) self.checked = checked and true or false end
+function CheckButton:GetChecked() return self.checked end
+
+local FRAME_CLASSES = { Frame = Frame, Button = Button, CheckButton = CheckButton }
 
 --- Records `template` (and `layer`) so tests can assert which font was used.
 function Frame:CreateFontString(name, layer, template)
@@ -232,14 +385,114 @@ function Frame:CreateFontString(name, layer, template)
   return fontString
 end
 
-local function NewFrame(frameType, name, parent)
+function Frame:CreateTexture(name, layer)
+  local texture = setmetatable({
+    name = name, layer = layer, parent = self, points = {}, shown = true, alpha = 1,
+  }, Texture)
+  self.textures = self.textures or {}
+  self.textures[#self.textures + 1] = texture
+  SetNamedGlobal(name, texture)
+  return texture
+end
+
+local function RawFrame(frameType, name, parent)
+  local class = FRAME_CLASSES[frameType]
+  assert(class, "CreateFrame: unknown frame type " .. tostring(frameType))
   local frame = setmetatable({
     frameType = frameType, name = name, parent = parent,
-    events = {}, scripts = {}, shown = true,
+    events = {}, scripts = {}, shown = true, frameLevel = 0,
     points = {}, fontStrings = {}, alpha = 1, mouseEnabled = false, strata = "MEDIUM",
-  }, Frame)
+    enabled = true, checked = false, children = {}, attributes = {},
+  }, class)
+  if parent and parent.children then parent.children[#parent.children + 1] = frame end
   M.frames[#M.frames + 1] = frame
   SetNamedGlobal(name, frame)
+  return frame
+end
+
+local function ApplyMixin(frame, mixin)
+  for key, value in pairs(mixin or {}) do frame[key] = value end
+end
+
+--- One indicator button: the real GamepadTabIndicatorButtonMixin (loaded from the export)
+--  with OnClick wired to its method, plus small fakes of the icon methods the mixin calls
+--  (SetDisabled/SetPressable record `pressable`, SetInputKey records `inputKey`).
+local function NewTabButton(name, parent, offset)
+  local button = RawFrame("Button", name, parent)
+  button.pressable, button.offset = true, offset
+  function button:SetDisabled() self.pressable = false end
+  function button:SetPressable() self.pressable = true end
+  function button:SetInputKey(key) self.inputKey = key end
+  ApplyMixin(button, _G.GamepadTabIndicatorButtonMixin)
+  button.scripts.OnClick = function(self, ...) self:OnClick(...) end
+  return button
+end
+
+--- Builds GamepadTabIndicatorsTemplate around the real GamepadTabIndicatorsMixin: mixin
+--  methods, named Left/Right buttons with offsets -1/1, then OnLoad, with OnShow/OnHide
+--  wired to the mixin. Like the client, OnShow fires at creation when the new frame is
+--  effectively visible.
+local function ApplyTabIndicatorsTemplate(frame, name)
+  ApplyMixin(frame, _G.GamepadTabIndicatorsMixin)
+  frame.LeftTabButton = NewTabButton(name and (name .. "LeftTabButton"), frame, -1)
+  frame.RightTabButton = NewTabButton(name and (name .. "RightTabButton"), frame, 1)
+  frame.scripts.OnShow = function(self) self:OnShow() end
+  frame.scripts.OnHide = function(self) self:OnHide() end
+  frame:OnLoad()
+  if frame:IsVisible() then frame.scripts.OnShow(frame) end
+end
+
+--- The client's secure "click" action, emulated (behaviour read in Blizzard's SecureTemplates.lua,
+--  not copied): act only on the press that the useOnKeyDown attribute selects (the
+--  ActionButtonUseKeyDown CVar when unset; down when true, up when false); then, for
+--  type "click", click the clickbutton attribute's frame if it has Click. M.inSecureClick is
+--  true while that click runs, and each one is recorded in M.secureClicks.
+local function SecureActionOnClick(self, mouseButton, down)
+  local useOnKeyDown = self.attributes.useOnKeyDown
+  if useOnKeyDown == nil then useOnKeyDown = M.actionButtonUseKeyDown end
+  local acts = (down and useOnKeyDown) or (not down and not useOnKeyDown)
+  if not acts or self.attributes.type ~= "click" then return end
+  local target = self.attributes.clickbutton
+  if type(target) ~= "table" or type(target.Click) ~= "function" then return end
+  M.secureClicks[#M.secureClicks + 1] = { button = self, target = target, mouse = mouseButton, inCombat = M.inCombat }
+  M.inSecureClick = true
+  local ok, err = pcall(target.Click, target, mouseButton)
+  M.inSecureClick = false
+  if not ok then error(err, 0) end
+end
+
+--- Applies one inherited template; unknown names error like the client.
+local function ApplyTemplate(frame, template, name)
+  if template == "GamepadTabIndicatorsTemplate" and _G.GamepadTabIndicatorsMixin then
+    ApplyTabIndicatorsTemplate(frame, name)
+  elseif template == "SmartNavigationIgnoredTemplate" then -- key-value only, like the client's
+    frame.smartNavigationIgnored = true
+  elseif template == "SecureActionButtonTemplate" then
+    frame.protected = true
+    frame.scripts.OnClick = SecureActionOnClick
+  else
+    return false
+  end
+  return true
+end
+
+--- `template` may be a comma-separated list, like the client's. Every name is checked before
+--  the frame is created, so an unknown one creates nothing.
+local function NewFrame(frameType, name, parent, template)
+  if template == nil then return RawFrame(frameType, name, parent) end
+  local names = {}
+  for part in tostring(template):gmatch("[^,]+") do
+    local trimmed = part:gsub("^%s+", ""):gsub("%s+$", "")
+    local known = trimmed == "SmartNavigationIgnoredTemplate" or trimmed == "SecureActionButtonTemplate"
+      or (trimmed == "GamepadTabIndicatorsTemplate" and _G.GamepadTabIndicatorsMixin ~= nil)
+    if not known then
+      error("CreateFrame: Couldn't find inherited node \"" .. trimmed .. "\"", 2)
+    end
+    names[#names + 1] = trimmed
+  end
+  local frame = RawFrame(frameType, name, parent)
+  frame.template, frame.templates = template, names
+  for _, templateName in ipairs(names) do ApplyTemplate(frame, templateName, name) end
   return frame
 end
 
@@ -291,6 +544,19 @@ end
 
 local MAX_STEPS = 10000
 
+--- Runs OnUpdate(frame, elapsed) once on every visible frame that has one, like one client frame
+--  update of `elapsed` seconds. wow.AdvanceTime calls it once at the end with the whole step.
+function M.RunOnUpdate(elapsed)
+  local due = {}
+  for _, frame in ipairs(M.frames) do
+    if frame.scripts.OnUpdate and frame:IsVisible() then due[#due + 1] = frame end
+  end
+  for _, frame in ipairs(due) do
+    local handler = frame.scripts.OnUpdate
+    if handler then handler(frame, elapsed) end
+  end
+end
+
 --- Test helper: advances GetTime() by `seconds`, running every C_Timer callback
 --  and finishing every animation group that comes due, in due-time order
 --  (a timer runs before a group that ends at the same moment). Work queued
@@ -303,6 +569,7 @@ function M.AdvanceTime(seconds)
     local group, groupEnd = FindDueGroup(target)
     if not timerIndex and not group then
       M.time = target
+      M.RunOnUpdate(seconds)
       return
     end
     if timerIndex and (not group or M.timers[timerIndex].due <= groupEnd) then
@@ -318,17 +585,61 @@ function M.AdvanceTime(seconds)
 end
 
 ---------------------------------------------------------------------------
+-- Override bindings (protected in combat: calls made then are recorded as blocked)
+---------------------------------------------------------------------------
+local function RecordOverride(kind, owner, key, button)
+  local call = { kind = kind, owner = owner, key = key, button = button, inCombat = M.inCombat }
+  M.overrideCalls[#M.overrideCalls + 1] = call
+  if M.inCombat then
+    M.blocked[#M.blocked + 1] = call
+    return false
+  end
+  return true
+end
+
+local function SetOverrideBindingClick(owner, isPriority, key, buttonName, mouseButton)
+  assert(type(owner) == "table", "SetOverrideBindingClick: owner must be a frame")
+  assert(type(key) == "string" and type(buttonName) == "string", "SetOverrideBindingClick: key and button name")
+  if not RecordOverride("set", owner, key, buttonName) then return end
+  M.overrideBindings[owner] = M.overrideBindings[owner] or {}
+  M.overrideBindings[owner][key] = { button = buttonName, mouse = mouseButton, priority = isPriority and true or false }
+end
+
+local function ClearOverrideBindings(owner)
+  assert(type(owner) == "table", "ClearOverrideBindings: owner must be a frame")
+  if not RecordOverride("clear", owner) then return end
+  M.overrideBindings[owner] = nil
+end
+
+--- The override bound to `key` (priority bindings first), or nil.
+local function FindOverride(key)
+  local found
+  for _, keys in pairs(M.overrideBindings) do
+    local binding = keys[key]
+    if binding and (not found or (binding.priority and not found.priority)) then found = binding end
+  end
+  return found
+end
+
+---------------------------------------------------------------------------
 -- Install / reset
 ---------------------------------------------------------------------------
 function M.Reset()
   for _, name in ipairs(INSTALLED) do _G[name] = nil end
+  table.wipe = nil -- installed by InstallGamepadUI
   for _, name in ipairs(namedGlobals) do _G[name] = nil end
   namedGlobals = {}
   M.frames, M.chat, M.inCombat, M.time = {}, {}, false, 0
   M.timers, M.animationGroups, timerSeq = {}, {}, 0
+  M.loadedAddOns, M.bindingCalls, M.bindingGroupsCreated, M.inputStyle = {}, {}, 0, "Mkb"
+  M.activeBindingGroups = {}
+  M.overrideBindings, M.overrideCalls, M.blocked = {}, {}, {}
+  M.secureClicks, M.inSecureClick, M.actionButtonUseKeyDown = {}, false, true
 
   _G.CreateFrame = NewFrame
-  _G.UIParent = NewFrame("Frame", "UIParent")
+  _G.SetOverrideBindingClick = SetOverrideBindingClick
+  _G.ClearOverrideBindings = ClearOverrideBindings
+  _G.UIParent = RawFrame("Frame", "UIParent")
   _G.DEFAULT_CHAT_FRAME = {
     AddMessage = function(_, message) M.chat[#M.chat + 1] = message end,
   }
@@ -341,6 +652,7 @@ function M.Reset()
   _G.hooksecurefunc = function(tbl, name, hook)
     if type(tbl) == "string" then tbl, name, hook = _G, tbl, name end
     local original = tbl[name]
+    assert(type(original) == "function", "hooksecurefunc: " .. tostring(name) .. " is not a function")
     tbl[name] = function(...)
       local results = { original(...) }
       hook(...)
@@ -350,6 +662,11 @@ function M.Reset()
   _G.C_AddOns = {
     GetAddOnMetadata = function(name, field)
       if name == ADDON_NAME then return M.TocMetadata(field) end
+    end,
+    -- Returns loadedOrLoading, loaded like the modern client.
+    IsAddOnLoaded = function(name)
+      local loaded = M.loadedAddOns[name] and true or false
+      return loaded, loaded
     end,
   }
   _G.C_Timer = {
@@ -367,6 +684,217 @@ function M.Reset()
     return unpack(parts)
   end
   _G.tinsert, _G.tremove = table.insert, table.remove
+end
+
+---------------------------------------------------------------------------
+-- Controller UI: GamepadMode/EventRegistry fakes, plus Blizzard's real tab indicators
+-- component loaded from the local UI export (never copied into this repo)
+---------------------------------------------------------------------------
+local BLIZZARD_UI_ENV = "COUCHCRAFT_BLIZZARD_UI"
+local BLIZZARD_UI_DEFAULT = "/Applications/World of Warcraft/_forever_/BlizzardInterfaceCode/Interface/AddOns"
+local TAB_INDICATORS_FILE = "Blizzard_GamepadSharedUtility/Tab/TabIndicators.lua"
+
+--- Message for tests that skip because the export is missing.
+M.BLIZZARD_UI_MISSING = "Blizzard UI export not found; set " .. BLIZZARD_UI_ENV
+
+--- Folder of the Blizzard UI export (".../BlizzardInterfaceCode/Interface/AddOns"): the
+--  COUCHCRAFT_BLIZZARD_UI environment variable if set and non-empty, else the default install.
+function M.BlizzardUIPath()
+  local path = os.getenv(BLIZZARD_UI_ENV)
+  if path == nil or path == "" then path = BLIZZARD_UI_DEFAULT end
+  return (path:gsub("/+$", ""))
+end
+
+local function TabIndicatorsPath()
+  return M.BlizzardUIPath() .. "/" .. TAB_INDICATORS_FILE
+end
+
+--- True when the export's TabIndicators.lua is readable, i.e. InstallGamepadUI can load
+--  the real GamepadTabIndicatorsMixin.
+function M.HasBlizzardUI()
+  local file = io.open(TabIndicatorsPath(), "r")
+  if not file then return false end
+  file:close()
+  return true
+end
+
+local function RecordBinding(kind, group)
+  M.bindingCalls[#M.bindingCalls + 1] = { kind = kind, group = group, inCombat = M.inCombat }
+end
+
+local function NewBindingGroup()
+  M.bindingGroupsCreated = M.bindingGroupsCreated + 1
+  local group = { buttonBindings = {} }
+  --- Records key -> button frame name; the client looks the frame up by name when pressed.
+  function group:AddButtonBinding(key, buttonName)
+    assert(type(buttonName) == "string", "AddButtonBinding: button frame name must be a string")
+    self.buttonBindings[key] = buttonName
+  end
+  return group
+end
+
+local function RemoveActiveGroup(group)
+  for i, g in ipairs(M.activeBindingGroups) do
+    if g == group then table.remove(M.activeBindingGroups, i) return end
+  end
+end
+
+--- Pushes `group` on top of the active stack; an already-active group moves to the top.
+local function ActivateGroup(group)
+  RecordBinding("activate", group)
+  RemoveActiveGroup(group)
+  M.activeBindingGroups[#M.activeBindingGroups + 1] = group
+end
+
+local function DeactivateGroup(group)
+  RecordBinding("deactivate", group)
+  RemoveActiveGroup(group)
+end
+
+--- Runs the export's TabIndicators.lua in the global environment, which defines
+--  GamepadTabIndicatorsMixin and GamepadTabIndicatorButtonMixin. Returns true if loaded.
+local function LoadBlizzardTabIndicators()
+  if not M.HasBlizzardUI() then return false end
+  local chunk = assert(loadfile(TabIndicatorsPath()))
+  chunk()
+  return true
+end
+
+--- Installs fakes of the controller UI the addon reads (GamepadMode, EventRegistry,
+--  C_InputInterfaceStyle, Enum, PanelTemplates_GetSelectedTab) and the globals Blizzard's
+--  TabIndicators.lua needs, then loads that real file from the export if it's present.
+--  Returns true when GamepadTabIndicatorsMixin is available; without the export the
+--  template stays missing. Not installed by Reset, so the default is "the component is missing".
+function M.InstallGamepadUI()
+  local callbacks = {}
+  _G.GAMEPAD_SHOULDER_LEFT, _G.GAMEPAD_SHOULDER_RIGHT = "PADLSHOULDER", "PADRSHOULDER"
+  _G.GamepadMode = {
+    FrameControlsManager = {
+      focusedFrame = nil,
+      isUIFocused = false,
+      GetActiveFrame = function(self) return self.focusedFrame end,
+    },
+    CreateBindingGroup = NewBindingGroup,
+    ActivateBindingGroup = ActivateGroup,
+    DeactivateBindingGroup = DeactivateGroup,
+  }
+  -- Callbacks are keyed by owner per event; registering again replaces the function.
+  _G.EventRegistry = {
+    RegisterCallback = function(_, event, fn, owner)
+      assert(type(event) == "string", "RegisterCallback: event must be a string")
+      assert(type(fn) == "function", "RegisterCallback: callback must be a function")
+      assert(owner ~= nil, "RegisterCallback: owner is required")
+      callbacks[event] = callbacks[event] or {}
+      for _, entry in ipairs(callbacks[event]) do
+        if entry.owner == owner then entry.fn = fn return end
+      end
+      table.insert(callbacks[event], { fn = fn, owner = owner })
+    end,
+    UnregisterCallback = function(_, event, owner)
+      for i, entry in ipairs(callbacks[event] or {}) do
+        if entry.owner == owner then table.remove(callbacks[event], i) return end
+      end
+    end,
+    TriggerEvent = function(_, event, ...)
+      for _, entry in ipairs(callbacks[event] or {}) do entry.fn(entry.owner, ...) end
+    end,
+  }
+  _G.Enum = { InputDeviceInterfaceType = { Mkb = 0, Gamepad = 1 } }
+  _G.C_InputInterfaceStyle = {
+    GetCurrentStyle = function() return _G.Enum.InputDeviceInterfaceType[M.inputStyle] end,
+  }
+  _G.PanelTemplates_GetSelectedTab = function(frame) return frame.selectedTab end
+  _G.GlueTemplates_GetSelectedTab = function(frame) return frame.selectedTab end
+  _G.InGlue = function() return false end -- tests run in-game UI, never the login screen
+  -- The client stores this as a secure value on the frame; tests read the plain field.
+  _G.SmartNavigation_MarkFrameIgnored = function(frame, dontPropagate)
+    if dontPropagate then
+      frame.smartNavigationIgnoredDontPropagate = true
+    else
+      frame.smartNavigationIgnored = true
+    end
+  end
+  table.wipe = _G.wipe
+  return LoadBlizzardTabIndicators()
+end
+
+local function CallOptional(frame, method)
+  if frame and type(frame[method]) == "function" then frame[method](frame) end
+end
+
+--- Mirrors the FrameControlsManager: when the frame changes, the old frame's UnfocusGamepad
+--  runs while focusedFrame still points at it (even if the UI was already unfocused, so a
+--  frame can be unfocused twice), then the state changes, the new frame's FocusGamepad runs,
+--  and "Gamepad.RefreshFrameFocus" fires. `SetGamepadFocus(sameFrame, false)` is
+--  SetUIFocusState(false): UnfocusGamepad runs if the UI was focused, focusedFrame is kept.
+function M.SetGamepadFocus(frame, isUIFocused)
+  local manager = _G.GamepadMode.FrameControlsManager
+  isUIFocused = isUIFocused and true or false
+  local old = manager.focusedFrame
+  if old and (frame ~= old or (manager.isUIFocused and not isUIFocused)) then
+    CallOptional(old, "UnfocusGamepad")
+  end
+  local gainsFocus = frame ~= nil and isUIFocused and not (frame == old and manager.isUIFocused)
+  if not (frame == old and not isUIFocused) then manager.focusedFrame = frame end
+  manager.isUIFocused = isUIFocused
+  if gainsFocus then CallOptional(frame, "FocusGamepad") end
+  _G.EventRegistry:TriggerEvent("Gamepad.RefreshFrameFocus")
+end
+
+--- Clears the manager state without firing any event, like ResetVars when the gamepad UI
+--  shuts down on a switch to mouse and keyboard.
+function M.ClearGamepadFocusState()
+  local manager = _G.GamepadMode.FrameControlsManager
+  manager.focusedFrame, manager.isUIFocused = nil, false
+end
+
+--- "Gamepad" or "Mkb": what C_InputInterfaceStyle.GetCurrentStyle reports.
+function M.SetInputStyle(style)
+  assert(style == "Gamepad" or style == "Mkb", "SetInputStyle: Gamepad or Mkb")
+  M.inputStyle = style
+end
+
+--- Presses LB ("LEFT") or RB ("RIGHT"). An override binding (SetOverrideBindingClick) wins: its
+--  button gets a down click, then an up click (each PreClick, OnClick, PostClick). Otherwise the
+--  most recently activated binding group that binds the key looks up its button frame by name
+--  and gets OnClick("LeftButton", true).
+function M.PressBumper(side)
+  assert(side == "LEFT" or side == "RIGHT", "PressBumper: LEFT or RIGHT")
+  local override = FindOverride(side == "LEFT" and "PADLSHOULDER" or "PADRSHOULDER")
+  if override then
+    local button = _G[override.button]
+    local handler = button and button.scripts.OnClick
+    if handler then
+      RunClick(button, override.mouse or "LeftButton", true)
+      RunClick(button, override.mouse or "LeftButton", false)
+    end
+    return handler ~= nil
+  end
+  local key = side == "LEFT" and _G.GAMEPAD_SHOULDER_LEFT or _G.GAMEPAD_SHOULDER_RIGHT
+  for i = #M.activeBindingGroups, 1, -1 do
+    local name = M.activeBindingGroups[i].buttonBindings[key]
+    if name then
+      local button = _G[name]
+      local handler = button and button.scripts.OnClick
+      if handler then handler(button, "LeftButton", true) end
+      return true
+    end
+  end
+  return false
+end
+
+--- Installs fakes of the controller icon lookup: InputIconTextureState (Normal/Disabled only)
+--  and InputIconTextureSetUtility.GetActiveInputIconButtonTextures(key), which returns made-up
+--  atlas names "test-<key>-normal" / "test-<key>-disabled". Not installed by Reset, so the
+--  default is "no icon lookup" (Couchcraft's text fallback).
+function M.InstallInputIcons()
+  _G.InputIconTextureState = { Normal = 1, Disabled = 5 }
+  _G.InputIconTextureSetUtility = {
+    GetActiveInputIconButtonTextures = function(key)
+      assert(type(key) == "string", "GetActiveInputIconButtonTextures: key must be a string")
+      return { [1] = "test-" .. key .. "-normal", [5] = "test-" .. key .. "-disabled" }
+    end,
+  }
 end
 
 ---------------------------------------------------------------------------
