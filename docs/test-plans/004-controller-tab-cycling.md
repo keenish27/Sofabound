@@ -145,3 +145,28 @@ without a guild, which shows only Chat and Roster).
 | Communities: tabs follow community/guild switch, LB onto Chat with no modifier, Shift behaviour | C3, C5, C6 |
 | AC14 taint log and Blizzard bindings in and after combat | G1 to G3, H2 |
 | `/click` on our buttons while unbound is harmless (optional) | Run `/click CouchcraftTabIndicators_AuctionHouseRight` with the AH closed: nothing happens, no error. |
+
+## Results (2026-11-25, macOS, v0.3.0)
+
+Installed by deleting the old folder and copying the repo's `Couchcraft/` in. The installed
+copy matched the repo exactly.
+
+The user reported:
+- PASS (overall): "working as expected for the most part". Bumper tab switching works in
+  the windows tested.
+- PASS: no `ADDON_ACTION_BLOCKED` and no Lua errors, with `scriptErrors 1` and `taintLog 1`.
+- Inconclusive: no `taint.log` was created in `_forever_/Logs/` after the session. Other logs
+  were written at 16:08. Either nothing was logged, or the client didn't write the file. It
+  can't be confirmed either way, but it's consistent with no taint.
+- PASS (AC13): in combat the bumpers didn't switch tabs. After combat, refocusing the window
+  restored switching.
+- Observed, expected Blizzard behavior: while Communities had controller focus, the user had
+  to press the controller focus button to drop focus before using abilities, then press it
+  again after combat. That's Blizzard's gamepad UI focus model, not Couchcraft.
+- Observed, not caused by Couchcraft: in the Auction House, the **Buy confirmation popup**
+  (shown after the first Buy press) can't be reached with controller navigation and needs a
+  mouse click. The user recalls this happening without the addon too. Candidate for a later
+  spec.
+- PASS (AC15): after bumper use, opening and closing the windows during combat worked, with
+  no blocked actions or errors.
+- Not reported: whether the icons show Blizzard art or LB/RB text.
