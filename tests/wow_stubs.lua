@@ -13,6 +13,8 @@
 --   wow.InstallSettings()     -- fake Blizzard Settings API; assertions via wow.settingsUI
 --   wow.HasBlizzardUI()       -- tests needing the real component call pending() when false
 --   wow.PressBumper("RIGHT")  -- a bumper press through Couchcraft's override binding
+--   wow.PressKey("PAD1")      -- any key through an override binding (down click, then up click)
+--   wow.MakeAuctionHouse()    -- fake AuctionHouseFrame with a BuyDialog (wow.MakeBuyDialog)
 --   wow.inSecureClick         -- true while a SecureActionButtonTemplate "click" action runs
 --
 -- Extend these stubs as features use more of the API. Keep them faithful to how
@@ -38,6 +40,8 @@ local INSTALLED = {
   "SetOverrideBindingClick", "ClearOverrideBindings", "InputIconTextureSetUtility", "InputIconTextureState",
   -- Settings API; only present after M.InstallSettings().
   "Settings", "CreateSettingsListSectionHeaderInitializer",
+  -- Auction House fakes; only present after M.MakeAuctionHouse().
+  "C_AuctionHouse", "AuctionHouseFrame",
 }
 
 M.frames = {}          -- every frame created via CreateFrame
@@ -56,6 +60,7 @@ M.overrideCalls = {}    -- every SetOverrideBindingClick/ClearOverrideBindings: 
 M.blocked = {}          -- protected calls made in combat (the client's ADDON_ACTION_BLOCKED); not applied
 M.secureClicks = {}     -- every click delegated by a secure "click" action: { button, target, mouse, inCombat }
 M.inSecureClick = false -- true while a secure "click" action is clicking its clickbutton
+M.auctionHouseAPIReads = {} -- every C_AuctionHouse key read since MakeAuctionHouse (Couchcraft's reads only)
 M.actionButtonUseKeyDown = true -- the ActionButtonUseKeyDown CVar (used when useOnKeyDown is unset)
 
 local timerSeq = 0
@@ -366,6 +371,9 @@ function Button:Click(mouseButton, down)
 end
 --- Records which clicks the button reacts to, e.g. { "LeftButtonDown", "LeftButtonUp" }.
 function Button:RegisterForClicks(...) self.registeredClicks = { ... } end
+function Button:SetEnabled(enabled)
+  if enabled then self:Enable() else self:Disable() end
+end
 function Button:Enable() self.enabled = true end
 function Button:Disable() self.enabled = false end
 function Button:IsEnabled() return self.enabled end
@@ -471,6 +479,8 @@ local function ApplyTemplate(frame, template, name)
   elseif template == "SmartNavigationIgnoredTemplate" then -- key-value only, like the client's
     frame.smartNavigationIgnored = true
   elseif template == "SecureActionButtonTemplate" then
+    -- Like the client's template (SecureFrameTemplate + OnClick only), it registers no clicks:
+    -- the plain "LeftButtonUp" default applies until the addon calls RegisterForClicks.
     frame.protected = true
     frame.scripts.OnClick = SecureActionOnClick
   else
@@ -643,6 +653,7 @@ function M.Reset()
   M.activeBindingGroups = {}
   M.overrideBindings, M.overrideCalls, M.blocked = {}, {}, {}
   M.secureClicks, M.inSecureClick, M.actionButtonUseKeyDown = {}, false, true
+  M.auctionHouseAPIReads = {}
   M.settingsUI = NewSettingsUI()
 
   _G.CreateFrame = NewFrame
@@ -863,22 +874,40 @@ function M.SetInputStyle(style)
   M.inputStyle = style
 end
 
+--- Whether the client would deliver this press/release to `button`: only clicks it registered
+--  (RegisterForClicks; a plain Button defaults to "LeftButtonUp"; AnyDown/AnyUp cover any button).
+local function DeliversClick(button, mouse, down)
+  local registered = button.registeredClicks or { "LeftButtonUp" }
+  for _, kind in ipairs(registered) do
+    if kind == (down and "AnyDown" or "AnyUp") or kind == mouse .. (down and "Down" or "Up") then return true end
+  end
+  return false
+end
+
+--- Presses `key` (e.g. "PAD1") through an override binding (SetOverrideBindingClick, priority
+--  bindings first): the bound button gets a down click, then an up click (each PreClick, OnClick,
+--  PostClick). Returns whether a button handled it.
+function M.PressKey(key)
+  local override = FindOverride(key)
+  if not override then return false end
+  local button = _G[override.button]
+  local handler = button and button.scripts.OnClick
+  if handler then
+    local mouse = override.mouse or "LeftButton"
+    if DeliversClick(button, mouse, true) then RunClick(button, mouse, true) end
+    if DeliversClick(button, mouse, false) then RunClick(button, mouse, false) end
+  end
+  return handler ~= nil
+end
+
 --- Presses LB ("LEFT") or RB ("RIGHT"). An override binding (SetOverrideBindingClick) wins: its
 --  button gets a down click, then an up click (each PreClick, OnClick, PostClick). Otherwise the
 --  most recently activated binding group that binds the key looks up its button frame by name
 --  and gets OnClick("LeftButton", true).
 function M.PressBumper(side)
   assert(side == "LEFT" or side == "RIGHT", "PressBumper: LEFT or RIGHT")
-  local override = FindOverride(side == "LEFT" and "PADLSHOULDER" or "PADRSHOULDER")
-  if override then
-    local button = _G[override.button]
-    local handler = button and button.scripts.OnClick
-    if handler then
-      RunClick(button, override.mouse or "LeftButton", true)
-      RunClick(button, override.mouse or "LeftButton", false)
-    end
-    return handler ~= nil
-  end
+  local overrideKey = side == "LEFT" and "PADLSHOULDER" or "PADRSHOULDER"
+  if FindOverride(overrideKey) then return M.PressKey(overrideKey) end
   local key = side == "LEFT" and _G.GAMEPAD_SHOULDER_LEFT or _G.GAMEPAD_SHOULDER_RIGHT
   for i = #M.activeBindingGroups, 1, -1 do
     local name = M.activeBindingGroups[i].buttonBindings[key]
@@ -890,6 +919,114 @@ function M.PressBumper(side)
     end
   end
   return false
+end
+
+---------------------------------------------------------------------------
+-- Auction House fakes (written from the export's behavior, not copied)
+---------------------------------------------------------------------------
+-- Shown/enabled per BuyDialog state: { BuyNow shown, BuyNow enabled, Cancel shown, Cancel
+-- enabled, Okay shown }. PriceConfirmed/PriceUpdated Buy Now also needs enough money.
+local BUY_STATES = {
+  WaitingForQuote = { true, false, true, false, false },
+  PriceConfirmed = { true, true, true, true, false },
+  PriceUpdated = { true, true, true, true, false },
+  PriceUnavailable = { false, false, false, false, true },
+  Purchasing = { true, false, true, false, false },
+  Waiting = { true, false, true, false, false },
+}
+
+local function BuyDialogButton(dialog, key, which)
+  local button = _G.CreateFrame("Button", nil, dialog)
+  button:Hide()
+  button:SetScript("OnClick", function(self)
+    dialog.clicks[#dialog.clicks + 1] = { button = key, secure = M.inSecureClick, inCombat = M.inCombat }
+    if which == "BuyNow" then self:GetParent():BuyNow() else self:GetParent():Cancel() end
+  end)
+  dialog[key .. "Button"] = button
+end
+
+-- The fake deliberately omits BuyNow's 2 s timer and OnHide's CancelCommoditiesPurchase/
+-- RefreshSearchResults, so the C_AuctionHouse watch records only Couchcraft's reads.
+--- A fake AuctionHouseFrame.BuyDialog: unnamed, hidden, child of `parent`, with BuyNowButton,
+--  CancelButton and OkayButton. See SetState for the button states; records `state`, `clicks`
+--  and `purchases`. Set `notEnoughMoney` to leave Buy Now disabled when a price is shown.
+function M.MakeBuyDialog(parent)
+  local dialog = _G.CreateFrame("Frame", nil, parent)
+  dialog:Hide()
+  dialog.clicks, dialog.purchases = {}, 0
+  BuyDialogButton(dialog, "BuyNow", "BuyNow")
+  BuyDialogButton(dialog, "Cancel", "Cancel")
+  BuyDialogButton(dialog, "Okay", "Cancel")
+  function dialog:SetState(name)
+    self.state = name
+    local row = BUY_STATES[name]
+    if not row then
+      self:Hide()
+      return
+    end
+    local canBuy = row[2]
+    if (name == "PriceConfirmed" or name == "PriceUpdated") and self.notEnoughMoney then canBuy = false end
+    self.BuyNowButton:SetShown(row[1])
+    self.BuyNowButton:SetEnabled(canBuy)
+    self.CancelButton:SetShown(row[3])
+    self.CancelButton:SetEnabled(row[4])
+    self.OkayButton:SetShown(row[5])
+    self.OkayButton:SetEnabled(true)
+  end
+  function dialog:BuyNow()
+    self:SetState("Purchasing")
+    self.purchases = self.purchases + 1
+  end
+  function dialog:Cancel() self:Hide() end
+  --- Stands in for AuctionHouseFrame:StartCommoditiesPurchase.
+  function dialog:StartPurchase()
+    local ah = self:GetParent()
+    if ah and ah.StartCommoditiesPurchase then return ah:StartCommoditiesPurchase() end
+    self:SetState("WaitingForQuote")
+    self:Show()
+  end
+  return dialog
+end
+
+-- Modes with a tab; "CommoditiesBuy" (a commodity purchase) has none, so selectedTab stays Buy.
+local AH_MODES = { "Buy", "ItemSell", "Auctions" }
+
+--- Installs a fake AuctionHouseFrame (a child of UIParent) with three tabs, SetDisplayMode
+--  (a mode change hides BuyDialog) and BuyDialog. Also installs a C_AuctionHouse whose every
+--  read is recorded in M.auctionHouseAPIReads (the fake dialog never reads it).
+function M.MakeAuctionHouse()
+  M.auctionHouseAPIReads = {}
+  _G.C_AuctionHouse = setmetatable({}, { __index = function(_, key)
+    M.auctionHouseAPIReads[#M.auctionHouseAPIReads + 1] = key
+    return function() end
+  end })
+  local frame = _G.CreateFrame("Frame", "AuctionHouseFrame", _G.UIParent)
+  frame.Tabs = {}
+  function frame:SetDisplayMode(mode)
+    if self.displayMode == mode then return end
+    self.displayMode = mode
+    for i, tabMode in ipairs(AH_MODES) do
+      if tabMode == mode then self.selectedTab = i end
+    end
+    self.BuyDialog:Hide()
+  end
+  function frame:GetDisplayMode() return self.displayMode end
+  --- Like AuctionHouseFrameMixin:StartCommoditiesPurchase: CommoditiesBuy mode, then the dialog.
+  function frame:StartCommoditiesPurchase()
+    self:SetDisplayMode("CommoditiesBuy")
+    self.BuyDialog:SetState("WaitingForQuote")
+    self.BuyDialog:Show()
+  end
+  for i, mode in ipairs(AH_MODES) do
+    local tab = _G.CreateFrame("Button", nil, frame)
+    tab.displayMode = mode
+    tab:SetScript("OnClick", function(self) frame:SetDisplayMode(self.displayMode) end)
+    frame.Tabs[i] = tab
+  end
+  frame.BuyDialog = M.MakeBuyDialog(frame)
+  frame:SetScript("OnShow", function(self) self:SetDisplayMode("Buy") end)
+  frame:SetDisplayMode("Buy")
+  return frame
 end
 
 --- Installs fakes of the controller icon lookup: InputIconTextureState (Normal/Disabled only)

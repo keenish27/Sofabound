@@ -211,7 +211,7 @@ through `ButtonWithDisableMixin:SetDisableTooltip(title)` → `SetEnabled(title 
 - Tests: tests/tab_switch_spec.lua (fake entries): the cases above, plus `SetPaused`
   argument validation and the combat deferral.
 - Sensitive: yes (combat lockdown, override bindings via TabSwitch's gate)
-- Status: todo
+- Status: in_progress
 
 ## T3: Stub the Auction House Buy dialog and generic key presses for tests
 - Depends on: none (parallel with T1 and T2: no shared files)
@@ -276,7 +276,17 @@ through `ButtonWithDisableMixin:SetDisableTooltip(title)` → `SetEnabled(title 
   AH fires the dialog's `OnHide` while `IsShown()` stays true and `IsVisible()` is false;
   `C_AuctionHouse` reads recorded; `Reset` clears the new globals; the export fidelity check.
 - Sensitive: no
-- Status: in_review
+- Status: done
+- Record:
+  - Completed: 2026-11-26
+  - Files: tests/wow_stubs.lua (edit: Button:SetEnabled, wow.PressKey with registered-click filtering, wow.MakeBuyDialog, wow.MakeAuctionHouse incl. StartCommoditiesPurchase/"CommoditiesBuy" mode, recording C_AuctionHouse fake), tests/stubs_spec.lua (edit: +24 tests incl. an export fidelity check)
+  - Review rounds: 3 (round 1: in the client a commodity purchase runs in "CommoditiesBuy" mode, so a Buy-tab click or AH reopen closes the dialog — the fake stayed in "Buy" and would have asserted the opposite; also PressKey delivered unregistered clicks. Round 2: the secure template was given a default AnyDown/AnyUp registration the client doesn't have, hiding a forgotten RegisterForClicks. Round 3: approved)
+  - Coder model: sonnet (rounds 1–2); opus (round 3; fable unavailable)
+  - Security: PASS (test-only; no Blizzard code copied; fixed file reads under the export folder)
+  - Tests: verified alone against committed code: luacheck clean, busted 358 passing / 0 pending with the export
+  - Open nits: unknown SetState in the client still hides the three buttons (stub just hides the dialog)
+  - Carry to T4: B can't cancel while Cancel is disabled (WaitingForQuote/Purchasing/Waiting); B targets Okay in PriceUnavailable; "dialog up" must use IsVisible(); secure buttons must call RegisterForClicks("AnyDown","AnyUp") (ControllerUI does)
+  - Unverified: none (test-only)
 
 ## T4: Add the Auction House buy confirmation module (A buys, B cancels)
 - Depends on: T1, T2, T3
