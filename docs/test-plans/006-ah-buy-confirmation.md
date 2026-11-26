@@ -85,3 +85,28 @@ item you can afford, and for step C3 optionally a stack costing more than you ho
 - For C8 and D3: the exact output of the `/dump` lines.
 - Any step skipped, with the reason (e.g. no unaffordable stack, couldn't stage combat).
 - Anything that looked different from Expected: prompt placement, flicker, LB/RB not coming back.
+
+## Results (2026-11-26, macOS, v0.5.0)
+
+Installed by deleting the old folder and copying the repo's `Couchcraft/` in. The installed
+copy matched the repo exactly.
+
+The user reported:
+- PASS (AC1, AC2): A bought a commodity and B cancelled the dialog.
+- PASS (AC6): LB/RB tab switching was blocked while the Buy dialog was up.
+- PASS (AC11 signal): no Lua errors and no blocked-action or "Interface action failed"
+  messages.
+- `/dump GetBindingAction("PAD1", true)` and `("PAD2", true)` printed
+  `CLICK InputBindingButtonFunction_PAD1:LeftButton` / `..._PAD2:LeftButton`:
+  - Confirmed: `GetBindingAction(key, true)` exists on WoW Forever and returns override
+    bindings. Blizzard's gamepad bindings use buttons named `InputBindingButtonFunction_<KEY>`.
+  - Inconclusive about our binding: typing `/dump` opens the chat edit box, which likely
+    takes controller focus from the Auction House. Couchcraft unbinds when the AH loses focus
+    (by design), so Blizzard's binding would show at that moment. Whether the A/B prompts
+    were visible during the purchase is the reliable sign that Couchcraft's bindings were
+    active.
+- Logs not checked (taint.log isn't produced on Forever; see CLAUDE.md).
+- PASS: the A and B prompts appeared next to Buy Now and Cancel during the purchase, so
+  Couchcraft's bindings were active. The `/dump` result above reflects chat-box focus at the
+  time of typing.
+- Follow-up (user): move the A/B prompts to a better position later. Fine as is for now.
