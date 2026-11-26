@@ -1,6 +1,7 @@
 -- The windows that get controller bumper tab switching (spec 004). Each entry tells TabSwitch
 -- how to find the window's tabs, which one is selected, and which Blizzard button selects a tab
--- (clickTarget). Blizzard names here are data, resolved at setup or call time; Blizzard's UI
+-- (clickTarget). displayName labels the window's checkbox on the Settings page (spec 005).
+-- Blizzard names here are data, resolved at setup or call time; Blizzard's UI
 -- code is never copied here.
 --
 -- Rule for every entry: only read the window's tab list and its selected tab, and name the
@@ -47,6 +48,7 @@ end
 -- exactly what a mouse click on the tab runs.
 RegisterWindow({
   key = "AuctionHouse",
+  displayName = "Auction House",
   addon = "Blizzard_AuctionHouseUI",
   frameName = "AuctionHouseFrame",
   focus = "fcm",
@@ -84,6 +86,7 @@ local COMMUNITIES_TABS = { "ChatTab", "RosterTab", "GuildBenefitsTab", "GuildInf
 
 RegisterWindow({
   key = "Communities",
+  displayName = "Communities",
   addon = "Blizzard_Communities",
   frameName = "CommunitiesFrame",
   focus = "methods",

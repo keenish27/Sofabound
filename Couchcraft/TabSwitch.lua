@@ -27,6 +27,15 @@
 --    changed out of combat (Apply, Refresh, UpdateTargets, the poll, the PLAYER_REGEN_DISABLED
 --    handler), never from OnShow/OnHide scripts. The secure buttons live under UIParent so they
 --    never make a Blizzard window protected.
+--
+-- Settings (spec 005): CouchcraftDB.tabSwitch = { enabled = <master>, windows = { [key] = bool } }.
+-- A window is "on" when the master is on and its own value isn't false. The settings gate
+-- binding, showing the icons and updating the click targets: an "off" window is treated as
+-- unfocused (unbound, icons hidden) and Refresh/UpdateTargets do nothing for it. Focus is still
+-- tracked, so turning a window back on while it's focused binds it at once. Setup and hooks stay
+-- installed either way. The combat rules above are unchanged: SettingsChanged does nothing in
+-- combat and PLAYER_REGEN_ENABLED catches up. The settings table is read from ns.db at call
+-- time and never cached or replaced (the Settings page holds references to it).
 local _, ns = ...
 
 local ipairs, pcall, type = ipairs, pcall, type
@@ -37,6 +46,11 @@ local InCombatLockdown = InCombatLockdown
 
 local TabSwitch = {}
 ns.TabSwitch = TabSwitch
+
+-- Defaults merged into CouchcraftDB on ADDON_LOADED (Core). RegisterWindow adds each window's
+-- key, so every window registered at file load gets its default before the merge.
+local WINDOW_DEFAULTS = {}
+ns.DB_DEFAULTS.tabSwitch = { enabled = true, windows = WINDOW_DEFAULTS }
 
 local FRAME_PREFIX = "CouchcraftTabIndicators_"
 local FOCUS_EVENT = "Gamepad.RefreshFrameFocus"
@@ -74,18 +88,64 @@ local function ValidateEntry(entry)
   if type(entry.addon) ~= "string" or type(entry.frameName) ~= "string" then
     return "addon and frameName must be strings"
   end
+  if type(entry.displayName) ~= "string" or entry.displayName == "" then
+    return "displayName must be a non-empty string"
+  end
   if entry.focus ~= "fcm" and entry.focus ~= "methods" then return "focus must be fcm or methods" end
   return nil
 end
 
---- Adds a supported window. key/addon/frameName/focus are Couchcraft's own constants, so a bad
---  one raises at load time. Function fields (getTabs, isSelected, clickTarget, and the optional
---  isEnabled, getParent, onSetup) are checked at setup and skip the entry quietly.
+--- Adds a supported window. key/addon/frameName/focus/displayName are Couchcraft's own
+--  constants, so a bad one raises at load time. Function fields (getTabs, isSelected,
+--  clickTarget, and the optional isEnabled, getParent, onSetup) are checked at setup and skip
+--  the entry quietly. The window's settings default (on) is added to ns.DB_DEFAULTS.
 function TabSwitch.RegisterWindow(entry)
   local problem = ValidateEntry(entry)
   if problem then error("TabSwitch.RegisterWindow: " .. problem, 2) end
   keys[entry.key] = true
   records[#records + 1] = { entry = entry }
+  WINDOW_DEFAULTS[entry.key] = true
+end
+
+--- The registered windows as a new array of { key, displayName }, in registration order.
+function TabSwitch.GetWindows()
+  local list = {}
+  for i, rec in ipairs(records) do
+    list[i] = { key = rec.entry.key, displayName = rec.entry.displayName }
+  end
+  return list
+end
+
+---------------------------------------------------------------------------
+-- Settings (read at call time; never cached)
+---------------------------------------------------------------------------
+local function SettingsTable()
+  local db = ns.db
+  if type(db) ~= "table" then return nil end
+  local settings = db.tabSwitch
+  if type(settings) ~= "table" then return nil end
+  return settings
+end
+
+--- The master setting. True before SavedVariables are loaded.
+function TabSwitch.IsEnabled()
+  local settings = SettingsTable()
+  if not settings then return true end
+  return settings.enabled ~= false
+end
+
+--- True when the master is on and the window's own value isn't false (no value counts as on).
+function TabSwitch.IsWindowEnabled(key)
+  if not TabSwitch.IsEnabled() then return false end
+  local settings = SettingsTable()
+  local windows = settings and settings.windows
+  if type(windows) ~= "table" then return true end
+  return windows[key] ~= false
+end
+
+--- Focused and switched on: the only state in which an entry is bound and shown.
+local function IsActive(rec)
+  return rec.focused and TabSwitch.IsWindowEnabled(rec.entry.key) or false
 end
 
 --- nil (not tried yet), "done" or "skipped"; nil for an unknown key.
@@ -187,6 +247,8 @@ end
 --  side has none. Out of combat and for the bound entry only. `forceLook` re-applies both looks
 --  (re-reading the atlases); otherwise a look only changes when its side's availability does.
 local function UpdateTargets(rec, forceLook)
+  -- boundRec is always a switched-on window: Apply only binds one that's on, and switching it off
+  -- unbinds it at once (out of combat) or at PLAYER_REGEN_ENABLED (nothing runs here in combat).
   if rec ~= boundRec or rec.status ~= "done" or InCombat() then return end
   local states, tabs = Snapshot(rec)
   local prevTarget = ClickTargetAt(rec, tabs, ns.TabCycler.FindTarget(states, -1))
@@ -212,9 +274,10 @@ local function Anchor(rec, first, last)
 end
 
 --- Re-anchors the icons to the first/last visible tab, then updates the click targets and the
---  icons' looks. Out of combat only.
+--  icons' looks. Out of combat, and only for a window that's switched on.
 local function Refresh(rec)
   if rec.status ~= "done" or InCombat() then return end
+  if not TabSwitch.IsWindowEnabled(rec.entry.key) then return end
   local states, tabs = Snapshot(rec)
   local first, last
   for i, state in ipairs(states) do
@@ -308,10 +371,10 @@ local function Unbind()
   pollFrame:SetScript("OnUpdate", nil)
 end
 
---- Makes one entry's icons and bindings match `rec.focused`. Never runs in combat.
+--- Makes one entry's icons and bindings match its focus and settings. Never runs in combat.
 local function Apply(rec)
   if rec.status ~= "done" or InCombat() then return end
-  if rec.focused then
+  if IsActive(rec) then
     if boundRec and boundRec ~= rec then boundRec.container:Hide() end
     boundRec = rec
     rec.container:Show()
@@ -329,13 +392,13 @@ local function Apply(rec)
   end
 end
 
---- Unfocused entries first, so the focused one ends up bound.
+--- Inactive entries first, so the focused, switched-on one ends up bound.
 local function ApplyAll()
   for _, rec in ipairs(records) do
-    if not rec.focused then Apply(rec) end
+    if not IsActive(rec) then Apply(rec) end
   end
   for _, rec in ipairs(records) do
-    if rec.focused then Apply(rec) end
+    if IsActive(rec) then Apply(rec) end
   end
 end
 
@@ -348,6 +411,15 @@ local function EvaluateManagerEntries()
 end
 
 local function OnRefreshFrameFocus()
+  EvaluateManagerEntries()
+  ApplyAll()
+end
+
+--- Called after a setting changed (the value is already saved). Out of combat it applies the
+--  settings at once; in combat it does nothing and PLAYER_REGEN_ENABLED catches up. Entries not
+--  set up yet are skipped by Apply and follow the saved value when they set up.
+function TabSwitch.SettingsChanged()
+  if InCombat() then return end
   EvaluateManagerEntries()
   ApplyAll()
 end

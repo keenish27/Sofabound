@@ -866,4 +866,185 @@ describe("TabSwitchWindows", function()
       assert.equal(0, comm.insecureClicks + ah.insecureClicks)
     end)
   end)
+
+  describe("settings (spec 005)", function()
+    local ah, comm
+
+    --- Couchcraft initialized, then both windows' addons load.
+    local function LoadBoth()
+      wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+      ah = MakeAuctionHouse()
+      comm = MakeCommunities()
+      wow.loadedAddOns.Blizzard_AuctionHouseUI = true
+      wow.loadedAddOns.Blizzard_Communities = true
+      wow.FireEvent("ADDON_LOADED", "Blizzard_AuctionHouseUI")
+      wow.FireEvent("ADDON_LOADED", "Blizzard_Communities")
+      assert.equal("done", ns.TabSwitch.GetStatus("AuctionHouse"))
+      assert.equal("done", ns.TabSwitch.GetStatus("Communities"))
+    end
+
+    local function Settings() return ns.db.tabSwitch end
+
+    local function Change(field, value, key)
+      if key then Settings().windows[key] = value else Settings()[field] = value end
+      ns.TabSwitch.SettingsChanged()
+    end
+
+    local function CheckedTab()
+      for _, key in ipairs(COMMUNITIES_TABS) do
+        if comm[key] and comm[key]:GetChecked() then return key end
+      end
+      return nil
+    end
+
+    it("the real entries have display names, in registration order", function()
+      assert.same({
+        { key = "AuctionHouse", displayName = "Auction House" },
+        { key = "Communities", displayName = "Communities" },
+      }, ns.TabSwitch.GetWindows())
+    end)
+
+    it("both default to on", function()
+      wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+      assert.same({ enabled = true, windows = { AuctionHouse = true, Communities = true } }, Settings())
+    end)
+
+    it("master off: a focused AH and a focused Communities are unbound and hidden; values kept (AC3)", function()
+      LoadBoth()
+      wow.SetGamepadFocus(ah, true)
+      AssertBoundTo("AuctionHouse")
+      Change("enabled", false)
+      AssertUnbound()
+      assert.is_false(IsShowing("AuctionHouse"))
+      assert.is_false(wow.PressBumper("RIGHT"))
+
+      Change("enabled", true)
+      wow.SetGamepadFocus(comm, true)
+      AssertBoundTo("Communities")
+      Change("enabled", false)
+      AssertUnbound()
+      assert.is_false(IsShowing("Communities"))
+
+      -- Focus changes and presses do nothing while the master is off.
+      wow.SetGamepadFocus(ah, true)
+      AssertUnbound()
+      wow.SetGamepadFocus(comm, true)
+      AssertUnbound()
+      assert.is_false(wow.PressBumper("RIGHT"))
+      assert.is_false(wow.PressBumper("LEFT"))
+      assert.is_false(IsShowing("AuctionHouse"))
+      assert.is_false(IsShowing("Communities"))
+      assert.equal("ChatTab", CheckedTab())
+      assert.equal(1, ah.selectedTab)
+      assert.same({ AuctionHouse = true, Communities = true }, Settings().windows)
+
+      -- On again, with the AH's own box off in between: each window follows its own value.
+      Settings().windows.AuctionHouse = false
+      Change("enabled", true)
+      AssertBoundTo("Communities") -- still focused, so it binds at once
+      assert.is_true(IsShowing("Communities"))
+      wow.PressBumper("RIGHT")
+      assert.equal("RosterTab", CheckedTab())
+      wow.SetGamepadFocus(ah, true)
+      AssertUnbound()
+      assert.is_false(IsShowing("AuctionHouse"))
+      assert.equal(0, ah.insecureClicks + comm.insecureClicks)
+      AssertNoBlizzardComponent()
+    end)
+
+    it("Auction House off: AH binds and shows nothing, Communities works; then the reverse (AC4)", function()
+      LoadBoth()
+      Change(nil, false, "AuctionHouse")
+      wow.SetGamepadFocus(ah, true)
+      AssertUnbound()
+      assert.is_false(IsShowing("AuctionHouse"))
+      assert.is_false(wow.PressBumper("RIGHT"))
+      assert.same({}, ah.clicks)
+      wow.SetGamepadFocus(comm, true)
+      AssertBoundTo("Communities")
+      wow.PressBumper("RIGHT")
+      assert.equal("RosterTab", CheckedTab())
+
+      Change(nil, true, "AuctionHouse")
+      Change(nil, false, "Communities")
+      AssertUnbound() -- Communities is still focused and was bound
+      assert.is_false(IsShowing("Communities"))
+      assert.is_false(wow.PressBumper("LEFT"))
+      assert.equal("RosterTab", CheckedTab())
+      wow.SetGamepadFocus(ah, true)
+      AssertBoundTo("AuctionHouse")
+      wow.PressBumper("RIGHT")
+      assert.same({ 2 }, ah.clicks)
+      wow.SetGamepadFocus(comm, true)
+      AssertUnbound()
+      assert.equal(0, ah.insecureClicks + comm.insecureClicks)
+      AssertNoBlizzardComponent()
+    end)
+
+    it("AH (fcm) turned off while focused unbinds at once; back on rebinds with icons and targets (AC5)", function()
+      LoadBoth()
+      wow.SetGamepadFocus(ah, true)
+      wow.PressBumper("RIGHT")
+      assert.equal(2, ah.selectedTab)
+      Change(nil, false, "AuctionHouse")
+      AssertUnbound()
+      assert.is_false(IsShowing("AuctionHouse"))
+      Change(nil, true, "AuctionHouse")
+      AssertBoundTo("AuctionHouse")
+      assert.is_true(IsShowing("AuctionHouse"))
+      assert.equal(ah.Tabs[1], LeftClick("AuctionHouse"):GetAttribute("clickbutton"))
+      assert.equal(ah.Tabs[3], RightClick("AuctionHouse"):GetAttribute("clickbutton"))
+      wow.PressBumper("RIGHT")
+      assert.equal(3, ah.selectedTab)
+      AssertNoBlizzardComponent()
+    end)
+
+    it("Communities (methods) turned off while focused unbinds at once; back on rebinds (AC5)", function()
+      LoadBoth()
+      wow.SetGamepadFocus(comm, true)
+      Change(nil, false, "Communities")
+      AssertUnbound()
+      assert.is_false(IsShowing("Communities"))
+      Change(nil, true, "Communities")
+      AssertBoundTo("Communities")
+      assert.is_true(IsShowing("Communities"))
+      assert.is_true(Left("Communities"):IsShown())
+      assert.is_nil(LeftClick("Communities"):GetAttribute("clickbutton"))
+      assert.equal(comm.RosterTab, RightClick("Communities"):GetAttribute("clickbutton"))
+      wow.PressBumper("RIGHT")
+      assert.equal("RosterTab", CheckedTab())
+      AssertNoBlizzardComponent()
+    end)
+
+    it("a change in combat is applied after PLAYER_REGEN_ENABLED, nothing blocked (AC6)", function()
+      LoadBoth()
+      wow.SetGamepadFocus(comm, true)
+      EnterCombat()
+      local mark = #wow.overrideCalls
+      Change(nil, false, "Communities")
+      assert.equal(false, Settings().windows.Communities)
+      assert.equal(mark, #wow.overrideCalls)
+      LeaveCombat()
+      AssertUnbound()
+      assert.is_false(IsShowing("Communities"))
+      EnterCombat()
+      Change(nil, true, "Communities")
+      assert.equal(mark, #wow.overrideCalls)
+      LeaveCombat()
+      AssertBoundTo("Communities")
+      for _, call in ipairs(wow.overrideCalls) do assert.is_false(call.inCombat) end
+      AssertNoBlizzardComponent()
+    end)
+
+    it("UpdateCommunitiesTabs while Communities is off changes nothing of Couchcraft's", function()
+      LoadBoth()
+      Change(nil, false, "Communities")
+      wow.SetGamepadFocus(comm, true)
+      comm.isGuild = false
+      comm:UpdateCommunitiesTabs()
+      assert.is_nil(Left("Communities"):GetPoint(1))
+      assert.is_nil(RightClick("Communities"):GetAttribute("clickbutton"))
+      AssertUnbound()
+    end)
+  end)
 end)

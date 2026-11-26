@@ -1136,3 +1136,145 @@ describe("wow_stubs controller UI support", function()
     end)
   end)
 end)
+
+describe("wow_stubs Settings", function()
+  before_each(function() wow.Reset() end)
+
+  it("is missing after Reset and with a fresh settingsUI", function()
+    wow.InstallSettings()
+    assert.is_table(_G.Settings)
+    wow.Reset()
+    assert.is_nil(_G.Settings)
+    assert.is_nil(_G.CreateSettingsListSectionHeaderInitializer)
+    assert.same({ categories = {}, addOnCategories = {}, settings = {}, opened = {} }, wow.settingsUI)
+  end)
+
+  describe("after InstallSettings", function()
+    local S
+    before_each(function()
+      wow.InstallSettings()
+      S = _G.Settings
+    end)
+
+    it("creates categories with unique ids and an ordered layout", function()
+      local c1, l1 = S.RegisterVerticalLayoutCategory("One")
+      local c2 = S.RegisterVerticalLayoutCategory("Two")
+      assert.equal("One", c1:GetName())
+      assert.are_not.equal(c1:GetID(), c2:GetID())
+      l1:AddInitializer("a")
+      l1:AddInitializer("b")
+      assert.same({ "a", "b" }, l1.initializers)
+      S.RegisterAddOnCategory(c1)
+      assert.same({ c1 }, wow.settingsUI.addOnCategories)
+    end)
+
+    it("writes the default only when the slot is nil and rejects bad arguments", function()
+      local cat = S.RegisterVerticalLayoutCategory("C")
+      local tbl = { a = false }
+      S.RegisterAddOnSetting(cat, "V_A", "a", tbl, "boolean", "A", true)
+      S.RegisterAddOnSetting(cat, "V_B", "b", tbl, "boolean", "B", true)
+      assert.is_false(tbl.a)
+      assert.is_true(tbl.b)
+      assert.has_error(function() S.RegisterAddOnSetting(cat, "V_A", "a", tbl, "boolean", "A", true) end)
+      assert.has_error(function() S.RegisterAddOnSetting(cat, "V_C", "c", tbl, "boolean", "C", function() end) end)
+      assert.has_error(function() S.RegisterAddOnSetting(cat, "V_D", "d", "nope", "boolean", "D", true) end)
+      assert.has_error(function() S.RegisterAddOnSetting(cat, "V_F", "f", tbl, nil, function() end, true) end)
+      assert.has_error(function() S.RegisterAddOnSetting(cat, function() end, "e", tbl, "boolean", "E", true) end)
+      assert.equal(S.GetSetting("V_B"), wow.settingsUI.settings.V_B)
+    end)
+
+    it("SetValue writes the table and fires callbacks; wrong type errors", function()
+      local cat = S.RegisterVerticalLayoutCategory("C")
+      local tbl = {}
+      local setting = S.RegisterAddOnSetting(cat, "V", "k", tbl, "boolean", "Name", true)
+      local seen
+      setting:SetValueChangedCallback(function(s, v) seen = { s, v } end)
+      setting:SetValue(false)
+      assert.is_false(tbl.k)
+      assert.is_false(setting:GetValue())
+      assert.same({ setting, false }, seen)
+      tbl.k = true
+      assert.is_true(setting:GetValue())
+      assert.has_error(function() setting:SetValue("x") end)
+      assert.is_true(tbl.k)
+      assert.equal("V", setting:GetVariable())
+      assert.equal("boolean", setting:GetVariableType())
+      assert.equal("Name", setting:GetName())
+    end)
+
+    it("CreateCheckbox adds an initializer and rejects non-boolean settings", function()
+      local cat, layout = S.RegisterVerticalLayoutCategory("C")
+      local tbl = {}
+      local bool = S.RegisterAddOnSetting(cat, "VB", "b", tbl, S.VarType.Boolean, "Bool", S.Default.True)
+      local str = S.RegisterAddOnSetting(cat, "VS", "s", tbl, S.VarType.String, "Str", "x")
+      local init = S.CreateCheckbox(cat, bool, "tip")
+      assert.same({ init }, layout.initializers)
+      assert.equal("Bool", init:GetName())
+      assert.equal("tip", init:GetTooltip())
+      assert.equal(bool, init:GetSetting())
+      assert.has_error(function() S.CreateCheckbox(cat, str, "tip") end)
+    end)
+
+    it("evaluates parent predicates and rejects bad parents", function()
+      local cat = S.RegisterVerticalLayoutCategory("C")
+      local tbl = { p = true }
+      local ps = S.RegisterAddOnSetting(cat, "P", "p", tbl, "boolean", "P", true)
+      local cs = S.RegisterAddOnSetting(cat, "C", "c", tbl, "boolean", "C", true)
+      local parent = S.CreateCheckbox(cat, ps)
+      local child = S.CreateCheckbox(cat, cs)
+      assert.is_nil(child:GetParentInitializer())
+      child:SetParentInitializer(parent, function() return ps:GetValue() end)
+      assert.equal(parent, child:GetParentInitializer())
+      assert.is_true(child:EvaluateModifyPredicates())
+      ps:SetValue(false)
+      assert.is_false(child:EvaluateModifyPredicates())
+      assert.has_error(function() child:SetParentInitializer(child) end)
+      assert.has_error(function() child:SetParentInitializer(nil) end)
+    end)
+
+    it("creates section headers", function()
+      local header = _G.CreateSettingsListSectionHeaderInitializer("Head", "tip", nil)
+      assert.equal("header", header.kind)
+      assert.equal("Head", header:GetName())
+    end)
+
+    it("OpenToCategory records the id, scroll target and combat flag", function()
+      S.OpenToCategory(7)
+      wow.inCombat = true
+      S.OpenToCategory(8, "x")
+      assert.same({
+        { id = 7, scrollTo = nil, inCombat = false },
+        { id = 8, scrollTo = "x", inCombat = true },
+      }, wow.settingsUI.opened)
+    end)
+  end)
+
+  describe("signatures against Blizzard's export", function()
+    local function Lines(file)
+      local f = assert(io.open(wow.BlizzardUIPath() .. "/Blizzard_Settings_Shared/" .. file, "r"))
+      local text = f:read("*a")
+      f:close()
+      return text
+    end
+
+    it("match the function lines in the export", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local settings, controls, setting = Lines("Blizzard_Settings.lua"), Lines("Blizzard_SettingControls.lua"),
+        Lines("Blizzard_Setting.lua")
+      local function has(text, sig)
+        local line = "function " .. sig
+        assert.is_truthy(text:find(line .. "\n", 1, true) or text:find(line .. "\r", 1, true),
+          "missing in export: " .. sig)
+      end
+      has(settings, "Settings.RegisterVerticalLayoutCategory(name)")
+      has(settings, "Settings.RegisterAddOnCategory(category)")
+      has(settings, "Settings.RegisterAddOnSetting(categoryTbl, variable, variableKey, variableTbl, "
+        .. "variableType, name, defaultValue)")
+      has(settings, "Settings.CreateCheckbox(category, setting, tooltip)")
+      has(settings, "Settings.OpenToCategory(categoryID, scrollToElementName)")
+      has(controls, "CreateSettingsListSectionHeaderInitializer(name, tooltip, newTagID)")
+      has(controls, "SettingsElementHierarchyMixin:SetParentInitializer(parentInitializer, modifyPredicate)")
+      has(setting, "SettingMixin:SetValueChangedCallback(callback)")
+    end)
+  end)
+end)

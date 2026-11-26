@@ -41,7 +41,7 @@ end
 --  each tab is its own click target.
 local function Entry(key, frameName, overrides)
   local entry = {
-    key = key, addon = "Blizzard_Fake" .. key, frameName = frameName, focus = "fcm",
+    key = key, displayName = "Fake " .. key, addon = "Blizzard_Fake" .. key, frameName = frameName, focus = "fcm",
     vertical = false,
     getTabs = function(window) return window.Tabs end,
     isSelected = function(window, tab) return tab:GetID() == window.selectedTab end,
@@ -1064,6 +1064,396 @@ describe("TabSwitch", function()
       assert.equal(0, window.insecureClicks)
       assert.equal(#window.clicks, #wow.secureClicks)
       AssertNothingBlocked()
+    end)
+  end)
+
+  describe("settings (spec 005)", function()
+    --- A fake window with FocusGamepad/UnfocusGamepad, for a "methods" entry.
+    local function MakeMethodsWindow(name, count)
+      local window = MakeWindow(name, count)
+      window.FocusGamepad = function() end
+      window.UnfocusGamepad = function() end
+      return window
+    end
+
+    local function Settings() return ns.db.tabSwitch end
+
+    local function SetCount()
+      local n = 0
+      for _, call in ipairs(wow.overrideCalls) do
+        if call.kind == "set" then n = n + 1 end
+      end
+      return n
+    end
+
+    --- Both kinds of entry: "Fcm" (manager focus) and "Meth" (FocusGamepad/UnfocusGamepad).
+    local fcm, meth
+    local function TwoWindows()
+      fcm = MakeWindow("FakeFcm", 3)
+      meth = MakeMethodsWindow("FakeMeth", 3)
+      Register(ns, Entry("Fcm", "FakeFcm"))
+      Register(ns, Entry("Meth", "FakeMeth", { focus = "methods" }))
+      wow.SetInputStyle("Gamepad")
+      Init()
+    end
+
+    describe("defaults and SavedVariables (AC7)", function()
+      it("a fresh DB gets the master and every registered window, all on", function()
+        Register(ns, Entry("Win", "FakeWin"))
+        Init()
+        assert.same({ enabled = true, windows = { AuctionHouse = true, Communities = true, Win = true } },
+          Settings())
+        assert.equal(1, ns.db.schemaVersion)
+      end)
+
+      it("a 0.3.0 DB starts with everything on, schemaVersion unchanged", function()
+        local saved = { schemaVersion = 1 }
+        local loaded = wow.LoadAndInit({ savedVariables = { CouchcraftDB = saved } })
+        assert.equal(saved, loaded.db)
+        assert.same({ schemaVersion = 1,
+          tabSwitch = { enabled = true, windows = { AuctionHouse = true, Communities = true } } }, saved)
+      end)
+
+      it("saved false values survive a reload, and the saved tables are kept (not replaced)", function()
+        local windows = { AuctionHouse = false, Communities = true }
+        local tabSwitch = { enabled = false, windows = windows }
+        local loaded = wow.LoadAndInit({ savedVariables = {
+          CouchcraftDB = { schemaVersion = 1, tabSwitch = tabSwitch } } })
+        assert.equal(tabSwitch, loaded.db.tabSwitch)
+        assert.equal(windows, loaded.db.tabSwitch.windows)
+        assert.same({ enabled = false, windows = { AuctionHouse = false, Communities = true } }, tabSwitch)
+        assert.is_false(loaded.TabSwitch.IsEnabled())
+        assert.is_false(loaded.TabSwitch.IsWindowEnabled("Communities"))
+        tabSwitch.enabled = true
+        assert.is_false(loaded.TabSwitch.IsWindowEnabled("AuctionHouse"))
+        assert.is_true(loaded.TabSwitch.IsWindowEnabled("Communities"))
+      end)
+
+      it("corrupted values are replaced with defaults", function()
+        local loaded = wow.LoadAndInit({ savedVariables = { CouchcraftDB = { schemaVersion = 1, tabSwitch = "x" } } })
+        assert.same({ enabled = true, windows = { AuctionHouse = true, Communities = true } }, loaded.db.tabSwitch)
+
+        loaded = wow.LoadAndInit({ savedVariables = { CouchcraftDB = { schemaVersion = 1,
+          tabSwitch = { enabled = "yes", windows = 5 } } } })
+        assert.same({ enabled = true, windows = { AuctionHouse = true, Communities = true } }, loaded.db.tabSwitch)
+
+        loaded = wow.LoadAndInit({ savedVariables = { CouchcraftDB = { schemaVersion = 1,
+          tabSwitch = { enabled = true, windows = { AuctionHouse = "off", Communities = false } } } } })
+        assert.same({ enabled = true, windows = { AuctionHouse = true, Communities = false } }, loaded.db.tabSwitch)
+      end)
+    end)
+
+    describe("read API", function()
+      it("everything reads on before SavedVariables load", function()
+        assert.is_nil(ns.db)
+        assert.is_true(ns.TabSwitch.IsEnabled())
+        assert.is_true(ns.TabSwitch.IsWindowEnabled("AuctionHouse"))
+        assert.is_true(ns.TabSwitch.IsWindowEnabled("Unknown"))
+      end)
+
+      it("IsWindowEnabled follows the master and the window's own value; no value is on", function()
+        Init()
+        assert.is_true(ns.TabSwitch.IsWindowEnabled("Unknown"))
+        Settings().windows.AuctionHouse = false
+        assert.is_false(ns.TabSwitch.IsWindowEnabled("AuctionHouse"))
+        assert.is_true(ns.TabSwitch.IsWindowEnabled("Communities"))
+        Settings().enabled = false
+        assert.is_false(ns.TabSwitch.IsEnabled())
+        assert.is_false(ns.TabSwitch.IsWindowEnabled("Communities"))
+        assert.is_false(ns.TabSwitch.IsWindowEnabled("Unknown"))
+        assert.equal(false, Settings().windows.AuctionHouse)
+        assert.equal(true, Settings().windows.Communities)
+      end)
+
+      it("reads ns.db at call time (no cached table) and makes no calls", function()
+        Init()
+        ns.db.tabSwitch = { enabled = false, windows = {} }
+        assert.is_false(ns.TabSwitch.IsEnabled())
+        ns.db.tabSwitch = "broken"
+        assert.is_true(ns.TabSwitch.IsEnabled())
+        assert.is_true(ns.TabSwitch.IsWindowEnabled("AuctionHouse"))
+        ns.db.tabSwitch = { enabled = true, windows = 5 }
+        assert.is_true(ns.TabSwitch.IsWindowEnabled("AuctionHouse"))
+        assert.same({}, wow.overrideCalls)
+        assert.same({}, wow.blocked)
+      end)
+
+      it("GetWindows lists key and displayName in registration order, as a copy", function()
+        Register(ns, Entry("Win", "FakeWin"))
+        local list = ns.TabSwitch.GetWindows()
+        assert.same({
+          { key = "AuctionHouse", displayName = "Auction House" },
+          { key = "Communities", displayName = "Communities" },
+          { key = "Win", displayName = "Fake Win" },
+        }, list)
+        list[1].key = "Changed"
+        list[2] = nil
+        assert.same({
+          { key = "AuctionHouse", displayName = "Auction House" },
+          { key = "Communities", displayName = "Communities" },
+          { key = "Win", displayName = "Fake Win" },
+        }, ns.TabSwitch.GetWindows())
+        assert.not_equal(list, ns.TabSwitch.GetWindows())
+      end)
+
+      it("RegisterWindow requires a non-empty string displayName", function()
+        local R = ns.TabSwitch.RegisterWindow
+        assert.has_error(function() R(Entry("A", "X", { displayName = false })) end)
+        local entry = Entry("A", "X")
+        entry.displayName = nil
+        assert.has_error(function() R(entry) end)
+        assert.has_error(function() R(Entry("A", "X", { displayName = "" })) end)
+        assert.has_error(function() R(Entry("A", "X", { displayName = 5 })) end)
+        assert.is_nil(ns.DB_DEFAULTS.tabSwitch.windows.A)
+        R(Entry("A", "X", { displayName = "A window" }))
+        assert.is_true(ns.DB_DEFAULTS.tabSwitch.windows.A)
+      end)
+    end)
+
+    describe("master switch (AC3)", function()
+      it("off unbinds and hides a focused window at once; focus and presses then do nothing", function()
+        TwoWindows()
+        wow.SetGamepadFocus(fcm, true)
+        AssertBoundTo("Fcm")
+        Settings().enabled = false
+        ns.TabSwitch.SettingsChanged()
+        AssertUnbound()
+        assert.is_false(IsShowing("Fcm"))
+        assert.is_false(wow.PressBumper("RIGHT"))
+        local sets = SetCount()
+        wow.SetGamepadFocus(meth, true)
+        wow.SetGamepadFocus(fcm, true)
+        _G.EventRegistry:TriggerEvent("Gamepad.RefreshFrameFocus")
+        assert.equal(sets, SetCount())
+        AssertUnbound()
+        assert.is_false(IsShowing("Fcm"))
+        assert.is_false(IsShowing("Meth"))
+        assert.is_false(wow.PressBumper("RIGHT"))
+        assert.equal(1, fcm.selectedTab)
+        assert.same({ enabled = false, windows = { AuctionHouse = true, Communities = true, Fcm = true, Meth = true } },
+          Settings())
+        AssertNothingBlocked()
+      end)
+
+      it("on again: each window follows its own value", function()
+        TwoWindows()
+        Settings().enabled = false
+        ns.TabSwitch.SettingsChanged()
+        Settings().windows.Fcm = false
+        wow.SetGamepadFocus(fcm, true)
+        Settings().enabled = true
+        ns.TabSwitch.SettingsChanged()
+        AssertUnbound()
+        assert.is_false(IsShowing("Fcm"))
+        wow.SetGamepadFocus(meth, true)
+        AssertBoundTo("Meth")
+        assert.is_true(wow.PressBumper("RIGHT"))
+        assert.equal(2, meth.selectedTab)
+        AssertNothingBlocked()
+      end)
+    end)
+
+    describe("per-window switch (AC4)", function()
+      it("one window off: it binds and shows nothing, the other still works; then the reverse", function()
+        TwoWindows()
+        Settings().windows.Fcm = false
+        ns.TabSwitch.SettingsChanged()
+        wow.SetGamepadFocus(fcm, true)
+        AssertUnbound()
+        assert.is_false(IsShowing("Fcm"))
+        wow.SetGamepadFocus(meth, true)
+        AssertBoundTo("Meth")
+        wow.PressBumper("RIGHT")
+        assert.equal(2, meth.selectedTab)
+
+        wow.SetGamepadFocus(nil, false)
+        Settings().windows.Fcm, Settings().windows.Meth = true, false
+        ns.TabSwitch.SettingsChanged()
+        wow.SetGamepadFocus(meth, true)
+        AssertUnbound()
+        assert.is_false(IsShowing("Meth"))
+        wow.SetGamepadFocus(fcm, true)
+        AssertBoundTo("Fcm")
+        wow.PressBumper("RIGHT")
+        assert.equal(2, fcm.selectedTab)
+        assert.equal(0, fcm.insecureClicks + meth.insecureClicks)
+        AssertNothingBlocked()
+      end)
+    end)
+
+    describe("immediate apply (AC5)", function()
+      for _, kind in ipairs({ "Fcm", "Meth" }) do
+        it("a focused " .. kind .. " window turned off unbinds and hides; back on binds, shows and sets targets",
+          function()
+            TwoWindows()
+            local window = kind == "Fcm" and fcm or meth
+            wow.SetGamepadFocus(window, true)
+            AssertBoundTo(kind)
+            Settings().windows[kind] = false
+            ns.TabSwitch.SettingsChanged()
+            AssertUnbound()
+            assert.is_false(IsShowing(kind))
+            assert.is_false(wow.PressBumper("RIGHT"))
+
+            -- The targets are cleared by hand to prove they're set again on re-enable.
+            LeftClick(kind):SetAttribute("clickbutton", nil)
+            RightClick(kind):SetAttribute("clickbutton", nil)
+            Settings().windows[kind] = true
+            ns.TabSwitch.SettingsChanged()
+            AssertBoundTo(kind)
+            assert.is_true(IsShowing(kind))
+            assert.is_true(Left(kind):IsShown())
+            assert.is_true(Right(kind):IsShown())
+            assert.is_nil(LeftClick(kind):GetAttribute("clickbutton"))
+            assert.equal(window.Tabs[2], RightClick(kind):GetAttribute("clickbutton"))
+            wow.PressBumper("RIGHT")
+            assert.equal(2, window.selectedTab)
+            assert.equal(0, window.insecureClicks)
+            AssertNothingBlocked()
+          end)
+      end
+
+      it("the master off and on works the same for a focused window", function()
+        TwoWindows()
+        wow.SetGamepadFocus(meth, true)
+        Settings().enabled = false
+        ns.TabSwitch.SettingsChanged()
+        AssertUnbound()
+        assert.is_false(IsShowing("Meth"))
+        Settings().enabled = true
+        ns.TabSwitch.SettingsChanged()
+        AssertBoundTo("Meth")
+        assert.is_true(IsShowing("Meth"))
+      end)
+
+      it("an off window is never refreshed: no icon change, no click target update, no poll", function()
+        local refresh
+        local window = MakeWindow("FakeWin", 3)
+        Register(ns, Entry("Win", "FakeWin", { onSetup = function(_, fn) refresh = fn end }))
+        Init()
+        Settings().windows.Win = false
+        ns.TabSwitch.SettingsChanged()
+        wow.SetGamepadFocus(window, true)
+        refresh()
+        -- Never anchored (Refresh anchors before showing) and the container stays hidden.
+        assert.is_nil(Left("Win"):GetPoint(1))
+        assert.is_nil(Right("Win"):GetPoint(1))
+        assert.is_false(Container("Win"):IsShown())
+        assert.is_nil(LeftClick("Win"):GetAttribute("clickbutton"))
+        assert.is_nil(RightClick("Win"):GetAttribute("clickbutton"))
+        wow.AdvanceTime(1)
+        assert.is_nil(RightClick("Win"):GetAttribute("clickbutton"))
+        assert.equal(0, SetCount())
+      end)
+    end)
+
+    describe("combat (AC6)", function()
+      it("a change in combat makes no call; PLAYER_REGEN_ENABLED catches up", function()
+        TwoWindows()
+        wow.SetGamepadFocus(fcm, true)
+        AssertBoundTo("Fcm")
+        EnterCombat()
+        local mark = #wow.overrideCalls
+        Settings().windows.Fcm = false
+        ns.TabSwitch.SettingsChanged()
+        Settings().windows.Fcm = true
+        ns.TabSwitch.SettingsChanged()
+        Settings().enabled = false
+        ns.TabSwitch.SettingsChanged()
+        assert.equal(mark, #wow.overrideCalls)
+        assert.same({}, wow.blocked)
+        LeaveCombat()
+        AssertUnbound()
+        assert.is_false(IsShowing("Fcm"))
+
+        EnterCombat()
+        Settings().enabled = true
+        ns.TabSwitch.SettingsChanged()
+        AssertUnbound()
+        LeaveCombat()
+        AssertBoundTo("Fcm")
+        assert.is_true(IsShowing("Fcm"))
+        AssertNothingBlocked()
+      end)
+
+      it("SettingsChanged re-reads the controller manager's focus", function()
+        TwoWindows()
+        wow.SetGamepadFocus(fcm, true)
+        AssertBoundTo("Fcm")
+        wow.ClearGamepadFocusState() -- focus gone without an event
+        ns.TabSwitch.SettingsChanged()
+        AssertUnbound()
+      end)
+
+      it("lockdown without the combat event also defers", function()
+        TwoWindows()
+        wow.SetGamepadFocus(fcm, true)
+        wow.inCombat = true
+        local mark = #wow.overrideCalls
+        Settings().enabled = false
+        ns.TabSwitch.SettingsChanged()
+        assert.equal(mark, #wow.overrideCalls)
+        assert.same({}, wow.blocked)
+        wow.inCombat = false
+        ns.TabSwitch.SettingsChanged()
+        AssertUnbound()
+      end)
+    end)
+
+    describe("edge cases", function()
+      it("SettingsChanged before init or with nothing set up doesn't error", function()
+        assert.has_no.errors(function() ns.TabSwitch.SettingsChanged() end)
+        Init()
+        assert.has_no.errors(function() ns.TabSwitch.SettingsChanged() end)
+        assert.same({}, wow.overrideCalls)
+      end)
+
+      it("a window skipped at setup can be toggled with no error (AC9)", function()
+        Register(ns, Entry("Bad", "NoSuchFrame"))
+        Init()
+        assert.equal("skipped", ns.TabSwitch.GetStatus("Bad"))
+        assert.has_no.errors(function()
+          Settings().windows.Bad = false
+          ns.TabSwitch.SettingsChanged()
+          Settings().windows.Bad = true
+          ns.TabSwitch.SettingsChanged()
+        end)
+        assert.same({}, wow.overrideCalls)
+        assert.same({}, wow.chat)
+      end)
+
+      it("a window whose addon loads after the change sets up following the saved value", function()
+        Register(ns, Entry("Win", "FakeWin"))
+        wow.loadedAddOns.Blizzard_FakeWin = nil
+        Init()
+        Settings().windows.Win = false
+        ns.TabSwitch.SettingsChanged()
+        local window = MakeWindow("FakeWin", 3)
+        wow.SetGamepadFocus(window, true)
+        wow.loadedAddOns.Blizzard_FakeWin = true
+        wow.FireEvent("ADDON_LOADED", "Blizzard_FakeWin")
+        assert.equal("done", ns.TabSwitch.GetStatus("Win"))
+        AssertUnbound()
+        assert.is_false(IsShowing("Win"))
+        Settings().windows.Win = true
+        ns.TabSwitch.SettingsChanged()
+        AssertBoundTo("Win")
+      end)
+
+      it("never replaces the saved tabSwitch or windows tables", function()
+        TwoWindows()
+        local tabSwitch, windows = Settings(), Settings().windows
+        wow.SetGamepadFocus(fcm, true)
+        Settings().enabled = false
+        ns.TabSwitch.SettingsChanged()
+        EnterCombat()
+        LeaveCombat()
+        Settings().enabled = true
+        ns.TabSwitch.SettingsChanged()
+        assert.equal(tabSwitch, ns.db.tabSwitch)
+        assert.equal(windows, ns.db.tabSwitch.windows)
+        assert.equal(_G.CouchcraftDB.tabSwitch, tabSwitch)
+      end)
     end)
   end)
 end)
