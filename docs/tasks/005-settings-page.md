@@ -126,7 +126,19 @@ Facts the tasks rely on:
   tab_switch_spec or core_spec fits.
 - Sensitive: yes (combat lockdown, override bindings, secure button attributes; new
   SavedVariables keys, no migration)
-- Status: in_progress
+- Status: done
+- Record:
+  - Completed: 2026-11-25
+  - Files: Couchcraft/TabSwitch.lua (edit), Couchcraft/TabSwitchWindows.lua (edit: `displayName` "Auction House" / "Communities"), tests/tab_switch_spec.lua (edit: +23 tests; `Entry()` helper gains a default `displayName`), tests/tab_switch_windows_spec.lua (edit: +8 tests)
+  - Design: defaults `ns.DB_DEFAULTS.tabSwitch = { enabled = true, windows = WINDOW_DEFAULTS }`, with `RegisterWindow` adding each key; saved tables are never replaced (MergeDefaults fills in place, every read is at call time via `SettingsTable()`); active = focused and enabled; `Apply` binds only active entries; `ApplyAll` handles inactive entries first; `Refresh` returns early when off; `SettingsChanged()` does nothing in combat (`PLAYER_REGEN_ENABLED` catches up), otherwise re-evaluates focus and runs `ApplyAll`
+  - Deviation: no explicit on/off check in `UpdateTargets`; the `boundRec` guard already covers it (a mutation run showed the extra check couldn't trigger)
+  - Review rounds: 1 (approved first pass, nits only)
+  - Coder model: opus (sensitive)
+  - Security: PASS (no findings)
+  - Tests: luacheck clean; busted 276 passing / 0 pending with the export, 260 / 16 (export-gated stub tests) without; mutation checks on each guard
+  - Open nits: a saved "off" might not apply to a window bound before Couchcraft's own `ADDON_LOADED` (practically unreachable; fix by calling `SettingsChanged()` at the end of init); stale window keys remain in saved `windows` (harmless; T3 must build checkboxes from `GetWindows()`)
+  - Carry to T3: register from `ns.OnInitialize` (after the merge), binding to `CouchcraftDB.tabSwitch` (key `enabled`) and `.windows` (key per window), never replacing those tables
+  - Unverified (in game, once T3 exists): toggling while a window is focused unbinds and rebinds at once; a combat change applies after combat; a pre-0.4.0 DB starts all on
 
 ## T2: Stub Blizzard's Settings API for tests
 - Depends on: none (parallel with T1: no shared files)
