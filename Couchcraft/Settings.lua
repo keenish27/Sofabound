@@ -1,4 +1,4 @@
--- The "Couchcraft Settings" page in Blizzard's Options window, AddOns tab (spec 005), and
+-- The "Couchcraft" page in Blizzard's Options window, AddOns tab (spec 005), and
 -- `/couchcraft settings`.
 --
 -- Rules for this file (taint in Blizzard's Options window):
@@ -24,7 +24,7 @@ local _, ns = ...
 local ipairs, pcall, type = ipairs, pcall, type
 local InCombatLockdown = InCombatLockdown
 
-local CATEGORY_NAME = "Couchcraft Settings"
+local CATEGORY_NAME = "Couchcraft"
 local SECTION_NAME = "QoL"
 local MASTER_VARIABLE = "COUCHCRAFT_TABSWITCH_ENABLED"
 local MASTER_NAME = "Controller bumper tab switching"
@@ -168,4 +168,4 @@ local function OpenSettings()
   api.OpenToCategory(category:GetID())
 end
 
-ns.RegisterSlashCommand("settings", OpenSettings, "Open the Couchcraft Settings page")
+ns.RegisterSlashCommand("settings", OpenSettings, "Open the Couchcraft settings page")

@@ -320,8 +320,32 @@ None. Answered: `/couchcraft settings` in combat prints "Settings can be opened 
 combat." and doesn't open (option A, user decision). Options stays reachable in combat
 through the Esc menu.
 
+## T4: Rename the Options → AddOns category to "Couchcraft"
+- Depends on: T3
+- Files: Couchcraft/Settings.lua (edit), tests/settings_spec.lua (edit), CHANGELOG.md (edit:
+  the unreleased 0.4.0 entry only)
+- Do: the user asked, after the in-game test, that the AddOns list entry show just the
+  addon name. Change the category name from "Couchcraft Settings" to "Couchcraft" (the
+  constant, the `CheckCategory` name check, comments, and the `/couchcraft settings` help
+  text, e.g. "Open the Couchcraft settings page"). Update the 0.4.0 CHANGELOG bullet to
+  say the page is "Couchcraft" in Options → AddOns. Change nothing else, and don't bump
+  the version (0.4.0 isn't released yet).
+- Acceptance: AC1 (category name), AC8 (help text); all tests pass with 0 pending.
+- Tests: update the name assertions in tests/settings_spec.lua.
+- Sensitive: no
+- Status: done
+- Record:
+  - Completed: 2026-11-26
+  - Files: Couchcraft/Settings.lua (edit: `CATEGORY_NAME = "Couchcraft"`, header comment, help text), tests/settings_spec.lua (edit: name and help-text assertions), CHANGELOG.md (edit: 0.4.0 first bullet); docs updated (spec 005, this file's in-game list, test plan steps)
+  - Review rounds: 1 (approved, one docs nit fixed: the in-game list still said "Couchcraft Settings")
+  - Coder model: sonnet
+  - Security: PASS (name check runs on our own returned category object, and opening uses its ID, so a name clash is only cosmetic)
+  - Tests: luacheck clean; busted 316 passing / 0 pending with the export
+  - Open nits: none
+  - Unverified (in game): the AddOns list shows "Couchcraft"
+
 ## Unverified on Forever (for addon-tester's in-game plan)
-- The page shows under Options → AddOns as "Couchcraft Settings", and `OpenToCategory` lands on
+- The page shows under Options → AddOns as "Couchcraft" (renamed in T4), and `OpenToCategory` lands on
   it (AC1, AC8).
 - The per-window checkboxes grey out and indent under the master, and grey/un-grey at once
   when the master is toggled (AC3).

@@ -24,8 +24,8 @@ Tags: **[E]** essential (covers every AC), **[N]** nice-to-have.
 
 | # | Pri | Do | Expected | AC |
 |---|---|---|---|---|
-| B1 | E | Esc, Options, AddOns tab. | A category named **Couchcraft Settings**. Open it: a **QoL** header, then checkboxes "Controller bumper tab switching", "Auction House", "Communities", all ticked. Hover the master: tooltip says LB/RB switch tabs in supported windows. | AC1 |
-| B2 | E | With the controller only (no mouse/keyboard): open Esc, Options, AddOns, Couchcraft Settings, move between the checkboxes and toggle each, then back out. | Everything reachable and toggleable. | AC2 |
+| B1 | E | Esc, Options, AddOns tab. | A category named **Couchcraft** (renamed from "Couchcraft Settings" in T4). Open it: a **QoL** header, then checkboxes "Controller bumper tab switching", "Auction House", "Communities", all ticked. Hover the master: tooltip says LB/RB switch tabs in supported windows. | AC1 |
+| B2 | E | With the controller only (no mouse/keyboard): open Esc, Options, AddOns, Couchcraft, move between the checkboxes and toggle each, then back out. | Everything reachable and toggleable. | AC2 |
 
 ## C. Effects (needs a window with tabs: Auction House and Communities)
 
@@ -43,7 +43,7 @@ Tags: **[E]** essential (covers every AC), **[N]** nice-to-have.
 
 | # | Pri | Do | Expected | AC |
 |---|---|---|---|---|
-| D1 | E | Enter combat (a training dummy is fine). Esc, Options, AddOns, Couchcraft Settings, untick "Communities" (or the master), close Options. Leave combat. | Options opens in combat, no "blocked action" popup. The change applies only after combat ends; in combat nothing rebinds or hides. After combat, the window follows the new setting. Re-tick it afterward. | AC6 |
+| D1 | E | Enter combat (a training dummy is fine). Esc, Options, AddOns, Couchcraft, untick "Communities" (or the master), close Options. Leave combat. | Options opens in combat, no "blocked action" popup. The change applies only after combat ends; in combat nothing rebinds or hides. After combat, the window follows the new setting. Re-tick it afterward. | AC6 |
 
 ## E. Persistence
 
@@ -58,8 +58,8 @@ Tags: **[E]** essential (covers every AC), **[N]** nice-to-have.
 
 | # | Pri | Do | Expected | AC |
 |---|---|---|---|---|
-| F1 | E | `/couchcraft help`. | Lists `settings` with "Open the Couchcraft Settings page". | AC8 |
-| F2 | E | Out of combat: `/couchcraft settings`. | Options opens on the Couchcraft Settings page. | AC8 |
+| F1 | E | `/couchcraft help`. | Lists `settings` with "Open the Couchcraft settings page". | AC8 |
+| F2 | E | Out of combat: `/couchcraft settings`. | Options opens on the Couchcraft page. | AC8 |
 | F3 | E | In combat: `/couchcraft settings`. | Prints "Settings can be opened after combat." and opens nothing. | AC8 |
 
 ## G. Taint
@@ -84,3 +84,18 @@ Tags: **[E]** essential (covers every AC), **[N]** nice-to-have.
   those lines; remove any character names).
 - Any step where the page, the QoL header, a greyed state or the tooltip looked different from
   the expected result.
+
+## Results (2026-11-25, macOS, v0.4.0)
+
+Installed by deleting the old folder and copying the repo's `Couchcraft/` in. The installed
+copy matched the repo exactly.
+
+The user reported:
+- PASS (overall): ran through the plan "as best I could", and everything passed.
+- PASS: no Lua errors and no popup or blocked-action messages (AC9 evidence).
+- Inconclusive: no `taint.log` was created, the same as in the spec 004 test. WoW Forever
+  doesn't seem to write it, at least when nothing is logged. Absence of blocked-action
+  messages is the usable signal.
+- Not reported step by step. The overall pass covers AC1–AC9.
+- After the test, the user asked for the AddOns entry to read just "Couchcraft" (T4). Not yet
+  re-checked in game.

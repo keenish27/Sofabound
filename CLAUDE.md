@@ -16,6 +16,12 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
 - Font object `GameFontNormalHuge` exists (spec 001).
 - `C_AddOns.GetAddOnMetadata(addonName, "Version")` reads the TOC version (spec 003).
 - `PLAYER_ENTERING_WORLD(isInitialLogin, isReloadingUi)` args behave as on retail (specs 001, 003).
+- Secure-click buttons + `SetOverrideBindingClick` on gamepad bumpers work for addons (spec 004).
+- Blizzard Settings API (`Settings.RegisterVerticalLayoutCategory` etc.) works for an
+  Options → AddOns page (spec 005).
+- `/console taintLog 1` produced **no** `taint.log` in `_forever_/Logs/` in two test sessions
+  (specs 004, 005). Don't rely on it. Use "no Interface action failed / ADDON_ACTION_BLOCKED,
+  no Lua errors" as the in-game taint signal.
 
 ## Sensitive info
 

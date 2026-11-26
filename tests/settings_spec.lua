@@ -1,4 +1,4 @@
--- The Couchcraft Settings page (spec 005 T3): registration through the fake Settings API
+-- The Couchcraft settings page (spec 005 T3): registration through the fake Settings API
 -- (wow.InstallSettings), the settings driving TabSwitch, and /couchcraft settings.
 local wow = require("tests.wow_stubs")
 
@@ -110,7 +110,7 @@ describe("Settings page", function()
       assert.equal(1, #wow.settingsUI.categories)
       assert.equal(1, #wow.settingsUI.addOnCategories)
       local category = wow.settingsUI.addOnCategories[1]
-      assert.equal("Couchcraft Settings", category:GetName())
+      assert.equal("Couchcraft", category:GetName())
       local inits = Layout()
       assert.equal(4, #inits)
       assert.equal("header", inits[1].kind)
@@ -366,7 +366,7 @@ describe("Settings page", function()
     it("is listed in /couchcraft help", function()
       local ns = Init()
       ns.HandleSlashCommand("help")
-      assert.is_true(ChatContains("/couchcraft settings - Open the Couchcraft Settings page"))
+      assert.is_true(ChatContains("/couchcraft settings - Open the Couchcraft settings page"))
     end)
 
     it("in combat prints the combat message and opens nothing", function()

@@ -1,7 +1,7 @@
 # Changelog
 
 ## 0.4.0 — 2026-11-25
-- New "Couchcraft Settings" page in Options → AddOns. Its QoL section turns controller bumper tab switching off entirely or per window (Auction House, Communities), and it works with a controller.
+- New "Couchcraft" page in Options → AddOns. Its QoL section turns controller bumper tab switching off entirely or per window (Auction House, Communities), and it works with a controller.
 - `/couchcraft settings` opens the page.
 
 ## 0.3.0 — 2026-11-25

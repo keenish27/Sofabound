@@ -6,10 +6,10 @@ Version bump: minor (0.3.0 → 0.4.0)
 
 ## Goal
 Let the player turn controller bumper tab switching (spec 004) off entirely, or for
-individual windows, from a "Couchcraft Settings" page they can reach with a controller.
+individual windows, from a "Couchcraft" settings page they can reach with a controller.
 
 ## User stories
-- As a player, I open Esc → Options → AddOns → **Couchcraft Settings** and see a **QoL**
+- As a player, I open Esc → Options → AddOns → **Couchcraft** and see a **QoL**
   section with checkboxes for bumper tab switching.
 - As a player, I untick "Controller bumper tab switching" and LB/RB stop switching tabs in
   every supported window. The per-window boxes grey out.
@@ -23,7 +23,8 @@ individual windows, from a "Couchcraft Settings" page they can reach with a cont
 
 ### Where the page lives (user decision)
 - The page is a category in **Blizzard's Options window, AddOns tab**, named
-  **Couchcraft Settings**, built with Blizzard's Settings API
+  **Couchcraft** (just the addon name; changed after the in-game test, user decision),
+  built with Blizzard's Settings API
   (`Settings.RegisterVerticalLayoutCategory`, `Settings.RegisterAddOnCategory`).
   There's no custom window.
 - **No button is added to the Esc game menu.** Reading Blizzard's code showed the menu
@@ -62,7 +63,7 @@ individual windows, from a "Couchcraft Settings" page they can reach with a cont
   state catches up on `PLAYER_REGEN_ENABLED`.
 
 ### Slash command
-- `/couchcraft settings` opens Options straight to the Couchcraft Settings page, and is
+- `/couchcraft settings` opens Options straight to the Couchcraft page, and is
   listed in `/couchcraft help`.
 - In combat, the command prints "Settings can be opened after combat." and doesn't open
   anything (user decision). Blizzard's open function is marked restricted with no detail,
@@ -130,7 +131,7 @@ None.
 - Group Finder, Collections and the Auction House Buy popup.
 
 ## Acceptance criteria
-- [ ] AC1: Esc → Options → AddOns shows **Couchcraft Settings** with a **QoL** section
+- [ ] AC1: Esc → Options → AddOns shows **Couchcraft** with a **QoL** section
   containing "Controller bumper tab switching", "Auction House" and "Communities"
   checkboxes, all on by default. *(manual + unit on registration with stubs)*
 - [ ] AC2: The page and its checkboxes are reachable and toggleable with the controller
@@ -147,7 +148,7 @@ None.
   after combat. Nothing is blocked. *(unit + manual)*
 - [ ] AC7: Settings persist across `/reload` and relog, and are account-wide. Upgrading from
   0.3.0 starts with everything on. *(unit + manual)*
-- [ ] AC8: `/couchcraft settings` opens the Couchcraft Settings page, and `/couchcraft help`
+- [ ] AC8: `/couchcraft settings` opens the Couchcraft settings page, and `/couchcraft help`
   lists it. In combat it prints "Settings can be opened after combat." and doesn't open. *(unit + manual)*
 - [ ] AC9: No taint: after visiting the page and toggling settings, changing a Blizzard
   option and a key binding still works. Opening and closing Options in and out of combat
