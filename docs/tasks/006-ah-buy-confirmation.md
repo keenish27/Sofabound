@@ -211,7 +211,16 @@ through `ButtonWithDisableMixin:SetDisableTooltip(title)` → `SetEnabled(title 
 - Tests: tests/tab_switch_spec.lua (fake entries): the cases above, plus `SetPaused`
   argument validation and the combat deferral.
 - Sensitive: yes (combat lockdown, override bindings via TabSwitch's gate)
-- Status: in_progress
+- Status: done
+- Record:
+  - Completed: 2026-11-26
+  - Files: Couchcraft/TabSwitch.lua (edit: SetPaused/IsPaused per-source pause gate; IsActive = focused and enabled and not paused; Refresh returns early when paused; IsControllerFocused(key) pure read — live ManagerFocuses for fcm, rec.focused for methods, false unless set up and gamepad style), tests/tab_switch_spec.lua (edit: +20 tests)
+  - Review rounds: 1 (approved first pass, nits only)
+  - Coder model: opus (sensitive)
+  - Security: PASS (no new protected paths in combat; IsControllerFocused read-only; pauses keyed by Couchcraft constants)
+  - Tests: luacheck clean; busted 378 passing / 0 pending with the export, 361 / 17 without
+  - Open nits: SetPaused runs ApplyAll even when the paused state didn't change (harmless; T4 calls only on change); SetPaused doesn't run EvaluateManagerEntries first like SettingsChanged does (could briefly bind the AH if the dialog's OnHide arrives before the AH's own OnHide; out of combat, harmless)
+  - Unverified: none beyond spec 004's FrameControlsManager item (if AuctionHouseFrame isn't the active focused frame while the dialog is open, IsControllerFocused("AuctionHouse") is false)
 
 ## T3: Stub the Auction House Buy dialog and generic key presses for tests
 - Depends on: none (parallel with T1 and T2: no shared files)

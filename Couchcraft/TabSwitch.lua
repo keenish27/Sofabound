@@ -37,9 +37,19 @@
 -- installed either way. The combat rules above are unchanged: SettingsChanged does nothing in
 -- combat and PLAYER_REGEN_ENABLED catches up. The settings table is read from ns.db at call
 -- time and never cached or replaced (the Settings page holds references to it).
+--
+-- Pauses (spec 006): another Couchcraft module can pause a window with
+-- TabSwitch.SetPaused(key, source, paused), e.g. while a dialog that a tab change would close is
+-- open. Pauses are a third gate alongside focus and settings: a paused window is treated as
+-- unfocused (unbound, icons hidden) and Refresh does nothing for it, while focus is still
+-- tracked so unpausing a focused window binds it at once. A window stays paused until every
+-- source has cleared its pause. Pauses only take effect through Apply/ApplyAll, so the combat
+-- rules above are unchanged: in combat SetPaused only records the pause and
+-- PLAYER_REGEN_ENABLED catches up. TabSwitch.IsControllerFocused(key) is a read-only focus
+-- query for other modules; it ignores settings and pauses.
 local _, ns = ...
 
-local ipairs, pcall, type = ipairs, pcall, type
+local error, ipairs, next, pcall, type = error, ipairs, next, pcall, type
 local InCombatLockdown = InCombatLockdown
 -- Blizzard-side APIs (CreateFrame, hooksecurefunc, C_AddOns, GamepadMode, EventRegistry, the
 -- binding functions) are read at call time, not cached, so a missing one skips quietly and tests
@@ -70,6 +80,7 @@ local combat = false       -- between PLAYER_REGEN_DISABLED and PLAYER_REGEN_ENA
 local bindingOwner = CreateFrame("Frame") -- private owner of every Couchcraft override binding
 local pollFrame = CreateFrame("Frame")    -- private; its OnUpdate is set only while bound
 local boundRec = nil       -- the one entry whose secure buttons the bumpers are bound to
+local pauses = {}          -- key -> { [source] = true }; a key is absent when nothing pauses it
 
 local function InCombat()
   return combat or InCombatLockdown()
@@ -140,9 +151,16 @@ function TabSwitch.IsWindowEnabled(key)
   return windows[key] ~= false
 end
 
---- Focused and switched on: the only state in which an entry is bound and shown.
+--- True when any source pauses the window `key`. Read only.
+function TabSwitch.IsPaused(key)
+  local sources = pauses[key]
+  return sources ~= nil and next(sources) ~= nil
+end
+
+--- Focused, switched on and not paused: the only state in which an entry is bound and shown.
 local function IsActive(rec)
-  return rec.focused and TabSwitch.IsWindowEnabled(rec.entry.key) or false
+  local key = rec.entry.key
+  return rec.focused and TabSwitch.IsWindowEnabled(key) and not TabSwitch.IsPaused(key) or false
 end
 
 --- nil (not tried yet), "done" or "skipped"; nil for an unknown key.
@@ -195,8 +213,9 @@ local SetClickTarget, SetLook = ControllerUI.SetClickTarget, ControllerUI.SetIco
 --  side has none. Out of combat and for the bound entry only. `forceLook` re-applies both looks
 --  (re-reading the atlases); otherwise a look only changes when its side's availability does.
 local function UpdateTargets(rec, forceLook)
-  -- boundRec is always a switched-on window: Apply only binds one that's on, and switching it off
-  -- unbinds it at once (out of combat) or at PLAYER_REGEN_ENABLED (nothing runs here in combat).
+  -- boundRec is always a switched-on, unpaused window: Apply only binds an active one, and
+  -- switching it off or pausing it unbinds it at once (out of combat) or at PLAYER_REGEN_ENABLED
+  -- (nothing runs here in combat).
   if rec ~= boundRec or rec.status ~= "done" or InCombat() then return end
   local states, tabs = Snapshot(rec)
   local prevTarget = ClickTargetAt(rec, tabs, ns.TabCycler.FindTarget(states, -1))
@@ -225,7 +244,8 @@ end
 --  icons' looks. Out of combat, and only for a window that's switched on.
 local function Refresh(rec)
   if rec.status ~= "done" or InCombat() then return end
-  if not TabSwitch.IsWindowEnabled(rec.entry.key) then return end
+  local key = rec.entry.key
+  if not TabSwitch.IsWindowEnabled(key) or TabSwitch.IsPaused(key) then return end
   local states, tabs = Snapshot(rec)
   local first, last
   for i, state in ipairs(states) do
@@ -290,7 +310,7 @@ local function Unbind()
   pollFrame:SetScript("OnUpdate", nil)
 end
 
---- Makes one entry's icons and bindings match its focus and settings. Never runs in combat.
+--- Makes one entry's icons and bindings match its focus, settings and pauses. Never runs in combat.
 local function Apply(rec)
   if rec.status ~= "done" or InCombat() then return end
   if IsActive(rec) then
@@ -341,6 +361,45 @@ function TabSwitch.SettingsChanged()
   if InCombat() then return end
   EvaluateManagerEntries()
   ApplyAll()
+end
+
+--- Pauses or unpauses the window `key` for `source` (both Couchcraft's own string constants; a
+--  non-string raises). The window stays paused while any source pauses it. A key with no entry,
+--  or one not set up (yet or ever), is fine: the pause is kept and applies once it sets up. Out
+--  of combat the change applies at once; in combat it's only recorded and PLAYER_REGEN_ENABLED
+--  catches up (nothing is bound in combat anyway).
+function TabSwitch.SetPaused(key, source, paused)
+  if type(key) ~= "string" or type(source) ~= "string" then
+    error("TabSwitch.SetPaused: key and source must be strings", 2)
+  end
+  local sources = pauses[key]
+  if paused then
+    if not sources then
+      sources = {}
+      pauses[key] = sources
+    end
+    sources[source] = true
+  elseif sources then
+    sources[source] = nil
+    if next(sources) == nil then pauses[key] = nil end
+  end
+  if not InCombat() then ApplyAll() end
+end
+
+--- Whether the window `key` has controller focus right now. Read only: no writes, no side
+--  effects. False for an unknown key, an entry that isn't set up, or outside the gamepad
+--  interface style. "fcm" entries ask the FrameControlsManager now (not the cached focus);
+--  "methods" entries use the focus tracked from FocusGamepad/UnfocusGamepad. Ignores the
+--  window's settings and pauses.
+function TabSwitch.IsControllerFocused(key)
+  for _, rec in ipairs(records) do
+    if rec.entry.key == key then
+      if rec.status ~= "done" or not ControllerUI.IsGamepadStyle() then return false end
+      if rec.entry.focus == "fcm" then return ManagerFocuses(rec.window) end
+      return rec.focused == true
+    end
+  end
+  return false
 end
 
 --- Controller <-> mouse switch. The manager clears its state without firing FOCUS_EVENT and
