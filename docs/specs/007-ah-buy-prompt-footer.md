@@ -1,6 +1,6 @@
 # 007: Button-prompt footer for the Auction House Buy dialog
 
-Status: Approved
+Status: Built
 Client: WoW Forever, Interface 16001
 Version bump: patch (0.5.0 → 0.5.1)
 
