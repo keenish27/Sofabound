@@ -1,6 +1,6 @@
 # 005: Couchcraft Settings page
 
-Status: Approved
+Status: Built
 Client: WoW Forever, Interface 16001
 Version bump: minor (0.3.0 → 0.4.0)
 
