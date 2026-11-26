@@ -1609,6 +1609,10 @@ describe("wow_stubs Auction House and key presses", function()
       assert.equal("Okay", dialog.OkayButton:GetText())
     end)
 
+    it("MakeBuyDialog has the template's frame level 1000", function()
+      assert.equal(1000, wow.MakeBuyDialog(_G.UIParent):GetFrameLevel())
+    end)
+
     it("matches the export: button texts, footer atlases, GetAtlasInfo", function()
       if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
       local function Read(file)
@@ -1624,6 +1628,7 @@ describe("wow_stubs Auction House and key presses", function()
       has(xml, 'text="AUCTION_HOUSE_DIALOG_BUY_NOW"')
       has(xml, 'text="CANCEL"')
       has(xml, 'text="OKAY"')
+      has(xml, '<Frame name="AuctionHouseBuyDialogTemplate" mixin="AuctionHouseBuyDialogMixin" frameLevel="1000"')
       local legend = Read("Blizzard_GamepadSharedUtility/InputPrompts/InputLegendPromptGroup.lua")
       has(legend, '"gamepad-footer-slot-bg"')
       has(legend, '"gamepad-footer-slot-frameneutral"')

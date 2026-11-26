@@ -1005,8 +1005,10 @@ end
 --- A fake AuctionHouseFrame.BuyDialog: unnamed, hidden, child of `parent`, with BuyNowButton,
 --  CancelButton and OkayButton. See SetState for the button states; records `state`, `clicks`
 --  and `purchases`. Set `notEnoughMoney` to leave Buy Now disabled when a price is shown.
+--  Frame level 1000, as the dialog template sets it.
 function M.MakeBuyDialog(parent)
   local dialog = _G.CreateFrame("Frame", nil, parent)
+  dialog:SetFrameLevel(1000)
   dialog:Hide()
   dialog.clicks, dialog.purchases = {}, 0
   BuyDialogButton(dialog, "BuyNow", "BuyNow", _G.AUCTION_HOUSE_DIALOG_BUY_NOW)

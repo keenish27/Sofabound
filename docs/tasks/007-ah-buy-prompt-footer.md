@@ -229,7 +229,16 @@ Read them to confirm names. Never copy them into the repo.
 - Sensitive: yes (combat lockdown: changes `Bind` / `Unbind` and the combat path of the
   module that binds PAD1/PAD2 to Blizzard's purchase buttons; adds a frame under Blizzard's
   purchase dialog)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-26
+  - Files: Couchcraft/AHBuyConfirm.lua (edit: old A/B prompts removed; ChooseFooter, LabelFor/IsUsableText, CouchcraftAHBuyConfirmFooter at FOOTER_X/FOOTER_Y = 0, 0; Bind updates and Unbind hides the footer; RegisterListeners reads RegisterCallback once), .luacheckrc (edit: AUCTION_HOUSE_DIALOG_BUY_NOW, CANCEL, OKAY), tests/ah_buy_confirm_spec.lua (edit), tests/wow_stubs.lua (edit: fake dialog frame level 1000), tests/stubs_spec.lua (edit: frame-level export check)
+  - Review rounds: 1 (approved first pass, nits only)
+  - Coder model: opus (sensitive)
+  - Security: PASS (no findings; informational: when tuning FOOTER_X/Y keep the footer anchored to the dialog, never the reverse)
+  - Tests: ChooseFooter, label fallbacks, footer layout/looks, footer visible iff bound across all spec 006 flows, poll no-change, static bans, atlas fallbacks, Mkb; luacheck clean, busted 498 passing, 0 pending
+  - Open nits: if the dialog were visible with all three buttons hidden, keys stay bound while the footer hides (impossible with Blizzard's SetState; could add a comment at ControllerUI.lua:240-243); PROMPT_A/PROMPT_B constants kept in tests/ah_buy_confirm_spec.lua:9 only for AC5 nil checks
+  - Unverified: C_Texture.GetAtlasInfo and footer atlases in game, real GetStringWidth, footer offset (0, 0), layering over the AH overlay, issecretvalue/type behavior on a real secret
 
 ## Gaps
 None. Mapping:

@@ -6,13 +6,15 @@
 local wow = require("tests.wow_stubs")
 
 local NAME_A, NAME_B = "CouchcraftAHBuyConfirmA", "CouchcraftAHBuyConfirmB"
-local PROMPT_A, PROMPT_B = "CouchcraftAHBuyConfirmAPrompt", "CouchcraftAHBuyConfirmBPrompt"
+local PROMPT_A, PROMPT_B = "CouchcraftAHBuyConfirmAPrompt", "CouchcraftAHBuyConfirmBPrompt" -- removed (spec 007)
+local FOOTER = "CouchcraftAHBuyConfirmFooter"
+local GOLD = { 1, 0.82, 0, 1 }
 local AH_ICONS = "CouchcraftTabIndicators_AuctionHouse"
 
 local function ClickA() return _G[NAME_A] end
 local function ClickB() return _G[NAME_B] end
-local function PromptA() return _G[PROMPT_A] end
-local function PromptB() return _G[PROMPT_B] end
+local function Footer() return _G[FOOTER] end
+local function Prompt(i) return Footer().prompts[i] end
 
 --- The owner and binding that win for `key` (what a press would run), or nil.
 local function Binding(key)
@@ -114,6 +116,69 @@ describe("AHBuyConfirm.ChooseTargets", function()
 end)
 
 ---------------------------------------------------------------------------
+-- ChooseFooter (pure, spec 007)
+---------------------------------------------------------------------------
+describe("AHBuyConfirm.ChooseFooter", function()
+  local ChooseFooter
+
+  before_each(function()
+    ChooseFooter = wow.LoadAddon().AHBuyConfirm.ChooseFooter
+  end)
+
+  local function S(buyShown, buyEnabled, cancelShown, cancelEnabled, okayShown, okayEnabled)
+    return {
+      buyNow = { shown = buyShown, enabled = buyEnabled },
+      cancel = { shown = cancelShown, enabled = cancelEnabled },
+      okay = { shown = okayShown, enabled = okayEnabled },
+    }
+  end
+
+  --- Copies of both results (the module reuses its result tables).
+  local function Pair(s)
+    local a, b = ChooseFooter(s)
+    local function Copy(r) return r and { button = r.button, enabled = r.enabled } or false end
+    return { Copy(a), Copy(b) }
+  end
+
+  local BUY = { button = "buyNow", enabled = true }
+  local BUY_OFF = { button = "buyNow", enabled = false }
+  local CANCEL = { button = "cancel", enabled = true }
+  local CANCEL_OFF = { button = "cancel", enabled = false }
+
+  it("PriceConfirmed / PriceUpdated: A buyNow enabled, B cancel enabled", function()
+    assert.same({ BUY, CANCEL }, Pair(S(true, true, true, true, false, true)))
+  end)
+
+  it("WaitingForQuote / Purchasing / Waiting: both present and disabled", function()
+    assert.same({ BUY_OFF, CANCEL_OFF }, Pair(S(true, false, true, false, false, true)))
+  end)
+
+  it("not enough gold: A disabled, B enabled", function()
+    assert.same({ BUY_OFF, CANCEL }, Pair(S(true, false, true, true, false, true)))
+  end)
+
+  it("PriceUnavailable: A okay enabled, no B", function()
+    assert.same({ { button = "okay", enabled = true }, false }, Pair(S(false, false, false, false, true, true)))
+  end)
+
+  it("Okay wins over Buy Now for A, and hides B even with Cancel shown", function()
+    assert.same({ { button = "okay", enabled = false }, false }, Pair(S(true, true, true, true, true, false)))
+  end)
+
+  it("all hidden and bad input -> nil, nil", function()
+    assert.same({ false, false }, Pair(S(false, true, false, true, false, true)))
+    assert.same({ false, false }, Pair(nil))
+    assert.same({ false, false }, Pair("x"))
+    assert.same({ false, false }, Pair({}))
+    assert.same({ false, false }, Pair({ buyNow = { shown = 1, enabled = true }, cancel = "yes" }))
+  end)
+
+  it("a non-boolean enabled counts as disabled", function()
+    assert.same({ BUY_OFF, CANCEL_OFF }, Pair({ buyNow = { shown = true, enabled = 1 }, cancel = { shown = true } }))
+  end)
+end)
+
+---------------------------------------------------------------------------
 -- Module
 ---------------------------------------------------------------------------
 describe("AHBuyConfirm", function()
@@ -171,6 +236,7 @@ describe("AHBuyConfirm", function()
     assert.is_true(a.priority)
     assert.is_true(b.priority)
     assert.is_true(PollRunning())
+    assert.is_true(Footer():IsVisible(), "footer hidden while bound")
   end
 
   local function AssertUnbound()
@@ -179,16 +245,42 @@ describe("AHBuyConfirm", function()
     if ClickA() then
       assert.is_nil(ClickA():GetAttribute("clickbutton"))
       assert.is_nil(ClickB():GetAttribute("clickbutton"))
-      assert.is_false(Shown(PromptA()))
-      assert.is_false(Shown(PromptB()))
+      assert.is_false(Shown(Footer()))
     end
     assert.is_false(PollRunning())
   end
 
-  local function AssertPrompt(prompt, target, point, relativePoint, x)
-    assert.is_true(prompt:IsVisible())
-    assert.equal(1, #prompt.points)
-    assert.same({ point, target, relativePoint, x, 0 }, prompt.points[1])
+  --- The footer shows `a` and `b` (each nil or { label or false, enabled }), laid out like
+  --  Blizzard's footer legend: 10 padding, 24 icons, 4 to the label, 15 between prompts.
+  local function AssertFooter(a, b)
+    local footer = Footer()
+    assert.is_true(footer:IsVisible())
+    local x = 10
+    for i, want in ipairs({ a or false, b or false }) do
+      local prompt = Prompt(i)
+      if want then
+        local label, enabled = want[1], want[2]
+        assert.is_true(Shown(prompt.icon), "prompt " .. i .. " icon hidden")
+        assert.equal(enabled, prompt.icon.lookEnabled)
+        assert.same({ "TOPLEFT", footer, "TOPLEFT", x, -10 }, prompt.icon.points[1])
+        local width = 24
+        if label then
+          assert.is_true(Shown(prompt.text), "prompt " .. i .. " text hidden")
+          assert.equal(label, prompt.text:GetText())
+          assert.same(GOLD, prompt.text.textColor)
+          assert.equal(enabled and 1 or 0.5, prompt.text:GetAlpha())
+          width = width + 4 + 6 * #label
+        else
+          assert.is_false(Shown(prompt.text), "prompt " .. i .. " text shown")
+        end
+        x = x + width + 15
+      else
+        assert.is_false(Shown(prompt.icon), "prompt " .. i .. " icon shown")
+        assert.is_false(Shown(prompt.text), "prompt " .. i .. " text shown")
+      end
+    end
+    assert.equal(x - 15 + 10, footer:GetWidth())
+    assert.equal(44, footer:GetHeight())
   end
 
   local function AssertSecureClicksOnly()
@@ -270,7 +362,7 @@ describe("AHBuyConfirm", function()
       assert.same({}, wow.overrideCalls)
     end)
 
-    it("sets up on ADDON_LOADED: secure buttons on UIParent, hidden prompts under the dialog, nothing bound", function()
+    it("sets up on ADDON_LOADED: secure buttons on UIParent, hidden footer under the dialog, nothing bound", function()
       Init()
       LoadAuctionHouse()
       assert.equal("done", ns.AHBuyConfirm.GetStatus())
@@ -285,14 +377,26 @@ describe("AHBuyConfirm", function()
         assert.is_function(button.scripts.PostClick)
         assert.is_nil(button.scripts.PreClick)
       end
-      assert.equal(dialog, PromptA():GetParent())
-      assert.equal(dialog, PromptB():GetParent())
-      assert.equal("PAD1", PromptA().bindingKey)
-      assert.equal("PAD2", PromptB().bindingKey)
-      assert.equal("A", PromptA().label:GetText())
-      assert.equal("B", PromptB().label:GetText())
-      assert.is_false(Shown(PromptA()))
-      assert.is_false(Shown(PromptB()))
+      local footer = Footer()
+      assert.equal(dialog, footer:GetParent())
+      assert.same({ { "TOPLEFT", dialog, "BOTTOMLEFT", 0, 0 } }, footer.points)
+      assert.equal(1001, footer:GetFrameLevel()) -- above the AH's DialogOverlay (1000)
+      assert.equal(2, #footer.prompts)
+      assert.equal("PAD1", Prompt(1).icon.bindingKey)
+      assert.equal("PAD2", Prompt(2).icon.bindingKey)
+      assert.equal("A", Prompt(1).icon.label:GetText())
+      assert.equal("B", Prompt(2).icon.label:GetText())
+      assert.equal(24, Prompt(1).icon:GetWidth())
+      assert.is_false(Shown(footer))
+      -- AC5: the old prompts are gone; the footer is the dialog's only Couchcraft child.
+      assert.is_nil(_G[PROMPT_A])
+      assert.is_nil(_G[PROMPT_B])
+      local buttons = { [dialog.BuyNowButton] = true, [dialog.CancelButton] = true, [dialog.OkayButton] = true }
+      local others = {}
+      for _, child in ipairs(dialog.children) do
+        if not buttons[child] then others[#others + 1] = child end
+      end
+      assert.same({ footer }, others)
       assert.equal(2, #moduleFrames) -- private binding owner and poll frame
       AssertUnbound()
     end)
@@ -312,8 +416,8 @@ describe("AHBuyConfirm", function()
       Init()
       LoadAuctionHouse()
       wow.FireEvent("ADDON_LOADED", "Blizzard_AuctionHouseUI")
-      assert.equal(1, CountNamedPrefix(NAME_A .. "Prompt"))
-      assert.equal(4, CountNamedPrefix("CouchcraftAHBuyConfirm"))
+      assert.equal(1, CountNamedPrefix(FOOTER))
+      assert.equal(3, CountNamedPrefix("CouchcraftAHBuyConfirm")) -- A, B and the footer
     end)
   end)
 
@@ -324,11 +428,12 @@ describe("AHBuyConfirm", function()
       Focus()
     end)
 
-    it("AC1: A buys once a price is confirmed, with the A prompt beside Buy Now", function()
+    it("AC1: A buys once a price is confirmed, with (A) Buy Now (B) Cancel in the footer", function()
       Open("PriceConfirmed")
       AssertBound()
       assert.equal(dialog.BuyNowButton, ClickA():GetAttribute("clickbutton"))
-      AssertPrompt(PromptA(), dialog.BuyNowButton, "RIGHT", "LEFT", -4)
+      AssertFooter({ "Buy Now", true }, { "Cancel", true })
+      assert.equal(10 + 24 + 4 + 42 + 15 + 24 + 4 + 36 + 10, Footer():GetWidth())
       assert.is_true(wow.PressKey("PAD1"))
       assert.equal(1, dialog.purchases)
       assert.equal(1, #dialog.clicks)
@@ -341,30 +446,89 @@ describe("AHBuyConfirm", function()
       Open("PriceConfirmed")
       dialog:SetState("PriceUpdated")
       AssertBound()
-      AssertPrompt(PromptA(), dialog.BuyNowButton, "RIGHT", "LEFT", -4)
+      AssertFooter({ "Buy Now", true }, { "Cancel", true })
       wow.PressKey("PAD1")
       assert.equal(1, dialog.purchases)
       assert.same({ button = "BuyNow", secure = true, inCombat = false }, dialog.clicks[1])
       AssertSecureClicksOnly()
     end)
 
-    it("the prompts use the controller's atlas when the icon lookup exists", function()
+    it("AC1: the footer is parented and anchored under the dialog with the footer atlases", function()
+      Open("PriceConfirmed")
+      local footer = Footer()
+      assert.equal(dialog, footer:GetParent())
+      assert.same({ { "TOPLEFT", dialog, "BOTTOMLEFT", 0, 0 } }, footer.points)
+      assert.is_true(footer.usesAtlas)
+      assert.equal("gamepad-footer-slot-bg", footer.bg:GetAtlas())
+      assert.equal("gamepad-footer-slot-frameneutral", footer.border:GetAtlas())
+      assert.is_true(footer:IsClampedToScreen())
+    end)
+
+    it("the footer icons use the controller's atlas when the icon lookup exists", function()
       wow.InstallInputIcons()
       Open("PriceConfirmed")
-      assert.equal("test-PAD1-normal", PromptA().icon:GetAtlas())
-      assert.equal("test-PAD2-normal", PromptB().icon:GetAtlas())
-      assert.is_false(Shown(PromptA().label))
+      assert.equal("test-PAD1-normal", Prompt(1).icon.icon:GetAtlas())
+      assert.equal("test-PAD2-normal", Prompt(2).icon.icon:GetAtlas())
+      assert.is_false(Shown(Prompt(1).icon.label))
+      dialog:SetState("WaitingForQuote")
+      assert.equal("test-PAD1-disabled", Prompt(1).icon.icon:GetAtlas())
+      assert.equal("test-PAD2-disabled", Prompt(2).icon.icon:GetAtlas())
     end)
 
-    it("the prompts fall back to gold A/B text without the icon lookup", function()
+    it("the footer icons fall back to gold A/B text without the icon lookup", function()
       Open("PriceConfirmed")
-      assert.is_true(Shown(PromptA().label))
-      assert.same({ 1, 0.82, 0, 1 }, PromptA().label.textColor)
+      assert.is_true(Shown(Prompt(1).icon.label))
+      assert.same(GOLD, Prompt(1).icon.label.textColor)
     end)
 
-    it("AC2: B cancels, with the B prompt beside Cancel", function()
+    describe("AC2: labels", function()
+      it("follow the button's own text after the next event-driven update", function()
+        Open("PriceConfirmed")
+        dialog.BuyNowButton:SetText("Acheter")
+        dialog.CancelButton:SetText("Annuler")
+        dialog:SetState("PriceUpdated")
+        AssertFooter({ "Acheter", true }, { "Annuler", true })
+      end)
+
+      it("a label change is also picked up by the poll", function()
+        Open("PriceConfirmed")
+        dialog.BuyNowButton:SetText("Acheter")
+        wow.AdvanceTime(0.25)
+        AssertFooter({ "Acheter", true }, { "Cancel", true })
+      end)
+
+      it("empty, non-string, secret or unreadable text falls back to the global", function()
+        local secret = {}
+        _G.issecretvalue = function(value) return value == secret end
+        Open()
+        for _, text in ipairs({ "", 5, secret, false }) do
+          dialog.BuyNowButton:SetText(text)
+          dialog.CancelButton.GetText = function() error("no text") end
+          dialog:SetState("PriceConfirmed")
+          AssertFooter({ "Buy Now", true }, { "Cancel", true })
+        end
+        dialog.CancelButton.GetText = nil
+        dialog.OkayButton:SetText(nil)
+        _G.OKAY = "OK!"
+        dialog:SetState("PriceUnavailable")
+        AssertFooter({ "OK!", true })
+      end)
+
+      it("with the global also unusable, the prompt is icon only", function()
+        Open()
+        dialog.BuyNowButton:SetText("")
+        _G.AUCTION_HOUSE_DIALOG_BUY_NOW = nil
+        dialog.CancelButton:SetText(nil)
+        _G.CANCEL = ""
+        dialog:SetState("PriceConfirmed")
+        AssertFooter({ false, true }, { false, true })
+        assert.equal(10 + 24 + 15 + 24 + 10, Footer():GetWidth())
+      end)
+    end)
+
+    it("AC2: B cancels, with the B prompt in the footer", function()
       Open("PriceConfirmed")
-      AssertPrompt(PromptB(), dialog.CancelButton, "LEFT", "RIGHT", 4)
+      AssertFooter({ "Buy Now", true }, { "Cancel", true })
       assert.equal(dialog.CancelButton, ClickB():GetAttribute("clickbutton"))
       assert.is_true(wow.PressKey("PAD2"))
       assert.equal(1, ClicksOf(dialog, "Cancel"))
@@ -375,14 +539,13 @@ describe("AHBuyConfirm", function()
       AssertSecureClicksOnly()
     end)
 
-    it("AC3: waiting for the quote, both keys are bound but do nothing and both prompts are hidden", function()
+    it("AC3: waiting for the quote, both keys are bound but do nothing and both prompts are greyed", function()
       Open()
       assert.equal("WaitingForQuote", dialog.state)
       AssertBound()
       assert.is_nil(ClickA():GetAttribute("clickbutton"))
       assert.is_nil(ClickB():GetAttribute("clickbutton"))
-      assert.is_false(Shown(PromptA()))
-      assert.is_false(Shown(PromptB()))
+      AssertFooter({ "Buy Now", false }, { "Cancel", false })
       wow.PressKey("PAD1")
       wow.PressKey("PAD2")
       assert.same({}, dialog.clicks)
@@ -394,8 +557,7 @@ describe("AHBuyConfirm", function()
       wow.PressKey("PAD1")
       assert.equal("Purchasing", dialog.state)
       assert.is_nil(ClickA():GetAttribute("clickbutton"))
-      assert.is_false(Shown(PromptA()))
-      assert.is_false(Shown(PromptB())) -- Cancel is disabled while purchasing
+      AssertFooter({ "Buy Now", false }, { "Cancel", false }) -- Cancel is disabled while purchasing
       wow.PressKey("PAD1")
       wow.PressKey("PAD2")
       assert.equal(1, dialog.purchases)
@@ -404,14 +566,14 @@ describe("AHBuyConfirm", function()
       wow.PressKey("PAD1")
       assert.equal(1, dialog.purchases)
       AssertBound()
+      AssertFooter({ "Buy Now", false }, { "Cancel", false })
     end)
 
     it("AC3: with too little gold A does nothing and B cancels", function()
       dialog.notEnoughMoney = true
       Open("PriceConfirmed")
       assert.is_nil(ClickA():GetAttribute("clickbutton"))
-      assert.is_false(Shown(PromptA()))
-      assert.is_true(PromptB():IsVisible())
+      AssertFooter({ "Buy Now", false }, { "Cancel", true })
       wow.PressKey("PAD1")
       assert.same({}, dialog.clicks)
       wow.PressKey("PAD2")
@@ -420,10 +582,9 @@ describe("AHBuyConfirm", function()
       assert.equal(0, dialog.purchases)
     end)
 
-    it("AC4: price unavailable: both prompts beside Okay, A presses Okay and closes", function()
+    it("AC4: price unavailable: the footer shows (A) Okay only, A presses Okay and closes", function()
       Open("PriceUnavailable")
-      AssertPrompt(PromptA(), dialog.OkayButton, "RIGHT", "LEFT", -4)
-      AssertPrompt(PromptB(), dialog.OkayButton, "LEFT", "RIGHT", 4)
+      AssertFooter({ "Okay", true })
       wow.PressKey("PAD1")
       assert.equal(1, ClicksOf(dialog, "Okay"))
       assert.is_false(dialog:IsShown())
@@ -439,12 +600,81 @@ describe("AHBuyConfirm", function()
       AssertUnbound()
     end)
 
-    it("re-anchors a prompt when its target changes", function()
+    it("re-lays out the footer when the targets change; it stays anchored under the dialog", function()
       Open("PriceConfirmed")
-      AssertPrompt(PromptB(), dialog.CancelButton, "LEFT", "RIGHT", 4)
+      AssertFooter({ "Buy Now", true }, { "Cancel", true })
       dialog:SetState("PriceUnavailable")
-      AssertPrompt(PromptB(), dialog.OkayButton, "LEFT", "RIGHT", 4)
-      AssertPrompt(PromptA(), dialog.OkayButton, "RIGHT", "LEFT", -4)
+      AssertFooter({ "Okay", true })
+      assert.equal(10 + 24 + 4 + 24 + 10, Footer():GetWidth())
+      dialog:SetState("PriceConfirmed")
+      AssertFooter({ "Buy Now", true }, { "Cancel", true })
+      assert.same({ { "TOPLEFT", dialog, "BOTTOMLEFT", 0, 0 } }, Footer().points)
+    end)
+
+    it("a hidden A moves B to the left edge", function()
+      Open("PriceConfirmed")
+      dialog.BuyNowButton:Hide() -- outside SetState; the next event-driven update sees it
+      wow.FireEvent("INPUT_DEVICE_INTERFACE_TRANSITION", 1, 1)
+      AssertFooter(nil, { "Cancel", true })
+    end)
+
+    describe("AC4: updates from the poll", function()
+      local calls, original
+
+      before_each(function()
+        calls = {}
+        original = ns.ControllerUI.SetFooterPrompts
+        ns.ControllerUI.SetFooterPrompts = function(...)
+          local changed = original(...)
+          calls[#calls + 1] = { changed = changed, refreshLook = select(3, ...) }
+          return changed
+        end
+      end)
+
+      after_each(function() ns.ControllerUI.SetFooterPrompts = original end)
+
+      it("with nothing changed the poll touches nothing", function()
+        Open("PriceConfirmed")
+        local width = Footer():GetWidth()
+        local looks = 0
+        local setIconLook = ns.ControllerUI.SetIconLook
+        ns.ControllerUI.SetIconLook = function(...) looks = looks + 1 return setIconLook(...) end
+        calls = {}
+        wow.AdvanceTime(1)
+        for _ = 1, 4 do wow.AdvanceTime(0.25) end
+        ns.ControllerUI.SetIconLook = setIconLook
+        assert.equal(5, #calls)
+        for _, call in ipairs(calls) do
+          assert.is_false(call.changed)
+          assert.is_false(call.refreshLook)
+        end
+        assert.equal(0, looks)
+        assert.equal(width, Footer():GetWidth())
+      end)
+
+      it("an enabled state changed outside SetState updates the look on the next poll", function()
+        Open("PriceConfirmed")
+        dialog.CancelButton:Disable()
+        calls = {}
+        wow.AdvanceTime(0.25)
+        assert.is_true(calls[1].changed)
+        AssertFooter({ "Buy Now", true }, { "Cancel", false })
+        dialog.CancelButton:Enable()
+        wow.AdvanceTime(0.25)
+        AssertFooter({ "Buy Now", true }, { "Cancel", true })
+      end)
+
+      it("event-driven updates redraw (refreshLook), so a controller change shows", function()
+        Open("PriceConfirmed")
+        assert.equal("A", Prompt(1).icon.label:GetText())
+        assert.is_true(Shown(Prompt(1).icon.label))
+        wow.InstallInputIcons()
+        calls = {}
+        wow.FireEvent("INPUT_DEVICE_INTERFACE_TRANSITION", 1, 1)
+        assert.is_true(calls[1].refreshLook)
+        assert.is_true(calls[1].changed)
+        assert.equal("test-PAD1-normal", Prompt(1).icon.icon:GetAtlas())
+      end)
     end)
 
     describe("AC5: every way the dialog closes unbinds", function()
@@ -579,7 +809,7 @@ describe("AHBuyConfirm", function()
         Open("PriceConfirmed")
         assert.equal(calls, #wow.overrideCalls)
         assert.is_nil(Binding("PAD1"))
-        assert.is_false(Shown(PromptA()))
+        assert.is_false(Shown(Footer()))
         assert.is_nil(ClickA():GetAttribute("clickbutton"))
         assert.is_true(ns.TabSwitch.IsPaused("AuctionHouse")) -- recorded only
         dialog:SetState("PriceUnavailable")
@@ -587,11 +817,12 @@ describe("AHBuyConfirm", function()
         AssertBound()
         assert.equal(dialog.OkayButton, ClickA():GetAttribute("clickbutton"))
         assert.equal(dialog.OkayButton, ClickB():GetAttribute("clickbutton"))
+        AssertFooter({ "Okay", true })
         assert.is_nil(Binding("PADLSHOULDER"))
         assert.same({}, wow.blocked)
       end)
 
-      it("PLAYER_REGEN_DISABLED while bound unbinds and hides the prompts", function()
+      it("PLAYER_REGEN_DISABLED while bound unbinds and hides the footer", function()
         Open("PriceConfirmed")
         AssertBound()
         EnterCombat()
@@ -603,7 +834,7 @@ describe("AHBuyConfirm", function()
         wow.FireEvent("INPUT_DEVICE_INTERFACE_TRANSITION", 1, 1)
         wow.SetGamepadFocus(ah, true)
         assert.is_nil(ClickA():GetAttribute("clickbutton"))
-        assert.is_false(Shown(PromptA()))
+        assert.is_false(Shown(Footer()))
         wow.PressKey("PAD1")
         assert.same({}, dialog.clicks)
         LeaveCombat()
@@ -628,14 +859,14 @@ describe("AHBuyConfirm", function()
         wow.inCombat = true
         local calls = #wow.overrideCalls
         wow.FireEvent("PLAYER_REGEN_DISABLED")
-        -- Nothing protected can change now, so the keys stay live and the prompts stay with them.
+        -- Nothing protected can change now, so the keys stay live and the footer stays with them.
         assert.equal(calls, #wow.overrideCalls)
-        assert.is_true(PromptA():IsVisible())
+        AssertFooter({ "Buy Now", true }, { "Cancel", true })
         AssertBound()
         assert.same({}, wow.blocked)
         LeaveCombat()
         AssertBound()
-        assert.is_true(PromptA():IsVisible())
+        AssertFooter({ "Buy Now", true }, { "Cancel", true })
       end)
     end)
 
@@ -649,7 +880,7 @@ describe("AHBuyConfirm", function()
         assert.is_not_nil(Binding("PADLSHOULDER"))
         SetEnabled(true)
         AssertBound()
-        assert.is_true(PromptA():IsVisible())
+        AssertFooter({ "Buy Now", true }, { "Cancel", true })
         assert.is_true(ns.TabSwitch.IsPaused("AuctionHouse"))
         assert.is_nil(Binding("PADLSHOULDER"))
       end)
@@ -669,12 +900,14 @@ describe("AHBuyConfirm", function()
     end)
 
     describe("AC11: mouse and keyboard", function()
-      it("in Mkb style, opening the dialog binds nothing and shows no prompts", function()
+      it("in Mkb style, opening the dialog binds nothing and shows no footer", function()
         wow.SetInputStyle("Mkb")
         wow.FireEvent("INPUT_DEVICE_INTERFACE_TRANSITION", 1, 0)
         Open("PriceConfirmed")
         AssertUnbound()
-        assert.is_false(Shown(PromptA()))
+        assert.is_false(Shown(Footer()))
+        wow.AdvanceTime(1)
+        assert.is_false(Shown(Footer()))
       end)
 
       it("switching to Mkb while bound unbinds; back to Gamepad rebinds", function()
@@ -705,11 +938,11 @@ describe("AHBuyConfirm", function()
       dialog.BuyNowButton:Disable() -- outside SetState
       wow.AdvanceTime(0.25)
       assert.is_nil(ClickA():GetAttribute("clickbutton"))
-      assert.is_false(Shown(PromptA()))
+      AssertFooter({ "Buy Now", false }, { "Cancel", true })
       dialog.BuyNowButton:Enable()
       wow.AdvanceTime(0.25)
       assert.equal(dialog.BuyNowButton, ClickA():GetAttribute("clickbutton"))
-      assert.is_true(PromptA():IsVisible())
+      AssertFooter({ "Buy Now", true }, { "Cancel", true })
       assert.equal(calls, #wow.overrideCalls)
       AssertBound()
     end)
@@ -756,6 +989,89 @@ describe("AHBuyConfirm", function()
     end)
   end)
 
+  describe("AC8: the footer uses no Blizzard prompt or footer code (spec 007)", function()
+    local function Source(file)
+      local handle = assert(io.open("Couchcraft/" .. file, "r"))
+      local source = handle:read("*a")
+      handle:close()
+      return source
+    end
+
+    local function Count(source, word)
+      local n, from = 0, 1
+      while true do
+        local at = source:find(word, from, true)
+        if not at then return n end
+        n, from = n + 1, at + #word
+      end
+    end
+
+    it("ControllerUI.lua and AHBuyConfirm.lua name none of Blizzard's footer or prompt code", function()
+      local banned = { "CreatePromptedBindingFooter", "InputPromptLegend", "PromptedBinding", "InputPrompt",
+        "GamepadMode", "SmartNavigation_", "SmartNavigation:", "SmartNavigation." }
+      for _, file in ipairs({ "ControllerUI.lua", "AHBuyConfirm.lua" }) do
+        local source = Source(file)
+        for _, word in ipairs(banned) do
+          assert.equal(0, Count(source, word), file .. " mentions " .. word)
+        end
+      end
+      assert.equal(0, Count(Source("ControllerUI.lua"), "EventRegistry"))
+      assert.equal(1, Count(Source("AHBuyConfirm.lua"), "RegisterCallback"))
+    end)
+
+    it("the footer is plain: unprotected, mouse off, no click scripts, nav-ignored", function()
+      Init()
+      LoadAuctionHouse()
+      Focus()
+      Open("PriceConfirmed")
+      local footer = Footer()
+      assert.is_true(footer:IsVisible())
+      assert.is_falsy(footer.protected)
+      assert.is_false(footer:IsMouseEnabled())
+      assert.equal("Frame", footer:GetObjectType())
+      assert.equal("SmartNavigationIgnoredTemplate", footer.template)
+      for _, script in ipairs({ "OnClick", "PreClick", "PostClick", "OnMouseDown", "OnMouseUp" }) do
+        assert.is_nil(footer.scripts[script], script)
+      end
+      for _, prompt in ipairs(footer.prompts) do
+        assert.is_falsy(prompt.icon.protected)
+        assert.is_false(prompt.icon:IsMouseEnabled())
+        assert.is_nil(prompt.icon.scripts.OnClick)
+      end
+    end)
+  end)
+
+  describe("AC9: the footer background without the footer atlases", function()
+    before_each(function() Init() end)
+
+    local function OpenWithFooter()
+      LoadAuctionHouse()
+      Focus()
+      Open("PriceConfirmed")
+      local footer = Footer()
+      assert.is_true(footer:IsVisible())
+      assert.is_false(footer.usesAtlas)
+      assert.same({ 0, 0, 0, 0.6 }, footer.bg.colorTexture)
+      assert.is_false(Shown(footer.border))
+      AssertFooter({ "Buy Now", true }, { "Cancel", true })
+    end
+
+    it("a footer atlas missing from the client: plain dark background, still shown", function()
+      wow.knownAtlases["gamepad-footer-slot-frameneutral"] = nil
+      assert.has_no.errors(OpenWithFooter)
+    end)
+
+    it("C_Texture missing", function()
+      _G.C_Texture = nil
+      assert.has_no.errors(OpenWithFooter)
+    end)
+
+    it("GetAtlasInfo missing or raising", function()
+      _G.C_Texture = { GetAtlasInfo = function() error("boom") end }
+      assert.has_no.errors(OpenWithFooter)
+    end)
+  end)
+
   describe("AC8: purchases only through Blizzard's secure click", function()
     it("no addon file names the Auction House API or the dialog's methods", function()
       local banned = { "C_AuctionHouse", "ConfirmCommoditiesPurchase", "StartCommoditiesPurchase", "BuyNow(",
@@ -776,7 +1092,7 @@ describe("AHBuyConfirm", function()
       return copy
     end
 
-    -- Stub bookkeeping: Couchcraft's prompts are children of the dialog.
+    -- Stub bookkeeping: Couchcraft's footer is a child of the dialog.
     local IGNORED = { children = true }
 
     local function AssertSame(before, after, what, allowed)
