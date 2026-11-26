@@ -1,6 +1,6 @@
 # 006: Controller Buy confirmation in the Auction House
 
-Status: Approved
+Status: Built
 Client: WoW Forever, Interface 16001
 Version bump: minor (0.4.0 → 0.5.0)
 
