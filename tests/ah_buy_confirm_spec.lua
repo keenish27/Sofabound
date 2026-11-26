@@ -1,0 +1,921 @@
+-- The Auction House buy confirmation module (spec 006 T4): A (PAD1) buys and B (PAD2) cancels in
+-- the commodity Buy dialog, through Couchcraft's secure click buttons. Uses the fake Auction House
+-- and Buy dialog from tests/wow_stubs.lua (written from the export's behaviour, not copied).
+-- InstallGamepadUI is used only for the focus and input-style fakes; its return value (whether the
+-- export loaded) gates nothing here, so these tests run with or without the export.
+local wow = require("tests.wow_stubs")
+
+local NAME_A, NAME_B = "CouchcraftAHBuyConfirmA", "CouchcraftAHBuyConfirmB"
+local PROMPT_A, PROMPT_B = "CouchcraftAHBuyConfirmAPrompt", "CouchcraftAHBuyConfirmBPrompt"
+local AH_ICONS = "CouchcraftTabIndicators_AuctionHouse"
+
+local function ClickA() return _G[NAME_A] end
+local function ClickB() return _G[NAME_B] end
+local function PromptA() return _G[PROMPT_A] end
+local function PromptB() return _G[PROMPT_B] end
+
+--- The owner and binding that win for `key` (what a press would run), or nil.
+local function Binding(key)
+  local action = _G.GetBindingAction(key, true)
+  for owner, keys in pairs(wow.overrideBindings) do
+    local binding = keys[key]
+    if binding and action == "CLICK " .. binding.button .. ":" .. (binding.mouse or "LeftButton") then
+      return owner, binding
+    end
+  end
+  return nil
+end
+
+local function EnterCombat()
+  wow.FireEvent("PLAYER_REGEN_DISABLED")
+  wow.inCombat = true
+end
+
+local function LeaveCombat()
+  wow.inCombat = false
+  wow.FireEvent("PLAYER_REGEN_ENABLED")
+end
+
+local function CountNamedPrefix(prefix)
+  local n = 0
+  for _, frame in ipairs(wow.frames) do
+    if type(frame.name) == "string" and frame.name:sub(1, #prefix) == prefix then n = n + 1 end
+  end
+  return n
+end
+
+local function ClicksOf(dialog, name)
+  local n = 0
+  for _, click in ipairs(dialog.clicks) do
+    if click.button == name then n = n + 1 end
+  end
+  return n
+end
+
+local function Shown(region) return region:IsShown() == true end
+
+---------------------------------------------------------------------------
+-- ChooseTargets (pure)
+---------------------------------------------------------------------------
+describe("AHBuyConfirm.ChooseTargets", function()
+  local ChooseTargets
+
+  before_each(function()
+    ChooseTargets = wow.LoadAddon().AHBuyConfirm.ChooseTargets
+  end)
+
+  local function S(buyShown, buyEnabled, cancelShown, cancelEnabled, okayShown, okayEnabled)
+    return {
+      buyNow = { shown = buyShown, enabled = buyEnabled },
+      cancel = { shown = cancelShown, enabled = cancelEnabled },
+      okay = { shown = okayShown, enabled = okayEnabled },
+    }
+  end
+
+  local function Pair(s) return { ChooseTargets(s) } end
+
+  it("WaitingForQuote: Buy Now and Cancel disabled -> no targets", function()
+    assert.same({}, Pair(S(true, false, true, false, false, true)))
+  end)
+
+  it("PriceConfirmed / PriceUpdated: A Buy Now, B Cancel", function()
+    local a, b = ChooseTargets(S(true, true, true, true, false, true))
+    assert.equal("buyNow", a)
+    assert.equal("cancel", b)
+  end)
+
+  it("not enough gold: A none, B Cancel", function()
+    local a, b = ChooseTargets(S(true, false, true, true, false, true))
+    assert.is_nil(a)
+    assert.equal("cancel", b)
+  end)
+
+  it("PriceUnavailable: both Okay", function()
+    local a, b = ChooseTargets(S(false, false, false, false, true, true))
+    assert.equal("okay", a)
+    assert.equal("okay", b)
+  end)
+
+  it("Purchasing / Waiting: no targets", function()
+    assert.same({}, Pair(S(true, false, true, false, false, true)))
+  end)
+
+  it("all hidden, hidden-but-enabled and bad input -> nil, nil", function()
+    assert.same({}, Pair(S(false, false, false, false, false, false)))
+    assert.same({}, Pair(S(false, true, false, true, false, true)))
+    assert.same({}, Pair(nil))
+    assert.same({}, Pair({}))
+    assert.same({}, Pair({ buyNow = { shown = 1, enabled = "yes" } }))
+  end)
+
+  it("a shown but disabled Okay doesn't count", function()
+    assert.same({}, Pair(S(false, false, false, false, true, false)))
+  end)
+end)
+
+---------------------------------------------------------------------------
+-- Module
+---------------------------------------------------------------------------
+describe("AHBuyConfirm", function()
+  local ns, ah, dialog
+  local moduleFrames -- unnamed, parentless frames created during the AH's setup (owner, poll)
+
+  local function Init()
+    wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+  end
+
+  local function CollectModuleFrames(from)
+    moduleFrames = {}
+    for i = from, #wow.frames do
+      local frame = wow.frames[i]
+      if frame.name == nil and frame.parent == nil and frame.frameType == "Frame" then
+        moduleFrames[#moduleFrames + 1] = frame
+      end
+    end
+  end
+
+  --- Blizzard_AuctionHouseUI loads (load-on-demand) after Couchcraft initialized.
+  local function LoadAuctionHouse(prepare)
+    ah = wow.MakeAuctionHouse()
+    dialog = ah.BuyDialog
+    if prepare then prepare(ah) end
+    wow.loadedAddOns.Blizzard_AuctionHouseUI = true
+    local from = #wow.frames + 1
+    wow.FireEvent("ADDON_LOADED", "Blizzard_AuctionHouseUI")
+    CollectModuleFrames(from)
+  end
+
+  local function Focus() wow.SetGamepadFocus(ah, true) end
+
+  local function Open(state)
+    dialog:StartPurchase()
+    if state then dialog:SetState(state) end
+  end
+
+  local function PollRunning()
+    for _, frame in ipairs(moduleFrames or {}) do
+      if frame.scripts.OnUpdate then return true end
+    end
+    return false
+  end
+
+  local function AssertBound()
+    local ownerA, a = Binding("PAD1")
+    local ownerB, b = Binding("PAD2")
+    assert.is_not_nil(a, "PAD1 not bound")
+    assert.is_not_nil(b, "PAD2 not bound")
+    assert.equal(ownerA, ownerB)
+    assert.equal(NAME_A, a.button)
+    assert.equal(NAME_B, b.button)
+    assert.equal("LeftButton", a.mouse)
+    assert.is_true(a.priority)
+    assert.is_true(b.priority)
+    assert.is_true(PollRunning())
+  end
+
+  local function AssertUnbound()
+    assert.is_nil(Binding("PAD1"))
+    assert.is_nil(Binding("PAD2"))
+    if ClickA() then
+      assert.is_nil(ClickA():GetAttribute("clickbutton"))
+      assert.is_nil(ClickB():GetAttribute("clickbutton"))
+      assert.is_false(Shown(PromptA()))
+      assert.is_false(Shown(PromptB()))
+    end
+    assert.is_false(PollRunning())
+  end
+
+  local function AssertPrompt(prompt, target, point, relativePoint, x)
+    assert.is_true(prompt:IsVisible())
+    assert.equal(1, #prompt.points)
+    assert.same({ point, target, relativePoint, x, 0 }, prompt.points[1])
+  end
+
+  local function AssertSecureClicksOnly()
+    for _, click in ipairs(dialog.clicks) do assert.is_true(click.secure) end
+    assert.same({}, wow.auctionHouseAPIReads)
+    assert.same({}, wow.blocked)
+  end
+
+  local function SetEnabled(value)
+    ns.db.ahBuyConfirm.enabled = value
+    ns.AHBuyConfirm.SettingsChanged()
+  end
+
+  before_each(function()
+    ns = wow.LoadAddon()
+    wow.InstallGamepadUI()
+    wow.SetInputStyle("Gamepad")
+    moduleFrames = nil
+  end)
+
+  it("loads in TOC order after TabSwitchWindows and before Settings", function()
+    local pos = {}
+    for i, f in ipairs(wow.TocFiles()) do pos[f] = i end
+    assert.is_number(pos["AHBuyConfirm.lua"])
+    assert.is_true(pos["AHBuyConfirm.lua"] > pos["TabSwitchWindows.lua"])
+    assert.is_true(pos["AHBuyConfirm.lua"] < pos["Settings.lua"])
+    assert.is_true(pos["AHBuyConfirm.lua"] > pos["ControllerUI.lua"])
+  end)
+
+  describe("defaults and SavedVariables (AC9 module part)", function()
+    it("IsEnabled is true before init and when the table is missing", function()
+      assert.is_true(ns.AHBuyConfirm.IsEnabled())
+      Init()
+      ns.db.ahBuyConfirm = nil
+      assert.is_true(ns.AHBuyConfirm.IsEnabled())
+    end)
+
+    it("a fresh DB gets ahBuyConfirm = { enabled = true }", function()
+      Init()
+      assert.same({ enabled = true }, ns.db.ahBuyConfirm)
+      assert.equal(1, ns.db.schemaVersion)
+    end)
+
+    it("a 0.4.0 DB gets the default, schemaVersion unchanged, other settings kept", function()
+      local tabSwitch = { enabled = false, windows = { AuctionHouse = false, Communities = true } }
+      local saved = { schemaVersion = 1, tabSwitch = tabSwitch }
+      local loaded = wow.LoadAndInit({ savedVariables = { CouchcraftDB = saved } })
+      assert.equal(saved, loaded.db)
+      assert.same({ enabled = true }, saved.ahBuyConfirm)
+      assert.equal(1, saved.schemaVersion)
+      assert.equal(tabSwitch, saved.tabSwitch)
+      assert.is_false(tabSwitch.enabled)
+    end)
+
+    it("a saved false survives a reload and the table is kept", function()
+      local settings = { enabled = false }
+      local loaded = wow.LoadAndInit({ savedVariables = {
+        CouchcraftDB = { schemaVersion = 1, ahBuyConfirm = settings } } })
+      assert.equal(settings, loaded.db.ahBuyConfirm)
+      assert.is_false(settings.enabled)
+      assert.is_false(loaded.AHBuyConfirm.IsEnabled())
+    end)
+
+    it("the defaults table isn't shared with the saved one", function()
+      Init()
+      assert.are_not.equal(ns.DB_DEFAULTS.ahBuyConfirm, ns.db.ahBuyConfirm)
+    end)
+  end)
+
+  describe("setup", function()
+    it("is not set up before Blizzard_AuctionHouseUI loads; calls are harmless", function()
+      ns.AHBuyConfirm.SettingsChanged()
+      Init()
+      assert.is_nil(ns.AHBuyConfirm.GetStatus())
+      ns.AHBuyConfirm.SettingsChanged()
+      wow.FireEvent("PLAYER_REGEN_DISABLED")
+      wow.FireEvent("PLAYER_REGEN_ENABLED")
+      assert.equal(0, CountNamedPrefix("CouchcraftAHBuyConfirm"))
+      assert.same({}, wow.overrideCalls)
+    end)
+
+    it("sets up on ADDON_LOADED: secure buttons on UIParent, hidden prompts under the dialog, nothing bound", function()
+      Init()
+      LoadAuctionHouse()
+      assert.equal("done", ns.AHBuyConfirm.GetStatus())
+      for _, button in ipairs({ ClickA(), ClickB() }) do
+        assert.equal(_G.UIParent, button:GetParent())
+        assert.equal(0, button:GetNumPoints())
+        assert.is_true(button.protected)
+        assert.equal("click", button:GetAttribute("type"))
+        assert.is_true(button:GetAttribute("useOnKeyDown"))
+        assert.same({ "AnyDown", "AnyUp" }, button.registeredClicks)
+        assert.is_nil(button:GetAttribute("clickbutton"))
+        assert.is_function(button.scripts.PostClick)
+        assert.is_nil(button.scripts.PreClick)
+      end
+      assert.equal(dialog, PromptA():GetParent())
+      assert.equal(dialog, PromptB():GetParent())
+      assert.equal("PAD1", PromptA().bindingKey)
+      assert.equal("PAD2", PromptB().bindingKey)
+      assert.equal("A", PromptA().label:GetText())
+      assert.equal("B", PromptB().label:GetText())
+      assert.is_false(Shown(PromptA()))
+      assert.is_false(Shown(PromptB()))
+      assert.equal(2, #moduleFrames) -- private binding owner and poll frame
+      AssertUnbound()
+    end)
+
+    it("sets up from initialization when the AH is already loaded", function()
+      ah = wow.MakeAuctionHouse()
+      dialog = ah.BuyDialog
+      wow.loadedAddOns.Blizzard_AuctionHouseUI = true
+      Init()
+      assert.equal("done", ns.AHBuyConfirm.GetStatus())
+      Focus()
+      Open("PriceConfirmed")
+      assert.equal(dialog.BuyNowButton, ClickA():GetAttribute("clickbutton"))
+    end)
+
+    it("sets up only once", function()
+      Init()
+      LoadAuctionHouse()
+      wow.FireEvent("ADDON_LOADED", "Blizzard_AuctionHouseUI")
+      assert.equal(1, CountNamedPrefix(NAME_A .. "Prompt"))
+      assert.equal(4, CountNamedPrefix("CouchcraftAHBuyConfirm"))
+    end)
+  end)
+
+  describe("with the AH loaded and focused", function()
+    before_each(function()
+      Init()
+      LoadAuctionHouse()
+      Focus()
+    end)
+
+    it("AC1: A buys once a price is confirmed, with the A prompt beside Buy Now", function()
+      Open("PriceConfirmed")
+      AssertBound()
+      assert.equal(dialog.BuyNowButton, ClickA():GetAttribute("clickbutton"))
+      AssertPrompt(PromptA(), dialog.BuyNowButton, "RIGHT", "LEFT", -4)
+      assert.is_true(wow.PressKey("PAD1"))
+      assert.equal(1, dialog.purchases)
+      assert.equal(1, #dialog.clicks)
+      assert.same({ button = "BuyNow", secure = true, inCombat = false }, dialog.clicks[1])
+      assert.equal("Purchasing", dialog.state)
+      AssertSecureClicksOnly()
+    end)
+
+    it("AC1: the same for PriceUpdated", function()
+      Open("PriceConfirmed")
+      dialog:SetState("PriceUpdated")
+      AssertBound()
+      AssertPrompt(PromptA(), dialog.BuyNowButton, "RIGHT", "LEFT", -4)
+      wow.PressKey("PAD1")
+      assert.equal(1, dialog.purchases)
+      assert.same({ button = "BuyNow", secure = true, inCombat = false }, dialog.clicks[1])
+      AssertSecureClicksOnly()
+    end)
+
+    it("the prompts use the controller's atlas when the icon lookup exists", function()
+      wow.InstallInputIcons()
+      Open("PriceConfirmed")
+      assert.equal("test-PAD1-normal", PromptA().icon:GetAtlas())
+      assert.equal("test-PAD2-normal", PromptB().icon:GetAtlas())
+      assert.is_false(Shown(PromptA().label))
+    end)
+
+    it("the prompts fall back to gold A/B text without the icon lookup", function()
+      Open("PriceConfirmed")
+      assert.is_true(Shown(PromptA().label))
+      assert.same({ 1, 0.82, 0, 1 }, PromptA().label.textColor)
+    end)
+
+    it("AC2: B cancels, with the B prompt beside Cancel", function()
+      Open("PriceConfirmed")
+      AssertPrompt(PromptB(), dialog.CancelButton, "LEFT", "RIGHT", 4)
+      assert.equal(dialog.CancelButton, ClickB():GetAttribute("clickbutton"))
+      assert.is_true(wow.PressKey("PAD2"))
+      assert.equal(1, ClicksOf(dialog, "Cancel"))
+      assert.is_true(dialog.clicks[1].secure)
+      assert.is_false(dialog:IsShown())
+      assert.equal(0, dialog.purchases)
+      AssertUnbound()
+      AssertSecureClicksOnly()
+    end)
+
+    it("AC3: waiting for the quote, both keys are bound but do nothing and both prompts are hidden", function()
+      Open()
+      assert.equal("WaitingForQuote", dialog.state)
+      AssertBound()
+      assert.is_nil(ClickA():GetAttribute("clickbutton"))
+      assert.is_nil(ClickB():GetAttribute("clickbutton"))
+      assert.is_false(Shown(PromptA()))
+      assert.is_false(Shown(PromptB()))
+      wow.PressKey("PAD1")
+      wow.PressKey("PAD2")
+      assert.same({}, dialog.clicks)
+      assert.is_true(dialog:IsShown())
+    end)
+
+    it("AC3: a second A after the purchase started does nothing", function()
+      Open("PriceConfirmed")
+      wow.PressKey("PAD1")
+      assert.equal("Purchasing", dialog.state)
+      assert.is_nil(ClickA():GetAttribute("clickbutton"))
+      assert.is_false(Shown(PromptA()))
+      assert.is_false(Shown(PromptB())) -- Cancel is disabled while purchasing
+      wow.PressKey("PAD1")
+      wow.PressKey("PAD2")
+      assert.equal(1, dialog.purchases)
+      assert.equal(1, #dialog.clicks)
+      dialog:SetState("Waiting")
+      wow.PressKey("PAD1")
+      assert.equal(1, dialog.purchases)
+      AssertBound()
+    end)
+
+    it("AC3: with too little gold A does nothing and B cancels", function()
+      dialog.notEnoughMoney = true
+      Open("PriceConfirmed")
+      assert.is_nil(ClickA():GetAttribute("clickbutton"))
+      assert.is_false(Shown(PromptA()))
+      assert.is_true(PromptB():IsVisible())
+      wow.PressKey("PAD1")
+      assert.same({}, dialog.clicks)
+      wow.PressKey("PAD2")
+      assert.equal(1, ClicksOf(dialog, "Cancel"))
+      assert.is_false(dialog:IsShown())
+      assert.equal(0, dialog.purchases)
+    end)
+
+    it("AC4: price unavailable: both prompts beside Okay, A presses Okay and closes", function()
+      Open("PriceUnavailable")
+      AssertPrompt(PromptA(), dialog.OkayButton, "RIGHT", "LEFT", -4)
+      AssertPrompt(PromptB(), dialog.OkayButton, "LEFT", "RIGHT", 4)
+      wow.PressKey("PAD1")
+      assert.equal(1, ClicksOf(dialog, "Okay"))
+      assert.is_false(dialog:IsShown())
+      AssertUnbound()
+      AssertSecureClicksOnly()
+    end)
+
+    it("AC4: B presses Okay too", function()
+      Open("PriceUnavailable")
+      wow.PressKey("PAD2")
+      assert.equal(1, ClicksOf(dialog, "Okay"))
+      assert.is_false(dialog:IsShown())
+      AssertUnbound()
+    end)
+
+    it("re-anchors a prompt when its target changes", function()
+      Open("PriceConfirmed")
+      AssertPrompt(PromptB(), dialog.CancelButton, "LEFT", "RIGHT", 4)
+      dialog:SetState("PriceUnavailable")
+      AssertPrompt(PromptB(), dialog.OkayButton, "LEFT", "RIGHT", 4)
+      AssertPrompt(PromptA(), dialog.OkayButton, "RIGHT", "LEFT", -4)
+    end)
+
+    describe("AC5: every way the dialog closes unbinds", function()
+      it("Cancel (B)", function()
+        Open("PriceConfirmed")
+        wow.PressKey("PAD2")
+        AssertUnbound()
+      end)
+
+      it("Okay (A)", function()
+        Open("PriceUnavailable")
+        wow.PressKey("PAD1")
+        AssertUnbound()
+      end)
+
+      it("purchase success hides the dialog", function()
+        Open("PriceConfirmed")
+        wow.PressKey("PAD1")
+        dialog:Hide()
+        AssertUnbound()
+      end)
+
+      it("quote expiry hides the dialog", function()
+        Open("PriceConfirmed")
+        AssertBound()
+        dialog:Hide()
+        AssertUnbound()
+      end)
+
+      it("a tab change closes the dialog", function()
+        Open("PriceConfirmed")
+        ah.Tabs[1]:Click() -- a mouse click on Buy (the dialog runs in its own mode)
+        assert.is_false(dialog:IsShown())
+        AssertUnbound()
+      end)
+
+      it("the AH closing leaves IsShown true but nothing rebinds", function()
+        Open("PriceConfirmed")
+        ah:Hide()
+        assert.is_true(dialog:IsShown())
+        assert.is_false(dialog:IsVisible())
+        AssertUnbound()
+        -- Anything that re-evaluates still sees the dialog as down.
+        wow.SetGamepadFocus(ah, true)
+        dialog:SetState("PriceConfirmed")
+        wow.FireEvent("INPUT_DEVICE_INTERFACE_TRANSITION", 1, 1)
+        EnterCombat()
+        LeaveCombat()
+        wow.AdvanceTime(1)
+        AssertUnbound()
+        assert.is_false(ns.TabSwitch.IsPaused("AuctionHouse"))
+      end)
+
+      it("after closing, a /click on the secure buttons does nothing", function()
+        Open("PriceConfirmed")
+        wow.PressKey("PAD2")
+        local before = #dialog.clicks
+        ClickA().scripts.OnClick(ClickA(), "LeftButton", true)
+        ClickB().scripts.OnClick(ClickB(), "LeftButton", true)
+        assert.equal(before, #dialog.clicks)
+      end)
+    end)
+
+    describe("AC6: bumper switching pauses while the dialog is up", function()
+      it("opening removes LB/RB and the AH icons; closing restores them while focused", function()
+        local tsOwner = Binding("PADLSHOULDER")
+        assert.is_not_nil(tsOwner)
+        assert.is_true(_G[AH_ICONS]:IsVisible())
+        Open("PriceConfirmed")
+        assert.is_nil(Binding("PADLSHOULDER"))
+        assert.is_nil(Binding("PADRSHOULDER"))
+        assert.is_false(_G[AH_ICONS]:IsVisible())
+        assert.is_true(ns.TabSwitch.IsPaused("AuctionHouse"))
+        local selected = ah.selectedTab
+        assert.is_false(wow.PressBumper("RIGHT"))
+        assert.equal(selected, ah.selectedTab)
+        assert.is_true(dialog:IsShown())
+        AssertBound()
+
+        wow.PressKey("PAD2")
+        assert.is_false(ns.TabSwitch.IsPaused("AuctionHouse"))
+        assert.equal(tsOwner, (Binding("PADLSHOULDER")))
+        assert.is_not_nil(Binding("PADRSHOULDER"))
+        assert.is_true(_G[AH_ICONS]:IsVisible())
+        AssertUnbound()
+      end)
+
+      it("the two features use different owners and never clear each other's keys", function()
+        local tsOwner = Binding("PADLSHOULDER")
+        Open("PriceConfirmed")
+        local ownOwner = Binding("PAD1")
+        assert.are_not.equal(tsOwner, ownOwner)
+        -- Bind the bumpers again on TabSwitch's owner alongside ours, then clear each in turn.
+        _G.SetOverrideBindingClick(tsOwner, true, "PADLSHOULDER", "X", "LeftButton")
+        _G.ClearOverrideBindings(tsOwner)
+        AssertBound()
+        _G.SetOverrideBindingClick(tsOwner, true, "PADLSHOULDER", "X", "LeftButton")
+        _G.ClearOverrideBindings(ownOwner)
+        assert.equal(tsOwner, (Binding("PADLSHOULDER")))
+        assert.is_nil(Binding("PAD1"))
+      end)
+
+      it("calls SetPaused only when the paused value changes", function()
+        local calls = {}
+        local original = ns.TabSwitch.SetPaused
+        ns.TabSwitch.SetPaused = function(key, source, paused)
+          calls[#calls + 1] = { key, source, paused }
+          return original(key, source, paused)
+        end
+        Open("PriceConfirmed")
+        dialog:SetState("PriceUpdated")
+        wow.AdvanceTime(1)
+        wow.SetGamepadFocus(ah, true)
+        wow.PressKey("PAD2")
+        dialog:Hide()
+        assert.same({ { "AuctionHouse", "AHBuyConfirm", true }, { "AuctionHouse", "AHBuyConfirm", false } }, calls)
+      end)
+
+      it("with the setting off, the dialog doesn't pause the bumpers (user decision)", function()
+        SetEnabled(false)
+        Open("PriceConfirmed")
+        assert.is_false(ns.TabSwitch.IsPaused("AuctionHouse"))
+        assert.is_not_nil(Binding("PADLSHOULDER"))
+        AssertUnbound()
+      end)
+    end)
+
+    describe("AC7: combat", function()
+      it("opening in combat binds and shows nothing; after combat it binds with current targets", function()
+        EnterCombat()
+        local calls = #wow.overrideCalls
+        Open("PriceConfirmed")
+        assert.equal(calls, #wow.overrideCalls)
+        assert.is_nil(Binding("PAD1"))
+        assert.is_false(Shown(PromptA()))
+        assert.is_nil(ClickA():GetAttribute("clickbutton"))
+        assert.is_true(ns.TabSwitch.IsPaused("AuctionHouse")) -- recorded only
+        dialog:SetState("PriceUnavailable")
+        LeaveCombat()
+        AssertBound()
+        assert.equal(dialog.OkayButton, ClickA():GetAttribute("clickbutton"))
+        assert.equal(dialog.OkayButton, ClickB():GetAttribute("clickbutton"))
+        assert.is_nil(Binding("PADLSHOULDER"))
+        assert.same({}, wow.blocked)
+      end)
+
+      it("PLAYER_REGEN_DISABLED while bound unbinds and hides the prompts", function()
+        Open("PriceConfirmed")
+        AssertBound()
+        EnterCombat()
+        AssertUnbound()
+        -- In combat, nothing retargets or shows.
+        dialog:SetState("PriceUnavailable")
+        wow.AdvanceTime(1)
+        ns.AHBuyConfirm.SettingsChanged()
+        wow.FireEvent("INPUT_DEVICE_INTERFACE_TRANSITION", 1, 1)
+        wow.SetGamepadFocus(ah, true)
+        assert.is_nil(ClickA():GetAttribute("clickbutton"))
+        assert.is_false(Shown(PromptA()))
+        wow.PressKey("PAD1")
+        assert.same({}, dialog.clicks)
+        LeaveCombat()
+        AssertBound()
+        assert.equal(dialog.OkayButton, ClickA():GetAttribute("clickbutton"))
+        assert.same({}, wow.blocked)
+      end)
+
+      it("a dialog closed during combat stays unbound and unpauses after combat", function()
+        Open("PriceConfirmed")
+        EnterCombat()
+        dialog:Hide()
+        LeaveCombat()
+        AssertUnbound()
+        assert.is_false(ns.TabSwitch.IsPaused("AuctionHouse"))
+        assert.is_not_nil(Binding("PADLSHOULDER"))
+        assert.same({}, wow.blocked)
+      end)
+
+      it("PLAYER_REGEN_DISABLED fired after lockdown started touches no protected state", function()
+        Open("PriceConfirmed")
+        wow.inCombat = true
+        local calls = #wow.overrideCalls
+        wow.FireEvent("PLAYER_REGEN_DISABLED")
+        -- Nothing protected can change now, so the keys stay live and the prompts stay with them.
+        assert.equal(calls, #wow.overrideCalls)
+        assert.is_true(PromptA():IsVisible())
+        AssertBound()
+        assert.same({}, wow.blocked)
+        LeaveCombat()
+        AssertBound()
+        assert.is_true(PromptA():IsVisible())
+      end)
+    end)
+
+    describe("AC9: the setting", function()
+      it("turning it off while bound unbinds and unpauses at once; on again rebinds", function()
+        Open("PriceConfirmed")
+        AssertBound()
+        SetEnabled(false)
+        AssertUnbound()
+        assert.is_false(ns.TabSwitch.IsPaused("AuctionHouse"))
+        assert.is_not_nil(Binding("PADLSHOULDER"))
+        SetEnabled(true)
+        AssertBound()
+        assert.is_true(PromptA():IsVisible())
+        assert.is_true(ns.TabSwitch.IsPaused("AuctionHouse"))
+        assert.is_nil(Binding("PADLSHOULDER"))
+      end)
+
+      it("in combat SettingsChanged does nothing; PLAYER_REGEN_ENABLED applies it", function()
+        Open("PriceConfirmed")
+        EnterCombat()
+        local calls = #wow.overrideCalls
+        ns.db.ahBuyConfirm.enabled = false
+        ns.AHBuyConfirm.SettingsChanged()
+        assert.equal(calls, #wow.overrideCalls)
+        LeaveCombat()
+        AssertUnbound()
+        assert.is_false(ns.TabSwitch.IsPaused("AuctionHouse"))
+        assert.same({}, wow.blocked)
+      end)
+    end)
+
+    describe("AC11: mouse and keyboard", function()
+      it("in Mkb style, opening the dialog binds nothing and shows no prompts", function()
+        wow.SetInputStyle("Mkb")
+        wow.FireEvent("INPUT_DEVICE_INTERFACE_TRANSITION", 1, 0)
+        Open("PriceConfirmed")
+        AssertUnbound()
+        assert.is_false(Shown(PromptA()))
+      end)
+
+      it("switching to Mkb while bound unbinds; back to Gamepad rebinds", function()
+        Open("PriceConfirmed")
+        AssertBound()
+        wow.SetInputStyle("Mkb")
+        wow.FireEvent("INPUT_DEVICE_INTERFACE_TRANSITION", 1, 0)
+        AssertUnbound()
+        wow.SetInputStyle("Gamepad")
+        wow.FireEvent("INPUT_DEVICE_INTERFACE_TRANSITION", 0, 1)
+        AssertBound()
+      end)
+    end)
+
+    it("focus moving away unbinds; focus coming back rebinds", function()
+      Open("PriceConfirmed")
+      local other = _G.CreateFrame("Frame", "SomeOtherFrame", _G.UIParent)
+      wow.SetGamepadFocus(other, true)
+      AssertUnbound()
+      wow.SetGamepadFocus(ah, true)
+      AssertBound()
+      assert.equal(dialog.BuyNowButton, ClickA():GetAttribute("clickbutton"))
+    end)
+
+    it("a stale target is fixed by the poll without re-setting the bindings", function()
+      Open("PriceConfirmed")
+      local calls = #wow.overrideCalls
+      dialog.BuyNowButton:Disable() -- outside SetState
+      wow.AdvanceTime(0.25)
+      assert.is_nil(ClickA():GetAttribute("clickbutton"))
+      assert.is_false(Shown(PromptA()))
+      dialog.BuyNowButton:Enable()
+      wow.AdvanceTime(0.25)
+      assert.equal(dialog.BuyNowButton, ClickA():GetAttribute("clickbutton"))
+      assert.is_true(PromptA():IsVisible())
+      assert.equal(calls, #wow.overrideCalls)
+      AssertBound()
+    end)
+
+    it("the poll takes the keys back when another owner sets them", function()
+      Open("PriceConfirmed")
+      _G.SetOverrideBindingClick(_G.UIParent, true, "PAD1", "Other", "LeftButton")
+      assert.equal("Other", wow.overrideBindings[_G.UIParent].PAD1.button)
+      assert.equal("CLICK Other:LeftButton", _G.GetBindingAction("PAD1", true))
+      wow.AdvanceTime(0.25)
+      assert.equal("CLICK " .. NAME_A .. ":LeftButton", _G.GetBindingAction("PAD1", true))
+      assert.equal("CLICK " .. NAME_B .. ":LeftButton", _G.GetBindingAction("PAD2", true))
+      assert.is_true(wow.PressKey("PAD1"))
+      assert.equal(1, dialog.purchases)
+      assert.is_true(dialog.clicks[1].secure)
+      -- PAD2 taken alone is noticed too.
+      _G.SetOverrideBindingClick(_G.UIParent, true, "PAD2", "Other", "LeftButton")
+      wow.AdvanceTime(0.25)
+      assert.equal("CLICK " .. NAME_B .. ":LeftButton", _G.GetBindingAction("PAD2", true))
+      assert.same({}, wow.blocked)
+    end)
+
+    it("without GetBindingAction the poll still makes no override calls", function()
+      local getAction = _G.GetBindingAction
+      _G.GetBindingAction = nil
+      Open("PriceConfirmed")
+      local calls = #wow.overrideCalls
+      dialog.BuyNowButton:Disable()
+      wow.AdvanceTime(0.25)
+      assert.is_nil(ClickA():GetAttribute("clickbutton"))
+      wow.AdvanceTime(0.25)
+      assert.equal(calls, #wow.overrideCalls)
+      _G.GetBindingAction = getAction -- the test helpers read it
+      AssertBound()
+    end)
+
+    it("the poll is throttled to 0.2 s", function()
+      Open("PriceConfirmed")
+      dialog.BuyNowButton:Disable()
+      wow.AdvanceTime(0.1)
+      assert.equal(dialog.BuyNowButton, ClickA():GetAttribute("clickbutton"))
+      wow.AdvanceTime(0.15)
+      assert.is_nil(ClickA():GetAttribute("clickbutton"))
+    end)
+  end)
+
+  describe("AC8: purchases only through Blizzard's secure click", function()
+    it("no addon file names the Auction House API or the dialog's methods", function()
+      local banned = { "C_AuctionHouse", "ConfirmCommoditiesPurchase", "StartCommoditiesPurchase", "BuyNow(",
+        "Cancel(", "SetItemID", "SetDialogOverlayShown", ":Click(", "SetDisplayMode" }
+      for _, file in ipairs(wow.TocFiles()) do
+        local handle = assert(io.open("Couchcraft/" .. file, "r"))
+        local source = handle:read("*a")
+        handle:close()
+        for _, word in ipairs(banned) do
+          assert.is_nil(source:find(word, 1, true), file .. " mentions " .. word)
+        end
+      end
+    end)
+
+    local function Fields(object)
+      local copy = {}
+      for k, v in pairs(object) do copy[k] = v end
+      return copy
+    end
+
+    -- Stub bookkeeping: Couchcraft's prompts are children of the dialog.
+    local IGNORED = { children = true }
+
+    local function AssertSame(before, after, what, allowed)
+      for k, v in pairs(after) do
+        if not IGNORED[k] and not (allowed and allowed[k]) then
+          assert.equal(before[k], v, what .. "." .. tostring(k) .. " was added or changed")
+        end
+      end
+      for k in pairs(before) do
+        if not IGNORED[k] then assert.is_not_nil(after[k], what .. "." .. tostring(k) .. " was removed") end
+      end
+    end
+
+    it("setup adds or changes nothing on the dialog or its buttons except the SetState post-hook", function()
+      Init()
+      local snap, original, shows, hides
+      LoadAuctionHouse(function(frame)
+        local d = frame.BuyDialog
+        shows, hides = 0, 0
+        d:SetScript("OnShow", function() shows = shows + 1 end)
+        d:SetScript("OnHide", function() hides = hides + 1 end)
+        original = d.SetState
+        snap = { dialog = Fields(d), buttons = {} }
+        for _, key in ipairs({ "BuyNowButton", "CancelButton", "OkayButton" }) do
+          snap.buttons[key] = { fields = Fields(d[key]), scripts = Fields(d[key].scripts) }
+        end
+      end)
+      AssertSame(snap.dialog, Fields(dialog), "BuyDialog", { SetState = true })
+      assert.are_not.equal(original, dialog.SetState) -- hooked (post-hook)
+      Focus()
+
+      -- Full flows.
+      Open("PriceConfirmed")
+      assert.is_true(dialog.CancelButton:IsEnabled()) -- the original SetState applied its states
+      wow.PressKey("PAD1")
+      dialog:Hide()
+      Open("PriceUnavailable")
+      assert.is_true(dialog.OkayButton:IsShown())
+      wow.PressKey("PAD2")
+      Open("PriceConfirmed")
+      wow.PressKey("PAD2")
+      ah:Hide()
+      ah:Show()
+
+      assert.equal(3, shows)
+      assert.equal(3, hides)
+      assert.equal(3, #dialog.clicks)
+      AssertSecureClicksOnly()
+      local STATE = { shown = true, enabled = true }
+      for key, saved in pairs(snap.buttons) do
+        AssertSame(saved.fields, Fields(dialog[key]), key, STATE)
+        AssertSame(saved.scripts, Fields(dialog[key].scripts), key .. ".scripts")
+      end
+    end)
+  end)
+
+  describe("AC10: missing pieces skip quietly", function()
+    local function AssertSkipped()
+      assert.equal("skipped", ns.AHBuyConfirm.GetStatus())
+      assert.equal(0, CountNamedPrefix("CouchcraftAHBuyConfirm"))
+      Focus()
+      Open("PriceConfirmed")
+      assert.is_nil(Binding("PAD1"))
+      assert.is_nil(Binding("PAD2"))
+      assert.is_false(ns.TabSwitch.IsPaused("AuctionHouse"))
+      -- AH bumper switching still works.
+      dialog:Hide()
+      wow.SetGamepadFocus(ah, true)
+      assert.is_not_nil(Binding("PADRSHOULDER"))
+      local before = ah.selectedTab
+      assert.is_true(wow.PressBumper("RIGHT"))
+      assert.equal(before + 1, ah.selectedTab)
+      assert.same({}, wow.blocked)
+    end
+
+    --- Loads the AH with `field` removed from `holder(frame)` during setup only (the fake needs it
+    --  afterwards to keep working).
+    local function LoadWithout(holder, field)
+      local saved
+      assert.has_no.errors(function()
+        LoadAuctionHouse(function(frame)
+          local tbl = holder(frame)
+          saved = tbl[field]
+          tbl[field] = nil
+        end)
+      end)
+      holder(ah)[field] = saved
+    end
+
+    before_each(function() Init() end)
+
+    it("no BuyDialog", function()
+      LoadWithout(function(frame) return frame end, "BuyDialog")
+      AssertSkipped()
+    end)
+
+    it("a missing OkayButton", function()
+      LoadWithout(function(frame) return frame.BuyDialog end, "OkayButton")
+      AssertSkipped()
+    end)
+
+    it("a BuyDialog without SetState", function()
+      LoadWithout(function(frame) return frame.BuyDialog end, "SetState")
+      AssertSkipped()
+    end)
+
+    it("hooksecurefunc missing", function()
+      assert.has_no.errors(function() LoadAuctionHouse(function() _G.hooksecurefunc = nil end) end)
+      AssertSkipped()
+    end)
+
+    it("a missing piece at initialization (AH already loaded) raises nothing", function()
+      ns = wow.LoadAddon()
+      wow.InstallGamepadUI()
+      wow.SetInputStyle("Gamepad")
+      local frame = wow.MakeAuctionHouse()
+      local cancel = frame.BuyDialog.CancelButton
+      frame.BuyDialog.CancelButton = nil
+      wow.loadedAddOns.Blizzard_AuctionHouseUI = true
+      assert.has_no.errors(function() Init() end)
+      frame.BuyDialog.CancelButton = cancel
+      ah, dialog = frame, frame.BuyDialog
+      AssertSkipped()
+    end)
+
+    it("ADDON_LOADED for the AH in combat defers setup until after combat", function()
+      ah = wow.MakeAuctionHouse()
+      dialog = ah.BuyDialog
+      wow.loadedAddOns.Blizzard_AuctionHouseUI = true
+      EnterCombat()
+      wow.FireEvent("ADDON_LOADED", "Blizzard_AuctionHouseUI")
+      assert.is_nil(ns.AHBuyConfirm.GetStatus())
+      assert.equal(0, CountNamedPrefix("CouchcraftAHBuyConfirm"))
+      LeaveCombat()
+      assert.equal("done", ns.AHBuyConfirm.GetStatus())
+      Focus()
+      Open("PriceConfirmed")
+      assert.equal(dialog.BuyNowButton, ClickA():GetAttribute("clickbutton"))
+      assert.same({}, wow.blocked)
+    end)
+  end)
+end)

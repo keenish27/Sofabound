@@ -1,11 +1,15 @@
--- The Couchcraft settings page (spec 005 T3): registration through the fake Settings API
--- (wow.InstallSettings), the settings driving TabSwitch, and /couchcraft settings.
+-- The Couchcraft settings page (spec 005 T3, spec 006 T5): registration through the fake
+-- Settings API (wow.InstallSettings), the settings driving TabSwitch and AHBuyConfirm, and
+-- /couchcraft settings.
 local wow = require("tests.wow_stubs")
 
 local PREFIX = "CouchcraftTabIndicators_"
 local MASTER = "COUCHCRAFT_TABSWITCH_ENABLED"
 local AH = "COUCHCRAFT_TABSWITCH_WINDOW_AuctionHouse"
 local COMM = "COUCHCRAFT_TABSWITCH_WINDOW_Communities"
+local BUY = "COUCHCRAFT_AHBUYCONFIRM_ENABLED"
+local BUY_NAME = "Auction House buy confirmation"
+local BUY_TOOLTIP = "A buys and B cancels in the Auction House Buy dialog while using a controller."
 local COMBAT_MESSAGE = "Settings can be opened after combat."
 local MISSING_MESSAGE = "The settings page isn't available on this client."
 
@@ -105,17 +109,18 @@ describe("Settings page", function()
   end)
 
   describe("registration (AC1)", function()
-    it("registers one add-on category with a QoL header and three checkboxes, in order", function()
+    it("registers one add-on category with a QoL header and four checkboxes, in order", function()
       Init()
       assert.equal(1, #wow.settingsUI.categories)
       assert.equal(1, #wow.settingsUI.addOnCategories)
       local category = wow.settingsUI.addOnCategories[1]
       assert.equal("Couchcraft", category:GetName())
       local inits = Layout()
-      assert.equal(4, #inits)
+      assert.equal(5, #inits)
       assert.equal("header", inits[1].kind)
       assert.equal("QoL", inits[1]:GetName())
-      assert.same({ "checkbox", "checkbox", "checkbox" }, { inits[2].kind, inits[3].kind, inits[4].kind })
+      assert.same({ "checkbox", "checkbox", "checkbox", "checkbox" },
+        { inits[2].kind, inits[3].kind, inits[4].kind, inits[5].kind })
       assert.equal("Controller bumper tab switching", inits[2]:GetName())
       assert.equal("LB/RB switch tabs in supported windows while using a controller.", inits[2]:GetTooltip())
       assert.equal("Auction House", inits[3]:GetName())
@@ -123,11 +128,14 @@ describe("Settings page", function()
       assert.equal(Setting(MASTER), inits[2]:GetSetting())
       assert.equal(Setting(AH), inits[3]:GetSetting())
       assert.equal(Setting(COMM), inits[4]:GetSetting())
+      assert.equal(BUY_NAME, inits[5]:GetName())
+      assert.equal(BUY_TOOLTIP, inits[5]:GetTooltip())
+      assert.equal(Setting(BUY), inits[5]:GetSetting())
     end)
 
     it("all read true on a fresh DB", function()
       Init()
-      for _, variable in ipairs({ MASTER, AH, COMM }) do
+      for _, variable in ipairs({ MASTER, AH, COMM, BUY }) do
         assert.is_true(Setting(variable):GetValue())
         assert.equal("boolean", Setting(variable):GetVariableType())
       end
@@ -140,7 +148,7 @@ describe("Settings page", function()
         n = n + 1
         assert.truthy(variable:match("^COUCHCRAFT_"))
       end
-      assert.equal(3, n)
+      assert.equal(4, n)
     end)
 
     it("binds to the same CouchcraftDB tables, never replacing them", function()
@@ -160,7 +168,7 @@ describe("Settings page", function()
     it("builds the window checkboxes from the registry, not from stale saved keys", function()
       Init({ savedVariables = { CouchcraftDB = { tabSwitch = { enabled = true,
         windows = { AuctionHouse = true, Communities = true, OldWindow = false } } } } })
-      assert.equal(4, #Layout())
+      assert.equal(5, #Layout())
       assert.is_nil(Setting("COUCHCRAFT_TABSWITCH_WINDOW_OldWindow"))
       assert.equal(false, CouchcraftDB.tabSwitch.windows.OldWindow)
     end)
@@ -516,7 +524,7 @@ describe("Settings page", function()
           return original(...)
         end
       end })
-      assert.same({ MASTER, AH, COMM }, seen)
+      assert.same({ MASTER, AH, COMM, BUY }, seen)
       assert.equal(1, #wow.settingsUI.addOnCategories)
     end)
 
@@ -537,6 +545,205 @@ describe("Settings page", function()
       local count = 0
       for _, name in ipairs(order) do if name == "RegisterAddOnCategory" then count = count + 1 end end
       assert.equal(1, count)
+    end)
+  end)
+
+  describe("Auction House buy confirmation checkbox (spec 006 AC9)", function()
+    local ACTION_A = "CLICK CouchcraftAHBuyConfirmA:LeftButton"
+    local ACTION_B = "CLICK CouchcraftAHBuyConfirmB:LeftButton"
+
+    --- The full fake Auction House (with the Buy dialog) loads, takes focus and opens the dialog
+    --  at a confirmed price.
+    local function OpenBuyDialog()
+      local ah = wow.MakeAuctionHouse()
+      wow.loadedAddOns.Blizzard_AuctionHouseUI = true
+      wow.FireEvent("ADDON_LOADED", "Blizzard_AuctionHouseUI")
+      wow.SetGamepadFocus(ah, true)
+      ah.BuyDialog:StartPurchase()
+      ah.BuyDialog:SetState("PriceConfirmed")
+      return ah, ah.BuyDialog
+    end
+
+    local function AssertBuyBound()
+      assert.equal(ACTION_A, _G.GetBindingAction("PAD1", true))
+      assert.equal(ACTION_B, _G.GetBindingAction("PAD2", true))
+    end
+
+    local function AssertBuyUnbound()
+      assert.equal("", _G.GetBindingAction("PAD1", true))
+      assert.equal("", _G.GetBindingAction("PAD2", true))
+    end
+
+    it("sits below the bumper checkboxes with no parent and stays modifiable when the master is off", function()
+      local parentCalls, predicateCalls = 0, 0
+      Init({ before = function()
+        local original = _G.Settings.CreateCheckbox
+        _G.Settings.CreateCheckbox = function(category, setting, tooltip)
+          local init = original(category, setting, tooltip)
+          if setting:GetVariable() == BUY then
+            local setParent, addPredicate = init.SetParentInitializer, init.AddModifyPredicate
+            init.SetParentInitializer = function(...) parentCalls = parentCalls + 1 return setParent(...) end
+            init.AddModifyPredicate = function(...) predicateCalls = predicateCalls + 1 return addPredicate(...) end
+          end
+          return init
+        end
+      end })
+      local inits = Layout()
+      assert.equal(BUY_NAME, inits[#inits]:GetName())
+      local buyInit = inits[5]
+      assert.is_nil(buyInit:GetParentInitializer())
+      assert.equal(0, parentCalls)
+      assert.equal(0, predicateCalls)
+      Setting(MASTER):SetValue(false)
+      assert.is_true(buyInit:EvaluateModifyPredicates())
+      assert.is_false(inits[3]:EvaluateModifyPredicates())
+    end)
+
+    it("reads true on a fresh DB, boolean, bound to the same CouchcraftDB.ahBuyConfirm table", function()
+      local ns = Init()
+      local tbl = CouchcraftDB.ahBuyConfirm
+      assert.equal(ns.db.ahBuyConfirm, tbl)
+      assert.is_true(Setting(BUY):GetValue())
+      assert.equal("boolean", Setting(BUY):GetVariableType())
+      Setting(BUY):SetValue(false)
+      assert.equal(false, CouchcraftDB.ahBuyConfirm.enabled)
+      assert.equal(tbl, CouchcraftDB.ahBuyConfirm)
+      assert.is_false(ns.AHBuyConfirm.IsEnabled())
+      CouchcraftDB.ahBuyConfirm.enabled = true
+      assert.is_true(Setting(BUY):GetValue())
+    end)
+
+    it("a saved false reads false after load; a 0.4.0 DB starts on", function()
+      Init({ savedVariables = { CouchcraftDB = { schemaVersion = 1, ahBuyConfirm = { enabled = false } } } })
+      assert.is_false(Setting(BUY):GetValue())
+      Init({ savedVariables = { CouchcraftDB = { schemaVersion = 1,
+        tabSwitch = { enabled = true, windows = { AuctionHouse = true, Communities = true } } } } })
+      assert.is_true(Setting(BUY):GetValue())
+    end)
+
+    it("its callback calls AHBuyConfirm.SettingsChanged once and not TabSwitch's", function()
+      local buyCalls, tabCalls = 0, 0
+      Init({ before = function(ns)
+        local buy, tab = ns.AHBuyConfirm.SettingsChanged, ns.TabSwitch.SettingsChanged
+        ns.AHBuyConfirm.SettingsChanged = function() buyCalls = buyCalls + 1 return buy() end
+        ns.TabSwitch.SettingsChanged = function() tabCalls = tabCalls + 1 return tab() end
+      end })
+      buyCalls, tabCalls = 0, 0
+      Setting(BUY):SetValue(false)
+      assert.equal(1, buyCalls)
+      assert.equal(0, tabCalls)
+      -- The bumper settings don't notify the buy confirmation module.
+      Setting(MASTER):SetValue(false)
+      Setting(AH):SetValue(false)
+      assert.equal(1, buyCalls)
+      assert.equal(2, tabCalls)
+    end)
+
+    it("off while the dialog is open and focused unbinds A/B at once; on rebinds", function()
+      Init()
+      OpenBuyDialog()
+      AssertBuyBound()
+      Setting(BUY):SetValue(false)
+      AssertBuyUnbound()
+      -- With the feature off, AH bumper switching is no longer paused.
+      AssertBoundTo("AuctionHouse")
+      Setting(BUY):SetValue(true)
+      AssertBuyBound()
+      assert.same({}, wow.blocked)
+    end)
+
+    it("in combat: writes the value, no override call, nothing blocked; applies after combat", function()
+      Init()
+      OpenBuyDialog()
+      AssertBuyBound()
+      wow.FireEvent("PLAYER_REGEN_DISABLED")
+      wow.inCombat = true
+      AssertBuyUnbound()
+      local mark = #wow.overrideCalls
+      Setting(BUY):SetValue(false)
+      assert.equal(false, CouchcraftDB.ahBuyConfirm.enabled)
+      assert.equal(mark, #wow.overrideCalls)
+      assert.same({}, wow.blocked)
+      wow.inCombat = false
+      wow.FireEvent("PLAYER_REGEN_ENABLED")
+      AssertBuyUnbound()
+      wow.FireEvent("PLAYER_REGEN_DISABLED")
+      wow.inCombat = true
+      mark = #wow.overrideCalls
+      Setting(BUY):SetValue(true)
+      assert.is_true(CouchcraftDB.ahBuyConfirm.enabled)
+      assert.equal(mark, #wow.overrideCalls)
+      wow.inCombat = false
+      wow.FireEvent("PLAYER_REGEN_ENABLED")
+      AssertBuyBound()
+      for _, call in ipairs(wow.overrideCalls) do assert.is_false(call.inCombat) end
+      assert.same({}, wow.blocked)
+    end)
+
+    it("without the AHBuyConfirm module the bumper checkboxes still register", function()
+      Init({ before = function(ns) ns.AHBuyConfirm = nil end })
+      assert.equal(1, #wow.settingsUI.addOnCategories)
+      assert.equal(4, #Layout())
+      assert.is_nil(Setting(BUY))
+      assert.is_not_nil(Setting(MASTER))
+      assert.is_not_nil(Setting(COMM))
+    end)
+
+    --- Loads the addon with CouchcraftDB.ahBuyConfirm broken by `breakIt(db)` right after the
+    --  defaults merge (the merge itself always repairs it), then initializes.
+    local function InitWithBrokenBuyConfirm(breakIt)
+      local ns = wow.LoadAddon()
+      wow.InstallGamepadUI()
+      wow.InstallSettings()
+      local merge = ns.Util.MergeDefaults
+      ns.Util.MergeDefaults = function(saved, defaults)
+        local result = merge(saved, defaults)
+        if defaults == ns.DB_DEFAULTS then breakIt(result) end
+        return result
+      end
+      assert.has_no.errors(function() wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME) end)
+      return ns
+    end
+
+    it("a saved ahBuyConfirm that isn't a table at registration: no page, no error, not replaced", function()
+      InitWithBrokenBuyConfirm(function(db) db.ahBuyConfirm = "broken" end)
+      assert.same({}, wow.settingsUI.addOnCategories)
+      assert.equal("broken", CouchcraftDB.ahBuyConfirm)
+    end)
+
+    it("a saved non-boolean value at registration: no page, no error", function()
+      InitWithBrokenBuyConfirm(function(db) db.ahBuyConfirm.enabled = "yes" end)
+      assert.same({}, wow.settingsUI.addOnCategories)
+    end)
+
+    it("its checkbox failing: no page, and no callbacks attached", function()
+      local buyCalls = 0
+      Init({ before = function(ns)
+        local original = _G.Settings.CreateCheckbox
+        _G.Settings.CreateCheckbox = function(category, setting, tooltip)
+          if setting:GetVariable() == BUY then return nil end
+          return original(category, setting, tooltip)
+        end
+        local changed = ns.AHBuyConfirm.SettingsChanged
+        ns.AHBuyConfirm.SettingsChanged = function() buyCalls = buyCalls + 1 return changed() end
+      end })
+      assert.same({}, wow.settingsUI.addOnCategories)
+      buyCalls = 0
+      Setting(BUY):SetValue(false)
+      assert.equal(0, buyCalls)
+    end)
+
+    it("without the Settings API the buy confirmation still follows CouchcraftDB.ahBuyConfirm (005 AC11)", function()
+      local ns
+      assert.has_no.errors(function()
+        ns = Init({ noSettings = true, savedVariables = { CouchcraftDB = { ahBuyConfirm = { enabled = false } } } })
+      end)
+      assert.same({}, wow.settingsUI.addOnCategories)
+      OpenBuyDialog()
+      AssertBuyUnbound()
+      ns.db.ahBuyConfirm.enabled = true
+      ns.AHBuyConfirm.SettingsChanged()
+      AssertBuyBound()
     end)
   end)
 

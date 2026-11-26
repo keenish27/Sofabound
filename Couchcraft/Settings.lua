@@ -14,11 +14,15 @@
 --    report the variable that was asked for. Any problem leaves the page unregistered.
 --  * RegisterAddOnCategory is called last, so the page never shows half built.
 --  * Blizzard's Options code calls the "modifiable" predicate (IsMasterOn) and the value-changed
---    callback (OnChanged). The predicate only reads; the callback only calls
---    TabSwitch.SettingsChanged(), which handles combat (it does nothing in combat and
---    PLAYER_REGEN_ENABLED catches up).
---  * The settings are bound to CouchcraftDB.tabSwitch (key "enabled") and its windows table (one
---    key per window). Blizzard reads and writes those tables directly, so they're never replaced.
+--    callbacks (OnChanged, OnBuyConfirmChanged). The predicate only reads. OnChanged only calls
+--    TabSwitch.SettingsChanged() and OnBuyConfirmChanged only calls AHBuyConfirm.SettingsChanged();
+--    both handle combat (they do nothing in combat and PLAYER_REGEN_ENABLED catches up).
+--  * The bumper settings are bound to CouchcraftDB.tabSwitch (key "enabled") and its windows table
+--    (one key per window). The "Auction House buy confirmation" setting (spec 006) is bound to
+--    CouchcraftDB.ahBuyConfirm (key "enabled"); it has no parent, so the bumper master doesn't
+--    grey it. If the AHBuyConfirm module isn't there, that checkbox is left out and the bumper
+--    checkboxes still register. Blizzard reads and writes these tables directly, so they're never
+--    replaced.
 local _, ns = ...
 
 local ipairs, pcall, type = ipairs, pcall, type
@@ -30,6 +34,9 @@ local MASTER_VARIABLE = "COUCHCRAFT_TABSWITCH_ENABLED"
 local MASTER_NAME = "Controller bumper tab switching"
 local MASTER_TOOLTIP = "LB/RB switch tabs in supported windows while using a controller."
 local WINDOW_VARIABLE_PREFIX = "COUCHCRAFT_TABSWITCH_WINDOW_"
+local BUY_CONFIRM_VARIABLE = "COUCHCRAFT_AHBUYCONFIRM_ENABLED"
+local BUY_CONFIRM_NAME = "Auction House buy confirmation"
+local BUY_CONFIRM_TOOLTIP = "A buys and B cancels in the Auction House Buy dialog while using a controller."
 local VARIABLE_PATTERN = "^COUCHCRAFT_[%w_]+$"
 local BOOLEAN = "boolean"
 local DEFAULT_ON = true -- Settings.Default.True
@@ -43,9 +50,14 @@ local function IsMasterOn()
   return ns.TabSwitch.IsEnabled()
 end
 
---- Value-changed callback for every setting. The value is already saved when this runs.
+--- Value-changed callback for the bumper settings. The value is already saved when this runs.
 local function OnChanged()
   ns.TabSwitch.SettingsChanged()
+end
+
+--- Value-changed callback for the buy confirmation setting. The value is already saved.
+local function OnBuyConfirmChanged()
+  ns.AHBuyConfirm.SettingsChanged()
 end
 
 ---------------------------------------------------------------------------
@@ -72,6 +84,21 @@ local function GetSavedTables()
   local tabSwitch = type(db) == "table" and db.tabSwitch
   if type(tabSwitch) ~= "table" or type(tabSwitch.windows) ~= "table" then return nil end
   return tabSwitch, tabSwitch.windows
+end
+
+--- True when the buy confirmation module is loaded (spec 006). Without it, its checkbox is left
+--  out and the rest of the page still registers.
+local function HasBuyConfirm()
+  local module = ns.AHBuyConfirm
+  return type(module) == "table" and IsFunction(module.SettingsChanged)
+end
+
+--- The saved table the buy confirmation setting binds to, or nil when it isn't usable.
+local function GetBuyConfirmTable()
+  local db = ns.db
+  local tbl = type(db) == "table" and db.ahBuyConfirm
+  if type(tbl) ~= "table" then return nil end
+  return tbl
 end
 
 --- Registers one boolean add-on setting after checking every argument; raises on any problem
@@ -106,6 +133,11 @@ end
 local function Build(api)
   local tabSwitch, windows = GetSavedTables()
   if not tabSwitch then error("saved tables missing") end
+  local buyConfirm = nil
+  if HasBuyConfirm() then
+    buyConfirm = GetBuyConfirmTable()
+    if not buyConfirm then error("saved tables missing") end
+  end
   local windowList = ns.TabSwitch.GetWindows()
 
   local cat, layout = api.RegisterVerticalLayoutCategory(CATEGORY_NAME)
@@ -127,8 +159,21 @@ local function Build(api)
     init:SetParentInitializer(masterInit, IsMasterOn)
   end
 
+  -- Independent of the bumper master: no parent initializer, so it's never greyed by it.
+  local buyConfirmSetting = nil
+  if buyConfirm then
+    buyConfirmSetting = RegisterBoolean(api, cat, used, BUY_CONFIRM_VARIABLE, "enabled", buyConfirm,
+      BUY_CONFIRM_NAME)
+    local init = api.CreateCheckbox(cat, buyConfirmSetting, BUY_CONFIRM_TOOLTIP)
+    if type(init) ~= "table" then error("checkbox not created") end
+  end
+
+  -- Callbacks only once everything is registered.
   for _, setting in ipairs(settings) do
     setting:SetValueChangedCallback(OnChanged)
+  end
+  if buyConfirmSetting then
+    buyConfirmSetting:SetValueChangedCallback(OnBuyConfirmChanged)
   end
   api.RegisterAddOnCategory(cat)
   return cat
