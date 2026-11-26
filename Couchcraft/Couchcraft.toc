@@ -12,3 +12,4 @@ Version.lua
 TabCycler.lua
 TabSwitch.lua
 TabSwitchWindows.lua
+Settings.lua

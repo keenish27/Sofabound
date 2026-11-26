@@ -1,0 +1,556 @@
+-- The Couchcraft Settings page (spec 005 T3): registration through the fake Settings API
+-- (wow.InstallSettings), the settings driving TabSwitch, and /couchcraft settings.
+local wow = require("tests.wow_stubs")
+
+local PREFIX = "CouchcraftTabIndicators_"
+local MASTER = "COUCHCRAFT_TABSWITCH_ENABLED"
+local AH = "COUCHCRAFT_TABSWITCH_WINDOW_AuctionHouse"
+local COMM = "COUCHCRAFT_TABSWITCH_WINDOW_Communities"
+local COMBAT_MESSAGE = "Settings can be opened after combat."
+local MISSING_MESSAGE = "The settings page isn't available on this client."
+
+--- Loads the addon; `before(ns)` runs after the stubs are reset and before ADDON_LOADED.
+--  The Settings API is installed unless opts.noSettings.
+local function Init(opts)
+  opts = opts or {}
+  local ns = wow.LoadAddon({ savedVariables = opts.savedVariables })
+  wow.InstallGamepadUI()
+  wow.SetInputStyle("Gamepad")
+  if not opts.noSettings then wow.InstallSettings() end
+  if opts.before then opts.before(ns) end
+  wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+  return ns
+end
+
+local function Setting(variable) return wow.settingsUI.settings[variable] end
+
+local function Layout()
+  return wow.settingsUI.addOnCategories[1].layout.initializers
+end
+
+local function Bound()
+  local result = {}
+  for _, bindings in pairs(wow.overrideBindings) do
+    for key, binding in pairs(bindings) do result[key] = binding.button end
+  end
+  return result
+end
+
+local function AssertBoundTo(key)
+  local bound = Bound()
+  assert.equal(PREFIX .. key .. "Left", bound.PADLSHOULDER)
+  assert.equal(PREFIX .. key .. "Right", bound.PADRSHOULDER)
+end
+
+local function AssertUnbound() assert.same({}, Bound()) end
+
+local function IsShowing(key)
+  local container = _G[PREFIX .. key]
+  return container ~= nil and container:IsVisible() == true
+end
+
+local function ChatContains(text)
+  for _, line in ipairs(wow.chat) do
+    if line:find(text, 1, true) then return true end
+  end
+  return false
+end
+
+--- Minimal Auction House fake: three tabs in .Tabs, selection by index in selectedTab.
+local function MakeAuctionHouse()
+  local frame = _G.CreateFrame("Frame", "AuctionHouseFrame", _G.UIParent)
+  frame.Tabs = {}
+  for i = 1, 3 do
+    local tab = _G.CreateFrame("Button", nil, frame)
+    tab:SetScript("OnClick", function() frame.selectedTab = i end)
+    frame.Tabs[i] = tab
+  end
+  frame.selectedTab = 1
+  return frame
+end
+
+--- Minimal Communities fake: Chat and Roster CheckButtons and the focus methods.
+local function MakeCommunities()
+  local frame = _G.CreateFrame("Frame", "CommunitiesFrame", _G.UIParent)
+  function frame.FocusGamepad() end
+  function frame.UnfocusGamepad() end
+  for _, key in ipairs({ "ChatTab", "RosterTab" }) do
+    local tab = _G.CreateFrame("CheckButton", nil, frame)
+    tab:SetScript("OnClick", function(self)
+      frame.ChatTab:SetChecked(false)
+      frame.RosterTab:SetChecked(false)
+      self:SetChecked(true)
+    end)
+    frame[key] = tab
+  end
+  frame.ChatTab:SetChecked(true)
+  return frame
+end
+
+local function LoadWindows()
+  local ah, comm = MakeAuctionHouse(), MakeCommunities()
+  wow.loadedAddOns.Blizzard_AuctionHouseUI = true
+  wow.loadedAddOns.Blizzard_Communities = true
+  wow.FireEvent("ADDON_LOADED", "Blizzard_AuctionHouseUI")
+  wow.FireEvent("ADDON_LOADED", "Blizzard_Communities")
+  return ah, comm
+end
+
+describe("Settings page", function()
+  it("loads in TOC order after TabSwitchWindows", function()
+    local pos = {}
+    for i, f in ipairs(wow.TocFiles()) do pos[f] = i end
+    assert.is_number(pos["Settings.lua"])
+    assert.is_true(pos["Settings.lua"] > pos["TabSwitchWindows.lua"])
+  end)
+
+  describe("registration (AC1)", function()
+    it("registers one add-on category with a QoL header and three checkboxes, in order", function()
+      Init()
+      assert.equal(1, #wow.settingsUI.categories)
+      assert.equal(1, #wow.settingsUI.addOnCategories)
+      local category = wow.settingsUI.addOnCategories[1]
+      assert.equal("Couchcraft Settings", category:GetName())
+      local inits = Layout()
+      assert.equal(4, #inits)
+      assert.equal("header", inits[1].kind)
+      assert.equal("QoL", inits[1]:GetName())
+      assert.same({ "checkbox", "checkbox", "checkbox" }, { inits[2].kind, inits[3].kind, inits[4].kind })
+      assert.equal("Controller bumper tab switching", inits[2]:GetName())
+      assert.equal("LB/RB switch tabs in supported windows while using a controller.", inits[2]:GetTooltip())
+      assert.equal("Auction House", inits[3]:GetName())
+      assert.equal("Communities", inits[4]:GetName())
+      assert.equal(Setting(MASTER), inits[2]:GetSetting())
+      assert.equal(Setting(AH), inits[3]:GetSetting())
+      assert.equal(Setting(COMM), inits[4]:GetSetting())
+    end)
+
+    it("all read true on a fresh DB", function()
+      Init()
+      for _, variable in ipairs({ MASTER, AH, COMM }) do
+        assert.is_true(Setting(variable):GetValue())
+        assert.equal("boolean", Setting(variable):GetVariableType())
+      end
+    end)
+
+    it("registers only COUCHCRAFT_-prefixed variables", function()
+      Init()
+      local n = 0
+      for variable in pairs(wow.settingsUI.settings) do
+        n = n + 1
+        assert.truthy(variable:match("^COUCHCRAFT_"))
+      end
+      assert.equal(3, n)
+    end)
+
+    it("binds to the same CouchcraftDB tables, never replacing them", function()
+      local ns = Init()
+      local tabSwitch, windows = CouchcraftDB.tabSwitch, CouchcraftDB.tabSwitch.windows
+      assert.equal(ns.db, CouchcraftDB)
+      Setting(MASTER):SetValue(false)
+      Setting(AH):SetValue(false)
+      assert.equal(false, CouchcraftDB.tabSwitch.enabled)
+      assert.equal(false, CouchcraftDB.tabSwitch.windows.AuctionHouse)
+      assert.equal(tabSwitch, CouchcraftDB.tabSwitch)
+      assert.equal(windows, CouchcraftDB.tabSwitch.windows)
+      CouchcraftDB.tabSwitch.windows.Communities = false
+      assert.is_false(Setting(COMM):GetValue())
+    end)
+
+    it("builds the window checkboxes from the registry, not from stale saved keys", function()
+      Init({ savedVariables = { CouchcraftDB = { tabSwitch = { enabled = true,
+        windows = { AuctionHouse = true, Communities = true, OldWindow = false } } } } })
+      assert.equal(4, #Layout())
+      assert.is_nil(Setting("COUCHCRAFT_TABSWITCH_WINDOW_OldWindow"))
+      assert.equal(false, CouchcraftDB.tabSwitch.windows.OldWindow)
+    end)
+
+    it("a second ADDON_LOADED registers nothing again", function()
+      Init()
+      wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+      assert.equal(1, #wow.settingsUI.categories)
+      assert.equal(1, #wow.settingsUI.addOnCategories)
+    end)
+
+    it("prints nothing while registering", function()
+      Init()
+      assert.is_false(ChatContains("settings page"))
+      assert.is_false(ChatContains(COMBAT_MESSAGE))
+    end)
+  end)
+
+  describe("persistence (AC7)", function()
+    it("saved false values survive registration", function()
+      Init({ savedVariables = { CouchcraftDB = { schemaVersion = 1,
+        tabSwitch = { enabled = false, windows = { AuctionHouse = false, Communities = true } } } } })
+      assert.is_false(Setting(MASTER):GetValue())
+      assert.is_false(Setting(AH):GetValue())
+      assert.is_true(Setting(COMM):GetValue())
+    end)
+
+    it("a 0.3.0 DB starts with everything on", function()
+      Init({ savedVariables = { CouchcraftDB = { schemaVersion = 1 } } })
+      assert.is_true(Setting(MASTER):GetValue())
+      assert.is_true(Setting(AH):GetValue())
+      assert.is_true(Setting(COMM):GetValue())
+    end)
+  end)
+
+  describe("greying out (AC3)", function()
+    it("window checkboxes hang off the master; the predicate follows the master only", function()
+      Init()
+      local inits = Layout()
+      local masterInit = inits[2]
+      assert.is_nil(masterInit:GetParentInitializer())
+      assert.equal(masterInit, inits[3]:GetParentInitializer())
+      assert.equal(masterInit, inits[4]:GetParentInitializer())
+      assert.is_true(inits[3]:EvaluateModifyPredicates())
+      Setting(MASTER):SetValue(false)
+      assert.is_false(inits[3]:EvaluateModifyPredicates())
+      assert.is_false(inits[4]:EvaluateModifyPredicates())
+      assert.same({ AuctionHouse = true, Communities = true }, CouchcraftDB.tabSwitch.windows)
+      Setting(MASTER):SetValue(true)
+      assert.is_true(inits[3]:EvaluateModifyPredicates())
+      assert.is_true(inits[4]:EvaluateModifyPredicates())
+      -- A window's own value doesn't grey its checkbox.
+      Setting(AH):SetValue(false)
+      assert.is_true(inits[3]:EvaluateModifyPredicates())
+    end)
+
+    it("the predicate only reads: no DB change, no binding call, no output", function()
+      Init()
+      LoadWindows()
+      local function Snapshot()
+        return { enabled = CouchcraftDB.tabSwitch.enabled, windows = {
+          AuctionHouse = CouchcraftDB.tabSwitch.windows.AuctionHouse,
+          Communities = CouchcraftDB.tabSwitch.windows.Communities } }
+      end
+      local before = Snapshot()
+      local calls, chat = #wow.overrideCalls, #wow.chat
+      for _ = 1, 3 do Layout()[3]:EvaluateModifyPredicates() end
+      assert.same(before, Snapshot())
+      assert.equal(calls, #wow.overrideCalls)
+      assert.equal(chat, #wow.chat)
+    end)
+  end)
+
+  describe("value changes drive TabSwitch", function()
+    it("each setting's callback calls SettingsChanged once and nothing else", function()
+      local calls = 0
+      Init({ before = function(ns)
+        local original = ns.TabSwitch.SettingsChanged
+        ns.TabSwitch.SettingsChanged = function() calls = calls + 1 return original() end
+      end })
+      calls = 0
+      Setting(MASTER):SetValue(false)
+      assert.equal(1, calls)
+      Setting(AH):SetValue(false)
+      Setting(COMM):SetValue(false)
+      assert.equal(3, calls)
+    end)
+
+    it("master off unbinds a focused window and hides its icons; on again rebinds (AC3)", function()
+      Init()
+      local ah = LoadWindows()
+      wow.SetGamepadFocus(ah, true)
+      AssertBoundTo("AuctionHouse")
+      assert.is_true(IsShowing("AuctionHouse"))
+      Setting(MASTER):SetValue(false)
+      AssertUnbound()
+      assert.is_false(IsShowing("AuctionHouse"))
+      assert.is_false(wow.PressBumper("RIGHT"))
+      Setting(MASTER):SetValue(true)
+      AssertBoundTo("AuctionHouse")
+      assert.is_true(IsShowing("AuctionHouse"))
+    end)
+
+    it("Auction House off while focused unbinds at once; Communities still works; on rebinds (AC4, AC5)", function()
+      Init()
+      local ah, comm = LoadWindows()
+      wow.SetGamepadFocus(ah, true)
+      AssertBoundTo("AuctionHouse")
+      Setting(AH):SetValue(false)
+      AssertUnbound()
+      assert.is_false(IsShowing("AuctionHouse"))
+      wow.SetGamepadFocus(comm, true)
+      AssertBoundTo("Communities")
+      wow.PressBumper("RIGHT")
+      assert.is_true(comm.RosterTab:GetChecked())
+      wow.SetGamepadFocus(ah, true)
+      AssertUnbound()
+      Setting(AH):SetValue(true)
+      AssertBoundTo("AuctionHouse")
+      assert.is_true(IsShowing("AuctionHouse"))
+      wow.PressBumper("RIGHT")
+      assert.equal(2, ah.selectedTab)
+    end)
+
+    it("Communities off: AH still works (AC4, the other way round)", function()
+      Init()
+      local ah, comm = LoadWindows()
+      Setting(COMM):SetValue(false)
+      wow.SetGamepadFocus(comm, true)
+      AssertUnbound()
+      assert.is_false(IsShowing("Communities"))
+      wow.SetGamepadFocus(ah, true)
+      AssertBoundTo("AuctionHouse")
+    end)
+
+    it("a change in combat is saved at once and applied after combat, nothing blocked (AC6)", function()
+      Init()
+      local ah = LoadWindows()
+      wow.SetGamepadFocus(ah, true)
+      AssertBoundTo("AuctionHouse")
+      wow.FireEvent("PLAYER_REGEN_DISABLED")
+      wow.inCombat = true
+      local mark = #wow.overrideCalls
+      Setting(AH):SetValue(false)
+      assert.equal(false, CouchcraftDB.tabSwitch.windows.AuctionHouse)
+      Setting(AH):SetValue(true)
+      Setting(MASTER):SetValue(false)
+      assert.equal(false, CouchcraftDB.tabSwitch.enabled)
+      assert.equal(mark, #wow.overrideCalls)
+      assert.same({}, wow.blocked)
+      wow.inCombat = false
+      wow.FireEvent("PLAYER_REGEN_ENABLED")
+      AssertUnbound()
+      wow.FireEvent("PLAYER_REGEN_DISABLED")
+      wow.inCombat = true
+      Setting(MASTER):SetValue(true)
+      wow.inCombat = false
+      wow.FireEvent("PLAYER_REGEN_ENABLED")
+      AssertBoundTo("AuctionHouse")
+      for _, call in ipairs(wow.overrideCalls) do assert.is_false(call.inCombat) end
+      assert.same({}, wow.blocked)
+    end)
+  end)
+
+  describe("initialization applies the saved values (T1 nit)", function()
+    it("calls SettingsChanged once at the end of init, with or without the Settings API", function()
+      for _, noSettings in ipairs({ false, true }) do
+        local calls = 0
+        Init({ noSettings = noSettings, before = function(ns)
+          local original = ns.TabSwitch.SettingsChanged
+          ns.TabSwitch.SettingsChanged = function() calls = calls + 1 return original() end
+        end })
+        assert.equal(1, calls)
+      end
+    end)
+
+    it("a window already loaded at init follows a saved off value", function()
+      local ns = wow.LoadAddon({ savedVariables = { CouchcraftDB = {
+        tabSwitch = { enabled = true, windows = { AuctionHouse = false } } } } })
+      wow.InstallGamepadUI()
+      wow.SetInputStyle("Gamepad")
+      wow.InstallSettings()
+      local ah = MakeAuctionHouse()
+      wow.loadedAddOns.Blizzard_AuctionHouseUI = true
+      _G.GamepadMode.FrameControlsManager.focusedFrame = ah
+      _G.GamepadMode.FrameControlsManager.isUIFocused = true
+      wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+      assert.equal("done", ns.TabSwitch.GetStatus("AuctionHouse"))
+      AssertUnbound()
+      assert.is_false(IsShowing("AuctionHouse"))
+    end)
+  end)
+
+  describe("/couchcraft settings (AC8)", function()
+    it("opens the Couchcraft category", function()
+      local ns = Init()
+      ns.HandleSlashCommand("settings")
+      assert.equal(1, #wow.settingsUI.opened)
+      assert.equal(wow.settingsUI.addOnCategories[1]:GetID(), wow.settingsUI.opened[1].id)
+      assert.is_nil(wow.settingsUI.opened[1].scrollTo)
+    end)
+
+    it("is listed in /couchcraft help", function()
+      local ns = Init()
+      ns.HandleSlashCommand("help")
+      assert.is_true(ChatContains("/couchcraft settings - Open the Couchcraft Settings page"))
+    end)
+
+    it("in combat prints the combat message and opens nothing", function()
+      local ns = Init()
+      wow.inCombat = true
+      ns.HandleSlashCommand("settings")
+      assert.same({}, wow.settingsUI.opened)
+      assert.is_true(ChatContains(COMBAT_MESSAGE))
+      wow.inCombat = false
+      ns.HandleSlashCommand("settings")
+      assert.equal(1, #wow.settingsUI.opened)
+      assert.is_false(wow.settingsUI.opened[1].inCombat)
+    end)
+
+    it("with the Settings API missing prints the not-available message", function()
+      local ns = Init({ noSettings = true })
+      ns.HandleSlashCommand("settings")
+      assert.is_true(ChatContains(MISSING_MESSAGE))
+    end)
+
+    it("with registration failed prints the not-available message and opens nothing", function()
+      local ns = Init({ before = function()
+        _G.Settings.CreateCheckbox = function() error("boom") end
+      end })
+      ns.HandleSlashCommand("settings")
+      assert.is_true(ChatContains(MISSING_MESSAGE))
+      assert.same({}, wow.settingsUI.opened)
+    end)
+  end)
+
+  describe("missing or misbehaving Settings API (AC11)", function()
+    local function AssertNoPage()
+      assert.same({}, wow.settingsUI.addOnCategories)
+    end
+
+    it("without the API: no error, no category, and switching follows the saved values", function()
+      local ns
+      assert.has_no.errors(function()
+        ns = Init({ noSettings = true, savedVariables = { CouchcraftDB = {
+          tabSwitch = { enabled = true, windows = { AuctionHouse = false } } } } })
+      end)
+      AssertNoPage()
+      assert.is_nil(_G.Settings)
+      local ah, comm = LoadWindows()
+      wow.SetGamepadFocus(ah, true)
+      AssertUnbound()
+      wow.SetGamepadFocus(comm, true)
+      AssertBoundTo("Communities")
+      ns.db.tabSwitch.enabled = false
+      ns.TabSwitch.SettingsChanged()
+      AssertUnbound()
+    end)
+
+    for _, name in ipairs({ "RegisterVerticalLayoutCategory", "RegisterAddOnCategory", "RegisterAddOnSetting",
+      "CreateCheckbox" }) do
+      it("Settings." .. name .. " missing: no page, no error", function()
+        assert.has_no.errors(function()
+          Init({ before = function() _G.Settings[name] = nil end })
+        end)
+        AssertNoPage()
+        assert.same({}, wow.settingsUI.settings)
+      end)
+    end
+
+    it("the section header function missing: no page, no error", function()
+      assert.has_no.errors(function()
+        Init({ before = function() _G.CreateSettingsListSectionHeaderInitializer = nil end })
+      end)
+      AssertNoPage()
+    end)
+
+    it("Settings.VarType missing or different: no page, no error", function()
+      Init({ before = function() _G.Settings.VarType = nil end })
+      AssertNoPage()
+      Init({ before = function() _G.Settings.VarType = { Boolean = 1 } end })
+      AssertNoPage()
+    end)
+
+    it("Settings that isn't a table: no page, no error", function()
+      assert.has_no.errors(function()
+        Init({ before = function() _G.Settings = "nope" end })
+      end)
+      assert.same({}, wow.settingsUI.categories)
+    end)
+
+    it("CreateCheckbox that errors: no page, no error", function()
+      assert.has_no.errors(function()
+        Init({ before = function() _G.Settings.CreateCheckbox = function() error("boom") end end })
+      end)
+      AssertNoPage()
+    end)
+
+    it("a window checkbox that errors part way: no page, and no callbacks attached", function()
+      local calls = 0
+      Init({ before = function(ns)
+        local original = _G.Settings.CreateCheckbox
+        _G.Settings.CreateCheckbox = function(category, setting, tooltip)
+          if setting:GetVariable() == COMM then error("boom") end
+          return original(category, setting, tooltip)
+        end
+        local changed = ns.TabSwitch.SettingsChanged
+        ns.TabSwitch.SettingsChanged = function() calls = calls + 1 return changed() end
+      end })
+      AssertNoPage()
+      calls = 0
+      Setting(MASTER):SetValue(false)
+      assert.equal(0, calls)
+    end)
+
+    it("RegisterAddOnSetting handing back the previous call's setting: no page", function()
+      Init({ before = function()
+        local original, last = _G.Settings.RegisterAddOnSetting, nil
+        _G.Settings.RegisterAddOnSetting = function(...)
+          if last then return last end -- the client's stale secure-attribute result
+          last = original(...)
+          return last
+        end
+      end })
+      AssertNoPage()
+    end)
+
+    it("RegisterAddOnSetting returning nil: no page", function()
+      Init({ before = function() _G.Settings.RegisterAddOnSetting = function() return nil end end })
+      AssertNoPage()
+    end)
+
+    it("RegisterVerticalLayoutCategory returning someone else's category: no page", function()
+      Init({ before = function()
+        local original = _G.Settings.RegisterVerticalLayoutCategory
+        _G.Settings.RegisterVerticalLayoutCategory = function() return original("Other AddOn") end
+      end })
+      AssertNoPage()
+      assert.same({}, wow.settingsUI.settings)
+    end)
+
+    it("passes no function values and an explicit boolean type to RegisterAddOnSetting", function()
+      local seen = {}
+      Init({ before = function()
+        local original = _G.Settings.RegisterAddOnSetting
+        _G.Settings.RegisterAddOnSetting = function(...)
+          local args = { ... }
+          for i = 1, 7 do assert.not_equal("function", type(args[i])) end
+          assert.equal("table", type(args[4]))
+          assert.equal("boolean", args[5])
+          assert.is_true(args[7])
+          seen[#seen + 1] = args[2]
+          return original(...)
+        end
+      end })
+      assert.same({ MASTER, AH, COMM }, seen)
+      assert.equal(1, #wow.settingsUI.addOnCategories)
+    end)
+
+    it("registers the add-on category last", function()
+      local order = {}
+      Init({ before = function()
+        local api = _G.Settings
+        for _, name in ipairs({ "RegisterVerticalLayoutCategory", "RegisterAddOnCategory", "RegisterAddOnSetting",
+          "CreateCheckbox" }) do
+          local original = api[name]
+          api[name] = function(...)
+            order[#order + 1] = name
+            return original(...)
+          end
+        end
+      end })
+      assert.equal("RegisterAddOnCategory", order[#order])
+      local count = 0
+      for _, name in ipairs(order) do if name == "RegisterAddOnCategory" then count = count + 1 end end
+      assert.equal(1, count)
+    end)
+  end)
+
+  describe("game menu and Options window are left alone (AC10)", function()
+    it("no addon file names the game menu, its button pool or the Options panel", function()
+      local forbidden = { "GameMenuFrame", "MainMenuFrameMixin", "AddButton", "SettingsPanel", "C_SettingsUtil" }
+      for _, file in ipairs(wow.TocFiles()) do
+        local handle = assert(io.open("Couchcraft/" .. file, "r"))
+        local text = handle:read("*a")
+        handle:close()
+        for _, word in ipairs(forbidden) do
+          assert.is_nil(text:find(word, 1, true), file .. " contains " .. word)
+        end
+      end
+    end)
+  end)
+end)

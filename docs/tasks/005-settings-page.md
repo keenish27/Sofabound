@@ -287,7 +287,18 @@ Facts the tasks rely on:
   before `wow.LoadAndInit` and `wow.InstallGamepadUI()` plus fake AH/Communities windows (as in
   tab_switch_windows_spec) for the binding flows.
 - Sensitive: yes (taint in Blizzard's Options window; combat lockdown via TabSwitch bindings)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-25
+  - Files: Couchcraft/Settings.lua (new), Couchcraft/Couchcraft.toc (edit), .luacheckrc (edit: `Settings`, `CreateSettingsListSectionHeaderInitializer`), tests/settings_spec.lua (new, 40 tests)
+  - Design: registration runs once from `ns.OnInitialize` inside `pcall(Build)`. Every `RegisterAddOnSetting` argument is checked first and the result checked after (`setting:GetVariable()` equals the requested variable; category name; layout). Callbacks are attached only after full success, and `RegisterAddOnCategory` runs last. Checkboxes are built from `TabSwitch.GetWindows()` and bound to `CouchcraftDB.tabSwitch` / `.windows`. The predicate only reads and `OnChanged` only calls `TabSwitch.SettingsChanged()`. `SettingsChanged()` runs once at the end of init, which closes T1's nit. `/couchcraft settings` shows a not-available message, a combat message, or opens with `OpenToCategory(category:GetID())`.
+  - Deviations: uppercase `COUCHCRAFT_TABSWITCH_ENABLED` / `COUCHCRAFT_TABSWITCH_WINDOW_<key>` variable names (unique and prefixed, as Blizzard recommends); literal `true` default instead of `Settings.Default.True`; test order LoadAddon → InstallGamepadUI → InstallSettings → ADDON_LOADED (Reset clears Settings); own minimal window fakes in settings_spec
+  - Review rounds: 1 (approved first pass, nits only)
+  - Coder model: opus (sensitive)
+  - Security: PASS. Value-changed callbacks run through `CallbackRegistry` → `secureexecuterange`, so our taint stays in our callback. Low: the modify predicate is called directly, so keep it read-only.
+  - Tests: luacheck clean; busted 316 passing / 0 pending with the export, 300 / 16 (earlier export-gated stub tests) without
+  - Open nits: header and checkbox initializers come back through the same secure-handler result and could be stale; could check `header ~= cat` and `init:GetSetting() == setting` before parenting or adding
+  - Unverified (in game): page under Options → AddOns as "Couchcraft Settings" with a QoL header; `/couchcraft settings` lands on it; window boxes indent and grey out with the master; controller reaches and toggles all three; `/reload` twice gives no "previously registered" error; AC9 taint run (toggle boxes, then change a Blizzard keybinding and setting in the same session, open Options in combat from the game menu, check taint.log)
 
 ## Gaps
 None. Mapping:
