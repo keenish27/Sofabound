@@ -42,8 +42,18 @@ Repeat until every task is `done` or `blocked`:
    `Couchcraft.toc`**. Otherwise run them one at a time. At most 3 coders at once.
 2. **Code**: run **lua-coder** per task. Prompt: tasks file path, task ID, spec path.
    Set the task to `in_progress` first. Pick the model per "Model choice" below.
-3. **Review**: when a coder finishes, set `in_review` and run **code-reviewer** and
-   **security-reviewer** in parallel on that task (task ID + files the coder reported).
+3. **Review**: when a coder finishes, set `in_review` and run the reviewers on that task
+   (task ID + files the coder reported):
+   - `Sensitive: yes` → **code-reviewer** and **security-reviewer**, in parallel.
+   - `Sensitive: no` (test-only, tooling, docs, simple renames) → **code-reviewer** only.
+     If the code reviewer flags something security-relevant, add a security review for
+     that task.
+   - **Fresh reviewers per task (cost rule).** Start new reviewer agents for each task.
+     Don't reuse a reviewer from an earlier task or spec: resumed agents carry everything
+     they ever read, and re-sending that dominates the cost. Within one task, send re-review
+     rounds to the same reviewers (they know the context). Give each new reviewer what it
+     needs in the prompt: task ID, spec path, changed files, the relevant earlier Records'
+     "Carry to" notes, and the Blizzard export path when behavior must be checked.
 4. **Decide**:
    - Both APPROVE/PASS → **complete the task**:
      1. Run luacheck and busted yourself (CLAUDE.md Tooling). If either fails, treat it as
@@ -120,6 +130,9 @@ Tell the user:
 - Path to the manual test plan in `docs/test-plans/`, and how to install the addon
   (per "Installing" in CLAUDE.md: delete the installed `Couchcraft/`, then copy it in;
   offer to do it, never do it unasked).
+- Once the spec is merged, suggest starting a **new Claude session** for the next spec.
+  All state lives in CLAUDE.md, the spec, the task Records and the test plan, and a long
+  orchestrator conversation is re-read on every step.
 
 Set the spec's Status to `Built` only if every task is done and the tester verdict is
 PASS or PASS PENDING MANUAL. Then commit the test plan, any tests the tester added, and
@@ -135,9 +148,9 @@ Defaults come from each agent's file under `.claude/agents/`:
 | Agent | Default | Why |
 |---|---|---|
 | task-planner | opus | Short runs; a bad plan spoils everything downstream |
-| lua-coder | sonnet | Most output tokens; every change is checked by two Opus reviewers |
-| code-reviewer | opus | Design-level judgment; caught the real issues in specs 001–002 |
-| security-reviewer | opus | Untrusted-input reasoning matters once features talk to other players |
+| lua-coder | sonnet | Most output tokens; every change is checked by an Opus code reviewer |
+| code-reviewer | opus | Design-level judgment; caught the real issues in specs 001–006 |
+| security-reviewer | opus | Taint and untrusted-input reasoning; runs on `Sensitive: yes` tasks |
 | addon-tester | sonnet | Mostly mechanical: run checks, map ACs, write a checklist |
 
 Override the **lua-coder** model with the Agent tool's `model` in exactly these cases, and
@@ -155,4 +168,5 @@ say so in the progress update:
       the task's `Coder model:` line.
     - Any other failure is a real problem: report it and ask the user.
 
-Never downgrade the reviewers or planner to save cost. Don't use haiku for any agent.
+Never downgrade the reviewers or planner to save cost. Save cost through fresh agents and
+right-sized review (above), not weaker models. Don't use haiku for any agent.
