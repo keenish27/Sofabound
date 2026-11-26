@@ -89,3 +89,13 @@ under them (or the Merchant / Mail footer).
 - C3: footer offset in pixels if not attached.
 - D2: whether greyed vs enabled is clear.
 - Any step skipped, with the reason (e.g. couldn't stage combat or the quote-loading moment).
+
+## Results (2026-11-26, macOS, v0.5.1)
+
+Reported by the user in summary, not step by step:
+- PASS (AC1, AC5): the footer looks right. It sits below the Buy dialog in Blizzard's footer
+  style, and the old A/B icons beside the buttons are gone. No offset change needed; `FOOTER_X` /
+  `FOOTER_Y` stay at (0, 0).
+- PASS (AC7): buying with the controller worked (A/B behave as in 0.5.0).
+- No problems reported. Not reported individually: B1/B2 `/dump` output, the greyed look (D),
+  every hiding path (E), edge cases (F) and the regression steps (G).
