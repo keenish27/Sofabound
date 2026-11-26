@@ -13,4 +13,5 @@ TabCycler.lua
 ControllerUI.lua
 TabSwitch.lua
 TabSwitchWindows.lua
+AHBuyConfirm.lua
 Settings.lua

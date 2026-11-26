@@ -441,7 +441,17 @@ through `ButtonWithDisableMixin:SetDisableTooltip(title)` → `SetEnabled(title 
 - Tests: tests/ah_buy_confirm_spec.lua covering all of the above.
 - Sensitive: yes (secure frames, combat lockdown, override bindings, hooks on Blizzard's
   purchase dialog; new SavedVariables key, no migration)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-26
+  - Files: Couchcraft/AHBuyConfirm.lua (new), Couchcraft/Couchcraft.toc (edit: after TabSwitchWindows.lua, before Settings.lua), .luacheckrc (edit: GetBindingAction), tests/ah_buy_confirm_spec.lua (new), tests/wow_stubs.lua (edit: last-set-wins override ties, GetBindingAction stub), tests/stubs_spec.lua (edit: +3), tests/tab_switch_spec.lua (edit: one line — the expected 0.3.0-DB table gains the ahBuyConfirm default)
+  - Design: once-only, pcall'd setup with full pre-checks; private binding owner + poll frame; CouchcraftAHBuyConfirmA/B via ControllerUI.NewSecureClickButton (PostClick re-evaluates); prompts parented to the dialog; post-hooks (HookScript OnShow/OnHide, hooksecurefunc SetState) only call Evaluate; pure ChooseTargets (shown AND enabled); up = setup && setting on && dialog:IsVisible(); TabSwitch.SetPaused only on change; bind out of combat iff up && IsControllerFocused("AuctionHouse"). The poll re-reads targets and re-takes PAD1/PAD2 only when GetBindingAction shows another owner took them.
+  - Review rounds: 2 (round 1: the poll never re-took A/B although Blizzard's binding manager re-binds PAD1/PAD2 often (Smart Navigation etc.) — fixed with OwnsKeys() via GetBindingAction; prompts no longer hide while keys stay live in the locked edge case; ReadButtons reuses a table. Round 2: approved; reviewer confirmed from Blizzard's code that focused popups take FrameControlsManager focus first, so we unbind and never take A/B from them)
+  - Coder model: opus (sensitive)
+  - Security: PASS (purchases only via Blizzard's untainted button OnClick through the secure click; post-hooks can't taint the purchase path; no accidental-purchase paths; low: up to 0.2 s where Blizzard may hold A/B; lockdown edge case as in T2R)
+  - Tests: luacheck clean; busted 441 passing / 0 pending with the export, 424 / 17 without; mutation checks on every guard
+  - Open nits: optional test pinning that the poll never re-takes keys from a frame that has focus
+  - Unverified (in game): AuctionHouseFrame stays the focused frame while the dialog is open; our priority PAD1/PAD2 beat the gamepad UI's A/B; GetBindingAction exists (`/dump GetBindingAction("PAD1", true)` with the dialog open → `CLICK CouchcraftAHBuyConfirmA:LeftButton`); a StaticPopup over the dialog gets A/B and the dialog gets them back after; moving the Smart Nav cursor doesn't steal A/B; release of a B/Okay press doesn't reach Smart Nav and close the AH; prompt placement and atlases
 
 ## T5: Add the "Auction House buy confirmation" checkbox to the Settings page
 - Depends on: T4

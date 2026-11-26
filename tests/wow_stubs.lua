@@ -37,7 +37,8 @@ local INSTALLED = {
   "C_InputInterfaceStyle", "Enum", "PanelTemplates_GetSelectedTab", "GlueTemplates_GetSelectedTab",
   "InGlue", "SmartNavigation_MarkFrameIgnored", "GAMEPAD_SHOULDER_LEFT", "GAMEPAD_SHOULDER_RIGHT",
   -- Override bindings (always installed) and input icons (only after M.InstallInputIcons()).
-  "SetOverrideBindingClick", "ClearOverrideBindings", "InputIconTextureSetUtility", "InputIconTextureState",
+  "SetOverrideBindingClick", "ClearOverrideBindings", "GetBindingAction",
+  "InputIconTextureSetUtility", "InputIconTextureState",
   -- Settings API; only present after M.InstallSettings().
   "Settings", "CreateSettingsListSectionHeaderInitializer",
   -- Auction House fakes; only present after M.MakeAuctionHouse().
@@ -64,6 +65,9 @@ M.auctionHouseAPIReads = {} -- every C_AuctionHouse key read since MakeAuctionHo
 M.actionButtonUseKeyDown = true -- the ActionButtonUseKeyDown CVar (used when useOnKeyDown is unset)
 
 local timerSeq = 0
+local bindingSeq = 0 -- order of SetOverrideBindingClick calls (same-priority ties: last set wins)
+-- binding record -> its sequence number; kept off the record so wow.overrideBindings stays as it was.
+local bindingOrder = setmetatable({}, { __mode = "k" })
 local namedGlobals = {} -- names set in _G by CreateFrame/CreateFontString; cleared on Reset
 
 local function SetNamedGlobal(name, object)
@@ -615,7 +619,10 @@ local function SetOverrideBindingClick(owner, isPriority, key, buttonName, mouse
   assert(type(key) == "string" and type(buttonName) == "string", "SetOverrideBindingClick: key and button name")
   if not RecordOverride("set", owner, key, buttonName) then return end
   M.overrideBindings[owner] = M.overrideBindings[owner] or {}
-  M.overrideBindings[owner][key] = { button = buttonName, mouse = mouseButton, priority = isPriority and true or false }
+  bindingSeq = bindingSeq + 1
+  local binding = { button = buttonName, mouse = mouseButton, priority = isPriority and true or false }
+  bindingOrder[binding] = bindingSeq
+  M.overrideBindings[owner][key] = binding
 end
 
 local function ClearOverrideBindings(owner)
@@ -624,14 +631,26 @@ local function ClearOverrideBindings(owner)
   M.overrideBindings[owner] = nil
 end
 
---- The override bound to `key` (priority bindings first), or nil.
+--- The override bound to `key` (priority bindings first; among equals, the most recently set), or nil.
 local function FindOverride(key)
   local found
   for _, keys in pairs(M.overrideBindings) do
     local binding = keys[key]
-    if binding and (not found or (binding.priority and not found.priority)) then found = binding end
+    if binding and (not found or (binding.priority and not found.priority)
+      or (binding.priority == found.priority and bindingOrder[binding] > bindingOrder[found])) then
+      found = binding
+    end
   end
   return found
+end
+
+--- Like the client's GetBindingAction(key, checkOverride): with checkOverride, the winning
+--  override's action ("CLICK <button>:<mouseButton>"); otherwise, or when nothing is bound, ""
+--  (the stubs model no normal key bindings).
+local function GetBindingAction(key, checkOverride)
+  local override = checkOverride and FindOverride(key)
+  if not override then return "" end
+  return "CLICK " .. override.button .. ":" .. (override.mouse or "LeftButton")
 end
 
 ---------------------------------------------------------------------------
@@ -651,7 +670,7 @@ function M.Reset()
   M.timers, M.animationGroups, timerSeq = {}, {}, 0
   M.loadedAddOns, M.bindingCalls, M.bindingGroupsCreated, M.inputStyle = {}, {}, 0, "Mkb"
   M.activeBindingGroups = {}
-  M.overrideBindings, M.overrideCalls, M.blocked = {}, {}, {}
+  M.overrideBindings, M.overrideCalls, M.blocked, bindingSeq = {}, {}, {}, 0
   M.secureClicks, M.inSecureClick, M.actionButtonUseKeyDown = {}, false, true
   M.auctionHouseAPIReads = {}
   M.settingsUI = NewSettingsUI()
@@ -659,6 +678,7 @@ function M.Reset()
   _G.CreateFrame = NewFrame
   _G.SetOverrideBindingClick = SetOverrideBindingClick
   _G.ClearOverrideBindings = ClearOverrideBindings
+  _G.GetBindingAction = GetBindingAction
   _G.UIParent = RawFrame("Frame", "UIParent")
   _G.DEFAULT_CHAT_FRAME = {
     AddMessage = function(_, message) M.chat[#M.chat + 1] = message end,

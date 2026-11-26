@@ -1111,7 +1111,8 @@ describe("TabSwitch", function()
         local loaded = wow.LoadAndInit({ savedVariables = { CouchcraftDB = saved } })
         assert.equal(saved, loaded.db)
         assert.same({ schemaVersion = 1,
-          tabSwitch = { enabled = true, windows = { AuctionHouse = true, Communities = true } } }, saved)
+          tabSwitch = { enabled = true, windows = { AuctionHouse = true, Communities = true } },
+          ahBuyConfirm = { enabled = true } }, saved) -- spec 006 T4 default
       end)
 
       it("saved false values survive a reload, and the saved tables are kept (not replaced)", function()

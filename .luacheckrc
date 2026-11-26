@@ -28,6 +28,9 @@ read_globals = {
   "Enum",
   "EventRegistry",
   "GamepadMode",
+  -- GetBindingAction(key, checkOverride): used by Forever-era Blizzard code but not in the
+  -- generated API docs; AHBuyConfirm checks it is a function before calling it (spec 006).
+  "GetBindingAction",
   "GetBuildInfo",
   "GetTime",
   "hooksecurefunc",
