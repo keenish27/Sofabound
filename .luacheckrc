@@ -14,13 +14,19 @@ globals = {
 -- WoW API the addon may read. Add new APIs here as code starts using them;
 -- an unknown global is a lint error, which catches typos and accidental globals.
 read_globals = {
+  -- Blizzard's strings for the Buy dialog's button texts: footer label fallbacks (spec 007). Read
+  -- as plain globals at call time and checked to be non-empty, non-secret strings.
+  "AUCTION_HOUSE_DIALOG_BUY_NOW",
   "bit",
   "C_AddOns",
   "C_ChatInfo",
   "C_InputInterfaceStyle",
   "C_Item",
   "C_Spell",
+  -- C_Texture.GetAtlasInfo: footer background check (spec 007); checked to be a function before use.
+  "C_Texture",
   "C_Timer",
+  "CANCEL", -- footer label fallback (spec 007, see AUCTION_HOUSE_DIALOG_BUY_NOW)
   "ClearOverrideBindings",
   "CreateFrame",
   "CreateSettingsListSectionHeaderInitializer",
@@ -38,6 +44,7 @@ read_globals = {
   "InputIconTextureSetUtility",
   "InputIconTextureState",
   "issecretvalue",
+  "OKAY", -- footer label fallback (spec 007, see AUCTION_HOUSE_DIALOG_BUY_NOW)
   "SetOverrideBindingClick",
   "Settings",
   "strsplit",

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1 — 2026-11-26
+- The Auction House Buy confirmation now shows its A/B prompts in a footer below the dialog, styled like the footers on the bags and Merchant windows, instead of loose icons beside the buttons.
+- Prompts for buttons that can't be used yet (for example while the price loads, or with too little gold) are greyed out.
+
 ## 0.5.0 — 2026-11-26
 - With a controller, the Auction House Buy confirmation for stackable items (commodities) now responds to A (Buy Now) and B (Cancel), with A/B prompts shown on the dialog.
 - LB/RB tab switching pauses while that dialog is open.
