@@ -2,7 +2,7 @@
 ## Title: Couchcraft
 ## Notes: Couchcraft addon for World of Warcraft: Forever.
 ## Author: KeeganStudios
-## Version: 0.5.0
+## Version: 0.5.1
 ## SavedVariables: CouchcraftDB
 ## SavedVariablesPerCharacter: CouchcraftCharDB
 
