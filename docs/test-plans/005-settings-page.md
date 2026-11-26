@@ -97,5 +97,5 @@ The user reported:
   doesn't seem to write it, at least when nothing is logged. Absence of blocked-action
   messages is the usable signal.
 - Not reported step by step. The overall pass covers AC1–AC9.
-- After the test, the user asked for the AddOns entry to read just "Couchcraft" (T4). Not yet
-  re-checked in game.
+- After the test, the user asked for the AddOns entry to read just "Couchcraft" (T4). PASS:
+  re-checked in game, the entry reads "Couchcraft".
