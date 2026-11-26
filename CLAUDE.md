@@ -80,11 +80,19 @@ docs/test-plans/       NNN-slug.md   manual in-game checklists (from addon-teste
 The main session orchestrates; subagents can't call each other or talk to the user.
 `/spec` covers step 1; `/build-ticket NNN` runs steps 2–4 automatically.
 
+**Cost rules:**
+- Start a **new Claude session for each spec**. All state lives in files.
+- Use **fresh reviewer agents per task**; reuse a reviewer only for re-review rounds of the
+  same task.
+- **Security review only on `Sensitive: yes` tasks**. Everything gets a code review.
+- Coders check test stubs against the Blizzard export before handing in.
+
 1. **/spec** (skill, main session) — interviews the user, writes `docs/specs/NNN-*.md`.
 2. **task-planner** — spec → `docs/tasks/NNN-*.md` with ordered tasks.
 3. For each task, in dependency order:
    1. **lua-coder** — implements the task + unit tests.
-   2. **code-reviewer** and **security-reviewer** — run in parallel, read-only.
+   2. **code-reviewer** (always) and **security-reviewer** (only for `Sensitive: yes`
+      tasks): run in parallel, read-only, fresh agents per task.
    3. If either requests changes → back to **lua-coder** with the findings. Max 3 loops,
       then stop and ask the user.
 4. **addon-tester** — verifies the whole spec's acceptance criteria, writes the manual

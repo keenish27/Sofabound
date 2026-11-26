@@ -36,6 +36,14 @@ Add or update busted tests in `tests/` for the logic you wrote, using the WoW AP
 `tests/wow_stubs.lua` (extend the stubs as needed). Run luacheck and busted (commands in CLAUDE.md Tooling)
 and fix failures before finishing.
 
+**Stub fidelity check.** When you add or change a stub that fakes Blizzard behavior (frames,
+templates, bindings, clicks, events, Blizzard windows), compare it against the real code in
+the Blizzard UI export (CLAUDE.md "Blizzard UI source") **before** finishing. Check defaults
+(e.g. what a template registers or sets), modes and states, and what fires when. Write the
+behavior from your own understanding; never copy Blizzard code. In your report, list each
+Blizzard behavior you checked, with the file and line. Mismatched stubs were the main cause
+of extra review rounds in specs 004 and 006.
+
 ## Finish
 - Don't change the task's `Status:` or write its `Record:`, and don't commit. The
   orchestrator does those after review passes.
