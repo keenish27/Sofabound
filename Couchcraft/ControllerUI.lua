@@ -11,6 +11,10 @@
 --  * Secure buttons are created and their attributes written only out of combat. These helpers
 --    don't check combat: the caller must.
 --  * Key icons are plain, unprotected frames with no click handling.
+--  * Footers (spec 007) are plain, unprotected, mouse-disabled frames with no click handling. They
+--    never use Blizzard's prompt, footer or binding-group code and register on no shared registry.
+--    They only copy the look: slot background and border atlases (a plain dark colour when the
+--    atlases are missing), 24 px key icons, gold labels, 10 px padding, 15 px between prompts.
 --
 -- Holds no state. Blizzard-side APIs (CreateFrame, UIParent, the icon lookup, the input style)
 -- are read at call time, not cached, so a missing one skips quietly and tests can swap them.
@@ -26,6 +30,12 @@ local NAV_IGNORED_TEMPLATE = "SmartNavigationIgnoredTemplate"
 -- InputIconTextureState is file-local in Blizzard's InputIconTexture.lua, so it's usually not a
 -- global; these are its Normal/Disabled values, used when the global is missing.
 local ICON_STATE_NORMAL, ICON_STATE_DISABLED = 1, 5
+local KEY_ICON_SIZE = 26
+-- Footer look (from Blizzard's footer legend layout: 24 px icons, 10 px padding, 15 px gaps).
+local FOOTER_ICON_SIZE, FOOTER_PADDING, FOOTER_GAP, FOOTER_LABEL_GAP = 24, 10, 15, 4
+local FOOTER_HEIGHT = FOOTER_PADDING + FOOTER_ICON_SIZE + FOOTER_PADDING
+local FOOTER_BG_ATLAS, FOOTER_BORDER_ATLAS = "gamepad-footer-slot-bg", "gamepad-footer-slot-frameneutral"
+local DISABLED_TEXT_ALPHA = 0.5
 
 --- CreateFrame with `template`; if that raises (e.g. a template missing on this client), again
 --  with `fallback`.
@@ -80,11 +90,12 @@ function ControllerUI.LookupAtlas(key, enabled)
   return nil
 end
 
---- One key icon: a plain, unprotected 26x26 frame with an `.icon` texture, a `.label` text
---  fallback (`labelText`) and `.bindingKey` (the key whose atlas it shows).
-function ControllerUI.NewKeyIcon(name, parent, bindingKey, labelText)
+--- One key icon: a plain, unprotected square frame (`size`, default 26) with an `.icon` texture,
+--  a `.label` text fallback (`labelText`) and `.bindingKey` (the key whose atlas it shows).
+function ControllerUI.NewKeyIcon(name, parent, bindingKey, labelText, size)
   local icon = ControllerUI.TryCreateFrame("Frame", name, parent, NAV_IGNORED_TEMPLATE, nil)
-  icon:SetSize(26, 26)
+  size = size or KEY_ICON_SIZE
+  icon:SetSize(size, size)
   icon.bindingKey = bindingKey
   icon.icon = icon:CreateTexture(nil, "ARTWORK")
   icon.icon:SetAllPoints()
@@ -121,4 +132,132 @@ function ControllerUI.IsGamepadStyle()
   local types = type(enum) == "table" and enum.InputDeviceInterfaceType
   if type(types) ~= "table" or types.Gamepad == nil then return false end
   return api.GetCurrentStyle() == types.Gamepad
+end
+
+--- True when `C_Texture.GetAtlasInfo` exists and knows `atlas`. False when the API is missing
+--  or raises.
+function ControllerUI.HasAtlas(atlas)
+  local api = C_Texture
+  if type(api) ~= "table" or type(api.GetAtlasInfo) ~= "function" then return false end
+  local ok, info = pcall(api.GetAtlasInfo, atlas)
+  return ok and info ~= nil
+end
+
+local function SetFooterBackground(footer)
+  footer.bg = footer:CreateTexture(nil, "BACKGROUND")
+  footer.bg:SetAllPoints()
+  footer.border = footer:CreateTexture(nil, "BORDER")
+  footer.border:SetAllPoints()
+  footer.usesAtlas = ControllerUI.HasAtlas(FOOTER_BG_ATLAS) and ControllerUI.HasAtlas(FOOTER_BORDER_ATLAS)
+  if footer.usesAtlas then
+    footer.bg:SetAtlas(FOOTER_BG_ATLAS, true)
+    footer.border:SetAtlas(FOOTER_BORDER_ATLAS, true)
+  else
+    footer.bg:SetColorTexture(0, 0, 0, 0.6)
+    footer.border:Hide()
+  end
+end
+
+--- A footer under `parent`: a plain hidden frame, 44 high, clamped to the screen, with one
+--  prompt per entry of `keys` (`{ bindingKey = "PAD1", fallbackText = "A" }`) in `footer.prompts`
+--  (`.icon` and `.text`, hidden). The caller anchors it. Draw it with SetFooterPrompts.
+function ControllerUI.NewFooter(name, parent, keys)
+  local footer = ControllerUI.TryCreateFrame("Frame", name, parent, NAV_IGNORED_TEMPLATE, nil)
+  footer:EnableMouse(false)
+  footer:SetClampedToScreen(true)
+  footer:SetHeight(FOOTER_HEIGHT)
+  local level = parent and parent.GetFrameLevel and parent:GetFrameLevel()
+  if type(level) == "number" then footer:SetFrameLevel(level + 1) end
+  footer:Hide()
+  SetFooterBackground(footer)
+  footer.prompts = {}
+  for i, key in ipairs(keys) do
+    local icon = ControllerUI.NewKeyIcon(nil, footer, key.bindingKey, key.fallbackText, FOOTER_ICON_SIZE)
+    local text = footer:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    text:SetPoint("LEFT", icon, "RIGHT", FOOTER_LABEL_GAP, 0)
+    text:SetJustifyH("LEFT")
+    icon:Hide()
+    text:Hide()
+    footer.prompts[i] = { icon = icon, text = text }
+  end
+  return footer
+end
+
+local function SameItems(footer, items)
+  local last = footer.lastItems
+  if not last then return false end
+  for i = 1, #footer.prompts do
+    local a, b = last[i], items[i]
+    if (a == nil) ~= (b == nil) then return false end
+    if a and (a.label ~= b.label or a.enabled ~= b.enabled) then return false end
+  end
+  return true
+end
+
+local function StoreItems(footer, items)
+  local last = {}
+  for i = 1, #footer.prompts do
+    local item = items[i]
+    if item then last[i] = { label = item.label, enabled = item.enabled } end
+  end
+  footer.lastItems = last
+end
+
+local function HasLabel(label)
+  return type(label) == "string" and label ~= ""
+end
+
+--- Draws one prompt (its icon look, its label) and returns its width.
+local function DrawPrompt(prompt, item)
+  local enabled = item.enabled and true or false
+  ControllerUI.SetIconLook(prompt.icon, enabled)
+  prompt.icon:Show()
+  if not HasLabel(item.label) then
+    prompt.text:Hide()
+    return FOOTER_ICON_SIZE
+  end
+  prompt.text:SetText(item.label)
+  prompt.text:SetTextColor(1, 0.82, 0, 1)
+  prompt.text:SetAlpha(enabled and 1 or DISABLED_TEXT_ALPHA)
+  prompt.text:Show()
+  return FOOTER_ICON_SIZE + FOOTER_LABEL_GAP + prompt.text:GetStringWidth()
+end
+
+local function LayOut(footer, items)
+  local x, shown = FOOTER_PADDING, 0
+  for i, prompt in ipairs(footer.prompts) do
+    if items[i] then
+      local width = DrawPrompt(prompt, items[i])
+      prompt.icon:ClearAllPoints()
+      prompt.icon:SetPoint("TOPLEFT", footer, "TOPLEFT", x, -FOOTER_PADDING)
+      x = x + width + FOOTER_GAP
+      shown = shown + 1
+    else
+      prompt.icon:Hide()
+      prompt.text:Hide()
+    end
+  end
+  if shown == 0 then
+    footer:Hide()
+    return
+  end
+  footer:SetSize(x - FOOTER_GAP + FOOTER_PADDING, FOOTER_HEIGHT)
+  footer:Show()
+end
+
+--- Shows `items` (`items[i]` is nil for no prompt, else `{ label = string or nil, enabled = bool }`,
+--  one per key given to NewFooter). Returns true when it changed anything: with the same items as
+--  last time and no `refreshLook`, it touches nothing. `refreshLook` redraws anyway (an
+--  event-driven update, so a controller change shows). Hides the footer when nothing shows.
+function ControllerUI.SetFooterPrompts(footer, items, refreshLook)
+  if not refreshLook and SameItems(footer, items) then return false end
+  StoreItems(footer, items)
+  LayOut(footer, items)
+  return true
+end
+
+--- Hides the footer and forgets what it showed, so the next SetFooterPrompts redraws.
+function ControllerUI.HideFooter(footer)
+  footer.lastItems = nil
+  footer:Hide()
 end

@@ -205,6 +205,241 @@ describe("ControllerUI", function()
     end)
   end)
 
+  describe("NewKeyIcon size", function()
+    it("defaults to 26 and takes an explicit size", function()
+      assert.same({ 26, 26 }, { UI.NewKeyIcon(nil, _G.UIParent, "PAD1", "A"):GetSize() })
+      assert.same({ 24, 24 }, { UI.NewKeyIcon(nil, _G.UIParent, "PAD1", "A", 24):GetSize() })
+    end)
+  end)
+
+  describe("HasAtlas", function()
+    it("is true for a known atlas and false for an unknown one", function()
+      assert.is_true(UI.HasAtlas("gamepad-footer-slot-bg"))
+      assert.is_false(UI.HasAtlas("no-such-atlas"))
+    end)
+
+    it("is false when C_Texture or GetAtlasInfo is missing, or when it raises", function()
+      _G.C_Texture.GetAtlasInfo = function() error("boom") end
+      assert.is_false(UI.HasAtlas("gamepad-footer-slot-bg"))
+      _G.C_Texture.GetAtlasInfo = nil
+      assert.is_false(UI.HasAtlas("gamepad-footer-slot-bg"))
+      _G.C_Texture = nil
+      assert.is_false(UI.HasAtlas("gamepad-footer-slot-bg"))
+    end)
+  end)
+
+  describe("footers", function()
+    local KEYS = {
+      { bindingKey = "PAD1", fallbackText = "A" },
+      { bindingKey = "PAD2", fallbackText = "B" },
+    }
+    local parent
+
+    local function NewFooter()
+      return UI.NewFooter("CouchcraftTestFooter", parent, KEYS)
+    end
+
+    before_each(function()
+      parent = _G.CreateFrame("Frame", nil, _G.UIParent)
+      parent:SetFrameLevel(1000)
+    end)
+
+    describe("NewFooter", function()
+      it("is a plain, hidden, mouse-off, clamped 44 high frame one level above its parent", function()
+        local footer = NewFooter()
+        assert.equal(footer, _G.CouchcraftTestFooter)
+        assert.equal(parent, footer:GetParent())
+        assert.equal("SmartNavigationIgnoredTemplate", footer.template)
+        assert.is_nil(footer.protected)
+        assert.is_false(footer:IsMouseEnabled())
+        assert.is_true(footer:IsClampedToScreen())
+        assert.equal(44, footer:GetHeight())
+        assert.is_false(footer:IsShown())
+        assert.equal(1001, footer:GetFrameLevel())
+        assert.is_nil(footer:GetScript("OnClick"))
+        assert.is_nil(footer:GetScript("PreClick"))
+        assert.is_nil(footer:GetScript("PostClick"))
+      end)
+
+      it("leaves the level alone when the parent has none, and works without the template", function()
+        local realCreateFrame = _G.CreateFrame
+        _G.CreateFrame = function(frameType, name, p, template)
+          if template then error("Couldn't find inherited node") end
+          return realCreateFrame(frameType, name, p)
+        end
+        parent.frameLevel = nil -- GetFrameLevel returns nothing
+        local footer = UI.NewFooter(nil, parent, KEYS)
+        assert.is_nil(footer.template)
+        assert.equal(0, footer:GetFrameLevel())
+      end)
+
+      it("builds one hidden 24 px icon and an anchored label per key", function()
+        local footer = NewFooter()
+        assert.equal(2, #footer.prompts)
+        for i, prompt in ipairs(footer.prompts) do
+          assert.same({ 24, 24 }, { prompt.icon:GetSize() })
+          assert.equal(KEYS[i].bindingKey, prompt.icon.bindingKey)
+          assert.equal(KEYS[i].fallbackText, prompt.icon.label:GetText())
+          assert.equal(footer, prompt.icon:GetParent())
+          assert.is_false(prompt.icon:IsShown())
+          assert.is_false(prompt.text:IsShown())
+          assert.equal("GameFontNormal", prompt.text.template)
+          assert.equal("LEFT", prompt.text:GetJustifyH())
+          assert.same({ "LEFT", prompt.icon, "RIGHT", 4, 0 }, prompt.text.points[1])
+        end
+      end)
+
+      it("uses the footer atlases for background and border when both exist", function()
+        local footer = NewFooter()
+        assert.is_true(footer.usesAtlas)
+        assert.equal("gamepad-footer-slot-bg", footer.bg:GetAtlas())
+        assert.equal("gamepad-footer-slot-frameneutral", footer.border:GetAtlas())
+        assert.equal(footer, footer.bg.allPoints)
+        assert.equal(footer, footer.border.allPoints)
+        assert.equal("BACKGROUND", footer.bg.layer)
+        assert.equal("BORDER", footer.border.layer)
+        assert.is_true(footer.border:IsShown())
+      end)
+
+      it("uses a dark colour and hides the border when an atlas is missing", function()
+        wow.knownAtlases["gamepad-footer-slot-frameneutral"] = nil
+        local footer = NewFooter()
+        assert.is_false(footer.usesAtlas)
+        assert.same({ 0, 0, 0, 0.6 }, footer.bg.colorTexture)
+        assert.is_nil(footer.bg:GetAtlas())
+        assert.is_false(footer.border:IsShown())
+      end)
+
+      it("falls back to the colour without C_Texture and raises nothing", function()
+        _G.C_Texture = nil
+        local footer = NewFooter()
+        assert.is_false(footer.usesAtlas)
+        assert.same({ 0, 0, 0, 0.6 }, footer.bg.colorTexture)
+        _G.C_Texture = { GetAtlasInfo = function() error("boom") end }
+        assert.is_false(NewFooter().usesAtlas)
+      end)
+    end)
+
+    describe("SetFooterPrompts", function()
+      local function Items(aLabel, aEnabled, bLabel, bEnabled)
+        return { { label = aLabel, enabled = aEnabled }, { label = bLabel, enabled = bEnabled } }
+      end
+
+      it("lays out two prompts: 10 padding, 24 + 4 + text, 15 between", function()
+        local footer = NewFooter()
+        assert.is_true(UI.SetFooterPrompts(footer, Items("Buy Now", true, "Cancel", true)))
+        local a, b = footer.prompts[1], footer.prompts[2]
+        local widthA, widthB = 24 + 4 + 42, 24 + 4 + 36
+        assert.is_true(footer:IsShown())
+        assert.same({ "TOPLEFT", footer, "TOPLEFT", 10, -10 }, a.icon.points[1])
+        assert.same({ "TOPLEFT", footer, "TOPLEFT", 10 + widthA + 15, -10 }, b.icon.points[1])
+        assert.equal(10 + widthA + 15 + widthB + 10, footer:GetWidth())
+        assert.equal(44, footer:GetHeight())
+        assert.equal("Buy Now", a.text:GetText())
+        assert.equal("Cancel", b.text:GetText())
+        assert.is_true(a.icon:IsShown() and a.text:IsShown() and b.icon:IsShown() and b.text:IsShown())
+      end)
+
+      it("fits one prompt", function()
+        local footer = NewFooter()
+        UI.SetFooterPrompts(footer, { { label = "Okay", enabled = true } })
+        assert.equal(10 + 24 + 4 + 24 + 10, footer:GetWidth())
+        assert.is_false(footer.prompts[2].icon:IsShown())
+        assert.is_false(footer.prompts[2].text:IsShown())
+      end)
+
+      it("shows a prompt with no label as the icon only (24 wide)", function()
+        local footer = NewFooter()
+        UI.SetFooterPrompts(footer, Items(nil, true, "", true))
+        assert.is_false(footer.prompts[1].text:IsShown())
+        assert.is_false(footer.prompts[2].text:IsShown())
+        assert.is_true(footer.prompts[1].icon:IsShown())
+        assert.same({ "TOPLEFT", footer, "TOPLEFT", 10 + 24 + 15, -10 }, footer.prompts[2].icon.points[1])
+        assert.equal(10 + 24 + 15 + 24 + 10, footer:GetWidth())
+      end)
+
+      it("moves the second prompt to x = 10 when the first is absent", function()
+        local footer = NewFooter()
+        UI.SetFooterPrompts(footer, Items("A", true, "Cancel", true))
+        UI.SetFooterPrompts(footer, { nil, { label = "Cancel", enabled = true } })
+        assert.is_false(footer.prompts[1].icon:IsShown())
+        assert.is_false(footer.prompts[1].text:IsShown())
+        assert.equal(1, footer.prompts[2].icon:GetNumPoints())
+        assert.same({ "TOPLEFT", footer, "TOPLEFT", 10, -10 }, footer.prompts[2].icon.points[1])
+        assert.equal(10 + 24 + 4 + 36 + 10, footer:GetWidth())
+      end)
+
+      it("draws enabled prompts normal and disabled ones greyed with half-opacity gold text", function()
+        local footer = NewFooter()
+        UI.SetFooterPrompts(footer, Items("Buy Now", false, "Cancel", true))
+        local a, b = footer.prompts[1], footer.prompts[2]
+        assert.is_false(a.icon.lookEnabled)
+        assert.is_true(b.icon.lookEnabled)
+        assert.same({ 1, 0.82, 0, 1 }, { a.text:GetTextColor() })
+        assert.equal(0.5, a.text:GetAlpha())
+        assert.same({ 1, 0.82, 0, 1 }, { b.text:GetTextColor() })
+        assert.equal(1, b.text:GetAlpha())
+        UI.SetFooterPrompts(footer, Items("Buy Now", true, "Cancel", true))
+        assert.is_true(a.icon.lookEnabled)
+        assert.equal(1, a.text:GetAlpha())
+      end)
+
+      it("uses the key atlases for the icons when available", function()
+        wow.InstallInputIcons()
+        local footer = NewFooter()
+        UI.SetFooterPrompts(footer, Items("Buy Now", false, "Cancel", true))
+        assert.equal("test-PAD1-disabled", footer.prompts[1].icon.icon:GetAtlas())
+        assert.equal("test-PAD2-normal", footer.prompts[2].icon.icon:GetAtlas())
+      end)
+
+      it("changes nothing for the same items without refreshLook", function()
+        local footer = NewFooter()
+        assert.is_true(UI.SetFooterPrompts(footer, Items("Buy Now", true, "Cancel", true)))
+        local width = footer:GetWidth()
+        local calls, real = 0, UI.SetIconLook
+        UI.SetIconLook = function(...) calls = calls + 1 return real(...) end
+        footer:SetWidth(999) -- would be overwritten by a redraw
+        assert.is_false(UI.SetFooterPrompts(footer, Items("Buy Now", true, "Cancel", true)))
+        assert.equal(0, calls)
+        assert.equal(999, footer:GetWidth())
+        footer:SetWidth(width)
+        UI.SetIconLook = real
+      end)
+
+      it("redraws when a label or enabled flag changes, or with refreshLook", function()
+        local footer = NewFooter()
+        UI.SetFooterPrompts(footer, Items("Buy Now", true, "Cancel", true))
+        assert.is_true(UI.SetFooterPrompts(footer, Items("Acheter", true, "Cancel", true)))
+        assert.equal(10 + (24 + 4 + 42) + 15 + (24 + 4 + 36) + 10, footer:GetWidth())
+        assert.is_true(UI.SetFooterPrompts(footer, Items("Acheter", false, "Cancel", true)))
+        assert.is_true(UI.SetFooterPrompts(footer, { nil, { label = "Cancel", enabled = true } }))
+        assert.is_true(UI.SetFooterPrompts(footer, { nil, { label = "Cancel", enabled = true } }, true))
+      end)
+
+      it("hides the footer when no prompt applies, and shows it again later", function()
+        local footer = NewFooter()
+        UI.SetFooterPrompts(footer, Items("Buy Now", true, "Cancel", true))
+        assert.is_true(UI.SetFooterPrompts(footer, {}))
+        assert.is_false(footer:IsShown())
+        assert.is_false(footer.prompts[1].icon:IsShown())
+        UI.SetFooterPrompts(footer, Items("Buy Now", true, "Cancel", true))
+        assert.is_true(footer:IsShown())
+      end)
+    end)
+
+    describe("HideFooter", function()
+      it("hides the footer and makes the same items redraw", function()
+        local footer = NewFooter()
+        local items = { { label = "Okay", enabled = true } }
+        UI.SetFooterPrompts(footer, items)
+        UI.HideFooter(footer)
+        assert.is_false(footer:IsShown())
+        assert.is_true(UI.SetFooterPrompts(footer, items))
+        assert.is_true(footer:IsShown())
+      end)
+    end)
+  end)
+
   describe("IsGamepadStyle", function()
     it("is false without C_InputInterfaceStyle", function()
       assert.is_false(UI.IsGamepadStyle())

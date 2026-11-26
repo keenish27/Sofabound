@@ -135,7 +135,17 @@ Read them to confirm names. Never copy them into the repo.
   - tests/stubs_spec.lua: the new stub methods, `C_Texture` / globals reset, button texts in
     `MakeBuyDialog`, the export fidelity check.
 - Sensitive: no
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-26
+  - Files: Couchcraft/ControllerUI.lua (edit: NewKeyIcon size param; HasAtlas, NewFooter, SetFooterPrompts, HideFooter), .luacheckrc (edit: C_Texture), tests/wow_stubs.lua (edit: Button Set/GetText, GetStringWidth, SetColorTexture, SetAtlas useAtlasSize, SetClampedToScreen, C_Texture fake with knownAtlases, button-text globals, MakeBuyDialog button texts), tests/stubs_spec.lua (edit), tests/controller_ui_spec.lua (edit)
+  - Review rounds: 1 (approved first pass, nits only)
+  - Coder model: sonnet
+  - Security: not run (Sensitive: no; reviewer flagged nothing security-relevant)
+  - Tests: added footer/HasAtlas/NewKeyIcon-size tests and stub + export-fidelity tests, luacheck clean, busted 476 passing, 0 pending
+  - Open nits: stubs_spec.lua:1599 test name says "clears them from INSTALLED" but only checks values after Reset; gold (1, 0.82, 0) repeated at ControllerUI.lua:121 and :220
+  - Unverified: C_Texture.GetAtlasInfo and the two footer atlases on the live client; real GetStringWidth widths
+  - Carry to T2: pass labels already checked as plain non-secret strings (SetFooterPrompts compares labels with ~=)
 
 ## T2: Replace the A/B prompts in AHBuyConfirm with the footer
 - Depends on: T1

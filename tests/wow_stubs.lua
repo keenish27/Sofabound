@@ -30,6 +30,8 @@ local INSTALLED = {
   "CreateFrame", "DEFAULT_CHAT_FRAME", "SlashCmdList", "InCombatLockdown",
   "issecretvalue", "GetTime", "GetBuildInfo", "UnitName", "hooksecurefunc",
   "wipe", "strsplit", "strtrim", "tinsert", "tremove", "C_Timer", "C_AddOns", "UIParent",
+  -- Atlas lookup and the Buy dialog button-text globals (spec 007).
+  "C_Texture", "AUCTION_HOUSE_DIALOG_BUY_NOW", "CANCEL", "OKAY",
   "CouchcraftDB", "CouchcraftCharDB", "SLASH_COUCHCRAFT1",
   -- Controller UI; only present after M.InstallGamepadUI(). The two mixins are defined by
   -- Blizzard's TabIndicators.lua when it's loaded from the export.
@@ -63,6 +65,15 @@ M.secureClicks = {}     -- every click delegated by a secure "click" action: { b
 M.inSecureClick = false -- true while a secure "click" action is clicking its clickbutton
 M.auctionHouseAPIReads = {} -- every C_AuctionHouse key read since MakeAuctionHouse (Couchcraft's reads only)
 M.actionButtonUseKeyDown = true -- the ActionButtonUseKeyDown CVar (used when useOnKeyDown is unset)
+
+-- Atlas names C_Texture.GetAtlasInfo knows (tests add or remove names); Reset restores the default.
+local FOOTER_ATLASES = { "gamepad-footer-slot-bg", "gamepad-footer-slot-frameneutral" }
+local function DefaultAtlases()
+  local set = {}
+  for _, atlas in ipairs(FOOTER_ATLASES) do set[atlas] = true end
+  return set
+end
+M.knownAtlases = DefaultAtlases()
 
 local timerSeq = 0
 local bindingSeq = 0 -- order of SetOverrideBindingClick calls (same-priority ties: last set wins)
@@ -259,7 +270,13 @@ end
 ---------------------------------------------------------------------------
 local Texture = setmetatable({}, { __index = Region })
 Texture.__index = Texture
-function Texture:SetAtlas(atlas) self.atlas = atlas end
+--- Like the client's SetAtlas(atlas[, useAtlasSize]): records both.
+function Texture:SetAtlas(atlas, useAtlasSize) self.atlas, self.useAtlasSize = atlas, useAtlasSize end
+--- Records the colour; a solid colour replaces any atlas, like the client.
+function Texture:SetColorTexture(r, g, b, a)
+  self.colorTexture = { r, g, b, a }
+  self.atlas = nil
+end
 function Texture:GetAtlas() return self.atlas end
 function Texture.GetObjectType() return "Texture" end
 
@@ -268,6 +285,11 @@ FontString.__index = FontString
 
 function FontString:SetText(text) self.text = text end
 function FontString:GetText() return self.text end
+--- A fixed 6 per character (0 for nil or empty), so tests can predict layouts.
+function FontString:GetStringWidth()
+  if type(self.text) ~= "string" then return 0 end
+  return 6 * #self.text
+end
 function FontString:SetFontObject(fontObject) self.fontObject = fontObject end
 function FontString:GetFontObject() return self.fontObject end
 function FontString:SetJustifyH(justify) self.justifyH = justify end
@@ -295,6 +317,8 @@ function Frame:IsMouseEnabled() return self.mouseEnabled end
 function Frame:GetObjectType() return self.frameType end
 function Frame:SetFrameLevel(level) self.frameLevel = level end
 function Frame:GetFrameLevel() return self.frameLevel end
+function Frame:SetClampedToScreen(clamped) self.clamped = clamped and true or false end
+function Frame:IsClampedToScreen() return self.clamped == true end
 
 --- Chains `fn` after any existing script, like the client.
 function Frame:HookScript(name, fn)
@@ -381,6 +405,8 @@ end
 function Button:Enable() self.enabled = true end
 function Button:Disable() self.enabled = false end
 function Button:IsEnabled() return self.enabled end
+function Button:SetText(text) self.text = text end
+function Button:GetText() return self.text end
 
 local CheckButton = setmetatable({}, { __index = Button })
 CheckButton.__index = CheckButton
@@ -674,8 +700,16 @@ function M.Reset()
   M.secureClicks, M.inSecureClick, M.actionButtonUseKeyDown = {}, false, true
   M.auctionHouseAPIReads = {}
   M.settingsUI = NewSettingsUI()
+  M.knownAtlases = DefaultAtlases()
 
   _G.CreateFrame = NewFrame
+  _G.C_Texture = {
+    -- nil for an unknown atlas, like the client (MayReturnNothing).
+    GetAtlasInfo = function(atlas)
+      if M.knownAtlases[atlas] then return { width = 64, height = 64 } end
+    end,
+  }
+  _G.AUCTION_HOUSE_DIALOG_BUY_NOW, _G.CANCEL, _G.OKAY = "Buy Now", "Cancel", "Okay"
   _G.SetOverrideBindingClick = SetOverrideBindingClick
   _G.ClearOverrideBindings = ClearOverrideBindings
   _G.GetBindingAction = GetBindingAction
@@ -955,9 +989,10 @@ local BUY_STATES = {
   Waiting = { true, false, true, false, false },
 }
 
-local function BuyDialogButton(dialog, key, which)
+local function BuyDialogButton(dialog, key, which, text)
   local button = _G.CreateFrame("Button", nil, dialog)
   button:Hide()
+  button:SetText(text)
   button:SetScript("OnClick", function(self)
     dialog.clicks[#dialog.clicks + 1] = { button = key, secure = M.inSecureClick, inCombat = M.inCombat }
     if which == "BuyNow" then self:GetParent():BuyNow() else self:GetParent():Cancel() end
@@ -974,9 +1009,9 @@ function M.MakeBuyDialog(parent)
   local dialog = _G.CreateFrame("Frame", nil, parent)
   dialog:Hide()
   dialog.clicks, dialog.purchases = {}, 0
-  BuyDialogButton(dialog, "BuyNow", "BuyNow")
-  BuyDialogButton(dialog, "Cancel", "Cancel")
-  BuyDialogButton(dialog, "Okay", "Cancel")
+  BuyDialogButton(dialog, "BuyNow", "BuyNow", _G.AUCTION_HOUSE_DIALOG_BUY_NOW)
+  BuyDialogButton(dialog, "Cancel", "Cancel", _G.CANCEL)
+  BuyDialogButton(dialog, "Okay", "Cancel", _G.OKAY)
   function dialog:SetState(name)
     self.state = name
     local row = BUY_STATES[name]
