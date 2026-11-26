@@ -6,7 +6,8 @@
 --    show where the bumpers act; they have no click handling.
 --  * Two secure click buttons (SecureActionButtonTemplate, type "click"), parented to UIParent,
 --    1x1, invisible, never anchored, shown once and never moved. Their "clickbutton" attribute
---    points at the Blizzard button that selects the previous/next tab.
+--    points at the Blizzard button that selects the previous/next tab. They're built by
+--    ns.ControllerUI.NewSecureClickButton (ControllerUI.lua holds the secure-button setup rules).
 -- While the window has controller focus (and only out of combat), the bumpers are bound to the
 -- secure buttons with SetOverrideBindingClick on a private Couchcraft frame. A press is a
 -- hardware event, so Blizzard's secure action code clicks the tab and the tab's own handler runs
@@ -41,8 +42,9 @@ local _, ns = ...
 local ipairs, pcall, type = ipairs, pcall, type
 local InCombatLockdown = InCombatLockdown
 -- Blizzard-side APIs (CreateFrame, hooksecurefunc, C_AddOns, GamepadMode, EventRegistry, the
--- binding and icon functions, UIParent) are read at call time, not cached, so a missing one
--- skips quietly and tests can swap them.
+-- binding functions) are read at call time, not cached, so a missing one skips quietly and tests
+-- can swap them. ControllerUI reads the icon lookup, input style and UIParent the same way.
+local ControllerUI = ns.ControllerUI -- stateless; loaded before this file (TOC order)
 
 local TabSwitch = {}
 ns.TabSwitch = TabSwitch
@@ -55,14 +57,9 @@ ns.DB_DEFAULTS.tabSwitch = { enabled = true, windows = WINDOW_DEFAULTS }
 local FRAME_PREFIX = "CouchcraftTabIndicators_"
 local FOCUS_EVENT = "Gamepad.RefreshFrameFocus"
 local KEY_LEFT, KEY_RIGHT = "PADLSHOULDER", "PADRSHOULDER"
-local SECURE_TEMPLATE = "SecureActionButtonTemplate"
-local NAV_IGNORED_TEMPLATE = "SmartNavigationIgnoredTemplate"
 -- Seconds between checks of the bound window's selection, which the mouse, the A button or
 -- Blizzard code can change without telling us. Only runs while a window is bound.
 local POLL_INTERVAL = 0.2
--- InputIconTextureState is file-local in Blizzard's InputIconTexture.lua, so it's usually not a
--- global; these are its Normal/Disabled values, used when the global is missing.
-local ICON_STATE_NORMAL, ICON_STATE_DISABLED = 1, 5
 
 local records = {}         -- one per registered entry, in registration order
 local keys = {}            -- key -> true, to keep frame names unique
@@ -159,14 +156,6 @@ end
 ---------------------------------------------------------------------------
 -- Focus detection (read-only)
 ---------------------------------------------------------------------------
-local function IsGamepadStyle()
-  local api, enum = C_InputInterfaceStyle, Enum
-  if type(api) ~= "table" or type(api.GetCurrentStyle) ~= "function" then return false end
-  local types = type(enum) == "table" and enum.InputDeviceInterfaceType
-  if type(types) ~= "table" or types.Gamepad == nil then return false end
-  return api.GetCurrentStyle() == types.Gamepad
-end
-
 --- Design decision 1: the FrameControlsManager's active frame is the window, the UI (not the
 --  player) has focus, and the window is shown. Nothing is written to the manager.
 local function ManagerFocuses(window)
@@ -200,48 +189,7 @@ local function ClickTargetAt(rec, tabs, index)
   return target
 end
 
-local function IconState(name, default)
-  local states = InputIconTextureState
-  if type(states) == "table" and states[name] ~= nil then return states[name] end
-  return default
-end
-
---- The active controller's atlas for `key` (Blizzard's read-only lookup), or nil.
-local function LookupAtlas(key, enabled)
-  local util = InputIconTextureSetUtility
-  if type(util) ~= "table" or type(util.GetActiveInputIconButtonTextures) ~= "function" then return nil end
-  local ok, textures = pcall(util.GetActiveInputIconButtonTextures, key)
-  if not ok or type(textures) ~= "table" then return nil end
-  local atlas = textures[enabled and IconState("Normal", ICON_STATE_NORMAL)
-    or IconState("Disabled", ICON_STATE_DISABLED)]
-  if type(atlas) == "string" and atlas ~= "" then return atlas end
-  return nil
-end
-
---- Bumper atlas when available (re-read each time, so a controller change is picked up),
---  otherwise "LB"/"RB" text, grey when that side has no tab to go to.
-local function SetLook(icon, enabled)
-  icon.lookEnabled = enabled
-  local atlas = LookupAtlas(icon.bindingKey, enabled)
-  if atlas then
-    icon.icon:SetAtlas(atlas)
-    icon.icon:Show()
-    icon.label:Hide()
-  else
-    icon.icon:Hide()
-    icon.label:Show()
-    if enabled then
-      icon.label:SetTextColor(1, 0.82, 0, 1)
-    else
-      icon.label:SetTextColor(0.5, 0.5, 0.5, 1)
-    end
-  end
-end
-
---- Writes `target` (or nil) into a secure button's clickbutton attribute, only if it changed.
-local function SetClickTarget(button, target)
-  if button:GetAttribute("clickbutton") ~= target then button:SetAttribute("clickbutton", target) end
-end
+local SetClickTarget, SetLook = ControllerUI.SetClickTarget, ControllerUI.SetIconLook
 
 --- Points the secure buttons at the previous/next tab's click target and greys an icon whose
 --  side has none. Out of combat and for the bound entry only. `forceLook` re-applies both looks
@@ -307,45 +255,16 @@ local function Poll(_, elapsed)
   if boundRec then UpdateTargets(boundRec) end
 end
 
-local function TryCreateFrame(frameType, name, parent, template, fallback)
-  local ok, frame = pcall(CreateFrame, frameType, name, parent, template)
-  if ok then return frame end
-  return CreateFrame(frameType, name, parent, fallback)
-end
-
 --- One LB/RB icon: a plain, unprotected frame with a texture and the "LB"/"RB" text fallback.
 local function NewIcon(rec, side)
-  local icon = TryCreateFrame("Frame", FRAME_PREFIX .. rec.entry.key .. side .. "Icon", rec.container,
-    NAV_IGNORED_TEMPLATE, nil)
-  icon:SetSize(26, 26)
-  icon.bindingKey = side == "Left" and KEY_LEFT or KEY_RIGHT
-  icon.icon = icon:CreateTexture(nil, "ARTWORK")
-  icon.icon:SetAllPoints()
-  icon.label = icon:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-  icon.label:SetPoint("CENTER")
-  icon.label:SetText(side == "Left" and "LB" or "RB")
-  return icon
+  return ControllerUI.NewKeyIcon(FRAME_PREFIX .. rec.entry.key .. side .. "Icon", rec.container,
+    side == "Left" and KEY_LEFT or KEY_RIGHT, side == "Left" and "LB" or "RB")
 end
 
---- One secure click button (protected). Set up once, out of combat; after that only its
---  clickbutton attribute changes. Parented to UIParent and never anchored, so no Blizzard
---  window gets a protected child or anchor. Shown (a binding click on a hidden button is
---  unverified), but 1x1, transparent and mouse-disabled, so it's never seen or hit.
+--- One secure click button (see ControllerUI). Set up once, out of combat; after that only its
+--  clickbutton attribute changes. Its PostClick runs after the secure click has switched the tab.
 local function NewSecureButton(rec, side)
-  local parent = type(UIParent) == "table" and UIParent or nil
-  local button = TryCreateFrame("Button", FRAME_PREFIX .. rec.entry.key .. side, parent,
-    SECURE_TEMPLATE .. ", " .. NAV_IGNORED_TEMPLATE, SECURE_TEMPLATE)
-  button:SetSize(1, 1)
-  button:SetAlpha(0)
-  button:EnableMouse(false)
-  button:SetAttribute("type", "click")
-  -- Act on the press, once: the down click acts, the up click is ignored by the secure handler.
-  button:SetAttribute("useOnKeyDown", true)
-  button:RegisterForClicks("AnyDown", "AnyUp")
-  -- Runs after the secure click has switched the tab; never a PreClick.
-  button:SetScript("PostClick", function() UpdateTargets(rec) end)
-  button:Show()
-  return button
+  return ControllerUI.NewSecureClickButton(FRAME_PREFIX .. rec.entry.key .. side, function() UpdateTargets(rec) end)
 end
 
 --- Couchcraft-owned frames only, created at setup (out of combat). The icons start hidden.
@@ -428,7 +347,7 @@ end
 --  without calling UnfocusGamepad, so every entry counts as unfocused unless the client
 --  reports the gamepad interface.
 local function OnInterfaceTransition()
-  local gamepad = IsGamepadStyle()
+  local gamepad = ControllerUI.IsGamepadStyle()
   for _, rec in ipairs(records) do
     if rec.status == "done" then
       if rec.entry.focus == "fcm" then

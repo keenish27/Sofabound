@@ -150,7 +150,16 @@ through `ButtonWithDisableMixin:SetDisableTooltip(title)` → `SetEnabled(title 
   - `IsGamepadStyle`: false without the API, true and false with `wow.SetInputStyle`.
   - The TOC order (`ControllerUI.lua` before `TabSwitch.lua`).
 - Sensitive: yes (secure frames, combat lockdown: moves the secure button code)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-26
+  - Files: Couchcraft/ControllerUI.lua (new: TryCreateFrame, NewSecureClickButton, SetClickTarget, LookupAtlas, NewKeyIcon, SetIconLook, IsGamepadStyle — stateless, no combat checks, documented as the caller's job), Couchcraft/Couchcraft.toc (edit: before TabSwitch.lua), Couchcraft/TabSwitch.lua (edit: thin wrappers, same names/keys/labels/PostClick), tests/controller_ui_spec.lua (new, 21 tests)
+  - Review rounds: 1 (approved first pass; reviewer verified behavior line by line and that T1 passes alone without T3's stub changes — 337/0 pending)
+  - Coder model: opus (sensitive)
+  - Security: PASS (secure-button rules preserved exactly; no shared mutable state; nothing written to Blizzard objects)
+  - Tests: existing spec files unchanged and passing; luacheck clean; busted 355 passing / 0 pending with the export (tree incl. T3 work in progress)
+  - Open nits: TabSwitch caches SetClickTarget/SetLook as locals but calls the others through the table (pick one style or comment); SetIconLook calls ControllerUI.LookupAtlas through the public table (T4 must never assign ns.ControllerUI.*)
+  - Unverified: none (pure extraction)
 
 ## T2: Add a pause gate and a live focus query to TabSwitch
 - Depends on: T1 (same file)
@@ -267,7 +276,7 @@ through `ButtonWithDisableMixin:SetDisableTooltip(title)` → `SetEnabled(title 
   AH fires the dialog's `OnHide` while `IsShown()` stays true and `IsVisible()` is false;
   `C_AuctionHouse` reads recorded; `Reset` clears the new globals; the export fidelity check.
 - Sensitive: no
-- Status: todo
+- Status: in_review
 
 ## T4: Add the Auction House buy confirmation module (A buys, B cancels)
 - Depends on: T1, T2, T3
