@@ -491,7 +491,17 @@ through `ButtonWithDisableMixin:SetDisableTooltip(title)` → `SetEnabled(title 
   `wow.InstallGamepadUI()` for the binding flows.
 - Sensitive: yes (taint in Blizzard's Options window via callbacks; combat lockdown through
   the module's bindings)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-26
+  - Files: Couchcraft/Settings.lua (edit: "Auction House buy confirmation" checkbox last in QoL; COUCHCRAFT_AHBUYCONFIRM_ENABLED → CouchcraftDB.ahBuyConfirm.enabled via the validated RegisterBoolean path; no parent initializer; OnBuyConfirmChanged → AHBuyConfirm.SettingsChanged() only), tests/settings_spec.lua (edit: +11 tests; spec 005 counts/layout updated)
+  - Judgement call (accepted by review): AHBuyConfirm module missing → page registers without this checkbox; module present but saved table broken → no page
+  - Review rounds: 1 (approved first pass, no nits)
+  - Coder model: opus (sensitive)
+  - Security: PASS (no findings; spec 005 isolation of callbacks holds)
+  - Tests: luacheck clean; busted 452 passing / 0 pending with the export, 435 / 17 without
+  - Open nits: none
+  - Unverified (in game): checkbox under the bumper boxes, clickable with the master off; toggling with the Buy dialog open removes/restores A/B at once; combat change applies after combat; `/reload` twice → no "previously registered" error
 
 ## Gaps
 None. Mapping:
