@@ -210,6 +210,16 @@ describe("RingEditorState", function()
       assert.equal("tabs", st.area)
     end)
 
+    it("A on Clear with an empty ring does nothing and its prompt is disabled; Delete still works", function()
+      assert.is_nil(press("A", { filled = 0 }))
+      assert.equal("browse", st.mode)
+      local p = S.Prompts(st, ctx({ filled = 0 }))
+      assert.same({ key = "A", label = "Press", enabled = false }, p[1])
+      st.button = 2
+      assert.is_true(S.Prompts(st, ctx({ filled = 0 }))[1].enabled)
+      assert.equal("pressButton", press("A", { filled = 0 }).name)
+    end)
+
     it("DOWN does nothing and UP returns to the grid", function()
       assert.is_nil(press("DOWN"))
       assert.equal("buttons", st.area)

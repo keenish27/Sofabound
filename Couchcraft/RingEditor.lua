@@ -17,6 +17,15 @@
 -- event arrives (those events are coalesced to one redraw per frame). A rebuild keeps the focused
 -- row by kind and id. Adding goes through Rings.AddEntry; a refusal prints and keeps the picker.
 --
+-- The confirm panel (spec 011 T9) is Couchcraft's own (no StaticPopup), drawn over the slot grid
+-- while the state's mode is "confirm" (Clear ring, Delete ring): text, A = confirm, B = cancel, and
+-- two mouse buttons that do the same. Clear on an empty ring does nothing. The rename box is the
+-- same panel with an EditBox (max 8 letters, prefilled with the ID): A or Enter renames through
+-- Rings.Rename, B or Escape closes it. A refusal shows in the panel and keeps the box open. Rename is
+-- a flag here, not a state mode (RingEditorState stays unchanged); while it is open the keys only
+-- mean A and B. Any change to the ring a confirm or rename is for (by record and key) closes it.
+-- The PAD override bindings are not touched while the box has focus.
+--
 -- Rules for this file (combat and taint):
 --  * Controller keys are bound only with SetOverrideBindingClick on a private owner frame, to the
 --    buttons above, only while the window is shown and out of combat; ClearOverrideBindings(owner)
@@ -56,6 +65,9 @@ RingEditor.ADD_RING_TEXT = "Add ring"
 RingEditor.NO_ITEMS_TEXT = "No usable items in your bags."
 RingEditor.NO_SPELLS_TEXT = "No spells to add."
 RingEditor.PICKER_TITLE = "Add slice"
+RingEditor.CONFIRM_LABEL = "Confirm"
+RingEditor.CANCEL_LABEL = "Cancel"
+RingEditor.RENAME_LABEL = "Rename"
 RingEditor.BUTTON_LABELS = {
   clear = "Clear ring", delete = "Delete ring", rename = "Rename", place = "Place on action bar",
 }
@@ -104,7 +116,7 @@ local HELD_COLOR = { 0.2, 0.8, 0.2, 0.45 }
 local CELL_COLOR = { 0, 0, 0, 0.5 }
 
 local state = RingEditorState.New()
-local frame, owner, pollFrame, footer, hint, picker
+local frame, owner, pollFrame, footer, hint, picker, confirmPanel
 local pickerRows = {}        -- RingPicker rows for the open picker (empty otherwise)
 local pickerRowsTab = nil    -- the picker tab those rows were built for
 local pickerTop = 0          -- rows scrolled off the top of the picker list
@@ -114,6 +126,9 @@ local bound = false          -- the keys are bound on `owner`
 local unbindPending = false  -- the window hid in lockdown; clear the keys at PLAYER_REGEN_ENABLED
 local selectedRecord = nil   -- the saved record of the selected ring (survives a rename)
 local modeRecord, modeKey = nil, nil -- the ring a move/picker/confirm is for (record and key)
+local confirmKind = nil      -- "clear" or "delete" while the confirm panel is open
+local renaming = false       -- the rename box is open
+local renameRecord, renameKey = nil, nil -- the ring it is for
 
 local function Rings() return ns.Rings end
 
@@ -179,11 +194,18 @@ end
 local function ToBrowse()
   if state.mode ~= "browse" then RingEditorState.SetMode(state, "browse") end
   SetModeTarget(nil)
+  confirmKind = nil
   pickerRows, pickerRowsTab, pickerTop = {}, nil, 0
 end
 
 local function Print(message)
   if message ~= nil then ns.Print(message) end
+end
+
+--- Closes the rename box (no change). Safe when it isn't open.
+local function CloseRename()
+  if confirmPanel and confirmPanel.editBox then confirmPanel.editBox:ClearFocus() end
+  renaming, renameRecord, renameKey = false, nil, nil
 end
 
 ---------------------------------------------------------------------------
@@ -332,10 +354,12 @@ local function DrawSlots(ring)
   end
 end
 
-local function DrawButtons()
+local function DrawButtons(ring)
   local focusButtons = state.mode == "browse" and state.area == "buttons"
   for i, button in ipairs(panelButtons) do
     button.focus:SetShown(focusButtons and state.button == i)
+    -- Clear on an empty ring does nothing: draw it dim.
+    button.label:SetAlpha(button.buttonName == "clear" and SliceCount(ring) == 0 and 0.4 or 1)
     button:Show()
   end
 end
@@ -383,25 +407,63 @@ local function DrawPicker()
   picker:Show()
 end
 
+--- The confirm text for the kind of confirm open, for `ring`.
+function RingEditor.ConfirmText(kind, ring)
+  local names = ring.names
+  if kind == "delete" then
+    return "Delete " .. names.display .. "? Its macro " .. names.macro .. " will be deleted too,"
+      .. " which empties any action bar slots holding it."
+  end
+  return "Remove every slice from " .. names.display .. "?"
+end
+
+local function DrawConfirm(ring)
+  HideRightPanel()
+  if renaming then
+    confirmPanel.text:SetText("Rename " .. ring.names.display .. " to (1-8 letters or digits):")
+    confirmPanel.ok.label:SetText(RingEditor.RENAME_LABEL)
+    confirmPanel.editBox:Show()
+  else
+    confirmPanel.text:SetText(RingEditor.ConfirmText(confirmKind, ring))
+    confirmPanel.message:SetText("")
+    confirmPanel.ok.label:SetText(RingEditor.CONFIRM_LABEL)
+    confirmPanel.editBox:Hide()
+  end
+  confirmPanel:Show()
+end
+
+local function RenamePrompts()
+  return {
+    { key = "A", label = RingEditor.RENAME_LABEL, enabled = true },
+    { key = "B", label = RingEditor.CANCEL_LABEL, enabled = true },
+  }
+end
+
 local function DrawFooter(rings, refreshLook)
   if not ControllerUI.IsGamepadStyle() then
     ControllerUI.HideFooter(footer)
     return
   end
-  ControllerUI.SetFooterPrompts(footer, RingEditorState.Prompts(state, Context(rings)), refreshLook)
+  local prompts = renaming and RenamePrompts() or RingEditorState.Prompts(state, Context(rings))
+  ControllerUI.SetFooterPrompts(footer, prompts, refreshLook)
 end
 
 local function Draw(rings, refreshLook)
   DrawTabs(rings)
   local ring = SelectedRing(rings)
   if picker and (state.mode ~= "picker" or not ring) then picker:Hide() end
+  local confirming = ring and (renaming or (state.mode == "confirm" and confirmKind))
+  if confirmPanel and not confirming then confirmPanel:Hide() end
   if ring and state.mode == "picker" then
     hint:Hide()
     DrawPicker()
+  elseif confirming then
+    hint:Hide()
+    DrawConfirm(ring)
   elseif ring then
     hint:Hide()
     DrawSlots(ring)
-    DrawButtons()
+    DrawButtons(ring)
   else
     HideRightPanel()
     hint:SetShown(#rings == 0)
@@ -424,8 +486,12 @@ local function Sync(rings)
   RingEditorState.Clamp(state, Context(rings))
   local ring = SelectedRing(rings)
   selectedRecord = ring and ring.record or nil
+  if renaming and (not ring or ring.record ~= renameRecord or ring.key ~= renameKey) then
+    CloseRename()
+  end
   if state.mode == "browse" then
     SetModeTarget(nil)
+    confirmKind = nil
     return
   end
   if not ring or ring.record ~= modeRecord or ring.key ~= modeKey
@@ -555,18 +621,78 @@ function ACTIONS.closePicker()
   ToBrowse()
 end
 
--- Wired by later tasks (T9 confirm/rename, T10 place). For now they only record which ring a
--- confirm is for, so a change to that ring drops back to browse.
+-- Clear, Delete and Rename (T9). The state has already switched to confirm mode for clear and
+-- delete (the state ignores Clear on an empty ring).
+local function OpenRename(ring)
+  renaming, renameRecord, renameKey = true, ring.record, ring.key
+  confirmPanel.message:SetText("")
+  confirmPanel.editBox:SetText(ring.id)
+  confirmPanel:Show()
+  confirmPanel.editBox:Show()
+  confirmPanel.editBox:SetFocus()
+end
 
 function ACTIONS.pressButton(action, rings)
-  if action.button == "clear" or action.button == "delete" then
-    SetModeTarget(SelectedRing(rings))
+  local ring = SelectedRing(rings)
+  local button = action.button
+  if not ring then
+    ToBrowse()
+  elseif button == "clear" or button == "delete" then
+    confirmKind = button
+    SetModeTarget(ring)
+  elseif button == "rename" then
+    OpenRename(ring)
   end
 end
 
 function ACTIONS.place() end
-function ACTIONS.confirm() SetModeTarget(nil) end
-function ACTIONS.cancelConfirm() SetModeTarget(nil) end
+
+function ACTIONS.confirm(_, rings)
+  local ring, kind = SelectedRing(rings), confirmKind
+  ToBrowse()
+  if not ring then return end
+  if kind == "clear" then
+    local ok, message = Rings().ClearRing(ring)
+    if not ok then Print(message) end
+  elseif kind == "delete" then
+    -- The ring's tab goes; Sync then selects the next ring, or the previous, or none.
+    local ok, message = Rings().Delete(ring.id)
+    Print(message)
+    if ok then
+      state.area, state.tab = "tabs", state.selected or 1
+    end
+  end
+end
+
+function ACTIONS.cancelConfirm() ToBrowse() end
+
+-- The rename box: A and Enter rename, B and Escape close it.
+local function Trim(text)
+  return (text:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function SubmitRename(rings)
+  local ring = SelectedRing(rings)
+  if not ring or ring.record ~= renameRecord or ring.key ~= renameKey then
+    CloseRename()
+    return
+  end
+  local ok, message = Rings().Rename(ring.id, Trim(confirmPanel.editBox:GetText()))
+  if ok then
+    CloseRename()
+    Print(message)
+  else
+    confirmPanel.message:SetText(message or "")
+  end
+end
+
+local function RenameInput(input, rings)
+  if input == "A" then
+    SubmitRename(rings)
+  elseif input == "B" then
+    CloseRename()
+  end
+end
 
 local function RunAction(action, rings)
   local fn = type(action) == "table" and ACTIONS[action.name]
@@ -579,6 +705,11 @@ function RingEditor.Handle(input)
   if not frame or not frame:IsShown() or InCombatLockdown() then return end
   local rings = LiveRings()
   Sync(rings)
+  if renaming then
+    RenameInput(input, rings)
+    RingEditor.Refresh()
+    return
+  end
   local action = RingEditorState.Handle(state, input, Context(rings))
   -- The state may have moved the selection (LB/RB, A or Y on a tab): follow it before any edit.
   local selected = SelectedRing(rings)
@@ -590,7 +721,7 @@ end
 --- A mouse click on a tab, slot or panel button: focus it and act like A. During a move, a slot
 -- click drops there and any other click cancels the move first.
 local function OnMouseClick(area, index)
-  if not frame or not frame:IsShown() or InCombatLockdown() then return end
+  if not frame or not frame:IsShown() or InCombatLockdown() or renaming then return end
   if state.mode == "move" then
     if area == "slots" then
       state.slot = index
@@ -618,6 +749,12 @@ local function OnPickerRowClick(i)
   if not pickerRows[pickerTop + i] then return end
   state.row = pickerTop + i
   RingEditor.Handle("A")
+end
+
+--- A mouse click on the confirm panel's buttons, or Enter in the rename box: acts like A or B.
+local function OnConfirmClick(input)
+  if not frame or not frame:IsShown() or InCombatLockdown() then return end
+  if state.mode == "confirm" or renaming then RingEditor.Handle(input) end
 end
 
 ---------------------------------------------------------------------------
@@ -747,6 +884,58 @@ local function NewPicker()
   picker.spells:SetScript("OnClick", Switch("RB"))
 end
 
+local CONFIRM_W, CONFIRM_BUTTON_W = WIDTH - GRID_X - 16, 120
+
+local function NewConfirmButton(x, input)
+  local button = NewCell(confirmPanel, CONFIRM_BUTTON_W, 28)
+  button:SetPoint("TOPLEFT", confirmPanel, "TOPLEFT", x, -150)
+  button.label = button:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+  button.label:SetPoint("CENTER", button, "CENTER", 0, 0)
+  button:SetScript("OnClick", function() OnConfirmClick(input) end)
+  return button
+end
+
+local function NewEditBox()
+  local box = CreateFrame("EditBox", nil, confirmPanel)
+  box:SetSize(160, 26)
+  box:SetPoint("TOPLEFT", confirmPanel, "TOPLEFT", 4, -64)
+  box:SetFontObject("GameFontHighlight") -- an EditBox can't hold text without a font
+  box:SetAutoFocus(false)
+  box:SetMultiLine(false)
+  box:SetMaxLetters(ns.RingData.MAX_ID_LENGTH)
+  local bg = box:CreateTexture(nil, "BACKGROUND")
+  bg:SetAllPoints()
+  SetColor(bg, CELL_COLOR)
+  box:SetScript("OnTextChanged", function(_, userInput)
+    if userInput then confirmPanel.message:SetText("") end
+  end)
+  box:SetScript("OnEnterPressed", function() OnConfirmClick("A") end)
+  box:SetScript("OnEscapePressed", function() OnConfirmClick("B") end)
+  box:Hide()
+  return box
+end
+
+-- The Clear/Delete confirm and the rename box: one panel over the grid.
+local function NewConfirmPanel()
+  confirmPanel = CreateFrame("Frame", nil, frame)
+  confirmPanel:SetPoint("TOPLEFT", frame, "TOPLEFT", GRID_X, GRID_Y)
+  confirmPanel:SetSize(CONFIRM_W, 200)
+  confirmPanel:EnableMouse(true)
+  confirmPanel.text = confirmPanel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+  confirmPanel.text:SetPoint("TOPLEFT", confirmPanel, "TOPLEFT", 4, -4)
+  confirmPanel.text:SetWidth(CONFIRM_W - 8)
+  confirmPanel.text:SetJustifyH("LEFT")
+  confirmPanel.message = confirmPanel:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+  confirmPanel.message:SetPoint("TOPLEFT", confirmPanel, "TOPLEFT", 4, -98)
+  confirmPanel.message:SetWidth(CONFIRM_W - 8)
+  confirmPanel.message:SetJustifyH("LEFT")
+  confirmPanel.editBox = NewEditBox()
+  confirmPanel.ok = NewConfirmButton(4, "A")
+  confirmPanel.cancel = NewConfirmButton(4 + CONFIRM_BUTTON_W + 8, "B")
+  confirmPanel.cancel.label:SetText(RingEditor.CANCEL_LABEL)
+  confirmPanel:Hide()
+end
+
 local function NewKeyButtons()
   owner = CreateFrame("Frame", nil, frame)
   owner:EnableMouse(false)
@@ -809,6 +998,7 @@ end
 
 local function OnHide()
   Unbind()
+  CloseRename()
   ToBrowse()
   if footer then ControllerUI.HideFooter(footer) end
 end
@@ -827,6 +1017,7 @@ local function CreateWindow()
   for n = 1, RingEditorState.SLOTS do slots[n] = NewSlot(n) end
   for i, name in ipairs(RingEditorState.BUTTONS) do panelButtons[i] = NewPanelButton(i, name) end
   NewPicker()
+  NewConfirmPanel()
   NewKeyButtons()
   footer = ControllerUI.NewFooter(FOOTER_NAME, frame, FOOTER_KEYS)
   footer:ClearAllPoints()
@@ -860,6 +1051,7 @@ function RingEditor.Open(id)
   ns.Ring.CloseAll()
   if not frame then CreateWindow() end
   if not frame:IsShown() then state = RingEditorState.New() end
+  CloseRename()
   ToBrowse()
   local rings = LiveRings()
   local wanted = type(id) == "string" and Rings().Get(id)
@@ -876,6 +1068,8 @@ function RingEditor.Close()
   if frame and frame:IsShown() then frame:Hide() end
 end
 
+function RingEditor.IsRenaming() return renaming end
+
 function RingEditor.IsShown()
   return frame ~= nil and frame:IsShown() and true or false
 end
@@ -887,6 +1081,7 @@ function RingEditor.GetState() return state end
 function RingEditor.GetWidgets()
   return {
     tabs = tabs, slots = slots, buttons = panelButtons, hint = hint, footer = footer, picker = picker,
+    confirm = confirmPanel,
   }
 end
 

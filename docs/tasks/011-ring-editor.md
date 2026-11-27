@@ -822,7 +822,17 @@ Also confirm in the export during the tasks: `C_Item.GetItemSpell` and `C_Item.I
     saved.
 - Tests: tests/ring_editor_spec.lua, EditBox stub tests.
 - Sensitive: no (insecure UI; delete/rename/clear go through T4/T5's API)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-27
+  - Files: Couchcraft/RingEditor.lua (edit), Couchcraft/RingEditorState.lua (edit), tests/wow_stubs.lua (edit: EditBox stub), tests/ring_editor_spec.lua (edit), tests/ring_editor_state_spec.lua (edit), tests/stubs_spec.lua (edit)
+  - Review rounds: 2 (r1: footer A prompt enabled for Clear on an empty ring (should-fix), refusal text kept while typing and untrimmed names (nits); r2: ButtonsKey/BrowsePrompts handle `filled == 0`, OnTextChanged clears on user input, name trimmed; APPROVE)
+  - Coder model: sonnet
+  - Security: n/a (Sensitive: no; reviewer confirmed typed rename text is validated before any echo)
+  - Tests: ring_editor_spec "Clear, Delete and Rename (T9, AC11, AC12, AC13)" block; RingEditorState empty-Clear test; EditBox stub tests; one T7 confirm test adapted (ring 1 needs a slice); luacheck clean, busted 1274 passing, 0 pending
+  - Beyond the task (accepted): RingEditorState.lua edited for the empty-Clear prompt (carried T2 nit, closed); rename is a flag in RingEditor.lua rather than a state mode
+  - Open nits: Delete confirm always says the macro will be deleted, even with no macro (RingEditor.lua:411-417); Clear succeeds silently while Delete/Rename print; rename refusal shown in the panel only (no chat print)
+  - Unverified: Escape in a focused rename box closes only the box; PAD1/PAD2 overrides reaching the editor while the EditBox has keyboard focus; EditBox engine behaviors (autofocus default, focus lost on hide, SetText needs a font); `SetFontObject("GameFontHighlight")`; confirm panel layout and delete-text wrapping; on-screen keyboard for the rename box
 
 ## T10: Place on action bar (BindMacro), the "Edit rings" settings button, AC21 static checks
 - Depends on: T7 (T8 and T9 should be done first so the editor file is stable)

@@ -556,7 +556,49 @@ CheckButton.__index = CheckButton
 function CheckButton:SetChecked(checked) self.checked = checked and true or false end
 function CheckButton:GetChecked() return self.checked end
 
-local FRAME_CLASSES = { Frame = Frame, Button = Button, CheckButton = CheckButton, Cooldown = Cooldown }
+--- EditBox, as the client's (behavior of the plain type, not of InputBoxTemplate): needs a font
+--  before text can be set (SetText errors without one), takes the keyboard focus on show unless
+--  SetAutoFocus(false), loses it when hidden or on ClearFocus. SetFocus fires OnEditFocusGained,
+--  losing it fires OnEditFocusLost. Enter and Escape reach the OnEnterPressed / OnEscapePressed
+--  scripts (tests call those scripts directly). Blizzard's own InputBoxScriptTemplate wires
+--  OnEscapePressed to ClearFocus (InputBoxTemplates.xml), so a plain EditBox has no handler.
+local EditBox = setmetatable({}, { __index = Frame })
+EditBox.__index = EditBox
+function EditBox:SetFontObject(font) self.fontObject = font end
+function EditBox:SetText(text)
+  if self.fontObject == nil then error("EditBox:SetText: font not set", 2) end
+  self.text = tostring(text)
+end
+function EditBox:GetText() return self.text or "" end
+function EditBox:SetMaxLetters(n) self.maxLetters = n end
+function EditBox:GetMaxLetters() return self.maxLetters or 0 end
+function EditBox:SetAutoFocus(enable) self.autoFocus = enable and true or false end
+function EditBox:SetMultiLine(enable) self.multiLine = enable and true or false end
+function EditBox:HasFocus() return self.focused == true and self:IsVisible() end
+function EditBox:SetFocus()
+  if self.focused then return end
+  self.focused = true
+  local handler = self.scripts.OnEditFocusGained
+  if handler then InsecureCall(handler, self) end
+end
+function EditBox:ClearFocus()
+  if not self.focused then return end
+  self.focused = false
+  local handler = self.scripts.OnEditFocusLost
+  if handler then InsecureCall(handler, self) end
+end
+function EditBox:Show()
+  Frame.Show(self)
+  if self.autoFocus and self:IsVisible() then self:SetFocus() end
+end
+function EditBox:Hide()
+  Frame.Hide(self)
+  self:ClearFocus()
+end
+
+local FRAME_CLASSES = {
+  Frame = Frame, Button = Button, CheckButton = CheckButton, Cooldown = Cooldown, EditBox = EditBox,
+}
 
 --- Records `template` (and `layer`) so tests can assert which font was used.
 function Frame:CreateFontString(name, layer, template)
@@ -587,6 +629,7 @@ local function RawFrame(frameType, name, parent)
     events = {}, scripts = {}, shown = true, frameLevel = 0,
     points = {}, fontStrings = {}, alpha = 1, mouseEnabled = false, strata = "MEDIUM",
     enabled = true, checked = false, children = {}, attributes = {}, cooldownCalls = {},
+    autoFocus = frameType == "EditBox" or nil,
   }, class)
   if parent and parent.children then parent.children[#parent.children + 1] = frame end
   M.frames[#M.frames + 1] = frame

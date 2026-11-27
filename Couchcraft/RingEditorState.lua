@@ -168,7 +168,7 @@ local function SlotsKey(state, key, c)
   end
 end
 
-local function ButtonsKey(state, key)
+local function ButtonsKey(state, key, c)
   if key == "UP" then
     state.area = "slots"
     state.slot = COLS + state.button
@@ -178,6 +178,7 @@ local function ButtonsKey(state, key)
     state.button = Clamp(state.button + 1, 1, #BUTTONS)
   elseif key == "A" then
     local name = BUTTONS[state.button]
+    if name == "clear" and c.filled == 0 then return end
     if name == "clear" or name == "delete" then state.mode = "confirm" end
     return { name = "pressButton", button = name }
   end
@@ -204,7 +205,7 @@ local function BrowseKey(state, key, c)
     return
   end
   if state.area == "slots" then return SlotsKey(state, key, c) end
-  return ButtonsKey(state, key)
+  return ButtonsKey(state, key, c)
 end
 
 local function MoveKey(state, key, c)
@@ -295,7 +296,7 @@ local function BrowsePrompts(state, c, out)
     out[3] = Item("X", "Remove", filled)
     out[4] = Item("Y", "Place", state.selected ~= nil)
   else
-    out[1] = Item("A", "Press", true)
+    out[1] = Item("A", "Press", not (BUTTONS[state.button] == "clear" and c.filled == 0))
     out[4] = Item("Y", "Place", state.selected ~= nil)
   end
 end
