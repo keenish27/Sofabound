@@ -215,7 +215,16 @@ Also confirm in the export during the tasks: `C_Item.GetItemSpell` and `C_Item.I
 - Tests: tests/ring_data_spec.lua, new blocks for each function, with garbage input never
   raising.
 - Sensitive: no (pure rules; no saved-data behaviour changes until T4)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-27
+  - Files: Couchcraft/RingData.lua (edit), tests/ring_data_spec.lua (edit)
+  - Review rounds: 1 (approved first round; nits only)
+  - Coder model: sonnet
+  - Security: n/a (Sensitive: no)
+  - Tests: ring_data_spec multi-ring rules block added, luacheck clean, busted 952 passing, 0 pending
+  - Open nits: `tostring` not localized in RingData.lua:93; bad-index tests don't assert the refusal reason for reversed args / `{ slices = "x" }`; no test for a move to the last slot (1→4)
+  - Unverified: none
 
 ## T2: Add RingEditorState: the editor's focus, modes, actions and footer prompts
 - Depends on: none

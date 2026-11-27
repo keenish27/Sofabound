@@ -296,6 +296,147 @@ describe("RingData", function()
     end)
   end)
 
+  describe("multi-ring rules", function()
+    local function recs(...)
+      local out = {}
+      for i, id in ipairs({ ... }) do
+        out[i] = { id = id, slices = {} }
+      end
+      return out
+    end
+    local function slices(ids)
+      local out = {}
+      for i, n in ipairs(ids) do
+        out[i] = { kind = "item", id = n }
+      end
+      return { id = "1", slices = out }
+    end
+    local function ids(record)
+      local out = {}
+      for i, s in ipairs(record.slices) do
+        out[i] = s.id
+      end
+      return out
+    end
+
+    it("caps rings at 8 and reserves the new words", function()
+      assert.equal(8, RD.MAX_RINGS)
+      for _, w in ipairs({ "new", "delete", "rename", "move" }) do
+        assert.is_true(RD.RESERVED[w])
+        assert.is_false(RD.IsValidID(w))
+      end
+    end)
+
+    it("NextFreeID gives the lowest free number", function()
+      assert.equal("1", RD.NextFreeID({}))
+      assert.equal("2", RD.NextFreeID(recs("1")))
+      assert.equal("1", RD.NextFreeID(recs("2", "Food")))
+      assert.equal("3", RD.NextFreeID(recs("1", "2", "4")))
+      assert.is_nil(RD.NextFreeID(recs("1", "2", "3", "4", "5", "6", "7", "8")))
+      assert.is_nil(RD.NextFreeID(recs("a", "b", "c", "d", "e", "f", "g", "h")))
+    end)
+
+    it("NextFreeID never raises on garbage", function()
+      assert.equal("1", RD.NextFreeID({ 5, "x", { id = 3 } }))
+      assert.is_nil(RD.NextFreeID(nil))
+      assert.is_nil(RD.NextFreeID("x"))
+    end)
+
+    it("IsIDFree checks validity and other records", function()
+      local usable = recs("1", "Food")
+      assert.is_true(RD.IsIDFree(usable, "Pots"))
+      assert.is_false(RD.IsIDFree(usable, "food"))
+      assert.is_false(RD.IsIDFree(usable, "FOOD"))
+      assert.is_false(RD.IsIDFree(usable, "1"))
+      assert.is_false(RD.IsIDFree(usable, "bad id"))
+      assert.is_false(RD.IsIDFree(usable, "Breakfast"))
+      for _, w in ipairs({ "new", "Delete", "RENAME", "move", "add" }) do
+        assert.is_false(RD.IsIDFree(usable, w), w)
+      end
+    end)
+
+    it("IsIDFree allows a case change of except's own ID", function()
+      local usable = recs("1", "food")
+      assert.is_true(RD.IsIDFree(usable, "Food", usable[2]))
+      assert.is_true(RD.IsIDFree(usable, "food", usable[2]))
+      assert.is_false(RD.IsIDFree(usable, "1", usable[2]))
+    end)
+
+    it("IsIDFree never raises on garbage", function()
+      assert.is_false(RD.IsIDFree(nil, "a"))
+      assert.is_false(RD.IsIDFree({}, nil))
+      assert.is_true(RD.IsIDFree({ 5, "x", {} }, "a"))
+    end)
+
+    it("MoveSlice moves and shifts", function()
+      local r = slices({ 1, 2, 3, 4 })
+      assert.is_true(RD.MoveSlice(r, 1, 3))
+      assert.same({ 2, 3, 1, 4 }, ids(r))
+      r = slices({ 1, 2, 3, 4 })
+      assert.is_true(RD.MoveSlice(r, 4, 1))
+      assert.same({ 4, 1, 2, 3 }, ids(r))
+      assert.is_true(RD.MoveSlice(r, 2, 2))
+      assert.same({ 4, 1, 2, 3 }, ids(r))
+    end)
+
+    it("MoveSlice and SwapSlices refuse bad indexes and change nothing", function()
+      local bad = { 0, 5, -1, 1.5, "2", nil, {}, 0 / 0, math.huge }
+      for _, fn in ipairs({ RD.MoveSlice, RD.SwapSlices }) do
+        for i = 1, 9 do
+          local r = slices({ 1, 2, 3, 4 })
+          local ok, reason = fn(r, 1, bad[i])
+          assert.is_false(ok)
+          assert.equal("badslice", reason)
+          ok = fn(r, bad[i], 1)
+          assert.is_false(ok)
+          assert.same({ 1, 2, 3, 4 }, ids(r))
+        end
+        local empty = slices({})
+        local ok, reason = fn(empty, 1, 1)
+        assert.is_false(ok)
+        assert.equal("badslice", reason)
+        ok, reason = fn(nil, 1, 2)
+        assert.is_false(ok)
+        assert.equal("badentry", reason)
+        ok = fn({ slices = "x" }, 1, 2)
+        assert.is_false(ok)
+      end
+    end)
+
+    it("SwapSlices swaps two slots", function()
+      local r = slices({ 1, 2, 3 })
+      assert.is_true(RD.SwapSlices(r, 1, 3))
+      assert.same({ 3, 2, 1 }, ids(r))
+      assert.is_true(RD.SwapSlices(r, 2, 2))
+      assert.same({ 3, 2, 1 }, ids(r))
+    end)
+
+    it("RemoveRecord removes that exact table and keeps the rest in order", function()
+      local a, dup, b = { id = "1" }, { id = "1" }, { id = "2" }
+      local rings = { list = { a, dup, b } }
+      assert.is_true(RD.RemoveRecord(rings, a))
+      assert.same({ dup, b }, rings.list)
+      assert.equal(dup, rings.list[1])
+      assert.is_false(RD.RemoveRecord(rings, a))
+      assert.is_false(RD.RemoveRecord(rings, { id = "2" }))
+      assert.is_false(RD.RemoveRecord(nil, a))
+      assert.is_false(RD.RemoveRecord({}, a))
+      assert.is_false(RD.RemoveRecord(rings, nil))
+      assert.equal(2, #rings.list)
+    end)
+
+    it("Visible caps at 8 and returns a new list", function()
+      local usable = recs("1", "2", "3", "4", "5", "6", "7", "8", "9", "10")
+      local v = RD.Visible(usable)
+      assert.equal(8, #v)
+      assert.equal(usable[8], v[8])
+      assert.are_not.equal(usable, v)
+      local few = recs("1", "2")
+      assert.same(few, RD.Visible(few))
+      assert.same({}, RD.Visible(nil))
+    end)
+  end)
+
   describe("saved data on load", function()
     it("gives defaults and ring 1", function()
       wow.LoadAndInit()
