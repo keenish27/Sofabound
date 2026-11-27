@@ -22,6 +22,7 @@
 --   wow.items[123] = { name = "Bread", icon = 1, count = 5 }   -- C_Item data (see M.items)
 --   wow.spells[456] = { name = "Heal", icon = 2, known = true, usable = true } -- C_Spell data
 --   wow.bags[0] = { size = 16, [1] = 123 }  -- C_Container bag contents (item IDs by slot)
+--   wow.spellbook.lines[1] = { name = "General", items = { { spellID = 5, name = "Heal" } } }
 --   wow.InstallMacros()       -- macro API fakes incl. C_Macro.GetSelectedMacroIcon and DeleteMacro
 --                             -- (wow.macros, wow.cursor, wow.FillAccountMacros(n), wow.FillCharacterMacros(n))
 --   wow.uiPanels.center = frame / wow.bagsOpen = true  -- window-open signals (GetUIPanel, IsAnyBagOpen)
@@ -110,6 +111,10 @@ M.itemLoadRequests = {} -- item IDs passed to C_Item.RequestLoadItemDataByID, in
 M.spells = {}
 -- Bag contents C_Container reads: M.bags[bagIndex] = { size = <slots>, [slot] = itemID }.
 M.bags = {}
+-- Spell book C_SpellBook reads (spec 011 T8): M.spellbook = { lines = { { name, shouldHide, offSpecID,
+-- items = { { spellID, name, icon, itemType = "spell"|"futurespell"|"petaction"|"flyout", isPassive,
+-- isOffSpec } } } } }. Slot indexes run on across lines (itemIndexOffset = items before the line).
+M.spellbook = { lines = {} }
 -- Macros (after M.InstallMacros): { account = { {name, icon, body, perCharacter}... }, character = {...} },
 -- each list sorted by name. M.cursor is what PickupMacro put on the cursor ({ kind, index, name }).
 M.macros = { account = {}, character = {} }
@@ -1378,6 +1383,14 @@ local function NewCItem()
       if not cd then return 0, 0, true end
       return cd.start, cd.duration, cd.enable
     end,
+    -- spellName, spellID (MayReturnNothing): the item's use effect when `spell` is set on its
+    -- M.items entry (a name, or true for a default one); nothing while uncached or without one.
+    GetItemSpell = function(itemInfo)
+      local item = CachedItem(itemInfo)
+      local spell = item and item.spell
+      if not spell then return end
+      return type(spell) == "string" and spell or "Use", (ItemID(itemInfo) or 0) + 900000
+    end,
     RequestLoadItemDataByID = function(itemInfo)
       M.itemLoadRequests[#M.itemLoadRequests + 1] = ItemID(itemInfo)
     end,
@@ -1441,8 +1454,53 @@ local function NewCSpell()
   }
 end
 
+local SPELLBOOK_TYPES = { none = 0, spell = 1, futurespell = 2, petaction = 3, flyout = 4 }
+
+-- The skill line at `index` with its itemIndexOffset, or nil.
+local function SpellbookLine(index)
+  local offset = 0
+  for i, line in ipairs(M.spellbook.lines) do
+    local items = line.items or {}
+    if i == index then return line, offset, #items end
+    offset = offset + #items
+  end
+end
+
 local function NewCSpellBook()
   return {
+    -- numSpellBookSkillLines (not Nilable).
+    GetNumSpellBookSkillLines = function() return #M.spellbook.lines end,
+    -- SpellBookSkillLineInfo (MayReturnNothing past the last line): name, iconID, itemIndexOffset,
+    -- numSpellBookItems, isGuild, shouldHide, specID?, offSpecID?.
+    GetSpellBookSkillLineInfo = function(index)
+      local line, offset, count = SpellbookLine(index)
+      if not line then return end
+      return {
+        name = line.name or "Line", iconID = 134400, itemIndexOffset = offset,
+        numSpellBookItems = count, isGuild = false, shouldHide = line.shouldHide == true,
+        specID = line.specID, offSpecID = line.offSpecID,
+      }
+    end,
+    -- SpellBookItemInfo (MayReturnNothing): player bank is Enum.SpellBookSpellBank.Player (0);
+    -- other banks have nothing here. isPassive/isOffSpec are always booleans.
+    GetSpellBookItemInfo = function(slot, bank)
+      if bank ~= 0 or type(slot) ~= "number" then return end
+      local seen = 0
+      for index, line in ipairs(M.spellbook.lines) do
+        for _, item in ipairs(line.items or {}) do
+          seen = seen + 1
+          if seen == slot then
+            local itemType = SPELLBOOK_TYPES[item.itemType or "spell"]
+            return {
+              actionID = item.spellID, spellID = itemType == 1 and item.spellID or nil,
+              itemType = itemType, name = item.name or "", subName = "", iconID = item.icon or 134400,
+              isPassive = item.isPassive == true, isOffSpec = item.isOffSpec == true,
+              skillLineIndex = index,
+            }
+          end
+        end
+      end
+    end,
     -- IsSpellKnown(spellID[, spellBank]) -> isKnown (boolean).
     IsSpellKnown = function(spellID)
       local spell = M.spells[spellID]
@@ -1475,6 +1533,25 @@ local function NewCContainer()
       local contents = M.bags[bag]
       local id = contents and contents[slot]
       if type(id) == "number" then return id end
+    end,
+    -- ContainerItemInfo (MayReturnNothing for an empty slot): iconFileID, stackCount, itemID,
+    -- itemName, hyperlink... M.bags[bag].stacks[slot] sets the stack (default 1). Name and icon come
+    -- from M.items and are empty/question-mark while the item is uncached (the client's own data
+    -- can lag the same way); callers read names through C_Item.
+    GetContainerItemInfo = function(bag, slot)
+      local contents = M.bags[bag]
+      local id = contents and contents[slot]
+      if type(id) ~= "number" then return end
+      local item = M.items[id]
+      local cached = item and item.cached ~= false
+      return {
+        iconFileID = cached and item.icon or 134400,
+        stackCount = contents.stacks and contents.stacks[slot] or 1,
+        isLocked = false, isReadable = false, hasLoot = false, isFiltered = false,
+        hasNoValue = false, isBound = false, itemID = id,
+        itemName = cached and item.name or nil,
+        hyperlink = "|Hitem:" .. id .. "|h[item]|h",
+      }
     end,
   }
 end
@@ -1642,6 +1719,7 @@ function M.Reset()
   M.wraps, M.secureActions, M.gamepadState, M.macroConditions, M.drivers = {}, {}, nil, {}, {}
   M.stickConfigNames = { [0] = "Movement", [1] = "Camera" }
   M.items, M.itemLoadRequests, M.spells = {}, {}, {}
+  M.spellbook = { lines = {} }
   M.bags, M.macros, M.macroCalls, M.cursor = {}, { account = {}, character = {} }, {}, nil
   M.uiPanels, M.bagsOpen = {}, false
   secureDepth, handleFrames, frameHandles = 0, {}, {}
@@ -1843,7 +1921,12 @@ function M.InstallGamepadUI()
       for _, entry in ipairs(callbacks[event] or {}) do entry.fn(entry.owner, ...) end
     end,
   }
-  _G.Enum = { InputDeviceInterfaceType = { Mkb = 0, Gamepad = 1 } }
+  _G.Enum = {
+    InputDeviceInterfaceType = { Mkb = 0, Gamepad = 1 },
+    -- SpellBookConstantsDocumentation.lua (spec 011 T8).
+    SpellBookSpellBank = { Player = 0, Pet = 1 },
+    SpellBookItemType = { None = 0, Spell = 1, FutureSpell = 2, PetAction = 3, Flyout = 4 },
+  }
   _G.C_InputInterfaceStyle = {
     GetCurrentStyle = function() return _G.Enum.InputDeviceInterfaceType[M.inputStyle] end,
   }

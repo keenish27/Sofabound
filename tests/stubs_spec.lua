@@ -2808,3 +2808,136 @@ describe("wow_stubs bags, lookups and macros (spec 008 T8)", function()
     has(Read("Blizzard_ChatFrameBase/Shared/SlashCommands.lua"), "button:Click(mouseButton, down)")
   end)
 end)
+
+describe("wow_stubs picker data (spec 011 T8)", function()
+  before_each(function() wow.Reset() end)
+
+  it("C_Container.GetContainerItemInfo reads wow.bags and wow.items; nothing for empty slots", function()
+    wow.items[5] = { name = "Bread", icon = 77 }
+    wow.bags[0] = { size = 3, 5, stacks = { 4 } }
+    local info = C_Container.GetContainerItemInfo(0, 1)
+    assert.equal(5, info.itemID)
+    assert.equal(4, info.stackCount)
+    assert.equal(77, info.iconFileID)
+    assert.equal("Bread", info.itemName)
+    assert.equal(0, select("#", C_Container.GetContainerItemInfo(0, 2)))
+    assert.equal(0, select("#", C_Container.GetContainerItemInfo(3, 1)))
+    wow.items[5].cached = false
+    assert.is_nil(C_Container.GetContainerItemInfo(0, 1).itemName)
+    wow.bags[0].stacks = nil
+    assert.equal(1, C_Container.GetContainerItemInfo(0, 1).stackCount)
+  end)
+
+  it("C_Item.GetItemSpell answers for cached items with a use effect only", function()
+    wow.items[5] = { name = "Potion", spell = "Heal" }
+    wow.items[6] = { name = "Rock" }
+    assert.equal("Heal", (C_Item.GetItemSpell(5)))
+    assert.equal("number", type(select(2, C_Item.GetItemSpell(5))))
+    assert.equal(0, select("#", C_Item.GetItemSpell(6)))
+    assert.equal(0, select("#", C_Item.GetItemSpell(7)))
+    wow.items[5].cached = false
+    assert.equal(0, select("#", C_Item.GetItemSpell(5)))
+  end)
+
+  it("C_SpellBook skill lines and items follow wow.spellbook with running slot offsets", function()
+    wow.spellbook.lines = {
+      { name = "A", items = { { spellID = 1, name = "One" }, { spellID = 2, name = "Two", isPassive = true } } },
+      { name = "B", shouldHide = true, items = { { spellID = 3, name = "Three", itemType = "flyout" } } },
+    }
+    assert.equal(2, C_SpellBook.GetNumSpellBookSkillLines())
+    local a, b = C_SpellBook.GetSpellBookSkillLineInfo(1), C_SpellBook.GetSpellBookSkillLineInfo(2)
+    assert.same({ 0, 2, false }, { a.itemIndexOffset, a.numSpellBookItems, a.shouldHide })
+    assert.same({ 2, 1, true }, { b.itemIndexOffset, b.numSpellBookItems, b.shouldHide })
+    assert.equal(0, select("#", C_SpellBook.GetSpellBookSkillLineInfo(3)))
+    local two = C_SpellBook.GetSpellBookItemInfo(2, 0)
+    assert.same({ 2, true, false, 1, 1 },
+      { two.spellID, two.isPassive, two.isOffSpec, two.itemType, two.skillLineIndex })
+    local flyout = C_SpellBook.GetSpellBookItemInfo(3, 0)
+    assert.equal(4, flyout.itemType)
+    assert.is_nil(flyout.spellID) -- "May be nil if item is not a spell"
+    assert.equal(0, select("#", C_SpellBook.GetSpellBookItemInfo(1, 1))) -- pet bank
+    assert.equal(0, select("#", C_SpellBook.GetSpellBookItemInfo(9, 0)))
+  end)
+
+  it("Reset clears the spell book", function()
+    wow.spellbook.lines = { { items = {} } }
+    wow.Reset()
+    assert.same({}, wow.spellbook.lines)
+  end)
+
+  it("InstallGamepadUI's Enum has the spell book names the picker reads", function()
+    wow.InstallGamepadUI()
+    assert.equal(0, _G.Enum.SpellBookSpellBank.Player)
+    assert.equal(1, _G.Enum.SpellBookSpellBank.Pet)
+    assert.equal(1, _G.Enum.SpellBookItemType.Spell)
+    assert.equal(4, _G.Enum.SpellBookItemType.Flyout)
+  end)
+
+  it("the export matches the picker fakes", function()
+    if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+    local function Read(file)
+      local f = assert(io.open(wow.BlizzardUIPath() .. "/" .. file, "r"))
+      local text = f:read("*a")
+      f:close()
+      return text
+    end
+    local function has(text, needle)
+      assert.is_truthy(text:find(needle, 1, true), "missing in export: " .. needle)
+    end
+    local function after(text, needle, count)
+      local at = text:find(needle, 1, true)
+      assert.is_truthy(at, "missing in export: " .. needle)
+      return text:sub(at, at + count)
+    end
+    local docs = "Blizzard_APIDocumentationGenerated/"
+    -- ContainerDocumentation.lua: GetContainerItemInfo(containerIndex, slotIndex) -> ContainerItemInfo.
+    local container = Read(docs .. "ContainerDocumentation.lua")
+    has(container, 'Namespace = "C_Container"')
+    local info = after(container, 'Name = "GetContainerItemInfo",', 600)
+    has(info, "MayReturnNothing = true")
+    has(info, 'Name = "containerIndex"')
+    has(info, 'Name = "slotIndex"')
+    local struct = after(container, 'Name = "ContainerItemInfo",', 1800)
+    for _, field in ipairs({ "iconFileID", "stackCount", "itemID", "itemName", "hyperlink" }) do
+      has(struct, 'Name = "' .. field .. '"')
+    end
+    -- ItemDocumentation.lua: GetItemSpell(itemInfo) -> spellName, spellID (MayReturnNothing) and the
+    -- events the editor listens to.
+    local item = Read(docs .. "ItemDocumentation.lua")
+    has(item, 'Namespace = "C_Item"')
+    local spell = after(item, 'Name = "GetItemSpell",', 700)
+    has(spell, "MayReturnNothing = true")
+    has(spell, 'Name = "spellName"')
+    has(spell, 'Name = "spellID"')
+    has(item, 'LiteralName = "GET_ITEM_INFO_RECEIVED"')
+    has(item, 'LiteralName = "ITEM_DATA_LOAD_RESULT"')
+    -- SpellBookDocumentation.lua: skill lines, items, SPELLS_CHANGED.
+    local book = Read(docs .. "SpellBookDocumentation.lua")
+    has(book, 'Namespace = "C_SpellBook"')
+    has(book, 'LiteralName = "SPELLS_CHANGED"')
+    has(after(book, 'Name = "GetNumSpellBookSkillLines",', 300), 'Name = "numSpellBookSkillLines"')
+    local line = after(book, 'Name = "GetSpellBookSkillLineInfo",', 500)
+    has(line, "MayReturnNothing = true")
+    has(line, 'Name = "skillLineIndex"')
+    local item1 = after(book, 'Name = "GetSpellBookItemInfo",', 700)
+    has(item1, "MayReturnNothing = true")
+    has(item1, 'Name = "spellBookItemSlotIndex"')
+    has(item1, 'Name = "spellBookItemSpellBank"')
+    local lineInfo = after(book, 'Name = "SpellBookSkillLineInfo",', 1800)
+    for _, field in ipairs({ "itemIndexOffset", "numSpellBookItems", "shouldHide", "offSpecID" }) do
+      has(lineInfo, 'Name = "' .. field .. '"')
+    end
+    local itemInfo = after(book, 'Name = "SpellBookItemInfo",', 2600)
+    has(itemInfo, 'Name = "spellID", Type = "number", Nilable = true')
+    for _, field in ipairs({ "itemType", "name", "iconID", "isPassive", "isOffSpec" }) do
+      has(itemInfo, 'Name = "' .. field .. '"')
+    end
+    -- SpellBookConstantsDocumentation.lua: the Enum values the stub installs.
+    local consts = Read(docs .. "SpellBookConstantsDocumentation.lua")
+    has(consts, '{ Name = "Player", Type = "SpellBookSpellBank", EnumValue = 0 }')
+    has(consts, '{ Name = "Pet", Type = "SpellBookSpellBank", EnumValue = 1 }')
+    has(consts, '{ Name = "Spell", Type = "SpellBookItemType", EnumValue = 1 }')
+    has(consts, '{ Name = "FutureSpell", Type = "SpellBookItemType", EnumValue = 2 }')
+    has(consts, '{ Name = "Flyout", Type = "SpellBookItemType", EnumValue = 4 }')
+  end)
+end)

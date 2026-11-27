@@ -104,10 +104,11 @@ describe("RingEditor (spec 011 T7)", function()
     _G.SaveBindings, _G.SetBinding, _G.SetBindingClick = nil, nil, nil
   end)
 
-  it("loads after Rings.lua and before Settings.lua", function()
+  it("loads after Rings.lua (and RingPicker.lua) and before Settings.lua", function()
     local pos = {}
     for i, f in ipairs(wow.TocFiles()) do pos[f] = i end
-    assert.equal(pos["Rings.lua"] + 1, pos["RingEditor.lua"])
+    assert.equal(pos["Rings.lua"] + 1, pos["RingPicker.lua"])
+    assert.equal(pos["RingPicker.lua"] + 1, pos["RingEditor.lua"])
     assert.equal(pos["RingEditor.lua"] + 1, pos["Settings.lua"])
   end)
 
@@ -590,6 +591,7 @@ describe("RingEditor (spec 011 T7)", function()
       assert.equal("item:444", W().slots[1].name:GetText())
       wow.items[444].cached = true
       wow.FireEvent("GET_ITEM_INFO_RECEIVED", 444, true)
+      wow.AdvanceTime(0) -- the redraw is queued for the next frame
       assert.equal("Mystery", W().slots[1].name:GetText())
     end)
   end)
@@ -715,6 +717,262 @@ describe("RingEditor (spec 011 T7)", function()
         assert.is_false(button.protected == true)
         assert.equal(0, button:GetAlpha())
         assert.is_false(button:IsMouseEnabled())
+      end
+    end)
+  end)
+
+  describe("Add slice picker (T8, AC8, AC9)", function()
+    local function PickerSetup(slices)
+      Init({ "1" }, { ["1"] = slices or {} })
+      wow.InstallGamepadUI()
+      wow.items[111].spell = true
+      wow.items[222].spell = "Heal"
+      wow.bags[0] = { size = 4, 111, 222, 333 }
+      wow.spells[7] = { name = "Smite", icon = 2001, known = true }
+      wow.spells[8] = { name = "Renew", icon = 2002, known = true }
+      wow.spellbook.lines = { { items = {
+        { spellID = 7, name = "Smite", icon = 2001 }, { spellID = 8, name = "Renew", icon = 2002 },
+      } } }
+      Editor.Open()
+      Press("PADDRIGHT") -- slots, slot 1
+    end
+
+    local function RowTexts()
+      local out = {}
+      for _, row in ipairs(W().picker.rows) do
+        if Shown(row) then out[#out + 1] = row.name:GetText() end
+      end
+      return out
+    end
+
+    it("A on an empty slot opens the picker: Items first, rows with names, grid hidden", function()
+      PickerSetup({ Item(111) })
+      Press("PADDDOWN") -- no-op row? stay on slot 1 area
+      Press("PADDRIGHT", "PAD1") -- slot 2 is empty
+      assert.equal("picker", State().mode)
+      assert.equal("items", State().pickerTab)
+      assert.is_true(W().picker:IsShown())
+      assert.same({ "Conjured Bread", "Healing Potion" }, RowTexts())
+      assert.is_false(Shown(W().slots[1]))
+      assert.is_false(Shown(W().buttons[1]))
+      assert.is_true(W().picker.items.selected:IsShown())
+    end)
+
+    it("an item already in the ring is dimmed and A on it does nothing", function()
+      PickerSetup({ Item(111) })
+      Press("PADDRIGHT", "PAD1")
+      local first = W().picker.rows[1]
+      assert.equal(0.4, first.name:GetAlpha())
+      assert.equal(1, W().picker.rows[2].name:GetAlpha())
+      Press("PAD1")
+      assert.equal("picker", State().mode)
+      assert.same({ 111 }, SavedIDs(1))
+    end)
+
+    it("UP/DOWN move the focus highlight and scroll to keep it visible", function()
+      PickerSetup({})
+      local list = {}
+      for i = 1, 12 do
+        wow.items[500 + i] = { name = string.format("Item %02d", i), icon = 1, spell = true }
+        list[i] = 500 + i
+      end
+      wow.bags[0] = { size = 12, unpack(list) }
+      Press("PAD1")
+      assert.equal(8, #RowTexts())
+      assert.is_true(W().picker.rows[1].focus:IsShown())
+      for _ = 1, 10 do Press("PADDDOWN") end
+      assert.equal(11, State().row)
+      assert.equal("Item 11", W().picker.rows[8].name:GetText())
+      assert.is_true(W().picker.rows[8].focus:IsShown())
+      assert.equal("Item 04", W().picker.rows[1].name:GetText())
+    end)
+
+    it("A on a row adds it, closes the picker and focuses the new slot (AC9)", function()
+      PickerSetup({ Item(111) })
+      Press("PADDRIGHT", "PAD1", "PADDDOWN", "PAD1") -- row 2: Healing Potion
+      assert.same({ 111, 222 }, SavedIDs(1))
+      assert.equal("browse", State().mode)
+      assert.equal("slots", State().area)
+      assert.equal(2, State().slot)
+      assert.is_false(W().picker:IsShown())
+      assert.is_true(Shown(W().slots[2]))
+      assert.equal("item:222", ns.Rings.Get("1").button:GetAttribute("slice-2-value"))
+    end)
+
+    it("RB shows the Spells tab and adding a spell saves it", function()
+      PickerSetup({})
+      Press("PAD1", "PADRSHOULDER")
+      assert.equal("spells", State().pickerTab)
+      assert.same({ "Renew", "Smite" }, RowTexts())
+      assert.is_true(W().picker.spells.selected:IsShown())
+      assert.is_false(W().picker.items.selected:IsShown())
+      Press("PADDDOWN", "PAD1")
+      assert.equal("spell", Saved(1).slices[1].kind)
+      assert.equal(7, Saved(1).slices[1].id)
+      assert.equal(1, State().slot)
+    end)
+
+    it("LB/RB don't wrap and a tab change restarts at row 1", function()
+      PickerSetup({})
+      Press("PAD1", "PADDDOWN", "PADLSHOULDER")
+      assert.equal("items", State().pickerTab)
+      assert.equal(2, State().row)
+      Press("PADRSHOULDER")
+      assert.equal(1, State().row)
+      Press("PADRSHOULDER")
+      assert.equal("spells", State().pickerTab)
+    end)
+
+    it("B closes the picker without adding and keeps the slot focus", function()
+      PickerSetup({})
+      Press("PAD1", "PAD2")
+      assert.equal("browse", State().mode)
+      assert.equal(1, State().slot)
+      assert.same({}, SavedIDs(1))
+      assert.is_true(Editor.IsShown())
+      assert.is_false(W().picker:IsShown())
+    end)
+
+    it("a refusal (the item vanished from the game data) stays in the picker with a message", function()
+      PickerSetup({})
+      Press("PAD1")
+      wow.items[111] = nil -- C_Item.GetItemInfoInstant now knows nothing of it
+      Press("PAD1")
+      assert.equal("picker", State().mode)
+      assert.equal(1, ChatCount("No item with ID 111 exists."))
+      assert.same({}, SavedIDs(1))
+    end)
+
+    it("a full ring doesn't open the picker", function()
+      local full = {}
+      for i = 1, 8 do full[i] = Item(100 + i) end
+      PickerSetup(full)
+      Press("PAD1") -- a filled slot: A picks it up; there is no empty slot to add into
+      assert.equal("move", State().mode)
+      assert.is_false(W().picker:IsShown())
+      Press("PAD2")
+      Run("ring remove 8")
+      Press("PADDDOWN", "PADDRIGHT", "PADDRIGHT", "PADDRIGHT")
+      Press("PAD1") -- slot 8 is empty now
+      assert.equal("picker", State().mode)
+    end)
+
+    it("the footer shows the picker prompts, Add disabled on a dimmed row", function()
+      PickerSetup({ Item(111) })
+      wow.SetInputStyle("Gamepad")
+      Press("PADDRIGHT", "PAD1")
+      wow.FireEvent("GAME_PAD_ACTIVE_CHANGED", true)
+      assert.same({
+        { 1, "Add", false }, { 2, "Back", true }, { 5, "Items", false }, { 6, "Spells", true },
+      }, FooterLabels())
+      Press("PADDDOWN")
+      assert.same({ 1, "Add", true }, FooterLabels()[1])
+    end)
+
+    it("a bag change refreshes the list (next frame) and the focus stays on the same item", function()
+      PickerSetup({})
+      Press("PAD1", "PADDDOWN") -- Healing Potion
+      wow.items[100] = { name = "Aaa First", icon = 5, spell = true }
+      wow.bags[0] = { size = 4, 100, 111, 222 }
+      wow.FireEvent("BAG_UPDATE_DELAYED")
+      assert.same({ "Conjured Bread", "Healing Potion" }, RowTexts()) -- not yet
+      wow.AdvanceTime(0)
+      assert.same({ "Aaa First", "Conjured Bread", "Healing Potion" }, RowTexts())
+      assert.equal(3, State().row)
+      assert.is_true(W().picker.rows[3].focus:IsShown())
+    end)
+
+    it("fills a placeholder row on GET_ITEM_INFO_RECEIVED and ITEM_DATA_LOAD_RESULT", function()
+      PickerSetup({})
+      wow.items[444] = { name = "Mystery", icon = 9, spell = true, cached = false }
+      wow.bags[0] = { size = 4, 111, 222, 444 }
+      Press("PAD1")
+      assert.same({ "Conjured Bread", "Healing Potion", "item:444" }, RowTexts())
+      wow.items[444].cached = true
+      wow.FireEvent("ITEM_DATA_LOAD_RESULT", 444, true)
+      wow.AdvanceTime(0)
+      assert.same({ "Conjured Bread", "Healing Potion", "Mystery" }, RowTexts())
+    end)
+
+    it("SPELLS_CHANGED refreshes the Spells tab", function()
+      PickerSetup({})
+      Press("PAD1", "PADRSHOULDER")
+      wow.spellbook.lines[1].items[#wow.spellbook.lines[1].items + 1] = { spellID = 9, name = "Aaa Bolt" }
+      wow.FireEvent("SPELLS_CHANGED")
+      wow.AdvanceTime(0)
+      assert.same({ "Aaa Bolt", "Renew", "Smite" }, RowTexts())
+    end)
+
+    it("many item events in one frame queue one redraw", function()
+      PickerSetup({})
+      Press("PAD1")
+      local scans = 0
+      local real = _G.C_Container.GetContainerNumSlots
+      _G.C_Container.GetContainerNumSlots = function(...) scans = scans + 1; return real(...) end
+      for _ = 1, 20 do wow.FireEvent("GET_ITEM_INFO_RECEIVED", 111, true) end
+      assert.equal(0, scans)
+      wow.AdvanceTime(0)
+      assert.equal(5, scans) -- bags 0..4, once
+    end)
+
+    it("events while the editor is hidden queue nothing", function()
+      PickerSetup({})
+      Editor.Close()
+      wow.FireEvent("BAG_UPDATE_DELAYED")
+      assert.equal(0, #wow.timers)
+    end)
+
+    it("the picker closes when the ring changes underneath (slash add)", function()
+      PickerSetup({})
+      Press("PAD1")
+      Run("ring add item:111")
+      assert.equal("browse", State().mode)
+      assert.is_false(W().picker:IsShown())
+    end)
+
+    it("closing the editor drops the picker", function()
+      PickerSetup({})
+      Press("PAD1")
+      Editor.Close()
+      assert.equal("browse", State().mode)
+      Editor.Open()
+      assert.is_false(W().picker:IsShown())
+    end)
+
+    it("a mouse click on a row adds it; a click on a dimmed row does nothing", function()
+      PickerSetup({ Item(111) })
+      Press("PADDRIGHT", "PAD1")
+      W().picker.rows[1]:Click()
+      assert.equal("picker", State().mode)
+      W().picker.rows[2]:Click()
+      assert.same({ 111, 222 }, SavedIDs(1))
+      assert.equal("browse", State().mode)
+    end)
+
+    it("a mouse click on the Spells label switches tabs", function()
+      PickerSetup({})
+      Press("PAD1")
+      W().picker.spells:Click()
+      assert.equal("spells", State().pickerTab)
+    end)
+
+    it("an empty list shows the empty text", function()
+      PickerSetup({})
+      wow.bags[0] = { size = 1 }
+      Press("PAD1")
+      assert.is_true(W().picker.empty:IsShown())
+      assert.equal(Editor.NO_ITEMS_TEXT, W().picker.empty:GetText())
+      Press("PAD1")
+      assert.equal("picker", State().mode)
+    end)
+
+    it("no override call outside the editor's own owner during a picker session (AC21)", function()
+      PickerSetup({})
+      local mark = #wow.overrideCalls
+      Press("PAD1", "PADRSHOULDER", "PADDDOWN", "PAD1")
+      assert.same({}, wow.bindingCalls)
+      for i = mark + 1, #wow.overrideCalls do
+        assert.equal(Owner(), wow.overrideCalls[i].owner)
       end
     end)
   end)

@@ -774,7 +774,17 @@ Also confirm in the export during the tasks: `C_Item.GetItemSpell` and `C_Item.I
 - Tests: tests/ring_picker_spec.lua (lists), tests/ring_editor_spec.lua (picker flow), stub
   tests.
 - Sensitive: no (insecure UI; reads bag and spellbook data; adds go through T4's API)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-27
+  - Files: Couchcraft/RingPicker.lua (new), Couchcraft/Couchcraft.toc (edit), Couchcraft/RingEditor.lua (edit), tests/wow_stubs.lua (edit: GetContainerItemInfo, GetItemSpell, C_SpellBook skill-line/item fakes, Enum SpellBook values), tests/ring_picker_spec.lua (new), tests/ring_editor_spec.lua (edit), tests/stubs_spec.lua (edit), tests/static_spec.lua (edit: Ring file count 9)
+  - Review rounds: 1 (APPROVE, nits only)
+  - Coder model: sonnet
+  - Security: n/a (Sensitive: no; reviewer found nothing security-relevant)
+  - Tests: ring_picker_spec (13), 20 picker-flow tests in ring_editor_spec (AC8/9/21, coalescing, mouse), stub + export-fidelity tests in stubs_spec; one T7 test now advances a frame after GET_ITEM_INFO_RECEIVED; luacheck clean, busted 1249 passing, 0 pending
+  - Beyond the task (accepted): coalesced redraw via `C_Timer.After(0)` for bag/item/spell events (closes T7's redraw nit); SPELLS_CHANGED and ITEM_DATA_LOAD_RESULT registered via pcall
+  - Open nits: placeholder (loading) rows can be picked and a never-loading item is re-requested every frame (RingPicker.lua:126-143; request once, disable loading rows); bag-count rule duplicated instead of exposing `Rings.BagCount` (RingPicker.lua:63-69); header comment on secret handling inaccurate and secret checks after comparisons in UsableLine/AddSpell (18, 113, 136, 167-174), secret test asserts row count only; stub `itemName` nil vs export Nilable=false; picker row name not width-limited (RingEditor.lua:701-705); confusing PADDDOWN step in ring_editor_spec.lua:749; macro icon sync not asserted on the picker path
+  - Unverified: picker layout, sizes and fonts; `offSpecID` non-nil for off-spec lines on Forever; GetContainerItemInfo/GetItemSpell for uncached items; SPELLS_CHANGED/ITEM_DATA_LOAD_RESULT registration on Forever; GetItemSpell for bag items right after login
 
 ## T9: Clear ring, Delete ring and Rename in the editor
 - Depends on: T7

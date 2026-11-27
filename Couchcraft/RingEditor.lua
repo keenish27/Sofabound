@@ -11,6 +11,12 @@
 --    unprotected) buttons that the controller keys click; 1x1, transparent, mouse-disabled.
 --  * CouchcraftRing_EditorFooter: the footer (ControllerUI.NewFooter).
 --
+-- The Add slice picker (spec 011 T8) is a panel over the slot grid, drawn while the state's mode is
+-- "picker". Its rows come from RingPicker (bag items on the first tab, spells on the second),
+-- are built when the picker opens or its tab changes, and again when a bag, spell or item-data
+-- event arrives (those events are coalesced to one redraw per frame). A rebuild keeps the focused
+-- row by kind and id. Adding goes through Rings.AddEntry; a refusal prints and keeps the picker.
+--
 -- Rules for this file (combat and taint):
 --  * Controller keys are bound only with SetOverrideBindingClick on a private owner frame, to the
 --    buttons above, only while the window is shown and out of combat; ClearOverrideBindings(owner)
@@ -47,6 +53,9 @@ local FOOTER_NAME = "CouchcraftRing_EditorFooter"
 RingEditor.NAME = EDITOR_NAME
 RingEditor.HINT_TEXT = "Add a ring to get started."
 RingEditor.ADD_RING_TEXT = "Add ring"
+RingEditor.NO_ITEMS_TEXT = "No usable items in your bags."
+RingEditor.NO_SPELLS_TEXT = "No spells to add."
+RingEditor.PICKER_TITLE = "Add slice"
 RingEditor.BUTTON_LABELS = {
   clear = "Clear ring", delete = "Delete ring", rename = "Rename", place = "Place on action bar",
 }
@@ -86,6 +95,8 @@ local BUTTON_Y, BUTTON_W, BUTTON_H = -250, 92, 26
 local POLL_INTERVAL = 0.2
 RingEditor.POLL_INTERVAL = POLL_INTERVAL
 local TAB_COUNT = 9 -- MAX_RINGS ring tabs + the Add ring tab
+local PICKER_ROWS, PICKER_ROW_H = 8, 28
+local PICKER_HEADER_H = 44
 
 local FOCUS_COLOR = { 1, 0.82, 0, 0.35 }
 local SELECTED_COLOR = { 1, 1, 1, 0.12 }
@@ -93,7 +104,11 @@ local HELD_COLOR = { 0.2, 0.8, 0.2, 0.45 }
 local CELL_COLOR = { 0, 0, 0, 0.5 }
 
 local state = RingEditorState.New()
-local frame, owner, pollFrame, footer, hint
+local frame, owner, pollFrame, footer, hint, picker
+local pickerRows = {}        -- RingPicker rows for the open picker (empty otherwise)
+local pickerRowsTab = nil    -- the picker tab those rows were built for
+local pickerTop = 0          -- rows scrolled off the top of the picker list
+local refreshQueued = false  -- an event-driven redraw is waiting for the next frame
 local tabs, slots, panelButtons = {}, {}, {}
 local bound = false          -- the keys are bound on `owner`
 local unbindPending = false  -- the window hid in lockdown; clear the keys at PLAYER_REGEN_ENABLED
@@ -135,12 +150,19 @@ local function SliceCount(ring)
   return type(slices) == "table" and #slices or 0
 end
 
+local function PickerRowDisabled(i)
+  local row = pickerRows[i]
+  return row ~= nil and row.disabled == true
+end
+
 local function Context(rings)
+  local picking = state.mode == "picker"
   return {
     ringCount = #rings,
     filled = SliceCount(SelectedRing(rings)),
     maxRings = ns.RingData.MAX_RINGS,
-    rowCount = 0,
+    rowCount = picking and #pickerRows or 0,
+    rowDisabled = picking and PickerRowDisabled or nil,
   }
 end
 
@@ -157,10 +179,32 @@ end
 local function ToBrowse()
   if state.mode ~= "browse" then RingEditorState.SetMode(state, "browse") end
   SetModeTarget(nil)
+  pickerRows, pickerRowsTab, pickerTop = {}, nil, 0
 end
 
 local function Print(message)
   if message ~= nil then ns.Print(message) end
+end
+
+---------------------------------------------------------------------------
+-- Picker rows
+---------------------------------------------------------------------------
+--- Builds the rows for the picker's current tab for `ring`. The focused row stays on the same
+-- kind and id when it still exists; a tab change (or a vanished row) starts at row 1.
+local function RebuildPickerRows(ring)
+  local focused = pickerRowsTab == state.pickerTab and pickerRows[state.row] or nil
+  pickerRows = ns.RingPicker.Rows(state.pickerTab, ring and ring.record.slices)
+  pickerRowsTab = state.pickerTab
+  state.row = 1
+  if focused then
+    for i, row in ipairs(pickerRows) do
+      if row.kind == focused.kind and row.id == focused.id then
+        state.row = i
+        break
+      end
+    end
+  end
+  if state.row > PICKER_ROWS then pickerTop = state.row - PICKER_ROWS else pickerTop = 0 end
 end
 
 ---------------------------------------------------------------------------
@@ -301,6 +345,44 @@ local function HideRightPanel()
   for _, button in ipairs(panelButtons) do button:Hide() end
 end
 
+-- Scrolls so the focused row is inside the visible window.
+local function ScrollToFocus()
+  local count = #pickerRows
+  if state.row <= pickerTop then pickerTop = state.row - 1 end
+  if state.row > pickerTop + PICKER_ROWS then pickerTop = state.row - PICKER_ROWS end
+  if pickerTop > count - PICKER_ROWS then pickerTop = count - PICKER_ROWS end
+  if pickerTop < 0 then pickerTop = 0 end
+end
+
+local function DrawPickerRow(widget, row, focused)
+  if not row then
+    widget:Hide()
+    return
+  end
+  widget.icon:SetTexture(row.icon)
+  widget.name:SetText(row.name)
+  widget.count:SetText(row.count and row.count > 1 and tostring(row.count) or "")
+  local alpha = row.disabled and 0.4 or 1
+  widget.icon:SetAlpha(alpha)
+  widget.name:SetAlpha(alpha)
+  widget.count:SetAlpha(alpha)
+  widget.focus:SetShown(focused)
+  widget:Show()
+end
+
+local function DrawPicker()
+  HideRightPanel()
+  ScrollToFocus()
+  picker.items.selected:SetShown(state.pickerTab == "items")
+  picker.spells.selected:SetShown(state.pickerTab == "spells")
+  for i, widget in ipairs(picker.rows) do
+    DrawPickerRow(widget, pickerRows[pickerTop + i], pickerTop + i == state.row)
+  end
+  picker.empty:SetShown(#pickerRows == 0)
+  picker.empty:SetText(state.pickerTab == "spells" and RingEditor.NO_SPELLS_TEXT or RingEditor.NO_ITEMS_TEXT)
+  picker:Show()
+end
+
 local function DrawFooter(rings, refreshLook)
   if not ControllerUI.IsGamepadStyle() then
     ControllerUI.HideFooter(footer)
@@ -312,7 +394,11 @@ end
 local function Draw(rings, refreshLook)
   DrawTabs(rings)
   local ring = SelectedRing(rings)
-  if ring then
+  if picker and (state.mode ~= "picker" or not ring) then picker:Hide() end
+  if ring and state.mode == "picker" then
+    hint:Hide()
+    DrawPicker()
+  elseif ring then
     hint:Hide()
     DrawSlots(ring)
     DrawButtons()
@@ -431,11 +517,46 @@ function ACTIONS.close()
   RingEditor.Close()
 end
 
--- Wired by later tasks (T8 picker, T9 confirm/rename, T10 place). For now they only record which
--- ring a picker or confirm is for, so a change to that ring drops back to browse.
+-- The picker (T8). The state has already switched to picker mode (row 1, Items tab).
 function ACTIONS.openPicker(_, rings)
-  SetModeTarget(SelectedRing(rings))
+  local ring = SelectedRing(rings)
+  if not ring or SliceCount(ring) >= RingEditorState.SLOTS then
+    ToBrowse()
+    return
+  end
+  SetModeTarget(ring)
+  pickerRowsTab = nil
+  RebuildPickerRows(ring)
 end
+
+function ACTIONS.pickerAdd(action, rings)
+  local ring, row = SelectedRing(rings), pickerRows[action.row]
+  if not ring or not row then
+    ToBrowse()
+    return
+  end
+  local ok, message = Rings().AddEntry(ring, row.kind, row.id)
+  if ok then
+    ToBrowse()
+    RingEditorState.FocusSlot(state, SliceCount(ring))
+    return
+  end
+  Print(message)
+  -- Stay in the picker, on the same tab and row (the state left it for browse).
+  state.mode = "picker"
+  RebuildPickerRows(ring)
+end
+
+function ACTIONS.pickerTab(_, rings)
+  RebuildPickerRows(SelectedRing(rings))
+end
+
+function ACTIONS.closePicker()
+  ToBrowse()
+end
+
+-- Wired by later tasks (T9 confirm/rename, T10 place). For now they only record which ring a
+-- confirm is for, so a change to that ring drops back to browse.
 
 function ACTIONS.pressButton(action, rings)
   if action.button == "clear" or action.button == "delete" then
@@ -444,10 +565,7 @@ function ACTIONS.pressButton(action, rings)
 end
 
 function ACTIONS.place() end
-function ACTIONS.pickerAdd() end
-function ACTIONS.pickerTab() end
 function ACTIONS.confirm() SetModeTarget(nil) end
-function ACTIONS.closePicker() SetModeTarget(nil) end
 function ACTIONS.cancelConfirm() SetModeTarget(nil) end
 
 local function RunAction(action, rings)
@@ -491,6 +609,14 @@ local function OnMouseClick(area, index)
   else
     state.button = index
   end
+  RingEditor.Handle("A")
+end
+
+--- A mouse click on picker row `i` (of the visible window): focus it and act like A.
+local function OnPickerRowClick(i)
+  if not frame or not frame:IsShown() or InCombatLockdown() or state.mode ~= "picker" then return end
+  if not pickerRows[pickerTop + i] then return end
+  state.row = pickerTop + i
   RingEditor.Handle("A")
 end
 
@@ -564,6 +690,61 @@ local function NewPanelButton(i, name)
   button.buttonName = name
   button:SetScript("OnClick", function() OnMouseClick("buttons", i) end)
   return button
+end
+
+local function NewPickerRow(i)
+  local row = NewCell(picker, WIDTH - GRID_X - 16, PICKER_ROW_H - 2)
+  row:SetPoint("TOPLEFT", picker, "TOPLEFT", 0, -PICKER_HEADER_H - (i - 1) * PICKER_ROW_H)
+  row.icon = row:CreateTexture(nil, "ARTWORK")
+  row.icon:SetSize(PICKER_ROW_H - 6, PICKER_ROW_H - 6)
+  row.icon:SetPoint("LEFT", row, "LEFT", 3, 0)
+  row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  row.name:SetPoint("LEFT", row, "LEFT", PICKER_ROW_H + 4, 0)
+  row.name:SetJustifyH("LEFT")
+  row.count = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  row.count:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+  row:SetScript("OnClick", function() OnPickerRowClick(i) end)
+  return row
+end
+
+local function NewPickerLabel(text, x)
+  local label = NewCell(picker, 90, 24)
+  label:SetPoint("TOPLEFT", picker, "TOPLEFT", x, -16)
+  label.selected = label:CreateTexture(nil, "BORDER")
+  label.selected:SetAllPoints()
+  SetColor(label.selected, SELECTED_COLOR)
+  label.selected:Hide()
+  label.text = label:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+  label.text:SetPoint("CENTER", label, "CENTER", 0, 0)
+  label.text:SetText(text)
+  return label
+end
+
+-- The Add slice panel over the grid. LB/RB (not the mouse) switch its tabs; the labels show which
+-- is open. Mouse users click a label.
+local function NewPicker()
+  picker = CreateFrame("Frame", nil, frame)
+  picker:SetPoint("TOPLEFT", frame, "TOPLEFT", GRID_X, GRID_Y)
+  picker:SetSize(WIDTH - GRID_X - 16, PICKER_HEADER_H + PICKER_ROWS * PICKER_ROW_H)
+  picker.title = picker:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+  picker.title:SetPoint("TOPLEFT", picker, "TOPLEFT", 4, -4)
+  picker.title:SetText(RingEditor.PICKER_TITLE)
+  picker.items = NewPickerLabel("Items", 120)
+  picker.spells = NewPickerLabel("Spells", 214)
+  picker.rows = {}
+  for i = 1, PICKER_ROWS do picker.rows[i] = NewPickerRow(i) end
+  picker.empty = picker:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+  picker.empty:SetPoint("TOP", picker, "TOP", 0, -PICKER_HEADER_H - 20)
+  picker:Hide()
+  local function Switch(key)
+    return function()
+      if frame:IsShown() and not InCombatLockdown() and state.mode == "picker" then
+        RingEditor.Handle(key)
+      end
+    end
+  end
+  picker.items:SetScript("OnClick", Switch("LB"))
+  picker.spells:SetScript("OnClick", Switch("RB"))
 end
 
 local function NewKeyButtons()
@@ -645,6 +826,7 @@ local function CreateWindow()
   for i = 1, TAB_COUNT do tabs[i] = NewTab(i) end
   for n = 1, RingEditorState.SLOTS do slots[n] = NewSlot(n) end
   for i, name in ipairs(RingEditorState.BUTTONS) do panelButtons[i] = NewPanelButton(i, name) end
+  NewPicker()
   NewKeyButtons()
   footer = ControllerUI.NewFooter(FOOTER_NAME, frame, FOOTER_KEYS)
   footer:ClearAllPoints()
@@ -703,7 +885,9 @@ function RingEditor.GetFrame() return frame end
 function RingEditor.GetOwner() return owner end
 function RingEditor.GetState() return state end
 function RingEditor.GetWidgets()
-  return { tabs = tabs, slots = slots, buttons = panelButtons, hint = hint, footer = footer }
+  return {
+    tabs = tabs, slots = slots, buttons = panelButtons, hint = hint, footer = footer, picker = picker,
+  }
 end
 
 ---------------------------------------------------------------------------
@@ -721,8 +905,28 @@ local function RefreshLook()
   RingEditor.Refresh(true)
 end
 
-local function RefreshShown()
+-- Bag, spell and item-data events can arrive in bursts (one GET_ITEM_INFO_RECEIVED per item), and
+-- each would redraw everything. They only queue a redraw for the next frame; one redraw runs.
+local function FlushQueued()
+  refreshQueued = false
+  if not RingEditor.IsShown() then return end
+  if state.mode == "picker" then
+    local rings = LiveRings()
+    Sync(rings)
+    if state.mode == "picker" then RebuildPickerRows(SelectedRing(rings)) end
+  end
   RingEditor.Refresh()
+end
+
+local function RefreshShown()
+  if refreshQueued or not RingEditor.IsShown() then return end
+  local after = C_Timer and C_Timer.After
+  if type(after) ~= "function" then
+    FlushQueued()
+    return
+  end
+  refreshQueued = true
+  after(0, FlushQueued)
 end
 
 ns.OnInitialize(function()
@@ -737,6 +941,9 @@ ns.RegisterEvent("PLAYER_REGEN_ENABLED", OnRegenEnabled)
 ns.RegisterEvent("BAG_UPDATE_DELAYED", RefreshShown)
 ns.RegisterEvent("GET_ITEM_INFO_RECEIVED", RefreshShown)
 ns.RegisterEvent("GAME_PAD_ACTIVE_CHANGED", RefreshLook)
+-- Both are in the export's generated docs (SpellBookDocumentation.lua, ItemDocumentation.lua).
+pcall(ns.RegisterEvent, "SPELLS_CHANGED", RefreshShown)
+pcall(ns.RegisterEvent, "ITEM_DATA_LOAD_RESULT", RefreshShown)
 -- In the export's generated docs (LoadingScreenDocumentation.lua, InputDocumentation.lua);
 -- unverified on Forever, so an unknown event must not break the rest of the file.
 pcall(ns.RegisterEvent, "LOADING_SCREEN_ENABLED", RingEditor.Close)
