@@ -353,7 +353,19 @@ Also confirm in the export during the tasks: `C_Item.GetItemSpell` and `C_Item.I
   changes.
 - Sensitive: yes (secure frames and restricted snippets; bindings made from secure code in
   combat; a protected frame driven by Blizzard's action bar via `/click`)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-27
+  - Files: Couchcraft/Ring.lua (edit), Couchcraft/RingDisplay.lua (edit), tests/ring_spec.lua (edit), tests/ring_display_spec.lua (edit)
+  - Review rounds: 1 (code APPROVE, security PASS; nits only)
+  - Coder model: opus (sensitive)
+  - Security: PASS (no findings above low)
+  - Tests: ring_spec paging/AC18/AC19/retire-reuse/page-order blocks added; existing binding tests moved to the header owner (`HeaderBinding`, `PAD2Bound` any owner), wrap count 4→6, empty text "/cc rings"; ring_display_spec title tests; luacheck clean, busted 1070 passing, 0 pending
+  - Beyond the task (accepted in review): the header owns PAD2/LB/RB priority bindings; `SetSlices`/`Retire` rewrite the page order from the last `SetPageOrder` list; `SetSlices` closes the session when the ring is in it (`ring:IsInSession()`); the first `Ring.New` refuses if `CouchcraftRing_PagePrev`/`PageNext` is taken; a flip shows the target before hiding the old frame (no camera hold, `pendingClose` survives)
+  - Open nits: `Retire` calls `RunClose` then `SetSlices({})`, a redundant close (Ring.lua:470-473)
+  - Carry to T4: call `Ring.SetPageOrder(Rings.All())` after `CreateRing` too, including on reuse (a reused instance keeps its old page place until then); `CreateRing` must create the watcher frame only once per instance (check `ring.watcher`), since `New` may return a reused ring; `Rings.lua` still prints "... Add items with /cc ring add." in `/cc ring list` (T4/T6 should align it with "/cc rings")
+  - Carry to T7: `Open` is called from a ring button's PostClick (possibly during a macro `/click` from Blizzard's gamepad bar) — must not call `ShowUIPanel`/`HideUIPanel`, touch `SettingsPanel` or Blizzard binding state on that path; `Open` must run `Ring.CloseAll` first (an empty-ring tap leaves another ring's session open)
+  - Unverified: paging in combat with no blocked action and the camera still across a flip; header priority bindings on LB/RB winning over Blizzard's bumpers, TabSwitch and spec 004 tab indicators, and LB/RB normal after close; `while` loops in restricted snippets
 
 ## T4: Registry for several rings: no default ring, first 8 created, create and slot edits
 - Depends on: T1, T3

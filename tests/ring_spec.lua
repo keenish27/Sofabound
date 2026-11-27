@@ -34,8 +34,17 @@ describe("Ring (spec 008 T5)", function()
     return wow.RunClickCommand(name or "CouchcraftRing1")
   end
 
-  local function PAD2Bound(frame)
-    return wow.overrideBindings[frame] ~= nil and wow.overrideBindings[frame].PAD2 ~= nil
+  -- Spec 011 T3: the header owns B/LB/RB for the whole session, not the ring frame. `frame` is
+  -- kept for the old call sites; any owner holding PAD2 counts.
+  local function PAD2Bound(_)
+    for _, keys in pairs(wow.overrideBindings) do
+      if keys.PAD2 ~= nil then return true end
+    end
+    return false
+  end
+  local function HeaderBinding(key)
+    local keys = wow.overrideBindings[Ring.GetHeader()]
+    return keys and keys[key]
   end
 
   local function ChatContains(text)
@@ -102,7 +111,7 @@ describe("Ring (spec 008 T5)", function()
       assert.equal("ringblock", wow.drivers[1].state)
       assert.equal("[dead][vehicleui][petbattle] block; open", wow.drivers[1].values)
       assert.equal("open", header:GetAttribute("state-ringblock"))
-      assert.equal(4, #wow.wraps)
+      assert.equal(6, #wow.wraps) -- 2 per ring + the 2 page buttons (spec 011)
     end)
 
     it("returns nil in combat with nothing blocked", function()
@@ -141,7 +150,7 @@ describe("Ring (spec 008 T5)", function()
       assert.equal(other.closeButton, _G.CouchcraftRing1Close_Close)
       assert.are_not.equal(one.closeButton, other.button)
       Tap("CouchcraftRing1")
-      assert.equal("CouchcraftRing1_Close", wow.overrideBindings[one.frame].PAD2.button)
+      assert.equal("CouchcraftRing1_Close", HeaderBinding("PAD2").button)
       AimAt(1)
       wow.PressKey("PAD2")
       assert.is_false(one:IsOpen())
@@ -221,8 +230,9 @@ describe("Ring (spec 008 T5)", function()
       assert.is_true(ring:IsOpen())
       assert.is_true(ring.button:GetAttribute("open"))
       assert.is_true(ring.frame:IsGamePadStickEnabled())
-      assert.equal("CouchcraftRing1_Close", wow.overrideBindings[ring.frame].PAD2.button)
-      assert.is_true(wow.overrideBindings[ring.frame].PAD2.priority)
+      assert.equal("CouchcraftRing1_Close", HeaderBinding("PAD2").button)
+      assert.is_true(HeaderBinding("PAD2").priority)
+      assert.is_nil(wow.overrideBindings[ring.frame])
       assert.same({}, wow.secureActions)
     end)
 
@@ -339,7 +349,7 @@ describe("Ring (spec 008 T5)", function()
 
     it("no snippet contains the closure keyword or braces", function()
       for _, key in ipairs({ "PRE_CLICK_SNIPPET", "CLOSE_SNIPPET", "CLOSE_ALL_SNIPPET",
-        "STATE_SNIPPET", "CLOSE_CLICK_SNIPPET" }) do
+        "STATE_SNIPPET", "CLOSE_CLICK_SNIPPET", "HIDE_SNIPPET", "PAGE_SNIPPET" }) do
         local text = Ring[key]
         assert.is_nil(text:find("function", 1, true), key)
         assert.is_nil(text:find("[{}]"), key)
@@ -521,7 +531,7 @@ describe("Ring (spec 008 T5)", function()
       local ring = NewRing("1")
       Tap()
       assert.is_false(ring:IsOpen())
-      assert.equal(1, ChatContains("Ring 1 is empty. Add items with /cc ring add."))
+      assert.equal(1, ChatContains("Ring 1 is empty. Add items with /cc rings."))
       Tap("CouchcraftRing1 LeftButton true") -- down click: no message
       assert.equal(1, ChatContains("is empty"))
       Tap()
@@ -575,7 +585,8 @@ describe("Ring (spec 008 T5)", function()
       assert.is_true(food:IsOpen())
       assert.is_false(one:IsOpen())
       assert.is_false(one.button:GetAttribute("open"))
-      assert.is_false(PAD2Bound(one.frame))
+      -- one owner (the header): B now closes Food, not ring 1
+      assert.equal("CouchcraftRingFood_Close", HeaderBinding("PAD2").button)
       Tap("CouchcraftRing1")
       assert.is_true(one:IsOpen())
       assert.is_false(food:IsOpen())
@@ -584,7 +595,7 @@ describe("Ring (spec 008 T5)", function()
 
     it("B closes only the open one", function()
       Tap("CouchcraftRingFood")
-      assert.equal("CouchcraftRingFood_Close", wow.overrideBindings[food.frame].PAD2.button)
+      assert.equal("CouchcraftRingFood_Close", HeaderBinding("PAD2").button)
       wow.PressKey("PAD2")
       assert.is_false(food:IsOpen())
       assert.is_false(one:IsOpen())
@@ -983,6 +994,556 @@ describe("Ring (spec 008 T5)", function()
     it("returns false in combat", function()
       wow.inCombat = true
       assert.is_false(Ring.RefreshStickIndex())
+    end)
+  end)
+
+  -------------------------------------------------------------------------
+  -- Spec 011 T3: paging, the shown ring's slot, one binding owner, retire/reuse, empty-ring tap
+  -------------------------------------------------------------------------
+  local PAGE_KEYS = { "PAD2", "PADLSHOULDER", "PADRSHOULDER" }
+
+  local function NoSessionBindings()
+    for owner, keys in pairs(wow.overrideBindings) do
+      for _, key in ipairs(PAGE_KEYS) do
+        assert.is_nil(keys[key], key .. " still bound on " .. tostring(owner))
+      end
+    end
+  end
+
+  local function NoRingShown(rings)
+    for _, ring in ipairs(rings) do
+      assert.is_false(ring.frame:IsShown(), ring.id)
+      assert.is_false(ring.button:GetAttribute("open"), ring.id)
+    end
+  end
+
+  local function Entries(n, base)
+    local list = {}
+    for i = 1, n do list[i] = { kind = "spell", id = (base or 0) + i } end
+    return list
+  end
+
+  local function RB() return wow.PressBumper("RIGHT") end
+  local function LB() return wow.PressBumper("LEFT") end
+
+  describe("page buttons (spec 011 T3)", function()
+    it("are made with the header: named, protected, down clicks, a step, wrapped by the header", function()
+      NewRing("1", THREE)
+      local buttons = Ring.GetPageButtons()
+      assert.equal(_G.CouchcraftRing_PagePrev, buttons.prev)
+      assert.equal(_G.CouchcraftRing_PageNext, buttons.next)
+      for _, button in ipairs({ buttons.prev, buttons.next }) do
+        assert.is_true(button.protected)
+        assert.same({ "AnyDown" }, button.registeredClicks)
+        assert.is_false(button:IsMouseEnabled())
+        assert.equal(0, #button.points)
+      end
+      assert.equal(-1, buttons.prev:GetAttribute("page-step"))
+      assert.equal(1, buttons.next:GetAttribute("page-step"))
+      local wrapped = {}
+      for _, wrap in ipairs(wow.wraps) do
+        if wrap.pre == Ring.PAGE_SNIPPET then
+          assert.equal(Ring.GetHeader(), wrap.header)
+          wrapped[wrap.frame] = true
+        end
+      end
+      assert.is_true(wrapped[buttons.prev])
+      assert.is_true(wrapped[buttons.next])
+    end)
+
+    it("only once, for every ring", function()
+      NewRing("1", THREE)
+      NewRing("Food", THREE)
+      local count = 0
+      for _, wrap in ipairs(wow.wraps) do
+        if wrap.pre == Ring.PAGE_SNIPPET then count = count + 1 end
+      end
+      assert.equal(2, count)
+    end)
+
+    it("the first New refuses when a page-button name is already taken", function()
+      _G.CreateFrame("Button", "CouchcraftRing_PageNext", _G.UIParent)
+      assert.is_nil(Ring.New({ id = "1", slices = {} }))
+      assert.is_nil(_G.CouchcraftRing1)
+      assert.is_nil(Ring.GetHeader())
+    end)
+
+    it("opening binds LB/RB to the page buttons and B to the opener's close, all on the header", function()
+      local ring = NewRing("1", THREE)
+      Tap()
+      local header = Ring.GetHeader()
+      assert.equal("CouchcraftRing_PagePrev", HeaderBinding("PADLSHOULDER").button)
+      assert.equal("CouchcraftRing_PageNext", HeaderBinding("PADRSHOULDER").button)
+      assert.is_true(HeaderBinding("PADLSHOULDER").priority)
+      assert.is_true(HeaderBinding("PADRSHOULDER").priority)
+      assert.equal("CouchcraftRing1_Close", HeaderBinding("PAD2").button)
+      for owner in pairs(wow.overrideBindings) do
+        assert.equal(header, owner) -- one owner
+      end
+      assert.equal(ring.index, header:GetAttribute("opener-index"))
+      assert.equal(ring.index, header:GetAttribute("shown-index"))
+    end)
+
+    it("a page click with no session does nothing", function()
+      local a = NewRing("1", THREE)
+      local c = NewRing("C", THREE)
+      Ring.SetPageOrder({ a, c })
+      assert.is_true(wow.RunClickCommand("CouchcraftRing_PageNext LeftButton true"))
+      assert.is_false(a:IsOpen())
+      assert.is_false(c:IsOpen())
+      assert.is_nil(Ring.GetHeader():GetAttribute("shown-index"))
+    end)
+  end)
+
+  describe("SetPageOrder (spec 011 T3)", function()
+    it("writes the non-empty, non-retired rings in list order", function()
+      local a = NewRing("A", Entries(2))
+      local b = NewRing("B")
+      local c = NewRing("C", Entries(3))
+      assert.is_true(Ring.SetPageOrder({ a, b, c }))
+      local header = Ring.GetHeader()
+      assert.equal(2, header:GetAttribute("page-count"))
+      assert.equal(a.index, header:GetAttribute("page-1"))
+      assert.equal(c.index, header:GetAttribute("page-2"))
+      assert.is_nil(header:GetAttribute("page-3"))
+    end)
+
+    it("SetSlices refreshes it: filling adds a ring, emptying removes it", function()
+      local a = NewRing("A", Entries(2))
+      local b = NewRing("B")
+      Ring.SetPageOrder({ a, b })
+      local header = Ring.GetHeader()
+      assert.equal(1, header:GetAttribute("page-count"))
+      b:SetSlices(Entries(1))
+      assert.equal(2, header:GetAttribute("page-count"))
+      assert.equal(b.index, header:GetAttribute("page-2"))
+      a:SetSlices({})
+      assert.equal(1, header:GetAttribute("page-count"))
+      assert.equal(b.index, header:GetAttribute("page-1"))
+      assert.is_nil(header:GetAttribute("page-2"))
+    end)
+
+    it("skips duplicates and things that aren't rings", function()
+      local a = NewRing("A", Entries(2))
+      assert.is_true(Ring.SetPageOrder({ a, a, "x", {} }))
+      assert.equal(1, Ring.GetHeader():GetAttribute("page-count"))
+    end)
+
+    it("returns false in combat (or for a non-table) and changes nothing", function()
+      local a = NewRing("A", Entries(2))
+      local c = NewRing("C", Entries(2))
+      Ring.SetPageOrder({ a })
+      wow.inCombat = true
+      assert.is_false(Ring.SetPageOrder({ a, c }))
+      assert.equal(1, Ring.GetHeader():GetAttribute("page-count"))
+      assert.same({}, wow.blocked)
+      wow.inCombat = false
+      assert.is_false(Ring.SetPageOrder(nil))
+      assert.equal(1, Ring.GetHeader():GetAttribute("page-count"))
+    end)
+  end)
+
+  describe("paging (spec 011 AC18, unit part)", function()
+    local a, b, c, all
+    before_each(function()
+      a = NewRing("A", Entries(2, 100))
+      b = NewRing("B")
+      c = NewRing("C", Entries(3, 300))
+      all = { a, b, c }
+      assert.is_true(Ring.SetPageOrder(all))
+    end)
+
+    local function Shown()
+      return Ring.GetHeader():GetAttribute("shown-index")
+    end
+
+    for _, combat in ipairs({ false, true }) do
+      it("RB skips the empty ring and stops at the end; LB comes back and stops, combat = "
+          .. tostring(combat), function()
+        wow.inCombat = combat
+        Tap("CouchcraftRingA")
+        assert.is_true(a:IsOpen())
+        assert.is_true(RB())
+        assert.is_true(c:IsOpen())
+        assert.is_false(a:IsOpen())
+        assert.is_false(b:IsOpen())
+        assert.equal(c.index, Shown())
+        assert.is_true(c.frame:IsGamePadStickEnabled())
+        assert.is_false(a.frame:IsGamePadStickEnabled())
+        assert.is_true(a.button:GetAttribute("open")) -- the opener stays open
+        assert.is_false(c.button:GetAttribute("open"))
+        RB() -- no wrap
+        assert.is_true(c:IsOpen())
+        assert.is_false(a:IsOpen())
+        LB()
+        assert.is_true(a:IsOpen())
+        assert.is_false(c:IsOpen())
+        assert.equal(a.index, Shown())
+        LB() -- no wrap
+        assert.is_true(a:IsOpen())
+        assert.is_false(c:IsOpen())
+        assert.same({}, wow.secureActions)
+        assert.same({}, wow.blocked)
+      end)
+
+      it("with C shown, A's second tap uses C's slot 3 and closes, combat = " .. tostring(combat), function()
+        wow.inCombat = combat
+        Tap("CouchcraftRingA")
+        RB()
+        AimAt(3)
+        Tap("CouchcraftRingA")
+        assert.equal(1, #wow.secureActions)
+        assert.same({ "spell", 303 }, { wow.secureActions[1].type, wow.secureActions[1].value })
+        assert.equal(303, a.button:GetAttribute("spell")) -- copied into the opener's own button
+        assert.is_nil(c.button:GetAttribute("type"))
+        NoRingShown(all)
+        NoSessionBindings()
+        assert.same({}, wow.blocked)
+      end)
+    end
+
+    it("paging changes no binding: B, LB and RB stay on the header", function()
+      Tap("CouchcraftRingA")
+      local calls = #wow.overrideCalls
+      RB()
+      assert.equal(calls, #wow.overrideCalls)
+      assert.equal("CouchcraftRingA_Close", HeaderBinding("PAD2").button)
+      assert.equal("CouchcraftRing_PageNext", HeaderBinding("PADRSHOULDER").button)
+    end)
+
+    it("B after paging closes the whole session", function()
+      Tap("CouchcraftRingA")
+      RB()
+      assert.is_true(wow.PressKey("PAD2"))
+      NoRingShown(all)
+      NoSessionBindings()
+      assert.same({}, wow.secureActions)
+      assert.is_false(RB()) -- the bumpers are free again
+    end)
+
+    it("tapping the paged-to ring closes the session and opens it fresh", function()
+      Tap("CouchcraftRingA")
+      RB()
+      Tap("CouchcraftRingC")
+      assert.is_true(c:IsOpen())
+      assert.is_false(a:IsOpen())
+      assert.is_false(a.button:GetAttribute("open"))
+      assert.is_true(c.button:GetAttribute("open"))
+      assert.equal(c.index, Ring.GetHeader():GetAttribute("opener-index"))
+      assert.equal("CouchcraftRingC_Close", HeaderBinding("PAD2").button)
+      assert.same({}, wow.secureActions)
+      AimAt(1)
+      Tap("CouchcraftRingC")
+      assert.equal(301, wow.secureActions[1].value)
+    end)
+
+    it("a ring outside the page order can't page", function()
+      local d = NewRing("D", Entries(2, 400)) -- not in the order given above
+      Tap("CouchcraftRingD")
+      RB()
+      LB()
+      assert.is_true(d:IsOpen())
+      assert.is_false(a:IsOpen())
+      assert.is_false(c:IsOpen())
+    end)
+
+    it("paging back to the opener and using works", function()
+      Tap("CouchcraftRingA")
+      RB()
+      LB()
+      AimAt(2)
+      Tap("CouchcraftRingA")
+      assert.equal(102, wow.secureActions[1].value)
+    end)
+
+    it("a flip with the stick pushed starts no camera hold", function()
+      AimAt(2)
+      Tap("CouchcraftRingA")
+      RB()
+      assert.is_false(Ring.IsCameraHeld())
+      LB()
+      assert.is_false(Ring.IsCameraHeld())
+      assert.is_false(wow.FireGamePadStick("Camera", 1, 0)) -- the shown frame holds it
+      wow.PressKey("PAD2")
+      assert.is_true(Ring.IsCameraHeld()) -- a real close still does
+    end)
+
+    it("the shown ring's display redraws on a flip", function()
+      Tap("CouchcraftRingA")
+      assert.is_not_nil(c.display)
+      RB()
+      assert.equal(3, c.display.count)
+      assert.equal("Ring C", c.display.title:GetText())
+      assert.is_true(c.display.overlay:IsVisible())
+    end)
+  end)
+
+  describe("the shown ring's slice count guards the second tap (spec 011)", function()
+    for _, combat in ipairs({ false, true }) do
+      it("C shown (3 entries), A has 5: slot 4 uses nothing, combat = " .. tostring(combat), function()
+        local a = NewRing("A", Entries(5, 100))
+        local c = NewRing("C", Entries(3, 300))
+        Ring.SetPageOrder({ a, c })
+        wow.inCombat = combat
+        Tap("CouchcraftRingA")
+        RB()
+        AimAt(4)
+        Tap("CouchcraftRingA")
+        assert.same({}, wow.secureActions)
+        assert.is_nil(a.button:GetAttribute("type"))
+        NoRingShown({ a, c })
+        NoSessionBindings()
+        assert.same({}, wow.blocked)
+      end)
+    end
+  end)
+
+  describe("every close path clears B/LB/RB (spec 011 AC19)", function()
+    local a, c, other, all
+    before_each(function()
+      a = NewRing("A", Entries(2, 100))
+      c = NewRing("C", Entries(3, 300))
+      other = NewRing("Other", Entries(1, 500))
+      all = { a, c, other }
+      Ring.SetPageOrder({ a, c })
+    end)
+
+    local paths = {
+      { "use", function() AimAt(1); Tap("CouchcraftRingA") end },
+      { "B", function() wow.PressKey("PAD2") end },
+      { "centered tap", function() Center(); Tap("CouchcraftRingA") end },
+      { "state driver dead", function() wow.SetMacroConditions({ dead = true }) end },
+      { "CloseAll", function() assert.is_true(Ring.CloseAll()) end },
+      { "SetSlices on the shown ring", function() assert.is_true(c:SetSlices(Entries(2, 300))) end },
+      { "SetSlices on the paged-away opener", function() assert.is_true(a:SetSlices(Entries(2, 100))) end },
+      { "Close on the opener", function() assert.is_true(a:Close()) end },
+      { "Retire the shown ring", function() assert.is_true(c:Retire()) end },
+    }
+    for _, path in ipairs(paths) do
+      for _, paged in ipairs({ false, true }) do
+        it(path[1] .. ", paged = " .. tostring(paged), function()
+          Tap("CouchcraftRingA")
+          if paged then RB() end
+          if not paged and path[1]:find("shown ring", 1, true) then
+            Tap("CouchcraftRingC") -- C opened directly is the shown ring
+          end
+          path[2]()
+          NoRingShown(all)
+          NoSessionBindings()
+          assert.is_nil(Ring.GetHeader():GetAttribute("shown-index"))
+          assert.is_nil(Ring.GetHeader():GetAttribute("opener-index"))
+          assert.same({}, wow.blocked)
+        end)
+      end
+    end
+
+    it("opening another ring leaves only that ring's bindings, on the header", function()
+      Tap("CouchcraftRingA")
+      RB()
+      Tap("CouchcraftRingOther")
+      assert.is_true(other:IsOpen())
+      assert.is_false(a:IsOpen())
+      assert.is_false(c:IsOpen())
+      assert.is_false(a.button:GetAttribute("open"))
+      local header = Ring.GetHeader()
+      for owner in pairs(wow.overrideBindings) do assert.equal(header, owner) end
+      assert.equal("CouchcraftRingOther_Close", HeaderBinding("PAD2").button)
+      assert.equal(other.index, header:GetAttribute("opener-index"))
+      assert.equal(other.index, header:GetAttribute("shown-index"))
+    end)
+
+    it("closing a ring outside the session leaves the session alone", function()
+      Tap("CouchcraftRingA")
+      RB()
+      assert.is_true(other:Close())
+      assert.is_true(c:IsOpen())
+      assert.equal("CouchcraftRingA_Close", HeaderBinding("PAD2").button)
+    end)
+  end)
+
+  describe("empty-ring tap opens the editor (spec 011 AC17, tap part)", function()
+    local calls
+    before_each(function()
+      calls = {}
+      ns.RingEditor = { Open = function(id) calls[#calls + 1] = id end }
+    end)
+    after_each(function() ns.RingEditor = nil end)
+
+    it("out of combat: calls RingEditor.Open with the ID once per tap, prints nothing", function()
+      local ring = NewRing("Food")
+      local chat = #wow.chat
+      Tap("CouchcraftRingFood")
+      assert.same({ "Food" }, calls)
+      Tap("CouchcraftRingFood LeftButton true") -- down click: nothing
+      assert.same({ "Food" }, calls)
+      Tap("CouchcraftRingFood")
+      assert.same({ "Food", "Food" }, calls)
+      assert.equal(chat, #wow.chat)
+      assert.is_false(ring:IsOpen())
+    end)
+
+    it("in combat: prints the message once and doesn't call Open", function()
+      NewRing("Food")
+      wow.inCombat = true
+      Tap("CouchcraftRingFood")
+      assert.same({}, calls)
+      assert.equal(1, ChatContains("Ring Food is empty. Add items with /cc rings."))
+      assert.same({}, wow.blocked)
+    end)
+
+    it("looks the editor up at call time; without one it prints the message", function()
+      NewRing("Food")
+      ns.RingEditor = nil
+      Tap("CouchcraftRingFood")
+      assert.equal(1, ChatContains("Ring Food is empty. Add items with /cc rings."))
+      ns.RingEditor = { Open = function(id) calls[#calls + 1] = id end }
+      Tap("CouchcraftRingFood")
+      assert.same({ "Food" }, calls)
+    end)
+
+    it("disabled, blocked, or a ring with slices: no Open", function()
+      NewRing("Food")
+      NewRing("1", THREE)
+      Ring.SetEnabled(false)
+      Tap("CouchcraftRingFood")
+      Ring.SetEnabled(true)
+      wow.SetMacroConditions({ dead = true })
+      Tap("CouchcraftRingFood")
+      wow.SetMacroConditions({})
+      Tap()
+      Tap()
+      assert.same({}, calls)
+    end)
+  end)
+
+  describe("Retire and reuse (spec 011 T3)", function()
+    it("a retired ring's tap opens nothing, prints nothing and doesn't call Open", function()
+      local calls = 0
+      ns.RingEditor = { Open = function() calls = calls + 1 end }
+      local ring = NewRing("Food", THREE)
+      assert.is_true(ring:Retire())
+      assert.is_true(Ring.IsRetired(ring))
+      assert.is_true(ring.button:GetAttribute("retired"))
+      assert.equal(0, ring.button:GetAttribute("slice-count"))
+      local chat = #wow.chat
+      Tap("CouchcraftRingFood")
+      assert.is_false(ring:IsOpen())
+      assert.equal(chat, #wow.chat)
+      assert.equal(0, calls)
+      -- a retired button that somehow still had slices refuses too
+      ring.button:SetAttribute("slice-count", 3)
+      Tap("CouchcraftRingFood")
+      assert.is_false(ring:IsOpen())
+      ns.RingEditor = nil
+    end)
+
+    it("leaves the page order and paging skips it", function()
+      local a = NewRing("A", Entries(2))
+      local c = NewRing("C", Entries(3))
+      Ring.SetPageOrder({ a, c })
+      assert.is_true(c:Retire())
+      local header = Ring.GetHeader()
+      assert.equal(1, header:GetAttribute("page-count"))
+      assert.equal(a.index, header:GetAttribute("page-1"))
+      Tap("CouchcraftRingA")
+      RB()
+      assert.is_true(a:IsOpen())
+      assert.is_false(c:IsOpen())
+    end)
+
+    it("the page snippet also skips a retired ring still listed in the order", function()
+      local a = NewRing("A", Entries(2))
+      local c = NewRing("C", Entries(3))
+      local d = NewRing("D", Entries(1))
+      Ring.SetPageOrder({ a, c, d })
+      c.button:SetAttribute("retired", true) -- order not rewritten
+      Tap("CouchcraftRingA")
+      RB()
+      assert.is_true(d:IsOpen())
+      assert.is_false(c:IsOpen())
+    end)
+
+    it("closes an open ring and clears the session's bindings", function()
+      local ring = NewRing("Food", THREE)
+      Tap("CouchcraftRingFood")
+      assert.is_true(ring:Retire())
+      assert.is_false(ring:IsOpen())
+      NoSessionBindings()
+    end)
+
+    it("returns false in combat and changes nothing", function()
+      local ring = NewRing("Food", THREE)
+      wow.inCombat = true
+      assert.is_false(ring:Retire())
+      assert.is_false(Ring.IsRetired(ring))
+      assert.is_nil(ring.button:GetAttribute("retired"))
+      assert.equal(3, ring.button:GetAttribute("slice-count"))
+      assert.same({}, wow.blocked)
+    end)
+
+    it("New with exactly the same ID reuses the instance: no new frames or registration", function()
+      local ring = NewRing("Food", THREE)
+      local index = ring.index
+      ring:Retire()
+      local frames, wraps = #wow.frames, #wow.wraps
+      local count = Ring.GetHeader():GetAttribute("ring-count")
+      local record = { id = "Food", slices = {} }
+      local again = Ring.New(record)
+      assert.equal(ring, again)
+      assert.equal(ring.button, again.button)
+      assert.equal(_G.CouchcraftRingFood, again.button)
+      assert.equal(index, again.button:GetAttribute("ring-index"))
+      assert.equal(index, again.index)
+      assert.equal(count, Ring.GetHeader():GetAttribute("ring-count"))
+      assert.equal(frames, #wow.frames)
+      assert.equal(wraps, #wow.wraps)
+      assert.equal(record, again.record)
+      assert.equal("food", again.key)
+      assert.is_false(Ring.IsRetired(again))
+      assert.is_nil(again.button:GetAttribute("retired"))
+      assert.equal(0, again.button:GetAttribute("slice-count")) -- slices are the caller's job
+      assert.is_true(again:SetSlices(THREE))
+      Tap("CouchcraftRingFood")
+      assert.is_true(again:IsOpen())
+      AimAt(2)
+      Tap("CouchcraftRingFood")
+      assert.equal(222, wow.secureActions[1].value)
+    end)
+
+    it("a different-case ID makes new frames", function()
+      local ring = NewRing("food", THREE)
+      ring:Retire()
+      local other = Ring.New({ id = "Food", slices = {} })
+      assert.is_not_nil(other)
+      assert.are_not.equal(ring, other)
+      assert.are_not.equal(ring.button, other.button)
+      assert.equal(ring.index + 1, other.index)
+      assert.equal(ring.button, _G.CouchcraftRingfood)
+      assert.equal(other.button, _G.CouchcraftRingFood)
+    end)
+
+    it("a ring that isn't retired still makes New refuse", function()
+      NewRing("Food", THREE)
+      assert.is_nil(Ring.New({ id = "Food", slices = {} }))
+    end)
+
+    it("a foreign global with a ring's name still makes New refuse", function()
+      _G.CreateFrame("Button", "CouchcraftRingFood", _G.UIParent)
+      assert.is_nil(Ring.New({ id = "Food", slices = {} }))
+      local ring = NewRing("Snack", THREE)
+      ring:Retire()
+      _G.CouchcraftRingSnack_Close = _G.CreateFrame("Button", nil, _G.UIParent) -- close name taken over
+      assert.is_nil(Ring.New({ id = "Snack", slices = {} }))
+      _G.CouchcraftRingSnack_Close = nil
+    end)
+
+    it("New in combat refuses even a reuse", function()
+      local ring = NewRing("Food", THREE)
+      ring:Retire()
+      wow.inCombat = true
+      assert.is_nil(Ring.New({ id = "Food", slices = {} }))
+      assert.is_true(Ring.IsRetired(ring))
+      assert.same({}, wow.blocked)
     end)
   end)
 
