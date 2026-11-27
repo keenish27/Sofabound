@@ -11,9 +11,11 @@
 --                             -- loaded at test time from the local UI export (see
 --                             -- M.BlizzardUIPath); returns false if the export is missing
 --   wow.InstallSettings()     -- fake Blizzard Settings API; assertions via wow.settingsUI
+--                             -- (also CreateSettingsButtonInitializer and a hidden SettingsPanel frame)
 --   wow.HasBlizzardUI()       -- tests needing the real component call pending() when false
 --   wow.PressBumper("RIGHT")  -- a bumper press through Couchcraft's override binding
 --   wow.PressKey("PAD1")      -- any key through an override binding (down click, then up click)
+--   wow.ReleaseKey("PAD2")    -- only the up click (a press that went elsewhere)
 --   wow.MakeAuctionHouse()    -- fake AuctionHouseFrame with a BuyDialog (wow.MakeBuyDialog)
 --   wow.inSecureClick         -- true while a SecureActionButtonTemplate "click" action runs
 --   wow.RunClickCommand("CouchcraftRing1")  -- the /click slash command (down defaults to false)
@@ -22,6 +24,7 @@
 --   wow.items[123] = { name = "Bread", icon = 1, count = 5 }   -- C_Item data (see M.items)
 --   wow.spells[456] = { name = "Heal", icon = 2, known = true, usable = true } -- C_Spell data
 --   wow.bags[0] = { size = 16, [1] = 123 }  -- C_Container bag contents (item IDs by slot)
+--   wow.spellbook.lines[1] = { name = "General", items = { { spellID = 5, name = "Heal" } } }
 --   wow.InstallMacros()       -- macro API fakes incl. C_Macro.GetSelectedMacroIcon and DeleteMacro
 --                             -- (wow.macros, wow.cursor, wow.FillAccountMacros(n), wow.FillCharacterMacros(n))
 --   wow.uiPanels.center = frame / wow.bagsOpen = true  -- window-open signals (GetUIPanel, IsAnyBagOpen)
@@ -66,8 +69,10 @@ local INSTALLED = {
   -- WorldMapFrame is absent unless a test creates a frame with that name.
   "GetUIPanel", "UISpecialFrames", "IsAnyBagOpen",
   "InputIconTextureSetUtility", "InputIconTextureState",
-  -- Settings API; only present after M.InstallSettings().
-  "Settings", "CreateSettingsListSectionHeaderInitializer",
+  -- Settings API; only present after M.InstallSettings() (spec 011 adds the button initializer and
+  -- the Options window frame). HideUIPanel is always installed.
+  "Settings", "CreateSettingsListSectionHeaderInitializer", "CreateSettingsButtonInitializer",
+  "SettingsPanel", "HideUIPanel",
   -- Auction House fakes; only present after M.MakeAuctionHouse().
   "C_AuctionHouse", "AuctionHouseFrame",
 }
@@ -102,6 +107,8 @@ M.stickConfigNames = { [0] = "Movement", [1] = "Camera" } -- C_GamePad.StickInde
 -- areas (nil otherwise); IsAnyBagOpen() returns M.bagsOpen.
 M.uiPanels = {}
 M.bagsOpen = false
+M.uiPanelCalls = {}      -- every HideUIPanel call: { kind = "hide", frame, inCombat, hidden }
+M.settingsPanelHides = 0 -- times the fake SettingsPanel's OnHide ran (Blizzard's runs Flush/SaveBindings)
 
 M.items = {}
 M.itemLoadRequests = {} -- item IDs passed to C_Item.RequestLoadItemDataByID, in order
@@ -110,6 +117,10 @@ M.itemLoadRequests = {} -- item IDs passed to C_Item.RequestLoadItemDataByID, in
 M.spells = {}
 -- Bag contents C_Container reads: M.bags[bagIndex] = { size = <slots>, [slot] = itemID }.
 M.bags = {}
+-- Spell book C_SpellBook reads (spec 011 T8): M.spellbook = { lines = { { name, shouldHide, offSpecID,
+-- items = { { spellID, name, icon, itemType = "spell"|"futurespell"|"petaction"|"flyout", isPassive,
+-- isOffSpec } } } } }. Slot indexes run on across lines (itemIndexOffset = items before the line).
+M.spellbook = { lines = {} }
 -- Macros (after M.InstallMacros): { account = { {name, icon, body, perCharacter}... }, character = {...} },
 -- each list sorted by name. M.cursor is what PickupMacro put on the cursor ({ kind, index, name }).
 M.macros = { account = {}, character = {} }
@@ -551,7 +562,49 @@ CheckButton.__index = CheckButton
 function CheckButton:SetChecked(checked) self.checked = checked and true or false end
 function CheckButton:GetChecked() return self.checked end
 
-local FRAME_CLASSES = { Frame = Frame, Button = Button, CheckButton = CheckButton, Cooldown = Cooldown }
+--- EditBox, as the client's (behavior of the plain type, not of InputBoxTemplate): needs a font
+--  before text can be set (SetText errors without one), takes the keyboard focus on show unless
+--  SetAutoFocus(false), loses it when hidden or on ClearFocus. SetFocus fires OnEditFocusGained,
+--  losing it fires OnEditFocusLost. Enter and Escape reach the OnEnterPressed / OnEscapePressed
+--  scripts (tests call those scripts directly). Blizzard's own InputBoxScriptTemplate wires
+--  OnEscapePressed to ClearFocus (InputBoxTemplates.xml), so a plain EditBox has no handler.
+local EditBox = setmetatable({}, { __index = Frame })
+EditBox.__index = EditBox
+function EditBox:SetFontObject(font) self.fontObject = font end
+function EditBox:SetText(text)
+  if self.fontObject == nil then error("EditBox:SetText: font not set", 2) end
+  self.text = tostring(text)
+end
+function EditBox:GetText() return self.text or "" end
+function EditBox:SetMaxLetters(n) self.maxLetters = n end
+function EditBox:GetMaxLetters() return self.maxLetters or 0 end
+function EditBox:SetAutoFocus(enable) self.autoFocus = enable and true or false end
+function EditBox:SetMultiLine(enable) self.multiLine = enable and true or false end
+function EditBox:HasFocus() return self.focused == true and self:IsVisible() end
+function EditBox:SetFocus()
+  if self.focused then return end
+  self.focused = true
+  local handler = self.scripts.OnEditFocusGained
+  if handler then InsecureCall(handler, self) end
+end
+function EditBox:ClearFocus()
+  if not self.focused then return end
+  self.focused = false
+  local handler = self.scripts.OnEditFocusLost
+  if handler then InsecureCall(handler, self) end
+end
+function EditBox:Show()
+  Frame.Show(self)
+  if self.autoFocus and self:IsVisible() then self:SetFocus() end
+end
+function EditBox:Hide()
+  Frame.Hide(self)
+  self:ClearFocus()
+end
+
+local FRAME_CLASSES = {
+  Frame = Frame, Button = Button, CheckButton = CheckButton, Cooldown = Cooldown, EditBox = EditBox,
+}
 
 --- Records `template` (and `layer`) so tests can assert which font was used.
 function Frame:CreateFontString(name, layer, template)
@@ -582,6 +635,7 @@ local function RawFrame(frameType, name, parent)
     events = {}, scripts = {}, shown = true, frameLevel = 0,
     points = {}, fontStrings = {}, alpha = 1, mouseEnabled = false, strata = "MEDIUM",
     enabled = true, checked = false, children = {}, attributes = {}, cooldownCalls = {},
+    autoFocus = frameType == "EditBox" or nil,
   }, class)
   if parent and parent.children then parent.children[#parent.children + 1] = frame end
   M.frames[#M.frames + 1] = frame
@@ -1378,6 +1432,14 @@ local function NewCItem()
       if not cd then return 0, 0, true end
       return cd.start, cd.duration, cd.enable
     end,
+    -- spellName, spellID (MayReturnNothing): the item's use effect when `spell` is set on its
+    -- M.items entry (a name, or true for a default one); nothing while uncached or without one.
+    GetItemSpell = function(itemInfo)
+      local item = CachedItem(itemInfo)
+      local spell = item and item.spell
+      if not spell then return end
+      return type(spell) == "string" and spell or "Use", (ItemID(itemInfo) or 0) + 900000
+    end,
     RequestLoadItemDataByID = function(itemInfo)
       M.itemLoadRequests[#M.itemLoadRequests + 1] = ItemID(itemInfo)
     end,
@@ -1441,8 +1503,53 @@ local function NewCSpell()
   }
 end
 
+local SPELLBOOK_TYPES = { none = 0, spell = 1, futurespell = 2, petaction = 3, flyout = 4 }
+
+-- The skill line at `index` with its itemIndexOffset, or nil.
+local function SpellbookLine(index)
+  local offset = 0
+  for i, line in ipairs(M.spellbook.lines) do
+    local items = line.items or {}
+    if i == index then return line, offset, #items end
+    offset = offset + #items
+  end
+end
+
 local function NewCSpellBook()
   return {
+    -- numSpellBookSkillLines (not Nilable).
+    GetNumSpellBookSkillLines = function() return #M.spellbook.lines end,
+    -- SpellBookSkillLineInfo (MayReturnNothing past the last line): name, iconID, itemIndexOffset,
+    -- numSpellBookItems, isGuild, shouldHide, specID?, offSpecID?.
+    GetSpellBookSkillLineInfo = function(index)
+      local line, offset, count = SpellbookLine(index)
+      if not line then return end
+      return {
+        name = line.name or "Line", iconID = 134400, itemIndexOffset = offset,
+        numSpellBookItems = count, isGuild = false, shouldHide = line.shouldHide == true,
+        specID = line.specID, offSpecID = line.offSpecID,
+      }
+    end,
+    -- SpellBookItemInfo (MayReturnNothing): player bank is Enum.SpellBookSpellBank.Player (0);
+    -- other banks have nothing here. isPassive/isOffSpec are always booleans.
+    GetSpellBookItemInfo = function(slot, bank)
+      if bank ~= 0 or type(slot) ~= "number" then return end
+      local seen = 0
+      for index, line in ipairs(M.spellbook.lines) do
+        for _, item in ipairs(line.items or {}) do
+          seen = seen + 1
+          if seen == slot then
+            local itemType = SPELLBOOK_TYPES[item.itemType or "spell"]
+            return {
+              actionID = item.spellID, spellID = itemType == 1 and item.spellID or nil,
+              itemType = itemType, name = item.name or "", subName = "", iconID = item.icon or 134400,
+              isPassive = item.isPassive == true, isOffSpec = item.isOffSpec == true,
+              skillLineIndex = index,
+            }
+          end
+        end
+      end
+    end,
     -- IsSpellKnown(spellID[, spellBank]) -> isKnown (boolean).
     IsSpellKnown = function(spellID)
       local spell = M.spells[spellID]
@@ -1475,6 +1582,25 @@ local function NewCContainer()
       local contents = M.bags[bag]
       local id = contents and contents[slot]
       if type(id) == "number" then return id end
+    end,
+    -- ContainerItemInfo (MayReturnNothing for an empty slot): iconFileID, stackCount, itemID,
+    -- itemName, hyperlink... M.bags[bag].stacks[slot] sets the stack (default 1). Name and icon come
+    -- from M.items and are empty/question-mark while the item is uncached (the client's own data
+    -- can lag the same way); callers read names through C_Item.
+    GetContainerItemInfo = function(bag, slot)
+      local contents = M.bags[bag]
+      local id = contents and contents[slot]
+      if type(id) ~= "number" then return end
+      local item = M.items[id]
+      local cached = item and item.cached ~= false
+      return {
+        iconFileID = cached and item.icon or 134400,
+        stackCount = contents.stacks and contents.stacks[slot] or 1,
+        isLocked = false, isReadable = false, hasLoot = false, isFiltered = false,
+        hasNoValue = false, isBound = false, itemID = id,
+        itemName = cached and item.name or nil,
+        hyperlink = "|Hitem:" .. id .. "|h[item]|h",
+      }
     end,
   }
 end
@@ -1642,8 +1768,10 @@ function M.Reset()
   M.wraps, M.secureActions, M.gamepadState, M.macroConditions, M.drivers = {}, {}, nil, {}, {}
   M.stickConfigNames = { [0] = "Movement", [1] = "Camera" }
   M.items, M.itemLoadRequests, M.spells = {}, {}, {}
+  M.spellbook = { lines = {} }
   M.bags, M.macros, M.macroCalls, M.cursor = {}, { account = {}, character = {} }, {}, nil
   M.uiPanels, M.bagsOpen = {}, false
+  M.uiPanelCalls, M.settingsPanelHides = {}, 0
   secureDepth, handleFrames, frameHandles = 0, {}, {}
 
   _G.CreateFrame = NewFrame
@@ -1684,6 +1812,18 @@ function M.Reset()
   -- Like ContainerFrame.lua's IsAnyBagOpen: a boolean.
   _G.IsAnyBagOpen = function() return M.bagsOpen and true or false end
   _G.UIParent = RawFrame("Frame", "UIParent")
+  -- Like UIParentPanelManager.lua's HideUIPanel: nothing for a nil or hidden frame (unless
+  -- skipShownCheck); nothing from insecure code in combat (CheckProtectedFunctionsAllowed); a frame
+  -- with no panel "area" (SettingsPanel and the gamepad edit frame have none) is simply hidden.
+  _G.HideUIPanel = function(frame, _, skipShownCheck)
+    if not frame then return end
+    local call = { kind = "hide", frame = frame, inCombat = M.inCombat, hidden = false }
+    M.uiPanelCalls[#M.uiPanelCalls + 1] = call
+    if not skipShownCheck and not frame:IsShown() then return end
+    if M.inCombat and secureDepth == 0 then return end
+    frame:Hide()
+    call.hidden = true
+  end
   _G.DEFAULT_CHAT_FRAME = {
     AddMessage = function(_, message) M.chat[#M.chat + 1] = message end,
   }
@@ -1843,7 +1983,12 @@ function M.InstallGamepadUI()
       for _, entry in ipairs(callbacks[event] or {}) do entry.fn(entry.owner, ...) end
     end,
   }
-  _G.Enum = { InputDeviceInterfaceType = { Mkb = 0, Gamepad = 1 } }
+  _G.Enum = {
+    InputDeviceInterfaceType = { Mkb = 0, Gamepad = 1 },
+    -- SpellBookConstantsDocumentation.lua (spec 011 T8).
+    SpellBookSpellBank = { Player = 0, Pet = 1 },
+    SpellBookItemType = { None = 0, Spell = 1, FutureSpell = 2, PetAction = 3, Flyout = 4 },
+  }
   _G.C_InputInterfaceStyle = {
     GetCurrentStyle = function() return _G.Enum.InputDeviceInterfaceType[M.inputStyle] end,
   }
@@ -1922,6 +2067,20 @@ function M.PressKey(key)
     if DeliversClick(button, mouse, false) then RunClick(button, mouse, false) end
   end
   return handler ~= nil
+end
+
+--- Only the release of `key` (its press went elsewhere, e.g. to Blizzard's binding mode before
+--  the override was set): the bound button gets an up click if it registered for one. Returns
+--  whether a button is bound.
+function M.ReleaseKey(key)
+  local override = FindOverride(key)
+  if not override then return false end
+  local button = _G[override.button]
+  if button and button.scripts.OnClick then
+    local mouse = override.mouse or "LeftButton"
+    if DeliversClick(button, mouse, false) then RunClick(button, mouse, false) end
+  end
+  return button ~= nil
 end
 
 --- Presses LB ("LEFT") or RB ("RIGHT"). An override binding (SetOverrideBindingClick) wins: its
@@ -2193,6 +2352,27 @@ function M.InstallSettings()
   _G.CreateSettingsListSectionHeaderInitializer = function(name, tooltip)
     return NewInitializer("header", name, tooltip)
   end
+  -- Like Blizzard_SettingControls.lua: addSearchTags must not be nil (the client asserts it); true
+  -- adds the name and button text as search tags. The control later sets buttonClick as its
+  -- button's OnClick, so init:Click() calls it as (button, "LeftButton", false).
+  _G.CreateSettingsButtonInitializer = function(name, buttonText, buttonClick, tooltip, addSearchTags)
+    assert(addSearchTags ~= nil, "CreateSettingsButtonInitializer: addSearchTags must not be nil")
+    local init = NewInitializer("button", name, tooltip)
+    init.data = { name = name, buttonText = buttonText, buttonClick = buttonClick, tooltip = tooltip }
+    init.searchTags = addSearchTags and { name, buttonText } or {}
+    local button = RawFrame("Button", nil, nil)
+    function init.Click() return buttonClick(button, "LeftButton", false) end
+    return init
+  end
+  -- Blizzard's Options window (Blizzard_SettingsPanel.xml): a hidden top-level frame, strata HIGH.
+  -- Its OnHide (Flush, SaveBindings in the client) is only counted here. HasUnappliedSettings()
+  -- (SettingsPanelMixin: a modified setting waiting for Apply) returns panel.unapplied (a boolean).
+  local panel = RawFrame("Frame", "SettingsPanel", nil)
+  panel.shown = false
+  panel.unapplied = false
+  function panel:HasUnappliedSettings() return self.unapplied == true end
+  panel:SetFrameStrata("HIGH")
+  panel.scripts.OnHide = function() M.settingsPanelHides = M.settingsPanelHides + 1 end
 end
 
 --- Resets stubs and loads every TOC file. Does NOT fire ADDON_LOADED.

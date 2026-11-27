@@ -7,6 +7,8 @@
 --  * Everything here is a plain, unprotected child of the ring's protected frame: no secure
 --    templates, no click scripts, mouse off. Children of a protected frame stay unprotected.
 --  * Attach and Layout create and place frames, out of combat only (Layout refuses in combat).
+--  * The title (the ring's display name, spec 011) is a plain font string above the art, set at
+--    Attach and by SetTitle when Ring.New reuses a retired ring.
 --  * Update and the highlight run any time, in combat too: they only change textures, font
 --    strings and the (unprotected) cooldown widgets. They never show or hide the ring frame and
 --    never set attributes; the secure snippet alone decides what a tap uses.
@@ -72,6 +74,7 @@ RingDisplay.QUESTION_MARK = RingData.QUESTION_MARK_PATH -- defined once, in Ring
 RingDisplay.CENTER_PAD = 8
 RingDisplay.CENTER_LINES = 2
 RingDisplay.CENTER_LINE_HEIGHT = 18
+RingDisplay.TITLE_GAP = 6  -- px between the top of the background and the title's bottom
 RingDisplay.GREY = 0.5    -- vertex colour of a greyed icon (with desaturation)
 RingDisplay.EMPTY_COLOR = { 0, 0, 0, 0.35 } -- fallback dim box on an empty slot (no art)
 
@@ -335,10 +338,27 @@ function RingDisplay.Attach(ring)
   center:SetMaxLines(RingDisplay.CENTER_LINES)
   center:SetText(RingDisplay.HINT)
   display.center = center
+  -- The ring's player-facing name above the art, so paging shows which ring is up (spec 011).
+  local title = overlay:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+  title:SetPoint("BOTTOM", display.background, "TOP", 0, RingDisplay.TITLE_GAP)
+  title:SetJustifyH("CENTER")
+  display.title = title
   ring.display = display
+  RingDisplay.SetTitle(ring)
   overlay:SetScript("OnShow", function() OnShow(ring) end)
   overlay:SetScript("OnUpdate", function(_, elapsed) OnUpdate(ring, elapsed) end)
   return display
+end
+
+--- Shows the ring's display name (ring.names.display, e.g. "Ring Food") in the title. Called at
+-- Attach and when Ring.New reuses a retired ring. A plain font string: safe any time.
+function RingDisplay.SetTitle(ring)
+  local display = ring.display
+  if not display or not display.title then
+    return
+  end
+  local names = ring.names
+  display.title:SetText(type(names) == "table" and names.display or "")
 end
 
 -- The slice list the secure button holds (what a tap would use), as { kind, id } entries.

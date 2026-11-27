@@ -50,14 +50,23 @@ read_globals = {
   -- inside the character range, otherwise the character macros are scanned with GetMacroInfo.
   -- Account macros are only looked up (to mention a v0.6.0 leftover), never written.
   "CreateMacro",
+  -- CreateSettingsButtonInitializer(name, buttonText, buttonClick, tooltip, addSearchTags): the
+  -- "Edit rings" button on the settings page (spec 011; Blizzard_SettingControls.lua). Checked to be
+  -- a function at call time; addSearchTags is passed as an explicit false (Blizzard asserts non-nil).
+  "CreateSettingsButtonInitializer",
   "CreateSettingsListSectionHeaderInitializer",
   "DEFAULT_CHAT_FRAME",
+  -- DeleteMacro(index): deletes this character's ring macro when its ring is deleted (spec 011);
+  -- Blizzard_MacroUI.lua's delete button calls it. Checked to be a function at call time and only
+  -- ever given an index in the character range.
+  "DeleteMacro",
   "EditMacro",
   "Enum",
   "EventRegistry",
   "GamepadMode",
   -- GetBindingAction(key, checkOverride): used by Forever-era Blizzard code but not in the
-  -- generated API docs; AHBuyConfirm checks it is a function before calling it (spec 006).
+  -- generated API docs; AHBuyConfirm (spec 006) and the ring editor's key poll (spec 011) check it
+  -- is a function before calling it.
   "GetBindingAction",
   "GetBuildInfo",
   "GetMacroIndexByName",
@@ -66,6 +75,9 @@ read_globals = {
   "GetTime",
   -- GetUIPanel(key): read-only check for an open UI panel; closes open rings (spec 008).
   "GetUIPanel",
+  -- HideUIPanel(SettingsPanel): the settings page's "Edit rings" button closes the Options window
+  -- before opening the ring editor (spec 011, user decision). Only Settings.lua calls it.
+  "HideUIPanel",
   "hooksecurefunc",
   "InCombatLockdown",
   "InputIconTextureSetUtility",
@@ -85,13 +97,17 @@ read_globals = {
   "SecureHandlerWrapScript",
   "SetOverrideBindingClick",
   "Settings",
+  -- SettingsPanel: Blizzard's Options window, read (IsShown) and hidden by the "Edit rings" button
+  -- (spec 011). Only Settings.lua names it.
+  "SettingsPanel",
   "strsplit",
   "strtrim",
   "tinsert",
   "tremove",
   "UIParent",
-  -- UISpecialFrames: Blizzard's list of Escape-closable frame names, read only to close open rings
-  -- (spec 008). Couchcraft never adds to it.
+  -- UISpecialFrames: Blizzard's list of Escape-closable frame names, read to close open rings
+  -- (spec 008). The ring editor adds its own unprotected window's name once, for Escape (spec 011);
+  -- no ring frame is ever added.
   "UISpecialFrames",
   "UnitName",
   "wipe",

@@ -248,7 +248,11 @@ local function Bind(fromPoll)
   ControllerUI.SetClickTarget(clickA, aTarget)
   ControllerUI.SetClickTarget(clickB, bTarget)
   UpdateFooter(state, not fromPoll)
-  if not (fromPoll and bound and OwnsKeys()) then
+  -- The poll doesn't re-take PAD1/PAD2 while Couchcraft's ring editor is up over the dialog (spec 011),
+  -- so the two polls don't trade the keys every 0.2 s.
+  local editor = ns.RingEditor
+  local editorUp = fromPoll and type(editor) == "table" and IsFunction(editor.IsShown) and editor.IsShown() == true
+  if not (fromPoll and bound and (editorUp or OwnsKeys())) then
     -- Re-set on every event-driven evaluate, and from the poll when a key was taken: other UI can
     -- set the same keys on its own owner while the dialog stays up. Both keys stay bound even
     -- without a target, so a press then does nothing instead of reaching the cursor behind the

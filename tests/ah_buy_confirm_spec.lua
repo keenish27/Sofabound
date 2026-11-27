@@ -965,6 +965,22 @@ describe("AHBuyConfirm", function()
       assert.same({}, wow.blocked)
     end)
 
+    it("the poll leaves PAD1/PAD2 alone while the ring editor is shown (spec 011)", function()
+      Open("PriceConfirmed")
+      local editorShown = true
+      ns.RingEditor = { IsShown = function() return editorShown end }
+      _G.SetOverrideBindingClick(_G.UIParent, true, "PAD1", "Other", "LeftButton")
+      local calls = #wow.overrideCalls
+      wow.AdvanceTime(0.25)
+      wow.AdvanceTime(0.25)
+      assert.equal("CLICK Other:LeftButton", _G.GetBindingAction("PAD1", true))
+      assert.equal(calls, #wow.overrideCalls)
+      editorShown = false
+      wow.AdvanceTime(0.25)
+      assert.equal("CLICK " .. NAME_A .. ":LeftButton", _G.GetBindingAction("PAD1", true))
+      assert.same({}, wow.blocked)
+    end)
+
     it("without GetBindingAction the poll still makes no override calls", function()
       local getAction = _G.GetBindingAction
       _G.GetBindingAction = nil

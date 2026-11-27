@@ -1,0 +1,337 @@
+-- Ring editor focus model (no WoW API calls, no frames). The editor frame (RingEditor.lua)
+-- only draws this state and runs the actions it returns.
+--
+-- State fields: area ("tabs"|"slots"|"buttons"), tab (focused tab index), selected (selected
+-- ring index or nil), slot (focused slot 1..8; the move target in move mode), button (1..4),
+-- mode ("browse"|"move"|"picker"|"confirm"), held (slot being moved), pickerTab
+-- ("items"|"spells"), row (focused picker row).
+--
+-- Handle(state, key, ctx) mutates the focus and returns an action table `{ name, ... }` or nil.
+-- Modes are changed here too: openPicker -> picker, pickUp -> move, pressButton clear/delete ->
+-- confirm; every other mode action returns to browse. The frame can override with SetMode.
+--
+-- Prompts(state, ctx) returns an array of six entries for A, B, X, Y, LB, RB. An entry is
+-- `{ key, label, enabled }`, or nil when the key means nothing in that mode (so iterate 1..6,
+-- don't use #).
+local _, ns = ...
+
+local type, floor = type, math.floor
+
+local RingEditorState = {}
+ns.RingEditorState = RingEditorState
+
+local SLOTS = 8
+local COLS = 4
+local BUTTONS = { "clear", "delete", "rename", "place" }
+RingEditorState.SLOTS = SLOTS
+RingEditorState.COLUMNS = COLS
+RingEditorState.BUTTONS = BUTTONS
+
+local KEYS = { "A", "B", "X", "Y", "LB", "RB" }
+RingEditorState.PROMPT_KEYS = KEYS
+
+local DPAD = { UP = true, DOWN = true, LEFT = true, RIGHT = true }
+
+local function Num(value, default)
+  if type(value) == "number" and value == value then return value end
+  return default
+end
+
+local function Context(ctx)
+  ctx = type(ctx) == "table" and ctx or {}
+  return {
+    ringCount = floor(Num(ctx.ringCount, 0)),
+    filled = floor(Num(ctx.filled, 0)),
+    maxRings = floor(Num(ctx.maxRings, 8)),
+    rowCount = floor(Num(ctx.rowCount, 0)),
+    rowDisabled = type(ctx.rowDisabled) == "function" and ctx.rowDisabled or nil,
+  }
+end
+
+local function Clamp(value, low, high)
+  if value < low then return low end
+  if value > high then return high end
+  return value
+end
+
+function RingEditorState.New()
+  return {
+    area = "tabs", tab = 1, selected = nil, slot = 1, button = 1,
+    mode = "browse", held = nil, pickerTab = "items", row = 1,
+  }
+end
+
+function RingEditorState.SetMode(state, mode)
+  state.mode = mode
+  if mode == "picker" then
+    state.row = 1
+    state.pickerTab = "items"
+  end
+  if mode ~= "move" then state.held = nil end
+end
+
+function RingEditorState.SetSelected(state, index)
+  state.selected = index
+  if index then state.tab = index end
+end
+
+function RingEditorState.FocusSlot(state, n)
+  state.area = "slots"
+  state.slot = Clamp(floor(Num(n, 1)), 1, SLOTS)
+end
+
+--- Pulls the focus back into range after a delete or a change made outside the editor.
+function RingEditorState.Clamp(state, ctx)
+  local c = Context(ctx)
+  if c.ringCount <= 0 then
+    state.selected = nil
+    state.tab = 1
+    state.area = "tabs"
+  else
+    state.selected = Clamp(state.selected or 1, 1, c.ringCount)
+    state.tab = Clamp(state.tab, 1, c.ringCount + 1)
+  end
+  state.slot = Clamp(state.slot, 1, SLOTS)
+  state.button = Clamp(state.button, 1, #BUTTONS)
+  if not state.selected and state.mode ~= "browse" then
+    RingEditorState.SetMode(state, "browse")
+  end
+  if state.mode == "move" and (not state.held or state.held > c.filled) then
+    RingEditorState.SetMode(state, "browse")
+  end
+  state.row = Clamp(state.row, 1, c.rowCount > 0 and c.rowCount or 1)
+end
+
+local function GridMove(slot, key)
+  local col, row = (slot - 1) % COLS, floor((slot - 1) / COLS)
+  if key == "UP" then
+    return row > 0 and slot - COLS or nil
+  elseif key == "DOWN" then
+    return row < 1 and slot + COLS or nil
+  elseif key == "LEFT" then
+    return col > 0 and slot - 1 or nil
+  end
+  return col < COLS - 1 and slot + 1 or nil
+end
+
+local function BackToTabs(state)
+  state.area = "tabs"
+  if state.selected then state.tab = state.selected end
+end
+
+local function TabsKey(state, key, c)
+  local last = c.ringCount + 1
+  if key == "UP" then
+    state.tab = Clamp(state.tab - 1, 1, last)
+  elseif key == "DOWN" then
+    state.tab = Clamp(state.tab + 1, 1, last)
+  elseif key == "RIGHT" then
+    if state.selected then state.area = "slots" end
+  elseif key == "A" then
+    if state.tab > c.ringCount then return { name = "createRing" } end
+    RingEditorState.SetSelected(state, state.tab)
+    return { name = "selectTab", index = state.tab }
+  elseif key == "Y" then
+    if state.tab <= c.ringCount then
+      RingEditorState.SetSelected(state, state.tab)
+      return { name = "place", ringIndex = state.tab }
+    end
+  elseif key == "B" then
+    return { name = "close" }
+  end
+end
+
+local function SlotsKey(state, key, c)
+  if DPAD[key] then
+    if key == "DOWN" and state.slot > COLS then
+      state.area = "buttons"
+      state.button = state.slot - COLS
+      return
+    end
+    if key == "LEFT" and (state.slot - 1) % COLS == 0 then
+      BackToTabs(state)
+      return
+    end
+    state.slot = GridMove(state.slot, key) or state.slot
+  elseif key == "A" then
+    if state.slot > c.filled then
+      if c.filled >= SLOTS then return end
+      state.slot = c.filled + 1
+      RingEditorState.SetMode(state, "picker")
+      return { name = "openPicker", slot = state.slot }
+    end
+    state.held = state.slot
+    state.mode = "move"
+    return { name = "pickUp", slot = state.slot }
+  elseif key == "X" then
+    if state.slot <= c.filled then return { name = "remove", slot = state.slot } end
+  end
+end
+
+local function ButtonsKey(state, key, c)
+  if key == "UP" then
+    state.area = "slots"
+    state.slot = COLS + state.button
+  elseif key == "LEFT" then
+    if state.button == 1 then BackToTabs(state) else state.button = state.button - 1 end
+  elseif key == "RIGHT" then
+    state.button = Clamp(state.button + 1, 1, #BUTTONS)
+  elseif key == "A" then
+    local name = BUTTONS[state.button]
+    if name == "clear" and c.filled == 0 then return end
+    if name == "clear" or name == "delete" then state.mode = "confirm" end
+    return { name = "pressButton", button = name }
+  end
+end
+
+local function BrowseKey(state, key, c)
+  if key == "LB" or key == "RB" then
+    local target = state.selected and state.selected + (key == "LB" and -1 or 1)
+    if target and target >= 1 and target <= c.ringCount then
+      RingEditorState.SetSelected(state, target)
+      return { name = "selectTab", index = target }
+    end
+    return
+  end
+  if state.area == "tabs" then
+    return TabsKey(state, key, c)
+  end
+  if key == "Y" then
+    if state.selected then return { name = "place", ringIndex = state.selected } end
+    return
+  end
+  if key == "B" then
+    BackToTabs(state)
+    return
+  end
+  if state.area == "slots" then return SlotsKey(state, key, c) end
+  return ButtonsKey(state, key, c)
+end
+
+local function MoveKey(state, key, c)
+  local held = state.held
+  if DPAD[key] then
+    state.slot = GridMove(state.slot, key) or state.slot
+  elseif key == "B" then
+    state.slot = held or state.slot
+    RingEditorState.SetMode(state, "browse")
+    return { name = "cancelMove" }
+  elseif key == "A" then
+    local target = state.slot
+    RingEditorState.SetMode(state, "browse")
+    if target == held then
+      return { name = "cancelMove" }
+    elseif target <= c.filled then
+      return { name = "swap", a = held, b = target }
+    end
+    state.slot = Clamp(c.filled, 1, SLOTS)
+    return { name = "moveToEnd", from = held }
+  end
+end
+
+local function RowDisabled(c, row)
+  return c.rowDisabled ~= nil and c.rowDisabled(row) and true or false
+end
+
+local function PickerKey(state, key, c)
+  if key == "UP" then
+    state.row = Clamp(state.row - 1, 1, c.rowCount > 0 and c.rowCount or 1)
+  elseif key == "DOWN" then
+    state.row = Clamp(state.row + 1, 1, c.rowCount > 0 and c.rowCount or 1)
+  elseif key == "A" then
+    if c.rowCount < 1 or state.row > c.rowCount or RowDisabled(c, state.row) then return end
+    local row = state.row
+    RingEditorState.SetMode(state, "browse")
+    return { name = "pickerAdd", row = row }
+  elseif key == "LB" then
+    state.pickerTab = "items"
+    return { name = "pickerTab", tab = "items" }
+  elseif key == "RB" then
+    state.pickerTab = "spells"
+    return { name = "pickerTab", tab = "spells" }
+  elseif key == "B" then
+    RingEditorState.SetMode(state, "browse")
+    return { name = "closePicker" }
+  end
+end
+
+local function ConfirmKey(state, key)
+  if key == "A" then
+    RingEditorState.SetMode(state, "browse")
+    return { name = "confirm" }
+  elseif key == "B" then
+    RingEditorState.SetMode(state, "browse")
+    return { name = "cancelConfirm" }
+  end
+end
+
+local MODES = { browse = BrowseKey, move = MoveKey, picker = PickerKey, confirm = ConfirmKey }
+
+function RingEditorState.Handle(state, key, ctx)
+  if type(state) ~= "table" or type(key) ~= "string" then return nil end
+  local handler = MODES[state.mode]
+  if not handler then return nil end
+  return handler(state, key, Context(ctx))
+end
+
+local function Item(key, label, enabled)
+  return { key = key, label = label, enabled = enabled and true or false }
+end
+
+local function BumperPrompts(state, c, out)
+  out[5] = Item("LB", "Previous", state.selected ~= nil and state.selected > 1)
+  out[6] = Item("RB", "Next", state.selected ~= nil and state.selected < c.ringCount)
+end
+
+local function BrowsePrompts(state, c, out)
+  out[2] = Item("B", state.area == "tabs" and "Close" or "Back", true)
+  BumperPrompts(state, c, out)
+  if state.area == "tabs" then
+    local onRing = state.tab <= c.ringCount
+    out[1] = Item("A", onRing and "Select" or "Add ring", onRing or c.ringCount < c.maxRings)
+    out[4] = Item("Y", "Place", onRing)
+  elseif state.area == "slots" then
+    local filled = state.slot <= c.filled
+    out[1] = Item("A", filled and "Move" or "Add", filled or c.filled < SLOTS)
+    out[3] = Item("X", "Remove", filled)
+    out[4] = Item("Y", "Place", state.selected ~= nil)
+  else
+    out[1] = Item("A", "Press", not (BUTTONS[state.button] == "clear" and c.filled == 0))
+    out[4] = Item("Y", "Place", state.selected ~= nil)
+  end
+end
+
+local function MovePrompts(state, c, out)
+  local label = "Move to end"
+  if state.slot == state.held then
+    label = "Cancel"
+  elseif state.slot <= c.filled then
+    label = "Swap"
+  end
+  out[1] = Item("A", label, true)
+  out[2] = Item("B", "Cancel", true)
+end
+
+local function PickerPrompts(state, c, out)
+  local canAdd = c.rowCount > 0 and state.row <= c.rowCount and not RowDisabled(c, state.row)
+  out[1] = Item("A", "Add", canAdd)
+  out[2] = Item("B", "Back", true)
+  out[5] = Item("LB", "Items", state.pickerTab ~= "items")
+  out[6] = Item("RB", "Spells", state.pickerTab ~= "spells")
+end
+
+local function ConfirmPrompts(_, _, out)
+  out[1] = Item("A", "Confirm", true)
+  out[2] = Item("B", "Cancel", true)
+end
+
+local PROMPTS = {
+  browse = BrowsePrompts, move = MovePrompts, picker = PickerPrompts, confirm = ConfirmPrompts,
+}
+
+function RingEditorState.Prompts(state, ctx)
+  local out = {}
+  local builder = type(state) == "table" and PROMPTS[state.mode]
+  if builder then builder(state, Context(ctx), out) end
+  return out
+end

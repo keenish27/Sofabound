@@ -8,9 +8,27 @@ describe("RingCommands", function()
   end)
 
   describe("Parse", function()
-    it("defaults to ring 1 when the first word is a subcommand", function()
+    it("leaves the ID nil when the first word is a subcommand", function()
       local r = RC.Parse("add Hearthstone")
-      assert.same({ ok = true, id = "1", sub = "add", rest = "Hearthstone" }, r)
+      assert.same({ ok = true, sub = "add", rest = "Hearthstone" }, r)
+      assert.is_nil(r.id)
+    end)
+
+    it("empty input means open, with no ID", function()
+      assert.same({ ok = true, sub = "open", rest = "" }, RC.Parse(""))
+      assert.same({ ok = true, sub = "open", rest = "" }, RC.Parse("   "))
+    end)
+
+    it("new takes no ID or text", function()
+      assert.same({ ok = true, sub = "new", rest = "" }, RC.Parse("new"))
+      assert.same({ ok = false, reason = "usage", id = "Food" }, RC.Parse("Food new"))
+      assert.equal("usage", RC.Parse("new Food").reason)
+    end)
+
+    it("delete, rename and move parse, keeping their rest", function()
+      assert.same({ ok = true, id = "1", sub = "rename", rest = "Food" }, RC.Parse("1 rename Food"))
+      assert.same({ ok = true, id = "2", sub = "move", rest = "1 3" }, RC.Parse("2 move 1 3"))
+      assert.same({ ok = true, id = "Food", sub = "delete", rest = "" }, RC.Parse("Food delete"))
     end)
 
     it("takes an explicit ID, case-insensitively for the subcommand", function()
@@ -27,13 +45,11 @@ describe("RingCommands", function()
     it("never treats a reserved word as an ID", function()
       local r = RC.Parse("LIST")
       assert.is_true(r.ok)
-      assert.equal("1", r.id)
+      assert.is_nil(r.id)
       assert.equal("list", r.sub)
     end)
 
     it("gives usage for empty input, a lone unknown word and help", function()
-      assert.same({ ok = false, reason = "usage" }, RC.Parse(""))
-      assert.same({ ok = false, reason = "usage" }, RC.Parse("   "))
       assert.equal("usage", RC.Parse(nil).reason)
       assert.equal("usage", RC.Parse("Food").reason)
       assert.equal("usage", RC.Parse("help").reason)
@@ -87,6 +103,10 @@ describe("RingCommands", function()
     assert.truthy(lines[1]:find("/cc ring", 1, true))
     local text = table.concat(lines, "\n")
     assert.truthy(text:find("remove <slice", 1, true))
+    for _, word in ipairs({ "new", "delete", "rename <NewID>", "move <from> <to>", "/cc rings",
+      "first ring" }) do
+      assert.truthy(text:find(word, 1, true), word)
+    end
     assert.truthy(text:find(wow.LoadAddon().RingData.ID_RULES_TEXT, 1, true))
     assert.truthy(RC.SPACES_NOTE:find("spaces", 1, true))
   end)
@@ -94,9 +114,9 @@ end)
 
 -- The `/cc ring` command (spec 008 T8): wiring, add/remove/list/clear, the macro and refusals.
 describe("/cc ring commands (spec 008 T8)", function()
-  local ONLY = "Only ring 1 is available for now."
+  local UNKNOWN = function(id) return "No ring named " .. id .. ". /cc ring list shows your rings." end
   local COMBAT = "Can't change rings in combat."
-  local EMPTY = "Ring 1 is empty. Add items with /cc ring add."
+  local EMPTY = "Ring 1 is empty. Add items with /cc rings." -- spec 011: points at the editor
   local ns, loaded
 
   local function Copy(value)
@@ -160,10 +180,11 @@ describe("/cc ring commands (spec 008 T8)", function()
     end)
 
     it("SlashCmdList.COUCHCRAFT(\"ring list\") runs the ring command", function()
-      Has(Run("list"), EMPTY)
+      Has(Run("1 list"), EMPTY)
     end)
 
-    it("ring alone, ring help and an unknown subcommand print the usage", function()
+    it("ring alone (without an editor), ring help and an unknown subcommand print the usage", function()
+      ns.RingEditor = nil -- spec 011: with the editor, ring alone opens it (tested below)
       for _, text in ipairs({ "", "help", "1 help", "Food" }) do
         Has(Run(text), "/cc ring [id] add")
       end
@@ -313,24 +334,24 @@ describe("/cc ring commands (spec 008 T8)", function()
     end)
 
     it("list prints each slice's number, name and kind, in and out of combat", function()
-      local text = Run("list")
+      local text = Run("1 list")
       Has(text, "Ring 1:")
       Has(text, "  1. Conjured Bread (item)")
       Has(text, "  2. Healing Potion (item)")
       Has(text, "  3. Renew (spell)")
       wow.inCombat = true
-      assert.equal(text, Run("list"))
+      assert.equal(text, Run("1 list"))
       assert.same({}, wow.blocked)
     end)
 
     it("list on an empty ring prints the empty message (AC16)", function()
       Run("clear")
-      assert.equal(ns.NAME_COLORED .. ": " .. EMPTY, Run("list"))
+      assert.equal(ns.NAME_COLORED .. ": " .. EMPTY, Run("1 list"))
     end)
 
     it("list shows item:<id> for an uncached item", function()
       wow.items[111].cached = false
-      Has(Run("list"), "  1. item:111 (item)")
+      Has(Run("1 list"), "  1. item:111 (item)")
     end)
 
     it("edits are saved in place in the loaded record (AC10)", function()
@@ -374,9 +395,9 @@ describe("/cc ring commands (spec 008 T8)", function()
     it("refusals print the right message and save nothing", function()
       Run("add 111")
       local before = Copy(CouchcraftCharDB)
-      Has(Run("Food list"), ONLY)
-      Has(Run("food add 123"), ONLY)
-      Has(Run("FOOD macro"), ONLY)
+      Has(Run("Food list"), UNKNOWN("Food"))
+      Has(Run("food add 123"), UNKNOWN("food"))
+      Has(Run("FOOD macro"), UNKNOWN("FOOD"))
       local rules = ns.RingData.ID_RULES_TEXT
       Has(Run("Food! list"), rules)
       Has(Run("Breakfast list"), rules)
@@ -388,15 +409,25 @@ describe("/cc ring commands (spec 008 T8)", function()
       assert.same({}, wow.macroCalls)
     end)
 
-    it("a saved Food ring that isn't created is still refused and left untouched", function()
+    it("a Food ring that isn't saved is still refused, with nothing saved", function()
+      local before = Copy(CouchcraftCharDB)
+      Has(Run("Food list"), UNKNOWN("Food"))
+      Has(Run("food add 222"), UNKNOWN("food"))
+      assert.same(before, CouchcraftCharDB)
+    end)
+
+    it("a saved Food ring is created at load and its commands work (spec 011 T4)", function()
       local saved = { CouchcraftCharDB = { rings = { list = {
         { id = "1", slices = {} }, { id = "Food", slices = { { kind = "item", id = 111 } } },
       } } } }
       ns = wow.LoadAndInit({ savedVariables = saved })
-      local before = Copy(CouchcraftCharDB)
-      Has(Run("Food list"), ONLY)
-      Has(Run("food add 222"), ONLY)
-      assert.same(before, CouchcraftCharDB)
+      wow.items[111] = { name = "Conjured Bread", icon = 1, count = 5 }
+      wow.items[222] = { name = "Healing Potion", icon = 2, count = 3 }
+      Has(Run("Food list"), "  1. Conjured Bread (item)")
+      Has(Run("food add 222"), "Added Healing Potion to Ring Food (slice 2).")
+      assert.same({ { kind = "item", id = 111 }, { kind = "item", id = 222 } },
+        CouchcraftCharDB.rings.list[2].slices)
+      assert.equal(2, _G.CouchcraftRingFood:GetAttribute("slice-count"))
     end)
   end)
 
@@ -420,6 +451,51 @@ describe("/cc ring commands (spec 008 T8)", function()
           "account macro written: " .. call.kind .. " " .. tostring(call.index))
       end
     end
+
+    -- Spec 011 T10: `/cc ring macro` = Rings.EnsureMacro + PickupMacro + the cursor line; the editor's
+    -- Place uses EnsureMacro too. Its own results, with nothing printed and nothing on the cursor:
+    describe("Rings.EnsureMacro (spec 011 T10)", function()
+      it("creates the macro and returns its index, printing nothing, cursor untouched", function()
+        local mark = #wow.chat
+        local index, message, note = ns.Rings.EnsureMacro(ns.Rings.Get("1"))
+        assert.equal(121, index)
+        assert.is_nil(message)
+        assert.is_nil(note)
+        assert.equal(mark, #wow.chat)
+        assert.is_nil(wow.cursor)
+        assert.equal(BODY, wow.macros.character[1].body)
+      end)
+
+      it("slots full: nil and the full text", function()
+        wow.FillCharacterMacros(30)
+        local index, message = ns.Rings.EnsureMacro(ns.Rings.Get("1"))
+        assert.is_nil(index)
+        assert.equal(FULL, message)
+      end)
+
+      it("an old account macro: the note, and the account macro untouched", function()
+        wow.macros.account[1] = { name = "CC Ring 1", icon = 1, body = "", perCharacter = false }
+        local index, _, note = ns.Rings.EnsureMacro(ns.Rings.Get("1"))
+        assert.equal(121, index)
+        assert.equal(OLD, note)
+        NoAccountWrites()
+      end)
+
+      it("in combat: nil and the combat text, no macro call", function()
+        wow.inCombat = true
+        local index, message = ns.Rings.EnsureMacro(ns.Rings.Get("1"))
+        assert.is_nil(index)
+        assert.equal(COMBAT, message)
+        assert.same({}, wow.macroCalls)
+      end)
+
+      it("without the macro API: nil and the no-macros text", function()
+        _G.CreateMacro = nil
+        local index, message = ns.Rings.EnsureMacro(ns.Rings.Get("1"))
+        assert.is_nil(index)
+        assert.equal(ns.Rings.NO_MACROS_TEXT, message)
+      end)
+    end)
 
     it("creates a character macro CC Ring 1 that clicks the ring button and picks it up", function()
       local text = Run("macro")
@@ -943,6 +1019,217 @@ describe("/cc ring commands (spec 008 T8)", function()
     end)
   end)
 
+  describe("several rings (spec 011 T6)", function()
+    local function InitRings(ids, extra)
+      local list = {}
+      for i, id in ipairs(ids) do list[i] = { id = id, slices = (extra and extra[id]) or {} } end
+      ns = wow.LoadAndInit({ savedVariables = { CouchcraftCharDB = { rings = { list = list } } } })
+      wow.InstallMacros()
+      wow.items[111] = { name = "Conjured Bread", icon = 1, count = 5 }
+      wow.items[222] = { name = "Healing Potion", icon = 2, count = 3 }
+      wow.items[333] = { name = "Linen Bandage", icon = 3, count = 3 }
+    end
+
+    local function Saved() return CouchcraftCharDB.rings.list end
+
+    it("ring alone calls the editor's Open; without an editor it prints the usage", function()
+      InitRings({ "1" })
+      local real = ns.RingEditor
+      ns.RingEditor = nil
+      Has(Run(""), "/cc ring [id] add")
+      assert.is_table(real) -- the real editor is loaded (spec 011 T7)
+      local opened = 0
+      ns.RingEditor = { Open = function() opened = opened + 1 end }
+      assert.equal("", Run(""))
+      assert.equal(1, opened)
+      ns.RingEditor = nil
+    end)
+
+    it("ring help and an unknown subcommand print the usage", function()
+      InitRings({ "1" })
+      Has(Run("help"), "/cc ring [id] add")
+      Has(Run("1 help"), "/cc ring [id] add")
+      Has(Run("1 frobnicate"), "/cc ring [id] add")
+    end)
+
+    it("without an ID, edits use the first ring in list order", function()
+      InitRings({ "Food", "1" })
+      Has(Run("add 111"), "Added Conjured Bread to Ring Food (slice 1).")
+      assert.equal(1, #Saved()[1].slices)
+      assert.equal(0, #Saved()[2].slices)
+      Has(Run("1 add 222"), "Added Healing Potion to Ring 1 (slice 1).")
+    end)
+
+    it("with no rings, ID-less commands print the no-rings text and save nothing", function()
+      InitRings({})
+      for _, text in ipairs({ "add 111", "remove 1", "clear", "macro", "delete", "rename Food", "move 1 2", "list" }) do
+        Has(Run(text), ns.Rings.NO_RINGS_TEXT)
+      end
+      assert.same({}, Saved())
+      assert.same({}, wow.macroCalls)
+    end)
+
+    it("an unknown ID prints the unknown-ring text (escaped) and saves nothing", function()
+      InitRings({ "1" })
+      Run("1 add 111")
+      for _, text in ipairs({ "Food list", "Food add 123", "Food delete", "Food rename X", "Food move 1 2" }) do
+        local before = Copy(CouchcraftCharDB)
+        Has(Run(text), UNKNOWN("Food"))
+        assert.same(before, CouchcraftCharDB)
+      end
+      assert.equal("", ns.Rings.UNKNOWN_RING_TEXT("a"):gsub("[^|]", ""))
+      assert.truthy(ns.Rings.UNKNOWN_RING_TEXT("a|b"):find("a||b", 1, true))
+    end)
+
+    it("list without an ID shows every ring with its slice count, in combat too", function()
+      InitRings({ "1", "Food", "B" }, { ["1"] = { { kind = "item", id = 111 } },
+        Food = { { kind = "item", id = 111 }, { kind = "item", id = 222 } } })
+      local text = Run("list")
+      Has(text, "Ring 1: 1 slice")
+      Has(text, "Ring Food: 2 slices")
+      Has(text, "Ring B: 0 slices")
+      assert.truthy(text:find("Ring 1", 1, true) < text:find("Ring Food", 1, true))
+      wow.inCombat = true
+      Has(Run("list"), "Ring Food: 2 slices")
+      Has(Run("Food list"), "  2. Healing Potion (item)")
+    end)
+
+    it("list with an ID shows that ring's slices", function()
+      InitRings({ "1", "Food" }, { Food = { { kind = "item", id = 222 } } })
+      Has(Run("food list"), "  1. Healing Potion (item)")
+    end)
+
+    it("new creates 1, 2, ... and refuses the 9th", function()
+      InitRings({})
+      Has(Run("new"), "Created Ring 1.")
+      Has(Run("new"), "Created Ring 2.")
+      assert.equal("1", Saved()[1].id)
+      assert.equal("2", Saved()[2].id)
+      assert.is_table(_G.CouchcraftRing2)
+      for _ = 3, 8 do Run("new") end
+      assert.equal(8, #Saved())
+      local before = Copy(CouchcraftCharDB)
+      Has(Run("new"), ns.Rings.MAX_RINGS_TEXT)
+      assert.same(before, CouchcraftCharDB)
+    end)
+
+    it("new with an ID or text prints the usage", function()
+      InitRings({ "1" })
+      Has(Run("Food new"), "/cc ring [id] add")
+      Has(Run("new Food"), "/cc ring [id] add")
+      assert.equal(1, #Saved())
+    end)
+
+    it("new is refused in combat", function()
+      InitRings({})
+      wow.inCombat = true
+      Has(Run("new"), COMBAT)
+      assert.same({}, Saved())
+    end)
+
+    it("move shifts slices and rebuilds the attributes", function()
+      InitRings({ "1" }, { ["1"] = { { kind = "item", id = 111 }, { kind = "item", id = 222 },
+        { kind = "item", id = 333 } } })
+      Has(Run("1 move 1 3"), "Moved Conjured Bread to slot 3 of Ring 1.")
+      assert.same({ 222, 333, 111 }, { Saved()[1].slices[1].id, Saved()[1].slices[2].id, Saved()[1].slices[3].id })
+      assert.equal("item:222", _G.CouchcraftRing1:GetAttribute("slice-1-value"))
+      assert.equal("item:111", _G.CouchcraftRing1:GetAttribute("slice-3-value"))
+    end)
+
+    it("move with bad slots is refused with the range named and nothing changed", function()
+      InitRings({ "1" }, { ["1"] = { { kind = "item", id = 111 }, { kind = "item", id = 222 },
+        { kind = "item", id = 333 } } })
+      for _, text in ipairs({ "1 move 0 3", "1 move 1 9", "1 move a b", "1 move 1", "1 move", "1 move 1 2 3" }) do
+        local before = Copy(CouchcraftCharDB)
+        Has(Run(text), "Pick 1 to 3")
+        assert.same(before, CouchcraftCharDB)
+      end
+    end)
+
+    it("move on an empty ring prints the empty text", function()
+      InitRings({ "1" })
+      Has(Run("1 move 1 2"), EMPTY)
+    end)
+
+    it("delete drives Rings.Delete and prints its message", function()
+      InitRings({ "Food", "1" })
+      Run("Food macro")
+      local text = Run("Food delete")
+      Has(text, "Deleted Ring Food")
+      assert.equal(1, #Saved())
+      assert.equal("1", Saved()[1].id)
+      Has(Run("Food list"), UNKNOWN("Food"))
+    end)
+
+    it("rename drives Rings.Rename and prints its message", function()
+      InitRings({ "1" }, { ["1"] = { { kind = "item", id = 111 } } })
+      Has(Run("1 rename Food"), "Renamed Ring 1 to Ring Food.")
+      assert.equal("Food", Saved()[1].id)
+      Has(Run("food list"), "  1. Conjured Bread (item)")
+    end)
+
+    it("rename without a NewID prints the rename usage line", function()
+      InitRings({ "1" })
+      Has(Run("1 rename"), ns.RingCommands.RENAME_USAGE)
+      assert.equal("1", Saved()[1].id)
+    end)
+
+    it("rename refuses a taken ring ID and a bad ID, saving nothing", function()
+      InitRings({ "1", "Food" })
+      local before = Copy(CouchcraftCharDB)
+      Has(Run("1 rename FOOD"), ns.Rings.RING_EXISTS_TEXT("FOOD"))
+      Has(Run("1 rename Bad!"), ns.RingData.ID_RULES_TEXT)
+      Has(Run("1 rename A B"), ns.RingData.ID_RULES_TEXT)
+      assert.same(before, CouchcraftCharDB)
+    end)
+
+    it("rename refuses when the macro name is taken, with T5's exact line and no change", function()
+      InitRings({ "1" })
+      CreateMacro("CC Ring Food", 1, "/say hi", true)
+      local before = Copy(CouchcraftCharDB)
+      local calls = #wow.macroCalls
+      local text = Run("1 rename Food")
+      Has(text, ns.Rings.RENAME_MACRO_TAKEN_TEXT("Food"))
+      Has(text, "You already have a macro named CC Ring Food. Delete or rename it in /macro, then try again.")
+      assert.same(before, CouchcraftCharDB)
+      assert.equal(calls, #wow.macroCalls)
+    end)
+
+    it("a ring past the first 8 prints the hidden-ring text for every edit, list still works", function()
+      local ids = { "1", "2", "3", "4", "5", "6", "7", "8", "R9" }
+      InitRings(ids, { R9 = { { kind = "item", id = 111 } } })
+      local text = ns.Rings.HIDDEN_RING_TEXT("R9")
+      Has(text, "Ring R9 isn't shown (only the first 8 rings are). Delete a ring to show it.")
+      for _, cmd in ipairs({ "add 222", "remove 1", "clear", "macro", "delete", "rename X", "move 1 2" }) do
+        local before = Copy(CouchcraftCharDB)
+        local out = Run("R9 " .. cmd)
+        Has(out, text)
+        assert.is_nil(out:find(ns.Rings.UNAVAILABLE_TEXT, 1, true))
+        assert.same(before, CouchcraftCharDB)
+      end
+      Has(Run("R9 list"), "  1. Conjured Bread (item)")
+    end)
+
+    it("every edit is refused in combat with nothing saved", function()
+      InitRings({ "1", "Food" }, { ["1"] = { { kind = "item", id = 111 }, { kind = "item", id = 222 } } })
+      wow.inCombat = true
+      for _, cmd in ipairs({ "1 add 333", "1 remove 1", "1 clear", "1 macro", "1 delete", "1 rename X",
+        "1 move 1 2", "add 333", "new" }) do
+        local before = Copy(CouchcraftCharDB)
+        Has(Run(cmd), COMBAT)
+        assert.same(before, CouchcraftCharDB)
+      end
+      assert.same({}, wow.macroCalls)
+    end)
+
+    it("help text for /cc help is plural", function()
+      InitRings({ "1" })
+      local mark = #wow.chat
+      SlashCmdList.COUCHCRAFT("help")
+      Has(table.concat(wow.chat, "\n", mark + 1), "Manage your controller item rings (see /cc ring help)")
+    end)
+  end)
+
   describe("rings unavailable on this client", function()
     it("edits print the unavailable message; list still shows the saved ring", function()
       local slices = { { kind = "item", id = 111 } }
@@ -951,8 +1238,9 @@ describe("/cc ring commands (spec 008 T8)", function()
       wow.items[111] = { name = "Conjured Bread", icon = 1, count = 5 }
       local before = Copy(CouchcraftCharDB)
       Has(Run("add 222"), ns.Rings.UNAVAILABLE_TEXT)
-      Has(Run("list"), "  1. Conjured Bread (item)")
-      Has(Run("Food list"), ONLY)
+      Has(Run("list"), "Ring 1: 1 slice")
+      Has(Run("1 list"), "  1. Conjured Bread (item)")
+      Has(Run("Food list"), UNKNOWN("Food"))
       assert.same(before, CouchcraftCharDB)
     end)
   end)

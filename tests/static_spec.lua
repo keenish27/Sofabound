@@ -19,6 +19,15 @@ local function StripAtlasNames(text)
   return (text:gsub(ATLAS_LITERAL, "\"\""))
 end
 
+-- Lua long strings ([[...]]): Ring.lua's restricted snippets.
+local function StripLongStrings(text)
+  return (text:gsub("%[%[.-%]%]", ""))
+end
+
+-- Blizzard's gamepad action bar edit frame (spec 011 T10). Calling it from addon code tainted its
+-- exit path (AC15 failed in game), so no Couchcraft file may name it at all.
+local EDIT_FRAME = "GamepadActionBarEditFrame"
+
 describe("static checks (spec 008)", function()
   local files
 
@@ -31,7 +40,8 @@ describe("static checks (spec 008)", function()
     for _, file in ipairs(files) do
       if IsRingFile(file) then count = count + 1 end
     end
-    assert.equal(6, count) -- RingMath, RingData, RingCommands, RingDisplay, Ring, Rings
+    -- RingMath, RingData, RingCommands, RingEditorState, RingDisplay, Ring, Rings, RingPicker, RingEditor
+    assert.equal(9, count)
   end)
 
   it("AC15: no file touches Blizzard's controller menu or binding groups", function()
@@ -77,7 +87,7 @@ describe("static checks (spec 008)", function()
     for _, key in ipairs({ "button", "frame", "close", "macro", "display" }) do
       assert.truthy(names[key]:find("Ring", 1, true), key)
     end
-    for _, text in ipairs({ ns.Rings.UNAVAILABLE_TEXT, ns.Rings.COMBAT_TEXT, ns.Rings.ONLY_TEXT,
+    for _, text in ipairs({ ns.Rings.UNAVAILABLE_TEXT, ns.Rings.COMBAT_TEXT, ns.Rings.NO_RINGS_TEXT,
       ns.RingData.ID_RULES_TEXT, ns.RingCommands.SPACES_NOTE }) do
       assert.truthy(text:lower():find("ring", 1, true), text)
     end
@@ -101,6 +111,44 @@ describe("static checks (spec 008)", function()
       assert.is_nil(text:find("CouchcraftRing1", 1, true), file .. " hard-codes CouchcraftRing1")
       assert.is_nil(text:find("CC Ring 1", 1, true), file .. " hard-codes CC Ring 1")
     end
+  end)
+
+  -- Spec 011 T10, AC21. Ring.lua's restricted snippets (long strings) may bind PAD2/LB/RB with the
+  -- handle method SetBindingClick; nothing else in Couchcraft may set, click-bind or save bindings.
+  it("AC21: no file saves or sets bindings outside Ring.lua's snippets", function()
+    for _, file in ipairs(files) do
+      local text = Read(file)
+      if file == "Ring.lua" then text = StripLongStrings(text) end
+      for _, word in ipairs({ "SaveBindings", "SetBinding(", "SetBindingClick(" }) do
+        assert.is_nil(text:find(word, 1, true), file .. " contains " .. word)
+      end
+    end
+  end)
+
+  it("AC21: Ring.lua's snippets are where its SetBindingClick calls are", function()
+    local text = Read("Ring.lua")
+    assert.truthy(text:find("SetBindingClick(", 1, true))
+    assert.is_nil(StripLongStrings(text):find("SetBindingClick(", 1, true))
+  end)
+
+  it("AC21: no file names Blizzard's gamepad action bar edit frame", function()
+    local all = { "Couchcraft.toc" }
+    for _, file in ipairs(files) do all[#all + 1] = file end
+    for _, file in ipairs(all) do
+      assert.is_nil(Read(file):find(EDIT_FRAME, 1, true), file .. " names " .. EDIT_FRAME)
+    end
+  end)
+
+  it("the Options window and UI panel calls appear only in Settings.lua", function()
+    for _, file in ipairs(files) do
+      if file ~= "Settings.lua" then
+        local text = Read(file)
+        for _, word in ipairs({ "SettingsPanel", "HideUIPanel", "ShowUIPanel" }) do
+          assert.is_nil(text:find(word, 1, true), file .. " contains " .. word)
+        end
+      end
+    end
+    assert.is_nil(Read("Settings.lua"):find("ShowUIPanel", 1, true))
   end)
 
   it("the atlas stripping keeps everything else", function()

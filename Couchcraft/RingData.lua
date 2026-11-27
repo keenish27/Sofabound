@@ -1,11 +1,12 @@
 -- Ring saved data and rules (no WoW API calls): ring IDs, derived names, load-time cleanup,
--- slice edits and the "grey" decision. Everything is keyed by ring ID, never by "the ring".
+-- multi-ring rules (8 rings max, free IDs, move/swap slices, record removal), slice edits and
+-- the "grey" decision. Everything is keyed by ring ID, never by "the ring".
 -- Macro-icon rules (spec 009): what counts as a valid saved `macroIcon`, what counts as the
 -- question mark, and whether a macro's current icon is Couchcraft's to change.
 local _, ns = ...
 
 local type, ipairs, pairs, error = type, ipairs, pairs, error
-local table_remove = table.remove
+local table_remove, table_insert = table.remove, table.insert
 local math_floor = math.floor
 local string_lower, string_match = string.lower, string.match
 
@@ -14,16 +15,18 @@ ns.RingData = RingData
 
 RingData.DEFAULT_ID = "1"
 RingData.MAX_SLICES = 8
+RingData.MAX_RINGS = 8
 RingData.MAX_ID_LENGTH = 8
 RingData.ID_RULES_TEXT = "Ring IDs are 1-8 letters or digits, with no spaces or symbols."
 
 RingData.RESERVED = {
   add = true, remove = true, list = true, clear = true, macro = true, help = true,
+  new = true, delete = true, rename = true, move = true,
 }
 
--- Account: one switch for all rings. Character: the ring list. The list defaults to empty
--- (not to ring 1) so merging defaults can never overwrite fields of a saved record;
--- Normalize adds ring 1 right after the merge.
+-- Account: one switch for all rings. Character: the ring list, empty by default (spec 011: a new
+-- character has no rings; merging defaults can never overwrite fields of a saved record). A
+-- v0.6.x character's saved ring 1 is an ordinary saved record and stays.
 ns.DB_DEFAULTS.rings = { enabled = true }
 ns.CHAR_DB_DEFAULTS.rings = { list = {} }
 
@@ -56,6 +59,72 @@ function RingData.Names(id)
     macro = "CC Ring " .. id,
     display = "Ring " .. id,
   }
+end
+
+--- True when `id` is a valid ID and no record other than `except` has the same key.
+-- A case change of `except`'s own ID is allowed. Never raises on garbage.
+function RingData.IsIDFree(usable, id, except)
+  if not RingData.IsValidID(id) or type(usable) ~= "table" then
+    return false
+  end
+  local key = RingData.Key(id)
+  for _, record in ipairs(usable) do
+    if type(record) == "table" and record ~= except and type(record.id) == "string"
+        and RingData.Key(record.id) == key then
+      return false
+    end
+  end
+  return true
+end
+
+--- The lowest "1".."8" not used by any record in `usable` (hidden ones included), or nil when
+-- there are already MAX_RINGS or more records.
+function RingData.NextFreeID(usable)
+  if type(usable) ~= "table" or #usable >= RingData.MAX_RINGS then
+    return nil
+  end
+  local used = {}
+  for _, record in ipairs(usable) do
+    if type(record) == "table" and type(record.id) == "string" then
+      used[RingData.Key(record.id)] = true
+    end
+  end
+  for n = 1, RingData.MAX_RINGS do
+    local id = tostring(n)
+    if not used[id] then
+      return id
+    end
+  end
+  return nil
+end
+
+--- A new list holding the first MAX_RINGS records.
+function RingData.Visible(usable)
+  local out = {}
+  if type(usable) ~= "table" then
+    return out
+  end
+  for i = 1, RingData.MAX_RINGS do
+    if usable[i] == nil then
+      break
+    end
+    out[i] = usable[i]
+  end
+  return out
+end
+
+--- Removes that exact table from `rings.list`. Returns true when found.
+function RingData.RemoveRecord(rings, record)
+  if type(rings) ~= "table" or type(rings.list) ~= "table" or type(record) ~= "table" then
+    return false
+  end
+  for i, entry in ipairs(rings.list) do
+    if entry == record then
+      table_remove(rings.list, i)
+      return true
+    end
+  end
+  return false
 end
 
 ---------------------------------------------------------------------------
@@ -139,7 +208,7 @@ end
 
 --- Cleans saved ring data in place. Returns `rings` and the list of usable records in order.
 -- Records with a bad or duplicate ID are left untouched in the saved list but not returned.
--- Ring "1" is appended when absent. Never raises on garbage.
+-- Adds no ring (spec 011: no default ring). Never raises on garbage.
 function RingData.Normalize(rings)
   if type(rings) ~= "table" then
     rings = {}
@@ -160,11 +229,6 @@ function RingData.Normalize(rings)
         usable[#usable + 1] = record
       end
     end
-  end
-  if not seen[RingData.Key(RingData.DEFAULT_ID)] then
-    local record = { id = RingData.DEFAULT_ID, slices = {} }
-    rings.list[#rings.list + 1] = record
-    usable[#usable + 1] = record
   end
   return rings, usable
 end
@@ -220,6 +284,35 @@ function RingData.RemoveSlice(record, index)
   return true
 end
 
+local function IsSliceIndex(slices, n)
+  return IsPositiveInteger(n) and n <= #slices
+end
+
+--- Removes slot `from` and inserts it at `to`; the others shift.
+function RingData.MoveSlice(record, from, to)
+  if not HasSlices(record) then
+    return false, "badentry"
+  end
+  local slices = record.slices
+  if not IsSliceIndex(slices, from) or not IsSliceIndex(slices, to) then
+    return false, "badslice"
+  end
+  table_insert(slices, to, table_remove(slices, from))
+  return true
+end
+
+function RingData.SwapSlices(record, a, b)
+  if not HasSlices(record) then
+    return false, "badentry"
+  end
+  local slices = record.slices
+  if not IsSliceIndex(slices, a) or not IsSliceIndex(slices, b) then
+    return false, "badslice"
+  end
+  slices[a], slices[b] = slices[b], slices[a]
+  return true
+end
+
 function RingData.Clear(record)
   if not HasSlices(record) then
     return false, "badentry"
@@ -249,7 +342,7 @@ function RingData.IsGreyed(entry)
   return true
 end
 
--- Rings are cleaned and ring 1 added once SavedVariables have merged.
+-- Rings are cleaned once SavedVariables have merged.
 ns.OnInitialize(function()
   if ns.charDB then
     RingData.Normalize(ns.charDB.rings)

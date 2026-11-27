@@ -112,14 +112,14 @@ describe("Settings page", function()
   end)
 
   describe("registration (AC1)", function()
-    it("registers one add-on category with a QoL header and five checkboxes, in order", function()
+    it("registers one add-on category: a QoL header, five checkboxes, the Edit rings button", function()
       Init()
       assert.equal(1, #wow.settingsUI.categories)
       assert.equal(1, #wow.settingsUI.addOnCategories)
       local category = wow.settingsUI.addOnCategories[1]
       assert.equal("Couchcraft", category:GetName())
       local inits = Layout()
-      assert.equal(6, #inits)
+      assert.equal(7, #inits)
       assert.equal("header", inits[1].kind)
       assert.equal("QoL", inits[1]:GetName())
       assert.same({ "checkbox", "checkbox", "checkbox", "checkbox", "checkbox" },
@@ -137,6 +137,7 @@ describe("Settings page", function()
       assert.equal(RINGS_NAME, inits[6]:GetName())
       assert.equal(RINGS_TOOLTIP, inits[6]:GetTooltip())
       assert.equal(Setting(RINGS), inits[6]:GetSetting())
+      assert.equal("button", inits[7].kind) -- spec 011 T10
     end)
 
     it("all read true on a fresh DB", function()
@@ -174,7 +175,7 @@ describe("Settings page", function()
     it("builds the window checkboxes from the registry, not from stale saved keys", function()
       Init({ savedVariables = { CouchcraftDB = { tabSwitch = { enabled = true,
         windows = { AuctionHouse = true, Communities = true, OldWindow = false } } } } })
-      assert.equal(6, #Layout())
+      assert.equal(7, #Layout())
       assert.is_nil(Setting("COUCHCRAFT_TABSWITCH_WINDOW_OldWindow"))
       assert.equal(false, CouchcraftDB.tabSwitch.windows.OldWindow)
     end)
@@ -689,7 +690,7 @@ describe("Settings page", function()
     it("without the AHBuyConfirm module the bumper checkboxes still register", function()
       Init({ before = function(ns) ns.AHBuyConfirm = nil end })
       assert.equal(1, #wow.settingsUI.addOnCategories)
-      assert.equal(5, #Layout())
+      assert.equal(6, #Layout()) -- incl. the rings checkbox and the Edit rings button
       assert.is_nil(Setting(BUY))
       assert.is_not_nil(Setting(MASTER))
       assert.is_not_nil(Setting(COMM))
@@ -754,14 +755,18 @@ describe("Settings page", function()
   end)
 
   describe("game menu and Options window are left alone (AC10)", function()
-    it("no addon file names the game menu, its button pool or the Options panel", function()
+    -- Spec 011 T10 (user decision): Settings.lua's "Edit rings" button hides SettingsPanel, so that
+    -- one name is allowed in Settings.lua only; every other file still may not name it.
+    it("no addon file names the game menu, its button pool or the Options panel (but Edit rings)", function()
       local forbidden = { "GameMenuFrame", "MainMenuFrameMixin", "AddButton", "SettingsPanel", "C_SettingsUtil" }
       for _, file in ipairs(wow.TocFiles()) do
         local handle = assert(io.open("Couchcraft/" .. file, "r"))
         local text = handle:read("*a")
         handle:close()
         for _, word in ipairs(forbidden) do
-          assert.is_nil(text:find(word, 1, true), file .. " contains " .. word)
+          if not (word == "SettingsPanel" and file == "Settings.lua") then
+            assert.is_nil(text:find(word, 1, true), file .. " contains " .. word)
+          end
         end
       end
     end)
@@ -783,7 +788,7 @@ describe("Controller item rings checkbox (spec 008 AC12)", function()
 
   local function Tap() wow.RunClickCommand("CouchcraftRing1") end
 
-  it("registers last with the right variable, name, tooltip, default on and no parent", function()
+  it("registers after the other checkboxes (then Edit rings): variable, texts, default, no parent", function()
     local parentCalls = 0
     RingInit({ before = function()
       local original = _G.Settings.CreateCheckbox
@@ -797,7 +802,8 @@ describe("Controller item rings checkbox (spec 008 AC12)", function()
       end
     end })
     local inits = Layout()
-    local init = inits[#inits]
+    local init = inits[#inits - 1]
+    assert.equal("button", inits[#inits].kind)
     assert.equal("Controller item rings", init:GetName())
     assert.equal("Tap a CC Ring macro on an action bar to open that ring.", init:GetTooltip())
     assert.equal(Setting(RINGS), init:GetSetting())
@@ -889,5 +895,134 @@ describe("Controller item rings checkbox (spec 008 AC12)", function()
     end
     assert.has_no.errors(function() wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME) end)
     assert.same({}, wow.settingsUI.addOnCategories)
+  end)
+end)
+
+describe("Edit rings button (spec 011 T10, AC1)", function()
+  local COMBAT = "Can't change rings in combat."
+
+  local function EditInit(opts)
+    opts = opts or {}
+    opts.savedVariables = opts.savedVariables or {
+      CouchcraftCharDB = { rings = { list = { { id = "1", slices = {} } } } },
+    }
+    return Init(opts)
+  end
+
+  local function Button()
+    for _, init in ipairs(Layout()) do
+      if init.kind == "button" then return init end
+    end
+  end
+
+  it("sits right after the rings checkbox with its texts, no search tags and a plain function click", function()
+    EditInit()
+    local inits = Layout()
+    local button = inits[#inits]
+    assert.equal("button", button.kind)
+    assert.equal(RINGS_NAME, inits[#inits - 1]:GetName())
+    assert.equal("Ring editor", button:GetName())
+    assert.equal("Edit rings", button.data.buttonText)
+    assert.equal("function", type(button.data.buttonClick))
+    assert.is_string(button:GetTooltip())
+    assert.same({}, button.searchTags)
+  end)
+
+  it("a click opens the ring editor", function()
+    local ns = EditInit()
+    Button().Click()
+    assert.is_true(ns.RingEditor.IsShown())
+    assert.same({}, wow.uiPanelCalls)
+  end)
+
+  it("hides a shown Options window first (HideUIPanel), then opens the editor", function()
+    local ns = EditInit()
+    local opened
+    local open = ns.RingEditor.Open
+    ns.RingEditor.Open = function(...)
+      opened = { panelShown = _G.SettingsPanel:IsShown() }
+      return open(...)
+    end
+    _G.SettingsPanel:Show()
+    Button().Click()
+    assert.is_false(_G.SettingsPanel:IsShown())
+    assert.equal(1, wow.settingsPanelHides)
+    assert.equal(1, #wow.uiPanelCalls)
+    assert.equal(_G.SettingsPanel, wow.uiPanelCalls[1].frame)
+    assert.is_true(wow.uiPanelCalls[1].hidden)
+    assert.same({ panelShown = false }, opened)
+    assert.is_true(ns.RingEditor.IsShown())
+  end)
+
+  it("with unapplied Options changes: asks to apply or cancel, hides nothing, opens nothing", function()
+    local ns = EditInit()
+    _G.SettingsPanel:Show()
+    _G.SettingsPanel.unapplied = true
+    Button().Click()
+    assert.is_true(ChatContains("Apply or cancel your Options changes first."))
+    assert.is_true(_G.SettingsPanel:IsShown())
+    assert.same({}, wow.uiPanelCalls)
+    assert.equal(0, wow.settingsPanelHides)
+    assert.is_false(ns.RingEditor.IsShown())
+  end)
+
+  it("unapplied changes don't matter when the Options window is hidden", function()
+    local ns = EditInit()
+    _G.SettingsPanel.unapplied = true
+    Button().Click()
+    assert.is_true(ns.RingEditor.IsShown())
+  end)
+
+  it("in combat prints the combat text, leaves the Options window and opens nothing", function()
+    local ns = EditInit()
+    _G.SettingsPanel:Show()
+    wow.inCombat = true
+    Button().Click()
+    assert.is_true(ChatContains(COMBAT))
+    assert.is_true(_G.SettingsPanel:IsShown())
+    assert.same({}, wow.uiPanelCalls)
+    assert.is_false(ns.RingEditor.IsShown())
+    assert.same({}, wow.blocked)
+  end)
+
+  it("with rings off, the click says why and opens nothing", function()
+    local ns = EditInit({ savedVariables = { CouchcraftDB = { rings = { enabled = false } } } })
+    Button().Click()
+    assert.is_true(ChatContains(ns.Rings.OFF_TEXT))
+    assert.is_false(ns.RingEditor.IsShown())
+  end)
+
+  it("without CreateSettingsButtonInitializer: no button, the page still registers", function()
+    EditInit({ before = function() _G.CreateSettingsButtonInitializer = nil end })
+    assert.equal(1, #wow.settingsUI.addOnCategories)
+    assert.equal(6, #Layout())
+    assert.is_nil(Button())
+    assert.is_not_nil(Setting(RINGS))
+  end)
+
+  it("a button initializer that raises: no button, the page still registers", function()
+    EditInit({ before = function() _G.CreateSettingsButtonInitializer = function() error("boom") end end })
+    assert.equal(1, #wow.settingsUI.addOnCategories)
+    assert.equal(6, #Layout())
+  end)
+
+  it("without the ring editor module: no button, the page still registers", function()
+    EditInit({ before = function(ns) ns.RingEditor = nil end })
+    assert.equal(1, #wow.settingsUI.addOnCategories)
+    assert.equal(6, #Layout())
+    assert.is_nil(Button())
+  end)
+
+  it("passes addSearchTags as an explicit boolean (Blizzard asserts it's not nil)", function()
+    local seen = {}
+    EditInit({ before = function()
+      local original = _G.CreateSettingsButtonInitializer
+      _G.CreateSettingsButtonInitializer = function(...)
+        seen = { n = select("#", ...), ... }
+        return original(...)
+      end
+    end })
+    assert.equal(false, seen[5])
+    assert.is_true(seen.n >= 5)
   end)
 end)

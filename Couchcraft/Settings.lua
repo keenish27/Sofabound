@@ -1,11 +1,15 @@
 -- The "Couchcraft" page in Blizzard's Options window, AddOns tab (spec 005), and
 -- `/couchcraft settings`. Holds the bumper, buy confirmation (spec 006) and controller item ring
--- (spec 008) switches.
+-- (spec 008) switches, and the "Edit rings" button that opens the ring editor (spec 011).
 --
 -- Rules for this file (taint in Blizzard's Options window):
 --  * Uses only Blizzard's public Settings API. Registers only Couchcraft's own category and
---    settings; never touches the game menu, the Options window's frames, other categories or
---    Blizzard's own settings.
+--    settings; never touches the game menu, other categories or Blizzard's own settings. The one
+--    contact with the Options window itself is the "Edit rings" button (spec 011, user decision):
+--    out of combat it hides the shown Options window with HideUIPanel(SettingsPanel) before opening
+--    the editor. Blizzard's own close code (which flushes the panel and saves key bindings) then
+--    runs inside Couchcraft's call; the in-game test plan checks that for taint. This file is the
+--    only one that names that window.
 --  * Settings API globals are read at call time. Anything missing skips the page quietly, and
 --    bumper switching keeps following the saved values (spec 005 AC11).
 --  * RegisterAddOnSetting runs inside a secure attribute handler in the client, and a failed call
@@ -14,8 +18,11 @@
 --    COUCHCRAFT_-prefixed variable; an explicit boolean type), and each returned setting must
 --    report the variable that was asked for. Any problem leaves the page unregistered.
 --  * RegisterAddOnCategory is called last, so the page never shows half built.
---  * Blizzard's Options code calls the "modifiable" predicate (IsMasterOn) and the value-changed
---    callbacks (OnChanged, OnBuyConfirmChanged, OnRingsChanged). The predicate only reads.
+--  * Blizzard's Options code calls the "modifiable" predicate (IsMasterOn), the value-changed
+--    callbacks (OnChanged, OnBuyConfirmChanged, OnRingsChanged) and the "Edit rings" button's click
+--    (OnEditRings: refuses in combat; with unapplied Options changes it asks the player to apply or
+--    cancel them and opens nothing, since hiding would drop them; else hides the Options window and
+--    calls RingEditor.Open(), which does its own off/unavailable checks). The predicate only reads.
 --    OnChanged only calls TabSwitch.SettingsChanged(), OnBuyConfirmChanged only calls
 --    AHBuyConfirm.SettingsChanged() and OnRingsChanged only calls Rings.SettingsChanged(); all
 --    handle combat (they do nothing in combat and PLAYER_REGEN_ENABLED catches up).
@@ -26,6 +33,10 @@
 --    checkboxes still register. The "Controller item rings" setting (spec 008) is bound to
 --    CouchcraftDB.rings (key "enabled"), also with no parent; without the Rings module it's left
 --    out the same way. Blizzard reads and writes these tables directly, so they're never replaced.
+--  * The "Edit rings" button (CreateSettingsButtonInitializer, spec 011) sits right after the rings
+--    checkbox. It's added only when the Rings and RingEditor modules and that function exist, and
+--    only when it builds without raising; otherwise it's left out and the page still registers.
+--    addSearchTags is passed as an explicit false (Blizzard asserts it's non-nil).
 local _, ns = ...
 
 local ipairs, pcall, type = ipairs, pcall, type
@@ -43,6 +54,10 @@ local BUY_CONFIRM_TOOLTIP = "A buys and B cancels in the Auction House Buy dialo
 local RINGS_VARIABLE = "COUCHCRAFT_RINGS_ENABLED"
 local RINGS_NAME = "Controller item rings"
 local RINGS_TOOLTIP = "Tap a CC Ring macro on an action bar to open that ring."
+local EDIT_RINGS_NAME = "Ring editor"
+local EDIT_RINGS_BUTTON = "Edit rings"
+local UNAPPLIED_TEXT = "Apply or cancel your Options changes first."
+local EDIT_RINGS_TOOLTIP = "Open the ring editor: add rings, fill their slots and place them on your action bars."
 local VARIABLE_PATTERN = "^COUCHCRAFT_[%w_]+$"
 local BOOLEAN = "boolean"
 local DEFAULT_ON = true -- Settings.Default.True
@@ -69,6 +84,25 @@ end
 --- Value-changed callback for the controller item rings setting. The value is already saved.
 local function OnRingsChanged()
   ns.Rings.SettingsChanged()
+end
+
+--- Click handler of the "Edit rings" button (Blizzard calls it from its Options window).
+local function OnEditRings()
+  if InCombatLockdown() then
+    ns.Print(ns.Rings.COMBAT_TEXT)
+    return
+  end
+  local panel = SettingsPanel
+  if type(panel) == "table" and type(HideUIPanel) == "function" and type(panel.IsShown) == "function"
+    and panel:IsShown() then
+    -- Blizzard's own Close asks about unapplied changes; hiding the panel would drop them silently.
+    if type(panel.HasUnappliedSettings) == "function" and panel:HasUnappliedSettings() then
+      ns.Print(UNAPPLIED_TEXT)
+      return
+    end
+    HideUIPanel(panel)
+  end
+  ns.RingEditor.Open()
 end
 
 ---------------------------------------------------------------------------
@@ -117,6 +151,23 @@ end
 local function HasRings()
   local module = ns.Rings
   return type(module) == "table" and IsFunction(module.SettingsChanged)
+end
+
+--- True when the "Edit rings" button can be built: the ring editor is loaded and the client has
+--  the button initializer (spec 011).
+local function HasEditRings()
+  local editor = ns.RingEditor
+  return HasRings() and type(editor) == "table" and IsFunction(editor.Open)
+    and IsFunction(CreateSettingsButtonInitializer)
+end
+
+--- Adds the "Edit rings" button to `layout`; a failure leaves it out and the page goes on.
+local function AddEditRingsButton(layout)
+  local ok, init = pcall(CreateSettingsButtonInitializer, EDIT_RINGS_NAME, EDIT_RINGS_BUTTON, OnEditRings,
+    EDIT_RINGS_TOOLTIP, false)
+  if ok and type(init) == "table" then
+    layout:AddInitializer(init)
+  end
 end
 
 --- The saved table the rings setting binds to, or nil when it isn't usable.
@@ -205,6 +256,7 @@ local function Build(api)
     ringsSetting = RegisterBoolean(api, cat, used, RINGS_VARIABLE, "enabled", rings, RINGS_NAME)
     local init = api.CreateCheckbox(cat, ringsSetting, RINGS_TOOLTIP)
     if type(init) ~= "table" then error("checkbox not created") end
+    if HasEditRings() then AddEditRingsButton(layout) end
   end
 
   -- Callbacks only once everything is registered.
