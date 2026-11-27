@@ -1,6 +1,6 @@
 # 009: Ring macro icon from slice 1
 
-Status: Approved
+Status: Built
 Client: 16001
 Version bump: patch (0.6.0 → 0.6.1)
 
