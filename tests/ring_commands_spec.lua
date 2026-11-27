@@ -183,7 +183,8 @@ describe("/cc ring commands (spec 008 T8)", function()
       Has(Run("1 list"), EMPTY)
     end)
 
-    it("ring alone, ring help and an unknown subcommand print the usage", function()
+    it("ring alone (without an editor), ring help and an unknown subcommand print the usage", function()
+      ns.RingEditor = nil -- spec 011: with the editor, ring alone opens it (tested below)
       for _, text in ipairs({ "", "help", "1 help", "Food" }) do
         Has(Run(text), "/cc ring [id] add")
       end
@@ -988,7 +989,10 @@ describe("/cc ring commands (spec 008 T8)", function()
 
     it("ring alone calls the editor's Open; without an editor it prints the usage", function()
       InitRings({ "1" })
+      local real = ns.RingEditor
+      ns.RingEditor = nil
       Has(Run(""), "/cc ring [id] add")
+      assert.is_table(real) -- the real editor is loaded (spec 011 T7)
       local opened = 0
       ns.RingEditor = { Open = function() opened = opened + 1 end }
       assert.equal("", Run(""))

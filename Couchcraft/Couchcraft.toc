@@ -21,4 +21,5 @@ RingEditorState.lua
 RingDisplay.lua
 Ring.lua
 Rings.lua
+RingEditor.lua
 Settings.lua

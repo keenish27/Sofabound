@@ -1,0 +1,721 @@
+-- The ring editor window (spec 011 T7): open/close, tabs, slots, focus, bindings, footer.
+local wow = require("tests.wow_stubs")
+
+local COMBAT = "Can't change rings in combat."
+local OFF = "Controller item rings are turned off. Turn them on in /cc settings."
+local QUESTION_MARK_ICON = 134400
+
+local function Copy(value)
+  if type(value) ~= "table" then return value end
+  local copy = {}
+  for k, v in pairs(value) do copy[k] = Copy(v) end
+  return copy
+end
+
+local function Item(id) return { kind = "item", id = id } end
+
+local ns, Editor
+
+-- Saved rings `ids` (in order), with slices from `contents[id]`; then login.
+local function Init(ids, contents, opts)
+  local list = {}
+  for i, id in ipairs(ids or {}) do
+    list[i] = { id = id, slices = Copy((contents or {})[id] or {}) }
+  end
+  local saved = { CouchcraftCharDB = { rings = { list = list } } }
+  if opts and opts.off then saved.CouchcraftDB = { rings = { enabled = false } } end
+  ns = wow.LoadAndInit({ savedVariables = saved })
+  wow.items[111] = { name = "Conjured Bread", icon = 1001, count = 5 }
+  wow.items[222] = { name = "Healing Potion", icon = 1002, count = 3 }
+  wow.items[333] = { name = "Linen Bandage", icon = 1003, count = 3 }
+  Editor = ns.RingEditor
+  return ns
+end
+
+local function Saved(i) return CouchcraftCharDB.rings.list[i] end
+
+local function SavedIDs(i)
+  local out = {}
+  for n, slice in ipairs(Saved(i).slices) do out[n] = slice.id end
+  return out
+end
+
+local function Run(text) SlashCmdList.COUCHCRAFT(text) end
+
+local function ChatCount(text)
+  local n = 0
+  for _, line in ipairs(wow.chat) do
+    if line:find(text, 1, true) then n = n + 1 end
+  end
+  return n
+end
+
+local function Owner() return Editor.GetOwner() end
+local function W() return Editor.GetWidgets() end
+local function State() return Editor.GetState() end
+
+local function Bound()
+  local owner = Owner()
+  return owner ~= nil and wow.overrideBindings[owner] ~= nil
+end
+
+local function Press(...)
+  for _, key in ipairs({ ... }) do wow.PressKey(key) end
+end
+
+local function EnterCombat()
+  wow.FireEvent("PLAYER_REGEN_DISABLED")
+  wow.inCombat = true
+end
+
+local function LeaveCombat()
+  wow.inCombat = false
+  wow.FireEvent("PLAYER_REGEN_ENABLED")
+end
+
+local function Shown(region) return region:IsVisible() and true or false end
+
+local function ShownTabs()
+  local out = {}
+  for _, tab in ipairs(W().tabs) do
+    if Shown(tab) then out[#out + 1] = tab.label:GetText() end
+  end
+  return out
+end
+
+local function AssertClosed()
+  assert.is_false(Editor.IsShown())
+  assert.is_nil(wow.overrideBindings[Owner()])
+end
+
+local function FooterLabels()
+  local footer = W().footer
+  local out = {}
+  for i, prompt in ipairs(footer.prompts) do
+    if prompt.icon:IsShown() then
+      out[#out + 1] = { i, prompt.text:GetText(), prompt.icon.lookEnabled }
+    end
+  end
+  return out
+end
+
+describe("RingEditor (spec 011 T7)", function()
+  after_each(function()
+    _G.SaveBindings, _G.SetBinding, _G.SetBindingClick = nil, nil, nil
+  end)
+
+  it("loads after Rings.lua and before Settings.lua", function()
+    local pos = {}
+    for i, f in ipairs(wow.TocFiles()) do pos[f] = i end
+    assert.equal(pos["Rings.lua"] + 1, pos["RingEditor.lua"])
+    assert.equal(pos["RingEditor.lua"] + 1, pos["Settings.lua"])
+  end)
+
+  it("creates no frames until it's first opened", function()
+    Init({ "1" })
+    assert.is_nil(_G.CouchcraftRing_Editor)
+    assert.is_false(Editor.IsShown())
+    assert.same({}, wow.overrideCalls)
+  end)
+
+  describe("opening (AC1)", function()
+    it("/cc rings and /cc ring open the editor and bind the ten keys on its owner", function()
+      Init({ "1" })
+      Run("rings")
+      assert.is_true(Editor.IsShown())
+      assert.equal(_G.CouchcraftRing_Editor, Editor.GetFrame())
+      assert.equal("DIALOG", Editor.GetFrame():GetFrameStrata())
+      assert.is_false(Editor.GetFrame().protected == true)
+      local keys = wow.overrideBindings[Owner()]
+      for _, b in ipairs(Editor.BINDINGS) do
+        assert.equal("CouchcraftRing_Editor_" .. b.suffix, keys[b.key].button, b.key)
+        assert.is_true(keys[b.key].priority)
+      end
+      Editor.Close()
+      AssertClosed()
+      Run("ring")
+      assert.is_true(Editor.IsShown())
+    end)
+
+    it("in combat prints the combat text, shows nothing and sets no override", function()
+      Init({ "1" })
+      wow.inCombat = true
+      Run("rings")
+      Run("ring")
+      assert.equal(2, ChatCount(COMBAT))
+      assert.is_false(Editor.IsShown())
+      assert.same({}, wow.overrideCalls)
+      assert.same({}, wow.blocked)
+    end)
+
+    it("with rings off prints why and opens nothing", function()
+      Init({ "1" }, nil, { off = true })
+      assert.is_false(Editor.Open())
+      assert.equal(1, ChatCount(OFF))
+      assert.truthy(OFF:find("/cc settings", 1, true))
+      assert.is_false(Editor.IsShown())
+    end)
+
+    it("when rings are unavailable prints the unavailable text", function()
+      Init({ "1" })
+      -- Not initialised: LoadAddon without ADDON_LOADED leaves Rings unavailable.
+      ns = wow.LoadAddon()
+      ns.RingEditor.Open()
+      assert.equal(1, ChatCount(ns.Rings.UNAVAILABLE_TEXT))
+      assert.is_false(ns.RingEditor.IsShown())
+    end)
+
+    it("Open(id) selects that ring (case-insensitive); unknown or nil selects the first", function()
+      Init({ "1", "Food", "Gear" })
+      Editor.Open("food")
+      assert.equal(2, State().selected)
+      assert.equal(2, State().tab)
+      Editor.Close()
+      Editor.Open("Nope")
+      assert.equal(1, State().selected)
+      Editor.Close()
+      Editor.Open()
+      assert.equal(1, State().selected)
+    end)
+
+    it("closes an open ring first", function()
+      Init({ "1" }, { ["1"] = { Item(111) } })
+      local ring = ns.Rings.Get("1")
+      wow.RunClickCommand("CouchcraftRing1")
+      assert.is_true(ring:IsOpen())
+      Editor.Open()
+      assert.is_false(ring:IsOpen())
+      assert.is_true(Editor.IsShown())
+    end)
+
+    it("AC17: an empty ring's tap out of combat opens the editor on that ring", function()
+      Init({ "1", "Food" }, { ["1"] = { Item(111) } })
+      wow.RunClickCommand("CouchcraftRingFood")
+      assert.is_true(Editor.IsShown())
+      assert.equal(2, State().selected)
+      assert.equal(0, ChatCount("is empty"))
+    end)
+
+    it("AC17: in combat an empty ring's tap prints the message and opens nothing", function()
+      Init({ "1", "Food" }, { ["1"] = { Item(111) } })
+      EnterCombat()
+      wow.RunClickCommand("CouchcraftRingFood")
+      assert.is_false(Editor.IsShown())
+      assert.equal(1, ChatCount("Ring Food is empty. Add items with /cc rings."))
+      assert.same({}, wow.blocked)
+    end)
+
+    it("adds its window to UISpecialFrames once", function()
+      Init({ "1" })
+      Editor.Open()
+      Editor.Close()
+      Editor.Open()
+      local n = 0
+      for _, name in ipairs(UISpecialFrames) do
+        if name == "CouchcraftRing_Editor" then n = n + 1 end
+      end
+      assert.equal(1, n)
+    end)
+  end)
+
+  describe("closing (AC2)", function()
+    before_each(function()
+      Init({ "1" }, { ["1"] = { Item(111) } })
+      Editor.Open()
+      assert.is_true(Bound())
+    end)
+
+    it("B on the tab column closes and clears the bindings", function()
+      Press("PAD2")
+      AssertClosed()
+    end)
+
+    it("B from the slots goes back to the tabs, a second B closes", function()
+      Press("PADDRIGHT", "PAD2")
+      assert.is_true(Editor.IsShown())
+      assert.equal("tabs", State().area)
+      Press("PAD2")
+      AssertClosed()
+    end)
+
+    it("Escape (Blizzard hides every shown UISpecialFrames frame) closes", function()
+      for _, name in ipairs(UISpecialFrames) do
+        local frame = _G[name]
+        if frame and frame:IsShown() then frame:Hide() end
+      end
+      AssertClosed()
+    end)
+
+    it("entering combat closes at PLAYER_REGEN_DISABLED, before lockdown, with nothing blocked", function()
+      EnterCombat()
+      AssertClosed()
+      assert.same({}, wow.blocked)
+    end)
+
+    it("PLAYER_REGEN_DISABLED after lockdown started hides now and clears the keys after combat", function()
+      wow.inCombat = true
+      wow.FireEvent("PLAYER_REGEN_DISABLED")
+      assert.is_false(Editor.IsShown())
+      assert.same({}, wow.blocked) -- no protected call made in lockdown
+      assert.is_true(Bound())
+      local before = #wow.chat
+      Press("PAD2", "PAD1", "PADDDOWN") -- the live keys do nothing while hidden
+      assert.equal(before, #wow.chat)
+      assert.is_false(Editor.IsShown())
+      LeaveCombat()
+      AssertClosed()
+    end)
+
+    it("a loading screen closes", function()
+      wow.FireEvent("LOADING_SCREEN_ENABLED")
+      AssertClosed()
+    end)
+
+    it("turning the rings setting off closes", function()
+      CouchcraftDB.rings.enabled = false
+      ns.Rings.SettingsChanged()
+      AssertClosed()
+      Editor.Open()
+      assert.equal(1, ChatCount(OFF))
+      assert.is_false(Editor.IsShown())
+    end)
+
+    it("the X button closes", function()
+      Editor.GetFrame().closeButton:Click()
+      AssertClosed()
+    end)
+
+    it("a close drops a move: nothing is saved and the next open starts in browse", function()
+      Press("PADDRIGHT", "PAD1")
+      assert.equal("move", State().mode)
+      EnterCombat()
+      LeaveCombat()
+      assert.same({ 111 }, SavedIDs(1))
+      Editor.Open()
+      assert.equal("browse", State().mode)
+      assert.is_nil(State().held)
+    end)
+  end)
+
+  describe("no rings (AC3, AC5)", function()
+    it("shows only the Add ring tab and the hint", function()
+      Init({})
+      Editor.Open()
+      assert.same({ "Add ring" }, ShownTabs())
+      assert.is_true(Shown(W().hint))
+      assert.equal("Add a ring to get started.", W().hint:GetText())
+      for _, slot in ipairs(W().slots) do assert.is_false(Shown(slot)) end
+      for _, button in ipairs(W().buttons) do assert.is_false(Shown(button)) end
+    end)
+
+    it("A on Add ring creates ring 1 and selects and focuses its tab", function()
+      Init({})
+      Editor.Open()
+      Press("PAD1")
+      assert.equal("1", Saved(1).id)
+      assert.same({ "Ring 1", "Add ring" }, ShownTabs())
+      assert.equal(1, State().selected)
+      assert.equal(1, State().tab)
+      assert.equal("tabs", State().area)
+      assert.is_true(W().tabs[1].selected:IsShown())
+      assert.is_true(W().tabs[1].focus:IsShown())
+      assert.is_false(Shown(W().hint))
+      assert.is_true(Shown(W().slots[1]))
+    end)
+
+    it("Add ring at 8 rings prints the cap text and creates nothing", function()
+      Init({ "1", "2", "3", "4", "5", "6", "7", "8" })
+      Editor.Open()
+      for _ = 1, 8 do Press("PADDDOWN") end
+      assert.equal(9, State().tab)
+      Press("PAD1")
+      assert.equal(1, ChatCount("You already have 8 rings."))
+      assert.equal(8, #CouchcraftCharDB.rings.list)
+    end)
+  end)
+
+  describe("tabs (AC6)", function()
+    before_each(function()
+      Init({ "1", "Food", "Gear" }, { Food = { Item(222) } })
+      Editor.Open()
+    end)
+
+    it("show Ring <ID> and the slot-1 icon (question mark when empty), then Add ring", function()
+      assert.same({ "Ring 1", "Ring Food", "Ring Gear", "Add ring" }, ShownTabs())
+      local tabs = W().tabs
+      assert.equal(QUESTION_MARK_ICON, tabs[1].icon:GetTexture())
+      assert.equal(1002, tabs[2].icon:GetTexture())
+      assert.is_true(tabs[4].plus:IsShown())
+      assert.is_false(tabs[4].icon:IsShown())
+    end)
+
+    it("D-pad moves the focus, A selects, with no wrap", function()
+      Press("PADDUP")
+      assert.equal(1, State().tab)
+      Press("PADDDOWN", "PADDDOWN")
+      assert.equal(3, State().tab)
+      assert.equal(1, State().selected)
+      assert.is_true(W().tabs[3].focus:IsShown())
+      assert.is_false(W().tabs[1].focus:IsShown())
+      Press("PAD1")
+      assert.equal(3, State().selected)
+      assert.is_true(W().tabs[3].selected:IsShown())
+      Press("PADDDOWN", "PADDDOWN", "PADDDOWN")
+      assert.equal(4, State().tab) -- the Add ring tab is the last
+    end)
+
+    it("LB/RB select the previous/next ring with no wrap", function()
+      Press("PADLSHOULDER")
+      assert.equal(1, State().selected)
+      Press("PADRSHOULDER")
+      assert.equal(2, State().selected)
+      Press("PADRSHOULDER", "PADRSHOULDER")
+      assert.equal(3, State().selected)
+      Press("PADLSHOULDER")
+      assert.equal(2, State().selected)
+      -- The right panel follows the selection.
+      assert.equal("Healing Potion", W().slots[1].name:GetText())
+    end)
+
+    it("a mouse click on a tab selects it", function()
+      W().tabs[3]:Click()
+      assert.equal(3, State().selected)
+      W().tabs[4]:Click() -- Add ring: the lowest free number
+      assert.equal("2", Saved(4).id)
+      assert.equal(4, State().selected)
+    end)
+  end)
+
+  describe("slots (AC7)", function()
+    it("8 slots in spec 010 order with numbers; filled show icon and name, empty show the plus", function()
+      Init({ "1" }, { ["1"] = { Item(111), Item(222) } })
+      Editor.Open()
+      local slots = W().slots
+      assert.equal(8, #slots)
+      for n, slot in ipairs(slots) do
+        assert.is_true(Shown(slot))
+        assert.equal(tostring(n), slot.number:GetText())
+        assert.is_true(slot.number:IsShown())
+      end
+      -- 4x2 grid: slot 1 top left, 2..4 to its right, 5..8 the row below.
+      local _, _, _, x1, y1 = slots[1]:GetPoint(1)
+      local _, _, _, x2, y2 = slots[2]:GetPoint(1)
+      local _, _, _, x5, y5 = slots[5]:GetPoint(1)
+      assert.is_true(x2 > x1)
+      assert.equal(y1, y2)
+      assert.equal(x1, x5)
+      assert.is_true(y5 < y1)
+      assert.equal(1001, slots[1].icon:GetTexture())
+      assert.equal("Conjured Bread", slots[1].name:GetText())
+      assert.is_false(slots[1].plus:IsShown())
+      assert.equal("Healing Potion", slots[2].name:GetText())
+      for n = 3, 8 do
+        assert.is_true(slots[n].plus:IsShown())
+        assert.is_false(slots[n].icon:IsShown())
+      end
+    end)
+  end)
+
+  describe("move and remove (AC10, AC11)", function()
+    before_each(function()
+      Init({ "1" }, { ["1"] = { Item(111), Item(222), Item(333) } })
+      Editor.Open()
+      Press("PADDRIGHT") -- into the slots, slot 1
+    end)
+
+    it("A on slot 1, right twice, A swaps slots 1 and 3 and focus follows the slice", function()
+      Press("PAD1")
+      assert.is_true(W().slots[1].held:IsShown())
+      Press("PADDRIGHT", "PADDRIGHT", "PAD1")
+      assert.same({ 333, 222, 111 }, SavedIDs(1))
+      local button = ns.Rings.Get("1").button
+      assert.equal("item:333", button:GetAttribute("slice-1-value"))
+      assert.equal("item:111", button:GetAttribute("slice-3-value"))
+      assert.equal("browse", State().mode)
+      assert.equal(3, State().slot)
+      assert.is_false(W().slots[1].held:IsShown())
+    end)
+
+    it("dropping slot 2 on an empty slot moves it to the end", function()
+      Press("PADDRIGHT", "PAD1", "PADDDOWN", "PAD1")
+      assert.same({ 111, 333, 222 }, SavedIDs(1))
+      assert.equal(3, State().slot)
+    end)
+
+    it("dropping the last slice on an empty slot changes nothing", function()
+      Press("PADDRIGHT", "PADDRIGHT", "PAD1", "PADDRIGHT", "PAD1")
+      assert.same({ 111, 222, 333 }, SavedIDs(1))
+      assert.equal(3, State().slot)
+    end)
+
+    it("B while moving cancels with the saved slices unchanged", function()
+      Press("PAD1", "PADDRIGHT", "PADDRIGHT", "PAD2")
+      assert.same({ 111, 222, 333 }, SavedIDs(1))
+      assert.equal("browse", State().mode)
+      assert.equal(1, State().slot)
+      assert.is_true(Editor.IsShown())
+    end)
+
+    it("X on slot 2 of three removes it; the rest shift down", function()
+      Press("PADDRIGHT", "PAD3")
+      assert.same({ 111, 333 }, SavedIDs(1))
+      assert.equal("Linen Bandage", W().slots[2].name:GetText())
+      assert.is_true(W().slots[3].plus:IsShown())
+    end)
+
+    it("a mouse click on slot 3 acts like A (picks it up), a click on slot 1 drops there", function()
+      W().slots[3]:Click()
+      assert.equal("move", State().mode)
+      assert.equal(3, State().held)
+      W().slots[1]:Click()
+      assert.same({ 333, 222, 111 }, SavedIDs(1))
+    end)
+
+    it("a mouse click on a tab during a move cancels the move first", function()
+      Press("PAD1")
+      W().tabs[1]:Click()
+      assert.equal("browse", State().mode)
+      assert.same({ 111, 222, 333 }, SavedIDs(1))
+    end)
+
+    it("the panel buttons take focus from the bottom row", function()
+      Press("PADDDOWN", "PADDDOWN")
+      assert.equal("buttons", State().area)
+      assert.is_true(W().buttons[1].focus:IsShown())
+      assert.equal("Clear ring", W().buttons[1].label:GetText())
+      assert.equal("Place on action bar", W().buttons[4].label:GetText())
+    end)
+  end)
+
+  describe("changes from outside (Rings.OnChange)", function()
+    it("a slash clear while open refreshes the slots and clamps focus", function()
+      Init({ "1" }, { ["1"] = { Item(111), Item(222), Item(333) } })
+      Editor.Open()
+      Press("PADDRIGHT", "PADDRIGHT", "PAD1")
+      assert.equal("move", State().mode)
+      Run("ring 1 clear")
+      assert.equal(1, ChatCount("Ring 1 is now empty."))
+      assert.equal("browse", State().mode)
+      for _, slot in ipairs(W().slots) do assert.is_true(slot.plus:IsShown()) end
+      assert.equal(QUESTION_MARK_ICON, W().tabs[1].icon:GetTexture())
+    end)
+
+    it("a slash delete of the selected ring re-reads the rings and clamps the selection", function()
+      Init({ "1", "Food" })
+      Editor.Open("Food")
+      Run("ring Food delete")
+      assert.same({ "Ring 1", "Add ring" }, ShownTabs())
+      assert.equal(1, State().selected)
+    end)
+
+    it("a delete that brings in a hidden 9th ring shows it (re-read, not the listener argument)", function()
+      Init({ "1", "2", "3", "4", "5", "6", "7", "8", "R9" })
+      Editor.Open()
+      Run("ring 3 delete")
+      local tabs = ShownTabs()
+      assert.equal(9, #tabs)
+      assert.equal("Ring R9", tabs[8])
+    end)
+
+    it("a delete above the focused selected tab moves the focus with it (not onto Add ring)", function()
+      Init({ "1", "Food", "Gear" })
+      Editor.Open("Gear")
+      assert.equal(3, State().tab)
+      Run("ring 1 delete")
+      assert.equal(2, State().selected)
+      assert.equal(2, State().tab)
+      assert.is_true(W().tabs[2].focus:IsShown())
+      Press("PAD1") -- selects Gear again; creates nothing
+      assert.equal(2, #CouchcraftCharDB.rings.list)
+    end)
+
+    it("a slash rename keeps the selection on the renamed ring", function()
+      Init({ "1", "Food" })
+      Editor.Open("Food")
+      Run("ring Food rename Snack")
+      assert.same({ "Ring 1", "Ring Snack", "Add ring" }, ShownTabs())
+      assert.equal(2, State().selected)
+    end)
+
+    it("an earlier ring deleted keeps the selection on the same ring", function()
+      Init({ "1", "Food", "Gear" })
+      Editor.Open("Gear")
+      Run("ring 1 delete")
+      assert.equal(2, State().selected)
+      assert.is_true(W().tabs[2].selected:IsShown())
+      assert.equal("Ring Gear", W().tabs[2].label:GetText())
+    end)
+
+    it("picker mode drops to browse when the ring fills up underneath", function()
+      Init({ "1" }, { ["1"] = { Item(111) } })
+      Editor.Open()
+      Press("PADDRIGHT", "PADDRIGHT", "PAD1")
+      assert.equal("picker", State().mode)
+      ns.charDB.rings.list[1].slices = { Item(111), Item(222), Item(333), Item(1), Item(2), Item(3), Item(4) }
+      wow.items[1] = { name = "A", icon = 1 }
+      Run("ring 1 add 222") -- refused (duplicate): nothing changes, picker stays
+      assert.equal("picker", State().mode)
+      wow.items[5] = { name = "E", icon = 5 }
+      Run("ring 1 add 5")
+      assert.equal("browse", State().mode)
+    end)
+
+    it("confirm mode drops to browse when its ring is renamed or deleted", function()
+      Init({ "1", "Food" })
+      Editor.Open()
+      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PAD1") -- Clear ring button -> confirm
+      assert.equal("confirm", State().mode)
+      Run("ring 1 rename One")
+      assert.equal("browse", State().mode)
+      assert.equal("buttons", State().area)
+      Press("PADDRIGHT", "PAD1") -- Delete ring -> confirm
+      assert.equal("confirm", State().mode)
+      Run("ring One delete")
+      assert.equal("browse", State().mode)
+    end)
+
+    it("a listener refresh that raises doesn't cut the slash command's message", function()
+      Init({ "1" })
+      Editor.Open()
+      local widgets = W()
+      widgets.tabs[1].label.SetText = function() error("boom") end
+      Run("ring new")
+      assert.equal(1, ChatCount("Created Ring 2."))
+    end)
+
+    it("refreshes names and icons on GET_ITEM_INFO_RECEIVED", function()
+      Init({ "1" }, { ["1"] = { Item(444) } })
+      wow.items[444] = { name = "Mystery", icon = 1004, cached = false }
+      Editor.Open()
+      assert.equal("item:444", W().slots[1].name:GetText())
+      wow.items[444].cached = true
+      wow.FireEvent("GET_ITEM_INFO_RECEIVED", 444, true)
+      assert.equal("Mystery", W().slots[1].name:GetText())
+    end)
+  end)
+
+  describe("footer (AC16)", function()
+    it("gamepad style shows the prompts, disabled where Prompts says so", function()
+      Init({ "1", "Food" }, { ["1"] = { Item(111) } })
+      wow.InstallGamepadUI()
+      wow.SetInputStyle("Gamepad")
+      Editor.Open()
+      local footer = W().footer
+      assert.is_true(footer:IsShown())
+      -- Tabs, ring 1 selected: A Select, B Close, Y Place, LB disabled (first ring), RB enabled.
+      assert.same({
+        { 1, "Select", true }, { 2, "Close", true }, { 4, "Place", true },
+        { 5, "Previous", false }, { 6, "Next", true },
+      }, FooterLabels())
+      Press("PADDRIGHT", "PADDRIGHT") -- slot 2 (empty): X Remove disabled
+      local labels = FooterLabels()
+      assert.same({ 3, "Remove", false }, labels[3])
+    end)
+
+    it("mouse-and-keyboard style hides the footer; a style change shows it on the next event", function()
+      Init({ "1" })
+      wow.InstallGamepadUI()
+      Editor.Open()
+      assert.is_false(W().footer:IsShown())
+      wow.SetInputStyle("Gamepad")
+      wow.FireEvent("GAME_PAD_ACTIVE_CHANGED", true)
+      assert.is_true(W().footer:IsShown())
+      Editor.Close()
+      assert.is_false(W().footer:IsShown())
+    end)
+  end)
+
+  describe("keeping the keys (poll)", function()
+    before_each(function()
+      Init({ "1" }, { ["1"] = { Item(111) } })
+      Editor.Open()
+    end)
+
+    it("takes a key back after a poll tick when another owner sets it", function()
+      local other = _G.CreateFrame("Frame")
+      _G.SetOverrideBindingClick(other, true, "PADDDOWN", "Other", "LeftButton")
+      assert.equal("CLICK Other:LeftButton", _G.GetBindingAction("PADDDOWN", true))
+      wow.AdvanceTime(0.1) -- throttled: not yet
+      assert.equal("CLICK Other:LeftButton", _G.GetBindingAction("PADDDOWN", true))
+      wow.AdvanceTime(0.15)
+      assert.equal("CLICK CouchcraftRing_Editor_Down:LeftButton", _G.GetBindingAction("PADDDOWN", true))
+      Press("PADDDOWN")
+      assert.equal(2, State().tab)
+      assert.same({}, wow.blocked)
+    end)
+
+    it("with every key still owned, the poll makes no override calls", function()
+      local calls = #wow.overrideCalls
+      wow.AdvanceTime(1)
+      assert.equal(calls, #wow.overrideCalls)
+    end)
+
+    it("stops when the editor closes", function()
+      Editor.Close()
+      local calls = #wow.overrideCalls
+      local other = _G.CreateFrame("Frame")
+      _G.SetOverrideBindingClick(other, true, "PAD1", "Other", "LeftButton")
+      wow.AdvanceTime(1)
+      assert.equal(calls + 1, #wow.overrideCalls)
+      assert.equal("CLICK Other:LeftButton", _G.GetBindingAction("PAD1", true))
+    end)
+  end)
+
+  describe("B acts on the release", function()
+    it("B is registered for the release only (the client delivers no press), and closes", function()
+      Init({ "1" })
+      Editor.Open()
+      local b = _G.CouchcraftRing_Editor_B
+      assert.same({ "AnyUp" }, b.registeredClicks)
+      Press("PAD2")
+      assert.is_false(Editor.IsShown())
+      assert.same({ "AnyDown" }, _G.CouchcraftRing_Editor_A.registeredClicks)
+    end)
+  end)
+
+  describe("AC21: only Couchcraft's override bindings", function()
+    it("a whole session sets bindings only on the editor's owner and calls no Blizzard binding API", function()
+      Init({ "1", "Food" }, { ["1"] = { Item(111), Item(222) } })
+      wow.InstallGamepadUI()
+      wow.SetInputStyle("Gamepad")
+      local forbidden = 0
+      _G.SaveBindings = function() forbidden = forbidden + 1 end
+      _G.SetBinding = function() forbidden = forbidden + 1 end
+      _G.SetBindingClick = function() forbidden = forbidden + 1 end
+      local mark = #wow.overrideCalls
+      Editor.Open()
+      for _, key in ipairs({ "PADDDOWN", "PADDUP", "PADRSHOULDER", "PADLSHOULDER", "PADDRIGHT", "PAD1",
+        "PADDRIGHT", "PAD1", "PAD3", "PAD4", "PADDDOWN", "PADDDOWN", "PAD1", "PAD2", "PADDLEFT",
+        "PADDLEFT", "PADDLEFT", "PADDLEFT", "PAD2" }) do
+        Press(key)
+      end
+      AssertClosed()
+      assert.equal(0, forbidden)
+      assert.same({}, wow.bindingCalls)
+      assert.same({}, wow.blocked)
+      local owner = Owner()
+      for i = mark + 1, #wow.overrideCalls do
+        local call = wow.overrideCalls[i]
+        if call.secure then
+          -- Ring.CloseAll's secure close only ever clears the ring header's own keys.
+          assert.is_true(call.kind == "clear" or call.kind == "clearkey")
+        else
+          assert.equal(owner, call.owner)
+        end
+      end
+    end)
+
+    it("the bound buttons are plain, unprotected, transparent and mouse-disabled", function()
+      Init({ "1" })
+      Editor.Open()
+      for _, b in ipairs(Editor.BINDINGS) do
+        local button = _G["CouchcraftRing_Editor_" .. b.suffix]
+        assert.equal("Button", button:GetObjectType())
+        assert.is_nil(button.template)
+        assert.is_false(button.protected == true)
+        assert.equal(0, button:GetAlpha())
+        assert.is_false(button:IsMouseEnabled())
+      end
+    end)
+  end)
+end)

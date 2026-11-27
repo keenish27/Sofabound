@@ -61,7 +61,8 @@ read_globals = {
   "EventRegistry",
   "GamepadMode",
   -- GetBindingAction(key, checkOverride): used by Forever-era Blizzard code but not in the
-  -- generated API docs; AHBuyConfirm checks it is a function before calling it (spec 006).
+  -- generated API docs; AHBuyConfirm (spec 006) and the ring editor's key poll (spec 011) check it
+  -- is a function before calling it.
   "GetBindingAction",
   "GetBuildInfo",
   "GetMacroIndexByName",
@@ -94,8 +95,9 @@ read_globals = {
   "tinsert",
   "tremove",
   "UIParent",
-  -- UISpecialFrames: Blizzard's list of Escape-closable frame names, read only to close open rings
-  -- (spec 008). Couchcraft never adds to it.
+  -- UISpecialFrames: Blizzard's list of Escape-closable frame names, read to close open rings
+  -- (spec 008). The ring editor adds its own unprotected window's name once, for Escape (spec 011);
+  -- no ring frame is ever added.
   "UISpecialFrames",
   "UnitName",
   "wipe",

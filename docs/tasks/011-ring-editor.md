@@ -700,7 +700,19 @@ Also confirm in the export during the tasks: `C_Item.GetItemSpell` and `C_Item.I
 - Tests: tests/ring_editor_spec.lua; stub additions with stub tests.
 - Sensitive: yes (override bindings on controller keys, combat lockdown close, Escape via
   `UISpecialFrames`)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-27
+  - Files: Couchcraft/RingEditor.lua (new), Couchcraft/Couchcraft.toc (edit), Couchcraft/Rings.lua (edit: OFF_TEXT, editor close on setting off), Couchcraft/AHBuyConfirm.lua (edit), .luacheckrc (edit: comments only), tests/ring_editor_spec.lua (new), tests/static_spec.lua (edit: Ring file count 8), tests/ring_spec.lua (edit), tests/ring_commands_spec.lua (edit), tests/ah_buy_confirm_spec.lua (edit)
+  - Review rounds: 2 (r1: code — editor never re-took its keys (should-fix), tab focus could land on "Add ring" after an outside delete (nit), B close on press (nit); security PASS. r2: 0.2 s ownership poll via GetBindingAction, AHBuyConfirm poll yields while the editor is shown, Sync tab fix, B on AnyUp; code APPROVE, security PASS)
+  - Coder model: opus (sensitive)
+  - Security: PASS (1 low, pre-existing: Core event dispatch has no `pcall`, so an earlier `PLAYER_REGEN_DISABLED` handler's error could leave the editor open into combat with dead keys until combat ends)
+  - Tests: ring_editor_spec (AC1/2/3/5/6/7/10/11/16/17/21, outside changes, key poll, Sync, B AnyUp); ah_buy_confirm_spec yield test; 4 tests in ring_spec/ring_commands_spec set `ns.RingEditor = nil` to keep the no-editor paths covered; luacheck clean, busted 1209 passing, 0 pending
+  - Beyond the task (accepted): AHBuyConfirm.lua poll re-take skipped while the editor is shown (+test); ring_spec/ring_commands_spec edits above; `INPUT_DEVICE_INTERFACE_TRANSITION` registered via pcall
+  - Open nits: item-info events trigger an uncoalesced full redraw; no tests for `Open` while already shown or a mouse click on a panel button; AHBuyConfirm's event-driven Bind still re-takes PAD1/PAD2 under the editor (editor re-takes within 0.2 s)
+  - Carry to T8/T9: picker and confirm actions are silent stubs that keep the mode set (no highlight yet); draw these modes; mode target is tracked by record/key and drops to browse on outside changes
+  - Carry to T10: the poll re-takes keys after Blizzard rebinds (e.g. after hiding SettingsPanel); Y/Place may also want AnyUp
+  - Unverified: editor priority overrides beating Blizzard gamepad navigation and being re-taken after focus changes; B on release with no stray PAD2 to Blizzard; `UISpecialFrames` write causing no taint with Escape; font objects GameFontNormalLarge/HighlightSmall/NormalSmall/Highlight on Forever; layout sizes
 
 ## T8: The Add slice picker
 - Depends on: T7

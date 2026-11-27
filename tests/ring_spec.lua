@@ -527,6 +527,9 @@ describe("Ring (spec 008 T5)", function()
   end)
 
   describe("empty ring (AC16)", function()
+    -- These cover the message path; the editor path (spec 011) is tested below with a fake Open.
+    before_each(function() ns.RingEditor = nil end)
+
     it("doesn't open, and one tap prints the message once", function()
       local ring = NewRing("1")
       Tap()

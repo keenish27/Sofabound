@@ -33,8 +33,10 @@
 --    when missing. UISpecialFrames names ending in "Tooltip" (and any GameTooltip frame) are
 --    skipped: a pinned chat-link tooltip (ItemRefTooltip) stays up until dismissed and isn't a
 --    game window, so it must not close every ring. On Forever the game menu is a "center" UI panel (Blizzard's Mainline
---    UIPanelWindows.lua), so the panel check covers it. Couchcraft never adds its own frames to
---    UISpecialFrames (Blizzard's Escape handling would hide them from insecure code).
+--    UIPanelWindows.lua), so the panel check covers it. Couchcraft never adds a ring frame to
+--    UISpecialFrames (Blizzard's Escape handling would hide a protected frame from insecure code).
+--    The only Couchcraft name in it is the unprotected ring editor window (RingEditor.lua, spec
+--    011), so a ring opened while the editor is up closes at the next window check.
 --  * The window check runs on an unprotected child of each ring frame, so its OnUpdate runs only
 --    while that ring is open.
 --  * If any API the secure core needs is missing, rings turn off with one chat message and
@@ -73,6 +75,7 @@ local Rings = {}
 ns.Rings = Rings
 
 Rings.UNAVAILABLE_TEXT = "Controller item rings are unavailable on this client."
+Rings.OFF_TEXT = "Controller item rings are turned off. Turn them on in /cc settings."
 Rings.WINDOW_POLL = 0.2 -- seconds between window checks while a ring is open
 Rings.PANEL_KEYS = { "left", "center", "right", "doublewide", "fullscreen" }
 
@@ -219,6 +222,11 @@ function Rings.SettingsChanged()
   ns.Ring.SetEnabled(enabled)
   if not enabled then
     CloseAll()
+    -- The ring editor (spec 011), looked up at call time, closes too.
+    local editor = ns.RingEditor
+    if type(editor) == "table" and type(editor.Close) == "function" then
+      editor.Close()
+    end
   end
 end
 
