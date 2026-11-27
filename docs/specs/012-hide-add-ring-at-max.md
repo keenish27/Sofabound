@@ -1,6 +1,6 @@
 # 012: Hide "Add ring" at the ring limit
 
-Status: Approved
+Status: Built
 Client: 16001
 Version bump: patch (0.7.0 → 0.7.1)
 
