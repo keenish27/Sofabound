@@ -131,7 +131,8 @@ Read them to confirm. Never copy them into the repo.
     "was checked … for 1-8 slices"; now the slices are always at the 8-slot positions, so say
     that (rule 15: no constant changes).
 - Acceptance:
-  - AC2 (unit): 3 entries → slices 1–3 at `SlicePosition(i, 8, RADIUS)`: slot 1 up, slot 2
+  - AC2 (unit): 3 entries → slices 1–3 at `SlicePosition(i, 8, RADIUS)` (no art; with art at
+    `ICON_DISTANCE` on the background, see post-build fix): slot 1 up, slot 2
     up-right, slot 3 right; slices 4–8 hidden.
   - AC5 (unit): all three atlases known, 3 entries → `empties[4..8]` shown, each with atlas
     `gamepad-radial-menu-disabled`, `useAtlasSize` true, one `CENTER` point on
@@ -204,3 +205,23 @@ None block the work. Decisions above that a user might want to overrule:
   result rather than a bug. Note which look appeared.
 - The disabled art lines up with segments 4–8 of the wheel at `HIGHLIGHT_DISTANCE` with the
   highlight's rotation (AC10).
+
+## Post-build fix: icons centered in each slice
+
+- Record:
+  - Completed: 2026-11-27
+  - Cause: in-game test showed icons bunched near the ring's center. Slices sat at `RADIUS` (104)
+    on the overlay, while Blizzard's segments sit 150 from the wheel background and pull their
+    icon 20 px inward (`GamepadRadial.xml:198-237`, `GamepadRadial.lua:4-6,1127-1136`).
+  - Files: Couchcraft/RingDisplay.lua (edit), tests/ring_display_spec.lua (edit),
+    docs/specs/010-ring-fixed-slots.md (edit, AC2), docs/test-plans/010-ring-fixed-slots.md (edit, step C1b)
+  - Change: new `RingDisplay.ICON_DISTANCE = 130`; with art, slices are anchored CENTER on
+    `display.background` at `SlotOffset(i, ICON_DISTANCE)`. No-art look unchanged.
+  - Review rounds: 1 (APPROVE; should-fix was docs only, done here)
+  - Coder model: sonnet
+  - Security: not required (display-only, unprotected textures)
+  - Tests: art slice anchoring for N = 1..8, derivation/gap guard; luacheck clean, busted 941 passing, 0 pending
+  - Open nits: RingDisplay.lua:378/:385 back-to-back `if display.usesArt` blocks could merge;
+    RingDisplay.lua:61-63 comment re-flow; constant test could assert the outer-edge bound
+  - Unverified: in-game look; Blizzard's diagonal segments sit at ~158 (112,112), so diagonal
+    icons may read a few px further in than Blizzard's own menu

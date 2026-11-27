@@ -45,6 +45,7 @@ What you need:
 | # | Pri | Do | Expected | AC |
 |---|---|---|---|---|
 | C1 | E | Open the ring with 3 entries; note where slot 3 is (right). Close. `/cc ring add` two more, reopen. | Entries 1-3 are in exactly the same places; entries 4 (down-right) and 5 (down) appear in their own segments and those segments are no longer dimmed. | AC10 |
+| C1b | E | With Blizzard's ring art showing, look at each icon. | Each icon sits in the middle of its wheel segment, not bunched near the ring's center (post-build fix). Diagonal icons may sit a few px further in than the straight ones; note it if it looks off. | AC10 |
 | C2 | N | Fill the ring to 8 entries. | No dimmed segments; looks as in 0.6.1. | AC10 |
 | C3 | N | `/cc ring remove 1`. Reopen. | Later entries shift down one slot; the last segment is now dimmed. | AC10 |
 

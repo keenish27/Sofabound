@@ -223,6 +223,31 @@ describe("RingDisplay (spec 008 T6)", function()
       end
     end)
 
+    it("with Blizzard's art, slice i is on display.background at ICON_DISTANCE, N = 1..8", function()
+      KnowAll()
+      local ring = NewRing("1")
+      for n = 1, 8 do
+        local slices = {}
+        for i = 1, n do slices[i] = { kind = "item", id = 1000 + i } end
+        assert.is_true(ring:SetSlices(slices))
+        local display = ring.display
+        assert.is_true(display.usesArt)
+        for i = 1, n do
+          local x, y = RingMath.SlicePosition(i, 8, RingDisplay.ICON_DISTANCE)
+          assert.equal(1, display.slices[i]:GetNumPoints())
+          local point, rel, relPoint, px, py = display.slices[i]:GetPoint(1)
+          assert.same({ "CENTER", display.background, "CENTER" }, { point, rel, relPoint })
+          assert.is_true(near(px, x) and near(py, y), "slot " .. i)
+        end
+      end
+    end)
+
+    it("ICON_DISTANCE is Blizzard's segment distance minus its 20 px inward pull, and slices do not overlap", function()
+      assert.equal(RingDisplay.HIGHLIGHT_DISTANCE - 20, RingDisplay.ICON_DISTANCE)
+      local gap = 2 * RingDisplay.ICON_DISTANCE * math.sin(math.pi / 8) - RingDisplay.SLICE_SIZE
+      assert.is_true(gap > 40)
+    end)
+
     it("follows the button's slice list: invalid saved slices are skipped like SetSlices does", function()
       local ring = NewRing("1", {
         { kind = "item", id = BREAD }, { kind = "mount", id = 5 }, { kind = "spell", id = HEAL },

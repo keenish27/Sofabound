@@ -43,13 +43,23 @@ RingDisplay.HIGHLIGHT_PAD = 10      -- colour highlight: how far it sticks out a
 -- Blizzard places the same art (read in the export, not copied). The angle always comes from the
 -- 8 fixed slots, never from the entry count.
 RingDisplay.HIGHLIGHT_DISTANCE = 150
+-- Slice centre distance from the background's centre when Blizzard's art is used. Blizzard puts
+-- each segment frame 150 out and pulls its icon 20 back toward the centre (an icon-distance
+-- constant in Blizzard_Gamepad's Start-menu Lua; read in the export, not copied), so icons sit
+-- 150 - 20 = 130 out. Slices are SLICE_SIZE across, 45 degrees apart: the gap between neighbours
+-- is about 2 * 130 * sin(22.5 deg) - 56 = 43 px (no overlap), and the outer edge (130 + 28 = 158)
+-- stays inside the art. Without the art the slices keep the RADIUS layout.
+RingDisplay.ICON_DISTANCE = 130
 RingDisplay.HIGHLIGHT_POLL = 0.025  -- seconds between stick reads while the ring is open
 RingDisplay.BORDER = 2
 RingDisplay.GCD_MAX = 1.5 -- seconds; a cooldown this short with no isOnGCD field counts as the GCD
 RingDisplay.HINT = ""     -- center text while nothing is highlighted
 RingDisplay.QUESTION_MARK = RingData.QUESTION_MARK_PATH -- defined once, in RingData (spec 009)
--- Center name: kept inside the free circle between the slices. Slices sit at RADIUS with
--- SLICE_SIZE across, so the free circle reaches RADIUS - SLICE_SIZE / 2 (76); minus padding that
+-- Center name: kept inside the free circle between the slices. The size is derived from the
+-- fallback RADIUS (the tighter look; with the art the slices sit at ICON_DISTANCE, so the circle
+-- is only larger and this stays safe for both).
+-- Slices sit at RADIUS with SLICE_SIZE across, so the free circle reaches RADIUS - SLICE_SIZE / 2
+-- (76); minus padding that
 -- is 68. A 2-line box is then about 131 wide. GameFontNormalLarge -> SystemFont_Shadow_Large is
 -- 16 px (17 for Chinese; Blizzard_Fonts_Shared/Shared/Fonts.xml); 18 per line adds a little line
 -- spacing, so don't "correct" it to 16.
@@ -364,9 +374,14 @@ function RingDisplay.Layout(ring)
   display.count = n
   for i, slice in ipairs(display.slices) do
     if i <= n then
-      local x, y = SlotOffset(i, RingDisplay.RADIUS)
       slice:ClearAllPoints()
-      slice:SetPoint("CENTER", display.overlay, "CENTER", x, y)
+      if display.usesArt then
+        local ix, iy = SlotOffset(i, RingDisplay.ICON_DISTANCE)
+        slice:SetPoint("CENTER", display.background, "CENTER", ix, iy)
+      else
+        local x, y = SlotOffset(i, RingDisplay.RADIUS)
+        slice:SetPoint("CENTER", display.overlay, "CENTER", x, y)
+      end
       if display.usesArt then
         local hx, hy = SlotOffset(i, RingDisplay.HIGHLIGHT_DISTANCE)
         slice.highlight:ClearAllPoints()
