@@ -165,7 +165,17 @@ Read them to confirm names. Never copy them into the repo.
 - Tests: tests/ring_math_spec.lua covering the above, plus bad inputs (nil, strings,
   N = 0 / 9 / 2.5).
 - Sensitive: no
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-26
+  - Files: Couchcraft/RingMath.lua (new), tests/ring_math_spec.lua (new), Couchcraft/Couchcraft.toc (edit)
+  - Review rounds: 1 (approved first round; three nits only)
+  - Coder model: sonnet
+  - Security: not required (Sensitive: no)
+  - Tests: added tests/ring_math_spec.lua (14 tests), luacheck clean, busted 512 passing, 0 pending
+  - Open nits: static test checks only `{` while Blizzard rejects `[{}]` (tests/ring_math_spec.lua:99); `loadstring` result not wrapped in `assert` (RingMath.lua:33)
+  - Unverified: +y = up on a real Forever stick (`Y_SIGN` is the single switch)
+  - Carry to T5: Blizzard rejects `function` and `{`/`}` anywhere in the whole snippet body, comments included. Declare `local slice` and give `x, y, n, dead` values before `SnippetFragment()`.
 
 ## T2: Add RingData: ring IDs, names, saved-data rules and the grey decision
 - Depends on: none
@@ -383,7 +393,7 @@ Read them to confirm names. Never copy them into the repo.
   - AC22: busted with the export reports 0 pending.
 - Tests: tests/stubs_spec.lua covering the above.
 - Sensitive: no (test-only)
-- Status: todo
+- Status: in_progress
 
 ## T5: Add the Ring instance: secure button, snippets, shared header, B binding, state driver
 - Depends on: T1, T2, T4
