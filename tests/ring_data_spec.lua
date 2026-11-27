@@ -85,9 +85,9 @@ describe("RingData", function()
       local rings, usable = RD.Normalize({ list = {
         bad1, { id = "Food", slices = {} }, dup, bad2, { id = "Food Yum" },
       } })
-      assert.equal(2, #usable) -- Food and the added ring 1
+      assert.equal(1, #usable) -- Food only: no ring 1 is added (spec 011)
       assert.equal("Food", usable[1].id)
-      assert.equal("1", usable[2].id)
+      assert.equal(5, #rings.list)
       assert.equal(bad1, rings.list[1])
       assert.equal(dup, rings.list[3])
       assert.same({ { kind = "item", id = 1 } }, dup.slices)
@@ -103,11 +103,24 @@ describe("RingData", function()
       assert.equal(2, #rings.list)
     end)
 
-    it("adds ring 1 when absent", function()
+    it("no longer adds ring 1 when absent (spec 011)", function()
       local rings, usable = RD.Normalize({ list = { { id = "Food", slices = {} } } })
+      assert.same({ list = { { id = "Food", slices = {} } } }, rings)
+      assert.equal(1, #usable)
+      local empty, none = RD.Normalize({ list = {} })
+      assert.same({ list = {} }, empty)
+      assert.same({}, none)
+      local fresh, nothing = RD.Normalize(nil)
+      assert.same({ list = {} }, fresh)
+      assert.same({}, nothing)
+    end)
+
+    it("keeps a v0.6.x ring 1 and its slices, wherever it is in the list", function()
+      local one = { id = "1", slices = { { kind = "item", id = 5 } }, macroIcon = 77 }
+      local rings, usable = RD.Normalize({ list = { { id = "Food", slices = {} }, one } })
       assert.equal(2, #rings.list)
-      assert.same({ id = "1", slices = {} }, rings.list[2])
-      assert.equal(2, #usable)
+      assert.equal(one, usable[2])
+      assert.same({ id = "1", slices = { { kind = "item", id = 5 } }, macroIcon = 77 }, one)
     end)
 
     it("repairs a non-table slices field", function()
@@ -438,11 +451,18 @@ describe("RingData", function()
   end)
 
   describe("saved data on load", function()
-    it("gives defaults and ring 1", function()
+    it("gives defaults and no ring (spec 011 AC3)", function()
       wow.LoadAndInit()
       assert.is_true(CouchcraftDB.rings.enabled)
-      assert.is_table(CouchcraftCharDB.rings.list)
-      assert.equal("1", CouchcraftCharDB.rings.list[1].id)
+      assert.same({ list = {} }, CouchcraftCharDB.rings)
+    end)
+
+    it("keeps a saved ring 1 on load (spec 011 AC4)", function()
+      wow.LoadAndInit({ savedVariables = { CouchcraftCharDB = { rings = { list = {
+        { id = "1", slices = { { kind = "spell", id = 9 } } },
+      } } } } })
+      assert.same({ list = { { id = "1", slices = { { kind = "spell", id = 9 } } } } },
+        CouchcraftCharDB.rings)
     end)
   end)
 end)

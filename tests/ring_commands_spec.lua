@@ -96,7 +96,7 @@ end)
 describe("/cc ring commands (spec 008 T8)", function()
   local ONLY = "Only ring 1 is available for now."
   local COMBAT = "Can't change rings in combat."
-  local EMPTY = "Ring 1 is empty. Add items with /cc ring add."
+  local EMPTY = "Ring 1 is empty. Add items with /cc rings." -- spec 011: points at the editor
   local ns, loaded
 
   local function Copy(value)
@@ -388,15 +388,25 @@ describe("/cc ring commands (spec 008 T8)", function()
       assert.same({}, wow.macroCalls)
     end)
 
-    it("a saved Food ring that isn't created is still refused and left untouched", function()
-      local saved = { CouchcraftCharDB = { rings = { list = {
-        { id = "1", slices = {} }, { id = "Food", slices = { { kind = "item", id = 111 } } },
-      } } } }
-      ns = wow.LoadAndInit({ savedVariables = saved })
+    it("a Food ring that isn't saved is still refused, with nothing saved", function()
       local before = Copy(CouchcraftCharDB)
       Has(Run("Food list"), ONLY)
       Has(Run("food add 222"), ONLY)
       assert.same(before, CouchcraftCharDB)
+    end)
+
+    it("a saved Food ring is created at load and its commands work (spec 011 T4)", function()
+      local saved = { CouchcraftCharDB = { rings = { list = {
+        { id = "1", slices = {} }, { id = "Food", slices = { { kind = "item", id = 111 } } },
+      } } } }
+      ns = wow.LoadAndInit({ savedVariables = saved })
+      wow.items[111] = { name = "Conjured Bread", icon = 1, count = 5 }
+      wow.items[222] = { name = "Healing Potion", icon = 2, count = 3 }
+      Has(Run("Food list"), "  1. Conjured Bread (item)")
+      Has(Run("food add 222"), "Added Healing Potion to Ring Food (slice 2).")
+      assert.same({ { kind = "item", id = 111 }, { kind = "item", id = 222 } },
+        CouchcraftCharDB.rings.list[2].slices)
+      assert.equal(2, _G.CouchcraftRingFood:GetAttribute("slice-count"))
     end)
   end)
 

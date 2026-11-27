@@ -24,9 +24,9 @@ RingData.RESERVED = {
   new = true, delete = true, rename = true, move = true,
 }
 
--- Account: one switch for all rings. Character: the ring list. The list defaults to empty
--- (not to ring 1) so merging defaults can never overwrite fields of a saved record;
--- Normalize adds ring 1 right after the merge.
+-- Account: one switch for all rings. Character: the ring list, empty by default (spec 011: a new
+-- character has no rings; merging defaults can never overwrite fields of a saved record). A
+-- v0.6.x character's saved ring 1 is an ordinary saved record and stays.
 ns.DB_DEFAULTS.rings = { enabled = true }
 ns.CHAR_DB_DEFAULTS.rings = { list = {} }
 
@@ -208,7 +208,7 @@ end
 
 --- Cleans saved ring data in place. Returns `rings` and the list of usable records in order.
 -- Records with a bad or duplicate ID are left untouched in the saved list but not returned.
--- Ring "1" is appended when absent. Never raises on garbage.
+-- Adds no ring (spec 011: no default ring). Never raises on garbage.
 function RingData.Normalize(rings)
   if type(rings) ~= "table" then
     rings = {}
@@ -229,11 +229,6 @@ function RingData.Normalize(rings)
         usable[#usable + 1] = record
       end
     end
-  end
-  if not seen[RingData.Key(RingData.DEFAULT_ID)] then
-    local record = { id = RingData.DEFAULT_ID, slices = {} }
-    rings.list[#rings.list + 1] = record
-    usable[#usable + 1] = record
   end
   return rings, usable
 end
@@ -347,7 +342,7 @@ function RingData.IsGreyed(entry)
   return true
 end
 
--- Rings are cleaned and ring 1 added once SavedVariables have merged.
+-- Rings are cleaned once SavedVariables have merged.
 ns.OnInitialize(function()
   if ns.charDB then
     RingData.Normalize(ns.charDB.rings)

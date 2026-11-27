@@ -2,6 +2,18 @@
 -- "Controller item rings" setting, closes rings when a game window or a cinematic opens, and
 -- catches up on everything combat deferred.
 --
+-- Several rings (spec 011):
+--  * There's no default ring. Init creates the first RingData.MAX_RINGS usable saved records, in
+--    saved order (RingData.Visible); later records stay untouched in saved data and uncreated.
+--    Every create (Init, Rings.Create, and a create that reuses a retired instance) ends with
+--    Ring.SetPageOrder(Rings.All()), so list order = paging order.
+--  * One edit API for the slash commands and the editor: Rings.Create, Rings.AddEntry,
+--    Rings.RemoveSlot, Rings.MoveSlot, Rings.SwapSlots and Rings.ClearRing. Each works out of
+--    combat only (in combat: false, Rings.COMBAT_TEXT, nothing changed), edits the saved record
+--    in place, rebuilds the ring's attributes, syncs the macro icon (spec 009), rewrites the page
+--    order and calls the Rings.OnChange listeners once. Each returns ok, message (Create:
+--    true, ring); the caller prints or shows the message. A refusal saves nothing.
+--
 -- Rules for this file (combat and taint):
 --  * Every ring change goes through Ring.lua's instance and module API, which works out of
 --    combat only. In combat this file only marks work as pending; PLAYER_REGEN_ENABLED runs it
@@ -19,10 +31,11 @@
 --  * If any API the secure core needs is missing, rings turn off with one chat message and
 --    nothing else here runs. A missing macro API doesn't count (only `/cc ring macro` needs it).
 --  * `/cc ring` (the bottom of this file): `list` works any time; edits and `macro` are refused
---    in combat. Edits change the saved record in place and then rebuild the ring through
---    ring:SetSlices; a rebuild that can't run is marked for PLAYER_REGEN_ENABLED. Chat input is
---    untrusted: the pure parser (RingCommands.lua) classifies it, item IDs are checked with
---    C_Item.GetItemInfoInstant and spells must be known before anything is saved.
+--    in combat. Edits go through the edit API above, which rebuilds the ring through
+--    ring:SetSlices; a rebuild that can't run is marked for PLAYER_REGEN_ENABLED. Chat input (and
+--    the editor's picks) are untrusted: the pure parser (RingCommands.lua) classifies chat text,
+--    item IDs are checked with C_Item.GetItemInfoInstant and spells must be known before
+--    anything is saved.
 --  * The macro only ever contains `/click <ring button name>` and is a character macro (spec
 --    009). Macro APIs are looked up at call time; when one is missing only `/cc ring macro` says
 --    so. Account macros are only ever looked up (to mention a v0.6.0 leftover), never edited,
@@ -49,9 +62,6 @@ local RingData = ns.RingData
 local Rings = {}
 ns.Rings = Rings
 
--- Keys of the rings this version creates (spec 008: ring 1 only). Other valid saved rings are
--- kept but not created.
-Rings.CREATABLE = { ["1"] = true }
 Rings.UNAVAILABLE_TEXT = "Controller item rings are unavailable on this client."
 Rings.WINDOW_POLL = 0.2 -- seconds between window checks while a ring is open
 Rings.PANEL_KEYS = { "left", "center", "right", "doublewide", "fullscreen" }
@@ -61,6 +71,7 @@ local registry = {}  -- RingData.Key(id) -> ring
 local ordered = {}   -- rings in creation order (init creates them in saved-list order)
 local pendingClose, pendingSettings = false, false
 local pendingRebuild = {} -- key -> true
+local changeListeners = {} -- functions called with the ring after every successful edit
 
 ---------------------------------------------------------------------------
 -- Registry
@@ -101,9 +112,24 @@ function Rings.IsAvailable()
   return status == "ready"
 end
 
---- Creates a ring from a usable saved record and applies its slices (internal; not player
--- facing). Out of combat only. Returns the ring, or nil in combat, before init, for an invalid
--- record, or when a ring with that ID already exists.
+-- The window-check child of a ring frame. Made once per ring instance: Ring.New may hand back a
+-- retired instance (spec 011 reuse) that already has one.
+local function EnsureWatcher(ring)
+  if ring.watcher then
+    return
+  end
+  local watcher = CreateFrame("Frame", nil, ring.frame)
+  watcher:EnableMouse(false)
+  watcher.since = 0
+  watcher:SetScript("OnShow", function(self) self.since = 0 end)
+  watcher:SetScript("OnHide", function() Rings.OnRingHidden() end)
+  watcher:SetScript("OnUpdate", function(self, elapsed) Rings.OnWatch(self, elapsed) end)
+  ring.watcher = watcher
+end
+
+--- Creates a ring from a usable saved record, applies its slices and rewrites the page order
+-- (internal; not player facing). Out of combat only. Returns the ring, or nil in combat, before
+-- init, for an invalid record, or when a ring with that ID already exists.
 function Rings.CreateRing(record)
   if status ~= "ready" or InCombatLockdown() then
     return nil
@@ -119,13 +145,23 @@ function Rings.CreateRing(record)
   registry[key] = ring
   ordered[#ordered + 1] = ring
   ring:SetSlices(record.slices)
-  local watcher = CreateFrame("Frame", nil, ring.frame)
-  watcher:EnableMouse(false)
-  watcher.since = 0
-  watcher:SetScript("OnShow", function(self) self.since = 0 end)
-  watcher:SetScript("OnHide", function() Rings.OnRingHidden() end)
-  watcher:SetScript("OnUpdate", function(self, elapsed) Rings.OnWatch(self, elapsed) end)
+  EnsureWatcher(ring)
+  -- Also on reuse: a reused instance keeps its old page place until the order is rewritten.
+  ns.Ring.SetPageOrder(Rings.All())
   return ring
+end
+
+--- Registers `fn(ring)` to run after every successful edit (create, slot edits, clear).
+function Rings.OnChange(fn)
+  if type(fn) == "function" then
+    changeListeners[#changeListeners + 1] = fn
+  end
+end
+
+local function NotifyChange(ring)
+  for _, fn in ipairs(changeListeners) do
+    fn(ring)
+  end
 end
 
 --- Asks for a ring's slice attributes to be rebuilt from its saved record at
@@ -284,12 +320,12 @@ local function TurnOff()
   ns.Print(Rings.UNAVAILABLE_TEXT)
 end
 
+-- The first MAX_RINGS usable records, in saved order (spec 011 design decision 4).
 local function CreateAll(usable)
-  for _, record in ipairs(usable) do
-    if Rings.CREATABLE[RingData.Key(record.id)] then
-      Rings.CreateRing(record)
-    end
+  for _, record in ipairs(RingData.Visible(usable)) do
+    Rings.CreateRing(record)
   end
+  ns.Ring.SetPageOrder(Rings.All())
 end
 
 local function Init()
@@ -385,6 +421,8 @@ end
 -- `/cc ring [ID] <subcommand> [args]`
 ---------------------------------------------------------------------------
 Rings.COMBAT_TEXT = "Can't change rings in combat."
+Rings.MAX_RINGS_TEXT = "You already have " .. RingData.MAX_RINGS .. " rings."
+Rings.NO_SUCH_RING_TEXT = "That ring no longer exists."
 Rings.ONLY_TEXT = "Only ring " .. RingData.DEFAULT_ID .. " is available for now."
 Rings.NO_MACROS_TEXT = "Macros aren't available on this client."
 Rings.CHAR_MACROS_FULL_TEXT = "All character macro slots are full. Delete one and try again."
@@ -427,8 +465,9 @@ local function EscapeTyped(text)
   return (text:gsub("|", "||"))
 end
 
+-- The same wording as an empty ring's tap (Ring.lua).
 local function EmptyText(display)
-  return display .. " is empty. Add items with /cc ring add."
+  return ns.Ring.EMPTY_TEXT:format(display)
 end
 
 local function PrintUsage(note)
@@ -652,8 +691,8 @@ local ICON_LOOKUPS = {
 -- Slice 1's icon; the question mark for an empty ring or a missing, secret or unusable result
 -- (spec 009 rule 5).
 local function WantedIcon(record)
-  local slice = record.slices[1]
-  local lookup = slice and ICON_LOOKUPS[slice.kind]
+  local slice = type(record) == "table" and type(record.slices) == "table" and record.slices[1]
+  local lookup = type(slice) == "table" and ICON_LOOKUPS[slice.kind]
   if lookup then
     local icon = CallAPI(lookup[1], lookup[2], slice.id)
     if not IsSecret(icon) and RingData.IsValidMacroIcon(icon) then
@@ -662,6 +701,10 @@ local function WantedIcon(record)
   end
   return RingData.QUESTION_MARK_ICON
 end
+
+--- The icon a ring's macro wants (spec 009): slice 1's icon, or the question mark. For the editor's
+-- tabs; never raises.
+Rings.WantedIcon = WantedIcon
 
 -- The macro's chosen icon (spec 009 rule 6), or nil when it can't be read or is secret.
 local function CurrentIcon(index)
@@ -785,6 +828,182 @@ local function Edited(ring)
   SyncMacroIcon(ring)
 end
 
+-- After any successful edit: rebuild, macro icon, page order, listeners.
+local function Changed(ring)
+  Edited(ring)
+  ns.Ring.SetPageOrder(Rings.All())
+  NotifyChange(ring)
+end
+
+---------------------------------------------------------------------------
+-- The edit API (spec 011 design decision 5): out of combat only; returns ok, message.
+---------------------------------------------------------------------------
+-- nil when an edit may go ahead, else the refusal text.
+local function EditRefusal()
+  if InCombatLockdown() then
+    return Rings.COMBAT_TEXT
+  end
+  if status ~= "ready" then
+    return Rings.UNAVAILABLE_TEXT
+  end
+  return nil
+end
+
+-- nil when `ring` is a created ring and edits may go ahead, else the refusal text.
+local function RingRefusal(ring)
+  local why = EditRefusal()
+  if why then
+    return why
+  end
+  if type(ring) ~= "table" or type(ring.key) ~= "string" or registry[ring.key] ~= ring then
+    return Rings.NO_SUCH_RING_TEXT
+  end
+  return nil
+end
+
+-- The cleaned saved list and its usable records (Normalize is idempotent).
+local function Usable()
+  local rings, usable = RingData.Normalize(ns.charDB.rings)
+  ns.charDB.rings = rings
+  return rings, usable
+end
+
+--- Creates a ring with the lowest free numeric ID, appended to the saved list. No macro.
+-- Returns true, ring; or false, message (8 or more saved rings, combat, rings unavailable).
+function Rings.Create()
+  local why = EditRefusal()
+  if why then
+    return false, why
+  end
+  local rings, usable = Usable()
+  local id = RingData.NextFreeID(usable)
+  if not id then
+    return false, Rings.MAX_RINGS_TEXT
+  end
+  local record = { id = id, slices = {} }
+  rings.list[#rings.list + 1] = record
+  local ring = Rings.CreateRing(record)
+  if not ring then
+    -- e.g. another addon holds the button's global name: nothing stays saved.
+    RingData.RemoveRecord(rings, record)
+    return false, "Couldn't create " .. RingData.Names(id).display .. "."
+  end
+  NotifyChange(ring)
+  return true, ring
+end
+
+local ADD_REFUSALS = {
+  duplicate = function(name, display) return name .. " is already in " .. display .. "." end,
+  full = function(_, display)
+    return display .. " is full (" .. RingData.MAX_SLICES .. " slices). Remove one first."
+  end,
+}
+
+-- Saves an already resolved { kind, id, name } into the ring (callers did the ring checks).
+local function AddResolved(ring, resolved)
+  local display = ring.names.display
+  local ok, reason = RingData.AddSlice(ring.record, resolved.kind, resolved.id)
+  if not ok then
+    local refusal = ADD_REFUSALS[reason]
+    return false, refusal and refusal(resolved.name, display) or ("Couldn't add " .. resolved.name .. ".")
+  end
+  Changed(ring)
+  return true, "Added " .. resolved.name .. " to " .. display .. " (slice " .. #ring.record.slices .. ")."
+end
+
+--- Adds an item (`kind` "item", checked with C_Item.GetItemInfoInstant) or a known spell (`kind`
+-- "spell") to the ring, with `/cc ring add`'s rules and texts. Returns ok, message.
+function Rings.AddEntry(ring, kind, id)
+  local why = RingRefusal(ring)
+  if why then
+    return false, why
+  end
+  if (kind ~= "item" and kind ~= "spell") or type(id) ~= "number" or id ~= id then
+    return false, "Couldn't add that."
+  end
+  local resolved, failed = ResolveEntry({ kind = kind, id = id })
+  if not resolved then
+    return false, failed
+  end
+  return AddResolved(ring, resolved)
+end
+
+-- The "no such slice" text for a ring with `count` slices.
+local function NoSuchSlice(display, count)
+  return display .. " has no such slice. Pick 1 to " .. count .. " (see /cc ring list)."
+end
+
+-- Refusal for a slot edit on `ring`: the ring checks, then an empty ring.
+local function SlotRefusal(ring)
+  local why = RingRefusal(ring)
+  if why then
+    return why
+  end
+  if #ring.record.slices == 0 then
+    return EmptyText(ring.names.display)
+  end
+  return nil
+end
+
+local function IsSlot(slices, n)
+  return type(n) == "number" and slices[n] ~= nil
+end
+
+--- Removes slot `slot`; later slices shift down. Returns ok, message.
+function Rings.RemoveSlot(ring, slot)
+  local why = SlotRefusal(ring)
+  if why then
+    return false, why
+  end
+  local display, slices = ring.names.display, ring.record.slices
+  local name = IsSlot(slices, slot) and SliceName(slices[slot])
+  if not name or not RingData.RemoveSlice(ring.record, slot) then
+    return false, NoSuchSlice(display, #slices)
+  end
+  Changed(ring)
+  return true, "Removed " .. name .. " from " .. display .. "."
+end
+
+--- Moves slot `from` to slot `to`; the slices between shift. Returns ok, message.
+function Rings.MoveSlot(ring, from, to)
+  local why = SlotRefusal(ring)
+  if why then
+    return false, why
+  end
+  local display, slices = ring.names.display, ring.record.slices
+  local slice = IsSlot(slices, from) and slices[from]
+  if not slice or not RingData.MoveSlice(ring.record, from, to) then
+    return false, NoSuchSlice(display, #slices)
+  end
+  Changed(ring)
+  return true, "Moved " .. SliceName(slice) .. " to slot " .. to .. " of " .. display .. "."
+end
+
+--- Swaps slots `a` and `b`. Returns ok, message.
+function Rings.SwapSlots(ring, a, b)
+  local why = SlotRefusal(ring)
+  if why then
+    return false, why
+  end
+  local display, slices = ring.names.display, ring.record.slices
+  if not RingData.SwapSlices(ring.record, a, b) then
+    return false, NoSuchSlice(display, #slices)
+  end
+  Changed(ring)
+  return true, "Swapped slots " .. a .. " and " .. b .. " of " .. display .. "."
+end
+
+--- Empties the ring. Returns ok, message.
+function Rings.ClearRing(ring)
+  local why = RingRefusal(ring)
+  if why then
+    return false, why
+  end
+  RingData.Clear(ring.record)
+  Changed(ring)
+  return true, ring.names.display .. " is now empty."
+end
+
 ---------------------------------------------------------------------------
 -- Subcommands
 ---------------------------------------------------------------------------
@@ -800,59 +1019,41 @@ local function List(record, display)
   end
 end
 
-local ADD_REFUSALS = {
-  duplicate = function(name, display) return name .. " is already in " .. display .. "." end,
-  full = function(_, display)
-    return display .. " is full (" .. RingData.MAX_SLICES .. " slices). Remove one first."
-  end,
-}
-
 local function Add(ring, rest)
-  local display = ring.names.display
   local entry = ns.RingCommands.ParseEntry(rest)
   if not entry then
     ns.Print("Add what? /cc ring add <item or spell>")
     return
   end
-  local resolved, why = ResolveEntry(entry)
-  if not resolved then
-    ns.Print(why)
-    return
+  local _, message
+  if entry.kind == "name" then
+    -- Names resolve here (bags, then spellbook); the save goes through the same checks.
+    local resolved, why = ResolveName(entry.name)
+    if resolved then
+      local refusal = RingRefusal(ring)
+      if refusal then
+        message = refusal
+      else
+        _, message = AddResolved(ring, resolved)
+      end
+    else
+      message = why
+    end
+  else
+    _, message = Rings.AddEntry(ring, entry.kind, entry.id)
   end
-  local ok, reason = RingData.AddSlice(ring.record, resolved.kind, resolved.id)
-  if not ok then
-    local refusal = ADD_REFUSALS[reason]
-    ns.Print(refusal and refusal(resolved.name, display) or ("Couldn't add " .. resolved.name .. "."))
-    return
-  end
-  Edited(ring)
-  ns.Print("Added " .. resolved.name .. " to " .. display .. " (slice " .. #ring.record.slices .. ").")
+  ns.Print(message)
 end
 
 local function Remove(ring, rest)
-  local display, slices = ring.names.display, ring.record.slices
-  if #slices == 0 then
-    ns.Print(EmptyText(display))
-    return
-  end
   local index = string_match(rest, "^%d+$") and tonumber(rest)
-  local slice = index and slices[index]
-  if not slice then
-    ns.Print(display .. " has no such slice. Pick 1 to " .. #slices .. " (see /cc ring list).")
-    return
-  end
-  local name = SliceName(slice)
-  if not RingData.RemoveSlice(ring.record, index) then
-    return
-  end
-  Edited(ring)
-  ns.Print("Removed " .. name .. " from " .. display .. ".")
+  local _, message = Rings.RemoveSlot(ring, index or 0)
+  ns.Print(message)
 end
 
 local function Clear(ring)
-  RingData.Clear(ring.record)
-  Edited(ring)
-  ns.Print(ring.names.display .. " is now empty.")
+  local _, message = Rings.ClearRing(ring)
+  ns.Print(message)
 end
 
 local EDITS = { add = Add, remove = Remove, clear = Clear, macro = Macro }
@@ -871,7 +1072,7 @@ function Rings.HandleCommand(args)
     return
   end
   local ring = Rings.Get(parsed.id)
-  if not ring and not Rings.CREATABLE[RingData.Key(parsed.id)] then
+  if not ring and not Rings.Record(parsed.id) then
     ns.Print(Rings.ONLY_TEXT)
     return
   end

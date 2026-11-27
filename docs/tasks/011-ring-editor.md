@@ -427,7 +427,20 @@ Also confirm in the export during the tasks: `C_Item.GetItemSpell` and `C_Item.I
   adds ring 1, rewritten rather than deleted), fixture updates listed in Files.
 - Sensitive: yes (SavedVariables: the default and load-time behaviour change for existing
   characters; edits rebuild secure attributes and the page order)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-27
+  - Files: Couchcraft/RingData.lua (edit), Couchcraft/Rings.lua (edit), tests/rings_spec.lua (edit), tests/ring_data_spec.lua (edit), tests/ring_commands_spec.lua (edit)
+  - Review rounds: 1 (code APPROVE with should-fix items deferred to T5/T6; security PASS)
+  - Coder model: opus (sensitive)
+  - Security: PASS (2 low: listeners without `pcall`; `Rings.Create` doesn't `pcall` `CreateRing`)
+  - Tests: rings_spec "several rings (spec 011 T4)" block (AC3/4/5/9/10/11, reuse, watcher once); spec-008 tests in rings_spec/ring_data_spec rewritten for no default ring; ring_commands_spec "saved Food refused" split into unsaved-refused / saved-created; luacheck clean, busted 1100 passing, 0 pending
+  - Beyond the task (accepted): `EmptyText` reuses `Ring.EMPTY_TEXT` ("/cc rings") for list/remove and API refusals
+  - Open nits: `CreateAll`'s final `SetPageOrder` is redundant; `Changed` calls `SetPageOrder` after `SetSlices` already did; `ClearRing` on an empty ring succeeds and notifies (T9 may disable/refuse); no test makes a listener raise
+  - Carry to T5: wrap `CreateRing` in `pcall` in `Rings.Create` (and for the hidden ring a delete brings in) and treat a raise like nil (`RemoveRecord`, return false) so a refusal saves nothing; reuse `EditRefusal`/`RingRefusal` for delete/rename
+  - Carry to T6: `/cc ring <hidden 9th ID> ...` prints `UNAVAILABLE_TEXT` (Rings.lua:1084-1087); print a hidden-ring text instead (e.g. "Ring R9 isn't shown (only the first 8 rings are). Delete a ring to show it."); `ONLY_TEXT` is now wrong for any unsaved ID — remove as planned. Interim: a new character can't make a ring until T6/T7, so don't ship a build before then
+  - Carry to T7: listeners run without `pcall` — the editor's `OnChange` listener must not raise (a raise suppresses the slash success message)
+  - Unverified: upgrading a real v0.6.x character (ring 1 and its bar macro still work); other saved rings coming alive in game
 
 ## T5: Delete and rename rings, with their character macros and frames
 - Depends on: T4
