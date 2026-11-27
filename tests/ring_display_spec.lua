@@ -64,7 +64,9 @@ describe("RingDisplay (spec 008 T6)", function()
   end
 
   before_each(function()
-    ns = wow.LoadAndInit()
+    -- Loaded without ADDON_LOADED: Rings.lua (T7) creates ring 1 at init, and these tests build
+    -- their rings by hand with Ring.New.
+    ns = wow.LoadAddon()
     Ring, RingMath, RingDisplay = ns.Ring, ns.RingMath, ns.RingDisplay
     Ring.RefreshStickIndex()
     wow.items[BREAD] = { name = "Bread", icon = 1001, count = 5 }

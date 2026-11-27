@@ -2441,3 +2441,83 @@ describe("wow_stubs display and item/spell data (spec 008 T6)", function()
     end)
   end)
 end)
+
+describe("wow_stubs window signals and loader hook (spec 008 T7)", function()
+  before_each(function() wow.Reset() end)
+
+  it("GetUIPanel answers only the five area keys, nil when empty", function()
+    local frame = CreateFrame("Frame")
+    for _, key in ipairs({ "left", "center", "right", "doublewide", "fullscreen" }) do
+      assert.is_nil(GetUIPanel(key))
+      wow.uiPanels[key] = frame
+      assert.equal(frame, GetUIPanel(key))
+    end
+    wow.uiPanels.other = frame
+    assert.is_nil(GetUIPanel("other"))
+    assert.is_nil(GetUIPanel(nil))
+  end)
+
+  it("IsAnyBagOpen returns a boolean from wow.bagsOpen", function()
+    assert.is_false(IsAnyBagOpen())
+    wow.bagsOpen = 1
+    assert.is_true(IsAnyBagOpen())
+  end)
+
+  it("UISpecialFrames is a list of names whose frames don't exist by default", function()
+    assert.equal("table", type(UISpecialFrames))
+    assert.is_true(#UISpecialFrames > 0)
+    for _, name in ipairs(UISpecialFrames) do
+      assert.equal("string", type(name))
+      assert.is_nil(_G[name])
+    end
+    assert.is_nil(_G.WorldMapFrame)
+  end)
+
+  it("Reset clears the window signals", function()
+    wow.uiPanels.center = CreateFrame("Frame")
+    wow.bagsOpen = true
+    table.insert(UISpecialFrames, "Mine")
+    CreateFrame("Frame", "WorldMapFrame")
+    wow.Reset()
+    assert.is_nil(GetUIPanel("center"))
+    assert.is_false(IsAnyBagOpen())
+    for _, name in ipairs(UISpecialFrames) do assert.not_equal("Mine", name) end
+    assert.is_nil(_G.WorldMapFrame)
+  end)
+
+  it("LoadAddon runs beforeLoad after the reset and before any addon file", function()
+    local seen
+    local ns = wow.LoadAddon({ savedVariables = { CouchcraftDB = { x = 1 } }, beforeLoad = function()
+      -- Core.lua sets SlashCmdList.COUCHCRAFT when it loads.
+      seen = { db = CouchcraftDB and CouchcraftDB.x, core = SlashCmdList.COUCHCRAFT ~= nil }
+    end })
+    assert.same({ db = 1, core = false }, seen)
+    assert.is_table(ns.Rings)
+  end)
+
+  it("the export has the panel, special-frame and bag functions the fakes mirror", function()
+    if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+    local function Read(file)
+      local f = assert(io.open(wow.BlizzardUIPath() .. "/" .. file, "r"))
+      local text = f:read("*a")
+      f:close()
+      return text
+    end
+    local function has(text, needle)
+      assert.is_truthy(text:find(needle, 1, true), "missing in export: " .. needle)
+    end
+    local manager = Read("Blizzard_UIParentPanelManager/Shared/UIParentPanelManager.lua")
+    has(manager, "function GetUIPanel(key)")
+    has(manager, "UISpecialFrames = {")
+    for _, key in ipairs({ "left = 1", "center = 2", "right = 3", "doublewide = 4", "fullscreen = 5" }) do
+      has(manager, key)
+    end
+    has(manager, "if ( not FRAME_POSITION_KEYS[key] ) then")
+    -- The game menu is a center panel, so GetUIPanel("center") covers it.
+    local windows = Read("Blizzard_UIParentPanelManager/Mainline/UIPanelWindows.lua")
+    local at = windows:find('UIPanelWindows["Game' .. 'MenuFrame"]', 1, true)
+    assert.is_truthy(at, "missing in export: the game menu's UIPanelWindows entry")
+    has(windows:sub(at, at + 120), 'area = "center"')
+    has(Read("Blizzard_UIPanels_Game/Mainline/ContainerFrame.lua"), "function IsAnyBagOpen()")
+  end)
+end)

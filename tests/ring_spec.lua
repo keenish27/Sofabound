@@ -47,7 +47,9 @@ describe("Ring (spec 008 T5)", function()
   end
 
   before_each(function()
-    ns = wow.LoadAndInit()
+    -- Loaded without ADDON_LOADED: Rings.lua (T7) creates ring 1 at init, and these tests build
+    -- their rings by hand with Ring.New.
+    ns = wow.LoadAddon()
     Ring, RingMath = ns.Ring, ns.RingMath
     Ring.RefreshStickIndex()
   end)
@@ -364,7 +366,7 @@ describe("Ring (spec 008 T5)", function()
           end
         end
         wow.Reset()
-        ns = wow.LoadAndInit()
+        ns = wow.LoadAddon()
         Ring, RingMath = ns.Ring, ns.RingMath
         Ring.RefreshStickIndex()
       end

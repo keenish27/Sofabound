@@ -44,10 +44,14 @@ read_globals = {
   "GetBindingAction",
   "GetBuildInfo",
   "GetTime",
+  -- GetUIPanel(key): read-only check for an open UI panel; closes open rings (spec 008).
+  "GetUIPanel",
   "hooksecurefunc",
   "InCombatLockdown",
   "InputIconTextureSetUtility",
   "InputIconTextureState",
+  -- IsAnyBagOpen(): read-only check for open bags; closes open rings (spec 008).
+  "IsAnyBagOpen",
   "issecretvalue",
   "OKAY", -- footer label fallback (spec 007, see AUCTION_HOUSE_DIALOG_BUY_NOW)
   -- RegisterStateDriver: closes rings on death/vehicle/pet battle from secure code (spec 008).
@@ -63,8 +67,13 @@ read_globals = {
   "tinsert",
   "tremove",
   "UIParent",
+  -- UISpecialFrames: Blizzard's list of Escape-closable frame names, read only to close open rings
+  -- (spec 008). Couchcraft never adds to it.
+  "UISpecialFrames",
   "UnitName",
   "wipe",
+  -- WorldMapFrame:IsShown(): read-only check for the open map; closes open rings (spec 008).
+  "WorldMapFrame",
 }
 
 files["tests/"] = {

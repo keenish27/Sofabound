@@ -710,7 +710,18 @@ Read them to confirm names. Never copy them into the repo.
 - Tests: tests/rings_spec.lua, and new cases in tests/settings_spec.lua.
 - Sensitive: yes (combat lockdown: deferred init and closes, settings writing secure
   attributes; reads Blizzard window state)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-26
+  - Files: Couchcraft/Rings.lua (new), tests/rings_spec.lua (new), Couchcraft/Couchcraft.toc (edit), Couchcraft/Settings.lua (edit), .luacheckrc (edit), tests/wow_stubs.lua (edit), tests/stubs_spec.lua (edit), tests/settings_spec.lua (edit), tests/ring_spec.lua (edit: setup only), tests/ring_display_spec.lua (edit: setup only)
+  - Review rounds: 2 (round 1: security PASS; code should-fix: UISpecialFrames on Forever is mostly tooltips, so a pinned ItemRefTooltip closed every ring within 0.2 s. Fixed by skipping `*Tooltip` names and GameTooltip frames. Nits fixed: stale combat pending close cleared on ring hide; .luacheckrc order; CreateFrame-fails-on-SecureFrameTemplate test. Round 2: approved)
+  - Coder model: opus (sensitive)
+  - Security: PASS (no findings)
+  - Tests: added tests/rings_spec.lua (AC10, AC11, AC12, AC18, missing APIs, combat catch-up, static words); settings_spec counts + AC12; stub window-signal fakes with export checks; luacheck clean, busted 782 passing, 0 pending
+  - Open nits: Options checkbox still shows when rings are off for a missing API (it does nothing)
+  - Unverified: windows (Esc/game menu, bags, map, character, spellbook) close an open ring within ~0.2 s out of combat and after combat if opened during it; pinned chat-link tooltip doesn't close the ring; `/reload` in combat creates the ring at regen; checkbox works on the Options page incl. turning off in combat; no taint from the watcher child on the protected frame; `GAME_PAD_ACTIVE_CHANGED`/`GAME_PAD_CONNECTED` fire on Forever
+  - Deviation (reviewer-accepted): no explicit `GameMenuFrame:IsShown()` (decision 8). Spec 005's AC10 test bans that string; `GetUIPanel("center")` catches the game menu (UIPanelWindows.lua:4)
+  - Carry to T8: registry `ns.Rings` with `CREATABLE = { ["1"] = true }`, `Get(id)` (case-insensitive), `All()`, `Record(id)` (works for uncreated rings like `Food`), `CreateRing(record)`, `IsAvailable()`, `IsEnabled()`, `MarkRebuild(id)` (use when `SetSlices` returns false in combat), `IsWindowOpen()`. Missing macro APIs don't turn rings off; T8 must check them itself for `/cc ring macro`.
 
 ## T8: Wire `/cc ring` commands and the macro; add the static checks
 - Depends on: T3, T7

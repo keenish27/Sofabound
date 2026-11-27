@@ -21,6 +21,7 @@
 --   wow.SetMacroConditions({ dead = true })  -- macro conditions that state drivers evaluate
 --   wow.items[123] = { name = "Bread", icon = 1, count = 5 }   -- C_Item data (see M.items)
 --   wow.spells[456] = { name = "Heal", icon = 2, known = true, usable = true } -- C_Spell data
+--   wow.uiPanels.center = frame / wow.bagsOpen = true  -- window-open signals (GetUIPanel, IsAnyBagOpen)
 --   wow.wraps / wow.secureActions / wow.drivers -- recorded SecureHandlerWrapScript calls, item/spell
 --                             -- secure actions and registered state drivers (spec 008)
 --
@@ -52,6 +53,9 @@ local INSTALLED = {
   "RegisterStateDriver", "UnregisterStateDriver",
   -- Item and spell data driven by M.items / M.spells (spec 008; always installed).
   "C_Item", "C_Spell", "C_SpellBook",
+  -- Window-open signals the rings read (spec 008; always installed, all closed by default).
+  -- WorldMapFrame is absent unless a test creates a frame with that name.
+  "GetUIPanel", "UISpecialFrames", "IsAnyBagOpen",
   "InputIconTextureSetUtility", "InputIconTextureState",
   -- Settings API; only present after M.InstallSettings().
   "Settings", "CreateSettingsListSectionHeaderInitializer",
@@ -85,6 +89,11 @@ M.drivers = {}          -- registered state drivers, oldest first: { frame, stat
 M.stickConfigNames = { [0] = "Movement", [1] = "Camera" } -- C_GamePad.StickIndexToConfigName by 0-based index
 -- Item data C_Item reads, by item ID: { name, icon, count, cached, cooldown = { start, duration, enable } }.
 -- `cached = false` makes the name and icon nil (not loaded yet). Missing items: no name/icon, count 0.
+-- Window-open signals (spec 008). GetUIPanel(key) returns M.uiPanels[key] for the five panel
+-- areas (nil otherwise); IsAnyBagOpen() returns M.bagsOpen.
+M.uiPanels = {}
+M.bagsOpen = false
+
 M.items = {}
 M.itemLoadRequests = {} -- item IDs passed to C_Item.RequestLoadItemDataByID, in order
 -- Spell data C_Spell / C_SpellBook read, by spell ID: { name, icon, known, usable, cooldown = info }.
@@ -1362,6 +1371,8 @@ end
 ---------------------------------------------------------------------------
 -- Install / reset
 ---------------------------------------------------------------------------
+-- The panel area keys GetUIPanel accepts (UIParentPanelManager.lua's position keys).
+local PANEL_AREAS = { left = true, center = true, right = true, doublewide = true, fullscreen = true }
 local function NewSettingsUI()
   return { categories = {}, addOnCategories = {}, settings = {}, opened = {} }
 end
@@ -1384,6 +1395,7 @@ function M.Reset()
   M.wraps, M.secureActions, M.gamepadState, M.macroConditions, M.drivers = {}, {}, nil, {}, {}
   M.stickConfigNames = { [0] = "Movement", [1] = "Camera" }
   M.items, M.itemLoadRequests, M.spells = {}, {}, {}
+  M.uiPanels, M.bagsOpen = {}, false
   secureDepth, handleFrames, frameHandles = 0, {}, {}
 
   _G.CreateFrame = NewFrame
@@ -1409,6 +1421,17 @@ function M.Reset()
     StickIndexToConfigName = function(index) return M.stickConfigNames[index] end,
   }
   _G.C_Item, _G.C_Spell, _G.C_SpellBook = NewCItem(), NewCSpell(), NewCSpellBook()
+  -- Like UIParentPanelManager.lua: GetUIPanel answers only for the five area keys (nil for any
+  -- other key) with the frame occupying that area, or nil when the area is empty.
+  _G.GetUIPanel = function(key)
+    if PANEL_AREAS[key] then return M.uiPanels[key] end
+    return nil
+  end
+  -- A list of global frame names (the client's starts with a few tooltip/popup names; none of
+  -- those frames exist here, so they read as closed).
+  _G.UISpecialFrames = { "ItemRefTooltip", "ColorPickerFrame" }
+  -- Like ContainerFrame.lua's IsAnyBagOpen: a boolean.
+  _G.IsAnyBagOpen = function() return M.bagsOpen and true or false end
   _G.UIParent = RawFrame("Frame", "UIParent")
   _G.DEFAULT_CHAT_FRAME = {
     AddMessage = function(_, message) M.chat[#M.chat + 1] = message end,
@@ -1923,12 +1946,15 @@ end
 
 --- Resets stubs and loads every TOC file. Does NOT fire ADDON_LOADED.
 -- opts.savedVariables: table of SavedVariables globals to pre-populate.
+-- opts.beforeLoad: function run after the reset, before any addon file loads (e.g. to replace a
+-- global that a file caches as a local at load time).
 function M.LoadAddon(opts)
   opts = opts or {}
   M.Reset()
   for name, value in pairs(opts.savedVariables or {}) do
     _G[name] = value
   end
+  if opts.beforeLoad then opts.beforeLoad() end
   local ns = {}
   for _, file in ipairs(M.TocFiles()) do
     local chunk = assert(loadfile("Couchcraft/" .. file))
