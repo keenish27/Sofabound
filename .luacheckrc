@@ -26,6 +26,8 @@ read_globals = {
   "C_InputInterfaceStyle",
   "C_Item",
   "C_Spell",
+  -- C_SpellBook.IsSpellKnown: greys ring slices for unknown spells (spec 008); read at call time.
+  "C_SpellBook",
   -- C_Texture.GetAtlasInfo: footer background check (spec 007); checked to be a function before use.
   "C_Texture",
   "C_Timer",

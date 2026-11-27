@@ -25,6 +25,9 @@
 --    Start-button menu (their names are kept out of this file for the static checks), and no
 --    Blizzard templates other than the secure ones (SecureActionButtonTemplate,
 --    SecureFrameTemplate, SecureHandlerStateTemplate).
+--  * The ring frame's slices, highlight and text are plain unprotected children made by
+--    RingDisplay.Attach (optional: checked at call time). They redraw themselves when the secure
+--    code shows the frame, and never set attributes.
 --  * Snippets run in Blizzard's restricted environment: their text (comments included) never
 --    contains the word for a Lua closure or any table-constructor brace, and they use only
 --    math.*, tonumber, frame handles and GetGamePadState. The slice math is not retyped here;
@@ -162,6 +165,13 @@ function Ring.GetHeader()
   return header
 end
 
+--- The stick index the snippet reads (the header's `stick-index`), for the insecure highlight.
+-- Read only; safe any time.
+function Ring.GetStickIndex()
+  local index = header and tonumber(header:GetAttribute("stick-index"))
+  return index or stickIndex
+end
+
 ---------------------------------------------------------------------------
 -- Instance
 ---------------------------------------------------------------------------
@@ -204,8 +214,15 @@ function RingMeta:IsOpen()
   return self.frame:IsShown() and true or false
 end
 
---- Hook for the display (spec 008 T6); a no-op here.
-function RingMeta.OnSlicesChanged() end
+--- Redraws the display after SetSlices (out of combat, like SetSlices). RingDisplay is looked up
+-- at call time, so a ring still works without it.
+function RingMeta:OnSlicesChanged()
+  local display = ns.RingDisplay
+  if display and self.display then
+    display.Layout(self)
+    display.Update(self)
+  end
+end
 
 --- Writes the slice attributes from a saved slice list (out of combat only), closing the ring
 -- first if it's open. Invalid entries are skipped; at most RingMath.MAX_SLICES are used.
@@ -309,6 +326,11 @@ function Ring.New(record)
   frame:EnableMouse(false)
   frame:Hide()
   ring.frame = frame
+  -- Unprotected display children (RingDisplay.lua): textures and font strings only in combat.
+  local display = ns.RingDisplay
+  if display then
+    display.Attach(ring)
+  end
 
   Register(ring)
   ring.button:SetScript("PostClick", function(_, mouseButton, down)

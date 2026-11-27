@@ -442,3 +442,8 @@ None.
 - The global cooldown doesn't grey a slice; only real cooldowns do. (Decision 11.)
 - `/cc ring add <name>` for an uncached item asks the player to retry instead of waiting.
   (Decision 10.)
+- Secret cooldowns: the cooldown widget refuses secret values from addon code
+  (`SetCooldown` is `SecretArguments = "AllowedWhenUntainted"` in the export). When a slice's
+  cooldown is secret, its swipe is cleared and the slice isn't greyed. The in-game test checks
+  whether cooldowns are actually secret; Blizzard's duration-object API is a possible later fix.
+  (T6, user decision 2026-11-26.)

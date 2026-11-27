@@ -2259,3 +2259,185 @@ describe("wow_stubs secure handlers (spec 008)", function()
   end)
 end)
 -- luacheck: pop
+
+describe("wow_stubs display and item/spell data (spec 008 T6)", function()
+  before_each(function() wow.Reset() end)
+
+  describe("textures", function()
+    it("record SetTexture, desaturation, vertex colour and rotation", function()
+      local t = _G.CreateFrame("Frame"):CreateTexture(nil, "ARTWORK")
+      assert.equal("Texture", t:GetObjectType())
+      t:SetTexture(123)
+      assert.equal(123, t:GetTexture())
+      assert.is_false(t:IsDesaturated())
+      t:SetDesaturated(true)
+      assert.is_true(t:IsDesaturated())
+      assert.same({ 1, 1, 1, 1 }, { t:GetVertexColor() })
+      t:SetVertexColor(0.5, 0.5, 0.5)
+      assert.same({ 0.5, 0.5, 0.5, 1 }, { t:GetVertexColor() })
+      assert.equal(0, t:GetRotation())
+      t:SetRotation(1.5)
+      assert.equal(1.5, t:GetRotation())
+    end)
+
+    it("an atlas, a file and a colour each replace the others", function()
+      local t = _G.CreateFrame("Frame"):CreateTexture()
+      t:SetAtlas("a")
+      t:SetTexture(5)
+      assert.is_nil(t:GetAtlas())
+      t:SetColorTexture(0, 0, 0, 1)
+      assert.is_nil(t:GetTexture())
+      t:SetAtlas("b", true)
+      assert.is_nil(t.colorTexture)
+      assert.equal("b", t:GetAtlas())
+    end)
+  end)
+
+  describe("cooldowns", function()
+    it("the template fills its parent and starts hidden", function()
+      local parent = _G.CreateFrame("Frame")
+      local cd = _G.CreateFrame("Cooldown", nil, parent, "CooldownFrameTemplate")
+      assert.equal(parent, cd.allPoints)
+      assert.is_false(cd:IsShown())
+    end)
+
+    it("SetCooldown shows the frame for an active cooldown; Clear hides it", function()
+      local cd = _G.CreateFrame("Cooldown", nil, nil, "CooldownFrameTemplate")
+      cd:SetCooldown(0, 0)
+      assert.is_false(cd:IsShown())
+      cd:SetCooldown(10, 30, 1)
+      assert.is_true(cd:IsShown())
+      assert.same({ start = 10, duration = 30, modRate = 1 }, cd.cooldown)
+      cd:Clear()
+      assert.is_false(cd:IsShown())
+    end)
+
+    it("SetCooldown raises on secret values and records nothing", function()
+      local SECRET = {}
+      _G.issecretvalue = function(v) return v == SECRET end
+      local cd = _G.CreateFrame("Cooldown", nil, nil, "CooldownFrameTemplate")
+      assert.has_error(function() cd:SetCooldown(SECRET, 30) end)
+      assert.has_error(function() cd:SetCooldown(10, SECRET) end)
+      assert.is_nil(cd.cooldown)
+      assert.same({}, cd.cooldownCalls)
+    end)
+
+    it("are not blocked in combat on an unprotected frame, but are on a protected one", function()
+      local cd = _G.CreateFrame("Cooldown", nil, nil, "CooldownFrameTemplate")
+      wow.inCombat = true
+      cd:SetCooldown(10, 30)
+      cd:Clear()
+      assert.same({}, wow.blocked)
+      cd.protected = true
+      cd:SetCooldown(10, 30)
+      assert.equal(1, #wow.blocked)
+      assert.is_nil(cd.cooldown)
+    end)
+  end)
+
+  describe("C_Item", function()
+    it("reads wow.items by ID, item:ID or link; uncached items have no name or icon", function()
+      wow.items[5] = { name = "Bread", icon = 77, count = 4, cooldown = { start = 1, duration = 2, enable = true } }
+      assert.equal("Bread", _G.C_Item.GetItemNameByID(5))
+      assert.equal("Bread", _G.C_Item.GetItemNameByID("item:5"))
+      assert.equal(77, _G.C_Item.GetItemIconByID("|cffffffff|Hitem:5::::|h[Bread]|h|r"))
+      assert.equal(4, _G.C_Item.GetItemCount(5))
+      assert.same({ 1, 2, true }, { _G.C_Item.GetItemCooldown(5) })
+      wow.items[5].cached = false
+      assert.is_nil(_G.C_Item.GetItemNameByID(5))
+      assert.is_nil(_G.C_Item.GetItemIconByID(5))
+      assert.equal(4, _G.C_Item.GetItemCount(5))
+    end)
+
+    it("unknown items: no name, count 0, no cooldown; load requests are recorded", function()
+      assert.is_nil(_G.C_Item.GetItemNameByID(9))
+      assert.equal(0, _G.C_Item.GetItemCount(9))
+      assert.same({ 0, 0, true }, { _G.C_Item.GetItemCooldown(9) })
+      _G.C_Item.RequestLoadItemDataByID(9)
+      assert.same({ 9 }, wow.itemLoadRequests)
+    end)
+  end)
+
+  describe("C_Spell and C_SpellBook", function()
+    it("read wow.spells", function()
+      local info = { startTime = 3, duration = 9, isEnabled = true, isActive = true, modRate = 1, isOnGCD = false }
+      wow.spells[7] = { name = "Heal", icon = 88, known = true, usable = true, cooldown = info }
+      assert.equal("Heal", _G.C_Spell.GetSpellName(7))
+      assert.same({ 88, 88 }, { _G.C_Spell.GetSpellTexture(7) })
+      assert.equal(info, _G.C_Spell.GetSpellCooldown(7))
+      assert.same({ true, false }, { _G.C_Spell.IsSpellUsable(7) })
+      assert.is_true(_G.C_SpellBook.IsSpellKnown(7))
+    end)
+
+    it("unknown spells: nothing, an inactive cooldown when known, false flags", function()
+      assert.is_nil(_G.C_Spell.GetSpellName(8))
+      assert.equal(0, select("#", _G.C_Spell.GetSpellTexture(8)))
+      assert.is_nil(_G.C_Spell.GetSpellCooldown(8))
+      assert.same({ false, false }, { _G.C_Spell.IsSpellUsable(8) })
+      assert.is_false(_G.C_SpellBook.IsSpellKnown(8))
+      wow.spells[8] = { name = "X" }
+      assert.is_false(_G.C_Spell.GetSpellCooldown(8).isActive)
+    end)
+  end)
+
+  it("Reset clears the item and spell data and reinstalls the APIs", function()
+    wow.items[1] = { name = "A" }
+    wow.spells[2] = { name = "B" }
+    _G.C_Item.RequestLoadItemDataByID(1)
+    _G.C_Item, _G.C_Spell, _G.C_SpellBook = nil, nil, nil
+    wow.Reset()
+    assert.same({}, wow.items)
+    assert.same({}, wow.spells)
+    assert.same({}, wow.itemLoadRequests)
+    assert.is_function(_G.C_Item.GetItemCount)
+    assert.is_function(_G.C_Spell.GetSpellCooldown)
+    assert.is_function(_G.C_SpellBook.IsSpellKnown)
+  end)
+
+  describe("fidelity against Blizzard's export", function()
+    local function Read(file)
+      local f = assert(io.open(wow.BlizzardUIPath() .. "/" .. file, "r"))
+      local text = f:read("*a")
+      f:close()
+      return text
+    end
+    local function has(text, needle)
+      assert.is_truthy(text:find(needle, 1, true), "missing in export: " .. needle)
+    end
+    -- The `count` characters after `needle` in `text`.
+    local function after(text, needle, count)
+      local at = text:find(needle, 1, true)
+      assert.is_truthy(at, "missing in export: " .. needle)
+      return text:sub(at, at + count)
+    end
+
+    it("the export matches the cooldown, item and spell fakes", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local docs = "Blizzard_APIDocumentationGenerated/"
+      has(Read("Blizzard_FrameXMLUtil/Mainline/Cooldown.xml"),
+        '<Cooldown name="CooldownFrameTemplate" setAllPoints="true" hidden="true" virtual="true">')
+      local setCooldown = after(Read(docs .. "FrameAPICooldownDocumentation.lua"), 'Name = "SetCooldown",', 200)
+      has(setCooldown, 'SecretArguments = "AllowedWhenUntainted"')
+      local item = Read(docs .. "ItemDocumentation.lua")
+      local itemCooldown = after(item, 'Name = "GetItemCooldown",', 500)
+      has(itemCooldown, 'Name = "startTimeSeconds"')
+      has(itemCooldown, 'Name = "durationSeconds"')
+      has(itemCooldown, 'Name = "enableCooldownTimer"')
+      has(after(item, 'Name = "GetItemNameByID",', 300), 'Name = "itemName", Type = "string", Nilable = true')
+      has(after(item, 'Name = "GetItemIconByID",', 300), 'Name = "icon", Type = "fileID", Nilable = true')
+      has(after(item, 'Name = "GetItemCount",', 700), 'Name = "count", Type = "number", Nilable = false')
+      has(item, 'Name = "RequestLoadItemDataByID",')
+      local spell = Read(docs .. "SpellDocumentation.lua")
+      has(after(spell, 'Name = "GetSpellCooldown",', 500), 'Type = "SpellCooldownInfo"')
+      has(after(spell, 'Name = "IsSpellUsable",', 700), 'Name = "insufficientPower"')
+      has(spell, 'Name = "GetSpellName",')
+      has(spell, 'Name = "GetSpellTexture",')
+      local info = after(Read(docs .. "SpellSharedDocumentation.lua"), 'Name = "SpellCooldownInfo",', 1800)
+      for _, field in ipairs({ "startTime", "duration", "isEnabled", "isActive", "modRate", "isOnGCD" }) do
+        has(info, 'Name = "' .. field .. '"')
+      end
+      has(after(Read(docs .. "SpellBookDocumentation.lua"), 'Name = "IsSpellKnown",', 900),
+        'Name = "isKnown", Type = "bool"')
+    end)
+  end)
+end)

@@ -19,6 +19,8 @@
 --   wow.RunClickCommand("CouchcraftRing1")  -- the /click slash command (down defaults to false)
 --   wow.SetStick(2, 0, 1)     -- right-stick state read by GetGamePadState / C_GamePad (1-based index)
 --   wow.SetMacroConditions({ dead = true })  -- macro conditions that state drivers evaluate
+--   wow.items[123] = { name = "Bread", icon = 1, count = 5 }   -- C_Item data (see M.items)
+--   wow.spells[456] = { name = "Heal", icon = 2, known = true, usable = true } -- C_Spell data
 --   wow.wraps / wow.secureActions / wow.drivers -- recorded SecureHandlerWrapScript calls, item/spell
 --                             -- secure actions and registered state drivers (spec 008)
 --
@@ -48,6 +50,8 @@ local INSTALLED = {
   -- Secure handlers, state drivers and gamepad state (spec 008; always installed).
   "C_GamePad", "SecureHandlerWrapScript", "SecureHandlerExecute", "SecureHandlerSetFrameRef",
   "RegisterStateDriver", "UnregisterStateDriver",
+  -- Item and spell data driven by M.items / M.spells (spec 008; always installed).
+  "C_Item", "C_Spell", "C_SpellBook",
   "InputIconTextureSetUtility", "InputIconTextureState",
   -- Settings API; only present after M.InstallSettings().
   "Settings", "CreateSettingsListSectionHeaderInitializer",
@@ -79,6 +83,13 @@ M.gamepadState = nil    -- what GetGamePadState / C_GamePad.GetDeviceMappedState
 M.macroConditions = {}  -- macro conditions state drivers read, e.g. { dead = true } (see M.SetMacroConditions)
 M.drivers = {}          -- registered state drivers, oldest first: { frame, state, values }
 M.stickConfigNames = { [0] = "Movement", [1] = "Camera" } -- C_GamePad.StickIndexToConfigName by 0-based index
+-- Item data C_Item reads, by item ID: { name, icon, count, cached, cooldown = { start, duration, enable } }.
+-- `cached = false` makes the name and icon nil (not loaded yet). Missing items: no name/icon, count 0.
+M.items = {}
+M.itemLoadRequests = {} -- item IDs passed to C_Item.RequestLoadItemDataByID, in order
+-- Spell data C_Spell / C_SpellBook read, by spell ID: { name, icon, known, usable, cooldown = info }.
+-- `cooldown` is a SpellCooldownInfo table returned as is; missing: an inactive cooldown.
+M.spells = {}
 
 -- Atlas names C_Texture.GetAtlasInfo knows (tests add or remove names); Reset restores the default.
 local FOOTER_ATLASES = { "gamepad-footer-slot-bg", "gamepad-footer-slot-frameneutral" }
@@ -303,14 +314,31 @@ end
 ---------------------------------------------------------------------------
 local Texture = setmetatable({}, { __index = Region })
 Texture.__index = Texture
+-- An atlas, a file and a solid colour each replace the other two, like the client.
 --- Like the client's SetAtlas(atlas[, useAtlasSize]): records both.
-function Texture:SetAtlas(atlas, useAtlasSize) self.atlas, self.useAtlasSize = atlas, useAtlasSize end
---- Records the colour; a solid colour replaces any atlas, like the client.
+function Texture:SetAtlas(atlas, useAtlasSize)
+  self.atlas, self.useAtlasSize = atlas, useAtlasSize
+  self.texture, self.colorTexture = nil, nil
+end
+--- Records the colour.
 function Texture:SetColorTexture(r, g, b, a)
   self.colorTexture = { r, g, b, a }
-  self.atlas = nil
+  self.atlas, self.texture = nil, nil
 end
+--- Like the client's SetTexture(fileID or path): records it (nil clears it).
+function Texture:SetTexture(texture)
+  self.texture = texture
+  self.atlas, self.colorTexture = nil, nil
+end
+function Texture:GetTexture() return self.texture end
 function Texture:GetAtlas() return self.atlas end
+function Texture:SetDesaturated(desaturated) self.desaturated = desaturated and true or false end
+function Texture:IsDesaturated() return self.desaturated == true end
+function Texture:SetVertexColor(r, g, b, a) self.vertexColor = { r, g, b, a or 1 } end
+function Texture:GetVertexColor() return unpack(self.vertexColor or { 1, 1, 1, 1 }) end
+--- Like the client's SetRotation(radians): counter-clockwise radians.
+function Texture:SetRotation(radians) self.rotation = radians end
+function Texture:GetRotation() return self.rotation or 0 end
 function Texture.GetObjectType() return "Texture" end
 
 local FontString = setmetatable({}, { __index = Region })
@@ -457,17 +485,37 @@ function Button:IsEnabled() return self.enabled end
 function Button:SetText(text) self.text = text end
 function Button:GetText() return self.text end
 
---- Like a Cooldown frame: records SetCooldown(start, duration) in `cooldown` ({ start, duration },
---  nil after Clear) and every call in `cooldownCalls`.
+--- Like a Cooldown frame: records SetCooldown(start, duration[, modRate]) in `cooldown`
+--  ({ start, duration, modRate }, nil after Clear) and every call in `cooldownCalls`.
+--  - The frame shows itself when a cooldown with start > 0 and duration > 0 is set, and hides on
+--    Clear (the template is hidden until then).
+--  - SetCooldown refuses secret values: the API docs mark it `SecretArguments =
+--    "AllowedWhenUntainted"` (FrameAPICooldownDocumentation.lua), and addon code is tainted. It
+--    raises before recording anything. Uses the current issecretvalue, so tests can fake secrets.
+--  - SetCooldown and Clear are protected only on protected frames (IsProtectedFunction), so they
+--    go through the usual combat check.
 local Cooldown = setmetatable({}, { __index = Frame })
 Cooldown.__index = Cooldown
-function Cooldown:SetCooldown(start, duration)
-  self.cooldown = { start = start, duration = duration }
+local function IsSecretArg(value)
+  local check = _G.issecretvalue
+  return type(check) == "function" and check(value) == true
+end
+function Cooldown:SetCooldown(start, duration, modRate)
+  if IsSecretArg(start) or IsSecretArg(duration) or IsSecretArg(modRate) then
+    error("SetCooldown: secret values are only allowed from untainted code", 2)
+  end
+  if Blocked(self, "SetCooldown") then return end
+  self.cooldown = { start = start, duration = duration, modRate = modRate }
   self.cooldownCalls[#self.cooldownCalls + 1] = { "set", start, duration }
+  if type(start) == "number" and type(duration) == "number" and start > 0 and duration > 0 then
+    self:Show()
+  end
 end
 function Cooldown:Clear()
+  if Blocked(self, "Clear") then return end
   self.cooldown = nil
   self.cooldownCalls[#self.cooldownCalls + 1] = { "clear" }
+  self:Hide()
 end
 
 local CheckButton = setmetatable({}, { __index = Button })
@@ -625,7 +673,10 @@ local function ApplyTemplate(frame, template, name)
     if template == "SecureHandlerStateTemplate" then frame.stateTemplate = true end
     if template == "SecureHandlerClickTemplate" then frame.scripts.OnClick = Secure.OnClickSnippet end
   elseif template == "CooldownFrameTemplate" then
+    -- Like Cooldown.xml: fills its parent (setAllPoints) and starts hidden.
     frame.cooldownTemplate = true
+    frame.allPoints = frame.parent
+    frame.shown = false
   else
     return false
   end
@@ -1224,6 +1275,91 @@ local function GetBindingAction(key, checkOverride)
 end
 
 ---------------------------------------------------------------------------
+-- Item and spell data (spec 008). Signatures from the export's ItemDocumentation.lua,
+-- SpellDocumentation.lua, SpellSharedDocumentation.lua and SpellBookDocumentation.lua.
+---------------------------------------------------------------------------
+--- Item ID from an ItemInfo argument: a number, "item:<id>" or an item link; nil otherwise.
+local function ItemID(itemInfo)
+  if type(itemInfo) == "number" then return itemInfo end
+  if type(itemInfo) == "string" then return tonumber(itemInfo:match("item:(%d+)")) end
+  return nil
+end
+
+local function CachedItem(itemInfo)
+  local item = M.items[ItemID(itemInfo)]
+  if item and item.cached ~= false then return item end
+  return nil
+end
+
+local function NewCItem()
+  return {
+    -- itemName (Nilable): nil while uncached.
+    GetItemNameByID = function(itemInfo)
+      local item = CachedItem(itemInfo)
+      return item and item.name
+    end,
+    -- icon (Nilable): nil while uncached in these fakes.
+    GetItemIconByID = function(itemInfo)
+      local item = CachedItem(itemInfo)
+      return item and item.icon
+    end,
+    -- count (not Nilable): 0 for unknown items.
+    GetItemCount = function(itemInfo)
+      local item = M.items[ItemID(itemInfo)]
+      return item and item.count or 0
+    end,
+    -- startTimeSeconds, durationSeconds, enableCooldownTimer (none Nilable).
+    GetItemCooldown = function(itemInfo)
+      local item = M.items[ItemID(itemInfo)]
+      local cd = item and item.cooldown
+      if not cd then return 0, 0, true end
+      return cd.start, cd.duration, cd.enable
+    end,
+    RequestLoadItemDataByID = function(itemInfo)
+      M.itemLoadRequests[#M.itemLoadRequests + 1] = ItemID(itemInfo)
+    end,
+  }
+end
+
+local INACTIVE_COOLDOWN = { startTime = 0, duration = 0, isEnabled = true, isActive = false, modRate = 1 }
+
+local function NewCSpell()
+  return {
+    -- name; nothing for an unknown spell.
+    GetSpellName = function(spellID)
+      local spell = M.spells[spellID]
+      return spell and spell.name
+    end,
+    -- iconID, originalIconID; nothing for an unknown spell.
+    GetSpellTexture = function(spellID)
+      local spell = M.spells[spellID]
+      if spell and spell.icon then return spell.icon, spell.icon end
+    end,
+    -- SpellCooldownInfo; nothing for an unknown spell.
+    GetSpellCooldown = function(spellID)
+      local spell = M.spells[spellID]
+      if not spell then return nil end
+      return spell.cooldown or INACTIVE_COOLDOWN
+    end,
+    -- isUsable, insufficientPower (both booleans, not Nilable).
+    IsSpellUsable = function(spellID)
+      local spell = M.spells[spellID]
+      return (spell and spell.usable) and true or false, false
+    end,
+  }
+end
+
+local function NewCSpellBook()
+  return {
+    -- IsSpellKnown(spellID[, spellBank]) -> isKnown (boolean).
+    IsSpellKnown = function(spellID)
+      local spell = M.spells[spellID]
+      return (spell and spell.known) and true or false
+    end,
+  }
+end
+
+---------------------------------------------------------------------------
 -- Install / reset
 ---------------------------------------------------------------------------
 local function NewSettingsUI()
@@ -1247,6 +1383,7 @@ function M.Reset()
   M.knownAtlases = DefaultAtlases()
   M.wraps, M.secureActions, M.gamepadState, M.macroConditions, M.drivers = {}, {}, nil, {}, {}
   M.stickConfigNames = { [0] = "Movement", [1] = "Camera" }
+  M.items, M.itemLoadRequests, M.spells = {}, {}, {}
   secureDepth, handleFrames, frameHandles = 0, {}, {}
 
   _G.CreateFrame = NewFrame
@@ -1271,6 +1408,7 @@ function M.Reset()
     -- 0-based stick index -> config name ("Movement", "Camera"); nil past the last stick.
     StickIndexToConfigName = function(index) return M.stickConfigNames[index] end,
   }
+  _G.C_Item, _G.C_Spell, _G.C_SpellBook = NewCItem(), NewCSpell(), NewCSpellBook()
   _G.UIParent = RawFrame("Frame", "UIParent")
   _G.DEFAULT_CHAT_FRAME = {
     AddMessage = function(_, message) M.chat[#M.chat + 1] = message end,

@@ -17,5 +17,6 @@ AHBuyConfirm.lua
 RingMath.lua
 RingData.lua
 RingCommands.lua
+RingDisplay.lua
 Ring.lua
 Settings.lua

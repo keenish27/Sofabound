@@ -607,7 +607,17 @@ Read them to confirm names. Never copy them into the repo.
 - Tests: tests/ring_display_spec.lua, and new stub tests in tests/stubs_spec.lua.
 - Sensitive: yes (combat lockdown: children of a protected frame that update in combat; reads
   controller state; must never touch secure attributes)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-26
+  - Files: Couchcraft/RingDisplay.lua (new), tests/ring_display_spec.lua (new), Couchcraft/Ring.lua (edit), Couchcraft/Couchcraft.toc (edit), .luacheckrc (edit: C_SpellBook), tests/wow_stubs.lua (edit), tests/stubs_spec.lua (edit), docs/specs/008-controller-item-ring.md (edit: secret-cooldown decision)
+  - Review rounds: 2 (round 1: security PASS; code should-fix: atlas highlight rotated 180° wrong and squeezed to 76x76. Fixed: rotation `pi - (i-1)*2pi/n`, native atlas sizes, placed at HIGHLIGHT_DISTANCE 150, highlight moved to an unprotected overlay texture. Nits fixed: 0.025 s stick-read throttle, file-level PassResults. Round 2: approved)
+  - Coder model: opus (sensitive)
+  - Security: PASS (no findings; low note: confirm in game that the display OnShow inside the secure pre-click leaves no blocked/taint errors)
+  - Tests: added tests/ring_display_spec.lua (AC2, AC3, AC8, unprotected children, no blocked in combat, atlas fallback, highlight = tapped slice sweep, rotations); extended stubs (textures, cooldown frames, item/spell/spellbook fakes) with export checks; luacheck clean, busted 705 passing, 0 pending
+  - Open nits: duration-object API (`C_Spell.GetSpellCooldownDuration` + `SetCooldownFromDurationObject`) could keep swipes on secret cooldowns (user deferred); spells could grey on secret cooldowns via the NeverSecret `isActive`/`isOnGCD` fields (current: secret = no grey, per decision)
+  - Unverified: deviation from decision 11 (secret cooldowns can't go to SetCooldown from addon code; swipe cleared, user-confirmed) and whether cooldowns are secret in combat at all; `isOnGCD` may be stale outside SPELL_UPDATE_COOLDOWN; icon radius 104 vs highlight distance 150 alignment; 8-segment background/45-degree wedge with fewer slices; background may exceed the 320 px frame; `C_Item.GetItemIconByID` for uncached items; no taint when secure Show fires the display OnShow in combat
+  - Carry to T7/T8: `RingDisplay.EntryInfo(entry)` for `list`; `RingDisplay.Update(ring)` is combat-safe (call on BAG_UPDATE/SPELL_UPDATE_COOLDOWN etc.), `Layout` refuses in combat; `Ring.GetStickIndex()` reads the header attribute. Display reads slices from button attributes. "wheel"/"radial" only in RingDisplay's `ART` table.
 
 ## T7: Add Rings: registry, saved-data load, settings switch, auto-close and combat catch-up
 - Depends on: T2, T5, T6
