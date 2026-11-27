@@ -126,7 +126,7 @@ None.
   inside the 0.5 dead zone → nil. (unit test)
 - [ ] AC2: With 3 entries, the display places slots 1–3 at the 8-slot positions
   (`SlicePosition(i, 8, RADIUS)` on the overlay without Blizzard's art; with the art, centered on
-  the wheel background at `ICON_DISTANCE` = 130, the middle of each segment — post-build fix):
+  the wheel background at `ICON_DISTANCE` = `HIGHLIGHT_DISTANCE` (150), the segment center — post-build fix):
   slot 1 up, slot 2 up-right, slot 3 right. (unit test)
 - [ ] AC3: With 3 entries and the stick pointing at slot 4–8, `UpdateHighlight` shows no
   highlight and the center shows `RingDisplay.HINT`; pointing at slot 2 highlights slot 2 and shows

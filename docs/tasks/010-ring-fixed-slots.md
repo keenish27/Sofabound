@@ -215,13 +215,17 @@ None block the work. Decisions above that a user might want to overrule:
     icon 20 px inward (`GamepadRadial.xml:198-237`, `GamepadRadial.lua:4-6,1127-1136`).
   - Files: Couchcraft/RingDisplay.lua (edit), tests/ring_display_spec.lua (edit),
     docs/specs/010-ring-fixed-slots.md (edit, AC2), docs/test-plans/010-ring-fixed-slots.md (edit, step C1b)
-  - Change: new `RingDisplay.ICON_DISTANCE = 130`; with art, slices are anchored CENTER on
+  - Change: (round 1) new `RingDisplay.ICON_DISTANCE = 130`; with art, slices are anchored CENTER on
     `display.background` at `SlotOffset(i, ICON_DISTANCE)`. No-art look unchanged.
-  - Review rounds: 1 (APPROVE; should-fix was docs only, done here)
+  - Round 2 (second in-game report: still a little close to center): `ICON_DISTANCE` set to
+    `HIGHLIGHT_DISTANCE` (150), the segment center. Blizzard's 20 px pull makes room for a text
+    label beside the icon; our slices have none. Gap ≈ 59 px, outer edge 178 (inside Blizzard's
+    60 px segment at 150). Also applied nits: merged the `if display.usesArt` blocks in Layout,
+    re-flowed the center-name comment.
+  - Review rounds: 2 (both APPROVE; should-fix each round was docs only, done here)
   - Coder model: sonnet
   - Security: not required (display-only, unprotected textures)
   - Tests: art slice anchoring for N = 1..8, derivation/gap guard; luacheck clean, busted 941 passing, 0 pending
-  - Open nits: RingDisplay.lua:378/:385 back-to-back `if display.usesArt` blocks could merge;
-    RingDisplay.lua:61-63 comment re-flow; constant test could assert the outer-edge bound
-  - Unverified: in-game look; Blizzard's diagonal segments sit at ~158 (112,112), so diagonal
-    icons may read a few px further in than Blizzard's own menu
+  - Open nits: constant test could assert the outer-edge bound
+  - Unverified: in-game look at 150; Blizzard's diagonal segments sit at ~158 (112,112), so
+    diagonal icons may read a few px further in than the straight ones

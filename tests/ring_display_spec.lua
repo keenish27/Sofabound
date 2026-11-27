@@ -242,10 +242,10 @@ describe("RingDisplay (spec 008 T6)", function()
       end
     end)
 
-    it("ICON_DISTANCE is Blizzard's segment distance minus its 20 px inward pull, and slices do not overlap", function()
-      assert.equal(RingDisplay.HIGHLIGHT_DISTANCE - 20, RingDisplay.ICON_DISTANCE)
+    it("ICON_DISTANCE is the segment centre (HIGHLIGHT_DISTANCE), and slices do not overlap", function()
+      assert.equal(RingDisplay.HIGHLIGHT_DISTANCE, RingDisplay.ICON_DISTANCE)
       local gap = 2 * RingDisplay.ICON_DISTANCE * math.sin(math.pi / 8) - RingDisplay.SLICE_SIZE
-      assert.is_true(gap > 40)
+      assert.is_true(gap > 55)
     end)
 
     it("follows the button's slice list: invalid saved slices are skipped like SetSlices does", function()
