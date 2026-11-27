@@ -95,7 +95,17 @@ Read them to confirm. Never copy them into the repo.
   - luacheck clean; busted with the export reports 0 pending.
 - Sensitive: yes (secure frames / combat: changes the math inside the secure pre-click snippet
   that decides what a tap on the ring button uses)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-27
+  - Files: Couchcraft/RingMath.lua (edit), Couchcraft/Ring.lua (edit), Couchcraft/RingDisplay.lua (edit), tests/ring_math_spec.lua (edit), tests/ring_spec.lua (edit), tests/ring_display_spec.lua (edit)
+  - Review rounds: 1 (approved first round, no blockers)
+  - Coder model: opus (sensitive)
+  - Security: PASS (no findings)
+  - Tests: PickSlice 8-slot centers/boundaries/diagonals/sweep/dead zone, strict-env source check; AC3/AC4 empty-slot tests in and out of combat, stale slice-5 attrs ignored; luacheck clean, busted 928 passing, 0 pending
+  - Open nits: tests/ring_math_spec.lua:57 test named "ignores any extra argument" passes none (rename or add a 4-arg case); Couchcraft/RingMath.lua:33 relies on Lua skipping the newline after `[[` — consider `.. "\n" .. [[` as in Ring.lua:120-121
+  - Unverified: none (no new WoW APIs)
+  - Carry to T2: PickSlice(x, y, dead) returns 1..8 or nil; UpdateHighlight nils index > display.count. Highlight placement still uses n = count until T2 lays out on 8 fixed slots.
 
 ## T2: Lay the ring out on 8 fixed slots with dimmed empty slots
 - Depends on: T1

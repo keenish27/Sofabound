@@ -15,8 +15,9 @@ describe("RingDisplay (spec 008 T6)", function()
     len = len or 1
     wow.SetStick(STICK, len * math.sin(a), len * math.cos(a))
   end
-  local function AimAt(s, n)
-    Aim((s - 1) * 2 * math.pi / n)
+  -- Stick pointing at the center of fixed slot s (of 8; spec 010).
+  local function AimAt(s)
+    Aim((s - 1) * 2 * math.pi / 8)
   end
   local function Center()
     wow.SetStick(STICK, 0, 0)
@@ -240,12 +241,12 @@ describe("RingDisplay (spec 008 T6)", function()
       assert.same({}, Highlighted(display))
       assert.equal(RingDisplay.HINT, display.center:GetText())
 
-      AimAt(3, 3)
+      AimAt(3)
       wow.AdvanceTime(0.05)
       assert.same({ 3 }, Highlighted(display))
       assert.equal("Potion", display.center:GetText())
 
-      AimAt(2, 3)
+      AimAt(2)
       wow.RunOnUpdate(RingDisplay.HIGHLIGHT_POLL)
       assert.same({ 2 }, Highlighted(display))
       assert.equal("Heal", display.center:GetText())
@@ -256,11 +257,42 @@ describe("RingDisplay (spec 008 T6)", function()
       assert.equal(RingDisplay.HINT, display.center:GetText())
     end)
 
+    it("3 entries: empty slots 4..8 show no highlight and the hint; slot 2 shows its name (spec 010)", function()
+      local ring = NewRing("1", THREE)
+      Tap()
+      local display = ring.display
+      for slot = 4, 8 do
+        AimAt(2)
+        wow.AdvanceTime(0.05)
+        assert.same({ 2 }, Highlighted(display))
+        AimAt(slot)
+        wow.AdvanceTime(0.05)
+        assert.same({}, Highlighted(display), "slot " .. slot)
+        assert.is_nil(display.selected)
+        assert.equal(RingDisplay.HINT, display.center:GetText(), "slot " .. slot)
+      end
+      AimAt(2)
+      wow.AdvanceTime(0.05)
+      assert.same({ 2 }, Highlighted(display))
+      assert.equal("Heal", display.center:GetText())
+    end)
+
+    it("an empty slot shows nothing in combat too", function()
+      local ring = NewRing("1", THREE)
+      wow.inCombat = true
+      Tap()
+      AimAt(6)
+      wow.AdvanceTime(0.05)
+      assert.same({}, Highlighted(ring.display))
+      assert.equal(RingDisplay.HINT, ring.display.center:GetText())
+      assert.same({}, wow.blocked)
+    end)
+
     it("reads the stick at most every HIGHLIGHT_POLL seconds", function()
       local ring = NewRing("1", THREE)
       Tap()
       wow.RunOnUpdate(RingDisplay.HIGHLIGHT_POLL) -- first read
-      AimAt(2, 3)
+      AimAt(2)
       wow.RunOnUpdate(RingDisplay.HIGHLIGHT_POLL / 3)
       assert.same({}, Highlighted(ring.display))
       wow.RunOnUpdate(RingDisplay.HIGHLIGHT_POLL)
@@ -269,7 +301,7 @@ describe("RingDisplay (spec 008 T6)", function()
 
     it("reads the stick on the first frame after opening", function()
       local ring = NewRing("1", THREE)
-      AimAt(3, 3)
+      AimAt(3)
       Tap()
       wow.RunOnUpdate(0.001)
       assert.same({ 3 }, Highlighted(ring.display))
@@ -303,7 +335,7 @@ describe("RingDisplay (spec 008 T6)", function()
         CopyAttributes(ring.closeButton),
       }
       for s = 1, 3 do
-        AimAt(s, 3)
+        AimAt(s)
         wow.AdvanceTime(0.05)
       end
       Center()
@@ -316,12 +348,12 @@ describe("RingDisplay (spec 008 T6)", function()
 
     it("doesn't run while the ring is closed", function()
       local ring = NewRing("1", THREE)
-      AimAt(2, 3)
+      AimAt(2)
       wow.AdvanceTime(0.05)
       assert.same({}, Highlighted(ring.display))
     end)
 
-    it("highlights the same slice the second tap uses, for a sweep of angles and N = 1..8", function()
+    it("highlights the same slice the second tap uses (or none for both), sweep, N = 1..8", function()
       local ring = NewRing("1")
       for n = 1, 8 do
         local slices = {}
@@ -333,11 +365,16 @@ describe("RingDisplay (spec 008 T6)", function()
           Aim(step * 2 * math.pi / 48 + 0.01)
           wow.AdvanceTime(0.02)
           local lit = Highlighted(ring.display)
-          assert.equal(1, #lit)
+          assert.is_true(#lit <= 1)
           wow.secureActions = {}
           Tap()
-          assert.equal(1, #wow.secureActions)
-          assert.equal("item:" .. (1000 + lit[1]), wow.secureActions[1].value)
+          if lit[1] then
+            assert.equal(1, #wow.secureActions)
+            assert.equal("item:" .. (1000 + lit[1]), wow.secureActions[1].value)
+          else
+            -- An empty slot (past n): no highlight, and the tap uses nothing (spec 010).
+            assert.same({}, wow.secureActions, "n=" .. n .. " step=" .. step)
+          end
         end
       end
     end)
@@ -348,10 +385,10 @@ describe("RingDisplay (spec 008 T6)", function()
       assert.equal(1, Ring.GetStickIndex())
       local ring = NewRing("1", THREE)
       Tap()
-      AimAt(2, 3) -- index 2, which isn't the camera stick now
+      AimAt(2) -- index 2, which isn't the camera stick now
       wow.AdvanceTime(0.05)
       assert.same({}, Highlighted(ring.display))
-      wow.SetStick(1, math.sin(2 * math.pi / 3), math.cos(2 * math.pi / 3))
+      wow.SetStick(1, math.sin(math.pi / 4), math.cos(math.pi / 4)) -- slot 2
       wow.AdvanceTime(0.05)
       assert.same({ 2 }, Highlighted(ring.display))
     end)
@@ -359,7 +396,7 @@ describe("RingDisplay (spec 008 T6)", function()
     it("reopening starts with no highlight", function()
       local ring = NewRing("1", THREE)
       Tap()
-      AimAt(1, 3)
+      AimAt(1)
       wow.AdvanceTime(0.05)
       assert.same({ 1 }, Highlighted(ring.display))
       wow.PressKey("PAD2")
@@ -375,7 +412,7 @@ describe("RingDisplay (spec 008 T6)", function()
       wow.inCombat = true
       Tap()
       assert.is_true(ring:IsOpen())
-      AimAt(3, 3)
+      AimAt(3)
       wow.AdvanceTime(0.05)
       assert.same({ 3 }, Highlighted(ring.display))
       assert.equal("Potion", ring.display.center:GetText())
@@ -530,7 +567,7 @@ describe("RingDisplay (spec 008 T6)", function()
       wow.items[POTION].cached = false
       local ring = NewRing("1", THREE)
       Tap()
-      AimAt(3, 3)
+      AimAt(3)
       wow.AdvanceTime(0.05)
       assert.equal("item:" .. POTION, ring.display.center:GetText())
       wow.items[POTION].cached = true
@@ -624,7 +661,7 @@ describe("RingDisplay (spec 008 T6)", function()
       assert.is_true(ring:SetSlices(THREE))
       Tap()
       assert.is_true(ring:IsOpen())
-      AimAt(2, 3)
+      AimAt(2)
       Tap()
       assert.same("spell", wow.secureActions[1].type)
       assert.is_false(ring:IsOpen())

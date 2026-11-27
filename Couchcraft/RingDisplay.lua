@@ -11,6 +11,8 @@
 --    never set attributes; the secure snippet alone decides what a tap uses.
 --  * The highlight uses RingMath.PickSlice, the same source the snippet embeds, with the same
 --    stick index (Ring.GetStickIndex) and the same slice list (read from the button's attributes).
+--    The stick picks one of 8 fixed slots; a slot past the entry count is empty and shows no
+--    highlight (the center shows HINT), the same as the snippet using nothing there (spec 010).
 --  * Cooldown values that are secret are never compared or used for arithmetic. The cooldown
 --    widget's setters refuse secret values from addon code (`SecretArguments =
 --    "AllowedWhenUntainted"` in the export's FrameAPICooldownDocumentation.lua), so a secret
@@ -451,8 +453,8 @@ end
 -- camera hold uses it too.
 RingDisplay.ReadStick = ReadStick
 
---- Moves the highlight to the slice the stick points at (none inside the dead zone or with no
--- stick) and shows its name in the center. Never sets attributes. Safe in combat.
+--- Moves the highlight to the slice the stick points at (none inside the dead zone, on an empty
+-- slot or with no stick) and shows its name in the center. Never sets attributes. Safe in combat.
 function RingDisplay.UpdateHighlight(ring)
   local display = ring.display
   if not display then
@@ -461,7 +463,10 @@ function RingDisplay.UpdateHighlight(ring)
   local index
   if display.count >= 1 then
     local x, y = ReadStick()
-    index = RingMath.PickSlice(x, y, display.count, RingMath.DEAD_ZONE)
+    index = RingMath.PickSlice(x, y, RingMath.DEAD_ZONE)
+    if index and index > display.count then
+      index = nil -- empty slot
+    end
   end
   if index ~= display.selected then
     Select(display, index)
