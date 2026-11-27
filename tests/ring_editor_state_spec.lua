@@ -97,6 +97,56 @@ describe("RingEditorState", function()
     end)
   end)
 
+  describe("ring limit (spec 012)", function()
+    local full = { ringCount = 8, maxRings = 8 }
+
+    it("TabCount is the rings plus Add ring below the limit, at least 1", function()
+      assert.equal(1, S.TabCount({ ringCount = 0, maxRings = 8 }))
+      assert.equal(4, S.TabCount({ ringCount = 3, maxRings = 8 }))
+      assert.equal(8, S.TabCount({ ringCount = 7, maxRings = 8 }))
+      assert.equal(8, S.TabCount(full))
+      assert.equal(1, S.TabCount("junk"))
+      assert.equal(1, S.TabCount(nil))
+    end)
+
+    it("Down from the last ring at the limit stays on it", function()
+      st.tab = 8
+      S.Handle(st, "DOWN", full)
+      assert.equal(8, st.tab)
+    end)
+
+    it("A on tabs 1 to 8 at the limit selects", function()
+      for tab = 1, 8 do
+        st.tab = tab
+        assert.same({ name = "selectTab", index = tab }, S.Handle(st, "A", full))
+        assert.equal(tab, st.selected)
+      end
+    end)
+
+    it("A on a stale tab 9 at the limit selects ring 8, never creates", function()
+      st.tab = 9
+      assert.same({ name = "selectTab", index = 8 }, S.Handle(st, "A", full))
+      assert.equal(8, st.tab)
+      assert.equal(8, st.selected)
+    end)
+
+    it("Clamp pulls a tab past the last ring back at the limit", function()
+      st.tab = 9
+      S.Clamp(st, full)
+      assert.equal(8, st.tab)
+    end)
+
+    it("with 7 rings Down reaches Add ring on tab 8 and A creates", function()
+      local seven = { ringCount = 7, maxRings = 8 }
+      st.tab = 7
+      S.Handle(st, "DOWN", seven)
+      assert.equal(8, st.tab)
+      S.Handle(st, "DOWN", seven)
+      assert.equal(8, st.tab)
+      assert.same({ name = "createRing" }, S.Handle(st, "A", seven))
+    end)
+  end)
+
   describe("slots", function()
     before_each(function()
       S.SetSelected(st, 1)
@@ -463,13 +513,18 @@ describe("RingEditorState", function()
       check(p, "LB", "Previous", true)
     end)
 
-    it("tabs on Add ring at the ring cap: disabled, but A still creates", function()
+    it("at the ring limit no tab prompts Add ring (including a stale tab past the last ring)", function()
       local full = { ringCount = 8, maxRings = 8 }
       S.SetSelected(st, 8)
-      st.tab = 9
-      local p = S.Prompts(st, full)
-      check(p, "A", "Add ring", false)
-      assert.same({ name = "createRing" }, S.Handle(st, "A", full))
+      for tab = 1, 9 do
+        st.tab = tab
+        local p = S.Prompts(st, full)
+        check(p, "A", "Select", true)
+        check(p, "Y", "Place", true)
+        for n = 1, 6 do
+          if p[n] then assert.not_equal("Add ring", p[n][2]) end
+        end
+      end
     end)
 
     it("no rings: Y and both bumpers disabled", function()

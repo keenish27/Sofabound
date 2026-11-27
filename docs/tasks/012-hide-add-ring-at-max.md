@@ -120,4 +120,13 @@ No new files, so no TOC change and no change to the `Ring*.lua` count in `tests/
       `tabs[8] == "Ring R9"` and no Add ring. This also covers the spec's "more than 8
       records" edge case.
 - Sensitive: no
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-27
+  - Files: Couchcraft/RingEditorState.lua (edit), Couchcraft/RingEditor.lua (edit), tests/ring_editor_state_spec.lua (edit), tests/ring_editor_spec.lua (edit)
+  - Review rounds: 1 (approved first round, no blockers or should-fix)
+  - Coder model: sonnet
+  - Security: not run (Sensitive: no; reviewer flagged nothing security-relevant)
+  - Tests: replaced the at-cap Add ring tests; added TabCount, Down/A/Clamp at the limit, prompts at the limit, hidden tab click, AC2 (1 and 7 rings), AC6, AC7 and login cases; luacheck clean, busted 1332 passing, 0 pending
+  - Open nits: Y prompt shows "Place" enabled on a stale tab 9 while the Y handler ignores it (unreachable via the editor; clamp in the Y branch); prompt says "Select" for a hand-made maxRings = 0 context while A creates (unreachable); the `/cc ring new` 8th-ring test starts on tab 1 instead of on Add ring; RingEditor.lua header comment line 3 wraps early
+  - Unverified: in game, 8 rings end at ring 8; creating the 8th hides Add ring; deleting at 8 brings it back
