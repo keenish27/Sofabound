@@ -38,10 +38,10 @@ describe("RingData", function()
 
   describe("Names", function()
     it("matches the spec for 1 and Food", function()
-      assert.same({ button = "CouchcraftRing1", frame = "CouchcraftRing1Frame",
-        close = "CouchcraftRing1Close", macro = "CC Ring 1", display = "Ring 1" }, RD.Names("1"))
-      assert.same({ button = "CouchcraftRingFood", frame = "CouchcraftRingFoodFrame",
-        close = "CouchcraftRingFoodClose", macro = "CC Ring Food", display = "Ring Food" },
+      assert.same({ button = "CouchcraftRing1", frame = "CouchcraftRing1_Frame",
+        close = "CouchcraftRing1_Close", macro = "CC Ring 1", display = "Ring 1" }, RD.Names("1"))
+      assert.same({ button = "CouchcraftRingFood", frame = "CouchcraftRingFood_Frame",
+        close = "CouchcraftRingFood_Close", macro = "CC Ring Food", display = "Ring Food" },
         RD.Names("Food"))
     end)
 

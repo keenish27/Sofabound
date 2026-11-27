@@ -193,7 +193,7 @@ Read them to confirm names. Never copy them into the repo.
     - `RingData.ID_RULES_TEXT`: "Ring IDs are 1-8 letters or digits, with no spaces or symbols."
       (exact wording is the coder's choice; it must mention letters/digits, 1-8 and no spaces).
   - **Names** (`RingData.Names(id)`): returns `{ button = "CouchcraftRing" .. id,
-    frame = "CouchcraftRing" .. id .. "Frame", close = "CouchcraftRing" .. id .. "Close",
+    frame = "CouchcraftRing" .. id .. "_Frame", close = "CouchcraftRing" .. id .. "_Close",
     macro = "CC Ring " .. id, display = "Ring " .. id }`. Raises on an invalid ID, which
     should be unreachable. The only `1` constant is `RingData.DEFAULT_ID = "1"`.
   - **Normalize** (`RingData.Normalize(rings)`, in place, returns `rings`):
@@ -513,7 +513,7 @@ Read them to confirm names. Never copy them into the repo.
     `"CouchcraftRing1 LeftButton true"` click (down = true) neither toggles nor acts.
   - AC16: an empty ring doesn't open, and one tap prints the message exactly once.
   - AC18: create `Food` next to `1` (`Ring.New({ id = "Food", slices = {…} })`):
-    - the globals are `CouchcraftRingFood` / `CouchcraftRingFoodClose` and don't collide;
+    - the globals are `CouchcraftRingFood` / `CouchcraftRingFood_Close` and don't collide;
     - each button's slice attributes are its own;
     - opening `Food` while `1` is open closes `1`, and vice versa;
     - B closes only the open one.
@@ -523,7 +523,17 @@ Read them to confirm names. Never copy them into the repo.
 - Tests: tests/ring_spec.lua covering the above.
 - Sensitive: yes (secure frames, restricted snippets, combat lockdown, a binding made from
   secure code, a protected frame driven by Blizzard's action bar via `/click`)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-26
+  - Files: Couchcraft/Ring.lua (new), tests/ring_spec.lua (new), Couchcraft/Couchcraft.toc (edit), .luacheckrc (edit), Couchcraft/RingData.lua (edit: `_Frame`/`_Close` names), tests/ring_data_spec.lua (edit), docs/specs/008-controller-item-ring.md (edit: names table, user decisions)
+  - Review rounds: 2 (round 1: security medium + code should-fix, same issue: plain-concatenated names let ring ID `1Close` take ring 1's close-button global, so B could click the wrong ring's action button; a second `New` for one ID replaced the global. User chose an underscore separator; fixed with `CouchcraftRing<ID>_Close`/`_Frame` and a taken-name refusal in `Ring.New`. Nits fixed: no empty-ring message while blocked; T7 forward-reference comment. Round 2: both approved)
+  - Coder model: opus (sensitive)
+  - Security: PASS (round-1 medium name collision fixed)
+  - Tests: added tests/ring_spec.lua (AC2, 4, 5, 6, 7, 11, 12, 13, 16, 18, edge cases, name collisions); updated ring_data_spec names; luacheck clean, busted 650 passing, 0 pending
+  - Open nits: none
+  - Unverified: reading `pad.sticks[i].x` from the restricted-table copy `GetGamePadState()` returns; +y = up; right-stick index lookup (`StickIndexToConfigName` not in export; pcall + fallback 2); whether `[petbattle]`/`[vehicleui]` are accepted by Forever's state driver; whether the snippet's PAD2 `SetBindingClick` beats Blizzard's gamepad B; camera stop with `EnableGamePadStick(true)` (AC17); one toggle per `/click` tap from the gamepad action bar; PostClick on the secure button causes no taint; frame size 320 is a placeholder for T6
+  - Carry to T6/T7: `Ring.New(record)` returns nil in combat, for an invalid record, or when its globals are taken; it doesn't apply slices (caller calls `ring:SetSlices`). `ring:OnSlicesChanged` is a no-op hook for T6. Ring API: `SetSlices`, `Close`, `IsOpen`; module: `Ring.SetEnabled`, `Ring.CloseAll`, `Ring.RefreshStickIndex`, `Ring.GetHeader`; all except `IsOpen`/`GetHeader` return false in combat. The ring frame is an unnamed protected `SecureFrameTemplate` frame shown/hidden only by secure code; the header is unnamed (any future name must be `CouchcraftRing_<Name>`). Header comment avoids the literal names GamepadMode/GamepadRadial (T8 static check).
 
 ## T6: Add RingDisplay: slices, icons, counts, cooldowns, grey state, live highlight
 - Depends on: T5

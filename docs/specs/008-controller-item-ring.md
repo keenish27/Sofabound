@@ -162,12 +162,17 @@ Ring commands, all under `ring`. The syntax names the ring by its ID:
   | Thing | Pattern | Ring `1` | A later ring `Food` |
   |---|---|---|---|
   | Secure button (global, for `/click`) | `CouchcraftRing<ID>` | `CouchcraftRing1` | `CouchcraftRingFood` |
-  | Ring frame (global only if a WoW API needs it) | `CouchcraftRing<ID>Frame` | `CouchcraftRing1Frame` | `CouchcraftRingFoodFrame` |
-  | Close button bound to B (global, for `SetBindingClick`) | `CouchcraftRing<ID>Close` | `CouchcraftRing1Close` | `CouchcraftRingFoodClose` |
+  | Ring frame (global only if a WoW API needs it) | `CouchcraftRing<ID>_Frame` | `CouchcraftRing1_Frame` | `CouchcraftRingFood_Frame` |
+  | Close button bound to B (global, for `SetBindingClick`) | `CouchcraftRing<ID>_Close` | `CouchcraftRing1_Close` | `CouchcraftRingFood_Close` |
   | Account macro (≤ 16 chars) | `CC Ring <ID>` | `CC Ring 1` | `CC Ring Food` |
   | Player-facing name | `Ring <ID>` | `Ring 1` | `Ring Food` |
 
-  IDs are unique case-insensitively, so two rings can never produce the same global name.
+  IDs are unique case-insensitively, and IDs can't contain `_`, so every suffix starts with
+  `_`: no ring's name can match another ring's button, frame or close button (e.g. ID `1Close`
+  gives `CouchcraftRing1Close`, never `CouchcraftRing1_Close`). Any other Couchcraft ring global
+  (e.g. a shared header, if it ever needs a name) uses `CouchcraftRing_<Name>`. `Ring.New`
+  refuses to create a ring whose global names already exist. (Security review of T5,
+  user decision 2026-11-26.)
   Renaming a ring (later spec) will need new frames and a new macro; that's for that spec.
 
 - **Modules use `Ring` names, not feature-specific ones.** Suggested split (the task planner
@@ -224,7 +229,7 @@ Ring commands, all under `ring`. The syntax names the ring by its ID:
   (e.g. the ring frame calls `EnableGamePadStick(true)` through its handle, if that captures
   the stick). If it can't be done on Forever, **ship anyway** and record it (user decision).
 - **B to close:** the snippet uses `SetBindingClick` on a Couchcraft-owned handle to bind
-  `PAD2` to the ring's `CouchcraftRing<ID>Close` button while open, and clears it on close.
+  `PAD2` to the ring's `CouchcraftRing<ID>_Close` button while open, and clears it on close.
   Never via Blizzard's binding manager.
 - **Display updates** (counts, cooldowns, grey state, icons) are insecure and may run in combat;
   they change only textures and font strings. Showing/hiding, slice layout and attributes are
@@ -300,8 +305,8 @@ Ring commands, all under `ring`. The syntax names the ring by its ID:
 - The macro's `/click` is the only bridge from Blizzard's action button to Couchcraft. It
   must not leave Blizzard's action bar code tainted: after using a ring, the rest of the
   action bar must keep working in combat (AC).
-- Global names: `CouchcraftRing<ID>`, `CouchcraftRing<ID>Close` and, only if needed,
-  `CouchcraftRing<ID>Frame` and the shared header (e.g. `CouchcraftRingHeader`). All
+- Global names: `CouchcraftRing<ID>`, `CouchcraftRing<ID>_Close` and, only if needed,
+  `CouchcraftRing<ID>_Frame` and the shared header (e.g. `CouchcraftRing_Header`). All
   `Couchcraft`-prefixed, per CLAUDE.md.
 
 ## Addon communication
@@ -429,3 +434,11 @@ None.
 - Is `/cc` free on Forever? Blizzard's slash strings are localized globals that aren't in the
   code export, so check in game (`/dump SLASH_...` or just try `/cc help`) with no other addons
   loaded.
+
+## Decisions made during planning (user-confirmed 2026-11-26)
+- A missing macro API (`CreateMacro` etc.) only disables `/cc ring macro`; rings keep working,
+  so a hand-made `/click CouchcraftRing1` macro still works. Any other missing API named here
+  still turns rings off. (Tasks file, decision 12.)
+- The global cooldown doesn't grey a slice; only real cooldowns do. (Decision 11.)
+- `/cc ring add <name>` for an uncached item asks the player to retry instead of waiting.
+  (Decision 10.)

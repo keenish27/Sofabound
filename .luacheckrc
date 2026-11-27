@@ -21,6 +21,8 @@ read_globals = {
   "bit",
   "C_AddOns",
   "C_ChatInfo",
+  -- C_GamePad.GetDeviceMappedState / StickIndexToConfigName: ring stick index (spec 008).
+  "C_GamePad",
   "C_InputInterfaceStyle",
   "C_Item",
   "C_Spell",
@@ -46,6 +48,12 @@ read_globals = {
   "InputIconTextureState",
   "issecretvalue",
   "OKAY", -- footer label fallback (spec 007, see AUCTION_HOUSE_DIALOG_BUY_NOW)
+  -- RegisterStateDriver: closes rings on death/vehicle/pet battle from secure code (spec 008).
+  "RegisterStateDriver",
+  -- SecureHandler*: the ring's shared secure header, snippets and framerefs (spec 008).
+  "SecureHandlerExecute",
+  "SecureHandlerSetFrameRef",
+  "SecureHandlerWrapScript",
   "SetOverrideBindingClick",
   "Settings",
   "strsplit",

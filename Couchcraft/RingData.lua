@@ -49,8 +49,8 @@ function RingData.Names(id)
   local base = "CouchcraftRing" .. id
   return {
     button = base,
-    frame = base .. "Frame",
-    close = base .. "Close",
+    frame = base .. "_Frame",
+    close = base .. "_Close",
     macro = "CC Ring " .. id,
     display = "Ring " .. id,
   }
