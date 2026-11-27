@@ -284,7 +284,17 @@ Also confirm in the export during the tasks: `C_Item.GetItemSpell` and `C_Item.I
     case above.
 - Tests: tests/ring_editor_state_spec.lua; static_spec count bumped to 7.
 - Sensitive: no (pure logic)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-27
+  - Files: Couchcraft/RingEditorState.lua (new), Couchcraft/Couchcraft.toc (edit), tests/ring_editor_state_spec.lua (new), tests/static_spec.lua (edit: Ring file count 7)
+  - Review rounds: 2 (r1: "Add ring" prompt enabled at the 8-ring cap and `maxRings` unused, fixed with a test; r2: approved)
+  - Coder model: sonnet
+  - Security: n/a (Sensitive: no)
+  - Tests: ring_editor_state_spec added, luacheck clean, busted 1009 passing, 0 pending
+  - Open nits: buttons row shows "Press" enabled for Clear on an empty ring; test gaps (tabs UP/DOWN keep selection, `FocusSlot` clamping, RIGHT from the Add ring tab)
+  - Carry to T7: `Clamp` doesn't leave picker/confirm mode when the ring changes underneath (slash fills the ring while the picker is open; ring deleted/renamed while confirm is open). T7 owns this: store the target ring by ID when Clear/Delete/picker opens and drop to browse if it changed or is full. `Prompts` is a 1..6 array with nil holes (no `#`). A on Add ring at the cap still returns `createRing`; T7 prints "You already have 8 rings."
+  - Unverified: none
 
 ## T3: Ring paging in secure code, the shown ring's slot on the second tap, retire/reuse
 - Depends on: none
