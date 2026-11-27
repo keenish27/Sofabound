@@ -116,7 +116,23 @@ Read them to confirm names. Never copy them into the repo.
 - Tests: tests/ring_data_spec.lua, new `describe` blocks for the above.
 - Sensitive: no (pure rules; a new optional saved field that is cleaned on load, no migration
   of existing data)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-27
+  - Files: Couchcraft/RingData.lua (edit), tests/ring_data_spec.lua (edit)
+  - Review rounds: 2 (round 1: upgrade-from-0.6.0 test didn't seed saved data — fixed with
+    seeded-load tests for a missing and a valid `macroIcon`; also moved the macro-icon block out
+    of the Slices section and noted callers must pass non-secret values; round 2: approved)
+  - Coder model: sonnet
+  - Security: not required (Sensitive: no)
+  - Tests: added IsValidMacroIcon / IsQuestionMark / IsCouchcraftIcon / Normalize cases and
+    seeded-load tests, luacheck clean, busted 885 passing, 0 pending
+  - Open nits: the plain `--` non-secret comment above `IsCouchcraftIcon` splits its `---` doc
+    block; `RingDisplay.QUESTION_MARK` and `Rings.MACRO_ICON` duplicate the RingData constants
+    (carry to T2)
+  - Unverified: none
+  - Carry to T2: use `RingData.QUESTION_MARK_ICON` / `QUESTION_MARK_PATH` instead of
+    `Rings.MACRO_ICON`; pass only non-secret values to `IsQuestionMark` / `IsCouchcraftIcon`.
 
 ## T2: Make `/cc ring macro` a character macro and keep its icon on slice 1
 - Depends on: T1
