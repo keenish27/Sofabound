@@ -15,8 +15,9 @@ describe("RingDisplay (spec 008 T6)", function()
     len = len or 1
     wow.SetStick(STICK, len * math.sin(a), len * math.cos(a))
   end
-  local function AimAt(s, n)
-    Aim((s - 1) * 2 * math.pi / n)
+  -- Stick pointing at the center of fixed slot s (of 8; spec 010).
+  local function AimAt(s)
+    Aim((s - 1) * 2 * math.pi / 8)
   end
   local function Center()
     wow.SetStick(STICK, 0, 0)
@@ -45,6 +46,26 @@ describe("RingDisplay (spec 008 T6)", function()
     local list = {}
     for i, slice in ipairs(display.slices) do
       if slice.highlight:IsShown() then list[#list + 1] = i end
+    end
+    return list
+  end
+
+  local ATLASES = {
+    "gamepad-radial-menu-wheelbg", "gamepad-radial-menu-selected", "gamepad-radial-menu-disabled",
+  }
+  local function KnowAll()
+    for _, atlas in ipairs(ATLASES) do wow.knownAtlases[atlas] = true end
+  end
+  local function near(a, b) return math.abs(a - b) < 1e-9 end
+  local function Entries(n)
+    local slices = {}
+    for i = 1, n do slices[i] = { kind = "item", id = 1000 + i } end
+    return slices
+  end
+  local function EmptiesShown(display)
+    local list = {}
+    for i, empty in ipairs(display.empties) do
+      if empty:IsShown() then list[#list + 1] = i end
     end
     return list
   end
@@ -119,46 +140,42 @@ describe("RingDisplay (spec 008 T6)", function()
       assert.equal(ring.display, RingDisplay.Attach(ring))
     end)
 
-    it("uses Blizzard's atlases when both exist", function()
-      wow.knownAtlases["gamepad-radial-menu-wheelbg"] = true
-      wow.knownAtlases["gamepad-radial-menu-selected"] = true
+    it("uses Blizzard's atlases when all three exist", function()
+      KnowAll()
       local display = NewRing("1", THREE).display
       assert.is_true(display.usesArt)
       assert.equal("gamepad-radial-menu-wheelbg", display.background:GetAtlas())
       assert.equal("gamepad-radial-menu-selected", display.slices[1].highlight:GetAtlas())
+      assert.equal("gamepad-radial-menu-disabled", display.empties[8]:GetAtlas())
       assert.is_false(display.border:IsShown())
     end)
 
     it("keeps the atlas art at its own size, placed and rotated like Blizzard's (art points down unrotated)", function()
-      wow.knownAtlases["gamepad-radial-menu-wheelbg"] = true
-      wow.knownAtlases["gamepad-radial-menu-selected"] = true
-      local ring = NewRing("1", {
-        { kind = "item", id = 1 }, { kind = "item", id = 2 }, { kind = "item", id = 3 }, { kind = "item", id = 4 },
-      })
+      KnowAll()
+      local ring = NewRing("1", Entries(8))
       local display = ring.display
       assert.is_true(display.background.useAtlasSize)
       assert.is_nil(display.background.width)
-      local function near(a, b) return math.abs(a - b) < 1e-9 end
-      for i = 1, 4 do
+      for i = 1, 8 do
         local h = display.slices[i].highlight
         assert.is_true(h.useAtlasSize)
         assert.is_nil(h.width) -- never squeezed by SetSize
-        local hx, hy = RingMath.SlicePosition(i, 4, RingDisplay.HIGHLIGHT_DISTANCE)
+        local hx, hy = RingMath.SlicePosition(i, 8, RingDisplay.HIGHLIGHT_DISTANCE)
         local point, rel, relPoint, x, y = h:GetPoint(1)
         assert.equal(1, h:GetNumPoints())
         assert.same({ "CENTER", display.background, "CENTER" }, { point, rel, relPoint })
         assert.is_true(near(x, hx) and near(y, hy))
       end
       assert.is_true(near(display.slices[1].highlight:GetRotation(), math.pi))      -- top
-      assert.is_true(near(display.slices[2].highlight:GetRotation(), math.pi / 2))  -- right
-      assert.is_true(near(display.slices[3].highlight:GetRotation(), 0))            -- bottom
-      assert.is_true(near(display.slices[4].highlight:GetRotation(), -math.pi / 2)) -- left
+      assert.is_true(near(display.slices[3].highlight:GetRotation(), math.pi / 2))  -- right
+      assert.is_true(near(display.slices[5].highlight:GetRotation(), 0))            -- bottom
+      assert.is_true(near(display.slices[7].highlight:GetRotation(), -math.pi / 2)) -- left
       local _, _, _, x1, y1 = display.slices[1].highlight:GetPoint(1)
       assert.is_true(near(x1, 0) and near(y1, RingDisplay.HIGHLIGHT_DISTANCE))
     end)
 
     it("falls back to a dark colour and a bright border when an atlas is missing, without errors", function()
-      wow.knownAtlases["gamepad-radial-menu-wheelbg"] = true -- only one of the two
+      wow.knownAtlases["gamepad-radial-menu-wheelbg"] = true -- only one of the three
       local display = NewRing("1", THREE).display
       assert.is_false(display.usesArt)
       assert.is_nil(display.background:GetAtlas())
@@ -189,7 +206,7 @@ describe("RingDisplay (spec 008 T6)", function()
         for i = 1, 8 do
           local slice = display.slices[i]
           if i <= n then
-            local x, y = RingMath.SlicePosition(i, n, RingDisplay.RADIUS)
+            local x, y = RingMath.SlicePosition(i, 8, RingDisplay.RADIUS)
             assert.equal(1, slice:GetNumPoints())
             local point, rel, relPoint, px, py = slice:GetPoint(1)
             assert.equal("CENTER", point)
@@ -204,6 +221,31 @@ describe("RingDisplay (spec 008 T6)", function()
         assert.is_true(math.abs(x1) < 1e-9)
         assert.equal(RingDisplay.RADIUS, y1)
       end
+    end)
+
+    it("with Blizzard's art, slice i is on display.background at ICON_DISTANCE, N = 1..8", function()
+      KnowAll()
+      local ring = NewRing("1")
+      for n = 1, 8 do
+        local slices = {}
+        for i = 1, n do slices[i] = { kind = "item", id = 1000 + i } end
+        assert.is_true(ring:SetSlices(slices))
+        local display = ring.display
+        assert.is_true(display.usesArt)
+        for i = 1, n do
+          local x, y = RingMath.SlicePosition(i, 8, RingDisplay.ICON_DISTANCE)
+          assert.equal(1, display.slices[i]:GetNumPoints())
+          local point, rel, relPoint, px, py = display.slices[i]:GetPoint(1)
+          assert.same({ "CENTER", display.background, "CENTER" }, { point, rel, relPoint })
+          assert.is_true(near(px, x) and near(py, y), "slot " .. i)
+        end
+      end
+    end)
+
+    it("ICON_DISTANCE is the segment centre (HIGHLIGHT_DISTANCE), and slices do not overlap", function()
+      assert.equal(RingDisplay.HIGHLIGHT_DISTANCE, RingDisplay.ICON_DISTANCE)
+      local gap = 2 * RingDisplay.ICON_DISTANCE * math.sin(math.pi / 8) - RingDisplay.SLICE_SIZE
+      assert.is_true(gap > 55)
     end)
 
     it("follows the button's slice list: invalid saved slices are skipped like SetSlices does", function()
@@ -228,6 +270,146 @@ describe("RingDisplay (spec 008 T6)", function()
       assert.equal(0, ring.display.count)
       assert.same({}, Shown(ring.display))
     end)
+
+    it("3 entries: slices 1-3 at slots 1-3 of 8 (up, up-right, right), 4-8 hidden (spec 010 AC2)", function()
+      local display = NewRing("1", THREE).display
+      assert.same({ 1, 2, 3 }, Shown(display))
+      local r = RingDisplay.RADIUS
+      local d = r * math.sqrt(0.5)
+      local expected = { { 0, r }, { d, d }, { r, 0 } }
+      for i = 1, 3 do
+        local _, _, _, x, y = display.slices[i]:GetPoint(1)
+        assert.is_true(near(x, expected[i][1]) and near(y, expected[i][2]), "slot " .. i)
+      end
+    end)
+  end)
+
+  describe("empty slots with art (spec 010 AC5, AC6)", function()
+    before_each(KnowAll)
+
+    it("3 entries: empties 4..8 are shown with the disabled art placed and rotated like the highlight", function()
+      local display = NewRing("1", THREE).display
+      assert.is_true(display.usesArt)
+      assert.same({ 4, 5, 6, 7, 8 }, EmptiesShown(display))
+      for i = 4, 8 do
+        local e = display.empties[i]
+        assert.equal("gamepad-radial-menu-disabled", e:GetAtlas())
+        assert.is_true(e.useAtlasSize)
+        assert.is_nil(e.width)
+        assert.equal(1, e:GetNumPoints())
+        local point, rel, relPoint, x, y = e:GetPoint(1)
+        assert.same({ "CENTER", display.background, "CENTER" }, { point, rel, relPoint })
+        local hx, hy = RingMath.SlicePosition(i, 8, RingDisplay.HIGHLIGHT_DISTANCE)
+        assert.is_true(near(x, hx) and near(y, hy), "slot " .. i)
+        assert.is_true(near(e:GetRotation(), math.pi - (i - 1) * math.pi / 4), "slot " .. i)
+      end
+      for i = 1, 3 do assert.is_false(display.empties[i]:IsShown()) end
+    end)
+
+    it("8 entries: no empties shown; 0 entries: all eight dimmed and no slices", function()
+      local ring = NewRing("1", Entries(8))
+      assert.same({}, EmptiesShown(ring.display))
+      assert.is_true(ring:SetSlices({}))
+      assert.same({}, Shown(ring.display))
+      assert.equal(8, #EmptiesShown(ring.display))
+    end)
+
+    it("the highlight uses the 8-slot position and rotation for every entry count (AC6)", function()
+      local ring = NewRing("1")
+      local ref = NewRing("2", Entries(8)).display
+      for n = 1, 8 do
+        assert.is_true(ring:SetSlices(Entries(n)))
+        for i = 1, n do
+          local h, r = ring.display.slices[i].highlight, ref.slices[i].highlight
+          local _, _, _, x, y = h:GetPoint(1)
+          local _, _, _, rx, ry = r:GetPoint(1)
+          assert.is_true(near(x, rx) and near(y, ry), "n=" .. n .. " i=" .. i)
+          assert.is_true(near(h:GetRotation(), r:GetRotation()))
+          assert.is_true(near(h:GetRotation(), math.pi - (i - 1) * math.pi / 4))
+        end
+      end
+    end)
+  end)
+
+  describe("empty slots without art (spec 010 AC7)", function()
+    local function NoDisabledAtlas(display)
+      local seen = {}
+      local function Walk(frame)
+        for _, region in ipairs(frame.textures or {}) do seen[#seen + 1] = region.atlas end
+        for _, child in ipairs(frame.children) do Walk(child) end
+      end
+      Walk(display.overlay)
+      for _, atlas in ipairs(seen) do assert.not_equal("gamepad-radial-menu-disabled", atlas) end
+      for _, e in ipairs(display.empties) do assert.is_nil(e:GetAtlas()) end
+    end
+
+    local function CheckFallback(display)
+      assert.is_false(display.usesArt)
+      NoDisabledAtlas(display)
+      assert.same({ 4, 5, 6, 7, 8 }, EmptiesShown(display))
+      for i = 4, 8 do
+        local e = display.empties[i]
+        assert.same(RingDisplay.EMPTY_COLOR, e.colorTexture)
+        assert.equal(RingDisplay.SLICE_SIZE, e.width)
+        assert.equal(RingDisplay.SLICE_SIZE, e.height)
+        local point, rel, relPoint, x, y = e:GetPoint(1)
+        assert.same({ "CENTER", display.overlay, "CENTER" }, { point, rel, relPoint })
+        local sx, sy = RingMath.SlicePosition(i, 8, RingDisplay.RADIUS)
+        assert.is_true(near(x, sx) and near(y, sy), "slot " .. i)
+      end
+      for i = 1, 3 do assert.is_false(display.empties[i]:IsShown()) end
+    end
+
+    for _, missing in ipairs(ATLASES) do
+      it("without " .. missing .. " the whole ring uses the dim boxes", function()
+        KnowAll()
+        wow.knownAtlases[missing] = nil
+        CheckFallback(NewRing("1", THREE).display)
+      end)
+    end
+
+    it("without C_Texture the whole ring uses the dim boxes", function()
+      _G.C_Texture = nil
+      CheckFallback(NewRing("1", THREE).display)
+    end)
+  end)
+
+  describe("changing the entry count (spec 010 AC8)", function()
+    local function Points(display, from, to)
+      local list = {}
+      for i = from, to do
+        local _, _, _, x, y = display.slices[i]:GetPoint(1)
+        local _, _, _, hx, hy = display.slices[i].highlight:GetPoint(1)
+        list[i] = { x, y, hx, hy, display.slices[i].highlight:GetRotation() }
+      end
+      return list
+    end
+
+    it("3 -> 5 out of combat moves no slice and un-dims slots 4-5", function()
+      KnowAll()
+      local ring = NewRing("1", THREE)
+      local before = Points(ring.display, 1, 3)
+      assert.is_true(ring:SetSlices(Entries(5)))
+      assert.same(before, Points(ring.display, 1, 3))
+      assert.same({ 1, 2, 3, 4, 5 }, Shown(ring.display))
+      assert.same({ 6, 7, 8 }, EmptiesShown(ring.display))
+    end)
+
+    it("in combat the change is refused and nothing moves; it applies once out of combat", function()
+      local ring = NewRing("1", THREE)
+      local before = Points(ring.display, 1, 3)
+      wow.inCombat = true
+      assert.is_false(ring:SetSlices(Entries(5)))
+      assert.is_false(RingDisplay.Layout(ring))
+      assert.same({ 1, 2, 3 }, Shown(ring.display))
+      assert.same({ 4, 5, 6, 7, 8 }, EmptiesShown(ring.display))
+      assert.same({}, wow.blocked)
+      wow.inCombat = false
+      assert.is_true(ring:SetSlices(Entries(5)))
+      assert.same({ 1, 2, 3, 4, 5 }, Shown(ring.display))
+      assert.same({ 6, 7, 8 }, EmptiesShown(ring.display))
+      assert.same(before, Points(ring.display, 1, 3))
+    end)
   end)
 
   describe("live highlight (AC3)", function()
@@ -240,12 +422,12 @@ describe("RingDisplay (spec 008 T6)", function()
       assert.same({}, Highlighted(display))
       assert.equal(RingDisplay.HINT, display.center:GetText())
 
-      AimAt(3, 3)
+      AimAt(3)
       wow.AdvanceTime(0.05)
       assert.same({ 3 }, Highlighted(display))
       assert.equal("Potion", display.center:GetText())
 
-      AimAt(2, 3)
+      AimAt(2)
       wow.RunOnUpdate(RingDisplay.HIGHLIGHT_POLL)
       assert.same({ 2 }, Highlighted(display))
       assert.equal("Heal", display.center:GetText())
@@ -256,11 +438,42 @@ describe("RingDisplay (spec 008 T6)", function()
       assert.equal(RingDisplay.HINT, display.center:GetText())
     end)
 
+    it("3 entries: empty slots 4..8 show no highlight and the hint; slot 2 shows its name (spec 010)", function()
+      local ring = NewRing("1", THREE)
+      Tap()
+      local display = ring.display
+      for slot = 4, 8 do
+        AimAt(2)
+        wow.AdvanceTime(0.05)
+        assert.same({ 2 }, Highlighted(display))
+        AimAt(slot)
+        wow.AdvanceTime(0.05)
+        assert.same({}, Highlighted(display), "slot " .. slot)
+        assert.is_nil(display.selected)
+        assert.equal(RingDisplay.HINT, display.center:GetText(), "slot " .. slot)
+      end
+      AimAt(2)
+      wow.AdvanceTime(0.05)
+      assert.same({ 2 }, Highlighted(display))
+      assert.equal("Heal", display.center:GetText())
+    end)
+
+    it("an empty slot shows nothing in combat too", function()
+      local ring = NewRing("1", THREE)
+      wow.inCombat = true
+      Tap()
+      AimAt(6)
+      wow.AdvanceTime(0.05)
+      assert.same({}, Highlighted(ring.display))
+      assert.equal(RingDisplay.HINT, ring.display.center:GetText())
+      assert.same({}, wow.blocked)
+    end)
+
     it("reads the stick at most every HIGHLIGHT_POLL seconds", function()
       local ring = NewRing("1", THREE)
       Tap()
       wow.RunOnUpdate(RingDisplay.HIGHLIGHT_POLL) -- first read
-      AimAt(2, 3)
+      AimAt(2)
       wow.RunOnUpdate(RingDisplay.HIGHLIGHT_POLL / 3)
       assert.same({}, Highlighted(ring.display))
       wow.RunOnUpdate(RingDisplay.HIGHLIGHT_POLL)
@@ -269,7 +482,7 @@ describe("RingDisplay (spec 008 T6)", function()
 
     it("reads the stick on the first frame after opening", function()
       local ring = NewRing("1", THREE)
-      AimAt(3, 3)
+      AimAt(3)
       Tap()
       wow.RunOnUpdate(0.001)
       assert.same({ 3 }, Highlighted(ring.display))
@@ -303,7 +516,7 @@ describe("RingDisplay (spec 008 T6)", function()
         CopyAttributes(ring.closeButton),
       }
       for s = 1, 3 do
-        AimAt(s, 3)
+        AimAt(s)
         wow.AdvanceTime(0.05)
       end
       Center()
@@ -316,12 +529,12 @@ describe("RingDisplay (spec 008 T6)", function()
 
     it("doesn't run while the ring is closed", function()
       local ring = NewRing("1", THREE)
-      AimAt(2, 3)
+      AimAt(2)
       wow.AdvanceTime(0.05)
       assert.same({}, Highlighted(ring.display))
     end)
 
-    it("highlights the same slice the second tap uses, for a sweep of angles and N = 1..8", function()
+    it("highlights the same slice the second tap uses (or none for both), sweep, N = 1..8", function()
       local ring = NewRing("1")
       for n = 1, 8 do
         local slices = {}
@@ -333,11 +546,16 @@ describe("RingDisplay (spec 008 T6)", function()
           Aim(step * 2 * math.pi / 48 + 0.01)
           wow.AdvanceTime(0.02)
           local lit = Highlighted(ring.display)
-          assert.equal(1, #lit)
+          assert.is_true(#lit <= 1)
           wow.secureActions = {}
           Tap()
-          assert.equal(1, #wow.secureActions)
-          assert.equal("item:" .. (1000 + lit[1]), wow.secureActions[1].value)
+          if lit[1] then
+            assert.equal(1, #wow.secureActions)
+            assert.equal("item:" .. (1000 + lit[1]), wow.secureActions[1].value)
+          else
+            -- An empty slot (past n): no highlight, and the tap uses nothing (spec 010).
+            assert.same({}, wow.secureActions, "n=" .. n .. " step=" .. step)
+          end
         end
       end
     end)
@@ -348,10 +566,10 @@ describe("RingDisplay (spec 008 T6)", function()
       assert.equal(1, Ring.GetStickIndex())
       local ring = NewRing("1", THREE)
       Tap()
-      AimAt(2, 3) -- index 2, which isn't the camera stick now
+      AimAt(2) -- index 2, which isn't the camera stick now
       wow.AdvanceTime(0.05)
       assert.same({}, Highlighted(ring.display))
-      wow.SetStick(1, math.sin(2 * math.pi / 3), math.cos(2 * math.pi / 3))
+      wow.SetStick(1, math.sin(math.pi / 4), math.cos(math.pi / 4)) -- slot 2
       wow.AdvanceTime(0.05)
       assert.same({ 2 }, Highlighted(ring.display))
     end)
@@ -359,7 +577,7 @@ describe("RingDisplay (spec 008 T6)", function()
     it("reopening starts with no highlight", function()
       local ring = NewRing("1", THREE)
       Tap()
-      AimAt(1, 3)
+      AimAt(1)
       wow.AdvanceTime(0.05)
       assert.same({ 1 }, Highlighted(ring.display))
       wow.PressKey("PAD2")
@@ -375,7 +593,7 @@ describe("RingDisplay (spec 008 T6)", function()
       wow.inCombat = true
       Tap()
       assert.is_true(ring:IsOpen())
-      AimAt(3, 3)
+      AimAt(3)
       wow.AdvanceTime(0.05)
       assert.same({ 3 }, Highlighted(ring.display))
       assert.equal("Potion", ring.display.center:GetText())
@@ -530,7 +748,7 @@ describe("RingDisplay (spec 008 T6)", function()
       wow.items[POTION].cached = false
       local ring = NewRing("1", THREE)
       Tap()
-      AimAt(3, 3)
+      AimAt(3)
       wow.AdvanceTime(0.05)
       assert.equal("item:" .. POTION, ring.display.center:GetText())
       wow.items[POTION].cached = true
@@ -624,7 +842,7 @@ describe("RingDisplay (spec 008 T6)", function()
       assert.is_true(ring:SetSlices(THREE))
       Tap()
       assert.is_true(ring:IsOpen())
-      AimAt(2, 3)
+      AimAt(2)
       Tap()
       assert.same("spell", wow.secureActions[1].type)
       assert.is_false(ring:IsOpen())

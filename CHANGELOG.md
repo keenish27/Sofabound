@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.2 — 2026-11-27
+- The ring now always has 8 slots that line up with the 8 segments of the ring art. Slot 1 is straight up and slot 3 is to the right, however many entries your ring holds, and adding an entry no longer moves the others.
+- Slots your ring doesn't use look dimmed, like Blizzard's own disabled segments. Pointing at one shows no highlight or name, and letting go there closes the ring without using anything.
+
 ## 0.6.1 — 2026-11-27
 - The "CC Ring 1" macro now shows the icon of the first item or spell in your ring instead of a question mark, and updates when you use `/cc ring add`, `/cc ring remove` or `/cc ring clear`. An icon you pick yourself is left alone; set it back to the question mark to get the automatic icon again.
 - `/cc ring macro` now makes a character macro, so each character's macro shows its own ring. If you made the macro in 0.6.0, an older account macro with the same name keeps working and you can delete it in `/macro`.

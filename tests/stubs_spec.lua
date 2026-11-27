@@ -2474,6 +2474,18 @@ describe("wow_stubs display and item/spell data (spec 008 T6)", function()
       return text:sub(at, at + count)
     end
 
+    it("the export has the ring's disabled-segment art and placement (spec 010)", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local xml = Read("Blizzard_Gamepad/UI/Radials/GamepadRadial.xml")
+      has(xml, 'atlas="gamepad-radial-menu-disabled"')
+      has(xml, 'parentKey="SegmentDisabled"')
+      has(xml, 'useAtlasSize="true"')
+      local lua = Read("Blizzard_Gamepad/UI/Radials/GamepadRadial.lua")
+      has(after(lua, "function GamepadRadialMixin:PositionDisabledHighlight(segment)", 400),
+        'SetPoint("CENTER", self.Background, xPos, yPos)')
+      has(lua, "segment.SegmentDisabled:SetRotation(highlightRadians)")
+    end)
+
     it("the export matches the cooldown, item and spell fakes", function()
       if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
       local docs = "Blizzard_APIDocumentationGenerated/"

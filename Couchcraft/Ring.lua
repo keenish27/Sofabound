@@ -30,8 +30,8 @@
 --    code shows the frame, and never set attributes.
 --  * Snippets run in Blizzard's restricted environment: their text (comments included) never
 --    contains the word for a Lua closure or any table-constructor brace, and they use only
---    math.*, tonumber, frame handles and GetGamePadState. The slice math is not retyped here;
---    it is RingMath.SnippetFragment(), shared with the insecure highlight.
+--    math.*, tonumber, frame handles and GetGamePadState. The slot math (always 8 fixed slots)
+--    is not retyped here; it is RingMath.SnippetFragment(), shared with the insecure highlight.
 --  * Only a snippet's `self` can be a frame handle: the client scrubs every other argument
 --    (RunAttribute's extras included) to strings, numbers and booleans, so a handle passed there
 --    arrives as nil. Snippets pass a ring's registration index (attribute `ring-index` on its
@@ -96,8 +96,9 @@ end
 ]]
 
 -- Ring button pre-click (self = ring button, owner = header). Down clicks are ignored, so one tap
--- toggles once. Closed: open (or refuse) and cancel the click. Open: pick the slice from the
--- stick, copy its action into type/item/spell (or clear type), close, and let the click run.
+-- toggles once. Closed: open (or refuse) and cancel the click. Open: pick the slot (1..8) from the
+-- stick, copy its action into type/item/spell (or clear type), close, and let the click run. A slot
+-- past slice-count is empty and takes the dead-zone path: type cleared, ring closed (spec 010).
 Ring.PRE_CLICK_SNIPPET = [[
 if down then return false end
 local n = tonumber(self:GetAttribute("slice-count")) or 0
@@ -128,6 +129,7 @@ local slice
 if n >= 1 then
 ]] .. RingMath.SnippetFragment() .. [[
 end
+if slice and slice > n then slice = nil end
 local kind = slice and self:GetAttribute("slice-" .. slice .. "-type")
 self:SetAttribute("item", nil)
 self:SetAttribute("spell", nil)
