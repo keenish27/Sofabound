@@ -1,6 +1,6 @@
 # 008: Controller item ring (one ring, tap to open, tap to use)
 
-Status: Approved
+Status: Built
 Client: WoW Forever, Interface 16001
 Version bump: minor (0.5.1 → 0.6.0)
 
