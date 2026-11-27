@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0 — 2026-11-27
+- New ring editor window: type `/cc rings` or `/cc ring` to open it. You can keep up to 8 rings and page between them with LB and RB.
+- You can place a ring on your action bar from the editor.
+- New characters now start with no ring. Rings you already have are kept.
+
 ## 0.6.2 — 2026-11-27
 - The ring now always has 8 slots that line up with the 8 segments of the ring art. Slot 1 is straight up and slot 3 is to the right, however many entries your ring holds, and adding an entry no longer moves the others.
 - Slots your ring doesn't use look dimmed, like Blizzard's own disabled segments. Pointing at one shows no highlight or name, and letting go there closes the ring without using anything.
