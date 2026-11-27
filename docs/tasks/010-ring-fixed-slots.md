@@ -161,7 +161,16 @@ Read them to confirm. Never copy them into the repo.
   - luacheck clean; busted with the export reports 0 pending.
 - Sensitive: no (insecure display only: plain unprotected textures placed out of combat; reads
   a Blizzard atlas by name, doesn't hook or drive Blizzard frames)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-27
+  - Files: Couchcraft/RingDisplay.lua (edit), tests/ring_display_spec.lua (edit), tests/stubs_spec.lua (edit)
+  - Review rounds: 1 (approved first round, no blockers; AC8 combat deferral judged covered by existing rings_spec/ring_commands_spec PLAYER_REGEN_ENABLED tests plus the new refuse-in-combat test)
+  - Coder model: sonnet
+  - Security: not required (Sensitive: no)
+  - Tests: AC2/AC5-AC8 layout, empty-slot atlas/fallback, highlight parity with 8-entry ring, atlas-missing fallback, 3→5 growth; export-fidelity check for gamepad-radial-menu-disabled; luacheck clean, busted 939 passing, 0 pending
+  - Open nits: tests/ring_display_spec.lua:738 test name says "applies once out of combat" but re-calls SetSlices by hand (rename, or assert display in rings_spec.lua:468); RingDisplay.lua:213-215 and :371-374 duplicate the wheel placement (a PlaceOnWheel helper; highlights could be placed once like empties); RingDisplay.lua:210 redundant ClearAllPoints after CreateTexture
+  - Unverified: that the gamepad-radial-menu-disabled atlas exists on Forever and the dimmed art lines up with segments 4-8 (in game)
 
 ## Gaps
 None. Mapping:

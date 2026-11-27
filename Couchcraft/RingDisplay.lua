@@ -1,6 +1,7 @@
 -- What a ring shows (spec 008): one slice per entry with its icon, bag count, cooldown swipe and
 -- greyed look, a highlight on the slice the right stick points at, and that entry's name in the
--- center. Insecure display only.
+-- center. Insecure display only. The ring has 8 fixed slots (spec 010): entry i always sits at
+-- slot i's position whatever the entry count, and the unused slots are dimmed.
 --
 -- Rules for this file (combat and taint):
 --  * Everything here is a plain, unprotected child of the ring's protected frame: no secure
@@ -36,10 +37,11 @@ ns.RingDisplay = RingDisplay
 RingDisplay.SLICE_SIZE = 56
 RingDisplay.RADIUS = 104
 RingDisplay.HIGHLIGHT_PAD = 10      -- colour highlight: how far it sticks out around the icon
--- Atlas highlight: the selected-slice art's centre sits this far from the background's centre
--- along the slice's direction. Unrotated, the art points down, so a slice at clockwise angle a
--- from the top needs rotation pi - a (SetRotation is counter-clockwise). Both match how
--- Blizzard places the same art (read in the export, not copied).
+-- Atlas highlight and disabled-slot art: the art's centre sits this far from the background's
+-- centre along the slot's direction. Unrotated, the art points down, so a slot at clockwise angle
+-- a from the top needs rotation pi - a (SetRotation is counter-clockwise). Both match how
+-- Blizzard places the same art (read in the export, not copied). The angle always comes from the
+-- 8 fixed slots, never from the entry count.
 RingDisplay.HIGHLIGHT_DISTANCE = 150
 RingDisplay.HIGHLIGHT_POLL = 0.025  -- seconds between stick reads while the ring is open
 RingDisplay.BORDER = 2
@@ -52,20 +54,22 @@ RingDisplay.QUESTION_MARK = RingData.QUESTION_MARK_PATH -- defined once, in Ring
 -- 16 px (17 for Chinese; Blizzard_Fonts_Shared/Shared/Fonts.xml); 18 per line adds a little line
 -- spacing, so don't "correct" it to 16.
 -- The circle model treats slices as circles. It was checked against the square slices at the
--- real angles for 1-8 slices (smallest gap about 5 px); changing SLICE_SIZE, RADIUS or
--- MAX_SLICES needs a re-check.
+-- real angles of the 8 fixed slots (smallest gap about 5 px); slices are always at those
+-- positions, whatever the entry count. Changing SLICE_SIZE, RADIUS or MAX_SLICES needs a re-check.
 -- 3 lines would fit the circle too (about 125 wide, 54 tall) but fill most of the empty
 -- center and crowd the slices, so 2 lines it is.
 RingDisplay.CENTER_PAD = 8
 RingDisplay.CENTER_LINES = 2
 RingDisplay.CENTER_LINE_HEIGHT = 18
 RingDisplay.GREY = 0.5    -- vertex colour of a greyed icon (with desaturation)
+RingDisplay.EMPTY_COLOR = { 0, 0, 0, 0.35 } -- fallback dim box on an empty slot (no art)
 
 -- Blizzard's Start-button menu art, by atlas name only (from the Blizzard_Gamepad menu XML in
 -- the export). This table is the one place these names may appear.
 local ART = {
   background = "gamepad-radial-menu-wheelbg",
   highlight = "gamepad-radial-menu-selected",
+  disabled = "gamepad-radial-menu-disabled",
 }
 
 ---------------------------------------------------------------------------
@@ -187,6 +191,37 @@ end
 local function UsesArt()
   local ui = ns.ControllerUI
   return ui ~= nil and ui.HasAtlas(ART.background) and ui.HasAtlas(ART.highlight)
+    and ui.HasAtlas(ART.disabled)
+end
+
+-- Fixed slot geometry (spec 010): clockwise angle from the top, and the offset at `radius`.
+local function SlotAngle(i)
+  return (i - 1) * 2 * math_pi / RingMath.MAX_SLICES
+end
+
+local function SlotOffset(i, radius)
+  return RingMath.SlicePosition(i, RingMath.MAX_SLICES, radius)
+end
+
+-- The dimmed look of an empty slot: Blizzard's disabled art, or a faint dark box. Placed once
+-- (slots are fixed); Layout only shows or hides it.
+local function NewEmpty(display, i)
+  local empty = display.overlay:CreateTexture(nil, "OVERLAY", nil, -1)
+  empty:ClearAllPoints()
+  if display.usesArt then
+    empty:SetAtlas(ART.disabled, true)
+    local x, y = SlotOffset(i, RingDisplay.HIGHLIGHT_DISTANCE)
+    empty:SetPoint("CENTER", display.background, "CENTER", x, y)
+    empty:SetRotation(math_pi - SlotAngle(i))
+  else
+    local x, y = SlotOffset(i, RingDisplay.RADIUS)
+    empty:SetPoint("CENTER", display.overlay, "CENTER", x, y)
+    empty:SetSize(RingDisplay.SLICE_SIZE, RingDisplay.SLICE_SIZE)
+    local c = RingDisplay.EMPTY_COLOR
+    empty:SetColorTexture(c[1], c[2], c[3], c[4])
+  end
+  empty:Hide()
+  return empty
 end
 
 -- The highlight is a texture on the overlay (drawn under the slice frames' icons). The atlas
@@ -270,7 +305,9 @@ function RingDisplay.Attach(ring)
   if ring.display then
     return ring.display
   end
-  local display = { slices = {}, entries = {}, infos = {}, count = 0, usesArt = UsesArt() }
+  local display = {
+    slices = {}, empties = {}, entries = {}, infos = {}, count = 0, usesArt = UsesArt(),
+  }
   local overlay = CreateFrame("Frame", nil, ring.frame)
   overlay:SetAllPoints(ring.frame)
   overlay:EnableMouse(false)
@@ -278,6 +315,7 @@ function RingDisplay.Attach(ring)
   SetBackground(display, overlay)
   for i = 1, RingMath.MAX_SLICES do
     display.slices[i] = NewSlice(overlay, display.usesArt)
+    display.empties[i] = NewEmpty(display, i)
   end
   local center = overlay:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
   center:SetPoint("CENTER", overlay, "CENTER", 0, 0)
@@ -313,7 +351,8 @@ local function ButtonEntries(button)
   return entries
 end
 
---- Places one slice per entry on the button (slice 1 on top, clockwise) and hides the rest.
+--- Places one slice per entry on the button at its fixed slot (slot 1 on top, clockwise), hides
+-- the unused slices and dims the unused slots.
 -- Out of combat only: returns false in combat and changes nothing.
 function RingDisplay.Layout(ring)
   local display = ring.display
@@ -325,19 +364,20 @@ function RingDisplay.Layout(ring)
   display.count = n
   for i, slice in ipairs(display.slices) do
     if i <= n then
-      local x, y = RingMath.SlicePosition(i, n, RingDisplay.RADIUS)
+      local x, y = SlotOffset(i, RingDisplay.RADIUS)
       slice:ClearAllPoints()
       slice:SetPoint("CENTER", display.overlay, "CENTER", x, y)
       if display.usesArt then
-        local angle = (i - 1) * 2 * math_pi / n -- clockwise from the top
-        local hx, hy = RingMath.SlicePosition(i, n, RingDisplay.HIGHLIGHT_DISTANCE)
+        local hx, hy = SlotOffset(i, RingDisplay.HIGHLIGHT_DISTANCE)
         slice.highlight:ClearAllPoints()
         slice.highlight:SetPoint("CENTER", display.background, "CENTER", hx, hy)
-        slice.highlight:SetRotation(math_pi - angle)
+        slice.highlight:SetRotation(math_pi - SlotAngle(i))
       end
       slice:Show()
+      display.empties[i]:Hide()
     else
       slice:Hide()
+      display.empties[i]:Show()
     end
   end
   RingDisplay.ResetHighlight(ring)
