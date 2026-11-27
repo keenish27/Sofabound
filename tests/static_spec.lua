@@ -19,6 +19,31 @@ local function StripAtlasNames(text)
   return (text:gsub(ATLAS_LITERAL, "\"\""))
 end
 
+-- Lua long strings ([[...]]): Ring.lua's restricted snippets.
+local function StripLongStrings(text)
+  return (text:gsub("%[%[.-%]%]", ""))
+end
+
+-- Blizzard's gamepad action bar edit frame (spec 011 T10) and the only forms Couchcraft may use it
+-- in: the pcall'd BindMacro call, type checks of the frame and of its BindMacro, the read-only OnHide
+-- hook and IsShown. A bare `.BindMacro` (which could be an assignment) isn't one of them.
+local EDIT_FRAME = "GamepadActionBarEditFrame"
+local EDIT_FRAME_FORMS = {
+  "pcall(" .. EDIT_FRAME .. ".BindMacro, " .. EDIT_FRAME .. ", ",
+  "type(" .. EDIT_FRAME .. ".BindMacro)",
+  "type(" .. EDIT_FRAME .. ")",
+  EDIT_FRAME .. ':HookScript("OnHide"',
+  EDIT_FRAME .. ":IsShown()",
+}
+
+local function StripEditFrameForms(text)
+  for _, form in ipairs(EDIT_FRAME_FORMS) do
+    local escaped = form:gsub("%p", "%%%0")
+    text = text:gsub(escaped, "")
+  end
+  return text
+end
+
 describe("static checks (spec 008)", function()
   local files
 
@@ -102,6 +127,65 @@ describe("static checks (spec 008)", function()
       assert.is_nil(text:find("CouchcraftRing1", 1, true), file .. " hard-codes CouchcraftRing1")
       assert.is_nil(text:find("CC Ring 1", 1, true), file .. " hard-codes CC Ring 1")
     end
+  end)
+
+  -- Spec 011 T10, AC21. Ring.lua's restricted snippets (long strings) may bind PAD2/LB/RB with the
+  -- handle method SetBindingClick; nothing else in Couchcraft may set, click-bind or save bindings.
+  it("AC21: no file saves or sets bindings outside Ring.lua's snippets", function()
+    for _, file in ipairs(files) do
+      local text = Read(file)
+      if file == "Ring.lua" then text = StripLongStrings(text) end
+      for _, word in ipairs({ "SaveBindings", "SetBinding(", "SetBindingClick(" }) do
+        assert.is_nil(text:find(word, 1, true), file .. " contains " .. word)
+      end
+    end
+  end)
+
+  it("AC21: Ring.lua's snippets are where its SetBindingClick calls are", function()
+    local text = Read("Ring.lua")
+    assert.truthy(text:find("SetBindingClick(", 1, true))
+    assert.is_nil(StripLongStrings(text):find("SetBindingClick(", 1, true))
+  end)
+
+  it("AC21: Blizzard's gamepad edit frame is named only in RingEditor.lua, only in the allowed forms", function()
+    for _, file in ipairs(files) do
+      local text = Read(file)
+      if file == "RingEditor.lua" then
+        assert.truthy(text:find(EDIT_FRAME .. ".BindMacro", 1, true))
+        assert.truthy(text:find(EDIT_FRAME .. ':HookScript("OnHide"', 1, true))
+        assert.is_nil(text:find(EDIT_FRAME .. "%.[%w_]+%s*="), "RingEditor.lua assigns into the edit frame")
+        assert.is_nil(text:find(EDIT_FRAME .. "%s*%["), "RingEditor.lua indexes the edit frame")
+        local rest = StripEditFrameForms(text)
+        assert.is_nil(rest:find(EDIT_FRAME, 1, true), "RingEditor.lua uses the edit frame another way")
+      else
+        assert.is_nil(text:find(EDIT_FRAME, 1, true), file .. " names " .. EDIT_FRAME)
+      end
+    end
+  end)
+
+  it("the edit-frame stripping removes only the allowed forms", function()
+    assert.equal("x", StripEditFrameForms("x"))
+    local other = EDIT_FRAME .. ":Show()"
+    assert.equal(other, StripEditFrameForms(other))
+    local write = EDIT_FRAME .. ".BindMacro = nil"
+    assert.equal(write, StripEditFrameForms(write))
+    assert.equal(" == f", StripEditFrameForms("type(" .. EDIT_FRAME .. ".BindMacro) == f"))
+    assert.equal(" = ", StripEditFrameForms("type(" .. EDIT_FRAME .. ") = " .. EDIT_FRAME .. ":IsShown()"))
+    local call = "pcall(" .. EDIT_FRAME .. ".BindMacro, " .. EDIT_FRAME .. ", i)"
+    assert.equal("i)", StripEditFrameForms(call))
+    assert.truthy(StripEditFrameForms(call .. " f(" .. EDIT_FRAME .. ")"):find(EDIT_FRAME, 1, true))
+  end)
+
+  it("the Options window and UI panel calls appear only in Settings.lua", function()
+    for _, file in ipairs(files) do
+      if file ~= "Settings.lua" then
+        local text = Read(file)
+        for _, word in ipairs({ "SettingsPanel", "HideUIPanel", "ShowUIPanel" }) do
+          assert.is_nil(text:find(word, 1, true), file .. " contains " .. word)
+        end
+      end
+    end
+    assert.is_nil(Read("Settings.lua"):find("ShowUIPanel", 1, true))
   end)
 
   it("the atlas stripping keeps everything else", function()

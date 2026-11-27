@@ -50,6 +50,10 @@ read_globals = {
   -- inside the character range, otherwise the character macros are scanned with GetMacroInfo.
   -- Account macros are only looked up (to mention a v0.6.0 leftover), never written.
   "CreateMacro",
+  -- CreateSettingsButtonInitializer(name, buttonText, buttonClick, tooltip, addSearchTags): the
+  -- "Edit rings" button on the settings page (spec 011; Blizzard_SettingControls.lua). Checked to be
+  -- a function at call time; addSearchTags is passed as an explicit false (Blizzard asserts non-nil).
+  "CreateSettingsButtonInitializer",
   "CreateSettingsListSectionHeaderInitializer",
   "DEFAULT_CHAT_FRAME",
   -- DeleteMacro(index): deletes this character's ring macro when its ring is deleted (spec 011);
@@ -59,6 +63,11 @@ read_globals = {
   "EditMacro",
   "Enum",
   "EventRegistry",
+  -- GamepadActionBarEditFrame: Blizzard's gamepad action bar edit frame. The ring editor's Place calls
+  -- its BindMacro (spec 011's one approved exception to the controller-state rule, gated by the
+  -- in-game taint check AC15), sets one read-only OnHide hook and reads IsShown. Only RingEditor.lua
+  -- names it (tests/static_spec.lua).
+  "GamepadActionBarEditFrame",
   "GamepadMode",
   -- GetBindingAction(key, checkOverride): used by Forever-era Blizzard code but not in the
   -- generated API docs; AHBuyConfirm (spec 006) and the ring editor's key poll (spec 011) check it
@@ -71,6 +80,9 @@ read_globals = {
   "GetTime",
   -- GetUIPanel(key): read-only check for an open UI panel; closes open rings (spec 008).
   "GetUIPanel",
+  -- HideUIPanel(SettingsPanel): the settings page's "Edit rings" button closes the Options window
+  -- before opening the ring editor (spec 011, user decision). Only Settings.lua calls it.
+  "HideUIPanel",
   "hooksecurefunc",
   "InCombatLockdown",
   "InputIconTextureSetUtility",
@@ -90,6 +102,9 @@ read_globals = {
   "SecureHandlerWrapScript",
   "SetOverrideBindingClick",
   "Settings",
+  -- SettingsPanel: Blizzard's Options window, read (IsShown) and hidden by the "Edit rings" button
+  -- (spec 011). Only Settings.lua names it.
+  "SettingsPanel",
   "strsplit",
   "strtrim",
   "tinsert",

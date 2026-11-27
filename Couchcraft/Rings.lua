@@ -48,9 +48,10 @@
 --    item IDs are checked with C_Item.GetItemInfoInstant and spells must be known before
 --    anything is saved.
 --  * The macro only ever contains `/click <ring button name>` and is a character macro (spec
---    009). Macro APIs are looked up at call time; when one is missing only `/cc ring macro` says
---    so. Account macros are only ever looked up (to mention a v0.6.0 leftover), never edited,
---    deleted or given an icon.
+--    009). Macro APIs are looked up at call time; when one is missing only `/cc ring macro` and
+--    the editor's Place say so. Both create or update the macro through Rings.EnsureMacro (spec 011
+--    T10), which prints nothing and returns the index or why there's none. Account macros are
+--    only ever looked up (to mention a v0.6.0 leftover), never edited, deleted or given an icon.
 --  * The macro's icon (spec 009) is slice 1's icon, or the question mark for an empty ring. It's
 --    set by `/cc ring macro` and after a successful add, remove or clear, and only while the
 --    macro's current icon is Couchcraft's (RingData.IsCouchcraftIcon: the question mark or the
@@ -814,14 +815,21 @@ local function CreateCharacterMacro(record, name, body, wanted)
   return index
 end
 
-local function Macro(ring)
+--- Creates or updates `ring`'s character macro (spec 009 rules: the body clicks the ring's button,
+-- the icon follows slice 1 while it's Couchcraft's). Out of combat only. Returns `index, message,
+-- note`: the macro's index (nil when there's none to place, with `message` saying why), and the
+-- v0.6.0 account-macro line when such a macro exists (or nil). Prints nothing; `/cc ring macro` and
+-- the editor's Place both use it (spec 011 T10).
+function Rings.EnsureMacro(ring)
+  if InCombatLockdown() then
+    return nil, Rings.COMBAT_TEXT
+  end
   if not HasMacroAPIs() then
-    ns.Print(Rings.NO_MACROS_TEXT)
-    return
+    return nil, Rings.NO_MACROS_TEXT
   end
   local record, name = ring.record, ring.names.macro
   local body, wanted = "/click " .. ring.names.button, WantedIcon(record)
-  local hasOld = FindAccountMacro(name) ~= nil
+  local note = FindAccountMacro(name) ~= nil and Rings.OldAccountMacroText(name) or nil
   local index = FindCharacterMacro(name)
   if index then
     index = UpdateMacro(index, record, body, wanted)
@@ -829,15 +837,23 @@ local function Macro(ring)
     index = CreateCharacterMacro(record, name, body, wanted)
   end
   if index == nil then
-    ns.Print(Rings.CHAR_MACROS_FULL_TEXT)
+    return nil, Rings.CHAR_MACROS_FULL_TEXT, note
   elseif not index then
-    ns.Print(Rings.MACRO_FAILED_TEXT)
-  else
-    PickupMacro(index)
-    ns.Print("The " .. name .. " macro is on your cursor. Drop it on an action bar slot.")
+    return nil, Rings.MACRO_FAILED_TEXT, note
   end
-  if hasOld then
-    ns.Print(Rings.OldAccountMacroText(name))
+  return index, nil, note
+end
+
+local function Macro(ring)
+  local index, message, note = Rings.EnsureMacro(ring)
+  if index then
+    PickupMacro(index)
+    ns.Print("The " .. ring.names.macro .. " macro is on your cursor. Drop it on an action bar slot.")
+  else
+    ns.Print(message)
+  end
+  if note then
+    ns.Print(note)
   end
 end
 

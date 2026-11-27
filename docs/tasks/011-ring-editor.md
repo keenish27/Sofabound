@@ -922,7 +922,17 @@ Also confirm in the export during the tasks: `C_Item.GetItemSpell` and `C_Item.I
 - Sensitive: yes (calls into Blizzard's gamepad action bar edit frame, the approved
   controller-state exception; a `HookScript` on a Blizzard frame; hides Blizzard's Settings
   panel; macro creation)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-27
+  - Files: Couchcraft/Rings.lua (edit: `Rings.EnsureMacro`), Couchcraft/RingEditor.lua (edit), Couchcraft/Settings.lua (edit), .luacheckrc (edit: CreateSettingsButtonInitializer, GamepadActionBarEditFrame, HideUIPanel, SettingsPanel), tests/wow_stubs.lua (edit: action bar edit frame, HideUIPanel, SettingsPanel, CreateSettingsButtonInitializer, `wow.ReleaseKey`), tests/stubs_spec.lua (edit), tests/ring_editor_spec.lua (edit), tests/settings_spec.lua (edit), tests/static_spec.lua (edit), tests/ring_commands_spec.lua (edit)
+  - Review rounds: 2 (r1: code — BLOCKER: the release of the key that ends binding mode hit the editor's B/Y after it came back (B closed it, Y re-placed); should-fix: hiding SettingsPanel dropped unapplied Options changes; security PASS with lows: static allow-list let an assignment through, partial BindMacro failure could leave two modes active. r2: B/Y act on release only after a seen press (cleared in OnShow/OnHide), "Apply or cancel your Options changes first." refusal, allow-list tightened with assignment/index checks, wait kept when the frame shows after a raise; code APPROVE, security PASS)
+  - Coder model: opus (sensitive; round 1 interrupted by a usage limit before any edit and resumed)
+  - Security: PASS (accepted medium: BindMacro from addon code may leave taint in Blizzard's gamepad binding stack for the session — AC15 manual plan must cover it, see Unverified)
+  - Tests: 20+ Place tests and release-guard tests in ring_editor_spec; 9+ Edit rings tests in settings_spec (incl. unapplied refusal); AC21 static rules with self-tests; EnsureMacro tests in ring_commands_spec; stub export checks; spec 005 AC10 test now allows `SettingsPanel` in Settings.lua only, registration counts 6→7 / 5→6; luacheck clean, busted 1334 passing, 0 pending
+  - Beyond the task (accepted): editor comes back on the next frame (not inside OnHide); binding→edit mode switch keeps waiting; cursor fallback if the OnHide hook can't be set; Y on release
+  - Open nits: fake edit frame's recording metatable forwards only `__index`; A on the Place button still acts on press
+  - Unverified: AC15 taint — /reload, make Place the first use of the edit frame, then with no second /reload enter combat and open bags, loot, the gamepad radial menu and an action flyout and use action bar slots; if anything is blocked, switch Y to the PickupMacro fallback permanently. Also: the edit frame hiding via HideUIPanel on bind/cancel/B and the editor coming back each time with no double close or double place; an A release after A on Place doing nothing in binding mode; the editor re-taking its keys after `UnsuspendFrame`; Edit rings from Options (no errors, settings and key bindings still save; "Apply or cancel" message with pending Apply changes); the settings button's look
 
 ## Gaps
 None. Mapping:

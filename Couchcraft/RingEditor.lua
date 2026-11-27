@@ -30,8 +30,12 @@
 --  * Controller keys are bound only with SetOverrideBindingClick on a private owner frame, to the
 --    buttons above, only while the window is shown and out of combat; ClearOverrideBindings(owner)
 --    runs in the window's OnHide. While bound, a 0.2 s poll re-takes the keys when another owner
---    took one (GetBindingAction), as AHBuyConfirm does. Nothing here touches Blizzard's gamepad frame manager, binding
---    manager or binding groups, SetBinding, SetBindingClick or SaveBindings.
+--    took one (GetBindingAction), as AHBuyConfirm does. Nothing here touches Blizzard's gamepad frame
+--    manager, binding manager or binding groups, and nothing here sets, clicks-binds or saves key
+--    bindings through the binding API (only the override calls above). B and Y act on the key's
+--    release, so the release of a key that closed the editor isn't left to Blizzard, and only when
+--    the editor also got that key's press (a release left over from Blizzard's binding mode, which
+--    ends on a press, does nothing).
 --  * The editor works out of combat only. Open refuses in combat; PLAYER_REGEN_DISABLED hides the
 --    window at once (an unprotected frame; the handler runs before lockdown starts, so the clear is
 --    still allowed). If lockdown has already started, the clear waits for PLAYER_REGEN_ENABLED and
@@ -43,13 +47,33 @@
 --    Blizzard's gamepad action bar. On that path it only closes open rings (Ring.CloseAll), shows
 --    this frame and sets its own override bindings: no UI panel calls, no Settings panel, no
 --    Blizzard binding state.
+--  * Place on action bar (spec 011 T10, Y or the Place button): out of combat, Rings.EnsureMacro
+--    creates or updates the ring's character macro. In controller style, when Blizzard's gamepad
+--    action bar edit frame has its BindMacro, the editor hides (its keys go) and calls
+--    pcall(GamepadActionBarEditFrame.BindMacro, GamepadActionBarEditFrame, index): Blizzard's
+--    "press an action bar button" mode, as from the macro window. THIS IS THE ONE APPROVED EXCEPTION
+--    to CLAUDE.md's "never write into Blizzard's shared controller state" rule (spec 011, user
+--    decision); its gate is the in-game taint check AC15. If AC15 fails, Y switches to the fallback
+--    for good. Otherwise (no frame or method, mouse-and-keyboard style, the call raised with the
+--    frame still hidden, or the OnHide hook couldn't be set) the macro goes on the cursor with a
+--    chat line.
+--    Coming back: GamepadActionBarEditFrame:HookScript("OnHide", ...) is set once, at the first
+--    Place; it's a read-only hook. When the frame hides while a Place is waiting, the editor comes
+--    back on the same ring on the next frame (after Blizzard's exit code has finished), unless
+--    combat started (PLAYER_REGEN_DISABLED drops the wait), a loading screen came, rings went off,
+--    or the edit frame is shown again (binding mode turned into edit mode; the next hide counts).
+--    If the frame isn't shown after the call (it never showed, or the call raised before showing
+--    it), the editor comes back at once; when it is shown, even after a raise, the hook does it. The
+--    frame is
+--    otherwise only read: type(GamepadActionBarEditFrame) and GamepadActionBarEditFrame:IsShown().
 --  * Rings are read from Rings.All() each time (never kept across a change) and retired instances
 --    are skipped. The selection follows the saved record table, so a rename keeps it.
 local _, ns = ...
 
 local type, ipairs, pcall, tostring = type, ipairs, pcall, tostring
 local InCombatLockdown, CreateFrame = InCombatLockdown, CreateFrame
--- UIParent and UISpecialFrames are read at call time.
+-- UIParent, UISpecialFrames, PickupMacro and Blizzard's gamepad action bar edit frame are read at
+-- call time.
 
 local RingEditorState = ns.RingEditorState
 local ControllerUI = ns.ControllerUI
@@ -68,6 +92,7 @@ RingEditor.PICKER_TITLE = "Add slice"
 RingEditor.CONFIRM_LABEL = "Confirm"
 RingEditor.CANCEL_LABEL = "Cancel"
 RingEditor.RENAME_LABEL = "Rename"
+RingEditor.PLACE_FALLBACK_TEXT = "Place the macro on an action bar slot."
 RingEditor.BUTTON_LABELS = {
   clear = "Clear ring", delete = "Delete ring", rename = "Rename", place = "Place on action bar",
 }
@@ -129,6 +154,10 @@ local modeRecord, modeKey = nil, nil -- the ring a move/picker/confirm is for (r
 local confirmKind = nil      -- "clear" or "delete" while the confirm panel is open
 local renaming = false       -- the rename box is open
 local renameRecord, renameKey = nil, nil -- the ring it is for
+local placeWaiting = nil     -- { record, key } while Blizzard's binding mode runs for a Place
+local comeBackQueued = false -- the editor's return after binding mode is queued for the next frame
+local editFrameHooked = false -- the OnHide hook on Blizzard's edit frame is set
+local pressed = {}           -- B/Y pressed while the editor was shown (they act on that release)
 
 local function Rings() return ns.Rings end
 
@@ -621,6 +650,95 @@ function ACTIONS.closePicker()
   ToBrowse()
 end
 
+-- Place on action bar (T10): see the header comment.
+local function EditFrameCanBind()
+  return type(GamepadActionBarEditFrame) == "table" and type(GamepadActionBarEditFrame.BindMacro) == "function"
+end
+
+local function EditFrameShown()
+  local ok, shown = pcall(function() return GamepadActionBarEditFrame:IsShown() end)
+  return ok and shown == true
+end
+
+--- Brings the editor back after Blizzard's binding mode, on the ring the Place was for (or the
+-- first ring when it's gone). Quiet when it can't open.
+local function ComeBack()
+  comeBackQueued = false
+  local target = placeWaiting
+  if not target then return end
+  if EditFrameShown() then return end -- binding mode became edit mode: wait for the next hide
+  placeWaiting = nil
+  local rings = Rings()
+  if InCombatLockdown() or RingEditor.IsShown() or not rings or not rings.IsEnabled()
+      or not rings.IsAvailable() then
+    return
+  end
+  local live = LiveRings()
+  local index = IndexOfRecord(live, target.record)
+  RingEditor.Open(index and live[index].id or nil)
+end
+
+-- The read-only OnHide hook on Blizzard's edit frame. Runs after Blizzard's own OnHide, inside its
+-- exit code, so the return waits for the next frame.
+local function OnEditFrameHidden()
+  if not placeWaiting or comeBackQueued then return end
+  local after = C_Timer and C_Timer.After
+  if type(after) ~= "function" then
+    ComeBack()
+    return
+  end
+  comeBackQueued = true
+  after(0, ComeBack)
+end
+
+local function HookEditFrame()
+  if editFrameHooked then return true end
+  editFrameHooked = pcall(function() GamepadActionBarEditFrame:HookScript("OnHide", OnEditFrameHidden) end)
+  return editFrameHooked
+end
+
+local function PlaceFallback(index)
+  PickupMacro(index)
+  Print(RingEditor.PLACE_FALLBACK_TEXT)
+end
+
+-- Hides the editor and starts Blizzard's binding mode for macro `index`. Whenever the edit frame
+-- is shown afterwards (even if the call raised part way), the OnHide hook brings the editor back.
+-- Otherwise the editor comes back now; returns false when the call raised (the caller falls back).
+local function BindWithBlizzard(ring, index)
+  placeWaiting = { record = ring.record, key = ring.key }
+  RingEditor.Close()
+  local ok = pcall(GamepadActionBarEditFrame.BindMacro, GamepadActionBarEditFrame, index)
+  if EditFrameShown() then return true end
+  placeWaiting = nil
+  RingEditor.Open(ring.id)
+  return ok
+end
+
+local function Place(ring)
+  if not ring then return end
+  local rings = Rings()
+  if InCombatLockdown() then
+    Print(rings.COMBAT_TEXT)
+    return
+  end
+  local index, message, note = rings.EnsureMacro(ring)
+  if not index then
+    Print(message)
+    Print(note)
+    return
+  end
+  local blizzard = ControllerUI.IsGamepadStyle() and EditFrameCanBind() and HookEditFrame()
+  if not (blizzard and BindWithBlizzard(ring, index)) then
+    PlaceFallback(index)
+  end
+  Print(note)
+end
+
+function ACTIONS.place(action, rings)
+  Place(rings[action.ringIndex] or SelectedRing(rings))
+end
+
 -- Clear, Delete and Rename (T9). The state has already switched to confirm mode for clear and
 -- delete (the state ignores Clear on an empty ring).
 local function OpenRename(ring)
@@ -642,10 +760,11 @@ function ACTIONS.pressButton(action, rings)
     SetModeTarget(ring)
   elseif button == "rename" then
     OpenRename(ring)
+  elseif button == "place" then
+    Place(ring)
   end
 end
 
-function ACTIONS.place() end
 
 function ACTIONS.confirm(_, rings)
   local ring, kind = SelectedRing(rings), confirmKind
@@ -947,11 +1066,26 @@ local function NewKeyButtons()
     button:SetSize(1, 1)
     button:SetAlpha(0)
     button:EnableMouse(false)
-    -- Act once: on the press, except B on the release, so a B that closes the editor doesn't
-    -- leave its release to Blizzard's own PAD2 handling.
-    button:RegisterForClicks(binding.input == "B" and "AnyUp" or "AnyDown")
+    -- Act once: on the press, except B and Y on the release, so a B that closes the editor (or a
+    -- Y that hands over to Blizzard's binding mode) doesn't leave its release to Blizzard. B and Y
+    -- act only on a release whose press the editor also got: Blizzard's binding mode ends on a
+    -- press (its buttons are down-click), and the editor is back before the release, which must
+    -- not close it again (B) or place again (Y).
     local input = binding.input
-    button:SetScript("OnClick", function() RingEditor.Handle(input) end)
+    if input == "B" or input == "Y" then
+      button:RegisterForClicks("AnyDown", "AnyUp")
+      button:SetScript("OnClick", function(_, _, down)
+        if down then
+          pressed[input] = true
+        elseif pressed[input] then
+          pressed[input] = nil
+          RingEditor.Handle(input)
+        end
+      end)
+    else
+      button:RegisterForClicks("AnyDown")
+      button:SetScript("OnClick", function() RingEditor.Handle(input) end)
+    end
   end
 end
 
@@ -992,11 +1126,17 @@ local function AddToSpecialFrames()
   list[#list + 1] = EDITOR_NAME -- luacheck: ignore 122
 end
 
+local function ClearPressed()
+  pressed.B, pressed.Y = nil, nil
+end
+
 local function OnShow()
+  ClearPressed()
   Bind()
 end
 
 local function OnHide()
+  ClearPressed()
   Unbind()
   CloseRename()
   ToBrowse()
@@ -1070,6 +1210,9 @@ end
 
 function RingEditor.IsRenaming() return renaming end
 
+--- True while a Place waits for Blizzard's binding mode to end (test helper, read only).
+function RingEditor.IsPlaceWaiting() return placeWaiting ~= nil end
+
 function RingEditor.IsShown()
   return frame ~= nil and frame:IsShown() and true or false
 end
@@ -1089,6 +1232,12 @@ end
 -- Events
 ---------------------------------------------------------------------------
 local function OnRegenDisabled()
+  placeWaiting = nil
+  RingEditor.Close()
+end
+
+local function OnLoadingScreen()
+  placeWaiting = nil
   RingEditor.Close()
 end
 
@@ -1141,7 +1290,7 @@ pcall(ns.RegisterEvent, "SPELLS_CHANGED", RefreshShown)
 pcall(ns.RegisterEvent, "ITEM_DATA_LOAD_RESULT", RefreshShown)
 -- In the export's generated docs (LoadingScreenDocumentation.lua, InputDocumentation.lua);
 -- unverified on Forever, so an unknown event must not break the rest of the file.
-pcall(ns.RegisterEvent, "LOADING_SCREEN_ENABLED", RingEditor.Close)
+pcall(ns.RegisterEvent, "LOADING_SCREEN_ENABLED", OnLoadingScreen)
 pcall(ns.RegisterEvent, "INPUT_DEVICE_INTERFACE_TRANSITION", RefreshLook)
 
 ns.RegisterSlashCommand("rings", function() RingEditor.Open() end, "Open the ring editor")

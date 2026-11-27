@@ -664,14 +664,33 @@ describe("RingEditor (spec 011 T7)", function()
   end)
 
   describe("B acts on the release", function()
-    it("B is registered for the release only (the client delivers no press), and closes", function()
+    it("B acts on the release of a press the editor got, and closes", function()
       Init({ "1" })
       Editor.Open()
       local b = _G.CouchcraftRing_Editor_B
-      assert.same({ "AnyUp" }, b.registeredClicks)
+      assert.same({ "AnyDown", "AnyUp" }, b.registeredClicks)
       Press("PAD2")
       assert.is_false(Editor.IsShown())
       assert.same({ "AnyDown" }, _G.CouchcraftRing_Editor_A.registeredClicks)
+    end)
+
+    it("a bare B release (its press went elsewhere) does nothing (T10 review)", function()
+      Init({ "1" })
+      Editor.Open()
+      wow.ReleaseKey("PAD2")
+      assert.is_true(Editor.IsShown())
+      Press("PAD2")
+      assert.is_false(Editor.IsShown())
+    end)
+
+    it("a B press while open, then the editor reopened: the release does nothing", function()
+      Init({ "1" })
+      Editor.Open()
+      _G.CouchcraftRing_Editor_B:Click("LeftButton", true) -- the press only
+      Editor.Close()
+      Editor.Open()
+      wow.ReleaseKey("PAD2")
+      assert.is_true(Editor.IsShown())
     end)
   end)
 
@@ -1297,6 +1316,312 @@ describe("RingEditor (spec 011 T7)", function()
         Press("PAD2")
         assert.equal("Press", FooterLabels()[1][2])
       end)
+    end)
+  end)
+
+  describe("Place on action bar (T10, AC14, AC21)", function()
+    local PLACE_FALLBACK = "Place the macro on an action bar slot."
+    local SLOTS_FULL = "All character macro slots are full. Delete one and try again."
+
+    local function MacroName(id) return ns.RingData.Names(id).macro end
+    local function MacroIndex(id) return _G.GetMacroIndexByName(MacroName(id)) end
+    local function EditCalls(method)
+      local out = {}
+      for _, call in ipairs(wow.actionBarEdit.calls) do
+        if call.method == method then out[#out + 1] = call end
+      end
+      return out
+    end
+
+    -- Rings 1 (one slice) and Food; controller style; macro API; Blizzard's edit frame unless noFrame.
+    local function Setup(opts)
+      opts = opts or {}
+      Init({ "1", "Food" }, { ["1"] = { Item(111) } })
+      wow.InstallGamepadUI()
+      wow.SetInputStyle(opts.style or "Gamepad")
+      wow.InstallMacros()
+      if not opts.noFrame then wow.InstallActionBarEditFrame() end
+      Editor.Open()
+    end
+
+    local function NextFrame() wow.AdvanceTime(0) end
+
+    it("Y creates the macro, hides the editor and its keys, and calls BindMacro with its index", function()
+      Setup()
+      Press("PAD4")
+      assert.equal(MacroName("1"), wow.macros.character[1].name)
+      assert.equal("/click " .. ns.RingData.Names("1").button, wow.macros.character[1].body)
+      AssertClosed()
+      local binds = EditCalls("BindMacro")
+      assert.equal(1, #binds)
+      assert.same({ MacroIndex("1") }, binds[1].args)
+      assert.is_true(MacroIndex("1") > 120) -- a character macro
+      assert.is_nil(wow.cursor)
+      assert.is_true(_G.GamepadActionBarEditFrame:IsShown())
+      assert.is_true(Editor.IsPlaceWaiting())
+      assert.equal(0, ChatCount(PLACE_FALLBACK))
+    end)
+
+    it("the edit frame hiding brings the editor back on the next frame, same ring, keys bound", function()
+      Setup()
+      Press("PADDDOWN", "PAD4") -- Y on the Food tab places Food
+      assert.same({ MacroIndex("Food") }, EditCalls("BindMacro")[1].args)
+      wow.EndBindingMode()
+      assert.is_false(Editor.IsShown()) -- not inside Blizzard's exit code
+      NextFrame()
+      assert.is_true(Editor.IsShown())
+      assert.is_true(Bound())
+      assert.equal(2, State().selected)
+      assert.is_false(Editor.IsPlaceWaiting())
+      assert.same({}, wow.blocked)
+    end)
+
+    it("the Place button (A) does the same for the selected ring", function()
+      Setup()
+      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDRIGHT", "PADDRIGHT", "PADDRIGHT")
+      assert.equal("buttons", State().area)
+      assert.equal(4, State().button)
+      Press("PAD1")
+      assert.same({ MacroIndex("1") }, EditCalls("BindMacro")[1].args)
+      AssertClosed()
+    end)
+
+    it("Y acts on the release of a press the editor got", function()
+      Setup()
+      assert.same({ "AnyDown", "AnyUp" }, _G.CouchcraftRing_Editor_Y.registeredClicks)
+      wow.ReleaseKey("PAD4")
+      assert.same({}, EditCalls("BindMacro"))
+      assert.is_true(Editor.IsShown())
+    end)
+
+    -- Blizzard's binding mode ends on a press (down-click buttons, OnGamePadButtonDown); the editor
+    -- is back a frame later, before that key's release (T10 review blocker).
+    it("cancelling binding mode with B: the B release after the editor's return doesn't close it", function()
+      Setup()
+      Press("PAD4")
+      wow.EndBindingMode() -- B pressed in binding mode
+      NextFrame()
+      assert.is_true(Editor.IsShown())
+      wow.ReleaseKey("PAD2")
+      assert.is_true(Editor.IsShown())
+      assert.is_true(Bound())
+    end)
+
+    it("placing on the Y slot: the Y release after the editor's return doesn't place again", function()
+      Setup()
+      Press("PAD4")
+      wow.EndBindingMode() -- Y pressed in binding mode: bound to that slot
+      NextFrame()
+      assert.is_true(Editor.IsShown())
+      wow.ReleaseKey("PAD4")
+      assert.equal(1, #EditCalls("BindMacro"))
+      assert.is_true(Editor.IsShown())
+      assert.is_false(Editor.IsPlaceWaiting())
+    end)
+
+    it("BindMacro raising after binding mode is up: no fallback; the hide brings the editor back", function()
+      Setup()
+      wow.actionBarEdit.raiseAfterShow = true
+      assert.has_no.errors(function() Press("PAD4") end)
+      assert.is_true(_G.GamepadActionBarEditFrame:IsShown())
+      assert.is_false(Editor.IsShown())
+      assert.is_nil(wow.cursor)
+      assert.equal(0, ChatCount(PLACE_FALLBACK))
+      assert.is_true(Editor.IsPlaceWaiting())
+      wow.EndBindingMode()
+      NextFrame()
+      assert.is_true(Editor.IsShown())
+      assert.is_true(Bound())
+    end)
+
+    it("mouse-and-keyboard style: the macro goes on the cursor with the chat line, editor stays", function()
+      Setup({ style = "Mkb" })
+      Press("PAD4")
+      assert.same({ kind = "macro", index = MacroIndex("1"), name = MacroName("1") }, wow.cursor)
+      assert.equal(1, ChatCount(PLACE_FALLBACK))
+      assert.same({}, EditCalls("BindMacro"))
+      assert.is_true(Editor.IsShown())
+      assert.is_true(Bound())
+    end)
+
+    it("without Blizzard's edit frame: the fallback", function()
+      Setup({ noFrame = true })
+      Press("PAD4")
+      assert.equal(MacroName("1"), wow.cursor.name)
+      assert.equal(1, ChatCount(PLACE_FALLBACK))
+      assert.is_true(Editor.IsShown())
+    end)
+
+    it("an edit frame without BindMacro: the fallback", function()
+      Setup()
+      _G.GamepadActionBarEditFrame.BindMacro = nil
+      Press("PAD4")
+      assert.equal(MacroName("1"), wow.cursor.name)
+      assert.is_true(Editor.IsShown())
+    end)
+
+    it("BindMacro raising: the fallback, the editor shown with its keys, no Lua error, not waiting", function()
+      Setup()
+      wow.actionBarEdit.raise = true
+      assert.has_no.errors(function() Press("PAD4") end)
+      assert.equal(1, #EditCalls("BindMacro"))
+      assert.equal(MacroName("1"), wow.cursor.name)
+      assert.equal(1, ChatCount(PLACE_FALLBACK))
+      assert.is_true(Editor.IsShown())
+      assert.is_true(Bound())
+      assert.is_false(Editor.IsPlaceWaiting())
+    end)
+
+    it("binding mode that never shows: the editor comes back at once, no fallback", function()
+      Setup()
+      wow.actionBarEdit.noShow = true
+      Press("PAD4")
+      assert.equal(1, #EditCalls("BindMacro"))
+      assert.is_true(Editor.IsShown())
+      assert.is_true(Bound())
+      assert.is_nil(wow.cursor)
+      assert.equal(0, ChatCount(PLACE_FALLBACK))
+      assert.is_false(Editor.IsPlaceWaiting())
+    end)
+
+    it("character macro slots full: the spec 009 text, no BindMacro, no cursor", function()
+      Setup()
+      wow.FillCharacterMacros(30)
+      Press("PAD4")
+      assert.equal(1, ChatCount(SLOTS_FULL))
+      assert.same({}, EditCalls("BindMacro"))
+      assert.is_nil(wow.cursor)
+      assert.is_true(Editor.IsShown())
+    end)
+
+    it("an old account macro with the ring's name is mentioned after placing", function()
+      Setup()
+      wow.macros.account[1] = { name = MacroName("1"), icon = 1, body = "", perCharacter = false }
+      Press("PAD4")
+      assert.equal(1, #EditCalls("BindMacro"))
+      assert.equal(1, ChatCount("An older account macro named " .. MacroName("1")))
+    end)
+
+    it("in combat: nothing (no macro, no BindMacro, no cursor)", function()
+      Setup()
+      wow.inCombat = true
+      Press("PAD4")
+      assert.same({}, wow.macros.character)
+      assert.same({}, EditCalls("BindMacro"))
+      assert.is_nil(wow.cursor)
+      assert.same({}, wow.blocked)
+    end)
+
+    it("combat starting while waiting: the editor doesn't come back at the hide, nor after combat", function()
+      Setup()
+      Press("PAD4")
+      EnterCombat()
+      assert.is_false(Editor.IsPlaceWaiting())
+      wow.EndBindingMode()
+      NextFrame()
+      assert.is_false(Editor.IsShown())
+      LeaveCombat()
+      NextFrame()
+      assert.is_false(Editor.IsShown())
+      assert.same({}, wow.blocked)
+    end)
+
+    it("a loading screen while waiting: the editor doesn't come back", function()
+      Setup()
+      Press("PAD4")
+      wow.FireEvent("LOADING_SCREEN_ENABLED")
+      wow.EndBindingMode()
+      NextFrame()
+      assert.is_false(Editor.IsShown())
+    end)
+
+    it("rings turned off while waiting: the editor stays closed, quietly", function()
+      Setup()
+      Press("PAD4")
+      local chat = #wow.chat
+      CouchcraftDB.rings.enabled = false
+      ns.Rings.SettingsChanged()
+      wow.EndBindingMode()
+      NextFrame()
+      assert.is_false(Editor.IsShown())
+      assert.equal(chat, #wow.chat)
+    end)
+
+    it("binding mode turning into edit mode (hidden, shown again): waits for the next hide", function()
+      Setup()
+      Press("PAD4")
+      local frame = _G.GamepadActionBarEditFrame
+      wow.EndBindingMode()
+      frame:Show()
+      NextFrame()
+      assert.is_false(Editor.IsShown())
+      assert.is_true(Editor.IsPlaceWaiting())
+      wow.EndBindingMode()
+      NextFrame()
+      assert.is_true(Editor.IsShown())
+    end)
+
+    it("an unrelated hide of the edit frame (no Place waiting) opens nothing", function()
+      Setup()
+      Press("PAD4")
+      wow.EndBindingMode()
+      NextFrame()
+      Editor.Close()
+      _G.GamepadActionBarEditFrame:Show()
+      wow.EndBindingMode()
+      NextFrame()
+      assert.is_false(Editor.IsShown())
+    end)
+
+    it("the OnHide hook is set once, read-only, at the first Place", function()
+      Setup()
+      assert.same({}, EditCalls("HookScript"))
+      Press("PAD4")
+      wow.EndBindingMode()
+      NextFrame()
+      Press("PAD4")
+      local hooks = EditCalls("HookScript")
+      assert.equal(1, #hooks)
+      assert.equal("OnHide", hooks[1].args[1])
+      assert.equal(2, #EditCalls("BindMacro"))
+    end)
+
+    it("AC21: a session with Place calls only BindMacro on Blizzard's frame (plus the hook, IsShown)", function()
+      Setup()
+      local forbidden = 0
+      _G.SaveBindings = function() forbidden = forbidden + 1 end
+      _G.SetBinding = function() forbidden = forbidden + 1 end
+      _G.SetBindingClick = function() forbidden = forbidden + 1 end
+      local mark = #wow.overrideCalls
+      for _, key in ipairs({ "PADDDOWN", "PADDUP", "PADDRIGHT", "PAD1", "PAD2", "PAD2", "PAD4" }) do
+        Press(key)
+      end
+      wow.EndBindingMode()
+      NextFrame()
+      Press("PADRSHOULDER", "PAD4")
+      wow.EndBindingMode()
+      NextFrame()
+      Press("PAD2")
+      AssertClosed()
+      assert.equal(0, forbidden)
+      assert.same({}, wow.bindingCalls)
+      assert.same({}, wow.blocked)
+      assert.same({}, wow.uiPanelCalls)
+      local allowed = { BindMacro = true, HookScript = true, IsShown = true }
+      for _, call in ipairs(wow.actionBarEdit.calls) do
+        assert.is_true(allowed[call.method] == true, "called " .. call.method)
+        assert.is_false(call.inCombat)
+      end
+      assert.equal(2, #EditCalls("BindMacro"))
+      local owner = Owner()
+      for i = mark + 1, #wow.overrideCalls do
+        local call = wow.overrideCalls[i]
+        if call.secure then
+          assert.is_true(call.kind == "clear" or call.kind == "clearkey")
+        else
+          assert.equal(owner, call.owner)
+        end
+      end
     end)
   end)
 end)

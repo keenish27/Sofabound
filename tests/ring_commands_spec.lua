@@ -452,6 +452,51 @@ describe("/cc ring commands (spec 008 T8)", function()
       end
     end
 
+    -- Spec 011 T10: `/cc ring macro` = Rings.EnsureMacro + PickupMacro + the cursor line; the editor's
+    -- Place uses EnsureMacro too. Its own results, with nothing printed and nothing on the cursor:
+    describe("Rings.EnsureMacro (spec 011 T10)", function()
+      it("creates the macro and returns its index, printing nothing, cursor untouched", function()
+        local mark = #wow.chat
+        local index, message, note = ns.Rings.EnsureMacro(ns.Rings.Get("1"))
+        assert.equal(121, index)
+        assert.is_nil(message)
+        assert.is_nil(note)
+        assert.equal(mark, #wow.chat)
+        assert.is_nil(wow.cursor)
+        assert.equal(BODY, wow.macros.character[1].body)
+      end)
+
+      it("slots full: nil and the full text", function()
+        wow.FillCharacterMacros(30)
+        local index, message = ns.Rings.EnsureMacro(ns.Rings.Get("1"))
+        assert.is_nil(index)
+        assert.equal(FULL, message)
+      end)
+
+      it("an old account macro: the note, and the account macro untouched", function()
+        wow.macros.account[1] = { name = "CC Ring 1", icon = 1, body = "", perCharacter = false }
+        local index, _, note = ns.Rings.EnsureMacro(ns.Rings.Get("1"))
+        assert.equal(121, index)
+        assert.equal(OLD, note)
+        NoAccountWrites()
+      end)
+
+      it("in combat: nil and the combat text, no macro call", function()
+        wow.inCombat = true
+        local index, message = ns.Rings.EnsureMacro(ns.Rings.Get("1"))
+        assert.is_nil(index)
+        assert.equal(COMBAT, message)
+        assert.same({}, wow.macroCalls)
+      end)
+
+      it("without the macro API: nil and the no-macros text", function()
+        _G.CreateMacro = nil
+        local index, message = ns.Rings.EnsureMacro(ns.Rings.Get("1"))
+        assert.is_nil(index)
+        assert.equal(ns.Rings.NO_MACROS_TEXT, message)
+      end)
+    end)
+
     it("creates a character macro CC Ring 1 that clicks the ring button and picks it up", function()
       local text = Run("macro")
       Has(text, "The CC Ring 1 macro is on your cursor. Drop it on an action bar slot.")
