@@ -851,11 +851,27 @@ local function GetHandle(frame)
   return handle
 end
 
+--- Like the client's scrub(): each value that is a string, number or boolean passes; anything else
+--  (frame handles, tables, closures, userdata) becomes nil. The argument count is kept.
+local function Scrub(...)
+  local n = select("#", ...)
+  if n == 0 then return end
+  local out = { ... }
+  for i = 1, n do
+    local kind = type(out[i])
+    if kind ~= "string" and kind ~= "number" and kind ~= "boolean" then out[i] = nil end
+  end
+  return unpack(out, 1, n)
+end
+M.Scrub = Scrub
+
 --- Runs `body` against header `header`'s environment with signature "owner, self, <rest>": owner is the
---  header's handle, self the handle of `selfFrame`.
+--  header's handle, self the handle of `selfFrame`. Like the client's restricted closures, only `self`
+--  keeps a frame handle: every argument after it goes through Scrub, so a handle passed in `...`
+--  arrives as nil.
 local function RunSnippet(header, selfFrame, body, signature, ...)
   local fn = Compile(body, "owner, self" .. signature, SnippetEnv(header))
-  return CallSecure(fn, GetHandle(header), GetHandle(selfFrame), ...)
+  return CallSecure(fn, GetHandle(header), GetHandle(selfFrame), Scrub(...))
 end
 
 function Secure.RunState(frame, stateid, value)
@@ -968,12 +984,13 @@ end
 function HANDLE:IsGamePadStickEnabled() return HandleFrame(self):IsGamePadStickEnabled() end
 
 --- Runs the snippet stored in this frame's attribute `name`, with self and owner both this handle.
+--  Arguments and return values are scrubbed (frame handles become nil), like the client.
 function HANDLE:RunAttribute(name, ...)
   local frame = HandleFrame(self)
   local body = frame.attributes[name]
   if type(name) ~= "string" then error("Invalid snippet attribute", 2) end
   if type(body) ~= "string" then error("Invalid snippet body", 2) end
-  return RunSnippet(frame, frame, body, ", ...", ...)
+  return Scrub(RunSnippet(frame, frame, body, ", ...", ...))
 end
 
 local function Block(frame, kind)
@@ -1164,6 +1181,24 @@ function M.SetStick(index, x, y)
   end
   state.sticks[index] = { x = x, y = y, len = math.sqrt(x * x + y * y) }
   if index > state.stickCount then state.stickCount = index end
+end
+
+--- Moves the stick named `stick` (a config name such as "Movement" or "Camera"; the client passes
+--  names, not indexes) to x, y and delivers OnGamePadStick(frame, stick, x, y) to every visible frame
+--  with EnableGamePadStick(true), in creation order (the client's frame order isn't emulated).
+--  Like the client (SoftCursor.lua OnGamePadStick, InputAxisBinding.lua): a handler returning true
+--  passes the input on; any other return consumes it and stops delivery. A frame with stick input
+--  enabled but no handler passes it on. Returns true when the input reaches the game (camera or
+--  movement), false when a frame consumed it. Doesn't change M.gamepadState.
+function M.FireGamePadStick(stick, x, y)
+  assert(type(stick) == "string", "FireGamePadStick: stick must be a config name")
+  for _, frame in ipairs(M.frames) do
+    if frame.gamePadStickEnabled and frame:IsVisible() then
+      local handler = frame.scripts.OnGamePadStick
+      if handler and handler(frame, stick, x or 0, y or 0) ~= true then return false end
+    end
+  end
+  return true
 end
 
 ---------------------------------------------------------------------------

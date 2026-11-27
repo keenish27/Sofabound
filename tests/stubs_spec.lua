@@ -1783,6 +1783,49 @@ describe("wow_stubs secure handlers (spec 008)", function()
       assert.has_error(function() _G.SecureHandlerExecute(header, "self:RunAttribute('nope')") end, "Invalid snippet body")
     end)
 
+    it("RunAttribute scrubs its extra arguments like the client: handles become nil, values pass", function()
+      local header, target = Header(), Header()
+      _G.SecureHandlerSetFrameRef(header, "t", target)
+      header:SetAttribute("_args", [[
+        local a, b, c, d, e = ...
+        self:SetAttribute('kinds', strjoin('|', tostring(a), tostring(b), tostring(c), tostring(d), tostring(e)))
+        self:SetAttribute('count', select('#', ...))
+      ]])
+      _G.SecureHandlerExecute(header,
+        "self:RunAttribute('_args', self:GetFrameRef('t'), 'x', 3, true, self)")
+      assert.equal("nil|x|3|true|nil", header:GetAttribute("kinds"))
+      assert.equal(5, header:GetAttribute("count"))
+    end)
+
+    it("RunAttribute scrubs its return values; self stays a handle", function()
+      local header, target = Header(), Header()
+      _G.SecureHandlerSetFrameRef(header, "t", target)
+      header:SetAttribute("_ret", "return self:GetFrameRef('t'), 9, self")
+      _G.SecureHandlerExecute(header, [[
+        local h, n, me = self:RunAttribute('_ret')
+        self:SetAttribute('ret', strjoin('|', tostring(h), tostring(n), tostring(me)))
+      ]])
+      assert.equal("nil|9|nil", header:GetAttribute("ret"))
+    end)
+
+    it("wrapped OnClick snippets get a handle only as self (button/down are plain values)", function()
+      local header = Header()
+      local button = SecureButton("StubScrubWrap")
+      _G.SecureHandlerWrapScript(button, "OnClick", header,
+        "owner:SetAttribute('selfName', self:GetName()); owner:SetAttribute('btn', button); return false")
+      button:Click("LeftButton")
+      assert.equal("StubScrubWrap", header:GetAttribute("selfName"))
+      assert.equal("LeftButton", header:GetAttribute("btn"))
+    end)
+
+    it("Scrub keeps strings, numbers and booleans and the argument count", function()
+      local t = {}
+      local out = { n = select("#", wow.Scrub(t, "s", 1, false, nil, print)), wow.Scrub(t, "s", 1, false, nil, print) }
+      assert.equal(6, out.n)
+      assert.same({ n = 6, nil, "s", 1, false }, out)
+      assert.equal(0, select("#", wow.Scrub()))
+    end)
+
     it("handle Show/Hide/SetAttribute work in combat with nothing blocked; insecure ones are blocked", function()
       local header, target = Header(), Header()
       target:Hide()
@@ -2156,6 +2199,26 @@ describe("wow_stubs secure handlers (spec 008)", function()
       assert.is_table(wow.overrideBindings[header].B)
       assert.has_error(function() _G.SecureHandlerExecute(header, "self:SetBindingClick(false, 'C', 'X:Y')") end,
         "Invalid click target name")
+    end)
+
+    it("FireGamePadStick delivers to visible stick-enabled frames; only true passes the input on", function()
+      local seen = {}
+      local a = _G.CreateFrame("Frame", nil, _G.UIParent)
+      a:SetScript("OnGamePadStick", function(_, stick, x, y) seen[#seen + 1] = { stick, x, y } return stick ~= "Camera" end)
+      assert.is_true(wow.FireGamePadStick("Camera", 1, 0)) -- stick input not enabled
+      assert.same({}, seen)
+      a:EnableGamePadStick(true)
+      assert.is_false(wow.FireGamePadStick("Camera", 1, 0))
+      assert.is_true(wow.FireGamePadStick("Movement", 0, 1))
+      assert.same({ { "Camera", 1, 0 }, { "Movement", 0, 1 } }, seen)
+      a:Hide()
+      assert.is_true(wow.FireGamePadStick("Camera", 1, 0))
+      a:Show()
+      a:SetScript("OnGamePadStick", function() end) -- nil return consumes
+      assert.is_false(wow.FireGamePadStick("Movement", 1, 0))
+      a:SetScript("OnGamePadStick", nil) -- enabled with no handler passes
+      assert.is_true(wow.FireGamePadStick("Camera", 1, 0))
+      assert.has_error(function() wow.FireGamePadStick(2, 1, 0) end)
     end)
 
     it("EnableGamePadStick and IsGamePadStickEnabled work from a snippet, in the handle", function()

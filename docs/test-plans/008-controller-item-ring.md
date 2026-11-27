@@ -188,3 +188,12 @@ Pass/fail per step. For failures: what you saw and any error popup text. Mandato
 
 After the run, if D7 is recorded, add a line to CLAUDE.md "Confirmed in game" for spec 008
 (camera result, B override, `/cc`, macro name length, gamepad action bar toggle).
+
+## L. Post-build fixes (added 2026-11-27, all passed in game)
+| # | Who | Steps | Expected |
+|---|---|---|---|
+| L1 | E | Open the ring, tap again with the stick centered; open, tap aimed at a slice; open, press B; open, press Escape. | Each closes the ring; the aimed tap also uses the item. |
+| L2 | E | With the ring open, move the right stick, then move the left stick. | Camera stays still; the character still moves. |
+| L3 | E | Use an item from the ring (and close with B) while still holding the right stick. | Camera doesn't jump; it turns again once the stick recenters or after about 0.5 s. |
+| L4 | E | Repeat L1–L3 in combat. | Same, with no "Interface action failed" and no Lua errors; B works normally afterwards. |
+| L5 | E | Open the ring, press Alt-Z twice. | No errors. |

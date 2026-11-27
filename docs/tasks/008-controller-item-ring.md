@@ -893,3 +893,28 @@ None block the work. The decisions above that a user might want to overrule:
   bag use and LB/RB tab switching still work.
 - An action bar page change between taps (spec edge case): B or another slot with the macro
   still closes the ring.
+
+## Post-build fixes (found in the in-game test, 2026-11-27)
+- Record:
+  - Completed: 2026-11-27
+  - Files: Couchcraft/Ring.lua (edit), Couchcraft/RingDisplay.lua (edit), tests/wow_stubs.lua (edit),
+    tests/ring_spec.lua (edit), tests/stubs_spec.lua (edit)
+  - Fix 1, ring never closed: second tap, B, Escape and the state driver all passed the ring's frame
+    handle to `_ring-close` as a snippet argument, which the client scrubs to nil
+    (`RestrictedExecution.lua:96`), so the close returned early with no error. Snippets now pass the
+    ring's registration index (`ring-index` attribute) and look the ring up by header frameref. The
+    stub now scrubs non-`self` snippet arguments and `RunAttribute` returns, so this can't hide again.
+  - Fix 2, camera (AC17): the ring frame now has an `OnGamePadStick` handler that consumes the
+    `Camera`/`Right` sticks while open and passes movement.
+  - Fix 3, camera hold (user request): after a close with the stick still pushed, a shared unprotected
+    frame keeps consuming the camera stick until it recenters, `Ring.CAMERA_HOLD_MAX` (0.5 s) passes,
+    or a ring opens.
+  - Review rounds: 1 per fix (code review APPROVE, security PASS each time)
+  - Coder model: opus (sensitive)
+  - Security: PASS (no findings)
+  - Tests: 29 added, luacheck clean, busted 875 passing, 0 pending
+  - In game: all confirmed by the user, in and out of combat, no errors
+  - Open nits: `EndCameraHold` could `Hide()` before `EnableGamePadStick(false)` (hardening);
+    the ring-switch hold test doesn't assert the hold started; no UIParent-visibility test;
+    `CONSUMED_STICKS` is a block-list (Blizzard's wheel uses a pass-list) — switch if a client
+    reports another camera stick name.

@@ -426,6 +426,10 @@ local function ReadStick()
   return stick.x, stick.y
 end
 
+--- The stick the snippet reads, as x, y (nil, nil without one). Read only; safe in combat. Ring.lua's
+-- camera hold uses it too.
+RingDisplay.ReadStick = ReadStick
+
 --- Moves the highlight to the slice the stick points at (none inside the dead zone or with no
 -- stick) and shows its name in the center. Never sets attributes. Safe in combat.
 function RingDisplay.UpdateHighlight(ring)
