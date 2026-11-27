@@ -304,7 +304,17 @@ Read them to confirm names. Never copy them into the repo.
 - Tests: tests/ring_commands_spec.lua, and updated tests in tests/core_spec.lua,
   tests/settings_spec.lua and tests/version_spec.lua.
 - Sensitive: no
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-26
+  - Files: Couchcraft/RingCommands.lua (new), tests/ring_commands_spec.lua (new), Couchcraft/Core.lua (edit), Couchcraft/Couchcraft.toc (edit), .luacheckrc (edit), tests/wow_stubs.lua (edit), tests/core_spec.lua (edit), tests/settings_spec.lua (edit), tests/version_spec.lua (edit)
+  - Review rounds: 2 (round 1: `remove` usage line said "<item or spell>" instead of a slice number [should-fix], plus nits on a duplicated ID rule, missing parse tests and a shared no-spaces note. All fixed. Round 2: approved)
+  - Coder model: sonnet
+  - Security: not required (Sensitive: no)
+  - Tests: added tests/ring_commands_spec.lua; rewrote the help assertions in core/settings/version specs to the /cc form; luacheck clean, busted 593 passing, 0 pending
+  - Open nits: none
+  - Unverified: whether `/cc` is free on Forever (check in game)
+  - Carry to T8: `RingCommands.Parse` returns `usage` for a lone non-reserved word; `badid` only when a second word follows; `help` gives `usage` and keeps `id`; `rest` is trimmed with internal spacing kept. `ParseEntry` treats `item:N` / a bare number as items only on an exact match. Use `RingCommands.SPACES_NOTE` for the `spaces` reason. The `ring` slash command is not registered yet.
 
 ## T4: Extend the stubs with secure handlers, a restricted-snippet runner and gamepad state
 - Depends on: none

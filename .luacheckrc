@@ -8,6 +8,7 @@ globals = {
   "CouchcraftDB",
   "CouchcraftCharDB",
   "SLASH_COUCHCRAFT1",
+  "SLASH_COUCHCRAFT2",
   SlashCmdList = { fields = { "COUCHCRAFT" } },
 }
 

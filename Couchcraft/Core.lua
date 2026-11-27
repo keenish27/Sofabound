@@ -75,7 +75,7 @@ function ns.PrintRaw(message)
 end
 
 ---------------------------------------------------------------------------
--- Slash commands: /couchcraft <command> [args]
+-- Slash commands: /cc <command> [args] (or /couchcraft, same handler)
 ---------------------------------------------------------------------------
 local commands = {}
 
@@ -92,8 +92,9 @@ local function PrintHelp()
   end
   sort(names)
   for _, name in ipairs(names) do
-    ns.Print("  /couchcraft " .. name .. " - " .. commands[name].help)
+    ns.Print("  /cc " .. name .. " - " .. commands[name].help)
   end
+  ns.Print("/couchcraft works too.")
 end
 
 ns.RegisterSlashCommand("help", PrintHelp, "Show this list")
@@ -112,4 +113,5 @@ function ns.HandleSlashCommand(input)
 end
 
 SLASH_COUCHCRAFT1 = "/couchcraft"
+SLASH_COUCHCRAFT2 = "/cc"
 SlashCmdList.COUCHCRAFT = ns.HandleSlashCommand

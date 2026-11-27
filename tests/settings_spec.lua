@@ -371,10 +371,10 @@ describe("Settings page", function()
       assert.is_nil(wow.settingsUI.opened[1].scrollTo)
     end)
 
-    it("is listed in /couchcraft help", function()
+    it("is listed in /cc help", function()
       local ns = Init()
       ns.HandleSlashCommand("help")
-      assert.is_true(ChatContains("/couchcraft settings - Open the Couchcraft settings page"))
+      assert.is_true(ChatContains("/cc settings - Open the Couchcraft settings page"))
     end)
 
     it("in combat prints the combat message and opens nothing", function()
