@@ -8,7 +8,7 @@
 local _, ns = ...
 
 local type, loadstring, tostring = type, loadstring, tostring
-local math_sin, math_cos, math_pi = math.sin, math.cos, math.pi
+local math_sin, math_cos, math_pi, math_sqrt = math.sin, math.cos, math.pi, math.sqrt
 
 local RingMath = {}
 ns.RingMath = RingMath
@@ -61,4 +61,19 @@ function RingMath.SlicePosition(i, n, radius)
   end
   local angle = (i - 1) * 2 * math_pi / n
   return radius * math_sin(angle), radius * math_cos(angle)
+end
+
+--- Width of the widest box of `lines` text lines (each `lineHeight` tall) whose corners still
+--- sit inside a circle of `radius`, centered on it. nil for bad input or a box taller than the
+--- circle.
+function RingMath.TextBoxWidth(radius, lines, lineHeight)
+  if type(radius) ~= "number" or type(lines) ~= "number" or type(lineHeight) ~= "number"
+      or radius <= 0 or lines < 1 or lineHeight <= 0 then
+    return nil
+  end
+  local half = lines * lineHeight / 2
+  if half >= radius then
+    return nil
+  end
+  return 2 * math_sqrt(radius * radius - half * half)
 end

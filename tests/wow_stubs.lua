@@ -377,6 +377,8 @@ function FontString:GetStringWidth()
   if type(self.text) ~= "string" then return 0 end
   return 6 * #self.text
 end
+function FontString:SetMaxLines(n) self.maxLines = n end
+function FontString:GetMaxLines() return self.maxLines or 0 end
 function FontString:SetFontObject(fontObject) self.fontObject = fontObject end
 function FontString:GetFontObject() return self.fontObject end
 function FontString:SetJustifyH(justify) self.justifyH = justify end

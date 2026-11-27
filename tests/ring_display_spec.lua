@@ -94,6 +94,10 @@ describe("RingDisplay (spec 008 T6)", function()
       end
       assert.is_table(display.center)
       assert.equal(RingDisplay.HINT, display.center:GetText())
+      assert.is_number(RingDisplay.CenterTextWidth())
+      assert.is_true(RingDisplay.CenterTextWidth() > 0)
+      assert.equal(RingDisplay.CenterTextWidth(), display.center:GetWidth())
+      assert.equal(RingDisplay.CENTER_LINES, display.center:GetMaxLines())
     end)
 
     it("no display child is protected, has a click script or takes the mouse", function()
