@@ -829,6 +829,7 @@ describe("Rings: several rings (spec 011 T4)", function()
     it("a foreign global with the new ring's name: refused and the record is taken back", function()
       Load({ Rec("1", 1) })
       _G.CouchcraftRing2 = {}
+      finally(function() _G.CouchcraftRing2 = nil end) -- not a stub frame: Reset wouldn't clear it
       local before = Copy(CouchcraftCharDB)
       local ok, message = Rings.Create()
       assert.is_false(ok)
@@ -1084,6 +1085,568 @@ describe("Rings: several rings (spec 011 T4)", function()
       assert.has_no.errors(function() Rings.OnChange(nil); Rings.OnChange("x") end)
       assert.is_true((Rings.Create()))
       assert.equal(1, #changes)
+    end)
+  end)
+end)
+
+-- Delete and rename (spec 011 T5): character macros, retired frames, the first hidden ring.
+describe("Rings: delete and rename (spec 011 T5)", function()
+  local COMBAT = "Can't change rings in combat."
+  local NO_SUCH = "That ring no longer exists."
+  local ID_RULES = "Ring IDs are 1-8 letters or digits, with no spaces or symbols."
+  local BASE = 120 -- the macro fakes' MAX_ACCOUNT_MACROS
+  local ns, Rings, changes
+
+  local function Load(list)
+    ns = wow.LoadAndInit({ savedVariables = { CouchcraftCharDB = { rings = { list = list } } } })
+    Rings = ns.Rings
+    changes = {}
+    Rings.OnChange(function(ring) changes[#changes + 1] = ring end)
+    for id = 101, 109 do wow.items[id] = { name = "Thing" .. id, icon = 5000 + id, count = 1 } end
+    return ns
+  end
+
+  local function Rec(id, n, icon)
+    local slices = {}
+    for i = 1, n or 0 do slices[i] = { kind = "item", id = 100 + i } end
+    return { id = id, slices = slices, macroIcon = icon }
+  end
+
+  local function Ids(rings)
+    local ids = {}
+    for i, ring in ipairs(rings) do ids[i] = ring.id end
+    return ids
+  end
+
+  local function SavedIds()
+    local ids = {}
+    for i, record in ipairs(CouchcraftCharDB.rings.list) do ids[i] = record.id end
+    return ids
+  end
+
+  -- The header's page order as registration indexes.
+  local function PageIndexes()
+    local header = ns.Ring.GetHeader()
+    local list = {}
+    for i = 1, header:GetAttribute("page-count") or 0 do list[i] = header:GetAttribute("page-" .. i) end
+    return list
+  end
+
+  local function IndexesOf(...)
+    local list = {}
+    for i, id in ipairs({ ... }) do list[i] = Rings.Get(id).index end
+    return list
+  end
+
+  local function CharMacro(name, body, icon)
+    local list = wow.macros.character
+    list[#list + 1] = { name = name, icon = icon or 134400, body = body or "", perCharacter = true }
+    table.sort(list, function(a, b) return a.name < b.name end)
+  end
+
+  local function AccountMacro(name, body)
+    local list = wow.macros.account
+    list[#list + 1] = { name = name, icon = 1, body = body or "", perCharacter = false }
+    table.sort(list, function(a, b) return a.name < b.name end)
+  end
+
+  local function MacroNamed(list, name)
+    for _, m in ipairs(wow.macros[list]) do
+      if m.name == name then return m end
+    end
+    return nil
+  end
+
+  -- Opens the ring by its button name, aims at slot 1 and taps again; returns the used action.
+  local function OpenAndUseSlot1(buttonName)
+    wow.SetStick(STICK, 0, 0)
+    local before = #wow.secureActions
+    wow.RunClickCommand(buttonName)
+    wow.SetStick(STICK, 0, 1)
+    wow.RunClickCommand(buttonName)
+    wow.SetStick(STICK, 0, 0)
+    local action = wow.secureActions[before + 1]
+    return action and { action.type, action.value } or nil
+  end
+
+  local function NoBindingsLeft()
+    for _, keys in pairs(wow.overrideBindings) do
+      for key in pairs(keys) do
+        if key == "PAD2" or key == "PADLSHOULDER" or key == "PADRSHOULDER" then return false end
+      end
+    end
+    return true
+  end
+
+  describe("Delete (AC12)", function()
+    it("deletes the ring, its saved record and this character's macro, never an account macro", function()
+      Load({ Rec("1", 1), Rec("Food", 2, 5101) })
+      wow.InstallMacros()
+      AccountMacro("CC Ring Food", "/click CouchcraftRingFood")
+      CharMacro("CC Ring 1", "/click CouchcraftRing1")
+      CharMacro("CC Ring Food", "/click CouchcraftRingFood")
+      local food = Rings.Get("Food")
+      local charIndex = _G.GetMacroIndexByName("CC Ring Food") -- the account one comes first
+      assert.equal(1, charIndex)
+      local ok, message = Rings.Delete("food")
+      assert.is_true(ok)
+      assert.equal("Deleted Ring Food and its macro CC Ring Food.", message)
+      assert.same({ "1" }, SavedIds())
+      assert.is_nil(Rings.Get("Food"))
+      assert.same({ "1" }, Ids(Rings.All()))
+      assert.equal(1, #wow.macroCalls)
+      assert.same({ kind = "delete", index = BASE + 2 }, wow.macroCalls[1])
+      assert.is_nil(MacroNamed("character", "CC Ring Food"))
+      assert.is_not_nil(MacroNamed("character", "CC Ring 1"))
+      assert.same({ name = "CC Ring Food", icon = 1, body = "/click CouchcraftRingFood", perCharacter = false },
+        MacroNamed("account", "CC Ring Food"))
+      assert.is_true(ns.Ring.IsRetired(food))
+      assert.same({ food }, changes)
+    end)
+
+    it("an account macro with the ring's name alone isn't touched: no delete call", function()
+      Load({ Rec("Food", 1) })
+      wow.InstallMacros()
+      AccountMacro("CC Ring Food", "/click CouchcraftRingFood")
+      local ok, message = Rings.Delete("Food")
+      assert.is_true(ok)
+      assert.equal("Deleted Ring Food. It had no macro.", message)
+      assert.same({}, wow.macroCalls)
+      assert.is_not_nil(MacroNamed("account", "CC Ring Food"))
+    end)
+
+    it("without a character macro: no delete call", function()
+      Load({ Rec("1", 1), Rec("Food", 1) })
+      wow.InstallMacros()
+      CharMacro("CC Ring 1", "/click CouchcraftRing1")
+      assert.same({ true, "Deleted Ring Food. It had no macro." }, { Rings.Delete("Food") })
+      assert.same({}, wow.macroCalls)
+    end)
+
+    it("with DeleteMacro missing (or no macro API) the ring is still deleted", function()
+      Load({ Rec("1", 1), Rec("Food", 1) })
+      wow.InstallMacros()
+      CharMacro("CC Ring Food", "/click CouchcraftRingFood")
+      _G.DeleteMacro = nil
+      assert.same({ true, "Deleted Ring Food." }, { Rings.Delete("Food") })
+      assert.same({ "1" }, SavedIds())
+      assert.same({}, wow.macroCalls)
+      Load({ Rec("1", 1), Rec("Food", 1) })
+      assert.same({ true, "Deleted Ring Food." }, { Rings.Delete("Food") })
+      assert.same({ "1" }, SavedIds())
+    end)
+
+    it("DeleteMacro raising: the ring is deleted and the message says the macro wasn't", function()
+      Load({ Rec("Food", 1) })
+      wow.InstallMacros()
+      CharMacro("CC Ring Food", "/click CouchcraftRingFood")
+      _G.DeleteMacro = function() error("boom") end
+      local ok, message
+      assert.has_no.errors(function() ok, message = Rings.Delete("Food") end)
+      assert.is_true(ok)
+      assert.equal("Deleted Ring Food, but couldn't delete its macro CC Ring Food. Delete it in /macro.", message)
+      assert.same({}, SavedIds())
+    end)
+
+    it("in combat it's refused and nothing changes", function()
+      Load({ Rec("1", 1), Rec("Food", 1) })
+      wow.InstallMacros()
+      CharMacro("CC Ring Food", "/click CouchcraftRingFood")
+      local before, macros = Copy(CouchcraftCharDB), Copy(wow.macros)
+      wow.inCombat = true
+      assert.same({ false, COMBAT }, { Rings.Delete("Food") })
+      assert.same(before, CouchcraftCharDB)
+      assert.same(macros, wow.macros)
+      assert.same({}, wow.macroCalls)
+      assert.is_not_nil(Rings.Get("Food"))
+      assert.is_false(ns.Ring.IsRetired(Rings.Get("Food")))
+      assert.same({}, wow.blocked)
+      assert.same({}, changes)
+    end)
+
+    it("an unknown, hidden or garbage ID is refused with nothing changed", function()
+      local list = {}
+      for i = 1, 9 do list[i] = Rec("R" .. i, 1) end
+      Load(list)
+      local before = Copy(CouchcraftCharDB)
+      for _, id in ipairs({ "Nope", "R9", 5, {}, "Bad!" }) do
+        assert.same({ false, NO_SUCH }, { Rings.Delete(id) })
+      end
+      assert.same(before, CouchcraftCharDB)
+      assert.same({}, changes)
+    end)
+
+    it("removes the record's saved macro icon with it", function()
+      Load({ Rec("1", 1, 5101), Rec("Food", 1, 4242) })
+      Rings.Delete("1")
+      assert.same({ { id = "Food", slices = { { kind = "item", id = 101 } }, macroIcon = 4242 } },
+        CouchcraftCharDB.rings.list)
+    end)
+
+    it("an open ring is closed with its bindings, and its button opens nothing afterwards", function()
+      Load({ Rec("1", 2), Rec("Food", 2) })
+      local one = Rings.Get("1")
+      wow.SetStick(STICK, 0, 0)
+      wow.RunClickCommand("CouchcraftRing1")
+      assert.is_true(one:IsOpen())
+      assert.is_true(Rings.Delete("1"))
+      assert.is_false(one:IsOpen())
+      assert.is_true(NoBindingsLeft())
+      local chat = #wow.chat
+      wow.RunClickCommand("CouchcraftRing1")
+      assert.is_false(one:IsOpen())
+      assert.equal(chat, #wow.chat)
+      assert.same({ "item", "item:101" }, OpenAndUseSlot1("CouchcraftRingFood"))
+    end)
+
+    it("with 9 saved rings, deleting one creates the 9th at once, in saved order", function()
+      local list = {}
+      for i = 1, 9 do list[i] = Rec("R" .. i, 1) end
+      Load(list)
+      assert.is_nil(Rings.Get("R9"))
+      assert.is_true(Rings.Delete("R2"))
+      local nine = Rings.Get("R9")
+      assert.is_not_nil(nine)
+      assert.equal(_G.CouchcraftRingR9, nine.button)
+      assert.equal(1, nine.button:GetAttribute("slice-count"))
+      assert.same({ "R1", "R3", "R4", "R5", "R6", "R7", "R8", "R9" }, Ids(Rings.All()))
+      assert.same(IndexesOf("R1", "R3", "R4", "R5", "R6", "R7", "R8", "R9"), PageIndexes())
+      assert.same({ "R1", "R3", "R4", "R5", "R6", "R7", "R8", "R9" }, SavedIds())
+      assert.equal(1, #changes)
+      assert.same({ "item", "item:101" }, OpenAndUseSlot1("CouchcraftRingR9"))
+      -- A reload shows the same set.
+      Load(CouchcraftCharDB.rings.list)
+      assert.same({ "R1", "R3", "R4", "R5", "R6", "R7", "R8", "R9" }, Ids(Rings.All()))
+    end)
+
+    it("the hidden ring failing to create (or raising) leaves it saved and hidden; the delete stands", function()
+      local list = {}
+      for i = 1, 9 do list[i] = Rec("R" .. i, 1) end
+      Load(list)
+      _G.CouchcraftRingR9 = {}
+      finally(function() _G.CouchcraftRingR9 = nil end)
+      assert.is_true(Rings.Delete("R1"))
+      assert.is_nil(Rings.Get("R9"))
+      assert.same({ "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9" }, SavedIds())
+      _G.CouchcraftRingR9 = nil
+      local new = ns.Ring.New
+      ns.Ring.New = function(record)
+        if record.id == "R9" then error("boom") end
+        return new(record)
+      end
+      local ok
+      assert.has_no.errors(function() ok = Rings.Delete("R2") end)
+      ns.Ring.New = new
+      assert.is_true(ok)
+      assert.is_nil(Rings.Get("R9"))
+      assert.same({ "R3", "R4", "R5", "R6", "R7", "R8", "R9" }, SavedIds())
+      assert.same(IndexesOf("R3", "R4", "R5", "R6", "R7", "R8"), PageIndexes())
+    end)
+
+    it("the page order after a delete lists the remaining rings' registration indexes", function()
+      Load({ Rec("A", 1), Rec("B", 1), Rec("C", 1) })
+      local a, c = Rings.Get("A").index, Rings.Get("C").index
+      Rings.Delete("B")
+      assert.same({ a, c }, PageIndexes())
+    end)
+  end)
+
+  describe("Create raising (T4 carry)", function()
+    it("Ring.New raising: refused, nothing saved, no ring", function()
+      Load({ Rec("1", 1) })
+      local before = Copy(CouchcraftCharDB)
+      local new = ns.Ring.New
+      ns.Ring.New = function() error("boom") end
+      local ok, message
+      assert.has_no.errors(function() ok, message = Rings.Create() end)
+      ns.Ring.New = new
+      assert.is_false(ok)
+      assert.equal("Couldn't create Ring 2.", message)
+      assert.same(before, CouchcraftCharDB)
+      assert.same({ "1" }, Ids(Rings.All()))
+      assert.same({}, changes)
+    end)
+
+    it("a raise after the ring was registered: it's taken back out and retired", function()
+      Load({ Rec("1", 1) })
+      local before = Copy(CouchcraftCharDB)
+      local setPageOrder, raised = ns.Ring.SetPageOrder, false
+      ns.Ring.SetPageOrder = function(...)
+        if not raised then
+          raised = true
+          error("boom")
+        end
+        return setPageOrder(...)
+      end
+      local ok
+      assert.has_no.errors(function() ok = Rings.Create() end)
+      ns.Ring.SetPageOrder = setPageOrder
+      assert.is_false(ok)
+      assert.same(before, CouchcraftCharDB)
+      assert.is_nil(Rings.Get("2"))
+      assert.same({ "1" }, Ids(Rings.All()))
+      local chat = #wow.chat
+      wow.RunClickCommand("CouchcraftRing2")
+      assert.equal(chat, #wow.chat) -- retired: a tap does nothing
+      -- The idle frames are reused by the next create.
+      local button = _G.CouchcraftRing2
+      local _, ring = Rings.Create()
+      assert.equal(button, ring.button)
+    end)
+  end)
+
+  describe("Rename (AC13)", function()
+    it("1 -> Food: the record, the macro (one EditMacro, re-sorted) and the new frames", function()
+      Load({ Rec("1", 2, 5101), Rec("Two", 1) })
+      wow.InstallMacros()
+      CharMacro("CC Ring 1", "/click CouchcraftRing1", 5101)
+      CharMacro("CC Ring Bread", "/eat")
+      local one, record = Rings.Get("1"), CouchcraftCharDB.rings.list[1]
+      assert.equal(BASE + 1, _G.GetMacroIndexByName("CC Ring 1"))
+      local ok, message = Rings.Rename("1", "Food")
+      assert.is_true(ok)
+      assert.equal("Renamed Ring 1 to Ring Food. Its macro is now CC Ring Food.", message)
+      assert.equal("Food", record.id)
+      assert.equal(5101, record.macroIcon)
+      assert.same({ "Food", "Two" }, SavedIds())
+      assert.same({ { kind = "edit", index = BASE + 1, name = "CC Ring Food", body = "/click CouchcraftRingFood" } },
+        wow.macroCalls)
+      assert.equal(BASE + 2, _G.GetMacroIndexByName("CC Ring Food")) -- re-sorted after Bread
+      assert.equal(0, _G.GetMacroIndexByName("CC Ring 1"))
+      assert.equal(5101, MacroNamed("character", "CC Ring Food").icon)
+      local food = Rings.Get("Food")
+      assert.is_nil(Rings.Get("1"))
+      assert.not_equal(one, food)
+      assert.equal(record, food.record)
+      assert.equal(_G.CouchcraftRingFood, food.button)
+      assert.same({ "Food", "Two" }, Ids(Rings.All()))
+      assert.same({ food }, changes)
+      assert.is_true(ns.Ring.IsRetired(one))
+      assert.same(IndexesOf("Food", "Two"), PageIndexes())
+    end)
+
+    it("the renamed ring opens and uses its slices; the old button opens nothing", function()
+      Load({ Rec("1", 2) })
+      local one = Rings.Get("1")
+      assert.is_true(Rings.Rename("1", "Food"))
+      assert.same({ "item", "item:101" }, OpenAndUseSlot1("CouchcraftRingFood"))
+      local chat = #wow.chat
+      wow.RunClickCommand("CouchcraftRing1")
+      assert.is_false(one:IsOpen())
+      assert.equal(chat, #wow.chat)
+      assert.is_true(NoBindingsLeft())
+    end)
+
+    it("renaming an open ring closes it first", function()
+      Load({ Rec("1", 2) })
+      local one = Rings.Get("1")
+      wow.SetStick(STICK, 0, 0)
+      wow.RunClickCommand("CouchcraftRing1")
+      assert.is_true(one:IsOpen())
+      assert.is_true(Rings.Rename("1", "Food"))
+      assert.is_false(one:IsOpen())
+      assert.is_true(NoBindingsLeft())
+    end)
+
+    it("renaming back to the old ID reuses the idle frames", function()
+      Load({ Rec("1", 2) })
+      local one, button = Rings.Get("1"), _G.CouchcraftRing1
+      local count = ns.Ring.GetHeader():GetAttribute("ring-count")
+      assert.is_true(Rings.Rename("1", "Food"))
+      assert.is_true(Rings.Rename("Food", "1"))
+      assert.equal(one, Rings.Get("1"))
+      assert.equal(button, Rings.Get("1").button)
+      assert.equal(count + 1, ns.Ring.GetHeader():GetAttribute("ring-count"))
+      assert.equal(2, button:GetAttribute("slice-count"))
+      assert.same({ "item", "item:101" }, OpenAndUseSlot1("CouchcraftRing1"))
+    end)
+
+    it("refusals (reserved, bad, taken in any case, hidden ring's ID, garbage, combat) change nothing", function()
+      local list = { Rec("1", 1), Rec("Food", 1) }
+      for i = 3, 9 do list[i] = Rec("R" .. i, 1) end
+      Load(list)
+      wow.InstallMacros()
+      CharMacro("CC Ring 1", "/click CouchcraftRing1")
+      local before, macros = Copy(CouchcraftCharDB), Copy(wow.macros)
+      local cases = {
+        { "delete", ID_RULES }, { "rename", ID_RULES }, { "Bad!", ID_RULES }, { "", ID_RULES },
+        { "TooLongID", ID_RULES }, { 5, ID_RULES }, { nil, ID_RULES },
+        { "FOOD", "There's already a ring named FOOD." },
+        { "r9", "There's already a ring named r9." },
+      }
+      for _, case in ipairs(cases) do
+        assert.same({ false, case[2] }, { Rings.Rename("1", case[1]) })
+      end
+      assert.same({ false, NO_SUCH }, { Rings.Rename("R9", "Ok") })
+      assert.same({ false, NO_SUCH }, { Rings.Rename("Nope", "Ok") })
+      wow.inCombat = true
+      assert.same({ false, COMBAT }, { Rings.Rename("1", "Ok") })
+      wow.inCombat = false
+      assert.same(before, CouchcraftCharDB)
+      assert.same(macros, wow.macros)
+      assert.same({}, wow.macroCalls)
+      assert.same({}, wow.blocked)
+      assert.same({}, changes)
+      assert.is_nil(_G.CouchcraftRingOk)
+      assert.is_false(ns.Ring.IsRetired(Rings.Get("1")))
+    end)
+
+    it("the same ID exactly is a no-op success", function()
+      Load({ Rec("Food", 1) })
+      wow.InstallMacros()
+      CharMacro("CC Ring Food", "/click CouchcraftRingFood")
+      local ring, before = Rings.Get("Food"), Copy(CouchcraftCharDB)
+      assert.same({ true, "Ring Food already has that name." }, { Rings.Rename("Food", "Food") })
+      assert.equal(ring, Rings.Get("Food"))
+      assert.is_false(ns.Ring.IsRetired(ring))
+      assert.same(before, CouchcraftCharDB)
+      assert.same({}, wow.macroCalls)
+    end)
+
+    it("without macro APIs the rename goes ahead with no macro call", function()
+      Load({ Rec("1", 1) })
+      assert.same({ true, "Renamed Ring 1 to Ring Food." }, { Rings.Rename("1", "Food") })
+      assert.equal("Food", CouchcraftCharDB.rings.list[1].id)
+    end)
+
+    it("with no macro for the ring the rename goes ahead with no macro call", function()
+      Load({ Rec("1", 1) })
+      wow.InstallMacros()
+      assert.same({ true, "Renamed Ring 1 to Ring Food." }, { Rings.Rename("1", "Food") })
+      assert.same({}, wow.macroCalls)
+    end)
+
+    it("EditMacro raising: the rename stands and the message says how to fix the macro", function()
+      Load({ Rec("1", 1) })
+      wow.InstallMacros()
+      CharMacro("CC Ring 1", "/click CouchcraftRing1")
+      _G.EditMacro = function() error("boom") end
+      local ok, message
+      assert.has_no.errors(function() ok, message = Rings.Rename("1", "Food") end)
+      assert.is_true(ok)
+      assert.equal("Renamed Ring 1 to Ring Food. Couldn't rename its macro CC Ring 1; make a new one with "
+        .. "/cc ring Food macro.", message)
+      assert.is_not_nil(Rings.Get("Food"))
+    end)
+
+    it("Ring.New failing: refused, the old ID restored and its ring working again", function()
+      Load({ Rec("1", 2), Rec("Two", 1) })
+      wow.InstallMacros()
+      CharMacro("CC Ring 1", "/click CouchcraftRing1")
+      local one, before = Rings.Get("1"), Copy(CouchcraftCharDB)
+      for _, failure in ipairs({ "nil", "raise" }) do
+        local new = ns.Ring.New
+        ns.Ring.New = function(record)
+          if record.id == "Food" then
+            if failure == "raise" then error("boom") end
+            return nil
+          end
+          return new(record)
+        end
+        local ok, message
+        assert.has_no.errors(function() ok, message = Rings.Rename("1", "Food") end)
+        ns.Ring.New = new
+        assert.is_false(ok)
+        assert.equal("Couldn't rename Ring 1.", message)
+        assert.same(before, CouchcraftCharDB)
+        assert.equal(one, Rings.Get("1"))
+        assert.is_false(ns.Ring.IsRetired(one))
+        assert.same({ "1", "Two" }, Ids(Rings.All()))
+        assert.same(IndexesOf("1", "Two"), PageIndexes())
+        assert.same({}, wow.macroCalls)
+        assert.same({ "item", "item:101" }, OpenAndUseSlot1("CouchcraftRing1"))
+      end
+      assert.same({}, changes)
+    end)
+
+    it("keeps the ring's list place and page place among others", function()
+      Load({ Rec("A", 1), Rec("B", 1), Rec("C", 1) })
+      assert.is_true(Rings.Rename("B", "Mid"))
+      assert.same({ "A", "Mid", "C" }, Ids(Rings.All()))
+      assert.same({ "A", "Mid", "C" }, SavedIds())
+      assert.same(IndexesOf("A", "Mid", "C"), PageIndexes())
+    end)
+  end)
+
+  describe("Rename: macro name taken (user decision)", function()
+    local before
+
+    local function ExpectRefused()
+      local macros = Copy(wow.macros)
+      local taken = "You already have a macro named CC Ring Food. Delete or rename it in /macro, then try again."
+      assert.same({ false, taken }, { Rings.Rename("1", "Food") })
+      assert.equal("1", CouchcraftCharDB.rings.list[1].id)
+      assert.same(before, CouchcraftCharDB)
+      assert.same(macros, wow.macros)
+      assert.same({}, wow.macroCalls)
+      assert.is_nil(_G.CouchcraftRingFood)
+      assert.is_false(ns.Ring.IsRetired(Rings.Get("1")))
+      assert.same({ "item", "item:101" }, OpenAndUseSlot1("CouchcraftRing1"))
+      assert.same({}, changes)
+    end
+
+    it("ring 1 with its macro plus a hand-made character CC Ring Food: refused", function()
+      Load({ Rec("1", 1) })
+      wow.InstallMacros()
+      CharMacro("CC Ring 1", "/click CouchcraftRing1")
+      CharMacro("CC Ring Food", "/say hi")
+      before = Copy(CouchcraftCharDB)
+      ExpectRefused()
+    end)
+
+    it("ring 1 with no macro and a character CC Ring Food: still refused", function()
+      Load({ Rec("1", 1) })
+      wow.InstallMacros()
+      CharMacro("CC Ring Food", "/say hi")
+      before = Copy(CouchcraftCharDB)
+      ExpectRefused()
+    end)
+
+    it("only an account CC Ring Food: the rename goes ahead", function()
+      Load({ Rec("1", 1) })
+      wow.InstallMacros()
+      CharMacro("CC Ring 1", "/click CouchcraftRing1")
+      AccountMacro("CC Ring Food", "/say hi")
+      assert.is_true((Rings.Rename("1", "Food")))
+      assert.equal(1, #wow.macroCalls)
+      assert.equal("edit", wow.macroCalls[1].kind)
+      assert.equal(BASE + 1, wow.macroCalls[1].index)
+      assert.same({ name = "CC Ring Food", icon = 1, body = "/say hi", perCharacter = false },
+        MacroNamed("account", "CC Ring Food"))
+      assert.equal("/click CouchcraftRingFood", MacroNamed("character", "CC Ring Food").body)
+    end)
+
+    it("case-only rename food -> Food where the found macro is the ring's own: goes ahead", function()
+      -- If the client's name lookup ignores case, both names find the ring's own macro.
+      for _, ignoreCase in ipairs({ false, true }) do
+        Load({ Rec("food", 1) })
+        wow.InstallMacros()
+        CharMacro("CC Ring food", "/click CouchcraftRingfood")
+        local old = Rings.Get("food")
+        if ignoreCase then
+          _G.GetMacroIndexByName = function(name)
+            for i, m in ipairs(wow.macros.character) do
+              if m.name:lower() == name:lower() then return BASE + i end
+            end
+            return 0
+          end
+        end
+        local ok, message = Rings.Rename("food", "Food")
+        assert.is_true(ok)
+        assert.equal("Renamed Ring food to Ring Food. Its macro is now CC Ring Food.", message)
+        assert.same({ { kind = "edit", index = BASE + 1, name = "CC Ring Food", body = "/click CouchcraftRingFood" } },
+          wow.macroCalls)
+        assert.equal("Food", CouchcraftCharDB.rings.list[1].id)
+        assert.equal(_G.CouchcraftRingFood, Rings.Get("Food").button)
+        assert.not_equal(old, Rings.Get("Food")) -- globals are case-sensitive: new frames
+        assert.is_true(ns.Ring.IsRetired(old))
+      end
+    end)
+
+    it("macro APIs not installed: the check is skipped and the rename goes ahead", function()
+      Load({ Rec("1", 1) })
+      assert.is_true((Rings.Rename("1", "Food")))
+      assert.equal("Food", CouchcraftCharDB.rings.list[1].id)
     end)
   end)
 end)

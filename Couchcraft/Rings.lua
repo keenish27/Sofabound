@@ -8,11 +8,20 @@
 --    Every create (Init, Rings.Create, and a create that reuses a retired instance) ends with
 --    Ring.SetPageOrder(Rings.All()), so list order = paging order.
 --  * One edit API for the slash commands and the editor: Rings.Create, Rings.AddEntry,
---    Rings.RemoveSlot, Rings.MoveSlot, Rings.SwapSlots and Rings.ClearRing. Each works out of
---    combat only (in combat: false, Rings.COMBAT_TEXT, nothing changed), edits the saved record
---    in place, rebuilds the ring's attributes, syncs the macro icon (spec 009), rewrites the page
---    order and calls the Rings.OnChange listeners once. Each returns ok, message (Create:
---    true, ring); the caller prints or shows the message. A refusal saves nothing.
+--    Rings.RemoveSlot, Rings.MoveSlot, Rings.SwapSlots, Rings.ClearRing, Rings.Delete and
+--    Rings.Rename. Each works out of combat only (in combat: false, Rings.COMBAT_TEXT, nothing
+--    changed), edits the saved record in place, rebuilds the ring's attributes, syncs the macro
+--    icon (spec 009), rewrites the page order and calls the Rings.OnChange listeners once. Each
+--    returns ok, message (Create: true, ring); the caller prints or shows the message. A refusal
+--    saves nothing. A create that raises counts as a refusal (pcall).
+--  * Delete retires the ring's frames (Ring.lua: they stay idle for reuse), removes its record
+--    (its saved macro icon goes with it) and deletes this character's macro with the ring's name.
+--    Account macros are never touched. The first hidden record (a 9th saved ring) is then created
+--    at once, so the session shows what a reload would.
+--  * Rename retires the old ID's frames, moves the record to the new ID, makes (or reuses) the new
+--    ID's frames at the same list place, and renames this character's macro with one EditMacro
+--    (new name, body clicking the new button; its action bar slots stay). It's refused, with
+--    nothing changed, when this character already has another macro with the new ring's name.
 --
 -- Rules for this file (combat and taint):
 --  * Every ring change goes through Ring.lua's instance and module API, which works out of
@@ -50,6 +59,7 @@ local _, ns = ...
 
 local type, ipairs, pairs, pcall, tonumber, select = type, ipairs, pairs, pcall, tonumber, select
 local string_lower, string_match = string.lower, string.match
+local table_remove = table.remove
 local math_min = math.min
 local CreateFrame, InCombatLockdown = CreateFrame, InCombatLockdown
 local _G = _G
@@ -151,7 +161,8 @@ function Rings.CreateRing(record)
   return ring
 end
 
---- Registers `fn(ring)` to run after every successful edit (create, slot edits, clear).
+--- Registers `fn(ring)` to run after every successful edit (create, slot edits, clear, delete,
+-- rename). After a delete `ring` is the deleted (retired) ring; after a rename, the new one.
 function Rings.OnChange(fn)
   if type(fn) == "function" then
     changeListeners[#changeListeners + 1] = fn
@@ -868,8 +879,67 @@ local function Usable()
   return rings, usable
 end
 
+-- Takes a ring out of the registry and the list order. Its frames stay (retired or idle).
+local function Unregister(ring)
+  if registry[ring.key] == ring then
+    registry[ring.key] = nil
+    pendingRebuild[ring.key] = nil
+  end
+  for i, entry in ipairs(ordered) do
+    if entry == ring then
+      table_remove(ordered, i)
+      return
+    end
+  end
+end
+
+-- Rings.CreateRing that never raises: a raise counts like nil, and a ring it registered before
+-- raising is taken back out and retired. Returns the ring or nil.
+local function SafeCreateRing(record)
+  local key = type(record) == "table" and KeyOf(record.id)
+  local before = key and registry[key]
+  local ok, ring = pcall(Rings.CreateRing, record)
+  if ok and ring then
+    return ring
+  end
+  local partial = key and registry[key]
+  if partial and partial ~= before then
+    Unregister(partial)
+    pcall(partial.Retire, partial)
+  end
+  return nil
+end
+
+-- Creates the usable records among the first MAX_RINGS that have no ring yet (the first hidden
+-- ring after a delete, spec 011 design decision 4) and puts the list order back in saved order, so
+-- the session shows what a reload would. A create that fails leaves its record saved and hidden.
+local function ShowVisible()
+  local _, usable = Usable()
+  local visible = RingData.Visible(usable)
+  for _, record in ipairs(visible) do
+    if not registry[RingData.Key(record.id)] then
+      SafeCreateRing(record)
+    end
+  end
+  local sorted, placed = {}, {}
+  for _, record in ipairs(visible) do
+    local ring = registry[RingData.Key(record.id)]
+    if ring and ring.record == record and not placed[ring] then
+      placed[ring] = true
+      sorted[#sorted + 1] = ring
+    end
+  end
+  for _, ring in ipairs(ordered) do
+    if not placed[ring] then
+      sorted[#sorted + 1] = ring
+    end
+  end
+  ordered = sorted
+end
+
 --- Creates a ring with the lowest free numeric ID, appended to the saved list. No macro.
--- Returns true, ring; or false, message (8 or more saved rings, combat, rings unavailable).
+-- Returns true, ring; or false, message (8 or more saved rings, combat, rings unavailable, or the
+-- create failed or raised: then nothing stays saved).
 function Rings.Create()
   local why = EditRefusal()
   if why then
@@ -882,10 +952,11 @@ function Rings.Create()
   end
   local record = { id = id, slices = {} }
   rings.list[#rings.list + 1] = record
-  local ring = Rings.CreateRing(record)
+  local ring = SafeCreateRing(record)
   if not ring then
     -- e.g. another addon holds the button's global name: nothing stays saved.
     RingData.RemoveRecord(rings, record)
+    ns.Ring.SetPageOrder(Rings.All())
     return false, "Couldn't create " .. RingData.Names(id).display .. "."
   end
   NotifyChange(ring)
@@ -1002,6 +1073,170 @@ function Rings.ClearRing(ring)
   RingData.Clear(ring.record)
   Changed(ring)
   return true, ring.names.display .. " is now empty."
+end
+
+---------------------------------------------------------------------------
+-- Delete and rename (spec 011 T5)
+---------------------------------------------------------------------------
+--- The refusal when this character already has a macro with the new ring's name (user decision).
+function Rings.RENAME_MACRO_TAKEN_TEXT(newID)
+  return "You already have a macro named " .. RingData.Names(newID).macro
+    .. ". Delete or rename it in /macro, then try again."
+end
+
+--- The refusal when another saved ring already has the ID (any case).
+function Rings.RING_EXISTS_TEXT(newID)
+  return "There's already a ring named " .. newID .. "."
+end
+
+local function IsCharacterIndex(index)
+  local base = MaxAccountMacros()
+  return type(index) == "number" and index > base and index <= base + MaxCharacterMacros()
+end
+
+-- Deletes this character's macro with the ring's name. Returns "deleted", "none" (no such
+-- macro), "failed" (DeleteMacro raised) or "unknown" (no macro API to look with).
+local function DeleteRingMacro(names)
+  if not HasMacroAPIs() or type(DeleteMacro) ~= "function" then
+    return "unknown"
+  end
+  local index = FindCharacterMacro(names.macro)
+  if not IsCharacterIndex(index) then
+    return "none"
+  end
+  return pcall(DeleteMacro, index) and "deleted" or "failed"
+end
+
+local DELETE_TEXTS = {
+  deleted = function(names) return "Deleted " .. names.display .. " and its macro " .. names.macro .. "." end,
+  none = function(names) return "Deleted " .. names.display .. ". It had no macro." end,
+  unknown = function(names) return "Deleted " .. names.display .. "." end,
+  failed = function(names)
+    return "Deleted " .. names.display .. ", but couldn't delete its macro " .. names.macro
+      .. ". Delete it in /macro."
+  end,
+}
+
+--- Deletes the ring `id`: retires its frames, removes its saved record (and saved macro icon),
+-- deletes this character's macro with its name (never an account macro) and creates the first
+-- hidden saved ring, if any. Returns ok, message.
+function Rings.Delete(id)
+  local ring = Rings.Get(id)
+  local why = RingRefusal(ring)
+  if why then
+    return false, why
+  end
+  local names = ring.names
+  ring:Retire() -- closes the ring (and its session) first
+  RingData.RemoveRecord((Usable()), ring.record)
+  Unregister(ring)
+  local macro = DeleteRingMacro(names)
+  ShowVisible()
+  ns.Ring.SetPageOrder(Rings.All())
+  NotifyChange(ring)
+  return true, DELETE_TEXTS[macro](names)
+end
+
+-- Moves `ring` to new frames for record.id = newID, at the same list place. Returns the new ring,
+-- or nil with record.id and the old ring restored.
+local function MoveToID(ring, newID)
+  local record, oldID = ring.record, ring.record.id
+  ring:Retire() -- closes the ring (and its session) first; its globals stay idle
+  record.id = newID
+  local ok, moved = pcall(ns.Ring.New, record)
+  if not ok or not moved then
+    record.id = oldID
+    -- Ring.New reuses the retired instance for its own exact name.
+    local back
+    ok, back = pcall(ns.Ring.New, record)
+    if ok and back == ring then
+      Rebuild(ring)
+    else
+      Unregister(ring) -- can't happen; a reload brings the ring back from saved data
+    end
+    ns.Ring.SetPageOrder(Rings.All())
+    return nil
+  end
+  registry[ring.key] = nil
+  pendingRebuild[ring.key] = nil
+  registry[moved.key] = moved
+  local placed = false
+  for i, entry in ipairs(ordered) do
+    if entry == ring then
+      ordered[i] = moved
+      placed = true
+      break
+    end
+  end
+  if not placed then
+    ordered[#ordered + 1] = moved
+  end
+  EnsureWatcher(moved)
+  Rebuild(moved)
+  return moved
+end
+
+-- Renames this character's macro (found as `index` under the old name) to ring `newID`'s name,
+-- with a body that clicks the new button: one EditMacro, which keeps its action bar slots. Returns
+-- the text added to the rename message.
+local function RenameRingMacro(index, oldNames, newID)
+  local newNames = RingData.Names(newID)
+  if not IsCharacterIndex(index) then
+    return ""
+  end
+  local body = "/click " .. newNames.button
+  if WrittenIndex(pcall(EditMacro, index, newNames.macro, nil, body)) then
+    return " Its macro is now " .. newNames.macro .. "."
+  end
+  return " Couldn't rename its macro " .. oldNames.macro .. "; make a new one with /cc ring "
+    .. newID .. " macro."
+end
+
+-- The index of this character's macro for `ring`, and whether another character macro already
+-- has the new ring's name. Without the macro APIs: nil, false (the check is skipped).
+local function MacroForRename(oldNames, newNames)
+  if not HasMacroAPIs() then
+    return nil, false
+  end
+  local own = FindCharacterMacro(oldNames.macro)
+  local taken = FindCharacterMacro(newNames.macro)
+  return own, taken ~= nil and taken ~= own
+end
+
+--- Renames the ring `id` to `newID` (spec 008 ID rules, unique in any case among saved rings): new
+-- frames (or reused idle ones), the same list place, slices and saved macro icon, and this
+-- character's macro renamed with a body clicking the new button. Refused, with nothing changed,
+-- when this character already has another macro with the new name. Returns ok, message.
+function Rings.Rename(id, newID)
+  local ring = Rings.Get(id)
+  local why = RingRefusal(ring)
+  if why then
+    return false, why
+  end
+  if not RingData.IsValidID(newID) then
+    return false, RingData.ID_RULES_TEXT
+  end
+  local _, usable = Usable()
+  if not RingData.IsIDFree(usable, newID, ring.record) then
+    return false, Rings.RING_EXISTS_TEXT(newID)
+  end
+  local oldNames, newNames = ring.names, RingData.Names(newID)
+  if newID == ring.id then
+    return true, oldNames.display .. " already has that name."
+  end
+  local macroIndex, taken = MacroForRename(oldNames, newNames)
+  if taken then
+    return false, Rings.RENAME_MACRO_TAKEN_TEXT(newID)
+  end
+  local moved = MoveToID(ring, newID)
+  if not moved then
+    return false, "Couldn't rename " .. oldNames.display .. "."
+  end
+  local macroText = RenameRingMacro(macroIndex, oldNames, newID)
+  ShowVisible()
+  ns.Ring.SetPageOrder(Rings.All())
+  NotifyChange(moved)
+  return true, "Renamed " .. oldNames.display .. " to " .. newNames.display .. "." .. macroText
 end
 
 ---------------------------------------------------------------------------

@@ -521,7 +521,18 @@ Also confirm in the export during the tasks: `C_Item.GetItemSpell` and `C_Item.I
 - Tests: tests/rings_spec.lua (delete/rename blocks).
 - Sensitive: yes (deletes and edits the character macro that `/click`s a secure button; moves a
   ring to new secure globals; saved-data edits)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-27
+  - Files: Couchcraft/Rings.lua (edit), tests/rings_spec.lua (edit), .luacheckrc (edit: whitelist `DeleteMacro`)
+  - Review rounds: 1 (code APPROVE, nits only; security PASS)
+  - Coder model: opus (sensitive)
+  - Security: PASS (1 low: a failed `EditMacro` after a successful move leaves `CC Ring <Old>` clicking a retired button; player is told)
+  - Tests: rings_spec "delete and rename (spec 011 T5)" block, 30 tests (AC12, AC13, 9th ring on delete, macro name taken, create/New raising); fixed a T4 test leak of `_G.CouchcraftRing2`; luacheck clean, busted 1130 passing, 0 pending
+  - Beyond the task (accepted): `.luacheckrc` whitelists `DeleteMacro`; `SafeCreateRing` (pcall) used by `Create` and the hidden-ring create; `ShowVisible` also runs after rename (list re-sorted to saved order); a hidden ring that fails to create after a delete stays saved and hidden
+  - Open nits: `Delete` removes only the first record when corrupt data holds a same-key duplicate (Rings.lua:1123); the delete message doesn't mention a hidden ring that failed to show (1135-1137); header comment says every edit syncs the macro icon (13-14); `ordered` comment still says "creation order" (81); `MoveToID` leaves a half-built instance if `Ring.New` raises after creating the global (1142, "can't happen"); listeners still run without `pcall`
+  - Carry to T7: after a delete, `OnChange` gets only the deleted (retired) ring, not the hidden ring just created — the editor must re-read `Rings.All()` rather than rely on the argument; don't read through retired instances (their `record` may point at the renamed live record)
+  - Unverified: `GetMacroIndexByName` case sensitivity on Forever; a macro renamed by `EditMacro` keeping its gamepad action bar slot; `DeleteMacro` on Forever out of combat and whether it empties bar slots; old ring's idle frames doing nothing after delete/rename
 
 ## T6: Slash commands for several rings
 - Depends on: T5

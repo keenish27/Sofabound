@@ -52,6 +52,10 @@ read_globals = {
   "CreateMacro",
   "CreateSettingsListSectionHeaderInitializer",
   "DEFAULT_CHAT_FRAME",
+  -- DeleteMacro(index): deletes this character's ring macro when its ring is deleted (spec 011);
+  -- Blizzard_MacroUI.lua's delete button calls it. Checked to be a function at call time and only
+  -- ever given an index in the character range.
+  "DeleteMacro",
   "EditMacro",
   "Enum",
   "EventRegistry",
