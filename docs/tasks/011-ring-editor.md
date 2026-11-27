@@ -585,7 +585,17 @@ Also confirm in the export during the tasks: `C_Item.GetItemSpell` and `C_Item.I
 - Tests: tests/ring_commands_spec.lua, tests/static_spec.lua.
 - Sensitive: no (command parsing and text; every write goes through T4/T5's API, which holds the
   combat and macro rules)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-27
+  - Files: Couchcraft/RingCommands.lua (edit), Couchcraft/Rings.lua (edit), tests/ring_commands_spec.lua (edit), tests/static_spec.lua (edit: ONLY_TEXT → NO_RINGS_TEXT)
+  - Review rounds: 1 (APPROVE, nits only)
+  - Coder model: sonnet
+  - Security: n/a (Sensitive: no; reviewer found typed IDs validated before echo, `EscapeTyped` as defence in depth)
+  - Tests: ring_commands_spec Parse tests adapted, "several rings (spec 011 T6)" block added; luacheck clean, busted 1154 passing, 0 pending
+  - Open nits: move bad-range hint drops the ring ID (Rings.lua:1310, suggest `/cc ring [id] move <from> <to>`); ID-less `list` silently omits hidden rings (1365); hidden-ring text shown even when rings are unavailable (1454, check `IsAvailable()` first)
+  - Carry to T7: register `/cc rings` (`ns.RegisterSlashCommand("rings", …)`) — help, `NO_RINGS_TEXT` and `EMPTY_TEXT` already point at it; `/cc ring` with no args calls `ns.RingEditor.Open()` (looked up at call time)
+  - Unverified: none
 
 ## T7: The ring editor window: tabs, slots, focus, bindings, footer, open/close
 - Depends on: T2, T4, T6

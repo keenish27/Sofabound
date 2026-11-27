@@ -434,7 +434,7 @@ end
 Rings.COMBAT_TEXT = "Can't change rings in combat."
 Rings.MAX_RINGS_TEXT = "You already have " .. RingData.MAX_RINGS .. " rings."
 Rings.NO_SUCH_RING_TEXT = "That ring no longer exists."
-Rings.ONLY_TEXT = "Only ring " .. RingData.DEFAULT_ID .. " is available for now."
+Rings.NO_RINGS_TEXT = "You have no rings. Create one with /cc ring new or /cc rings."
 Rings.NO_MACROS_TEXT = "Macros aren't available on this client."
 Rings.CHAR_MACROS_FULL_TEXT = "All character macro slots are full. Delete one and try again."
 Rings.MACRO_FAILED_TEXT = "Couldn't create the macro. Try again out of combat."
@@ -1291,9 +1291,127 @@ local function Clear(ring)
   ns.Print(message)
 end
 
-local EDITS = { add = Add, remove = Remove, clear = Clear, macro = Macro }
+local function ParseSlot(text)
+  local a, b = string_match(text, "^(%d+)%s+(%d+)$")
+  if a then
+    return tonumber(a), tonumber(b)
+  end
+  return nil
+end
 
---- `/cc ring ...` handler. `list` works in combat; everything else is refused there.
+local function Move(ring, rest)
+  local display, count = ring.names.display, #ring.record.slices
+  if count == 0 then
+    ns.Print(EmptyText(display))
+    return
+  end
+  local from, to = ParseSlot(rest)
+  if not from or from < 1 or from > count or to < 1 or to > count then
+    ns.Print(NoSuchSlice(display, count) .. " Use /cc ring move <from> <to>.")
+    return
+  end
+  local _, message = Rings.MoveSlot(ring, from, to)
+  ns.Print(message)
+end
+
+local function Delete(ring)
+  local _, message = Rings.Delete(ring.id)
+  ns.Print(message)
+end
+
+local function Rename(ring, rest)
+  if rest == "" then
+    ns.Print(ns.RingCommands.RENAME_USAGE)
+    return
+  end
+  local _, message = Rings.Rename(ring.id, rest)
+  ns.Print(message)
+end
+
+local EDITS = {
+  add = Add, remove = Remove, clear = Clear, macro = Macro, move = Move, delete = Delete,
+  rename = Rename,
+}
+
+--- The text for a saved ring past the first MAX_RINGS, which has no frames this session.
+function Rings.HIDDEN_RING_TEXT(id)
+  return RingData.Names(id).display .. " isn't shown (only the first " .. RingData.MAX_RINGS
+    .. " rings are). Delete a ring to show it."
+end
+
+--- The text for an ID that isn't a saved ring (the typed ID's `|` doubled).
+function Rings.UNKNOWN_RING_TEXT(typed)
+  return "No ring named " .. EscapeTyped(typed) .. ". /cc ring list shows your rings."
+end
+
+-- The saved records the player can see: the first MAX_RINGS usable ones (empty without saved data).
+local function VisibleRecords()
+  if type(ns.charDB) ~= "table" then
+    return {}
+  end
+  local _, usable = Usable()
+  return RingData.Visible(usable)
+end
+
+local function IsVisible(record)
+  for _, visible in ipairs(VisibleRecords()) do
+    if visible == record then
+      return true
+    end
+  end
+  return false
+end
+
+local function ListAll()
+  local records = VisibleRecords()
+  if #records == 0 then
+    ns.Print(Rings.NO_RINGS_TEXT)
+    return
+  end
+  for _, record in ipairs(records) do
+    local count = #record.slices
+    ns.Print(RingData.Names(record.id).display .. ": " .. count .. (count == 1 and " slice" or " slices"))
+  end
+end
+
+local function OpenEditor()
+  local editor = ns.RingEditor
+  if type(editor) == "table" and type(editor.Open) == "function" then
+    editor.Open()
+  else
+    PrintUsage()
+  end
+end
+
+local function NewRing()
+  local ok, result = Rings.Create()
+  ns.Print(ok and ("Created " .. result.names.display .. ".") or result)
+end
+
+-- Handles the subcommands that take no ring. Returns true when it did.
+local function HandleNoRing(parsed)
+  if parsed.sub == "open" then
+    OpenEditor()
+  elseif parsed.sub == "new" then
+    if InCombatLockdown() then
+      ns.Print(Rings.COMBAT_TEXT)
+    else
+      NewRing()
+    end
+  elseif parsed.sub == "list" and not parsed.id then
+    ListAll()
+  else
+    return false
+  end
+  return true
+end
+
+-- The saved record a command without an ID means: the first visible ring.
+local function DefaultRecord()
+  return VisibleRecords()[1]
+end
+
+--- `/cc ring ...` handler. `list` works in combat; every edit is refused there.
 function Rings.HandleCommand(args)
   local parsed = ns.RingCommands.Parse(args)
   if not parsed.ok then
@@ -1306,26 +1424,34 @@ function Rings.HandleCommand(args)
     end
     return
   end
-  local ring = Rings.Get(parsed.id)
-  if not ring and not Rings.Record(parsed.id) then
-    ns.Print(Rings.ONLY_TEXT)
+  if HandleNoRing(parsed) then
     return
   end
-  if parsed.sub == "list" then
-    local record = ring and ring.record or Rings.Record(parsed.id)
-    if record then
-      List(record, RingData.Names(record.id).display)
-    else
-      ns.Print(Rings.UNAVAILABLE_TEXT)
+  local record
+  if parsed.id then
+    record = Rings.Record(parsed.id)
+    if not record then
+      ns.Print(Rings.UNKNOWN_RING_TEXT(parsed.id))
+      return
     end
+  else
+    record = DefaultRecord()
+    if not record then
+      ns.Print(Rings.NO_RINGS_TEXT)
+      return
+    end
+  end
+  if parsed.sub == "list" then
+    List(record, RingData.Names(record.id).display)
     return
   end
   if InCombatLockdown() then
     ns.Print(Rings.COMBAT_TEXT)
     return
   end
+  local ring = Rings.Get(record.id)
   if not ring then
-    ns.Print(Rings.UNAVAILABLE_TEXT)
+    ns.Print(IsVisible(record) and Rings.UNAVAILABLE_TEXT or Rings.HIDDEN_RING_TEXT(record.id))
     return
   end
   local edit = EDITS[parsed.sub]
@@ -1336,4 +1462,4 @@ function Rings.HandleCommand(args)
   end
 end
 
-ns.RegisterSlashCommand("ring", Rings.HandleCommand, "Manage your controller item ring (see /cc ring help)")
+ns.RegisterSlashCommand("ring", Rings.HandleCommand, "Manage your controller item rings (see /cc ring help)")

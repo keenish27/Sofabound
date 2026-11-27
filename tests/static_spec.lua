@@ -77,7 +77,7 @@ describe("static checks (spec 008)", function()
     for _, key in ipairs({ "button", "frame", "close", "macro", "display" }) do
       assert.truthy(names[key]:find("Ring", 1, true), key)
     end
-    for _, text in ipairs({ ns.Rings.UNAVAILABLE_TEXT, ns.Rings.COMBAT_TEXT, ns.Rings.ONLY_TEXT,
+    for _, text in ipairs({ ns.Rings.UNAVAILABLE_TEXT, ns.Rings.COMBAT_TEXT, ns.Rings.NO_RINGS_TEXT,
       ns.RingData.ID_RULES_TEXT, ns.RingCommands.SPACES_NOTE }) do
       assert.truthy(text:lower():find("ring", 1, true), text)
     end
