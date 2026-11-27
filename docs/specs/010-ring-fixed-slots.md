@@ -1,6 +1,6 @@
 # 010: Ring fixed 8 slots
 
-Status: Approved
+Status: Built
 Client: 16001
 Version bump: patch (0.6.1 → 0.6.2)
 
