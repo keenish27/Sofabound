@@ -39,6 +39,8 @@ local TOC_PATH = "Couchcraft/Couchcraft.toc"
 -- Globals this module installs; cleared on each Reset so specs don't leak state.
 local INSTALLED = {
   "CreateFrame", "DEFAULT_CHAT_FRAME", "SlashCmdList", "InCombatLockdown",
+  -- Error handler Core's event dispatch reports listener errors to (always installed).
+  "geterrorhandler",
   "issecretvalue", "GetTime", "GetBuildInfo", "UnitName", "hooksecurefunc",
   "wipe", "strsplit", "strtrim", "tinsert", "tremove", "C_Timer", "C_AddOns", "UIParent",
   -- Atlas lookup and the Buy dialog button-text globals (spec 007).
@@ -729,13 +731,19 @@ local function NewFrame(frameType, name, parent, template)
   return frame
 end
 
---- Fires `event` on every frame registered for it, like the client does.
+--- Fires `event` on every registered frame. An error a handler reports to geterrorhandler() is
+--  re-raised afterwards so the spec fails, unless the spec set M.expectErrors (then it's only
+--  recorded in M.errors).
 function M.FireEvent(event, ...)
+  local before = #M.errors
   for _, frame in ipairs(M.frames) do
     local handler = frame.scripts.OnEvent
     if frame.events[event] and handler then
       handler(frame, event, ...)
     end
+  end
+  if #M.errors > before and not M.expectErrors then
+    error(M.errors[before + 1], 0)
   end
 end
 
@@ -1646,6 +1654,11 @@ function M.Reset()
   M.uiPanels, M.bagsOpen = {}, false
   secureDepth, handleFrames, frameHandles = 0, {}, {}
 
+  -- Like the client's default handler, but it records instead of showing a popup. A spec swaps
+  -- M.errorHandler the way seterrorhandler would; geterrorhandler returns the current one.
+  M.errors, M.expectErrors = {}, false
+  M.errorHandler = function(err) M.errors[#M.errors + 1] = err end
+  _G.geterrorhandler = function() return M.errorHandler end
   _G.CreateFrame = NewFrame
   _G.C_Texture = {
     -- nil for an unknown atlas, like the client (MayReturnNothing).

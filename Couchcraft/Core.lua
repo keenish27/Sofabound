@@ -2,6 +2,7 @@
 local addonName, ns = ...
 
 local CreateFrame, DEFAULT_CHAT_FRAME = CreateFrame, DEFAULT_CHAT_FRAME
+local geterrorhandler, xpcall = geterrorhandler, xpcall
 local ipairs, pairs, tostring, type = ipairs, pairs, tostring, type
 local sort = table.sort
 
@@ -25,13 +26,22 @@ function ns.RegisterEvent(event, fn)
   list[#list + 1] = fn
 end
 
+-- Looks the handler up when an error happens, so one installed later (e.g. by an error-catching
+-- addon) still gets it.
+local function ReportError(err)
+  return geterrorhandler()(err)
+end
+
+-- Each listener runs protected: one that raises still reaches WoW's error handler, but the rest
+-- of the event's listeners run anyway (e.g. a module's PLAYER_REGEN_DISABLED cleanup).
+-- The client's xpcall passes the extra arguments on, like Blizzard's own xpcall(f, h, ...) calls.
 eventFrame:SetScript("OnEvent", function(_, event, ...)
   local list = listeners[event]
   if not list then
     return
   end
   for _, fn in ipairs(list) do
-    fn(...)
+    xpcall(fn, ReportError, ...)
   end
 end)
 
@@ -54,8 +64,9 @@ ns.RegisterEvent("ADDON_LOADED", function(loadedName)
   ns.db = CouchcraftDB
   ns.charDB = CouchcraftCharDB
   ns.initialized = true
+  -- Protected like event listeners: one module failing to initialize doesn't skip the rest.
   for _, fn in ipairs(initCallbacks) do
-    fn()
+    xpcall(fn, ReportError)
   end
 end)
 

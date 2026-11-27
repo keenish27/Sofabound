@@ -95,6 +95,18 @@ describe("Core", function()
     assert.equal(1, calls)
   end)
 
+  it("an OnInitialize callback that raises doesn't stop the later ones", function()
+    local ns = wow.LoadAddon()
+    wow.expectErrors = true
+    local got = {}
+    ns.OnInitialize(function() got[#got + 1] = "first" end)
+    ns.OnInitialize(function() error("init boom", 0) end)
+    ns.OnInitialize(function() got[#got + 1] = "last" end)
+    wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+    assert.same({ "first", "last" }, got)
+    assert.same({ "init boom" }, wow.errors)
+  end)
+
   it("dispatches events to every listener", function()
     local ns = wow.LoadAndInit()
     local got = {}
@@ -102,6 +114,34 @@ describe("Core", function()
     ns.RegisterEvent("PLAYER_LOGIN", function() got[#got + 1] = "b" end)
     wow.FireEvent("PLAYER_LOGIN")
     assert.same({ "a", "b" }, got)
+  end)
+
+  it("a listener that raises doesn't stop the later ones, and the error reaches the error handler", function()
+    local ns = wow.LoadAndInit()
+    wow.expectErrors = true
+    local got = {}
+    ns.RegisterEvent("PLAYER_REGEN_DISABLED", function(...) got[#got + 1] = { "first", ... } end)
+    ns.RegisterEvent("PLAYER_REGEN_DISABLED", function() error("boom", 0) end)
+    ns.RegisterEvent("PLAYER_REGEN_DISABLED", function(...) got[#got + 1] = { "last", ... } end)
+    wow.FireEvent("PLAYER_REGEN_DISABLED", "arg1", 2)
+    assert.same({ { "first", "arg1", 2 }, { "last", "arg1", 2 } }, got)
+    assert.same({ "boom" }, wow.errors)
+  end)
+
+  it("uses the error handler current when the error happens", function()
+    local ns = wow.LoadAndInit()
+    local caught = {}
+    -- Installed after load, as seterrorhandler would (e.g. by an error-catching addon).
+    wow.errorHandler = function(err) caught[#caught + 1] = err end
+    ns.RegisterEvent("PLAYER_REGEN_DISABLED", function() error("late", 0) end)
+    wow.FireEvent("PLAYER_REGEN_DISABLED")
+    assert.same({ "late" }, caught)
+  end)
+
+  it("an unexpected listener error still fails the spec", function()
+    local ns = wow.LoadAndInit()
+    ns.RegisterEvent("PLAYER_LOGIN", function() error("unexpected", 0) end)
+    assert.has_error(function() wow.FireEvent("PLAYER_LOGIN") end, "unexpected")
   end)
 
   it("routes slash commands and shows help for unknown ones", function()
