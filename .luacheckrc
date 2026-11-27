@@ -69,6 +69,8 @@ read_globals = {
   -- is a function before calling it.
   "GetBindingAction",
   "GetBuildInfo",
+  -- geterrorhandler(): Core reports a listener's error to it and runs the event's other listeners.
+  "geterrorhandler",
   "GetMacroIndexByName",
   "GetMacroInfo",
   "GetNumMacros",
