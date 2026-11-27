@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0 — 2026-11-27
+- New controller item ring. Put the "CC Ring 1" macro on an action bar slot (`/cc ring macro` creates it), tap it to open the ring, aim with the right stick, tap again to use the item, or press B to close. It works in combat.
+- Fill the ring with `/cc ring add`, `/cc ring remove`, `/cc ring list` and `/cc ring clear`.
+- `/cc` now works as a short form of `/couchcraft`. A new checkbox on the "Couchcraft" settings page turns rings off.
+
 ## 0.5.1 — 2026-11-26
 - The Auction House Buy confirmation now shows its A/B prompts in a footer below the dialog, styled like the footers on the bags and Merchant windows, instead of loose icons beside the buttons.
 - Prompts for buttons that can't be used yet (for example while the price loads, or with too little gold) are greyed out.

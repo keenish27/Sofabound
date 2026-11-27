@@ -10,6 +10,9 @@ local COMM = "COUCHCRAFT_TABSWITCH_WINDOW_Communities"
 local BUY = "COUCHCRAFT_AHBUYCONFIRM_ENABLED"
 local BUY_NAME = "Auction House buy confirmation"
 local BUY_TOOLTIP = "A buys and B cancels in the Auction House Buy dialog while using a controller."
+local RINGS = "COUCHCRAFT_RINGS_ENABLED"
+local RINGS_NAME = "Controller item rings"
+local RINGS_TOOLTIP = "Tap a CC Ring macro on an action bar to open that ring."
 local COMBAT_MESSAGE = "Settings can be opened after combat."
 local MISSING_MESSAGE = "The settings page isn't available on this client."
 
@@ -109,18 +112,18 @@ describe("Settings page", function()
   end)
 
   describe("registration (AC1)", function()
-    it("registers one add-on category with a QoL header and four checkboxes, in order", function()
+    it("registers one add-on category with a QoL header and five checkboxes, in order", function()
       Init()
       assert.equal(1, #wow.settingsUI.categories)
       assert.equal(1, #wow.settingsUI.addOnCategories)
       local category = wow.settingsUI.addOnCategories[1]
       assert.equal("Couchcraft", category:GetName())
       local inits = Layout()
-      assert.equal(5, #inits)
+      assert.equal(6, #inits)
       assert.equal("header", inits[1].kind)
       assert.equal("QoL", inits[1]:GetName())
-      assert.same({ "checkbox", "checkbox", "checkbox", "checkbox" },
-        { inits[2].kind, inits[3].kind, inits[4].kind, inits[5].kind })
+      assert.same({ "checkbox", "checkbox", "checkbox", "checkbox", "checkbox" },
+        { inits[2].kind, inits[3].kind, inits[4].kind, inits[5].kind, inits[6].kind })
       assert.equal("Controller bumper tab switching", inits[2]:GetName())
       assert.equal("LB/RB switch tabs in supported windows while using a controller.", inits[2]:GetTooltip())
       assert.equal("Auction House", inits[3]:GetName())
@@ -131,11 +134,14 @@ describe("Settings page", function()
       assert.equal(BUY_NAME, inits[5]:GetName())
       assert.equal(BUY_TOOLTIP, inits[5]:GetTooltip())
       assert.equal(Setting(BUY), inits[5]:GetSetting())
+      assert.equal(RINGS_NAME, inits[6]:GetName())
+      assert.equal(RINGS_TOOLTIP, inits[6]:GetTooltip())
+      assert.equal(Setting(RINGS), inits[6]:GetSetting())
     end)
 
     it("all read true on a fresh DB", function()
       Init()
-      for _, variable in ipairs({ MASTER, AH, COMM, BUY }) do
+      for _, variable in ipairs({ MASTER, AH, COMM, BUY, RINGS }) do
         assert.is_true(Setting(variable):GetValue())
         assert.equal("boolean", Setting(variable):GetVariableType())
       end
@@ -148,7 +154,7 @@ describe("Settings page", function()
         n = n + 1
         assert.truthy(variable:match("^COUCHCRAFT_"))
       end
-      assert.equal(4, n)
+      assert.equal(5, n)
     end)
 
     it("binds to the same CouchcraftDB tables, never replacing them", function()
@@ -168,7 +174,7 @@ describe("Settings page", function()
     it("builds the window checkboxes from the registry, not from stale saved keys", function()
       Init({ savedVariables = { CouchcraftDB = { tabSwitch = { enabled = true,
         windows = { AuctionHouse = true, Communities = true, OldWindow = false } } } } })
-      assert.equal(5, #Layout())
+      assert.equal(6, #Layout())
       assert.is_nil(Setting("COUCHCRAFT_TABSWITCH_WINDOW_OldWindow"))
       assert.equal(false, CouchcraftDB.tabSwitch.windows.OldWindow)
     end)
@@ -371,10 +377,10 @@ describe("Settings page", function()
       assert.is_nil(wow.settingsUI.opened[1].scrollTo)
     end)
 
-    it("is listed in /couchcraft help", function()
+    it("is listed in /cc help", function()
       local ns = Init()
       ns.HandleSlashCommand("help")
-      assert.is_true(ChatContains("/couchcraft settings - Open the Couchcraft settings page"))
+      assert.is_true(ChatContains("/cc settings - Open the Couchcraft settings page"))
     end)
 
     it("in combat prints the combat message and opens nothing", function()
@@ -524,7 +530,7 @@ describe("Settings page", function()
           return original(...)
         end
       end })
-      assert.same({ MASTER, AH, COMM, BUY }, seen)
+      assert.same({ MASTER, AH, COMM, BUY, RINGS }, seen)
       assert.equal(1, #wow.settingsUI.addOnCategories)
     end)
 
@@ -589,7 +595,7 @@ describe("Settings page", function()
         end
       end })
       local inits = Layout()
-      assert.equal(BUY_NAME, inits[#inits]:GetName())
+      assert.equal(BUY_NAME, inits[5]:GetName())
       local buyInit = inits[5]
       assert.is_nil(buyInit:GetParentInitializer())
       assert.equal(0, parentCalls)
@@ -683,7 +689,7 @@ describe("Settings page", function()
     it("without the AHBuyConfirm module the bumper checkboxes still register", function()
       Init({ before = function(ns) ns.AHBuyConfirm = nil end })
       assert.equal(1, #wow.settingsUI.addOnCategories)
-      assert.equal(4, #Layout())
+      assert.equal(5, #Layout())
       assert.is_nil(Setting(BUY))
       assert.is_not_nil(Setting(MASTER))
       assert.is_not_nil(Setting(COMM))
@@ -759,5 +765,129 @@ describe("Settings page", function()
         end
       end
     end)
+  end)
+end)
+
+describe("Controller item rings checkbox (spec 008 AC12)", function()
+  local THREE = { { kind = "item", id = 111 }, { kind = "spell", id = 222 }, { kind = "item", id = 333 } }
+
+  local function RingInit(opts)
+    opts = opts or {}
+    opts.savedVariables = opts.savedVariables or {
+      CouchcraftCharDB = { rings = { list = { { id = "1", slices = THREE } } } },
+    }
+    local ns = Init(opts)
+    wow.SetStick(2, 0, 0)
+    return ns
+  end
+
+  local function Tap() wow.RunClickCommand("CouchcraftRing1") end
+
+  it("registers last with the right variable, name, tooltip, default on and no parent", function()
+    local parentCalls = 0
+    RingInit({ before = function()
+      local original = _G.Settings.CreateCheckbox
+      _G.Settings.CreateCheckbox = function(category, setting, tooltip)
+        local init = original(category, setting, tooltip)
+        if setting:GetVariable() == RINGS then
+          local setParent = init.SetParentInitializer
+          init.SetParentInitializer = function(...) parentCalls = parentCalls + 1 return setParent(...) end
+        end
+        return init
+      end
+    end })
+    local inits = Layout()
+    local init = inits[#inits]
+    assert.equal("Controller item rings", init:GetName())
+    assert.equal("Tap a CC Ring macro on an action bar to open that ring.", init:GetTooltip())
+    assert.equal(Setting(RINGS), init:GetSetting())
+    assert.is_nil(init:GetParentInitializer())
+    assert.equal(0, parentCalls)
+    assert.is_true(Setting(RINGS):GetValue())
+    assert.equal("boolean", Setting(RINGS):GetVariableType())
+    Setting(MASTER):SetValue(false)
+    assert.is_true(init:EvaluateModifyPredicates())
+  end)
+
+  it("is bound to the same CouchcraftDB.rings table", function()
+    local ns = RingInit()
+    local tbl = CouchcraftDB.rings
+    assert.equal(ns.db.rings, tbl)
+    Setting(RINGS):SetValue(false)
+    assert.equal(false, CouchcraftDB.rings.enabled)
+    assert.equal(tbl, CouchcraftDB.rings)
+    assert.is_false(ns.Rings.IsEnabled())
+  end)
+
+  it("its callback calls only Rings.SettingsChanged", function()
+    local ringCalls, tabCalls, buyCalls = 0, 0, 0
+    RingInit({ before = function(ns)
+      local rings, tab, buy = ns.Rings.SettingsChanged, ns.TabSwitch.SettingsChanged, ns.AHBuyConfirm.SettingsChanged
+      ns.Rings.SettingsChanged = function() ringCalls = ringCalls + 1 return rings() end
+      ns.TabSwitch.SettingsChanged = function() tabCalls = tabCalls + 1 return tab() end
+      ns.AHBuyConfirm.SettingsChanged = function() buyCalls = buyCalls + 1 return buy() end
+    end })
+    ringCalls, tabCalls, buyCalls = 0, 0, 0
+    Setting(RINGS):SetValue(false)
+    assert.same({ 1, 0, 0 }, { ringCalls, tabCalls, buyCalls })
+    Setting(BUY):SetValue(false)
+    Setting(MASTER):SetValue(false)
+    assert.equal(1, ringCalls)
+  end)
+
+  it("off closes an open ring and a tap opens nothing; on again opens", function()
+    local ns = RingInit()
+    local ring = ns.Rings.Get("1")
+    Tap()
+    assert.is_true(ring:IsOpen())
+    Setting(RINGS):SetValue(false)
+    assert.is_false(ring:IsOpen())
+    Tap()
+    assert.is_false(ring:IsOpen())
+    Setting(RINGS):SetValue(true)
+    Tap()
+    assert.is_true(ring:IsOpen())
+    assert.same({}, wow.blocked)
+  end)
+
+  it("off in combat closes the ring at PLAYER_REGEN_ENABLED", function()
+    local ns = RingInit()
+    local ring = ns.Rings.Get("1")
+    Tap()
+    wow.FireEvent("PLAYER_REGEN_DISABLED")
+    wow.inCombat = true
+    Setting(RINGS):SetValue(false)
+    assert.equal(false, CouchcraftDB.rings.enabled)
+    assert.is_true(ring:IsOpen())
+    assert.same({}, wow.blocked)
+    wow.inCombat = false
+    wow.FireEvent("PLAYER_REGEN_ENABLED")
+    assert.is_false(ring:IsOpen())
+    Tap()
+    assert.is_false(ring:IsOpen())
+    assert.same({}, wow.blocked)
+  end)
+
+  it("without the Rings module the page still registers without the checkbox", function()
+    Init({ before = function(ns) ns.Rings = nil end })
+    assert.equal(1, #wow.settingsUI.addOnCategories)
+    assert.equal(5, #Layout())
+    assert.is_nil(Setting(RINGS))
+    assert.is_not_nil(Setting(MASTER))
+    assert.is_not_nil(Setting(BUY))
+  end)
+
+  it("a saved non-boolean rings value at registration: no page, no error", function()
+    local ns = wow.LoadAddon()
+    wow.InstallGamepadUI()
+    wow.InstallSettings()
+    local merge = ns.Util.MergeDefaults
+    ns.Util.MergeDefaults = function(saved, defaults)
+      local result = merge(saved, defaults)
+      if defaults == ns.DB_DEFAULTS then result.rings.enabled = "yes" end
+      return result
+    end
+    assert.has_no.errors(function() wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME) end)
+    assert.same({}, wow.settingsUI.addOnCategories)
   end)
 end)

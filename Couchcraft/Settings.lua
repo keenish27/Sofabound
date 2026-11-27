@@ -1,5 +1,6 @@
 -- The "Couchcraft" page in Blizzard's Options window, AddOns tab (spec 005), and
--- `/couchcraft settings`.
+-- `/couchcraft settings`. Holds the bumper, buy confirmation (spec 006) and controller item ring
+-- (spec 008) switches.
 --
 -- Rules for this file (taint in Blizzard's Options window):
 --  * Uses only Blizzard's public Settings API. Registers only Couchcraft's own category and
@@ -14,15 +15,17 @@
 --    report the variable that was asked for. Any problem leaves the page unregistered.
 --  * RegisterAddOnCategory is called last, so the page never shows half built.
 --  * Blizzard's Options code calls the "modifiable" predicate (IsMasterOn) and the value-changed
---    callbacks (OnChanged, OnBuyConfirmChanged). The predicate only reads. OnChanged only calls
---    TabSwitch.SettingsChanged() and OnBuyConfirmChanged only calls AHBuyConfirm.SettingsChanged();
---    both handle combat (they do nothing in combat and PLAYER_REGEN_ENABLED catches up).
+--    callbacks (OnChanged, OnBuyConfirmChanged, OnRingsChanged). The predicate only reads.
+--    OnChanged only calls TabSwitch.SettingsChanged(), OnBuyConfirmChanged only calls
+--    AHBuyConfirm.SettingsChanged() and OnRingsChanged only calls Rings.SettingsChanged(); all
+--    handle combat (they do nothing in combat and PLAYER_REGEN_ENABLED catches up).
 --  * The bumper settings are bound to CouchcraftDB.tabSwitch (key "enabled") and its windows table
 --    (one key per window). The "Auction House buy confirmation" setting (spec 006) is bound to
 --    CouchcraftDB.ahBuyConfirm (key "enabled"); it has no parent, so the bumper master doesn't
 --    grey it. If the AHBuyConfirm module isn't there, that checkbox is left out and the bumper
---    checkboxes still register. Blizzard reads and writes these tables directly, so they're never
---    replaced.
+--    checkboxes still register. The "Controller item rings" setting (spec 008) is bound to
+--    CouchcraftDB.rings (key "enabled"), also with no parent; without the Rings module it's left
+--    out the same way. Blizzard reads and writes these tables directly, so they're never replaced.
 local _, ns = ...
 
 local ipairs, pcall, type = ipairs, pcall, type
@@ -37,6 +40,9 @@ local WINDOW_VARIABLE_PREFIX = "COUCHCRAFT_TABSWITCH_WINDOW_"
 local BUY_CONFIRM_VARIABLE = "COUCHCRAFT_AHBUYCONFIRM_ENABLED"
 local BUY_CONFIRM_NAME = "Auction House buy confirmation"
 local BUY_CONFIRM_TOOLTIP = "A buys and B cancels in the Auction House Buy dialog while using a controller."
+local RINGS_VARIABLE = "COUCHCRAFT_RINGS_ENABLED"
+local RINGS_NAME = "Controller item rings"
+local RINGS_TOOLTIP = "Tap a CC Ring macro on an action bar to open that ring."
 local VARIABLE_PATTERN = "^COUCHCRAFT_[%w_]+$"
 local BOOLEAN = "boolean"
 local DEFAULT_ON = true -- Settings.Default.True
@@ -58,6 +64,11 @@ end
 --- Value-changed callback for the buy confirmation setting. The value is already saved.
 local function OnBuyConfirmChanged()
   ns.AHBuyConfirm.SettingsChanged()
+end
+
+--- Value-changed callback for the controller item rings setting. The value is already saved.
+local function OnRingsChanged()
+  ns.Rings.SettingsChanged()
 end
 
 ---------------------------------------------------------------------------
@@ -101,6 +112,21 @@ local function GetBuyConfirmTable()
   return tbl
 end
 
+--- True when the ring registry is loaded (spec 008). Without it, its checkbox is left out and the
+--  rest of the page still registers.
+local function HasRings()
+  local module = ns.Rings
+  return type(module) == "table" and IsFunction(module.SettingsChanged)
+end
+
+--- The saved table the rings setting binds to, or nil when it isn't usable.
+local function GetRingsTable()
+  local db = ns.db
+  local tbl = type(db) == "table" and db.rings
+  if type(tbl) ~= "table" then return nil end
+  return tbl
+end
+
 --- Registers one boolean add-on setting after checking every argument; raises on any problem
 --  (the caller's pcall turns that into "no page").
 local function RegisterBoolean(api, cat, used, variable, key, tbl, name)
@@ -138,6 +164,11 @@ local function Build(api)
     buyConfirm = GetBuyConfirmTable()
     if not buyConfirm then error("saved tables missing") end
   end
+  local rings = nil
+  if HasRings() then
+    rings = GetRingsTable()
+    if not rings then error("saved tables missing") end
+  end
   local windowList = ns.TabSwitch.GetWindows()
 
   local cat, layout = api.RegisterVerticalLayoutCategory(CATEGORY_NAME)
@@ -168,12 +199,23 @@ local function Build(api)
     if type(init) ~= "table" then error("checkbox not created") end
   end
 
+  -- Also independent of the bumper master (no parent initializer).
+  local ringsSetting = nil
+  if rings then
+    ringsSetting = RegisterBoolean(api, cat, used, RINGS_VARIABLE, "enabled", rings, RINGS_NAME)
+    local init = api.CreateCheckbox(cat, ringsSetting, RINGS_TOOLTIP)
+    if type(init) ~= "table" then error("checkbox not created") end
+  end
+
   -- Callbacks only once everything is registered.
   for _, setting in ipairs(settings) do
     setting:SetValueChangedCallback(OnChanged)
   end
   if buyConfirmSetting then
     buyConfirmSetting:SetValueChangedCallback(OnBuyConfirmChanged)
+  end
+  if ringsSetting then
+    ringsSetting:SetValueChangedCallback(OnRingsChanged)
   end
   api.RegisterAddOnCategory(cat)
   return cat

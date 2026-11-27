@@ -22,6 +22,16 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
 - `/console taintLog 1` produced **no** `taint.log` in `_forever_/Logs/` in two test sessions
   (specs 004, 005). Don't rely on it. Use "no Interface action failed / ADDON_ACTION_BLOCKED,
   no Lua errors" as the in-game taint signal.
+- Restricted snippets: a frame handle passed as any argument other than `self` (e.g. to
+  `RunAttribute`, `SecureHandlerExecute`) arrives as **nil**, silently (`scrub`,
+  `RestrictedExecution.lua:96`). Pass numbers/strings and look frames up via framerefs (spec 008).
+- From a snippet: `GetGamePadState()` stick `x`/`y` are readable for aiming, and
+  `SetBindingClick(true, "PAD2", …)` overrides Blizzard's gamepad B while set (spec 008).
+- A macro `/click` on Blizzard's gamepad action bar fires once per tap with
+  `ActionButtonUseKeyDown` = 1 (spec 008; the CVar off is untested).
+- Camera stick (AC17, spec 008): `EnableGamePadStick(true)` alone does **not** stop the camera.
+  An `OnGamePadStick` handler returning `false` for the `"Camera"` stick does, both on a
+  protected frame shown by secure code and on an unprotected addon frame shown in combat. No taint.
 
 ## Sensitive info
 

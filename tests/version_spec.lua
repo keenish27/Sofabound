@@ -35,7 +35,7 @@ describe("Version", function()
 
   it("help lists version", function()
     _G.SlashCmdList.COUCHCRAFT("help")
-    assert.truthy(table.concat(wow.chat, "\n"):find("/couchcraft version - Show the addon version", 1, true))
+    assert.truthy(table.concat(wow.chat, "\n"):find("/cc version - Show the addon version", 1, true))
   end)
 
   describe("falls back to vunknown", function()

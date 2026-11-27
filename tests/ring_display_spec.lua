@@ -1,0 +1,629 @@
+local wow = require("tests.wow_stubs")
+
+describe("RingDisplay (spec 008 T6)", function()
+  local ns, Ring, RingMath, RingDisplay
+  local STICK = 2 -- the stubs' camera stick
+  local BREAD, POTION, WATER, HEAL, SHIELD = 111, 333, 444, 222, 555
+
+  local THREE = {
+    { kind = "item", id = BREAD },
+    { kind = "spell", id = HEAL },
+    { kind = "item", id = POTION },
+  }
+
+  local function Aim(a, len)
+    len = len or 1
+    wow.SetStick(STICK, len * math.sin(a), len * math.cos(a))
+  end
+  local function AimAt(s, n)
+    Aim((s - 1) * 2 * math.pi / n)
+  end
+  local function Center()
+    wow.SetStick(STICK, 0, 0)
+  end
+
+  local function NewRing(id, slices)
+    local ring = Ring.New({ id = id, slices = slices or {} })
+    assert.is_not_nil(ring)
+    if slices then assert.is_true(ring:SetSlices(slices)) end
+    return ring
+  end
+
+  local function Tap(name)
+    return wow.RunClickCommand(name or "CouchcraftRing1")
+  end
+
+  local function Shown(display)
+    local list = {}
+    for i, slice in ipairs(display.slices) do
+      if slice:IsShown() then list[#list + 1] = i end
+    end
+    return list
+  end
+
+  local function Highlighted(display)
+    local list = {}
+    for i, slice in ipairs(display.slices) do
+      if slice.highlight:IsShown() then list[#list + 1] = i end
+    end
+    return list
+  end
+
+  local function CopyAttributes(frame)
+    local copy = {}
+    for k, v in pairs(frame.attributes) do copy[k] = v end
+    return copy
+  end
+
+  -- Every frame under `frame` (itself included).
+  local function Tree(frame, list)
+    list = list or {}
+    list[#list + 1] = frame
+    for _, child in ipairs(frame.children) do Tree(child, list) end
+    return list
+  end
+
+  before_each(function()
+    -- Loaded without ADDON_LOADED: Rings.lua (T7) creates ring 1 at init, and these tests build
+    -- their rings by hand with Ring.New.
+    ns = wow.LoadAddon()
+    Ring, RingMath, RingDisplay = ns.Ring, ns.RingMath, ns.RingDisplay
+    Ring.RefreshStickIndex()
+    wow.items[BREAD] = { name = "Bread", icon = 1001, count = 5 }
+    wow.items[POTION] = { name = "Potion", icon = 1003, count = 2 }
+    wow.items[WATER] = { name = "Water", icon = 1004, count = 0 }
+    wow.spells[HEAL] = { name = "Heal", icon = 2002, known = true, usable = true }
+    wow.spells[SHIELD] = { name = "Shield", icon = 2005, known = true, usable = true }
+  end)
+
+  describe("Attach", function()
+    it("gives every ring an unprotected display under its frame", function()
+      local ring = NewRing("1")
+      local display = ring.display
+      assert.is_table(display)
+      assert.equal(ring.frame, display.overlay:GetParent())
+      assert.equal(RingMath.MAX_SLICES, #display.slices)
+      for _, slice in ipairs(display.slices) do
+        assert.equal(display.overlay, slice:GetParent())
+        assert.is_table(slice.icon)
+        assert.is_table(slice.count)
+        assert.is_table(slice.highlight)
+        assert.equal("Cooldown", slice.cooldown:GetObjectType())
+        assert.equal("CooldownFrameTemplate", slice.cooldown.template)
+        assert.is_false(slice:IsShown())
+      end
+      assert.is_table(display.center)
+      assert.equal(RingDisplay.HINT, display.center:GetText())
+    end)
+
+    it("no display child is protected, has a click script or takes the mouse", function()
+      local ring = NewRing("1", THREE)
+      local tree = Tree(ring.display.overlay)
+      assert.is_true(#tree > RingMath.MAX_SLICES)
+      for _, frame in ipairs(tree) do
+        assert.is_false((frame:IsProtected()))
+        assert.is_false(frame:IsMouseEnabled())
+        assert.is_nil(frame:GetScript("OnClick"))
+        assert.is_nil(frame:GetScript("PreClick"))
+        assert.is_nil(frame:GetScript("PostClick"))
+        if frame.template ~= nil then assert.equal("CooldownFrameTemplate", frame.template) end
+      end
+    end)
+
+    it("is called once per ring, and Attach again returns the same display", function()
+      local ring = NewRing("1")
+      assert.equal(ring.display, RingDisplay.Attach(ring))
+    end)
+
+    it("uses Blizzard's atlases when both exist", function()
+      wow.knownAtlases["gamepad-radial-menu-wheelbg"] = true
+      wow.knownAtlases["gamepad-radial-menu-selected"] = true
+      local display = NewRing("1", THREE).display
+      assert.is_true(display.usesArt)
+      assert.equal("gamepad-radial-menu-wheelbg", display.background:GetAtlas())
+      assert.equal("gamepad-radial-menu-selected", display.slices[1].highlight:GetAtlas())
+      assert.is_false(display.border:IsShown())
+    end)
+
+    it("keeps the atlas art at its own size, placed and rotated like Blizzard's (art points down unrotated)", function()
+      wow.knownAtlases["gamepad-radial-menu-wheelbg"] = true
+      wow.knownAtlases["gamepad-radial-menu-selected"] = true
+      local ring = NewRing("1", {
+        { kind = "item", id = 1 }, { kind = "item", id = 2 }, { kind = "item", id = 3 }, { kind = "item", id = 4 },
+      })
+      local display = ring.display
+      assert.is_true(display.background.useAtlasSize)
+      assert.is_nil(display.background.width)
+      local function near(a, b) return math.abs(a - b) < 1e-9 end
+      for i = 1, 4 do
+        local h = display.slices[i].highlight
+        assert.is_true(h.useAtlasSize)
+        assert.is_nil(h.width) -- never squeezed by SetSize
+        local hx, hy = RingMath.SlicePosition(i, 4, RingDisplay.HIGHLIGHT_DISTANCE)
+        local point, rel, relPoint, x, y = h:GetPoint(1)
+        assert.equal(1, h:GetNumPoints())
+        assert.same({ "CENTER", display.background, "CENTER" }, { point, rel, relPoint })
+        assert.is_true(near(x, hx) and near(y, hy))
+      end
+      assert.is_true(near(display.slices[1].highlight:GetRotation(), math.pi))      -- top
+      assert.is_true(near(display.slices[2].highlight:GetRotation(), math.pi / 2))  -- right
+      assert.is_true(near(display.slices[3].highlight:GetRotation(), 0))            -- bottom
+      assert.is_true(near(display.slices[4].highlight:GetRotation(), -math.pi / 2)) -- left
+      local _, _, _, x1, y1 = display.slices[1].highlight:GetPoint(1)
+      assert.is_true(near(x1, 0) and near(y1, RingDisplay.HIGHLIGHT_DISTANCE))
+    end)
+
+    it("falls back to a dark colour and a bright border when an atlas is missing, without errors", function()
+      wow.knownAtlases["gamepad-radial-menu-wheelbg"] = true -- only one of the two
+      local display = NewRing("1", THREE).display
+      assert.is_false(display.usesArt)
+      assert.is_nil(display.background:GetAtlas())
+      assert.same({ 0, 0, 0, 0.6 }, display.background.colorTexture)
+      assert.is_table(display.border.colorTexture)
+      assert.is_true(display.border:IsShown())
+      assert.is_nil(display.slices[1].highlight:GetAtlas())
+      assert.is_table(display.slices[1].highlight.colorTexture)
+    end)
+
+    it("falls back when C_Texture is missing", function()
+      _G.C_Texture = nil
+      assert.is_false(NewRing("1", THREE).display.usesArt)
+    end)
+  end)
+
+  describe("Layout (AC2)", function()
+    it("shows N slices at SlicePosition offsets, slice 1 on top, and hides the rest, for N = 1..8", function()
+      local ring = NewRing("1")
+      for n = 1, 8 do
+        local slices = {}
+        for i = 1, n do slices[i] = { kind = "item", id = 1000 + i } end
+        assert.is_true(ring:SetSlices(slices))
+        local display = ring.display
+        assert.equal(n, display.count)
+        local shown = Shown(display)
+        assert.equal(n, #shown)
+        for i = 1, 8 do
+          local slice = display.slices[i]
+          if i <= n then
+            local x, y = RingMath.SlicePosition(i, n, RingDisplay.RADIUS)
+            assert.equal(1, slice:GetNumPoints())
+            local point, rel, relPoint, px, py = slice:GetPoint(1)
+            assert.equal("CENTER", point)
+            assert.equal(display.overlay, rel)
+            assert.equal("CENTER", relPoint)
+            assert.is_true(math.abs(px - x) < 1e-9 and math.abs(py - y) < 1e-9)
+          else
+            assert.is_false(slice:IsShown())
+          end
+        end
+        local _, _, _, x1, y1 = display.slices[1]:GetPoint(1)
+        assert.is_true(math.abs(x1) < 1e-9)
+        assert.equal(RingDisplay.RADIUS, y1)
+      end
+    end)
+
+    it("follows the button's slice list: invalid saved slices are skipped like SetSlices does", function()
+      local ring = NewRing("1", {
+        { kind = "item", id = BREAD }, { kind = "mount", id = 5 }, { kind = "spell", id = HEAL },
+      })
+      assert.equal(2, ring.display.count)
+      assert.same({ kind = "item", id = BREAD }, ring.display.entries[1])
+      assert.same({ kind = "spell", id = HEAL }, ring.display.entries[2])
+    end)
+
+    it("refuses in combat and changes nothing", function()
+      local ring = NewRing("1", THREE)
+      wow.inCombat = true
+      assert.is_false(RingDisplay.Layout(ring))
+      assert.equal(3, ring.display.count)
+      assert.same({}, wow.blocked)
+    end)
+
+    it("an empty ring shows no slices", function()
+      local ring = NewRing("1", {})
+      assert.equal(0, ring.display.count)
+      assert.same({}, Shown(ring.display))
+    end)
+  end)
+
+  describe("live highlight (AC3)", function()
+    it("moves to the slice the stick points at and shows its name; centered shows nothing", function()
+      local ring = NewRing("1", THREE)
+      Center()
+      Tap()
+      assert.is_true(ring:IsOpen())
+      local display = ring.display
+      assert.same({}, Highlighted(display))
+      assert.equal(RingDisplay.HINT, display.center:GetText())
+
+      AimAt(3, 3)
+      wow.AdvanceTime(0.05)
+      assert.same({ 3 }, Highlighted(display))
+      assert.equal("Potion", display.center:GetText())
+
+      AimAt(2, 3)
+      wow.RunOnUpdate(RingDisplay.HIGHLIGHT_POLL)
+      assert.same({ 2 }, Highlighted(display))
+      assert.equal("Heal", display.center:GetText())
+
+      Center()
+      wow.AdvanceTime(0.05)
+      assert.same({}, Highlighted(display))
+      assert.equal(RingDisplay.HINT, display.center:GetText())
+    end)
+
+    it("reads the stick at most every HIGHLIGHT_POLL seconds", function()
+      local ring = NewRing("1", THREE)
+      Tap()
+      wow.RunOnUpdate(RingDisplay.HIGHLIGHT_POLL) -- first read
+      AimAt(2, 3)
+      wow.RunOnUpdate(RingDisplay.HIGHLIGHT_POLL / 3)
+      assert.same({}, Highlighted(ring.display))
+      wow.RunOnUpdate(RingDisplay.HIGHLIGHT_POLL)
+      assert.same({ 2 }, Highlighted(ring.display))
+    end)
+
+    it("reads the stick on the first frame after opening", function()
+      local ring = NewRing("1", THREE)
+      AimAt(3, 3)
+      Tap()
+      wow.RunOnUpdate(0.001)
+      assert.same({ 3 }, Highlighted(ring.display))
+    end)
+
+    it("inside the dead zone highlights nothing", function()
+      local ring = NewRing("1", THREE)
+      Tap()
+      Aim(0, RingMath.DEAD_ZONE * 0.9)
+      wow.AdvanceTime(0.05)
+      assert.same({}, Highlighted(ring.display))
+    end)
+
+    it("no controller (no gamepad state) highlights nothing and doesn't raise", function()
+      local ring = NewRing("1", THREE)
+      Tap()
+      wow.gamepadState = nil
+      wow.AdvanceTime(0.05)
+      assert.same({}, Highlighted(ring.display))
+      _G.C_GamePad = nil
+      wow.AdvanceTime(0.05)
+      assert.same({}, Highlighted(ring.display))
+    end)
+
+    it("never changes an attribute", function()
+      local ring = NewRing("1", THREE)
+      Tap()
+      local header = Ring.GetHeader()
+      local before = {
+        CopyAttributes(ring.button), CopyAttributes(ring.frame), CopyAttributes(header),
+        CopyAttributes(ring.closeButton),
+      }
+      for s = 1, 3 do
+        AimAt(s, 3)
+        wow.AdvanceTime(0.05)
+      end
+      Center()
+      wow.AdvanceTime(0.05)
+      assert.same(before, {
+        CopyAttributes(ring.button), CopyAttributes(ring.frame), CopyAttributes(header),
+        CopyAttributes(ring.closeButton),
+      })
+    end)
+
+    it("doesn't run while the ring is closed", function()
+      local ring = NewRing("1", THREE)
+      AimAt(2, 3)
+      wow.AdvanceTime(0.05)
+      assert.same({}, Highlighted(ring.display))
+    end)
+
+    it("highlights the same slice the second tap uses, for a sweep of angles and N = 1..8", function()
+      local ring = NewRing("1")
+      for n = 1, 8 do
+        local slices = {}
+        for i = 1, n do slices[i] = { kind = "item", id = 1000 + i } end
+        assert.is_true(ring:SetSlices(slices))
+        for step = 0, 47 do
+          Center()
+          Tap()
+          Aim(step * 2 * math.pi / 48 + 0.01)
+          wow.AdvanceTime(0.02)
+          local lit = Highlighted(ring.display)
+          assert.equal(1, #lit)
+          wow.secureActions = {}
+          Tap()
+          assert.equal(1, #wow.secureActions)
+          assert.equal("item:" .. (1000 + lit[1]), wow.secureActions[1].value)
+        end
+      end
+    end)
+
+    it("reads the stick the snippet reads (Ring.GetStickIndex)", function()
+      wow.stickConfigNames = { [0] = "Camera", [1] = "Movement" }
+      Ring.RefreshStickIndex()
+      assert.equal(1, Ring.GetStickIndex())
+      local ring = NewRing("1", THREE)
+      Tap()
+      AimAt(2, 3) -- index 2, which isn't the camera stick now
+      wow.AdvanceTime(0.05)
+      assert.same({}, Highlighted(ring.display))
+      wow.SetStick(1, math.sin(2 * math.pi / 3), math.cos(2 * math.pi / 3))
+      wow.AdvanceTime(0.05)
+      assert.same({ 2 }, Highlighted(ring.display))
+    end)
+
+    it("reopening starts with no highlight", function()
+      local ring = NewRing("1", THREE)
+      Tap()
+      AimAt(1, 3)
+      wow.AdvanceTime(0.05)
+      assert.same({ 1 }, Highlighted(ring.display))
+      wow.PressKey("PAD2")
+      assert.is_false(ring:IsOpen())
+      Tap()
+      assert.is_true(ring:IsOpen())
+      assert.same({}, Highlighted(ring.display))
+      assert.equal(RingDisplay.HINT, ring.display.center:GetText())
+    end)
+
+    it("works in combat with nothing blocked", function()
+      local ring = NewRing("1", THREE)
+      wow.inCombat = true
+      Tap()
+      assert.is_true(ring:IsOpen())
+      AimAt(3, 3)
+      wow.AdvanceTime(0.05)
+      assert.same({ 3 }, Highlighted(ring.display))
+      assert.equal("Potion", ring.display.center:GetText())
+      Tap()
+      assert.is_false(ring:IsOpen())
+      assert.same({}, wow.blocked)
+    end)
+  end)
+
+  describe("Update (AC8)", function()
+    it("shows icons, and counts for items only", function()
+      local ring = NewRing("1", THREE)
+      local slices = ring.display.slices
+      assert.equal(1001, slices[1].icon:GetTexture())
+      assert.equal(2002, slices[2].icon:GetTexture())
+      assert.equal(1003, slices[3].icon:GetTexture())
+      assert.is_true(slices[1].count:IsShown())
+      assert.equal("5", slices[1].count:GetText())
+      assert.is_false(slices[2].count:IsShown())
+      assert.equal("2", slices[3].count:GetText())
+    end)
+
+    it("refreshes when the ring opens", function()
+      local ring = NewRing("1", THREE)
+      wow.items[BREAD].count = 3
+      Tap()
+      assert.equal("3", ring.display.slices[1].count:GetText())
+    end)
+
+    it("gives the cooldown widget start and duration, and clears it with no cooldown", function()
+      wow.items[POTION].cooldown = { start = 100, duration = 60, enable = true }
+      wow.spells[HEAL].cooldown = { startTime = 50, duration = 8, isEnabled = true, isActive = true, modRate = 1,
+        isOnGCD = false }
+      local ring = NewRing("1", THREE)
+      local slices = ring.display.slices
+      assert.same({ 100, 60 }, { slices[3].cooldown.cooldown.start, slices[3].cooldown.cooldown.duration })
+      assert.is_true(slices[3].cooldown:IsShown())
+      assert.same({ 50, 8 }, { slices[2].cooldown.cooldown.start, slices[2].cooldown.cooldown.duration })
+      assert.is_nil(slices[1].cooldown.cooldown)
+      assert.is_false(slices[1].cooldown:IsShown())
+    end)
+
+    local greyRings = 0
+    local function GreyedFor(slices)
+      greyRings = greyRings + 1
+      local ring = NewRing("G" .. greyRings, slices)
+      local list = {}
+      for i = 1, ring.display.count do
+        list[i] = ring.display.slices[i].greyed
+        assert.equal(list[i], ring.display.slices[i].icon:IsDesaturated())
+      end
+      return list
+    end
+
+    it("doesn't grey a usable, in-stock entry", function()
+      assert.same({ false, false, false }, GreyedFor(THREE))
+    end)
+
+    it("greys an item with no count", function()
+      assert.same({ true }, GreyedFor({ { kind = "item", id = WATER } }))
+      assert.same({ true }, GreyedFor({ { kind = "item", id = 999 } }))
+    end)
+
+    it("greys an unknown spell and an unusable spell", function()
+      wow.spells[HEAL].known = false
+      wow.spells[SHIELD].usable = false
+      assert.same({ true, true }, GreyedFor({ { kind = "spell", id = HEAL }, { kind = "spell", id = SHIELD } }))
+    end)
+
+    it("greys a real cooldown", function()
+      wow.items[POTION].cooldown = { start = 100, duration = 60, enable = true }
+      wow.spells[HEAL].cooldown = { startTime = 50, duration = 1, isEnabled = true, isActive = true, modRate = 1,
+        isOnGCD = false } -- short, but the field says it isn't the GCD
+      assert.same({ false, true, true }, GreyedFor(THREE))
+    end)
+
+    it("doesn't grey on the GCD alone, but still shows its swipe", function()
+      wow.spells[HEAL].cooldown = { startTime = 50, duration = 1.5, isEnabled = true, isActive = true,
+        modRate = 1, isOnGCD = true }
+      wow.spells[SHIELD].cooldown = { startTime = 50, duration = 1.5, isEnabled = true, isActive = true,
+        modRate = 1 } -- no isOnGCD field: 1.5 s counts as the GCD
+      wow.items[POTION].cooldown = { start = 50, duration = 1, enable = true }
+      local ring = NewRing("1", {
+        { kind = "spell", id = HEAL }, { kind = "spell", id = SHIELD }, { kind = "item", id = POTION },
+      })
+      for i = 1, 3 do
+        assert.is_false(ring.display.slices[i].greyed)
+        assert.is_table(ring.display.slices[i].cooldown.cooldown)
+      end
+    end)
+
+    it("treats an inactive or disabled cooldown as none", function()
+      wow.spells[HEAL].cooldown = { startTime = 50, duration = 30, isEnabled = true, isActive = false, modRate = 1 }
+      wow.items[POTION].cooldown = { start = 50, duration = 30, enable = false }
+      local ring = NewRing("1", { { kind = "spell", id = HEAL }, { kind = "item", id = POTION } })
+      assert.is_false(ring.display.slices[1].greyed)
+      assert.is_false(ring.display.slices[2].greyed)
+      assert.is_nil(ring.display.slices[1].cooldown.cooldown)
+    end)
+
+    it("a secret cooldown doesn't raise, isn't compared, doesn't grey and clears the swipe", function()
+      local SECRET = setmetatable({}, { __tostring = function() return "<secret>" end })
+      _G.issecretvalue = function(value) return value == SECRET end
+      wow.spells[HEAL].cooldown = { startTime = SECRET, duration = SECRET, isEnabled = true, isActive = true,
+        modRate = SECRET, isOnGCD = false }
+      wow.items[POTION].cooldown = { start = SECRET, duration = SECRET, enable = true }
+      local ring = NewRing("1", THREE)
+      wow.inCombat = true
+      assert.has_no.errors(function() RingDisplay.Update(ring) end)
+      local slices = ring.display.slices
+      assert.is_false(slices[2].greyed)
+      assert.is_false(slices[3].greyed)
+      assert.is_nil(slices[2].cooldown.cooldown)
+      assert.is_nil(slices[3].cooldown.cooldown)
+      assert.same({}, wow.blocked)
+    end)
+
+    it("a secret count is shown as is and doesn't grey", function()
+      local SECRET = setmetatable({}, {})
+      _G.issecretvalue = function(value) return value == SECRET end
+      wow.items[BREAD].count = SECRET
+      local ring = NewRing("1", { { kind = "item", id = BREAD } })
+      assert.equal(SECRET, ring.display.slices[1].count:GetText())
+      assert.is_false(ring.display.slices[1].greyed)
+    end)
+
+    it("uncached item data shows defaults, requests the data, and fills in after Update", function()
+      wow.items[BREAD].cached = false
+      local ring = NewRing("1", { { kind = "item", id = BREAD } })
+      local slice = ring.display.slices[1]
+      assert.equal(RingDisplay.QUESTION_MARK, slice.icon:GetTexture())
+      assert.same({ BREAD }, wow.itemLoadRequests)
+      assert.equal("item:" .. BREAD, ring.display.infos[1].name)
+      wow.items[BREAD].cached = true
+      RingDisplay.Update(ring)
+      assert.equal(1001, slice.icon:GetTexture())
+      assert.equal("Bread", ring.display.infos[1].name)
+    end)
+
+    it("in combat adds nothing to wow.blocked", function()
+      wow.items[POTION].cooldown = { start = 100, duration = 60, enable = true }
+      local ring = NewRing("1", THREE)
+      wow.inCombat = true
+      Tap()
+      wow.items[BREAD].count = 0
+      RingDisplay.Update(ring)
+      assert.is_true(ring.display.slices[1].greyed)
+      assert.same({}, wow.blocked)
+    end)
+
+    it("updates the center name of the highlighted slice", function()
+      wow.items[POTION].cached = false
+      local ring = NewRing("1", THREE)
+      Tap()
+      AimAt(3, 3)
+      wow.AdvanceTime(0.05)
+      assert.equal("item:" .. POTION, ring.display.center:GetText())
+      wow.items[POTION].cached = true
+      RingDisplay.Update(ring)
+      assert.equal("Potion", ring.display.center:GetText())
+    end)
+  end)
+
+  describe("EntryInfo", function()
+    it("returns item data", function()
+      wow.items[POTION].cooldown = { start = 10, duration = 60, enable = true }
+      local info = RingDisplay.EntryInfo({ kind = "item", id = POTION })
+      assert.equal("item", info.kind)
+      assert.equal("Potion", info.name)
+      assert.equal(1003, info.icon)
+      assert.equal(2, info.count)
+      assert.equal(10, info.start)
+      assert.equal(60, info.duration)
+      assert.is_true(info.onCooldown)
+    end)
+
+    it("returns spell data", function()
+      local info = RingDisplay.EntryInfo({ kind = "spell", id = HEAL })
+      assert.equal("Heal", info.name)
+      assert.equal(2002, info.icon)
+      assert.is_true(info.known)
+      assert.is_true(info.usable)
+      assert.is_false(info.onCooldown)
+    end)
+
+    it("gives safe defaults for unknown entries", function()
+      local item = RingDisplay.EntryInfo({ kind = "item", id = 999 })
+      assert.equal("item:999", item.name)
+      assert.equal(RingDisplay.QUESTION_MARK, item.icon)
+      assert.equal(0, item.count)
+      local spell = RingDisplay.EntryInfo({ kind = "spell", id = 998 })
+      assert.equal("spell:998", spell.name)
+      assert.equal(RingDisplay.QUESTION_MARK, spell.icon)
+      assert.is_false(spell.known)
+      assert.is_false(spell.usable)
+    end)
+
+    it("gives safe defaults when the APIs are missing or raise", function()
+      _G.C_Item, _G.C_SpellBook = nil, nil
+      _G.C_Spell = { GetSpellName = function() error("boom") end }
+      local item = RingDisplay.EntryInfo({ kind = "item", id = BREAD })
+      assert.equal("item:" .. BREAD, item.name)
+      assert.equal(RingDisplay.QUESTION_MARK, item.icon)
+      assert.equal(0, item.count)
+      assert.is_false(item.onCooldown)
+      local spell = RingDisplay.EntryInfo({ kind = "spell", id = HEAL })
+      assert.equal("spell:" .. HEAL, spell.name)
+      assert.is_false(spell.known)
+      assert.is_true(RingDisplay.IsGreyed(spell))
+      _G.issecretvalue = nil
+      assert.has_no.errors(function() RingDisplay.EntryInfo({ kind = "item", id = BREAD }) end)
+    end)
+
+    it("returns nil for anything that isn't a valid slice", function()
+      for _, bad in ipairs({
+        "x", 5, {}, { kind = "mount", id = 1 }, { kind = "item" }, { kind = "item", id = "5" },
+        { kind = "item", id = 0 }, { kind = "spell", id = 2.5 },
+      }) do
+        assert.is_nil(RingDisplay.EntryInfo(bad))
+      end
+    end)
+  end)
+
+  describe("ReadCooldown", function()
+    it("applies the GCD rule", function()
+      local R = RingDisplay.ReadCooldown
+      assert.same({ 5, 30, true, false }, { R(5, 30, true) })
+      assert.same({ 5, 1.5, false, false }, { R(5, 1.5, true) })        -- no field: <= 1.5 s is the GCD
+      assert.same({ 5, 1.6, true, false }, { R(5, 1.6, true) })
+      assert.same({ 5, 1.5, false, false }, { R(5, 1.5, true, true, true) })
+      assert.same({ 5, 1, true, false }, { R(5, 1, true, true, false) }) -- the field wins over the length
+      assert.same({ 5, 30, false, false }, { R(5, 30, true, true, true) })
+      assert.same({ nil, nil, false, false }, { R(0, 0, true) })
+      assert.same({ nil, nil, false, false }, { R(5, 30, false) })
+      assert.same({ nil, nil, false, false }, { R(5, 30, 0) })
+      assert.same({ nil, nil, false, false }, { R(5, 30, true, false) })
+      assert.same({ nil, nil, false, false }, { R(nil, nil) })
+    end)
+  end)
+
+  describe("Ring without RingDisplay", function()
+    it("still opens and uses", function()
+      ns.RingDisplay = nil
+      local ring = Ring.New({ id = "1", slices = {} })
+      assert.is_nil(ring.display)
+      assert.is_true(ring:SetSlices(THREE))
+      Tap()
+      assert.is_true(ring:IsOpen())
+      AimAt(2, 3)
+      Tap()
+      assert.same("spell", wow.secureActions[1].type)
+      assert.is_false(ring:IsOpen())
+    end)
+  end)
+end)

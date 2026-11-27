@@ -1,0 +1,448 @@
+-- What a ring shows (spec 008): one slice per entry with its icon, bag count, cooldown swipe and
+-- greyed look, a highlight on the slice the right stick points at, and that entry's name in the
+-- center. Insecure display only.
+--
+-- Rules for this file (combat and taint):
+--  * Everything here is a plain, unprotected child of the ring's protected frame: no secure
+--    templates, no click scripts, mouse off. Children of a protected frame stay unprotected.
+--  * Attach and Layout create and place frames, out of combat only (Layout refuses in combat).
+--  * Update and the highlight run any time, in combat too: they only change textures, font
+--    strings and the (unprotected) cooldown widgets. They never show or hide the ring frame and
+--    never set attributes; the secure snippet alone decides what a tap uses.
+--  * The highlight uses RingMath.PickSlice, the same source the snippet embeds, with the same
+--    stick index (Ring.GetStickIndex) and the same slice list (read from the button's attributes).
+--  * Cooldown values that are secret are never compared or used for arithmetic. The cooldown
+--    widget's setters refuse secret values from addon code (`SecretArguments =
+--    "AllowedWhenUntainted"` in the export's FrameAPICooldownDocumentation.lua), so a secret
+--    cooldown clears the swipe and doesn't grey the slice.
+--  * The only Blizzard art used is the atlas names in the ART table, checked with
+--    ControllerUI.HasAtlas. No Blizzard menu templates are loaded or inherited.
+local _, ns = ...
+
+local type, tonumber, tostring, ipairs, pcall = type, tonumber, tostring, ipairs, pcall
+local math_pi = math.pi
+local CreateFrame, InCombatLockdown = CreateFrame, InCombatLockdown
+local _G = _G
+-- C_Item, C_Spell, C_SpellBook, C_GamePad and issecretvalue are read at call time: any of them
+-- may be missing, and a missing one gives a safe default.
+
+local RingMath, RingData = ns.RingMath, ns.RingData
+
+local RingDisplay = {}
+ns.RingDisplay = RingDisplay
+
+RingDisplay.SLICE_SIZE = 56
+RingDisplay.RADIUS = 104
+RingDisplay.HIGHLIGHT_PAD = 10      -- colour highlight: how far it sticks out around the icon
+-- Atlas highlight: the selected-slice art's centre sits this far from the background's centre
+-- along the slice's direction. Unrotated, the art points down, so a slice at clockwise angle a
+-- from the top needs rotation pi - a (SetRotation is counter-clockwise). Both match how
+-- Blizzard places the same art (read in the export, not copied).
+RingDisplay.HIGHLIGHT_DISTANCE = 150
+RingDisplay.HIGHLIGHT_POLL = 0.025  -- seconds between stick reads while the ring is open
+RingDisplay.BORDER = 2
+RingDisplay.GCD_MAX = 1.5 -- seconds; a cooldown this short with no isOnGCD field counts as the GCD
+RingDisplay.HINT = ""     -- center text while nothing is highlighted
+RingDisplay.QUESTION_MARK = "Interface\\Icons\\INV_Misc_QuestionMark"
+RingDisplay.GREY = 0.5    -- vertex colour of a greyed icon (with desaturation)
+
+-- Blizzard's Start-button menu art, by atlas name only (from the Blizzard_Gamepad menu XML in
+-- the export). This table is the one place these names may appear.
+local ART = {
+  background = "gamepad-radial-menu-wheelbg",
+  highlight = "gamepad-radial-menu-selected",
+}
+
+---------------------------------------------------------------------------
+-- Entry data
+---------------------------------------------------------------------------
+local function IsSecret(value)
+  local check = issecretvalue
+  return type(check) == "function" and check(value) == true
+end
+
+-- pcall's results without the status, or nil when the call raised.
+local function PassResults(ok, ...)
+  if ok then
+    return ...
+  end
+  return nil
+end
+
+-- Calls C_<space>.<name>(...) when it exists; nothing otherwise or if it raises.
+local function CallAPI(space, name, ...)
+  local api = _G[space]
+  local fn = type(api) == "table" and api[name]
+  if type(fn) ~= "function" then
+    return nil
+  end
+  return PassResults(pcall(fn, ...))
+end
+
+--- Cooldown reading from plain API values. Returns start, duration (nil: nothing to show),
+-- onCooldown (a real cooldown, not the GCD) and secret (true when a value was secret).
+-- The GCD: `isOnGCD` true, or `isOnGCD` absent and the duration at most GCD_MAX.
+function RingDisplay.ReadCooldown(start, duration, enabled, isActive, isOnGCD)
+  if IsSecret(start) or IsSecret(duration) or IsSecret(enabled) then
+    return nil, nil, false, true
+  end
+  if type(start) ~= "number" or type(duration) ~= "number" or enabled == false or enabled == 0
+      or isActive == false or start <= 0 or duration <= 0 then
+    return nil, nil, false, false
+  end
+  local gcd = isOnGCD == true or (isOnGCD == nil and duration <= RingDisplay.GCD_MAX)
+  return start, duration, not gcd, false
+end
+
+local function ItemInfo(id, info)
+  info.name = CallAPI("C_Item", "GetItemNameByID", id)
+  info.icon = CallAPI("C_Item", "GetItemIconByID", id)
+  if info.name == nil or info.icon == nil then
+    CallAPI("C_Item", "RequestLoadItemDataByID", id)
+  end
+  info.count = CallAPI("C_Item", "GetItemCount", id)
+  info.countSecret = IsSecret(info.count)
+  if not info.countSecret and type(info.count) ~= "number" then
+    info.count = 0
+  end
+  info.start, info.duration, info.onCooldown, info.cooldownSecret =
+    RingDisplay.ReadCooldown(CallAPI("C_Item", "GetItemCooldown", id))
+end
+
+local function SpellInfo(id, info)
+  info.name = CallAPI("C_Spell", "GetSpellName", id)
+  info.icon = CallAPI("C_Spell", "GetSpellTexture", id)
+  info.known = CallAPI("C_SpellBook", "IsSpellKnown", id) == true
+  info.usable = CallAPI("C_Spell", "IsSpellUsable", id) == true
+  local cd = CallAPI("C_Spell", "GetSpellCooldown", id)
+  if type(cd) == "table" then
+    info.start, info.duration, info.onCooldown, info.cooldownSecret =
+      RingDisplay.ReadCooldown(cd.startTime, cd.duration, cd.isEnabled, cd.isActive, cd.isOnGCD)
+  else
+    info.onCooldown, info.cooldownSecret = false, false
+  end
+end
+
+--- What one saved slice ({ kind = "item" | "spell", id }) looks like right now:
+-- { kind, id, name, icon, count, countSecret, start, duration, onCooldown, cooldownSecret, known,
+-- usable }. Every API is looked up at call time; missing data gives safe defaults (name
+-- "item:<id>" / "spell:<id>", a question-mark icon, count 0, known/usable false). Uncached item
+-- data is requested. Safe in combat. Returns nil for anything that isn't a valid slice.
+function RingDisplay.EntryInfo(slice)
+  if type(slice) ~= "table" or (slice.kind ~= "item" and slice.kind ~= "spell") then
+    return nil
+  end
+  local id = slice.id
+  if type(id) ~= "number" or id <= 0 or id % 1 ~= 0 then
+    return nil
+  end
+  local info = { kind = slice.kind, id = id, known = false, usable = false }
+  if slice.kind == "item" then
+    ItemInfo(id, info)
+  else
+    SpellInfo(id, info)
+  end
+  if info.name == nil then
+    info.name = slice.kind .. ":" .. id
+  end
+  if info.icon == nil then
+    info.icon = RingDisplay.QUESTION_MARK
+  end
+  return info
+end
+
+--- RingData.IsGreyed for an EntryInfo result. Secret values don't grey (they're never compared).
+function RingDisplay.IsGreyed(info)
+  if type(info) ~= "table" then
+    return true
+  end
+  local count = info.count
+  if info.countSecret then
+    count = 1
+  end
+  return RingData.IsGreyed({
+    kind = info.kind, count = count, known = info.known, usable = info.usable,
+    onCooldown = info.onCooldown and not info.cooldownSecret,
+  })
+end
+
+---------------------------------------------------------------------------
+-- Frames
+---------------------------------------------------------------------------
+local function UsesArt()
+  local ui = ns.ControllerUI
+  return ui ~= nil and ui.HasAtlas(ART.background) and ui.HasAtlas(ART.highlight)
+end
+
+-- The highlight is a texture on the overlay (drawn under the slice frames' icons). The atlas
+-- art keeps its own size and is placed by Layout; the colour fallback frames the icon.
+local function NewHighlight(parent, slice, usesArt)
+  local highlight = parent:CreateTexture(nil, "ARTWORK")
+  if usesArt then
+    highlight:SetAtlas(ART.highlight, true)
+  else
+    local size = RingDisplay.SLICE_SIZE + 2 * RingDisplay.HIGHLIGHT_PAD
+    highlight:SetPoint("CENTER", slice, "CENTER", 0, 0)
+    highlight:SetSize(size, size)
+    highlight:SetColorTexture(1, 0.82, 0, 0.9) -- bright border around the icon
+  end
+  highlight:Hide()
+  return highlight
+end
+
+local function NewSlice(parent, usesArt)
+  local size = RingDisplay.SLICE_SIZE
+  local slice = CreateFrame("Frame", nil, parent)
+  slice:SetSize(size, size)
+  slice:EnableMouse(false)
+  slice:Hide()
+  slice.highlight = NewHighlight(parent, slice, usesArt)
+
+  local icon = slice:CreateTexture(nil, "ARTWORK")
+  icon:SetAllPoints(slice)
+  icon:SetTexture(RingDisplay.QUESTION_MARK)
+  slice.icon = icon
+
+  slice.cooldown = CreateFrame("Cooldown", nil, slice, "CooldownFrameTemplate")
+  slice.cooldown:EnableMouse(false)
+
+  local count = slice:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+  count:SetPoint("BOTTOMRIGHT", slice, "BOTTOMRIGHT", -2, 2)
+  count:SetJustifyH("RIGHT")
+  count:Hide()
+  slice.count = count
+  return slice
+end
+
+local function SetBackground(display, overlay)
+  local border = overlay:CreateTexture(nil, "BACKGROUND")
+  border:SetAllPoints(overlay)
+  local background = overlay:CreateTexture(nil, "BORDER")
+  if display.usesArt then
+    background:SetPoint("CENTER", overlay, "CENTER", 0, 0)
+    background:SetAtlas(ART.background, true)
+    border:Hide()
+  else
+    local inset = RingDisplay.BORDER
+    background:SetPoint("TOPLEFT", overlay, "TOPLEFT", inset, -inset)
+    background:SetPoint("BOTTOMRIGHT", overlay, "BOTTOMRIGHT", -inset, inset)
+    background:SetColorTexture(0, 0, 0, 0.6)
+    border:SetColorTexture(1, 0.82, 0, 0.8)
+  end
+  display.background, display.border = background, border
+end
+
+local function OnShow(ring)
+  ring.display.sincePoll = RingDisplay.HIGHLIGHT_POLL -- read the stick on the first frame
+  RingDisplay.ResetHighlight(ring)
+  RingDisplay.Update(ring)
+end
+
+-- Throttled: reads the stick every HIGHLIGHT_POLL seconds.
+local function OnUpdate(ring, elapsed)
+  local display = ring.display
+  display.sincePoll = (display.sincePoll or 0) + (type(elapsed) == "number" and elapsed or 0)
+  if display.sincePoll < RingDisplay.HIGHLIGHT_POLL then
+    return
+  end
+  display.sincePoll = 0
+  RingDisplay.UpdateHighlight(ring)
+end
+
+--- Creates the display children of ring.frame (once; out of combat, as Ring.New is). Returns the
+-- display table (also stored as ring.display).
+function RingDisplay.Attach(ring)
+  if ring.display then
+    return ring.display
+  end
+  local display = { slices = {}, entries = {}, infos = {}, count = 0, usesArt = UsesArt() }
+  local overlay = CreateFrame("Frame", nil, ring.frame)
+  overlay:SetAllPoints(ring.frame)
+  overlay:EnableMouse(false)
+  display.overlay = overlay
+  SetBackground(display, overlay)
+  for i = 1, RingMath.MAX_SLICES do
+    display.slices[i] = NewSlice(overlay, display.usesArt)
+  end
+  local center = overlay:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+  center:SetPoint("CENTER", overlay, "CENTER", 0, 0)
+  center:SetJustifyH("CENTER")
+  center:SetText(RingDisplay.HINT)
+  display.center = center
+  ring.display = display
+  overlay:SetScript("OnShow", function() OnShow(ring) end)
+  overlay:SetScript("OnUpdate", function(_, elapsed) OnUpdate(ring, elapsed) end)
+  return display
+end
+
+-- The slice list the secure button holds (what a tap would use), as { kind, id } entries.
+local function ButtonEntries(button)
+  local entries = {}
+  local n = tonumber(button:GetAttribute("slice-count")) or 0
+  for i = 1, RingMath.MAX_SLICES do
+    if i > n then
+      break
+    end
+    local kind = button:GetAttribute("slice-" .. i .. "-type")
+    local value = button:GetAttribute("slice-" .. i .. "-value")
+    local id
+    if kind == "item" and type(value) == "string" then
+      id = tonumber(value:match("^item:(%d+)$"))
+    elseif kind == "spell" then
+      id = tonumber(value)
+    end
+    entries[i] = { kind = kind, id = id }
+  end
+  return entries
+end
+
+--- Places one slice per entry on the button (slice 1 on top, clockwise) and hides the rest.
+-- Out of combat only: returns false in combat and changes nothing.
+function RingDisplay.Layout(ring)
+  local display = ring.display
+  if not display or InCombatLockdown() then
+    return false
+  end
+  display.entries = ButtonEntries(ring.button)
+  local n = #display.entries
+  display.count = n
+  for i, slice in ipairs(display.slices) do
+    if i <= n then
+      local x, y = RingMath.SlicePosition(i, n, RingDisplay.RADIUS)
+      slice:ClearAllPoints()
+      slice:SetPoint("CENTER", display.overlay, "CENTER", x, y)
+      if display.usesArt then
+        local angle = (i - 1) * 2 * math_pi / n -- clockwise from the top
+        local hx, hy = RingMath.SlicePosition(i, n, RingDisplay.HIGHLIGHT_DISTANCE)
+        slice.highlight:ClearAllPoints()
+        slice.highlight:SetPoint("CENTER", display.background, "CENTER", hx, hy)
+        slice.highlight:SetRotation(math_pi - angle)
+      end
+      slice:Show()
+    else
+      slice:Hide()
+    end
+  end
+  RingDisplay.ResetHighlight(ring)
+  return true
+end
+
+local function ShowCount(slice, info)
+  if info and info.kind == "item" then
+    if info.countSecret then
+      slice.count:SetText(info.count)
+    else
+      slice.count:SetText(tostring(info.count))
+    end
+    slice.count:Show()
+  else
+    slice.count:SetText("")
+    slice.count:Hide()
+  end
+end
+
+local function ShowCooldown(slice, info)
+  if info and info.start then
+    slice.cooldown:SetCooldown(info.start, info.duration)
+  else
+    slice.cooldown:Clear()
+  end
+end
+
+local function ShowGrey(slice, greyed)
+  local shade = greyed and RingDisplay.GREY or 1
+  slice.icon:SetDesaturated(greyed)
+  slice.icon:SetVertexColor(shade, shade, shade)
+  slice.greyed = greyed
+end
+
+local function CenterText(display)
+  local info = display.selected and display.infos[display.selected]
+  return info and info.name or RingDisplay.HINT
+end
+
+--- Redraws icons, counts, cooldowns and the greyed look of the laid-out slices, and the center
+-- name. Safe in combat (textures, font strings and cooldown widgets only).
+function RingDisplay.Update(ring)
+  local display = ring.display
+  if not display then
+    return
+  end
+  for i = 1, display.count do
+    local slice = display.slices[i]
+    local info = RingDisplay.EntryInfo(display.entries[i])
+    display.infos[i] = info
+    slice.icon:SetTexture(info and info.icon or RingDisplay.QUESTION_MARK)
+    ShowCount(slice, info)
+    ShowCooldown(slice, info)
+    ShowGrey(slice, RingDisplay.IsGreyed(info))
+  end
+  for i = display.count + 1, #display.infos do
+    display.infos[i] = nil
+  end
+  display.center:SetText(CenterText(display))
+end
+
+local function Select(display, index)
+  local old = display.selected and display.slices[display.selected]
+  if old then
+    old.highlight:Hide()
+  end
+  display.selected = index
+  local new = index and display.slices[index]
+  if new then
+    new.highlight:Show()
+  end
+  display.center:SetText(CenterText(display))
+end
+
+--- Clears the highlight and the center name.
+function RingDisplay.ResetHighlight(ring)
+  local display = ring.display
+  if not display then
+    return
+  end
+  for _, slice in ipairs(display.slices) do
+    slice.highlight:Hide()
+  end
+  display.selected = nil
+  display.center:SetText(RingDisplay.HINT)
+end
+
+-- The x, y of the stick the snippet reads, or nil (no controller, no such stick, odd data).
+local function ReadStick()
+  local pad = C_GamePad
+  if type(pad) ~= "table" or type(pad.GetDeviceMappedState) ~= "function" then
+    return nil
+  end
+  local ok, state = pcall(pad.GetDeviceMappedState)
+  local sticks = ok and type(state) == "table" and state.sticks
+  local ring = ns.Ring
+  local index = ring and ring.GetStickIndex and ring.GetStickIndex()
+  local stick = type(sticks) == "table" and index and sticks[index]
+  if type(stick) ~= "table" or IsSecret(stick.x) or IsSecret(stick.y) then
+    return nil
+  end
+  return stick.x, stick.y
+end
+
+--- The stick the snippet reads, as x, y (nil, nil without one). Read only; safe in combat. Ring.lua's
+-- camera hold uses it too.
+RingDisplay.ReadStick = ReadStick
+
+--- Moves the highlight to the slice the stick points at (none inside the dead zone or with no
+-- stick) and shows its name in the center. Never sets attributes. Safe in combat.
+function RingDisplay.UpdateHighlight(ring)
+  local display = ring.display
+  if not display then
+    return
+  end
+  local index
+  if display.count >= 1 then
+    local x, y = ReadStick()
+    index = RingMath.PickSlice(x, y, display.count, RingMath.DEAD_ZONE)
+  end
+  if index ~= display.selected then
+    Select(display, index)
+  end
+end

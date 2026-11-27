@@ -1,0 +1,220 @@
+-- Ring saved data and rules (no WoW API calls): ring IDs, derived names, load-time cleanup,
+-- slice edits and the "grey" decision. Everything is keyed by ring ID, never by "the ring".
+local _, ns = ...
+
+local type, ipairs, pairs, error = type, ipairs, pairs, error
+local table_remove = table.remove
+local math_floor = math.floor
+local string_lower, string_match = string.lower, string.match
+
+local RingData = {}
+ns.RingData = RingData
+
+RingData.DEFAULT_ID = "1"
+RingData.MAX_SLICES = 8
+RingData.MAX_ID_LENGTH = 8
+RingData.ID_RULES_TEXT = "Ring IDs are 1-8 letters or digits, with no spaces or symbols."
+
+RingData.RESERVED = {
+  add = true, remove = true, list = true, clear = true, macro = true, help = true,
+}
+
+-- Account: one switch for all rings. Character: the ring list. The list defaults to empty
+-- (not to ring 1) so merging defaults can never overwrite fields of a saved record;
+-- Normalize adds ring 1 right after the merge.
+ns.DB_DEFAULTS.rings = { enabled = true }
+ns.CHAR_DB_DEFAULTS.rings = { list = {} }
+
+---------------------------------------------------------------------------
+-- IDs and names
+---------------------------------------------------------------------------
+function RingData.Key(id)
+  return string_lower(id)
+end
+
+function RingData.IsValidID(id)
+  if type(id) ~= "string" or #id < 1 or #id > RingData.MAX_ID_LENGTH then
+    return false
+  end
+  if not string_match(id, "^[A-Za-z0-9]+$") then
+    return false
+  end
+  return not RingData.RESERVED[string_lower(id)]
+end
+
+function RingData.Names(id)
+  if not RingData.IsValidID(id) then
+    error("RingData.Names: invalid ring ID", 2)
+  end
+  local base = "CouchcraftRing" .. id
+  return {
+    button = base,
+    frame = base .. "_Frame",
+    close = base .. "_Close",
+    macro = "CC Ring " .. id,
+    display = "Ring " .. id,
+  }
+end
+
+---------------------------------------------------------------------------
+-- Slices
+---------------------------------------------------------------------------
+local function IsPositiveInteger(v)
+  return type(v) == "number" and v > 0 and v == math_floor(v) and v < 2 ^ 31
+end
+
+local function IsValidKind(kind)
+  return kind == "item" or kind == "spell"
+end
+
+local function IsValidSlice(slice)
+  return type(slice) == "table" and IsValidKind(slice.kind) and IsPositiveInteger(slice.id)
+end
+
+-- Keeps valid slices in order (max 8) and compacts the list. Replaces a non-table list.
+local function CleanSlices(record)
+  local old = record.slices
+  if type(old) ~= "table" then
+    record.slices = {}
+    return
+  end
+  local kept = {}
+  -- Walk 1..n over every integer key so a hole doesn't hide later slices.
+  local top = 0
+  for k in pairs(old) do
+    if type(k) == "number" and k > top and k == math_floor(k) and k < 1e6 then
+      top = k
+    end
+  end
+  for i = 1, top do
+    if #kept >= RingData.MAX_SLICES then
+      break
+    end
+    if IsValidSlice(old[i]) then
+      kept[#kept + 1] = old[i]
+    end
+  end
+  -- Rewrite in place so existing references to the table stay valid.
+  for i = 1, top do
+    old[i] = nil
+  end
+  for i, slice in ipairs(kept) do
+    old[i] = slice
+  end
+end
+
+--- Cleans saved ring data in place. Returns `rings` and the list of usable records in order.
+-- Records with a bad or duplicate ID are left untouched in the saved list but not returned.
+-- Ring "1" is appended when absent. Never raises on garbage.
+function RingData.Normalize(rings)
+  if type(rings) ~= "table" then
+    rings = {}
+  end
+  if type(rings.list) ~= "table" then
+    rings.list = {}
+  end
+  local usable, seen = {}, {}
+  for _, record in ipairs(rings.list) do
+    if type(record) == "table" and RingData.IsValidID(record.id) then
+      local key = RingData.Key(record.id)
+      if not seen[key] then
+        seen[key] = true
+        CleanSlices(record)
+        usable[#usable + 1] = record
+      end
+    end
+  end
+  if not seen[RingData.Key(RingData.DEFAULT_ID)] then
+    local record = { id = RingData.DEFAULT_ID, slices = {} }
+    rings.list[#rings.list + 1] = record
+    usable[#usable + 1] = record
+  end
+  return rings, usable
+end
+
+--- Returns the usable record whose ID matches `id` case-insensitively, or nil.
+function RingData.Find(rings, id)
+  if type(rings) ~= "table" or type(rings.list) ~= "table" or type(id) ~= "string" then
+    return nil
+  end
+  local key = RingData.Key(id)
+  for _, record in ipairs(rings.list) do
+    if type(record) == "table" and RingData.IsValidID(record.id)
+        and RingData.Key(record.id) == key then
+      return record
+    end
+  end
+  return nil
+end
+
+---------------------------------------------------------------------------
+-- Edits: each returns ok, reason and changes nothing when refused.
+---------------------------------------------------------------------------
+local function HasSlices(record)
+  return type(record) == "table" and type(record.slices) == "table"
+end
+
+function RingData.AddSlice(record, kind, id)
+  if not HasSlices(record) or not IsValidKind(kind) or not IsPositiveInteger(id) then
+    return false, "badentry"
+  end
+  local slices = record.slices
+  for _, slice in ipairs(slices) do
+    if slice.kind == kind and slice.id == id then
+      return false, "duplicate"
+    end
+  end
+  if #slices >= RingData.MAX_SLICES then
+    return false, "full"
+  end
+  slices[#slices + 1] = { kind = kind, id = id }
+  return true
+end
+
+function RingData.RemoveSlice(record, index)
+  if not HasSlices(record) then
+    return false, "badentry"
+  end
+  local slices = record.slices
+  if not IsPositiveInteger(index) or index > #slices then
+    return false, "badslice"
+  end
+  table_remove(slices, index)
+  return true
+end
+
+function RingData.Clear(record)
+  if not HasSlices(record) then
+    return false, "badentry"
+  end
+  for i = #record.slices, 1, -1 do
+    record.slices[i] = nil
+  end
+  return true
+end
+
+---------------------------------------------------------------------------
+-- Grey decision (plain values only)
+---------------------------------------------------------------------------
+--- entry = { kind, count, known, usable, onCooldown }
+function RingData.IsGreyed(entry)
+  if type(entry) ~= "table" then
+    return true
+  end
+  if entry.onCooldown then
+    return true
+  end
+  if entry.kind == "item" then
+    return type(entry.count) ~= "number" or entry.count <= 0
+  elseif entry.kind == "spell" then
+    return not entry.known or not entry.usable
+  end
+  return true
+end
+
+-- Rings are cleaned and ring 1 added once SavedVariables have merged.
+ns.OnInitialize(function()
+  if ns.charDB then
+    RingData.Normalize(ns.charDB.rings)
+  end
+end)

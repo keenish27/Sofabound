@@ -113,6 +113,20 @@ describe("Core", function()
 
     wow.chat = {}
     _G.SlashCmdList.COUCHCRAFT("nonsense")
-    assert.truthy(table.concat(wow.chat, "\n"):find("/couchcraft echo", 1, true))
+    assert.truthy(table.concat(wow.chat, "\n"):find("/cc echo", 1, true))
+  end)
+
+  it("registers /cc beside /couchcraft and the help says so (AC19)", function()
+    local ns = wow.LoadAndInit()
+    assert.equal("/couchcraft", _G.SLASH_COUCHCRAFT1)
+    assert.equal("/cc", _G.SLASH_COUCHCRAFT2)
+    assert.equal(ns.HandleSlashCommand, _G.SlashCmdList.COUCHCRAFT)
+    wow.chat = {}
+    _G.SlashCmdList.COUCHCRAFT("help")
+    local text = table.concat(wow.chat, "\n")
+    assert.truthy(text:find("/cc help", 1, true))
+    assert.truthy(text:find("/cc settings", 1, true))
+    assert.truthy(text:find("/cc version", 1, true))
+    assert.truthy(text:find("/couchcraft works too.", 1, true))
   end)
 end)
