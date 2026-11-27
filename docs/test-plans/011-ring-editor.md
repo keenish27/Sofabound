@@ -5,9 +5,29 @@ Tasks: docs/tasks/011-ring-editor.md
 Branch: spec/011-ring-editor
 Client: WoW Forever, Interface 16001. Release under test: v0.7.0
 
-Automated checks already passed: luacheck 0 warnings / 0 errors (39 files); busted 1334
-passing / 0 failures / 0 pending with the Blizzard export; TOC `## Version: 0.7.0` equals the
+Automated checks already passed: luacheck 0 warnings / 0 errors (39 files); busted 1316
+passing / 0 failures / 0 pending (after the Place fix) with the Blizzard export; TOC `## Version: 0.7.0` equals the
 newest CHANGELOG heading `## 0.7.0`. This plan covers only what the client can show.
+
+## Results (in game, 2026-11-27): PASS
+
+Run by the user on v0.7.0 after the Place fix (`[011 T10] Place puts the ring macro on the cursor`).
+The first run of section C found taint from `BindMacro`; that build was replaced, and the rerun is
+recorded here.
+
+| Area | Result |
+|---|---|
+| AC15 taint (section C) | Pass. No "blocked", "Interface action failed" or Lua errors after Place and Escape. |
+| Combat (AC1, AC2) | Pass. The editor closes when combat starts and can't be opened in combat. |
+| Create rings, 8-ring cap (AC5) | Pass. A 9th ring can't be added. |
+| Add, remove and move items and spells (AC8–AC11) | Pass. Switching between the Items and Spells tabs works. |
+| Place on action bar (AC14) | Pass via the cursor. Awkward with a controller; a Couchcraft slot picker is planned as its own spec. |
+| LB/RB paging (AC18) | Pass. |
+| Rename in the editor and via `/cc ring` (AC13) | Pass. The macro is updated. |
+
+Not reported: the v0.6.x upgrade (B), delete emptying bar slots (G1–G3), the hidden 9th ring,
+the rename refusal for a taken macro name, Escape in a focused rename box, and Edit rings from
+Options (D2–D4).
 
 Signal for taint or errors (taint.log isn't written on Forever): **no Lua error popups, no
 "Interface action failed", no ADDON_ACTION_BLOCKED message**. Do not look for taint.log.
