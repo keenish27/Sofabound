@@ -41,18 +41,19 @@ What you need:
 
 ## C. AC15 taint check (do this first in a session, exactly as written)
 
-Do not use any other edit-frame feature before this. Do not `/reload` between C1 and C6.
+Revised after the first in-game run: Place no longer opens Blizzard's action bar binding mode
+(that tainted it; Escape afterwards was blocked). Place now puts the macro on the cursor.
+Do not `/reload` between C1 and C6.
 
 | # | Pri | Do | Expected | AC |
 |---|---|---|---|---|
-| C1 | E | `/reload`. Do **not** open the spellbook, macro window, action bar edit mode or any Blizzard binding mode. | Clean reload. | AC15 |
-| C2 | E | `/cc rings`, select a ring with at least one slice (create one and add an item if needed), focus its tab, press **Y** (or the Place on action bar button). **This is the first use of the edit frame this session.** | The editor hides, Blizzard's "press a slot button" mode appears. If instead you get "Place the macro on an action bar slot." and the macro is on the cursor, the fallback ran: **RECORD** why (not in controller mode, frame missing, or an error message). | AC14, AC15 |
-| C3 | E | Press an action bar slot button to place it. | Macro lands on that slot. Binding mode ends. The editor comes back (next frame). No Lua error, no "Interface action failed". | AC14, AC15 |
-| C4 | E | **No second /reload.** Out of combat, open: bags, the spellbook, the macro window, Blizzard's gamepad radial menu, an action flyout (e.g. a mage teleport/shaman totem bar or a class flyout if you have one), and loot something. | All open and work with no error or "Interface action failed". | AC15 |
-| C5 | E | Enter combat (dummy). Use bags, open loot on a kill (or loot a corpse after), open the gamepad radial menu, open an action flyout, use action bar slots (including the placed ring macro and slots next to it). | Everything works in combat. No "Interface action failed", no ADDON_ACTION_BLOCKED, no Lua error. | AC15 |
-| C6 | E | Leave combat. Open Blizzard's own action bar edit mode with the controller and place an unrelated spell, then leave it. | Works, no errors. | AC15 |
-| C7 | E | **Decision**: if anything in C2-C6 was blocked or errored, report which. The task then switches Y to the PickupMacro fallback permanently (Rings/RingEditor `place`). | Record "taint seen: yes/no" and what was blocked. | AC15 |
-| C8 | N | **RECORD** While binding mode is up, does anything visible get suspended or look odd (action bars, tooltips)? | Written note. | AC15 |
+| C1 | E | `/reload`. | Clean reload. | AC15 |
+| C2 | E | `/cc rings`, select a ring with at least one slice (create one and add an item if needed), focus its tab, press **Y** (or the Place on action bar button). | The macro is on the cursor, chat says "Place the macro on an action bar slot.", the editor stays open. | AC14, AC15 |
+| C3 | E | Drop the macro on an action bar slot (mouse). Then close the editor with **Escape**. | Macro lands on that slot. Escape closes the editor. **No** "Couchcraft has been blocked from an action only available to the Blizzard UI", no "Interface action failed", no Lua error. | AC14, AC15 |
+| C4 | E | **No second /reload.** Out of combat, open: bags, the spellbook, the macro window, Blizzard's gamepad radial menu, an action flyout, and loot something. Press Escape after each. | All open, work and close with no error or blocked message. | AC15 |
+| C5 | E | Enter combat (dummy). Use bags, loot, the gamepad radial menu, an action flyout, and action bar slots (including the placed ring macro). | Everything works in combat. No "Interface action failed", no ADDON_ACTION_BLOCKED, no Lua error. | AC15 |
+| C6 | E | Leave combat. Open Blizzard's own action bar edit mode with the controller, move or place an unrelated spell, then leave it with B/Escape. | Works, no errors. | AC15 |
+| C7 | E | **RECORD**: anything blocked or errored in C2-C6, and which step. | "taint seen: yes/no". | AC15 |
 
 ## D. Opening and closing the editor
 
@@ -122,14 +123,12 @@ Do not use any other edit-frame feature before this. Do not `/reload` between C1
 
 | # | Pri | Do | Expected | AC |
 |---|---|---|---|---|
-| H1 | E | Press **Y** on a ring tab, then on a slot. | Creates or updates the macro (spec 009), enters binding mode. "Slots full" message if character macros are full, nothing else changes. | AC14 |
-| H2 | E | In binding mode press **B**. | Binding ends, editor returns **once**, no double close. Nothing placed. | AC14 |
-| H3 | E | In binding mode press a slot button. | Placed once (no double place), editor returns once. | AC14 |
-| H4 | E | Press **A** on the Place button, release A in binding mode. | The A release does nothing in binding mode (no stray place). | AC14 |
-| H5 | E | While the editor is back after binding, check that D-pad, A, B, LB/RB all still work. | Editor re-took its keys (after `UnsuspendFrame`). | AC2 |
-| H6 | E | Open the editor from the Settings panel (D2), then Place. | Settings panel hides; no error; settings and bindings still save. | AC15 |
-| H7 | N | Switch to keyboard and mouse style (not controller mode) and press the Place button. | Macro on the cursor with the message "Place the macro on an action bar slot." | AC14 |
-| H8 | N | After binding: open spellbook, macro window and Blizzard's action bar edit mode with controller. | All work, no errors. | AC15 |
+| H1 | E | Press **Y** on a ring tab, then on a slot. | Creates or updates the macro (spec 009), puts it on the cursor with "Place the macro on an action bar slot.", editor stays open. "Slots full" message if character macros are full, nothing else changes. | AC14 |
+| H2 | E | Press **A** on the Place on action bar button. | Same as H1. | AC14 |
+| H3 | E | Press Y twice on the same ring. | The same macro is reused (no second macro in `/macro`). | AC14 |
+| H4 | E | After a Place, check that D-pad, A, B, LB/RB still drive the editor. | Editor still has its keys. | AC2 |
+| H5 | E | Open the editor from the Settings panel (D2), then Place. | No error; settings and bindings still save. | AC15 |
+| H6 | N | Switch to keyboard and mouse style and press the Place button. | Same as H1. | AC14 |
 
 ## I. Priority bindings
 

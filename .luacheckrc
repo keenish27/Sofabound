@@ -63,11 +63,6 @@ read_globals = {
   "EditMacro",
   "Enum",
   "EventRegistry",
-  -- GamepadActionBarEditFrame: Blizzard's gamepad action bar edit frame. The ring editor's Place calls
-  -- its BindMacro (spec 011's one approved exception to the controller-state rule, gated by the
-  -- in-game taint check AC15), sets one read-only OnHide hook and reads IsShown. Only RingEditor.lua
-  -- names it (tests/static_spec.lua).
-  "GamepadActionBarEditFrame",
   "GamepadMode",
   -- GetBindingAction(key, checkOverride): used by Forever-era Blizzard code but not in the
   -- generated API docs; AHBuyConfirm (spec 006) and the ring editor's key poll (spec 011) check it

@@ -12,8 +12,6 @@
 --                             -- M.BlizzardUIPath); returns false if the export is missing
 --   wow.InstallSettings()     -- fake Blizzard Settings API; assertions via wow.settingsUI
 --                             -- (also CreateSettingsButtonInitializer and a hidden SettingsPanel frame)
---   wow.InstallActionBarEditFrame() -- fake GamepadActionBarEditFrame with BindMacro (wow.actionBarEdit);
---                             -- wow.EndBindingMode() hides it as Blizzard's ExitBindingMode does
 --   wow.HasBlizzardUI()       -- tests needing the real component call pending() when false
 --   wow.PressBumper("RIGHT")  -- a bumper press through Couchcraft's override binding
 --   wow.PressKey("PAD1")      -- any key through an override binding (down click, then up click)
@@ -75,8 +73,6 @@ local INSTALLED = {
   -- the Options window frame). HideUIPanel is always installed.
   "Settings", "CreateSettingsListSectionHeaderInitializer", "CreateSettingsButtonInitializer",
   "SettingsPanel", "HideUIPanel",
-  -- Blizzard's gamepad action bar edit frame (spec 011); only after M.InstallActionBarEditFrame().
-  "GamepadActionBarEditFrame",
   -- Auction House fakes; only present after M.MakeAuctionHouse().
   "C_AuctionHouse", "AuctionHouseFrame",
 }
@@ -113,11 +109,6 @@ M.uiPanels = {}
 M.bagsOpen = false
 M.uiPanelCalls = {}      -- every HideUIPanel call: { kind = "hide", frame, inCombat, hidden }
 M.settingsPanelHides = 0 -- times the fake SettingsPanel's OnHide ran (Blizzard's runs Flush/SaveBindings)
--- The fake GamepadActionBarEditFrame (M.InstallActionBarEditFrame): `calls` records every method
--- Couchcraft called on it ({ method, args... , inCombat }), `raise` makes BindMacro raise, `noShow`
--- makes it not enter binding mode (the frame stays hidden), `raiseAfterShow` makes it raise after
--- binding mode is up (the frame stays shown).
-M.actionBarEdit = { calls = {}, raise = false, noShow = false }
 
 M.items = {}
 M.itemLoadRequests = {} -- item IDs passed to C_Item.RequestLoadItemDataByID, in order
@@ -1781,7 +1772,6 @@ function M.Reset()
   M.bags, M.macros, M.macroCalls, M.cursor = {}, { account = {}, character = {} }, {}, nil
   M.uiPanels, M.bagsOpen = {}, false
   M.uiPanelCalls, M.settingsPanelHides = {}, 0
-  M.actionBarEdit = { calls = {}, raise = false, noShow = false }
   secureDepth, handleFrames, frameHandles = 0, {}, {}
 
   _G.CreateFrame = NewFrame
@@ -2383,61 +2373,6 @@ function M.InstallSettings()
   function panel:HasUnappliedSettings() return self.unapplied == true end
   panel:SetFrameStrata("HIGH")
   panel.scripts.OnHide = function() M.settingsPanelHides = M.settingsPanelHides + 1 end
-end
-
----------------------------------------------------------------------------
--- Gamepad action bar edit frame (spec 011; written from ActionBarEditFrame.lua/.xml's behavior)
----------------------------------------------------------------------------
---- Installs a fake GamepadActionBarEditFrame: a hidden frame parented to UIParent, strata HIGH.
---  BindMacro(index) reads the macro (GetMacroInfo, as DisplayMacroAction does) and enters binding
---  mode, which shows the frame (ShowUIPanel; the frame has no panel area). M.EndBindingMode() hides
---  it as ExitBindingMode does (HideUIPanel), running OnHide and any HookScript hooks. Every method
---  Couchcraft calls on the frame is recorded in M.actionBarEdit.calls (the stub's own calls aren't).
-function M.InstallActionBarEditFrame()
-  local frame = RawFrame("Frame", "GamepadActionBarEditFrame", _G.UIParent)
-  frame.shown = false
-  frame:SetFrameStrata("HIGH")
-  local internal = 0
-  function frame:BindMacro(macroIndex)
-    if self ~= frame then error("BindMacro: called without the frame as self") end
-    if M.actionBarEdit.raise then error("BindMacro failed") end
-    internal = internal + 1
-    if type(_G.GetMacroInfo) == "function" then _G.GetMacroInfo(macroIndex) end
-    self.bindingMacro = macroIndex
-    if not M.actionBarEdit.noShow then self:Show() end
-    internal = internal - 1
-    if M.actionBarEdit.raiseAfterShow then error("BindMacro failed after showing") end
-  end
-  local class = getmetatable(frame)
-  setmetatable(frame, { __index = function(_, key)
-    local value = class[key]
-    if internal == 0 and type(value) == "function" then
-      return function(self, ...)
-        M.actionBarEdit.calls[#M.actionBarEdit.calls + 1] = { method = key, args = { ... }, inCombat = M.inCombat }
-        return value(self, ...)
-      end
-    end
-    return value
-  end })
-  -- BindMacro is an instance field: wrap it too so it's recorded like the others.
-  local bind = frame.BindMacro
-  frame.BindMacro = function(self, ...)
-    M.actionBarEdit.calls[#M.actionBarEdit.calls + 1] = { method = "BindMacro", args = { ... }, inCombat = M.inCombat }
-    return bind(self, ...)
-  end
-  M.actionBarEdit.frame = frame
-  M.actionBarEdit.hide = function()
-    internal = internal + 1
-    frame.bindingMacro = nil
-    frame:Hide()
-    internal = internal - 1
-  end
-  return frame
-end
-
---- Ends Blizzard's binding mode (a bind, a cancel or B): the edit frame hides.
-function M.EndBindingMode()
-  M.actionBarEdit.hide()
 end
 
 --- Resets stubs and loads every TOC file. Does NOT fire ADDON_LOADED.

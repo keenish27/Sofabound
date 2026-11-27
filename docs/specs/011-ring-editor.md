@@ -138,27 +138,20 @@ manager or `GamepadMode`.
   once** (user decision), so it takes the freed place without a reload.
 - Reserved subcommand names grow to include the new ones (`new`, `delete`, `rename`, `move`).
 
-### Placing a ring on the action bar (user decision: spellbook path)
+### Placing a ring on the action bar (revised after the in-game test)
 1. Y (or the **Place on action bar** button): out of combat, create or update the ring's character
    macro exactly as `/cc ring macro` does (spec 009, including icon rules and the "slots full"
    message).
-2. Then call **`GamepadActionBarEditFrame:BindMacro(macroIndex)`**, the same call Blizzard's
-   macro window makes for its gamepad "bind" action (`Blizzard_MacroUI.lua:44–48`,
-   `Blizzard_GamepadActionBars/ActionBarEditFrame.lua:418`). The player presses the action bar
-   button to place it, as from the spellbook.
-3. **This is a deliberate, user-approved exception** to CLAUDE.md's "never write into Blizzard's
-   shared controller state" rule. It must be checked in game for taint: after placing, open the
-   spellbook, macro window and Blizzard's own action bar edit mode with the controller, enter
-   and leave combat, and use action bar slots in combat: no "Interface action failed",
-   `ADDON_ACTION_BLOCKED` or Lua errors.
-4. **Fallback** (put the macro on the cursor with `PickupMacro`, as `/cc ring macro` does today,
-   and print "Place the macro on an action bar slot."): when `GamepadActionBarEditFrame` or
-   `BindMacro` is missing, when not in controller mode, or when the call raises (`pcall`).
-   If the in-game check finds taint, the task switches Y to this fallback permanently and the
-   spec records it (decision in the tasks file).
-5. The editor hides while Blizzard's binding mode is up and reappears when it ends (task picks
-   the signal, e.g. `GamepadActionBarEditFrame` `OnHide` via `HookScript`, which is a read-only
-   hook).
+2. Then put the macro on the cursor with `PickupMacro` and print "Place the macro on an action
+   bar slot." The editor stays open.
+3. **No Couchcraft code calls, hooks or names `GamepadActionBarEditFrame`.** The first build
+   called `GamepadActionBarEditFrame:BindMacro` as a user-approved exception. The in-game AC15
+   check failed on 2026-11-27: placing worked, but Escape afterwards gave "Couchcraft has been
+   blocked from an action only available to the Blizzard UI", because Blizzard's binding-mode
+   exit path (`ExitBindingMode`: `GamepadMode` overrides, `HideUIPanel`,
+   `FrameControlsManager:UnsuspendFrame`) ran tainted. The user then chose a Couchcraft-owned
+   slot picker (`PickupMacro` + `PlaceAction`, out of combat) as the real fix, as a **later
+   spec**; this spec ships with the cursor.
 
 ### Bumper paging in an open ring (user decision)
 - While any ring is open, **LB/RB show the previous/next ring** in list order, **without wrap**,
@@ -208,7 +201,7 @@ All under `/cc ring [ID] <sub>`; ID defaults to the first ring in the list when 
   `C_SpellBook.GetSpellBookItemInfo`, `C_Spell.GetSpellTexture` (all seen in the export; shapes
   to check there), `BAG_UPDATE_DELAYED`, `SPELLS_CHANGED` to refresh an open picker.
 - Macros: `CreateMacro`, `EditMacro`, `DeleteMacro`, `GetMacroInfo`, `PickupMacro`.
-- Placing: `GamepadActionBarEditFrame:BindMacro` (Blizzard frame; exception above).
+- Placing: `PickupMacro` (cursor). Never `GamepadActionBarEditFrame` (see above).
 - Settings: `CreateSettingsButtonInitializer`.
 - Secure: `SetBindingClick` for LB/RB in the ring snippet; framerefs on the shared header.
 
@@ -217,8 +210,8 @@ All under `/cc ring [ID] <sub>`; ID defaults to the first ring in the list when 
 - Paging must work in combat and is secure-only (snippet + attributes set out of combat).
   Frame handles can't be passed as snippet arguments (CLAUDE.md, spec 008): use framerefs and
   numbers/strings.
-- Calling `BindMacro` is the one allowed exception to the Blizzard controller-state rule and
-  must pass the in-game taint check above; otherwise fall back.
+- No exception to the Blizzard controller-state rule: calling `BindMacro` tainted Blizzard's
+  edit frame in game (see "Placing a ring on the action bar").
 - `HookScript` on Blizzard frames is read-only use; no writes into Blizzard tables.
 - New global frame names start with `Couchcraft` (e.g. `CouchcraftRingEditor`,
   `CouchcraftRingEditor_A` for binding targets).
@@ -266,21 +259,21 @@ None.
 - [ ] AC11: X removes the focused slice (later slices shift down); Clear ring empties the ring after a confirm.
 - [ ] AC12: Delete ring (after confirm) and `/cc ring <ID> delete` remove the ring and delete this character's `CC Ring <ID>` macro; account macros are untouched.
 - [ ] AC13: Rename (button text box and `/cc ring <ID> rename <NewID>`) validates the ID per spec 008, renames the character macro and its body, keeps action bar placement, and the ring opens and works under the new ID.
-- [ ] AC14: Y / Place on action bar creates or updates the macro (spec 009 rules) and calls `GamepadActionBarEditFrame:BindMacro(index)`; when unavailable, not in controller mode, or it raises, the macro goes on the cursor with a message.
-- [ ] AC15 (manual): after placing a ring with Y, using Blizzard's spellbook/macro bind, action bar edit mode and action bar slots in and out of combat shows no "Interface action failed", `ADDON_ACTION_BLOCKED` or Lua errors.
+- [ ] AC14: Y / Place on action bar creates or updates the macro (spec 009 rules), puts it on the cursor with "Place the macro on an action bar slot.", and the editor stays open.
+- [ ] AC15: No Couchcraft code calls, hooks or names `GamepadActionBarEditFrame` (static test). Manual: after Place and Escape, and using bags, spellbook, macro window, Blizzard's action bar edit mode and action bar slots in and out of combat, no "Interface action failed", `ADDON_ACTION_BLOCKED` or Lua errors.
 - [ ] AC16: The footer shows the prompts for the current focus/mode, with unusable prompts disabled, only in controller style.
 - [ ] AC17: Tapping an empty ring's macro out of combat opens the editor on that ring; in combat it prints the empty-ring message.
 - [ ] AC18 (manual, in combat too): with a ring open, LB/RB show the previous/next non-empty ring without wrap, the ring's name is visible, and the second tap uses the slot of the shown ring.
 - [ ] AC19: Paging and B bindings are cleared whenever the ring closes (use, B, centered tap, auto-close).
 - [ ] AC20: Unknown ring IDs in slash commands print "No ring named X. /cc ring list shows your rings."; `/cc ring list` without an ID lists all rings.
-- [ ] AC21: The editor's bindings use only `SetOverrideBindingClick` on Couchcraft buttons (unit test: no calls into `GamepadMode`, binding manager or `SaveBindings`); the only Blizzard controller call is `BindMacro`.
+- [ ] AC21: The editor's bindings use only `SetOverrideBindingClick` on Couchcraft buttons (unit test: no calls into `GamepadMode`, binding manager or `SaveBindings`); Couchcraft makes no Blizzard controller calls.
 - [ ] AC22: TOC version is 0.7.0; lint and busted pass with 0 pending.
 
 ## Open questions
 (To verify in the export or in game during tasks; none block planning.)
-- Does calling `GamepadActionBarEditFrame:BindMacro` from addon code taint Blizzard's controller
-  UI on Forever (AC15)? Is `GamepadActionBarEditFrame` loaded on demand (needs
-  `C_AddOns.LoadAddOn("Blizzard_GamepadActionBars")`?) or always present in controller mode?
+- ~~Does calling `GamepadActionBarEditFrame:BindMacro` from addon code taint Blizzard's controller
+  UI on Forever (AC15)?~~ **Answered in game: yes** (Escape after placing was blocked). Place now
+  uses the cursor; a Couchcraft slot picker is deferred to a later spec.
 - Can `SetBindingClick` from the ring snippet override `PADLSHOULDER`/`PADRSHOULDER` while
   Blizzard's gamepad bindings are active, as `PAD2` does (spec 008)?
 - Does Forever show an OS/Steam on-screen keyboard when an EditBox gets focus in controller mode?

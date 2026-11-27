@@ -2,7 +2,7 @@
 
 ## 0.7.0 — 2026-11-27
 - New ring editor window: type `/cc rings` or `/cc ring` to open it. You can keep up to 8 rings and page between them with LB and RB.
-- You can place a ring on your action bar from the editor.
+- "Place on action bar" in the editor puts the ring's macro on your cursor, ready to drop on an action bar slot.
 - New characters now start with no ring. Rings you already have are kept.
 
 ## 0.6.2 — 2026-11-27

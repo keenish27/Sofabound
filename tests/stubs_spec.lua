@@ -2990,72 +2990,6 @@ end)
 describe("wow_stubs Place on action bar and Edit rings (spec 011 T10)", function()
   before_each(function() wow.Reset() end)
 
-  describe("GamepadActionBarEditFrame", function()
-    it("is missing until installed; then a hidden frame on UIParent, strata HIGH", function()
-      assert.is_nil(_G.GamepadActionBarEditFrame)
-      local frame = wow.InstallActionBarEditFrame()
-      assert.same({}, wow.actionBarEdit.calls) -- the stub's own setup isn't recorded
-      assert.equal(frame, _G.GamepadActionBarEditFrame)
-      assert.is_false(frame:IsShown())
-      assert.equal(_G.UIParent, frame.parent)
-      assert.equal("HIGH", frame:GetFrameStrata())
-    end)
-
-    it("BindMacro reads the macro, shows the frame (binding mode) and is recorded", function()
-      wow.InstallMacros()
-      local reads = {}
-      local getInfo = _G.GetMacroInfo
-      _G.GetMacroInfo = function(index) reads[#reads + 1] = index return getInfo(index) end
-      local frame = wow.InstallActionBarEditFrame()
-      frame:BindMacro(121)
-      assert.equal(1, #wow.actionBarEdit.calls)
-      assert.is_true(frame:IsShown())
-      assert.same({ 121 }, reads)
-      assert.equal("BindMacro", wow.actionBarEdit.calls[1].method)
-      assert.same({ 121 }, wow.actionBarEdit.calls[1].args)
-    end)
-
-    it("records Couchcraft's method calls but not the stub's own", function()
-      local frame = wow.InstallActionBarEditFrame()
-      frame:HookScript("OnHide", function() end)
-      frame:IsShown()
-      frame:BindMacro(1)
-      wow.EndBindingMode()
-      local methods = {}
-      for i, call in ipairs(wow.actionBarEdit.calls) do methods[i] = call.method end
-      assert.same({ "HookScript", "IsShown", "BindMacro" }, methods)
-    end)
-
-    it("EndBindingMode hides it and runs OnHide hooks", function()
-      local frame = wow.InstallActionBarEditFrame()
-      local hides = 0
-      frame:HookScript("OnHide", function() hides = hides + 1 end)
-      frame:BindMacro(1)
-      wow.EndBindingMode()
-      assert.is_false(frame:IsShown())
-      assert.equal(1, hides)
-    end)
-
-    it("raise makes BindMacro raise (frame stays hidden); noShow skips binding mode", function()
-      local frame = wow.InstallActionBarEditFrame()
-      wow.actionBarEdit.raise = true
-      assert.has_error(function() frame:BindMacro(1) end)
-      assert.is_false(frame:IsShown())
-      wow.actionBarEdit.raise, wow.actionBarEdit.noShow = false, true
-      frame:BindMacro(1)
-      assert.is_false(frame:IsShown())
-      wow.actionBarEdit.noShow, wow.actionBarEdit.raiseAfterShow = false, true
-      assert.has_error(function() frame:BindMacro(1) end)
-      assert.is_true(frame:IsShown())
-    end)
-
-    it("BindMacro needs the frame as self (a pcall'd method call)", function()
-      local frame = wow.InstallActionBarEditFrame()
-      assert.has_error(function() frame.BindMacro({}, 1) end)
-      assert.is_true(pcall(frame.BindMacro, frame, 1))
-    end)
-  end)
-
   describe("HideUIPanel", function()
     it("hides a shown frame, records the call; nothing for nil or hidden frames", function()
       local frame = _G.CreateFrame("Frame")
@@ -3139,37 +3073,6 @@ describe("wow_stubs Place on action bar and Edit rings (spec 011 T10)", function
       assert.is_truthy(text:find(needle, 1, true), "missing in export: " .. (what or needle))
     end
 
-    it("BindMacro, the edit frame, binding mode show/hide and the macro window's caller", function()
-      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
-      local lua = Read("Blizzard_GamepadActionBars/ActionBarEditFrame.lua")
-      has(lua, "function GamepadActionBarEditFrameMixin:BindMacro(macroIndex)")
-      local bind = lua:match("function GamepadActionBarEditFrameMixin:BindMacro%(macroIndex%)(.-)\nend")
-      has(bind, "self:DisplayMacroAction(macroIndex)")
-      has(bind, "self:EnterBindingMode()")
-      local enter = lua:match("function GamepadActionBarEditFrameMixin:EnterBindingMode%(%)(.-)\nend")
-      has(enter, "ShowUIPanel(self)")
-      local exit = lua:match("function GamepadActionBarEditFrameMixin:ExitBindingMode%(%)(.-)\nend")
-      has(exit, "HideUIPanel(self)")
-      local display = lua:match("function GamepadActionBarEditFrameMixin:DisplayMacroAction%(macroIndex%)(.-)\nend")
-      has(display, "GetMacroInfo(macroIndex)")
-      local xml = Read("Blizzard_GamepadActionBars/ActionBarEditFrame.xml")
-      has(xml, 'name="GamepadActionBarEditFrame"')
-      has(xml, 'hidden="true" frameStrata="HIGH"')
-      has(xml, '<OnHide method="OnHide"/>')
-      local toc = Read("Blizzard_GamepadActionBars/Blizzard_GamepadActionBars.toc")
-      assert.is_nil(toc:find("LoadOnDemand", 1, true))
-      has(Read("Blizzard_MacroUI/Blizzard_MacroUI.lua"), "GamepadActionBarEditFrame:BindMacro(macroIndex)")
-    end)
-
-    it("binding mode's buttons act on the press (so the release reaches whoever binds the key next)", function()
-      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
-      local util = Read("Blizzard_GamepadSharedUtility/InputHandlers/InputButtonUtility.lua")
-      has(util, "function GamepadSharedUtility.CreateDownClickButton(")
-      has(util, "GAMEPAD_BUTTON_ANY_DOWN")
-      local lua = Read("Blizzard_GamepadActionBars/ActionBarEditFrame.lua")
-      has(lua, 'self:SetScript("OnGamePadButtonDown", self.AttemptBindDown)')
-    end)
-
     it("CreateSettingsButtonInitializer, its addSearchTags assert and the button's OnClick", function()
       if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
       local controls = Read("Blizzard_Settings_Shared/Blizzard_SettingControls.lua")
@@ -3196,10 +3099,9 @@ describe("wow_stubs Place on action bar and Edit rings (spec 011 T10)", function
       has(hide, "if ( not CheckProtectedFunctionsAllowed() ) then")
       has(hide, 'not GetUIPanelAttribute(frame, "area")')
       has(manager, "if ( InCombatLockdown() and not issecure() ) then")
-      -- Neither frame is a UI panel with an area, so HideUIPanel/ShowUIPanel just hide/show them.
+      -- SettingsPanel isn't a UI panel with an area, so HideUIPanel just hides it.
       local windows = Read("Blizzard_UIParentPanelManager/Mainline/UIPanelWindows.lua")
       assert.is_nil(windows:find("SettingsPanel", 1, true))
-      assert.is_nil(windows:find("GamepadActionBarEditFrame", 1, true))
     end)
   end)
 end)

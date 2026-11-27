@@ -24,25 +24,9 @@ local function StripLongStrings(text)
   return (text:gsub("%[%[.-%]%]", ""))
 end
 
--- Blizzard's gamepad action bar edit frame (spec 011 T10) and the only forms Couchcraft may use it
--- in: the pcall'd BindMacro call, type checks of the frame and of its BindMacro, the read-only OnHide
--- hook and IsShown. A bare `.BindMacro` (which could be an assignment) isn't one of them.
+-- Blizzard's gamepad action bar edit frame (spec 011 T10). Calling it from addon code tainted its
+-- exit path (AC15 failed in game), so no Couchcraft file may name it at all.
 local EDIT_FRAME = "GamepadActionBarEditFrame"
-local EDIT_FRAME_FORMS = {
-  "pcall(" .. EDIT_FRAME .. ".BindMacro, " .. EDIT_FRAME .. ", ",
-  "type(" .. EDIT_FRAME .. ".BindMacro)",
-  "type(" .. EDIT_FRAME .. ")",
-  EDIT_FRAME .. ':HookScript("OnHide"',
-  EDIT_FRAME .. ":IsShown()",
-}
-
-local function StripEditFrameForms(text)
-  for _, form in ipairs(EDIT_FRAME_FORMS) do
-    local escaped = form:gsub("%p", "%%%0")
-    text = text:gsub(escaped, "")
-  end
-  return text
-end
 
 describe("static checks (spec 008)", function()
   local files
@@ -147,33 +131,12 @@ describe("static checks (spec 008)", function()
     assert.is_nil(StripLongStrings(text):find("SetBindingClick(", 1, true))
   end)
 
-  it("AC21: Blizzard's gamepad edit frame is named only in RingEditor.lua, only in the allowed forms", function()
-    for _, file in ipairs(files) do
-      local text = Read(file)
-      if file == "RingEditor.lua" then
-        assert.truthy(text:find(EDIT_FRAME .. ".BindMacro", 1, true))
-        assert.truthy(text:find(EDIT_FRAME .. ':HookScript("OnHide"', 1, true))
-        assert.is_nil(text:find(EDIT_FRAME .. "%.[%w_]+%s*="), "RingEditor.lua assigns into the edit frame")
-        assert.is_nil(text:find(EDIT_FRAME .. "%s*%["), "RingEditor.lua indexes the edit frame")
-        local rest = StripEditFrameForms(text)
-        assert.is_nil(rest:find(EDIT_FRAME, 1, true), "RingEditor.lua uses the edit frame another way")
-      else
-        assert.is_nil(text:find(EDIT_FRAME, 1, true), file .. " names " .. EDIT_FRAME)
-      end
+  it("AC21: no file names Blizzard's gamepad action bar edit frame", function()
+    local all = { "Couchcraft.toc" }
+    for _, file in ipairs(files) do all[#all + 1] = file end
+    for _, file in ipairs(all) do
+      assert.is_nil(Read(file):find(EDIT_FRAME, 1, true), file .. " names " .. EDIT_FRAME)
     end
-  end)
-
-  it("the edit-frame stripping removes only the allowed forms", function()
-    assert.equal("x", StripEditFrameForms("x"))
-    local other = EDIT_FRAME .. ":Show()"
-    assert.equal(other, StripEditFrameForms(other))
-    local write = EDIT_FRAME .. ".BindMacro = nil"
-    assert.equal(write, StripEditFrameForms(write))
-    assert.equal(" == f", StripEditFrameForms("type(" .. EDIT_FRAME .. ".BindMacro) == f"))
-    assert.equal(" = ", StripEditFrameForms("type(" .. EDIT_FRAME .. ") = " .. EDIT_FRAME .. ":IsShown()"))
-    local call = "pcall(" .. EDIT_FRAME .. ".BindMacro, " .. EDIT_FRAME .. ", i)"
-    assert.equal("i)", StripEditFrameForms(call))
-    assert.truthy(StripEditFrameForms(call .. " f(" .. EDIT_FRAME .. ")"):find(EDIT_FRAME, 1, true))
   end)
 
   it("the Options window and UI panel calls appear only in Settings.lua", function()

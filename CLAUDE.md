@@ -32,6 +32,9 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
 - Camera stick (AC17, spec 008): `EnableGamePadStick(true)` alone does **not** stop the camera.
   An `OnGamePadStick` handler returning `false` for the `"Camera"` stick does, both on a
   protected frame shown by secure code and on an unprotected addon frame shown in combat. No taint.
+- Calling `GamepadActionBarEditFrame:BindMacro` from addon code **taints** Blizzard's gamepad
+  action bar edit frame (spec 011, AC15): placing worked, but Escape afterwards gave "blocked
+  from an action only available to the Blizzard UI". Never call, hook or name that frame.
 
 ## Sensitive info
 
