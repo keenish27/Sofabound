@@ -238,7 +238,17 @@ Read them to confirm names. Never copy them into the repo.
 - Tests: tests/ring_data_spec.lua covering the above.
 - Sensitive: no (new saved data with load-time cleanup; no existing data is migrated, and
   invalid records are left in place rather than deleted)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-26
+  - Files: Couchcraft/RingData.lua (new), tests/ring_data_spec.lua (new), Couchcraft/Couchcraft.toc (edit), tests/tab_switch_spec.lua (edit: whole-DB expectation adds `rings = { enabled = true }`)
+  - Review rounds: 1 (approved first round; two nits only)
+  - Coder model: sonnet
+  - Security: not required (Sensitive: no)
+  - Tests: added tests/ring_data_spec.lua, luacheck clean, busted 536 passing, 0 pending
+  - Open nits: no regression test for a saved non-1 ring at `list[1]` surviving the merge (reviewer verified it by hand); `CleanSlices` scans sparse keys up to 1e6 (a lower cap like 1000 would do)
+  - Unverified: none
+  - Carry to T5/T7: character default is `rings = { list = {} }`; ring 1 is added by `Normalize` in an `ns.OnInitialize` hook (MergeDefaults would otherwise merge a default `list[1]` into any saved record). `Normalize` returns `rings, usable`; edit refusal reasons are `full`, `duplicate`, `badslice`, `badentry`.
 
 ## T3: Add `/cc` and the ring command parser
 - Depends on: none. It uses `RingData.IsValidID` / `RESERVED` if T2 is already done; otherwise

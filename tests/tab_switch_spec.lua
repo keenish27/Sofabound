@@ -1112,7 +1112,8 @@ describe("TabSwitch", function()
         assert.equal(saved, loaded.db)
         assert.same({ schemaVersion = 1,
           tabSwitch = { enabled = true, windows = { AuctionHouse = true, Communities = true } },
-          ahBuyConfirm = { enabled = true } }, saved) -- spec 006 T4 default
+          ahBuyConfirm = { enabled = true },
+          rings = { enabled = true } }, saved) -- spec 006 T4 and spec 008 T2 defaults
       end)
 
       it("saved false values survive a reload, and the saved tables are kept (not replaced)", function()

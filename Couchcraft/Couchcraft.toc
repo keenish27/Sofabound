@@ -15,4 +15,5 @@ TabSwitch.lua
 TabSwitchWindows.lua
 AHBuyConfirm.lua
 RingMath.lua
+RingData.lua
 Settings.lua
