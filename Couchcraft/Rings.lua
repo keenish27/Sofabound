@@ -23,8 +23,16 @@
 --    ring:SetSlices; a rebuild that can't run is marked for PLAYER_REGEN_ENABLED. Chat input is
 --    untrusted: the pure parser (RingCommands.lua) classifies it, item IDs are checked with
 --    C_Item.GetItemInfoInstant and spells must be known before anything is saved.
---  * The macro only ever contains `/click <ring button name>` and is an account macro. Macro
---    APIs are looked up at call time; when one is missing only `/cc ring macro` says so.
+--  * The macro only ever contains `/click <ring button name>` and is a character macro (spec
+--    009). Macro APIs are looked up at call time; when one is missing only `/cc ring macro` says
+--    so. Account macros are only ever looked up (to mention a v0.6.0 leftover), never edited,
+--    deleted or given an icon.
+--  * The macro's icon (spec 009) is slice 1's icon, or the question mark for an empty ring. It's
+--    set by `/cc ring macro` and after a successful add, remove or clear, and only while the
+--    macro's current icon is Couchcraft's (RingData.IsCouchcraftIcon: the question mark or the
+--    icon Couchcraft last set, saved as record.macroIcon). An icon that can't be read, or is
+--    secret, is the player's: hands off. The saved icon changes only after a write that returned
+--    an index.
 local _, ns = ...
 
 local type, ipairs, pairs, pcall, tonumber, select = type, ipairs, pairs, pcall, tonumber, select
@@ -33,8 +41,8 @@ local math_min = math.min
 local CreateFrame, InCombatLockdown = CreateFrame, InCombatLockdown
 local _G = _G
 -- GetUIPanel, UISpecialFrames, IsAnyBagOpen, WorldMapFrame, C_GamePad, the SecureHandler /
--- state driver globals, the macro API, C_Container, C_Item, C_Spell and C_SpellBook are read at
--- call time: any of them may be missing.
+-- state driver globals, the macro API, C_Macro, C_Container, C_Item, C_Spell and C_SpellBook are
+-- read at call time: any of them may be missing.
 
 local RingData = ns.RingData
 
@@ -379,10 +387,10 @@ end
 Rings.COMBAT_TEXT = "Can't change rings in combat."
 Rings.ONLY_TEXT = "Only ring " .. RingData.DEFAULT_ID .. " is available for now."
 Rings.NO_MACROS_TEXT = "Macros aren't available on this client."
-Rings.MACROS_FULL_TEXT = "All account macro slots are full. Delete one and try again."
+Rings.CHAR_MACROS_FULL_TEXT = "All character macro slots are full. Delete one and try again."
 Rings.MACRO_FAILED_TEXT = "Couldn't create the macro. Try again out of combat."
-Rings.MACRO_ICON = 134400 -- file ID of INV_Misc_QuestionMark (unverified on Forever)
 Rings.MACRO_FALLBACK_MAX = 120 -- Constants.MacroConsts.MAX_ACCOUNT_MACROS in the export
+Rings.MACRO_CHAR_FALLBACK_MAX = 30 -- Constants.MacroConsts.MAX_CHARACTER_MACROS in the export
 Rings.FALLBACK_BAG_SLOTS = 4   -- NUM_BAG_SLOTS on Mainline (bags 0..4)
 -- Required for `/cc ring macro`. Finding the existing macro also needs GetMacroIndexByName (not in
 -- the export, unverified on Forever) or GetMacroInfo (used by Blizzard's macro UI).
@@ -405,9 +413,13 @@ local function CallAPI(space, name, ...)
   return PassResults(pcall(fn, ...))
 end
 
-local function IsPlainString(value)
+local function IsSecret(value)
   local check = issecretvalue
-  return type(value) == "string" and not (type(check) == "function" and check(value) == true)
+  return type(check) == "function" and check(value) == true
+end
+
+local function IsPlainString(value)
+  return type(value) == "string" and not IsSecret(value)
 end
 
 -- Player-typed text echoed to chat: `|` doubled so it can't start an escape sequence.
@@ -553,6 +565,227 @@ local function ResolveEntry(entry)
 end
 
 ---------------------------------------------------------------------------
+-- The ring's character macro (spec 008, made per character with an icon by spec 009)
+---------------------------------------------------------------------------
+--- The chat line about a v0.6.0 account macro with the ring's macro name (spec 009 rule 4).
+function Rings.OldAccountMacroText(name)
+  return "An older account macro named " .. name .. " also exists. It still works, but you can delete it in /macro."
+end
+
+local function HasMacroAPIs()
+  for _, name in ipairs(Rings.MACRO_APIS) do
+    if type(_G[name]) ~= "function" then
+      return false
+    end
+  end
+  return type(GetMacroIndexByName) == "function" or type(GetMacroInfo) == "function"
+end
+
+local function MacroLimit(key, fallback)
+  local consts = type(Constants) == "table" and Constants.MacroConsts
+  local max = type(consts) == "table" and consts[key]
+  if type(max) ~= "number" or max < 1 then
+    max = fallback
+  end
+  return max
+end
+
+local function MaxAccountMacros()
+  return MacroLimit("MAX_ACCOUNT_MACROS", Rings.MACRO_FALLBACK_MAX)
+end
+
+local function MaxCharacterMacros()
+  return MacroLimit("MAX_CHARACTER_MACROS", Rings.MACRO_CHAR_FALLBACK_MAX)
+end
+
+-- Account and character macro counts (0 when unreadable).
+local function MacroCounts()
+  local account, character = PassResults(pcall(GetNumMacros))
+  return tonumber(account) or 0, tonumber(character) or 0
+end
+
+-- name, icon, body of the macro at `index`; nothing when GetMacroInfo is missing or raises.
+local function MacroInfo(index)
+  if type(GetMacroInfo) ~= "function" then
+    return nil
+  end
+  return PassResults(pcall(GetMacroInfo, index))
+end
+
+-- Index of the macro called `name` among first..last, where `count` macros are in use. Uses
+-- GetMacroIndexByName only when it answers inside that range (it returns the first match, which
+-- may be in the other list); otherwise scans with GetMacroInfo.
+local function FindMacro(name, first, last, count)
+  if type(GetMacroIndexByName) == "function" then
+    local index = PassResults(pcall(GetMacroIndexByName, name))
+    if type(index) == "number" and not IsSecret(index) and index >= first and index <= last then
+      return index
+    end
+  end
+  for index = first, math_min(first + count - 1, last) do
+    local found = MacroInfo(index)
+    if IsPlainString(found) and found == name then
+      return index
+    end
+  end
+  return nil
+end
+
+-- Index of this character's macro called `name`, or nil (spec 009 rule 2).
+local function FindCharacterMacro(name)
+  local base = MaxAccountMacros()
+  local _, count = MacroCounts()
+  return FindMacro(name, base + 1, base + MaxCharacterMacros(), count)
+end
+
+-- Index of an account macro called `name`, or nil. Read only: nothing ever writes to it.
+local function FindAccountMacro(name)
+  local count = MacroCounts()
+  return FindMacro(name, 1, MaxAccountMacros(), count)
+end
+
+local ICON_LOOKUPS = {
+  item = { "C_Item", "GetItemIconByID" },
+  spell = { "C_Spell", "GetSpellTexture" },
+}
+
+-- Slice 1's icon; the question mark for an empty ring or a missing, secret or unusable result
+-- (spec 009 rule 5).
+local function WantedIcon(record)
+  local slice = record.slices[1]
+  local lookup = slice and ICON_LOOKUPS[slice.kind]
+  if lookup then
+    local icon = CallAPI(lookup[1], lookup[2], slice.id)
+    if not IsSecret(icon) and RingData.IsValidMacroIcon(icon) then
+      return icon
+    end
+  end
+  return RingData.QUESTION_MARK_ICON
+end
+
+-- The macro's chosen icon (spec 009 rule 6), or nil when it can't be read or is secret.
+local function CurrentIcon(index)
+  local icon
+  local api = C_Macro
+  if type(api) == "table" and type(api.GetSelectedMacroIcon) == "function" then
+    icon = PassResults(pcall(api.GetSelectedMacroIcon, index))
+  else
+    icon = select(2, MacroInfo(index))
+  end
+  if IsSecret(icon) then
+    return nil
+  end
+  return icon
+end
+
+-- `wanted` when the macro's current icon is Couchcraft's and differs from it; nil when the icon
+-- stays (the player's, unreadable, or already right).
+local function IconToSet(index, record, wanted)
+  local current = CurrentIcon(index)
+  if current == nil or current == wanted or not RingData.IsCouchcraftIcon(current, record.macroIcon) then
+    return nil
+  end
+  return wanted
+end
+
+-- The index a pcall'd CreateMacro / EditMacro returned, or nil when it raised or gave no index.
+local function WrittenIndex(ok, index)
+  if ok and type(index) == "number" and index >= 1 then
+    return index
+  end
+  return nil
+end
+
+-- After a successful ring edit: gives the character macro slice 1's icon when its icon is
+-- Couchcraft's. Prints nothing; without the macro APIs or the macro, makes no macro call.
+local function SyncMacroIcon(ring)
+  if not HasMacroAPIs() then
+    return
+  end
+  local index = FindCharacterMacro(ring.names.macro)
+  if not index then
+    return
+  end
+  local record = ring.record
+  local icon = IconToSet(index, record, WantedIcon(record))
+  if icon and WrittenIndex(pcall(EditMacro, index, nil, icon)) then
+    record.macroIcon = icon
+  end
+end
+
+-- Brings an existing character macro up to date with at most one EditMacro: a stale body is
+-- rewritten and a Couchcraft icon gets the wanted one. Returns the index to pick up, or false when
+-- the edit raised.
+local function UpdateMacro(index, record, body, wanted)
+  local oldBody = select(3, MacroInfo(index))
+  local newBody = nil
+  if not IsPlainString(oldBody) or oldBody ~= body then
+    newBody = body
+  end
+  local icon = IconToSet(index, record, wanted)
+  if not newBody and not icon then
+    return index
+  end
+  local ok, result = pcall(EditMacro, index, nil, icon, newBody)
+  if not ok then
+    return false
+  end
+  local written = WrittenIndex(ok, result)
+  if written and icon then
+    record.macroIcon = icon
+  end
+  return written or index
+end
+
+-- Creates the character macro with the wanted icon. Returns its index, nil when every character
+-- slot is taken, or false when CreateMacro raised or gave no index.
+local function CreateCharacterMacro(record, name, body, wanted)
+  local _, count = MacroCounts()
+  if count >= MaxCharacterMacros() then
+    return nil
+  end
+  local index = WrittenIndex(pcall(CreateMacro, name, wanted, body, true))
+  if not index then
+    return false
+  end
+  record.macroIcon = wanted
+  return index
+end
+
+local function Macro(ring)
+  if not HasMacroAPIs() then
+    ns.Print(Rings.NO_MACROS_TEXT)
+    return
+  end
+  local record, name = ring.record, ring.names.macro
+  local body, wanted = "/click " .. ring.names.button, WantedIcon(record)
+  local hasOld = FindAccountMacro(name) ~= nil
+  local index = FindCharacterMacro(name)
+  if index then
+    index = UpdateMacro(index, record, body, wanted)
+  else
+    index = CreateCharacterMacro(record, name, body, wanted)
+  end
+  if index == nil then
+    ns.Print(Rings.CHAR_MACROS_FULL_TEXT)
+  elseif not index then
+    ns.Print(Rings.MACRO_FAILED_TEXT)
+  else
+    PickupMacro(index)
+    ns.Print("The " .. name .. " macro is on your cursor. Drop it on an action bar slot.")
+  end
+  if hasOld then
+    ns.Print(Rings.OldAccountMacroText(name))
+  end
+end
+
+-- After a ring edit that changed the saved record: the attributes, then the macro's icon.
+local function Edited(ring)
+  Rebuild(ring)
+  SyncMacroIcon(ring)
+end
+
+---------------------------------------------------------------------------
 -- Subcommands
 ---------------------------------------------------------------------------
 local function List(record, display)
@@ -592,7 +825,7 @@ local function Add(ring, rest)
     ns.Print(refusal and refusal(resolved.name, display) or ("Couldn't add " .. resolved.name .. "."))
     return
   end
-  Rebuild(ring)
+  Edited(ring)
   ns.Print("Added " .. resolved.name .. " to " .. display .. " (slice " .. #ring.record.slices .. ").")
 end
 
@@ -612,97 +845,14 @@ local function Remove(ring, rest)
   if not RingData.RemoveSlice(ring.record, index) then
     return
   end
-  Rebuild(ring)
+  Edited(ring)
   ns.Print("Removed " .. name .. " from " .. display .. ".")
 end
 
 local function Clear(ring)
   RingData.Clear(ring.record)
-  Rebuild(ring)
+  Edited(ring)
   ns.Print(ring.names.display .. " is now empty.")
-end
-
-local function HasMacroAPIs()
-  for _, name in ipairs(Rings.MACRO_APIS) do
-    if type(_G[name]) ~= "function" then
-      return false
-    end
-  end
-  return type(GetMacroIndexByName) == "function" or type(GetMacroInfo) == "function"
-end
-
-local function MaxAccountMacros()
-  local consts = type(Constants) == "table" and Constants.MacroConsts
-  local max = type(consts) == "table" and consts.MAX_ACCOUNT_MACROS
-  if type(max) ~= "number" or max < 1 then
-    max = Rings.MACRO_FALLBACK_MAX
-  end
-  return max
-end
-
--- Index of the account macro called `name`, or nil. Uses GetMacroIndexByName when it exists and
--- gives an account index; otherwise scans the account macros with GetMacroInfo.
-local function FindAccountMacro(name, max)
-  if type(GetMacroIndexByName) == "function" then
-    local index = tonumber((GetMacroIndexByName(name)))
-    if index and index >= 1 and index <= max then
-      return index
-    end
-  end
-  if type(GetMacroInfo) ~= "function" then
-    return nil
-  end
-  local count = tonumber((GetNumMacros())) or 0
-  for index = 1, math_min(count, max) do
-    if GetMacroInfo(index) == name then
-      return index
-    end
-  end
-  return nil
-end
-
--- Index of the existing account macro, its body rewritten if stale; nil when there's none.
-local function ReuseMacro(name, body, max)
-  local index = FindAccountMacro(name, max)
-  if not index then
-    return nil
-  end
-  local oldBody
-  if type(GetMacroInfo) == "function" then
-    oldBody = select(3, GetMacroInfo(index))
-  end
-  if oldBody == body then
-    return index
-  end
-  local ok, newIndex = pcall(EditMacro, index, nil, nil, body)
-  if not ok then
-    return false
-  end
-  return tonumber(newIndex) or index
-end
-
-local function Macro(ring)
-  if not HasMacroAPIs() then
-    ns.Print(Rings.NO_MACROS_TEXT)
-    return
-  end
-  local name, body, max = ring.names.macro, "/click " .. ring.names.button, MaxAccountMacros()
-  local index = ReuseMacro(name, body, max)
-  if index == nil then
-    local accountCount = tonumber((GetNumMacros())) or 0
-    if accountCount >= max then
-      ns.Print(Rings.MACROS_FULL_TEXT)
-      return
-    end
-    local ok, created = pcall(CreateMacro, name, Rings.MACRO_ICON, body, nil)
-    index = ok and tonumber(created) or false
-  end
-  if not index or index < 1 then
-    ns.Print(Rings.MACRO_FAILED_TEXT)
-    return
-  end
-  PickupMacro(index)
-  ns.Print("The " .. name .. " macro is on your cursor. Drop it on an action bar slot.")
 end
 
 local EDITS = { add = Add, remove = Remove, clear = Clear, macro = Macro }

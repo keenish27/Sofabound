@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.1 — 2026-11-27
+- The "CC Ring 1" macro now shows the icon of the first item or spell in your ring instead of a question mark, and updates when you use `/cc ring add`, `/cc ring remove` or `/cc ring clear`. An icon you pick yourself is left alone; set it back to the question mark to get the automatic icon again.
+- `/cc ring macro` now makes a character macro, so each character's macro shows its own ring. If you made the macro in 0.6.0, an older account macro with the same name keeps working and you can delete it in `/macro`.
+- Long item and spell names in the center of the ring now wrap onto two lines and are cut off with "..." instead of spilling over the slices.
+
 ## 0.6.0 — 2026-11-27
 - New controller item ring. Put the "CC Ring 1" macro on an action bar slot (`/cc ring macro` creates it), tap it to open the ring, aim with the right stick, tap again to use the item, or press B to close. It works in combat.
 - Fill the ring with `/cc ring add`, `/cc ring remove`, `/cc ring list` and `/cc ring clear`.

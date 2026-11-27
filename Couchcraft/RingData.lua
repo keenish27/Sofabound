@@ -1,5 +1,7 @@
 -- Ring saved data and rules (no WoW API calls): ring IDs, derived names, load-time cleanup,
 -- slice edits and the "grey" decision. Everything is keyed by ring ID, never by "the ring".
+-- Macro-icon rules (spec 009): what counts as a valid saved `macroIcon`, what counts as the
+-- question mark, and whether a macro's current icon is Couchcraft's to change.
 local _, ns = ...
 
 local type, ipairs, pairs, error = type, ipairs, pairs, error
@@ -103,6 +105,38 @@ local function CleanSlices(record)
   end
 end
 
+---------------------------------------------------------------------------
+-- Macro icon (spec 009)
+---------------------------------------------------------------------------
+RingData.QUESTION_MARK_ICON = 134400
+RingData.QUESTION_MARK_PATH = "Interface\\Icons\\INV_Misc_QuestionMark"
+
+--- A positive integer file ID or a non-empty string path.
+function RingData.IsValidMacroIcon(v)
+  if type(v) == "string" then
+    return #v > 0
+  end
+  return IsPositiveInteger(v)
+end
+
+-- Callers must pass non-secret values (check issecretvalue first).
+function RingData.IsQuestionMark(v)
+  if v == RingData.QUESTION_MARK_ICON then
+    return true
+  end
+  return type(v) == "string" and string_lower(v) == string_lower(RingData.QUESTION_MARK_PATH)
+end
+
+-- Callers must pass non-secret values (check issecretvalue first).
+--- True when `current` is the question mark or equals the icon Couchcraft last set (`saved`).
+-- An unknown (nil) current icon is never Couchcraft's.
+function RingData.IsCouchcraftIcon(current, saved)
+  if RingData.IsQuestionMark(current) then
+    return true
+  end
+  return current ~= nil and current == saved and RingData.IsValidMacroIcon(saved)
+end
+
 --- Cleans saved ring data in place. Returns `rings` and the list of usable records in order.
 -- Records with a bad or duplicate ID are left untouched in the saved list but not returned.
 -- Ring "1" is appended when absent. Never raises on garbage.
@@ -120,6 +154,9 @@ function RingData.Normalize(rings)
       if not seen[key] then
         seen[key] = true
         CleanSlices(record)
+        if record.macroIcon ~= nil and not RingData.IsValidMacroIcon(record.macroIcon) then
+          record.macroIcon = nil
+        end
         usable[#usable + 1] = record
       end
     end

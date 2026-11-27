@@ -43,7 +43,20 @@ RingDisplay.HIGHLIGHT_POLL = 0.025  -- seconds between stick reads while the rin
 RingDisplay.BORDER = 2
 RingDisplay.GCD_MAX = 1.5 -- seconds; a cooldown this short with no isOnGCD field counts as the GCD
 RingDisplay.HINT = ""     -- center text while nothing is highlighted
-RingDisplay.QUESTION_MARK = "Interface\\Icons\\INV_Misc_QuestionMark"
+RingDisplay.QUESTION_MARK = RingData.QUESTION_MARK_PATH -- defined once, in RingData (spec 009)
+-- Center name: kept inside the free circle between the slices. Slices sit at RADIUS with
+-- SLICE_SIZE across, so the free circle reaches RADIUS - SLICE_SIZE / 2 (76); minus padding that
+-- is 68. A 2-line box is then about 131 wide. GameFontNormalLarge -> SystemFont_Shadow_Large is
+-- 16 px (17 for Chinese; Blizzard_Fonts_Shared/Shared/Fonts.xml); 18 per line adds a little line
+-- spacing, so don't "correct" it to 16.
+-- The circle model treats slices as circles. It was checked against the square slices at the
+-- real angles for 1-8 slices (smallest gap about 5 px); changing SLICE_SIZE, RADIUS or
+-- MAX_SLICES needs a re-check.
+-- 3 lines would fit the circle too (about 125 wide, 54 tall) but fill most of the empty
+-- center and crowd the slices, so 2 lines it is.
+RingDisplay.CENTER_PAD = 8
+RingDisplay.CENTER_LINES = 2
+RingDisplay.CENTER_LINE_HEIGHT = 18
 RingDisplay.GREY = 0.5    -- vertex colour of a greyed icon (with desaturation)
 
 -- Blizzard's Start-button menu art, by atlas name only (from the Blizzard_Gamepad menu XML in
@@ -267,6 +280,8 @@ function RingDisplay.Attach(ring)
   local center = overlay:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
   center:SetPoint("CENTER", overlay, "CENTER", 0, 0)
   center:SetJustifyH("CENTER")
+  center:SetWidth(RingDisplay.CenterTextWidth())
+  center:SetMaxLines(RingDisplay.CENTER_LINES)
   center:SetText(RingDisplay.HINT)
   display.center = center
   ring.display = display
@@ -354,6 +369,12 @@ local function ShowGrey(slice, greyed)
   slice.icon:SetDesaturated(greyed)
   slice.icon:SetVertexColor(shade, shade, shade)
   slice.greyed = greyed
+end
+
+--- Fixed width of the center name's box, derived from the slice geometry.
+function RingDisplay.CenterTextWidth()
+  local free = RingDisplay.RADIUS - RingDisplay.SLICE_SIZE / 2 - RingDisplay.CENTER_PAD
+  return RingMath.TextBoxWidth(free, RingDisplay.CENTER_LINES, RingDisplay.CENTER_LINE_HEIGHT)
 end
 
 local function CenterText(display)

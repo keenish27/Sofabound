@@ -205,6 +205,97 @@ describe("RingData", function()
     end)
   end)
 
+  describe("macro icon rules (spec 009)", function()
+    it("has the question mark constants", function()
+      assert.equal(134400, RD.QUESTION_MARK_ICON)
+      assert.equal("Interface\\Icons\\INV_Misc_QuestionMark", RD.QUESTION_MARK_PATH)
+    end)
+
+    it("validates icons", function()
+      assert.is_true(RD.IsValidMacroIcon(135432))
+      assert.is_true(RD.IsValidMacroIcon("Interface\\Icons\\Foo"))
+      for _, bad in ipairs({ 0, -5, 1.5, "", true, {}, function() end }) do
+        assert.is_false(RD.IsValidMacroIcon(bad))
+      end
+      assert.is_false(RD.IsValidMacroIcon(nil))
+    end)
+
+    it("recognizes the question mark", function()
+      assert.is_true(RD.IsQuestionMark(134400))
+      assert.is_true(RD.IsQuestionMark("interface\\icons\\inv_misc_questionmark"))
+      assert.is_false(RD.IsQuestionMark(135432))
+      assert.is_false(RD.IsQuestionMark("134400"))
+      assert.is_false(RD.IsQuestionMark(nil))
+      assert.is_false(RD.IsQuestionMark({}))
+    end)
+
+    it("decides ownership", function()
+      assert.is_true(RD.IsCouchcraftIcon(134400, nil))
+      assert.is_true(RD.IsCouchcraftIcon("interface\\icons\\inv_misc_questionmark", nil))
+      assert.is_true(RD.IsCouchcraftIcon(5001, 5001))
+      assert.is_true(RD.IsCouchcraftIcon("Interface\\Icons\\Foo", "Interface\\Icons\\Foo"))
+      assert.is_false(RD.IsCouchcraftIcon(999, 5001))
+      assert.is_false(RD.IsCouchcraftIcon("a", "b"))
+      assert.is_false(RD.IsCouchcraftIcon(nil, nil))
+      assert.is_false(RD.IsCouchcraftIcon(nil, 5001))
+      assert.is_false(RD.IsCouchcraftIcon(5001, nil))
+      assert.is_false(RD.IsCouchcraftIcon(0, 0))
+      assert.is_false(RD.IsCouchcraftIcon(5001, "5001"))
+      assert.is_false(RD.IsCouchcraftIcon("5001", 5001))
+    end)
+
+    it("never raises on odd input", function()
+      assert.has_no.errors(function()
+        RD.IsCouchcraftIcon({}, {})
+        RD.IsQuestionMark(function() end)
+        RD.IsValidMacroIcon(0 / 0)
+      end)
+    end)
+
+    describe("Normalize macroIcon", function()
+      it("keeps valid icons", function()
+        local rings = { list = { { id = "1", slices = {}, macroIcon = 135432 },
+          { id = "2", slices = {}, macroIcon = "Interface\\Icons\\Foo" } } }
+        local _, usable = RD.Normalize(rings)
+        assert.equal(135432, usable[1].macroIcon)
+        assert.equal("Interface\\Icons\\Foo", usable[2].macroIcon)
+      end)
+
+      it("drops invalid icons and leaves other fields alone", function()
+        local bads = { {}, 0, -5, 1.5, "", true, function() end }
+        for _, bad in ipairs(bads) do
+          local rings = { list = { { id = "1", extra = "x",
+            slices = { { kind = "item", id = 5 } }, macroIcon = bad } } }
+          local _, usable = RD.Normalize(rings)
+          assert.is_nil(usable[1].macroIcon)
+          assert.equal("x", usable[1].extra)
+          assert.same({ { kind = "item", id = 5 } }, usable[1].slices)
+        end
+      end)
+
+      it("leaves an ignored duplicate's bad icon in place", function()
+        local rings = { list = { { id = "1", slices = {} },
+          { id = "1", slices = {}, macroIcon = 0 } } }
+        RD.Normalize(rings)
+        assert.equal(0, rings.list[2].macroIcon)
+      end)
+
+      it("leaves a missing icon absent on load (upgrade from 0.6.0)", function()
+        wow.LoadAndInit({ savedVariables = { CouchcraftCharDB = { rings = { list = {
+          { id = "1", slices = { { kind = "item", id = 5 } } } } } } } })
+        local record = CouchcraftCharDB.rings.list[1]
+        assert.is_nil(record.macroIcon)
+        assert.same({ { kind = "item", id = 5 } }, record.slices)
+      end)
+
+      it("keeps a saved valid icon on load", function()
+        wow.LoadAndInit({ savedVariables = { CouchcraftCharDB = { rings = { list = {
+          { id = "1", slices = {}, macroIcon = 135432 } } } } } })
+        assert.equal(135432, CouchcraftCharDB.rings.list[1].macroIcon)
+      end)
+    end)
+  end)
+
   describe("saved data on load", function()
     it("gives defaults and ring 1", function()
       wow.LoadAndInit()

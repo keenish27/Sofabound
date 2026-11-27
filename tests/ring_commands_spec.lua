@@ -400,25 +400,60 @@ describe("/cc ring commands (spec 008 T8)", function()
     end)
   end)
 
-  describe("macro (AC1)", function()
-    it("creates an account macro CC Ring 1 that clicks the ring button and picks it up", function()
+  describe("macro (AC1, made a character macro by spec 009 AC1-AC3)", function()
+    local BODY = "/click CouchcraftRing1"
+    local OLD = "An older account macro named CC Ring 1 also exists. It still works, but you can delete it in /macro."
+    local FULL = "All character macro slots are full. Delete one and try again."
+
+    local function Count(text, needle)
+      local n, from = 0, 1
+      while true do
+        local at = text:find(needle, from, true)
+        if not at then return n end
+        n, from = n + 1, at + 1
+      end
+    end
+
+    local function NoAccountWrites()
+      for _, call in ipairs(wow.macroCalls) do
+        assert.is_false((call.kind == "edit" or call.kind == "delete") and call.index <= 120,
+          "account macro written: " .. call.kind .. " " .. tostring(call.index))
+      end
+    end
+
+    it("creates a character macro CC Ring 1 that clicks the ring button and picks it up", function()
       local text = Run("macro")
-      Has(text, "Drop it on an action bar slot")
-      assert.equal(1, #wow.macros.account)
-      local macro = wow.macros.account[1]
+      Has(text, "The CC Ring 1 macro is on your cursor. Drop it on an action bar slot.")
+      assert.is_nil(text:find("older account macro", 1, true))
+      assert.same({ { kind = "create", name = "CC Ring 1", icon = 134400, body = BODY } }, wow.macroCalls)
+      assert.same({}, wow.macros.account)
+      assert.equal(1, #wow.macros.character)
+      local macro = wow.macros.character[1]
       assert.equal("CC Ring 1", macro.name)
-      assert.equal("/click CouchcraftRing1", macro.body)
-      assert.is_false(macro.perCharacter)
-      assert.same({ kind = "macro", index = 1, name = "CC Ring 1" }, wow.cursor)
+      assert.equal(BODY, macro.body)
+      assert.equal(134400, macro.icon)
+      assert.is_true(macro.perCharacter)
+      assert.equal(134400, loaded.macroIcon)
+      assert.same({ kind = "macro", index = 121, name = "CC Ring 1" }, wow.cursor)
+    end)
+
+    it("creates it with slice 1's item icon", function()
+      wow.items[111].icon = 5001
+      Run("add 111")
+      assert.same({}, wow.macroCalls) -- no macro yet: the add writes nothing
+      Run("macro")
+      assert.same({ { kind = "create", name = "CC Ring 1", icon = 5001, body = BODY } }, wow.macroCalls)
+      assert.equal(5001, wow.macros.character[1].icon)
+      assert.equal(5001, loaded.macroIcon)
     end)
 
     it("the macro body works: running it opens and uses the ring", function()
       Run("add 111")
       Run("macro")
       wow.SetStick(2, 0, 1)
-      wow.RunClickCommand(wow.macros.account[1].body:match("^/click (.+)$"))
+      wow.RunClickCommand(wow.macros.character[1].body:match("^/click (.+)$"))
       assert.is_true(ns.Rings.Get("1"):IsOpen())
-      wow.RunClickCommand(wow.macros.account[1].body:match("^/click (.+)$"))
+      wow.RunClickCommand(wow.macros.character[1].body:match("^/click (.+)$"))
       assert.equal("item:111", wow.secureActions[1].value)
     end)
 
@@ -426,48 +461,98 @@ describe("/cc ring commands (spec 008 T8)", function()
       Run("macro")
       wow.cursor = nil
       Run("macro")
-      assert.equal(1, #wow.macros.account)
+      assert.equal(1, #wow.macros.character)
       assert.equal(1, #wow.macroCalls)
-      assert.equal("CC Ring 1", wow.cursor.name)
+      assert.same({ kind = "macro", index = 121, name = "CC Ring 1" }, wow.cursor)
     end)
 
     it("rewrites a stale body and picks up the macro at its new index", function()
-      wow.macros.account[1] = { name = "Aaa", icon = 1, body = "", perCharacter = false }
-      wow.macros.account[2] = { name = "CC Ring 1", icon = 5, body = "/click Old", perCharacter = false }
+      wow.macros.character[1] = { name = "Aaa", icon = 1, body = "", perCharacter = true }
+      wow.macros.character[2] = { name = "CC Ring 1", icon = 5, body = "/click Old", perCharacter = true }
       Run("macro")
-      assert.equal(2, #wow.macros.account)
-      assert.equal("/click CouchcraftRing1", wow.macros.account[2].body)
-      assert.equal(5, wow.macros.account[2].icon)
-      assert.same({ kind = "macro", index = 2, name = "CC Ring 1" }, wow.cursor)
+      assert.equal(2, #wow.macros.character)
+      assert.equal(BODY, wow.macros.character[2].body)
+      assert.equal(5, wow.macros.character[2].icon)
+      assert.same({ { kind = "edit", index = 122, body = BODY } }, wow.macroCalls)
+      assert.same({ kind = "macro", index = 122, name = "CC Ring 1" }, wow.cursor)
     end)
 
-    it("ignores a character macro with the same name and creates the account macro", function()
-      wow.macros.character[1] = { name = "CC Ring 1", icon = 1, body = "/click CouchcraftRing1", perCharacter = true }
-      Run("macro")
-      assert.equal(1, #wow.macros.account)
-      assert.equal(1, wow.cursor.index)
-    end)
-
-    it("with every account slot full it prints why and creates nothing", function()
-      wow.FillAccountMacros(120)
+    it("leaves an account CC Ring 1 alone, creates the character macro and mentions it once (AC2)", function()
+      wow.macros.account[1] = { name = "CC Ring 1", icon = 7, body = "/click Old", perCharacter = false }
       local text = Run("macro")
-      Has(text, "All account macro slots are full. Delete one and try again.")
-      assert.equal(120, #wow.macros.account)
+      assert.equal(1, #wow.macros.character)
+      assert.same({ { kind = "create", name = "CC Ring 1", icon = 134400, body = BODY } }, wow.macroCalls)
+      assert.same({ name = "CC Ring 1", icon = 7, body = "/click Old", perCharacter = false }, wow.macros.account[1])
+      assert.same({ kind = "macro", index = 121, name = "CC Ring 1" }, wow.cursor)
+      assert.equal(1, Count(text, OLD))
+      -- The outcome line comes first (decision 9).
+      assert.truthy(text:find("on your cursor", 1, true) < text:find(OLD, 1, true))
+      -- Rerun with both: GetMacroIndexByName answers with the account macro first, the scan finds
+      -- the character one, so nothing is created or written.
+      assert.equal(1, GetMacroIndexByName("CC Ring 1"))
+      wow.macroCalls = {}
+      text = Run("macro")
+      assert.same({}, wow.macroCalls)
+      assert.equal(1, #wow.macros.character)
+      assert.equal(121, wow.cursor.index)
+      assert.equal(1, Count(text, OLD))
+      NoAccountWrites()
+    end)
+
+    it("ring edits never touch the account macro (AC2)", function()
+      wow.items[111].icon = 5001
+      wow.macros.account[1] = { name = "CC Ring 1", icon = 134400, body = BODY, perCharacter = false }
+      Run("add 111")
+      Run("remove 1")
+      Run("clear")
+      assert.same({}, wow.macroCalls)
+      Run("macro")
+      Run("add 111")
+      NoAccountWrites()
+      assert.same({ name = "CC Ring 1", icon = 134400, body = BODY, perCharacter = false }, wow.macros.account[1])
+    end)
+
+    it("with every character slot full it prints why and creates nothing (AC3)", function()
+      wow.FillCharacterMacros(30)
+      local text = Run("macro")
+      Has(text, FULL)
+      assert.equal(30, #wow.macros.character)
       assert.same({}, wow.macroCalls)
       assert.is_nil(wow.cursor)
+      assert.is_nil(loaded.macroIcon)
     end)
 
-    it("with every slot full it still reuses an existing macro", function()
-      wow.FillAccountMacros(119)
-      _G.CreateMacro("CC Ring 1", 1, "/click CouchcraftRing1", nil)
+    it("a full account list doesn't stop the character macro", function()
+      wow.FillAccountMacros(120)
+      Run("macro")
+      assert.equal(1, #wow.macros.character)
+      assert.equal(121, wow.cursor.index)
+    end)
+
+    it("slots full, with an old account macro: the full line, then the old-macro line", function()
+      wow.macros.account[1] = { name = "CC Ring 1", icon = 7, body = BODY, perCharacter = false }
+      wow.FillCharacterMacros(30)
+      local text = Run("macro")
+      assert.equal(1, Count(text, OLD))
+      assert.truthy(text:find(FULL, 1, true) < text:find(OLD, 1, true))
+    end)
+
+    it("with every character slot full it still reuses an existing macro", function()
+      wow.FillCharacterMacros(29)
+      _G.CreateMacro("CC Ring 1", 134400, BODY, true)
+      wow.macroCalls = {}
       Run("macro")
       assert.equal("CC Ring 1", wow.cursor.name)
+      assert.same({}, wow.macroCalls)
     end)
 
-    it("falls back to 120 when Constants is missing", function()
+    it("falls back to 120 and 30 when Constants is missing", function()
       _G.Constants = nil
-      wow.FillAccountMacros(120)
-      Has(Run("macro"), "All account macro slots are full.")
+      wow.FillCharacterMacros(30)
+      Has(Run("macro"), FULL)
+      wow.macros.character = {}
+      Run("macro")
+      assert.equal(121, wow.cursor.index)
     end)
 
     it("a CreateMacro that raises prints a failure, no error", function()
@@ -476,6 +561,14 @@ describe("/cc ring commands (spec 008 T8)", function()
       assert.has_no.errors(function() text = Run("macro") end)
       Has(text, "Couldn't create the macro.")
       assert.is_nil(wow.cursor)
+      assert.is_nil(loaded.macroIcon)
+    end)
+
+    it("a CreateMacro that returns no index prints a failure and saves no icon", function()
+      _G.CreateMacro = function() end
+      Has(Run("macro"), "Couldn't create the macro.")
+      assert.is_nil(wow.cursor)
+      assert.is_nil(loaded.macroIcon)
     end)
 
     it("works without GetMacroInfo (always rewrites the body)", function()
@@ -483,7 +576,7 @@ describe("/cc ring commands (spec 008 T8)", function()
       _G.GetMacroInfo = nil
       Run("macro")
       assert.equal(2, #wow.macroCalls)
-      assert.equal("edit", wow.macroCalls[2].kind)
+      assert.same({ kind = "edit", index = 121, body = BODY }, wow.macroCalls[2])
     end)
 
     it("prints the unavailable message when a required macro API is missing", function()
@@ -494,41 +587,42 @@ describe("/cc ring commands (spec 008 T8)", function()
         for _, name in ipairs(names) do _G[name] = nil end
         local text = Run("macro")
         Has(text, "Macros aren't available on this client.")
-        assert.same({}, wow.macros.account)
+        assert.same({}, wow.macros.character)
       end
     end)
 
     describe("without GetMacroIndexByName (not in the export)", function()
       before_each(function() _G.GetMacroIndexByName = nil end)
 
-      it("creates the account macro", function()
+      it("creates the character macro", function()
         Has(Run("macro"), "Drop it on an action bar slot")
-        assert.equal(1, #wow.macros.account)
-        assert.equal("/click CouchcraftRing1", wow.macros.account[1].body)
-        assert.same({ kind = "macro", index = 1, name = "CC Ring 1" }, wow.cursor)
+        assert.equal(1, #wow.macros.character)
+        assert.equal(BODY, wow.macros.character[1].body)
+        assert.same({ kind = "macro", index = 121, name = "CC Ring 1" }, wow.cursor)
       end)
 
-      it("finds and reuses an existing account macro, rewriting a stale body", function()
-        wow.macros.account[1] = { name = "Aaa", icon = 1, body = "", perCharacter = false }
-        wow.macros.account[2] = { name = "CC Ring 1", icon = 5, body = "/click Old", perCharacter = false }
+      it("finds and reuses an existing character macro, rewriting a stale body", function()
+        wow.macros.character[1] = { name = "Aaa", icon = 1, body = "", perCharacter = true }
+        wow.macros.character[2] = { name = "CC Ring 1", icon = 5, body = "/click Old", perCharacter = true }
         Run("macro")
-        assert.equal(2, #wow.macros.account)
-        assert.equal("/click CouchcraftRing1", wow.macros.account[2].body)
-        assert.same({ kind = "macro", index = 2, name = "CC Ring 1" }, wow.cursor)
+        assert.equal(2, #wow.macros.character)
+        assert.equal(BODY, wow.macros.character[2].body)
+        assert.same({ kind = "macro", index = 122, name = "CC Ring 1" }, wow.cursor)
         Run("macro")
         assert.equal(1, #wow.macroCalls) -- the second run found a current body: no edit
       end)
 
-      it("ignores a same-name character macro", function()
-        wow.macros.character[1] = { name = "CC Ring 1", icon = 1, body = "/click CouchcraftRing1", perCharacter = true }
-        Run("macro")
-        assert.equal(1, #wow.macros.account)
-        assert.equal(1, wow.cursor.index)
+      it("ignores a same-name account macro, mentioning it", function()
+        wow.macros.account[1] = { name = "CC Ring 1", icon = 1, body = BODY, perCharacter = false }
+        Has(Run("macro"), OLD)
+        assert.equal(1, #wow.macros.character)
+        assert.equal(121, wow.cursor.index)
+        NoAccountWrites()
       end)
 
-      it("still reuses the macro when every account slot is full", function()
-        wow.FillAccountMacros(119)
-        _G.CreateMacro("CC Ring 1", 1, "/click CouchcraftRing1", nil)
+      it("still reuses the macro when every character slot is full", function()
+        wow.FillCharacterMacros(29)
+        _G.CreateMacro("CC Ring 1", 134400, BODY, true)
         wow.macroCalls = {}
         Run("macro")
         assert.equal("CC Ring 1", wow.cursor.name)
@@ -539,15 +633,313 @@ describe("/cc ring commands (spec 008 T8)", function()
     it("works with GetMacroIndexByName but no GetMacroInfo", function()
       _G.GetMacroInfo = nil
       Run("macro")
-      assert.equal(1, #wow.macros.account)
+      assert.equal(1, #wow.macros.character)
       assert.equal("CC Ring 1", wow.cursor.name)
+    end)
+
+    it("without GetMacroInfo, an account-first GetMacroIndexByName means no character macro is found", function()
+      _G.GetMacroInfo = nil
+      wow.macros.account[1] = { name = "CC Ring 1", icon = 1, body = BODY, perCharacter = false }
+      Run("macro")
+      assert.equal(1, #wow.macros.character)
+      NoAccountWrites()
     end)
 
     it("is refused in combat", function()
       wow.inCombat = true
       Has(Run("macro"), COMBAT)
-      assert.same({}, wow.macros.account)
+      assert.same({}, wow.macros.character)
+      assert.same({}, wow.macroCalls)
       assert.same({}, wow.blocked)
+    end)
+  end)
+
+  describe("macro icon (spec 009 AC4-AC8)", function()
+    local BODY = "/click CouchcraftRing1"
+    local PATH = "Interface\\Icons\\INV_Misc_QuestionMark"
+
+    before_each(function()
+      wow.items[111].icon = 5001
+      wow.items[222].icon = 5002
+    end)
+
+    local function Macro() return wow.macros.character[1] end
+
+    local function Place(icon, body)
+      wow.macros.character[1] = { name = "CC Ring 1", icon = icon, body = body or BODY, perCharacter = true }
+    end
+
+    local function Lines(text)
+      local n = 0
+      for _ in (text .. "\n"):gmatch("[^\n]*\n") do n = n + 1 end
+      return n
+    end
+
+    local function IconEdits()
+      local list = {}
+      for _, call in ipairs(wow.macroCalls) do
+        if call.kind == "edit" and call.icon ~= nil then list[#list + 1] = call end
+      end
+      return list
+    end
+
+    describe("rerunning macro on an existing character macro (AC4)", function()
+      before_each(function() Run("add 111") end)
+
+      it("a question-mark icon (file ID or path, any case) gets slice 1's icon", function()
+        for _, icon in ipairs({ 134400, PATH, PATH:lower() }) do
+          Place(icon)
+          wow.macroCalls = {}
+          Run("macro")
+          assert.equal(5001, Macro().icon)
+          assert.equal(5001, loaded.macroIcon)
+          assert.same({ { kind = "edit", index = 121, icon = 5001 } }, wow.macroCalls)
+          loaded.macroIcon = nil
+        end
+      end)
+
+      it("the icon Couchcraft last set gets slice 1's icon", function()
+        loaded.macroIcon = 4000
+        Place(4000)
+        Run("macro")
+        assert.equal(5001, Macro().icon)
+        assert.equal(5001, loaded.macroIcon)
+      end)
+
+      it("the player's icon stays; a stale body is still fixed with EditMacro(index, nil, nil, body)", function()
+        loaded.macroIcon = 4000
+        Place(999, "/click Old")
+        Run("macro")
+        assert.equal(999, Macro().icon)
+        assert.equal(BODY, Macro().body)
+        assert.equal(4000, loaded.macroIcon)
+        assert.same({ { kind = "edit", index = 121, body = BODY } }, wow.macroCalls)
+      end)
+
+      it("a stale body and a Couchcraft icon are fixed by one EditMacro", function()
+        Place(134400, "/click Old")
+        Run("macro")
+        assert.same({ { kind = "edit", index = 121, icon = 5001, body = BODY } }, wow.macroCalls)
+        assert.equal(5001, Macro().icon)
+        assert.equal(BODY, Macro().body)
+      end)
+
+      it("nothing differs: no macro call", function()
+        loaded.macroIcon = 5001
+        Place(5001)
+        Run("macro")
+        assert.same({}, wow.macroCalls)
+        assert.equal(121, wow.cursor.index)
+      end)
+
+      it("an icon a number vs. a string of the same digits isn't the saved one", function()
+        loaded.macroIcon = 4000
+        Place("4000")
+        Run("macro")
+        assert.equal("4000", Macro().icon)
+        assert.same({}, wow.macroCalls)
+      end)
+    end)
+
+    it("follows slice 1 through add, remove and clear with no extra chat line (AC5)", function()
+      Run("macro")
+      assert.equal(134400, Macro().icon)
+      wow.macroCalls = {}
+
+      local text = Run("add 111")
+      assert.equal(1, Lines(text))
+      Has(text, "Added Conjured Bread to Ring 1 (slice 1).")
+      assert.equal(5001, Macro().icon)
+      assert.equal(5001, loaded.macroIcon)
+      assert.same({ { kind = "edit", index = 121, icon = 5001 } }, wow.macroCalls)
+
+      wow.macroCalls = {}
+      text = Run("add 222")
+      assert.equal(1, Lines(text))
+      Has(text, "Added Healing Potion to Ring 1 (slice 2).")
+      assert.same({}, wow.macroCalls)
+
+      text = Run("remove 1")
+      assert.equal(1, Lines(text))
+      Has(text, "Removed Conjured Bread from Ring 1.")
+      assert.equal(5002, Macro().icon)
+      assert.equal(5002, loaded.macroIcon)
+
+      text = Run("clear")
+      assert.equal(1, Lines(text))
+      Has(text, "Ring 1 is now empty.")
+      assert.equal(134400, Macro().icon)
+      assert.equal(134400, loaded.macroIcon)
+    end)
+
+    it("removing the last slice puts the question mark back", function()
+      Run("add 111")
+      Run("macro")
+      Run("remove 1")
+      assert.equal(134400, Macro().icon)
+    end)
+
+    it("refused edits never touch the macro", function()
+      Run("macro")
+      wow.macroCalls = {}
+      Run("add 111")
+      wow.macroCalls = {}
+      Macro().icon = 134400 -- so any sync would write
+      Run("add 111")        -- duplicate
+      Run("add 999999")     -- no such item
+      Run("remove 9")
+      Run("Food add 222")   -- not ring 1
+      assert.same({}, wow.macroCalls)
+    end)
+
+    describe("the player's icon (AC6)", function()
+      it("add, remove, clear and macro never change it", function()
+        Run("macro")
+        Macro().icon = 999
+        wow.macroCalls = {}
+        Run("add 111")
+        Run("add 222")
+        Run("remove 1")
+        Run("macro")
+        Run("clear")
+        Run("macro")
+        assert.equal(999, Macro().icon)
+        assert.same({}, IconEdits())
+        assert.equal(134400, loaded.macroIcon)
+      end)
+
+      for _, icon in ipairs({ 134400, PATH }) do
+        it("setting it back to the question mark (" .. tostring(icon) .. ") hands it back", function()
+          Run("macro")
+          Macro().icon = 999
+          Run("add 111")
+          assert.equal(999, Macro().icon)
+          Macro().icon = icon
+          Run("add 222")
+          assert.equal(5001, Macro().icon)
+          assert.equal(5001, loaded.macroIcon)
+        end)
+      end
+    end)
+
+    describe("a spell in slice 1 (AC7)", function()
+      before_each(function() wow.spells[900].icon = 7009 end)
+
+      it("uses C_Spell.GetSpellTexture at macro", function()
+        Run("add Renew")
+        Run("macro")
+        assert.equal(7009, Macro().icon)
+        assert.equal(7009, loaded.macroIcon)
+      end)
+
+      it("uses C_Spell.GetSpellTexture after add", function()
+        Run("macro")
+        Run("add Renew")
+        assert.equal(7009, Macro().icon)
+        assert.equal(7009, loaded.macroIcon)
+      end)
+    end)
+
+    describe("edge cases (AC8)", function()
+      it("no character macro: edits make no macro calls and print only their own line", function()
+        for _, text in ipairs({ Run("add 111"), Run("add 222"), Run("remove 1"), Run("clear") }) do
+          assert.equal(1, Lines(text))
+        end
+        assert.same({}, wow.macroCalls)
+      end)
+
+      it("macro APIs missing: edits still work, no error", function()
+        Run("macro")
+        for _, name in ipairs({ "CreateMacro", "EditMacro", "GetNumMacros", "PickupMacro",
+          "GetMacroIndexByName", "GetMacroInfo", "C_Macro", "Constants" }) do
+          _G[name] = nil
+        end
+        assert.has_no.errors(function()
+          Has(Run("add 111"), "Added Conjured Bread")
+          Has(Run("remove 1"), "Removed Conjured Bread")
+          Has(Run("clear"), "is now empty")
+        end)
+        Run("add 111")
+        assert.same({ { kind = "item", id = 111 } }, Slices())
+        assert.same({ "item", "item:111" }, Attrs()[1])
+        assert.equal(134400, Macro().icon)
+      end)
+
+      for _, case in ipairs({ { "nil", function() _G.C_Macro = nil end },
+        { "{}", function() _G.C_Macro = {} end } }) do
+        it("C_Macro = " .. case[1] .. ": GetMacroInfo's icon decides", function()
+          Run("macro")
+          case[2]()
+          Macro().icon = 999
+          Run("add 111")
+          assert.equal(999, Macro().icon)
+          Macro().icon = 134400
+          Run("remove 1")
+          Run("add 222")
+          assert.equal(5002, Macro().icon)
+        end)
+      end
+
+      it("C_Macro.GetSelectedMacroIcon wins over GetMacroInfo's icon", function()
+        Run("macro")
+        C_Macro.GetSelectedMacroIcon = function() return 999 end
+        Run("add 111")
+        assert.equal(134400, Macro().icon)
+        assert.same({}, IconEdits())
+      end)
+
+      it("an icon that can't be read (raises, secret, or no way to read it) is the player's", function()
+        Run("macro")
+        C_Macro.GetSelectedMacroIcon = function() error("boom") end
+        Run("add 111")
+        assert.same({}, IconEdits())
+        Run("clear")
+        C_Macro.GetSelectedMacroIcon = function() return 134400 end
+        _G.issecretvalue = function(v) return v == 134400 end
+        Run("add 111")
+        assert.same({}, IconEdits())
+        Run("clear")
+        _G.issecretvalue = function() return false end
+        _G.C_Macro, _G.GetMacroInfo = nil, nil
+        Run("add 111")
+        assert.same({}, IconEdits())
+        assert.equal(134400, Macro().icon)
+      end)
+
+      it("a raising EditMacro during add: icon kept, slice saved, button updated, Added printed", function()
+        Run("macro")
+        _G.EditMacro = function() error("boom") end
+        local text
+        assert.has_no.errors(function() text = Run("add 111") end)
+        Has(text, "Added Conjured Bread to Ring 1 (slice 1).")
+        assert.equal(1, Lines(text))
+        assert.equal(134400, loaded.macroIcon)
+        assert.same({ { kind = "item", id = 111 } }, Slices())
+        assert.equal(1, Attrs().count)
+        assert.same({ "item", "item:111" }, Attrs()[1])
+      end)
+
+      it("an EditMacro returning nil leaves macroIcon unchanged", function()
+        Run("macro")
+        _G.EditMacro = function() end
+        Run("add 111")
+        assert.equal(134400, loaded.macroIcon)
+      end)
+
+      it("an icon lookup giving nil or a secret means the question mark", function()
+        wow.items[111].icon = nil
+        Run("add 111")
+        Run("macro")
+        assert.equal(134400, Macro().icon)
+        wow.Reset()
+        Init()
+        wow.items[111] = { name = "Conjured Bread", icon = 5001, count = 5 }
+        _G.issecretvalue = function(v) return v == 5001 end
+        Run("add 111")
+        Run("macro")
+        assert.equal(134400, Macro().icon)
+        assert.equal(134400, loaded.macroIcon)
+      end)
     end)
   end)
 
