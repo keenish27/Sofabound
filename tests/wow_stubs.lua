@@ -21,6 +21,8 @@
 --   wow.SetMacroConditions({ dead = true })  -- macro conditions that state drivers evaluate
 --   wow.items[123] = { name = "Bread", icon = 1, count = 5 }   -- C_Item data (see M.items)
 --   wow.spells[456] = { name = "Heal", icon = 2, known = true, usable = true } -- C_Spell data
+--   wow.bags[0] = { size = 16, [1] = 123 }  -- C_Container bag contents (item IDs by slot)
+--   wow.InstallMacros()       -- macro API fakes (wow.macros, wow.cursor, wow.FillAccountMacros(n))
 --   wow.uiPanels.center = frame / wow.bagsOpen = true  -- window-open signals (GetUIPanel, IsAnyBagOpen)
 --   wow.wraps / wow.secureActions / wow.drivers -- recorded SecureHandlerWrapScript calls, item/spell
 --                             -- secure actions and registered state drivers (spec 008)
@@ -53,6 +55,10 @@ local INSTALLED = {
   "RegisterStateDriver", "UnregisterStateDriver",
   -- Item and spell data driven by M.items / M.spells (spec 008; always installed).
   "C_Item", "C_Spell", "C_SpellBook",
+  -- Bags (spec 008 T8; always installed, empty by default) and the macro API (only after
+  -- M.InstallMacros()).
+  "C_Container", "NUM_BAG_SLOTS", "Constants", "CreateMacro", "EditMacro", "GetMacroIndexByName",
+  "GetMacroInfo", "GetNumMacros", "PickupMacro",
   -- Window-open signals the rings read (spec 008; always installed, all closed by default).
   -- WorldMapFrame is absent unless a test creates a frame with that name.
   "GetUIPanel", "UISpecialFrames", "IsAnyBagOpen",
@@ -99,6 +105,13 @@ M.itemLoadRequests = {} -- item IDs passed to C_Item.RequestLoadItemDataByID, in
 -- Spell data C_Spell / C_SpellBook read, by spell ID: { name, icon, known, usable, cooldown = info }.
 -- `cooldown` is a SpellCooldownInfo table returned as is; missing: an inactive cooldown.
 M.spells = {}
+-- Bag contents C_Container reads: M.bags[bagIndex] = { size = <slots>, [slot] = itemID }.
+M.bags = {}
+-- Macros (after M.InstallMacros): { account = { {name, icon, body, perCharacter}... }, character = {...} },
+-- each list sorted by name. M.cursor is what PickupMacro put on the cursor ({ kind, index, name }).
+M.macros = { account = {}, character = {} }
+M.macroCalls = {} -- every CreateMacro/EditMacro that went through: { kind, name|index, icon, body }
+M.cursor = nil
 
 -- Atlas names C_Texture.GetAtlasInfo knows (tests add or remove names); Reset restores the default.
 local FOOTER_ATLASES = { "gamepad-footer-slot-bg", "gamepad-footer-slot-frameneutral" }
@@ -1327,6 +1340,14 @@ local function NewCItem()
     RequestLoadItemDataByID = function(itemInfo)
       M.itemLoadRequests[#M.itemLoadRequests + 1] = ItemID(itemInfo)
     end,
+    -- itemID, itemType, itemSubType, itemEquipLoc, icon, classID, subClassID (MayReturnNothing).
+    -- Needs no cache: answers for every item in M.items, cached or not; nothing for others.
+    GetItemInfoInstant = function(itemInfo)
+      local id = ItemID(itemInfo)
+      local item = id and M.items[id]
+      if not item then return end
+      return id, "", "", "", item.icon or 134400, 0, 0
+    end,
   }
 end
 
@@ -1355,6 +1376,27 @@ local function NewCSpell()
       local spell = M.spells[spellID]
       return (spell and spell.usable) and true or false, false
     end,
+    -- spellID from an ID, a link or a name (MayReturnNothing). Names match case-insensitively
+    -- (lowest ID wins); nothing when no spell in M.spells matches.
+    GetSpellIDForSpellIdentifier = function(identifier)
+      if type(identifier) == "number" then
+        if M.spells[identifier] then return identifier end
+        return
+      end
+      if type(identifier) ~= "string" then return end
+      local linked = tonumber(identifier:match("|Hspell:(%d+)"))
+      if linked then
+        if M.spells[linked] then return linked end
+        return
+      end
+      local wanted, best = identifier:lower(), nil
+      for id, spell in pairs(M.spells) do
+        if type(spell.name) == "string" and spell.name:lower() == wanted and (not best or id < best) then
+          best = id
+        end
+      end
+      if best then return best end
+    end,
   }
 end
 
@@ -1365,7 +1407,140 @@ local function NewCSpellBook()
       local spell = M.spells[spellID]
       return (spell and spell.known) and true or false
     end,
+    -- IsSpellInSpellBook(spellID[, spellBank[, includeOverrides]]) -> isInSpellBook (boolean).
+    -- Reads `inSpellBook` when a test sets it, else `known`.
+    IsSpellInSpellBook = function(spellID)
+      local spell = M.spells[spellID]
+      if not spell then return false end
+      if spell.inSpellBook ~= nil then return spell.inSpellBook and true or false end
+      return spell.known and true or false
+    end,
   }
+end
+
+---------------------------------------------------------------------------
+-- Bags (spec 008 T8), from the export's ContainerDocumentation.lua.
+-- M.bags[bagIndex] = { size = <slots>, [slot] = itemID, ... }; missing bags have 0 slots.
+---------------------------------------------------------------------------
+local function NewCContainer()
+  return {
+    -- numSlots (not Nilable): 0 for a missing bag.
+    GetContainerNumSlots = function(bag)
+      local contents = M.bags[bag]
+      return contents and contents.size or 0
+    end,
+    -- containerID (MayReturnNothing): nothing for an empty slot.
+    GetContainerItemID = function(bag, slot)
+      local contents = M.bags[bag]
+      local id = contents and contents[slot]
+      if type(id) == "number" then return id end
+    end,
+  }
+end
+
+---------------------------------------------------------------------------
+-- Account/character macros (spec 008 T8; only after M.InstallMacros()). Written from how
+-- Blizzard's macro UI uses the API (Blizzard_MacroUI): CreateMacro(name, icon, body, perCharacter)
+-- and EditMacro(index, name, icon, body) return the macro's index; account macros are
+-- 1..MAX_ACCOUNT_MACROS and character macros follow them; nil name/icon/body in EditMacro keep the
+-- old value. Like the client, each list is kept sorted by name (so an index can change on create
+-- or rename), creating and editing are refused in combat, and a full list refuses a new macro.
+-- GetMacroIndexByName isn't in the export: modelled on the classic global (0 when not found).
+---------------------------------------------------------------------------
+local MAX_ACCOUNT_MACROS, MAX_CHARACTER_MACROS = 120, 30
+
+local function SortMacros(list)
+  table.sort(list, function(a, b) return a.name < b.name end)
+end
+
+local function MacroAt(index)
+  if type(index) ~= "number" then return nil end
+  if index >= 1 and index <= MAX_ACCOUNT_MACROS then
+    return M.macros.account[index], M.macros.account, 0
+  end
+  local i = index - MAX_ACCOUNT_MACROS
+  if i >= 1 and i <= MAX_CHARACTER_MACROS then
+    return M.macros.character[i], M.macros.character, MAX_ACCOUNT_MACROS
+  end
+  return nil
+end
+
+local function IndexOf(macro)
+  for i, m in ipairs(M.macros.account) do
+    if m == macro then return i end
+  end
+  for i, m in ipairs(M.macros.character) do
+    if m == macro then return MAX_ACCOUNT_MACROS + i end
+  end
+  return 0
+end
+
+local function MacroBlocked(kind)
+  if not M.inCombat then return false end
+  M.blocked[#M.blocked + 1] = { kind = kind, inCombat = true }
+  return true
+end
+
+local function CreateMacro(name, icon, body, perCharacter)
+  if MacroBlocked("CreateMacro") then return nil end
+  assert(type(name) == "string" and name ~= "", "CreateMacro: name must be a non-empty string")
+  local list = perCharacter and M.macros.character or M.macros.account
+  local limit = perCharacter and MAX_CHARACTER_MACROS or MAX_ACCOUNT_MACROS
+  if #list >= limit then error("CreateMacro: too many macros") end
+  local macro = { name = name, icon = icon, body = body or "", perCharacter = perCharacter and true or false }
+  list[#list + 1] = macro
+  SortMacros(list)
+  M.macroCalls[#M.macroCalls + 1] = { kind = "create", name = name, icon = icon, body = body }
+  return IndexOf(macro)
+end
+
+local function EditMacro(index, name, icon, body)
+  if MacroBlocked("EditMacro") then return nil end
+  local macro, list = MacroAt(index)
+  if not macro then return nil end
+  if name ~= nil then macro.name = name end
+  if icon ~= nil then macro.icon = icon end
+  if body ~= nil then macro.body = body end
+  SortMacros(list)
+  M.macroCalls[#M.macroCalls + 1] = { kind = "edit", index = index, name = name, icon = icon, body = body }
+  return IndexOf(macro)
+end
+
+--- Installs the macro API fakes (not installed by Reset: the default is "macro API missing").
+function M.InstallMacros()
+  _G.Constants = {
+    MacroConsts = { MAX_ACCOUNT_MACROS = MAX_ACCOUNT_MACROS, MAX_CHARACTER_MACROS = MAX_CHARACTER_MACROS },
+  }
+  _G.CreateMacro = CreateMacro
+  _G.EditMacro = EditMacro
+  _G.GetMacroIndexByName = function(name)
+    for i, m in ipairs(M.macros.account) do
+      if m.name == name then return i end
+    end
+    for i, m in ipairs(M.macros.character) do
+      if m.name == name then return MAX_ACCOUNT_MACROS + i end
+    end
+    return 0
+  end
+  -- name, icon, body; nothing for an empty index.
+  _G.GetMacroInfo = function(index)
+    local macro = MacroAt(index)
+    if macro then return macro.name, macro.icon, macro.body end
+  end
+  -- numAccountMacros, numCharacterMacros.
+  _G.GetNumMacros = function() return #M.macros.account, #M.macros.character end
+  _G.PickupMacro = function(index)
+    local macro = MacroAt(index)
+    M.cursor = macro and { kind = "macro", index = index, name = macro.name } or nil
+  end
+end
+
+--- Fills the account macro list with `count` filler macros (names "Filler001"...).
+function M.FillAccountMacros(count)
+  for i = #M.macros.account + 1, count do
+    M.macros.account[i] = { name = string.format("Filler%03d", i), icon = 1, body = "", perCharacter = false }
+  end
+  SortMacros(M.macros.account)
 end
 
 ---------------------------------------------------------------------------
@@ -1395,6 +1570,7 @@ function M.Reset()
   M.wraps, M.secureActions, M.gamepadState, M.macroConditions, M.drivers = {}, {}, nil, {}, {}
   M.stickConfigNames = { [0] = "Movement", [1] = "Camera" }
   M.items, M.itemLoadRequests, M.spells = {}, {}, {}
+  M.bags, M.macros, M.macroCalls, M.cursor = {}, { account = {}, character = {} }, {}, nil
   M.uiPanels, M.bagsOpen = {}, false
   secureDepth, handleFrames, frameHandles = 0, {}, {}
 
@@ -1421,6 +1597,9 @@ function M.Reset()
     StickIndexToConfigName = function(index) return M.stickConfigNames[index] end,
   }
   _G.C_Item, _G.C_Spell, _G.C_SpellBook = NewCItem(), NewCSpell(), NewCSpellBook()
+  _G.C_Container = NewCContainer()
+  -- Constants.lua: NUM_BAG_SLOTS = Constants.InventoryConstants.NumBagSlots (4 on Mainline).
+  _G.NUM_BAG_SLOTS = 4
   -- Like UIParentPanelManager.lua: GetUIPanel answers only for the five area keys (nil for any
   -- other key) with the frame occupying that area, or nil when the area is empty.
   _G.GetUIPanel = function(key)

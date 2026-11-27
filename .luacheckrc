@@ -21,6 +21,8 @@ read_globals = {
   "bit",
   "C_AddOns",
   "C_ChatInfo",
+  -- C_Container.GetContainerNumSlots / GetContainerItemID: `/cc ring add <name>` bag lookup (spec 008).
+  "C_Container",
   -- C_GamePad.GetDeviceMappedState / StickIndexToConfigName: ring stick index (spec 008).
   "C_GamePad",
   "C_InputInterfaceStyle",
@@ -31,11 +33,19 @@ read_globals = {
   -- C_Texture.GetAtlasInfo: footer background check (spec 007); checked to be a function before use.
   "C_Texture",
   "C_Timer",
+  -- Constants.MacroConsts.MAX_ACCOUNT_MACROS: account macro limit for `/cc ring macro` (spec 008).
+  "Constants",
   "CANCEL", -- footer label fallback (spec 007, see AUCTION_HOUSE_DIALOG_BUY_NOW)
   "ClearOverrideBindings",
   "CreateFrame",
+  -- CreateMacro / EditMacro / GetNumMacros / PickupMacro (required) and GetMacroIndexByName /
+  -- GetMacroInfo (either one finds the existing macro): `/cc ring macro` (spec 008); checked to be
+  -- functions at call time. GetMacroIndexByName isn't in the export (unverified on Forever); without
+  -- it the account macros are scanned with GetMacroInfo.
+  "CreateMacro",
   "CreateSettingsListSectionHeaderInitializer",
   "DEFAULT_CHAT_FRAME",
+  "EditMacro",
   "Enum",
   "EventRegistry",
   "GamepadMode",
@@ -43,6 +53,9 @@ read_globals = {
   -- generated API docs; AHBuyConfirm checks it is a function before calling it (spec 006).
   "GetBindingAction",
   "GetBuildInfo",
+  "GetMacroIndexByName",
+  "GetMacroInfo",
+  "GetNumMacros",
   "GetTime",
   -- GetUIPanel(key): read-only check for an open UI panel; closes open rings (spec 008).
   "GetUIPanel",
@@ -53,7 +66,10 @@ read_globals = {
   -- IsAnyBagOpen(): read-only check for open bags; closes open rings (spec 008).
   "IsAnyBagOpen",
   "issecretvalue",
+  -- NUM_BAG_SLOTS: last bag index for the `/cc ring add <name>` bag scan (spec 008); fallback 4.
+  "NUM_BAG_SLOTS",
   "OKAY", -- footer label fallback (spec 007, see AUCTION_HOUSE_DIALOG_BUY_NOW)
+  "PickupMacro",
   -- RegisterStateDriver: closes rings on death/vehicle/pet battle from secure code (spec 008).
   "RegisterStateDriver",
   -- SecureHandler*: the ring's shared secure header, snippets and framerefs (spec 008).

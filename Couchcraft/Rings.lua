@@ -18,13 +18,23 @@
 --    while that ring is open.
 --  * If any API the secure core needs is missing, rings turn off with one chat message and
 --    nothing else here runs. A missing macro API doesn't count (only `/cc ring macro` needs it).
+--  * `/cc ring` (the bottom of this file): `list` works any time; edits and `macro` are refused
+--    in combat. Edits change the saved record in place and then rebuild the ring through
+--    ring:SetSlices; a rebuild that can't run is marked for PLAYER_REGEN_ENABLED. Chat input is
+--    untrusted: the pure parser (RingCommands.lua) classifies it, item IDs are checked with
+--    C_Item.GetItemInfoInstant and spells must be known before anything is saved.
+--  * The macro only ever contains `/click <ring button name>` and is an account macro. Macro
+--    APIs are looked up at call time; when one is missing only `/cc ring macro` says so.
 local _, ns = ...
 
-local type, ipairs, pairs, pcall = type, ipairs, pairs, pcall
+local type, ipairs, pairs, pcall, tonumber, select = type, ipairs, pairs, pcall, tonumber, select
+local string_lower, string_match = string.lower, string.match
+local math_min = math.min
 local CreateFrame, InCombatLockdown = CreateFrame, InCombatLockdown
 local _G = _G
--- GetUIPanel, UISpecialFrames, IsAnyBagOpen, WorldMapFrame, C_GamePad and the SecureHandler /
--- state driver globals are read at call time: any of them may be missing.
+-- GetUIPanel, UISpecialFrames, IsAnyBagOpen, WorldMapFrame, C_GamePad, the SecureHandler /
+-- state driver globals, the macro API, C_Container, C_Item, C_Spell and C_SpellBook are read at
+-- call time: any of them may be missing.
 
 local RingData = ns.RingData
 
@@ -362,3 +372,382 @@ for _, event in ipairs({ "BAG_UPDATE_DELAYED", "SPELL_UPDATE_COOLDOWN", "BAG_UPD
   "SPELLS_CHANGED", "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT" }) do
   ns.RegisterEvent(event, UpdateOpenRings)
 end
+
+---------------------------------------------------------------------------
+-- `/cc ring [ID] <subcommand> [args]`
+---------------------------------------------------------------------------
+Rings.COMBAT_TEXT = "Can't change rings in combat."
+Rings.ONLY_TEXT = "Only ring " .. RingData.DEFAULT_ID .. " is available for now."
+Rings.NO_MACROS_TEXT = "Macros aren't available on this client."
+Rings.MACROS_FULL_TEXT = "All account macro slots are full. Delete one and try again."
+Rings.MACRO_FAILED_TEXT = "Couldn't create the macro. Try again out of combat."
+Rings.MACRO_ICON = 134400 -- file ID of INV_Misc_QuestionMark (unverified on Forever)
+Rings.MACRO_FALLBACK_MAX = 120 -- Constants.MacroConsts.MAX_ACCOUNT_MACROS in the export
+Rings.FALLBACK_BAG_SLOTS = 4   -- NUM_BAG_SLOTS on Mainline (bags 0..4)
+-- Required for `/cc ring macro`. Finding the existing macro also needs GetMacroIndexByName (not in
+-- the export, unverified on Forever) or GetMacroInfo (used by Blizzard's macro UI).
+Rings.MACRO_APIS = { "CreateMacro", "EditMacro", "GetNumMacros", "PickupMacro" }
+
+-- Calls _G[space][name](...) when it exists; nothing when it's missing or raises.
+local function PassResults(ok, ...)
+  if ok then
+    return ...
+  end
+  return nil
+end
+
+local function CallAPI(space, name, ...)
+  local api = _G[space]
+  local fn = type(api) == "table" and api[name]
+  if type(fn) ~= "function" then
+    return nil
+  end
+  return PassResults(pcall(fn, ...))
+end
+
+local function IsPlainString(value)
+  local check = issecretvalue
+  return type(value) == "string" and not (type(check) == "function" and check(value) == true)
+end
+
+-- Player-typed text echoed to chat: `|` doubled so it can't start an escape sequence.
+local function EscapeTyped(text)
+  return (text:gsub("|", "||"))
+end
+
+local function EmptyText(display)
+  return display .. " is empty. Add items with /cc ring add."
+end
+
+local function PrintUsage(note)
+  for _, line in ipairs(ns.RingCommands.UsageLines()) do
+    ns.Print(line)
+  end
+  if note then
+    ns.Print(note)
+  end
+end
+
+-- The name `list`, `remove` and the add messages show for one saved slice.
+local function SliceName(slice)
+  local display = ns.RingDisplay
+  local info = display and display.EntryInfo(slice)
+  if info and IsPlainString(info.name) and info.name ~= "" then
+    return info.name
+  end
+  return slice.kind .. ":" .. slice.id
+end
+
+-- Rebuilds a ring's attributes from its saved record, or marks the rebuild for later.
+local function Rebuild(ring)
+  if not ring:SetSlices(ring.record.slices) then
+    Rings.MarkRebuild(ring.id)
+  end
+end
+
+---------------------------------------------------------------------------
+-- add: resolving the entry text to { kind, id, name }
+---------------------------------------------------------------------------
+local function IsSpellKnown(id)
+  if CallAPI("C_SpellBook", "IsSpellKnown", id) == true then
+    return true
+  end
+  return CallAPI("C_SpellBook", "IsSpellInSpellBook", id) == true
+end
+
+local function ResolveItem(id)
+  local itemID = CallAPI("C_Item", "GetItemInfoInstant", id)
+  if type(itemID) ~= "number" or itemID <= 0 then
+    return nil, "No item with ID " .. id .. " exists."
+  end
+  local name = CallAPI("C_Item", "GetItemNameByID", itemID)
+  if not IsPlainString(name) then
+    CallAPI("C_Item", "RequestLoadItemDataByID", itemID)
+    name = "item:" .. itemID
+  end
+  return { kind = "item", id = itemID, name = name }
+end
+
+local function ResolveSpell(id, typedName)
+  local name = CallAPI("C_Spell", "GetSpellName", id)
+  if not IsPlainString(name) then
+    name = typedName and EscapeTyped(typedName) or ("spell:" .. id)
+  end
+  if not IsSpellKnown(id) then
+    return nil, "You don't know " .. name .. "."
+  end
+  return { kind = "spell", id = id, name = name }
+end
+
+-- Bags 0 (backpack) to NUM_BAG_SLOTS only: a reagent bag (Mainline's bag 5) would be skipped.
+-- Whether Forever has one is unverified.
+local function BagCount()
+  local count = NUM_BAG_SLOTS
+  if type(count) ~= "number" or count < 0 or count > 20 then
+    count = Rings.FALLBACK_BAG_SLOTS
+  end
+  return count
+end
+
+-- Bag item whose full name matches `wanted` (lowercased). Returns item ID and name, or nil plus
+-- whether some bag item's name wasn't cached yet (those are requested and skipped).
+local function FindBagItem(wanted)
+  local uncached, seen = false, {}
+  for bag = 0, BagCount() do
+    local slots = tonumber(CallAPI("C_Container", "GetContainerNumSlots", bag)) or 0
+    for slot = 1, slots do
+      local id = CallAPI("C_Container", "GetContainerItemID", bag, slot)
+      if type(id) == "number" and not seen[id] then
+        seen[id] = true
+        local name = CallAPI("C_Item", "GetItemNameByID", id)
+        if IsPlainString(name) then
+          if string_lower(name) == wanted then
+            return id, name
+          end
+        else
+          uncached = true
+          CallAPI("C_Item", "RequestLoadItemDataByID", id)
+        end
+      end
+    end
+  end
+  return nil, uncached
+end
+
+local function FindSpellByName(name)
+  local id = CallAPI("C_Spell", "GetSpellIDForSpellIdentifier", name)
+  if type(id) ~= "number" then
+    local info = CallAPI("C_Spell", "GetSpellInfo", name)
+    id = type(info) == "table" and info.spellID or nil
+  end
+  if type(id) == "number" and id > 0 then
+    return id
+  end
+  return nil
+end
+
+local function ResolveName(name)
+  local itemID, itemNameOrLoading = FindBagItem(string_lower(name))
+  if itemID then
+    return { kind = "item", id = itemID, name = itemNameOrLoading }
+  end
+  local stillLoading = itemNameOrLoading == true
+  local spellID = FindSpellByName(name)
+  if spellID then
+    return ResolveSpell(spellID, name)
+  end
+  local text = "Nothing called \"" .. EscapeTyped(name) .. "\" is in your bags or spellbook."
+  if stillLoading then
+    text = text .. " Some bag items are still loading; try again in a moment."
+  end
+  return nil, text
+end
+
+local function ResolveEntry(entry)
+  if entry.kind == "item" then
+    return ResolveItem(entry.id)
+  elseif entry.kind == "spell" then
+    return ResolveSpell(entry.id)
+  end
+  return ResolveName(entry.name)
+end
+
+---------------------------------------------------------------------------
+-- Subcommands
+---------------------------------------------------------------------------
+local function List(record, display)
+  local slices = record.slices
+  if #slices == 0 then
+    ns.Print(EmptyText(display))
+    return
+  end
+  ns.Print(display .. ":")
+  for i, slice in ipairs(slices) do
+    ns.Print("  " .. i .. ". " .. SliceName(slice) .. " (" .. slice.kind .. ")")
+  end
+end
+
+local ADD_REFUSALS = {
+  duplicate = function(name, display) return name .. " is already in " .. display .. "." end,
+  full = function(_, display)
+    return display .. " is full (" .. RingData.MAX_SLICES .. " slices). Remove one first."
+  end,
+}
+
+local function Add(ring, rest)
+  local display = ring.names.display
+  local entry = ns.RingCommands.ParseEntry(rest)
+  if not entry then
+    ns.Print("Add what? /cc ring add <item or spell>")
+    return
+  end
+  local resolved, why = ResolveEntry(entry)
+  if not resolved then
+    ns.Print(why)
+    return
+  end
+  local ok, reason = RingData.AddSlice(ring.record, resolved.kind, resolved.id)
+  if not ok then
+    local refusal = ADD_REFUSALS[reason]
+    ns.Print(refusal and refusal(resolved.name, display) or ("Couldn't add " .. resolved.name .. "."))
+    return
+  end
+  Rebuild(ring)
+  ns.Print("Added " .. resolved.name .. " to " .. display .. " (slice " .. #ring.record.slices .. ").")
+end
+
+local function Remove(ring, rest)
+  local display, slices = ring.names.display, ring.record.slices
+  if #slices == 0 then
+    ns.Print(EmptyText(display))
+    return
+  end
+  local index = string_match(rest, "^%d+$") and tonumber(rest)
+  local slice = index and slices[index]
+  if not slice then
+    ns.Print(display .. " has no such slice. Pick 1 to " .. #slices .. " (see /cc ring list).")
+    return
+  end
+  local name = SliceName(slice)
+  if not RingData.RemoveSlice(ring.record, index) then
+    return
+  end
+  Rebuild(ring)
+  ns.Print("Removed " .. name .. " from " .. display .. ".")
+end
+
+local function Clear(ring)
+  RingData.Clear(ring.record)
+  Rebuild(ring)
+  ns.Print(ring.names.display .. " is now empty.")
+end
+
+local function HasMacroAPIs()
+  for _, name in ipairs(Rings.MACRO_APIS) do
+    if type(_G[name]) ~= "function" then
+      return false
+    end
+  end
+  return type(GetMacroIndexByName) == "function" or type(GetMacroInfo) == "function"
+end
+
+local function MaxAccountMacros()
+  local consts = type(Constants) == "table" and Constants.MacroConsts
+  local max = type(consts) == "table" and consts.MAX_ACCOUNT_MACROS
+  if type(max) ~= "number" or max < 1 then
+    max = Rings.MACRO_FALLBACK_MAX
+  end
+  return max
+end
+
+-- Index of the account macro called `name`, or nil. Uses GetMacroIndexByName when it exists and
+-- gives an account index; otherwise scans the account macros with GetMacroInfo.
+local function FindAccountMacro(name, max)
+  if type(GetMacroIndexByName) == "function" then
+    local index = tonumber((GetMacroIndexByName(name)))
+    if index and index >= 1 and index <= max then
+      return index
+    end
+  end
+  if type(GetMacroInfo) ~= "function" then
+    return nil
+  end
+  local count = tonumber((GetNumMacros())) or 0
+  for index = 1, math_min(count, max) do
+    if GetMacroInfo(index) == name then
+      return index
+    end
+  end
+  return nil
+end
+
+-- Index of the existing account macro, its body rewritten if stale; nil when there's none.
+local function ReuseMacro(name, body, max)
+  local index = FindAccountMacro(name, max)
+  if not index then
+    return nil
+  end
+  local oldBody
+  if type(GetMacroInfo) == "function" then
+    oldBody = select(3, GetMacroInfo(index))
+  end
+  if oldBody == body then
+    return index
+  end
+  local ok, newIndex = pcall(EditMacro, index, nil, nil, body)
+  if not ok then
+    return false
+  end
+  return tonumber(newIndex) or index
+end
+
+local function Macro(ring)
+  if not HasMacroAPIs() then
+    ns.Print(Rings.NO_MACROS_TEXT)
+    return
+  end
+  local name, body, max = ring.names.macro, "/click " .. ring.names.button, MaxAccountMacros()
+  local index = ReuseMacro(name, body, max)
+  if index == nil then
+    local accountCount = tonumber((GetNumMacros())) or 0
+    if accountCount >= max then
+      ns.Print(Rings.MACROS_FULL_TEXT)
+      return
+    end
+    local ok, created = pcall(CreateMacro, name, Rings.MACRO_ICON, body, nil)
+    index = ok and tonumber(created) or false
+  end
+  if not index or index < 1 then
+    ns.Print(Rings.MACRO_FAILED_TEXT)
+    return
+  end
+  PickupMacro(index)
+  ns.Print("The " .. name .. " macro is on your cursor. Drop it on an action bar slot.")
+end
+
+local EDITS = { add = Add, remove = Remove, clear = Clear, macro = Macro }
+
+--- `/cc ring ...` handler. `list` works in combat; everything else is refused there.
+function Rings.HandleCommand(args)
+  local parsed = ns.RingCommands.Parse(args)
+  if not parsed.ok then
+    if parsed.reason == "badid" then
+      ns.Print(RingData.ID_RULES_TEXT)
+    elseif parsed.reason == "spaces" then
+      PrintUsage(ns.RingCommands.SPACES_NOTE)
+    else
+      PrintUsage()
+    end
+    return
+  end
+  local ring = Rings.Get(parsed.id)
+  if not ring and not Rings.CREATABLE[RingData.Key(parsed.id)] then
+    ns.Print(Rings.ONLY_TEXT)
+    return
+  end
+  if parsed.sub == "list" then
+    local record = ring and ring.record or Rings.Record(parsed.id)
+    if record then
+      List(record, RingData.Names(record.id).display)
+    else
+      ns.Print(Rings.UNAVAILABLE_TEXT)
+    end
+    return
+  end
+  if InCombatLockdown() then
+    ns.Print(Rings.COMBAT_TEXT)
+    return
+  end
+  if not ring then
+    ns.Print(Rings.UNAVAILABLE_TEXT)
+    return
+  end
+  local edit = EDITS[parsed.sub]
+  if edit then
+    edit(ring, parsed.rest)
+  else
+    PrintUsage()
+  end
+end
+
+ns.RegisterSlashCommand("ring", Rings.HandleCommand, "Manage your controller item ring (see /cc ring help)")

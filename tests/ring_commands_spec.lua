@@ -91,3 +91,477 @@ describe("RingCommands", function()
     assert.truthy(RC.SPACES_NOTE:find("spaces", 1, true))
   end)
 end)
+
+-- The `/cc ring` command (spec 008 T8): wiring, add/remove/list/clear, the macro and refusals.
+describe("/cc ring commands (spec 008 T8)", function()
+  local ONLY = "Only ring 1 is available for now."
+  local COMBAT = "Can't change rings in combat."
+  local EMPTY = "Ring 1 is empty. Add items with /cc ring add."
+  local ns, loaded
+
+  local function Copy(value)
+    if type(value) ~= "table" then return value end
+    local copy = {}
+    for k, v in pairs(value) do copy[k] = Copy(v) end
+    return copy
+  end
+
+  local function Init(slices)
+    local saved = { CouchcraftCharDB = { rings = { list = { { id = "1", slices = slices or {} } } } } }
+    ns = wow.LoadAndInit({ savedVariables = saved })
+    loaded = CouchcraftCharDB.rings.list[1]
+    wow.InstallMacros()
+    return ns
+  end
+
+  local function Run(text)
+    local mark = #wow.chat
+    SlashCmdList.COUCHCRAFT("ring " .. text)
+    local out = {}
+    for i = mark + 1, #wow.chat do out[#out + 1] = wow.chat[i] end
+    return table.concat(out, "\n")
+  end
+
+  local function Has(text, needle)
+    assert.truthy(text:find(needle, 1, true), "expected '" .. needle .. "' in:\n" .. text)
+  end
+
+  local function Button() return _G.CouchcraftRing1 end
+
+  local function Attrs()
+    local b = Button()
+    local list = { count = b:GetAttribute("slice-count") }
+    for i = 1, 8 do
+      list[i] = { b:GetAttribute("slice-" .. i .. "-type"), b:GetAttribute("slice-" .. i .. "-value") }
+    end
+    return list
+  end
+
+  local function Slices() return CouchcraftCharDB.rings.list[1].slices end
+
+  before_each(function()
+    Init()
+    wow.items[111] = { name = "Conjured Bread", icon = 1, count = 5 }
+    wow.items[222] = { name = "Healing Potion", icon = 2, count = 3 }
+    wow.items[333] = { name = "Hearthstone", icon = 3, count = 1 }
+    wow.spells[900] = { name = "Renew", icon = 9, known = true, usable = true }
+    wow.spells[901] = { name = "Hearthstone", icon = 10, known = true, usable = true }
+    wow.spells[902] = { name = "Smite", icon = 11, known = false, usable = false }
+    wow.bags[0] = { size = 16, [3] = 111 }
+    wow.bags[2] = { size = 8, [8] = 333 }
+  end)
+
+  describe("wiring (AC19)", function()
+    it("is a /cc command listed in /cc help", function()
+      local mark = #wow.chat
+      SlashCmdList.COUCHCRAFT("help")
+      local text = table.concat(wow.chat, "\n", mark + 1)
+      Has(text, "/cc ring - ")
+    end)
+
+    it("SlashCmdList.COUCHCRAFT(\"ring list\") runs the ring command", function()
+      Has(Run("list"), EMPTY)
+    end)
+
+    it("ring alone, ring help and an unknown subcommand print the usage", function()
+      for _, text in ipairs({ "", "help", "1 help", "Food" }) do
+        Has(Run(text), "/cc ring [id] add")
+      end
+    end)
+  end)
+
+  describe("add (AC9)", function()
+    it("adds by item link, item:ID, number, spell link, bag item name and spell name", function()
+      Has(Run("add |cffffffff|Hitem:111::::|h[Conjured Bread]|h|r"), "Added Conjured Bread to Ring 1 (slice 1).")
+      Has(Run("add item:222"), "Added Healing Potion to Ring 1 (slice 2).")
+      wow.items[444] = { name = "Linen Bandage", icon = 4, count = 2 }
+      Has(Run("add 444"), "(slice 3)")
+      Has(Run("add |cff71d5ff|Hspell:900|h[Renew]|h|r"), "Added Renew to Ring 1 (slice 4).")
+      wow.items[555] = { name = "Flask", icon = 5, count = 1 }
+      wow.bags[1] = { size = 4, [2] = 555 }
+      Has(Run("add flask"), "Added Flask to Ring 1 (slice 5).")
+      wow.spells[903] = { name = "Power Word: Fortitude", icon = 12, known = true, usable = true }
+      Has(Run("add power word: fortitude"), "(slice 6)")
+      assert.same({
+        { kind = "item", id = 111 }, { kind = "item", id = 222 }, { kind = "item", id = 444 },
+        { kind = "spell", id = 900 }, { kind = "item", id = 555 }, { kind = "spell", id = 903 },
+      }, Slices())
+    end)
+
+    it("a bag item wins over a spell with the same name", function()
+      Has(Run("add Hearthstone"), "Added Hearthstone")
+      assert.same({ { kind = "item", id = 333 } }, Slices())
+    end)
+
+    it("a spell found by name is used when no bag item matches", function()
+      wow.bags[2] = nil
+      Run("add hearthstone")
+      assert.same({ { kind = "spell", id = 901 } }, Slices())
+    end)
+
+    it("an uncached item by ID is added with an item:<id> name and its data requested", function()
+      wow.items[666] = { name = "Mystery", icon = 6, count = 1, cached = false }
+      Has(Run("add 666"), "Added item:666 to Ring 1 (slice 1).")
+      assert.same({ { kind = "item", id = 666 } }, Slices())
+      assert.truthy(table.concat(wow.itemLoadRequests, ","):find("666", 1, true))
+    end)
+
+    it("every change updates the button attributes", function()
+      Run("add 111")
+      Run("add |cff71d5ff|Hspell:900|h[Renew]|h|r")
+      local attrs = Attrs()
+      assert.equal(2, attrs.count)
+      assert.same({ "item", "item:111" }, attrs[1])
+      assert.same({ "spell", 900 }, attrs[2])
+      assert.same({}, attrs[3])
+    end)
+
+    local function AssertRefused(command, needle)
+      Run("add 111")
+      local before = Copy(CouchcraftCharDB)
+      local attrs = Attrs()
+      Has(Run(command), needle)
+      assert.same(before, CouchcraftCharDB)
+      assert.same(attrs, Attrs())
+    end
+
+    it("refuses a duplicate", function()
+      AssertRefused("add Conjured Bread", "Conjured Bread is already in Ring 1.")
+    end)
+
+    it("refuses a 9th entry", function()
+      for id = 1001, 1008 do wow.items[id] = { name = "Thing" .. id, icon = 1, count = 1 } end
+      for id = 1001, 1008 do Run("add " .. id) end
+      assert.equal(8, #Slices())
+      wow.items[1009] = { name = "Ninth", icon = 1, count = 1 }
+      local before = Copy(CouchcraftCharDB)
+      Has(Run("add 1009"), "Ring 1 is full (8 slices). Remove one first.")
+      Has(Run("add 1001"), "already in Ring 1") -- a duplicate is reported before full
+      assert.same(before, CouchcraftCharDB)
+    end)
+
+    it("refuses an unknown name, suggesting a retry while bag items load", function()
+      AssertRefused("add Moonberry Juice", "Nothing called \"Moonberry Juice\" is in your bags or spellbook.")
+      wow.items[777] = { name = "Moonberry Juice", icon = 7, count = 1, cached = false }
+      wow.bags[3] = { size = 4, [1] = 777 }
+      local before = Copy(CouchcraftCharDB)
+      Has(Run("add Moonberry Juice"), "try again in a moment")
+      assert.same(before, CouchcraftCharDB)
+      assert.truthy(table.concat(wow.itemLoadRequests, ","):find("777", 1, true))
+      wow.items[777].cached = true
+      Has(Run("add Moonberry Juice"), "Added Moonberry Juice")
+    end)
+
+    it("doubles | in echoed player text so it can't start an escape sequence", function()
+      AssertRefused("add Bad|cffff0000Red", "Nothing called \"Bad||cffff0000Red\"")
+    end)
+
+    it("refuses an unknown spell (by link and by name)", function()
+      AssertRefused("add |cff71d5ff|Hspell:902|h[Smite]|h|r", "You don't know Smite.")
+      AssertRefused("add Smite", "You don't know Smite.")
+    end)
+
+    it("refuses an item ID that doesn't exist and empty text", function()
+      AssertRefused("add 424242", "No item with ID 424242 exists.")
+      AssertRefused("add", "Add what?")
+    end)
+
+    it("refuses in combat", function()
+      Run("add 111")
+      wow.inCombat = true
+      local before = Copy(CouchcraftCharDB)
+      Has(Run("add 222"), COMBAT)
+      Has(Run("remove 1"), COMBAT)
+      Has(Run("clear"), COMBAT)
+      Has(Run("macro"), COMBAT)
+      assert.same(before, CouchcraftCharDB)
+      assert.same({}, wow.blocked)
+      assert.same({}, wow.macroCalls)
+    end)
+  end)
+
+  describe("remove, clear and list (AC9, AC16)", function()
+    before_each(function()
+      Run("add 111")
+      Run("add 222")
+      Run("add |cff71d5ff|Hspell:900|h[Renew]|h|r")
+    end)
+
+    it("remove 2 moves the later slices up and rebuilds the button", function()
+      Has(Run("remove 2"), "Removed Healing Potion from Ring 1.")
+      assert.same({ { kind = "item", id = 111 }, { kind = "spell", id = 900 } }, Slices())
+      local attrs = Attrs()
+      assert.equal(2, attrs.count)
+      assert.same({ "spell", 900 }, attrs[2])
+      assert.same({}, attrs[3])
+    end)
+
+    it("remove x, remove 9, remove 0 and remove with nothing are refused", function()
+      local before = Copy(CouchcraftCharDB)
+      for _, text in ipairs({ "remove x", "remove 9", "remove 0", "remove", "remove 1.5", "remove -1" }) do
+        Has(Run(text), "Ring 1 has no such slice. Pick 1 to 3")
+      end
+      assert.same(before, CouchcraftCharDB)
+    end)
+
+    it("clear empties the ring and its button", function()
+      Has(Run("clear"), "Ring 1 is now empty.")
+      assert.same({}, Slices())
+      assert.equal(0, Attrs().count)
+      assert.same({}, Attrs()[1])
+      Has(Run("remove 1"), EMPTY)
+    end)
+
+    it("list prints each slice's number, name and kind, in and out of combat", function()
+      local text = Run("list")
+      Has(text, "Ring 1:")
+      Has(text, "  1. Conjured Bread (item)")
+      Has(text, "  2. Healing Potion (item)")
+      Has(text, "  3. Renew (spell)")
+      wow.inCombat = true
+      assert.equal(text, Run("list"))
+      assert.same({}, wow.blocked)
+    end)
+
+    it("list on an empty ring prints the empty message (AC16)", function()
+      Run("clear")
+      assert.equal(ns.NAME_COLORED .. ": " .. EMPTY, Run("list"))
+    end)
+
+    it("list shows item:<id> for an uncached item", function()
+      wow.items[111].cached = false
+      Has(Run("list"), "  1. item:111 (item)")
+    end)
+
+    it("edits are saved in place in the loaded record (AC10)", function()
+      Run("remove 1")
+      assert.equal(loaded, CouchcraftCharDB.rings.list[1])
+      assert.equal(loaded, ns.Rings.Get("1").record)
+      assert.same({ { kind = "item", id = 222 }, { kind = "spell", id = 900 } }, loaded.slices)
+    end)
+
+    it("editing while the ring is open closes it and rebuilds", function()
+      wow.SetStick(2, 0, 0)
+      wow.RunClickCommand("CouchcraftRing1")
+      assert.is_true(ns.Rings.Get("1"):IsOpen())
+      Run("add 333")
+      assert.is_false(ns.Rings.Get("1"):IsOpen())
+      assert.equal(4, Attrs().count)
+      assert.same({ "item", "item:333" }, Attrs()[4])
+    end)
+
+    it("a rebuild SetSlices refuses is marked for PLAYER_REGEN_ENABLED", function()
+      local ring = ns.Rings.Get("1")
+      local original = ring.SetSlices
+      ring.SetSlices = function() return false end
+      Run("add 333")
+      assert.equal(3, Attrs().count)
+      ring.SetSlices = original
+      wow.FireEvent("PLAYER_REGEN_ENABLED")
+      assert.equal(4, Attrs().count)
+    end)
+  end)
+
+  describe("ring IDs (AC23)", function()
+    it("ring add, ring 1 add and ring 1 ADD all change ring 1", function()
+      Run("add 111")
+      Run("1 add 222")
+      Run("1 ADD |cff71d5ff|Hspell:900|h[Renew]|h|r")
+      assert.equal(3, #Slices())
+      assert.equal(3, Attrs().count)
+    end)
+
+    it("refusals print the right message and save nothing", function()
+      Run("add 111")
+      local before = Copy(CouchcraftCharDB)
+      Has(Run("Food list"), ONLY)
+      Has(Run("food add 123"), ONLY)
+      Has(Run("FOOD macro"), ONLY)
+      local rules = ns.RingData.ID_RULES_TEXT
+      Has(Run("Food! list"), rules)
+      Has(Run("Breakfast list"), rules)
+      Has(Run("Caf\195\169 list"), rules)
+      local spaces = Run("Food Yum add bread")
+      Has(spaces, "/cc ring [id] add")
+      Has(spaces, ns.RingCommands.SPACES_NOTE)
+      assert.same(before, CouchcraftCharDB)
+      assert.same({}, wow.macroCalls)
+    end)
+
+    it("a saved Food ring that isn't created is still refused and left untouched", function()
+      local saved = { CouchcraftCharDB = { rings = { list = {
+        { id = "1", slices = {} }, { id = "Food", slices = { { kind = "item", id = 111 } } },
+      } } } }
+      ns = wow.LoadAndInit({ savedVariables = saved })
+      local before = Copy(CouchcraftCharDB)
+      Has(Run("Food list"), ONLY)
+      Has(Run("food add 222"), ONLY)
+      assert.same(before, CouchcraftCharDB)
+    end)
+  end)
+
+  describe("macro (AC1)", function()
+    it("creates an account macro CC Ring 1 that clicks the ring button and picks it up", function()
+      local text = Run("macro")
+      Has(text, "Drop it on an action bar slot")
+      assert.equal(1, #wow.macros.account)
+      local macro = wow.macros.account[1]
+      assert.equal("CC Ring 1", macro.name)
+      assert.equal("/click CouchcraftRing1", macro.body)
+      assert.is_false(macro.perCharacter)
+      assert.same({ kind = "macro", index = 1, name = "CC Ring 1" }, wow.cursor)
+    end)
+
+    it("the macro body works: running it opens and uses the ring", function()
+      Run("add 111")
+      Run("macro")
+      wow.SetStick(2, 0, 1)
+      wow.RunClickCommand(wow.macros.account[1].body:match("^/click (.+)$"))
+      assert.is_true(ns.Rings.Get("1"):IsOpen())
+      wow.RunClickCommand(wow.macros.account[1].body:match("^/click (.+)$"))
+      assert.equal("item:111", wow.secureActions[1].value)
+    end)
+
+    it("a second run reuses the macro and leaves a current body alone", function()
+      Run("macro")
+      wow.cursor = nil
+      Run("macro")
+      assert.equal(1, #wow.macros.account)
+      assert.equal(1, #wow.macroCalls)
+      assert.equal("CC Ring 1", wow.cursor.name)
+    end)
+
+    it("rewrites a stale body and picks up the macro at its new index", function()
+      wow.macros.account[1] = { name = "Aaa", icon = 1, body = "", perCharacter = false }
+      wow.macros.account[2] = { name = "CC Ring 1", icon = 5, body = "/click Old", perCharacter = false }
+      Run("macro")
+      assert.equal(2, #wow.macros.account)
+      assert.equal("/click CouchcraftRing1", wow.macros.account[2].body)
+      assert.equal(5, wow.macros.account[2].icon)
+      assert.same({ kind = "macro", index = 2, name = "CC Ring 1" }, wow.cursor)
+    end)
+
+    it("ignores a character macro with the same name and creates the account macro", function()
+      wow.macros.character[1] = { name = "CC Ring 1", icon = 1, body = "/click CouchcraftRing1", perCharacter = true }
+      Run("macro")
+      assert.equal(1, #wow.macros.account)
+      assert.equal(1, wow.cursor.index)
+    end)
+
+    it("with every account slot full it prints why and creates nothing", function()
+      wow.FillAccountMacros(120)
+      local text = Run("macro")
+      Has(text, "All account macro slots are full. Delete one and try again.")
+      assert.equal(120, #wow.macros.account)
+      assert.same({}, wow.macroCalls)
+      assert.is_nil(wow.cursor)
+    end)
+
+    it("with every slot full it still reuses an existing macro", function()
+      wow.FillAccountMacros(119)
+      _G.CreateMacro("CC Ring 1", 1, "/click CouchcraftRing1", nil)
+      Run("macro")
+      assert.equal("CC Ring 1", wow.cursor.name)
+    end)
+
+    it("falls back to 120 when Constants is missing", function()
+      _G.Constants = nil
+      wow.FillAccountMacros(120)
+      Has(Run("macro"), "All account macro slots are full.")
+    end)
+
+    it("a CreateMacro that raises prints a failure, no error", function()
+      _G.CreateMacro = function() error("boom") end
+      local text
+      assert.has_no.errors(function() text = Run("macro") end)
+      Has(text, "Couldn't create the macro.")
+      assert.is_nil(wow.cursor)
+    end)
+
+    it("works without GetMacroInfo (always rewrites the body)", function()
+      Run("macro")
+      _G.GetMacroInfo = nil
+      Run("macro")
+      assert.equal(2, #wow.macroCalls)
+      assert.equal("edit", wow.macroCalls[2].kind)
+    end)
+
+    it("prints the unavailable message when a required macro API is missing", function()
+      local missing = { { "CreateMacro" }, { "EditMacro" }, { "GetNumMacros" }, { "PickupMacro" },
+        { "GetMacroIndexByName", "GetMacroInfo" } }
+      for _, names in ipairs(missing) do
+        wow.InstallMacros()
+        for _, name in ipairs(names) do _G[name] = nil end
+        local text = Run("macro")
+        Has(text, "Macros aren't available on this client.")
+        assert.same({}, wow.macros.account)
+      end
+    end)
+
+    describe("without GetMacroIndexByName (not in the export)", function()
+      before_each(function() _G.GetMacroIndexByName = nil end)
+
+      it("creates the account macro", function()
+        Has(Run("macro"), "Drop it on an action bar slot")
+        assert.equal(1, #wow.macros.account)
+        assert.equal("/click CouchcraftRing1", wow.macros.account[1].body)
+        assert.same({ kind = "macro", index = 1, name = "CC Ring 1" }, wow.cursor)
+      end)
+
+      it("finds and reuses an existing account macro, rewriting a stale body", function()
+        wow.macros.account[1] = { name = "Aaa", icon = 1, body = "", perCharacter = false }
+        wow.macros.account[2] = { name = "CC Ring 1", icon = 5, body = "/click Old", perCharacter = false }
+        Run("macro")
+        assert.equal(2, #wow.macros.account)
+        assert.equal("/click CouchcraftRing1", wow.macros.account[2].body)
+        assert.same({ kind = "macro", index = 2, name = "CC Ring 1" }, wow.cursor)
+        Run("macro")
+        assert.equal(1, #wow.macroCalls) -- the second run found a current body: no edit
+      end)
+
+      it("ignores a same-name character macro", function()
+        wow.macros.character[1] = { name = "CC Ring 1", icon = 1, body = "/click CouchcraftRing1", perCharacter = true }
+        Run("macro")
+        assert.equal(1, #wow.macros.account)
+        assert.equal(1, wow.cursor.index)
+      end)
+
+      it("still reuses the macro when every account slot is full", function()
+        wow.FillAccountMacros(119)
+        _G.CreateMacro("CC Ring 1", 1, "/click CouchcraftRing1", nil)
+        wow.macroCalls = {}
+        Run("macro")
+        assert.equal("CC Ring 1", wow.cursor.name)
+        assert.same({}, wow.macroCalls)
+      end)
+    end)
+
+    it("works with GetMacroIndexByName but no GetMacroInfo", function()
+      _G.GetMacroInfo = nil
+      Run("macro")
+      assert.equal(1, #wow.macros.account)
+      assert.equal("CC Ring 1", wow.cursor.name)
+    end)
+
+    it("is refused in combat", function()
+      wow.inCombat = true
+      Has(Run("macro"), COMBAT)
+      assert.same({}, wow.macros.account)
+      assert.same({}, wow.blocked)
+    end)
+  end)
+
+  describe("rings unavailable on this client", function()
+    it("edits print the unavailable message; list still shows the saved ring", function()
+      local slices = { { kind = "item", id = 111 } }
+      local saved = { CouchcraftCharDB = { rings = { list = { { id = "1", slices = slices } } } } }
+      ns = wow.LoadAndInit({ savedVariables = saved, beforeLoad = function() _G.SecureHandlerWrapScript = nil end })
+      wow.items[111] = { name = "Conjured Bread", icon = 1, count = 5 }
+      local before = Copy(CouchcraftCharDB)
+      Has(Run("add 222"), ns.Rings.UNAVAILABLE_TEXT)
+      Has(Run("list"), "  1. Conjured Bread (item)")
+      Has(Run("Food list"), ONLY)
+      assert.same(before, CouchcraftCharDB)
+    end)
+  end)
+end)

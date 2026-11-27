@@ -824,7 +824,16 @@ Read them to confirm names. Never copy them into the repo.
   tests/stubs_spec.lua (the macro/bag fakes).
 - Sensitive: yes (creates a macro that `/click`s a secure button from Blizzard's action bar;
   edits rebuild secure attributes; combat refusal)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-27
+  - Files: Couchcraft/Rings.lua (edit: `Rings.HandleCommand`), .luacheckrc (edit), tests/wow_stubs.lua (edit: bag/lookup/macro fakes, macros opt-in via `wow.InstallMacros()`), tests/stubs_spec.lua (edit), tests/ring_commands_spec.lua (edit), tests/static_spec.lua (new)
+  - Review rounds: 2 (round 1: security PASS; code should-fix: `/cc ring macro` required `GetMacroIndexByName`, which nothing in the export confirms. Fixed with a `GetMacroInfo` scan fallback; required set is now CreateMacro/EditMacro/GetNumMacros/PickupMacro plus either lookup. Nits fixed: ResolveName variable split, reagent-bag comment; typed text echoed with `|` escaped. Round 2: approved)
+  - Coder model: opus (sensitive)
+  - Security: PASS (no findings; optional `|` escaping of echoed typed text done)
+  - Tests: ring_commands_spec (AC1, AC9, AC10, AC16, AC19, AC23, macro fallback paths), static_spec (AC7, AC15, AC18, AC20), stub fakes with export checks; luacheck clean, busted 846 passing, 0 pending
+  - Open nits: static_spec asserts exactly 6 `Ring*.lua` files (tripwire, intentional)
+  - Unverified: whether `GetMacroIndexByName` exists on Forever (record which lookup path runs); `CreateMacro` accepts `CC Ring 1` (16-char limit) and icon 134400; `PickupMacro` leaves the macro on the cursor for a gamepad action bar slot; `CreateMacro` behaviour when the list is full; Forever's `NUM_BAG_SLOTS` and whether a reagent bag needs scanning; `C_Spell.GetSpellIDForSpellIdentifier` name matching (case, own spells only); `/cc` is free
 
 ## Gaps
 None. Mapping:
