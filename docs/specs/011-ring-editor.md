@@ -1,6 +1,6 @@
 # 011: Ring editor window and multiple rings
 
-Status: Approved
+Status: Built
 Client: WoW Forever, Interface 16001
 Version bump: minor (0.6.2 → 0.7.0)
 
