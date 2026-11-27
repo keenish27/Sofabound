@@ -16,6 +16,11 @@
 --   wow.PressKey("PAD1")      -- any key through an override binding (down click, then up click)
 --   wow.MakeAuctionHouse()    -- fake AuctionHouseFrame with a BuyDialog (wow.MakeBuyDialog)
 --   wow.inSecureClick         -- true while a SecureActionButtonTemplate "click" action runs
+--   wow.RunClickCommand("CouchcraftRing1")  -- the /click slash command (down defaults to false)
+--   wow.SetStick(2, 0, 1)     -- right-stick state read by GetGamePadState / C_GamePad (1-based index)
+--   wow.SetMacroConditions({ dead = true })  -- macro conditions that state drivers evaluate
+--   wow.wraps / wow.secureActions / wow.drivers -- recorded SecureHandlerWrapScript calls, item/spell
+--                             -- secure actions and registered state drivers (spec 008)
 --
 -- Extend these stubs as features use more of the API. Keep them faithful to how
 -- the real client behaves (e.g. return nil where the client can return nil).
@@ -40,6 +45,9 @@ local INSTALLED = {
   "InGlue", "SmartNavigation_MarkFrameIgnored", "GAMEPAD_SHOULDER_LEFT", "GAMEPAD_SHOULDER_RIGHT",
   -- Override bindings (always installed) and input icons (only after M.InstallInputIcons()).
   "SetOverrideBindingClick", "ClearOverrideBindings", "GetBindingAction",
+  -- Secure handlers, state drivers and gamepad state (spec 008; always installed).
+  "C_GamePad", "SecureHandlerWrapScript", "SecureHandlerExecute", "SecureHandlerSetFrameRef",
+  "RegisterStateDriver", "UnregisterStateDriver",
   "InputIconTextureSetUtility", "InputIconTextureState",
   -- Settings API; only present after M.InstallSettings().
   "Settings", "CreateSettingsListSectionHeaderInitializer",
@@ -65,6 +73,12 @@ M.secureClicks = {}     -- every click delegated by a secure "click" action: { b
 M.inSecureClick = false -- true while a secure "click" action is clicking its clickbutton
 M.auctionHouseAPIReads = {} -- every C_AuctionHouse key read since MakeAuctionHouse (Couchcraft's reads only)
 M.actionButtonUseKeyDown = true -- the ActionButtonUseKeyDown CVar (used when useOnKeyDown is unset)
+M.wraps = {}            -- every SecureHandlerWrapScript: { frame, script, header, pre, post }
+M.secureActions = {}    -- item/spell secure actions that fired: { type, value, button, down, inCombat }
+M.gamepadState = nil    -- what GetGamePadState / C_GamePad.GetDeviceMappedState return (nil = no controller)
+M.macroConditions = {}  -- macro conditions state drivers read, e.g. { dead = true } (see M.SetMacroConditions)
+M.drivers = {}          -- registered state drivers, oldest first: { frame, state, values }
+M.stickConfigNames = { [0] = "Movement", [1] = "Camera" } -- C_GamePad.StickIndexToConfigName by 0-based index
 
 -- Atlas names C_Texture.GetAtlasInfo knows (tests add or remove names); Reset restores the default.
 local FOOTER_ATLASES = { "gamepad-footer-slot-bg", "gamepad-footer-slot-frameneutral" }
@@ -90,8 +104,27 @@ end
 
 --- Protected frames (SecureActionButtonTemplate) can't be changed by addon code in combat: the
 --  call is recorded in M.blocked (the client's ADDON_ACTION_BLOCKED) and not applied.
+-- > 0 while secure code runs (a snippet, a handle method, a state driver): such code may change
+-- protected frames in combat, so Blocked lets it through. Insecure handlers it triggers (OnShow
+-- on a child, say) run with it set back to 0, like the client's taint boundary.
+local secureDepth = 0
+
+local function RestoreDepth(saved, ok, ...)
+  secureDepth = saved
+  if not ok then error((...), 0) end
+  return ...
+end
+--- Runs fn as insecure code (depth 0), restoring the depth afterwards even if fn raises.
+local function InsecureCall(fn, ...)
+  local saved = secureDepth
+  secureDepth = 0
+  return RestoreDepth(saved, pcall(fn, ...))
+end
+
+local Secure = {} -- hooks into the secure-handler section further down (set once it's defined)
+
 local function Blocked(frame, method)
-  if not (frame.protected and M.inCombat) then return false end
+  if not (frame.protected and M.inCombat) or secureDepth > 0 then return false end
   M.blocked[#M.blocked + 1] = { kind = method, frame = frame, inCombat = true }
   return true
 end
@@ -308,6 +341,8 @@ function Frame:RegisterEvent(event) self.events[event] = true end
 function Frame:UnregisterEvent(event) self.events[event] = nil end
 function Frame:UnregisterAllEvents() self.events = {} end
 function Frame:IsEventRegistered(event) return self.events[event] == true end
+--- Like the client, this replaces whatever is set, including a SecureHandlerWrapScript wrapper
+--  (which drops the wrap's secure snippets).
 function Frame:SetScript(name, fn) self.scripts[name] = fn end
 function Frame:GetScript(name) return self.scripts[name] end
 function Frame:SetFrameStrata(strata) self.strata = strata end
@@ -319,6 +354,13 @@ function Frame:SetFrameLevel(level) self.frameLevel = level end
 function Frame:GetFrameLevel() return self.frameLevel end
 function Frame:SetClampedToScreen(clamped) self.clamped = clamped and true or false end
 function Frame:IsClampedToScreen() return self.clamped == true end
+--- Like the client: isProtected, isProtectedExplicitly (both true for a secure-template frame).
+function Frame:IsProtected() return self.protected == true, self.protected == true end
+function Frame:EnableGamePadStick(enable)
+  if Blocked(self, "EnableGamePadStick") then return end
+  self.gamePadStickEnabled = enable and true or false
+end
+function Frame:IsGamePadStickEnabled() return self.gamePadStickEnabled == true end
 
 --- Chains `fn` after any existing script, like the client.
 function Frame:HookScript(name, fn)
@@ -347,7 +389,7 @@ local function SetShown(frame, shown)
     local now = f:IsVisible()
     if now ~= before[i] then
       local handler = f.scripts[now and "OnShow" or "OnHide"]
-      if handler then handler(f) end
+      if handler then InsecureCall(handler, f) end
     end
   end
 end
@@ -360,9 +402,16 @@ function Frame:Hide()
   SetShown(self, false)
 end
 
+--- Like the client: protected frames refuse this in combat from insecure code. On a frame with
+--  SecureHandlerStateTemplate, changing "state-<id>" runs its "_onstate-<id>" snippet.
 function Frame:SetAttribute(name, value)
   if Blocked(self, "SetAttribute") then return end
+  local old = self.attributes[name]
   self.attributes[name] = value
+  if old ~= value and self.stateTemplate and type(name) == "string" then
+    local stateid = name:match("^state%-(.+)")
+    if stateid then Secure.RunState(self, stateid, value) end
+  end
 end
 function Frame:GetAttribute(name) return self.attributes[name] end
 
@@ -408,12 +457,25 @@ function Button:IsEnabled() return self.enabled end
 function Button:SetText(text) self.text = text end
 function Button:GetText() return self.text end
 
+--- Like a Cooldown frame: records SetCooldown(start, duration) in `cooldown` ({ start, duration },
+--  nil after Clear) and every call in `cooldownCalls`.
+local Cooldown = setmetatable({}, { __index = Frame })
+Cooldown.__index = Cooldown
+function Cooldown:SetCooldown(start, duration)
+  self.cooldown = { start = start, duration = duration }
+  self.cooldownCalls[#self.cooldownCalls + 1] = { "set", start, duration }
+end
+function Cooldown:Clear()
+  self.cooldown = nil
+  self.cooldownCalls[#self.cooldownCalls + 1] = { "clear" }
+end
+
 local CheckButton = setmetatable({}, { __index = Button })
 CheckButton.__index = CheckButton
 function CheckButton:SetChecked(checked) self.checked = checked and true or false end
 function CheckButton:GetChecked() return self.checked end
 
-local FRAME_CLASSES = { Frame = Frame, Button = Button, CheckButton = CheckButton }
+local FRAME_CLASSES = { Frame = Frame, Button = Button, CheckButton = CheckButton, Cooldown = Cooldown }
 
 --- Records `template` (and `layer`) so tests can assert which font was used.
 function Frame:CreateFontString(name, layer, template)
@@ -443,7 +505,7 @@ local function RawFrame(frameType, name, parent)
     frameType = frameType, name = name, parent = parent,
     events = {}, scripts = {}, shown = true, frameLevel = 0,
     points = {}, fontStrings = {}, alpha = 1, mouseEnabled = false, strata = "MEDIUM",
-    enabled = true, checked = false, children = {}, attributes = {},
+    enabled = true, checked = false, children = {}, attributes = {}, cooldownCalls = {},
   }, class)
   if parent and parent.children then parent.children[#parent.children + 1] = frame end
   M.frames[#M.frames + 1] = frame
@@ -483,16 +545,30 @@ local function ApplyTabIndicatorsTemplate(frame, name)
   if frame:IsVisible() then frame.scripts.OnShow(frame) end
 end
 
---- The client's secure "click" action, emulated (behaviour read in Blizzard's SecureTemplates.lua,
---  not copied): act only on the press that the useOnKeyDown attribute selects (the
---  ActionButtonUseKeyDown CVar when unset; down when true, up when false); then, for
---  type "click", click the clickbutton attribute's frame if it has Click. M.inSecureClick is
---  true while that click runs, and each one is recorded in M.secureClicks.
+--- The client's secure actions, emulated (behaviour read in Blizzard's SecureTemplates.lua, not
+--  copied): act only on the press that the useOnKeyDown attribute selects (the
+--  ActionButtonUseKeyDown CVar when unset; down when true, up when false). Then:
+--  - type "click": click the clickbutton attribute's frame if it has Click. M.inSecureClick is
+--    true while that click runs, and each one is recorded in M.secureClicks.
+--  - type "item" / "spell": record { type, value, button, down, inCombat } in M.secureActions,
+--    with the value of the `item` / `spell` attribute (nothing happens when it's nil).
+--  - no type, or any other type: nothing.
 local function SecureActionOnClick(self, mouseButton, down)
   local useOnKeyDown = self.attributes.useOnKeyDown
   if useOnKeyDown == nil then useOnKeyDown = M.actionButtonUseKeyDown end
   local acts = (down and useOnKeyDown) or (not down and not useOnKeyDown)
-  if not acts or self.attributes.type ~= "click" then return end
+  local actionType = self.attributes.type
+  if not acts or actionType == nil then return end
+  if actionType == "item" or actionType == "spell" then
+    local value = self.attributes[actionType]
+    if value == nil then return end
+    M.secureActions[#M.secureActions + 1] = {
+      type = actionType, value = value, button = mouseButton, down = down and true or false,
+      inCombat = M.inCombat,
+    }
+    return
+  end
+  if actionType ~= "click" then return end
   local target = self.attributes.clickbutton
   if type(target) ~= "table" or type(target.Click) ~= "function" then return end
   M.secureClicks[#M.secureClicks + 1] = { button = self, target = target, mouse = mouseButton, inCombat = M.inCombat }
@@ -500,6 +576,24 @@ local function SecureActionOnClick(self, mouseButton, down)
   local ok, err = pcall(target.Click, target, mouseButton)
   M.inSecureClick = false
   if not ok then error(err, 0) end
+end
+
+-- Templates this fake knows. Each value is the frame types it can be created on (nil: any).
+local KNOWN_TEMPLATES = {
+  SmartNavigationIgnoredTemplate = true,
+  SecureActionButtonTemplate = { Button = true, CheckButton = true },
+  SecureFrameTemplate = true,
+  SecureHandlerBaseTemplate = true,
+  SecureHandlerStateTemplate = true,
+  SecureHandlerClickTemplate = { Button = true, CheckButton = true },
+  CooldownFrameTemplate = { Cooldown = true },
+}
+
+local function TemplateKnown(name, frameType)
+  if name == "GamepadTabIndicatorsTemplate" then return _G.GamepadTabIndicatorsMixin ~= nil end
+  local entry = KNOWN_TEMPLATES[name]
+  if not entry then return false end
+  return entry == true or entry[frameType] == true
 end
 
 --- Applies one inherited template; unknown names error like the client.
@@ -513,6 +607,25 @@ local function ApplyTemplate(frame, template, name)
     -- the plain "LeftButtonUp" default applies until the addon calls RegisterForClicks.
     frame.protected = true
     frame.scripts.OnClick = SecureActionOnClick
+  elseif template == "SecureFrameTemplate" then
+    frame.protected = true
+  elseif template == "SecureHandlerBaseTemplate" or template == "SecureHandlerStateTemplate"
+    or template == "SecureHandlerClickTemplate" then
+    -- The XML templates inherit SecureFrameTemplate and size the frame 2x2. State also reacts to
+    -- "state-<id>" attribute changes; Click runs the "_onclick" snippet.
+    frame.protected = true
+    frame.width, frame.height = 2, 2
+    -- SecureHandler_OnLoad's helper methods, forwarding to the globals (looked up at call time).
+    function frame:Execute(body) return _G.SecureHandlerExecute(self, body) end
+    function frame:WrapScript(target, script, pre, post)
+      return _G.SecureHandlerWrapScript(target, script, self, pre, post)
+    end
+    function frame:SetFrameRef(label, ref) return _G.SecureHandlerSetFrameRef(self, label, ref) end
+    function frame.UnwrapScript() error("UnwrapScript is not emulated", 2) end
+    if template == "SecureHandlerStateTemplate" then frame.stateTemplate = true end
+    if template == "SecureHandlerClickTemplate" then frame.scripts.OnClick = Secure.OnClickSnippet end
+  elseif template == "CooldownFrameTemplate" then
+    frame.cooldownTemplate = true
   else
     return false
   end
@@ -520,15 +633,13 @@ local function ApplyTemplate(frame, template, name)
 end
 
 --- `template` may be a comma-separated list, like the client's. Every name is checked before
---  the frame is created, so an unknown one creates nothing.
+--  the frame is created, so an unknown one (or one that doesn't fit the frame type) creates nothing.
 local function NewFrame(frameType, name, parent, template)
   if template == nil then return RawFrame(frameType, name, parent) end
   local names = {}
   for part in tostring(template):gmatch("[^,]+") do
     local trimmed = part:gsub("^%s+", ""):gsub("%s+$", "")
-    local known = trimmed == "SmartNavigationIgnoredTemplate" or trimmed == "SecureActionButtonTemplate"
-      or (trimmed == "GamepadTabIndicatorsTemplate" and _G.GamepadTabIndicatorsMixin ~= nil)
-    if not known then
+    if not TemplateKnown(trimmed, frameType) then
       error("CreateFrame: Couldn't find inherited node \"" .. trimmed .. "\"", 2)
     end
     names[#names + 1] = trimmed
@@ -547,6 +658,439 @@ function M.FireEvent(event, ...)
       handler(frame, event, ...)
     end
   end
+end
+
+---------------------------------------------------------------------------
+-- Secure handlers, restricted snippets, state drivers and gamepad state (spec 008).
+-- Written from how the API is documented and observed, not copied from Blizzard's
+-- SecureHandlers.lua: handles, snippet signatures, wrapped clicks and state drivers behave as
+-- the client's do, and anything not emulated raises so a snippet can't quietly rely on it.
+---------------------------------------------------------------------------
+local handleFrames, frameHandles = {}, {} -- handle -> frame, frame -> handle (cleared by Reset)
+
+local function IsFrame(value)
+  return type(value) == "table" and value.frameType ~= nil
+end
+
+local function Finish(ok, ...)
+  secureDepth = secureDepth - 1
+  if not ok then error((...), 0) end
+  return ...
+end
+--- Runs fn as secure code: protected frames can change in combat while it runs.
+local function CallSecure(fn, ...)
+  secureDepth = secureDepth + 1
+  return Finish(pcall(fn, ...))
+end
+
+-- The restricted environment's globals (read through to the real ones at call time). The bare
+-- trig globals use degrees, like the client's; only the math table is in radians. No _G, no
+-- CreateFrame, no C_ tables. The client also has restricted type, pairs, ipairs, next, unpack,
+-- newtable, copytable, wipe, tinsert, tremove and table.*; those are NOT emulated here, so a snippet
+-- that uses them fails in the tests. math and string here are the real (writable) tables; the client
+-- gives read-only proxies.
+local MATH_NAMES = { "abs", "ceil", "floor", "exp", "log", "log10", "max", "min", "frexp", "ldexp", "random" }
+local STRING_NAMES = {
+  format = "format", gmatch = "gmatch", gsub = "gsub", strbyte = "byte", strchar = "char",
+  strfind = "find", strlen = "len", strlower = "lower", strmatch = "match", strrep = "rep",
+  strrev = "reverse", strsub = "sub", strupper = "upper",
+}
+local DEGREES = {
+  sin = function(x) return math.sin(math.rad(x)) end,
+  cos = function(x) return math.cos(math.rad(x)) end,
+  tan = function(x) return math.tan(math.rad(x)) end,
+  asin = function(x) return math.deg(math.asin(x)) end,
+  acos = function(x) return math.deg(math.acos(x)) end,
+  atan = function(x) return math.deg(math.atan(x)) end,
+  atan2 = function(y, x) return math.deg(math.atan2(y, x)) end,
+  deg = math.deg, rad = math.rad, mod = math.fmod,
+}
+local SIMPLE_NAMES = { math = true, string = true, select = true, tonumber = true, tostring = true }
+
+local function DeepCopy(value)
+  if type(value) ~= "table" then return value end
+  local copy = {}
+  for k, v in pairs(value) do copy[k] = DeepCopy(v) end
+  return copy
+end
+
+--- Tables cross into restricted code as copies, so a snippet can't change the real state.
+local function GetGamePadStateCopy()
+  return DeepCopy(M.gamepadState)
+end
+
+local function RestrictedGlobal(name)
+  if name == "GetGamePadState" then return GetGamePadStateCopy end
+  if name == "rawtype" then return type end
+  if name == "strsplit" or name == "strtrim" then return _G[name] end
+  if name == "strconcat" then return function(...) return table.concat({ ... }) end end
+  if name == "strjoin" then
+    return function(sep, ...) return table.concat({ ... }, sep) end
+  end
+  if SIMPLE_NAMES[name] then return _G[name] end
+  if STRING_NAMES[name] then return string[STRING_NAMES[name]] end
+  if DEGREES[name] then return DEGREES[name] end
+  for _, mathName in ipairs(MATH_NAMES) do
+    if mathName == name then return math[name] end
+  end
+  return nil
+end
+
+--- One persistent snippet environment per header frame.
+local function SnippetEnv(frame)
+  if not frame.snippetEnv then
+    frame.snippetEnv = setmetatable({}, { __index = function(_, key) return RestrictedGlobal(key) end })
+  end
+  return frame.snippetEnv
+end
+
+--- Like the client's restricted-closure builder: the body can't contain "function" (even in a comment
+--  or string) or "{" / "}", and the signature may only hold [a-zA-Z_0-9, ] plus trailing dots.
+local function Compile(body, signature, env)
+  if body:find("function", 1, true) then error("The function keyword is not permitted", 0) end
+  if body:find("[{}]") then error("Direct table creation is not permitted", 0) end
+  if signature:find("function", 1, true) then error("The function keyword is not permitted", 0) end
+  if not signature:match("^[a-zA-Z_0-9, ]*[.]*$") then
+    error("Signature contains invalid characters (" .. signature .. ")", 0)
+  end
+  local chunk, err = loadstring("return function(" .. signature .. ") " .. body .. "\nend", "=snippet")
+  if not chunk then error("snippet compile error: " .. tostring(err), 0) end
+  setfenv(chunk, env)
+  return chunk()
+end
+
+local HANDLE = {}
+local HandleMeta = {
+  __index = function(_, key)
+    local method = HANDLE[key]
+    if method then return method end
+    error("handle method not emulated: " .. tostring(key), 2)
+  end,
+  __newindex = function() error("frame handles can't be changed", 2) end,
+}
+
+local function GetHandle(frame)
+  local handle = frameHandles[frame]
+  if not handle then
+    handle = setmetatable({}, HandleMeta)
+    handleFrames[handle], frameHandles[frame] = frame, handle
+  end
+  return handle
+end
+
+--- Runs `body` against header `header`'s environment with signature "owner, self, <rest>": owner is the
+--  header's handle, self the handle of `selfFrame`.
+local function RunSnippet(header, selfFrame, body, signature, ...)
+  local fn = Compile(body, "owner, self" .. signature, SnippetEnv(header))
+  return CallSecure(fn, GetHandle(header), GetHandle(selfFrame), ...)
+end
+
+function Secure.RunState(frame, stateid, value)
+  local body = frame.attributes["_onstate-" .. stateid]
+  if type(body) == "string" then RunSnippet(frame, frame, body, ", stateid, newstate", stateid, value) end
+end
+
+function Secure.OnClickSnippet(self, button, down)
+  local body = self.attributes._onclick
+  if type(body) == "string" then RunSnippet(self, self, body, ", button, down", button, down) end
+end
+
+local function SecureBind(frame, priority, key, buttonName, mouseButton)
+  M.overrideCalls[#M.overrideCalls + 1] = {
+    kind = "set", owner = frame, key = key, button = buttonName, inCombat = M.inCombat, secure = true,
+  }
+  M.overrideBindings[frame] = M.overrideBindings[frame] or {}
+  bindingSeq = bindingSeq + 1
+  local binding = { button = buttonName, mouse = mouseButton, priority = priority and true or false }
+  bindingOrder[binding] = bindingSeq
+  M.overrideBindings[frame][key] = binding
+end
+
+local function HandleFrame(handle)
+  return assert(handleFrames[handle], "Invalid frame handle")
+end
+
+function HANDLE:GetAttribute(name)
+  if type(name) ~= "string" or name:match("^_") then return nil end
+  local value = HandleFrame(self).attributes[name]
+  if IsFrame(value) then return GetHandle(value) end
+  local kind = type(value)
+  if kind == "string" or kind == "number" or kind == "boolean" then return value end
+  return nil
+end
+
+--- The restricted rules: the name can't start with "_"; the value is a string, number, boolean,
+--  nil or a frame handle (stored as its frame).
+function HANDLE:SetAttribute(name, value)
+  local frame = HandleFrame(self)
+  if type(name) ~= "string" or name:match("^_") then error("Invalid attribute name", 2) end
+  local target = handleFrames[value]
+  if target then
+    value = target
+  else
+    local kind = type(value)
+    if kind ~= "string" and kind ~= "nil" and kind ~= "number" and kind ~= "boolean" then
+      error("Invalid attribute value", 2)
+    end
+  end
+  CallSecure(frame.SetAttribute, frame, name, value)
+end
+
+function HANDLE:GetFrameRef(label)
+  if type(label) ~= "string" then return nil end
+  local value = HandleFrame(self).attributes["frameref-" .. label]
+  if IsFrame(value) then return GetHandle(value) end
+  return nil
+end
+
+--- Like the client, Show/Hide also clear/set the "statehidden" attribute unless skipAttr is true.
+function HANDLE:Show(skipAttr)
+  local frame = HandleFrame(self)
+  CallSecure(frame.Show, frame)
+  if not skipAttr then CallSecure(frame.SetAttribute, frame, "statehidden", nil) end
+end
+function HANDLE:Hide(skipAttr)
+  local frame = HandleFrame(self)
+  CallSecure(frame.Hide, frame)
+  if not skipAttr then CallSecure(frame.SetAttribute, frame, "statehidden", true) end
+end
+function HANDLE:IsShown() return HandleFrame(self):IsShown() end
+function HANDLE:IsVisible() return HandleFrame(self):IsVisible() end
+function HANDLE:GetName() return HandleFrame(self):GetName() end
+
+--- Not blocked in combat: secure code may bind. The target name can't contain ":".
+function HANDLE:SetBindingClick(priority, key, name, button)
+  local frame = HandleFrame(self)
+  if handleFrames[name] then name = handleFrames[name]:GetName() end
+  if type(name) ~= "string" or name:find(":", 1, true) then error("Invalid click target name", 2) end
+  if button ~= nil and type(button) ~= "string" then error("Invalid button name", 2) end
+  assert(type(key) == "string", "SetBindingClick: key must be a string")
+  SecureBind(frame, priority, key, name, button)
+end
+
+function HANDLE:ClearBindings()
+  local frame = HandleFrame(self)
+  M.overrideCalls[#M.overrideCalls + 1] = {
+    kind = "clear", owner = frame, inCombat = M.inCombat, secure = true,
+  }
+  M.overrideBindings[frame] = nil
+end
+
+function HANDLE:ClearBinding(key)
+  local frame = HandleFrame(self)
+  M.overrideCalls[#M.overrideCalls + 1] = {
+    kind = "clearkey", owner = frame, key = key, inCombat = M.inCombat, secure = true,
+  }
+  local keys = M.overrideBindings[frame]
+  if keys then
+    keys[key] = nil
+    if next(keys) == nil then M.overrideBindings[frame] = nil end
+  end
+end
+
+function HANDLE:EnableGamePadStick(enable)
+  local frame = HandleFrame(self)
+  CallSecure(frame.EnableGamePadStick, frame, enable)
+end
+function HANDLE:IsGamePadStickEnabled() return HandleFrame(self):IsGamePadStickEnabled() end
+
+--- Runs the snippet stored in this frame's attribute `name`, with self and owner both this handle.
+function HANDLE:RunAttribute(name, ...)
+  local frame = HandleFrame(self)
+  local body = frame.attributes[name]
+  if type(name) ~= "string" then error("Invalid snippet attribute", 2) end
+  if type(body) ~= "string" then error("Invalid snippet body", 2) end
+  return RunSnippet(frame, frame, body, ", ...", ...)
+end
+
+local function Block(frame, kind)
+  M.blocked[#M.blocked + 1] = { kind = kind, frame = frame, inCombat = true }
+end
+
+--- OnClick is the only script this fake wraps. The pre-body runs as (self, button, down) with `owner`
+--  the header handle: false cancels the wrapped handler, a returned string replaces the mouse button,
+--  and a second return value is `message`. Then the wrapped handler runs, then the post-body
+--  (self, message, button, down) when message isn't nil. A frame that isn't protected skips the
+--  snippets in combat, like the client. Blocked in combat.
+local function SecureHandlerWrapScript(frame, script, header, preBody, postBody)
+  if not IsFrame(frame) then error("Invalid frame", 2) end
+  if type(script) ~= "string" then error("Invalid script id", 2) end
+  if script ~= "OnClick" then error("wrapped script not emulated: " .. script, 2) end
+  if not IsFrame(header) then error("Invalid header frame", 2) end
+  if not header.protected then error("Header frame must be explicitly protected", 2) end
+  if type(preBody) ~= "string" then error("Invalid pre-handler body", 2) end
+  if postBody ~= nil and type(postBody) ~= "string" then error("Invalid post-handler body", 2) end
+  if M.inCombat then return Block(frame, "SecureHandlerWrapScript") end
+  M.wraps[#M.wraps + 1] = { frame = frame, script = script, header = header, pre = preBody, post = postBody }
+  -- Each wrap keeps the handler it replaced in its own closure, so wraps stack (the newest runs first).
+  local inner = frame.scripts[script]
+  frame.scripts[script] = function(self, button, down, ...)
+    local message, newButton
+    if not M.inCombat or self.protected then
+      newButton, message = RunSnippet(header, self, preBody, ", button, down", button, down)
+      if newButton == false then return end
+      if newButton then button = tostring(newButton) end
+    end
+    if inner then inner(self, button, down, ...) end
+    if postBody and message ~= nil then
+      RunSnippet(header, self, postBody, ", message, button, down", message, button, down)
+    end
+  end
+end
+
+--- Blocked (recorded in M.blocked) in combat, like the client.
+local function SecureHandlerExecute(frame, body)
+  if not IsFrame(frame) then error("Invalid header frame", 2) end
+  if not frame.protected then error("Header frame must be explicitly protected", 2) end
+  if type(body) ~= "string" then error("Invalid body", 2) end
+  if M.inCombat then return Block(frame, "SecureHandlerExecute") end
+  RunSnippet(frame, frame, body, "")
+end
+
+--- Sets attribute "frameref-<label>"; blocked in combat.
+local function SecureHandlerSetFrameRef(frame, label, ref)
+  if not IsFrame(frame) then error("Invalid frame", 2) end
+  if type(label) ~= "string" then error("Invalid label", 2) end
+  if not IsFrame(ref) then error("Invalid reference frame", 2) end
+  if M.inCombat then return Block(frame, "SecureHandlerSetFrameRef") end
+  frame.attributes["frameref-" .. label] = ref
+end
+
+-- Macro conditions the fake knows by name (tests set them true in M.macroConditions); any other
+-- name raises, so a typo in a driver string can't pass silently.
+local KNOWN_CONDITIONS = {
+  dead = true, vehicleui = true, petbattle = true, combat = true, mounted = true, flying = true,
+  stealth = true, harm = true, help = true, exists = true, swimming = true, indoors = true,
+  outdoors = true, form = true, stance = true, bonusbar = true, possessbar = true, overridebar = true,
+}
+
+local function ConditionHolds(text)
+  local name = text:match("^%s*(%a+)")
+  if not name then error("bad macro condition: " .. text, 0) end
+  local conditions = M.macroConditions
+  if KNOWN_CONDITIONS[name] or conditions[name] ~= nil then return conditions[name] and true or false end
+  local base = name:match("^no(%a+)$")
+  if base and (KNOWN_CONDITIONS[base] or conditions[base] ~= nil) then return not conditions[base] end
+  error("unknown macro condition: " .. name, 0)
+end
+
+local function GroupHolds(group)
+  for condition in (group .. ","):gmatch("([^,]*),") do
+    if condition:match("%S") and not ConditionHolds(condition) then return false end
+  end
+  return true
+end
+
+--- "[c1][c2,c3] v1; v2": brackets are OR, commas inside one are AND; a clause with no brackets always
+--  matches. Returns the first matching clause's value, or nil.
+local function ParseDriverValues(values)
+  for clause in (values .. ";"):gmatch("([^;]*);") do
+    local rest, groups = clause, {}
+    while true do
+      local group, after = rest:match("^%s*%[([^%]]*)%]()")
+      if not group then break end
+      groups[#groups + 1] = group
+      rest = rest:sub(after)
+    end
+    local value = rest:match("^%s*(.-)%s*$")
+    if #groups == 0 then
+      if value ~= "" then return value end
+    else
+      for _, group in ipairs(groups) do
+        if GroupHolds(group) then return value end
+      end
+    end
+  end
+  return nil
+end
+
+local function ResolveDriver(driver)
+  local value = ParseDriverValues(driver.values)
+  if value == nil then return end
+  if value == "nil" then value = nil else value = tonumber(value) or value end
+  local attribute = "state-" .. driver.state
+  if driver.frame.attributes[attribute] ~= value then
+    CallSecure(driver.frame.SetAttribute, driver.frame, attribute, value)
+  end
+end
+
+--- Stores the driver and evaluates it at once; blocked in combat (the client's state-driver manager is
+--  a protected frame). A second call for the same frame and state replaces the values.
+local function RegisterStateDriver(frame, state, values)
+  if not IsFrame(frame) then error("Invalid frame", 2) end
+  if type(state) ~= "string" or state:sub(1, 1) == "_" or type(values) ~= "string" or values == "" then return end
+  if M.inCombat then return Block(frame, "RegisterStateDriver") end
+  local driver
+  for _, existing in ipairs(M.drivers) do
+    if existing.frame == frame and existing.state == state then driver = existing end
+  end
+  if not driver then
+    driver = { frame = frame, state = state }
+    M.drivers[#M.drivers + 1] = driver
+  end
+  driver.values = values
+  ResolveDriver(driver)
+end
+
+local function UnregisterStateDriver(frame, state)
+  if M.inCombat then return Block(frame, "UnregisterStateDriver") end
+  for i, driver in ipairs(M.drivers) do
+    if driver.frame == frame and driver.state == state then
+      table.remove(M.drivers, i)
+      return
+    end
+  end
+end
+
+--- Replaces M.macroConditions and re-evaluates every driver, the way the client does on its events.
+function M.SetMacroConditions(conditions)
+  M.macroConditions = conditions or {}
+  local drivers = {}
+  for i, driver in ipairs(M.drivers) do drivers[i] = driver end
+  for _, driver in ipairs(drivers) do ResolveDriver(driver) end
+end
+
+---------------------------------------------------------------------------
+-- /click and gamepad state
+---------------------------------------------------------------------------
+--- The client's StringToBoolean: leading 0/n/f, "off" and "disabled" are false; leading 1-9/y/t, "on"
+--  and "enabled" are true; anything else (including "") is the default.
+local function StringToBoolean(text, default)
+  text = text:lower()
+  local first = text:sub(1, 1)
+  if first == "0" or first == "n" or first == "f" or text == "off" or text == "disabled" then return false end
+  if first:match("[1-9yt]") or text == "on" or text == "enabled" then return true end
+  return default
+end
+
+--- The /click slash command: "name [mouseButton [down]]". The button defaults to LeftButton and `down`
+--  to false (so `down` is false unless the text says otherwise). Clicks _G[name] when it's a Button.
+--  Unlike the client it doesn't run SecureCmdOptionParse, so macro conditions in the text aren't read.
+--  Returns whether it clicked.
+function M.RunClickCommand(text)
+  text = tostring(text):gsub("^%s+", ""):gsub("%s+$", "")
+  local name, mouseButton, down = text:match("([^%s]+)%s+([^%s]+)%s*(.*)")
+  if not name then name = text end
+  mouseButton = mouseButton or "LeftButton"
+  down = StringToBoolean(down or "", false)
+  local button = _G[name]
+  if IsFrame(button) and (button.frameType == "Button" or button.frameType == "CheckButton") then
+    button:Click(mouseButton, down)
+    return true
+  end
+  return false
+end
+
+--- Sets stick `index` (1-based, like state.sticks) to x, y with len = sqrt(x^2 + y^2); other sticks in
+--  M.gamepadState are kept. stickCount is at least 2.
+function M.SetStick(index, x, y)
+  local state = M.gamepadState
+  if not state then
+    state = { stickCount = 2, sticks = {}, buttons = {}, axes = {} }
+    M.gamepadState = state
+  end
+  state.sticks[index] = { x = x, y = y, len = math.sqrt(x * x + y * y) }
+  if index > state.stickCount then state.stickCount = index end
 end
 
 ---------------------------------------------------------------------------
@@ -701,6 +1245,9 @@ function M.Reset()
   M.auctionHouseAPIReads = {}
   M.settingsUI = NewSettingsUI()
   M.knownAtlases = DefaultAtlases()
+  M.wraps, M.secureActions, M.gamepadState, M.macroConditions, M.drivers = {}, {}, nil, {}, {}
+  M.stickConfigNames = { [0] = "Movement", [1] = "Camera" }
+  secureDepth, handleFrames, frameHandles = 0, {}, {}
 
   _G.CreateFrame = NewFrame
   _G.C_Texture = {
@@ -713,6 +1260,17 @@ function M.Reset()
   _G.SetOverrideBindingClick = SetOverrideBindingClick
   _G.ClearOverrideBindings = ClearOverrideBindings
   _G.GetBindingAction = GetBindingAction
+  _G.SecureHandlerWrapScript = SecureHandlerWrapScript
+  _G.SecureHandlerExecute = SecureHandlerExecute
+  _G.SecureHandlerSetFrameRef = SecureHandlerSetFrameRef
+  _G.RegisterStateDriver = RegisterStateDriver
+  _G.UnregisterStateDriver = UnregisterStateDriver
+  _G.C_GamePad = {
+    -- nil when no controller is connected (M.gamepadState nil).
+    GetDeviceMappedState = function() return M.gamepadState end,
+    -- 0-based stick index -> config name ("Movement", "Camera"); nil past the last stick.
+    StickIndexToConfigName = function(index) return M.stickConfigNames[index] end,
+  }
   _G.UIParent = RawFrame("Frame", "UIParent")
   _G.DEFAULT_CHAT_FRAME = {
     AddMessage = function(_, message) M.chat[#M.chat + 1] = message end,

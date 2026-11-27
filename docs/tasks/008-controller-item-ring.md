@@ -403,7 +403,17 @@ Read them to confirm names. Never copy them into the repo.
   - AC22: busted with the export reports 0 pending.
 - Tests: tests/stubs_spec.lua covering the above.
 - Sensitive: no (test-only)
-- Status: in_progress
+- Status: done
+- Record:
+  - Completed: 2026-11-26
+  - Files: tests/wow_stubs.lua (edit), tests/stubs_spec.lua (edit)
+  - Review rounds: 2 (round 1: snippet compile accepted `function`/braces/bad signatures [blocker]; double wrap recursed; SetScript after wrap kept the wrapper; WrapScript not blocked in combat; handle GetAttribute returned `_` attrs and GetFrameRef tostring'd labels; header :Execute/:WrapScript/:SetFrameRef missing; env comment wrongly said no type/pairs. All fixed. Round 2: approved)
+  - Coder model: sonnet
+  - Security: not required (Sensitive: no, test-only)
+  - Tests: extended tests/stubs_spec.lua (secure handlers, snippet runner, state drivers, /click, gamepad, export fidelity), luacheck clean, busted 580 passing, 0 pending
+  - Open nits: no stub test for the bad-signature check; SecureBind duplicates SetOverrideBindingClick's body
+  - Unverified: whether SecureHandlerExecute is blocked in combat in the real client (followed the task text); C_GamePad.StickIndexToConfigName not in the export docs (keep T5's pcall + fallback 2)
+  - Carry to T5-T7: the stub snippet env omits the client's restricted type/pairs/ipairs/newtable etc.; math/string are writable here but read-only in the client. RegisterStateDriver, UnregisterStateDriver, SecureHandlerWrapScript, Execute and SetFrameRef are blocked in combat. SetScript after a wrap drops the wrap (like the client). Handle GetAttribute returns nil for `_` names (RunAttribute still runs them). `M.secureActions` records include `down`. Headers have :Execute/:WrapScript(frame, script, pre, post)/:SetFrameRef.
 
 ## T5: Add the Ring instance: secure button, snippets, shared header, B binding, state driver
 - Depends on: T1, T2, T4
