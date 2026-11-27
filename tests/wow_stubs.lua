@@ -22,7 +22,8 @@
 --   wow.items[123] = { name = "Bread", icon = 1, count = 5 }   -- C_Item data (see M.items)
 --   wow.spells[456] = { name = "Heal", icon = 2, known = true, usable = true } -- C_Spell data
 --   wow.bags[0] = { size = 16, [1] = 123 }  -- C_Container bag contents (item IDs by slot)
---   wow.InstallMacros()       -- macro API fakes (wow.macros, wow.cursor, wow.FillAccountMacros(n))
+--   wow.InstallMacros()       -- macro API fakes incl. C_Macro.GetSelectedMacroIcon and DeleteMacro
+--                             -- (wow.macros, wow.cursor, wow.FillAccountMacros(n), wow.FillCharacterMacros(n))
 --   wow.uiPanels.center = frame / wow.bagsOpen = true  -- window-open signals (GetUIPanel, IsAnyBagOpen)
 --   wow.wraps / wow.secureActions / wow.drivers -- recorded SecureHandlerWrapScript calls, item/spell
 --                             -- secure actions and registered state drivers (spec 008)
@@ -59,6 +60,8 @@ local INSTALLED = {
   -- M.InstallMacros()).
   "C_Container", "NUM_BAG_SLOTS", "Constants", "CreateMacro", "EditMacro", "GetMacroIndexByName",
   "GetMacroInfo", "GetNumMacros", "PickupMacro",
+  -- Spec 009 additions to the macro fakes (only after M.InstallMacros()).
+  "C_Macro", "DeleteMacro",
   -- Window-open signals the rings read (spec 008; always installed, all closed by default).
   -- WorldMapFrame is absent unless a test creates a frame with that name.
   "GetUIPanel", "UISpecialFrames", "IsAnyBagOpen",
@@ -110,7 +113,8 @@ M.bags = {}
 -- Macros (after M.InstallMacros): { account = { {name, icon, body, perCharacter}... }, character = {...} },
 -- each list sorted by name. M.cursor is what PickupMacro put on the cursor ({ kind, index, name }).
 M.macros = { account = {}, character = {} }
-M.macroCalls = {} -- every CreateMacro/EditMacro that went through: { kind, name|index, icon, body }
+-- Every CreateMacro/EditMacro/DeleteMacro that went through: { kind, name|index, icon, body }.
+M.macroCalls = {}
 M.cursor = nil
 
 -- Atlas names C_Texture.GetAtlasInfo knows (tests add or remove names); Reset restores the default.
@@ -1481,6 +1485,11 @@ end
 -- old value. Like the client, each list is kept sorted by name (so an index can change on create
 -- or rename), creating and editing are refused in combat, and a full list refuses a new macro.
 -- GetMacroIndexByName isn't in the export: modelled on the classic global (0 when not found).
+-- Spec 009: C_Macro.GetSelectedMacroIcon(index) returns the stored icon (UIMacrosDocumentation.lua;
+-- Blizzard's icon picker reads it for the selected macro). The docs say not nilable; the fake gives
+-- nil for an empty index and returns the stored value as given (a test's path string stays a
+-- string). DeleteMacro(index) (called by Blizzard_MacroUI's delete button) removes the macro and
+-- records { kind = "delete", index }; like create and edit it's refused in combat here.
 ---------------------------------------------------------------------------
 local MAX_ACCOUNT_MACROS, MAX_CHARACTER_MACROS = 120, 30
 
@@ -1541,6 +1550,16 @@ local function EditMacro(index, name, icon, body)
   return IndexOf(macro)
 end
 
+local function DeleteMacro(index)
+  if MacroBlocked("DeleteMacro") then return end
+  local macro, list = MacroAt(index)
+  if not macro then return end
+  for i, m in ipairs(list) do
+    if m == macro then table.remove(list, i) break end
+  end
+  M.macroCalls[#M.macroCalls + 1] = { kind = "delete", index = index }
+end
+
 --- Installs the macro API fakes (not installed by Reset: the default is "macro API missing").
 function M.InstallMacros()
   _G.Constants = {
@@ -1548,6 +1567,14 @@ function M.InstallMacros()
   }
   _G.CreateMacro = CreateMacro
   _G.EditMacro = EditMacro
+  _G.DeleteMacro = DeleteMacro
+  _G.C_Macro = {
+    -- textureNum (fileID): the icon chosen for the macro; nil here for an empty index.
+    GetSelectedMacroIcon = function(index)
+      local macro = MacroAt(index)
+      return macro and macro.icon or nil
+    end,
+  }
   _G.GetMacroIndexByName = function(name)
     for i, m in ipairs(M.macros.account) do
       if m.name == name then return i end
@@ -1576,6 +1603,14 @@ function M.FillAccountMacros(count)
     M.macros.account[i] = { name = string.format("Filler%03d", i), icon = 1, body = "", perCharacter = false }
   end
   SortMacros(M.macros.account)
+end
+
+--- Fills the character macro list with `count` filler macros (names "CharFiller01"...).
+function M.FillCharacterMacros(count)
+  for i = #M.macros.character + 1, count do
+    M.macros.character[i] = { name = string.format("CharFiller%02d", i), icon = 1, body = "", perCharacter = true }
+  end
+  SortMacros(M.macros.character)
 end
 
 ---------------------------------------------------------------------------

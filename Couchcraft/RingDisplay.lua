@@ -43,7 +43,7 @@ RingDisplay.HIGHLIGHT_POLL = 0.025  -- seconds between stick reads while the rin
 RingDisplay.BORDER = 2
 RingDisplay.GCD_MAX = 1.5 -- seconds; a cooldown this short with no isOnGCD field counts as the GCD
 RingDisplay.HINT = ""     -- center text while nothing is highlighted
-RingDisplay.QUESTION_MARK = "Interface\\Icons\\INV_Misc_QuestionMark"
+RingDisplay.QUESTION_MARK = RingData.QUESTION_MARK_PATH -- defined once, in RingData (spec 009)
 RingDisplay.GREY = 0.5    -- vertex colour of a greyed icon (with desaturation)
 
 -- Blizzard's Start-button menu art, by atlas name only (from the Blizzard_Gamepad menu XML in

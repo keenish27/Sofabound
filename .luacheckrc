@@ -27,21 +27,28 @@ read_globals = {
   "C_GamePad",
   "C_InputInterfaceStyle",
   "C_Item",
+  -- C_Macro.GetSelectedMacroIcon(index): the ring macro's chosen icon, to tell Couchcraft's icon from
+  -- the player's (spec 009). In the export's generated docs; unverified on Forever, so it's checked
+  -- to be a function at call time and GetMacroInfo's icon is the fallback.
+  "C_Macro",
   "C_Spell",
   -- C_SpellBook.IsSpellKnown: greys ring slices for unknown spells (spec 008); read at call time.
   "C_SpellBook",
   -- C_Texture.GetAtlasInfo: footer background check (spec 007); checked to be a function before use.
   "C_Texture",
   "C_Timer",
-  -- Constants.MacroConsts.MAX_ACCOUNT_MACROS: account macro limit for `/cc ring macro` (spec 008).
+  -- Constants.MacroConsts.MAX_ACCOUNT_MACROS / MAX_CHARACTER_MACROS: where character macros start
+  -- and how many there can be, for `/cc ring macro` (specs 008, 009); fallbacks 120 and 30.
   "Constants",
   "CANCEL", -- footer label fallback (spec 007, see AUCTION_HOUSE_DIALOG_BUY_NOW)
   "ClearOverrideBindings",
   "CreateFrame",
   -- CreateMacro / EditMacro / GetNumMacros / PickupMacro (required) and GetMacroIndexByName /
-  -- GetMacroInfo (either one finds the existing macro): `/cc ring macro` (spec 008); checked to be
-  -- functions at call time. GetMacroIndexByName isn't in the export (unverified on Forever); without
-  -- it the account macros are scanned with GetMacroInfo.
+  -- GetMacroInfo (either one finds the existing macro): `/cc ring macro` (spec 008), now a
+  -- character macro whose icon follows slice 1 (spec 009); checked to be functions at call time.
+  -- GetMacroIndexByName isn't in the export (unverified on Forever); it's used only when it answers
+  -- inside the character range, otherwise the character macros are scanned with GetMacroInfo.
+  -- Account macros are only looked up (to mention a v0.6.0 leftover), never written.
   "CreateMacro",
   "CreateSettingsListSectionHeaderInitializer",
   "DEFAULT_CHAT_FRAME",

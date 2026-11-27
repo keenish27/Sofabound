@@ -233,7 +233,31 @@ Read them to confirm names. Never copy them into the repo.
   tests/stubs_spec.lua (stub + export checks).
 - Sensitive: yes (changes the macro that `/click`s the secure ring button from Blizzard's
   action bar: character vs. account, finding it, writes after ring edits; combat refusal)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-27
+  - Files: Couchcraft/Rings.lua (edit), Couchcraft/RingDisplay.lua (edit), .luacheckrc (edit),
+    tests/wow_stubs.lua (edit), tests/stubs_spec.lua (edit), tests/ring_commands_spec.lua (edit)
+  - Review rounds: 1 (code review approved; accepted the coder's calls: a body-only EditMacro
+    returning nil still counts as done, GetSelectedMacroIcon nil/error = unreadable with no
+    GetMacroInfo fallback, pcall + type/secret checks on macro reads, GetMacroIndexByName used
+    only inside the searched range, Rings.MACRO_ICON / MACROS_FULL_TEXT removed and
+    RingDisplay.QUESTION_MARK points at RingData.QUESTION_MARK_PATH)
+  - Coder model: opus (sensitive)
+  - Security: PASS (no findings above low)
+  - Tests: ring_commands_spec macro block rewritten for character macros plus new macro-icon
+    block (AC1–AC8, combat); stubs_spec checks for C_Macro.GetSelectedMacroIcon,
+    FillCharacterMacros, DeleteMacro spy and export fidelity; luacheck clean, busted 917
+    passing, 0 pending
+  - Open nits: `MacroCounts` (~Rings.lua:602) and `WrittenIndex` don't guard secret values
+    before `tonumber`/`>=` (would only raise a visible error); the "EditMacro returning nil
+    leaves macroIcon unchanged" test uses a no-op EditMacro, so it can't prove the icon changed
+    but wasn't saved; `FindMacro` could use a comment on the no-GetMacroInfo + account-first
+    lookup case (accepted by decision 5)
+  - Unverified: C_Macro.GetSelectedMacroIcon on Forever and its question-mark value;
+    CreateMacro(..., true) landing at index ≥ 121 and PickupMacro on it; EditMacro(index, nil,
+    icon) changing only the icon and returning the index (check the icon updates on a second
+    ring edit); GetItemIconByID right after login; GetMacroIndexByName on Forever
 
 ## Gaps
 None. Mapping:
