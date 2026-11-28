@@ -7,7 +7,12 @@
 --
 -- Names (spec 011 design decision 1): every global here is "CouchcraftRing_" + a name, so no
 -- ring ID (letters and digits only) can collide with it:
---  * CouchcraftRing_Editor: the window, a plain unprotected frame (no template), strata DIALOG.
+--  * CouchcraftRing_Editor: the window, an unprotected frame on Blizzard's ButtonFrameTemplate
+--    (spec 013; see "Window art" below), strata DIALOG.
+--  * CouchcraftRing_EditorCloseButton, CouchcraftRing_EditorInset, CouchcraftRing_EditorBg,
+--    CouchcraftRing_EditorTitleText, CouchcraftRing_EditorPortrait: made by the template from the
+--    window's name ("$parent..." in the XML). They contain "_" like every name here, so they can't
+--    collide with a ring button (CouchcraftRing<ID>, letters and digits only) either.
 --  * CouchcraftRing_Editor_A, _B, _X, _Y, _LB, _RB, _Up, _Down, _Left, _Right: plain (insecure,
 --    unprotected) buttons that the controller keys click; 1x1, transparent, mouse-disabled.
 --  * CouchcraftRing_EditorFooter: the footer (ControllerUI.NewFooter).
@@ -26,6 +31,32 @@
 -- a flag here, not a state mode (RingEditorState stays unchanged); while it is open the keys only
 -- mean A and B. Any change to the ring a confirm or rename is for (by record and key) closes it.
 -- The PAD override bindings are not touched while the box has focus.
+--
+-- Window art (spec 013): the window inherits ButtonFrameTemplate (Blizzard_SharedXML/Mainline/
+-- SharedUIPanelTemplates.xml), an insecure display template: metal border, title bar ("Couchcraft
+-- rings" through the template's SetTitle), a round portrait showing the selected ring's icon, and
+-- the template's close button. The ring tabs sit on an InsetFrameTemplate panel of our own; the
+-- template's full-size Inset is hidden. Checked in the export (the whole OnLoad chain of the
+-- template and its children): PortraitFrameMixin and TitledPanelMixin (PortraitFrame.lua) have no
+-- OnLoad; FocusFramesInterfaceMixin (Blizzard_SharedXMLBase/FocusEffects.lua) only shows and hides
+-- its own FrameGlow and jump-hint children when someone calls StartFocus/EndFocus; the NineSlice
+-- children's OnLoad (NineSlicePanelMixin, NineSlice.lua) applies border art by layoutType; the
+-- FrameGlow OnLoad (FrameGlowMixin) sets its atlas and listens to two focus-colour CVars through
+-- CVarCallbackRegistry; the jump hints' OnLoad (InputIconTextureMixin, Shared/InputIcons/
+-- InputIconTexture.lua) listens to the input icon set manager for icon changes; the close button's
+-- OnLoad (UIPanelCloseButtonDefaultAnchorsMixin, Camelot override) only sizes and anchors it.
+-- None of it registers with Blizzard's gamepad frame manager (Blizzard_GamepadSharedUtility/
+-- FrameControlsManager.lua learns about frames only from the UI panel manager's show/hide events or
+-- an explicit FrameShown call, and this file makes neither), the binding manager, binding groups or
+-- the UI panel manager.
+--  * Close button: the template's CloseButton keeps its Blizzard art, but its OnClick (which hands
+--    the window to the UI panel manager) is replaced with SetScript to run RingEditor.Close(). The
+--    window is never put in the UI panel manager's window table and its show/hide functions are
+--    never called; Escape stays the UISpecialFrames entry below.
+--  * Fallback: every templated frame is made by NewFromTemplate (pcall around CreateFrame). If a
+--    template is missing on this client, a plain frame with the flat colours from spec 011 is used
+--    instead (flat window art and a text "X" close button; flat inset), and the editor works the same.
+--  * No secure or action-button template is used anywhere in this file.
 --
 -- Rules for this file (combat and taint):
 --  * Controller keys are bound only with SetOverrideBindingClick on a private owner frame, to the
@@ -108,16 +139,40 @@ local FOOTER_KEYS = {
   { bindingKey = "PADRSHOULDER", fallbackText = "RB" },
 }
 
--- Layout (pixels). Start values; tuned in game.
-local WIDTH, HEIGHT = 600, 400
-local TAB_X, TAB_Y, TAB_W, TAB_H, TAB_GAP = 16, -48, 164, 30, 4
-local GRID_X, GRID_Y, SLOT_SIZE, SLOT_GAP = 200, -48, 88, 8
+-- Blizzard art (spec 013). Every template, atlas and texture this file uses, with where it was
+-- found in the Blizzard UI export (BlizzardInterfaceCode/Interface/AddOns/).
+-- The window: Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml (ButtonFrameTemplate ->
+-- ButtonFrameBaseTemplate -> PortraitFrameBaseTemplate; CloseButton, Inset, Bg, TitleContainer,
+-- PortraitContainer).
+local WINDOW_TEMPLATE = "ButtonFrameTemplate"
+-- The panel behind the ring tabs: same file (InsetFrameTemplate, the marble inner panel).
+local INSET_TEMPLATE = "InsetFrameTemplate"
+-- Portrait with no ring selected: the question-mark icon Blizzard uses for a missing icon
+-- (Blizzard_MailFrame/MailFrame.lua, "Interface/Icons/INV_Misc_QuestionMark"; RingData has the same
+-- path as QUESTION_MARK_PATH).
+local FALLBACK_PORTRAIT_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
+RingEditor.WINDOW_TEMPLATE = WINDOW_TEMPLATE
+RingEditor.INSET_TEMPLATE = INSET_TEMPLATE
+RingEditor.FALLBACK_PORTRAIT_ICON = FALLBACK_PORTRAIT_ICON
+RingEditor.TITLE = "Couchcraft rings"
+
+-- Layout (pixels). Start values; tuned in game. ButtonFrameTemplate's title bar and portrait take
+-- the top 60 pixels (the template's own Inset starts at y -60), so content starts below that.
+local WIDTH, HEIGHT = 600, 352
+local INSET_X, INSET_Y, INSET_PAD = 6, -60, 4
+local TAB_W, TAB_H, TAB_GAP = 164, 30, 4
+local TAB_X, TAB_Y = INSET_X + INSET_PAD, INSET_Y - INSET_PAD
+local GRID_X, GRID_Y, SLOT_SIZE, SLOT_GAP = 200, INSET_Y - INSET_PAD, 88, 8
 local ICON_SIZE = 40
-local BUTTON_Y, BUTTON_W, BUTTON_H = -250, 92, 26
+local BUTTON_Y, BUTTON_W, BUTTON_H = GRID_Y - 2 * SLOT_SIZE - SLOT_GAP - 12, 92, 26
 -- Seconds between checks that the editor still owns its keys while bound.
 local POLL_INTERVAL = 0.2
 RingEditor.POLL_INTERVAL = POLL_INTERVAL
 local TAB_COUNT = 9 -- MAX_RINGS ring tabs + the Add ring tab (shown only below the limit)
+-- At most MAX_RINGS (8) tabs show at once (8 rings, or up to 7 and Add ring): the inset fits 8 rows.
+local INSET_ROWS = 8
+local INSET_W = TAB_W + 2 * INSET_PAD
+local INSET_H = INSET_ROWS * TAB_H + (INSET_ROWS - 1) * TAB_GAP + 2 * INSET_PAD
 local PICKER_ROWS, PICKER_ROW_H = 8, 28
 local PICKER_HEADER_H = 44
 
@@ -311,6 +366,26 @@ local function SetColor(texture, color)
   texture:SetColorTexture(color[1], color[2], color[3], color[4])
 end
 
+--- `atlas` on `texture` when this client knows it (C_Texture.GetAtlasInfo, guarded like the
+-- footer's check), otherwise the flat `color`. Returns true when the atlas was used.
+local function SetArt(texture, atlas, color)
+  if type(atlas) == "string" and ControllerUI.HasAtlas(atlas) then
+    texture:SetAtlas(atlas)
+    return true
+  end
+  SetColor(texture, color)
+  return false
+end
+RingEditor.SetArt = SetArt -- for tests (and T2/T3 drawing)
+
+--- The selected ring's icon in the window's portrait, or the fallback icon with no ring selected.
+-- Only on the templated window (the flat fallback has no portrait).
+local function DrawPortrait(rings)
+  if not frame.templated or type(frame.SetPortraitToAsset) ~= "function" then return end
+  local ring = SelectedRing(rings)
+  frame:SetPortraitToAsset(ring and Rings().WantedIcon(ring.record) or FALLBACK_PORTRAIT_ICON)
+end
+
 local function DrawTabs(rings)
   local browsing = state.mode == "browse" and state.area == "tabs"
   local count = #rings
@@ -463,6 +538,7 @@ end
 
 local function Draw(rings, refreshLook)
   DrawTabs(rings)
+  DrawPortrait(rings)
   local ring = SelectedRing(rings)
   if picker and (state.mode ~= "picker" or not ring) then picker:Hide() end
   local confirming = ring and (renaming or (state.mode == "confirm" and confirmKind))
@@ -802,6 +878,17 @@ end
 ---------------------------------------------------------------------------
 -- Frames (created once, on the first Open, out of combat)
 ---------------------------------------------------------------------------
+--- CreateFrame with a Blizzard `template`; if that raises (the template is missing on this
+-- client), a plain frame of the same type and name instead (ControllerUI.TryCreateFrame).
+-- `templated` on the result says which one it is, so drawing code can use the template's art or
+-- the flat fallback.
+local function NewFromTemplate(frameType, name, parent, template)
+  local made, templated = ControllerUI.TryCreateFrame(frameType, name, parent, template, nil)
+  made.templated = templated == true
+  return made
+end
+RingEditor.NewFromTemplate = NewFromTemplate -- for tests (and T2/T3)
+
 local function NewCell(parent, width, height)
   local cell = CreateFrame("Button", nil, parent)
   cell:SetSize(width, height)
@@ -1011,6 +1098,10 @@ local function NewKeyButtons()
   end
 end
 
+local function CloseClicked() RingEditor.Close() end
+
+--- The flat window art from spec 011 (the fallback when the window template is missing): dark
+-- background, gold top edge, a title font string and a text "X" close button.
 local function NewWindowArt()
   local bg = frame:CreateTexture(nil, "BACKGROUND")
   bg:SetAllPoints()
@@ -1022,19 +1113,68 @@ local function NewWindowArt()
   edge:SetColorTexture(1, 0.82, 0, 0.6)
   local title = frame:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
   title:SetPoint("TOP", frame, "TOP", 0, -14)
-  title:SetText("Couchcraft rings")
-  hint = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-  hint:SetPoint("CENTER", frame, "TOPLEFT", GRID_X + 2 * (SLOT_SIZE + SLOT_GAP), GRID_Y - SLOT_SIZE)
-  hint:SetText(RingEditor.HINT_TEXT)
-  hint:Hide()
+  title:SetText(RingEditor.TITLE)
   local close = CreateFrame("Button", nil, frame)
   close:SetSize(24, 24)
   close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -6, -6)
   close.label = close:CreateFontString(nil, "ARTWORK", "GameFontNormal")
   close.label:SetPoint("CENTER", close, "CENTER", 0, 0)
   close.label:SetText("X")
-  close:SetScript("OnClick", function() RingEditor.Close() end)
+  close:SetScript("OnClick", CloseClicked)
   frame.closeButton = close
+end
+
+--- The template's title, close button and portrait. Its close button's own OnClick would hand the
+-- window to the UI panel manager: it is replaced (SetScript, not HookScript) so a click only runs
+-- RingEditor.Close(). The template's full-size Inset is hidden (the tabs get their own inset).
+local function UseTemplateArt()
+  frame:SetTitle(RingEditor.TITLE)
+  frame.CloseButton:SetScript("OnClick", CloseClicked)
+  frame.closeButton = frame.CloseButton
+  if frame.Inset then frame.Inset:Hide() end
+end
+
+--- Whether the template gave the window everything this file uses. A client whose template lacks
+-- one of them gets the flat art instead (the template's own art then stays under it).
+local function TemplateArtUsable()
+  return frame.templated and type(frame.SetTitle) == "function"
+    and type(frame.SetPortraitToAsset) == "function" and type(frame.CloseButton) == "table"
+    and type(frame.CloseButton.SetScript) == "function"
+end
+
+--- A template that applied but lacks something this file uses: its leftover pieces must not act.
+-- Its close button (if any) gets our OnClick, so it can never hand the window to the UI panel
+-- manager, and is hidden with the template's Inset; the flat art is drawn instead.
+local function DisarmTemplate()
+  local close, inset = frame.CloseButton, frame.Inset
+  if type(close) == "table" then
+    if type(close.SetScript) == "function" then close:SetScript("OnClick", CloseClicked) end
+    if type(close.Hide) == "function" then close:Hide() end
+  end
+  if type(inset) == "table" and type(inset.Hide) == "function" then inset:Hide() end
+  frame.templated = false
+end
+
+--- The panel behind the ring tabs: InsetFrameTemplate, or a plain frame with a flat background.
+-- At the window's own frame level, so the tabs (children of the window) draw above it.
+local function NewTabInset()
+  local inset = NewFromTemplate("Frame", nil, frame, INSET_TEMPLATE)
+  inset:SetPoint("TOPLEFT", frame, "TOPLEFT", INSET_X, INSET_Y)
+  inset:SetSize(INSET_W, INSET_H)
+  inset:SetFrameLevel(frame:GetFrameLevel())
+  if not inset.templated then
+    inset.bg = inset:CreateTexture(nil, "BACKGROUND")
+    inset.bg:SetAllPoints()
+    SetColor(inset.bg, CELL_COLOR)
+  end
+  frame.tabInset = inset
+end
+
+local function NewHint()
+  hint = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+  hint:SetPoint("CENTER", frame, "TOPLEFT", GRID_X + 2 * (SLOT_SIZE + SLOT_GAP), GRID_Y - SLOT_SIZE)
+  hint:SetText(RingEditor.HINT_TEXT)
+  hint:Hide()
 end
 
 -- Escape: Blizzard's CloseSpecialWindows hides every shown frame named in UISpecialFrames.
@@ -1067,14 +1207,21 @@ end
 
 local function CreateWindow()
   local parent = type(UIParent) == "table" and UIParent or nil
-  frame = CreateFrame("Frame", EDITOR_NAME, parent)
+  frame = NewFromTemplate("Frame", EDITOR_NAME, parent, WINDOW_TEMPLATE)
   frame:Hide()
   frame:SetSize(WIDTH, HEIGHT)
   frame:SetPoint("CENTER", parent, "CENTER", 0, 0)
   frame:SetFrameStrata("DIALOG")
   frame:SetClampedToScreen(true)
   frame:EnableMouse(true)
-  NewWindowArt()
+  if TemplateArtUsable() then
+    UseTemplateArt()
+  else
+    DisarmTemplate()
+    NewWindowArt()
+  end
+  NewTabInset()
+  NewHint()
   for i = 1, TAB_COUNT do tabs[i] = NewTab(i) end
   for n = 1, RingEditorState.SLOTS do slots[n] = NewSlot(n) end
   for i, name in ipairs(RingEditorState.BUTTONS) do panelButtons[i] = NewPanelButton(i, name) end

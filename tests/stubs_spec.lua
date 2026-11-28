@@ -3105,3 +3105,189 @@ describe("wow_stubs Place on action bar and Edit rings (spec 011 T10)", function
     end)
   end)
 end)
+
+describe("wow_stubs window templates (spec 013 T1)", function()
+  before_each(function() wow.Reset() end)
+
+  local function Read(file)
+    local f = assert(io.open(wow.BlizzardUIPath() .. "/" .. file, "r"))
+    local text = f:read("*a")
+    f:close()
+    return text
+  end
+  local function has(text, needle)
+    assert.is_truthy(text:find(needle, 1, true), "missing in export: " .. needle)
+  end
+  local function after(text, needle, count)
+    local at = text:find(needle, 1, true)
+    assert.is_truthy(at, "missing in export: " .. needle)
+    return text:sub(at, at + count)
+  end
+
+  it("ButtonFrameTemplate has the named children and art of the XML", function()
+    local f = _G.CreateFrame("Frame", "CouchcraftStubWindow", _G.UIParent, "ButtonFrameTemplate")
+    assert.equal("ButtonFrameTemplate", f.template)
+    assert.equal(_G.CouchcraftStubWindowCloseButton, f.CloseButton)
+    assert.equal("Button", f.CloseButton:GetObjectType())
+    assert.equal(f, f.CloseButton:GetParent())
+    assert.equal(_G.CouchcraftStubWindowInset, f.Inset)
+    assert.equal(_G.CouchcraftStubWindowBg, f.Bg)
+    assert.equal("Interface\\FrameGeneral\\UI-Background-Rock", f.Bg:GetTexture())
+    assert.equal(_G.CouchcraftStubWindowTitleText, f.TitleContainer.TitleText)
+    assert.equal("GameFontNormal", f.TitleContainer.TitleText.template)
+    assert.equal(_G.CouchcraftStubWindowPortrait, f.PortraitContainer.portrait)
+    assert.equal(f.PortraitContainer.portrait, f:GetPortrait())
+    -- Focus children start hidden, like the XML.
+    for _, key in ipairs({ "FrameGlow", "LeftJumpHint", "RightJumpHint", "FocusJumpHint" }) do
+      assert.is_false(f[key]:IsShown(), key)
+    end
+    assert.equal("PortraitFrameTemplate", f.layoutType)
+    assert.same({ 338, 424 }, { f:GetSize() })
+    -- The Inset fills the content area: TOPLEFT 4,-60 / BOTTOMRIGHT -6,26.
+    assert.same({ "TOPLEFT", f, "TOPLEFT", 4, -60 }, { f.Inset:GetPoint(1) })
+    assert.same({ "BOTTOMRIGHT", f, "BOTTOMRIGHT", -6, 26 }, { f.Inset:GetPoint(2) })
+    assert.is_false(f.protected == true)
+  end)
+
+  it("an unnamed ButtonFrameTemplate frame has unnamed children", function()
+    local f = _G.CreateFrame("Frame", nil, nil, "ButtonFrameTemplate")
+    assert.is_nil(f.CloseButton:GetName())
+    assert.is_nil(f.Inset:GetName())
+    assert.is_nil(f.TitleContainer.TitleText:GetName())
+  end)
+
+  it("SetTitle sets TitleText; SetPortraitToAsset sets the portrait texture", function()
+    local f = _G.CreateFrame("Frame", nil, nil, "ButtonFrameTemplate")
+    assert.equal("", f:GetTitleText():GetText())
+    f:SetTitle("Hello")
+    assert.equal("Hello", f.TitleContainer.TitleText:GetText())
+    f:SetPortraitToAsset(1234)
+    assert.equal(1234, f.PortraitContainer.portrait:GetTexture())
+  end)
+
+  it("the template's close button: Camelot size and anchor, red exit art, OnClick hides via HideUIPanel", function()
+    local f = _G.CreateFrame("Frame", nil, _G.UIParent, "ButtonFrameTemplate")
+    local close = f.CloseButton
+    assert.same({ 28, 28 }, { close:GetSize() })
+    assert.equal(1, close:GetNumPoints())
+    assert.same({ "TOPRIGHT", f, "TOPRIGHT", 0, 3 }, { close:GetPoint(1) })
+    assert.equal(510, close:GetFrameLevel())
+    assert.equal("RedButton-Exit", close.art.normal)
+    close:Click()
+    assert.equal(1, #wow.uiPanelCalls)
+    assert.equal(f, wow.uiPanelCalls[1].frame)
+    assert.is_false(f:IsShown())
+  end)
+
+  it("the close button's OnClick asks the parent's onCloseCallback first", function()
+    local f = _G.CreateFrame("Frame", nil, _G.UIParent, "ButtonFrameTemplate")
+    f.onCloseCallback = function() return false end
+    f.CloseButton:Click()
+    assert.same({}, wow.uiPanelCalls)
+    assert.is_true(f:IsShown())
+  end)
+
+  it("UIPanelCloseButton alone: 24x24, Button only, same OnClick", function()
+    local parent = _G.CreateFrame("Frame", nil, _G.UIParent)
+    local b = _G.CreateFrame("Button", "CouchcraftStubClose", parent, "UIPanelCloseButton")
+    assert.same({ 24, 24 }, { b:GetSize() })
+    assert.equal("RedButton-Exit-Disabled", b.art.disabled)
+    b:Click()
+    assert.equal(parent, wow.uiPanelCalls[1].frame)
+    assert.has_error(function() _G.CreateFrame("Frame", nil, nil, "UIPanelCloseButton") end)
+  end)
+
+  it("InsetFrameTemplate: marble Bg filling it, a NineSlice child, the parent's frame level", function()
+    local parent = _G.CreateFrame("Frame")
+    parent:SetFrameLevel(7)
+    local inset = _G.CreateFrame("Frame", nil, parent, "InsetFrameTemplate")
+    assert.equal("Interface\\FrameGeneral\\UI-Background-Marble", inset.Bg:GetTexture())
+    assert.equal(inset, inset.Bg.allPoints)
+    assert.equal("BACKGROUND", inset.Bg.layer)
+    assert.is_table(inset.NineSlice)
+    assert.equal(7, inset:GetFrameLevel())
+    assert.equal("InsetFrameTemplate", inset.layoutType)
+  end)
+
+  it("wow.missingTemplates makes a known template raise, alone and in a comma list; Reset clears it", function()
+    wow.missingTemplates.ButtonFrameTemplate = true
+    local before = #wow.frames
+    assert.has_error(function()
+      _G.CreateFrame("Frame", "CouchcraftStubGone", nil, "ButtonFrameTemplate")
+    end, "CreateFrame: Couldn't find inherited node \"ButtonFrameTemplate\"")
+    assert.has_error(function()
+      _G.CreateFrame("Frame", nil, nil, "SecureFrameTemplate, ButtonFrameTemplate")
+    end)
+    assert.equal(before, #wow.frames)
+    assert.is_nil(_G.CouchcraftStubGone)
+    assert.is_not_nil(_G.CreateFrame("Frame", nil, nil, "InsetFrameTemplate"))
+    wow.Reset()
+    assert.same({}, wow.missingTemplates)
+    assert.is_not_nil(_G.CreateFrame("Frame", nil, nil, "ButtonFrameTemplate"))
+  end)
+
+  it("wow.templateOmits removes keys after the template applies; Reset clears it", function()
+    wow.templateOmits.ButtonFrameTemplate = { SetPortraitToAsset = true, CloseButton = true }
+    local f = _G.CreateFrame("Frame", nil, nil, "ButtonFrameTemplate")
+    assert.is_nil(f.SetPortraitToAsset)
+    assert.is_nil(f.CloseButton)
+    assert.is_function(f.SetTitle)
+    wow.Reset()
+    assert.same({}, wow.templateOmits)
+    assert.is_function(_G.CreateFrame("Frame", nil, nil, "ButtonFrameTemplate").SetPortraitToAsset)
+  end)
+
+  it("the export has the templates, children and close-button behavior the fakes mirror", function()
+    if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+    local xml = Read("Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml")
+    local bft = after(xml,
+      '<Frame name="ButtonFrameTemplate" inherits="ButtonFrameBaseTemplate" virtual="true">', 400)
+    has(bft, '<Frame name="$parentInset" parentKey="Inset" useParentLevel="true" inherits="InsetFrameTemplate">')
+    has(bft, '<Anchor point="TOPLEFT" x="4" y="-60" />')
+    has(bft, '<Anchor point="BOTTOMRIGHT" x="-6" y="26" />')
+    local base = after(xml,
+      '<Frame name="ButtonFrameBaseTemplate" inherits="PortraitFrameBaseTemplate" virtual="true">', 1100)
+    has(base, '<Texture name="$parentBg" file="Interface\\FrameGeneral\\UI-Background-Rock"')
+    has(base,
+      '<Button name="$parentCloseButton" parentKey="CloseButton" inherits="UIPanelCloseButtonDefaultAnchors"/>')
+    local portrait = after(xml, '<Frame name="PortraitFrameBaseTemplate" '
+      .. 'mixin="PortraitFrameMixin, FocusFramesInterfaceMixin" virtual="true">', 2600)
+    has(portrait, '<KeyValue key="layoutType" value="PortraitFrameTemplate" type="string"/>')
+    has(portrait, '<Size x="338" y="424"/>')
+    has(portrait, '<Texture name="$parentPortrait" parentKey="portrait">')
+    has(portrait,
+      '<Frame parentKey="FrameGlow" inherits="FrameGlowTemplate" hidden="true" frameLevel="505"/>')
+    has(portrait,
+      '<FontString name="$parentTitleText" inherits="GameFontNormal" text="" parentKey="TitleText"')
+    has(portrait,
+      '<Frame parentKey="FocusJumpHint" inherits="FrameFocusJumpHintTemplate" hidden="true" frameLevel="515"/>')
+    -- No <Scripts> (so no OnLoad) on the portrait frame itself.
+    assert.is_nil(portrait:sub(1, portrait:find("</Frame>\n\n", 1, true) or #portrait):find("<Scripts>", 1, true))
+    local inset = after(xml, '<Frame name="InsetFrameTemplate" useParentLevel="true" virtual="true">', 600)
+    has(inset, '<KeyValue key="layoutType" value="InsetFrameTemplate" type="string"/>')
+    has(inset, 'parentKey="Bg" file="Interface\\FrameGeneral\\UI-Background-Marble"')
+    has(inset, '<Frame parentKey="NineSlice" useParentLevel="true" inherits="NineSlicePanelTemplate"/>')
+    local close = after(xml, '<Button name="UIPanelCloseButtonNoScripts" frameLevel="510"', 400)
+    has(close, '<Size x="24" y="24"/>')
+    for state, atlas in pairs(wow.CLOSE_BUTTON_ART) do
+      has(close, 'atlas="' .. atlas .. '"')
+      assert.is_string(state)
+    end
+    has(after(xml,
+      '<Button name="UIPanelCloseButton" inherits="UIPanelCloseButtonNoScripts" virtual="true">', 200),
+      '<OnClick function="UIPanelCloseButton_OnClick"/>')
+    local lua = Read("Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.lua")
+    local onClick = after(lua, "function UIPanelCloseButton_OnClick(self)", 300)
+    has(onClick, "parent.onCloseCallback")
+    has(onClick, "HideUIPanel(parent);")
+    local camelot = Read("Blizzard_SharedXML/Camelot/SharedUIPanelTemplates.lua")
+    local anchors = after(camelot, "function UIPanelCloseButtonDefaultAnchorsMixin:OnLoad()", 200)
+    has(anchors, "self:SetSize(28, 28);")
+    has(anchors, 'self:SetPoint("TOPRIGHT", 0, 3);')
+    local mixins = Read("Blizzard_SharedXML/PortraitFrame.lua")
+    has(after(mixins, "function TitledPanelMixin:SetTitle(title)", 120), "self:GetTitleText():SetText(title);")
+    has(after(mixins, "function PortraitFrameMixin:SetPortraitToAsset(texture)", 120),
+      "self:GetPortrait():SetTexture(texture);")
+    assert.is_nil(mixins:find("Mixin:OnLoad", 1, true))
+  end)
+end)

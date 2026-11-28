@@ -27,15 +27,18 @@ describe("ControllerUI", function()
 
   describe("TryCreateFrame", function()
     it("uses the template when it exists", function()
-      local frame = UI.TryCreateFrame("Frame", "CouchcraftTestFrame", _G.UIParent, "SmartNavigationIgnoredTemplate")
+      local frame, used = UI.TryCreateFrame("Frame", "CouchcraftTestFrame", _G.UIParent,
+        "SmartNavigationIgnoredTemplate")
+      assert.is_true(used)
       assert.equal("SmartNavigationIgnoredTemplate", frame.template)
       assert.equal(frame, _G.CouchcraftTestFrame)
     end)
 
     it("falls back when the template raises", function()
       local before = #wow.frames
-      local frame = UI.TryCreateFrame("Button", "CouchcraftTestButton", _G.UIParent, "NoSuchTemplate",
+      local frame, used = UI.TryCreateFrame("Button", "CouchcraftTestButton", _G.UIParent, "NoSuchTemplate",
         "SecureActionButtonTemplate")
+      assert.is_false(used)
       assert.equal("SecureActionButtonTemplate", frame.template)
       assert.equal(before + 1, #wow.frames) -- the failed try created nothing
     end)

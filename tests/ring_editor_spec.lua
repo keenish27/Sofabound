@@ -281,9 +281,10 @@ describe("RingEditor (spec 011 T7)", function()
       assert.is_false(Editor.IsShown())
     end)
 
-    it("the X button closes", function()
-      Editor.GetFrame().closeButton:Click()
+    it("the window's close button (the template's CloseButton, spec 013) closes", function()
+      Editor.GetFrame().CloseButton:Click()
       AssertClosed()
+      assert.same({}, wow.uiPanelCalls)
     end)
 
     it("a close drops a move: nothing is saved and the next open starts in browse", function()
@@ -1585,6 +1586,304 @@ describe("RingEditor (spec 011 T7)", function()
           assert.equal(owner, call.owner)
         end
       end
+    end)
+  end)
+end)
+
+describe("RingEditor window art (spec 013 T1)", function()
+  local function Frame() return Editor.GetFrame() end
+  local function Portrait() return Frame().PortraitContainer.portrait:GetTexture() end
+
+  describe("ButtonFrameTemplate (AC1, AC3)", function()
+    before_each(function()
+      Init({ "1" }, { ["1"] = { Item(111) } })
+      assert.is_true(Editor.Open())
+    end)
+
+    it("the window is made with ButtonFrameTemplate and titled with SetTitle", function()
+      assert.equal("ButtonFrameTemplate", Frame().template)
+      assert.equal(Editor.WINDOW_TEMPLATE, Frame().template)
+      assert.is_true(Frame().templated)
+      assert.equal("Couchcraft rings", Frame().TitleContainer.TitleText:GetText())
+      assert.equal(_G.CouchcraftRing_EditorTitleText, Frame():GetTitleText())
+    end)
+
+    it("keeps the name, parent, centre anchor, DIALOG strata, clamping, mouse and no dragging", function()
+      local f = Frame()
+      assert.equal(_G.CouchcraftRing_Editor, f)
+      assert.equal(_G.UIParent, f:GetParent())
+      assert.same({ "CENTER", _G.UIParent, "CENTER", 0, 0 }, { f:GetPoint(1) })
+      assert.equal(1, f:GetNumPoints())
+      assert.equal("DIALOG", f:GetFrameStrata())
+      assert.is_true(f:IsClampedToScreen())
+      assert.is_true(f:IsMouseEnabled())
+      assert.is_nil(f.scripts.OnDragStart)
+      assert.is_nil(f.scripts.OnMouseDown)
+    end)
+
+    it("is not protected and uses no secure or action-button template anywhere", function()
+      for _, made in ipairs(wow.frames) do
+        local name = type(made.name) == "string" and made.name or ""
+        local inEditor = made == Frame() or name:find("^CouchcraftRing_Editor") ~= nil
+        local p = made.parent
+        while not inEditor and p do
+          inEditor = p == Frame()
+          p = p.parent
+        end
+        if inEditor then
+          assert.is_false(made.protected == true, name)
+          for _, template in ipairs(made.templates or {}) do
+            assert.is_nil(template:find("Secure", 1, true), name .. " " .. template)
+            assert.is_nil(template:find("ActionButton", 1, true), name .. " " .. template)
+          end
+        end
+      end
+    end)
+
+    it("closeButton is the template's CloseButton; clicking it closes without the UI panel manager", function()
+      local close = Frame().CloseButton
+      assert.equal(_G.CouchcraftRing_EditorCloseButton, close)
+      assert.equal(close, Frame().closeButton)
+      assert.equal("RedButton-Exit", close.art.normal)
+      Press("PADDRIGHT")
+      assert.equal("slots", State().area)
+      close:Click()
+      AssertClosed()
+      assert.same({}, wow.uiPanelCalls)
+      Editor.Open()
+      assert.equal("browse", State().mode)
+      assert.equal("tabs", State().area)
+    end)
+
+    it("the close button in move mode drops the move", function()
+      Press("PADDRIGHT", "PAD1")
+      assert.equal("move", State().mode)
+      Frame().CloseButton:Click()
+      AssertClosed()
+      assert.equal("browse", State().mode)
+      assert.same({}, wow.uiPanelCalls)
+    end)
+
+    it("Escape still hides it through UISpecialFrames, with no UI panel call", function()
+      local count = 0
+      for _, name in ipairs(UISpecialFrames) do
+        if name == "CouchcraftRing_Editor" then count = count + 1 end
+        local f = _G[name]
+        if f and f:IsShown() then f:Hide() end
+      end
+      assert.equal(1, count)
+      AssertClosed()
+      assert.same({}, wow.uiPanelCalls)
+    end)
+
+    it("hides the template's own Inset and puts the tabs on an InsetFrameTemplate panel", function()
+      assert.is_false(Frame().Inset:IsShown())
+      local inset = Frame().tabInset
+      assert.equal("InsetFrameTemplate", inset.template)
+      assert.is_true(inset.templated)
+      assert.equal(Frame(), inset:GetParent())
+      assert.equal(Frame():GetFrameLevel(), inset:GetFrameLevel())
+      assert.is_true(Shown(inset))
+    end)
+  end)
+
+  describe("layout", function()
+    -- Top-left offset and size of a widget anchored TOPLEFT to the window.
+    local function Box(widget)
+      local point, rel, relPoint, x, y = widget:GetPoint(1)
+      assert.equal("TOPLEFT", point)
+      assert.equal(Frame(), rel)
+      assert.equal("TOPLEFT", relPoint)
+      local w, h = widget:GetSize()
+      return x, y, w, h
+    end
+
+    local function AssertInside(widget, box)
+      local x, y, w, h = Box(widget)
+      local bx, by, bw, bh = box[1], box[2], box[3], box[4]
+      assert.is_true(x >= bx and x + w <= bx + bw, "x out of the box")
+      assert.is_true(y <= by and y - h >= by - bh, "y out of the box")
+    end
+
+    it("8 tabs fit inside the tab inset; content sits below the title bar and inside the window", function()
+      Init({ "1", "2", "3", "4", "5", "6", "7", "8" })
+      Editor.Open()
+      assert.equal(8, #ShownTabs())
+      local inset = Frame().tabInset
+      local ix, iy, iw, ih = Box(inset)
+      assert.is_true(iy <= -60, "inset below the title bar")
+      for i = 1, 8 do AssertInside(W().tabs[i], { ix, iy, iw, ih }) end
+      local fw, fh = Frame():GetSize()
+      local window = { 0, -60, fw, fh - 60 }
+      AssertInside(inset, { 0, 0, fw, fh })
+      for _, slot in ipairs(W().slots) do AssertInside(slot, window) end
+      for _, button in ipairs(W().buttons) do AssertInside(button, window) end
+      AssertInside(W().picker, window)
+      AssertInside(W().confirm, window)
+    end)
+
+    it("7 rings + Add ring fit inside the inset", function()
+      Init({ "1", "2", "3", "4", "5", "6", "7" })
+      Editor.Open()
+      assert.equal(8, #ShownTabs())
+      local ix, iy, iw, ih = Box(Frame().tabInset)
+      for i = 1, 8 do AssertInside(W().tabs[i], { ix, iy, iw, ih }) end
+    end)
+  end)
+
+  describe("portrait (AC2)", function()
+    it("shows the selected ring's icon and follows LB/RB and a tab click", function()
+      Init({ "1", "Food", "Gear" }, { ["1"] = { Item(111) }, Food = { Item(222) } })
+      Editor.Open()
+      assert.equal(1001, Portrait())
+      Press("PADRSHOULDER")
+      assert.equal(1002, Portrait())
+      Press("PADRSHOULDER")
+      assert.equal(QUESTION_MARK_ICON, Portrait()) -- an empty ring: its WantedIcon
+      Press("PADLSHOULDER")
+      assert.equal(1002, Portrait())
+      W().tabs[1]:Click()
+      assert.equal(1001, Portrait())
+    end)
+
+    it("opening on a ring by ID shows that ring's icon", function()
+      Init({ "1", "Food" }, { ["1"] = { Item(111) }, Food = { Item(222) } })
+      Editor.Open("food")
+      assert.equal(1002, Portrait())
+    end)
+
+    it("follows a rename and an icon change while open", function()
+      Init({ "1", "Food" }, { ["1"] = { Item(111) }, Food = { Item(222), Item(333) } })
+      Editor.Open("Food")
+      assert.equal(1002, Portrait())
+      assert.is_true((ns.Rings.Rename("Food", "Snack")))
+      assert.equal(1002, Portrait())
+      assert.equal("Ring Snack", W().tabs[2].label:GetText())
+      assert.is_true((ns.Rings.SwapSlots(ns.Rings.Get("Snack"), 1, 2)))
+      assert.equal(1003, Portrait())
+    end)
+
+    it("0 rings: the fallback icon", function()
+      Init({})
+      Editor.Open()
+      assert.equal(Editor.FALLBACK_PORTRAIT_ICON, Portrait())
+      assert.equal("Interface\\Icons\\INV_Misc_QuestionMark", Editor.FALLBACK_PORTRAIT_ICON)
+    end)
+
+    it("deleting the last ring falls back; adding a ring shows its icon again", function()
+      Init({ "1" }, { ["1"] = { Item(111) } })
+      Editor.Open()
+      assert.equal(1001, Portrait())
+      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDRIGHT", "PAD1") -- Delete ring
+      assert.equal("confirm", State().mode)
+      Press("PAD1")
+      assert.equal(0, #CouchcraftCharDB.rings.list)
+      assert.equal(Editor.FALLBACK_PORTRAIT_ICON, Portrait())
+      Press("PAD1") -- Add ring
+      assert.equal(QUESTION_MARK_ICON, Portrait())
+    end)
+  end)
+
+  describe("a missing template (AC7, window kinds)", function()
+    local function AssertWorks()
+      assert.is_true(Editor.Open())
+      assert.same({ "Ring 1", "Add ring" }, ShownTabs())
+      assert.equal("Conjured Bread", W().slots[1].name:GetText())
+      assert.is_true(Shown(W().slots[1]))
+      -- Controller keys: into the slots, pick up, cancel, back to the tabs.
+      Press("PADDRIGHT", "PAD1")
+      assert.equal("move", State().mode)
+      Press("PAD2")
+      assert.equal("browse", State().mode)
+      -- The close button closes, with no UI panel call.
+      Frame().closeButton:Click()
+      AssertClosed()
+      assert.same({}, wow.uiPanelCalls)
+    end
+
+    it("ButtonFrameTemplate missing: a plain window with the flat art", function()
+      Init({ "1" }, { ["1"] = { Item(111) } })
+      wow.missingTemplates.ButtonFrameTemplate = true
+      AssertWorks()
+      local f = Frame()
+      assert.equal(_G.CouchcraftRing_Editor, f)
+      assert.is_nil(f.template)
+      assert.is_false(f.templated)
+      assert.is_nil(f.CloseButton)
+      assert.equal("X", f.closeButton.label:GetText())
+      assert.is_nil(_G.CouchcraftRing_EditorCloseButton)
+      assert.equal("DIALOG", f:GetFrameStrata())
+      -- The tab inset still uses InsetFrameTemplate.
+      assert.equal("InsetFrameTemplate", f.tabInset.template)
+      -- No portrait: nothing to set, nothing raised.
+      Editor.Open()
+      Press("PADRSHOULDER")
+      assert.is_true(Editor.IsShown())
+    end)
+
+    it("ButtonFrameTemplate applied but lacking a method: flat art; its close button is disarmed", function()
+      Init({ "1" }, { ["1"] = { Item(111) } })
+      wow.templateOmits.ButtonFrameTemplate = { SetPortraitToAsset = true }
+      AssertWorks()
+      local f = Frame()
+      assert.equal("ButtonFrameTemplate", f.template)
+      assert.is_false(f.templated)
+      assert.equal("X", f.closeButton.label:GetText())
+      -- The template's own pieces: hidden, and its close button no longer has Blizzard's OnClick.
+      local leftover = f.CloseButton
+      assert.is_false(leftover:IsShown())
+      assert.is_false(f.Inset:IsShown())
+      Editor.Open()
+      leftover:Click()
+      AssertClosed()
+      assert.same({}, wow.uiPanelCalls)
+      -- No visible button on the window keeps a click that goes to the UI panel manager.
+      Editor.Open()
+      for _, made in ipairs(wow.frames) do
+        if made.parent == f and made.frameType == "Button" and made:IsShown() then
+          made:Click()
+          Editor.Open()
+        end
+      end
+      assert.same({}, wow.uiPanelCalls)
+    end)
+
+    it("InsetFrameTemplate missing: the tabs sit on a plain frame with a flat background", function()
+      Init({ "1" }, { ["1"] = { Item(111) } })
+      wow.missingTemplates.InsetFrameTemplate = true
+      AssertWorks()
+      local inset = Frame().tabInset
+      assert.is_nil(inset.template)
+      assert.is_false(inset.templated)
+      assert.same({ 0, 0, 0, 0.5 }, inset.bg.colorTexture)
+      assert.equal("ButtonFrameTemplate", Frame().template)
+    end)
+  end)
+
+  describe("helpers for T2/T3", function()
+    before_each(function() Init({ "1" }) end)
+
+    it("NewFromTemplate flags whether the template applied", function()
+      local made = Editor.NewFromTemplate("Frame", nil, _G.UIParent, "InsetFrameTemplate")
+      assert.is_true(made.templated)
+      wow.missingTemplates.InsetFrameTemplate = true
+      local plain = Editor.NewFromTemplate("Frame", "CouchcraftRing_TestPlain", _G.UIParent, "InsetFrameTemplate")
+      assert.is_false(plain.templated)
+      assert.is_nil(plain.template)
+      assert.equal(plain, _G.CouchcraftRing_TestPlain)
+    end)
+
+    it("SetArt uses a known atlas, else the flat colour", function()
+      local texture = _G.UIParent:CreateTexture()
+      wow.knownAtlases["some-atlas"] = true
+      assert.is_true(Editor.SetArt(texture, "some-atlas", { 1, 0, 0, 1 }))
+      assert.equal("some-atlas", texture:GetAtlas())
+      assert.is_false(Editor.SetArt(texture, "unknown-atlas", { 1, 0, 0, 1 }))
+      assert.is_nil(texture:GetAtlas())
+      assert.same({ 1, 0, 0, 1 }, texture.colorTexture)
+      _G.C_Texture = nil
+      assert.is_false(Editor.SetArt(texture, "some-atlas", { 0, 1, 0, 1 }))
+      assert.same({ 0, 1, 0, 1 }, texture.colorTexture)
     end)
   end)
 end)

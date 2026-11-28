@@ -110,6 +110,13 @@ M.stickConfigNames = { [0] = "Movement", [1] = "Camera" } -- C_GamePad.StickInde
 M.uiPanels = {}
 M.bagsOpen = false
 M.uiPanelCalls = {}      -- every HideUIPanel call: { kind = "hide", frame, inCombat, hidden }
+-- Template names CreateFrame treats as missing on this client (raises "Couldn't find inherited node",
+-- also inside a comma list), so tests can take a known template away (spec 013 AC7). Reset clears it.
+M.missingTemplates = {}
+-- Keys removed from a frame right after a template is applied, by template name, e.g.
+-- { ButtonFrameTemplate = { SetPortraitToAsset = true } }: a template that loads on some client
+-- but lacks a method or child (spec 013 T1 review). Reset clears it.
+M.templateOmits = {}
 M.settingsPanelHides = 0 -- times the fake SettingsPanel's OnHide ran (Blizzard's runs Flush/SaveBindings)
 
 M.items = {}
@@ -710,8 +717,113 @@ local function SecureActionOnClick(self, mouseButton, down)
   if not ok then error(err, 0) end
 end
 
+--- Blizzard's window templates (spec 013), modeled on Blizzard_SharedXML/Mainline/
+--  SharedUIPanelTemplates.xml (ButtonFrameTemplate, PortraitFrameBaseTemplate, InsetFrameTemplate,
+--  UIPanelCloseButton*), PortraitFrame.lua (TitledPanelMixin, PortraitFrameMixin) and the Camelot
+--  override in Blizzard_SharedXML/Camelot/SharedUIPanelTemplates.lua. Only what Couchcraft reads is
+--  faked: the children, their names, the art the XML assigns, SetTitle and SetPortraitToAsset. The
+--  NineSlice border, the focus glow and the jump hints are empty frames here (art only in the client).
+local CLOSE_BUTTON_ART = {
+  normal = "RedButton-Exit", pushed = "RedButton-exit-pressed",
+  highlight = "RedButton-Highlight", disabled = "RedButton-Exit-Disabled",
+}
+M.CLOSE_BUTTON_ART = CLOSE_BUTTON_ART
+
+--- What UIPanelCloseButton's OnClick does: ask the parent's onCloseCallback (if any) whether to go
+--  on, then hand the parent to the UI panel manager's hide (the HideUIPanel stub).
+local function CloseButtonOnClick(self)
+  local parent = self:GetParent()
+  if not parent then return end
+  if parent.onCloseCallback and not parent.onCloseCallback(self) then return end
+  _G.HideUIPanel(parent)
+end
+
+--- UIPanelCloseButton (via UIPanelCloseButtonNoScripts): 24x24 at frame level 510, the red exit
+--  button atlases, OnClick as above.
+local function ApplyCloseButtonTemplate(button)
+  button.width, button.height = 24, 24
+  button.frameLevel = 510
+  button.art = {}
+  for state, atlas in pairs(CLOSE_BUTTON_ART) do button.art[state] = atlas end
+  button.scripts.OnClick = CloseButtonOnClick
+end
+
+--- UIPanelCloseButtonDefaultAnchors on Forever: the Camelot OnLoad sizes it 28x28 and anchors it
+--  TOPRIGHT 0,3 on its parent (it replaces Mainline's 24x24 at 1,0).
+local function ApplyCloseButtonDefaultAnchors(button)
+  ApplyCloseButtonTemplate(button)
+  button.width, button.height = 28, 28
+  button.points = {}
+  button:SetPoint("TOPRIGHT", 0, 3)
+end
+
+--- InsetFrameTemplate: uses its parent's frame level, a tiled marble Bg filling it, a NineSlice
+--  child, layoutType "InsetFrameTemplate".
+local function ApplyInsetTemplate(frame)
+  frame.layoutType = "InsetFrameTemplate"
+  frame.useParentLevel = true
+  if frame.parent and frame.parent.frameLevel then frame.frameLevel = frame.parent.frameLevel end
+  frame.Bg = frame:CreateTexture(nil, "BACKGROUND")
+  frame.Bg:SetTexture("Interface\\FrameGeneral\\UI-Background-Marble")
+  frame.Bg:SetAllPoints()
+  frame.NineSlice = RawFrame("Frame", nil, frame)
+end
+
+local function ChildName(name, suffix)
+  return name and (name .. suffix) or nil
+end
+
+local function HiddenChild(parent, level)
+  local child = RawFrame("Frame", nil, parent)
+  child.shown, child.frameLevel = false, level
+  return child
+end
+
+--- The TitledPanelMixin / PortraitFrameMixin methods Couchcraft may call.
+local PortraitFrameMethods = {}
+function PortraitFrameMethods:GetTitleText() return self.TitleContainer.TitleText end
+function PortraitFrameMethods:SetTitle(title) self:GetTitleText():SetText(title) end
+function PortraitFrameMethods:GetPortrait() return self.PortraitContainer.portrait end
+function PortraitFrameMethods:SetPortraitToAsset(texture) self:GetPortrait():SetTexture(texture) end
+
+--- ButtonFrameTemplate = ButtonFrameBaseTemplate (PortraitFrameBaseTemplate + Bg, TopTileStreaks,
+--  CloseButton) + Inset. Named children follow the XML's "$parent" names: <name>Portrait,
+--  <name>TitleText, <name>Bg, <name>CloseButton, <name>Inset.
+local function ApplyButtonFrameTemplate(frame, name)
+  ApplyMixin(frame, PortraitFrameMethods)
+  frame.layoutType = "PortraitFrameTemplate"
+  frame.width, frame.height = 338, 424
+  frame.NineSlice = RawFrame("Frame", nil, frame)
+  frame.PortraitContainer = RawFrame("Frame", nil, frame)
+  frame.PortraitContainer.frameLevel = 400
+  frame.PortraitContainer.portrait = frame.PortraitContainer:CreateTexture(ChildName(name, "Portrait"), "OVERLAY")
+  frame.FrameGlow = HiddenChild(frame, 505)
+  frame.TitleContainer = RawFrame("Frame", nil, frame)
+  frame.TitleContainer.frameLevel = 510
+  frame.TitleContainer.TitleText = frame.TitleContainer:CreateFontString(ChildName(name, "TitleText"),
+    "OVERLAY", "GameFontNormal")
+  frame.TitleContainer.TitleText:SetText("")
+  frame.LeftJumpHint = HiddenChild(frame, 515)
+  frame.RightJumpHint = HiddenChild(frame, 515)
+  frame.FocusJumpHint = HiddenChild(frame, 515)
+  frame.Bg = frame:CreateTexture(ChildName(name, "Bg"), "BACKGROUND")
+  frame.Bg:SetTexture("Interface\\FrameGeneral\\UI-Background-Rock")
+  frame.Bg:SetPoint("TOPLEFT", 2, -21)
+  frame.Bg:SetPoint("BOTTOMRIGHT", -2, 2)
+  frame.TopTileStreaks = frame:CreateTexture(nil, "BORDER")
+  frame.CloseButton = RawFrame("Button", ChildName(name, "CloseButton"), frame)
+  ApplyCloseButtonDefaultAnchors(frame.CloseButton)
+  frame.Inset = RawFrame("Frame", ChildName(name, "Inset"), frame)
+  ApplyInsetTemplate(frame.Inset)
+  frame.Inset:SetPoint("TOPLEFT", 4, -60)
+  frame.Inset:SetPoint("BOTTOMRIGHT", -6, 26)
+end
+
 -- Templates this fake knows. Each value is the frame types it can be created on (nil: any).
 local KNOWN_TEMPLATES = {
+  ButtonFrameTemplate = true,
+  InsetFrameTemplate = true,
+  UIPanelCloseButton = { Button = true, CheckButton = true },
   SmartNavigationIgnoredTemplate = true,
   SecureActionButtonTemplate = { Button = true, CheckButton = true },
   SecureFrameTemplate = true,
@@ -722,6 +834,7 @@ local KNOWN_TEMPLATES = {
 }
 
 local function TemplateKnown(name, frameType)
+  if M.missingTemplates[name] then return false end
   if name == "GamepadTabIndicatorsTemplate" then return _G.GamepadTabIndicatorsMixin ~= nil end
   local entry = KNOWN_TEMPLATES[name]
   if not entry then return false end
@@ -756,6 +869,12 @@ local function ApplyTemplate(frame, template, name)
     function frame.UnwrapScript() error("UnwrapScript is not emulated", 2) end
     if template == "SecureHandlerStateTemplate" then frame.stateTemplate = true end
     if template == "SecureHandlerClickTemplate" then frame.scripts.OnClick = Secure.OnClickSnippet end
+  elseif template == "ButtonFrameTemplate" then
+    ApplyButtonFrameTemplate(frame, name)
+  elseif template == "InsetFrameTemplate" then
+    ApplyInsetTemplate(frame)
+  elseif template == "UIPanelCloseButton" then
+    ApplyCloseButtonTemplate(frame)
   elseif template == "CooldownFrameTemplate" then
     -- Like Cooldown.xml: fills its parent (setAllPoints) and starts hidden.
     frame.cooldownTemplate = true
@@ -781,7 +900,10 @@ local function NewFrame(frameType, name, parent, template)
   end
   local frame = RawFrame(frameType, name, parent)
   frame.template, frame.templates = template, names
-  for _, templateName in ipairs(names) do ApplyTemplate(frame, templateName, name) end
+  for _, templateName in ipairs(names) do
+    ApplyTemplate(frame, templateName, name)
+    for key in pairs(M.templateOmits[templateName] or {}) do frame[key] = nil end
+  end
   return frame
 end
 
@@ -1780,6 +1902,7 @@ function M.Reset()
   M.bags, M.macros, M.macroCalls, M.cursor = {}, { account = {}, character = {} }, {}, nil
   M.uiPanels, M.bagsOpen = {}, false
   M.uiPanelCalls, M.settingsPanelHides = {}, 0
+  M.missingTemplates, M.templateOmits = {}, {}
   secureDepth, handleFrames, frameHandles = 0, {}, {}
 
   -- Like the client's default handler, but it records instead of showing a popup. A spec swaps

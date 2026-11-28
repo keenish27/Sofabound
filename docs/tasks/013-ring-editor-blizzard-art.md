@@ -166,7 +166,17 @@ All in `Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml` / `.lua` unless 
 - Sensitive: yes (replaces a Blizzard template's close `OnClick` that would drive the UI panel
   manager; runs Blizzard template `OnLoad` code on the editor frame; Escape / panel-manager
   handling must stay untouched)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-27
+  - Files: Couchcraft/RingEditor.lua (edit), Couchcraft/ControllerUI.lua (edit), tests/wow_stubs.lua (edit), tests/stubs_spec.lua (edit), tests/ring_editor_spec.lua (edit), tests/static_spec.lua (edit), tests/controller_ui_spec.lua (edit)
+  - Review rounds: 2 (R1: should-fix, template applied but unusable left Blizzard's close OnClick live and the full-size Inset visible; fixed with DisarmTemplate + wow.templateOmits test. Nit taken: TryCreateFrame returns a 2nd "template used" value, NewFromTemplate uses it. R2: approved)
+  - Coder model: opus (sensitive)
+  - Security: PASS (no findings; OnLoad chain of ButtonFrameTemplate/PortraitFrameBaseTemplate/FocusFramesInterfaceMixin/FrameGlow/NineSlice/InputIconTexture/Camelot close button verified: no gamepad frame manager, binding manager or UI panel manager registration; CVar/InputIcon callbacks are dispatched securely)
+  - Tests: template fakes, wow.missingTemplates, wow.templateOmits, export fidelity check, AC1/AC2/AC3/AC7 window cases, layout at 8 rings and 7+Add, no UIPanelWindows static check; luacheck clean, busted 1362 passing, 0 pending
+  - Open nits: low (security) on the real client a missing inherited template may warn and still return a frame, so `templated` can be true wrongly; TemplateArtUsable/DisarmTemplate cover the window, the tab inset would just skip its flat background (cosmetic)
+  - Unverified: layout/border/clipping at 0, 1, 8 rings and footer position; whether Forever's gamepad cursor treats the template close button as a nav target; no taint after close by button/B/Escape; real-client behavior of a nested missing template
+  - Carry to T2/T3: use RingEditor NewFromTemplate (sets .templated) and SetArt(texture, atlas, color); add art names to the AC8 constants block; never name HideUIPanel/ShowUIPanel/UIPanelWindows in RingEditor.lua (static_spec)
 
 ## T2: Restyle ring tabs, slots and panel buttons with Blizzard art and focus highlight
 - Depends on: T1

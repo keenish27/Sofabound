@@ -38,11 +38,11 @@ local FOOTER_BG_ATLAS, FOOTER_BORDER_ATLAS = "gamepad-footer-slot-bg", "gamepad-
 local DISABLED_TEXT_ALPHA = 0.5
 
 --- CreateFrame with `template`; if that raises (e.g. a template missing on this client), again
---  with `fallback`.
+--  with `fallback`. The second result is true when `template` was used, false for the fallback.
 function ControllerUI.TryCreateFrame(frameType, name, parent, template, fallback)
   local ok, frame = pcall(CreateFrame, frameType, name, parent, template)
-  if ok then return frame end
-  return CreateFrame(frameType, name, parent, fallback)
+  if ok then return frame, true end
+  return CreateFrame(frameType, name, parent, fallback), false
 end
 
 --- One secure click button (protected). The caller must be out of combat. Set up once; after
