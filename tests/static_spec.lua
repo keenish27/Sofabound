@@ -30,12 +30,16 @@ local EDIT_FRAME = "GamepadActionBarEditFrame"
 
 -- Spec 015 AC5: collections are read only. No file may call a collections setter (directly or
 -- through a "C_...", "Set..." name pair such as CallAPI("C_ToyBox", "SetFilterString")), refilter
--- the Toy Box, summon by mount ID, load Blizzard_Collections, or name its frames.
+-- the Toy Box, summon by mount ID, load Blizzard_Collections, or name its frames. The one state-
+-- changing call allowed is C_PetJournal.SummonPetByGUID, and only in Ring.lua (spec 015 T6).
 local COLLECTION_WRITES = {
   "C_ToyBox%.Set", "C_ToyBoxInfo%.Set", "C_PetJournal%.Set", "C_MountJournal%.Set",
   "\"C_ToyBox\"%s*,%s*\"Set", "\"C_ToyBoxInfo\"%s*,%s*\"Set", "\"C_PetJournal\"%s*,%s*\"Set",
-  "\"C_MountJournal\"%s*,%s*\"Set", "ForceToyRefilter", "SummonByID",
+  "\"C_MountJournal\"%s*,%s*\"Set", "ForceToyRefilter", "SummonByID", "SummonRandomPet",
+  "PickupPet", "PickupToyBoxItem", "ClearFanfare", "C_PetJournal%.Dismiss", "C_MountJournal%.Dismiss",
 }
+local PET_SUMMON = "SummonPetByGUID"
+local PET_SUMMON_FILE = "Ring.lua"
 -- Frame globals, not the C_ namespaces: the frontier rejects a "_" or letter before the name, so
 -- "C_ToyBox" doesn't match while "ToyBox:Show()" or "_G.ToyBox" does.
 local COLLECTION_FRAMES = {
@@ -188,6 +192,23 @@ describe("static checks (spec 008)", function()
     end
   end)
 
+  it("T6 (spec 015): SummonPetByGUID appears only in Ring.lua, once, as a C_PetJournal field", function()
+    local seen = false
+    for _, file in ipairs(files) do
+      local text = Read(file)
+      if file == PET_SUMMON_FILE then
+        local _, count = text:gsub(PET_SUMMON, "")
+        local _, uses = text:gsub("journal%.SummonPetByGUID", "")
+        assert.equal(1, uses, file .. ": one lookup of SummonPetByGUID on the journal table")
+        assert.is_true(count >= 1)
+        seen = true
+      else
+        assert.is_nil(text:find(PET_SUMMON, 1, true), file .. " names " .. PET_SUMMON)
+      end
+    end
+    assert.is_true(seen, "Ring.lua is in the TOC")
+  end)
+
   it("AC5 (spec 015): no file names a Blizzard_Collections frame", function()
     for _, file in ipairs(files) do
       local found = NamesCollectionFrame(Read(file))
@@ -211,6 +232,9 @@ describe("static checks (spec 008)", function()
     assert.is_true(Writes('CallAPI("C_ToyBox", "SetCollectedShown", true)'))
     assert.is_true(Writes("C_ToyBoxInfo.SetDefaultFilters()"))
     assert.is_true(Writes("C_MountJournal.SummonByID(0)"))
+    assert.is_true(Writes("C_PetJournal.SummonRandomPet(true)"))
+    assert.is_true(Writes("C_PetJournal.PickupPet(guid)"))
+    assert.is_false(Writes("C_PetJournal.SummonPetByGUID(guid)")) -- checked by its own test
     assert.is_false(Writes('CallAPI("C_ToyBox", "GetToyInfo", 1) C_PetJournal.GetOwnedPetIDs()'))
   end)
 

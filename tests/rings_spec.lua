@@ -1771,15 +1771,15 @@ describe("Rings: collection rebuilds (spec 015 T2)", function()
 
   it("Init writes the resolved actions", function()
     local ring = Load()
-    assert.same({ { "item", "item:111" }, { "macro", "/summonpet BattlePet-0-A" }, { "spell", 23227 },
+    assert.same({ { "item", "item:111" }, { "pet", "BattlePet-0-A" }, { "spell", 23227 },
       { "toy", TOY } }, Slices(ring.button))
   end)
 
-  it("a favourite change then PET_JOURNAL_LIST_UPDATE rewrites the macrotext out of combat", function()
+  it("a favourite change then PET_JOURNAL_LIST_UPDATE rewrites the pet GUID out of combat", function()
     local ring = Load()
     wow.pets[2].favorite = true
     wow.FireEvent("PET_JOURNAL_LIST_UPDATE")
-    assert.equal("/summonpet BattlePet-0-B", PetValue(ring))
+    assert.equal("BattlePet-0-B", PetValue(ring))
     assert.same({}, wow.blocked)
   end)
 
@@ -1789,21 +1789,21 @@ describe("Rings: collection rebuilds (spec 015 T2)", function()
       local ring = Load()
       table.remove(wow.pets, 1) -- the first pet was released
       wow.FireEvent(event)
-      assert.equal("/summonpet BattlePet-0-B", PetValue(ring))
+      assert.equal("BattlePet-0-B", PetValue(ring))
     end)
   end
 
-  it("pet data that arrives after Init fills in the macrotext (login)", function()
+  it("pet data that arrives after Init fills in the pet GUID (login)", function()
     local ring = Load(function()
       Collections()
       wow.pets = {}
     end)
     assert.equal(4, ring.button:GetAttribute("slice-count"))
-    assert.equal("macro", ring.button:GetAttribute("slice-2-type"))
+    assert.equal("pet", ring.button:GetAttribute("slice-2-type"))
     assert.is_nil(PetValue(ring))
     wow.pets = { { guid = "BattlePet-0-C", speciesID = PET } }
     wow.FireEvent("PET_JOURNAL_LIST_UPDATE")
-    assert.equal("/summonpet BattlePet-0-C", PetValue(ring))
+    assert.equal("BattlePet-0-C", PetValue(ring))
   end)
 
   for _, event in ipairs({ "NEW_MOUNT_ADDED", "MOUNT_JOURNAL_USABILITY_CHANGED" }) do
@@ -1841,11 +1841,11 @@ describe("Rings: collection rebuilds (spec 015 T2)", function()
     EnterCombat()
     wow.pets[2].favorite = true
     wow.FireEvent("PET_JOURNAL_LIST_UPDATE")
-    assert.equal("/summonpet BattlePet-0-A", PetValue(ring))
+    assert.equal("BattlePet-0-A", PetValue(ring))
     assert.equal(0, calls.n)
     assert.same({}, wow.blocked)
     LeaveCombat()
-    assert.equal("/summonpet BattlePet-0-B", PetValue(ring))
+    assert.equal("BattlePet-0-B", PetValue(ring))
     assert.equal(1, calls.n)
     assert.same({}, wow.blocked)
   end)
@@ -1993,7 +1993,7 @@ describe("Rings: adding mounts, pets and toys (spec 015 T3)", function()
   it("pet by name and by battlepet link saves the species", function()
     assert.equal("Added Bombay Cat to Ring 1 (slice 1).", Say("add pet bombay cat"))
     assert.same({ { kind = "pet", id = PET } }, Saved())
-    assert.equal("/summonpet BattlePet-0-A", ring.button:GetAttribute("slice-1-value"))
+    assert.equal("BattlePet-0-A", ring.button:GetAttribute("slice-1-value"))
     assert.equal("Bombay Cat is already in Ring 1.", Say("add pet |Hbattlepet:40:1:3|h[Cat]|h"))
   end)
 

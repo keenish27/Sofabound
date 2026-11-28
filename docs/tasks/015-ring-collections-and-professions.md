@@ -603,4 +603,25 @@ ring" → "Why pets don't use `/summonpet` macro text").
   doesn't summon; static test still forbids every other collection write and allows
   `SummonPetByGUID` only in Ring.lua.
 - Sensitive: yes (secure button scripts, restricted snippet, first state-changing collection call)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-28
+  - Files: Couchcraft/Ring.lua (edit), Couchcraft/RingDisplay.lua (edit, comment), tests/wow_stubs.lua (edit),
+    tests/ring_spec.lua (edit), tests/rings_spec.lua (edit), tests/stubs_spec.lua (edit), tests/static_spec.lua (edit)
+  - Review rounds: 1 (approved first round; nits only)
+  - Coder model: opus (sensitive)
+  - Security: PASS (two lows: SummonPetByGUID protection on Forever needs the in-game check; no test
+    enforces that PostClick never writes attributes)
+  - Tests: 10 new ring_spec T6 tests (pet-guid set/cleared on every path, up click only, never in combat,
+    bad GUIDs, missing/raising API, paged ring); pet expectations updated in ring_spec/rings_spec; stub
+    allows and records SummonPetByGUID; static test allows it only in Ring.lua and forbids the other
+    collection writers; luacheck clean, busted 1586 passing, 0 pending
+  - Open nits: `SummonPickedPet` returns true even when the pcall fails (comment wording);
+    `Ring.MAX_GUID_LENGTH` now informational only; redundant `count >= 1` assert in static_spec; no
+    stub/static check that PostClick never calls SetAttribute.
+  - Unverified: pet summons from the ring through its action-bar macro with no "Interface action
+    failed"/ADDON_ACTION_BLOCKED; then Escape and Blizzard's gamepad bar still work (no "blocked from an
+    action only available to the Blizzard UI"); tapping the pet already out dismisses it; picking a
+    pet in combat does nothing, no error.
+  - Carry to: T2's macro-text pet path and its GUID-injection concern are gone; T2's
+    `Ring.MAX_GUID_LENGTH` nit is closed.

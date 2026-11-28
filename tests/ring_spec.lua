@@ -444,7 +444,7 @@ describe("Ring (spec 008 T5)", function()
 
   describe("collection slices (spec 015 T2, AC8)", function()
     local MOUNT, PET, TOY = 7, 40, 54452
-    local ACTION_ATTRS = { "item", "spell", "toy", "macro", "macrotext" }
+    local ACTION_ATTRS = { "item", "spell", "toy", "macro", "macrotext", "pet-guid" }
 
     before_each(function()
       wow.mounts[MOUNT] = { name = "Swift Palomino", spellID = 23227, icon = 3001, isUsable = true,
@@ -468,7 +468,7 @@ describe("Ring (spec 008 T5)", function()
       assert.same({ "spell", 6 }, { Ring.SliceAction({ kind = "spell", id = 6 }) })
       assert.same({ "spell", 23227 }, { Ring.SliceAction({ kind = "mount", id = MOUNT }) })
       assert.same({ "toy", TOY }, { Ring.SliceAction({ kind = "toy", id = TOY }) })
-      assert.same({ "macro", "/summonpet BattlePet-0-B" }, { Ring.SliceAction({ kind = "pet", id = PET }) })
+      assert.same({ "pet", "BattlePet-0-B" }, { Ring.SliceAction({ kind = "pet", id = PET }) })
       for _, bad in ipairs({ { kind = "macro", id = 1 }, { kind = "pet", id = 0 }, { kind = "toy", id = "5" },
         { kind = 5, id = 5 }, "x", nil }) do
         assert.is_nil(Ring.SliceAction(bad))
@@ -485,7 +485,7 @@ describe("Ring (spec 008 T5)", function()
       assert.equal(5, b:GetAttribute("slice-count"))
       assert.same({ "spell", 23227, "mount", MOUNT }, Slot(b, 1))
       assert.same({ "toy", TOY, "toy", TOY }, Slot(b, 2))
-      assert.same({ "macro", "/summonpet BattlePet-0-B", "pet", PET }, Slot(b, 3))
+      assert.same({ "pet", "BattlePet-0-B", "pet", PET }, Slot(b, 3))
       assert.same({ "item", "item:111", "item", 111 }, Slot(b, 4))
       assert.same({ "spell", 222, "spell", 222 }, Slot(b, 5))
       assert.same({}, Slot(b, 6))
@@ -494,7 +494,7 @@ describe("Ring (spec 008 T5)", function()
     it("a pet with no favourite uses the first owned pet of the species", function()
       wow.pets[2].favorite = nil
       local ring = NewRing("1", { { kind = "pet", id = PET } })
-      assert.equal("/summonpet BattlePet-0-A", ring.button:GetAttribute("slice-1-value"))
+      assert.equal("BattlePet-0-A", ring.button:GetAttribute("slice-1-value"))
     end)
 
     it("an unresolved pet or mount keeps its slot with no value: item, pet (unowned), spell", function()
@@ -503,7 +503,7 @@ describe("Ring (spec 008 T5)", function()
       })
       local b = ring.button
       assert.equal(3, b:GetAttribute("slice-count"))
-      assert.same({ "macro", nil, "pet", 41 }, Slot(b, 2))
+      assert.same({ "pet", nil, "pet", 41 }, Slot(b, 2))
       assert.same({ "spell", 222, "spell", 222 }, Slot(b, 3))
       wow.mounts[MOUNT].cached = false
       ring:SetSlices({ { kind = "mount", id = MOUNT }, { kind = "toy", id = TOY } })
@@ -516,18 +516,18 @@ describe("Ring (spec 008 T5)", function()
       local ring = NewRing("1", { { kind = "mount", id = MOUNT }, { kind = "pet", id = PET } })
       assert.equal(2, ring.button:GetAttribute("slice-count"))
       assert.same({ "spell", nil, "mount", MOUNT }, Slot(ring.button, 1))
-      assert.same({ "macro", nil, "pet", PET }, Slot(ring.button, 2))
+      assert.same({ "pet", nil, "pet", PET }, Slot(ring.button, 2))
     end)
 
-    it("a GUID that isn't letters, digits and hyphens never reaches the macro text", function()
+    it("a GUID that isn't letters, digits and hyphens never reaches the button", function()
       for _, guid in ipairs({ "BattlePet-0-A\n/run x", "BattlePet 0", "a/b", string.rep("A", 65) }) do
         wow.pets = { { guid = guid, speciesID = PET } }
         ns.RingDisplay.ResetPetCache()
-        assert.same({ "macro", nil }, { Ring.SliceAction({ kind = "pet", id = PET }) }, guid)
+        assert.same({ "pet", nil }, { Ring.SliceAction({ kind = "pet", id = PET }) }, guid)
       end
       wow.pets = { { guid = string.rep("A", 64), speciesID = PET } }
       ns.RingDisplay.ResetPetCache()
-      assert.equal("/summonpet " .. string.rep("A", 64), select(2, Ring.SliceAction({ kind = "pet", id = PET })))
+      assert.equal(string.rep("A", 64), select(2, Ring.SliceAction({ kind = "pet", id = PET })))
     end)
 
     it("clears kind/id for slots past the new count", function()
@@ -546,7 +546,7 @@ describe("Ring (spec 008 T5)", function()
         local b = ring.button
         local expected = {
           { "item", "item", "item:111" }, { "spell", "spell", 23227 }, { "toy", "toy", TOY },
-          { "macro", "macrotext", "/summonpet BattlePet-0-B" }, { "macro", nil, nil },
+          { nil, "pet-guid", "BattlePet-0-B" }, { nil, nil, nil },
           { "spell", "spell", 222 },
         }
         for slot, want in ipairs(expected) do
@@ -572,6 +572,10 @@ describe("Ring (spec 008 T5)", function()
         local used = {}
         for i, action in ipairs(wow.secureActions) do used[i] = { action.type, action.value } end
         assert.same({ { "item", "item:111" }, { "spell", 23227 }, { "spell", 222 } }, used)
+        -- The owned pet is summoned by PostClick out of combat only; the unowned one never.
+        local summoned = {}
+        for i, call in ipairs(wow.petSummons) do summoned[i] = call.guid end
+        assert.same(combat and {} or { "BattlePet-0-B" }, summoned)
         assert.same({}, wow.blocked)
         assert.same({}, wow.collectionWrites)
       end)
@@ -587,7 +591,7 @@ describe("Ring (spec 008 T5)", function()
       for _, name in ipairs(ACTION_ATTRS) do assert.is_nil(ring.button:GetAttribute(name), name) end
     end)
 
-    it("the snippet clears macro before macrotext is used", function()
+    it("the snippet clears every action attribute, pet-guid included", function()
       local text = Ring.PRE_CLICK_SNIPPET
       for _, name in ipairs(ACTION_ATTRS) do
         assert.is_truthy(text:find('self:SetAttribute("' .. name .. '", nil)', 1, true), name)
@@ -611,6 +615,170 @@ describe("Ring (spec 008 T5)", function()
       assert.is_true(ring:ActionsDiffer({ slices[2], slices[1] }))
       assert.is_true(ring:ActionsDiffer({}))
       assert.is_false(NewRing("2", {}):ActionsDiffer({}))
+    end)
+
+    -- Spec 015 T6: pets are summoned by the ring button's insecure PostClick through
+    -- C_PetJournal.SummonPetByGUID, not by macro text.
+    local function Summoned()
+      local list = {}
+      for i, call in ipairs(wow.petSummons) do list[i] = call.guid end
+      return list
+    end
+    local function PickSlot(slot, name)
+      Tap(name)
+      AimAt(slot)
+      Tap(name)
+    end
+
+    it("T6: a pet slice has type pet and the GUID; the snippet clears type and sets pet-guid", function()
+      local ring = NewRing("1", { { kind = "pet", id = PET }, { kind = "spell", id = 222 } })
+      local b = ring.button
+      assert.same({ "pet", "BattlePet-0-B", "pet", PET }, Slot(b, 1))
+      Tap()
+      b:SetAttribute("type", "spell")
+      AimAt(1)
+      Tap()
+      assert.is_nil(b:GetAttribute("type"))
+      assert.equal("BattlePet-0-B", b:GetAttribute("pet-guid"))
+      assert.same({}, wow.secureActions)
+    end)
+
+    it("T6: PostClick summons once on the picking up click, never on the open tap", function()
+      NewRing("1", { { kind = "pet", id = PET } })
+      Tap()
+      assert.same({}, Summoned())
+      AimAt(1)
+      Tap()
+      assert.same({ "BattlePet-0-B" }, Summoned())
+      assert.is_false(wow.petSummons[1].inCombat)
+      assert.is_false(wow.petSummons[1].secure) -- from insecure PostClick, not a snippet
+      Tap() -- opens again: clears pet-guid, no second summon
+      assert.same({ "BattlePet-0-B" }, Summoned())
+      assert.same({}, wow.blocked)
+      assert.same({}, wow.collectionWrites)
+    end)
+
+    it("T6: PostClick runs after a cancelled click, so the open tap clears pet-guid first", function()
+      local ring = NewRing("1", { { kind = "pet", id = PET } })
+      ring.button:SetAttribute("pet-guid", "BattlePet-0-B")
+      Tap()
+      assert.is_true(ring:IsOpen())
+      assert.is_nil(ring.button:GetAttribute("pet-guid"))
+      assert.same({}, Summoned())
+    end)
+
+    it("T6: a refused open tap (disabled, retired, blocked or empty) clears pet-guid and summons nothing", function()
+      local ring = NewRing("1", { { kind = "pet", id = PET } })
+      local b = ring.button
+      local cases = {
+        function() Ring.SetEnabled(false) end,
+        function() b:SetAttribute("retired", true) end,
+        function() b:SetAttribute("slice-count", 0) end,
+      }
+      for i, setup in ipairs(cases) do
+        Ring.SetEnabled(true)
+        b:SetAttribute("retired", nil)
+        b:SetAttribute("slice-count", 1)
+        setup()
+        b:SetAttribute("pet-guid", "BattlePet-0-B")
+        Tap()
+        assert.is_false(ring:IsOpen(), "case " .. i)
+        assert.is_nil(b:GetAttribute("pet-guid"), "case " .. i)
+      end
+      Ring.SetEnabled(true)
+      b:SetAttribute("retired", nil)
+      b:SetAttribute("slice-count", 1)
+      wow.SetMacroConditions({ dead = true })
+      b:SetAttribute("pet-guid", "BattlePet-0-B")
+      Tap()
+      assert.is_false(ring:IsOpen())
+      assert.is_nil(b:GetAttribute("pet-guid"))
+      assert.same({}, Summoned())
+    end)
+
+    it("T6: a down click never summons", function()
+      local ring = NewRing("1", { { kind = "pet", id = PET } })
+      ring.button:SetAttribute("pet-guid", "BattlePet-0-B")
+      assert.is_true(wow.RunClickCommand("CouchcraftRing1 LeftButton true"))
+      assert.is_false(Ring.SummonPickedPet(ring.button, true))
+      assert.same({}, Summoned())
+    end)
+
+    it("T6: never summons in combat; the pick still sets pet-guid and writes nothing insecurely", function()
+      local ring = NewRing("1", { { kind = "pet", id = PET } })
+      Tap()
+      wow.inCombat = true
+      AimAt(1)
+      Tap()
+      assert.equal("BattlePet-0-B", ring.button:GetAttribute("pet-guid"))
+      assert.is_false(Ring.SummonPickedPet(ring.button, false))
+      assert.same({}, Summoned())
+      assert.same({}, wow.blocked)
+      wow.inCombat = false
+      Tap() -- the next tap opens and clears the leftover GUID without summoning
+      assert.is_nil(ring.button:GetAttribute("pet-guid"))
+      assert.same({}, Summoned())
+    end)
+
+    it("T6: an unowned pet, the dead zone or a later non-pet slice never summons", function()
+      NewRing("1", { { kind = "pet", id = 41 }, { kind = "pet", id = PET }, { kind = "spell", id = 222 } })
+      PickSlot(1)
+      assert.same({}, Summoned())
+      PickSlot(2)
+      assert.same({ "BattlePet-0-B" }, Summoned())
+      PickSlot(3)
+      Tap()
+      Center()
+      Tap()
+      PickSlot(5) -- past slice-count
+      assert.same({ "BattlePet-0-B" }, Summoned())
+      assert.same({ { "spell", 222 } }, (function()
+        local used = {}
+        for i, action in ipairs(wow.secureActions) do used[i] = { action.type, action.value } end
+        return used
+      end)())
+    end)
+
+    it("T6: a bad or missing pet-guid is never passed to the API", function()
+      local ring = NewRing("1", {})
+      local b = ring.button
+      for _, guid in ipairs({ "BattlePet-0-A\n/run x", "BattlePet 0", "a/b", string.rep("A", 65), "", 5, true }) do
+        b:SetAttribute("pet-guid", guid)
+        assert.is_false(Ring.SummonPickedPet(b, false), tostring(guid))
+      end
+      b:SetAttribute("pet-guid", nil)
+      assert.is_false(Ring.SummonPickedPet(b, false))
+      assert.same({}, Summoned())
+      b:SetAttribute("pet-guid", string.rep("A", 64))
+      assert.is_true(Ring.SummonPickedPet(b, false))
+      assert.same({ string.rep("A", 64) }, Summoned())
+    end)
+
+    it("T6: a missing or raising SummonPetByGUID (or C_PetJournal) gives no Lua error", function()
+      NewRing("1", { { kind = "pet", id = PET } })
+      local journal = _G.C_PetJournal
+      rawset(journal, "SummonPetByGUID", nil)
+      PickSlot(1)
+      rawset(journal, "SummonPetByGUID", function() error("boom") end)
+      PickSlot(1)
+      _G.C_PetJournal = nil
+      PickSlot(1)
+      _G.C_PetJournal = journal
+      assert.same({}, Summoned())
+      assert.same({}, wow.collectionWrites)
+    end)
+
+    it("T6: a pet on a paged-to ring is summoned through the opener's button", function()
+      local a = NewRing("A", { { kind = "spell", id = 222 } })
+      local c = NewRing("C", { { kind = "pet", id = PET } })
+      Ring.SetPageOrder({ a, c })
+      Tap("CouchcraftRingA")
+      assert.is_true(wow.RunClickCommand("CouchcraftRing_PageNext LeftButton true"))
+      assert.is_true(c:IsOpen())
+      AimAt(1)
+      Tap("CouchcraftRingA")
+      assert.same({ "BattlePet-0-B" }, Summoned())
+      assert.is_nil(c.button:GetAttribute("pet-guid"))
     end)
   end)
 

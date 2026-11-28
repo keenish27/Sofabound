@@ -3625,7 +3625,7 @@ describe("wow_stubs collections and professions (spec 015 T1)", function()
       local calls = {
         { C_ToyBox, "SetFilterString" }, { C_ToyBox, "SetCollectedShown" }, { C_ToyBox, "SetUncollectedShown" },
         { C_ToyBox, "SetIsFavorite" }, { C_ToyBox, "ForceToyRefilter" }, { C_ToyBoxInfo, "SetDefaultFilters" },
-        { C_PetJournal, "SetFavorite" }, { C_PetJournal, "SetSearchFilter" }, { C_PetJournal, "SummonPetByGUID" },
+        { C_PetJournal, "SetFavorite" }, { C_PetJournal, "SetSearchFilter" }, { C_PetJournal, "SummonRandomPet" },
         { C_MountJournal, "SetIsFavorite" }, { C_MountJournal, "SetDefaultFilters" }, { C_MountJournal, "SummonByID" },
       }
       for _, call in ipairs(calls) do
@@ -3638,6 +3638,17 @@ describe("wow_stubs collections and professions (spec 015 T1)", function()
       assert.equal("C_ToyBox.SetFilterString", wow.collectionWrites[1])
       assert.is_nil(C_ToyBox.GetSomethingElse) -- other unknown names read as nil
     end)
+
+    it("SummonPetByGUID (spec 015 T6) is allowed: recorded with combat and secure state, no return", function()
+      assert.equal(0, select("#", C_PetJournal.SummonPetByGUID("BattlePet-0-A")))
+      wow.inCombat = true
+      C_PetJournal.SummonPetByGUID("BattlePet-0-B")
+      assert.same({
+        { guid = "BattlePet-0-A", inCombat = false, secure = false },
+        { guid = "BattlePet-0-B", inCombat = true, secure = false },
+      }, wow.petSummons)
+      assert.same({}, wow.collectionWrites)
+    end)
   end)
 
   it("Reset clears the collections data", function()
@@ -3645,12 +3656,14 @@ describe("wow_stubs collections and professions (spec 015 T1)", function()
     wow.toys[1], wow.toyFilter[1], wow.toyDefaultFilters = {}, 1, false
     wow.professions[1], wow.professionInfo[1] = 1, {}
     pcall(C_ToyBox.SetFilterString, "")
+    C_PetJournal.SummonPetByGUID("x")
     C_ToyBox.IsToyUsable = nil
     wow.Reset()
     assert.same({}, wow.mounts); assert.same({}, wow.pets); assert.same({}, wow.petSpecies)
     assert.same({}, wow.toys); assert.same({}, wow.toyFilter); assert.is_true(wow.toyDefaultFilters)
     assert.same({}, wow.professions); assert.same({}, wow.professionInfo)
     assert.same({}, wow.collectionWrites)
+    assert.same({}, wow.petSummons)
     assert.is_function(C_ToyBox.IsToyUsable)
     assert.same({}, C_MountJournal.GetMountIDs())
   end)

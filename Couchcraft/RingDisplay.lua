@@ -589,7 +589,7 @@ end
 
 -- The slice list the secure button holds (the slots a tap picks from), as the saved { kind, id }
 -- entries: Ring.SetSlices writes them as `slice-N-kind` / `slice-N-id` beside the action (spec
--- 015: a mount's action is a spell and a pet's is a macro, so the action can't be read back).
+-- 015: a mount's action is a spell, so the action can't be read back).
 local function ButtonEntries(button)
   local entries = {}
   local n = tonumber(button:GetAttribute("slice-count")) or 0

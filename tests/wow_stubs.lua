@@ -29,6 +29,7 @@
 --   wow.toys[5] = { name = "Toy", icon = 5, owned = true }; wow.toyFilter = { 5 }  -- C_ToyBox data
 --   wow.professions = { 1, nil, 3 }; wow.professionInfo[1] = { name = "Mining", numSpells = 2, spellOffset = 10 }
 --   wow.collectionWrites  -- forbidden collections setters that were called (must stay empty)
+--   wow.petSummons        -- C_PetJournal.SummonPetByGUID calls: { guid, inCombat, secure } (spec 015 T6)
 --   wow.spellbook.lines[1] = { name = "General", items = { { spellID = 5, name = "Heal" } } }
 --   wow.InstallMacros()       -- macro API fakes incl. C_Macro.GetSelectedMacroIcon and DeleteMacro
 --                             -- (wow.macros, wow.cursor, wow.FillAccountMacros(n), wow.FillCharacterMacros(n))
@@ -146,6 +147,7 @@ M.mounts, M.pets, M.petSpecies, M.toys, M.toyFilter = {}, {}, {}, {}, {}
 M.toyDefaultFilters = true
 M.professions, M.professionInfo = {}, {}
 M.collectionWrites = {} -- every forbidden collections writer called: "C_ToyBox.SetFilterString", ...
+M.petSummons = {}       -- every C_PetJournal.SummonPetByGUID call: { guid, inCombat, secure }
 -- Macros (after M.InstallMacros): { account = { {name, icon, body, perCharacter}... }, character = {...} },
 -- each list sorted by name. M.cursor is what PickupMacro put on the cursor ({ kind, index, name }).
 M.macros = { account = {}, character = {} }
@@ -1939,10 +1941,14 @@ end
 -- `cached = false` makes the name and icon nil (a mount returns nothing at all).
 -- Every Set* function (and the other writers named in COLLECTION_WRITERS) on the four C_ tables
 -- records the call in M.collectionWrites and raises, so a hidden call fails a test even under pcall
--- (check M.collectionWrites).
+-- (check M.collectionWrites). The one allowed writer, C_PetJournal.SummonPetByGUID (spec 015 T6),
+-- is a plain function that records { guid, inCombat, secure } in M.petSummons and returns nothing.
+-- It isn't in the generated API docs; Blizzard calls it from insecure code with one GUID argument
+-- (Blizzard_ChatFrameBase/Shared/SlashCommands.lua, /summonpet; Blizzard_PetCollection.lua). Like
+-- the client it isn't blocked in combat (the server refuses the summon); the record notes combat.
 ---------------------------------------------------------------------------
 local COLLECTION_WRITERS = {
-  ForceToyRefilter = true, SummonByID = true, SummonPetByGUID = true, SummonRandomPet = true,
+  ForceToyRefilter = true, SummonByID = true, SummonRandomPet = true,
   ClearFanfare = true, PickupToyBoxItem = true, PickupPet = true, Pickup = true, Dismiss = true,
 }
 
@@ -2011,6 +2017,10 @@ end
 
 local function NewCPetJournal()
   return GuardWrites("C_PetJournal", {
+    -- Summons (or dismisses, when it's out) the pet; recorded, no return value.
+    SummonPetByGUID = function(guid)
+      M.petSummons[#M.petSummons + 1] = { guid = guid, inCombat = M.inCombat, secure = secureDepth > 0 }
+    end,
     -- ownedPetIDs (not Nilable): a fresh list of owned pet GUIDs, in owned order.
     GetOwnedPetIDs = function()
       local ids = {}
@@ -2299,7 +2309,7 @@ function M.Reset()
   M.spellbook = { lines = {} }
   M.mounts, M.pets, M.petSpecies, M.toys, M.toyFilter = {}, {}, {}, {}, {}
   M.toyDefaultFilters = true
-  M.professions, M.professionInfo, M.collectionWrites = {}, {}, {}
+  M.professions, M.professionInfo, M.collectionWrites, M.petSummons = {}, {}, {}, {}
   M.bags, M.macros, M.macroCalls, M.cursor = {}, { account = {}, character = {} }, {}, nil
   M.uiPanels, M.bagsOpen = {}, false
   M.uiPanelCalls, M.settingsPanelHides = {}, 0
