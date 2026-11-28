@@ -1,6 +1,6 @@
 # 014: Spell ranks in names, Blizzard-style ring labels
 
-Status: Approved
+Status: Built
 Client: 16001
 Version bump: patch (0.7.2 → 0.7.3)
 
