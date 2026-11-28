@@ -136,7 +136,17 @@ files under the existing Ring-file static checks (no `GamepadMode`, no wheel/rad
 - Tests: tests/ring_bar_layout_spec.lua: the cases above, `Constants` fallbacks (missing table, bad
   values), labels and every text builder, `Text` both ways.
 - Sensitive: no (pure functions; nothing runs against the client)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-28
+  - Files: Couchcraft/RingBarLayout.lua (new), tests/ring_bar_layout_spec.lua (new), Couchcraft/Couchcraft.toc (edit), tests/static_spec.lua (edit)
+  - Review rounds: 1 (approved; navigation rule primary + 2×cross with ties to lowest ID accepted over the suggested rule; extra `Nearest(id, placeable)` helper accepted)
+  - Coder model: sonnet
+  - Security: n/a (Sensitive: no)
+  - Tests: added tests/ring_bar_layout_spec.lua (33), luacheck clean, busted 1619 passing, 0 pending
+  - Open nits: tie-break test at tests/ring_bar_layout_spec.lua:340 can't fail (real tie: slot 10 rejected, Up from 12 → 9)
+  - Carry to: `FirstPlaceable(placeable)` takes one argument (the callback holds the page), not `(page, placeable)` as written in T1/T3/T5 text. Use `Nearest(id, placeable)` when the kept ID is locked on a new page. Test plan: Right from Top · D-pad Right (ID 3) jumps to LT · Y (ID 14) because Top face slots are locked; check it feels right in game.
+  - Unverified: Blizzard strings (`GAMEPAD_ACTION_BAR_*_DISPLAY_NAME`, `GAMEPAD_BIND_FAILURE_*`, `BINDING_NAME_JUMP`) need an in-game `/dump`; atlas names belong to T4
 
 ## T2: Read, place and remove gamepad action bar slots through the action API
 - Depends on: T1
