@@ -234,7 +234,17 @@ All in `Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml` / `.lua` unless 
     focused + held slot shows both; focus on a disabled Clear shows; tab and slot art set (atlas or
     texture recorded on the stub textures).
 - Sensitive: no
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-28
+  - Files: Couchcraft/RingEditor.lua (edit), tests/wow_stubs.lua (edit), tests/stubs_spec.lua (edit), tests/ring_editor_spec.lua (edit)
+  - Review rounds: 2 (R1: should-fix, templated panel-button label had no width limit so "Place on action bar" could overflow (AC13); fixed with SetWidth(BUTTON_W - 8) + SetMaxLines(2) and a width test. Nits taken: slot.held on BORDER sublevel 1 above artBackground; duplicate templated=false removed. R2: approved)
+  - Coder model: sonnet (first run stopped by an API rate limit before any edits; resumed same agent)
+  - Security: not required (Sensitive: no); code reviewer found nothing taint-relevant (UIPanelButtonTemplate OnLoad/mixins only swap art and show tooltips)
+  - Tests: UIPanelButtonTemplate fake + export check, Button Enable/Disable firing OnEnable/OnDisable, art names vs export, tab/slot/button art, focus with selected/held, AC4 disabled Clear (click, A, ring switch), AC7 button and atlas fallbacks, label width; luacheck clean, busted 1377 passing, 0 pending
+  - Open nits: SLOT_ART_PAD 4 frames the icon looser than Blizzard's action button and the Mouseover glow is stretched over the 88px cell; search-highlight (ADD) focus over ADD selected/hover rows (look only)
+  - Unverified: atlas look in game (atlas definitions are client data); AC11 focus distinct from selected/held/mouse-over; AC13 "Place on action bar" fits in two lines on 92x26, 8 tabs and long names fit; whether Forever's gamepad cursor treats templated panel buttons as nav targets (AC12)
+  - Carry to T3: reuse NewArt/NewFocus/SetArt and FOCUS_ROW_ATLAS / ROW_SELECTED_ATLAS / ROW_HOVER_ATLAS for picker rows; templated buttons via NewPanelButton pattern with label width limit; stub CreateTexture records sublevel; Button Enable/Disable fire OnEnable/OnDisable
 
 ## T3: Restyle the Add slice picker and the confirm/rename panel
 - Depends on: T2

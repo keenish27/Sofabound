@@ -378,6 +378,7 @@ function Texture:SetTexture(texture)
 end
 function Texture:GetTexture() return self.texture end
 function Texture:GetAtlas() return self.atlas end
+function Texture:SetBlendMode(mode) self.blendMode = mode end
 function Texture:SetDesaturated(desaturated) self.desaturated = desaturated and true or false end
 function Texture:IsDesaturated() return self.desaturated == true end
 function Texture:SetVertexColor(r, g, b, a) self.vertexColor = { r, g, b, a or 1 } end
@@ -527,11 +528,30 @@ function Button:RegisterForClicks(...) self.registeredClicks = { ... } end
 function Button:SetEnabled(enabled)
   if enabled then self:Enable() else self:Disable() end
 end
-function Button:Enable() self.enabled = true end
-function Button:Disable() self.enabled = false end
+--- Like the client: Enable/Disable run the OnEnable/OnDisable script when the state changes.
+function Button:Enable()
+  local changed = not self.enabled
+  self.enabled = true
+  if changed and self.scripts.OnEnable then self.scripts.OnEnable(self) end
+end
+function Button:Disable()
+  local changed = self.enabled
+  self.enabled = false
+  if changed and self.scripts.OnDisable then self.scripts.OnDisable(self) end
+end
 function Button:IsEnabled() return self.enabled end
-function Button:SetText(text) self.text = text end
+--- A button with a ButtonText (`Text`, from a template) shows its text there.
+function Button:SetText(text)
+  self.text = text
+  if self.Text then self.Text:SetText(text) end
+end
 function Button:GetText() return self.text end
+--- The template's ButtonText font string (nil on a plain button).
+function Button:GetFontString() return self.Text end
+--- Record the font objects a button uses for each state.
+function Button:SetNormalFontObject(font) self.normalFont = font end
+function Button:SetHighlightFontObject(font) self.highlightFont = font end
+function Button:SetDisabledFontObject(font) self.disabledFont = font end
 
 --- Like a Cooldown frame: records SetCooldown(start, duration[, modRate]) in `cooldown`
 --  ({ start, duration, modRate }, nil after Clear) and every call in `cooldownCalls`.
@@ -626,9 +646,9 @@ function Frame:CreateFontString(name, layer, template)
   return fontString
 end
 
-function Frame:CreateTexture(name, layer)
+function Frame:CreateTexture(name, layer, _, sublevel)
   local texture = setmetatable({
-    name = name, layer = layer, parent = self, points = {}, shown = true, alpha = 1,
+    name = name, layer = layer, sublevel = sublevel, parent = self, points = {}, shown = true, alpha = 1,
   }, Texture)
   self.textures = self.textures or {}
   self.textures[#self.textures + 1] = texture
@@ -819,10 +839,36 @@ local function ApplyButtonFrameTemplate(frame, name)
   frame.Inset:SetPoint("BOTTOMRIGHT", -6, 26)
 end
 
+--- UIPanelButtonTemplate = UIPanelButtonNoTooltipTemplate (SecureUIPanelTemplates.xml: 40x22,
+--  Left/Right/Middle textures from UI-Panel-Button-Up, a ButtonText "Text", Normal/Highlight/Disabled
+--  fonts, OnLoad/OnEnable/OnDisable that swap Up and Disabled art) + UIPanelButtonMixin (OnEnter and
+--  OnLeave only, tooltips). It's an insecure template: no protected state, no click registration.
+local PANEL_BUTTON_UP = "Interface\\Buttons\\UI-Panel-Button-Up"
+local PANEL_BUTTON_DISABLED = "Interface\\Buttons\\UI-Panel-Button-Disabled"
+local function SetPanelButtonArt(button, file)
+  button.Left:SetTexture(file)
+  button.Middle:SetTexture(file)
+  button.Right:SetTexture(file)
+end
+local function ApplyPanelButtonTemplate(frame, name)
+  frame.width, frame.height = 40, 22
+  frame.Left = frame:CreateTexture(nil, "BACKGROUND")
+  frame.Right = frame:CreateTexture(nil, "BACKGROUND")
+  frame.Middle = frame:CreateTexture(nil, "BACKGROUND")
+  frame.Text = frame:CreateFontString(name and (name .. "Text") or nil, "ARTWORK", "GameFontNormal")
+  frame.normalFont, frame.highlightFont, frame.disabledFont =
+    "GameFontNormal", "GameFontHighlight", "GameFontDisable"
+  SetPanelButtonArt(frame, PANEL_BUTTON_UP)
+  frame.scripts.OnDisable = function(self) SetPanelButtonArt(self, PANEL_BUTTON_DISABLED) end
+  frame.scripts.OnEnable = function(self) SetPanelButtonArt(self, PANEL_BUTTON_UP) end
+  if not frame.enabled then SetPanelButtonArt(frame, PANEL_BUTTON_DISABLED) end -- OnLoad
+end
+
 -- Templates this fake knows. Each value is the frame types it can be created on (nil: any).
 local KNOWN_TEMPLATES = {
   ButtonFrameTemplate = true,
   InsetFrameTemplate = true,
+  UIPanelButtonTemplate = { Button = true },
   UIPanelCloseButton = { Button = true, CheckButton = true },
   SmartNavigationIgnoredTemplate = true,
   SecureActionButtonTemplate = { Button = true, CheckButton = true },
@@ -875,6 +921,8 @@ local function ApplyTemplate(frame, template, name)
     ApplyInsetTemplate(frame)
   elseif template == "UIPanelCloseButton" then
     ApplyCloseButtonTemplate(frame)
+  elseif template == "UIPanelButtonTemplate" then
+    ApplyPanelButtonTemplate(frame, name)
   elseif template == "CooldownFrameTemplate" then
     -- Like Cooldown.xml: fills its parent (setAllPoints) and starts hidden.
     frame.cooldownTemplate = true
