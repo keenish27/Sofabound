@@ -1,6 +1,6 @@
 # 015: Mounts, pets, toys and professions in rings
 
-Status: Approved
+Status: Built
 Client: 16001
 Version bump: patch (0.7.3 → 0.7.4) (user decision)
 

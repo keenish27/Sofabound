@@ -3,14 +3,15 @@
 Spec: docs/specs/015-ring-collections-and-professions.md
 Tasks: docs/tasks/015-ring-collections-and-professions.md
 Branch: spec/015-ring-collections-and-professions
-Client: WoW Forever, Interface 16001. Release under test: v0.7.4
+Client: WoW Forever, Interface 16001. Release under test: v0.7.4 plus fix T6 (pets via `SummonPetByGUID`)
 
-Automated checks already passed: luacheck 0 warnings / 0 errors (39 files); busted 1574
+Automated checks already passed: luacheck 0 warnings / 0 errors (39 files); busted 1586
 successes / 0 failures / 0 errors / 0 pending with the Blizzard export; TOC `## Version: 0.7.4`
 equals the newest CHANGELOG heading `## 0.7.4`; every `.lua` file is in the TOC; Interface 16001;
 SavedVariables unchanged. Unit tests cover tab stepping, lists per tab, the filter note logic,
 saved-data validation, secure attributes and snippet clearing per kind, greying, `/cc ring add`
-forms, and a static check that no collection setter (`C_ToyBox.Set*`, `ForceToyRefilter`, ...) or
+forms, pet summon through the ring button's `PostClick` (up click only, never in combat, bad GUID or
+missing API ignored), and a static check that no collection setter (`C_ToyBox.Set*`, `ForceToyRefilter`, ...) or
 Blizzard_Collections load is in the addon. This plan covers only what the client can show: whether
 the collection APIs exist and behave on Forever, whether the secure actions work, taint, and the
 look of the six tabs.
@@ -97,10 +98,13 @@ Open the ring with its normal binding out of combat.
 
 | # | Do | Expected | AC |
 |---|---|---|---|
-| E1 | Choose a mount slice (second tap fires). | The mount is summoned (type `spell` with the mount's spell ID works on Forever). If not, report: the fallback is `/cast <name>` via macro. | AC12 |
-| E2 | Fire the same mount slice while mounted. | Dismounts. | AC12 |
-| E3 | Choose a pet slice. | The pet is called out (`/summonpet <GUID>` works on Forever). Report if "Unknown command" or nothing happens. | AC12 |
-| E4 | Fire the pet slice again. | The pet is dismissed. | AC12 |
+| E1 | DEFERRED (no character that can ride yet). Choose a mount slice (second tap fires). | The mount is summoned (type `spell` with the mount's spell ID works on Forever). If not, report: the fallback is `/cast <name>` via macro. | AC12 |
+| E2 | DEFERRED (same reason). Fire the same mount slice while mounted. | Dismounts. | AC12 |
+| E3 | Choose a pet slice (the ring is fired by its action-bar macro, as always). Out of combat. | The pet is summoned. No "Interface action failed", no ADDON_ACTION_BLOCKED, no Lua error. (T6: the old `/summonpet` macro text did nothing from the macro-pressed ring button; pets now use `C_PetJournal.SummonPetByGUID` from the button's `PostClick`.) | AC12, AC13 |
+| E3a | Right after E3, press Escape, then open Blizzard's gamepad action bar. | Escape menu and the gamepad action bar both work. No "blocked from an action only available to the Blizzard UI". | AC13 |
+| E3b | With that pet still out, pick the same pet slice again. | The pet is dismissed. | AC12 |
+| E3c | Enter combat, open the ring, pick a pet slice. | Nothing happens (no summon) and no error message of any kind. | AC12, AC13 |
+| E3d | Pick a pet slice, then in the same ring pick a non-pet slice (toy or spell). | The second slice does its own action only; no pet is summoned or dismissed by it. | AC8 |
 | E5 | Choose a toy slice. | The toy is used (effect or cooldown shows). | AC12 |
 | E6 | Choose a Blacksmithing (or other crafting) profession slice. | Its window opens. | AC12 |
 | E7 | Choose Find Minerals (or other tracking spell). | Tracking toggles. | AC12 |
@@ -126,7 +130,7 @@ Open the ring with its normal binding out of combat.
 
 | # | Do | Expected | AC |
 |---|---|---|---|
-| G1 | For each kind (mount, pet, toy, profession spell), fire its slice out of combat. | No "Interface action failed", no ADDON_ACTION_BLOCKED, no Lua error. | AC13 |
+| G1 | For each kind (mount, pet, toy, profession spell), fire its slice out of combat (mount deferred). | No "Interface action failed", no ADDON_ACTION_BLOCKED, no Lua error. | AC13 |
 | G2 | Enter combat, open the ring, fire a mount slice, a pet slice, a toy slice, a spell slice. | Mount/pet simply do not work in combat (greyed/refused like any unusable action); toy and spell behave by game rules. No "Interface action failed", ADDON_ACTION_BLOCKED or Lua error attributable to Couchcraft. | AC13 |
 | G3 | In combat, change your favourite pet (not possible) or trigger a pet list event (summon/dismiss), then leave combat. | Ring state is correct afterwards; if a rebuild was pending it runs at combat end (an open ring may close). No errors. | AC8 |
 | G4 | Log in or `/reload` out of combat with pet and mount slices in a ring; fire them. | They work (data arriving after load fills in). | AC8 |
@@ -142,13 +146,21 @@ Open the ring with its normal binding out of combat.
 | H2 | `/cc`, `/cc version`. | v0.7.4. | AC14 |
 | H3 | `/reload` and relog with the new kinds in rings. | Slices persist with the same kinds and IDs. | AC7 |
 
+## Known limitation: ground-placed toys
+
+Some toys (for example the Shen'dorei-style toy) show a green placement circle after use that the
+controller cannot confirm. The same happens from Blizzard's own gamepad action bar and from a
+`/use` macro, so it is a game limitation, not a Couchcraft bug; do not fail any step for it. An
+ordinary placeable item (for example the Cozy Sleeping Bag) can be placed by pressing its slice
+again, from the ring too.
+
 ## Items to report back
 
 - A2, A3, A4: tab label readability, narrow-tab edge art, whether the "Add slice" title touches the Items tab.
 - B5/B6: is the Toys tab empty before Collections has been opened once?
 - C2, C4, C5: does the filter note appear for unchecked Collected, and does it clear on `TOYS_UPDATED`? Note height/wrap.
 - D3, D6: Mount Journal link form (`mount:` vs `spell:`) and whether pets give `battlepet:` links.
-- E1 to E7: does `type=spell` summon/dismiss mounts, does `/summonpet` work on Forever, toy use, profession window and tracking.
+- E1/E2 (mounts, still deferred); E3 to E3d: does the pet summon from the ring with no taint, dismiss on re-pick, do nothing in combat; E5 to E7: toy use, profession window and tracking.
 - E10, E11: do favourite changes and dead-then-healed pets update the ring without `/reload`?
 - F6: does `C_ToyBox.IsToyUsable` exist?
 - F8: which collection events fire.
@@ -156,4 +168,16 @@ Open the ring with its normal binding out of combat.
 
 ## Results
 
-(To be filled in after the in-game run.)
+In-game run 2026-11-28 (partial):
+
+| Items | Result |
+|---|---|
+| LB/RB tab navigation (A5 to A8, A10) | PASS |
+| Picking entries from every tab and placing them on a slice (D1) | PASS |
+| E5 toy use from the ring | PASS (Shen'dorei-style toy activated) |
+| E1, E2 mount use | DEFERRED: no character that can ride yet |
+| Old E3/E4 pet use via `/summonpet` macro text | FAIL (did nothing); fixed by T6, replaced by E3 to E3d |
+| Ground-placed toy confirmation | Known limitation (see above), not a failure |
+
+Still to run: E3 to E3d (pets after T6), E1/E2 once a character can ride, and the remaining
+unticked sections (B to D detail, F, G, H) as time allows.
