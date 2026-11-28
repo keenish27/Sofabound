@@ -566,3 +566,41 @@ Answered by the user (2026-11-28):
    opened once, it shows its empty line (allowed by the spec). Revisit after the in-game test.
 2. Secondary professions stay in `GetProfessions()` return order on Forever: first aid, fishing,
    cooking.
+
+## T6: Summon pets from the ring through SummonPetByGUID instead of /summonpet macro text
+Fix found in the in-game test (2026-11-28). Spec updated by user decision (see "Using entries in a
+ring" → "Why pets don't use `/summonpet` macro text").
+- Depends on: T1–T5
+- Problem: a pet slice's button gets `type="macro"`, `macrotext="/summonpet <GUID>"` correctly
+  (checked in game: slot 8 held `macro /summonpet BattlePet-0-0000000BACC1`), but nothing happens
+  when the ring is used, with no error. The same text runs from a test button pressed with `/click`
+  in chat, and typed `/summonpet <GUID>` works. The ring button is pressed by the ring's macro on
+  Blizzard's gamepad action bar; the game doesn't run `macrotext` from a button a macro pressed.
+- Files: Couchcraft/Ring.lua (edit), tests/ring_spec.lua (edit), tests/wow_stubs.lua (edit: let
+  `C_PetJournal.SummonPetByGUID` be called and recorded instead of raising), tests/static_spec.lua
+  (edit: allow `SummonPetByGUID` only in Ring.lua; every other collection write stays forbidden),
+  tests/stubs_spec.lua (edit if the stub change needs it), plus any other test that asserted the
+  pet macro attributes (e.g. tests/rings_spec.lua, tests/ring_display_spec.lua).
+- Do:
+  - `ACTION_BUILDERS.pet` returns `"pet"`, guid (same GUID check as now: string, at most 64 letters,
+    digits or hyphens). Keep fixed slots: an unresolved pet keeps its slot with a nil value.
+  - `PRE_CLICK_SNIPPET`: clear `pet-guid` together with the other action attributes, on both the
+    open path and the pick path (after the `down` check). For `kind == "pet"`: clear `type` (no
+    secure action) and set `pet-guid` to the value. Item/spell/toy unchanged; the macro branch can
+    go if nothing else uses it.
+  - Ring button `PostClick` (insecure, set once when the button is created, out of combat):
+    `function(self, button, down)` — do nothing on a down click or in combat (`InCombatLockdown()`);
+    otherwise read `pet-guid`, re-check it with the same GUID rule, and call
+    `C_PetJournal.SummonPetByGUID(guid)` under `pcall`, looked up at call time. Never write
+    attributes from `PostClick`.
+  - Keep `ActionsDiffer`, `RefreshActions`, `slice-N-kind/id` and display behaviour working with the
+    new `"pet"` type.
+  - Update Ring.lua's header and snippet comments.
+- Tests: pet slice attributes (`slice-N-type = "pet"`, value = GUID); snippet sets `pet-guid` and
+  clears `type` for a pet, and clears `pet-guid` for every other kind, the dead zone and the open
+  tap; PostClick summons once on the up click, never on the down click, never in combat, never with
+  a bad or missing GUID, and survives a missing or raising API; a non-pet slice after a pet slice
+  doesn't summon; static test still forbids every other collection write and allows
+  `SummonPetByGUID` only in Ring.lua.
+- Sensitive: yes (secure button scripts, restricted snippet, first state-changing collection call)
+- Status: todo

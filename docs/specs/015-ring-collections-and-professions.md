@@ -1,6 +1,6 @@
 # 015: Mounts, pets, toys and professions in rings
 
-Status: Built
+Status: Approved
 Client: 16001
 Version bump: patch (0.7.3 → 0.7.4) (user decision)
 
@@ -101,15 +101,24 @@ attributes out of combat when the ring is rebuilt):
 | `spell` (incl. professions) | `type = "spell"` (unchanged) | spell ID |
 | `mount` | `type = "spell"` | the mount's spell ID from `GetMountInfoByID` |
 | `toy` | `type = "toy"` (`SECURE_ACTIONS.toy` exists in the export) | item ID |
-| `pet` | `type = "macro"`, `macrotext = "/summonpet <petGUID>"` | GUID resolved at rebuild |
+| `pet` | no secure action (`type` cleared); the snippet stores the GUID in `pet-guid` and the ring button's insecure `PostClick` calls `C_PetJournal.SummonPetByGUID(guid)` (user decision 2026-11-28, see below) | GUID resolved at rebuild |
 
 - **Pet GUID**: at rebuild (out of combat) the species resolves to the owned pet marked
-  favourite, else the first owned one (owned-ID order). `/summonpet` on the pet already out
+  favourite, else the first owned one (owned-ID order). Summoning the pet already out
   dismisses it (Blizzard behaviour, accepted). When pets change (journal update event), rings
   holding pets are rebuilt out of combat; in combat the rebuild waits for `PLAYER_REGEN_ENABLED`.
-- The snippet's handling of `slice-N-type` grows from item/spell to item/spell/toy/macro; it
-  must clear every attribute it may have set before (`item`, `spell`, `toy`, `macrotext`) so a
-  previous slice's value never leaks.
+- The snippet's handling of `slice-N-type` grows from item/spell to item/spell/toy/pet; it
+  must clear every attribute it may have set before (`item`, `spell`, `toy`, `macro`, `macrotext`,
+  `pet-guid`) so a previous slice's value never leaks.
+- **Why pets don't use `/summonpet` macro text** (found in game, 2026-11-28): the ring button is
+  only ever pressed by the ring's macro on Blizzard's action bar, and the game doesn't run a
+  secure button's `macrotext` when a macro pressed the button (no error, nothing happens). The
+  same `macrotext` runs from a plain `/click` in chat, and `/summonpet <GUID>` typed works. So the
+  pet is summoned by the API that `/summonpet` itself calls, from the ring button's `PostClick`.
+  `C_PetJournal.SummonPetByGUID` is called by Blizzard's own insecure pet journal code and isn't
+  marked restricted in the export. It is the **only** collection call that changes state, and only
+  from that `PostClick`, only on the up click that picked a pet slice, and only out of combat
+  (pets can't be summoned in combat; the click does nothing then, with no error).
 - **Mount on the second tap while mounted**: casting the mount spell while mounted dismounts
   (Blizzard behaviour, accepted).
 
@@ -169,8 +178,9 @@ All confirmed present in the export's API docs or Blizzard code unless marked:
   `SummonByID` exists but isn't used (cast by spell ID through the secure button instead).
 - Pets: `C_PetJournal.GetOwnedPetIDs`, `GetPetInfoByPetID`, `GetPetInfoBySpeciesID`,
   `PetIsSummonable`, `PetIsRevoked`, `GetPetCooldownByGUID` (seen in
-  `Blizzard_Collections/Classic/Blizzard_PetCollection.lua`, which Forever loads), `/summonpet`
-  (`SLASH_COMMAND.SUMMON_BATTLE_PET` in `Blizzard_ChatFrameBase/Shared/SlashCommands.lua`).
+  `Blizzard_Collections/Classic/Blizzard_PetCollection.lua`, which Forever loads),
+  `SummonPetByGUID` (called by `/summonpet` in `Blizzard_ChatFrameBase/Shared/SlashCommands.lua`
+  and by the Classic pet journal; used only as described under "Using entries in a ring").
 - Toys: `C_ToyBox.GetNumFilteredToys`, `GetToyFromIndex`, `GetToyInfo`, `IsToyUsable`,
   `PlayerHasToy`; secure `type = "toy"` (`Blizzard_FrameXML/SecureTemplates.lua`).
   `C_ToyBox` isn't in the generated API docs (only `C_ToyBoxInfo`); the coder confirms each
@@ -186,7 +196,9 @@ All confirmed present in the export's API docs or Blizzard code unless marked:
   in combat by game rules; they show greyed and the secure click simply fails like any unusable
   action, with no Lua error.
 - Never call `C_ToyBox.Set*`, `C_PetJournal.Set*`, `C_MountJournal.Set*` or any other
-  Blizzard filter/favourite setter. Read-only use of collections APIs only.
+  Blizzard filter/favourite setter. Read-only use of collections APIs only, with one exception:
+  `C_PetJournal.SummonPetByGUID` from the ring button's `PostClick` (see "Using entries in a
+  ring"). The ring button's `PostClick` script is set when the button is created (out of combat).
 - Don't load, hook or touch Blizzard_Collections frames (`CollectionsJournal`, `ToyBox`, …).
 - Pet GUIDs and names are strings: guard with `issecretvalue` before comparing or
   concatenating; a secret value skips the row / falls back.
@@ -200,7 +212,7 @@ None.
 - Toy Box filters hide everything: Toys tab shows the outside-filter note and its empty line.
 - Player owns no toys: empty line only, no note (nothing is hidden).
 - Pet released / mount or toy lost after adding: slice stays, greyed; pet slice with no owned pet
-  of that species has no `macrotext` (click does nothing).
+  of that species has no GUID (click does nothing).
 - Favourite pet changes: next rebuild picks the new favourite.
 - Profession unlearned: its spell slices go greyed (not known), as any unknown spell.
 - Faction-specific mount on the wrong faction: not listed (`shouldHideOnChar`); if already in a
@@ -227,7 +239,7 @@ None.
 - [ ] AC5b: The outside-filter note shows on the Toys tab only while the Toy Box filters hide toys (non-default filters or fewer shown than owned), is hidden otherwise and on every other tab, is not focusable, and updates when the tab's rows rebuild. Manual: change a Toy Box filter, reopen the Toys tab, the note appears; reset filters, it's gone.
 - [ ] AC6: Entries already in the ring are disabled in every tab; empty tabs show their empty line; uncached data shows a placeholder and fills in without errors.
 - [ ] AC7: `RingData` accepts and keeps `mount`, `pet`, `toy` slices with positive integer IDs and still rejects other kinds; existing saves load unchanged.
-- [ ] AC8: Rebuild sets the secure attributes per the table (mount → spell with the mount's spell ID; toy → `type="toy"`; pet → `type="macro"` with `/summonpet <GUID>` for the favourite-else-first owned pet), and the snippet clears `item`, `spell`, `toy` and `macrotext` before setting a slice's.
+- [ ] AC8: Rebuild sets the secure attributes per the table (mount → spell with the mount's spell ID; toy → `type="toy"`; pet → no secure action, `pet-guid` set to the favourite-else-first owned pet's GUID and summoned by the ring button's `PostClick` through `C_PetJournal.SummonPetByGUID`, out of combat, on the up click only), and the snippet clears `item`, `spell`, `toy`, `macro`, `macrotext` and `pet-guid` before setting a slice's.
 - [ ] AC9: Ring labels, editor slot names and the macro icon show the right name and icon for every kind.
 - [ ] AC10: Greying follows the rules above for mount, pet and toy; spell greying is unchanged.
 - [ ] AC11: `/cc ring add mount|pet|toy <name/link/ID>` adds the matching entry with the usual rules and messages; unmatched names print a clear message; unprefixed `add` behaves as before; `list`/`remove`/`move` show the new kinds; help lists the new forms.
