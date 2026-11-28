@@ -178,6 +178,14 @@ In-game run 2026-11-28 (partial):
 | E1, E2 mount use | DEFERRED: no character that can ride yet |
 | Old E3/E4 pet use via `/summonpet` macro text | FAIL (did nothing); fixed by T6, replaced by E3 to E3d |
 | Ground-placed toy confirmation | Known limitation (see above), not a failure |
+| E3 pet summons from the ring after T6 | PASS (no Interface action failed, no Lua error) |
+| E3a no "blocked from an action" message afterwards | PASS |
+| E3b re-pick dismisses the pet | PASS |
+| E3c pet pick in combat does nothing, no error | PASS |
+| Toy Box filter note (C) | PASS (seen) |
+| Tab labels readable (A2) | PASS |
+| Taint (G): no blocked-action or taint messages during play | PASS (none seen) |
+| Greying (F) | PASS (looked right) |
 
-Still to run: E3 to E3d (pets after T6), E1/E2 once a character can ride, and the remaining
-unticked sections (B to D detail, F, G, H) as time allows.
+User sign-off 2026-11-28: accepted as good. Still open: E1/E2 (mounts) once a character can ride.
+Not explicitly run: E3d and the remaining detail items; to be revisited if an issue shows up.
