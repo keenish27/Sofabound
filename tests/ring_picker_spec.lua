@@ -215,6 +215,302 @@ describe("RingPicker (spec 011 T8)", function()
     end)
   end)
 
+  describe("Professions (spec 015 AC2)", function()
+    local function SetUp()
+      Init()
+      wow.spellbook.lines = {
+        { name = "General", items = { { spellID = 1, name = "Attack" }, { spellID = 2, name = "Hearthstone" } } },
+        { name = "Professions", items = {
+          { spellID = 10, name = "Find Minerals" }, { spellID = 11, name = "Smelting" },
+          { spellID = 12, name = "Mining Skill", isPassive = true },
+          { spellID = 20, name = "Cooking" }, { spellID = 30, name = "First Aid" },
+          { spellID = 31, name = "Recipe", itemType = "flyout" },
+        } },
+      }
+      wow.professions = { 7, nil, 9, nil, 8 } -- prof1, none, first aid, none, cooking
+      wow.professionInfo[7] = { name = "Mining", numSpells = 3, spellOffset = 2 }
+      wow.professionInfo[8] = { name = "Cooking", numSpells = 1, spellOffset = 5 }
+      wow.professionInfo[9] = { name = "First Aid", numSpells = 2, spellOffset = 6 }
+    end
+
+    it("lists non-passive book spells in profession order then book order, as kind spell", function()
+      SetUp()
+      local rows = Picker.Professions({})
+      assert.same({ "Find Minerals", "Smelting", "First Aid", "Cooking" }, Names(rows))
+      assert.equal("spell", rows[1].kind)
+      assert.equal(10, rows[1].id)
+    end)
+
+    it("reads secondary professions in return order (first aid before cooking)", function()
+      SetUp()
+      wow.professionInfo[9] = { name = "First Aid", numSpells = 1, spellOffset = 5 }
+      wow.professionInfo[8] = { name = "Cooking", numSpells = 1, spellOffset = 6 }
+      assert.same({ "Find Minerals", "Smelting", "Cooking", "First Aid" }, Names(Picker.Professions({})))
+    end)
+
+    it("lists a spell once and marks one already in the ring as disabled (here and in Spells)", function()
+      SetUp()
+      wow.professionInfo[8] = { name = "Cooking", numSpells = 1, spellOffset = 2 }
+      local slices = { { kind = "spell", id = 10 } }
+      local rows = Picker.Professions(slices)
+      assert.same({ "Find Minerals", "Smelting", "First Aid" }, Names(rows))
+      assert.is_true(rows[1].disabled)
+      assert.is_false(rows[2].disabled)
+      local found
+      for _, row in ipairs(Picker.Spells(slices)) do if row.id == 10 then found = row end end
+      assert.is_true(found.disabled)
+    end)
+
+    it("gives rank names and is empty, without error, when the APIs are missing", function()
+      SetUp()
+      wow.spellbook.lines[2].items[1].subName = "Rank 2"
+      assert.equal("Find Minerals (Rank 2)", Picker.Professions({})[1].name)
+      _G.GetProfessions = nil
+      assert.same({}, Picker.Professions({}))
+      _G.GetProfessions = function() return 7 end
+      _G.GetProfessionInfo = nil
+      assert.same({}, Picker.Professions({}))
+      _G.GetProfessionInfo = function() error("boom") end
+      assert.same({}, Picker.Professions({}))
+      _G.GetProfessions = function() error("boom") end
+      assert.same({}, Picker.Professions({}))
+      _G.C_SpellBook = nil
+      assert.same({}, Picker.Professions({}))
+    end)
+
+    it("skips a secret profession index", function()
+      SetUp()
+      local real = _G.issecretvalue
+      _G.issecretvalue = function(v) return v == 7 end
+      local rows = Picker.Professions({})
+      _G.issecretvalue = real
+      assert.same({ "First Aid", "Cooking" }, Names(rows))
+    end)
+  end)
+
+  describe("Mounts (spec 015 AC3)", function()
+    it("lists collected, not hidden mounts by name as kind mount", function()
+      Init()
+      wow.mounts[3] = { name = "Zebra", spellID = 30, icon = 3, isCollected = true }
+      wow.mounts[1] = { name = "Horse", spellID = 10, icon = 1, isCollected = true }
+      wow.mounts[2] = { name = "Wolf", spellID = 20, icon = 2, isCollected = false }
+      wow.mounts[4] = { name = "Alliance Ram", spellID = 40, icon = 4, isCollected = true, shouldHideOnChar = true }
+      local rows = Picker.Mounts({ { kind = "mount", id = 3 } })
+      assert.same({ "Horse", "Zebra" }, Names(rows))
+      assert.equal("mount", rows[1].kind)
+      assert.equal(1, rows[1].id)
+      assert.equal(1, rows[1].icon)
+      assert.is_false(rows[1].disabled)
+      assert.is_true(rows[2].disabled)
+    end)
+
+    it("shows a placeholder, sorted last, for a collected mount whose name isn't plain", function()
+      Init()
+      wow.mounts[1] = { name = "Horse", icon = 1, isCollected = true }
+      wow.mounts[2] = { name = "SECRET", icon = 2, isCollected = true }
+      wow.mounts[3] = { icon = 3, isCollected = true }
+      local real = _G.issecretvalue
+      _G.issecretvalue = function(v) return v == "SECRET" end
+      local rows = Picker.Mounts({})
+      _G.issecretvalue = real
+      assert.same({ "Horse", "mount:2", "mount:3" }, Names(rows))
+      assert.is_true(rows[2].loading)
+    end)
+
+    it("gives no row for a mount with no data or an uncollected one with a secret name", function()
+      Init()
+      wow.mounts[1] = { name = "Horse", icon = 1, isCollected = true }
+      wow.mounts[2] = { name = "X", cached = false }
+      wow.mounts[3] = { name = "SECRET", icon = 3, isCollected = false }
+      local real = _G.issecretvalue
+      _G.issecretvalue = function(v) return v == "SECRET" end
+      local rows = Picker.Mounts({})
+      _G.issecretvalue = real
+      assert.same({ "Horse" }, Names(rows))
+    end)
+
+    it("is empty, with no error, when C_MountJournal is missing or raises", function()
+      Init()
+      _G.C_MountJournal = nil
+      assert.same({}, Picker.Mounts({}))
+      _G.C_MountJournal = { GetMountIDs = function() error("boom") end }
+      assert.same({}, Picker.Mounts({}))
+    end)
+  end)
+
+  describe("Pets (spec 015 AC4)", function()
+    it("lists one row per species by species name, not the custom name", function()
+      Init()
+      wow.petSpecies[5] = { name = "Cat", icon = 50 }
+      wow.petSpecies[6] = { name = "Bat", icon = 60 }
+      wow.pets = {
+        { guid = "BattlePet-0-A", speciesID = 5, customName = "Rex" },
+        { guid = "BattlePet-0-B", speciesID = 5 },
+        { guid = "BattlePet-0-C", speciesID = 6 },
+      }
+      local rows = Picker.Pets({ { kind = "pet", id = 6 } })
+      assert.same({ "Bat", "Cat" }, Names(rows))
+      assert.equal("pet", rows[2].kind)
+      assert.equal(5, rows[2].id)
+      assert.equal(50, rows[2].icon)
+      assert.is_true(rows[1].disabled)
+    end)
+
+    it("skips revoked and unsummonable species, but keeps one with a good pet", function()
+      Init()
+      wow.petSpecies[5] = { name = "Cat", icon = 50 }
+      wow.petSpecies[6] = { name = "Bat", icon = 60 }
+      wow.petSpecies[7] = { name = "Owl", icon = 70 }
+      wow.pets = {
+        { guid = "A", speciesID = 5, revoked = true },
+        { guid = "B", speciesID = 6, summonable = false },
+        { guid = "C", speciesID = 7, summonable = false },
+        { guid = "D", speciesID = 7 },
+      }
+      assert.same({ "Owl" }, Names(Picker.Pets({})))
+    end)
+
+    it("skips secret GUIDs and species, and a placeholder stands in for an unnamed species", function()
+      Init()
+      wow.petSpecies[5] = { name = "Cat", icon = 50 }
+      wow.petSpecies[6] = { cached = false }
+      wow.pets = {
+        { guid = "SECRET", speciesID = 5 }, { guid = "B", speciesID = 6 }, { guid = "C", speciesID = 5 },
+      }
+      local real = _G.issecretvalue
+      _G.issecretvalue = function(v) return v == "SECRET" end
+      local rows = Picker.Pets({})
+      _G.issecretvalue = real
+      assert.same({ "Cat", "pet:6" }, Names(rows))
+      assert.is_true(rows[2].loading)
+    end)
+
+    it("is empty, with no error, when C_PetJournal is missing", function()
+      Init()
+      _G.C_PetJournal = nil
+      assert.same({}, Picker.Pets({}))
+    end)
+  end)
+
+  describe("Toys (spec 015 AC5, AC5b)", function()
+    local function SetUp()
+      Init()
+      wow.toys[100] = { name = "Whistle", icon = 1, owned = true }
+      wow.toys[101] = { name = "Ball", icon = 2, owned = true }
+      wow.toys[102] = { name = "Unowned", icon = 3, owned = false }
+      wow.toyFilter = { 100, 101, 102 }
+    end
+
+    it("lists only owned toys of the filtered list, by name, with no setter called", function()
+      SetUp()
+      local rows = Picker.Toys({ { kind = "toy", id = 100 } })
+      assert.same({ "Ball", "Whistle" }, Names(rows))
+      assert.equal("toy", rows[1].kind)
+      assert.equal(101, rows[1].id)
+      assert.is_true(rows[2].disabled)
+      Picker.Note("toys")
+      assert.same({}, wow.collectionWrites)
+    end)
+
+    it("falls back to the item name, else a placeholder with a load request", function()
+      SetUp()
+      wow.toys[100].cached = false
+      wow.items[100] = { name = "Whistle Item", icon = 9 }
+      wow.toys[101].cached = false
+      local rows = Picker.Toys({})
+      assert.same({ "Whistle Item", "toy:101" }, Names(rows))
+      assert.is_true(rows[2].loading)
+      assert.same({ 101 }, wow.itemLoadRequests)
+    end)
+
+    it("is empty when the toy APIs are missing", function()
+      SetUp()
+      _G.C_ToyBox = nil
+      assert.same({}, Picker.Toys({}))
+      _G.C_ToyBox = { GetNumFilteredToys = function() error("boom") end }
+      assert.same({}, Picker.Toys({}))
+    end)
+
+    it("Note is set for non-default filters", function()
+      SetUp()
+      wow.toyDefaultFilters = false
+      assert.equal(Picker.TOY_FILTER_NOTE, Picker.Note("toys"))
+      assert.is_true(Picker.ToyFilterHiding())
+    end)
+
+    it("Note is set when fewer owned toys show than are learned", function()
+      SetUp()
+      local real = _G.C_ToyBox.GetNumLearnedDisplayedToys
+      _G.C_ToyBox.GetNumLearnedDisplayedToys = function() return 5 end
+      assert.equal(Picker.TOY_FILTER_NOTE, Picker.Note("toys"))
+      _G.C_ToyBox.GetNumLearnedDisplayedToys = real
+    end)
+
+    it("Note is nil for default filters with everything shown", function()
+      SetUp()
+      assert.is_nil(Picker.Note("toys"))
+    end)
+
+    it("Note is set from the learned count when C_ToyBoxInfo is missing", function()
+      SetUp()
+      _G.C_ToyBoxInfo = nil
+      _G.C_ToyBox.GetNumLearnedDisplayedToys = function() return 5 end
+      assert.equal(Picker.TOY_FILTER_NOTE, Picker.Note("toys"))
+    end)
+
+    it("Note is nil when no toys are owned, even with non-default filters", function()
+      Init()
+      wow.toyDefaultFilters = false
+      assert.is_nil(Picker.Note("toys"))
+    end)
+
+    it("Note is nil when neither check can be made, and for other tabs", function()
+      SetUp()
+      _G.C_ToyBoxInfo = nil
+      _G.C_ToyBox.GetNumLearnedDisplayedToys = nil
+      assert.is_nil(Picker.Note("toys"))
+      wow.toyDefaultFilters = false
+      _G.C_ToyBoxInfo = { IsUsingDefaultFilters = function() return false end }
+      for _, tab in ipairs({ "items", "spells", "professions", "mounts", "pets", "nonsense" }) do
+        assert.is_nil(Picker.Note(tab))
+      end
+      assert.is_nil(Picker.Note(nil))
+    end)
+
+    it("a secret answer is not compared", function()
+      SetUp()
+      wow.toyDefaultFilters = false
+      local real = _G.issecretvalue
+      _G.issecretvalue = function(v) return v == false end
+      local hiding = Picker.ToyFilterHiding()
+      _G.issecretvalue = real
+      assert.is_false(hiding)
+    end)
+  end)
+
+  it("TABS lists the six tabs and Rows dispatches every one", function()
+    Init()
+    assert.same({ "items", "spells", "professions", "mounts", "pets", "toys" }, Picker.TABS)
+    wow.items[10] = { name = "Potion", icon = 1, spell = true }
+    wow.bags[0] = { size = 1, 10 }
+    wow.spellbook.lines = { { items = { { spellID = 1, name = "Smite" } } } }
+    wow.professions = { 7 }
+    wow.professionInfo[7] = { name = "Mining", numSpells = 1, spellOffset = 0 }
+    wow.mounts[1] = { name = "Horse", icon = 1, isCollected = true }
+    wow.petSpecies[5] = { name = "Cat", icon = 5 }
+    wow.pets = { { guid = "A", speciesID = 5 } }
+    wow.toys[100] = { name = "Whistle", icon = 1, owned = true }
+    wow.toyFilter = { 100 }
+    assert.same({ "Potion" }, Names(Picker.Rows("items", {})))
+    assert.same({ "Smite" }, Names(Picker.Rows("spells", {})))
+    assert.same({ "Smite" }, Names(Picker.Rows("professions", {})))
+    assert.same({ "Horse" }, Names(Picker.Rows("mounts", {})))
+    assert.same({ "Cat" }, Names(Picker.Rows("pets", {})))
+    assert.same({ "Whistle" }, Names(Picker.Rows("toys", {})))
+    assert.same({ "Potion" }, Names(Picker.Rows("whatever", {})))
+    assert.same({}, wow.collectionWrites)
+  end)
+
   it("Rows picks the list by tab name", function()
     Init()
     wow.items[10] = { name = "Potion", icon = 1, spell = true }

@@ -5,6 +5,14 @@
 -- and rank (spells: plain name and rank number or nil, for sorting), icon, count (items only), loading (placeholder for
 -- an item whose data isn't cached yet), disabled (already in the ring: same kind and id) }.
 --
+-- Spec 015 adds four lists, all read only (no setters, no Toy Box refilter, nothing that loads an addon, so
+-- the Collections addon is never loaded): Professions (the non-passive spells of each profession's
+-- book items, saved as kind "spell", in profession order then book order), Mounts (collected, not
+-- hidden; kind "mount", id = mountID), Pets (one row per owned, summonable species; kind "pet",
+-- id = speciesID) and Toys (owned toys in the Toy Box's current filtered list; kind "toy",
+-- id = itemID). Note(tab) is the text a tab shows when the list is incomplete on purpose
+-- (the Toys tab while the Toy Box filters hide owned toys).
+--
 -- Rules:
 --  * Every Blizzard API is looked up at call time and called under pcall; a missing one gives an
 --    empty list, never an error.
@@ -38,7 +46,12 @@ local FALLBACK_TYPE_SPELL = 1
 local MAX_BAG_FALLBACK = 4
 local MAX_LINE_ITEMS = 2000 -- sanity cap on one skill line's item count
 
-RingPicker.TABS = { "items", "spells" }
+RingPicker.TABS = { "items", "spells", "professions", "mounts", "pets", "toys" }
+RingPicker.TOY_FILTER_NOTE = "Some toys are hidden by your Toy Box filters (Collections \226\134\146 Toys)."
+local MAX_TOYS = 5000 -- sanity cap on the filtered toy list
+local MAX_MOUNTS = 5000
+local MAX_PETS = 5000
+local MAX_PROFESSIONS = 5
 
 local function PassResults(ok, ...)
   if ok then return ... end
@@ -190,6 +203,7 @@ local function AddSpell(byID, item, spellType)
     name = ns.RingData.SpellDisplayName(item.name, subName),
     icon = PlainNumber(item.iconID) and item.iconID or ns.RingDisplay.QUESTION_MARK,
   }
+  return byID[id]
 end
 
 --- Active, non-passive spells of the player's current spec, sorted by name. See `Items`.
@@ -211,8 +225,190 @@ function RingPicker.Spells(slices)
   return Finish(byID, "spell", TakenSet(slices))
 end
 
---- The rows for a picker tab ("items" or "spells").
+---------------------------------------------------------------------------
+-- Professions (spec 015)
+---------------------------------------------------------------------------
+local function ProfessionRows(rows, byID, index, bank, spellType)
+  local info = _G.GetProfessionInfo
+  if type(info) ~= "function" then return end
+  local _, _, _, _, numSpells, spellOffset = PassResults(pcall(info, index))
+  if not PlainNumber(numSpells) or not PlainNumber(spellOffset) then return end
+  if numSpells > MAX_LINE_ITEMS then numSpells = MAX_LINE_ITEMS end
+  for slot = spellOffset + 1, spellOffset + numSpells do
+    local row = AddSpell(byID, CallAPI("C_SpellBook", "GetSpellBookItemInfo", slot, bank), spellType)
+    if row then rows[#rows + 1] = row end
+  end
+end
+
+--- The non-passive spells of the player's professions: profession order (GetProfessions return
+-- order, nils skipped), then spellbook order. Saved as kind "spell". Not sorted by name.
+function RingPicker.Professions(slices)
+  local rows, byID = {}, {}
+  local bank = EnumValue("SpellBookSpellBank", "Player", FALLBACK_BANK_PLAYER)
+  local spellType = EnumValue("SpellBookItemType", "Spell", FALLBACK_TYPE_SPELL)
+  local fn = _G.GetProfessions
+  if type(fn) ~= "function" then return rows end
+  local ok, a, b, c, d, e = pcall(fn)
+  if not ok then return rows end
+  local indexes = { a, b, c, d, e }
+  for slot = 1, MAX_PROFESSIONS do
+    local index = indexes[slot]
+    if PlainNumber(index) then ProfessionRows(rows, byID, index, bank, spellType) end
+  end
+  local taken = TakenSet(slices)
+  for _, row in ipairs(rows) do row.disabled = taken["spell:" .. row.id] == true end
+  return rows
+end
+
+---------------------------------------------------------------------------
+-- Mounts, pets and toys (spec 015)
+---------------------------------------------------------------------------
+local function Placeholder(kind, id, byID)
+  byID[id] = {
+    kind = kind, id = id, loading = true, name = kind .. ":" .. id,
+    icon = ns.RingDisplay.QUESTION_MARK,
+  }
+end
+
+--- Collected mounts the character can see (not hidden), by name. kind "mount", id = mountID.
+function RingPicker.Mounts(slices)
+  local byID = {}
+  local ids = CallAPI("C_MountJournal", "GetMountIDs")
+  if type(ids) == "table" then
+    for i, id in ipairs(ids) do
+      if i > MAX_MOUNTS then break end
+      if PlainNumber(id) and id > 0 and not byID[id] then
+        local name, _, icon, _, isCollected, hidden = ns.RingDisplay.MountInfo(id)
+        -- MountInfo nil (nothing returned) or not collected: not a row. A collected mount whose
+        -- name isn't plain (secret or missing) gets a placeholder.
+        if isCollected and not hidden then
+          if PlainString(name) then
+            byID[id] = { kind = "mount", id = id, name = name,
+              icon = PlainNumber(icon) and icon or ns.RingDisplay.QUESTION_MARK }
+          else
+            Placeholder("mount", id, byID)
+          end
+        end
+      end
+    end
+  end
+  return Finish(byID, "mount", TakenSet(slices))
+end
+
+-- A pet counts when it's plain, not revoked and summonable (a secret flag skips it).
+local function PetCounts(guid)
+  local revoked = CallAPI("C_PetJournal", "PetIsRevoked", guid)
+  if IsSecret(revoked) or revoked == true then return false end
+  local summonable = CallAPI("C_PetJournal", "PetIsSummonable", guid)
+  return not IsSecret(summonable) and summonable == true
+end
+
+local function PetRow(byID, guid)
+  local species, _, _, _, _, _, _, name, icon = CallAPI("C_PetJournal", "GetPetInfoByPetID", guid)
+  if not PlainNumber(species) or species <= 0 or species % 1 ~= 0 or byID[species] then return end
+  if not PetCounts(guid) then return end
+  if not PlainString(name) then
+    name, icon = CallAPI("C_PetJournal", "GetPetInfoBySpeciesID", species)
+  end
+  if not PlainString(name) then
+    Placeholder("pet", species, byID)
+    return
+  end
+  byID[species] = { kind = "pet", id = species, name = name,
+    icon = PlainNumber(icon) and icon or ns.RingDisplay.QUESTION_MARK }
+end
+
+--- Owned pets that can be summoned, one row per species (species name, not the custom name).
+function RingPicker.Pets(slices)
+  local byID = {}
+  local guids = CallAPI("C_PetJournal", "GetOwnedPetIDs")
+  if type(guids) == "table" then
+    for i, guid in ipairs(guids) do
+      if i > MAX_PETS then break end
+      if type(guid) == "string" and not IsSecret(guid) and guid ~= "" then PetRow(byID, guid) end
+    end
+  end
+  return Finish(byID, "pet", TakenSet(slices))
+end
+
+local function HasToy(id)
+  local fn = _G.PlayerHasToy
+  if type(fn) ~= "function" then return false end
+  local ok, has = pcall(fn, id)
+  return ok and not IsSecret(has) and has == true
+end
+
+-- The owned toy IDs of the Toy Box's filtered list, in list order.
+local function OwnedFilteredToys()
+  local owned = {}
+  local count = CallAPI("C_ToyBox", "GetNumFilteredToys")
+  if not PlainNumber(count) then return owned end
+  if count > MAX_TOYS then count = MAX_TOYS end
+  for i = 1, count do
+    local id = CallAPI("C_ToyBox", "GetToyFromIndex", i)
+    if PlainNumber(id) and id > 0 and HasToy(id) then owned[#owned + 1] = id end
+  end
+  return owned
+end
+
+local function ToyRow(byID, id)
+  local _, name, icon = CallAPI("C_ToyBox", "GetToyInfo", id)
+  if not PlainString(name) then name = CallAPI("C_Item", "GetItemNameByID", id) end
+  if not PlainNumber(icon) then icon = CallAPI("C_Item", "GetItemIconByID", id) end
+  if not PlainString(name) then
+    CallAPI("C_Item", "RequestLoadItemDataByID", id)
+    Placeholder("toy", id, byID)
+    return
+  end
+  byID[id] = { kind = "toy", id = id, name = name,
+    icon = PlainNumber(icon) and icon or ns.RingDisplay.QUESTION_MARK }
+end
+
+--- Owned toys in the Toy Box's current filtered list (Couchcraft never changes the filters).
+function RingPicker.Toys(slices)
+  local byID = {}
+  for _, id in ipairs(OwnedFilteredToys()) do
+    if not byID[id] then ToyRow(byID, id) end
+  end
+  return Finish(byID, "toy", TakenSet(slices))
+end
+
+--- True when the Toy Box filters (probably) hide owned toys from the Toys list. False when the
+-- player owns no toys or neither check can be made.
+function RingPicker.ToyFilterHiding()
+  -- Risk (check in game): GetNumLearnedDisplayedToys may itself follow the Collected filter. Then
+  -- shown = 0 and learned = 0 suppress the note even with non-default filters.
+  local shown = #OwnedFilteredToys()
+  local learned = CallAPI("C_ToyBox", "GetNumLearnedDisplayedToys")
+  learned = PlainNumber(learned) and learned or nil
+  if shown == 0 and not (learned and learned > 0) then return false end
+  local default = CallAPI("C_ToyBoxInfo", "IsUsingDefaultFilters")
+  if not IsSecret(default) and default == false then return true end
+  return learned ~= nil and shown < learned
+end
+
+-- Per-tab "this list is incomplete on purpose" checks: tab -> function returning the note or nil.
+local NOTES = {
+  toys = function()
+    if RingPicker.ToyFilterHiding() then return RingPicker.TOY_FILTER_NOTE end
+    return nil
+  end,
+}
+
+--- The note a tab shows under its list, or nil.
+function RingPicker.Note(tab)
+  local check = type(tab) == "string" and NOTES[tab]
+  if check then return check() end
+  return nil
+end
+
+local LISTS = {
+  spells = "Spells", professions = "Professions", mounts = "Mounts", pets = "Pets", toys = "Toys",
+}
+
+--- The rows for a picker tab (one of RingPicker.TABS; anything else gives the Items list).
 function RingPicker.Rows(tab, slices)
-  if tab == "spells" then return RingPicker.Spells(slices) end
+  local name = type(tab) == "string" and LISTS[tab]
+  if name then return RingPicker[name](slices) end
   return RingPicker.Items(slices)
 end

@@ -290,7 +290,7 @@ SavedVariables migration (the saved shape `{ kind, id }` doesn't change).
     not closed by an unchanged refresh.
 - Sensitive: yes (secure button attributes and the restricted pre-click snippet; rebuilds and
   combat deferral; a `macrotext` built from collection data)
-- Status: todo
+- Status: in_progress
 
 ## T3: Add mounts, pets and toys with /cc ring add and Rings.AddEntry
 - Depends on: T2, T4
@@ -401,7 +401,27 @@ SavedVariables migration (the saved shape `{ kind, id }` doesn't change).
   - `tests/ring_picker_spec.lua`: AC2 to AC6 cases above, sorting, secrets skipped, missing APIs,
     `Rows` dispatch for all six tabs.
 - Sensitive: no (read-only collection and spellbook reads; no frames, attributes or saves)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-28
+  - Files: Couchcraft/RingPicker.lua (edit), tests/ring_picker_spec.lua (edit)
+  - Review rounds: 2 (round 1: should-fix — Mounts added pickable placeholder rows for uncollected
+    mounts and for mounts with no data; fixed by listing only collected, not-hidden mounts and
+    skipping nil MountInfo. Also added ToyFilterHiding comment and a learned-count Note test.
+    Round 2: approved)
+  - Coder model: sonnet
+  - Security: n/a (Sensitive: no; reviewer flagged nothing security-relevant)
+  - Tests: ~27 cases added for Professions, Mounts, Pets, Toys, Note/ToyFilterHiding, TABS/Rows;
+    luacheck clean on T4 files (2 line-length warnings in T2's in-progress tests/ring_spec.lua),
+    busted 1513 passing, 0 pending
+  - Open nits: `Note("toys")` walks the filtered toy list a second time on each rebuild (could take a
+    shown count from `Toys()`).
+  - Unverified: whether `GetNumLearnedDisplayedToys` follows the Collected filter (test plan: uncheck
+    Collected in the Toy Box, confirm the note appears); profession `spellOffset` matches Blizzard's
+    profession book but is untested on Forever; whether `GetMountInfoByID` returns nothing for
+    not-in-game mounts.
+  - Carry to: T5 shows `RingPicker.Note(tab)` under the tabs; `RingPicker.TOY_FILTER_NOTE` holds the
+    text. User decision: a non-default filter with no owned toys shows no note (nothing hidden).
 
 ## T5: Show six picker tabs with LB/RB paging and the outside-filter note
 - Depends on: T3, T4
