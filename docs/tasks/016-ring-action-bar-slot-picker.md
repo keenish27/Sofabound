@@ -221,7 +221,17 @@ files under the existing Ring-file static checks (no `GamepadMode`, no wheel/rad
   fallback); tests/stubs_spec.lua for each new stub (swap semantics, events, combat refusal, reset).
 - Sensitive: yes (changes slots on Blizzard's gamepad action bar via `PlaceAction`/`PickupAction`;
   combat lockdown; cursor handling; reads a shared Blizzard frame)
-- Status: in_progress
+- Status: done
+- Record:
+  - Completed: 2026-11-28
+  - Files: Couchcraft/RingBarActions.lua (new), tests/ring_bar_actions_spec.lua (new), Couchcraft/Couchcraft.toc (edit), .luacheckrc (edit), tests/wow_stubs.lua (edit), tests/stubs_spec.lua (edit), tests/static_spec.lua (edit), tests/ring_editor_spec.lua (edit)
+  - Review rounds: 2 (round 1: blocker, a macro showing a spell returns the spell ID from GetActionInfo, so a player's /cast macro could be read as a ring and removed; fixed by identifying macros by name via C_ActionBar.GetActionText and trusting the id as an index only when subType is nil/""; should-fix, RingEditor.lua PickupMacro exemption now asserts exactly one call; also frontier-pattern PlaceAction/PickupAction checks and pinned TOC order; round 2: approved)
+  - Coder model: opus (sensitive)
+  - Security: PASS (low: PlaceAction/PickupAction static check bypassable by alias, fixed; round 2 no findings)
+  - Tests: added tests/ring_bar_actions_spec.lua (47), stubs_spec and static_spec checks, luacheck clean, busted 1706 passing, 0 pending
+  - Open nits: TabSwitch.lua GamepadMode exemption covers the whole file (user decision; could pin to one read in ManagerFocuses); RingBarLayout.Constants accepts any positive standardPages (could cap below the special page); Remove counts "slot doesn't hold this macro" as success even if the read turns secret; a player-made account macro named `CC Ring <ID>` showing a spell counts as the ring by name
+  - Carry to: T4/T5 tests call `wow.InstallActionBar()` (plus `wow.InstallMacros()`); action bar stubs are opt-in. Use `SlotInfo().name` / `ringID` for macros, never `actionID`. T5 must delete the `PLACE_FALLBACK_TEXT` branch in tests/static_spec.lua when it removes spec 011's cursor drop (add static_spec.lua to T5's files). Escape `|` codes in `SlotInfo().name` where shown. `Remove` returns `true, ringID` / `false, ringID, text`. AC11 exempts TabSwitch.lua (user decision, spec amended).
+  - Unverified: PlaceAction/PickupAction from addon code without taint (AC12/AC13); `/dump GetActionInfo(slot)` on a ring macro slot gives "macro", <index>, "" or nil; `C_ActionBar.GetActionText(slot)` returns the macro name; `C_ActionBar.GetActionTexture` exists; wording of ERR_NOT_IN_COMBAT, UNKNOWN, GAMEPAD_BIND_FAILURE_*; the 84 valid storage slots match the client
 
 ## T3: Add the slot picker mode to the editor focus model
 - Depends on: T1

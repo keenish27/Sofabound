@@ -107,7 +107,9 @@ describe("RingEditor (spec 011 T7)", function()
   it("loads after Rings.lua (and RingPicker.lua) and before Settings.lua", function()
     local pos = {}
     for i, f in ipairs(wow.TocFiles()) do pos[f] = i end
-    assert.equal(pos["Rings.lua"] + 1, pos["RingPicker.lua"])
+    -- Spec 016 T2: RingBarActions.lua sits between Rings.lua and RingPicker.lua.
+    assert.equal(pos["Rings.lua"] + 1, pos["RingBarActions.lua"])
+    assert.equal(pos["RingBarActions.lua"] + 1, pos["RingPicker.lua"])
     assert.equal(pos["RingPicker.lua"] + 1, pos["RingEditor.lua"])
     assert.equal(pos["RingEditor.lua"] + 1, pos["Settings.lua"])
   end)

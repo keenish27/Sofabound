@@ -27,6 +27,19 @@ end
 -- Blizzard's gamepad action bar edit frame (spec 011 T10). Calling it from addon code tainted its
 -- exit path (AC15 failed in game), so no Couchcraft file may name it at all.
 local EDIT_FRAME = "GamepadActionBarEditFrame"
+-- Spec 016 AC11.
+local BINDING_UTIL = "GamepadActionBarBindingUtil"
+local GAMEPAD_MODE_READER = "TabSwitch.lua"
+local BAR_ACTIONS = "RingBarActions.lua"
+
+-- The text of a top-level function from its header line to its closing "end" at column 0, or nil.
+local function FunctionBody(text, header)
+  local start = text:find(header, 1, true)
+  if not start then return nil end
+  local stop = text:find("\nend\n", start, true)
+  if not stop then return nil end
+  return text:sub(start, stop + 4)
+end
 
 -- Spec 015 AC5: collections are read only. No file may call a collections setter (directly or
 -- through a "C_...", "Set..." name pair such as CallAPI("C_ToyBox", "SetFilterString")), refilter
@@ -67,8 +80,8 @@ describe("static checks (spec 008)", function()
       if IsRingFile(file) then count = count + 1 end
     end
     -- RingMath, RingBarLayout, RingData, RingCommands, RingEditorState, RingDisplay, Ring, Rings,
-    -- RingPicker, RingEditor
-    assert.equal(10, count)
+    -- RingBarActions, RingPicker, RingEditor
+    assert.equal(11, count)
   end)
 
   it("AC15: no file touches Blizzard's controller menu or binding groups", function()
@@ -237,6 +250,74 @@ describe("static checks (spec 008)", function()
     assert.is_true(Writes("C_PetJournal.PickupPet(guid)"))
     assert.is_false(Writes("C_PetJournal.SummonPetByGUID(guid)")) -- checked by its own test
     assert.is_false(Writes('CallAPI("C_ToyBox", "GetToyInfo", 1) C_PetJournal.GetOwnedPetIDs()'))
+  end)
+
+  -- Spec 016 AC11: Blizzard's gamepad bar binding utility and the gamepad mode manager stay out of
+  -- every file and the TOC. TabSwitch.lua is the one exception for GamepadMode: it only reads the
+  -- frame controls manager to see whether a window has focus (spec 004, read-only, no writes).
+  it("AC11 (spec 016): no file names the gamepad bar binding utility; GamepadMode only in TabSwitch.lua", function()
+    local all = { "Couchcraft.toc" }
+    for _, file in ipairs(files) do all[#all + 1] = file end
+    for _, file in ipairs(all) do
+      local text = Read(file)
+      assert.is_nil(text:find(BINDING_UTIL, 1, true), file .. " names " .. BINDING_UTIL)
+      assert.is_nil(text:find(EDIT_FRAME, 1, true), file .. " names " .. EDIT_FRAME)
+      if file ~= GAMEPAD_MODE_READER then
+        assert.is_nil(text:find("GamepadMode", 1, true), file .. " names GamepadMode")
+      end
+    end
+  end)
+
+  it("AC11 (spec 016): PlaceAction and PickupAction are named only in RingBarActions.lua", function()
+    for _, file in ipairs(files) do
+      if file ~= BAR_ACTIONS then
+        local text = Read(file)
+        for _, word in ipairs({ "PlaceAction", "PickupAction" }) do
+          -- Bare names (frontier), so an alias like `local place = PlaceAction` is caught too.
+          assert.is_nil(text:find("%f[%w_]" .. word .. "%f[^%w_]"), file .. " names " .. word)
+        end
+      end
+    end
+    local text = Read(BAR_ACTIONS)
+    assert.truthy(text:find("PlaceAction(", 1, true))
+    assert.truthy(text:find("PickupAction(", 1, true))
+  end)
+
+  it("AC1/AC11 (spec 016): PickupMacro only in RingBarActions.Place and /cc ring macro", function()
+    for _, file in ipairs(files) do
+      local text = Read(file)
+      if file == BAR_ACTIONS then
+        local place = FunctionBody(text, "function RingBarActions.Place(")
+        assert.truthy(place, "RingBarActions.Place not found")
+        assert.truthy(place:find("PickupMacro(", 1, true), "Place doesn't pick up the macro")
+        local at = text:find(place, 1, true)
+        local outside = text:sub(1, at - 1) .. text:sub(at + #place)
+        assert.is_nil(outside:find("PickupMacro", 1, true), "RingBarActions.lua names PickupMacro outside Place")
+      elseif file == "Rings.lua" then
+        local macro = FunctionBody(text, "local function Macro(ring)")
+        assert.truthy(macro, "Rings.lua Macro() not found")
+        local _, inside = macro:gsub("PickupMacro%(", "")
+        local _, total = text:gsub("PickupMacro%(", "")
+        assert.equal(1, inside, "Rings.lua Macro() calls PickupMacro once")
+        assert.equal(1, total, "Rings.lua calls PickupMacro only in Macro()")
+      elseif file == "RingEditor.lua" and text:find("PLACE_FALLBACK_TEXT", 1, true) then
+        -- Spec 011's cursor drop is still here until spec 016 T5 removes it (with
+        -- PLACE_FALLBACK_TEXT): exactly that one call. T5 deletes this branch; from then on
+        -- RingEditor.lua falls under the rule below.
+        local _, calls = text:gsub("PickupMacro%(", "")
+        assert.equal(1, calls, "RingEditor.lua: only spec 011's one PickupMacro call")
+      else
+        assert.is_nil(text:find("PickupMacro", 1, true), file .. " names PickupMacro")
+      end
+    end
+  end)
+
+  it("FunctionBody finds a whole function and nothing past its end", function()
+    local text = "local x\nfunction A.Place(a)\n  if a then\n    y()\n  end\nend\nfunction B() z() end\n"
+    local body = FunctionBody(text, "function A.Place(")
+    assert.truthy(body:find("y()", 1, true))
+    assert.is_nil(body:find("z()", 1, true))
+    assert.is_nil(FunctionBody(text, "function C("))
   end)
 
   it("the atlas stripping keeps everything else", function()

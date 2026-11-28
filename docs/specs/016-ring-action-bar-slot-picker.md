@@ -245,7 +245,7 @@ None.
 - [ ] AC8: X is enabled only on slots holding a `CC Ring` macro; it removes it (`PickupAction` + `ClearCursor`), prints `Removed Ring <ID> from …`, and the picker refreshes.
 - [ ] AC9: `ACTIONBAR_SLOT_CHANGED` while open redraws the page and keeps focus; entering combat closes the editor and picker and clears all override bindings.
 - [ ] AC10: The picker opens on the first page holding this ring's macro, else page 1.
-- [ ] AC11: Static test: no Couchcraft file names `GamepadActionBarEditFrame`, `GamepadActionBarBindingUtil` or `GamepadMode`; picker bindings use only `SetOverrideBindingClick` on Couchcraft buttons.
+- [ ] AC11: Static test: no Couchcraft file names `GamepadActionBarEditFrame`, `GamepadActionBarBindingUtil` or `GamepadMode` (exception: TabSwitch.lua's existing read-only `GamepadMode.FrameControlsManager` focus check from spec 004, user decision 2026-11-28); picker bindings use only `SetOverrideBindingClick` on Couchcraft buttons.
 - [ ] AC12 (manual, controller only, no mouse): open the editor, Y on a ring, pick an empty LT D-pad slot on page 2, A; the macro appears on Blizzard's gamepad bar there and opens the ring when pressed (LT + D-pad), in and out of combat.
 - [ ] AC13 (manual): replace a spell slot (confirm), remove a ring with X, place the same ring on two pages; then use bags, spellbook, macro window, Blizzard's action bar edit mode and the bar in and out of combat, press Escape: no "Interface action failed", `ADDON_ACTION_BLOCKED` or Lua errors.
 - [ ] AC14: TOC version is 0.7.5; lint and busted pass with 0 pending.

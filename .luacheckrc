@@ -131,6 +131,22 @@ read_globals = {
   "tinsert",
   "tremove",
   "UIParent",
+  -- Gamepad action bar slots for the ring slot picker (spec 016), only in RingBarActions.lua:
+  -- C_GamepadUI.GetFirstGamepadActionStorageSlotIndex / IsValidGamepadActionStorageSlotIndex
+  -- (GamepadUIDocumentation.lua), C_ActionBar.GetActionTexture / GetActionText (ActionBarFrameDocumentation.lua; the
+  -- plain global is only a deprecation fallback, Blizzard_DeprecatedActionBar), ClearCursor
+  -- (GameCursorDocumentation.lua). PlaceAction / PickupAction / GetActionInfo aren't in the generated
+  -- docs; Blizzard_ActionBar/Shared/ActionButton.lua and Blizzard_GamepadActionBars use them the
+  -- same way. UIErrorsFrame:AddMessage(text, RED_FONT_COLOR:GetRGB()) as Blizzard's gamepad bar does
+  -- (Blizzard_UIErrorsFrame; read-only use, no hooks). All read at call time and checked first.
+  "C_ActionBar",
+  "C_GamepadUI",
+  "ClearCursor",
+  "GetActionInfo",
+  "PickupAction",
+  "PlaceAction",
+  "RED_FONT_COLOR",
+  "UIErrorsFrame",
   -- UISpecialFrames: Blizzard's list of Escape-closable frame names, read to close open rings
   -- (spec 008). The ring editor adds its own unprotected window's name once, for Escape (spec 011);
   -- no ring frame is ever added.
