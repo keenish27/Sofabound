@@ -316,12 +316,6 @@ describe("static checks (spec 008)", function()
         local _, total = text:gsub("PickupMacro%(", "")
         assert.equal(1, inside, "Rings.lua Macro() calls PickupMacro once")
         assert.equal(1, total, "Rings.lua calls PickupMacro only in Macro()")
-      elseif file == "RingEditor.lua" and text:find("PLACE_FALLBACK_TEXT", 1, true) then
-        -- Spec 011's cursor drop is still here until spec 016 T5 removes it (with
-        -- PLACE_FALLBACK_TEXT): exactly that one call. T5 deletes this branch; from then on
-        -- RingEditor.lua falls under the rule below.
-        local _, calls = text:gsub("PickupMacro%(", "")
-        assert.equal(1, calls, "RingEditor.lua: only spec 011's one PickupMacro call")
       else
         assert.is_nil(text:find("PickupMacro", 1, true), file .. " names PickupMacro")
       end

@@ -423,7 +423,16 @@ files under the existing Ring-file static checks (no `GamepadMode`, no wheel/rad
   combat close, start page, the call-log AC1 check.
 - Sensitive: yes (drives `PlaceAction`/`PickupAction` on Blizzard's gamepad action bar from the editor;
   override bindings and combat close; replaces the spec 011 path that was tied to the taint finding)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-28
+  - Files: Couchcraft/RingEditor.lua (edit), tests/ring_editor_spec.lua (edit), tests/static_spec.lua (edit: `PLACE_FALLBACK_TEXT` branch removed)
+  - Review rounds: 1 (approved; picker wiring in one `Bar` table to stay under Lua's 200-locals limit, InvalidSlotText for client-rejected slots, new MACRO_GONE_TEXT chat line, confirm panel at window+6 all accepted)
+  - Coder model: opus (sensitive)
+  - Security: PASS (two lows, unfixed: a refresh during placeConfirm can move the target slot to Nearest; the confirm text `Bar.askName` can go stale if the slot changes behind the open confirm — fix both by dropping back to "place" on refresh when the slot changed)
+  - Tests: 46 cases added in "Place on action bar: the slot picker (spec 016 T5)", luacheck clean, busted 1789 passing, 0 pending
+  - Open nits: RingEditor.lua has ~5 top-level locals of headroom (move the `Bar.*` picker wiring into its own file before the next feature); `Bar.FindPlaceMacro` duplicates Rings.lua's FindCharacterMacro; dead `state.mode = "place"` at RingEditor.lua:1030; tests/ah_buy_confirm_spec.lua:1094 bans `Cancel(` too broadly (forces `ACTIONS["placeCancel"]`); `Bar.macroIndex` can be one frame stale for A/X decisions (writes re-resolve); no direct test that reopening reuses the macro; stubs don't fire UPDATE_MACROS or remap macro slots on re-sort
+  - Unverified: PlaceAction/PickupAction taint-free from addon code (AC12/AC13); UPDATE_MACROS and ACTIONBAR_SLOT_CHANGED firing on Forever; client keeps macro slots pointed at the right macro after re-sort; confirm panel layering and size over the picker; wording of MACRO_GONE_TEXT, invalid-slot line and Blizzard globals
 
 ## Acceptance criteria map
 - AC1: T2 (sequence), T5 · AC2: T1, T4, T5 · AC2a: T1 (rule), T2 (no calls), T4 (look), T5 (click) ·
