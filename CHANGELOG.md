@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.2 — 2026-11-28
+- The ring editor now looks like a standard Blizzard window, with the same metal border, title bar, portrait and close button as the Friends or Character window.
+- Its tabs, slots, buttons and text box use Blizzard art, and the item you have focused with the controller is marked with a Blizzard-style highlight. Everything works the same as before.
+
 ## 0.7.1 — 2026-11-27
 - When you have 8 rings, the ring editor no longer shows an "Add ring" tab that can't do anything. The tab list ends at your last ring.
 - Delete a ring while you're at 8 and "Add ring" comes back.
