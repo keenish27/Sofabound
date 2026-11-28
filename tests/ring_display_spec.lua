@@ -323,7 +323,7 @@ describe("RingDisplay (spec 008 T6)", function()
 
     it("follows the button's slice list: invalid saved slices are skipped like SetSlices does", function()
       local ring = NewRing("1", {
-        { kind = "item", id = BREAD }, { kind = "mount", id = 5 }, { kind = "spell", id = HEAL },
+        { kind = "item", id = BREAD }, { kind = "equipset", id = 5 }, { kind = "spell", id = HEAL },
       })
       assert.equal(2, ring.display.count)
       assert.same({ kind = "item", id = BREAD }, ring.display.entries[1])
@@ -1349,6 +1349,64 @@ describe("RingDisplay (spec 008 T6)", function()
         assert.equal(5, reads)
         assert.same({}, wow.blocked)
       end)
+    end)
+  end)
+
+  describe("collection slices in the ring (spec 015 T2, AC9)", function()
+    local MOUNT, PET, TOY = 7, 40, 54452
+    before_each(function()
+      wow.mounts[MOUNT] = { name = "Swift Palomino", spellID = 23227, icon = 3001, isUsable = true,
+        isCollected = true }
+      wow.petSpecies[PET] = { name = "Bombay Cat", icon = 3002 }
+      wow.pets = { { guid = "BattlePet-0-A", speciesID = PET } }
+      wow.toys[TOY] = { name = "Toy Train Set", icon = 3003, owned = true }
+    end)
+
+    it("entries hold the saved kind/id for every kind, not the secure action", function()
+      local ring = NewRing("1", {
+        { kind = "mount", id = MOUNT }, { kind = "pet", id = PET }, { kind = "toy", id = TOY },
+        { kind = "item", id = BREAD }, { kind = "spell", id = HEAL }, { kind = "pet", id = 41 },
+      })
+      assert.same({
+        { kind = "mount", id = MOUNT }, { kind = "pet", id = PET }, { kind = "toy", id = TOY },
+        { kind = "item", id = BREAD }, { kind = "spell", id = HEAL }, { kind = "pet", id = 41 },
+      }, ring.display.entries)
+      assert.equal(6, ring.display.count)
+    end)
+
+    it("ButtonEntries reads slice-N-kind / slice-N-id, not slice-N-type / value", function()
+      local ring = NewRing("1", { { kind = "mount", id = MOUNT } })
+      ring.button:SetAttribute("slice-1-type", "item")
+      ring.button:SetAttribute("slice-1-value", "item:999")
+      assert.is_true(RingDisplay.Layout(ring))
+      assert.same({ kind = "mount", id = MOUNT }, ring.display.entries[1])
+      ring.button:SetAttribute("slice-1-kind", 5)
+      ring.button:SetAttribute("slice-1-id", "x")
+      assert.is_true(RingDisplay.Layout(ring))
+      assert.same({}, ring.display.entries[1])
+      assert.has_no.errors(function() RingDisplay.Update(ring) end)
+      assert.is_nil(ring.display.infos[1])
+    end)
+
+    it("infos and labels show the mount, pet and toy names and icons", function()
+      local ring = NewRing("1", {
+        { kind = "mount", id = MOUNT }, { kind = "pet", id = PET }, { kind = "toy", id = TOY },
+        { kind = "pet", id = 41 },
+      })
+      RingDisplay.Update(ring)
+      local d = ring.display
+      local names = {}
+      for i = 1, 4 do names[i] = d.infos[i].name end
+      assert.same({ "Swift Palomino", "Bombay Cat", "Toy Train Set", "pet:41" }, names)
+      local labels = LabelTexts(d)
+      assert.same({ "Swift Palomino", "Bombay Cat", "Toy Train Set", "pet:41" },
+        { labels[1], labels[2], labels[3], labels[4] })
+      assert.equal(3001, d.slices[1].icon:GetTexture())
+      assert.equal(3002, d.slices[2].icon:GetTexture())
+      assert.equal(3003, d.slices[3].icon:GetTexture())
+      assert.is_false(d.slices[1].greyed)
+      assert.is_true(d.slices[4].greyed) -- no owned pet of species 41
+      assert.same({}, wow.collectionWrites)
     end)
   end)
 

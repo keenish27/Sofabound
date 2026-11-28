@@ -290,7 +290,31 @@ SavedVariables migration (the saved shape `{ kind, id }` doesn't change).
     not closed by an unchanged refresh.
 - Sensitive: yes (secure button attributes and the restricted pre-click snippet; rebuilds and
   combat deferral; a `macrotext` built from collection data)
-- Status: in_progress
+- Status: done
+- Record:
+  - Completed: 2026-11-28
+  - Files: Couchcraft/Ring.lua (edit), Couchcraft/RingDisplay.lua (edit), Couchcraft/Rings.lua (edit),
+    tests/ring_spec.lua (edit), tests/ring_display_spec.lua (edit), tests/rings_spec.lua (edit)
+  - Review rounds: 1 (approved first round; nits only)
+  - Coder model: opus (sensitive)
+  - Security: PASS (no findings above low; added a pet-GUID check — at most 64 letters/digits/hyphens —
+    so `/summonpet <guid>` can only ever be one command)
+  - Tests: SliceAction per kind, AC8 attributes, fixed slots, unsafe GUIDs, snippet clearing all five
+    attributes, ActionsDiffer, RefreshActions (changed/unchanged/combat deferral/late pet data),
+    display events, AC10 in combat; luacheck clean, busted 1534 passing, 0 pending
+  - Open nits:
+    - `EachAction` comment (Ring.lua ~405) says it returns one value; it returns `(stoppedEarly, count)`.
+    - `Ring.MAX_GUID_LENGTH` is a public writable field read by the GUID check; make it file-local.
+    - `ActionsDiffer` allocates a closure per ring on each `MOUNT_JOURNAL_USABILITY_CHANGED` (cheap).
+    - Security low: a changed `GetOwnedPetIDs` order (no favourite) can change the picked GUID and
+      close an open ring on rebuild.
+  - Unverified: whether `/summonpet` is registered on Forever (PET_BATTLE slash category, game mode);
+    `type="spell"` with a mount spell ID summons/dismounts (AC12); toy use via `type="toy"`; no
+    "Interface action failed" for each kind in and out of combat; mount data arriving after Init
+    fills in on mount events; a pending rebuild at PLAYER_REGEN_ENABLED closes an open ring.
+  - Carry to: `Ring.SliceAction` and `RingMeta:ActionsDiffer` are public; `Rings.RefreshActions()`
+    rebuilds only changed rings. Stub secure-action emulation records only item/spell actions, so
+    toy/macro tests check attributes after the tap.
 
 ## T3: Add mounts, pets and toys with /cc ring add and Rings.AddEntry
 - Depends on: T2, T4
@@ -421,7 +445,7 @@ SavedVariables migration (the saved shape `{ kind, id }` doesn't change).
     profession book but is untested on Forever; whether `GetMountInfoByID` returns nothing for
     not-in-game mounts.
   - Carry to: T5 shows `RingPicker.Note(tab)` under the tabs; `RingPicker.TOY_FILTER_NOTE` holds the
-    text. User decision: a non-default filter with no owned toys shows no note (nothing hidden).
+    text. Per the spec rule ("currently hiding something"), a non-default filter with no owned toys shows no note.
 
 ## T5: Show six picker tabs with LB/RB paging and the outside-filter note
 - Depends on: T3, T4

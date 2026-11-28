@@ -1723,3 +1723,201 @@ describe("Rings: delete and rename (spec 011 T5)", function()
     end)
   end)
 end)
+
+-- Collection slices in built rings (spec 015 T2): pet GUIDs and mount spells resolved at rebuild,
+-- rebuilt on journal events (only when changed; deferred in combat), and display refresh events.
+describe("Rings: collection rebuilds (spec 015 T2)", function()
+  local MOUNT, PET, TOY = 7, 40, 54452
+  local ns, Rings
+
+  local function Collections()
+    wow.mounts[MOUNT] = { name = "Swift Palomino", spellID = 23227, icon = 3001, isUsable = true,
+      isCollected = true }
+    wow.petSpecies[PET] = { name = "Bombay Cat", icon = 3002 }
+    wow.pets = {
+      { guid = "BattlePet-0-A", speciesID = PET },
+      { guid = "BattlePet-0-B", speciesID = PET },
+    }
+    wow.toys[TOY] = { name = "Toy Train Set", icon = 3003, owned = true }
+  end
+
+  local SLICES = { { kind = "item", id = 111 }, { kind = "pet", id = PET }, { kind = "mount", id = MOUNT },
+    { kind = "toy", id = TOY } }
+
+  local function Load(beforeLoad)
+    ns = wow.LoadAndInit({
+      savedVariables = SavedWith(SLICES),
+      beforeLoad = beforeLoad or Collections,
+    })
+    Rings = ns.Rings
+    return Rings.Get("1")
+  end
+
+  -- Counts SetSlices calls on one ring (instance field shadows the metatable method).
+  local function SpySetSlices(ring)
+    local calls = { n = 0 }
+    local original = ring.SetSlices
+    ring.SetSlices = function(self, slices)
+      calls.n = calls.n + 1
+      return original(self, slices)
+    end
+    return calls
+  end
+
+  local function PetValue(ring)
+    return ring.button:GetAttribute("slice-2-value")
+  end
+
+  it("Init writes the resolved actions", function()
+    local ring = Load()
+    assert.same({ { "item", "item:111" }, { "macro", "/summonpet BattlePet-0-A" }, { "spell", 23227 },
+      { "toy", TOY } }, Slices(ring.button))
+  end)
+
+  it("a favourite change then PET_JOURNAL_LIST_UPDATE rewrites the macrotext out of combat", function()
+    local ring = Load()
+    wow.pets[2].favorite = true
+    wow.FireEvent("PET_JOURNAL_LIST_UPDATE")
+    assert.equal("/summonpet BattlePet-0-B", PetValue(ring))
+    assert.same({}, wow.blocked)
+  end)
+
+  for _, event in ipairs({ "PET_JOURNAL_LIST_UPDATE", "COMPANION_LEARNED", "COMPANION_UNLEARNED",
+    "PET_JOURNAL_PET_DELETED" }) do
+    it(event .. " forgets the pet picks and rebuilds a changed ring", function()
+      local ring = Load()
+      table.remove(wow.pets, 1) -- the first pet was released
+      wow.FireEvent(event)
+      assert.equal("/summonpet BattlePet-0-B", PetValue(ring))
+    end)
+  end
+
+  it("pet data that arrives after Init fills in the macrotext (login)", function()
+    local ring = Load(function()
+      Collections()
+      wow.pets = {}
+    end)
+    assert.equal(4, ring.button:GetAttribute("slice-count"))
+    assert.equal("macro", ring.button:GetAttribute("slice-2-type"))
+    assert.is_nil(PetValue(ring))
+    wow.pets = { { guid = "BattlePet-0-C", speciesID = PET } }
+    wow.FireEvent("PET_JOURNAL_LIST_UPDATE")
+    assert.equal("/summonpet BattlePet-0-C", PetValue(ring))
+  end)
+
+  for _, event in ipairs({ "NEW_MOUNT_ADDED", "MOUNT_JOURNAL_USABILITY_CHANGED" }) do
+    it(event .. " fills in a mount's spell that wasn't known at Init", function()
+      local ring = Load(function()
+        Collections()
+        wow.mounts[MOUNT].cached = false
+      end)
+      local b = ring.button
+      assert.same({ "spell", nil }, { b:GetAttribute("slice-3-type"), b:GetAttribute("slice-3-value") })
+      wow.mounts[MOUNT].cached = nil
+      wow.FireEvent(event)
+      assert.equal(23227, ring.button:GetAttribute("slice-3-value"))
+    end)
+  end
+
+  it("with nothing changed the events call no SetSlices and an open ring stays open", function()
+    local ring = Load()
+    local calls = SpySetSlices(ring)
+    wow.SetStick(STICK, 0, 0)
+    Tap()
+    assert.is_true(ring:IsOpen())
+    for _, event in ipairs({ "PET_JOURNAL_LIST_UPDATE", "COMPANION_LEARNED", "COMPANION_UNLEARNED",
+      "PET_JOURNAL_PET_DELETED", "NEW_MOUNT_ADDED", "MOUNT_JOURNAL_USABILITY_CHANGED" }) do
+      wow.FireEvent(event)
+    end
+    assert.equal(0, calls.n)
+    assert.is_true(ring:IsOpen())
+    assert.equal(0, Rings.RefreshActions())
+  end)
+
+  it("in combat nothing is written; the rebuild runs at PLAYER_REGEN_ENABLED", function()
+    local ring = Load()
+    local calls = SpySetSlices(ring)
+    EnterCombat()
+    wow.pets[2].favorite = true
+    wow.FireEvent("PET_JOURNAL_LIST_UPDATE")
+    assert.equal("/summonpet BattlePet-0-A", PetValue(ring))
+    assert.equal(0, calls.n)
+    assert.same({}, wow.blocked)
+    LeaveCombat()
+    assert.equal("/summonpet BattlePet-0-B", PetValue(ring))
+    assert.equal(1, calls.n)
+    assert.same({}, wow.blocked)
+  end)
+
+  it("RefreshActions rebuilds only the rings that changed", function()
+    ns = wow.LoadAndInit({
+      savedVariables = { CouchcraftCharDB = { rings = { list = {
+        { id = "1", slices = { { kind = "pet", id = PET } } },
+        { id = "2", slices = { { kind = "item", id = 111 } } },
+      } } } },
+      beforeLoad = Collections,
+    })
+    Rings = ns.Rings
+    local one, two = SpySetSlices(Rings.Get("1")), SpySetSlices(Rings.Get("2"))
+    wow.pets[2].favorite = true
+    ns.RingDisplay.ResetPetCache()
+    assert.equal(1, Rings.RefreshActions())
+    assert.same({ 1, 0 }, { one.n, two.n })
+    assert.equal(0, Rings.RefreshActions())
+  end)
+
+  it("RefreshActions does nothing before rings are ready", function()
+    ns = wow.LoadAddon({ savedVariables = SavedWith(SLICES), beforeLoad = Collections })
+    assert.equal(0, ns.Rings.RefreshActions())
+    assert.has_no.errors(function() wow.FireEvent("PET_JOURNAL_LIST_UPDATE") end)
+  end)
+
+  local DISPLAY_EVENTS = { "NEW_MOUNT_ADDED", "MOUNT_JOURNAL_USABILITY_CHANGED", "COMPANION_UPDATE",
+    "PET_JOURNAL_LIST_UPDATE", "TOYS_UPDATED", "NEW_TOY_ADDED", "SKILL_LINES_CHANGED" }
+  for _, event in ipairs(DISPLAY_EVENTS) do
+    it(event .. " redraws open rings only, in and out of combat", function()
+      local ring = Load()
+      wow.SetStick(STICK, 0, 0)
+      local calls = {}
+      ns.RingDisplay.Update = function(r) calls[#calls + 1] = r end
+      wow.FireEvent(event)
+      assert.equal(0, #calls)
+      Tap()
+      calls = {}
+      wow.FireEvent(event)
+      assert.same({ ring }, calls)
+      EnterCombat()
+      wow.FireEvent(event)
+      assert.equal(2, #calls)
+      assert.same({}, wow.blocked)
+    end)
+  end
+
+  it("greyed looks update on the new events in combat with no attribute writes (AC10)", function()
+    local ring = Load()
+    wow.SetStick(STICK, 0, 0)
+    Tap()
+    local d = ring.display
+    assert.is_false(d.slices[3].greyed) -- usable mount
+    assert.is_false(d.slices[4].greyed) -- owned toy
+    EnterCombat()
+    local before = {}
+    for name, value in pairs(ring.button.attributes) do before[name] = value end
+    wow.mounts[MOUNT].isUsable = false
+    wow.FireEvent("MOUNT_JOURNAL_USABILITY_CHANGED")
+    assert.is_true(d.slices[3].greyed)
+    wow.toys[TOY].owned = false
+    wow.FireEvent("TOYS_UPDATED")
+    assert.is_true(d.slices[4].greyed)
+    wow.pets = {}
+    wow.FireEvent("PET_JOURNAL_LIST_UPDATE")
+    assert.is_true(d.slices[2].greyed)
+    assert.equal("Bombay Cat", d.labels[2]:GetText())
+    -- The pet change is only marked; every button attribute is as before.
+    for name, value in pairs(before) do assert.equal(value, ring.button.attributes[name], name) end
+    for name, value in pairs(ring.button.attributes) do assert.equal(before[name], value, name) end
+    assert.same({}, wow.blocked)
+    assert.is_true(ring:IsOpen())
+    assert.same({}, wow.collectionWrites)
+  end)
+end)

@@ -14,7 +14,8 @@
 --    strings and the (unprotected) cooldown widgets. They never show or hide the ring frame and
 --    never set attributes; the secure snippet alone decides what a tap uses.
 --  * The highlight uses RingMath.PickSlice, the same source the snippet embeds, with the same
---    stick index (Ring.GetStickIndex) and the same slice list (read from the button's attributes).
+--    stick index (Ring.GetStickIndex) and the same slice list (read from the button's attributes:
+--    the saved kind/id that Ring.SetSlices writes per slot).
 --    The stick picks one of 8 fixed slots; a slot past the entry count is empty and shows no
 --    highlight, the same as the snippet using nothing there (spec 010).
 --  * Cooldown values that are secret are never compared or used for arithmetic. The cooldown
@@ -586,7 +587,9 @@ function RingDisplay.SetTitle(ring)
   display.title:SetText(type(names) == "table" and names.display or "")
 end
 
--- The slice list the secure button holds (what a tap would use), as { kind, id } entries.
+-- The slice list the secure button holds (the slots a tap picks from), as the saved { kind, id }
+-- entries: Ring.SetSlices writes them as `slice-N-kind` / `slice-N-id` beside the action (spec
+-- 015: a mount's action is a spell and a pet's is a macro, so the action can't be read back).
 local function ButtonEntries(button)
   local entries = {}
   local n = tonumber(button:GetAttribute("slice-count")) or 0
@@ -594,15 +597,9 @@ local function ButtonEntries(button)
     if i > n then
       break
     end
-    local kind = button:GetAttribute("slice-" .. i .. "-type")
-    local value = button:GetAttribute("slice-" .. i .. "-value")
-    local id
-    if kind == "item" and type(value) == "string" then
-      id = tonumber(value:match("^item:(%d+)$"))
-    elseif kind == "spell" then
-      id = tonumber(value)
-    end
-    entries[i] = { kind = kind, id = id }
+    local kind = button:GetAttribute("slice-" .. i .. "-kind")
+    local id = button:GetAttribute("slice-" .. i .. "-id")
+    entries[i] = { kind = type(kind) == "string" and kind or nil, id = tonumber(id) }
   end
   return entries
 end

@@ -28,6 +28,11 @@
 --    combat only. In combat this file only marks work as pending; PLAYER_REGEN_ENABLED runs it
 --    (deferred init, a pending close, a pending settings change, pending rebuilds).
 --  * Nothing here shows a ring frame or touches a secure attribute directly.
+--  * Slice kinds (spec 015): item, spell, mount, pet and toy. A mount's spell ID and a pet's GUID
+--    are resolved when a ring is built (Ring.lua's SliceAction), so Rings.RefreshActions rebuilds
+--    a ring when they change (pet and mount journal events): out of combat only, and only rings
+--    whose actions differ (a rebuild closes an open ring); in combat it marks them for
+--    PLAYER_REGEN_ENABLED.
 --  * Window detection is read-only: it reads Blizzard's UI panel areas, the UISpecialFrames name
 --    list, the bag state and the world map's shown state, each looked up at call time and skipped
 --    when missing. UISpecialFrames names ending in "Tooltip" (and any GameTooltip frame) are
@@ -413,6 +418,37 @@ local function OnGamePadChanged()
   end
 end
 
+--- Rebuilds every created ring whose secure actions no longer match its saved slices (a pet GUID
+-- or a mount spell ID that changed or became known). Unchanged rings are left alone, so an open
+-- one stays open. In combat nothing is written: the changed rings are marked and
+-- RunPendingRebuilds applies them at PLAYER_REGEN_ENABLED. Returns the number of rings rebuilt or
+-- marked.
+function Rings.RefreshActions()
+  if status ~= "ready" then
+    return 0
+  end
+  local n = 0
+  for _, ring in ipairs(ordered) do
+    if not ns.Ring.IsRetired(ring) and ring:ActionsDiffer(ring.record.slices) then
+      n = n + 1
+      if InCombatLockdown() or not ring:SetSlices(ring.record.slices) then
+        pendingRebuild[ring.key] = true
+      end
+    end
+  end
+  return n
+end
+
+-- Pet journal events: forget RingDisplay's species -> pet picks first (its own listener does too,
+-- but this doesn't rely on listener order), then compare the rings.
+local function OnPetsChanged()
+  local display = ns.RingDisplay
+  if display and type(display.ResetPetCache) == "function" then
+    display.ResetPetCache()
+  end
+  Rings.RefreshActions()
+end
+
 -- Display refresh for open rings: textures and font strings only, safe in combat.
 local function UpdateOpenRings()
   local display = ns.RingDisplay
@@ -440,6 +476,19 @@ end
 -- so an unknown event can't break the file.
 pcall(ns.RegisterEvent, "SPELL_DATA_LOAD_RESULT", UpdateOpenRings)
 pcall(ns.RegisterEvent, "SPELL_TEXT_UPDATE", UpdateOpenRings)
+-- Collections (spec 015; event names from the export's mount journal, pet journal info, toy box
+-- info and skill info API documentation). Each under pcall so an event Forever lacks can't break the file.
+for _, event in ipairs({ "PET_JOURNAL_LIST_UPDATE", "COMPANION_LEARNED", "COMPANION_UNLEARNED",
+  "PET_JOURNAL_PET_DELETED" }) do
+  pcall(ns.RegisterEvent, event, OnPetsChanged)
+end
+for _, event in ipairs({ "NEW_MOUNT_ADDED", "MOUNT_JOURNAL_USABILITY_CHANGED" }) do
+  pcall(ns.RegisterEvent, event, Rings.RefreshActions)
+end
+for _, event in ipairs({ "NEW_MOUNT_ADDED", "MOUNT_JOURNAL_USABILITY_CHANGED", "COMPANION_UPDATE",
+  "PET_JOURNAL_LIST_UPDATE", "TOYS_UPDATED", "NEW_TOY_ADDED", "SKILL_LINES_CHANGED" }) do
+  pcall(ns.RegisterEvent, event, UpdateOpenRings)
+end
 
 ---------------------------------------------------------------------------
 -- `/cc ring [ID] <subcommand> [args]`
