@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.3 — 2026-11-28
+- Spells now show their rank, like "Fireball (Rank 3)", in the ring editor's spell list, in the editor's slot names and on the ring itself. Ranks of the same spell are listed together in order, so you can pick the one you want.
+- The ring now looks like Blizzard's own Start-button radial menu: icons sit in the same spot on each segment, and every filled slice has its name beside it. The name in the center is gone.
+
 ## 0.7.2 — 2026-11-28
 - The ring editor now looks like a standard Blizzard window, with the same metal border, title bar, portrait and close button as the Friends or Character window.
 - Its tabs, slots, buttons and text box use Blizzard art, and the item you have focused with the controller is marked with a Blizzard-style highlight. Everything works the same as before.
