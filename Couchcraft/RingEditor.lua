@@ -218,7 +218,11 @@ local TAB_W, TAB_H, TAB_GAP = 164, 30, 4
 local TAB_X, TAB_Y = INSET_X + INSET_PAD, INSET_Y - INSET_PAD
 local GRID_X, GRID_Y, SLOT_SIZE, SLOT_GAP = 200, INSET_Y - INSET_PAD, 88, 8
 local ICON_SIZE = 40
-local BUTTON_Y, BUTTON_W, BUTTON_H = GRID_Y - 2 * SLOT_SIZE - SLOT_GAP - 12, 92, 26
+-- Stock red-button height. Widths are per button and add up (with BUTTON_GAP gaps) to the grid's
+-- width, so "Place on action bar" fits on one line.
+local BUTTON_Y, BUTTON_H, BUTTON_GAP = GRID_Y - 2 * SLOT_SIZE - SLOT_GAP - 12, 26, SLOT_GAP / 2
+local BUTTON_WIDTHS = { clear = 82, delete = 82, rename = 72, place = 128 }
+RingEditor.BUTTON_WIDTHS = BUTTON_WIDTHS
 -- Seconds between checks that the editor still owns its keys while bound.
 local POLL_INTERVAL = 0.2
 RingEditor.POLL_INTERVAL = POLL_INTERVAL
@@ -239,7 +243,7 @@ local HELD_COLOR = { 0.2, 0.8, 0.2, 0.45 }
 local CELL_COLOR = { 0, 0, 0, 0.5 }
 local HOVER_COLOR = { 1, 1, 1, 0.08 }
 local CLEAR_COLOR = { 0, 0, 0, 0 } -- a missing border atlas draws nothing
-local SLOT_ART_PAD = 4 -- slot background and border extend this far past the icon
+local SLOT_ART_PAD = 2 -- slot background and border extend this far past the icon
 
 local state = RingEditorState.New()
 local frame, owner, pollFrame, footer, hint, picker, confirmPanel
@@ -985,9 +989,15 @@ end
 RingEditor.NewFromTemplate = NewFromTemplate -- for tests (and T2/T3)
 
 --- The focus overlay of a control: Blizzard glow `atlas`, flat FOCUS_COLOR when missing.
-local function NewFocus(cell, atlas)
+-- With `around` (a region) and `pad`, the glow hugs that region instead of filling the cell.
+local function NewFocus(cell, atlas, around, pad)
   cell.focus = NewArt(cell, "OVERLAY", atlas, FOCUS_COLOR, true)
-  cell.focus:SetAllPoints()
+  if around then
+    cell.focus:SetPoint("TOPLEFT", around, "TOPLEFT", -pad, pad)
+    cell.focus:SetPoint("BOTTOMRIGHT", around, "BOTTOMRIGHT", pad, -pad)
+  else
+    cell.focus:SetAllPoints()
+  end
   cell.focus:Hide()
 end
 
@@ -1036,7 +1046,7 @@ end
 
 -- A slot is a plain Button (no action-button template) with Blizzard slot art around its icon: the
 -- empty-slot background under it and the icon frame over it, plus a dim backdrop for the whole cell
--- so the name reads. Focus is the frame's glow over the whole cell; held stays the green tint.
+-- so the name reads. Focus is the frame's glow around the icon only; held stays the green tint.
 local function NewSlot(n)
   local slot = CreateFrame("Button", nil, frame)
   slot:SetSize(SLOT_SIZE, SLOT_SIZE)
@@ -1059,7 +1069,7 @@ local function NewSlot(n)
     art:SetPoint("TOPLEFT", slot.icon, "TOPLEFT", -SLOT_ART_PAD, SLOT_ART_PAD)
     art:SetPoint("BOTTOMRIGHT", slot.icon, "BOTTOMRIGHT", SLOT_ART_PAD, -SLOT_ART_PAD)
   end
-  NewFocus(slot, FOCUS_SLOT_ATLAS)
+  NewFocus(slot, FOCUS_SLOT_ATLAS, slot.icon, SLOT_ART_PAD)
   slot.number = slot:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   slot.number:SetPoint("TOPLEFT", slot, "TOPLEFT", 4, -4)
   slot.plus = slot:CreateFontString(nil, "ARTWORK", "GameFontNormalHuge")
@@ -1103,9 +1113,13 @@ local function NewRedButton(parent, width, height, text)
   return button
 end
 
+local panelButtonX = GRID_X
 local function NewPanelButton(i, name)
-  local button = NewRedButton(frame, BUTTON_W, BUTTON_H, RingEditor.BUTTON_LABELS[name])
-  button:SetPoint("TOPLEFT", frame, "TOPLEFT", GRID_X + (i - 1) * (BUTTON_W + SLOT_GAP / 2), BUTTON_Y)
+  if i == 1 then panelButtonX = GRID_X end
+  local width = BUTTON_WIDTHS[name]
+  local button = NewRedButton(frame, width, BUTTON_H, RingEditor.BUTTON_LABELS[name])
+  button:SetPoint("TOPLEFT", frame, "TOPLEFT", panelButtonX, BUTTON_Y)
+  panelButtonX = panelButtonX + width + BUTTON_GAP
   button.buttonName = name
   button:SetScript("OnClick", function() OnMouseClick("buttons", i) end)
   return button

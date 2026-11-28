@@ -1951,12 +1951,32 @@ describe("RingEditor window art (spec 013 T1)", function()
         assert.equal(Editor.SLOT_BORDER_ATLAS, slot.artBorder:GetAtlas())
         assert.equal(Editor.FOCUS_SLOT_ATLAS, slot.focus:GetAtlas())
         assert.equal("ADD", slot.focus.blendMode)
+        -- The focus glow hugs the icon (never the whole cell), so the number and name stay clear.
+        assert.is_nil(slot.focus.allPoints)
+        assert.equal(2, #slot.focus.points)
+        for i, point in ipairs(slot.focus.points) do
+          assert.equal(slot.icon, point[2])
+          -- Same offsets as the border: the glow is the border frame's size, like Blizzard's.
+          assert.same({ point[1], point[4], point[5] },
+            { slot.artBorder.points[i][1], slot.artBorder.points[i][4], slot.artBorder.points[i][5] })
+        end
         -- The art is anchored around the icon, the border above it.
         assert.equal(slot.icon, slot.artBorder.points[1][2])
         assert.equal("OVERLAY", slot.artBorder.layer)
         assert.equal("BORDER", slot.held.layer)
         assert.is_true(slot.held.sublevel > (slot.artBackground.sublevel or 0))
         assert.equal("ARTWORK", slot.icon.layer)
+      end)
+
+      it("panel buttons sit side by side inside the grid span (376 px) with 4 px gaps", function()
+        local buttons = W().buttons
+        local x0 = buttons[1].points[1][4]
+        local right = x0
+        for _, button in ipairs(buttons) do
+          assert.equal(right, button.points[1][4])
+          right = right + button:GetWidth() + 4
+        end
+        assert.is_true(right - 4 - x0 <= 4 * 88 + 3 * 8)
       end)
 
       it("panel buttons are UIPanelButtonTemplate buttons with their label text", function()
@@ -1968,6 +1988,9 @@ describe("RingEditor window art (spec 013 T1)", function()
           assert.equal(button.Text, button.label)
           assert.is_true(button.label:GetWidth() < button:GetWidth())
           assert.equal(2, button.label:GetMaxLines())
+          assert.equal(Editor.BUTTON_WIDTHS[name], button:GetWidth())
+          assert.equal(26, button:GetHeight())
+          assert.equal(Editor.BUTTON_WIDTHS[name] - 8, button.label:GetWidth())
           assert.equal(Editor.FOCUS_ROW_ATLAS, button.focus:GetAtlas())
           assert.is_false(button.protected == true)
         end
