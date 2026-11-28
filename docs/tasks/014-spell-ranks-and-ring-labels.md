@@ -231,4 +231,14 @@ No SavedVariables change.
     center-name and `CenterTextWidth` tests.
   - `tests/ring_spec.lua`, `tests/rings_spec.lua`: update any center-text assertions to labels.
 - Sensitive: no
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-28
+  - Files: Couchcraft/RingDisplay.lua (edit), .luacheckrc (edit), tests/wow_stubs.lua (edit), tests/stubs_spec.lua (edit), tests/ring_display_spec.lua (edit)
+  - Review rounds: 1 (APPROVE; reviewer verified LABEL_OFFSETS against Blizzard textAnchorData by direction mapping, ICON_DISTANCE 130, 38x38 icons, IconLabel font/size/justify, colour via GetRGB)
+  - Coder model: sonnet
+  - Security: not required (Sensitive: no); code reviewer checked combat/taint: Update only SetText/SetTextColor on unprotected font strings (test-enforced), labels anchored once in Attach, Layout keeps InCombatLockdown guard
+  - Tests: added label offsets/anchors (1 and 8 entries, fallback layout), filled-only labels, AC4 rank label, gold/grey colour + fallback, combat recolour with no layout calls, secret name, no-center-name block, title in both layouts, geometry; rewrote center/HINT/RADIUS tests; luacheck clean, busted 1433 passing, 0 pending
+  - Open nits: ColorRGB pcall around GetRGB is redundant (RingDisplay.lua:496); ClearAllPoints on a fresh label does nothing (RingDisplay.lua:313); AC7 grey label tested only for a count-0 item, not an unknown/on-cooldown spell (same IsGreyed path)
+  - Unverified: real NORMAL_FONT_COLOR / DISABLED_FONT_COLOR values (not defined in the export); count text and swipe readability at 38 px; slot 3/7 labels (~190 px out) on screen and readable in the fallback layout and at small UI scale; title clears slot 1 label with real font heights; overall look vs Blizzard's Start-button menu
+  - Deviation: comments name "Blizzard's Start-button menu" instead of the Blizzard file names, because tests/static_spec.lua forbids "radial" in RingDisplay.lua

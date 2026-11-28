@@ -1,7 +1,8 @@
 -- What a ring shows (spec 008): one slice per entry with its icon, bag count, cooldown swipe and
--- greyed look, a highlight on the slice the right stick points at, and that entry's name in the
--- center. Insecure display only. The ring has 8 fixed slots (spec 010): entry i always sits at
--- slot i's position whatever the entry count, and the unused slots are dimmed.
+-- greyed look, a highlight on the slice the right stick points at, and that entry's name in a
+-- label beside its icon (spec 014; the center stays empty). Insecure display only. The ring has 8
+-- fixed slots (spec 010): entry i always sits at slot i's position whatever the entry count, and
+-- the unused slots are dimmed.
 --
 -- Rules for this file (combat and taint):
 --  * Everything here is a plain, unprotected child of the ring's protected frame: no secure
@@ -15,7 +16,7 @@
 --  * The highlight uses RingMath.PickSlice, the same source the snippet embeds, with the same
 --    stick index (Ring.GetStickIndex) and the same slice list (read from the button's attributes).
 --    The stick picks one of 8 fixed slots; a slot past the entry count is empty and shows no
---    highlight (the center shows HINT), the same as the snippet using nothing there (spec 010).
+--    highlight, the same as the snippet using nothing there (spec 010).
 --  * Cooldown values that are secret are never compared or used for arithmetic. The cooldown
 --    widget's setters refuse secret values from addon code (`SecretArguments =
 --    "AllowedWhenUntainted"` in the export's FrameAPICooldownDocumentation.lua), so a secret
@@ -36,8 +37,9 @@ local RingMath, RingData = ns.RingMath, ns.RingData
 local RingDisplay = {}
 ns.RingDisplay = RingDisplay
 
-RingDisplay.SLICE_SIZE = 56
-RingDisplay.RADIUS = 104
+-- Layout constants follow Blizzard's Start-button menu (its Lua and XML under Blizzard_Gamepad/UI
+-- in the export, read not copied; the file names are left out here, see tests/static_spec.lua).
+RingDisplay.SLICE_SIZE = 38         -- that menu's size for a texture icon
 RingDisplay.HIGHLIGHT_PAD = 10      -- colour highlight: how far it sticks out around the icon
 -- Atlas highlight and disabled-slot art: the art's centre sits this far from the background's
 -- centre along the slot's direction. Unrotated, the art points down, so a slot at clockwise angle
@@ -45,36 +47,28 @@ RingDisplay.HIGHLIGHT_PAD = 10      -- colour highlight: how far it sticks out a
 -- Blizzard places the same art (read in the export, not copied). The angle always comes from the
 -- 8 fixed slots, never from the entry count.
 RingDisplay.HIGHLIGHT_DISTANCE = 150
--- Slice centre distance from the background's centre when Blizzard's art is used: the segment's
--- own centre, the same point the highlight and disabled art sit on. Blizzard pulls its icons 20
--- px inward from the segment because its segments also carry a text label beside the icon; our
--- slices have no label and our icons are full squares, so they go to the segment centre. Slices
--- are SLICE_SIZE across, 45 degrees apart: the gap between neighbours is about
--- 2 * 150 * sin(22.5 deg) - 56 = 59 px (no overlap), and the outer edge (150 + 28 = 178) stays
--- inside the art. Without the art the slices keep the RADIUS layout.
-RingDisplay.ICON_DISTANCE = RingDisplay.HIGHLIGHT_DISTANCE
+-- Slice centre distance from the ring's centre, with and without the art: Blizzard pulls an icon
+-- ICON_DISTANCE = 20 (top of its Lua file) px inward from its segment's centre, so 150 - 20.
+-- The fallback layout uses the same positions around the overlay's centre.
+RingDisplay.ICON_DISTANCE = RingDisplay.HIGHLIGHT_DISTANCE - 20
+-- Slice labels (its XML: the icon label inherits GameFontNormal, centred, word-wrapped).
+RingDisplay.LABEL_WIDTH = 80
+RingDisplay.LABEL_HEIGHT = 40
+RingDisplay.LABEL_LINES = 2
+RingDisplay.LABEL_FONT = "GameFontNormal"
+-- Label centre offset from its icon's centre, by slot (slot 1 on top, clockwise). From
+-- the menu's textAnchorData table, mapped to our slot order.
+RingDisplay.LABEL_OFFSETS = {
+  { 0, 60 }, { 30, 45 }, { 60, 0 }, { 30, -45 }, { 0, -60 }, { -30, -45 }, { -60, 0 }, { -30, 45 },
+}
+-- Fixed label colours when the client's colour globals are missing.
+local FALLBACK_NORMAL = { 1, 0.82, 0 }
+local FALLBACK_DISABLED = { 0.5, 0.5, 0.5 }
 RingDisplay.HIGHLIGHT_POLL = 0.025  -- seconds between stick reads while the ring is open
 RingDisplay.BORDER = 2
 RingDisplay.GCD_MAX = 1.5 -- seconds; a cooldown this short with no isOnGCD field counts as the GCD
-RingDisplay.HINT = ""     -- center text while nothing is highlighted
 RingDisplay.QUESTION_MARK = RingData.QUESTION_MARK_PATH -- defined once, in RingData (spec 009)
--- Center name: kept inside the free circle between the slices. The size is derived from the
--- fallback RADIUS (the tighter look; with the art the slices sit at ICON_DISTANCE, so the
--- circle is only larger and this stays safe for both).
--- Slices sit at RADIUS with SLICE_SIZE across, so the free circle reaches
--- RADIUS - SLICE_SIZE / 2 (76); minus padding that is 68. A 2-line box is then about 131 wide.
--- GameFontNormalLarge -> SystemFont_Shadow_Large is 16 px (17 for Chinese;
--- Blizzard_Fonts_Shared/Shared/Fonts.xml); 18 per line adds a little line spacing, so don't
--- "correct" it to 16.
--- The circle model treats slices as circles. It was checked against the square slices at the
--- real angles of the 8 fixed slots (smallest gap about 5 px); slices are always at those
--- positions, whatever the entry count. Changing SLICE_SIZE, RADIUS or MAX_SLICES needs a re-check.
--- 3 lines would fit the circle too (about 125 wide, 54 tall) but fill most of the empty
--- center and crowd the slices, so 2 lines it is.
-RingDisplay.CENTER_PAD = 8
-RingDisplay.CENTER_LINES = 2
-RingDisplay.CENTER_LINE_HEIGHT = 18
-RingDisplay.TITLE_GAP = 6  -- px between the top of the background and the title's bottom
+RingDisplay.TITLE_GAP = 6  -- px between the top of slot 1's label and the title's bottom
 RingDisplay.GREY = 0.5    -- vertex colour of a greyed icon (with desaturation)
 RingDisplay.EMPTY_COLOR = { 0, 0, 0, 0.35 } -- fallback dim box on an empty slot (no art)
 
@@ -254,7 +248,7 @@ local function NewEmpty(display, i)
     empty:SetPoint("CENTER", display.background, "CENTER", x, y)
     empty:SetRotation(math_pi - SlotAngle(i))
   else
-    local x, y = SlotOffset(i, RingDisplay.RADIUS)
+    local x, y = SlotOffset(i, RingDisplay.ICON_DISTANCE)
     empty:SetPoint("CENTER", display.overlay, "CENTER", x, y)
     empty:SetSize(RingDisplay.SLICE_SIZE, RingDisplay.SLICE_SIZE)
     local c = RingDisplay.EMPTY_COLOR
@@ -297,11 +291,29 @@ local function NewSlice(parent, usesArt)
   slice.cooldown:EnableMouse(false)
 
   local count = slice:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+  -- NumberFontNormal is about 14 px tall; the 2 px corner offset still keeps a 1-2 digit count
+  -- inside the 38 px icon, so it is unchanged from the 56 px size.
   count:SetPoint("BOTTOMRIGHT", slice, "BOTTOMRIGHT", -2, 2)
   count:SetJustifyH("RIGHT")
   count:Hide()
   slice.count = count
   return slice
+end
+
+-- The name label beside a slice's icon (spec 014). Placed once: slots are fixed, so the offset
+-- comes from the slot index only. Layout shows or hides it with its slice.
+local function NewLabel(overlay, slice, i)
+  local label = overlay:CreateFontString(nil, "OVERLAY", RingDisplay.LABEL_FONT)
+  label:SetSize(RingDisplay.LABEL_WIDTH, RingDisplay.LABEL_HEIGHT)
+  label:SetJustifyH("CENTER")
+  label:SetJustifyV("MIDDLE")
+  label:SetWordWrap(true)
+  label:SetMaxLines(RingDisplay.LABEL_LINES)
+  local offset = RingDisplay.LABEL_OFFSETS[i]
+  label:ClearAllPoints()
+  label:SetPoint("CENTER", slice, "CENTER", offset[1], offset[2])
+  label:Hide()
+  return label
 end
 
 local function SetBackground(display, overlay)
@@ -346,7 +358,7 @@ function RingDisplay.Attach(ring)
     return ring.display
   end
   local display = {
-    slices = {}, empties = {}, entries = {}, infos = {}, count = 0, usesArt = UsesArt(),
+    slices = {}, labels = {}, empties = {}, entries = {}, infos = {}, count = 0, usesArt = UsesArt(),
   }
   local overlay = CreateFrame("Frame", nil, ring.frame)
   overlay:SetAllPoints(ring.frame)
@@ -355,18 +367,12 @@ function RingDisplay.Attach(ring)
   SetBackground(display, overlay)
   for i = 1, RingMath.MAX_SLICES do
     display.slices[i] = NewSlice(overlay, display.usesArt)
+    display.labels[i] = NewLabel(overlay, display.slices[i], i)
     display.empties[i] = NewEmpty(display, i)
   end
-  local center = overlay:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-  center:SetPoint("CENTER", overlay, "CENTER", 0, 0)
-  center:SetJustifyH("CENTER")
-  center:SetWidth(RingDisplay.CenterTextWidth())
-  center:SetMaxLines(RingDisplay.CENTER_LINES)
-  center:SetText(RingDisplay.HINT)
-  display.center = center
   -- The ring's player-facing name above the art, so paging shows which ring is up (spec 011).
   local title = overlay:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-  title:SetPoint("BOTTOM", display.background, "TOP", 0, RingDisplay.TITLE_GAP)
+  title:SetPoint("BOTTOM", display.background, "CENTER", 0, RingDisplay.TitleHeight())
   title:SetJustifyH("CENTER")
   display.title = title
   ring.display = display
@@ -374,6 +380,14 @@ function RingDisplay.Attach(ring)
   overlay:SetScript("OnShow", function() OnShow(ring) end)
   overlay:SetScript("OnUpdate", function(_, elapsed) OnUpdate(ring, elapsed) end)
   return display
+end
+
+--- How far above the ring's centre the title's bottom sits: just over the top of slot 1's label
+-- (icon distance + label offset + half the label height), so the title never overlaps it.
+function RingDisplay.TitleHeight()
+  local top = RingDisplay.ICON_DISTANCE + RingDisplay.LABEL_OFFSETS[1][2]
+    + RingDisplay.LABEL_HEIGHT / 2
+  return top + RingDisplay.TITLE_GAP
 end
 
 --- Shows the ring's display name (ring.names.display, e.g. "Ring Food") in the title. Called at
@@ -430,13 +444,15 @@ function RingDisplay.Layout(ring)
         slice.highlight:SetPoint("CENTER", display.background, "CENTER", hx, hy)
         slice.highlight:SetRotation(math_pi - SlotAngle(i))
       else
-        local x, y = SlotOffset(i, RingDisplay.RADIUS)
+        local x, y = SlotOffset(i, RingDisplay.ICON_DISTANCE)
         slice:SetPoint("CENTER", display.overlay, "CENTER", x, y)
       end
       slice:Show()
+      display.labels[i]:Show()
       display.empties[i]:Hide()
     else
       slice:Hide()
+      display.labels[i]:Hide()
       display.empties[i]:Show()
     end
   end
@@ -473,19 +489,30 @@ local function ShowGrey(slice, greyed)
   slice.greyed = greyed
 end
 
---- Fixed width of the center name's box, derived from the slice geometry.
-function RingDisplay.CenterTextWidth()
-  local free = RingDisplay.RADIUS - RingDisplay.SLICE_SIZE / 2 - RingDisplay.CENTER_PAD
-  return RingMath.TextBoxWidth(free, RingDisplay.CENTER_LINES, RingDisplay.CENTER_LINE_HEIGHT)
+-- r, g, b of a colour object (GetRGB at call time), or the fallback.
+local function ColorRGB(name, fallback)
+  local color = _G[name]
+  if type(color) == "table" and type(color.GetRGB) == "function" then
+    local ok, r, g, b = pcall(color.GetRGB, color)
+    if ok and type(r) == "number" and type(g) == "number" and type(b) == "number" then
+      return r, g, b
+    end
+  end
+  return fallback[1], fallback[2], fallback[3]
 end
 
-local function CenterText(display)
-  local info = display.selected and display.infos[display.selected]
-  return info and info.name or RingDisplay.HINT
+-- Label text and colour: gold, or grey for a greyed slice. Font string calls only.
+local function ShowLabel(label, info, greyed)
+  label:SetText(info and (info.displayName or info.name) or "")
+  if greyed then
+    label:SetTextColor(ColorRGB("DISABLED_FONT_COLOR", FALLBACK_DISABLED))
+  else
+    label:SetTextColor(ColorRGB("NORMAL_FONT_COLOR", FALLBACK_NORMAL))
+  end
 end
 
---- Redraws icons, counts, cooldowns and the greyed look of the laid-out slices, and the center
--- name. Safe in combat (textures, font strings and cooldown widgets only).
+--- Redraws icons, counts, cooldowns and the greyed look of the laid-out slices, and their name
+-- labels. Safe in combat (textures, font strings and cooldown widgets only).
 function RingDisplay.Update(ring)
   local display = ring.display
   if not display then
@@ -498,12 +525,13 @@ function RingDisplay.Update(ring)
     slice.icon:SetTexture(info and info.icon or RingDisplay.QUESTION_MARK)
     ShowCount(slice, info)
     ShowCooldown(slice, info)
-    ShowGrey(slice, RingDisplay.IsGreyed(info))
+    local greyed = RingDisplay.IsGreyed(info)
+    ShowGrey(slice, greyed)
+    ShowLabel(display.labels[i], info, greyed)
   end
   for i = display.count + 1, #display.infos do
     display.infos[i] = nil
   end
-  display.center:SetText(CenterText(display))
 end
 
 local function Select(display, index)
@@ -516,10 +544,9 @@ local function Select(display, index)
   if new then
     new.highlight:Show()
   end
-  display.center:SetText(CenterText(display))
 end
 
---- Clears the highlight and the center name.
+--- Clears the highlight.
 function RingDisplay.ResetHighlight(ring)
   local display = ring.display
   if not display then
@@ -529,7 +556,6 @@ function RingDisplay.ResetHighlight(ring)
     slice.highlight:Hide()
   end
   display.selected = nil
-  display.center:SetText(RingDisplay.HINT)
 end
 
 -- The x, y of the stick the snippet reads, or nil (no controller, no such stick, odd data).
@@ -554,7 +580,7 @@ end
 RingDisplay.ReadStick = ReadStick
 
 --- Moves the highlight to the slice the stick points at (none inside the dead zone, on an empty
--- slot or with no stick) and shows its name in the center. Never sets attributes. Safe in combat.
+-- slot or with no stick). Never sets attributes. Safe in combat.
 function RingDisplay.UpdateHighlight(ring)
   local display = ring.display
   if not display then

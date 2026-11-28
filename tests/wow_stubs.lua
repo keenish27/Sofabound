@@ -44,6 +44,7 @@ local INSTALLED = {
   "CreateFrame", "DEFAULT_CHAT_FRAME", "SlashCmdList", "InCombatLockdown",
   -- Error handler Core's event dispatch reports listener errors to (always installed).
   "geterrorhandler",
+  "NORMAL_FONT_COLOR", "DISABLED_FONT_COLOR",
   "issecretvalue", "GetTime", "GetBuildInfo", "UnitName", "hooksecurefunc",
   "wipe", "strsplit", "strtrim", "tinsert", "tremove", "C_Timer", "C_AddOns", "UIParent",
   -- Atlas lookup and the Buy dialog button-text globals (spec 007).
@@ -413,6 +414,10 @@ function FontString:SetFontObject(fontObject) self.fontObject = fontObject end
 function FontString:GetFontObject() return self.fontObject end
 function FontString:SetJustifyH(justify) self.justifyH = justify end
 function FontString:GetJustifyH() return self.justifyH end
+function FontString:SetJustifyV(justify) self.justifyV = justify end
+function FontString:GetJustifyV() return self.justifyV end
+function FontString:SetWordWrap(wrap) self.wordWrap = wrap and true or false end
+function FontString:CanWordWrap() return self.wordWrap ~= false end
 function FontString:SetTextColor(r, g, b, a) self.textColor = { r, g, b, a } end
 function FontString:GetTextColor() return unpack(self.textColor) end
 function FontString:GetObjectType() return self.objectType end
@@ -2125,6 +2130,13 @@ function M.Reset()
   _G.SlashCmdList = {}
   _G.InCombatLockdown = function() return M.inCombat end
   _G.issecretvalue = function() return false end
+  -- Blizzard colour objects (used with :GetRGB(), e.g. Blizzard_SharedXML EventEditBox.lua,
+  -- UIDropDownMenu.lua). The export doesn't define the values; these are the usual gold and grey.
+  local function Color(r, g, b)
+    return { r = r, g = g, b = b, GetRGB = function(self) return self.r, self.g, self.b end }
+  end
+  _G.NORMAL_FONT_COLOR = Color(1, 0.82, 0)
+  _G.DISABLED_FONT_COLOR = Color(0.5, 0.5, 0.5)
   _G.GetTime = function() return M.time end
   _G.GetBuildInfo = function() return "1.60.1", "00000", "Jan 1 2026", 16001 end
   _G.UnitName = function(unit) if unit == "player" then return "Tester" end end
