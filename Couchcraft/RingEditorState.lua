@@ -80,6 +80,18 @@ function RingEditorState.FocusSlot(state, n)
   state.slot = Clamp(floor(Num(n, 1)), 1, SLOTS)
 end
 
+-- The Add ring tab is the last tab, and only below the ring limit (spec 012).
+local function HasAddTab(c)
+  return c.ringCount < c.maxRings
+end
+
+--- Number of tabs shown: the rings, plus Add ring below the limit; at least 1.
+function RingEditorState.TabCount(ctx)
+  local c = Context(ctx)
+  local count = HasAddTab(c) and c.ringCount + 1 or c.ringCount
+  return count < 1 and 1 or count
+end
+
 --- Pulls the focus back into range after a delete or a change made outside the editor.
 function RingEditorState.Clamp(state, ctx)
   local c = Context(ctx)
@@ -89,7 +101,7 @@ function RingEditorState.Clamp(state, ctx)
     state.area = "tabs"
   else
     state.selected = Clamp(state.selected or 1, 1, c.ringCount)
-    state.tab = Clamp(state.tab, 1, c.ringCount + 1)
+    state.tab = Clamp(state.tab, 1, RingEditorState.TabCount(c))
   end
   state.slot = Clamp(state.slot, 1, SLOTS)
   state.button = Clamp(state.button, 1, #BUTTONS)
@@ -120,7 +132,7 @@ local function BackToTabs(state)
 end
 
 local function TabsKey(state, key, c)
-  local last = c.ringCount + 1
+  local last = RingEditorState.TabCount(c)
   if key == "UP" then
     state.tab = Clamp(state.tab - 1, 1, last)
   elseif key == "DOWN" then
@@ -128,7 +140,10 @@ local function TabsKey(state, key, c)
   elseif key == "RIGHT" then
     if state.selected then state.area = "slots" end
   elseif key == "A" then
-    if state.tab > c.ringCount then return { name = "createRing" } end
+    if c.ringCount <= 0 or (HasAddTab(c) and state.tab == c.ringCount + 1) then
+      return { name = "createRing" }
+    end
+    state.tab = Clamp(state.tab, 1, last)
     RingEditorState.SetSelected(state, state.tab)
     return { name = "selectTab", index = state.tab }
   elseif key == "Y" then
@@ -287,8 +302,8 @@ local function BrowsePrompts(state, c, out)
   out[2] = Item("B", state.area == "tabs" and "Close" or "Back", true)
   BumperPrompts(state, c, out)
   if state.area == "tabs" then
-    local onRing = state.tab <= c.ringCount
-    out[1] = Item("A", onRing and "Select" or "Add ring", onRing or c.ringCount < c.maxRings)
+    local onRing = not (HasAddTab(c) and state.tab > c.ringCount)
+    out[1] = Item("A", onRing and "Select" or "Add ring", true)
     out[4] = Item("Y", "Place", onRing)
   elseif state.area == "slots" then
     local filled = state.slot <= c.filled

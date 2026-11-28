@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1 — 2026-11-27
+- When you have 8 rings, the ring editor no longer shows an "Add ring" tab that can't do anything. The tab list ends at your last ring.
+- Delete a ring while you're at 8 and "Add ring" comes back.
+
 ## 0.7.0 — 2026-11-27
 - New ring editor window: type `/cc rings` or `/cc ring` to open it. You can keep up to 8 rings and page between them with LB and RB.
 - "Place on action bar" in the editor puts the ring's macro on your cursor, ready to drop on an action bar slot.

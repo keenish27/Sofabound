@@ -1,5 +1,6 @@
--- The ring editor window (spec 011): one tab per ring on the left (then "Add ring"), the selected
--- ring's 8 slots as a 4x2 grid on the right (slot 1 top left, numbers shown), four panel buttons
+-- The ring editor window (spec 011): one tab per ring on the left (then "Add ring", only below
+-- the ring limit), the selected ring's 8 slots as a 4x2 grid on the right (slot 1 top left,
+-- numbers shown), four panel buttons
 -- under the grid, and a controller footer. The focus model and the controller map live in
 -- RingEditorState.lua (pure); this file only draws that state and runs the actions it returns.
 -- Every edit goes through the Rings edit API (Rings.lua), which holds the combat and macro rules.
@@ -116,7 +117,7 @@ local BUTTON_Y, BUTTON_W, BUTTON_H = -250, 92, 26
 -- Seconds between checks that the editor still owns its keys while bound.
 local POLL_INTERVAL = 0.2
 RingEditor.POLL_INTERVAL = POLL_INTERVAL
-local TAB_COUNT = 9 -- MAX_RINGS ring tabs + the Add ring tab
+local TAB_COUNT = 9 -- MAX_RINGS ring tabs + the Add ring tab (shown only below the limit)
 local PICKER_ROWS, PICKER_ROW_H = 8, 28
 local PICKER_HEADER_H = 44
 
@@ -313,6 +314,7 @@ end
 local function DrawTabs(rings)
   local browsing = state.mode == "browse" and state.area == "tabs"
   local count = #rings
+  local shown = RingEditorState.TabCount(Context(rings))
   local wanted = Rings().WantedIcon
   for i, tab in ipairs(tabs) do
     if i <= count then
@@ -321,7 +323,7 @@ local function DrawTabs(rings)
       tab.icon:Show()
       tab.plus:Hide()
       tab:Show()
-    elseif i == count + 1 then
+    elseif i == count + 1 and i <= shown then
       tab.label:SetText(RingEditor.ADD_RING_TEXT)
       tab.icon:Hide()
       tab.plus:Show()
@@ -771,6 +773,7 @@ local function OnMouseClick(area, index)
   elseif state.mode ~= "browse" then
     return
   end
+  if area == "tabs" and index > RingEditorState.TabCount(Context(LiveRings())) then return end
   state.area = area
   if area == "tabs" then
     state.tab = index
