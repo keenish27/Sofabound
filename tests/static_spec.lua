@@ -151,6 +151,10 @@ describe("static checks (spec 008)", function()
     assert.is_nil(Read("Settings.lua"):find("ShowUIPanel", 1, true))
   end)
 
+  it("RingEditor.lua never names the UI panel manager's window table (spec 013)", function()
+    assert.is_nil(Read("RingEditor.lua"):find("UIPanelWindows", 1, true))
+  end)
+
   it("the atlas stripping keeps everything else", function()
     assert.equal('x = "" -- wheel', StripAtlasNames('x = "gamepad-radial-menu-wheelbg" -- wheel'))
   end)

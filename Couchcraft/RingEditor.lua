@@ -7,7 +7,12 @@
 --
 -- Names (spec 011 design decision 1): every global here is "CouchcraftRing_" + a name, so no
 -- ring ID (letters and digits only) can collide with it:
---  * CouchcraftRing_Editor: the window, a plain unprotected frame (no template), strata DIALOG.
+--  * CouchcraftRing_Editor: the window, an unprotected frame on Blizzard's ButtonFrameTemplate
+--    (spec 013; see "Window art" below), strata DIALOG.
+--  * CouchcraftRing_EditorCloseButton, CouchcraftRing_EditorInset, CouchcraftRing_EditorBg,
+--    CouchcraftRing_EditorTitleText, CouchcraftRing_EditorPortrait: made by the template from the
+--    window's name ("$parent..." in the XML). They contain "_" like every name here, so they can't
+--    collide with a ring button (CouchcraftRing<ID>, letters and digits only) either.
 --  * CouchcraftRing_Editor_A, _B, _X, _Y, _LB, _RB, _Up, _Down, _Left, _Right: plain (insecure,
 --    unprotected) buttons that the controller keys click; 1x1, transparent, mouse-disabled.
 --  * CouchcraftRing_EditorFooter: the footer (ControllerUI.NewFooter).
@@ -26,6 +31,32 @@
 -- a flag here, not a state mode (RingEditorState stays unchanged); while it is open the keys only
 -- mean A and B. Any change to the ring a confirm or rename is for (by record and key) closes it.
 -- The PAD override bindings are not touched while the box has focus.
+--
+-- Window art (spec 013): the window inherits ButtonFrameTemplate (Blizzard_SharedXML/Mainline/
+-- SharedUIPanelTemplates.xml), an insecure display template: metal border, title bar ("Couchcraft
+-- rings" through the template's SetTitle), a round portrait showing the selected ring's icon, and
+-- the template's close button. The ring tabs sit on an InsetFrameTemplate panel of our own; the
+-- template's full-size Inset is hidden. Checked in the export (the whole OnLoad chain of the
+-- template and its children): PortraitFrameMixin and TitledPanelMixin (PortraitFrame.lua) have no
+-- OnLoad; FocusFramesInterfaceMixin (Blizzard_SharedXMLBase/FocusEffects.lua) only shows and hides
+-- its own FrameGlow and jump-hint children when someone calls StartFocus/EndFocus; the NineSlice
+-- children's OnLoad (NineSlicePanelMixin, NineSlice.lua) applies border art by layoutType; the
+-- FrameGlow OnLoad (FrameGlowMixin) sets its atlas and listens to two focus-colour CVars through
+-- CVarCallbackRegistry; the jump hints' OnLoad (InputIconTextureMixin, Shared/InputIcons/
+-- InputIconTexture.lua) listens to the input icon set manager for icon changes; the close button's
+-- OnLoad (UIPanelCloseButtonDefaultAnchorsMixin, Camelot override) only sizes and anchors it.
+-- None of it registers with Blizzard's gamepad frame manager (Blizzard_GamepadSharedUtility/
+-- FrameControlsManager.lua learns about frames only from the UI panel manager's show/hide events or
+-- an explicit FrameShown call, and this file makes neither), the binding manager, binding groups or
+-- the UI panel manager.
+--  * Close button: the template's CloseButton keeps its Blizzard art, but its OnClick (which hands
+--    the window to the UI panel manager) is replaced with SetScript to run RingEditor.Close(). The
+--    window is never put in the UI panel manager's window table and its show/hide functions are
+--    never called; Escape stays the UISpecialFrames entry below.
+--  * Fallback: every templated frame is made by NewFromTemplate (pcall around CreateFrame). If a
+--    template is missing on this client, a plain frame with the flat colours from spec 011 is used
+--    instead (flat window art and a text "X" close button; flat inset), and the editor works the same.
+--  * No secure or action-button template is used anywhere in this file.
 --
 -- Rules for this file (combat and taint):
 --  * Controller keys are bound only with SetOverrideBindingClick on a private owner frame, to the
@@ -108,23 +139,111 @@ local FOOTER_KEYS = {
   { bindingKey = "PADRSHOULDER", fallbackText = "RB" },
 }
 
--- Layout (pixels). Start values; tuned in game.
-local WIDTH, HEIGHT = 600, 400
-local TAB_X, TAB_Y, TAB_W, TAB_H, TAB_GAP = 16, -48, 164, 30, 4
-local GRID_X, GRID_Y, SLOT_SIZE, SLOT_GAP = 200, -48, 88, 8
+-- Blizzard art (spec 013). Every template, atlas and texture this file uses, with where it was
+-- found in the Blizzard UI export (BlizzardInterfaceCode/Interface/AddOns/).
+-- The window: Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml (ButtonFrameTemplate ->
+-- ButtonFrameBaseTemplate -> PortraitFrameBaseTemplate; CloseButton, Inset, Bg, TitleContainer,
+-- PortraitContainer).
+local WINDOW_TEMPLATE = "ButtonFrameTemplate"
+-- The panel behind the ring tabs: same file (InsetFrameTemplate, the marble inner panel).
+local INSET_TEMPLATE = "InsetFrameTemplate"
+-- Portrait with no ring selected: the question-mark icon Blizzard uses for a missing icon
+-- (Blizzard_MailFrame/MailFrame.lua, "Interface/Icons/INV_Misc_QuestionMark"; RingData has the same
+-- path as QUESTION_MARK_PATH).
+local FALLBACK_PORTRAIT_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
+RingEditor.WINDOW_TEMPLATE = WINDOW_TEMPLATE
+RingEditor.INSET_TEMPLATE = INSET_TEMPLATE
+RingEditor.FALLBACK_PORTRAIT_ICON = FALLBACK_PORTRAIT_ICON
+RingEditor.TITLE = "Couchcraft rings"
+-- The panel buttons (Clear ring, Delete ring, Rename, Place on action bar): the red Blizzard button.
+-- Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml (UIPanelButtonTemplate, an insecure
+-- Button: UIPanelButtonNoTooltipTemplate in Blizzard_SharedXML/SecureUIPanelTemplates.xml plus
+-- UIPanelButtonMixin, whose only scripts are OnEnter/OnLeave tooltips).
+local BUTTON_TEMPLATE = "UIPanelButtonTemplate"
+-- Fonts for the panel buttons' normal, mouse-over and disabled states (the buttons are narrow, so the
+-- small size): Blizzard_Fonts_Shared/Shared/FontStyles.xml.
+local BUTTON_FONT, BUTTON_FONT_HIGHLIGHT, BUTTON_FONT_DISABLED =
+  "GameFontNormalSmall", "GameFontHighlightSmall", "GameFontDisableSmall"
+-- List-row art (ring tabs): the selected row and the mouse-over row of Blizzard's list buttons.
+-- Blizzard_ProfessionsCustomerOrders/Blizzard_ProfessionsCustomerOrdersRecipeCategoryList.xml
+-- (SelectedTexture, HighlightTexture; the selected one is drawn with alphaMode ADD).
+local ROW_SELECTED_ATLAS = "auctionhouse-nav-button-select"
+local ROW_HOVER_ATLAS = "auctionhouse-nav-button-highlight"
+-- Controller focus on a row-shaped control (tab, panel button): the gold search-result highlight,
+-- drawn ADD like Blizzard does. Blizzard_AutoCompletePopupList/Blizzard_AutoCompletePopupList.xml,
+-- Blizzard_SpellSearch/Blizzard_SpellSearchTemplates.xml (HighlightTexture, alphaMode ADD).
+-- It differs from the selected row (ROW_SELECTED_ATLAS) and the hover row (ROW_HOVER_ATLAS).
+local FOCUS_ROW_ATLAS = "search-highlight"
+-- Slot art (plain textures, never ActionButtonTemplate): the action button's empty slot background
+-- (Blizzard_ActionBar/Mainline/ActionButtonTemplate.xml, SlotBackground), the icon frame drawn over
+-- the icon (Blizzard_ProfessionsTemplates/Blizzard_ProfessionsTemplates.xml, NormalTexture), and the
+-- frame's mouse-over glow, used as the controller focus on a slot (same file, HighlightTexture; ADD).
+local SLOT_BACKGROUND_ATLAS = "UI-HUD-ActionBar-IconFrame-Background"
+local SLOT_BORDER_ATLAS = "UI-HUD-ActionBar-IconFrame"
+local FOCUS_SLOT_ATLAS = "UI-HUD-ActionBar-IconFrame-Mouseover"
+-- The picker's Items / Spells tabs: Blizzard's top tab (Blizzard_SharedXML/Mainline/
+-- SharedUIPanelTemplates.xml and .lua: PanelTopTabButtonTemplate = PanelTabButtonTemplate +
+-- PanelTopTabButtonMixin). It adds itself to picker.Tabs, resizes on show from the picker's
+-- tabPadding / minTabWidth / maxTabWidth, shows its own mouse-over highlight, and has an inactive
+-- art set (Left/Middle/Right) and an active one (LeftActive/MiddleActive/RightActive). The open tab
+-- is drawn by showing the active set by hand (PanelTemplates_SelectTab does the same but also
+-- disables the tab and needs a tooltip global; the tab stays clickable here). The text sits higher
+-- and in the highlight font when open: the offsets are PanelTemplates_SelectTab / DeselectTab's for
+-- a top tab (-selectedTextY - 7 and -deselectedTextY - 6, with Y -3 and 2).
+local PICKER_TAB_TEMPLATE = "PanelTopTabButtonTemplate"
+local TAB_TEXT_Y_SELECTED, TAB_TEXT_Y_NORMAL = -4, -8
+local TAB_FONT_SELECTED, TAB_FONT_NORMAL = "GameFontHighlightSmall", "GameFontNormalSmall"
+-- The rename box: the standard Blizzard edit box, Blizzard_SharedXML/Shared/InputBox/
+-- InputBoxTemplates.xml (InputBoxTemplate = InputBoxScriptTemplate + InputBoxVisualTemplate: border
+-- atlases Left/Middle/Right, ChatFontNormal, scripts for Tab, Escape and the focus highlight).
+local INPUT_TEMPLATE = "InputBoxTemplate"
+-- The held look in move mode stays the flat green tint (HELD_COLOR below, no Blizzard atlas): it
+-- must differ from the gold focus glow and the white selected row, and a green tint over the slot
+-- does that on any client.
+RingEditor.BUTTON_TEMPLATE = BUTTON_TEMPLATE
+RingEditor.PICKER_TAB_TEMPLATE = PICKER_TAB_TEMPLATE
+RingEditor.INPUT_TEMPLATE = INPUT_TEMPLATE
+RingEditor.ROW_SELECTED_ATLAS = ROW_SELECTED_ATLAS
+RingEditor.ROW_HOVER_ATLAS = ROW_HOVER_ATLAS
+RingEditor.FOCUS_ROW_ATLAS = FOCUS_ROW_ATLAS
+RingEditor.SLOT_BACKGROUND_ATLAS = SLOT_BACKGROUND_ATLAS
+RingEditor.SLOT_BORDER_ATLAS = SLOT_BORDER_ATLAS
+RingEditor.FOCUS_SLOT_ATLAS = FOCUS_SLOT_ATLAS
+
+-- Layout (pixels). Start values; tuned in game. ButtonFrameTemplate's title bar and portrait take
+-- the top 60 pixels (the template's own Inset starts at y -60), so content starts below that.
+local WIDTH, HEIGHT = 600, 352
+local INSET_X, INSET_Y, INSET_PAD = 6, -60, 4
+local TAB_W, TAB_H, TAB_GAP = 164, 30, 4
+local TAB_X, TAB_Y = INSET_X + INSET_PAD, INSET_Y - INSET_PAD
+local GRID_X, GRID_Y, SLOT_SIZE, SLOT_GAP = 200, INSET_Y - INSET_PAD, 88, 8
 local ICON_SIZE = 40
-local BUTTON_Y, BUTTON_W, BUTTON_H = -250, 92, 26
+-- Stock red-button height. Widths are per button and add up (with BUTTON_GAP gaps) to the grid's
+-- width, so "Place on action bar" fits on one line.
+local BUTTON_Y, BUTTON_H, BUTTON_GAP = GRID_Y - 2 * SLOT_SIZE - SLOT_GAP - 12, 26, SLOT_GAP / 2
+local BUTTON_WIDTHS = { clear = 82, delete = 82, rename = 72, place = 128 }
+RingEditor.BUTTON_WIDTHS = BUTTON_WIDTHS
 -- Seconds between checks that the editor still owns its keys while bound.
 local POLL_INTERVAL = 0.2
 RingEditor.POLL_INTERVAL = POLL_INTERVAL
 local TAB_COUNT = 9 -- MAX_RINGS ring tabs + the Add ring tab (shown only below the limit)
+-- At most MAX_RINGS (8) tabs show at once (8 rings, or up to 7 and Add ring): the inset fits 8 rows.
+local INSET_ROWS = 8
+local INSET_W = TAB_W + 2 * INSET_PAD
+local INSET_H = INSET_ROWS * TAB_H + (INSET_ROWS - 1) * TAB_GAP + 2 * INSET_PAD
 local PICKER_ROWS, PICKER_ROW_H = 8, 28
 local PICKER_HEADER_H = 44
+local PICKER_ROW_W = WIDTH - GRID_X - 16
+local PICKER_TAB_Y = 8 -- the top tabs' distance below the picker's top edge
+local CONFIRM_PAD = 8  -- the confirm panel's content sits this far inside its Blizzard border
 
 local FOCUS_COLOR = { 1, 0.82, 0, 0.35 }
 local SELECTED_COLOR = { 1, 1, 1, 0.12 }
 local HELD_COLOR = { 0.2, 0.8, 0.2, 0.45 }
 local CELL_COLOR = { 0, 0, 0, 0.5 }
+local HOVER_COLOR = { 1, 1, 1, 0.08 }
+local CLEAR_COLOR = { 0, 0, 0, 0 } -- a missing border atlas draws nothing
+local SLOT_ART_PAD = 2 -- slot background and border extend this far past the icon
 
 local state = RingEditorState.New()
 local frame, owner, pollFrame, footer, hint, picker, confirmPanel
@@ -311,6 +430,35 @@ local function SetColor(texture, color)
   texture:SetColorTexture(color[1], color[2], color[3], color[4])
 end
 
+--- `atlas` on `texture` when this client knows it (C_Texture.GetAtlasInfo, guarded like the
+-- footer's check), otherwise the flat `color`. Returns true when the atlas was used.
+local function SetArt(texture, atlas, color)
+  if type(atlas) == "string" and ControllerUI.HasAtlas(atlas) then
+    texture:SetAtlas(atlas)
+    return true
+  end
+  SetColor(texture, color)
+  return false
+end
+RingEditor.SetArt = SetArt -- for tests (and T2/T3 drawing)
+
+--- A texture on `parent` for `layer` with Blizzard `atlas` (flat `color` when the atlas is
+-- missing). `add` draws it additively, like Blizzard's glow and highlight art.
+local function NewArt(parent, layer, atlas, color, add)
+  local texture = parent:CreateTexture(nil, layer)
+  SetArt(texture, atlas, color)
+  if add and texture.SetBlendMode then texture:SetBlendMode("ADD") end
+  return texture
+end
+
+--- The selected ring's icon in the window's portrait, or the fallback icon with no ring selected.
+-- Only on the templated window (the flat fallback has no portrait).
+local function DrawPortrait(rings)
+  if not frame.templated or type(frame.SetPortraitToAsset) ~= "function" then return end
+  local ring = SelectedRing(rings)
+  frame:SetPortraitToAsset(ring and Rings().WantedIcon(ring.record) or FALLBACK_PORTRAIT_ICON)
+end
+
 local function DrawTabs(rings)
   local browsing = state.mode == "browse" and state.area == "tabs"
   local count = #rings
@@ -371,8 +519,11 @@ local function DrawButtons(ring)
   local focusButtons = state.mode == "browse" and state.area == "buttons"
   for i, button in ipairs(panelButtons) do
     button.focus:SetShown(focusButtons and state.button == i)
-    -- Clear on an empty ring does nothing: draw it dim.
-    button.label:SetAlpha(button.buttonName == "clear" and SliceCount(ring) == 0 and 0.4 or 1)
+    -- Clear on an empty ring does nothing: disabled (the Blizzard look; a disabled button gets no
+    -- click). The flat fallback also dims its label.
+    local enabled = not (button.buttonName == "clear" and SliceCount(ring) == 0)
+    button:SetEnabled(enabled)
+    if not button.templated then button.label:SetAlpha(enabled and 1 or 0.4) end
     button:Show()
   end
 end
@@ -407,11 +558,29 @@ local function DrawPickerRow(widget, row, focused)
   widget:Show()
 end
 
+--- Draws a picker tab open or not. A top tab shows its active art set (and the text raised, in the
+-- highlight font); the flat fallback label just shows or hides its `selected` overlay.
+local function SetPickerTabSelected(tab, selected)
+  if not tab.templated then
+    tab.selected:SetShown(selected)
+    return
+  end
+  for _, key in ipairs({ "LeftActive", "MiddleActive", "RightActive" }) do tab[key]:SetShown(selected) end
+  for _, key in ipairs({ "Left", "Middle", "Right" }) do tab[key]:SetShown(not selected) end
+  -- The mouse-over art is closed-tab art anchored to Left/Middle/Right: hide it on the open tab
+  -- (Blizzard never shows it there because SelectTab disables the tab; this one stays enabled).
+  for _, key in ipairs({ "LeftHighlight", "MiddleHighlight", "RightHighlight" }) do
+    if tab[key] then tab[key]:SetShown(not selected) end
+  end
+  tab:SetNormalFontObject(selected and TAB_FONT_SELECTED or TAB_FONT_NORMAL)
+  tab.Text:SetPoint("CENTER", tab, "CENTER", 0, selected and TAB_TEXT_Y_SELECTED or TAB_TEXT_Y_NORMAL)
+end
+
 local function DrawPicker()
   HideRightPanel()
   ScrollToFocus()
-  picker.items.selected:SetShown(state.pickerTab == "items")
-  picker.spells.selected:SetShown(state.pickerTab == "spells")
+  SetPickerTabSelected(picker.items, state.pickerTab == "items")
+  SetPickerTabSelected(picker.spells, state.pickerTab == "spells")
   for i, widget in ipairs(picker.rows) do
     DrawPickerRow(widget, pickerRows[pickerTop + i], pickerTop + i == state.row)
   end
@@ -430,16 +599,21 @@ function RingEditor.ConfirmText(kind, ring)
   return "Remove every slice from " .. names.display .. "?"
 end
 
+--- Sets a red button's text: SetText on the template's button, the label of the flat fallback.
+local function SetButtonText(button, text)
+  if button.templated then button:SetText(text) else button.label:SetText(text) end
+end
+
 local function DrawConfirm(ring)
   HideRightPanel()
   if renaming then
     confirmPanel.text:SetText("Rename " .. ring.names.display .. " to (1-8 letters or digits):")
-    confirmPanel.ok.label:SetText(RingEditor.RENAME_LABEL)
+    SetButtonText(confirmPanel.ok, RingEditor.RENAME_LABEL)
     confirmPanel.editBox:Show()
   else
     confirmPanel.text:SetText(RingEditor.ConfirmText(confirmKind, ring))
     confirmPanel.message:SetText("")
-    confirmPanel.ok.label:SetText(RingEditor.CONFIRM_LABEL)
+    SetButtonText(confirmPanel.ok, RingEditor.CONFIRM_LABEL)
     confirmPanel.editBox:Hide()
   end
   confirmPanel:Show()
@@ -463,6 +637,7 @@ end
 
 local function Draw(rings, refreshLook)
   DrawTabs(rings)
+  DrawPortrait(rings)
   local ring = SelectedRing(rings)
   if picker and (state.mode ~= "picker" or not ring) then picker:Hide() end
   local confirming = ring and (renaming or (state.mode == "confirm" and confirmKind))
@@ -802,6 +977,32 @@ end
 ---------------------------------------------------------------------------
 -- Frames (created once, on the first Open, out of combat)
 ---------------------------------------------------------------------------
+--- CreateFrame with a Blizzard `template`; if that raises (the template is missing on this
+-- client), a plain frame of the same type and name instead (ControllerUI.TryCreateFrame).
+-- `templated` on the result says which one it is, so drawing code can use the template's art or
+-- the flat fallback.
+local function NewFromTemplate(frameType, name, parent, template)
+  local made, templated = ControllerUI.TryCreateFrame(frameType, name, parent, template, nil)
+  made.templated = templated == true
+  return made
+end
+RingEditor.NewFromTemplate = NewFromTemplate -- for tests (and T2/T3)
+
+--- The focus overlay of a control: Blizzard glow `atlas`, flat FOCUS_COLOR when missing.
+-- With `around` (a region) and `pad`, the glow hugs that region instead of filling the cell.
+local function NewFocus(cell, atlas, around, pad)
+  cell.focus = NewArt(cell, "OVERLAY", atlas, FOCUS_COLOR, true)
+  if around then
+    cell.focus:SetPoint("TOPLEFT", around, "TOPLEFT", -pad, pad)
+    cell.focus:SetPoint("BOTTOMRIGHT", around, "BOTTOMRIGHT", pad, -pad)
+  else
+    cell.focus:SetAllPoints()
+  end
+  cell.focus:Hide()
+end
+
+--- The flat cell of spec 011: dark background and flat focus overlay. The fallback builder for the
+-- red buttons (panel and confirm buttons) when the button template is missing.
 local function NewCell(parent, width, height)
   local cell = CreateFrame("Button", nil, parent)
   cell:SetSize(width, height)
@@ -815,13 +1016,19 @@ local function NewCell(parent, width, height)
   return cell
 end
 
+-- A ring tab is a list row on the tab inset (which supplies the background): a selected-row
+-- texture, a mouse-over texture (HIGHLIGHT layer: the client shows it on mouse-over), and the focus
+-- glow. The label is one line, as wide as the row's text area (the name is cut, not wrapped).
 local function NewTab(i)
-  local tab = NewCell(frame, TAB_W, TAB_H)
+  local tab = CreateFrame("Button", nil, frame)
+  tab:SetSize(TAB_W, TAB_H)
   tab:SetPoint("TOPLEFT", frame, "TOPLEFT", TAB_X, TAB_Y - (i - 1) * (TAB_H + TAB_GAP))
-  tab.selected = tab:CreateTexture(nil, "BORDER")
+  tab.selected = NewArt(tab, "BORDER", ROW_SELECTED_ATLAS, SELECTED_COLOR, true)
   tab.selected:SetAllPoints()
-  SetColor(tab.selected, SELECTED_COLOR)
   tab.selected:Hide()
+  tab.hover = NewArt(tab, "HIGHLIGHT", ROW_HOVER_ATLAS, HOVER_COLOR, true)
+  tab.hover:SetAllPoints()
+  NewFocus(tab, FOCUS_ROW_ATLAS)
   tab.icon = tab:CreateTexture(nil, "ARTWORK")
   tab.icon:SetSize(TAB_H - 6, TAB_H - 6)
   tab.icon:SetPoint("LEFT", tab, "LEFT", 3, 0)
@@ -830,55 +1037,114 @@ local function NewTab(i)
   tab.plus:SetText("+")
   tab.label = tab:CreateFontString(nil, "ARTWORK", "GameFontNormal")
   tab.label:SetPoint("LEFT", tab, "LEFT", TAB_H + 4, 0)
+  tab.label:SetWidth(TAB_W - TAB_H - 8)
+  tab.label:SetMaxLines(1)
   tab.label:SetJustifyH("LEFT")
   tab:SetScript("OnClick", function() OnMouseClick("tabs", i) end)
   return tab
 end
 
+-- A slot is a plain Button (no action-button template) with Blizzard slot art around its icon: the
+-- empty-slot background under it and the icon frame over it, plus a dim backdrop for the whole cell
+-- so the name reads. Focus is the frame's glow around the icon only; held stays the green tint.
 local function NewSlot(n)
-  local slot = NewCell(frame, SLOT_SIZE, SLOT_SIZE)
+  local slot = CreateFrame("Button", nil, frame)
+  slot:SetSize(SLOT_SIZE, SLOT_SIZE)
   local col, row = (n - 1) % RingEditorState.COLUMNS, math.floor((n - 1) / RingEditorState.COLUMNS)
   slot:SetPoint("TOPLEFT", frame, "TOPLEFT", GRID_X + col * (SLOT_SIZE + SLOT_GAP),
     GRID_Y - row * (SLOT_SIZE + SLOT_GAP))
-  slot.held = slot:CreateTexture(nil, "BORDER")
+  slot.bg = slot:CreateTexture(nil, "BACKGROUND")
+  slot.bg:SetAllPoints()
+  SetColor(slot.bg, CELL_COLOR)
+  slot.held = slot:CreateTexture(nil, "BORDER", nil, 1) -- above the slot art
   slot.held:SetAllPoints()
   SetColor(slot.held, HELD_COLOR)
   slot.held:Hide()
   slot.icon = slot:CreateTexture(nil, "ARTWORK")
   slot.icon:SetSize(ICON_SIZE, ICON_SIZE)
   slot.icon:SetPoint("TOP", slot, "TOP", 0, -14)
+  slot.artBackground = NewArt(slot, "BORDER", SLOT_BACKGROUND_ATLAS, CELL_COLOR)
+  slot.artBorder = NewArt(slot, "OVERLAY", SLOT_BORDER_ATLAS, CLEAR_COLOR)
+  for _, art in ipairs({ slot.artBackground, slot.artBorder }) do
+    art:SetPoint("TOPLEFT", slot.icon, "TOPLEFT", -SLOT_ART_PAD, SLOT_ART_PAD)
+    art:SetPoint("BOTTOMRIGHT", slot.icon, "BOTTOMRIGHT", SLOT_ART_PAD, -SLOT_ART_PAD)
+  end
+  NewFocus(slot, FOCUS_SLOT_ATLAS, slot.icon, SLOT_ART_PAD)
   slot.number = slot:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   slot.number:SetPoint("TOPLEFT", slot, "TOPLEFT", 4, -4)
   slot.plus = slot:CreateFontString(nil, "ARTWORK", "GameFontNormalHuge")
-  slot.plus:SetPoint("CENTER", slot, "CENTER", 0, 4)
+  slot.plus:SetPoint("CENTER", slot.icon, "CENTER", 0, 0)
   slot.plus:SetText("+")
   slot.name = slot:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
   slot.name:SetPoint("BOTTOM", slot, "BOTTOM", 0, 6)
   slot.name:SetWidth(SLOT_SIZE - 6)
+  slot.name:SetMaxLines(1)
   slot:SetScript("OnClick", function() OnMouseClick("slots", n) end)
   return slot
 end
 
+-- A red button is a UIPanelButtonTemplate button (its own mouse-over and disabled art) with the focus
+-- glow over it; `label` is its text. With the template missing it is the flat cell. Used by the
+-- panel buttons and the confirm panel's buttons.
+local function NewRedButton(parent, width, height, text)
+  local button = NewFromTemplate("Button", nil, parent, BUTTON_TEMPLATE)
+  local label = button.templated and type(button.GetFontString) == "function" and button:GetFontString()
+  if label then
+    button:SetSize(width, height)
+    button:SetNormalFontObject(BUTTON_FONT)
+    button:SetHighlightFontObject(BUTTON_FONT_HIGHLIGHT)
+    button:SetDisabledFontObject(BUTTON_FONT_DISABLED)
+    button.label = label
+    -- The template's ButtonText has no width limit: keep long labels inside the button.
+    label:SetWidth(width - 8)
+    label:SetMaxLines(2)
+    button:SetText(text)
+    NewFocus(button, FOCUS_ROW_ATLAS)
+  else
+    -- Not usable: drop it (it may have applied some art) for today's flat cell.
+    button:Hide()
+    button = NewCell(parent, width, height)
+    button.label = button:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    button.label:SetPoint("CENTER", button, "CENTER", 0, 0)
+    button.label:SetWidth(width - 4)
+    button.label:SetText(text)
+    button.templated = false
+  end
+  return button
+end
+
+local panelButtonX = GRID_X
 local function NewPanelButton(i, name)
-  local button = NewCell(frame, BUTTON_W, BUTTON_H)
-  button:SetPoint("TOPLEFT", frame, "TOPLEFT", GRID_X + (i - 1) * (BUTTON_W + SLOT_GAP / 2), BUTTON_Y)
-  button.label = button:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-  button.label:SetPoint("CENTER", button, "CENTER", 0, 0)
-  button.label:SetWidth(BUTTON_W - 4)
-  button.label:SetText(RingEditor.BUTTON_LABELS[name])
+  if i == 1 then panelButtonX = GRID_X end
+  local width = BUTTON_WIDTHS[name]
+  local button = NewRedButton(frame, width, BUTTON_H, RingEditor.BUTTON_LABELS[name])
+  button:SetPoint("TOPLEFT", frame, "TOPLEFT", panelButtonX, BUTTON_Y)
+  panelButtonX = panelButtonX + width + BUTTON_GAP
   button.buttonName = name
   button:SetScript("OnClick", function() OnMouseClick("buttons", i) end)
   return button
 end
 
+-- A picker row is a list row: a dark backdrop, Blizzard's mouse-over row art and, for the controller
+-- focus, the gold row glow. The icon, name (one line, cut at the count) and count stay.
+local PICKER_NAME_W = PICKER_ROW_W - PICKER_ROW_H - 4 - 40
 local function NewPickerRow(i)
-  local row = NewCell(picker, WIDTH - GRID_X - 16, PICKER_ROW_H - 2)
+  local row = CreateFrame("Button", nil, picker)
+  row:SetSize(PICKER_ROW_W, PICKER_ROW_H - 2)
   row:SetPoint("TOPLEFT", picker, "TOPLEFT", 0, -PICKER_HEADER_H - (i - 1) * PICKER_ROW_H)
+  row.bg = row:CreateTexture(nil, "BACKGROUND")
+  row.bg:SetAllPoints()
+  SetColor(row.bg, CELL_COLOR)
+  row.hover = NewArt(row, "HIGHLIGHT", ROW_HOVER_ATLAS, HOVER_COLOR, true)
+  row.hover:SetAllPoints()
+  NewFocus(row, FOCUS_ROW_ATLAS)
   row.icon = row:CreateTexture(nil, "ARTWORK")
   row.icon:SetSize(PICKER_ROW_H - 6, PICKER_ROW_H - 6)
   row.icon:SetPoint("LEFT", row, "LEFT", 3, 0)
   row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
   row.name:SetPoint("LEFT", row, "LEFT", PICKER_ROW_H + 4, 0)
+  row.name:SetWidth(PICKER_NAME_W)
+  row.name:SetMaxLines(1)
   row.name:SetJustifyH("LEFT")
   row.count = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
   row.count:SetPoint("RIGHT", row, "RIGHT", -6, 0)
@@ -886,21 +1152,36 @@ local function NewPickerRow(i)
   return row
 end
 
-local function NewPickerLabel(text, x)
-  local label = NewCell(picker, 90, 24)
-  label:SetPoint("TOPLEFT", picker, "TOPLEFT", x, -16)
-  label.selected = label:CreateTexture(nil, "BORDER")
-  label.selected:SetAllPoints()
-  SetColor(label.selected, SELECTED_COLOR)
-  label.selected:Hide()
-  label.text = label:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-  label.text:SetPoint("CENTER", label, "CENTER", 0, 0)
-  label.text:SetText(text)
-  return label
+--- A picker tab (Items / Spells): a PanelTopTabButtonTemplate top tab (mouse-over highlight from the
+-- template; no controller focus, LB/RB switch tabs), or the flat label when the template is missing
+-- or lacks what is drawn here. `selected` is the overlay that shows the open tab (the flat label's
+-- own, or the template's MiddleActive art, which SetPickerTabSelected shows with the rest of its set).
+local function NewPickerTab(text, x)
+  local tab = NewFromTemplate("Button", nil, picker, PICKER_TAB_TEMPLATE)
+  if tab.templated and type(tab.LeftActive) == "table" and type(tab.MiddleActive) == "table"
+      and type(tab.RightActive) == "table" and type(tab.Left) == "table" and type(tab.Middle) == "table"
+      and type(tab.Right) == "table" and type(tab.Text) == "table" then
+    tab:SetPoint("TOPLEFT", picker, "TOPLEFT", x, -PICKER_TAB_Y)
+    tab:SetText(text)
+    tab.selected = tab.MiddleActive
+    return tab
+  end
+  tab:Hide() -- may have applied some art
+  tab = NewCell(picker, 90, 24)
+  tab:SetPoint("TOPLEFT", picker, "TOPLEFT", x, -16)
+  tab.templated = false
+  tab.selected = tab:CreateTexture(nil, "BORDER")
+  tab.selected:SetAllPoints()
+  SetColor(tab.selected, SELECTED_COLOR)
+  tab.selected:Hide()
+  tab.text = tab:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+  tab.text:SetPoint("CENTER", tab, "CENTER", 0, 0)
+  tab.text:SetText(text)
+  return tab
 end
 
--- The Add slice panel over the grid. LB/RB (not the mouse) switch its tabs; the labels show which
--- is open. Mouse users click a label.
+-- The Add slice panel over the grid. LB/RB switch its tabs; the open one is drawn selected. Mouse
+-- users click a tab.
 local function NewPicker()
   picker = CreateFrame("Frame", nil, frame)
   picker:SetPoint("TOPLEFT", frame, "TOPLEFT", GRID_X, GRID_Y)
@@ -908,8 +1189,10 @@ local function NewPicker()
   picker.title = picker:CreateFontString(nil, "ARTWORK", "GameFontNormal")
   picker.title:SetPoint("TOPLEFT", picker, "TOPLEFT", 4, -4)
   picker.title:SetText(RingEditor.PICKER_TITLE)
-  picker.items = NewPickerLabel("Items", 120)
-  picker.spells = NewPickerLabel("Spells", 214)
+  -- The top tabs read these from their parent (PanelTemplates_TabResize).
+  picker.tabPadding, picker.minTabWidth, picker.maxTabWidth = 0, 70, 120
+  picker.items = NewPickerTab("Items", 120)
+  picker.spells = NewPickerTab("Spells", 200)
   picker.rows = {}
   for i = 1, PICKER_ROWS do picker.rows[i] = NewPickerRow(i) end
   picker.empty = picker:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
@@ -927,27 +1210,37 @@ local function NewPicker()
 end
 
 local CONFIRM_W, CONFIRM_BUTTON_W = WIDTH - GRID_X - 16, 120
+local CONFIRM_TEXT_W = CONFIRM_W - 2 * CONFIRM_PAD
+local EDIT_H, EDIT_H_FLAT = 20, 26 -- the template's border art is 20 high
 
-local function NewConfirmButton(x, input)
-  local button = NewCell(confirmPanel, CONFIRM_BUTTON_W, 28)
+local function NewConfirmButton(x, input, text)
+  local button = NewRedButton(confirmPanel, CONFIRM_BUTTON_W, 28, text)
   button:SetPoint("TOPLEFT", confirmPanel, "TOPLEFT", x, -150)
-  button.label = button:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-  button.label:SetPoint("CENTER", button, "CENTER", 0, 0)
   button:SetScript("OnClick", function() OnConfirmClick(input) end)
   return button
 end
 
+-- The rename box. The Blizzard template keeps its own Tab, focus-highlight scripts and Escape (clear
+-- focus), but Escape, Enter and text changes are replaced with ours (SetScript replaces; the
+-- Escape one also clears the focus, through CloseRename). Without the template: a plain EditBox
+-- with a font (it can't hold text without one) and a flat background.
 local function NewEditBox()
-  local box = CreateFrame("EditBox", nil, confirmPanel)
-  box:SetSize(160, 26)
-  box:SetPoint("TOPLEFT", confirmPanel, "TOPLEFT", 4, -64)
-  box:SetFontObject("GameFontHighlight") -- an EditBox can't hold text without a font
+  local box = NewFromTemplate("EditBox", nil, confirmPanel, INPUT_TEMPLATE)
   box:SetAutoFocus(false)
   box:SetMultiLine(false)
   box:SetMaxLetters(ns.RingData.MAX_ID_LENGTH)
-  local bg = box:CreateTexture(nil, "BACKGROUND")
-  bg:SetAllPoints()
-  SetColor(bg, CELL_COLOR)
+  if box.templated then
+    -- The border art's left edge sticks out 5 pixels to the left of the box.
+    box:SetSize(160, EDIT_H)
+    box:SetPoint("TOPLEFT", confirmPanel, "TOPLEFT", CONFIRM_PAD + 5, -64)
+  else
+    box:SetSize(160, EDIT_H_FLAT)
+    box:SetPoint("TOPLEFT", confirmPanel, "TOPLEFT", CONFIRM_PAD, -64)
+    box:SetFontObject("GameFontHighlight")
+    local bg = box:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    SetColor(bg, CELL_COLOR)
+  end
   box:SetScript("OnTextChanged", function(_, userInput)
     if userInput then confirmPanel.message:SetText("") end
   end)
@@ -957,24 +1250,38 @@ local function NewEditBox()
   return box
 end
 
+--- The panel art behind the confirm text: InsetFrameTemplate, or a flat background. One frame level
+-- below the panel, so the panel's own text (drawn at its level) shows above it.
+local function NewConfirmArt()
+  local art = NewFromTemplate("Frame", nil, confirmPanel, INSET_TEMPLATE)
+  art:SetAllPoints()
+  art:SetFrameLevel(math.max(0, confirmPanel:GetFrameLevel() - 1))
+  if not art.templated then
+    art.bg = art:CreateTexture(nil, "BACKGROUND")
+    art.bg:SetAllPoints()
+    SetColor(art.bg, CELL_COLOR)
+  end
+  confirmPanel.art = art
+end
+
 -- The Clear/Delete confirm and the rename box: one panel over the grid.
 local function NewConfirmPanel()
   confirmPanel = CreateFrame("Frame", nil, frame)
   confirmPanel:SetPoint("TOPLEFT", frame, "TOPLEFT", GRID_X, GRID_Y)
   confirmPanel:SetSize(CONFIRM_W, 200)
   confirmPanel:EnableMouse(true)
+  NewConfirmArt()
   confirmPanel.text = confirmPanel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-  confirmPanel.text:SetPoint("TOPLEFT", confirmPanel, "TOPLEFT", 4, -4)
-  confirmPanel.text:SetWidth(CONFIRM_W - 8)
+  confirmPanel.text:SetPoint("TOPLEFT", confirmPanel, "TOPLEFT", CONFIRM_PAD, -CONFIRM_PAD)
+  confirmPanel.text:SetWidth(CONFIRM_TEXT_W)
   confirmPanel.text:SetJustifyH("LEFT")
   confirmPanel.message = confirmPanel:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-  confirmPanel.message:SetPoint("TOPLEFT", confirmPanel, "TOPLEFT", 4, -98)
-  confirmPanel.message:SetWidth(CONFIRM_W - 8)
+  confirmPanel.message:SetPoint("TOPLEFT", confirmPanel, "TOPLEFT", CONFIRM_PAD, -98)
+  confirmPanel.message:SetWidth(CONFIRM_TEXT_W)
   confirmPanel.message:SetJustifyH("LEFT")
   confirmPanel.editBox = NewEditBox()
-  confirmPanel.ok = NewConfirmButton(4, "A")
-  confirmPanel.cancel = NewConfirmButton(4 + CONFIRM_BUTTON_W + 8, "B")
-  confirmPanel.cancel.label:SetText(RingEditor.CANCEL_LABEL)
+  confirmPanel.ok = NewConfirmButton(CONFIRM_PAD, "A", RingEditor.CONFIRM_LABEL)
+  confirmPanel.cancel = NewConfirmButton(CONFIRM_PAD + CONFIRM_BUTTON_W + 8, "B", RingEditor.CANCEL_LABEL)
   confirmPanel:Hide()
 end
 
@@ -1011,6 +1318,10 @@ local function NewKeyButtons()
   end
 end
 
+local function CloseClicked() RingEditor.Close() end
+
+--- The flat window art from spec 011 (the fallback when the window template is missing): dark
+-- background, gold top edge, a title font string and a text "X" close button.
 local function NewWindowArt()
   local bg = frame:CreateTexture(nil, "BACKGROUND")
   bg:SetAllPoints()
@@ -1022,19 +1333,68 @@ local function NewWindowArt()
   edge:SetColorTexture(1, 0.82, 0, 0.6)
   local title = frame:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
   title:SetPoint("TOP", frame, "TOP", 0, -14)
-  title:SetText("Couchcraft rings")
-  hint = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-  hint:SetPoint("CENTER", frame, "TOPLEFT", GRID_X + 2 * (SLOT_SIZE + SLOT_GAP), GRID_Y - SLOT_SIZE)
-  hint:SetText(RingEditor.HINT_TEXT)
-  hint:Hide()
+  title:SetText(RingEditor.TITLE)
   local close = CreateFrame("Button", nil, frame)
   close:SetSize(24, 24)
   close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -6, -6)
   close.label = close:CreateFontString(nil, "ARTWORK", "GameFontNormal")
   close.label:SetPoint("CENTER", close, "CENTER", 0, 0)
   close.label:SetText("X")
-  close:SetScript("OnClick", function() RingEditor.Close() end)
+  close:SetScript("OnClick", CloseClicked)
   frame.closeButton = close
+end
+
+--- The template's title, close button and portrait. Its close button's own OnClick would hand the
+-- window to the UI panel manager: it is replaced (SetScript, not HookScript) so a click only runs
+-- RingEditor.Close(). The template's full-size Inset is hidden (the tabs get their own inset).
+local function UseTemplateArt()
+  frame:SetTitle(RingEditor.TITLE)
+  frame.CloseButton:SetScript("OnClick", CloseClicked)
+  frame.closeButton = frame.CloseButton
+  if frame.Inset then frame.Inset:Hide() end
+end
+
+--- Whether the template gave the window everything this file uses. A client whose template lacks
+-- one of them gets the flat art instead (the template's own art then stays under it).
+local function TemplateArtUsable()
+  return frame.templated and type(frame.SetTitle) == "function"
+    and type(frame.SetPortraitToAsset) == "function" and type(frame.CloseButton) == "table"
+    and type(frame.CloseButton.SetScript) == "function"
+end
+
+--- A template that applied but lacks something this file uses: its leftover pieces must not act.
+-- Its close button (if any) gets our OnClick, so it can never hand the window to the UI panel
+-- manager, and is hidden with the template's Inset; the flat art is drawn instead.
+local function DisarmTemplate()
+  local close, inset = frame.CloseButton, frame.Inset
+  if type(close) == "table" then
+    if type(close.SetScript) == "function" then close:SetScript("OnClick", CloseClicked) end
+    if type(close.Hide) == "function" then close:Hide() end
+  end
+  if type(inset) == "table" and type(inset.Hide) == "function" then inset:Hide() end
+  frame.templated = false
+end
+
+--- The panel behind the ring tabs: InsetFrameTemplate, or a plain frame with a flat background.
+-- At the window's own frame level, so the tabs (children of the window) draw above it.
+local function NewTabInset()
+  local inset = NewFromTemplate("Frame", nil, frame, INSET_TEMPLATE)
+  inset:SetPoint("TOPLEFT", frame, "TOPLEFT", INSET_X, INSET_Y)
+  inset:SetSize(INSET_W, INSET_H)
+  inset:SetFrameLevel(frame:GetFrameLevel())
+  if not inset.templated then
+    inset.bg = inset:CreateTexture(nil, "BACKGROUND")
+    inset.bg:SetAllPoints()
+    SetColor(inset.bg, CELL_COLOR)
+  end
+  frame.tabInset = inset
+end
+
+local function NewHint()
+  hint = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+  hint:SetPoint("CENTER", frame, "TOPLEFT", GRID_X + 2 * (SLOT_SIZE + SLOT_GAP), GRID_Y - SLOT_SIZE)
+  hint:SetText(RingEditor.HINT_TEXT)
+  hint:Hide()
 end
 
 -- Escape: Blizzard's CloseSpecialWindows hides every shown frame named in UISpecialFrames.
@@ -1067,14 +1427,21 @@ end
 
 local function CreateWindow()
   local parent = type(UIParent) == "table" and UIParent or nil
-  frame = CreateFrame("Frame", EDITOR_NAME, parent)
+  frame = NewFromTemplate("Frame", EDITOR_NAME, parent, WINDOW_TEMPLATE)
   frame:Hide()
   frame:SetSize(WIDTH, HEIGHT)
   frame:SetPoint("CENTER", parent, "CENTER", 0, 0)
   frame:SetFrameStrata("DIALOG")
   frame:SetClampedToScreen(true)
   frame:EnableMouse(true)
-  NewWindowArt()
+  if TemplateArtUsable() then
+    UseTemplateArt()
+  else
+    DisarmTemplate()
+    NewWindowArt()
+  end
+  NewTabInset()
+  NewHint()
   for i = 1, TAB_COUNT do tabs[i] = NewTab(i) end
   for n = 1, RingEditorState.SLOTS do slots[n] = NewSlot(n) end
   for i, name in ipairs(RingEditorState.BUTTONS) do panelButtons[i] = NewPanelButton(i, name) end

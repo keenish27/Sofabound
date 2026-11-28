@@ -110,6 +110,13 @@ M.stickConfigNames = { [0] = "Movement", [1] = "Camera" } -- C_GamePad.StickInde
 M.uiPanels = {}
 M.bagsOpen = false
 M.uiPanelCalls = {}      -- every HideUIPanel call: { kind = "hide", frame, inCombat, hidden }
+-- Template names CreateFrame treats as missing on this client (raises "Couldn't find inherited node",
+-- also inside a comma list), so tests can take a known template away (spec 013 AC7). Reset clears it.
+M.missingTemplates = {}
+-- Keys removed from a frame right after a template is applied, by template name, e.g.
+-- { ButtonFrameTemplate = { SetPortraitToAsset = true } }: a template that loads on some client
+-- but lacks a method or child (spec 013 T1 review). Reset clears it.
+M.templateOmits = {}
 M.settingsPanelHides = 0 -- times the fake SettingsPanel's OnHide ran (Blizzard's runs Flush/SaveBindings)
 
 M.items = {}
@@ -197,7 +204,15 @@ function Region:SetPoint(point, a2, a3, a4, a5)
   else
     relativeTo, relativePoint, x, y = a2 or self.parent, a3 or point, a4, a5
   end
-  self.points[#self.points + 1] = { point, relativeTo, relativePoint, x or 0, y or 0 }
+  -- Like the client, a point with the same name replaces the earlier one.
+  local entry = { point, relativeTo, relativePoint, x or 0, y or 0 }
+  for i, existing in ipairs(self.points) do
+    if existing[1] == point then
+      self.points[i] = entry
+      return
+    end
+  end
+  self.points[#self.points + 1] = entry
 end
 --- Records the region to fill (the parent when omitted).
 function Region:SetAllPoints(relativeTo)
@@ -371,6 +386,7 @@ function Texture:SetTexture(texture)
 end
 function Texture:GetTexture() return self.texture end
 function Texture:GetAtlas() return self.atlas end
+function Texture:SetBlendMode(mode) self.blendMode = mode end
 function Texture:SetDesaturated(desaturated) self.desaturated = desaturated and true or false end
 function Texture:IsDesaturated() return self.desaturated == true end
 function Texture:SetVertexColor(r, g, b, a) self.vertexColor = { r, g, b, a or 1 } end
@@ -520,11 +536,30 @@ function Button:RegisterForClicks(...) self.registeredClicks = { ... } end
 function Button:SetEnabled(enabled)
   if enabled then self:Enable() else self:Disable() end
 end
-function Button:Enable() self.enabled = true end
-function Button:Disable() self.enabled = false end
+--- Like the client: Enable/Disable run the OnEnable/OnDisable script when the state changes.
+function Button:Enable()
+  local changed = not self.enabled
+  self.enabled = true
+  if changed and self.scripts.OnEnable then self.scripts.OnEnable(self) end
+end
+function Button:Disable()
+  local changed = self.enabled
+  self.enabled = false
+  if changed and self.scripts.OnDisable then self.scripts.OnDisable(self) end
+end
 function Button:IsEnabled() return self.enabled end
-function Button:SetText(text) self.text = text end
+--- A button with a ButtonText (`Text`, from a template) shows its text there.
+function Button:SetText(text)
+  self.text = text
+  if self.Text then self.Text:SetText(text) end
+end
 function Button:GetText() return self.text end
+--- The template's ButtonText font string (nil on a plain button).
+function Button:GetFontString() return self.Text end
+--- Record the font objects a button uses for each state.
+function Button:SetNormalFontObject(font) self.normalFont = font end
+function Button:SetHighlightFontObject(font) self.highlightFont = font end
+function Button:SetDisabledFontObject(font) self.disabledFont = font end
 
 --- Like a Cooldown frame: records SetCooldown(start, duration[, modRate]) in `cooldown`
 --  ({ start, duration, modRate }, nil after Clear) and every call in `cooldownCalls`.
@@ -582,6 +617,8 @@ function EditBox:SetMaxLetters(n) self.maxLetters = n end
 function EditBox:GetMaxLetters() return self.maxLetters or 0 end
 function EditBox:SetAutoFocus(enable) self.autoFocus = enable and true or false end
 function EditBox:SetMultiLine(enable) self.multiLine = enable and true or false end
+--- HighlightText() selects everything, HighlightText(0, 0) selects nothing; recorded in `highlight`.
+function EditBox:HighlightText(first, last) self.highlight = { first or 0, last or -1 } end
 function EditBox:HasFocus() return self.focused == true and self:IsVisible() end
 function EditBox:SetFocus()
   if self.focused then return end
@@ -619,9 +656,9 @@ function Frame:CreateFontString(name, layer, template)
   return fontString
 end
 
-function Frame:CreateTexture(name, layer)
+function Frame:CreateTexture(name, layer, _, sublevel)
   local texture = setmetatable({
-    name = name, layer = layer, parent = self, points = {}, shown = true, alpha = 1,
+    name = name, layer = layer, sublevel = sublevel, parent = self, points = {}, shown = true, alpha = 1,
   }, Texture)
   self.textures = self.textures or {}
   self.textures[#self.textures + 1] = texture
@@ -634,7 +671,8 @@ local function RawFrame(frameType, name, parent)
   assert(class, "CreateFrame: unknown frame type " .. tostring(frameType))
   local frame = setmetatable({
     frameType = frameType, name = name, parent = parent,
-    events = {}, scripts = {}, shown = true, frameLevel = 0,
+    events = {}, scripts = {}, shown = true,
+    frameLevel = parent and parent.frameLevel and parent.frameLevel + 1 or 0, -- like the client: parent + 1
     points = {}, fontStrings = {}, alpha = 1, mouseEnabled = false, strata = "MEDIUM",
     enabled = true, checked = false, children = {}, attributes = {}, cooldownCalls = {},
     autoFocus = frameType == "EditBox" or nil,
@@ -710,8 +748,224 @@ local function SecureActionOnClick(self, mouseButton, down)
   if not ok then error(err, 0) end
 end
 
+--- Blizzard's window templates (spec 013), modeled on Blizzard_SharedXML/Mainline/
+--  SharedUIPanelTemplates.xml (ButtonFrameTemplate, PortraitFrameBaseTemplate, InsetFrameTemplate,
+--  UIPanelCloseButton*), PortraitFrame.lua (TitledPanelMixin, PortraitFrameMixin) and the Camelot
+--  override in Blizzard_SharedXML/Camelot/SharedUIPanelTemplates.lua. Only what Couchcraft reads is
+--  faked: the children, their names, the art the XML assigns, SetTitle and SetPortraitToAsset. The
+--  NineSlice border, the focus glow and the jump hints are empty frames here (art only in the client).
+local CLOSE_BUTTON_ART = {
+  normal = "RedButton-Exit", pushed = "RedButton-exit-pressed",
+  highlight = "RedButton-Highlight", disabled = "RedButton-Exit-Disabled",
+}
+M.CLOSE_BUTTON_ART = CLOSE_BUTTON_ART
+
+--- What UIPanelCloseButton's OnClick does: ask the parent's onCloseCallback (if any) whether to go
+--  on, then hand the parent to the UI panel manager's hide (the HideUIPanel stub).
+local function CloseButtonOnClick(self)
+  local parent = self:GetParent()
+  if not parent then return end
+  if parent.onCloseCallback and not parent.onCloseCallback(self) then return end
+  _G.HideUIPanel(parent)
+end
+
+--- UIPanelCloseButton (via UIPanelCloseButtonNoScripts): 24x24 at frame level 510, the red exit
+--  button atlases, OnClick as above.
+local function ApplyCloseButtonTemplate(button)
+  button.width, button.height = 24, 24
+  button.frameLevel = 510
+  button.art = {}
+  for state, atlas in pairs(CLOSE_BUTTON_ART) do button.art[state] = atlas end
+  button.scripts.OnClick = CloseButtonOnClick
+end
+
+--- UIPanelCloseButtonDefaultAnchors on Forever: the Camelot OnLoad sizes it 28x28 and anchors it
+--  TOPRIGHT 0,3 on its parent (it replaces Mainline's 24x24 at 1,0).
+local function ApplyCloseButtonDefaultAnchors(button)
+  ApplyCloseButtonTemplate(button)
+  button.width, button.height = 28, 28
+  button.points = {}
+  button:SetPoint("TOPRIGHT", 0, 3)
+end
+
+--- InsetFrameTemplate: uses its parent's frame level, a tiled marble Bg filling it, a NineSlice
+--  child, layoutType "InsetFrameTemplate".
+local function ApplyInsetTemplate(frame)
+  frame.layoutType = "InsetFrameTemplate"
+  frame.useParentLevel = true
+  if frame.parent and frame.parent.frameLevel then frame.frameLevel = frame.parent.frameLevel end
+  frame.Bg = frame:CreateTexture(nil, "BACKGROUND")
+  frame.Bg:SetTexture("Interface\\FrameGeneral\\UI-Background-Marble")
+  frame.Bg:SetAllPoints()
+  frame.NineSlice = RawFrame("Frame", nil, frame)
+end
+
+local function ChildName(name, suffix)
+  return name and (name .. suffix) or nil
+end
+
+local function HiddenChild(parent, level)
+  local child = RawFrame("Frame", nil, parent)
+  child.shown, child.frameLevel = false, level
+  return child
+end
+
+--- The TitledPanelMixin / PortraitFrameMixin methods Couchcraft may call.
+local PortraitFrameMethods = {}
+function PortraitFrameMethods:GetTitleText() return self.TitleContainer.TitleText end
+function PortraitFrameMethods:SetTitle(title) self:GetTitleText():SetText(title) end
+function PortraitFrameMethods:GetPortrait() return self.PortraitContainer.portrait end
+function PortraitFrameMethods:SetPortraitToAsset(texture) self:GetPortrait():SetTexture(texture) end
+
+--- ButtonFrameTemplate = ButtonFrameBaseTemplate (PortraitFrameBaseTemplate + Bg, TopTileStreaks,
+--  CloseButton) + Inset. Named children follow the XML's "$parent" names: <name>Portrait,
+--  <name>TitleText, <name>Bg, <name>CloseButton, <name>Inset.
+local function ApplyButtonFrameTemplate(frame, name)
+  ApplyMixin(frame, PortraitFrameMethods)
+  frame.layoutType = "PortraitFrameTemplate"
+  frame.width, frame.height = 338, 424
+  frame.NineSlice = RawFrame("Frame", nil, frame)
+  frame.PortraitContainer = RawFrame("Frame", nil, frame)
+  frame.PortraitContainer.frameLevel = 400
+  frame.PortraitContainer.portrait = frame.PortraitContainer:CreateTexture(ChildName(name, "Portrait"), "OVERLAY")
+  frame.FrameGlow = HiddenChild(frame, 505)
+  frame.TitleContainer = RawFrame("Frame", nil, frame)
+  frame.TitleContainer.frameLevel = 510
+  frame.TitleContainer.TitleText = frame.TitleContainer:CreateFontString(ChildName(name, "TitleText"),
+    "OVERLAY", "GameFontNormal")
+  frame.TitleContainer.TitleText:SetText("")
+  frame.LeftJumpHint = HiddenChild(frame, 515)
+  frame.RightJumpHint = HiddenChild(frame, 515)
+  frame.FocusJumpHint = HiddenChild(frame, 515)
+  frame.Bg = frame:CreateTexture(ChildName(name, "Bg"), "BACKGROUND")
+  frame.Bg:SetTexture("Interface\\FrameGeneral\\UI-Background-Rock")
+  frame.Bg:SetPoint("TOPLEFT", 2, -21)
+  frame.Bg:SetPoint("BOTTOMRIGHT", -2, 2)
+  frame.TopTileStreaks = frame:CreateTexture(nil, "BORDER")
+  frame.CloseButton = RawFrame("Button", ChildName(name, "CloseButton"), frame)
+  ApplyCloseButtonDefaultAnchors(frame.CloseButton)
+  frame.Inset = RawFrame("Frame", ChildName(name, "Inset"), frame)
+  ApplyInsetTemplate(frame.Inset)
+  frame.Inset:SetPoint("TOPLEFT", 4, -60)
+  frame.Inset:SetPoint("BOTTOMRIGHT", -6, 26)
+end
+
+--- UIPanelButtonTemplate = UIPanelButtonNoTooltipTemplate (SecureUIPanelTemplates.xml: 40x22,
+--  Left/Right/Middle textures from UI-Panel-Button-Up, a ButtonText "Text", Normal/Highlight/Disabled
+--  fonts, OnLoad/OnEnable/OnDisable that swap Up and Disabled art) + UIPanelButtonMixin (OnEnter and
+--  OnLeave only, tooltips). It's an insecure template: no protected state, no click registration.
+local PANEL_BUTTON_UP = "Interface\\Buttons\\UI-Panel-Button-Up"
+local PANEL_BUTTON_DISABLED = "Interface\\Buttons\\UI-Panel-Button-Disabled"
+local function SetPanelButtonArt(button, file)
+  button.Left:SetTexture(file)
+  button.Middle:SetTexture(file)
+  button.Right:SetTexture(file)
+end
+local function ApplyPanelButtonTemplate(frame, name)
+  frame.width, frame.height = 40, 22
+  frame.Left = frame:CreateTexture(nil, "BACKGROUND")
+  frame.Right = frame:CreateTexture(nil, "BACKGROUND")
+  frame.Middle = frame:CreateTexture(nil, "BACKGROUND")
+  frame.Text = frame:CreateFontString(name and (name .. "Text") or nil, "ARTWORK", "GameFontNormal")
+  frame.normalFont, frame.highlightFont, frame.disabledFont =
+    "GameFontNormal", "GameFontHighlight", "GameFontDisable"
+  SetPanelButtonArt(frame, PANEL_BUTTON_UP)
+  frame.scripts.OnDisable = function(self) SetPanelButtonArt(self, PANEL_BUTTON_DISABLED) end
+  frame.scripts.OnEnable = function(self) SetPanelButtonArt(self, PANEL_BUTTON_UP) end
+  if not frame.enabled then SetPanelButtonArt(frame, PANEL_BUTTON_DISABLED) end -- OnLoad
+end
+
+--- PanelTopTabButtonTemplate = PanelTabButtonTemplate + PanelTopTabButtonMixin (Mainline/
+--  SharedUIPanelTemplates.xml and .lua). A Button, parentArray "Tabs" (appended to parent.Tabs),
+--  size 10x32. Textures: LeftActive/MiddleActive/RightActive and Left/Middle/Right (BACKGROUND, all
+--  shown until the owner picks one set with PanelTemplates_SelectTab/DeselectTab or by hand), the
+--  three *Highlight ones (HIGHLIGHT layer, ADD, alpha 0.4: the client shows them on mouse-over), a
+--  ButtonText `Text`, and GameFontNormalSmall / GameFontHighlightSmall / GameFontHighlightSmall fonts.
+--  OnLoad (PanelTabButtonMixin, then PanelTopTabButtonMixin): frame level + 4, listens to
+--  DISPLAY_SIZE_CHANGED, flags isTopTab and trims every tab texture to 75% height (not modeled:
+--  texture sizes). OnShow resizes the tab to its text with the parent's tabPadding / minTabWidth /
+--  maxTabWidth (PanelTemplates_TabResize: text width + 20 + padding, clamped); the fake treats the
+--  Left/Right art widths as 0 and records the result in `resizedWith`. OnEnter/OnLeave only show a
+--  tooltip for truncated text (not modeled). Only what Couchcraft reads is faked.
+local TAB_SIDES_PADDING = 20
+local function TopTabResize(tab)
+  local parent = tab.parent or {}
+  local padding, minWidth, maxWidth = parent.tabPadding or 0, parent.minTabWidth or 0, parent.maxTabWidth
+  local width = tab.Text:GetStringWidth() + TAB_SIDES_PADDING + padding
+  if maxWidth and width > maxWidth then width = maxWidth
+  elseif width < minWidth then width = minWidth end
+  tab.width = width
+  tab.resizedWith = { padding = padding, minWidth = minWidth, maxWidth = maxWidth }
+end
+local function ApplyTopTabTemplate(frame, name)
+  frame.width, frame.height = 10, 32
+  local parent = frame.parent
+  if parent then
+    parent.Tabs = parent.Tabs or {}
+    parent.Tabs[#parent.Tabs + 1] = frame
+  end
+  for _, key in ipairs({ "LeftActive", "RightActive", "MiddleActive", "Left", "Right", "Middle" }) do
+    frame[key] = frame:CreateTexture(nil, "BACKGROUND")
+  end
+  frame.LeftActive:SetAtlas("uiframe-activetab-left")
+  frame.RightActive:SetAtlas("uiframe-activetab-right")
+  frame.MiddleActive:SetAtlas("_uiframe-activetab-center")
+  frame.Left:SetAtlas("uiframe-tab-left")
+  frame.Right:SetAtlas("uiframe-tab-right")
+  frame.Middle:SetAtlas("_uiframe-tab-center")
+  for _, key in ipairs({ "LeftHighlight", "MiddleHighlight", "RightHighlight" }) do
+    frame[key] = frame:CreateTexture(nil, "HIGHLIGHT")
+    frame[key]:SetBlendMode("ADD")
+    frame[key]:SetAlpha(0.4)
+  end
+  frame.Text = frame:CreateFontString(name and (name .. "Text") or nil, "ARTWORK", "GameFontNormalSmall")
+  frame.normalFont, frame.highlightFont, frame.disabledFont =
+    "GameFontNormalSmall", "GameFontHighlightSmall", "GameFontHighlightSmall"
+  frame.Text:SetPoint("CENTER", frame, "CENTER", 0, 2) -- the ButtonText's anchor
+  frame.frameLevel = frame.frameLevel + 4 -- OnLoad
+  frame:RegisterEvent("DISPLAY_SIZE_CHANGED")
+  frame.isTopTab = true
+  frame.scripts.OnShow = TopTabResize
+end
+
+--- InputBoxTemplate = InputBoxScriptTemplate + InputBoxVisualTemplate (Shared/InputBox/
+--  InputBoxTemplates.xml). An EditBox with the mouse enabled, no size, ChatFontNormal, and
+--  Left/Middle/Right search-border textures (BACKGROUND; Left at x -5). Its scripts: OnTabPressed
+--  (EditBox_OnTabPressed: focus nextEditBox, or previousEditBox with Shift), OnEscapePressed
+--  (ClearFocus), OnEditFocusGained (HighlightText) and OnEditFocusLost (HighlightText(0, 0)). No
+--  OnEnterPressed or OnTextChanged. No OnLoad. NarrationEditBoxMixin (narration methods) isn't faked.
+local function ApplyInputBoxTemplate(frame)
+  frame.mouseEnabled = true
+  frame.fontObject = "ChatFontNormal"
+  frame.Left = frame:CreateTexture(nil, "BACKGROUND")
+  frame.Left:SetAtlas("common-search-border-left")
+  frame.Left:SetSize(8, 20)
+  frame.Right = frame:CreateTexture(nil, "BACKGROUND")
+  frame.Right:SetAtlas("common-search-border-right")
+  frame.Right:SetSize(8, 20)
+  frame.Middle = frame:CreateTexture(nil, "BACKGROUND")
+  frame.Middle:SetAtlas("common-search-border-middle")
+  frame.Middle:SetSize(10, 20)
+  frame.scripts.OnTabPressed = function(self)
+    if self.previousEditBox and _G.IsShiftKeyDown and _G.IsShiftKeyDown() then
+      self.previousEditBox:SetFocus()
+    elseif self.nextEditBox then
+      self.nextEditBox:SetFocus()
+    end
+  end
+  frame.scripts.OnEscapePressed = function(self) self:ClearFocus() end
+  frame.scripts.OnEditFocusGained = function(self) self:HighlightText() end
+  frame.scripts.OnEditFocusLost = function(self) self:HighlightText(0, 0) end
+end
+
 -- Templates this fake knows. Each value is the frame types it can be created on (nil: any).
 local KNOWN_TEMPLATES = {
+  ButtonFrameTemplate = true,
+  InsetFrameTemplate = true,
+  UIPanelButtonTemplate = { Button = true },
+  PanelTopTabButtonTemplate = { Button = true },
+  InputBoxTemplate = { EditBox = true },
+  UIPanelCloseButton = { Button = true, CheckButton = true },
   SmartNavigationIgnoredTemplate = true,
   SecureActionButtonTemplate = { Button = true, CheckButton = true },
   SecureFrameTemplate = true,
@@ -722,6 +976,7 @@ local KNOWN_TEMPLATES = {
 }
 
 local function TemplateKnown(name, frameType)
+  if M.missingTemplates[name] then return false end
   if name == "GamepadTabIndicatorsTemplate" then return _G.GamepadTabIndicatorsMixin ~= nil end
   local entry = KNOWN_TEMPLATES[name]
   if not entry then return false end
@@ -756,6 +1011,18 @@ local function ApplyTemplate(frame, template, name)
     function frame.UnwrapScript() error("UnwrapScript is not emulated", 2) end
     if template == "SecureHandlerStateTemplate" then frame.stateTemplate = true end
     if template == "SecureHandlerClickTemplate" then frame.scripts.OnClick = Secure.OnClickSnippet end
+  elseif template == "ButtonFrameTemplate" then
+    ApplyButtonFrameTemplate(frame, name)
+  elseif template == "InsetFrameTemplate" then
+    ApplyInsetTemplate(frame)
+  elseif template == "PanelTopTabButtonTemplate" then
+    ApplyTopTabTemplate(frame, name)
+  elseif template == "InputBoxTemplate" then
+    ApplyInputBoxTemplate(frame)
+  elseif template == "UIPanelCloseButton" then
+    ApplyCloseButtonTemplate(frame)
+  elseif template == "UIPanelButtonTemplate" then
+    ApplyPanelButtonTemplate(frame, name)
   elseif template == "CooldownFrameTemplate" then
     -- Like Cooldown.xml: fills its parent (setAllPoints) and starts hidden.
     frame.cooldownTemplate = true
@@ -781,7 +1048,10 @@ local function NewFrame(frameType, name, parent, template)
   end
   local frame = RawFrame(frameType, name, parent)
   frame.template, frame.templates = template, names
-  for _, templateName in ipairs(names) do ApplyTemplate(frame, templateName, name) end
+  for _, templateName in ipairs(names) do
+    ApplyTemplate(frame, templateName, name)
+    for key in pairs(M.templateOmits[templateName] or {}) do frame[key] = nil end
+  end
   return frame
 end
 
@@ -1780,6 +2050,7 @@ function M.Reset()
   M.bags, M.macros, M.macroCalls, M.cursor = {}, { account = {}, character = {} }, {}, nil
   M.uiPanels, M.bagsOpen = {}, false
   M.uiPanelCalls, M.settingsPanelHides = {}, 0
+  M.missingTemplates, M.templateOmits = {}, {}
   secureDepth, handleFrames, frameHandles = 0, {}, {}
 
   -- Like the client's default handler, but it records instead of showing a popup. A spec swaps

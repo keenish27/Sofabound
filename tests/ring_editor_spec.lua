@@ -281,9 +281,10 @@ describe("RingEditor (spec 011 T7)", function()
       assert.is_false(Editor.IsShown())
     end)
 
-    it("the X button closes", function()
-      Editor.GetFrame().closeButton:Click()
+    it("the window's close button (the template's CloseButton, spec 013) closes", function()
+      Editor.GetFrame().CloseButton:Click()
       AssertClosed()
+      assert.same({}, wow.uiPanelCalls)
     end)
 
     it("a close drops a move: nothing is saved and the next open starts in browse", function()
@@ -1136,7 +1137,7 @@ describe("RingEditor (spec 011 T7)", function()
         assert.same({}, SavedIDs(1))
       end)
 
-      it("on an empty ring it does nothing and the button is dim", function()
+      it("on an empty ring it does nothing and the button is disabled", function()
         Setup({ "1" }, {})
         ToButton(1)
         local changes = 0
@@ -1145,7 +1146,7 @@ describe("RingEditor (spec 011 T7)", function()
         assert.equal("browse", State().mode)
         assert.is_false(Confirm():IsShown())
         assert.equal(0, changes)
-        assert.equal(0.4, W().buttons[1].label:GetAlpha())
+        assert.is_false(W().buttons[1]:IsEnabled())
         wow.SetInputStyle("Gamepad")
         wow.FireEvent("GAME_PAD_ACTIVE_CHANGED", true)
         assert.same({ 1, "Press", false }, FooterLabels()[1])
@@ -1585,6 +1586,920 @@ describe("RingEditor (spec 011 T7)", function()
           assert.equal(owner, call.owner)
         end
       end
+    end)
+  end)
+end)
+
+describe("RingEditor window art (spec 013 T1)", function()
+  local function Frame() return Editor.GetFrame() end
+  local function Portrait() return Frame().PortraitContainer.portrait:GetTexture() end
+
+  describe("ButtonFrameTemplate (AC1, AC3)", function()
+    before_each(function()
+      Init({ "1" }, { ["1"] = { Item(111) } })
+      assert.is_true(Editor.Open())
+    end)
+
+    it("the window is made with ButtonFrameTemplate and titled with SetTitle", function()
+      assert.equal("ButtonFrameTemplate", Frame().template)
+      assert.equal(Editor.WINDOW_TEMPLATE, Frame().template)
+      assert.is_true(Frame().templated)
+      assert.equal("Couchcraft rings", Frame().TitleContainer.TitleText:GetText())
+      assert.equal(_G.CouchcraftRing_EditorTitleText, Frame():GetTitleText())
+    end)
+
+    it("keeps the name, parent, centre anchor, DIALOG strata, clamping, mouse and no dragging", function()
+      local f = Frame()
+      assert.equal(_G.CouchcraftRing_Editor, f)
+      assert.equal(_G.UIParent, f:GetParent())
+      assert.same({ "CENTER", _G.UIParent, "CENTER", 0, 0 }, { f:GetPoint(1) })
+      assert.equal(1, f:GetNumPoints())
+      assert.equal("DIALOG", f:GetFrameStrata())
+      assert.is_true(f:IsClampedToScreen())
+      assert.is_true(f:IsMouseEnabled())
+      assert.is_nil(f.scripts.OnDragStart)
+      assert.is_nil(f.scripts.OnMouseDown)
+    end)
+
+    it("is not protected and uses no secure or action-button template anywhere", function()
+      for _, made in ipairs(wow.frames) do
+        local name = type(made.name) == "string" and made.name or ""
+        local inEditor = made == Frame() or name:find("^CouchcraftRing_Editor") ~= nil
+        local p = made.parent
+        while not inEditor and p do
+          inEditor = p == Frame()
+          p = p.parent
+        end
+        if inEditor then
+          assert.is_false(made.protected == true, name)
+          for _, template in ipairs(made.templates or {}) do
+            assert.is_nil(template:find("Secure", 1, true), name .. " " .. template)
+            assert.is_nil(template:find("ActionButton", 1, true), name .. " " .. template)
+          end
+        end
+      end
+    end)
+
+    it("closeButton is the template's CloseButton; clicking it closes without the UI panel manager", function()
+      local close = Frame().CloseButton
+      assert.equal(_G.CouchcraftRing_EditorCloseButton, close)
+      assert.equal(close, Frame().closeButton)
+      assert.equal("RedButton-Exit", close.art.normal)
+      Press("PADDRIGHT")
+      assert.equal("slots", State().area)
+      close:Click()
+      AssertClosed()
+      assert.same({}, wow.uiPanelCalls)
+      Editor.Open()
+      assert.equal("browse", State().mode)
+      assert.equal("tabs", State().area)
+    end)
+
+    it("the close button in move mode drops the move", function()
+      Press("PADDRIGHT", "PAD1")
+      assert.equal("move", State().mode)
+      Frame().CloseButton:Click()
+      AssertClosed()
+      assert.equal("browse", State().mode)
+      assert.same({}, wow.uiPanelCalls)
+    end)
+
+    it("Escape still hides it through UISpecialFrames, with no UI panel call", function()
+      local count = 0
+      for _, name in ipairs(UISpecialFrames) do
+        if name == "CouchcraftRing_Editor" then count = count + 1 end
+        local f = _G[name]
+        if f and f:IsShown() then f:Hide() end
+      end
+      assert.equal(1, count)
+      AssertClosed()
+      assert.same({}, wow.uiPanelCalls)
+    end)
+
+    it("hides the template's own Inset and puts the tabs on an InsetFrameTemplate panel", function()
+      assert.is_false(Frame().Inset:IsShown())
+      local inset = Frame().tabInset
+      assert.equal("InsetFrameTemplate", inset.template)
+      assert.is_true(inset.templated)
+      assert.equal(Frame(), inset:GetParent())
+      assert.equal(Frame():GetFrameLevel(), inset:GetFrameLevel())
+      assert.is_true(Shown(inset))
+    end)
+  end)
+
+  describe("layout", function()
+    -- Top-left offset and size of a widget anchored TOPLEFT to the window.
+    local function Box(widget)
+      local point, rel, relPoint, x, y = widget:GetPoint(1)
+      assert.equal("TOPLEFT", point)
+      assert.equal(Frame(), rel)
+      assert.equal("TOPLEFT", relPoint)
+      local w, h = widget:GetSize()
+      return x, y, w, h
+    end
+
+    local function AssertInside(widget, box)
+      local x, y, w, h = Box(widget)
+      local bx, by, bw, bh = box[1], box[2], box[3], box[4]
+      assert.is_true(x >= bx and x + w <= bx + bw, "x out of the box")
+      assert.is_true(y <= by and y - h >= by - bh, "y out of the box")
+    end
+
+    it("8 tabs fit inside the tab inset; content sits below the title bar and inside the window", function()
+      Init({ "1", "2", "3", "4", "5", "6", "7", "8" })
+      Editor.Open()
+      assert.equal(8, #ShownTabs())
+      local inset = Frame().tabInset
+      local ix, iy, iw, ih = Box(inset)
+      assert.is_true(iy <= -60, "inset below the title bar")
+      for i = 1, 8 do AssertInside(W().tabs[i], { ix, iy, iw, ih }) end
+      local fw, fh = Frame():GetSize()
+      local window = { 0, -60, fw, fh - 60 }
+      AssertInside(inset, { 0, 0, fw, fh })
+      for _, slot in ipairs(W().slots) do AssertInside(slot, window) end
+      for _, button in ipairs(W().buttons) do AssertInside(button, window) end
+      AssertInside(W().picker, window)
+      AssertInside(W().confirm, window)
+    end)
+
+    it("7 rings + Add ring fit inside the inset", function()
+      Init({ "1", "2", "3", "4", "5", "6", "7" })
+      Editor.Open()
+      assert.equal(8, #ShownTabs())
+      local ix, iy, iw, ih = Box(Frame().tabInset)
+      for i = 1, 8 do AssertInside(W().tabs[i], { ix, iy, iw, ih }) end
+    end)
+  end)
+
+  describe("portrait (AC2)", function()
+    it("shows the selected ring's icon and follows LB/RB and a tab click", function()
+      Init({ "1", "Food", "Gear" }, { ["1"] = { Item(111) }, Food = { Item(222) } })
+      Editor.Open()
+      assert.equal(1001, Portrait())
+      Press("PADRSHOULDER")
+      assert.equal(1002, Portrait())
+      Press("PADRSHOULDER")
+      assert.equal(QUESTION_MARK_ICON, Portrait()) -- an empty ring: its WantedIcon
+      Press("PADLSHOULDER")
+      assert.equal(1002, Portrait())
+      W().tabs[1]:Click()
+      assert.equal(1001, Portrait())
+    end)
+
+    it("opening on a ring by ID shows that ring's icon", function()
+      Init({ "1", "Food" }, { ["1"] = { Item(111) }, Food = { Item(222) } })
+      Editor.Open("food")
+      assert.equal(1002, Portrait())
+    end)
+
+    it("follows a rename and an icon change while open", function()
+      Init({ "1", "Food" }, { ["1"] = { Item(111) }, Food = { Item(222), Item(333) } })
+      Editor.Open("Food")
+      assert.equal(1002, Portrait())
+      assert.is_true((ns.Rings.Rename("Food", "Snack")))
+      assert.equal(1002, Portrait())
+      assert.equal("Ring Snack", W().tabs[2].label:GetText())
+      assert.is_true((ns.Rings.SwapSlots(ns.Rings.Get("Snack"), 1, 2)))
+      assert.equal(1003, Portrait())
+    end)
+
+    it("0 rings: the fallback icon", function()
+      Init({})
+      Editor.Open()
+      assert.equal(Editor.FALLBACK_PORTRAIT_ICON, Portrait())
+      assert.equal("Interface\\Icons\\INV_Misc_QuestionMark", Editor.FALLBACK_PORTRAIT_ICON)
+    end)
+
+    it("deleting the last ring falls back; adding a ring shows its icon again", function()
+      Init({ "1" }, { ["1"] = { Item(111) } })
+      Editor.Open()
+      assert.equal(1001, Portrait())
+      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDRIGHT", "PAD1") -- Delete ring
+      assert.equal("confirm", State().mode)
+      Press("PAD1")
+      assert.equal(0, #CouchcraftCharDB.rings.list)
+      assert.equal(Editor.FALLBACK_PORTRAIT_ICON, Portrait())
+      Press("PAD1") -- Add ring
+      assert.equal(QUESTION_MARK_ICON, Portrait())
+    end)
+  end)
+
+  describe("a missing template (AC7, window kinds)", function()
+    local function AssertWorks()
+      assert.is_true(Editor.Open())
+      assert.same({ "Ring 1", "Add ring" }, ShownTabs())
+      assert.equal("Conjured Bread", W().slots[1].name:GetText())
+      assert.is_true(Shown(W().slots[1]))
+      -- Controller keys: into the slots, pick up, cancel, back to the tabs.
+      Press("PADDRIGHT", "PAD1")
+      assert.equal("move", State().mode)
+      Press("PAD2")
+      assert.equal("browse", State().mode)
+      -- The close button closes, with no UI panel call.
+      Frame().closeButton:Click()
+      AssertClosed()
+      assert.same({}, wow.uiPanelCalls)
+    end
+
+    it("ButtonFrameTemplate missing: a plain window with the flat art", function()
+      Init({ "1" }, { ["1"] = { Item(111) } })
+      wow.missingTemplates.ButtonFrameTemplate = true
+      AssertWorks()
+      local f = Frame()
+      assert.equal(_G.CouchcraftRing_Editor, f)
+      assert.is_nil(f.template)
+      assert.is_false(f.templated)
+      assert.is_nil(f.CloseButton)
+      assert.equal("X", f.closeButton.label:GetText())
+      assert.is_nil(_G.CouchcraftRing_EditorCloseButton)
+      assert.equal("DIALOG", f:GetFrameStrata())
+      -- The tab inset still uses InsetFrameTemplate.
+      assert.equal("InsetFrameTemplate", f.tabInset.template)
+      -- No portrait: nothing to set, nothing raised.
+      Editor.Open()
+      Press("PADRSHOULDER")
+      assert.is_true(Editor.IsShown())
+    end)
+
+    it("ButtonFrameTemplate applied but lacking a method: flat art; its close button is disarmed", function()
+      Init({ "1" }, { ["1"] = { Item(111) } })
+      wow.templateOmits.ButtonFrameTemplate = { SetPortraitToAsset = true }
+      AssertWorks()
+      local f = Frame()
+      assert.equal("ButtonFrameTemplate", f.template)
+      assert.is_false(f.templated)
+      assert.equal("X", f.closeButton.label:GetText())
+      -- The template's own pieces: hidden, and its close button no longer has Blizzard's OnClick.
+      local leftover = f.CloseButton
+      assert.is_false(leftover:IsShown())
+      assert.is_false(f.Inset:IsShown())
+      Editor.Open()
+      leftover:Click()
+      AssertClosed()
+      assert.same({}, wow.uiPanelCalls)
+      -- No visible button on the window keeps a click that goes to the UI panel manager.
+      Editor.Open()
+      for _, made in ipairs(wow.frames) do
+        if made.parent == f and made.frameType == "Button" and made:IsShown() then
+          made:Click()
+          Editor.Open()
+        end
+      end
+      assert.same({}, wow.uiPanelCalls)
+    end)
+
+    it("InsetFrameTemplate missing: the tabs sit on a plain frame with a flat background", function()
+      Init({ "1" }, { ["1"] = { Item(111) } })
+      wow.missingTemplates.InsetFrameTemplate = true
+      AssertWorks()
+      local inset = Frame().tabInset
+      assert.is_nil(inset.template)
+      assert.is_false(inset.templated)
+      assert.same({ 0, 0, 0, 0.5 }, inset.bg.colorTexture)
+      assert.equal("ButtonFrameTemplate", Frame().template)
+    end)
+  end)
+
+  describe("Blizzard art: tabs, slots, panel buttons, focus (spec 013 T2)", function()
+    local function Setup(ids, contents)
+      Init(ids, contents)
+      wow.InstallGamepadUI()
+      assert.is_true(Editor.Open())
+    end
+
+    local function ToButton(n)
+      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN")
+      for _ = 2, n do Press("PADDRIGHT") end
+    end
+
+    local function AtlasesOn(region)
+      local out = {}
+      for _, texture in ipairs(region.textures or {}) do
+        if texture.atlas then out[texture.atlas] = texture.layer end
+      end
+      return out
+    end
+
+    local function AddAllAtlases()
+      for _, name in ipairs({ "ROW_SELECTED_ATLAS", "ROW_HOVER_ATLAS", "FOCUS_ROW_ATLAS",
+          "SLOT_BACKGROUND_ATLAS", "SLOT_BORDER_ATLAS", "FOCUS_SLOT_ATLAS" }) do
+        wow.knownAtlases[Editor[name]] = true
+      end
+    end
+
+    it("the art names are the ones found in the export", function()
+      assert.equal("auctionhouse-nav-button-select", Editor.ROW_SELECTED_ATLAS)
+      assert.equal("auctionhouse-nav-button-highlight", Editor.ROW_HOVER_ATLAS)
+      assert.equal("search-highlight", Editor.FOCUS_ROW_ATLAS)
+      assert.equal("UI-HUD-ActionBar-IconFrame-Background", Editor.SLOT_BACKGROUND_ATLAS)
+      assert.equal("UI-HUD-ActionBar-IconFrame", Editor.SLOT_BORDER_ATLAS)
+      assert.equal("UI-HUD-ActionBar-IconFrame-Mouseover", Editor.FOCUS_SLOT_ATLAS)
+      assert.equal("UIPanelButtonTemplate", Editor.BUTTON_TEMPLATE)
+    end)
+
+    it("the atlases and the template appear in the export", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local root = wow.BlizzardUIPath() .. "/"
+      local function Has(file, needle)
+        local f = assert(io.open(root .. file, "r"))
+        local text = f:read("*a")
+        f:close()
+        assert.is_truthy(text:find(needle, 1, true), file .. ": " .. needle)
+      end
+      Has("Blizzard_ProfessionsCustomerOrders/Blizzard_ProfessionsCustomerOrdersRecipeCategoryList.xml",
+        'atlas="' .. Editor.ROW_SELECTED_ATLAS .. '"')
+      Has("Blizzard_ProfessionsCustomerOrders/Blizzard_ProfessionsCustomerOrdersRecipeCategoryList.xml",
+        'atlas="' .. Editor.ROW_HOVER_ATLAS .. '"')
+      Has("Blizzard_AutoCompletePopupList/Blizzard_AutoCompletePopupList.xml",
+        'atlas="' .. Editor.FOCUS_ROW_ATLAS .. '"')
+      Has("Blizzard_ActionBar/Mainline/ActionButtonTemplate.xml",
+        'atlas="' .. Editor.SLOT_BACKGROUND_ATLAS .. '"')
+      Has("Blizzard_ProfessionsTemplates/Blizzard_ProfessionsTemplates.xml",
+        'atlas="' .. Editor.SLOT_BORDER_ATLAS .. '"')
+      Has("Blizzard_ProfessionsTemplates/Blizzard_ProfessionsTemplates.xml",
+        'atlas="' .. Editor.FOCUS_SLOT_ATLAS .. '"')
+      Has("Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml",
+        'name="' .. Editor.BUTTON_TEMPLATE .. '"')
+    end)
+
+    describe("with every atlas known", function()
+      before_each(function()
+        Init({ "1", "2" }, { ["1"] = { Item(111) } })
+        AddAllAtlases()
+        wow.InstallGamepadUI()
+        assert.is_true(Editor.Open())
+      end)
+
+      it("tabs: selected-row, mouse-over and focus art, all atlases; labels are one line", function()
+        local tab = W().tabs[1]
+        local atlases = AtlasesOn(tab)
+        assert.equal("BORDER", atlases[Editor.ROW_SELECTED_ATLAS])
+        assert.equal("HIGHLIGHT", atlases[Editor.ROW_HOVER_ATLAS])
+        assert.equal("OVERLAY", atlases[Editor.FOCUS_ROW_ATLAS])
+        assert.equal("ADD", tab.focus.blendMode)
+        assert.equal("Button", tab:GetObjectType())
+        assert.is_nil(tab.template)
+        assert.equal(1, tab.label:GetMaxLines())
+        assert.is_true(tab.label:GetWidth() < tab:GetWidth())
+      end)
+
+      it("slots: plain buttons with the slot background and border art around the icon", function()
+        local slot = W().slots[1]
+        assert.is_nil(slot.template)
+        assert.is_false(slot.protected == true)
+        assert.equal(Editor.SLOT_BACKGROUND_ATLAS, slot.artBackground:GetAtlas())
+        assert.equal(Editor.SLOT_BORDER_ATLAS, slot.artBorder:GetAtlas())
+        assert.equal(Editor.FOCUS_SLOT_ATLAS, slot.focus:GetAtlas())
+        assert.equal("ADD", slot.focus.blendMode)
+        -- The focus glow hugs the icon (never the whole cell), so the number and name stay clear.
+        assert.is_nil(slot.focus.allPoints)
+        assert.equal(2, #slot.focus.points)
+        for i, point in ipairs(slot.focus.points) do
+          assert.equal(slot.icon, point[2])
+          -- Same offsets as the border: the glow is the border frame's size, like Blizzard's.
+          assert.same({ point[1], point[4], point[5] },
+            { slot.artBorder.points[i][1], slot.artBorder.points[i][4], slot.artBorder.points[i][5] })
+        end
+        -- The art is anchored around the icon, the border above it.
+        assert.equal(slot.icon, slot.artBorder.points[1][2])
+        assert.equal("OVERLAY", slot.artBorder.layer)
+        assert.equal("BORDER", slot.held.layer)
+        assert.is_true(slot.held.sublevel > (slot.artBackground.sublevel or 0))
+        assert.equal("ARTWORK", slot.icon.layer)
+      end)
+
+      it("panel buttons sit side by side inside the grid span (376 px) with 4 px gaps", function()
+        local buttons = W().buttons
+        local x0 = buttons[1].points[1][4]
+        local right = x0
+        for _, button in ipairs(buttons) do
+          assert.equal(right, button.points[1][4])
+          right = right + button:GetWidth() + 4
+        end
+        assert.is_true(right - 4 - x0 <= 4 * 88 + 3 * 8)
+      end)
+
+      it("panel buttons are UIPanelButtonTemplate buttons with their label text", function()
+        for i, name in ipairs({ "clear", "delete", "rename", "place" }) do
+          local button = W().buttons[i]
+          assert.equal("UIPanelButtonTemplate", button.template)
+          assert.is_true(button.templated)
+          assert.equal(Editor.BUTTON_LABELS[name], button.label:GetText())
+          assert.equal(button.Text, button.label)
+          assert.is_true(button.label:GetWidth() < button:GetWidth())
+          assert.equal(2, button.label:GetMaxLines())
+          assert.equal(Editor.BUTTON_WIDTHS[name], button:GetWidth())
+          assert.equal(26, button:GetHeight())
+          assert.equal(Editor.BUTTON_WIDTHS[name] - 8, button.label:GetWidth())
+          assert.equal(Editor.FOCUS_ROW_ATLAS, button.focus:GetAtlas())
+          assert.is_false(button.protected == true)
+        end
+      end)
+
+      it("focus on a tab and on a selected tab show together; elsewhere it is hidden", function()
+        assert.is_true(W().tabs[1].focus:IsShown())
+        assert.is_true(W().tabs[1].selected:IsShown())
+        Press("PADDDOWN")
+        assert.is_true(W().tabs[2].focus:IsShown())
+        assert.is_false(W().tabs[2].selected:IsShown())
+        assert.is_false(W().tabs[1].focus:IsShown())
+        assert.is_true(W().tabs[1].selected:IsShown())
+        -- Focus art differs from the selected and mouse-over art.
+        local tab = W().tabs[1]
+        assert.is_not.equal(tab.focus:GetAtlas(), tab.selected:GetAtlas())
+        assert.is_not.equal(tab.focus:GetAtlas(), tab.hover:GetAtlas())
+      end)
+
+      it("focus and held show together on a held slot, and are different art", function()
+        Press("PADDRIGHT", "PAD1")
+        assert.equal("move", State().mode)
+        local slot = W().slots[1]
+        assert.is_true(slot.focus:IsShown())
+        assert.is_true(slot.held:IsShown())
+        assert.is_nil(slot.held:GetAtlas())
+        assert.same({ 0.2, 0.8, 0.2, 0.45 }, slot.held.colorTexture)
+        assert.is_false(W().slots[2].focus:IsShown())
+        assert.is_false(W().slots[2].held:IsShown())
+      end)
+
+      it("focus shows on exactly the focused panel button", function()
+        ToButton(2)
+        for i, button in ipairs(W().buttons) do
+          assert.equal(i == 2, button.focus:IsShown(), i)
+        end
+      end)
+    end)
+
+    describe("Clear on an empty ring (AC4)", function()
+      it("is disabled, and mouse and controller A do nothing", function()
+        Setup({ "1" }, {})
+        local clear = W().buttons[1]
+        assert.is_false(clear:IsEnabled())
+        assert.equal("Interface\\Buttons\\UI-Panel-Button-Disabled", clear.Left:GetTexture())
+        ToButton(1)
+        assert.is_true(clear.focus:IsShown()) -- the focus still shows on a disabled Clear
+        local changes = 0
+        ns.Rings.OnChange(function() changes = changes + 1 end)
+        clear:Click()
+        Press("PAD1")
+        assert.equal("browse", State().mode)
+        assert.is_false(W().confirm:IsShown())
+        assert.equal(0, changes)
+        assert.is_true(W().buttons[2]:IsEnabled())
+      end)
+
+      it("is enabled on a filled ring and opens the confirm; disabled again once cleared", function()
+        Setup({ "1" }, { ["1"] = { Item(111) } })
+        local clear = W().buttons[1]
+        assert.is_true(clear:IsEnabled())
+        clear:Click()
+        assert.equal("confirm", State().mode)
+        W().confirm.ok:Click()
+        assert.is_false(clear:IsEnabled())
+      end)
+
+      it("follows a switch between a filled and an empty ring", function()
+        Setup({ "1", "2" }, { ["1"] = { Item(111) } })
+        assert.is_true(W().buttons[1]:IsEnabled())
+        Press("PADRSHOULDER")
+        assert.is_false(W().buttons[1]:IsEnabled())
+        Press("PADLSHOULDER")
+        assert.is_true(W().buttons[1]:IsEnabled())
+      end)
+    end)
+
+    describe("a missing template or atlas (AC7)", function()
+      it("UIPanelButtonTemplate missing: flat buttons with labels, act on click and A, Clear disabled", function()
+        Init({ "1", "2" }, { ["1"] = { Item(111) } })
+        wow.missingTemplates.UIPanelButtonTemplate = true
+        wow.InstallGamepadUI()
+        assert.is_true(Editor.Open())
+        for i, name in ipairs({ "clear", "delete", "rename", "place" }) do
+          local button = W().buttons[i]
+          assert.is_nil(button.template)
+          assert.is_false(button.templated)
+          assert.equal(Editor.BUTTON_LABELS[name], button.label:GetText())
+          assert.is_true(Shown(button))
+        end
+        assert.is_true(W().buttons[1]:IsEnabled())
+        assert.equal(1, W().buttons[1].label:GetAlpha())
+        -- Mouse: Delete opens its confirm, Cancel closes it.
+        W().buttons[2]:Click()
+        assert.equal("confirm", State().mode)
+        W().confirm.cancel:Click()
+        -- Controller A on Clear (a fresh open starts on the tabs).
+        Editor.Close()
+        assert.is_true(Editor.Open())
+        ToButton(1)
+        assert.is_true(W().buttons[1].focus:IsShown())
+        Press("PAD1")
+        assert.equal("confirm", State().mode)
+        Press("PAD2")
+        -- Empty ring: Clear disabled and dim, does nothing.
+        Editor.Close()
+        assert.is_true(Editor.Open())
+        Press("PADRSHOULDER")
+        local clear = W().buttons[1]
+        assert.is_false(clear:IsEnabled())
+        assert.equal(0.4, clear.label:GetAlpha())
+        clear:Click()
+        ToButton(1)
+        Press("PAD1")
+        assert.equal("browse", State().mode)
+        assert.is_true(clear.focus:IsShown())
+      end)
+
+      it("with the focus and list-row atlases unknown, focus and selected fall back to flat colours", function()
+        Init({ "1", "2" }, { ["1"] = { Item(111) } })
+        wow.InstallGamepadUI()
+        assert.is_true(Editor.Open())
+        local tab = W().tabs[1]
+        assert.is_nil(tab.focus:GetAtlas())
+        assert.same({ 1, 0.82, 0, 0.35 }, tab.focus.colorTexture)
+        assert.same({ 1, 1, 1, 0.12 }, tab.selected.colorTexture)
+        assert.same({ 1, 1, 1, 0.08 }, tab.hover.colorTexture)
+        assert.is_true(tab.focus:IsShown())
+        assert.is_true(tab.selected:IsShown())
+        local slot = W().slots[1]
+        assert.is_nil(slot.focus:GetAtlas())
+        assert.same({ 0, 0, 0, 0.5 }, slot.artBackground.colorTexture)
+        assert.same({ 0, 0, 0, 0 }, slot.artBorder.colorTexture)
+        Press("PADDRIGHT")
+        assert.is_true(slot.focus:IsShown())
+        Press("PADDDOWN", "PADDDOWN")
+        assert.same({ 1, 0.82, 0, 0.35 }, W().buttons[1].focus.colorTexture)
+        assert.is_true(W().buttons[1].focus:IsShown())
+      end)
+    end)
+  end)
+
+  describe("Blizzard art on the picker and the confirm panel (spec 013 T3)", function()
+    -- `missing`: template names to fake as missing; `before`: runs after Init (e.g. to drop atlases).
+    local function Open(slices, missing, before)
+      Init({ "1" }, { ["1"] = slices or {} })
+      for _, name in ipairs(missing or {}) do wow.missingTemplates[name] = true end
+      if before then before() end
+      wow.InstallGamepadUI()
+      wow.items[111].spell = true
+      wow.items[222].spell = "Heal"
+      wow.bags[0] = { size = 4, 111, 222, 333 }
+      wow.spells[7] = { name = "Smite", icon = 2001, known = true }
+      wow.spellbook.lines = { { items = { { spellID = 7, name = "Smite", icon = 2001 } } } }
+      assert.is_true(Editor.Open())
+    end
+    -- Opens the picker on the first empty slot of a ring holding `slices`.
+    local function OpenPicker(slices, missing, before)
+      Open(slices, missing, before)
+      Press("PADDRIGHT") -- the slots, slot 1
+      for _ = 1, #(slices or {}) do Press("PADDRIGHT") end
+      Press("PAD1")
+      assert.equal("picker", State().mode)
+    end
+    local function OpenPickerOnEmpty(missing, before) OpenPicker({}, missing, before) end
+    local function ToButton(n)
+      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN")
+      for _ = 2, n do Press("PADDRIGHT") end
+    end
+    local function Confirm() return W().confirm end
+
+    describe("picker tabs (AC5)", function()
+      it("are PanelTopTabButtonTemplate top tabs on the picker, with the Items tab drawn open", function()
+        OpenPickerOnEmpty()
+        local picker = W().picker
+        for _, tab in ipairs({ picker.items, picker.spells }) do
+          assert.equal("PanelTopTabButtonTemplate", tab.template)
+          assert.is_true(tab.templated)
+          assert.is_true(tab.isTopTab)
+          assert.is_false(tab.protected == true)
+          assert.is_nil(tab.focus) -- no controller focus on picker tabs
+        end
+        assert.equal("Items", picker.items.Text:GetText())
+        assert.equal("Spells", picker.spells.Text:GetText())
+        assert.same({ picker.items, picker.spells }, picker.Tabs)
+        -- The template's OnShow resized them from the picker's fields.
+        assert.same({ padding = 0, minWidth = 70, maxWidth = 120 }, picker.items.resizedWith)
+        assert.is_true(picker.items:GetWidth() >= 70)
+        assert.is_true(picker.items:IsVisible())
+      end)
+
+      local function DrawnOpen(tab)
+        return tab.LeftActive:IsShown() and tab.MiddleActive:IsShown() and tab.RightActive:IsShown()
+          and not tab.Left:IsShown() and not tab.Middle:IsShown() and not tab.Right:IsShown()
+      end
+      local function DrawnClosed(tab)
+        return not tab.LeftActive:IsShown() and not tab.MiddleActive:IsShown()
+          and not tab.RightActive:IsShown() and tab.Left:IsShown() and tab.Middle:IsShown()
+          and tab.Right:IsShown()
+      end
+
+      it("draw only the open tab selected: open, RB, LB and a mouse click on Spells", function()
+        OpenPickerOnEmpty()
+        local picker = W().picker
+        assert.is_true(DrawnOpen(picker.items))
+        assert.is_true(DrawnClosed(picker.spells))
+        assert.is_true(picker.items.selected:IsShown())
+        assert.equal("GameFontHighlightSmall", picker.items.normalFont)
+        assert.equal("GameFontNormalSmall", picker.spells.normalFont)
+        Press("PADRSHOULDER")
+        assert.equal("spells", State().pickerTab)
+        assert.is_true(DrawnClosed(picker.items))
+        assert.is_true(DrawnOpen(picker.spells))
+        Press("PADLSHOULDER")
+        assert.is_true(DrawnOpen(picker.items))
+        assert.is_true(DrawnClosed(picker.spells))
+        picker.spells:Click()
+        assert.equal("spells", State().pickerTab)
+        assert.is_true(DrawnOpen(picker.spells))
+        assert.is_true(DrawnClosed(picker.items))
+        picker.items:Click()
+        assert.equal("items", State().pickerTab)
+        assert.is_true(DrawnOpen(picker.items))
+      end)
+
+      it("the mouse-over art shows only on the closed tab, and flips with LB, RB and clicks", function()
+        OpenPickerOnEmpty()
+        local picker = W().picker
+        local function Highlights(tab)
+          local n = 0
+          for _, key in ipairs({ "LeftHighlight", "MiddleHighlight", "RightHighlight" }) do
+            if tab[key]:IsShown() then n = n + 1 end
+          end
+          return n
+        end
+        assert.equal(0, Highlights(picker.items))
+        assert.equal(3, Highlights(picker.spells))
+        Press("PADRSHOULDER")
+        assert.equal(3, Highlights(picker.items))
+        assert.equal(0, Highlights(picker.spells))
+        Press("PADLSHOULDER")
+        assert.equal(0, Highlights(picker.items))
+        assert.equal(3, Highlights(picker.spells))
+        picker.spells:Click()
+        assert.equal(3, Highlights(picker.items))
+        assert.equal(0, Highlights(picker.spells))
+      end)
+
+      it("the open tab text sits at the top-tab selected offset, a closed one at the other", function()
+        OpenPickerOnEmpty()
+        local picker = W().picker
+        local function TextY(tab)
+          assert.equal(1, #tab.Text.points) -- the template's CENTER anchor was replaced, not added to
+          return tab.Text.points[1][5]
+        end
+        assert.equal(-4, TextY(picker.items))
+        assert.equal(-8, TextY(picker.spells))
+      end)
+
+      it("PanelTopTabButtonTemplate missing: flat labels, the open one marked, tabs still switch", function()
+        OpenPickerOnEmpty({ "PanelTopTabButtonTemplate" })
+        local picker = W().picker
+        for _, tab in ipairs({ picker.items, picker.spells }) do
+          assert.is_nil(tab.template)
+          assert.is_false(tab.templated)
+        end
+        assert.is_nil(picker.Tabs)
+        assert.is_true(picker.items.selected:IsShown())
+        assert.is_false(picker.spells.selected:IsShown())
+        Press("PADRSHOULDER")
+        assert.is_true(picker.spells.selected:IsShown())
+        assert.is_false(picker.items.selected:IsShown())
+        picker.items:Click()
+        assert.equal("items", State().pickerTab)
+        assert.is_true(picker.items.selected:IsShown())
+        -- It still adds.
+        Press("PAD1")
+        assert.same({ 111 }, SavedIDs(1))
+      end)
+    end)
+
+    describe("picker rows", function()
+      it("are list rows: dark backdrop, mouse-over art, gold focus art only on the focused row", function()
+        OpenPickerOnEmpty(nil, function()
+          wow.knownAtlases[Editor.ROW_HOVER_ATLAS] = true
+          wow.knownAtlases[Editor.FOCUS_ROW_ATLAS] = true
+        end)
+        local rows = W().picker.rows
+        assert.equal(Editor.ROW_HOVER_ATLAS, rows[1].hover:GetAtlas())
+        assert.equal("HIGHLIGHT", rows[1].hover.layer)
+        assert.equal(Editor.FOCUS_ROW_ATLAS, rows[1].focus:GetAtlas())
+        assert.is_true(rows[1].focus:IsShown())
+        assert.is_false(rows[2].focus:IsShown())
+        Press("PADDDOWN")
+        assert.is_false(rows[1].focus:IsShown())
+        assert.is_true(rows[2].focus:IsShown())
+        assert.is_not.equal(rows[1].focus:GetAtlas(), rows[1].hover:GetAtlas())
+      end)
+
+      it("a disabled row stays dimmed and keeps its focus art when focused", function()
+        OpenPicker({ Item(111) })
+        local rows = W().picker.rows
+        assert.equal(1, State().row)
+        assert.is_true(rows[1].focus:IsShown()) -- Conjured Bread is already in the ring
+        assert.equal(0.4, rows[1].name:GetAlpha())
+        assert.equal(0.4, rows[1].icon:GetAlpha())
+        assert.equal(1, rows[2].name:GetAlpha())
+        Press("PAD1")
+        assert.equal("picker", State().mode)
+        assert.same({ 111 }, SavedIDs(1))
+      end)
+
+      it("names are cut inside the row (one line, fixed width)", function()
+        OpenPickerOnEmpty()
+        local row = W().picker.rows[1]
+        assert.equal(1, row.name:GetMaxLines())
+        assert.is_true(row.name:GetWidth() > 0)
+        assert.is_true(row.name:GetWidth() < row:GetWidth())
+      end)
+
+      it("focus falls back to a flat colour with the atlas unknown", function()
+        OpenPickerOnEmpty()
+        local row = W().picker.rows[1]
+        assert.is_nil(row.focus:GetAtlas())
+        assert.same({ 1, 0.82, 0, 0.35 }, row.focus.colorTexture)
+        assert.same({ 1, 1, 1, 0.08 }, row.hover.colorTexture)
+        assert.is_true(row.focus:IsShown())
+      end)
+    end)
+
+    describe("confirm panel (AC4)", function()
+      local function OpenConfirm(missing)
+        Open({ Item(111) }, missing)
+        ToButton(1)
+        Press("PAD1") -- Clear ring
+        assert.equal("confirm", State().mode)
+      end
+
+      it("sits on an inset behind its text and has red Confirm and Cancel buttons", function()
+        OpenConfirm()
+        local panel = Confirm()
+        assert.equal("InsetFrameTemplate", panel.art.template)
+        assert.is_true(panel.art.templated)
+        assert.is_true(panel.art.frameLevel < panel.frameLevel)
+        for _, button in ipairs({ panel.ok, panel.cancel }) do
+          assert.equal("UIPanelButtonTemplate", button.template)
+          assert.is_true(button.templated)
+          assert.is_false(button.protected == true)
+          assert.is_true(button.label:GetWidth() < button:GetWidth())
+        end
+        assert.equal("Confirm", panel.ok.label:GetText())
+        assert.equal("Confirm", panel.ok:GetText())
+        assert.equal("Cancel", panel.cancel.label:GetText())
+      end)
+
+      it("the buttons behave as before: Cancel closes, Confirm acts; A and B too", function()
+        OpenConfirm()
+        Confirm().cancel:Click()
+        assert.equal("browse", State().mode)
+        assert.equal(1, #Saved(1).slices)
+        Press("PAD1")
+        assert.equal("confirm", State().mode)
+        Press("PAD2")
+        assert.equal("browse", State().mode)
+        Press("PAD1")
+        Confirm().ok:Click()
+        assert.same({}, SavedIDs(1))
+      end)
+
+      it("the Rename label goes on the same button and Confirm comes back", function()
+        Open({ Item(111) })
+        ToButton(3)
+        Press("PAD1")
+        assert.is_true(Editor.IsRenaming())
+        assert.equal("Rename", Confirm().ok.label:GetText())
+        assert.equal("Rename", Confirm().ok:GetText())
+        Press("PAD2", "PADDLEFT", "PADDLEFT", "PAD1")
+        assert.equal("confirm", State().mode)
+        assert.equal("Confirm", Confirm().ok.label:GetText())
+      end)
+
+      it("UIPanelButtonTemplate and InsetFrameTemplate missing: flat buttons and panel, same behavior", function()
+        OpenConfirm({ "UIPanelButtonTemplate", "InsetFrameTemplate" })
+        local panel = Confirm()
+        assert.is_false(panel.art.templated)
+        assert.is_not_nil(panel.art.bg)
+        assert.is_false(panel.ok.templated)
+        assert.equal("Confirm", panel.ok.label:GetText())
+        assert.equal("Cancel", panel.cancel.label:GetText())
+        panel.cancel:Click()
+        assert.equal("browse", State().mode)
+        Press("PAD1")
+        panel.ok:Click()
+        assert.same({}, SavedIDs(1))
+      end)
+    end)
+
+    describe("rename box (AC6)", function()
+      local function OpenRename(missing)
+        Open({}, missing)
+        ToButton(3)
+        Press("PAD1")
+        assert.is_true(Editor.IsRenaming())
+        return Confirm().editBox
+      end
+
+      it("is an InputBoxTemplate box with max letters, the ID prefilled and the focus", function()
+        local box = OpenRename()
+        assert.equal("InputBoxTemplate", box.template)
+        assert.is_true(box.templated)
+        assert.equal(8, box:GetMaxLetters())
+        assert.equal("1", box:GetText())
+        assert.is_true(box:HasFocus())
+        assert.is_false(box.autoFocus)
+        assert.is_false(box.multiLine)
+        assert.equal("ChatFontNormal", box.fontObject)
+        assert.is_not_nil(box.Left)
+        assert.is_false(box.protected == true)
+        -- The template's focus highlight ran when the box took the focus.
+        assert.same({ 0, -1 }, box.highlight)
+      end)
+
+      it("Enter, Escape and text changes are ours, not the template's", function()
+        local box = OpenRename()
+        assert.is_function(box.scripts.OnEnterPressed)
+        box:SetText("Food")
+        box.scripts.OnEnterPressed(box)
+        assert.is_false(Editor.IsRenaming())
+        assert.is_not_nil(ns.Rings.Get("Food"))
+        -- Escape closes the box, clears the focus, and leaves the ring alone.
+        ToButton(3)
+        Press("PAD1")
+        local again = Confirm().editBox
+        again:SetText("Other")
+        again.scripts.OnEscapePressed(again)
+        assert.is_false(Editor.IsRenaming())
+        assert.is_false(again:HasFocus())
+        assert.is_not_nil(ns.Rings.Get("Food"))
+        assert.is_nil(ns.Rings.Get("Other"))
+        -- A user edit clears the message; a script edit does not.
+        ToButton(3)
+        Press("PAD1")
+        local third = Confirm().editBox
+        Confirm().message:SetText("Too long")
+        third.scripts.OnTextChanged(third, false)
+        assert.equal("Too long", Confirm().message:GetText())
+        third.scripts.OnTextChanged(third, true)
+        assert.equal("", Confirm().message:GetText())
+      end)
+
+      it("A renames and B closes, as before; the template's focus scripts stay", function()
+        local box = OpenRename()
+        box:SetText("Bread")
+        Press("PAD1")
+        assert.is_not_nil(ns.Rings.Get("Bread"))
+        ToButton(3)
+        Press("PAD1")
+        local second = Confirm().editBox
+        assert.is_function(second.scripts.OnTabPressed)
+        assert.is_function(second.scripts.OnEditFocusGained)
+        Press("PAD2")
+        assert.is_false(Editor.IsRenaming())
+        assert.is_false(second:HasFocus())
+        assert.same({ 0, 0 }, second.highlight) -- OnEditFocusLost cleared the highlight
+      end)
+
+      it("InputBoxTemplate missing: a plain box that prefills, renames and cancels", function()
+        local box = OpenRename({ "InputBoxTemplate" })
+        assert.is_nil(box.template)
+        assert.is_false(box.templated)
+        assert.equal("GameFontHighlight", box.fontObject)
+        assert.equal(8, box:GetMaxLetters())
+        assert.equal("1", box:GetText())
+        assert.is_true(box:HasFocus())
+        box:SetText("Food")
+        box.scripts.OnEnterPressed(box)
+        assert.is_not_nil(ns.Rings.Get("Food"))
+        ToButton(3)
+        Press("PAD1")
+        Confirm().editBox.scripts.OnEscapePressed(Confirm().editBox)
+        assert.is_false(Editor.IsRenaming())
+      end)
+    end)
+  end)
+
+  describe("helpers for T2/T3", function()
+    before_each(function() Init({ "1" }) end)
+
+    it("NewFromTemplate flags whether the template applied", function()
+      local made = Editor.NewFromTemplate("Frame", nil, _G.UIParent, "InsetFrameTemplate")
+      assert.is_true(made.templated)
+      wow.missingTemplates.InsetFrameTemplate = true
+      local plain = Editor.NewFromTemplate("Frame", "CouchcraftRing_TestPlain", _G.UIParent, "InsetFrameTemplate")
+      assert.is_false(plain.templated)
+      assert.is_nil(plain.template)
+      assert.equal(plain, _G.CouchcraftRing_TestPlain)
+    end)
+
+    it("SetArt uses a known atlas, else the flat colour", function()
+      local texture = _G.UIParent:CreateTexture()
+      wow.knownAtlases["some-atlas"] = true
+      assert.is_true(Editor.SetArt(texture, "some-atlas", { 1, 0, 0, 1 }))
+      assert.equal("some-atlas", texture:GetAtlas())
+      assert.is_false(Editor.SetArt(texture, "unknown-atlas", { 1, 0, 0, 1 }))
+      assert.is_nil(texture:GetAtlas())
+      assert.same({ 1, 0, 0, 1 }, texture.colorTexture)
+      _G.C_Texture = nil
+      assert.is_false(Editor.SetArt(texture, "some-atlas", { 0, 1, 0, 1 }))
+      assert.same({ 0, 1, 0, 1 }, texture.colorTexture)
     end)
   end)
 end)
