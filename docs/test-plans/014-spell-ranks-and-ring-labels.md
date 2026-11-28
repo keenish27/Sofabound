@@ -91,4 +91,11 @@ Open each ring with its normal binding (hold/tap as set up in spec 008) out of c
   menu overall.
 - Anything that looks different from Blizzard's menu (icon spot, label offset, wrapping).
 
-## Results (in game): not run yet
+## Results (in game, 2026-11-28): PASS
+
+Run by the user on v0.7.3. A first pass found two look problems: the ring's title sat on the
+art's top rim, and the east and west labels touched the outer rim. Both were fixed (commit
+`[014 T2] Move ring title above the art and keep labels off the rim and icons`), with the
+added rule that no label overlaps any icon. After reinstalling, the user found no issues:
+labels, icons and art looked right, and the picker showed rank names, which could be added to
+the ring.
