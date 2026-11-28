@@ -204,7 +204,15 @@ function Region:SetPoint(point, a2, a3, a4, a5)
   else
     relativeTo, relativePoint, x, y = a2 or self.parent, a3 or point, a4, a5
   end
-  self.points[#self.points + 1] = { point, relativeTo, relativePoint, x or 0, y or 0 }
+  -- Like the client, a point with the same name replaces the earlier one.
+  local entry = { point, relativeTo, relativePoint, x or 0, y or 0 }
+  for i, existing in ipairs(self.points) do
+    if existing[1] == point then
+      self.points[i] = entry
+      return
+    end
+  end
+  self.points[#self.points + 1] = entry
 end
 --- Records the region to fill (the parent when omitted).
 function Region:SetAllPoints(relativeTo)
@@ -609,6 +617,8 @@ function EditBox:SetMaxLetters(n) self.maxLetters = n end
 function EditBox:GetMaxLetters() return self.maxLetters or 0 end
 function EditBox:SetAutoFocus(enable) self.autoFocus = enable and true or false end
 function EditBox:SetMultiLine(enable) self.multiLine = enable and true or false end
+--- HighlightText() selects everything, HighlightText(0, 0) selects nothing; recorded in `highlight`.
+function EditBox:HighlightText(first, last) self.highlight = { first or 0, last or -1 } end
 function EditBox:HasFocus() return self.focused == true and self:IsVisible() end
 function EditBox:SetFocus()
   if self.focused then return end
@@ -661,7 +671,8 @@ local function RawFrame(frameType, name, parent)
   assert(class, "CreateFrame: unknown frame type " .. tostring(frameType))
   local frame = setmetatable({
     frameType = frameType, name = name, parent = parent,
-    events = {}, scripts = {}, shown = true, frameLevel = 0,
+    events = {}, scripts = {}, shown = true,
+    frameLevel = parent and parent.frameLevel and parent.frameLevel + 1 or 0, -- like the client: parent + 1
     points = {}, fontStrings = {}, alpha = 1, mouseEnabled = false, strata = "MEDIUM",
     enabled = true, checked = false, children = {}, attributes = {}, cooldownCalls = {},
     autoFocus = frameType == "EditBox" or nil,
@@ -864,11 +875,96 @@ local function ApplyPanelButtonTemplate(frame, name)
   if not frame.enabled then SetPanelButtonArt(frame, PANEL_BUTTON_DISABLED) end -- OnLoad
 end
 
+--- PanelTopTabButtonTemplate = PanelTabButtonTemplate + PanelTopTabButtonMixin (Mainline/
+--  SharedUIPanelTemplates.xml and .lua). A Button, parentArray "Tabs" (appended to parent.Tabs),
+--  size 10x32. Textures: LeftActive/MiddleActive/RightActive and Left/Middle/Right (BACKGROUND, all
+--  shown until the owner picks one set with PanelTemplates_SelectTab/DeselectTab or by hand), the
+--  three *Highlight ones (HIGHLIGHT layer, ADD, alpha 0.4: the client shows them on mouse-over), a
+--  ButtonText `Text`, and GameFontNormalSmall / GameFontHighlightSmall / GameFontHighlightSmall fonts.
+--  OnLoad (PanelTabButtonMixin, then PanelTopTabButtonMixin): frame level + 4, listens to
+--  DISPLAY_SIZE_CHANGED, flags isTopTab and trims every tab texture to 75% height (not modeled:
+--  texture sizes). OnShow resizes the tab to its text with the parent's tabPadding / minTabWidth /
+--  maxTabWidth (PanelTemplates_TabResize: text width + 20 + padding, clamped); the fake treats the
+--  Left/Right art widths as 0 and records the result in `resizedWith`. OnEnter/OnLeave only show a
+--  tooltip for truncated text (not modeled). Only what Couchcraft reads is faked.
+local TAB_SIDES_PADDING = 20
+local function TopTabResize(tab)
+  local parent = tab.parent or {}
+  local padding, minWidth, maxWidth = parent.tabPadding or 0, parent.minTabWidth or 0, parent.maxTabWidth
+  local width = tab.Text:GetStringWidth() + TAB_SIDES_PADDING + padding
+  if maxWidth and width > maxWidth then width = maxWidth
+  elseif width < minWidth then width = minWidth end
+  tab.width = width
+  tab.resizedWith = { padding = padding, minWidth = minWidth, maxWidth = maxWidth }
+end
+local function ApplyTopTabTemplate(frame, name)
+  frame.width, frame.height = 10, 32
+  local parent = frame.parent
+  if parent then
+    parent.Tabs = parent.Tabs or {}
+    parent.Tabs[#parent.Tabs + 1] = frame
+  end
+  for _, key in ipairs({ "LeftActive", "RightActive", "MiddleActive", "Left", "Right", "Middle" }) do
+    frame[key] = frame:CreateTexture(nil, "BACKGROUND")
+  end
+  frame.LeftActive:SetAtlas("uiframe-activetab-left")
+  frame.RightActive:SetAtlas("uiframe-activetab-right")
+  frame.MiddleActive:SetAtlas("_uiframe-activetab-center")
+  frame.Left:SetAtlas("uiframe-tab-left")
+  frame.Right:SetAtlas("uiframe-tab-right")
+  frame.Middle:SetAtlas("_uiframe-tab-center")
+  for _, key in ipairs({ "LeftHighlight", "MiddleHighlight", "RightHighlight" }) do
+    frame[key] = frame:CreateTexture(nil, "HIGHLIGHT")
+    frame[key]:SetBlendMode("ADD")
+    frame[key]:SetAlpha(0.4)
+  end
+  frame.Text = frame:CreateFontString(name and (name .. "Text") or nil, "ARTWORK", "GameFontNormalSmall")
+  frame.normalFont, frame.highlightFont, frame.disabledFont =
+    "GameFontNormalSmall", "GameFontHighlightSmall", "GameFontHighlightSmall"
+  frame.Text:SetPoint("CENTER", frame, "CENTER", 0, 2) -- the ButtonText's anchor
+  frame.frameLevel = frame.frameLevel + 4 -- OnLoad
+  frame:RegisterEvent("DISPLAY_SIZE_CHANGED")
+  frame.isTopTab = true
+  frame.scripts.OnShow = TopTabResize
+end
+
+--- InputBoxTemplate = InputBoxScriptTemplate + InputBoxVisualTemplate (Shared/InputBox/
+--  InputBoxTemplates.xml). An EditBox with the mouse enabled, no size, ChatFontNormal, and
+--  Left/Middle/Right search-border textures (BACKGROUND; Left at x -5). Its scripts: OnTabPressed
+--  (EditBox_OnTabPressed: focus nextEditBox, or previousEditBox with Shift), OnEscapePressed
+--  (ClearFocus), OnEditFocusGained (HighlightText) and OnEditFocusLost (HighlightText(0, 0)). No
+--  OnEnterPressed or OnTextChanged. No OnLoad. NarrationEditBoxMixin (narration methods) isn't faked.
+local function ApplyInputBoxTemplate(frame)
+  frame.mouseEnabled = true
+  frame.fontObject = "ChatFontNormal"
+  frame.Left = frame:CreateTexture(nil, "BACKGROUND")
+  frame.Left:SetAtlas("common-search-border-left")
+  frame.Left:SetSize(8, 20)
+  frame.Right = frame:CreateTexture(nil, "BACKGROUND")
+  frame.Right:SetAtlas("common-search-border-right")
+  frame.Right:SetSize(8, 20)
+  frame.Middle = frame:CreateTexture(nil, "BACKGROUND")
+  frame.Middle:SetAtlas("common-search-border-middle")
+  frame.Middle:SetSize(10, 20)
+  frame.scripts.OnTabPressed = function(self)
+    if self.previousEditBox and _G.IsShiftKeyDown and _G.IsShiftKeyDown() then
+      self.previousEditBox:SetFocus()
+    elseif self.nextEditBox then
+      self.nextEditBox:SetFocus()
+    end
+  end
+  frame.scripts.OnEscapePressed = function(self) self:ClearFocus() end
+  frame.scripts.OnEditFocusGained = function(self) self:HighlightText() end
+  frame.scripts.OnEditFocusLost = function(self) self:HighlightText(0, 0) end
+end
+
 -- Templates this fake knows. Each value is the frame types it can be created on (nil: any).
 local KNOWN_TEMPLATES = {
   ButtonFrameTemplate = true,
   InsetFrameTemplate = true,
   UIPanelButtonTemplate = { Button = true },
+  PanelTopTabButtonTemplate = { Button = true },
+  InputBoxTemplate = { EditBox = true },
   UIPanelCloseButton = { Button = true, CheckButton = true },
   SmartNavigationIgnoredTemplate = true,
   SecureActionButtonTemplate = { Button = true, CheckButton = true },
@@ -919,6 +1015,10 @@ local function ApplyTemplate(frame, template, name)
     ApplyButtonFrameTemplate(frame, name)
   elseif template == "InsetFrameTemplate" then
     ApplyInsetTemplate(frame)
+  elseif template == "PanelTopTabButtonTemplate" then
+    ApplyTopTabTemplate(frame, name)
+  elseif template == "InputBoxTemplate" then
+    ApplyInputBoxTemplate(frame)
   elseif template == "UIPanelCloseButton" then
     ApplyCloseButtonTemplate(frame)
   elseif template == "UIPanelButtonTemplate" then

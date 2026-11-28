@@ -304,7 +304,25 @@ All in `Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml` / `.lua` unless 
   - `tests/ring_editor_spec.lua`: AC4 confirm-button case, AC5, AC6 template check, AC7 picker
     and rename cases; focused picker row shows the focus art, disabled rows stay dimmed.
 - Sensitive: no
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-28
+  - Files: Couchcraft/RingEditor.lua (edit), tests/wow_stubs.lua (edit), tests/stubs_spec.lua (edit), tests/ring_editor_spec.lua (edit)
+  - Review rounds: 2 (R1: should-fix, open picker tab still showed the closed-tab HIGHLIGHT art on hover (Blizzard suppresses it via Disable()); fixed by hiding Left/Middle/RightHighlight on the open tab, tab stays enabled, test added. Nit accepted: rename box keeps Blizzard's select-all on focus. R2: approved)
+  - Coder model: sonnet
+  - Security: not required (Sensitive: no); code reviewer found nothing taint-relevant (template scripts are art/level/resize and plain EditBox_* helpers on our own frames)
+  - Tests: PanelTopTabButtonTemplate and InputBoxTemplate fakes + export checks; stub fixes (new frame level = parent + 1; SetPoint replaces a same-named point; reviewer confirmed no older test depended on the old behavior); AC4 confirm buttons, AC5 picker tabs/rows incl. highlight suppression, AC6 rename box, AC7 fallbacks; luacheck clean, busted 1398 passing, 0 pending
+  - AC8 constants (RingEditor.lua; export paths under Blizzard_*):
+    - WINDOW_TEMPLATE ButtonFrameTemplate, INSET_TEMPLATE InsetFrameTemplate, BUTTON_TEMPLATE UIPanelButtonTemplate, PICKER_TAB_TEMPLATE PanelTopTabButtonTemplate: Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml (UIPanelButtonNoTooltipTemplate base in SecureUIPanelTemplates.xml)
+    - INPUT_TEMPLATE InputBoxTemplate: Blizzard_SharedXML/Shared/InputBox/InputBoxTemplates.xml
+    - FALLBACK_PORTRAIT_ICON Interface\\Icons\\INV_Misc_QuestionMark: Blizzard_MailFrame/MailFrame.lua
+    - ROW_SELECTED_ATLAS auctionhouse-nav-button-select, ROW_HOVER_ATLAS auctionhouse-nav-button-highlight: Blizzard_ProfessionsCustomerOrders/Blizzard_ProfessionsCustomerOrdersRecipeCategoryList.xml
+    - FOCUS_ROW_ATLAS search-highlight: Blizzard_AutoCompletePopupList/Blizzard_AutoCompletePopupList.xml
+    - SLOT_BACKGROUND_ATLAS UI-HUD-ActionBar-IconFrame-Background: Blizzard_ActionBar/Mainline/ActionButtonTemplate.xml
+    - SLOT_BORDER_ATLAS UI-HUD-ActionBar-IconFrame, FOCUS_SLOT_ATLAS UI-HUD-ActionBar-IconFrame-Mouseover: Blizzard_ProfessionsTemplates/Blizzard_ProfessionsTemplates.xml
+    - Fonts GameFontNormalSmall/HighlightSmall/DisableSmall (TAB_FONT_*): Blizzard_Fonts_Shared/Shared/FontStyles.xml; top-tab text offsets -4/-8 from PanelTemplates_SelectTab/DeselectTab
+  - Open nits: rename box now selects the prefilled ID on focus (Blizzard behavior), so the first key replaces it instead of appending; stub treats top-tab Left/Right art widths as 0
+  - Unverified: picker tab size/position and selected look without Disable(); confirm inset border vs text; 5px edit-box offset; long picker names/many rows (AC13); whether Forever's gamepad cursor treats templated tabs, buttons or the edit box as nav targets (AC12)
 
 ## Questions for the user
 - Resolved 2026-11-27: picker tabs get the selected look for the open tab plus mouse-over

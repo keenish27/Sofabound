@@ -2110,6 +2110,349 @@ describe("RingEditor window art (spec 013 T1)", function()
     end)
   end)
 
+  describe("Blizzard art on the picker and the confirm panel (spec 013 T3)", function()
+    -- `missing`: template names to fake as missing; `before`: runs after Init (e.g. to drop atlases).
+    local function Open(slices, missing, before)
+      Init({ "1" }, { ["1"] = slices or {} })
+      for _, name in ipairs(missing or {}) do wow.missingTemplates[name] = true end
+      if before then before() end
+      wow.InstallGamepadUI()
+      wow.items[111].spell = true
+      wow.items[222].spell = "Heal"
+      wow.bags[0] = { size = 4, 111, 222, 333 }
+      wow.spells[7] = { name = "Smite", icon = 2001, known = true }
+      wow.spellbook.lines = { { items = { { spellID = 7, name = "Smite", icon = 2001 } } } }
+      assert.is_true(Editor.Open())
+    end
+    -- Opens the picker on the first empty slot of a ring holding `slices`.
+    local function OpenPicker(slices, missing, before)
+      Open(slices, missing, before)
+      Press("PADDRIGHT") -- the slots, slot 1
+      for _ = 1, #(slices or {}) do Press("PADDRIGHT") end
+      Press("PAD1")
+      assert.equal("picker", State().mode)
+    end
+    local function OpenPickerOnEmpty(missing, before) OpenPicker({}, missing, before) end
+    local function ToButton(n)
+      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN")
+      for _ = 2, n do Press("PADDRIGHT") end
+    end
+    local function Confirm() return W().confirm end
+
+    describe("picker tabs (AC5)", function()
+      it("are PanelTopTabButtonTemplate top tabs on the picker, with the Items tab drawn open", function()
+        OpenPickerOnEmpty()
+        local picker = W().picker
+        for _, tab in ipairs({ picker.items, picker.spells }) do
+          assert.equal("PanelTopTabButtonTemplate", tab.template)
+          assert.is_true(tab.templated)
+          assert.is_true(tab.isTopTab)
+          assert.is_false(tab.protected == true)
+          assert.is_nil(tab.focus) -- no controller focus on picker tabs
+        end
+        assert.equal("Items", picker.items.Text:GetText())
+        assert.equal("Spells", picker.spells.Text:GetText())
+        assert.same({ picker.items, picker.spells }, picker.Tabs)
+        -- The template's OnShow resized them from the picker's fields.
+        assert.same({ padding = 0, minWidth = 70, maxWidth = 120 }, picker.items.resizedWith)
+        assert.is_true(picker.items:GetWidth() >= 70)
+        assert.is_true(picker.items:IsVisible())
+      end)
+
+      local function DrawnOpen(tab)
+        return tab.LeftActive:IsShown() and tab.MiddleActive:IsShown() and tab.RightActive:IsShown()
+          and not tab.Left:IsShown() and not tab.Middle:IsShown() and not tab.Right:IsShown()
+      end
+      local function DrawnClosed(tab)
+        return not tab.LeftActive:IsShown() and not tab.MiddleActive:IsShown()
+          and not tab.RightActive:IsShown() and tab.Left:IsShown() and tab.Middle:IsShown()
+          and tab.Right:IsShown()
+      end
+
+      it("draw only the open tab selected: open, RB, LB and a mouse click on Spells", function()
+        OpenPickerOnEmpty()
+        local picker = W().picker
+        assert.is_true(DrawnOpen(picker.items))
+        assert.is_true(DrawnClosed(picker.spells))
+        assert.is_true(picker.items.selected:IsShown())
+        assert.equal("GameFontHighlightSmall", picker.items.normalFont)
+        assert.equal("GameFontNormalSmall", picker.spells.normalFont)
+        Press("PADRSHOULDER")
+        assert.equal("spells", State().pickerTab)
+        assert.is_true(DrawnClosed(picker.items))
+        assert.is_true(DrawnOpen(picker.spells))
+        Press("PADLSHOULDER")
+        assert.is_true(DrawnOpen(picker.items))
+        assert.is_true(DrawnClosed(picker.spells))
+        picker.spells:Click()
+        assert.equal("spells", State().pickerTab)
+        assert.is_true(DrawnOpen(picker.spells))
+        assert.is_true(DrawnClosed(picker.items))
+        picker.items:Click()
+        assert.equal("items", State().pickerTab)
+        assert.is_true(DrawnOpen(picker.items))
+      end)
+
+      it("the mouse-over art shows only on the closed tab, and flips with LB, RB and clicks", function()
+        OpenPickerOnEmpty()
+        local picker = W().picker
+        local function Highlights(tab)
+          local n = 0
+          for _, key in ipairs({ "LeftHighlight", "MiddleHighlight", "RightHighlight" }) do
+            if tab[key]:IsShown() then n = n + 1 end
+          end
+          return n
+        end
+        assert.equal(0, Highlights(picker.items))
+        assert.equal(3, Highlights(picker.spells))
+        Press("PADRSHOULDER")
+        assert.equal(3, Highlights(picker.items))
+        assert.equal(0, Highlights(picker.spells))
+        Press("PADLSHOULDER")
+        assert.equal(0, Highlights(picker.items))
+        assert.equal(3, Highlights(picker.spells))
+        picker.spells:Click()
+        assert.equal(3, Highlights(picker.items))
+        assert.equal(0, Highlights(picker.spells))
+      end)
+
+      it("the open tab text sits at the top-tab selected offset, a closed one at the other", function()
+        OpenPickerOnEmpty()
+        local picker = W().picker
+        local function TextY(tab)
+          assert.equal(1, #tab.Text.points) -- the template's CENTER anchor was replaced, not added to
+          return tab.Text.points[1][5]
+        end
+        assert.equal(-4, TextY(picker.items))
+        assert.equal(-8, TextY(picker.spells))
+      end)
+
+      it("PanelTopTabButtonTemplate missing: flat labels, the open one marked, tabs still switch", function()
+        OpenPickerOnEmpty({ "PanelTopTabButtonTemplate" })
+        local picker = W().picker
+        for _, tab in ipairs({ picker.items, picker.spells }) do
+          assert.is_nil(tab.template)
+          assert.is_false(tab.templated)
+        end
+        assert.is_nil(picker.Tabs)
+        assert.is_true(picker.items.selected:IsShown())
+        assert.is_false(picker.spells.selected:IsShown())
+        Press("PADRSHOULDER")
+        assert.is_true(picker.spells.selected:IsShown())
+        assert.is_false(picker.items.selected:IsShown())
+        picker.items:Click()
+        assert.equal("items", State().pickerTab)
+        assert.is_true(picker.items.selected:IsShown())
+        -- It still adds.
+        Press("PAD1")
+        assert.same({ 111 }, SavedIDs(1))
+      end)
+    end)
+
+    describe("picker rows", function()
+      it("are list rows: dark backdrop, mouse-over art, gold focus art only on the focused row", function()
+        OpenPickerOnEmpty(nil, function()
+          wow.knownAtlases[Editor.ROW_HOVER_ATLAS] = true
+          wow.knownAtlases[Editor.FOCUS_ROW_ATLAS] = true
+        end)
+        local rows = W().picker.rows
+        assert.equal(Editor.ROW_HOVER_ATLAS, rows[1].hover:GetAtlas())
+        assert.equal("HIGHLIGHT", rows[1].hover.layer)
+        assert.equal(Editor.FOCUS_ROW_ATLAS, rows[1].focus:GetAtlas())
+        assert.is_true(rows[1].focus:IsShown())
+        assert.is_false(rows[2].focus:IsShown())
+        Press("PADDDOWN")
+        assert.is_false(rows[1].focus:IsShown())
+        assert.is_true(rows[2].focus:IsShown())
+        assert.is_not.equal(rows[1].focus:GetAtlas(), rows[1].hover:GetAtlas())
+      end)
+
+      it("a disabled row stays dimmed and keeps its focus art when focused", function()
+        OpenPicker({ Item(111) })
+        local rows = W().picker.rows
+        assert.equal(1, State().row)
+        assert.is_true(rows[1].focus:IsShown()) -- Conjured Bread is already in the ring
+        assert.equal(0.4, rows[1].name:GetAlpha())
+        assert.equal(0.4, rows[1].icon:GetAlpha())
+        assert.equal(1, rows[2].name:GetAlpha())
+        Press("PAD1")
+        assert.equal("picker", State().mode)
+        assert.same({ 111 }, SavedIDs(1))
+      end)
+
+      it("names are cut inside the row (one line, fixed width)", function()
+        OpenPickerOnEmpty()
+        local row = W().picker.rows[1]
+        assert.equal(1, row.name:GetMaxLines())
+        assert.is_true(row.name:GetWidth() > 0)
+        assert.is_true(row.name:GetWidth() < row:GetWidth())
+      end)
+
+      it("focus falls back to a flat colour with the atlas unknown", function()
+        OpenPickerOnEmpty()
+        local row = W().picker.rows[1]
+        assert.is_nil(row.focus:GetAtlas())
+        assert.same({ 1, 0.82, 0, 0.35 }, row.focus.colorTexture)
+        assert.same({ 1, 1, 1, 0.08 }, row.hover.colorTexture)
+        assert.is_true(row.focus:IsShown())
+      end)
+    end)
+
+    describe("confirm panel (AC4)", function()
+      local function OpenConfirm(missing)
+        Open({ Item(111) }, missing)
+        ToButton(1)
+        Press("PAD1") -- Clear ring
+        assert.equal("confirm", State().mode)
+      end
+
+      it("sits on an inset behind its text and has red Confirm and Cancel buttons", function()
+        OpenConfirm()
+        local panel = Confirm()
+        assert.equal("InsetFrameTemplate", panel.art.template)
+        assert.is_true(panel.art.templated)
+        assert.is_true(panel.art.frameLevel < panel.frameLevel)
+        for _, button in ipairs({ panel.ok, panel.cancel }) do
+          assert.equal("UIPanelButtonTemplate", button.template)
+          assert.is_true(button.templated)
+          assert.is_false(button.protected == true)
+          assert.is_true(button.label:GetWidth() < button:GetWidth())
+        end
+        assert.equal("Confirm", panel.ok.label:GetText())
+        assert.equal("Confirm", panel.ok:GetText())
+        assert.equal("Cancel", panel.cancel.label:GetText())
+      end)
+
+      it("the buttons behave as before: Cancel closes, Confirm acts; A and B too", function()
+        OpenConfirm()
+        Confirm().cancel:Click()
+        assert.equal("browse", State().mode)
+        assert.equal(1, #Saved(1).slices)
+        Press("PAD1")
+        assert.equal("confirm", State().mode)
+        Press("PAD2")
+        assert.equal("browse", State().mode)
+        Press("PAD1")
+        Confirm().ok:Click()
+        assert.same({}, SavedIDs(1))
+      end)
+
+      it("the Rename label goes on the same button and Confirm comes back", function()
+        Open({ Item(111) })
+        ToButton(3)
+        Press("PAD1")
+        assert.is_true(Editor.IsRenaming())
+        assert.equal("Rename", Confirm().ok.label:GetText())
+        assert.equal("Rename", Confirm().ok:GetText())
+        Press("PAD2", "PADDLEFT", "PADDLEFT", "PAD1")
+        assert.equal("confirm", State().mode)
+        assert.equal("Confirm", Confirm().ok.label:GetText())
+      end)
+
+      it("UIPanelButtonTemplate and InsetFrameTemplate missing: flat buttons and panel, same behavior", function()
+        OpenConfirm({ "UIPanelButtonTemplate", "InsetFrameTemplate" })
+        local panel = Confirm()
+        assert.is_false(panel.art.templated)
+        assert.is_not_nil(panel.art.bg)
+        assert.is_false(panel.ok.templated)
+        assert.equal("Confirm", panel.ok.label:GetText())
+        assert.equal("Cancel", panel.cancel.label:GetText())
+        panel.cancel:Click()
+        assert.equal("browse", State().mode)
+        Press("PAD1")
+        panel.ok:Click()
+        assert.same({}, SavedIDs(1))
+      end)
+    end)
+
+    describe("rename box (AC6)", function()
+      local function OpenRename(missing)
+        Open({}, missing)
+        ToButton(3)
+        Press("PAD1")
+        assert.is_true(Editor.IsRenaming())
+        return Confirm().editBox
+      end
+
+      it("is an InputBoxTemplate box with max letters, the ID prefilled and the focus", function()
+        local box = OpenRename()
+        assert.equal("InputBoxTemplate", box.template)
+        assert.is_true(box.templated)
+        assert.equal(8, box:GetMaxLetters())
+        assert.equal("1", box:GetText())
+        assert.is_true(box:HasFocus())
+        assert.is_false(box.autoFocus)
+        assert.is_false(box.multiLine)
+        assert.equal("ChatFontNormal", box.fontObject)
+        assert.is_not_nil(box.Left)
+        assert.is_false(box.protected == true)
+        -- The template's focus highlight ran when the box took the focus.
+        assert.same({ 0, -1 }, box.highlight)
+      end)
+
+      it("Enter, Escape and text changes are ours, not the template's", function()
+        local box = OpenRename()
+        assert.is_function(box.scripts.OnEnterPressed)
+        box:SetText("Food")
+        box.scripts.OnEnterPressed(box)
+        assert.is_false(Editor.IsRenaming())
+        assert.is_not_nil(ns.Rings.Get("Food"))
+        -- Escape closes the box, clears the focus, and leaves the ring alone.
+        ToButton(3)
+        Press("PAD1")
+        local again = Confirm().editBox
+        again:SetText("Other")
+        again.scripts.OnEscapePressed(again)
+        assert.is_false(Editor.IsRenaming())
+        assert.is_false(again:HasFocus())
+        assert.is_not_nil(ns.Rings.Get("Food"))
+        assert.is_nil(ns.Rings.Get("Other"))
+        -- A user edit clears the message; a script edit does not.
+        ToButton(3)
+        Press("PAD1")
+        local third = Confirm().editBox
+        Confirm().message:SetText("Too long")
+        third.scripts.OnTextChanged(third, false)
+        assert.equal("Too long", Confirm().message:GetText())
+        third.scripts.OnTextChanged(third, true)
+        assert.equal("", Confirm().message:GetText())
+      end)
+
+      it("A renames and B closes, as before; the template's focus scripts stay", function()
+        local box = OpenRename()
+        box:SetText("Bread")
+        Press("PAD1")
+        assert.is_not_nil(ns.Rings.Get("Bread"))
+        ToButton(3)
+        Press("PAD1")
+        local second = Confirm().editBox
+        assert.is_function(second.scripts.OnTabPressed)
+        assert.is_function(second.scripts.OnEditFocusGained)
+        Press("PAD2")
+        assert.is_false(Editor.IsRenaming())
+        assert.is_false(second:HasFocus())
+        assert.same({ 0, 0 }, second.highlight) -- OnEditFocusLost cleared the highlight
+      end)
+
+      it("InputBoxTemplate missing: a plain box that prefills, renames and cancels", function()
+        local box = OpenRename({ "InputBoxTemplate" })
+        assert.is_nil(box.template)
+        assert.is_false(box.templated)
+        assert.equal("GameFontHighlight", box.fontObject)
+        assert.equal(8, box:GetMaxLetters())
+        assert.equal("1", box:GetText())
+        assert.is_true(box:HasFocus())
+        box:SetText("Food")
+        box.scripts.OnEnterPressed(box)
+        assert.is_not_nil(ns.Rings.Get("Food"))
+        ToButton(3)
+        Press("PAD1")
+        Confirm().editBox.scripts.OnEscapePressed(Confirm().editBox)
+        assert.is_false(Editor.IsRenaming())
+      end)
+    end)
+  end)
+
   describe("helpers for T2/T3", function()
     before_each(function() Init({ "1" }) end)
 
