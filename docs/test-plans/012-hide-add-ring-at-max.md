@@ -39,6 +39,6 @@ that mention the D-pad. Start with fewer than 8 rings (delete extras if needed).
 | 17 | Relog with 8 rings and open the editor. | Same as step 16. | AC1 |
 | 18 | Throughout all steps, watch chat and the screen. | No Lua errors, no "Interface action failed", no ADDON_ACTION_BLOCKED. | all |
 
-## Results
+## Results (in game, 2026-11-27): PASS
 
-Not yet run in game.
+Run by the user on v0.7.1. All 18 steps passed.
