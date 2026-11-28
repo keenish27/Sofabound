@@ -93,6 +93,9 @@ FAIL (note which step).
 - E6 result: gamepad cursor nav targets.
 - Real-client behavior of a missing template (cannot be tested in game unless a template is absent).
 
-## Results
+## Results (in game, 2026-11-28): PASS
 
-Not yet run.
+Run by the user on v0.7.2. A first pass found two look problems: the "Place on action bar"
+label didn't fit its button, and the slot focus glow covered the slot number and item name.
+Both were fixed (commit `[013 T2] Fit panel button labels and keep slot focus glow on the icon
+frame`); after reinstalling, all steps passed.
