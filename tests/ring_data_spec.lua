@@ -450,6 +450,45 @@ describe("RingData", function()
     end)
   end)
 
+  describe("spell ranks (spec 014 AC1)", function()
+    local realSecret
+
+    before_each(function() realSecret = _G.issecretvalue end)
+    after_each(function() _G.issecretvalue = realSecret end)
+
+    it("adds a rank subtext in brackets", function()
+      assert.equal("Fireball (Rank 3)", RD.SpellDisplayName("Fireball", "Rank 3"))
+      assert.equal("Fireball (Rang 3)", RD.SpellDisplayName("Fireball", "Rang 3"))
+    end)
+
+    it("leaves the plain name for empty, non-rank, nil and odd subtext", function()
+      for _, subtext in ipairs({ "", "Racial", "Passive", "Shapeshift" }) do
+        assert.equal("Fireball", RD.SpellDisplayName("Fireball", subtext))
+      end
+      assert.equal("Fireball", RD.SpellDisplayName("Fireball", nil))
+      assert.equal("Fireball", RD.SpellDisplayName("Fireball", 3))
+      assert.equal("Fireball", RD.SpellDisplayName("Fireball", {}))
+      assert.is_nil(RD.SpellDisplayName(nil, "Rank 3"))
+    end)
+
+    it("returns a secret name or subtext's name unchanged, never touching the secret", function()
+      local secretName, secretText = setmetatable({}, { __concat = error }), "Rank 3"
+      _G.issecretvalue = function(v) return v == secretName or v == secretText end
+      assert.equal(secretName, RD.SpellDisplayName(secretName, "Rank 3"))
+      assert.equal("Fireball", RD.SpellDisplayName("Fireball", secretText))
+      assert.is_nil(RD.RankNumber(secretText))
+    end)
+
+    it("RankNumber reads the first run of digits", function()
+      assert.is_nil(RD.RankNumber(nil))
+      assert.is_nil(RD.RankNumber(""))
+      assert.is_nil(RD.RankNumber("Racial"))
+      assert.is_nil(RD.RankNumber(7))
+      assert.equal(12, RD.RankNumber("Rank 12"))
+      assert.equal(3, RD.RankNumber("Rang 3 (4)"))
+    end)
+  end)
+
   describe("saved data on load", function()
     it("gives defaults and no ring (spec 011 AC3)", function()
       wow.LoadAndInit()

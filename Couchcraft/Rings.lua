@@ -436,6 +436,10 @@ for _, event in ipairs({ "BAG_UPDATE_DELAYED", "SPELL_UPDATE_COOLDOWN", "BAG_UPD
   "SPELLS_CHANGED", "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT" }) do
   ns.RegisterEvent(event, UpdateOpenRings)
 end
+-- Spell rank text arriving after a load request (SpellDocumentation.lua); unverified on Forever,
+-- so an unknown event can't break the file.
+pcall(ns.RegisterEvent, "SPELL_DATA_LOAD_RESULT", UpdateOpenRings)
+pcall(ns.RegisterEvent, "SPELL_TEXT_UPDATE", UpdateOpenRings)
 
 ---------------------------------------------------------------------------
 -- `/cc ring [ID] <subcommand> [args]`

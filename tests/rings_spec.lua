@@ -535,6 +535,31 @@ describe("Rings (spec 008 T7)", function()
       assert.same({}, wow.blocked)
     end)
 
+    for _, event in ipairs({ "SPELL_DATA_LOAD_RESULT", "SPELL_TEXT_UPDATE" }) do
+      it(event .. " fills in a spell's rank on an open ring (spec 014 AC4)", function()
+        wow.spells[222] = { name = "Heal", icon = 5, known = true, usable = true }
+        wow.SetStick(STICK, 0, 0)
+        Tap()
+        local ring = Rings.Get("1")
+        assert.equal("Heal", ring.display.infos[2].displayName)
+        assert.same({ 222 }, wow.spellLoadRequests)
+        wow.spells[222].subtext = "Rank 4"
+        EnterCombat()
+        wow.FireEvent(event)
+        assert.equal("Heal (Rank 4)", ring.display.infos[2].displayName)
+        assert.equal("Heal", ring.display.infos[2].name)
+        assert.same({ 222 }, wow.spellLoadRequests)
+        assert.same({}, wow.blocked)
+      end)
+    end
+
+    it("/cc ring list keeps the plain spell name (spec 014 AC3)", function()
+      wow.spells[222] = { name = "Heal", icon = 5, known = true, usable = true, subtext = "Rank 4" }
+      SlashCmdList.COUCHCRAFT("ring 1 list")
+      assert.is_true(Count("Heal (spell)") > 0)
+      assert.equal(0, Count("Rank 4"))
+    end)
+
     it("without RingDisplay the events do nothing", function()
       ns.RingDisplay = nil
       wow.SetStick(STICK, 0, 0)

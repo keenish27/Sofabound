@@ -490,7 +490,7 @@ local function DrawSlot(slot, n, slice)
   if info then
     slot.icon:SetTexture(info.icon)
     slot.icon:Show()
-    slot.name:SetText(info.name)
+    slot.name:SetText(info.displayName or info.name)
     slot.name:Show()
     slot.plus:Hide()
   else
@@ -1572,6 +1572,9 @@ ns.RegisterEvent("GAME_PAD_ACTIVE_CHANGED", RefreshLook)
 -- Both are in the export's generated docs (SpellBookDocumentation.lua, ItemDocumentation.lua).
 pcall(ns.RegisterEvent, "SPELLS_CHANGED", RefreshShown)
 pcall(ns.RegisterEvent, "ITEM_DATA_LOAD_RESULT", RefreshShown)
+-- Spell rank text arriving after a load request (SpellDocumentation.lua); unverified on Forever.
+pcall(ns.RegisterEvent, "SPELL_DATA_LOAD_RESULT", RefreshShown)
+pcall(ns.RegisterEvent, "SPELL_TEXT_UPDATE", RefreshShown)
 -- In the export's generated docs (LoadingScreenDocumentation.lua, InputDocumentation.lua);
 -- unverified on Forever, so an unknown event must not break the rest of the file.
 pcall(ns.RegisterEvent, "LOADING_SCREEN_ENABLED", OnLoadingScreen)

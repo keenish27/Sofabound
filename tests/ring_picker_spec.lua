@@ -166,6 +166,55 @@ describe("RingPicker (spec 011 T8)", function()
     end)
   end)
 
+  describe("spell ranks (spec 014 AC2, AC4)", function()
+    before_each(function()
+      wow.Reset()
+      Init()
+      wow.InstallGamepadUI()
+    end)
+
+    it("shows the rank and sorts unranked, 1, 2, 3 whatever the book or ID order", function()
+      wow.spellbook.lines = { { items = {
+        { spellID = 30, name = "Fireball", subName = "Rank 3" },
+        { spellID = 10, name = "Fireball", subName = "Rank 10" },
+        { spellID = 20, name = "Fireball", subName = "Rank 2" },
+        { spellID = 99, name = "Fireball", subName = "" },
+        { spellID = 15, name = "Fireball", subName = "Rank 1" },
+        { spellID = 5, name = "Frost Nova", subName = "Rank 1" },
+        { spellID = 6, name = "Arcane Intellect", subName = "Racial" },
+      } } }
+      local rows = Picker.Spells({})
+      assert.same({ "Arcane Intellect", "Fireball", "Fireball (Rank 1)", "Fireball (Rank 2)",
+        "Fireball (Rank 3)", "Fireball (Rank 10)", "Frost Nova (Rank 1)" }, Names(rows))
+      assert.equal("Fireball", rows[3].baseName)
+      assert.equal(1, rows[3].rank)
+    end)
+
+    it("still lists spells the spellbook would hide as low rank", function()
+      wow.spellbook.lines = { { items = { { spellID = 1, name = "Smite", subName = "Rank 1", isLowRank = true } } } }
+      assert.same({ "Smite (Rank 1)" }, Names(Picker.Spells({})))
+    end)
+
+    it("keeps a row with the plain name when subName is secret", function()
+      local secret = "Rank 9"
+      local real = _G.issecretvalue
+      _G.issecretvalue = function(v) return v == secret end
+      wow.spellbook.lines = { { items = { { spellID = 1, name = "Smite", subName = secret } } } }
+      local rows = Picker.Spells({})
+      _G.issecretvalue = real
+      assert.same({ "Smite" }, Names(rows))
+    end)
+
+    it("an empty subName requests the load once per spell, a filled one doesn't", function()
+      wow.spellbook.lines = { { items = {
+        { spellID = 1, name = "Smite", subName = "" }, { spellID = 2, name = "Heal", subName = "Rank 1" },
+      } } }
+      Picker.Spells({})
+      Picker.Spells({})
+      assert.same({ 1 }, wow.spellLoadRequests)
+    end)
+  end)
+
   it("Rows picks the list by tab name", function()
     Init()
     wow.items[10] = { name = "Potion", icon = 1, spell = true }

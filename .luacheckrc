@@ -87,6 +87,9 @@ read_globals = {
   -- IsAnyBagOpen(): read-only check for open bags; closes open rings (spec 008).
   "IsAnyBagOpen",
   "issecretvalue",
+  -- Blizzard colour objects; the ring labels read them through _G at call time (spec 014).
+  "NORMAL_FONT_COLOR",
+  "DISABLED_FONT_COLOR",
   -- NUM_BAG_SLOTS: last bag index for the `/cc ring add <name>` bag scan (spec 008); fallback 4.
   "NUM_BAG_SLOTS",
   "OKAY", -- footer label fallback (spec 007, see AUCTION_HOUSE_DIALOG_BUY_NOW)

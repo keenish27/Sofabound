@@ -70,6 +70,12 @@ describe("RingDisplay (spec 008 T6)", function()
     return list
   end
 
+  local function LabelTexts(display)
+    local list = {}
+    for i = 1, 8 do list[i] = display.labels[i]:GetText() end
+    return list
+  end
+
   local function CopyAttributes(frame)
     local copy = {}
     for k, v in pairs(frame.attributes) do copy[k] = v end
@@ -113,12 +119,8 @@ describe("RingDisplay (spec 008 T6)", function()
         assert.equal("CooldownFrameTemplate", slice.cooldown.template)
         assert.is_false(slice:IsShown())
       end
-      assert.is_table(display.center)
-      assert.equal(RingDisplay.HINT, display.center:GetText())
-      assert.is_number(RingDisplay.CenterTextWidth())
-      assert.is_true(RingDisplay.CenterTextWidth() > 0)
-      assert.equal(RingDisplay.CenterTextWidth(), display.center:GetWidth())
-      assert.equal(RingDisplay.CENTER_LINES, display.center:GetMaxLines())
+      assert.equal(RingMath.MAX_SLICES, #display.labels)
+      assert.is_nil(display.center)
     end)
 
     it("no display child is protected, has a click script or takes the mouse", function()
@@ -200,12 +202,12 @@ describe("RingDisplay (spec 008 T6)", function()
       assert.equal("Ring Food", title:GetText())
       assert.equal(ring.display.overlay, title:GetParent())
       local point, rel, relPoint, x, y = title:GetPoint(1)
-      assert.same({ "BOTTOM", ring.display.background, "TOP", 0, RingDisplay.TITLE_GAP },
-        { point, rel, relPoint, x, y })
+      assert.same({ "BOTTOM", ring.display.background, "CENTER", 0, RingDisplay.TitleHeight() },
+        { point, rel, relPoint, x, y }) -- fallback layout (no art known)
       assert.equal("Ring 1", NewRing("1").display.title:GetText())
     end)
 
-    it("sits on the art when Blizzard's atlases are used", function()
+    it("is relative to the background when Blizzard's atlases are used", function()
       KnowAll()
       local ring = NewRing("Food", THREE)
       local _, rel = ring.display.title:GetPoint(1)
@@ -213,13 +215,30 @@ describe("RingDisplay (spec 008 T6)", function()
       assert.equal("Ring Food", ring.display.title:GetText())
     end)
 
-    it("the center text is unchanged (hint, then the entry name)", function()
+    it("sits above slot 1's label without the art, and on the art's top edge with it", function()
+      local top = RingDisplay.ICON_DISTANCE + RingDisplay.LABEL_OFFSETS[1][2]
+        + RingDisplay.LABEL_HEIGHT / 2
+      assert.equal(210, top)
+      local plain = NewRing("Food", THREE).display
+      local _, rel, relPoint, _, y = plain.title:GetPoint(1)
+      assert.same({ plain.background, "CENTER" }, { rel, relPoint })
+      assert.is_true(y >= top + RingDisplay.TITLE_GAP)
+
+      wow.Reset()
+      ns = wow.LoadAddon()
+      Ring, RingDisplay = ns.Ring, ns.RingDisplay
+      KnowAll()
+      local art = NewRing("Food", THREE).display
+      assert.is_true(art.usesArt)
+      assert.same({ "BOTTOM", art.background, "TOP", 0, RingDisplay.TITLE_GAP },
+        { art.title:GetPoint(1) })
+    end)
+
+    it("highlighting a slice doesn't change the title", function()
       local ring = NewRing("1", THREE)
-      assert.equal(RingDisplay.HINT, ring.display.center:GetText())
       Tap()
       AimAt(2)
       wow.RunOnUpdate(RingDisplay.HIGHLIGHT_POLL)
-      assert.equal("Heal", ring.display.center:GetText())
       assert.equal("Ring 1", ring.display.title:GetText())
     end)
 
@@ -251,7 +270,7 @@ describe("RingDisplay (spec 008 T6)", function()
         for i = 1, 8 do
           local slice = display.slices[i]
           if i <= n then
-            local x, y = RingMath.SlicePosition(i, 8, RingDisplay.RADIUS)
+            local x, y = RingMath.SlicePosition(i, 8, RingDisplay.ICON_DISTANCE)
             assert.equal(1, slice:GetNumPoints())
             local point, rel, relPoint, px, py = slice:GetPoint(1)
             assert.equal("CENTER", point)
@@ -264,7 +283,7 @@ describe("RingDisplay (spec 008 T6)", function()
         end
         local _, _, _, x1, y1 = display.slices[1]:GetPoint(1)
         assert.is_true(math.abs(x1) < 1e-9)
-        assert.equal(RingDisplay.RADIUS, y1)
+        assert.equal(RingDisplay.ICON_DISTANCE, y1)
       end
     end)
 
@@ -287,10 +306,19 @@ describe("RingDisplay (spec 008 T6)", function()
       end
     end)
 
-    it("ICON_DISTANCE is the segment centre (HIGHLIGHT_DISTANCE), and slices do not overlap", function()
-      assert.equal(RingDisplay.HIGHLIGHT_DISTANCE, RingDisplay.ICON_DISTANCE)
-      local gap = 2 * RingDisplay.ICON_DISTANCE * math.sin(math.pi / 8) - RingDisplay.SLICE_SIZE
-      assert.is_true(gap > 55)
+    it("icons are 38x38 at 130 px, 20 px inside the segment centre; highlight art stays at 150", function()
+      assert.equal(38, RingDisplay.SLICE_SIZE)
+      assert.equal(130, RingDisplay.ICON_DISTANCE)
+      assert.equal(150, RingDisplay.HIGHLIGHT_DISTANCE)
+      KnowAll()
+      local display = NewRing("1", Entries(8)).display
+      for i = 1, 8 do
+        assert.equal(38, display.slices[i].width)
+        assert.equal(38, display.slices[i].height)
+        local _, _, _, hx, hy = display.slices[i].highlight:GetPoint(1)
+        local x, y = RingMath.SlicePosition(i, 8, 150)
+        assert.is_true(near(hx, x) and near(hy, y), "slot " .. i)
+      end
     end)
 
     it("follows the button's slice list: invalid saved slices are skipped like SetSlices does", function()
@@ -319,7 +347,7 @@ describe("RingDisplay (spec 008 T6)", function()
     it("3 entries: slices 1-3 at slots 1-3 of 8 (up, up-right, right), 4-8 hidden (spec 010 AC2)", function()
       local display = NewRing("1", THREE).display
       assert.same({ 1, 2, 3 }, Shown(display))
-      local r = RingDisplay.RADIUS
+      local r = RingDisplay.ICON_DISTANCE
       local d = r * math.sqrt(0.5)
       local expected = { { 0, r }, { d, d }, { r, 0 } }
       for i = 1, 3 do
@@ -399,7 +427,7 @@ describe("RingDisplay (spec 008 T6)", function()
         assert.equal(RingDisplay.SLICE_SIZE, e.height)
         local point, rel, relPoint, x, y = e:GetPoint(1)
         assert.same({ "CENTER", display.overlay, "CENTER" }, { point, rel, relPoint })
-        local sx, sy = RingMath.SlicePosition(i, 8, RingDisplay.RADIUS)
+        local sx, sy = RingMath.SlicePosition(i, 8, RingDisplay.ICON_DISTANCE)
         assert.is_true(near(x, sx) and near(y, sy), "slot " .. i)
       end
       for i = 1, 3 do assert.is_false(display.empties[i]:IsShown()) end
@@ -458,32 +486,33 @@ describe("RingDisplay (spec 008 T6)", function()
   end)
 
   describe("live highlight (AC3)", function()
-    it("moves to the slice the stick points at and shows its name; centered shows nothing", function()
+    it("moves to the slice the stick points at and leaves the labels alone; centered shows nothing", function()
       local ring = NewRing("1", THREE)
       Center()
       Tap()
       assert.is_true(ring:IsOpen())
       local display = ring.display
       assert.same({}, Highlighted(display))
-      assert.equal(RingDisplay.HINT, display.center:GetText())
+      local labels = LabelTexts(display)
 
       AimAt(3)
       wow.AdvanceTime(0.05)
       assert.same({ 3 }, Highlighted(display))
-      assert.equal("Potion", display.center:GetText())
+      assert.same(labels, LabelTexts(display))
 
       AimAt(2)
       wow.RunOnUpdate(RingDisplay.HIGHLIGHT_POLL)
       assert.same({ 2 }, Highlighted(display))
-      assert.equal("Heal", display.center:GetText())
+      assert.same(labels, LabelTexts(display))
 
       Center()
       wow.AdvanceTime(0.05)
       assert.same({}, Highlighted(display))
-      assert.equal(RingDisplay.HINT, display.center:GetText())
+      assert.same(labels, LabelTexts(display))
+      assert.is_nil(display.center)
     end)
 
-    it("3 entries: empty slots 4..8 show no highlight and the hint; slot 2 shows its name (spec 010)", function()
+    it("3 entries: empty slots 4..8 show no highlight; slot 2 highlights (spec 010)", function()
       local ring = NewRing("1", THREE)
       Tap()
       local display = ring.display
@@ -495,12 +524,10 @@ describe("RingDisplay (spec 008 T6)", function()
         wow.AdvanceTime(0.05)
         assert.same({}, Highlighted(display), "slot " .. slot)
         assert.is_nil(display.selected)
-        assert.equal(RingDisplay.HINT, display.center:GetText(), "slot " .. slot)
       end
       AimAt(2)
       wow.AdvanceTime(0.05)
       assert.same({ 2 }, Highlighted(display))
-      assert.equal("Heal", display.center:GetText())
     end)
 
     it("an empty slot shows nothing in combat too", function()
@@ -510,7 +537,6 @@ describe("RingDisplay (spec 008 T6)", function()
       AimAt(6)
       wow.AdvanceTime(0.05)
       assert.same({}, Highlighted(ring.display))
-      assert.equal(RingDisplay.HINT, ring.display.center:GetText())
       assert.same({}, wow.blocked)
     end)
 
@@ -630,7 +656,6 @@ describe("RingDisplay (spec 008 T6)", function()
       Tap()
       assert.is_true(ring:IsOpen())
       assert.same({}, Highlighted(ring.display))
-      assert.equal(RingDisplay.HINT, ring.display.center:GetText())
     end)
 
     it("works in combat with nothing blocked", function()
@@ -641,7 +666,7 @@ describe("RingDisplay (spec 008 T6)", function()
       AimAt(3)
       wow.AdvanceTime(0.05)
       assert.same({ 3 }, Highlighted(ring.display))
-      assert.equal("Potion", ring.display.center:GetText())
+      assert.equal("Potion", ring.display.labels[3]:GetText())
       Tap()
       assert.is_false(ring:IsOpen())
       assert.same({}, wow.blocked)
@@ -789,16 +814,201 @@ describe("RingDisplay (spec 008 T6)", function()
       assert.same({}, wow.blocked)
     end)
 
-    it("updates the center name of the highlighted slice", function()
+    it("updates a slice's label text once its data is cached", function()
       wow.items[POTION].cached = false
       local ring = NewRing("1", THREE)
       Tap()
-      AimAt(3)
-      wow.AdvanceTime(0.05)
-      assert.equal("item:" .. POTION, ring.display.center:GetText())
+      assert.equal("item:" .. POTION, ring.display.labels[3]:GetText())
       wow.items[POTION].cached = true
       RingDisplay.Update(ring)
-      assert.equal("Potion", ring.display.center:GetText())
+      assert.equal("Potion", ring.display.labels[3]:GetText())
+    end)
+  end)
+
+  describe("slice labels (spec 014 T2)", function()
+    local function LabelPoint(display, i)
+      assert.equal(1, display.labels[i]:GetNumPoints())
+      return display.labels[i]:GetPoint(1)
+    end
+
+    local function CheckAnchors(display)
+      for i = 1, 8 do
+        local label = display.labels[i]
+        assert.equal("FontString", label:GetObjectType())
+        assert.equal("GameFontNormal", label.template)
+        assert.equal((i == 3 or i == 7) and 60 or 80, label.width)
+        assert.equal(40, label.height)
+        assert.equal(2, label:GetMaxLines())
+        assert.equal("CENTER", label:GetJustifyH())
+        assert.equal("MIDDLE", label:GetJustifyV())
+        assert.is_true(label:CanWordWrap())
+        local point, rel, relPoint, x, y = LabelPoint(display, i)
+        assert.same({ "CENTER", display.slices[i], "CENTER" }, { point, rel, relPoint })
+        assert.same(RingDisplay.LABEL_OFFSETS[i], { x, y })
+      end
+    end
+
+    it("the offsets (Blizzard's y, pulled-in x), slot 1 on top, clockwise", function()
+      assert.same({
+        { 0, 60 }, { 25, 45 }, { 53, 0 }, { 25, -45 }, { 0, -60 }, { -25, -45 }, { -53, 0 }, { -25, 45 },
+      }, RingDisplay.LABEL_OFFSETS)
+      -- Deviates from Blizzard's x (30 / 60) so the side labels stay inside the rim (outer edge
+      -- <= 215 from the centre) while the diagonals and top/bottom keep their y.
+      for i = 1, 8 do
+        local dx = RingMath.SlicePosition(i, 8, RingDisplay.ICON_DISTANCE)
+        local off = RingDisplay.LABEL_OFFSETS[i]
+        local half = ((i == 3 or i == 7) and RingDisplay.SIDE_LABEL_WIDTH or RingDisplay.LABEL_WIDTH) / 2
+        assert.is_true(math.abs(dx + off[1]) + half <= 215, "slot " .. i)
+      end
+      -- The side boxes start clear of their icon (drawn above the labels).
+      for _, i in ipairs({ 3, 7 }) do
+        local inner = math.abs(RingDisplay.LABEL_OFFSETS[i][1]) - RingDisplay.SIDE_LABEL_WIDTH / 2
+        assert.is_true(inner >= RingDisplay.SLICE_SIZE / 2, "slot " .. i)
+      end
+    end)
+
+    it("no label box overlaps any icon box (8 x 8), with and without the art", function()
+      for _, art in ipairs({ true, false }) do
+        wow.Reset()
+        ns = wow.LoadAddon()
+        Ring, RingMath, RingDisplay = ns.Ring, ns.RingMath, ns.RingDisplay
+        if art then KnowAll() end
+        local display = NewRing("1", Entries(8)).display
+        assert.equal(art, display.usesArt)
+        for i = 1, 8 do
+          local _, _, _, sx, sy = display.slices[i]:GetPoint(1)
+          local _, _, _, ox, oy = display.labels[i]:GetPoint(1)
+          local lx, ly = sx + ox, sy + oy
+          local wl, hl = display.labels[i].width, display.labels[i].height
+          for j = 1, 8 do
+            local icon = display.slices[j]
+            local _, _, _, jx, jy = icon:GetPoint(1)
+            local dx, dy = math.abs(lx - jx), math.abs(ly - jy)
+            local ok = dx >= (wl + icon.width) / 2 or dy >= (hl + icon.height) / 2
+            assert.is_true(ok, (art and "art" or "fallback") .. " label " .. i .. " icon " .. j)
+          end
+        end
+      end
+    end)
+
+    it("anchors are the same with 1 and with 8 entries, and in the fallback layout", function()
+      KnowAll()
+      local ring = NewRing("1", Entries(1))
+      CheckAnchors(ring.display)
+      assert.is_true(ring:SetSlices(Entries(8)))
+      CheckAnchors(ring.display)
+      wow.knownAtlases["gamepad-radial-menu-wheelbg"] = nil
+      local plain = NewRing("2", Entries(3)).display
+      assert.is_false(plain.usesArt)
+      CheckAnchors(plain)
+    end)
+
+    it("only filled slots show a label; empty slots show none", function()
+      local ring = NewRing("1", THREE)
+      for i = 1, 8 do assert.equal(i <= 3, ring.display.labels[i]:IsShown(), "slot " .. i) end
+      assert.is_true(ring:SetSlices({}))
+      for i = 1, 8 do assert.is_false(ring.display.labels[i]:IsShown()) end
+    end)
+
+    it("shows the display name, with the spell's rank (AC4 ring label)", function()
+      wow.spells[HEAL].subtext = ""
+      local ring = NewRing("1", THREE)
+      Tap()
+      assert.equal("Bread", ring.display.labels[1]:GetText())
+      assert.equal("Heal", ring.display.labels[2]:GetText())
+      wow.spells[HEAL].subtext = "Rank 2"
+      RingDisplay.Update(ring)
+      assert.equal("Heal (Rank 2)", ring.display.labels[2]:GetText())
+    end)
+
+    it("is gold for a usable slice and grey for a greyed one (NORMAL / DISABLED_FONT_COLOR)", function()
+      wow.items[WATER].count = 0
+      local ring = NewRing("1", { { kind = "item", id = BREAD }, { kind = "item", id = WATER } })
+      Tap()
+      assert.same({ 1, 0.82, 0 }, { ring.display.labels[1]:GetTextColor() })
+      assert.same({ 0.5, 0.5, 0.5 }, { ring.display.labels[2]:GetTextColor() })
+      _G.NORMAL_FONT_COLOR = { GetRGB = function() return 0.1, 0.2, 0.3 end }
+      _G.DISABLED_FONT_COLOR = { GetRGB = function() return 0.4, 0.5, 0.6 end }
+      RingDisplay.Update(ring)
+      assert.same({ 0.1, 0.2, 0.3 }, { ring.display.labels[1]:GetTextColor() })
+      assert.same({ 0.4, 0.5, 0.6 }, { ring.display.labels[2]:GetTextColor() })
+    end)
+
+    it("uses fixed gold and grey when the colour globals are missing or have no GetRGB", function()
+      wow.items[WATER].count = 0
+      local ring = NewRing("1", { { kind = "item", id = BREAD }, { kind = "item", id = WATER } })
+      _G.NORMAL_FONT_COLOR = nil
+      _G.DISABLED_FONT_COLOR = {}
+      RingDisplay.Update(ring)
+      assert.same({ 1, 0.82, 0 }, { ring.display.labels[1]:GetTextColor() })
+      assert.same({ 0.5, 0.5, 0.5 }, { ring.display.labels[2]:GetTextColor() })
+    end)
+
+    it("recolours in combat with no layout calls, show/hide or attribute writes", function()
+      local ring = NewRing("1", THREE)
+      Tap()
+      local before = {}
+      for i = 1, 3 do
+        before[i] = { ring.display.slices[i]:GetPoint(1) }
+      end
+      local attrs = CopyAttributes(ring.button)
+      wow.inCombat = true
+      local calls = 0
+      local function Spy(obj, name)
+        local original = obj[name]
+        obj[name] = function(...) calls = calls + 1; return original(...) end
+      end
+      for i = 1, 3 do
+        for _, obj in ipairs({ ring.display.slices[i], ring.display.labels[i] }) do
+          for _, name in ipairs({ "SetPoint", "ClearAllPoints", "SetSize", "Show", "Hide" }) do
+            Spy(obj, name)
+          end
+        end
+      end
+      wow.items[BREAD].count = 0
+      RingDisplay.Update(ring)
+      assert.same({ 0.5, 0.5, 0.5 }, { ring.display.labels[1]:GetTextColor() })
+      wow.items[BREAD].count = 5
+      RingDisplay.Update(ring)
+      assert.same({ 1, 0.82, 0 }, { ring.display.labels[1]:GetTextColor() })
+      assert.equal(0, calls)
+      assert.same(attrs, CopyAttributes(ring.button))
+      for i = 1, 3 do
+        assert.same(before[i], { ring.display.slices[i]:GetPoint(1) })
+      end
+    end)
+
+    it("a secret name goes straight to SetText", function()
+      local secret = {}
+      _G.issecretvalue = function(v) return v == secret end
+      wow.spells[HEAL].name = secret
+      local ring = NewRing("1", { { kind = "spell", id = HEAL } })
+      assert.has_no.errors(function() RingDisplay.Update(ring) end)
+      assert.equal(secret, ring.display.labels[1]:GetText())
+    end)
+  end)
+
+  describe("no center name (spec 014 T2)", function()
+    it("the overlay has no center font string, and the old constants are gone", function()
+      local ring = NewRing("1", THREE)
+      assert.is_nil(ring.display.center)
+      assert.is_nil(RingDisplay.HINT)
+      assert.is_nil(RingDisplay.CenterTextWidth)
+      assert.is_nil(RingDisplay.CENTER_PAD)
+      assert.is_nil(RingDisplay.RADIUS)
+    end)
+
+    it("fallback layout: same 130 px positions around the overlay, 38x38, dim boxes still shown", function()
+      local display = NewRing("1", THREE).display
+      assert.is_false(display.usesArt)
+      for i = 1, 3 do
+        local x, y = RingMath.SlicePosition(i, 8, 130)
+        local point, rel, relPoint, px, py = display.slices[i]:GetPoint(1)
+        assert.same({ "CENTER", display.overlay, "CENTER" }, { point, rel, relPoint })
+        assert.is_true(near(px, x) and near(py, y))
+        assert.equal(38, display.slices[i].width)
+      end
+      assert.same({ 4, 5, 6, 7, 8 }, EmptiesShown(display))
     end)
   end)
 
@@ -822,6 +1032,40 @@ describe("RingDisplay (spec 008 T6)", function()
       assert.is_true(info.known)
       assert.is_true(info.usable)
       assert.is_false(info.onCooldown)
+    end)
+
+    it("keeps name plain and adds the rank to displayName (spec 014)", function()
+      wow.spells[HEAL].subtext = "Rank 2"
+      local info = RingDisplay.EntryInfo({ kind = "spell", id = HEAL })
+      assert.equal("Heal", info.name)
+      assert.equal("Heal (Rank 2)", info.displayName)
+      wow.spells[HEAL].subtext = "Racial"
+      assert.equal("Heal", RingDisplay.EntryInfo({ kind = "spell", id = HEAL }).displayName)
+      local item = RingDisplay.EntryInfo({ kind = "item", id = POTION })
+      assert.equal("Potion", item.displayName)
+      assert.equal("spell:777", RingDisplay.EntryInfo({ kind = "spell", id = 777 }).displayName)
+    end)
+
+    it("requests empty spell data once per spell, never for ranked or item entries", function()
+      RingDisplay.EntryInfo({ kind = "spell", id = HEAL })
+      RingDisplay.EntryInfo({ kind = "spell", id = HEAL })
+      RingDisplay.EntryInfo({ kind = "item", id = POTION })
+      assert.same({ HEAL }, wow.spellLoadRequests)
+      wow.spells[SHIELD].subtext = "Rank 1"
+      RingDisplay.EntryInfo({ kind = "spell", id = SHIELD })
+      assert.same({ HEAL }, wow.spellLoadRequests)
+    end)
+
+    it("a secret subtext adds no rank and requests nothing (spec 014)", function()
+      local secret = "Rank 5"
+      wow.spells[HEAL].subtext = secret
+      local real = _G.issecretvalue
+      _G.issecretvalue = function(v) return v == secret end
+      local ok, info = pcall(RingDisplay.EntryInfo, { kind = "spell", id = HEAL })
+      _G.issecretvalue = real
+      assert.is_true(ok)
+      assert.equal("Heal", info.displayName)
+      assert.same({}, wow.spellLoadRequests)
     end)
 
     it("gives safe defaults for unknown entries", function()

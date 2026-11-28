@@ -22,7 +22,7 @@
 --   wow.SetStick(2, 0, 1)     -- right-stick state read by GetGamePadState / C_GamePad (1-based index)
 --   wow.SetMacroConditions({ dead = true })  -- macro conditions that state drivers evaluate
 --   wow.items[123] = { name = "Bread", icon = 1, count = 5 }   -- C_Item data (see M.items)
---   wow.spells[456] = { name = "Heal", icon = 2, known = true, usable = true } -- C_Spell data
+--   wow.spells[456] = { name = "Heal", icon = 2, known = true, usable = true, subtext = "Rank 2" } -- C_Spell data
 --   wow.bags[0] = { size = 16, [1] = 123 }  -- C_Container bag contents (item IDs by slot)
 --   wow.spellbook.lines[1] = { name = "General", items = { { spellID = 5, name = "Heal" } } }
 --   wow.InstallMacros()       -- macro API fakes incl. C_Macro.GetSelectedMacroIcon and DeleteMacro
@@ -44,6 +44,7 @@ local INSTALLED = {
   "CreateFrame", "DEFAULT_CHAT_FRAME", "SlashCmdList", "InCombatLockdown",
   -- Error handler Core's event dispatch reports listener errors to (always installed).
   "geterrorhandler",
+  "NORMAL_FONT_COLOR", "DISABLED_FONT_COLOR",
   "issecretvalue", "GetTime", "GetBuildInfo", "UnitName", "hooksecurefunc",
   "wipe", "strsplit", "strtrim", "tinsert", "tremove", "C_Timer", "C_AddOns", "UIParent",
   -- Atlas lookup and the Buy dialog button-text globals (spec 007).
@@ -120,6 +121,7 @@ M.templateOmits = {}
 M.settingsPanelHides = 0 -- times the fake SettingsPanel's OnHide ran (Blizzard's runs Flush/SaveBindings)
 
 M.items = {}
+M.spellLoadRequests = {} -- spell IDs passed to C_Spell.RequestLoadSpellData, in order
 M.itemLoadRequests = {} -- item IDs passed to C_Item.RequestLoadItemDataByID, in order
 -- Spell data C_Spell / C_SpellBook read, by spell ID: { name, icon, known, usable, cooldown = info }.
 -- `cooldown` is a SpellCooldownInfo table returned as is; missing: an inactive cooldown.
@@ -412,6 +414,10 @@ function FontString:SetFontObject(fontObject) self.fontObject = fontObject end
 function FontString:GetFontObject() return self.fontObject end
 function FontString:SetJustifyH(justify) self.justifyH = justify end
 function FontString:GetJustifyH() return self.justifyH end
+function FontString:SetJustifyV(justify) self.justifyV = justify end
+function FontString:GetJustifyV() return self.justifyV end
+function FontString:SetWordWrap(wrap) self.wordWrap = wrap and true or false end
+function FontString:CanWordWrap() return self.wordWrap ~= false end
 function FontString:SetTextColor(r, g, b, a) self.textColor = { r, g, b, a } end
 function FontString:GetTextColor() return unpack(self.textColor) end
 function FontString:GetObjectType() return self.objectType end
@@ -1746,6 +1752,15 @@ local function NewCSpell()
       local spell = M.spells[spellID]
       if spell and spell.icon then return spell.icon, spell.icon end
     end,
+    -- subtext (SpellDocumentation.lua: not Nilable, empty until the spell's data is loaded).
+    GetSpellSubtext = function(spellID)
+      local spell = M.spells[spellID]
+      return spell and spell.subtext or ""
+    end,
+    -- No return; records the ID (the client answers with SPELL_DATA_LOAD_RESULT).
+    RequestLoadSpellData = function(spellID)
+      M.spellLoadRequests[#M.spellLoadRequests + 1] = spellID
+    end,
     -- SpellCooldownInfo; nothing for an unknown spell.
     GetSpellCooldown = function(spellID)
       local spell = M.spells[spellID]
@@ -1820,7 +1835,7 @@ local function NewCSpellBook()
             local itemType = SPELLBOOK_TYPES[item.itemType or "spell"]
             return {
               actionID = item.spellID, spellID = itemType == 1 and item.spellID or nil,
-              itemType = itemType, name = item.name or "", subName = "", iconID = item.icon or 134400,
+              itemType = itemType, name = item.name or "", subName = item.subName or "", iconID = item.icon or 134400,
               isPassive = item.isPassive == true, isOffSpec = item.isOffSpec == true,
               skillLineIndex = index,
             }
@@ -2046,6 +2061,7 @@ function M.Reset()
   M.wraps, M.secureActions, M.gamepadState, M.macroConditions, M.drivers = {}, {}, nil, {}, {}
   M.stickConfigNames = { [0] = "Movement", [1] = "Camera" }
   M.items, M.itemLoadRequests, M.spells = {}, {}, {}
+  M.spellLoadRequests = {}
   M.spellbook = { lines = {} }
   M.bags, M.macros, M.macroCalls, M.cursor = {}, { account = {}, character = {} }, {}, nil
   M.uiPanels, M.bagsOpen = {}, false
@@ -2114,6 +2130,13 @@ function M.Reset()
   _G.SlashCmdList = {}
   _G.InCombatLockdown = function() return M.inCombat end
   _G.issecretvalue = function() return false end
+  -- Blizzard colour objects (used with :GetRGB(), e.g. Blizzard_SharedXML EventEditBox.lua,
+  -- UIDropDownMenu.lua). The export doesn't define the values; these are the usual gold and grey.
+  local function Color(r, g, b)
+    return { r = r, g = g, b = b, GetRGB = function(self) return self.r, self.g, self.b end }
+  end
+  _G.NORMAL_FONT_COLOR = Color(1, 0.82, 0)
+  _G.DISABLED_FONT_COLOR = Color(0.5, 0.5, 0.5)
   _G.GetTime = function() return M.time end
   _G.GetBuildInfo = function() return "1.60.1", "00000", "Jan 1 2026", 16001 end
   _G.UnitName = function(unit) if unit == "player" then return "Tester" end end
