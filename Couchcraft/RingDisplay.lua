@@ -29,8 +29,10 @@ local type, tonumber, tostring, ipairs, pcall = type, tonumber, tostring, ipairs
 local math_pi = math.pi
 local CreateFrame, InCombatLockdown = CreateFrame, InCombatLockdown
 local _G = _G
--- C_Item, C_Spell, C_SpellBook, C_GamePad and issecretvalue are read at call time: any of them
--- may be missing, and a missing one gives a safe default.
+-- C_Item, C_Spell, C_SpellBook, C_GamePad, C_MountJournal, C_PetJournal, C_ToyBox, PlayerHasToy
+-- and issecretvalue are read at call time: any of them may be missing, and a missing one gives a
+-- safe default. The collections APIs are only ever read (spec 015): no setter is called and
+-- Blizzard_Collections is never loaded.
 
 local RingMath, RingData = ns.RingMath, ns.RingData
 
@@ -181,15 +183,185 @@ local function SpellInfo(id, info)
   end
 end
 
---- What one saved slice ({ kind = "item" | "spell", id }) looks like right now:
+-- A value that is not secret, or nil.
+local function Plain(value)
+  if IsSecret(value) then
+    return nil
+  end
+  return value
+end
+
+-- A collections flag read without comparing a secret: true / false when plain, `secretAs` when
+-- secret, false when missing.
+local function Flag(value, secretAs)
+  if IsSecret(value) then
+    return secretAs
+  end
+  return value == true
+end
+
+--- A mount's plain data from C_MountJournal.GetMountInfoByID: name, spellID, icon, isUsable,
+-- isCollected, shouldHideOnChar. Nil when the API is missing, raises or returns nothing
+-- (uncached). Secret name/spell ID/icon come back nil; a secret flag reads as the value that
+-- doesn't grey (usable, collected, not hidden), since it is never compared.
+function RingDisplay.MountInfo(mountID)
+  local name, spellID, icon, _, isUsable, _, _, _, _, shouldHideOnChar, isCollected =
+    CallAPI("C_MountJournal", "GetMountInfoByID", mountID)
+  if name == nil and spellID == nil and icon == nil and isCollected == nil then
+    return nil
+  end
+  return Plain(name), Plain(spellID), Plain(icon), Flag(isUsable, true), Flag(isCollected, true),
+    Flag(shouldHideOnChar, false)
+end
+
+-- Species ID -> the GUID PetForSpecies picks (false: none). Built once from the owned list and
+-- cleared on pet journal events, so EntryInfo (every cooldown event, in combat too) doesn't walk
+-- every owned pet per call.
+local petCache
+
+local function IsPlainGUID(guid)
+  return type(guid) == "string" and not IsSecret(guid) and guid ~= ""
+end
+
+local function IsPlainID(id)
+  return type(id) == "number" and not IsSecret(id) and id > 0 and id % 1 == 0
+end
+
+-- A pet that counts: not revoked and summonable (plain true).
+local function PetCounts(guid)
+  if Flag(CallAPI("C_PetJournal", "PetIsRevoked", guid), true) then
+    return false
+  end
+  return Flag(CallAPI("C_PetJournal", "PetIsSummonable", guid), false)
+end
+
+local function BuildPetCache()
+  local picks, favourite = {}, {}
+  local ids = CallAPI("C_PetJournal", "GetOwnedPetIDs")
+  if type(ids) ~= "table" then
+    return picks
+  end
+  for _, guid in ipairs(ids) do
+    if IsPlainGUID(guid) then
+      local species = CallAPI("C_PetJournal", "GetPetInfoByPetID", guid)
+      if IsPlainID(species) and not favourite[species] and PetCounts(guid) then
+        local isFavourite = Flag(CallAPI("C_PetJournal", "PetIsFavorite", guid), false)
+        if isFavourite or picks[species] == nil then
+          picks[species] = guid
+          favourite[species] = isFavourite
+        end
+      end
+    end
+  end
+  return picks
+end
+
+--- The GUID of the owned pet of `speciesID` a ring summons: not revoked, summonable, the favourite
+-- one first, else the first in GetOwnedPetIDs order. Nil when there's none.
+function RingDisplay.PetForSpecies(speciesID)
+  if not IsPlainID(speciesID) then
+    return nil
+  end
+  if petCache == nil then
+    petCache = BuildPetCache()
+  end
+  return petCache[speciesID]
+end
+
+--- Forgets the species -> pet picks (pet journal events). A plain Lua table: safe in combat.
+function RingDisplay.ResetPetCache()
+  petCache = nil
+end
+
+for _, event in ipairs({
+  "PET_JOURNAL_LIST_UPDATE", "COMPANION_LEARNED", "COMPANION_UNLEARNED", "PET_JOURNAL_PET_DELETED",
+}) do
+  pcall(ns.RegisterEvent, event, RingDisplay.ResetPetCache)
+end
+
+local function NoCooldown(info)
+  info.onCooldown, info.cooldownSecret = false, false
+end
+
+local function MountEntry(id, info)
+  local name, spellID, icon, isUsable, isCollected, shouldHideOnChar = RingDisplay.MountInfo(id)
+  info.name, info.icon, info.spellID = name, icon, spellID
+  -- A wrong-faction mount already in a ring is greyed (spec 015 edge case).
+  info.known = isCollected == true and not shouldHideOnChar
+  info.usable = isUsable == true
+  NoCooldown(info)
+end
+
+local function PetEntry(id, info)
+  info.name, info.icon = CallAPI("C_PetJournal", "GetPetInfoBySpeciesID", id)
+  info.guid = RingDisplay.PetForSpecies(id)
+  info.known = info.guid ~= nil
+  info.usable = info.known
+  if info.guid then
+    info.start, info.duration, info.onCooldown, info.cooldownSecret =
+      RingDisplay.ReadCooldown(CallAPI("C_PetJournal", "GetPetCooldownByGUID", info.guid))
+  else
+    NoCooldown(info)
+  end
+end
+
+-- PlayerHasToy(itemID) is a global, read at call time.
+local function HasToy(id)
+  local fn = _G.PlayerHasToy
+  if type(fn) ~= "function" then
+    return false
+  end
+  return Flag(PassResults(pcall(fn, id)), false)
+end
+
+-- C_ToyBox.IsToyUsable isn't in the export: when it's missing (or secret) the toy isn't greyed.
+local function ToyUsable(id)
+  local api = _G.C_ToyBox
+  local fn = type(api) == "table" and api.IsToyUsable
+  if type(fn) ~= "function" then
+    return true
+  end
+  local ok, usable = pcall(fn, id)
+  return not ok or IsSecret(usable) or usable ~= false
+end
+
+local function ToyEntry(id, info)
+  local _, name, icon = CallAPI("C_ToyBox", "GetToyInfo", id)
+  if name == nil then
+    name = CallAPI("C_Item", "GetItemNameByID", id)
+  end
+  if icon == nil then
+    icon = CallAPI("C_Item", "GetItemIconByID", id)
+  end
+  if name == nil or icon == nil then
+    CallAPI("C_Item", "RequestLoadItemDataByID", id)
+  end
+  info.name, info.icon = name, icon
+  info.known = HasToy(id)
+  info.usable = ToyUsable(id)
+  info.start, info.duration, info.onCooldown, info.cooldownSecret =
+    RingDisplay.ReadCooldown(CallAPI("C_Item", "GetItemCooldown", id))
+end
+
+local ENTRY_READERS = {
+  item = ItemInfo, spell = SpellInfo, mount = MountEntry, pet = PetEntry, toy = ToyEntry,
+}
+
+--- What one saved slice ({ kind = "item" | "spell" | "mount" | "pet" | "toy", id }) looks like right now:
 -- { kind, id, name, displayName, icon, count, countSecret, start, duration, onCooldown,
--- cooldownSecret, known, usable }. `name` is the plain name (chat output); `displayName` adds a
--- spell's rank, "Fireball (Rank 3)" (editor slot names and ring labels, spec 014). Every API is
--- looked up at call time; missing data gives safe defaults (name "item:<id>" / "spell:<id>", a
--- question-mark icon, count 0, known/usable false). Uncached item
--- data is requested. Safe in combat. Returns nil for anything that isn't a valid slice.
+-- cooldownSecret, known, usable, spellID, guid }. `name` is the plain name (chat output);
+-- `displayName` adds a spell's rank, "Fireball (Rank 3)" (editor slot names and ring labels,
+-- spec 014). `count` is set for items only, `spellID` (the mount's spell) for mounts, `guid` (the
+-- pet PetForSpecies picks, or nil) for pets. Every API is looked up at call time; missing data
+-- gives safe defaults (name "<kind>:<id>", a question-mark icon, count 0, known/usable false).
+-- Uncached item and toy data is requested. Known / usable per kind (spec 015): a mount is known
+-- when collected and not hidden for this character, usable per isUsable; a pet is known and usable
+-- when an owned summonable pet of the species exists; a toy is known when PlayerHasToy says so
+-- and usable unless C_ToyBox.IsToyUsable says false. Safe in combat. Returns nil for anything
+-- that isn't a valid slice.
 function RingDisplay.EntryInfo(slice)
-  if type(slice) ~= "table" or (slice.kind ~= "item" and slice.kind ~= "spell") then
+  local reader = type(slice) == "table" and type(slice.kind) == "string" and ENTRY_READERS[slice.kind]
+  if not reader then
     return nil
   end
   local id = slice.id
@@ -197,11 +369,7 @@ function RingDisplay.EntryInfo(slice)
     return nil
   end
   local info = { kind = slice.kind, id = id, known = false, usable = false }
-  if slice.kind == "item" then
-    ItemInfo(id, info)
-  else
-    SpellInfo(id, info)
-  end
+  reader(id, info)
   if info.name == nil then
     info.name = slice.kind .. ":" .. id
   end

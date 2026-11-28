@@ -28,6 +28,28 @@ end
 -- exit path (AC15 failed in game), so no Couchcraft file may name it at all.
 local EDIT_FRAME = "GamepadActionBarEditFrame"
 
+-- Spec 015 AC5: collections are read only. No file may call a collections setter (directly or
+-- through a "C_...", "Set..." name pair such as CallAPI("C_ToyBox", "SetFilterString")), refilter
+-- the Toy Box, summon by mount ID, load Blizzard_Collections, or name its frames.
+local COLLECTION_WRITES = {
+  "C_ToyBox%.Set", "C_ToyBoxInfo%.Set", "C_PetJournal%.Set", "C_MountJournal%.Set",
+  "\"C_ToyBox\"%s*,%s*\"Set", "\"C_ToyBoxInfo\"%s*,%s*\"Set", "\"C_PetJournal\"%s*,%s*\"Set",
+  "\"C_MountJournal\"%s*,%s*\"Set", "ForceToyRefilter", "SummonByID",
+}
+-- Frame globals, not the C_ namespaces: the frontier rejects a "_" or letter before the name, so
+-- "C_ToyBox" doesn't match while "ToyBox:Show()" or "_G.ToyBox" does.
+local COLLECTION_FRAMES = {
+  "%f[%w_]CollectionsJournal%f[^%w_]", "%f[%w_]ToyBox%f[^%w_]", "%f[%w_]PetJournal%f[^%w_]",
+  "%f[%w_]MountJournal%f[^%w_]",
+}
+local function NamesCollectionFrame(text)
+  for _, pattern in ipairs(COLLECTION_FRAMES) do
+    local found = text:match(pattern)
+    if found then return found end
+  end
+  return nil
+end
+
 describe("static checks (spec 008)", function()
   local files
 
@@ -153,6 +175,43 @@ describe("static checks (spec 008)", function()
 
   it("RingEditor.lua never names the UI panel manager's window table (spec 013)", function()
     assert.is_nil(Read("RingEditor.lua"):find("UIPanelWindows", 1, true))
+  end)
+
+  it("AC5 (spec 015): no collections setter, refilter, mount summon or Blizzard_Collections load", function()
+    for _, file in ipairs(files) do
+      local text = Read(file)
+      for _, pattern in ipairs(COLLECTION_WRITES) do
+        assert.is_nil(text:find(pattern), file .. " matches " .. pattern)
+      end
+      local loads = text:find("LoadAddOn", 1, true) and text:find("Blizzard_Collections", 1, true)
+      assert.is_falsy(loads, file .. " loads Blizzard_Collections")
+    end
+  end)
+
+  it("AC5 (spec 015): no file names a Blizzard_Collections frame", function()
+    for _, file in ipairs(files) do
+      local found = NamesCollectionFrame(Read(file))
+      assert.is_nil(found, file .. " names " .. tostring(found))
+    end
+  end)
+
+  it("the collections patterns catch what they should and skip the C_ namespaces", function()
+    assert.is_nil(NamesCollectionFrame("C_ToyBox.GetToyInfo(1) C_PetJournal.X C_MountJournal.Y C_ToyBoxInfo.Z"))
+    assert.is_nil(NamesCollectionFrame("PET_JOURNAL_LIST_UPDATE Toy Box"))
+    for _, bad in ipairs({ "ToyBox:Show()", "_G.ToyBox", "PetJournal.x", "MountJournal ", "CollectionsJournal" }) do
+      assert.is_truthy(NamesCollectionFrame(bad), bad)
+    end
+    local function Writes(text)
+      for _, pattern in ipairs(COLLECTION_WRITES) do
+        if text:find(pattern) then return true end
+      end
+      return false
+    end
+    assert.is_true(Writes("C_ToyBox.SetFilterString('')"))
+    assert.is_true(Writes('CallAPI("C_ToyBox", "SetCollectedShown", true)'))
+    assert.is_true(Writes("C_ToyBoxInfo.SetDefaultFilters()"))
+    assert.is_true(Writes("C_MountJournal.SummonByID(0)"))
+    assert.is_false(Writes('CallAPI("C_ToyBox", "GetToyInfo", 1) C_PetJournal.GetOwnedPetIDs()'))
   end)
 
   it("the atlas stripping keeps everything else", function()

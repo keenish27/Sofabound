@@ -197,7 +197,28 @@ SavedVariables migration (the saved shape `{ kind, id }` doesn't change).
   - `tests/static_spec.lua`: AC5 static checks.
 - Sensitive: yes (SavedVariables: saved slice validation now keeps three new kinds; first read-only
   use of the collections APIs, guarded by the static no-setter / no-load test)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-28
+  - Files: Couchcraft/RingData.lua (edit), Couchcraft/RingDisplay.lua (edit), Couchcraft/Rings.lua (edit),
+    .luacheckrc (edit), tests/wow_stubs.lua (edit), tests/stubs_spec.lua (edit),
+    tests/ring_data_spec.lua (edit), tests/ring_display_spec.lua (edit), tests/rings_spec.lua (edit),
+    tests/ring_editor_spec.lua (edit), tests/static_spec.lua (edit)
+  - Review rounds: 1 (approved first round; nits only)
+  - Coder model: opus (sensitive)
+  - Security: PASS (no findings above low)
+  - Tests: added stub, data, display, rings, editor and static (AC5) tests; luacheck clean, busted 1474 passing, 0 pending
+  - Open nits:
+    - Security low: static_spec's read-only guard misses `ToggleCollectionsJournal` / `CollectionsJournal_LoadUI`
+      (both load Blizzard_Collections); add them to `COLLECTION_WRITES`.
+    - No tests for secret-value choices on pets/toys (secret revoked/summonable/PlayerHasToy/IsToyUsable).
+    - Pet/toy names and icons not passed through `Plain()` like mount ones; a secret toy name skips the C_Item fallback.
+  - Unverified: `C_ToyBox.IsToyUsable` existence on Forever (absent from export, treated as optional);
+    pet map relies on `PET_JOURNAL_LIST_UPDATE` firing once the journal loads; pet "summonable" read only
+    when the cache is built (test plan: dead pet then heal, or learn first summonable pet).
+  - Carry to: T2 must update `tests/ring_spec.lua` and the display `Layout` test, which still use `"mount"`
+    as a skipped kind with `SetSlices`. `EntryInfo` keeps `info.spellID` (mount) and `info.guid` (pet) for T2.
+    `wow.collectionWrites` must stay empty in new tests.
 
 ## T2: Make ring slices summon mounts, call pets and use toys through the secure button
 - Depends on: T1

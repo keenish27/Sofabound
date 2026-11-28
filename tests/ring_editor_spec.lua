@@ -664,6 +664,26 @@ describe("RingEditor (spec 011 T7)", function()
       assert.equal("Conjured Bread", W().slots[2].name:GetText())
     end)
 
+    it("shows mount, pet and toy names and icons in the slots (spec 015 AC9)", function()
+      Init({ "1" }, { ["1"] = {
+        { kind = "mount", id = 7 }, { kind = "pet", id = 40 }, { kind = "toy", id = 54452 },
+        { kind = "toy", id = 9 },
+      } })
+      wow.mounts[7] = { name = "Swift Palomino", spellID = 23227, icon = 3001, isCollected = true }
+      wow.petSpecies[40] = { name = "Bombay Cat", icon = 3002 }
+      wow.toys[54452] = { name = "Toy Train Set", icon = 3003, owned = true }
+      Editor.Open()
+      local slots = W().slots
+      assert.equal("Swift Palomino", slots[1].name:GetText())
+      assert.equal(3001, slots[1].icon:GetTexture())
+      assert.equal("Bombay Cat", slots[2].name:GetText())
+      assert.equal(3002, slots[2].icon:GetTexture())
+      assert.equal("Toy Train Set", slots[3].name:GetText())
+      assert.equal(3003, slots[3].icon:GetTexture())
+      assert.equal("toy:9", slots[4].name:GetText()) -- unknown: placeholder, no error
+      assert.same({}, wow.collectionWrites)
+    end)
+
     for _, event in ipairs({ "SPELL_DATA_LOAD_RESULT", "SPELL_TEXT_UPDATE" }) do
       it("redraws the slot name with the rank after " .. event .. " (spec 014 AC4)", function()
         Init({ "1" }, { ["1"] = { { kind = "spell", id = 7 } } })

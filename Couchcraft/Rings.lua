@@ -712,16 +712,33 @@ local ICON_LOOKUPS = {
   spell = { "C_Spell", "GetSpellTexture" },
 }
 
--- Slice 1's icon; the question mark for an empty ring or a missing, secret or unusable result
--- (spec 009 rule 5).
+-- A mount, pet or toy slice's icon through RingDisplay.EntryInfo (spec 015), or nil. EntryInfo's
+-- question-mark fallback is the path string, so it counts as no icon here.
+local function EntryIcon(slice)
+  local display = ns.RingDisplay
+  local info = display and display.EntryInfo(slice)
+  local icon = info and info.icon
+  if icon == nil or IsSecret(icon) or RingData.IsQuestionMark(icon) then
+    return nil
+  end
+  return icon
+end
+
+-- Slice 1's icon, for every slice kind; the question mark for an empty ring or a missing, secret
+-- or unusable result (spec 009 rule 5).
 local function WantedIcon(record)
   local slice = type(record) == "table" and type(record.slices) == "table" and record.slices[1]
-  local lookup = type(slice) == "table" and ICON_LOOKUPS[slice.kind]
+  if type(slice) ~= "table" then
+    return RingData.QUESTION_MARK_ICON
+  end
+  local lookup, icon = ICON_LOOKUPS[slice.kind]
   if lookup then
-    local icon = CallAPI(lookup[1], lookup[2], slice.id)
-    if not IsSecret(icon) and RingData.IsValidMacroIcon(icon) then
-      return icon
-    end
+    icon = CallAPI(lookup[1], lookup[2], slice.id)
+  else
+    icon = EntryIcon(slice)
+  end
+  if not IsSecret(icon) and RingData.IsValidMacroIcon(icon) then
+    return icon
   end
   return RingData.QUESTION_MARK_ICON
 end

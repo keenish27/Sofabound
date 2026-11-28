@@ -83,7 +83,7 @@ describe("Rings (spec 008 T7)", function()
     before_each(function()
       SAVED = { rings = { list = {
         { id = "1", slices = {
-          { kind = "item", id = 111 }, { kind = "mount", id = 5 }, { kind = "spell", id = 222 },
+          { kind = "item", id = 111 }, { kind = "equipset", id = 5 }, { kind = "spell", id = 222 },
           { kind = "item", id = 333 },
         } },
         { id = "Food", slices = { { kind = "item", id = 444 } } },
@@ -1103,6 +1103,54 @@ describe("Rings: several rings (spec 011 T4)", function()
       for _, garbage in ipairs({ 5, {}, { slices = 5 }, { slices = { 7 } }, { slices = { { kind = "x" } } } }) do
         assert.equal(134400, Rings.WantedIcon(garbage))
       end
+    end)
+
+    it("WantedIcon gives slice 1's icon for a mount, pet or toy, else the question mark ID (spec 015)", function()
+      local function Collections()
+        wow.mounts[7] = { name = "Swift Palomino", spellID = 23227, icon = 3001, isCollected = true }
+        wow.petSpecies[40] = { name = "Bombay Cat", icon = 3002 }
+        wow.pets = { { guid = "BattlePet-0-A", speciesID = 40 } }
+        wow.toys[54452] = { name = "Toy Train Set", icon = 3003, owned = true }
+      end
+      Load({ { id = "1", slices = { { kind = "mount", id = 7 } } } })
+      Collections()
+      assert.equal(3001, Rings.WantedIcon({ slices = { { kind = "mount", id = 7 } } }))
+      assert.equal(3002, Rings.WantedIcon({ slices = { { kind = "pet", id = 40 } } }))
+      assert.equal(3003, Rings.WantedIcon({ slices = { { kind = "toy", id = 54452 } } }))
+      -- Unknown or uncached: the file ID, never EntryInfo's path fallback.
+      for _, slice in ipairs({ { kind = "mount", id = 8 }, { kind = "pet", id = 41 }, { kind = "toy", id = 9 } }) do
+        assert.equal(134400, Rings.WantedIcon({ slices = { slice } }), slice.kind)
+      end
+      wow.toys[54452].cached = false
+      assert.equal(134400, Rings.WantedIcon({ slices = { { kind = "toy", id = 54452 } } }))
+      -- A secret icon is never used.
+      local real = _G.issecretvalue
+      _G.issecretvalue = function(v) return v == 3001 end
+      local ok, icon = pcall(Rings.WantedIcon, { slices = { { kind = "mount", id = 7 } } })
+      _G.issecretvalue = real
+      assert.is_true(ok)
+      assert.equal(134400, icon)
+      -- APIs missing: no error.
+      _G.C_MountJournal, _G.C_PetJournal, _G.C_ToyBox, _G.C_Item = nil, nil, nil, nil
+      for _, kind in ipairs({ "mount", "pet", "toy" }) do
+        assert.equal(134400, Rings.WantedIcon({ slices = { { kind = kind, id = 7 } } }))
+      end
+      assert.same({}, wow.collectionWrites)
+    end)
+
+    it("/cc ring list shows mount, pet and toy names (spec 015)", function()
+      Load({ { id = "1", slices = {
+        { kind = "mount", id = 7 }, { kind = "pet", id = 40 }, { kind = "toy", id = 54452 },
+        { kind = "toy", id = 9 },
+      } } })
+      wow.mounts[7] = { name = "Swift Palomino", spellID = 23227, icon = 3001, isCollected = true }
+      wow.petSpecies[40] = { name = "Bombay Cat", icon = 3002 }
+      wow.toys[54452] = { name = "Toy Train Set", icon = 3003, owned = true }
+      SlashCmdList.COUCHCRAFT("ring 1 list")
+      assert.equal(1, Count("1. Swift Palomino (mount)"))
+      assert.equal(1, Count("2. Bombay Cat (pet)"))
+      assert.equal(1, Count("3. Toy Train Set (toy)"))
+      assert.equal(1, Count("4. toy:9 (toy)"))
     end)
 
     it("OnChange ignores a non-function", function()
