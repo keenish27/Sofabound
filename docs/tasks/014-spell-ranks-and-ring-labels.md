@@ -144,7 +144,17 @@ No SavedVariables change.
   - `tests/ring_display_spec.lua` / `tests/rings_spec.lua`: `EntryInfo` `name` vs `displayName`;
     request-once guard; AC4 ring data redraw via `UpdateOpenRings`; `/cc ring list` unchanged.
 - Sensitive: no
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-28
+  - Files: Couchcraft/RingData.lua (edit), Couchcraft/RingDisplay.lua (edit), Couchcraft/RingPicker.lua (edit), Couchcraft/RingEditor.lua (edit), Couchcraft/Rings.lua (edit), tests/wow_stubs.lua (edit), tests/stubs_spec.lua (edit), tests/ring_data_spec.lua (edit), tests/ring_picker_spec.lua (edit), tests/ring_editor_spec.lua (edit), tests/ring_display_spec.lua (edit), tests/rings_spec.lua (edit)
+  - Review rounds: 2 (round 1: should-fix, RingDisplay SpellInfo and RingPicker AddSpell compared a possibly-secret subtext with "" (Lua error risk in combat Update); fixed with IsSecret guard + secret-subtext test; nits fixed: low-rank regression test, EntryInfo comment rewrap. Round 2: APPROVE)
+  - Coder model: sonnet
+  - Security: not required (Sensitive: no); code reviewer checked taint/combat: no secure frames touched, new event handlers only redraw text/textures
+  - Tests: added SpellDisplayName/RankNumber, stub, picker sort/secret/low-rank/load-once, editor slot names + event redraws, EntryInfo name vs displayName + request-once + secret subtext, rings event redraw in combat + plain chat list; luacheck clean, busted 1421 passing, 0 pending
+  - Open nits: low-rank test sets isLowRank but stub ignores it (guards against a future filter only); picker secret-subName test could also assert no load request
+  - Unverified: SPELL_DATA_LOAD_RESULT / SPELL_TEXT_UPDATE fire on Forever (registered under pcall); which one fires after RequestLoadSpellData; locale rank subtext contains a digit; a failed load is not retried until reload (deliberate)
+  - Carry to T2: EntryInfo sets info.displayName (with rank) and keeps info.name plain for chat; ring labels should use displayName; Rings.lua redraws via UpdateOpenRings on the two spell events
 
 ## T2: Lay the ring out like Blizzard's radial with a label beside each slice
 - Depends on: T1

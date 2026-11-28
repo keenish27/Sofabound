@@ -656,6 +656,44 @@ describe("RingEditor (spec 011 T7)", function()
       assert.equal(1, ChatCount("Created Ring 2."))
     end)
 
+    it("shows a spell's rank in the slot name, not an item's (spec 014 AC3)", function()
+      Init({ "1" }, { ["1"] = { { kind = "spell", id = 7 }, Item(111) } })
+      wow.spells[7] = { name = "Smite", icon = 2001, known = true, subtext = "Rank 3" }
+      Editor.Open()
+      assert.equal("Smite (Rank 3)", W().slots[1].name:GetText())
+      assert.equal("Conjured Bread", W().slots[2].name:GetText())
+    end)
+
+    for _, event in ipairs({ "SPELL_DATA_LOAD_RESULT", "SPELL_TEXT_UPDATE" }) do
+      it("redraws the slot name with the rank after " .. event .. " (spec 014 AC4)", function()
+        Init({ "1" }, { ["1"] = { { kind = "spell", id = 7 } } })
+        wow.spells[7] = { name = "Smite", icon = 2001, known = true }
+        Editor.Open()
+        assert.equal("Smite", W().slots[1].name:GetText())
+        assert.same({ 7 }, wow.spellLoadRequests)
+        wow.spells[7].subtext = "Rank 3"
+        wow.FireEvent(event, 7)
+        wow.AdvanceTime(0)
+        assert.equal("Smite (Rank 3)", W().slots[1].name:GetText())
+        assert.same({ 7 }, wow.spellLoadRequests)
+      end)
+
+      it("redraws picker rows with the rank after " .. event .. " (spec 014 AC4)", function()
+        Init({ "1" }, {})
+        wow.InstallGamepadUI()
+        wow.spellbook.lines = { { items = { { spellID = 8, name = "Renew", icon = 2002 } } } }
+        Editor.Open()
+        Press("PADDRIGHT", "PAD1", "PADRSHOULDER") -- empty slot 1: picker, Spells tab
+        assert.equal("picker", State().mode)
+        assert.equal("Renew", W().picker.rows[1].name:GetText())
+        assert.same({ 8 }, wow.spellLoadRequests)
+        wow.spellbook.lines[1].items[1].subName = "Rank 2"
+        wow.FireEvent(event, 8)
+        wow.AdvanceTime(0)
+        assert.equal("Renew (Rank 2)", W().picker.rows[1].name:GetText())
+      end)
+    end
+
     it("refreshes names and icons on GET_ITEM_INFO_RECEIVED", function()
       Init({ "1" }, { ["1"] = { Item(444) } })
       wow.items[444] = { name = "Mystery", icon = 1004, cached = false }

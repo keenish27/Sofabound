@@ -142,8 +142,29 @@ local function ItemInfo(id, info)
     RingDisplay.ReadCooldown(CallAPI("C_Item", "GetItemCooldown", id))
 end
 
+-- Spell IDs whose data was already requested this session (see RequestSpellData).
+local requestedSpells = {}
+
+--- Asks the client to load a spell's data (name/rank text), at most once per spell ID per
+-- session: Update runs on every cooldown event, and a spell without any subtext would otherwise
+-- loop (request, load result, Update, request). Shared with RingPicker.
+function RingDisplay.RequestSpellData(id)
+  if type(id) ~= "number" or requestedSpells[id] then
+    return
+  end
+  requestedSpells[id] = true
+  CallAPI("C_Spell", "RequestLoadSpellData", id)
+end
+
 local function SpellInfo(id, info)
   info.name = CallAPI("C_Spell", "GetSpellName", id)
+  local subtext = CallAPI("C_Spell", "GetSpellSubtext", id)
+  if info.name ~= nil then
+    info.displayName = RingData.SpellDisplayName(info.name, subtext)
+  end
+  if subtext == nil or (type(subtext) == "string" and not IsSecret(subtext) and subtext == "") then
+    RingDisplay.RequestSpellData(id)
+  end
   info.icon = CallAPI("C_Spell", "GetSpellTexture", id)
   info.known = CallAPI("C_SpellBook", "IsSpellKnown", id) == true
   info.usable = CallAPI("C_Spell", "IsSpellUsable", id) == true
@@ -157,9 +178,11 @@ local function SpellInfo(id, info)
 end
 
 --- What one saved slice ({ kind = "item" | "spell", id }) looks like right now:
--- { kind, id, name, icon, count, countSecret, start, duration, onCooldown, cooldownSecret, known,
--- usable }. Every API is looked up at call time; missing data gives safe defaults (name
--- "item:<id>" / "spell:<id>", a question-mark icon, count 0, known/usable false). Uncached item
+-- { kind, id, name, displayName, icon, count, countSecret, start, duration, onCooldown,
+-- cooldownSecret, known, usable }. `name` is the plain name (chat output); `displayName` adds a
+-- spell's rank, "Fireball (Rank 3)" (editor slot names and ring labels, spec 014). Every API is
+-- looked up at call time; missing data gives safe defaults (name "item:<id>" / "spell:<id>", a
+-- question-mark icon, count 0, known/usable false). Uncached item
 -- data is requested. Safe in combat. Returns nil for anything that isn't a valid slice.
 function RingDisplay.EntryInfo(slice)
   if type(slice) ~= "table" or (slice.kind ~= "item" and slice.kind ~= "spell") then
@@ -177,6 +200,9 @@ function RingDisplay.EntryInfo(slice)
   end
   if info.name == nil then
     info.name = slice.kind .. ":" .. id
+  end
+  if info.displayName == nil then
+    info.displayName = info.name
   end
   if info.icon == nil then
     info.icon = RingDisplay.QUESTION_MARK

@@ -1,7 +1,8 @@
 -- The lists behind the ring editor's "Add slice" picker (spec 011 T8): usable bag items and the
 -- player's active spells. No frames here; RingEditor.lua draws the rows.
 --
--- Row: { kind = "item" | "spell", id, name, icon, count (items only), loading (placeholder for
+-- Row: { kind = "item" | "spell", id, name (spells: with the rank, "Fireball (Rank 3)"), baseName
+-- and rank (spells: plain name and rank number or nil, for sorting), icon, count (items only), loading (placeholder for
 -- an item whose data isn't cached yet), disabled (already in the ring: same kind and id) }.
 --
 -- Rules:
@@ -15,6 +16,10 @@
 --  * Spells: spell book skill lines (not hidden, not off-spec) in the player bank, items of type
 --    Spell that aren't passive or off-spec, one row per spell ID. Flyouts, future spells and pet
 --    actions are skipped.
+--  * Spell rank (spec 014): a row's name is RingData.SpellDisplayName(name, subName). Rows sort by
+--    plain name, then rank ascending (unranked first), then ID. Every known rank is listed: the
+--    spellbook's "show all ranks" setting and IsSpellBookItemLowRank are not read. An empty
+--    subName requests the spell's data (once per ID, RingDisplay.RequestSpellData).
 --  * Secret values are never compared: a secret field makes its row (or line) be skipped.
 local _, ns = ...
 
@@ -89,8 +94,10 @@ end
 
 local function Order(a, b)
   if a.loading ~= b.loading then return b.loading == true end
-  local an, bn = string_lower(a.name), string_lower(b.name)
+  local an, bn = string_lower(a.baseName or a.name), string_lower(b.baseName or b.name)
   if an ~= bn then return an < bn end
+  local ar, br = a.rank or -1, b.rank or -1
+  if ar ~= br then return ar < br end
   return a.id < b.id
 end
 
@@ -174,8 +181,13 @@ local function AddSpell(byID, item, spellType)
   if item.isPassive ~= false or item.isOffSpec ~= false then return end
   local id = item.spellID
   if not PlainNumber(id) or id <= 0 or byID[id] or not PlainString(item.name) then return end
+  local subName = item.subName
+  if type(subName) ~= "string" or (not IsSecret(subName) and subName == "") then
+    ns.RingDisplay.RequestSpellData(id)
+  end
   byID[id] = {
-    kind = "spell", id = id, name = item.name,
+    kind = "spell", id = id, baseName = item.name, rank = ns.RingData.RankNumber(subName),
+    name = ns.RingData.SpellDisplayName(item.name, subName),
     icon = PlainNumber(item.iconID) and item.iconID or ns.RingDisplay.QUESTION_MARK,
   }
 end

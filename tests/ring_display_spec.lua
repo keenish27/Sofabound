@@ -824,6 +824,40 @@ describe("RingDisplay (spec 008 T6)", function()
       assert.is_false(info.onCooldown)
     end)
 
+    it("keeps name plain and adds the rank to displayName (spec 014)", function()
+      wow.spells[HEAL].subtext = "Rank 2"
+      local info = RingDisplay.EntryInfo({ kind = "spell", id = HEAL })
+      assert.equal("Heal", info.name)
+      assert.equal("Heal (Rank 2)", info.displayName)
+      wow.spells[HEAL].subtext = "Racial"
+      assert.equal("Heal", RingDisplay.EntryInfo({ kind = "spell", id = HEAL }).displayName)
+      local item = RingDisplay.EntryInfo({ kind = "item", id = POTION })
+      assert.equal("Potion", item.displayName)
+      assert.equal("spell:777", RingDisplay.EntryInfo({ kind = "spell", id = 777 }).displayName)
+    end)
+
+    it("requests empty spell data once per spell, never for ranked or item entries", function()
+      RingDisplay.EntryInfo({ kind = "spell", id = HEAL })
+      RingDisplay.EntryInfo({ kind = "spell", id = HEAL })
+      RingDisplay.EntryInfo({ kind = "item", id = POTION })
+      assert.same({ HEAL }, wow.spellLoadRequests)
+      wow.spells[SHIELD].subtext = "Rank 1"
+      RingDisplay.EntryInfo({ kind = "spell", id = SHIELD })
+      assert.same({ HEAL }, wow.spellLoadRequests)
+    end)
+
+    it("a secret subtext adds no rank and requests nothing (spec 014)", function()
+      local secret = "Rank 5"
+      wow.spells[HEAL].subtext = secret
+      local real = _G.issecretvalue
+      _G.issecretvalue = function(v) return v == secret end
+      local ok, info = pcall(RingDisplay.EntryInfo, { kind = "spell", id = HEAL })
+      _G.issecretvalue = real
+      assert.is_true(ok)
+      assert.equal("Heal", info.displayName)
+      assert.same({}, wow.spellLoadRequests)
+    end)
+
     it("gives safe defaults for unknown entries", function()
       local item = RingDisplay.EntryInfo({ kind = "item", id = 999 })
       assert.equal("item:999", item.name)

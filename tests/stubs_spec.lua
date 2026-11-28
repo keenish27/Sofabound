@@ -77,6 +77,34 @@ describe("wow_stubs C_Timer", function()
   end)
 end)
 
+describe("wow_stubs spell rank support (spec 014)", function()
+  before_each(function() wow.Reset() end)
+
+  it("GetSpellSubtext is empty until set and never nil", function()
+    wow.spells[1] = { name = "Heal" }
+    assert.equal("", C_Spell.GetSpellSubtext(1))
+    assert.equal("", C_Spell.GetSpellSubtext(999))
+    wow.spells[1].subtext = "Rank 2"
+    assert.equal("Rank 2", C_Spell.GetSpellSubtext(1))
+  end)
+
+  it("RequestLoadSpellData records IDs and Reset clears them", function()
+    C_Spell.RequestLoadSpellData(5)
+    C_Spell.RequestLoadSpellData(6)
+    assert.same({ 5, 6 }, wow.spellLoadRequests)
+    wow.Reset()
+    assert.same({}, wow.spellLoadRequests)
+  end)
+
+  it("the spellbook gives subName from the item, empty by default", function()
+    wow.spellbook.lines = { { items = {
+      { spellID = 1, name = "Heal", subName = "Rank 1" }, { spellID = 2, name = "Smite" },
+    } } }
+    assert.equal("Rank 1", C_SpellBook.GetSpellBookItemInfo(1, 0).subName)
+    assert.equal("", C_SpellBook.GetSpellBookItemInfo(2, 0).subName)
+  end)
+end)
+
 describe("wow_stubs frames", function()
   before_each(function() wow.Reset() end)
 

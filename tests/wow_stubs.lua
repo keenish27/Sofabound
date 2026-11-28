@@ -22,7 +22,7 @@
 --   wow.SetStick(2, 0, 1)     -- right-stick state read by GetGamePadState / C_GamePad (1-based index)
 --   wow.SetMacroConditions({ dead = true })  -- macro conditions that state drivers evaluate
 --   wow.items[123] = { name = "Bread", icon = 1, count = 5 }   -- C_Item data (see M.items)
---   wow.spells[456] = { name = "Heal", icon = 2, known = true, usable = true } -- C_Spell data
+--   wow.spells[456] = { name = "Heal", icon = 2, known = true, usable = true, subtext = "Rank 2" } -- C_Spell data
 --   wow.bags[0] = { size = 16, [1] = 123 }  -- C_Container bag contents (item IDs by slot)
 --   wow.spellbook.lines[1] = { name = "General", items = { { spellID = 5, name = "Heal" } } }
 --   wow.InstallMacros()       -- macro API fakes incl. C_Macro.GetSelectedMacroIcon and DeleteMacro
@@ -120,6 +120,7 @@ M.templateOmits = {}
 M.settingsPanelHides = 0 -- times the fake SettingsPanel's OnHide ran (Blizzard's runs Flush/SaveBindings)
 
 M.items = {}
+M.spellLoadRequests = {} -- spell IDs passed to C_Spell.RequestLoadSpellData, in order
 M.itemLoadRequests = {} -- item IDs passed to C_Item.RequestLoadItemDataByID, in order
 -- Spell data C_Spell / C_SpellBook read, by spell ID: { name, icon, known, usable, cooldown = info }.
 -- `cooldown` is a SpellCooldownInfo table returned as is; missing: an inactive cooldown.
@@ -1746,6 +1747,15 @@ local function NewCSpell()
       local spell = M.spells[spellID]
       if spell and spell.icon then return spell.icon, spell.icon end
     end,
+    -- subtext (SpellDocumentation.lua: not Nilable, empty until the spell's data is loaded).
+    GetSpellSubtext = function(spellID)
+      local spell = M.spells[spellID]
+      return spell and spell.subtext or ""
+    end,
+    -- No return; records the ID (the client answers with SPELL_DATA_LOAD_RESULT).
+    RequestLoadSpellData = function(spellID)
+      M.spellLoadRequests[#M.spellLoadRequests + 1] = spellID
+    end,
     -- SpellCooldownInfo; nothing for an unknown spell.
     GetSpellCooldown = function(spellID)
       local spell = M.spells[spellID]
@@ -1820,7 +1830,7 @@ local function NewCSpellBook()
             local itemType = SPELLBOOK_TYPES[item.itemType or "spell"]
             return {
               actionID = item.spellID, spellID = itemType == 1 and item.spellID or nil,
-              itemType = itemType, name = item.name or "", subName = "", iconID = item.icon or 134400,
+              itemType = itemType, name = item.name or "", subName = item.subName or "", iconID = item.icon or 134400,
               isPassive = item.isPassive == true, isOffSpec = item.isOffSpec == true,
               skillLineIndex = index,
             }
@@ -2046,6 +2056,7 @@ function M.Reset()
   M.wraps, M.secureActions, M.gamepadState, M.macroConditions, M.drivers = {}, {}, nil, {}, {}
   M.stickConfigNames = { [0] = "Movement", [1] = "Camera" }
   M.items, M.itemLoadRequests, M.spells = {}, {}, {}
+  M.spellLoadRequests = {}
   M.spellbook = { lines = {} }
   M.bags, M.macros, M.macroCalls, M.cursor = {}, { account = {}, character = {} }, {}, nil
   M.uiPanels, M.bagsOpen = {}, false

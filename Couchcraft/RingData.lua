@@ -5,10 +5,11 @@
 -- question mark, and whether a macro's current icon is Couchcraft's to change.
 local _, ns = ...
 
-local type, ipairs, pairs, error = type, ipairs, pairs, error
+local type, ipairs, pairs, error, tonumber = type, ipairs, pairs, error, tonumber
+local _G = _G
 local table_remove, table_insert = table.remove, table.insert
 local math_floor = math.floor
-local string_lower, string_match = string.lower, string.match
+local string_lower, string_match, string_find = string.lower, string.match, string.find
 
 local RingData = {}
 ns.RingData = RingData
@@ -340,6 +341,45 @@ function RingData.IsGreyed(entry)
     return not entry.known or not entry.usable
   end
   return true
+end
+
+---------------------------------------------------------------------------
+-- Spell ranks (spec 014)
+---------------------------------------------------------------------------
+local function IsSecret(value)
+  local check = _G.issecretvalue
+  return type(check) == "function" and check(value) == true
+end
+
+-- A subtext counts as a rank when it is a plain, non-empty string with a digit in it (so it
+-- works in every locale: "Rank 3", "Rang 3"). Never touches a secret value.
+local function RankText(subtext)
+  if type(subtext) ~= "string" or IsSecret(subtext) or subtext == "" then
+    return nil
+  end
+  if string_find(subtext, "%d") then
+    return subtext
+  end
+  return nil
+end
+
+--- "Name (Rank 3)" when `subtext` is a rank, else `name`. A secret name or subtext returns `name`
+-- unchanged (no concatenation, no pattern match). Never raises.
+function RingData.SpellDisplayName(name, subtext)
+  if type(name) ~= "string" or IsSecret(name) then
+    return name
+  end
+  local rank = RankText(subtext)
+  if rank then
+    return name .. " (" .. rank .. ")"
+  end
+  return name
+end
+
+--- The first run of digits in a rank subtext as a number, or nil (no rank, secret, not a string).
+function RingData.RankNumber(subtext)
+  local rank = RankText(subtext)
+  return rank and tonumber(string_match(rank, "%d+")) or nil
 end
 
 -- Rings are cleaned once SavedVariables have merged.
