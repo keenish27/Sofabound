@@ -221,7 +221,7 @@ files under the existing Ring-file static checks (no `GamepadMode`, no wheel/rad
   fallback); tests/stubs_spec.lua for each new stub (swap semantics, events, combat refusal, reset).
 - Sensitive: yes (changes slots on Blizzard's gamepad action bar via `PlaceAction`/`PickupAction`;
   combat lockdown; cursor handling; reads a shared Blizzard frame)
-- Status: todo
+- Status: in_progress
 
 ## T3: Add the slot picker mode to the editor focus model
 - Depends on: T1
@@ -264,7 +264,17 @@ files under the existing Ring-file static checks (no `GamepadMode`, no wheel/rad
   page slot, return focus from tabs/slots/buttons, confirm flow, mouse helpers, prompts and enabled
   flags.
 - Sensitive: no (pure state, no frames or API)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-28
+  - Files: Couchcraft/RingEditorState.lua (edit), tests/ring_editor_state_spec.lua (edit)
+  - Review rounds: 2 (round 1: should-fix, focus restore lived only in the B branch, so added `RingEditorState.ClosePlace(state)`; round 2: approved)
+  - Coder model: sonnet
+  - Security: n/a (Sensitive: no)
+  - Tests: ~25 cases added in "place mode (spec 016)", luacheck clean, busted 1643 passing, 0 pending (checked on HEAD + T3 files only, T2 in progress)
+  - Open nits: `SetPlacePage` without ctx/`placeable` keeps an ID that may be locked (T5 must always pass the full ctx); `Clamp` doesn't clear/clamp `placeReturn` when dropping to browse; loose assertions at tests/ring_editor_state_spec.lua:696 and :725-730 should assert exact IDs
+  - Carry to: state returns `placeAsk` and switches to `placeConfirm` itself (T5 only shows `ReplaceText`); `otherRing` asks for confirmation like `other`; `placeAlready` carries page/slot; T5 calls `ClosePlace(state)` after a successful place and passes the same ctx (with `placeable`, `slotState`) to `Handle` and `SetPlacePage`
+  - Unverified: none
 
 ## T4: Draw the slot picker grid with Blizzard's gamepad bar art
 - Depends on: T1, T2 (shared files: `Couchcraft.toc`, `tests/static_spec.lua`)

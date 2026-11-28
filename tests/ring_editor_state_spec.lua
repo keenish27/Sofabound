@@ -654,4 +654,272 @@ describe("RingEditorState", function()
       check(p, "Y")
     end)
   end)
+
+  describe("place mode (spec 016)", function()
+    local states
+    -- Page 2 has ID 3 locked; ID 14 is the other action, 15 this ring, 16 another ring.
+    local function pctx(extra)
+      local c = ctx({
+        placeable = function(page, id)
+          if id >= 5 and id <= 8 then return false end
+          return not (page == 2 and id == 3)
+        end,
+        slotState = function(page, id)
+          if id >= 5 and id <= 8 then return "locked" end
+          if page == 2 and id == 3 then return "locked" end
+          return states[page .. ":" .. id] or "empty"
+        end,
+      })
+      for k, v in pairs(extra or {}) do c[k] = v end
+      return c
+    end
+    local function key(k, extra) return S.Handle(st, k, pctx(extra)) end
+
+    before_each(function()
+      states = { ["1:14"] = "other", ["1:15"] = "thisRing", ["1:16"] = "otherRing" }
+      S.SetSelected(st, 2)
+      st.area = "buttons"
+      st.button = 4
+      S.OpenPlace(st, 1, 1)
+    end)
+
+    it("OpenPlace sets mode, page, slot and saves the return focus", function()
+      assert.equal("place", st.mode)
+      assert.equal(1, st.placePage)
+      assert.equal(1, st.placeSlot)
+      assert.same({ area = "buttons", tab = 2, slot = 1, button = 4 }, st.placeReturn)
+    end)
+
+    it("D-pad moves only between placeable slots", function()
+      key("RIGHT") -- D-pad Left to D-pad Right (ID 3)
+      assert.equal(3, st.placeSlot)
+      key("RIGHT") -- the face slots 5-8 are locked, so on to the next bar
+      assert.is_false(st.placeSlot >= 5 and st.placeSlot <= 8)
+      S.OpenPlace(st, 1, 3)
+      key("UP") -- D-pad Right to D-pad Up (ID 2)
+      assert.equal(2, st.placeSlot)
+      key("UP") -- top edge: stays
+      assert.equal(2, st.placeSlot)
+      key("DOWN")
+      assert.is_true(st.placeSlot ~= 2)
+      assert.is_false(st.placeSlot >= 5 and st.placeSlot <= 8)
+    end)
+
+    it("D-pad does nothing without a placeable callback", function()
+      assert.is_nil(S.Handle(st, "RIGHT", ctx()))
+      assert.equal(1, st.placeSlot)
+    end)
+
+    it("RB and LB step pages without wrap and keep the ID", function()
+      assert.is_nil(key("LB"))
+      assert.equal(1, st.placePage)
+      st.placeSlot = 2
+      assert.same({ name = "placePage", page = 2 }, key("RB"))
+      assert.equal(2, st.placeSlot)
+      assert.same({ name = "placePage", page = 3 }, key("RB"))
+      assert.is_nil(key("RB"))
+      assert.equal(3, st.placePage)
+      assert.same({ name = "placePage", page = 2 }, key("LB"))
+    end)
+
+    it("a kept ID locked on the new page moves to the nearest placeable one", function()
+      st.placeSlot = 3
+      assert.same({ name = "placePage", page = 2 }, key("RB"))
+      assert.is_true(st.placeSlot ~= 3)
+      assert.is_true(st.placeSlot == 1 or st.placeSlot == 2 or st.placeSlot == 4)
+    end)
+
+    it("stays on the page when it has no placeable slot", function()
+      local none = pctx({ placeable = function(page) return page == 1 end })
+      assert.is_nil(S.Handle(st, "RB", none))
+      assert.equal(1, st.placePage)
+    end)
+
+    it("A on an empty slot places", function()
+      st.placeSlot = 1
+      assert.same({ name = "placeSlot", page = 1, slot = 1 }, key("A"))
+      assert.equal("place", st.mode)
+    end)
+
+    it("A on another action or ring asks and enters the confirm", function()
+      st.placeSlot = 14
+      assert.same({ name = "placeAsk", page = 1, slot = 14 }, key("A"))
+      assert.equal("placeConfirm", st.mode)
+      S.SetMode(st, "place")
+      st.placeSlot = 16
+      assert.same({ name = "placeAsk", page = 1, slot = 16 }, key("A"))
+    end)
+
+    it("A on this ring says already and stays", function()
+      st.placeSlot = 15
+      assert.same({ name = "placeAlready", page = 1, slot = 15 }, key("A"))
+      assert.equal("place", st.mode)
+    end)
+
+    it("A on a locked slot or without a callback does nothing", function()
+      st.placeSlot = 5
+      assert.is_nil(key("A"))
+      st.placeSlot = 1
+      assert.is_nil(S.Handle(st, "A", ctx()))
+      assert.equal("place", st.mode)
+    end)
+
+    it("X removes only ring macros", function()
+      st.placeSlot = 15
+      assert.same({ name = "removeSlot", page = 1, slot = 15 }, key("X"))
+      st.placeSlot = 16
+      assert.same({ name = "removeSlot", page = 1, slot = 16 }, key("X"))
+      st.placeSlot = 14
+      assert.is_nil(key("X"))
+      st.placeSlot = 1
+      assert.is_nil(key("X"))
+      st.placeSlot = 5
+      assert.is_nil(key("X"))
+    end)
+
+    it("Y does nothing", function()
+      assert.is_nil(key("Y"))
+      assert.equal("place", st.mode)
+    end)
+
+    it("B returns to the exact focus Y was pressed from", function()
+      st.placeSlot = 20
+      assert.same({ name = "closePlace" }, key("B"))
+      assert.equal("browse", st.mode)
+      assert.equal("buttons", st.area)
+      assert.equal(2, st.tab)
+      assert.equal(4, st.button)
+      assert.is_nil(st.placeReturn)
+    end)
+
+    it("B returns to a slot or tab focus", function()
+      S.SetMode(st, "browse")
+      st.area, st.slot = "slots", 6
+      S.OpenPlace(st, 2, 9)
+      key("B")
+      assert.equal("slots", st.area)
+      assert.equal(6, st.slot)
+      S.SetMode(st, "browse")
+      st.area, st.tab = "tabs", 3
+      S.OpenPlace(st, 1, 1)
+      key("B")
+      assert.equal("tabs", st.area)
+      assert.equal(3, st.tab)
+    end)
+
+    it("ClosePlace restores the saved focus and goes to browse", function()
+      st.placeSlot = 20
+      S.ClosePlace(st)
+      assert.equal("browse", st.mode)
+      assert.equal("buttons", st.area)
+      assert.equal(2, st.tab)
+      assert.equal(4, st.button)
+      assert.is_nil(st.placeReturn)
+      S.ClosePlace(st) -- again, and with junk: no error
+      S.ClosePlace(nil)
+    end)
+
+    describe("confirm", function()
+      before_each(function()
+        st.placeSlot = 14
+        key("A")
+      end)
+
+      it("A gives placeConfirmed and returns to place", function()
+        assert.same({ name = "placeConfirmed", page = 1, slot = 14 }, key("A"))
+        assert.equal("place", st.mode)
+      end)
+
+      it("B cancels and keeps page and focus", function()
+        assert.same({ name = "placeCancel" }, key("B"))
+        assert.equal("place", st.mode)
+        assert.equal(1, st.placePage)
+        assert.equal(14, st.placeSlot)
+      end)
+
+      it("other keys do nothing", function()
+        for _, k in ipairs({ "UP", "DOWN", "LEFT", "RIGHT", "X", "Y", "LB", "RB" }) do
+          assert.is_nil(key(k))
+        end
+        assert.equal("placeConfirm", st.mode)
+        assert.equal(14, st.placeSlot)
+      end)
+    end)
+
+    it("mouse helpers set focus and page", function()
+      S.SetPlaceSlot(st, 3, 12)
+      assert.equal(3, st.placePage)
+      assert.equal(12, st.placeSlot)
+      S.SetPlaceSlot(st, 9, 99)
+      assert.equal(3, st.placePage)
+      assert.equal(32, st.placeSlot)
+      assert.same({ name = "placePage", page = 1 }, S.SetPlacePage(st, 1, pctx()))
+      assert.is_nil(S.SetPlacePage(st, 1, pctx()))
+      assert.is_nil(S.SetPlacePage(st, 4, pctx()))
+      assert.is_nil(S.SetPlacePage(st, 1.5, pctx()))
+      assert.is_nil(S.SetPlacePage(st, "2", pctx()))
+    end)
+
+    it("Clamp drops back to browse when no ring is selected", function()
+      S.Clamp(st, { ringCount = 0 })
+      assert.equal("browse", st.mode)
+    end)
+
+    describe("prompts", function()
+      local function prompts() return S.Prompts(st, pctx()) end
+      local function check(p, k, label, enabled)
+        local i = ({ A = 1, B = 2, X = 3, Y = 4, LB = 5, RB = 6 })[k]
+        if not label then return assert.is_nil(p[i]) end
+        assert.same({ key = k, label = label, enabled = enabled }, p[i])
+      end
+
+      it("empty slot on page 1", function()
+        st.placeSlot = 1
+        local p = prompts()
+        check(p, "A", "Place", true)
+        check(p, "B", "Back", true)
+        check(p, "X", "Remove", false)
+        check(p, "Y")
+        check(p, "LB", "Previous page", false)
+        check(p, "RB", "Next page", true)
+      end)
+
+      it("per slot state", function()
+        st.placeSlot = 15
+        local p = prompts()
+        check(p, "A", "Place", false)
+        check(p, "X", "Remove", true)
+        st.placeSlot = 16
+        p = prompts()
+        check(p, "A", "Place", true)
+        check(p, "X", "Remove", true)
+        st.placeSlot = 14
+        p = prompts()
+        check(p, "A", "Place", true)
+        check(p, "X", "Remove", false)
+        st.placeSlot = 6
+        p = prompts()
+        check(p, "A", "Place", false)
+        check(p, "X", "Remove", false)
+      end)
+
+      it("page 3 disables RB, no callbacks disable everything", function()
+        st.placePage = 3
+        check(prompts(), "RB", "Next page", false)
+        check(prompts(), "LB", "Previous page", true)
+        local p = S.Prompts(st, ctx())
+        check(p, "A", "Place", false)
+        check(p, "X", "Remove", false)
+      end)
+
+      it("confirm", function()
+        st.mode = "placeConfirm"
+        local p = prompts()
+        check(p, "A", "Confirm", true)
+        check(p, "B", "Cancel", true)
+        check(p, "X")
+        check(p, "Y")
+      end)
+    end)
+  end)
 end)

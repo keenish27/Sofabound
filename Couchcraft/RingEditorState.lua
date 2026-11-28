@@ -5,6 +5,15 @@
 -- ring index or nil), slot (focused slot 1..8; the move target in move mode), button (1..4),
 -- mode ("browse"|"move"|"picker"|"confirm"), held (slot being moved), pickerTab
 -- ("items"|"spells"|"professions"|"mounts"|"pets"|"toys"), row (focused picker row).
+-- Slot picker (spec 016): mode "place" (the gamepad bar grid) and "placeConfirm" (Replace X with
+-- Ring N?, kept apart from "confirm" so B goes back to the picker). Fields placePage (1..3),
+-- placeSlot (page-unit ID 1..32) and placeReturn ({ area, tab, slot, button } where Y was pressed,
+-- restored on B). OpenPlace enters it. The context gives placeable(page, id) and
+-- slotState(page, id) ("empty"|"thisRing"|"otherRing"|"other"|"locked"); a missing callback means
+-- every slot is locked. In "place": D-pad moves between placeable slots (RingBarLayout.Move), LB/RB
+-- step the page (no wrap, same ID, nearest placeable if it is locked there), A on empty returns
+-- placeSlot, on another action or ring returns placeAsk and switches to placeConfirm, on this ring
+-- returns placeAlready; X returns removeSlot on a ring macro; B returns closePlace.
 --
 -- Handle(state, key, ctx) mutates the focus and returns an action table `{ name, ... }` or nil.
 -- Modes are changed here too: openPicker -> picker, pickUp -> move, pressButton clear/delete ->
@@ -42,6 +51,8 @@ local function PickerTabIndex(name)
   return nil
 end
 
+local PLACE_PAGES = 3
+
 local DPAD = { UP = true, DOWN = true, LEFT = true, RIGHT = true }
 
 local function Num(value, default)
@@ -57,6 +68,8 @@ local function Context(ctx)
     maxRings = floor(Num(ctx.maxRings, 8)),
     rowCount = floor(Num(ctx.rowCount, 0)),
     rowDisabled = type(ctx.rowDisabled) == "function" and ctx.rowDisabled or nil,
+    placeable = type(ctx.placeable) == "function" and ctx.placeable or nil,
+    slotState = type(ctx.slotState) == "function" and ctx.slotState or nil,
   }
 end
 
@@ -305,7 +318,115 @@ local function ConfirmKey(state, key)
   end
 end
 
-local MODES = { browse = BrowseKey, move = MoveKey, picker = PickerKey, confirm = ConfirmKey }
+---------------------------------------------------------------------------------------------------
+-- Slot picker (spec 016)
+
+local function PlaceFocus(state)
+  return { area = state.area, tab = state.tab, slot = state.slot, button = state.button }
+end
+
+--- Enters the slot picker on `page` (1..3) at page-unit slot `slot`. The editor focus is saved so B
+-- can restore it.
+function RingEditorState.OpenPlace(state, page, slot)
+  if type(state) ~= "table" then return end
+  state.placeReturn = PlaceFocus(state)
+  state.mode = "place"
+  state.held = nil
+  state.placePage = Clamp(floor(Num(page, 1)), 1, PLACE_PAGES)
+  state.placeSlot = Clamp(floor(Num(slot, 1)), 1, 32)
+end
+
+--- Mouse click on a slot: focus it (and its page).
+function RingEditorState.SetPlaceSlot(state, page, slot)
+  if type(state) ~= "table" then return end
+  state.placePage = Clamp(floor(Num(page, state.placePage or 1)), 1, PLACE_PAGES)
+  state.placeSlot = Clamp(floor(Num(slot, state.placeSlot or 1)), 1, 32)
+end
+
+--- Mouse click on a page tab. Returns the placePage action on change, else nil. The slot ID is kept
+-- (nearest placeable one when it is locked on that page) when `c` supplies placeable.
+function RingEditorState.SetPlacePage(state, page, ctx)
+  if type(state) ~= "table" or type(page) ~= "number" or page ~= floor(page) then return nil end
+  if page < 1 or page > PLACE_PAGES or page == state.placePage then return nil end
+  local c = Context(ctx)
+  local id = state.placeSlot or 1
+  if c.placeable then
+    local layout = ns.RingBarLayout
+    id = layout and layout.Nearest(id, function(i) return c.placeable(page, i) end)
+    if not id then return nil end
+  end
+  state.placePage = page
+  state.placeSlot = id
+  return { name = "placePage", page = page }
+end
+
+--- Leaves the slot picker: restores the editor focus saved by OpenPlace, clears it and goes back to
+-- browse. B uses it; the frame calls it after a successful place.
+function RingEditorState.ClosePlace(state)
+  if type(state) ~= "table" then return end
+  local back = state.placeReturn
+  if type(back) == "table" then
+    state.area, state.tab, state.slot, state.button = back.area, back.tab, back.slot, back.button
+  end
+  state.placeReturn = nil
+  state.mode = "browse"
+end
+
+local function StepPlacePage(state, step, c)
+  return RingEditorState.SetPlacePage(state, (state.placePage or 1) + step, c)
+end
+
+local function SlotState(state, c)
+  if not c.slotState then return "locked" end
+  return c.slotState(state.placePage, state.placeSlot)
+end
+
+local function PlaceKey(state, key, c)
+  local page = state.placePage
+  if DPAD[key] then
+    local layout = ns.RingBarLayout
+    if layout and c.placeable then
+      state.placeSlot = layout.Move(state.placeSlot, key, function(i) return c.placeable(page, i) end)
+    end
+  elseif key == "LB" then
+    return StepPlacePage(state, -1, c)
+  elseif key == "RB" then
+    return StepPlacePage(state, 1, c)
+  elseif key == "A" then
+    local slotState = SlotState(state, c)
+    if slotState == "empty" then
+      return { name = "placeSlot", page = page, slot = state.placeSlot }
+    elseif slotState == "other" or slotState == "otherRing" then
+      state.mode = "placeConfirm"
+      return { name = "placeAsk", page = page, slot = state.placeSlot }
+    elseif slotState == "thisRing" then
+      return { name = "placeAlready", page = page, slot = state.placeSlot }
+    end
+  elseif key == "X" then
+    local slotState = SlotState(state, c)
+    if slotState == "thisRing" or slotState == "otherRing" then
+      return { name = "removeSlot", page = page, slot = state.placeSlot }
+    end
+  elseif key == "B" then
+    RingEditorState.ClosePlace(state)
+    return { name = "closePlace" }
+  end
+end
+
+local function PlaceConfirmKey(state, key)
+  if key == "A" then
+    state.mode = "place"
+    return { name = "placeConfirmed", page = state.placePage, slot = state.placeSlot }
+  elseif key == "B" then
+    state.mode = "place"
+    return { name = "placeCancel" }
+  end
+end
+
+local MODES = {
+  browse = BrowseKey, move = MoveKey, picker = PickerKey, confirm = ConfirmKey,
+  place = PlaceKey, placeConfirm = PlaceConfirmKey,
+}
 
 function RingEditorState.Handle(state, key, ctx)
   if type(state) ~= "table" or type(key) ~= "string" then return nil end
@@ -366,8 +487,19 @@ local function ConfirmPrompts(_, _, out)
   out[2] = Item("B", "Cancel", true)
 end
 
+local function PlacePrompts(state, c, out)
+  local slotState = SlotState(state, c)
+  local page = state.placePage or 1
+  out[1] = Item("A", "Place", slotState == "empty" or slotState == "other" or slotState == "otherRing")
+  out[2] = Item("B", "Back", true)
+  out[3] = Item("X", "Remove", slotState == "thisRing" or slotState == "otherRing")
+  out[5] = Item("LB", "Previous page", page > 1)
+  out[6] = Item("RB", "Next page", page < PLACE_PAGES)
+end
+
 local PROMPTS = {
   browse = BrowsePrompts, move = MovePrompts, picker = PickerPrompts, confirm = ConfirmPrompts,
+  place = PlacePrompts, placeConfirm = ConfirmPrompts,
 }
 
 function RingEditorState.Prompts(state, ctx)
