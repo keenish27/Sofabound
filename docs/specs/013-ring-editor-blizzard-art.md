@@ -1,6 +1,6 @@
 # 013: Ring editor uses Blizzard window art
 
-Status: Approved
+Status: Built
 Client: 16001
 Version bump: patch (0.7.1 → 0.7.2 if spec 012 lands first; otherwise 0.7.0 → 0.7.1)
 
