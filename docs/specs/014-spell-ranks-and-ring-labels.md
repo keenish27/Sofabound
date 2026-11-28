@@ -69,6 +69,12 @@ Applies when Blizzard's radial art is used (`display.usesArt`). Reference (read,
      | 8 | north-west | (-30, 45) |
 
      The angle comes from the 8 fixed slots (spec 010), never from the entry count.
+
+     **Changed after the in-game test (2026-11-28):** with Blizzard's x offsets, the east and
+     west labels touched the art's outer rim. The diagonal slots (2, 4, 6, 8) use x = ±25. The
+     east and west slots (3, 7) use x = ±53 with a 60 px wide box, so they clear both the rim and
+     their own icon. The y offsets are unchanged. With the art, the title anchors to the top of
+     the background art.
    - Empty (unused) slots show no label.
 4. **Center**: the center name is removed; the center stays empty. `HINT`, the center font string
    and the center-box sizing (`CENTER_*`, `CenterTextWidth`) go away if nothing else uses them.

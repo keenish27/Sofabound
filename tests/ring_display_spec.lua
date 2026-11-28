@@ -203,11 +203,11 @@ describe("RingDisplay (spec 008 T6)", function()
       assert.equal(ring.display.overlay, title:GetParent())
       local point, rel, relPoint, x, y = title:GetPoint(1)
       assert.same({ "BOTTOM", ring.display.background, "CENTER", 0, RingDisplay.TitleHeight() },
-        { point, rel, relPoint, x, y })
+        { point, rel, relPoint, x, y }) -- fallback layout (no art known)
       assert.equal("Ring 1", NewRing("1").display.title:GetText())
     end)
 
-    it("sits on the art when Blizzard's atlases are used", function()
+    it("is relative to the background when Blizzard's atlases are used", function()
       KnowAll()
       local ring = NewRing("Food", THREE)
       local _, rel = ring.display.title:GetPoint(1)
@@ -215,21 +215,23 @@ describe("RingDisplay (spec 008 T6)", function()
       assert.equal("Ring Food", ring.display.title:GetText())
     end)
 
-    it("sits above slot 1's label in both layouts, following the constants", function()
+    it("sits above slot 1's label without the art, and on the art's top edge with it", function()
       local top = RingDisplay.ICON_DISTANCE + RingDisplay.LABEL_OFFSETS[1][2]
         + RingDisplay.LABEL_HEIGHT / 2
       assert.equal(210, top)
-      for _, art in ipairs({ true, false }) do
-        wow.Reset()
-        ns = wow.LoadAddon()
-        Ring, RingDisplay = ns.Ring, ns.RingDisplay
-        if art then KnowAll() end
-        local ring = NewRing("Food", THREE)
-        local _, rel, relPoint, _, y = ring.display.title:GetPoint(1)
-        assert.equal(ring.display.background, rel)
-        assert.equal("CENTER", relPoint)
-        assert.is_true(y >= top + RingDisplay.TITLE_GAP)
-      end
+      local plain = NewRing("Food", THREE).display
+      local _, rel, relPoint, _, y = plain.title:GetPoint(1)
+      assert.same({ plain.background, "CENTER" }, { rel, relPoint })
+      assert.is_true(y >= top + RingDisplay.TITLE_GAP)
+
+      wow.Reset()
+      ns = wow.LoadAddon()
+      Ring, RingDisplay = ns.Ring, ns.RingDisplay
+      KnowAll()
+      local art = NewRing("Food", THREE).display
+      assert.is_true(art.usesArt)
+      assert.same({ "BOTTOM", art.background, "TOP", 0, RingDisplay.TITLE_GAP },
+        { art.title:GetPoint(1) })
     end)
 
     it("highlighting a slice doesn't change the title", function()
@@ -834,7 +836,7 @@ describe("RingDisplay (spec 008 T6)", function()
         local label = display.labels[i]
         assert.equal("FontString", label:GetObjectType())
         assert.equal("GameFontNormal", label.template)
-        assert.equal(80, label.width)
+        assert.equal((i == 3 or i == 7) and 60 or 80, label.width)
         assert.equal(40, label.height)
         assert.equal(2, label:GetMaxLines())
         assert.equal("CENTER", label:GetJustifyH())
@@ -846,10 +848,47 @@ describe("RingDisplay (spec 008 T6)", function()
       end
     end
 
-    it("the offsets are the spec's table, slot 1 on top, clockwise", function()
+    it("the offsets (Blizzard's y, pulled-in x), slot 1 on top, clockwise", function()
       assert.same({
-        { 0, 60 }, { 30, 45 }, { 60, 0 }, { 30, -45 }, { 0, -60 }, { -30, -45 }, { -60, 0 }, { -30, 45 },
+        { 0, 60 }, { 25, 45 }, { 53, 0 }, { 25, -45 }, { 0, -60 }, { -25, -45 }, { -53, 0 }, { -25, 45 },
       }, RingDisplay.LABEL_OFFSETS)
+      -- Deviates from Blizzard's x (30 / 60) so the side labels stay inside the rim (outer edge
+      -- <= 215 from the centre) while the diagonals and top/bottom keep their y.
+      for i = 1, 8 do
+        local dx = RingMath.SlicePosition(i, 8, RingDisplay.ICON_DISTANCE)
+        local off = RingDisplay.LABEL_OFFSETS[i]
+        local half = ((i == 3 or i == 7) and RingDisplay.SIDE_LABEL_WIDTH or RingDisplay.LABEL_WIDTH) / 2
+        assert.is_true(math.abs(dx + off[1]) + half <= 215, "slot " .. i)
+      end
+      -- The side boxes start clear of their icon (drawn above the labels).
+      for _, i in ipairs({ 3, 7 }) do
+        local inner = math.abs(RingDisplay.LABEL_OFFSETS[i][1]) - RingDisplay.SIDE_LABEL_WIDTH / 2
+        assert.is_true(inner >= RingDisplay.SLICE_SIZE / 2, "slot " .. i)
+      end
+    end)
+
+    it("no label box overlaps any icon box (8 x 8), with and without the art", function()
+      for _, art in ipairs({ true, false }) do
+        wow.Reset()
+        ns = wow.LoadAddon()
+        Ring, RingMath, RingDisplay = ns.Ring, ns.RingMath, ns.RingDisplay
+        if art then KnowAll() end
+        local display = NewRing("1", Entries(8)).display
+        assert.equal(art, display.usesArt)
+        for i = 1, 8 do
+          local _, _, _, sx, sy = display.slices[i]:GetPoint(1)
+          local _, _, _, ox, oy = display.labels[i]:GetPoint(1)
+          local lx, ly = sx + ox, sy + oy
+          local wl, hl = display.labels[i].width, display.labels[i].height
+          for j = 1, 8 do
+            local icon = display.slices[j]
+            local _, _, _, jx, jy = icon:GetPoint(1)
+            local dx, dy = math.abs(lx - jx), math.abs(ly - jy)
+            local ok = dx >= (wl + icon.width) / 2 or dy >= (hl + icon.height) / 2
+            assert.is_true(ok, (art and "art" or "fallback") .. " label " .. i .. " icon " .. j)
+          end
+        end
+      end
     end)
 
     it("anchors are the same with 1 and with 8 entries, and in the fallback layout", function()

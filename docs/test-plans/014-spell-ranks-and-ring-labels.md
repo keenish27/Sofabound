@@ -53,12 +53,12 @@ Open each ring with its normal binding (hold/tap as set up in spec 008) out of c
 | B1 | Open the 8-slice ring. Compare to Blizzard's Start-button radial menu (open it for reference). | Same overall look: icons sit in the same spot on each segment, near the inner side of the segment. Icons are 38 px, smaller than before. | AC12 |
 | B2 | Look at the labels. | Every filled slice has a gold name beside its icon: above on top (slot 1), diagonal up-right/down-right/down-left/up-left for slots 2/4/6/8, beside on the east/west sides (slots 3, 7), below on the bottom (slot 5). Names wrap to at most 2 lines, centred. | AC12 |
 | B3 | Look at the center of the ring. | Nothing in the center: no name, no hint text. | AC12 |
-| B4 | Read the ring's title. | Title sits above the ring and does not overlap slot 1's label (try a 2-line label on slot 1). | AC12 |
+| B4 | Read the ring's title. | Title sits above the ring art, clear of its rim, and does not overlap slot 1's label (try a 2-line label on slot 1). | AC12 |
 | B5 | Open the 1-slice ring. | Only one label; it is at the same spot the slot's label has in the 8-slice ring. Empty slots dimmed (spec 010), no labels on them. | AC12 |
 | B6 | Move the stick around all 8 directions. | Blizzard's selected art highlights the slice you point at; labels do not change text or colour on highlight; nothing appears in the center. | AC12 |
 | B7 | Look at a slice with a ranked spell, and two ranks of the same spell. | Labels show `Name (Rank N)` for each, wrapped on 2 lines if long. | AC12, AC11 |
 | B8 | Look at the item count on a stack and the cooldown swipe on a spell on cooldown. | Count is readable at 38 px, not clipped or off the icon. Swipe fills the icon. Note if the count looks cramped. | AC12 |
-| B9 | Look at a long label on slot 3 and slot 7 (east/west). | Labels reach past the art's edge like Blizzard's, but stay on screen and readable. | AC12 |
+| B9 | Look at a long label on slot 3 and slot 7 (east/west). | Labels stay inside the ring with clear space from the outer rim, and no letters are hidden under the icon (try a long ranked spell, e.g. "Fireball (Rank 3)", on both). Highlight each slot with the stick: no label overlaps any icon, and the neighbouring labels stay readable. | AC12 |
 | B10 | Change UI scale smaller (Options > Graphics) and open the ring. | Whole ring, east/west labels and the title stay on screen. | AC12 |
 | B11 | Check text legibility: gold colour against the ring art and the world behind. | Readable. Note colours that look off (real `NORMAL_FONT_COLOR` / `DISABLED_FONT_COLOR` values are unverified). | AC12 |
 | B12 | Fallback layout (only if you can make the Blizzard art atlas missing; skip otherwise). | Same icon positions and labels around the overlay's centre, no center name, dim boxes on empty slots. | AC12 |

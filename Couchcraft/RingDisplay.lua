@@ -56,10 +56,20 @@ RingDisplay.LABEL_WIDTH = 80
 RingDisplay.LABEL_HEIGHT = 40
 RingDisplay.LABEL_LINES = 2
 RingDisplay.LABEL_FONT = "GameFontNormal"
--- Label centre offset from its icon's centre, by slot (slot 1 on top, clockwise). From
--- the menu's textAnchorData table, mapped to our slot order.
+-- The east and west labels (slots 3 and 7) use a narrower box (the icon is drawn above the
+-- labels, so a box reaching under it would hide the first and last letters of a full line).
+RingDisplay.SIDE_LABEL_WIDTH = 60
+-- Label centre offset from its icon's centre, by slot (slot 1 on top, clockwise). Based on the
+-- menu's textAnchorData table (mapped to our slot order), but we DEVIATE from it: in game the
+-- east/west labels reached 130 + 60 + 40 = 230 px out and touched the art's rim. Blizzard's
+-- table is (0, 60), (30, 45), (60, 0) and mirrored. Ours: the side labels get x = 53 with the
+-- 60 px SIDE_LABEL_WIDTH, so the box runs from 23 px (4 px past the icon's edge at 19) to 213 px
+-- out. The diagonals keep the 80 px box with x = 25 (box corner about 219 px out). The y values
+-- are unchanged, so the diagonals and the top and bottom labels still clear their icons
+-- vertically. The background art's size is not in the export (the client sizes the atlas), so
+-- the rim position is an estimate.
 RingDisplay.LABEL_OFFSETS = {
-  { 0, 60 }, { 30, 45 }, { 60, 0 }, { 30, -45 }, { 0, -60 }, { -30, -45 }, { -60, 0 }, { -30, 45 },
+  { 0, 60 }, { 25, 45 }, { 53, 0 }, { 25, -45 }, { 0, -60 }, { -25, -45 }, { -53, 0 }, { -25, 45 },
 }
 -- Fixed label colours when the client's colour globals are missing.
 local FALLBACK_NORMAL = { 1, 0.82, 0 }
@@ -68,7 +78,7 @@ RingDisplay.HIGHLIGHT_POLL = 0.025  -- seconds between stick reads while the rin
 RingDisplay.BORDER = 2
 RingDisplay.GCD_MAX = 1.5 -- seconds; a cooldown this short with no isOnGCD field counts as the GCD
 RingDisplay.QUESTION_MARK = RingData.QUESTION_MARK_PATH -- defined once, in RingData (spec 009)
-RingDisplay.TITLE_GAP = 6  -- px between the top of slot 1's label and the title's bottom
+RingDisplay.TITLE_GAP = 6  -- px between the art's top (or slot 1's label top) and the title
 RingDisplay.GREY = 0.5    -- vertex colour of a greyed icon (with desaturation)
 RingDisplay.EMPTY_COLOR = { 0, 0, 0, 0.35 } -- fallback dim box on an empty slot (no art)
 
@@ -304,7 +314,9 @@ end
 -- comes from the slot index only. Layout shows or hides it with its slice.
 local function NewLabel(overlay, slice, i)
   local label = overlay:CreateFontString(nil, "OVERLAY", RingDisplay.LABEL_FONT)
-  label:SetSize(RingDisplay.LABEL_WIDTH, RingDisplay.LABEL_HEIGHT)
+  local side = i == 3 or i == 7
+  label:SetSize(side and RingDisplay.SIDE_LABEL_WIDTH or RingDisplay.LABEL_WIDTH,
+    RingDisplay.LABEL_HEIGHT)
   label:SetJustifyH("CENTER")
   label:SetJustifyV("MIDDLE")
   label:SetWordWrap(true)
@@ -372,7 +384,11 @@ function RingDisplay.Attach(ring)
   end
   -- The ring's player-facing name above the art, so paging shows which ring is up (spec 011).
   local title = overlay:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-  title:SetPoint("BOTTOM", display.background, "CENTER", 0, RingDisplay.TitleHeight())
+  if display.usesArt then
+    title:SetPoint("BOTTOM", display.background, "TOP", 0, RingDisplay.TITLE_GAP)
+  else
+    title:SetPoint("BOTTOM", display.background, "CENTER", 0, RingDisplay.TitleHeight())
+  end
   title:SetJustifyH("CENTER")
   display.title = title
   ring.display = display
@@ -382,8 +398,9 @@ function RingDisplay.Attach(ring)
   return display
 end
 
---- How far above the ring's centre the title's bottom sits: just over the top of slot 1's label
--- (icon distance + label offset + half the label height), so the title never overlaps it.
+--- How far above the ring's centre the title's bottom sits in the fallback layout: just over the
+-- top of slot 1's label (icon distance + label offset + half the label height). With the art the
+-- title anchors to the art's own top instead (its size isn't known here).
 function RingDisplay.TitleHeight()
   local top = RingDisplay.ICON_DISTANCE + RingDisplay.LABEL_OFFSETS[1][2]
     + RingDisplay.LABEL_HEIGHT / 2
