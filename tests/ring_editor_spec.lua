@@ -967,9 +967,8 @@ describe("RingEditor (spec 011 T7)", function()
       assert.equal("items", State().pickerTab)
       assert.equal(2, State().row)
       Press("PADRSHOULDER")
-      assert.equal(1, State().row)
-      Press("PADRSHOULDER")
       assert.equal("spells", State().pickerTab)
+      assert.equal(1, State().row)
     end)
 
     it("B closes the picker without adding and keeps the slot focus", function()
@@ -1012,7 +1011,7 @@ describe("RingEditor (spec 011 T7)", function()
       Press("PADDRIGHT", "PAD1")
       wow.FireEvent("GAME_PAD_ACTIVE_CHANGED", true)
       assert.same({
-        { 1, "Add", false }, { 2, "Back", true }, { 5, "Items", false }, { 6, "Spells", true },
+        { 1, "Add", false }, { 2, "Back", true }, { 5, "Previous tab", false }, { 6, "Next tab", true },
       }, FooterLabels())
       Press("PADDDOWN")
       assert.same({ 1, "Add", true }, FooterLabels()[1])
@@ -2220,26 +2219,175 @@ describe("RingEditor window art (spec 013 T1)", function()
     end
     local function Confirm() return W().confirm end
 
-    describe("picker tabs (AC5)", function()
-      it("are PanelTopTabButtonTemplate top tabs on the picker, with the Items tab drawn open", function()
+    describe("collection tabs (spec 015 T5)", function()
+      local NOTE = "Some toys are hidden by your Toy Box filters (Collections \226\134\146 Toys)."
+      local function Collections()
+        wow.mounts[1] = { name = "Horse", spellID = 10, icon = 1, isCollected = true }
+        wow.mounts[2] = { name = "Zebra", spellID = 20, icon = 2, isCollected = true }
+        wow.petSpecies[5] = { name = "Cat", icon = 50 }
+        wow.pets = { { guid = "BattlePet-0-A", speciesID = 5 } }
+        wow.toys[100] = { name = "Whistle", icon = 1, owned = true }
+        wow.toys[101] = { name = "Ball", icon = 2, owned = true }
+        wow.toyFilter = { 100, 101 }
+        wow.spellbook.lines = { { name = "Professions", items = { { spellID = 10, name = "Smelting" } } },
+          { name = "General", items = { { spellID = 7, name = "Smite", icon = 2001 } } } }
+        wow.spells[10] = { name = "Smelting", icon = 3, known = true }
+        wow.professions = { 7 }
+        wow.professionInfo[7] = { name = "Mining", numSpells = 1, spellOffset = 0 }
+      end
+      local function GoTo(tab)
+        W().picker[tab]:Click()
+        assert.equal(tab, State().pickerTab)
+      end
+      local function NoteShown() return W().picker.note:IsShown() end
+
+      it("an empty tab shows its own line", function()
         OpenPickerOnEmpty()
-        local picker = W().picker
-        for _, tab in ipairs({ picker.items, picker.spells }) do
-          assert.equal("PanelTopTabButtonTemplate", tab.template)
-          assert.is_true(tab.templated)
-          assert.is_true(tab.isTopTab)
-          assert.is_false(tab.protected == true)
-          assert.is_nil(tab.focus) -- no controller focus on picker tabs
+        wow.spellbook.lines = {}
+        wow.bags[0] = { size = 1 }
+        wow.FireEvent("BAG_UPDATE_DELAYED")
+        wow.AdvanceTime(0)
+        for _, tab in ipairs(ns.RingPicker.TABS) do
+          GoTo(tab)
+          assert.is_true(W().picker.empty:IsShown())
+          assert.equal(Editor.EMPTY_TEXTS[tab], W().picker.empty:GetText())
         end
-        assert.equal("Items", picker.items.Text:GetText())
-        assert.equal("Spells", picker.spells.Text:GetText())
-        assert.same({ picker.items, picker.spells }, picker.Tabs)
-        -- The template's OnShow resized them from the picker's fields.
-        assert.same({ padding = 0, minWidth = 70, maxWidth = 120 }, picker.items.resizedWith)
-        assert.is_true(picker.items:GetWidth() >= 70)
-        assert.is_true(picker.items:IsVisible())
+        assert.same({ "No usable items in your bags.", "No spells to add.", "No professions learned.",
+          "No mounts collected.", "No pets collected.", "No toys to show." },
+          { Editor.EMPTY_TEXTS.items, Editor.EMPTY_TEXTS.spells, Editor.EMPTY_TEXTS.professions,
+            Editor.EMPTY_TEXTS.mounts, Editor.EMPTY_TEXTS.pets, Editor.EMPTY_TEXTS.toys })
       end)
 
+      it("adding from Mounts, Pets, Toys and Professions saves the slice and returns to browse", function()
+        local cases = { { "mounts", "mount", 1 }, { "pets", "pet", 5 }, { "toys", "toy", 101 },
+          { "professions", "spell", 10 } }
+        for _, case in ipairs(cases) do
+          OpenPickerOnEmpty()
+          Collections()
+          wow.FireEvent("SPELLS_CHANGED")
+          wow.AdvanceTime(0)
+          GoTo(case[1])
+          Press("PAD1")
+          assert.equal("browse", State().mode, case[1])
+          assert.equal(case[2], Saved(1).slices[1].kind)
+          assert.equal(case[3], Saved(1).slices[1].id)
+          Editor.Close()
+        end
+      end)
+
+      it("a mount or toy already in the ring shows dimmed and A does nothing", function()
+        OpenPicker({ { kind = "mount", id = 1 } })
+        Collections()
+        wow.FireEvent("NEW_MOUNT_ADDED")
+        wow.AdvanceTime(0)
+        GoTo("mounts")
+        assert.same({ "Horse", "Zebra" }, (function()
+          local out = {}
+          for _, row in ipairs(W().picker.rows) do if row:IsShown() then out[#out + 1] = row.name:GetText() end end
+          return out
+        end)())
+        assert.equal(0.4, W().picker.rows[1].name:GetAlpha())
+        Press("PAD1")
+        assert.equal("picker", State().mode)
+        assert.equal(1, #Saved(1).slices)
+      end)
+
+      it("the Toys note shows under the tabs only while RingPicker.Note has text", function()
+        OpenPickerOnEmpty()
+        Collections()
+        wow.toyDefaultFilters = false
+        wow.FireEvent("TOYS_UPDATED")
+        wow.AdvanceTime(0)
+        local picker = W().picker
+        for _, tab in ipairs(ns.RingPicker.TABS) do
+          GoTo(tab)
+          assert.equal(tab == "toys", NoteShown(), tab)
+        end
+        assert.equal(NOTE, picker.note:GetText())
+        -- the rows sit one row lower, and the last row slot is gone
+        local _, _, _, _, y1 = picker.rows[1]:GetPoint(1)
+        assert.equal(-44 - 28, y1)
+        assert.is_true(picker.rows[1]:IsShown())
+        assert.is_false(picker.rows[8]:IsShown())
+        assert.equal(-44 - 28 - 20, select(5, picker.empty:GetPoint(1)))
+        Press("PADLSHOULDER")
+        assert.is_false(NoteShown())
+        _, _, _, _, y1 = picker.rows[1]:GetPoint(1)
+        assert.equal(-44, y1)
+      end)
+
+      it("the note goes away on TOYS_UPDATED once the filters are default, and is never focusable", function()
+        OpenPickerOnEmpty()
+        Collections()
+        wow.toyDefaultFilters = false
+        wow.FireEvent("TOYS_UPDATED")
+        wow.AdvanceTime(0)
+        GoTo("toys")
+        assert.is_true(NoteShown())
+        Press("PADDDOWN", "PADDDOWN", "PADDDOWN")
+        assert.equal(2, State().row) -- two toys; the note is not a row
+        Press("PADUUP", "PADDUP")
+        assert.equal(1, State().row)
+        wow.toyDefaultFilters = true
+        wow.FireEvent("TOYS_UPDATED")
+        assert.is_true(NoteShown()) -- coalesced to the next frame
+        wow.AdvanceTime(0)
+        assert.is_false(NoteShown())
+        assert.is_true(W().picker.rows[8]:IsShown() == false) -- only two rows exist
+      end)
+
+      it("a non-default filter with no owned toys shows no note", function()
+        OpenPickerOnEmpty()
+        wow.toyDefaultFilters = false
+        GoTo("toys")
+        assert.is_false(NoteShown())
+      end)
+
+      it("the note keeps the focused row visible when the list is long", function()
+        OpenPickerOnEmpty()
+        wow.toyDefaultFilters = false
+        wow.toyFilter = {}
+        for i = 1, 12 do
+          wow.toys[200 + i] = { name = "Toy" .. string.format("%02d", i), icon = i, owned = true }
+          wow.toyFilter[i] = 200 + i
+        end
+        wow.FireEvent("TOYS_UPDATED")
+        wow.AdvanceTime(0)
+        GoTo("toys")
+        assert.is_true(NoteShown())
+        for _ = 1, 9 do Press("PADDDOWN") end
+        assert.equal(10, State().row)
+        local focusedWidget
+        for i, widget in ipairs(W().picker.rows) do
+          if widget:IsShown() and widget.focus:IsShown() then focusedWidget = i end
+        end
+        assert.is_not_nil(focusedWidget)
+        assert.is_true(focusedWidget <= 7)
+        assert.is_false(W().picker.rows[8]:IsShown())
+      end)
+
+      it("each collection event rebuilds the open tab (next frame)", function()
+        OpenPickerOnEmpty()
+        Collections()
+        wow.FireEvent("SPELLS_CHANGED")
+        wow.AdvanceTime(0)
+        GoTo("mounts")
+        local events = { NEW_MOUNT_ADDED = true, MOUNT_JOURNAL_USABILITY_CHANGED = true, COMPANION_UPDATE = true,
+          PET_JOURNAL_LIST_UPDATE = true, TOYS_UPDATED = true, NEW_TOY_ADDED = true, SKILL_LINES_CHANGED = true }
+        local n = 2
+        for event in pairs(events) do
+          wow.mounts[n + 10] = { name = "M" .. n, spellID = n, icon = n, isCollected = true }
+          wow.FireEvent(event)
+          wow.AdvanceTime(0)
+          local count = 0
+          for _, row in ipairs(W().picker.rows) do if row:IsShown() then count = count + 1 end end
+          assert.equal(math.min(n + 1, 8), count, event)
+          n = n + 1
+        end
+      end)
+    end)
+
+    describe("picker tabs (AC5)", function()
       local function DrawnOpen(tab)
         return tab.LeftActive:IsShown() and tab.MiddleActive:IsShown() and tab.RightActive:IsShown()
           and not tab.Left:IsShown() and not tab.Middle:IsShown() and not tab.Right:IsShown()
@@ -2249,6 +2397,93 @@ describe("RingEditor window art (spec 013 T1)", function()
           and not tab.RightActive:IsShown() and tab.Left:IsShown() and tab.Middle:IsShown()
           and tab.Right:IsShown()
       end
+
+      it("are PanelTopTabButtonTemplate top tabs on the picker, with the Items tab drawn open", function()
+        OpenPickerOnEmpty()
+        local picker = W().picker
+        for _, tab in ipairs(picker.tabs) do
+          assert.equal("PanelTopTabButtonTemplate", tab.template)
+          assert.is_true(tab.templated)
+          assert.is_true(tab.isTopTab)
+          assert.is_false(tab.protected == true)
+          assert.is_nil(tab.focus) -- no controller focus on picker tabs
+        end
+        assert.equal("Items", picker.items.Text:GetText())
+        assert.equal("Spells", picker.spells.Text:GetText())
+        assert.same(picker.tabs, picker.Tabs)
+        -- The template's OnShow resized them from the picker's fields.
+        assert.same({ padding = -6, minWidth = 40, maxWidth = 96 }, picker.items.resizedWith)
+        assert.is_true(picker.items:GetWidth() >= 40)
+        assert.is_true(picker.items:IsVisible())
+      end)
+
+      it("are six, in RingPicker.TABS order, with the Items, Spells, Professions, Mounts, Pets, Toys labels", function()
+        OpenPickerOnEmpty()
+        local picker = W().picker
+        assert.same(ns.RingPicker.TABS, ns.RingEditorState.PICKER_TABS)
+        local labels = {}
+        for i, tab in ipairs(picker.tabs) do
+          assert.equal(ns.RingPicker.TABS[i], tab.pickerTab)
+          labels[i] = tab.Text:GetText()
+        end
+        assert.same({ "Items", "Spells", "Professions", "Mounts", "Pets", "Toys" }, labels)
+      end)
+
+      it("fit: no overlap, each starts at or past the previous right edge, the last ends inside the picker", function()
+        OpenPickerOnEmpty()
+        local picker = W().picker
+        local left, prevRight
+        for _, tab in ipairs(picker.tabs) do
+          local _, relativeTo, relativePoint, x = tab:GetPoint(1)
+          if relativeTo == picker then
+            left = x
+          else
+            assert.equal("TOPRIGHT", relativePoint)
+            assert.is_true(x >= 0)
+            left = prevRight + x
+          end
+          if prevRight then assert.is_true(left >= prevRight) end
+          prevRight = left + tab:GetWidth()
+          assert.is_true(tab:GetWidth() >= 40)
+        end
+        assert.is_true(prevRight <= picker:GetWidth())
+      end)
+
+      it("RB walks every tab to Toys and stops, LB walks back to Items and stops", function()
+        OpenPickerOnEmpty()
+        local picker = W().picker
+        local order = ns.RingPicker.TABS
+        for i = 2, #order do
+          Press("PADRSHOULDER")
+          assert.equal(order[i], State().pickerTab)
+          assert.is_true(DrawnOpen(picker.tabs[i]))
+          assert.is_true(DrawnClosed(picker.tabs[i - 1]))
+        end
+        Press("PADRSHOULDER")
+        assert.equal("toys", State().pickerTab)
+        for _ = #order - 1, 1, -1 do Press("PADLSHOULDER") end
+        assert.equal("items", State().pickerTab)
+        Press("PADLSHOULDER")
+        assert.equal("items", State().pickerTab)
+      end)
+
+      it("a click opens each tab, and does nothing in combat or outside picker mode", function()
+        OpenPickerOnEmpty()
+        local picker = W().picker
+        for _, tab in ipairs(picker.tabs) do
+          tab:Click()
+          assert.equal(tab.pickerTab, State().pickerTab)
+          assert.is_true(DrawnOpen(tab))
+        end
+        wow.inCombat = true
+        picker.items:Click()
+        assert.equal("toys", State().pickerTab)
+        wow.inCombat = false
+        Press("PAD2")
+        picker.items:Click()
+        assert.equal("browse", State().mode)
+        assert.equal("toys", State().pickerTab)
+      end)
 
       it("draw only the open tab selected: open, RB, LB and a mouse click on Spells", function()
         OpenPickerOnEmpty()

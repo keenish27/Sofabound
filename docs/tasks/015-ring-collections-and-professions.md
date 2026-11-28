@@ -532,7 +532,24 @@ SavedVariables migration (the saved shape `{ kind, id }` doesn't change).
     new tab.
 - Sensitive: no (insecure editor UI; the editor's existing LB/RB bindings and Blizzard tab template
   use are unchanged in kind; adds go through the existing edit API)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-28
+  - Files: Couchcraft/RingEditorState.lua (edit), Couchcraft/RingEditor.lua (edit),
+    tests/ring_editor_state_spec.lua (edit), tests/ring_editor_spec.lua (edit)
+  - Review rounds: 1 (approved first round; nits only)
+  - Coder model: sonnet
+  - Security: n/a (Sensitive: no; reviewer flagged nothing security-relevant)
+  - Tests: tab stepping/no wrap, SetPickerTab, prompts per tab, six-tab fit, clicks (combat/mode
+    guards), empty lines, adding from each new tab, dimmed duplicates, note show/hide/shift/no focus/
+    scroll, seven refresh events; existing two-tab tests updated; luacheck clean, busted 1574 passing,
+    0 pending
+  - Open nits: `VisibleRows` sits between `RebuildPickerRows`'s doc comment and that function
+    (RingEditor.lua ~371-377).
+  - Unverified: real tab widths and label readability at -6 padding; narrow tabs' edge art at the 40 px
+    minimum width; "Add slice" title vs the Items tab at `PICKER_TAB_X = 64` (move right ~8 px if they
+    touch); note height/wrap; whether the seven collection events fire on Forever.
+  - Carry to: none (last task).
 
 ## Acceptance criteria map
 - AC1: T5 · AC2: T4 · AC3: T4 · AC4: T4 · AC5: T1 (static, raising stubs), T4 · AC5b: T4 (data),

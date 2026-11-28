@@ -4,7 +4,7 @@
 -- State fields: area ("tabs"|"slots"|"buttons"), tab (focused tab index), selected (selected
 -- ring index or nil), slot (focused slot 1..8; the move target in move mode), button (1..4),
 -- mode ("browse"|"move"|"picker"|"confirm"), held (slot being moved), pickerTab
--- ("items"|"spells"), row (focused picker row).
+-- ("items"|"spells"|"professions"|"mounts"|"pets"|"toys"), row (focused picker row).
 --
 -- Handle(state, key, ctx) mutates the focus and returns an action table `{ name, ... }` or nil.
 -- Modes are changed here too: openPicker -> picker, pickUp -> move, pressButton clear/delete ->
@@ -15,7 +15,7 @@
 -- don't use #).
 local _, ns = ...
 
-local type, floor = type, math.floor
+local type, floor, ipairs = type, math.floor, ipairs
 
 local RingEditorState = {}
 ns.RingEditorState = RingEditorState
@@ -29,6 +29,18 @@ RingEditorState.BUTTONS = BUTTONS
 
 local KEYS = { "A", "B", "X", "Y", "LB", "RB" }
 RingEditorState.PROMPT_KEYS = KEYS
+
+-- The picker's tabs, in order (the same list as RingPicker.TABS; RingPicker loads after this file,
+-- and a test checks they match). LB/RB step through them without wrap.
+local PICKER_TABS = { "items", "spells", "professions", "mounts", "pets", "toys" }
+RingEditorState.PICKER_TABS = PICKER_TABS
+
+local function PickerTabIndex(name)
+  for i, tab in ipairs(PICKER_TABS) do
+    if tab == name then return i end
+  end
+  return nil
+end
 
 local DPAD = { UP = true, DOWN = true, LEFT = true, RIGHT = true }
 
@@ -248,6 +260,21 @@ local function RowDisabled(c, row)
   return c.rowDisabled ~= nil and c.rowDisabled(row) and true or false
 end
 
+--- Opens picker tab `name` (row back to 1). Returns the pickerTab action, or nil when `name` is not
+-- a tab or is already open. The mouse clicks on the tabs use this; LB/RB step through it.
+function RingEditorState.SetPickerTab(state, name)
+  if type(state) ~= "table" or not PickerTabIndex(name) or state.pickerTab == name then return nil end
+  state.pickerTab = name
+  state.row = 1
+  return { name = "pickerTab", tab = name }
+end
+
+local function StepPickerTab(state, step)
+  local target = PICKER_TABS[(PickerTabIndex(state.pickerTab) or 1) + step]
+  if not target then return nil end
+  return RingEditorState.SetPickerTab(state, target)
+end
+
 local function PickerKey(state, key, c)
   if key == "UP" then
     state.row = Clamp(state.row - 1, 1, c.rowCount > 0 and c.rowCount or 1)
@@ -259,11 +286,9 @@ local function PickerKey(state, key, c)
     RingEditorState.SetMode(state, "browse")
     return { name = "pickerAdd", row = row }
   elseif key == "LB" then
-    state.pickerTab = "items"
-    return { name = "pickerTab", tab = "items" }
+    return StepPickerTab(state, -1)
   elseif key == "RB" then
-    state.pickerTab = "spells"
-    return { name = "pickerTab", tab = "spells" }
+    return StepPickerTab(state, 1)
   elseif key == "B" then
     RingEditorState.SetMode(state, "browse")
     return { name = "closePicker" }
@@ -331,8 +356,9 @@ local function PickerPrompts(state, c, out)
   local canAdd = c.rowCount > 0 and state.row <= c.rowCount and not RowDisabled(c, state.row)
   out[1] = Item("A", "Add", canAdd)
   out[2] = Item("B", "Back", true)
-  out[5] = Item("LB", "Items", state.pickerTab ~= "items")
-  out[6] = Item("RB", "Spells", state.pickerTab ~= "spells")
+  local index = PickerTabIndex(state.pickerTab) or 1
+  out[5] = Item("LB", "Previous tab", index > 1)
+  out[6] = Item("RB", "Next tab", index < #PICKER_TABS)
 end
 
 local function ConfirmPrompts(_, _, out)
