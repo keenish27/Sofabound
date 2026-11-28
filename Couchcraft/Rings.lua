@@ -28,6 +28,11 @@
 --    combat only. In combat this file only marks work as pending; PLAYER_REGEN_ENABLED runs it
 --    (deferred init, a pending close, a pending settings change, pending rebuilds).
 --  * Nothing here shows a ring frame or touches a secure attribute directly.
+--  * Slice kinds (spec 015): item, spell, mount, pet and toy. A mount's spell ID and a pet's GUID
+--    are resolved when a ring is built (Ring.lua's SliceAction), so Rings.RefreshActions rebuilds
+--    a ring when they change (pet and mount journal events): out of combat only, and only rings
+--    whose actions differ (a rebuild closes an open ring); in combat it marks them for
+--    PLAYER_REGEN_ENABLED.
 --  * Window detection is read-only: it reads Blizzard's UI panel areas, the UISpecialFrames name
 --    list, the bag state and the world map's shown state, each looked up at call time and skipped
 --    when missing. UISpecialFrames names ending in "Tooltip" (and any GameTooltip frame) are
@@ -413,6 +418,37 @@ local function OnGamePadChanged()
   end
 end
 
+--- Rebuilds every created ring whose secure actions no longer match its saved slices (a pet GUID
+-- or a mount spell ID that changed or became known). Unchanged rings are left alone, so an open
+-- one stays open. In combat nothing is written: the changed rings are marked and
+-- RunPendingRebuilds applies them at PLAYER_REGEN_ENABLED. Returns the number of rings rebuilt or
+-- marked.
+function Rings.RefreshActions()
+  if status ~= "ready" then
+    return 0
+  end
+  local n = 0
+  for _, ring in ipairs(ordered) do
+    if not ns.Ring.IsRetired(ring) and ring:ActionsDiffer(ring.record.slices) then
+      n = n + 1
+      if InCombatLockdown() or not ring:SetSlices(ring.record.slices) then
+        pendingRebuild[ring.key] = true
+      end
+    end
+  end
+  return n
+end
+
+-- Pet journal events: forget RingDisplay's species -> pet picks first (its own listener does too,
+-- but this doesn't rely on listener order), then compare the rings.
+local function OnPetsChanged()
+  local display = ns.RingDisplay
+  if display and type(display.ResetPetCache) == "function" then
+    display.ResetPetCache()
+  end
+  Rings.RefreshActions()
+end
+
 -- Display refresh for open rings: textures and font strings only, safe in combat.
 local function UpdateOpenRings()
   local display = ns.RingDisplay
@@ -440,6 +476,19 @@ end
 -- so an unknown event can't break the file.
 pcall(ns.RegisterEvent, "SPELL_DATA_LOAD_RESULT", UpdateOpenRings)
 pcall(ns.RegisterEvent, "SPELL_TEXT_UPDATE", UpdateOpenRings)
+-- Collections (spec 015; event names from the export's mount journal, pet journal info, toy box
+-- info and skill info API documentation). Each under pcall so an event Forever lacks can't break the file.
+for _, event in ipairs({ "PET_JOURNAL_LIST_UPDATE", "COMPANION_LEARNED", "COMPANION_UNLEARNED",
+  "PET_JOURNAL_PET_DELETED" }) do
+  pcall(ns.RegisterEvent, event, OnPetsChanged)
+end
+for _, event in ipairs({ "NEW_MOUNT_ADDED", "MOUNT_JOURNAL_USABILITY_CHANGED" }) do
+  pcall(ns.RegisterEvent, event, Rings.RefreshActions)
+end
+for _, event in ipairs({ "NEW_MOUNT_ADDED", "MOUNT_JOURNAL_USABILITY_CHANGED", "COMPANION_UPDATE",
+  "PET_JOURNAL_LIST_UPDATE", "TOYS_UPDATED", "NEW_TOY_ADDED", "SKILL_LINES_CHANGED" }) do
+  pcall(ns.RegisterEvent, event, UpdateOpenRings)
+end
 
 ---------------------------------------------------------------------------
 -- `/cc ring [ID] <subcommand> [args]`
@@ -618,13 +667,116 @@ local function ResolveName(name)
   return nil, text
 end
 
+-- Spec 015: mounts, pets and toys are checked by ID (read-only collection calls). The name is
+-- RingDisplay's (plain strings only), else "kind:id".
+local function CollectionName(kind, id)
+  local info = ns.RingDisplay and ns.RingDisplay.EntryInfo({ kind = kind, id = id })
+  if info and IsPlainString(info.name) and info.name ~= "" then
+    return info.name
+  end
+  return kind .. ":" .. id
+end
+
+local function ResolveMount(id)
+  local display = ns.RingDisplay
+  local collected, hidden
+  if display then
+    local _, _, _, _, isCollected, isHidden = display.MountInfo(id)
+    collected, hidden = isCollected, isHidden
+  end
+  if collected ~= true or hidden == true then
+    return nil, "You haven't collected that mount."
+  end
+  return { kind = "mount", id = id, name = CollectionName("mount", id) }
+end
+
+local function ResolvePet(id)
+  local display = ns.RingDisplay
+  if not (display and display.PetForSpecies(id)) then
+    return nil, "You don't have that pet."
+  end
+  return { kind = "pet", id = id, name = CollectionName("pet", id) }
+end
+
+local function ResolveToy(id)
+  local has = _G.PlayerHasToy
+  local ok, owned = false, nil
+  if type(has) == "function" then
+    ok, owned = pcall(has, id)
+  end
+  if not ok or IsSecret(owned) or owned ~= true then
+    return nil, "You don't own that toy."
+  end
+  return { kind = "toy", id = id, name = CollectionName("toy", id) }
+end
+
 local function ResolveEntry(entry)
   if entry.kind == "item" then
     return ResolveItem(entry.id)
   elseif entry.kind == "spell" then
     return ResolveSpell(entry.id)
+  elseif entry.kind == "mount" then
+    return ResolveMount(entry.id)
+  elseif entry.kind == "pet" then
+    return ResolvePet(entry.id)
+  elseif entry.kind == "toy" then
+    return ResolveToy(entry.id)
   end
   return ResolveName(entry.name)
+end
+
+-- The picker lists that name lookups reuse (RingPicker.lua), by add keyword.
+local COLLECTION_LISTS = { mount = "Mounts", pet = "Pets", toy = "Toys" }
+local COLLECTION_UNKNOWN = { mount = "collected mount", pet = "pet", toy = "toy" }
+
+-- ID of the listed row whose name is `name` (case-insensitive), or nil. Placeholder rows have no
+-- real name yet and never match.
+local function FindListed(kind, name)
+  local picker = ns.RingPicker
+  local list = picker and picker[COLLECTION_LISTS[kind]]
+  if type(list) ~= "function" then
+    return nil
+  end
+  local ok, rows = pcall(list, {})
+  if not ok or type(rows) ~= "table" then
+    return nil
+  end
+  local wanted = string_lower(name)
+  for _, row in ipairs(rows) do
+    if not row.loading and IsPlainString(row.name) and string_lower(row.name) == wanted then
+      return row.id
+    end
+  end
+  return nil
+end
+
+local function ToyFilterNote()
+  local picker = ns.RingPicker
+  local hiding = picker and picker.ToyFilterHiding
+  if type(hiding) == "function" and select(2, pcall(hiding)) == true then
+    return " Your Toy Box filters hide some toys (Collections > Toys)."
+  end
+  return ""
+end
+
+-- `add mount|pet|toy ...` text to a collection ID: id, or nil plus the message.
+local function CollectionID(entry)
+  local kind = entry.kind
+  if entry.id then
+    return entry.id
+  elseif entry.spellID then
+    local id = CallAPI("C_MountJournal", "GetMountFromSpell", entry.spellID)
+    if type(id) == "number" and not IsSecret(id) and id > 0 then
+      return id
+    end
+    return nil, "That isn't a mount."
+  end
+  local id = FindListed(kind, entry.name)
+  if id then
+    return id
+  end
+  local text = "No " .. COLLECTION_UNKNOWN[kind] .. " named " .. EscapeTyped(entry.name) .. "."
+  return nil, kind == "toy" and (text .. ToyFilterNote()) or text
 end
 
 ---------------------------------------------------------------------------
@@ -712,16 +864,33 @@ local ICON_LOOKUPS = {
   spell = { "C_Spell", "GetSpellTexture" },
 }
 
--- Slice 1's icon; the question mark for an empty ring or a missing, secret or unusable result
--- (spec 009 rule 5).
+-- A mount, pet or toy slice's icon through RingDisplay.EntryInfo (spec 015), or nil. EntryInfo's
+-- question-mark fallback is the path string, so it counts as no icon here.
+local function EntryIcon(slice)
+  local display = ns.RingDisplay
+  local info = display and display.EntryInfo(slice)
+  local icon = info and info.icon
+  if icon == nil or IsSecret(icon) or RingData.IsQuestionMark(icon) then
+    return nil
+  end
+  return icon
+end
+
+-- Slice 1's icon, for every slice kind; the question mark for an empty ring or a missing, secret
+-- or unusable result (spec 009 rule 5).
 local function WantedIcon(record)
   local slice = type(record) == "table" and type(record.slices) == "table" and record.slices[1]
-  local lookup = type(slice) == "table" and ICON_LOOKUPS[slice.kind]
+  if type(slice) ~= "table" then
+    return RingData.QUESTION_MARK_ICON
+  end
+  local lookup, icon = ICON_LOOKUPS[slice.kind]
   if lookup then
-    local icon = CallAPI(lookup[1], lookup[2], slice.id)
-    if not IsSecret(icon) and RingData.IsValidMacroIcon(icon) then
-      return icon
-    end
+    icon = CallAPI(lookup[1], lookup[2], slice.id)
+  else
+    icon = EntryIcon(slice)
+  end
+  if not IsSecret(icon) and RingData.IsValidMacroIcon(icon) then
+    return icon
   end
   return RingData.QUESTION_MARK_ICON
 end
@@ -1010,14 +1179,15 @@ local function AddResolved(ring, resolved)
   return true, "Added " .. resolved.name .. " to " .. display .. " (slice " .. #ring.record.slices .. ")."
 end
 
---- Adds an item (`kind` "item", checked with C_Item.GetItemInfoInstant) or a known spell (`kind`
--- "spell") to the ring, with `/cc ring add`'s rules and texts. Returns ok, message.
+--- Adds an item (`kind` "item", checked with C_Item.GetItemInfoInstant), a known spell ("spell"), a
+-- collected mount ("mount", id = mountID), an owned pet ("pet", id = speciesID) or an owned toy
+-- ("toy", id = item ID) to the ring, with `/cc ring add`'s rules and texts. Returns ok, message.
 function Rings.AddEntry(ring, kind, id)
   local why = RingRefusal(ring)
   if why then
     return false, why
   end
-  if (kind ~= "item" and kind ~= "spell") or type(id) ~= "number" or id ~= id then
+  if not RingData.IsValidKind(kind) or type(id) ~= "number" or id ~= id then
     return false, "Couldn't add that."
   end
   local resolved, failed = ResolveEntry({ kind = kind, id = id })
@@ -1285,11 +1455,26 @@ end
 local function Add(ring, rest)
   local entry = ns.RingCommands.ParseEntry(rest)
   if not entry then
-    ns.Print("Add what? /cc ring add <item or spell>")
+    ns.Print("Add what? /cc ring add <item or spell>, or add mount|pet|toy <name or link>")
+    return
+  end
+  if entry.kind == "usage" then
+    ns.Print(ns.RingCommands.COLLECTION_USAGE[entry.word])
     return
   end
   local _, message
-  if entry.kind == "name" then
+  if COLLECTION_LISTS[entry.kind] then
+    local refusal = RingRefusal(ring)
+    local id, why
+    if not refusal then
+      id, why = CollectionID(entry)
+    end
+    if id then
+      _, message = Rings.AddEntry(ring, entry.kind, id)
+    else
+      message = refusal or why
+    end
+  elseif entry.kind == "name" then
     -- Names resolve here (bags, then spellbook); the save goes through the same checks.
     local resolved, why = ResolveName(entry.name)
     if resolved then

@@ -32,9 +32,17 @@
 --    with the header; the first Ring.New refuses when either name is already taken. The ring
 --    frame and the header stay unnamed.
 --  * In combat only the restricted environment changes anything: the snippets below set `open`,
---    `type`, `item`, `spell`, `opener-index` and `shown-index`, show/hide ring frames, and bind or
---    unbind B, LB and RB. Insecure code sets attributes and framerefs only out of combat; every
---    insecure API returns false (or nil) in combat and changes nothing.
+--    `type`, `item`, `spell`, `toy`, `pet-guid` (and clear `macro` and `macrotext`),
+--    `opener-index` and `shown-index`, show/hide ring frames, and bind or unbind B, LB and RB.
+--    Insecure code sets attributes and framerefs only out of combat; every insecure API returns
+--    false (or nil) in combat and changes nothing.
+--  * Pets (spec 015 T6): the game doesn't run a secure button's macro text when a macro pressed the
+--    button, and the ring button is always pressed by the ring's action-bar macro. So a pet slice
+--    has no secure action: the snippet clears `type` and stores the GUID in `pet-guid`, and the ring
+--    button's insecure PostClick (set once at creation, out of combat) calls
+--    C_PetJournal.SummonPetByGUID on that up click, out of combat only. That is the only
+--    collections call in this file and the only one in the addon that changes anything. PostClick
+--    never writes attributes.
 --  * One binding owner per session: the header. The open snippet binds PAD2 (the opener's close
 --    button), PADLSHOULDER and PADRSHOULDER (the page buttons) on the header, which is never
 --    hidden, so paging (which hides one ring frame and shows another) never touches them. The
@@ -146,13 +154,20 @@ end
 -- toggles once. Closed: open (or refuse) and cancel the click. Opening ends any session, shows
 -- this ring, makes it the opener and the shown ring, and binds B/LB/RB on the header. Open (the
 -- opener's second tap): pick the slot (1..8) from the stick, copy the SHOWN ring's action for it
--- into this button's type/item/spell (or clear type), close the session, and let the click run.
--- A slot past the shown ring's slice-count is empty and takes the dead-zone path: type cleared,
--- ring closed (spec 010).
+-- into this button (or clear type), close the session, and let the click run. A slot past the
+-- shown ring's slice-count is empty and takes the dead-zone path: type cleared, ring closed (spec
+-- 010). Before choosing it clears every action attribute a slice may have set (item, spell, toy,
+-- macro, macrotext and pet-guid), so a previous slice's value never leaks (spec 015). Then slice
+-- type item/spell/toy sets `type` and the attribute of that name; pet clears `type` (no secure
+-- action) and sets `pet-guid`, which the insecure PostClick reads; anything else clears `type`.
+-- A nil value (a mount or pet that couldn't be resolved) leaves the attribute nil, and neither
+-- Blizzard's secure actions nor the PostClick do anything for a nil attribute. The open path
+-- clears `type` and `pet-guid` too: PostClick runs after every click, a cancelled one included.
 Ring.PRE_CLICK_SNIPPET = [[
 if down then return false end
 if not self:GetAttribute("open") then
   self:SetAttribute("type", nil)
+  self:SetAttribute("pet-guid", nil)
   if self:GetAttribute("retired") then return false end
   if not owner:GetAttribute("rings-enabled") then return false end
   if owner:GetAttribute("state-ringblock") == "block" then return false end
@@ -192,11 +207,19 @@ if n >= 1 then
 end
 if slice and slice > n then slice = nil end
 local kind = slice and source:GetAttribute("slice-" .. slice .. "-type")
+local value = slice and source:GetAttribute("slice-" .. slice .. "-value")
 self:SetAttribute("item", nil)
 self:SetAttribute("spell", nil)
-if kind == "item" or kind == "spell" then
+self:SetAttribute("toy", nil)
+self:SetAttribute("macro", nil)
+self:SetAttribute("macrotext", nil)
+self:SetAttribute("pet-guid", nil)
+if kind == "item" or kind == "spell" or kind == "toy" then
   self:SetAttribute("type", kind)
-  self:SetAttribute(kind, source:GetAttribute("slice-" .. slice .. "-value"))
+  self:SetAttribute(kind, value)
+elseif kind == "pet" then
+  self:SetAttribute("type", nil)
+  self:SetAttribute("pet-guid", value)
 else
   self:SetAttribute("type", nil)
 end
@@ -328,17 +351,89 @@ local function IsPositiveInteger(v)
   return type(v) == "number" and v > 0 and v == math_floor(v)
 end
 
---- Action attributes for one saved slice, or nil when the slice isn't usable.
+-- A mount's spell ID (RingDisplay.MountInfo, looked up at call time; this file's only C_ call is
+-- the pet summon in PostClick), or nil when it's unknown, uncached or not a plain positive integer.
+local function MountSpell(mountID)
+  local display = ns.RingDisplay
+  if type(display) ~= "table" or type(display.MountInfo) ~= "function" then
+    return nil
+  end
+  local ok, _, spellID = pcall(display.MountInfo, mountID)
+  if ok and IsPositiveInteger(spellID) then
+    return spellID
+  end
+  return nil
+end
+
+-- Pet GUIDs are kept only as a short string of letters, digits and hyphens: checked when the slice
+-- is built and again in PostClick before the summon.
+local MAX_GUID_LENGTH = 64
+Ring.MAX_GUID_LENGTH = MAX_GUID_LENGTH -- informational; the check uses the file-local value
+
+local function IsSafeGUID(guid)
+  return type(guid) == "string" and #guid <= MAX_GUID_LENGTH and guid:find("^[%w%-]+$") ~= nil
+end
+
+-- The pet GUID a pet slice summons (RingDisplay.PetForSpecies, at call time), or nil.
+local function PetGUID(speciesID)
+  local display = ns.RingDisplay
+  if type(display) ~= "table" or type(display.PetForSpecies) ~= "function" then
+    return nil
+  end
+  local ok, guid = pcall(display.PetForSpecies, speciesID)
+  if ok and IsSafeGUID(guid) then
+    return guid
+  end
+  return nil
+end
+
+local ACTION_BUILDERS = {
+  item = function(id) return "item", "item:" .. id end,
+  spell = function(id) return "spell", id end,
+  -- Cast the mount's spell (summons; dismounts when tapped mounted). Nil when unknown.
+  mount = function(id) return "spell", MountSpell(id) end,
+  toy = function(id) return "toy", id end,
+  -- No secure action: the snippet puts the GUID in `pet-guid` and PostClick summons it (spec 015
+  -- T6). Nil value: the click does nothing.
+  pet = function(id) return "pet", PetGUID(id) end,
+}
+
+--- Action attributes (`type`, value) for one saved slice ({ kind, id }), or nil for an invalid
+-- slice. Every valid slice gets a type, even when its value can't be resolved right now (a mount
+-- that isn't cached, a pet species with no owned pet: value nil), so slot N always holds saved
+-- slice N (spec 010 fixed slots). Read only; safe any time.
 local function SliceAction(slice)
   if type(slice) ~= "table" or not IsPositiveInteger(slice.id) then
     return nil
   end
-  if slice.kind == "item" then
-    return "item", "item:" .. slice.id
-  elseif slice.kind == "spell" then
-    return "spell", slice.id
+  local build = type(slice.kind) == "string" and ACTION_BUILDERS[slice.kind]
+  if not build then
+    return nil
   end
-  return nil
+  return build(slice.id)
+end
+Ring.SliceAction = SliceAction
+
+-- Calls fn(n, slice, type, value) for each slice SetSlices would write, n = 1.., at most
+-- RingMath.MAX_SLICES. Stops early when fn returns true; returns that, else the count written.
+local function EachAction(slices, fn)
+  local count = 0
+  if type(slices) ~= "table" then
+    return false, count
+  end
+  for _, slice in ipairs(slices) do
+    if count >= RingMath.MAX_SLICES then
+      break
+    end
+    local kind, value = SliceAction(slice)
+    if kind then
+      count = count + 1
+      if fn(count, slice, kind, value) then
+        return true, count
+      end
+    end
+  end
+  return false, count
 end
 
 local function RunClose(ring)
@@ -425,9 +520,11 @@ function Ring.SetPageOrder(rings)
 end
 
 --- Writes the slice attributes from a saved slice list (out of combat only), closing the session
--- first if this ring is in it. Invalid entries are skipped; at most RingMath.MAX_SLICES are used.
--- Refreshes the page order (a ring that becomes empty leaves it, one that fills joins it).
--- Returns false in combat and changes nothing.
+-- first if this ring is in it. Per slot: `slice-N-type` / `slice-N-value` (what the snippet uses,
+-- from SliceAction) and `slice-N-kind` / `slice-N-id` (the saved kind and ID, read by the display:
+-- a mount's type is "spell", so the action alone can't say it's a mount). Invalid entries are
+-- skipped; at most RingMath.MAX_SLICES are used. Refreshes the page order (a ring that becomes
+-- empty leaves it, one that fills joins it). Returns false in combat and changes nothing.
 function RingMeta:SetSlices(slices)
   if InCombatLockdown() then
     return false
@@ -435,28 +532,40 @@ function RingMeta:SetSlices(slices)
   if self:IsOpen() or self:IsInSession() or self.button:GetAttribute("open") then
     RunClose(self)
   end
-  local button, count = self.button, 0
-  if type(slices) == "table" then
-    for _, slice in ipairs(slices) do
-      if count >= RingMath.MAX_SLICES then
-        break
-      end
-      local kind, value = SliceAction(slice)
-      if kind then
-        count = count + 1
-        button:SetAttribute("slice-" .. count .. "-type", kind)
-        button:SetAttribute("slice-" .. count .. "-value", value)
-      end
-    end
-  end
+  local button = self.button
+  local _, count = EachAction(slices, function(n, slice, kind, value)
+    local prefix = "slice-" .. n .. "-"
+    button:SetAttribute(prefix .. "type", kind)
+    button:SetAttribute(prefix .. "value", value)
+    button:SetAttribute(prefix .. "kind", slice.kind)
+    button:SetAttribute(prefix .. "id", slice.id)
+  end)
   for i = count + 1, RingMath.MAX_SLICES do
-    button:SetAttribute("slice-" .. i .. "-type", nil)
-    button:SetAttribute("slice-" .. i .. "-value", nil)
+    local prefix = "slice-" .. i .. "-"
+    button:SetAttribute(prefix .. "type", nil)
+    button:SetAttribute(prefix .. "value", nil)
+    button:SetAttribute(prefix .. "kind", nil)
+    button:SetAttribute(prefix .. "id", nil)
   end
   button:SetAttribute("slice-count", count)
   WritePageOrder()
   self:OnSlicesChanged()
   return true
+end
+
+--- True when SetSlices(slices) would write something different from the button's current slice
+-- attributes (a pet's GUID or a mount's spell ID that changed, or an edited list). Reads
+-- attributes only: safe any time, in combat too.
+function RingMeta:ActionsDiffer(slices)
+  local button = self.button
+  local differs, count = EachAction(slices, function(n, slice, kind, value)
+    local prefix = "slice-" .. n .. "-"
+    return button:GetAttribute(prefix .. "type") ~= kind
+      or button:GetAttribute(prefix .. "value") ~= value
+      or button:GetAttribute(prefix .. "kind") ~= slice.kind
+      or button:GetAttribute(prefix .. "id") ~= slice.id
+  end)
+  return differs or (tonumber(button:GetAttribute("slice-count")) or 0) ~= count
 end
 
 --- Retires the ring (out of combat only): closes it (and its session), clears its slices, sets
@@ -572,16 +681,45 @@ end
 
 Ring.EMPTY_TEXT = "%s is empty. Add items with /cc rings."
 
---- Insecure, after the click (up clicks only, once per tap): a tap on an empty ring that the
--- snippet refused opens the editor on that ring out of combat (ns.RingEditor, looked up at call
--- time), or prints the empty-ring message in combat or without an editor. Nothing protected
--- happens here; the editor's own Open refuses in combat too. A retired, disabled, blocked or open
--- ring does nothing.
+--- Insecure, from the ring button's PostClick: summons the pet the snippet picked on this up click
+-- (the button's `pet-guid`, re-checked) with C_PetJournal.SummonPetByGUID, looked up at call time
+-- and called under pcall. Does nothing on a down click, in combat (pets can't be summoned then;
+-- no error), or without a valid GUID. Reads the attribute only, never writes one. Returns whether
+-- it called the API (for tests).
+-- The snippet clears `pet-guid` on every up click before it can set it, the cancelled open tap
+-- included, so a GUID here always comes from this click's pick. PostClick is its own script and
+-- runs even when the wrapped OnClick's pre-body cancels the click (SecureHandlers.lua
+-- Wrapped_Click returns early only from the OnClick wrapper).
+function Ring.SummonPickedPet(button, down)
+  if down or InCombatLockdown() then
+    return false
+  end
+  local guid = button:GetAttribute("pet-guid")
+  if not IsSafeGUID(guid) then
+    return false
+  end
+  local journal = _G.C_PetJournal
+  local summon = type(journal) == "table" and journal.SummonPetByGUID
+  if type(summon) ~= "function" then
+    return false
+  end
+  pcall(summon, guid)
+  return true
+end
+
+--- Insecure, after the click (up clicks only, once per tap): a pick of a pet slice summons it
+-- (Ring.SummonPickedPet). A tap on an empty ring that the snippet refused opens the editor on that
+-- ring out of combat (ns.RingEditor, looked up at call time), or prints the empty-ring message in
+-- combat or without an editor. Nothing protected happens here; the editor's own Open refuses in
+-- combat too. A retired, disabled, blocked or open ring does nothing.
 local function OnPostClick(ring, _, down)
   if down then
     return
   end
   local button = ring.button
+  if Ring.SummonPickedPet(button, down) then
+    return
+  end
   if ring.retired or button:GetAttribute("retired") or button:GetAttribute("open")
       or not header:GetAttribute("rings-enabled")
       or header:GetAttribute("state-ringblock") == "block" then

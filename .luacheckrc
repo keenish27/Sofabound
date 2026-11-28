@@ -31,6 +31,20 @@ read_globals = {
   -- the player's (spec 009). In the export's generated docs; unverified on Forever, so it's checked
   -- to be a function at call time and GetMacroInfo's icon is the fallback.
   "C_Macro",
+  -- Collections, read only (spec 015; no Set* function is ever called, see tests/static_spec.lua).
+  -- C_MountJournal.GetMountIDs / GetMountInfoByID / GetMountFromSpell: MountJournalDocumentation.lua.
+  "C_MountJournal",
+  -- C_PetJournal.GetOwnedPetIDs / PetIsSummonable: PetJournalInfoDocumentation.lua; GetPetInfoByPetID,
+  -- GetPetInfoBySpeciesID, PetIsRevoked, PetIsFavorite, GetPetCooldownByGUID: used by
+  -- Blizzard_Collections/Classic/Blizzard_PetCollection.lua (loaded on camelot).
+  "C_PetJournal",
+  -- C_ToyBox.GetNumFilteredToys / GetToyFromIndex / GetToyInfo / GetNumLearnedDisplayedToys: used by
+  -- Blizzard_Collections/Classic/Blizzard_ToyBox.lua and (GetToyInfo) the always-loaded
+  -- Blizzard_FrameXML/Mainline/AlertFrameSystems.lua. Not in the generated docs. IsToyUsable appears
+  -- nowhere in the export: checked to be a function at call time.
+  "C_ToyBox",
+  -- C_ToyBoxInfo.IsUsingDefaultFilters: ToyBoxInfoDocumentation.lua (the Toys tab's filter note).
+  "C_ToyBoxInfo",
   "C_Spell",
   -- C_SpellBook.IsSpellKnown: greys ring slices for unknown spells (spec 008); read at call time.
   "C_SpellBook",
@@ -72,6 +86,11 @@ read_globals = {
   -- geterrorhandler(): Core reports a listener's error to it and runs the event's other listeners.
   "geterrorhandler",
   "GetMacroIndexByName",
+  -- GetProfessions() -> prof1, prof2, firstAid, fishing, cooking on Forever, and
+  -- GetProfessionInfo(index) -> name, texture, rank, maxRank, numSpells, spellOffset, skillLine, …:
+  -- Blizzard_ProfessionsBook/Camelot/Blizzard_ProfessionsBook.lua (spec 015).
+  "GetProfessions",
+  "GetProfessionInfo",
   "GetMacroInfo",
   "GetNumMacros",
   "GetTime",
@@ -94,6 +113,8 @@ read_globals = {
   "NUM_BAG_SLOTS",
   "OKAY", -- footer label fallback (spec 007, see AUCTION_HOUSE_DIALOG_BUY_NOW)
   "PickupMacro",
+  -- PlayerHasToy(itemID): Blizzard_Collections/Classic/Blizzard_ToyBox.lua (spec 015), read at call time.
+  "PlayerHasToy",
   -- RegisterStateDriver: closes rings on death/vehicle/pet battle from secure code (spec 008).
   "RegisterStateDriver",
   -- SecureHandler*: the ring's shared secure header, snippets and framerefs (spec 008).

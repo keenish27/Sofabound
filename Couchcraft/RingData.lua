@@ -1,6 +1,9 @@
 -- Ring saved data and rules (no WoW API calls): ring IDs, derived names, load-time cleanup,
 -- multi-ring rules (8 rings max, free IDs, move/swap slices, record removal), slice edits and
 -- the "grey" decision. Everything is keyed by ring ID, never by "the ring".
+-- Slice kinds (RingData.KINDS): "item" and "spell" (spec 008), "mount" (mountID), "pet" (battle
+-- pet speciesID) and "toy" (item ID) (spec 015). A saved slice is { kind, id } with a positive
+-- integer ID; anything else is dropped on load.
 -- Macro-icon rules (spec 009): what counts as a valid saved `macroIcon`, what counts as the
 -- question mark, and whether a macro's current icon is Couchcraft's to change.
 local _, ns = ...
@@ -135,9 +138,19 @@ local function IsPositiveInteger(v)
   return type(v) == "number" and v > 0 and v == math_floor(v) and v < 2 ^ 31
 end
 
-local function IsValidKind(kind)
-  return kind == "item" or kind == "spell"
+--- Every slice kind a saved slice may have, in display order (spec 015 adds mount, pet, toy).
+RingData.KINDS = { "item", "spell", "mount", "pet", "toy" }
+local VALID_KINDS = {}
+for _, kind in ipairs(RingData.KINDS) do
+  VALID_KINDS[kind] = true
 end
+
+local function IsValidKind(kind)
+  return type(kind) == "string" and VALID_KINDS[kind] == true
+end
+
+--- True for a kind a saved slice may have (see RingData.KINDS).
+RingData.IsValidKind = IsValidKind
 
 local function IsValidSlice(slice)
   return type(slice) == "table" and IsValidKind(slice.kind) and IsPositiveInteger(slice.id)
@@ -327,7 +340,12 @@ end
 ---------------------------------------------------------------------------
 -- Grey decision (plain values only)
 ---------------------------------------------------------------------------
---- entry = { kind, count, known, usable, onCooldown }
+-- Kinds greyed on `known` / `usable` (callers fill those per kind; spec 015 for the collections).
+local KNOWN_USABLE_KINDS = { spell = true, mount = true, pet = true, toy = true }
+
+--- entry = { kind, count, known, usable, onCooldown }. A real cooldown greys any kind. An item is
+-- greyed with no count; a spell, mount, pet or toy when not known or not usable. Any other kind
+-- is greyed.
 function RingData.IsGreyed(entry)
   if type(entry) ~= "table" then
     return true
@@ -337,7 +355,7 @@ function RingData.IsGreyed(entry)
   end
   if entry.kind == "item" then
     return type(entry.count) ~= "number" or entry.count <= 0
-  elseif entry.kind == "spell" then
+  elseif KNOWN_USABLE_KINDS[entry.kind] then
     return not entry.known or not entry.usable
   end
   return true

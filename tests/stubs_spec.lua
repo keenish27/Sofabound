@@ -3493,3 +3493,248 @@ describe("wow_stubs window templates (spec 013 T1)", function()
     assert.is_nil(mixins:find("Mixin:OnLoad", 1, true))
   end)
 end)
+
+describe("wow_stubs collections and professions (spec 015 T1)", function()
+  before_each(function() wow.Reset() end)
+
+  describe("C_MountJournal", function()
+    it("lists every mount ID (unfiltered) and returns GetMountInfoByID's 13 values in order", function()
+      wow.mounts[9] = { name = "Horse", spellID = 458, icon = 31, isUsable = true, isCollected = true,
+        shouldHideOnChar = false, isFactionSpecific = true, faction = 1 }
+      wow.mounts[3] = { name = "Ram", spellID = 6777, icon = 32 }
+      assert.same({ 3, 9 }, C_MountJournal.GetMountIDs())
+      assert.same({ "Horse", 458, 31, false, true, 0, false, true, 1, false, true, 9, false },
+        { C_MountJournal.GetMountInfoByID(9) })
+      assert.equal(0, select("#", C_MountJournal.GetMountInfoByID(4)))
+      wow.mounts[9].cached = false
+      assert.equal(0, select("#", C_MountJournal.GetMountInfoByID(9)))
+    end)
+
+    it("GetMountFromSpell finds a mount by spell ID or spell link", function()
+      wow.mounts[9] = { name = "Horse", spellID = 458 }
+      assert.equal(9, C_MountJournal.GetMountFromSpell(458))
+      assert.equal(9, C_MountJournal.GetMountFromSpell("|cff71d5ff|Hspell:458:0|h[Horse]|h|r"))
+      assert.is_nil(C_MountJournal.GetMountFromSpell(1))
+      assert.is_nil(C_MountJournal.GetMountFromSpell(nil))
+    end)
+  end)
+
+  describe("C_PetJournal", function()
+    before_each(function()
+      wow.petSpecies[40] = { name = "Cat", icon = 41 }
+      wow.pets = {
+        { guid = "BattlePet-0-A", speciesID = 40, customName = "Tom", level = 3 },
+        { guid = "BattlePet-0-B", speciesID = 40, favorite = true, revoked = true, summonable = false,
+          cooldown = { start = 5, duration = 30, enable = 1 } },
+      }
+    end)
+
+    it("owned IDs in order, a fresh list each call", function()
+      local ids = C_PetJournal.GetOwnedPetIDs()
+      assert.same({ "BattlePet-0-A", "BattlePet-0-B" }, ids)
+      ids[1] = "x"
+      assert.equal("BattlePet-0-A", C_PetJournal.GetOwnedPetIDs()[1])
+    end)
+
+    it("GetPetInfoByPetID: speciesID, customName, level, xp, maxXp, displayID, isFavorite, name, icon", function()
+      local r = { C_PetJournal.GetPetInfoByPetID("BattlePet-0-A") }
+      assert.same({ 40, "Tom", 3 }, { r[1], r[2], r[3] })
+      assert.is_false(r[7])
+      assert.same({ "Cat", 41 }, { r[8], r[9] })
+      assert.is_true((select(7, C_PetJournal.GetPetInfoByPetID("BattlePet-0-B"))))
+      assert.equal(0, select("#", C_PetJournal.GetPetInfoByPetID("nope")))
+    end)
+
+    it("GetPetInfoBySpeciesID: name, icon first; nil while uncached; nothing for unknown", function()
+      local name, icon = C_PetJournal.GetPetInfoBySpeciesID(40)
+      assert.same({ "Cat", 41 }, { name, icon })
+      wow.petSpecies[40].cached = false
+      assert.is_nil((C_PetJournal.GetPetInfoBySpeciesID(40)))
+      assert.equal(0, select("#", C_PetJournal.GetPetInfoBySpeciesID(99)))
+    end)
+
+    it("summonable, revoked, favourite flags and cooldowns", function()
+      assert.is_true(C_PetJournal.PetIsSummonable("BattlePet-0-A"))
+      assert.is_false(C_PetJournal.PetIsSummonable("BattlePet-0-B"))
+      assert.is_false(C_PetJournal.PetIsSummonable("nope"))
+      assert.is_false(C_PetJournal.PetIsRevoked("BattlePet-0-A"))
+      assert.is_true(C_PetJournal.PetIsRevoked("BattlePet-0-B"))
+      assert.is_false(C_PetJournal.PetIsFavorite("BattlePet-0-A"))
+      assert.is_true(C_PetJournal.PetIsFavorite("BattlePet-0-B"))
+      assert.same({ 0, 0, 1 }, { C_PetJournal.GetPetCooldownByGUID("BattlePet-0-A") })
+      assert.same({ 5, 30, 1 }, { C_PetJournal.GetPetCooldownByGUID("BattlePet-0-B") })
+      assert.equal(0, select("#", C_PetJournal.GetPetCooldownByGUID("nope")))
+    end)
+  end)
+
+  describe("C_ToyBox, C_ToyBoxInfo and PlayerHasToy", function()
+    before_each(function()
+      wow.toys[5] = { name = "Train", icon = 51, owned = true, favorite = true }
+      wow.toys[6] = { name = "Kite", icon = 52, owned = false, usable = false }
+      wow.toyFilter = { 6, 5 }
+    end)
+
+    it("reads the filtered list and GetToyInfo's itemID, toyName, icon, isFavorite, hasFanfare", function()
+      assert.equal(2, C_ToyBox.GetNumFilteredToys())
+      assert.equal(6, C_ToyBox.GetToyFromIndex(1))
+      assert.equal(5, C_ToyBox.GetToyFromIndex(2))
+      assert.is_nil(C_ToyBox.GetToyFromIndex(3))
+      assert.same({ 5, "Train", 51, true, false }, { C_ToyBox.GetToyInfo(5) })
+      wow.toys[5].cached = false
+      assert.same({ 5, nil, nil, true, false }, { C_ToyBox.GetToyInfo(5) })
+      assert.equal(0, select("#", C_ToyBox.GetToyInfo(7)))
+    end)
+
+    it("progress counts, IsToyUsable, PlayerHasToy and the default-filter flag", function()
+      assert.equal(1, C_ToyBox.GetNumLearnedDisplayedToys())
+      assert.equal(2, C_ToyBox.GetNumTotalDisplayedToys())
+      assert.is_true(C_ToyBox.IsToyUsable(5))
+      assert.is_false(C_ToyBox.IsToyUsable(6))
+      assert.is_true(PlayerHasToy(5))
+      assert.is_false(PlayerHasToy(6))
+      assert.is_false(PlayerHasToy(7))
+      assert.is_true(C_ToyBoxInfo.IsUsingDefaultFilters())
+      wow.toyDefaultFilters = false
+      assert.is_false(C_ToyBoxInfo.IsUsingDefaultFilters())
+    end)
+
+    it("a test can remove IsToyUsable", function()
+      C_ToyBox.IsToyUsable = nil
+      assert.is_nil(C_ToyBox.IsToyUsable)
+    end)
+  end)
+
+  describe("professions", function()
+    it("GetProfessions returns five values with holes; GetProfessionInfo per index", function()
+      wow.professions = { 1, nil, 3, nil, 5 }
+      wow.professionInfo[1] = { name = "Mining", texture = 61, rank = 50, maxRank = 150, numSpells = 2,
+        spellOffset = 10, skillLine = 186 }
+      local r = { GetProfessions() }
+      assert.equal(5, select("#", GetProfessions()))
+      assert.same({ 1, nil, 3, nil, 5 }, r)
+      local info = { GetProfessionInfo(1) }
+      assert.same({ "Mining", 61, 50, 150, 2, 10, 186 },
+        { info[1], info[2], info[3], info[4], info[5], info[6], info[7] })
+      assert.equal("Mining", info[11]) -- skillLineName
+      assert.equal(0, select("#", GetProfessionInfo(2)))
+    end)
+  end)
+
+  describe("setters raise", function()
+    it("every Set* and named writer on the collections tables raises and is recorded", function()
+      local calls = {
+        { C_ToyBox, "SetFilterString" }, { C_ToyBox, "SetCollectedShown" }, { C_ToyBox, "SetUncollectedShown" },
+        { C_ToyBox, "SetIsFavorite" }, { C_ToyBox, "ForceToyRefilter" }, { C_ToyBoxInfo, "SetDefaultFilters" },
+        { C_PetJournal, "SetFavorite" }, { C_PetJournal, "SetSearchFilter" }, { C_PetJournal, "SummonRandomPet" },
+        { C_MountJournal, "SetIsFavorite" }, { C_MountJournal, "SetDefaultFilters" }, { C_MountJournal, "SummonByID" },
+      }
+      for _, call in ipairs(calls) do
+        local fn = call[1][call[2]]
+        assert.is_function(fn, call[2])
+        assert.has_error(function() fn() end)
+        assert.is_false((pcall(fn)), call[2])
+      end
+      assert.equal(2 * #calls, #wow.collectionWrites)
+      assert.equal("C_ToyBox.SetFilterString", wow.collectionWrites[1])
+      assert.is_nil(C_ToyBox.GetSomethingElse) -- other unknown names read as nil
+    end)
+
+    it("SummonPetByGUID (spec 015 T6) is allowed: recorded with combat and secure state, no return", function()
+      assert.equal(0, select("#", C_PetJournal.SummonPetByGUID("BattlePet-0-A")))
+      wow.inCombat = true
+      C_PetJournal.SummonPetByGUID("BattlePet-0-B")
+      assert.same({
+        { guid = "BattlePet-0-A", inCombat = false, secure = false },
+        { guid = "BattlePet-0-B", inCombat = true, secure = false },
+      }, wow.petSummons)
+      assert.same({}, wow.collectionWrites)
+    end)
+  end)
+
+  it("Reset clears the collections data", function()
+    wow.mounts[1], wow.pets[1], wow.petSpecies[1] = {}, { guid = "x", speciesID = 1 }, {}
+    wow.toys[1], wow.toyFilter[1], wow.toyDefaultFilters = {}, 1, false
+    wow.professions[1], wow.professionInfo[1] = 1, {}
+    pcall(C_ToyBox.SetFilterString, "")
+    C_PetJournal.SummonPetByGUID("x")
+    C_ToyBox.IsToyUsable = nil
+    wow.Reset()
+    assert.same({}, wow.mounts); assert.same({}, wow.pets); assert.same({}, wow.petSpecies)
+    assert.same({}, wow.toys); assert.same({}, wow.toyFilter); assert.is_true(wow.toyDefaultFilters)
+    assert.same({}, wow.professions); assert.same({}, wow.professionInfo)
+    assert.same({}, wow.collectionWrites)
+    assert.same({}, wow.petSummons)
+    assert.is_function(C_ToyBox.IsToyUsable)
+    assert.same({}, C_MountJournal.GetMountIDs())
+  end)
+
+  describe("fidelity against Blizzard's export", function()
+    local function Read(file)
+      local f = assert(io.open(wow.BlizzardUIPath() .. "/" .. file, "r"))
+      local text = f:read("*a")
+      f:close()
+      return text
+    end
+    local function has(text, needle)
+      assert.is_truthy(text:find(needle, 1, true), "missing in export: " .. needle)
+    end
+    local function after(text, needle, count)
+      local at = text:find(needle, 1, true)
+      assert.is_truthy(at, "missing in export: " .. needle)
+      return text:sub(at, at + count)
+    end
+
+    it("the export matches the mount, pet and toy fakes' functions and return orders", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local docs = "Blizzard_APIDocumentationGenerated/"
+      local mount = Read(docs .. "MountJournalDocumentation.lua")
+      has(after(mount, 'Name = "GetMountIDs",', 200), 'Name = "mountIDs", Type = "table"')
+      local info = after(mount, 'Name = "GetMountInfoByID",', 1600)
+      has(info, "MayReturnNothing = true")
+      local order = { "name", "spellID", "icon", "isActive", "isUsable", "sourceType", "isFavorite",
+        "isFactionSpecific", "faction", "shouldHideOnChar", "isCollected", "mountID", "isSteadyFlight" }
+      local at = 0
+      for _, field in ipairs(order) do
+        local pos = info:find('{ Name = "' .. field .. '"', at + 1, true)
+        assert.is_truthy(pos, field)
+        assert.is_true(pos > at, field .. " out of order")
+        at = pos
+      end
+      has(after(mount, 'Name = "GetMountFromSpell",', 400),
+        'Name = "mountID", Type = "number", Nilable = true')
+      local pets = Read(docs .. "PetJournalInfoDocumentation.lua")
+      has(after(pets, 'Name = "GetOwnedPetIDs",', 200),
+        'Name = "ownedPetIDs", Type = "table", InnerType = "WOWGUID"')
+      has(after(pets, 'Name = "PetIsSummonable",', 400), 'Name = "isSummonable", Type = "bool"')
+      for _, event in ipairs({ "PET_JOURNAL_LIST_UPDATE", "COMPANION_LEARNED", "COMPANION_UNLEARNED",
+          "PET_JOURNAL_PET_DELETED" }) do
+        has(pets, 'LiteralName = "' .. event .. '"')
+      end
+      local petUI = Read("Blizzard_Collections/Classic/Blizzard_PetCollection.lua")
+      has(petUI, "speciesID, customName, level, xp, maxXp, displayID, isFavorite, name, icon, petType")
+      has(petUI, "name, icon, petType, creatureID, sourceText, description, isWild, canBattle, tradable, "
+        .. "unique, _, displayID = C_PetJournal.GetPetInfoBySpeciesID")
+      has(petUI, "local start, duration, enable = C_PetJournal.GetPetCooldownByGUID(")
+      has(petUI, "C_PetJournal.PetIsRevoked(")
+      has(petUI, "C_PetJournal.PetIsFavorite(")
+      local toys = Read("Blizzard_Collections/Classic/Blizzard_ToyBox.lua")
+      has(toys, "local itemID, toyName, icon, isFavorite, hasFanfare = C_ToyBox.GetToyInfo(self.itemID)")
+      has(toys, "C_ToyBox.GetNumFilteredToys()")
+      has(toys, "C_ToyBox.GetToyFromIndex(")
+      has(toys, "C_ToyBox.GetNumLearnedDisplayedToys()")
+      has(toys, "C_ToyBox.GetNumTotalDisplayedToys()")
+      has(toys, "PlayerHasToy(self.itemID)")
+      has(Read("Blizzard_FrameXML/Mainline/AlertFrameSystems.lua"), "C_ToyBox.GetToyInfo(")
+      has(after(Read(docs .. "ToyBoxInfoDocumentation.lua"), 'Name = "IsUsingDefaultFilters",', 200),
+        'Name = "isUsingDefaultFilters", Type = "bool"')
+    end)
+
+    it("the export matches the profession fakes (Forever's five GetProfessions values)", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local book = Read("Blizzard_ProfessionsBook/Camelot/Blizzard_ProfessionsBook.lua")
+      has(book, "local prof1, prof2, faid, fish, cook = GetProfessions();")
+      has(book, "local name, texture, rank, maxRank, numSpells, spellOffset, skillLine, rankModifier, "
+        .. "specializationIndex, specializationOffset, skillLineName = GetProfessionInfo(index);")
+    end)
+  end)
+end)

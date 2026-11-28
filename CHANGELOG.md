@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.4 — 2026-11-28
+- Rings can now hold mounts, battle pets, toys and professions. The ring editor's picker has new tabs for each, which you page through with LB and RB. You can also add them with `/cc ring add`.
+- Toys only show in the picker if your Toy Box filters allow them. The picker now tells you when a filter outside the addon is hiding some.
+
 ## 0.7.3 — 2026-11-28
 - Spells now show their rank, like "Fireball (Rank 3)", in the ring editor's spell list, in the editor's slot names and on the ring itself. Ranks of the same spell are listed together in order, so you can pick the one you want.
 - The ring now looks like Blizzard's own Start-button radial menu: icons sit in the same spot on each segment, and every filled slice has its name beside it. The name in the center is gone.

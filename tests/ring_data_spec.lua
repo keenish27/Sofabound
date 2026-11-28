@@ -140,6 +140,55 @@ describe("RingData", function()
     end)
   end)
 
+  describe("collection kinds (spec 015 AC7)", function()
+    it("lists every slice kind", function()
+      assert.same({ "item", "spell", "mount", "pet", "toy" }, RD.KINDS)
+      for _, kind in ipairs(RD.KINDS) do assert.is_true(RD.IsValidKind(kind), kind) end
+      for _, kind in ipairs({ "macro", "equipset", "Mount", "", 5, {} }) do
+        assert.is_false(RD.IsValidKind(kind), tostring(kind))
+      end
+      assert.is_false(RD.IsValidKind(nil))
+    end)
+
+    it("Normalize keeps mount, pet and toy slices with positive integer IDs", function()
+      local rings = { list = { { id = "1", slices = {
+        { kind = "mount", id = 7 }, { kind = "pet", id = 40 }, { kind = "toy", id = 54452 },
+        { kind = "mount", id = 0 }, { kind = "pet", id = -2 }, { kind = "toy", id = 1.5 },
+        { kind = "mount", id = "7" }, { kind = "macro", id = 3 }, { kind = "equipset", id = 4 },
+        { kind = "item", id = 5 },
+      } } } }
+      local _, usable = RD.Normalize(rings)
+      assert.same({
+        { kind = "mount", id = 7 }, { kind = "pet", id = 40 }, { kind = "toy", id = 54452 },
+        { kind = "item", id = 5 },
+      }, usable[1].slices)
+    end)
+
+    it("an existing item/spell save loads unchanged", function()
+      local saved = { list = { { id = "1", macroIcon = 77, slices = {
+        { kind = "item", id = 5 }, { kind = "spell", id = 9 },
+      } } } }
+      local expected = { list = { { id = "1", macroIcon = 77, slices = {
+        { kind = "item", id = 5 }, { kind = "spell", id = 9 },
+      } } } }
+      RD.Normalize(saved)
+      assert.same(expected, saved)
+    end)
+
+    it("AddSlice takes the new kinds, refuses duplicates by kind and ID", function()
+      local rec = { id = "1", slices = {} }
+      assert.is_true(RD.AddSlice(rec, "mount", 7))
+      assert.is_true(RD.AddSlice(rec, "toy", 7)) -- same number, other kind: not a duplicate
+      assert.is_true(RD.AddSlice(rec, "pet", 7))
+      assert.same({ false, "duplicate" }, { RD.AddSlice(rec, "mount", 7) })
+      assert.same({ false, "duplicate" }, { RD.AddSlice(rec, "toy", 7) })
+      assert.same({ false, "badentry" }, { RD.AddSlice(rec, "pet", 0) })
+      assert.same({ false, "badentry" }, { RD.AddSlice(rec, "macro", 1) })
+      assert.same({ { kind = "mount", id = 7 }, { kind = "toy", id = 7 }, { kind = "pet", id = 7 } },
+        rec.slices)
+    end)
+  end)
+
   describe("Find", function()
     it("is case-insensitive and skips unusable records", function()
       local food = { id = "Food", slices = {} }
@@ -210,6 +259,19 @@ describe("RingData", function()
       assert.is_true(RD.IsGreyed({ kind = "spell", known = true, usable = false }))
       assert.is_true(RD.IsGreyed({ kind = "item", count = 3, onCooldown = true }))
       assert.is_true(RD.IsGreyed({ kind = "spell", known = true, usable = true, onCooldown = true }))
+    end)
+
+    it("greys a mount, pet or toy that isn't known or usable, or is on cooldown (spec 015 AC10)", function()
+      for _, kind in ipairs({ "mount", "pet", "toy" }) do
+        assert.is_true(RD.IsGreyed({ kind = kind, known = false, usable = true }), kind)
+        assert.is_true(RD.IsGreyed({ kind = kind, known = true, usable = false }), kind)
+        assert.is_true(RD.IsGreyed({ kind = kind }), kind)
+        assert.is_true(RD.IsGreyed({ kind = kind, known = true, usable = true, onCooldown = true }), kind)
+        assert.is_false(RD.IsGreyed({ kind = kind, known = true, usable = true }), kind)
+        -- No count rule for these kinds.
+        assert.is_false(RD.IsGreyed({ kind = kind, known = true, usable = true, count = 0 }), kind)
+      end
+      assert.is_true(RD.IsGreyed({ kind = "macro", known = true, usable = true }))
     end)
 
     it("doesn't grey a usable, in-stock entry", function()

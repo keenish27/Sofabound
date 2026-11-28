@@ -97,6 +97,57 @@ describe("RingCommands", function()
     end)
   end)
 
+  describe("ParseEntry keywords (spec 015)", function()
+    it("mount: spell link or name, keyword in any case", function()
+      assert.same({ kind = "mount", spellID = 23227 }, RC.ParseEntry("mount |cff71d5ff|Hspell:23227|h[Swift]|h|r"))
+      assert.same({ kind = "mount", name = "Swift Palomino" }, RC.ParseEntry("MOUNT  Swift Palomino "))
+      assert.same({ kind = "mount", name = "Swift Palomino" }, RC.ParseEntry("Mount Swift Palomino"))
+    end)
+
+    it("mount: a Mount Journal link gives the spell ID", function()
+      assert.same({ kind = "mount", spellID = 23227 },
+        RC.ParseEntry("mount |cff71d5ff|Hmount:23227:1234|h[Swift Palomino]|h|r"))
+    end)
+
+    it("pet: battlepet link or name", function()
+      assert.same({ kind = "pet", id = 40 }, RC.ParseEntry("pet |cff0070dd|Hbattlepet:40:1:3:100:10:10:0|h[Cat]|h|r"))
+      assert.same({ kind = "pet", name = "Bombay Cat" }, RC.ParseEntry("pEt Bombay Cat"))
+    end)
+
+    it("toy: item link, item:N, a bare ID or a name", function()
+      assert.same({ kind = "toy", id = 54452 }, RC.ParseEntry("toy |cff0070dd|Hitem:54452::::|h[Train]|h|r"))
+      assert.same({ kind = "toy", id = 5 }, RC.ParseEntry("toy item:5"))
+      assert.same({ kind = "toy", id = 5 }, RC.ParseEntry("TOY 5"))
+      assert.same({ kind = "toy", name = "Toy Train Set" }, RC.ParseEntry("toy Toy Train Set"))
+    end)
+
+    it("the keyword alone is a usage result", function()
+      assert.same({ kind = "usage", word = "mount" }, RC.ParseEntry("mount"))
+      assert.same({ kind = "usage", word = "pet" }, RC.ParseEntry(" Pet "))
+      assert.same({ kind = "usage", word = "toy" }, RC.ParseEntry("TOY"))
+    end)
+
+    it("text without a keyword, or a longer first word, is classified as before", function()
+      assert.same({ kind = "name", name = "Mountain Dew" }, RC.ParseEntry("Mountain Dew"))
+      assert.same({ kind = "name", name = "Petal" }, RC.ParseEntry("Petal"))
+      assert.same({ kind = "item", id = 123 }, RC.ParseEntry("123"))
+      assert.same({ kind = "spell", id = 8936 }, RC.ParseEntry("|Hspell:8936|h[R]|h"))
+    end)
+
+    it("mount, pet and toy are not reserved: they can be ring IDs", function()
+      assert.same({ ok = true, id = "mount", sub = "add", rest = "mount Horse" }, RC.Parse("mount add mount Horse"))
+      assert.same({ ok = true, id = "pet", sub = "list", rest = "" }, RC.Parse("pet list"))
+      assert.same({ ok = true, sub = "add", rest = "toy 5" }, RC.Parse("add toy 5"))
+    end)
+
+    it("UsageLines lists the three forms", function()
+      local text = table.concat(RC.UsageLines(), "\n")
+      for _, form in ipairs({ "add mount <", "add pet <", "add toy <" }) do
+        assert.truthy(text:find(form, 1, true), form)
+      end
+    end)
+  end)
+
   it("UsageLines uses the /cc ring form", function()
     local lines = RC.UsageLines()
     assert.is_true(#lines > 0)

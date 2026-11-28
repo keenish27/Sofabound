@@ -323,7 +323,7 @@ describe("RingDisplay (spec 008 T6)", function()
 
     it("follows the button's slice list: invalid saved slices are skipped like SetSlices does", function()
       local ring = NewRing("1", {
-        { kind = "item", id = BREAD }, { kind = "mount", id = 5 }, { kind = "spell", id = HEAL },
+        { kind = "item", id = BREAD }, { kind = "equipset", id = 5 }, { kind = "spell", id = HEAL },
       })
       assert.equal(2, ring.display.count)
       assert.same({ kind = "item", id = BREAD }, ring.display.entries[1])
@@ -1098,11 +1098,315 @@ describe("RingDisplay (spec 008 T6)", function()
 
     it("returns nil for anything that isn't a valid slice", function()
       for _, bad in ipairs({
-        "x", 5, {}, { kind = "mount", id = 1 }, { kind = "item" }, { kind = "item", id = "5" },
+        "x", 5, {}, { kind = "equipset", id = 1 }, { kind = "mount" }, { kind = "toy", id = 0 },
+        { kind = "pet", id = -3 }, { kind = "item" }, { kind = "item", id = "5" },
         { kind = "item", id = 0 }, { kind = "spell", id = 2.5 },
       }) do
         assert.is_nil(RingDisplay.EntryInfo(bad))
       end
+    end)
+  end)
+
+  describe("collection entries (spec 015 T1)", function()
+    local MOUNT, PET, TOY = 7, 40, 54452
+    before_each(function()
+      wow.mounts[MOUNT] = { name = "Swift Palomino", spellID = 23227, icon = 3001, isUsable = true,
+        isCollected = true }
+      wow.petSpecies[PET] = { name = "Bombay Cat", icon = 3002 }
+      wow.pets = {
+        { guid = "BattlePet-0-A", speciesID = PET },
+        { guid = "BattlePet-0-B", speciesID = PET, favorite = true },
+      }
+      wow.toys[TOY] = { name = "Toy Train Set", icon = 3003, owned = true }
+    end)
+
+    describe("MountInfo", function()
+      it("returns the plain fields in order, or nil", function()
+        assert.same({ "Swift Palomino", 23227, 3001, true, true, false },
+          { RingDisplay.MountInfo(MOUNT) })
+        assert.is_nil(RingDisplay.MountInfo(99))
+        wow.mounts[MOUNT].cached = false
+        assert.is_nil(RingDisplay.MountInfo(MOUNT))
+        _G.C_MountJournal = nil
+        assert.is_nil(RingDisplay.MountInfo(MOUNT))
+      end)
+
+      it("drops secret values without comparing them", function()
+        local secretName, secretFlag = "SecretName", "SecretFlag"
+        local real = _G.issecretvalue
+        _G.C_MountJournal = { GetMountInfoByID = function()
+          return secretName, 23227, 3001, false, secretFlag, 0, false, false, nil, secretFlag, secretFlag, MOUNT
+        end }
+        _G.issecretvalue = function(v) return v == secretName or v == secretFlag end
+        local ok, name, spellID, icon, usable, collected, hidden = pcall(RingDisplay.MountInfo, MOUNT)
+        _G.issecretvalue = real
+        assert.is_true(ok)
+        assert.same({ nil, 23227, 3001, true, true, false }, { name, spellID, icon, usable, collected, hidden })
+      end)
+    end)
+
+    describe("EntryInfo", function()
+      it("mount: name, icon, spell ID, known and usable from GetMountInfoByID", function()
+        local info = RingDisplay.EntryInfo({ kind = "mount", id = MOUNT })
+        assert.equal("mount", info.kind)
+        assert.equal("Swift Palomino", info.name)
+        assert.equal("Swift Palomino", info.displayName)
+        assert.equal(3001, info.icon)
+        assert.equal(23227, info.spellID)
+        assert.is_true(info.known)
+        assert.is_true(info.usable)
+        assert.is_false(info.onCooldown)
+        assert.is_nil(info.count)
+        assert.is_false(RingDisplay.IsGreyed(info))
+      end)
+
+      it("mount: greyed when not collected, hidden for the character or not usable (AC10)", function()
+        wow.mounts[MOUNT].isCollected = false
+        assert.is_true(RingDisplay.IsGreyed(RingDisplay.EntryInfo({ kind = "mount", id = MOUNT })))
+        wow.mounts[MOUNT].isCollected, wow.mounts[MOUNT].shouldHideOnChar = true, true
+        assert.is_true(RingDisplay.IsGreyed(RingDisplay.EntryInfo({ kind = "mount", id = MOUNT })))
+        wow.mounts[MOUNT].shouldHideOnChar, wow.mounts[MOUNT].isUsable = false, false
+        local info = RingDisplay.EntryInfo({ kind = "mount", id = MOUNT })
+        assert.is_true(info.known)
+        assert.is_false(info.usable)
+        assert.is_true(RingDisplay.IsGreyed(info))
+      end)
+
+      it("pet: name and icon by species, the picked GUID, and its cooldown", function()
+        local info = RingDisplay.EntryInfo({ kind = "pet", id = PET })
+        assert.equal("Bombay Cat", info.name)
+        assert.equal(3002, info.icon)
+        assert.equal("BattlePet-0-B", info.guid)
+        assert.is_true(info.known)
+        assert.is_true(info.usable)
+        assert.is_false(info.onCooldown)
+        assert.is_false(RingDisplay.IsGreyed(info))
+        RingDisplay.ResetPetCache()
+        wow.pets[2].cooldown = { start = 10, duration = 30, enable = 1 }
+        info = RingDisplay.EntryInfo({ kind = "pet", id = PET })
+        assert.is_true(info.onCooldown)
+        assert.equal(10, info.start)
+        assert.is_true(RingDisplay.IsGreyed(info))
+      end)
+
+      it("pet: greyed with no owned summonable pet, or only revoked ones (AC10)", function()
+        wow.pets = {}
+        local info = RingDisplay.EntryInfo({ kind = "pet", id = PET })
+        assert.is_nil(info.guid)
+        assert.is_false(info.known)
+        assert.is_true(RingDisplay.IsGreyed(info))
+        RingDisplay.ResetPetCache()
+        wow.pets = { { guid = "BattlePet-0-C", speciesID = PET, revoked = true } }
+        assert.is_true(RingDisplay.IsGreyed(RingDisplay.EntryInfo({ kind = "pet", id = PET })))
+        RingDisplay.ResetPetCache()
+        wow.pets = { { guid = "BattlePet-0-D", speciesID = PET, summonable = false } }
+        assert.is_true(RingDisplay.IsGreyed(RingDisplay.EntryInfo({ kind = "pet", id = PET })))
+      end)
+
+      it("toy: name and icon from GetToyInfo, known by PlayerHasToy, item cooldown", function()
+        local info = RingDisplay.EntryInfo({ kind = "toy", id = TOY })
+        assert.equal("Toy Train Set", info.name)
+        assert.equal(3003, info.icon)
+        assert.is_true(info.known)
+        assert.is_true(info.usable)
+        assert.is_nil(info.count)
+        assert.is_false(RingDisplay.IsGreyed(info))
+        assert.same({}, wow.itemLoadRequests)
+        wow.items[TOY] = { cooldown = { start = 5, duration = 3600, enable = true } }
+        info = RingDisplay.EntryInfo({ kind = "toy", id = TOY })
+        assert.is_true(info.onCooldown)
+        assert.is_true(RingDisplay.IsGreyed(info))
+      end)
+
+      it("toy: greyed when not owned or IsToyUsable says false; not greyed without IsToyUsable (AC10)", function()
+        wow.toys[TOY].owned = false
+        assert.is_true(RingDisplay.IsGreyed(RingDisplay.EntryInfo({ kind = "toy", id = TOY })))
+        wow.toys[TOY].owned, wow.toys[TOY].usable = true, false
+        local info = RingDisplay.EntryInfo({ kind = "toy", id = TOY })
+        assert.is_false(info.usable)
+        assert.is_true(RingDisplay.IsGreyed(info))
+        C_ToyBox.IsToyUsable = nil
+        info = RingDisplay.EntryInfo({ kind = "toy", id = TOY })
+        assert.is_true(info.usable)
+        assert.is_false(RingDisplay.IsGreyed(info))
+      end)
+
+      it("toy: falls back to C_Item and requests uncached data", function()
+        wow.toys[TOY].cached = false
+        wow.items[TOY] = { name = "Train (item)", icon = 4004 }
+        local info = RingDisplay.EntryInfo({ kind = "toy", id = TOY })
+        assert.equal("Train (item)", info.name)
+        assert.equal(4004, info.icon)
+        assert.same({}, wow.itemLoadRequests)
+        wow.items[TOY].cached = false
+        info = RingDisplay.EntryInfo({ kind = "toy", id = TOY })
+        assert.equal("toy:" .. TOY, info.name)
+        assert.equal(RingDisplay.QUESTION_MARK, info.icon)
+        assert.same({ TOY }, wow.itemLoadRequests)
+      end)
+
+      it("uncached or unknown data gives a placeholder, no error (AC6)", function()
+        wow.mounts[MOUNT].cached = false
+        wow.petSpecies[PET].cached = false
+        local mount = RingDisplay.EntryInfo({ kind = "mount", id = MOUNT })
+        assert.equal("mount:" .. MOUNT, mount.name)
+        assert.equal(RingDisplay.QUESTION_MARK, mount.icon)
+        assert.is_false(mount.known)
+        local pet = RingDisplay.EntryInfo({ kind = "pet", id = PET })
+        assert.equal("pet:" .. PET, pet.name)
+        assert.equal("pet:" .. PET, pet.displayName)
+        assert.equal(RingDisplay.QUESTION_MARK, pet.icon)
+        local toy = RingDisplay.EntryInfo({ kind = "toy", id = 123 })
+        assert.equal("toy:123", toy.name)
+        assert.is_false(toy.known)
+        assert.is_true(RingDisplay.IsGreyed(toy))
+      end)
+
+      it("never raises with the collections APIs missing or raising", function()
+        _G.C_MountJournal, _G.C_PetJournal, _G.C_ToyBox, _G.PlayerHasToy = nil, nil, nil, nil
+        _G.C_Item = nil
+        for _, slice in ipairs({ { kind = "mount", id = MOUNT }, { kind = "pet", id = PET },
+            { kind = "toy", id = TOY } }) do
+          local ok, info = pcall(RingDisplay.EntryInfo, slice)
+          assert.is_true(ok, slice.kind)
+          assert.equal(slice.kind .. ":" .. slice.id, info.name)
+          assert.equal(RingDisplay.QUESTION_MARK, info.icon)
+          assert.is_true(RingDisplay.IsGreyed(info), slice.kind)
+        end
+        local boom = function() error("boom") end
+        _G.C_MountJournal = { GetMountInfoByID = boom }
+        _G.C_PetJournal = { GetOwnedPetIDs = boom, GetPetInfoBySpeciesID = boom }
+        _G.C_ToyBox = { GetToyInfo = boom, IsToyUsable = boom }
+        _G.PlayerHasToy = boom
+        RingDisplay.ResetPetCache()
+        for _, slice in ipairs({ { kind = "mount", id = MOUNT }, { kind = "pet", id = PET },
+            { kind = "toy", id = TOY } }) do
+          assert.has_no.errors(function() RingDisplay.EntryInfo(slice) end, slice.kind)
+        end
+      end)
+
+      it("calls no collections setter", function()
+        for _, slice in ipairs({ { kind = "mount", id = MOUNT }, { kind = "pet", id = PET },
+            { kind = "toy", id = TOY } }) do
+          RingDisplay.EntryInfo(slice)
+        end
+        assert.same({}, wow.collectionWrites)
+      end)
+    end)
+
+    describe("PetForSpecies", function()
+      it("picks the favourite, else the first owned, skipping revoked and unsummonable pets", function()
+        assert.equal("BattlePet-0-B", RingDisplay.PetForSpecies(PET))
+        RingDisplay.ResetPetCache()
+        wow.pets[2].favorite = false
+        assert.equal("BattlePet-0-A", RingDisplay.PetForSpecies(PET))
+        RingDisplay.ResetPetCache()
+        wow.pets = {
+          { guid = "BattlePet-0-R", speciesID = PET, revoked = true, favorite = true },
+          { guid = "BattlePet-0-U", speciesID = PET, summonable = false },
+          { guid = "BattlePet-0-OK", speciesID = PET },
+          { guid = "BattlePet-0-F", speciesID = PET, favorite = true },
+          { guid = "BattlePet-0-F2", speciesID = PET, favorite = true },
+        }
+        assert.equal("BattlePet-0-F", RingDisplay.PetForSpecies(PET))
+        RingDisplay.ResetPetCache()
+        wow.pets = { { guid = "BattlePet-0-R", speciesID = PET, revoked = true } }
+        assert.is_nil(RingDisplay.PetForSpecies(PET))
+        assert.is_nil(RingDisplay.PetForSpecies(999))
+        assert.is_nil(RingDisplay.PetForSpecies("40"))
+        assert.is_nil(RingDisplay.PetForSpecies(nil))
+      end)
+
+      it("skips a secret or non-string GUID", function()
+        local secret = "BattlePet-0-S"
+        wow.pets = { { guid = secret, speciesID = PET }, { guid = 12, speciesID = PET } }
+        local real = _G.issecretvalue
+        _G.issecretvalue = function(v) return v == secret end
+        local ok, guid = pcall(RingDisplay.PetForSpecies, PET)
+        _G.issecretvalue = real
+        assert.is_true(ok)
+        assert.is_nil(guid)
+      end)
+
+      it("builds its map once and keeps it until a pet journal event", function()
+        local reads = 0
+        local owned = C_PetJournal.GetOwnedPetIDs
+        rawset(C_PetJournal, "GetOwnedPetIDs", function() reads = reads + 1; return owned() end)
+        assert.equal("BattlePet-0-B", RingDisplay.PetForSpecies(PET))
+        RingDisplay.EntryInfo({ kind = "pet", id = PET })
+        RingDisplay.PetForSpecies(PET)
+        assert.equal(1, reads)
+        wow.pets[2].favorite = false
+        assert.equal("BattlePet-0-B", RingDisplay.PetForSpecies(PET)) -- still cached
+        wow.inCombat = true -- clearing the map is plain Lua: fine in combat
+        wow.FireEvent("PET_JOURNAL_LIST_UPDATE")
+        assert.equal("BattlePet-0-A", RingDisplay.PetForSpecies(PET))
+        assert.equal(2, reads)
+        for _, event in ipairs({ "COMPANION_LEARNED", "COMPANION_UNLEARNED", "PET_JOURNAL_PET_DELETED" }) do
+          wow.FireEvent(event)
+          RingDisplay.PetForSpecies(PET)
+        end
+        assert.equal(5, reads)
+        assert.same({}, wow.blocked)
+      end)
+    end)
+  end)
+
+  describe("collection slices in the ring (spec 015 T2, AC9)", function()
+    local MOUNT, PET, TOY = 7, 40, 54452
+    before_each(function()
+      wow.mounts[MOUNT] = { name = "Swift Palomino", spellID = 23227, icon = 3001, isUsable = true,
+        isCollected = true }
+      wow.petSpecies[PET] = { name = "Bombay Cat", icon = 3002 }
+      wow.pets = { { guid = "BattlePet-0-A", speciesID = PET } }
+      wow.toys[TOY] = { name = "Toy Train Set", icon = 3003, owned = true }
+    end)
+
+    it("entries hold the saved kind/id for every kind, not the secure action", function()
+      local ring = NewRing("1", {
+        { kind = "mount", id = MOUNT }, { kind = "pet", id = PET }, { kind = "toy", id = TOY },
+        { kind = "item", id = BREAD }, { kind = "spell", id = HEAL }, { kind = "pet", id = 41 },
+      })
+      assert.same({
+        { kind = "mount", id = MOUNT }, { kind = "pet", id = PET }, { kind = "toy", id = TOY },
+        { kind = "item", id = BREAD }, { kind = "spell", id = HEAL }, { kind = "pet", id = 41 },
+      }, ring.display.entries)
+      assert.equal(6, ring.display.count)
+    end)
+
+    it("ButtonEntries reads slice-N-kind / slice-N-id, not slice-N-type / value", function()
+      local ring = NewRing("1", { { kind = "mount", id = MOUNT } })
+      ring.button:SetAttribute("slice-1-type", "item")
+      ring.button:SetAttribute("slice-1-value", "item:999")
+      assert.is_true(RingDisplay.Layout(ring))
+      assert.same({ kind = "mount", id = MOUNT }, ring.display.entries[1])
+      ring.button:SetAttribute("slice-1-kind", 5)
+      ring.button:SetAttribute("slice-1-id", "x")
+      assert.is_true(RingDisplay.Layout(ring))
+      assert.same({}, ring.display.entries[1])
+      assert.has_no.errors(function() RingDisplay.Update(ring) end)
+      assert.is_nil(ring.display.infos[1])
+    end)
+
+    it("infos and labels show the mount, pet and toy names and icons", function()
+      local ring = NewRing("1", {
+        { kind = "mount", id = MOUNT }, { kind = "pet", id = PET }, { kind = "toy", id = TOY },
+        { kind = "pet", id = 41 },
+      })
+      RingDisplay.Update(ring)
+      local d = ring.display
+      local names = {}
+      for i = 1, 4 do names[i] = d.infos[i].name end
+      assert.same({ "Swift Palomino", "Bombay Cat", "Toy Train Set", "pet:41" }, names)
+      local labels = LabelTexts(d)
+      assert.same({ "Swift Palomino", "Bombay Cat", "Toy Train Set", "pet:41" },
+        { labels[1], labels[2], labels[3], labels[4] })
+      assert.equal(3001, d.slices[1].icon:GetTexture())
+      assert.equal(3002, d.slices[2].icon:GetTexture())
+      assert.equal(3003, d.slices[3].icon:GetTexture())
+      assert.is_false(d.slices[1].greyed)
+      assert.is_true(d.slices[4].greyed) -- no owned pet of species 41
+      assert.same({}, wow.collectionWrites)
     end)
   end)
 

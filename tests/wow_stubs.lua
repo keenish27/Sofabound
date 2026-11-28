@@ -24,6 +24,12 @@
 --   wow.items[123] = { name = "Bread", icon = 1, count = 5 }   -- C_Item data (see M.items)
 --   wow.spells[456] = { name = "Heal", icon = 2, known = true, usable = true, subtext = "Rank 2" } -- C_Spell data
 --   wow.bags[0] = { size = 16, [1] = 123 }  -- C_Container bag contents (item IDs by slot)
+--   wow.mounts[7] = { name = "Swift Palomino", spellID = 23227, icon = 3, isCollected = true, isUsable = true }
+--   wow.pets[1] = { guid = "BattlePet-0-1", speciesID = 40 }; wow.petSpecies[40] = { name = "Cat", icon = 4 }
+--   wow.toys[5] = { name = "Toy", icon = 5, owned = true }; wow.toyFilter = { 5 }  -- C_ToyBox data
+--   wow.professions = { 1, nil, 3 }; wow.professionInfo[1] = { name = "Mining", numSpells = 2, spellOffset = 10 }
+--   wow.collectionWrites  -- forbidden collections setters that were called (must stay empty)
+--   wow.petSummons        -- C_PetJournal.SummonPetByGUID calls: { guid, inCombat, secure } (spec 015 T6)
 --   wow.spellbook.lines[1] = { name = "General", items = { { spellID = 5, name = "Heal" } } }
 --   wow.InstallMacros()       -- macro API fakes incl. C_Macro.GetSelectedMacroIcon and DeleteMacro
 --                             -- (wow.macros, wow.cursor, wow.FillAccountMacros(n), wow.FillCharacterMacros(n))
@@ -62,6 +68,10 @@ local INSTALLED = {
   "RegisterStateDriver", "UnregisterStateDriver",
   -- Item and spell data driven by M.items / M.spells (spec 008; always installed).
   "C_Item", "C_Spell", "C_SpellBook",
+  -- Collections and professions driven by M.mounts / M.pets / M.toys / M.professions (spec 015;
+  -- always installed, empty by default).
+  "C_MountJournal", "C_PetJournal", "C_ToyBox", "C_ToyBoxInfo", "PlayerHasToy", "GetProfessions",
+  "GetProfessionInfo",
   -- Bags (spec 008 T8; always installed, empty by default) and the macro API (only after
   -- M.InstallMacros()).
   "C_Container", "NUM_BAG_SLOTS", "Constants", "CreateMacro", "EditMacro", "GetMacroIndexByName",
@@ -132,6 +142,12 @@ M.bags = {}
 -- items = { { spellID, name, icon, itemType = "spell"|"futurespell"|"petaction"|"flyout", isPassive,
 -- isOffSpec } } } } }. Slot indexes run on across lines (itemIndexOffset = items before the line).
 M.spellbook = { lines = {} }
+-- Collections and professions (spec 015; see the Collections section below).
+M.mounts, M.pets, M.petSpecies, M.toys, M.toyFilter = {}, {}, {}, {}, {}
+M.toyDefaultFilters = true
+M.professions, M.professionInfo = {}, {}
+M.collectionWrites = {} -- every forbidden collections writer called: "C_ToyBox.SetFilterString", ...
+M.petSummons = {}       -- every C_PetJournal.SummonPetByGUID call: { guid, inCombat, secure }
 -- Macros (after M.InstallMacros): { account = { {name, icon, body, perCharacter}... }, character = {...} },
 -- each list sorted by name. M.cursor is what PickupMacro put on the cursor ({ kind, index, name }).
 M.macros = { account = {}, character = {} }
@@ -1899,6 +1915,234 @@ local function NewCContainer()
 end
 
 ---------------------------------------------------------------------------
+-- Collections and professions (spec 015), read only. Return orders follow the export:
+--  * C_MountJournal: MountJournalDocumentation.lua (GetMountIDs, GetMountInfoByID,
+--    GetMountFromSpell).
+--  * C_PetJournal: PetJournalInfoDocumentation.lua (GetOwnedPetIDs, PetIsSummonable) and
+--    Blizzard_Collections/Classic/Blizzard_PetCollection.lua (GetPetInfoByPetID,
+--    GetPetInfoBySpeciesID, PetIsRevoked, PetIsFavorite, GetPetCooldownByGUID).
+--  * C_ToyBox / PlayerHasToy: Blizzard_Collections/Classic/Blizzard_ToyBox.lua and
+--    Blizzard_FrameXML/Mainline/AlertFrameSystems.lua (GetToyInfo). IsToyUsable is not in the export;
+--    it's faked here and a test can remove it (C_ToyBox.IsToyUsable = nil).
+--  * C_ToyBoxInfo: ToyBoxInfoDocumentation.lua (IsUsingDefaultFilters).
+--  * GetProfessions / GetProfessionInfo: Blizzard_ProfessionsBook/Camelot/Blizzard_ProfessionsBook.lua
+--    (Forever: prof1, prof2, firstAid, fishing, cooking).
+-- Data (cleared by Reset):
+--   M.mounts[mountID] = { name, spellID, icon, isActive, isUsable, sourceType, isFavorite,
+--     isFactionSpecific, faction, shouldHideOnChar, isCollected, isSteadyFlight, cached }
+--   M.pets = { { guid, speciesID, customName, level, favorite, revoked, summonable (default true),
+--     cooldown = { start, duration, enable } }, ... }   -- owned pets, in GetOwnedPetIDs order
+--   M.petSpecies[speciesID] = { name, icon, cached }
+--   M.toys[itemID] = { name, icon, owned, usable, favorite, cached }
+--   M.toyFilter = { itemID, ... }   -- the Toy Box's filtered list, in GetToyFromIndex order
+--   M.toyDefaultFilters = true      -- C_ToyBoxInfo.IsUsingDefaultFilters()
+--   M.professions = { prof1, prof2, firstAid, fishing, cooking }  -- indexes, holes allowed
+--   M.professionInfo[index] = { name, texture, rank, maxRank, numSpells, spellOffset, skillLine }
+-- `cached = false` makes the name and icon nil (a mount returns nothing at all).
+-- Every Set* function (and the other writers named in COLLECTION_WRITERS) on the four C_ tables
+-- records the call in M.collectionWrites and raises, so a hidden call fails a test even under pcall
+-- (check M.collectionWrites). The one allowed writer, C_PetJournal.SummonPetByGUID (spec 015 T6),
+-- is a plain function that records { guid, inCombat, secure } in M.petSummons and returns nothing.
+-- It isn't in the generated API docs; Blizzard calls it from insecure code with one GUID argument
+-- (Blizzard_ChatFrameBase/Shared/SlashCommands.lua, /summonpet; Blizzard_PetCollection.lua). Like
+-- the client it isn't blocked in combat (the server refuses the summon); the record notes combat.
+---------------------------------------------------------------------------
+local COLLECTION_WRITERS = {
+  ForceToyRefilter = true, SummonByID = true, SummonRandomPet = true,
+  ClearFanfare = true, PickupToyBoxItem = true, PickupPet = true, Pickup = true, Dismiss = true,
+}
+
+local function GuardWrites(space, api)
+  return setmetatable(api, {
+    __index = function(_, key)
+      if type(key) == "string" and (key:find("^Set") or COLLECTION_WRITERS[key]) then
+        return function()
+          M.collectionWrites[#M.collectionWrites + 1] = space .. "." .. key
+          error(space .. "." .. key .. " must never be called by Couchcraft", 2)
+        end
+      end
+      return nil
+    end,
+  })
+end
+
+local function SpellArgID(spell)
+  if type(spell) == "number" then return spell end
+  if type(spell) == "string" then return tonumber(spell:match("spell:(%d+)") or spell:match("^(%d+)$")) end
+  return nil
+end
+
+local function NewCMountJournal()
+  return GuardWrites("C_MountJournal", {
+    -- mountIDs (not Nilable): every mount ID in the fake journal, ascending (unfiltered; the
+    -- client's order isn't documented).
+    GetMountIDs = function()
+      local ids = {}
+      for id in pairs(M.mounts) do ids[#ids + 1] = id end
+      table.sort(ids)
+      return ids
+    end,
+    -- MayReturnNothing: nothing for an unknown or uncached mount.
+    GetMountInfoByID = function(mountID)
+      local m = M.mounts[mountID]
+      if not m or m.cached == false then return end
+      return m.name, m.spellID, m.icon, m.isActive == true, m.isUsable == true, m.sourceType or 0,
+        m.isFavorite == true, m.isFactionSpecific == true, m.faction, m.shouldHideOnChar == true,
+        m.isCollected == true, mountID, m.isSteadyFlight == true
+    end,
+    -- mountID (Nilable): the mount whose spellID matches (a spell ID or a spell link).
+    GetMountFromSpell = function(spell)
+      local spellID = SpellArgID(spell)
+      if not spellID then return nil end
+      for id, m in pairs(M.mounts) do
+        if m.spellID == spellID then return id end
+      end
+      return nil
+    end,
+  })
+end
+
+local function FindPet(guid)
+  for _, pet in ipairs(M.pets) do
+    if pet.guid == guid then return pet end
+  end
+  return nil
+end
+
+local function SpeciesData(speciesID)
+  local species = M.petSpecies[speciesID]
+  if species and species.cached ~= false then return species end
+  return nil
+end
+
+local function NewCPetJournal()
+  return GuardWrites("C_PetJournal", {
+    -- Summons (or dismisses, when it's out) the pet; recorded, no return value.
+    SummonPetByGUID = function(guid)
+      M.petSummons[#M.petSummons + 1] = { guid = guid, inCombat = M.inCombat, secure = secureDepth > 0 }
+    end,
+    -- ownedPetIDs (not Nilable): a fresh list of owned pet GUIDs, in owned order.
+    GetOwnedPetIDs = function()
+      local ids = {}
+      for i, pet in ipairs(M.pets) do ids[i] = pet.guid end
+      return ids
+    end,
+    -- speciesID, customName, level, xp, maxXp, displayID, isFavorite, name, icon, petType, ...
+    -- (Blizzard_PetCollection.lua line 586); nothing for an unknown GUID.
+    GetPetInfoByPetID = function(guid)
+      local pet = FindPet(guid)
+      if not pet then return end
+      local species = SpeciesData(pet.speciesID)
+      return pet.speciesID, pet.customName, pet.level or 1, 0, 100, 0, pet.favorite == true,
+        species and species.name, species and species.icon, 1
+    end,
+    -- name, icon, petType, creatureID, sourceText, description, isWild, canBattle, tradable,
+    -- unique, obtainable, displayID (line 593); nothing for an unknown species, nil name/icon
+    -- while uncached.
+    GetPetInfoBySpeciesID = function(speciesID)
+      if not M.petSpecies[speciesID] then return end
+      local species = SpeciesData(speciesID)
+      return species and species.name, species and species.icon, 1, 0, "", "", false, true, true,
+        false, true, 0
+    end,
+    -- isSummonable (not Nilable): false for an unknown GUID.
+    PetIsSummonable = function(guid)
+      local pet = FindPet(guid)
+      return pet ~= nil and pet.summonable ~= false
+    end,
+    PetIsRevoked = function(guid)
+      local pet = FindPet(guid)
+      return pet ~= nil and pet.revoked == true
+    end,
+    PetIsFavorite = function(guid)
+      local pet = FindPet(guid)
+      return pet ~= nil and pet.favorite == true
+    end,
+    -- start, duration, enable (line 325 tests `start` before use): 0, 0, 1 with no cooldown;
+    -- nothing for an unknown GUID.
+    GetPetCooldownByGUID = function(guid)
+      local pet = FindPet(guid)
+      if not pet then return end
+      local cd = pet.cooldown
+      if not cd then return 0, 0, 1 end
+      return cd.start, cd.duration, cd.enable
+    end,
+  })
+end
+
+local function CachedToy(itemID)
+  local toy = M.toys[itemID]
+  if toy and toy.cached ~= false then return toy end
+  return nil
+end
+
+local function NewCToyBox()
+  return GuardWrites("C_ToyBox", {
+    GetNumFilteredToys = function() return #M.toyFilter end,
+    -- itemID at a 1-based filtered index. The Toy Box only asks within GetNumFilteredToys (its
+    -- answer past the end isn't in the export); these fakes return nil there.
+    GetToyFromIndex = function(index)
+      return M.toyFilter[index]
+    end,
+    -- itemID, toyName, icon, isFavorite, hasFanfare (Blizzard_ToyBox.lua line 242); nothing for an
+    -- unknown item; nil name/icon while uncached.
+    GetToyInfo = function(itemID)
+      local toy = M.toys[itemID]
+      if not toy then return end
+      local cached = CachedToy(itemID)
+      return itemID, cached and cached.name, cached and cached.icon, toy.favorite == true, false
+    end,
+    -- Progress bar values (Blizzard_ToyBox.lua lines 364-365): owned / all toys in the filtered list.
+    GetNumLearnedDisplayedToys = function()
+      local n = 0
+      for _, id in ipairs(M.toyFilter) do
+        if M.toys[id] and M.toys[id].owned == true then n = n + 1 end
+      end
+      return n
+    end,
+    GetNumTotalDisplayedToys = function() return #M.toyFilter end,
+    -- Not in the export (unverified on Forever): false only when the toy's `usable` is false.
+    IsToyUsable = function(itemID)
+      local toy = M.toys[itemID]
+      return not (toy and toy.usable == false)
+    end,
+  })
+end
+
+local function NewCToyBoxInfo()
+  return GuardWrites("C_ToyBoxInfo", {
+    -- isUsingDefaultFilters (not Nilable).
+    IsUsingDefaultFilters = function() return M.toyDefaultFilters ~= false end,
+  })
+end
+
+local function GetProfessions()
+  local p = M.professions
+  return p[1], p[2], p[3], p[4], p[5]
+end
+
+-- name, texture, rank, maxRank, numSpells, spellOffset, skillLine, rankModifier,
+-- specializationIndex, specializationOffset, skillLineName (ProfessionsBook line 55); nothing for an
+-- index the player doesn't have.
+local function GetProfessionInfo(index)
+  local info = M.professionInfo[index]
+  if not info then return end
+  return info.name, info.texture, info.rank or 1, info.maxRank or 75, info.numSpells or 0,
+    info.spellOffset or 0, info.skillLine or 0, 0, -1, 0, info.name
+end
+
+local function InstallCollections()
+  _G.C_MountJournal, _G.C_PetJournal = NewCMountJournal(), NewCPetJournal()
+  _G.C_ToyBox, _G.C_ToyBoxInfo = NewCToyBox(), NewCToyBoxInfo()
+  -- hasToy: true only for a toy marked owned.
+  _G.PlayerHasToy = function(itemID)
+    local toy = M.toys[itemID]
+    return toy ~= nil and toy.owned == true
+  end
+  _G.GetProfessions, _G.GetProfessionInfo = GetProfessions, GetProfessionInfo
+end
+
+---------------------------------------------------------------------------
 -- Account/character macros (spec 008 T8; only after M.InstallMacros()). Written from how
 -- Blizzard's macro UI uses the API (Blizzard_MacroUI): CreateMacro(name, icon, body, perCharacter)
 -- and EditMacro(index, name, icon, body) return the macro's index; account macros are
@@ -2063,6 +2307,9 @@ function M.Reset()
   M.items, M.itemLoadRequests, M.spells = {}, {}, {}
   M.spellLoadRequests = {}
   M.spellbook = { lines = {} }
+  M.mounts, M.pets, M.petSpecies, M.toys, M.toyFilter = {}, {}, {}, {}, {}
+  M.toyDefaultFilters = true
+  M.professions, M.professionInfo, M.collectionWrites, M.petSummons = {}, {}, {}, {}
   M.bags, M.macros, M.macroCalls, M.cursor = {}, { account = {}, character = {} }, {}, nil
   M.uiPanels, M.bagsOpen = {}, false
   M.uiPanelCalls, M.settingsPanelHides = {}, 0
@@ -2097,6 +2344,7 @@ function M.Reset()
     StickIndexToConfigName = function(index) return M.stickConfigNames[index] end,
   }
   _G.C_Item, _G.C_Spell, _G.C_SpellBook = NewCItem(), NewCSpell(), NewCSpellBook()
+  InstallCollections()
   _G.C_Container = NewCContainer()
   -- Constants.lua: NUM_BAG_SLOTS = Constants.InventoryConstants.NumBagSlots (4 on Mainline).
   _G.NUM_BAG_SLOTS = 4
