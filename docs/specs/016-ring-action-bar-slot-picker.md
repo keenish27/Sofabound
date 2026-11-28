@@ -1,6 +1,6 @@
 # 016: Place a ring on the gamepad action bar with a slot picker
 
-Status: Approved
+Status: Built
 Client: WoW Forever, Interface 16001
 Version bump: patch (0.7.4 → 0.7.5)
 
