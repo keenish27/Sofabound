@@ -58,8 +58,37 @@ function RingCommands.Parse(args)
   return { ok = true, id = first, sub = sub, rest = rest }
 end
 
+-- Spec 015: add text can start with a keyword. A bag item whose name starts with "Mount ", "Pet "
+-- or "Toy " now needs its link or ID (the keyword wins).
+local COLLECTION_KEYWORDS = { mount = true, pet = true, toy = true }
+
+local function ParseCollection(keyword, text)
+  if keyword == "mount" then
+    -- A Mount Journal link is |Hmount:<spellID>:...; a spell link also carries the spell ID.
+    local n = string_match(text, "|Hmount:(%d+)") or string_match(text, "|Hspell:(%d+)")
+    if n then
+      return { kind = "mount", spellID = tonumber(n) }
+    end
+    return { kind = "mount", name = text }
+  elseif keyword == "pet" then
+    local n = string_match(text, "|Hbattlepet:(%d+)")
+    if n then
+      return { kind = "pet", id = tonumber(n) }
+    end
+    return { kind = "pet", name = text }
+  end
+  local n = string_match(text, "|Hitem:(%d+)") or string_match(text, "^item:(%d+)$")
+    or string_match(text, "^(%d+)$")
+  if n then
+    return { kind = "toy", id = tonumber(n) }
+  end
+  return { kind = "toy", name = text }
+end
+
 --- Classifies the text given to `add`. Returns `{ kind = "item", id }`, `{ kind = "spell", id }`,
--- `{ kind = "name", name }` or nil for empty text.
+-- `{ kind = "name", name }`, nil for empty text, or for the `mount`/`pet`/`toy` keywords (case
+-- does not matter): `{ kind = "mount", spellID | name }`, `{ kind = "pet", id | name }`,
+-- `{ kind = "toy", id | name }`, and `{ kind = "usage", word }` for the keyword alone.
 function RingCommands.ParseEntry(text)
   if type(text) ~= "string" then
     return nil
@@ -67,6 +96,14 @@ function RingCommands.ParseEntry(text)
   local trimmed = string_match(text, "^%s*(.-)%s*$")
   if trimmed == "" then
     return nil
+  end
+  local word, after = string_match(trimmed, "^(%a+)%s*(.-)$")
+  word = word and string_lower(word)
+  if word and COLLECTION_KEYWORDS[word] and (after == "" or string_match(trimmed, "^%a+%s")) then
+    if after == "" then
+      return { kind = "usage", word = word }
+    end
+    return ParseCollection(word, after)
   end
   local n = string_match(trimmed, "|Hitem:(%d+)")
   if n then
@@ -83,6 +120,13 @@ function RingCommands.ParseEntry(text)
   return { kind = "name", name = trimmed }
 end
 
+--- The usage line printed for a bare `add mount`, `add pet` or `add toy`.
+RingCommands.COLLECTION_USAGE = {
+  mount = "/cc ring [id] add mount <name or spell link> - Add a collected mount",
+  pet = "/cc ring [id] add pet <name or pet link> - Add a pet you own",
+  toy = "/cc ring [id] add toy <name, link or item ID> - Add a toy you own",
+}
+
 --- Help lines for the ring subcommands.
 function RingCommands.UsageLines()
   return {
@@ -90,6 +134,9 @@ function RingCommands.UsageLines()
     "/cc rings - Open the ring editor",
     "/cc ring new - Create the next ring",
     "/cc ring [id] add <item or spell> - Add an item or spell to the ring",
+    RingCommands.COLLECTION_USAGE.mount,
+    RingCommands.COLLECTION_USAGE.pet,
+    RingCommands.COLLECTION_USAGE.toy,
     "/cc ring [id] remove <slice number> - Remove that slice; later slices move up",
     "/cc ring [id] move <from> <to> - Move a slice to another slot",
     "/cc ring [id] list - Show what is in the ring (no id: every ring)",

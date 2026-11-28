@@ -368,7 +368,26 @@ SavedVariables migration (the saved shape `{ kind, id }` doesn't change).
     secret names skipped.
 - Sensitive: no (command parsing and text; every save goes through the existing edit API and T2's
   rebuild; collection reads are read-only)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-28
+  - Files: Couchcraft/RingCommands.lua (edit), Couchcraft/Rings.lua (edit),
+    tests/ring_commands_spec.lua (edit), tests/rings_spec.lua (edit)
+  - Review rounds: 2 (round 1: should-fix — Mount Journal chat links are `|Hmount:<spellID>` and
+    weren't parsed; now `|Hmount:` then `|Hspell:`. Nits fixed: "That isn't a mount." for non-mount
+    spell links, secret-name toy test, ring-ID `mount` test now targets that ring. Round 2: approved)
+  - Coder model: sonnet
+  - Security: n/a (Sensitive: no; reviewer checked typed/linked input — echoed text goes through
+    `EscapeTyped`, only `%d+` IDs are saved; no issues)
+  - Tests: ParseEntry keyword block (links, IDs, names, keyword alone, "Mountain Dew"/"Petal",
+    ring IDs mount/pet/toy, usage lines); Rings add/refuse/filter-note/list/move/remove for the new
+    kinds; luacheck clean, busted 1557 passing, 0 pending
+  - Open nits: `add mount <item link>` doesn't use `C_MountJournal.GetMountFromItem` (outside spec).
+  - Unverified: Mount Journal link form on Forever (`mount:` vs `spell:`); pet links are
+    `battlepet:<speciesID>`; `GetMountFromSpell` behaves as documented; toy filter note inherits T4's
+    `GetNumLearnedDisplayedToys` risk.
+  - Carry to: a bare keyword (`add mount`) always prints its usage line, so a bag item named exactly
+    "Mount"/"Pet"/"Toy" can only be added by link or ID.
 
 ## T4: List professions, mounts, pets and toys for the picker, with the Toy Box filter check
 - Depends on: T1

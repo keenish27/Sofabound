@@ -667,13 +667,116 @@ local function ResolveName(name)
   return nil, text
 end
 
+-- Spec 015: mounts, pets and toys are checked by ID (read-only collection calls). The name is
+-- RingDisplay's (plain strings only), else "kind:id".
+local function CollectionName(kind, id)
+  local info = ns.RingDisplay and ns.RingDisplay.EntryInfo({ kind = kind, id = id })
+  if info and IsPlainString(info.name) and info.name ~= "" then
+    return info.name
+  end
+  return kind .. ":" .. id
+end
+
+local function ResolveMount(id)
+  local display = ns.RingDisplay
+  local collected, hidden
+  if display then
+    local _, _, _, _, isCollected, isHidden = display.MountInfo(id)
+    collected, hidden = isCollected, isHidden
+  end
+  if collected ~= true or hidden == true then
+    return nil, "You haven't collected that mount."
+  end
+  return { kind = "mount", id = id, name = CollectionName("mount", id) }
+end
+
+local function ResolvePet(id)
+  local display = ns.RingDisplay
+  if not (display and display.PetForSpecies(id)) then
+    return nil, "You don't have that pet."
+  end
+  return { kind = "pet", id = id, name = CollectionName("pet", id) }
+end
+
+local function ResolveToy(id)
+  local has = _G.PlayerHasToy
+  local ok, owned = false, nil
+  if type(has) == "function" then
+    ok, owned = pcall(has, id)
+  end
+  if not ok or IsSecret(owned) or owned ~= true then
+    return nil, "You don't own that toy."
+  end
+  return { kind = "toy", id = id, name = CollectionName("toy", id) }
+end
+
 local function ResolveEntry(entry)
   if entry.kind == "item" then
     return ResolveItem(entry.id)
   elseif entry.kind == "spell" then
     return ResolveSpell(entry.id)
+  elseif entry.kind == "mount" then
+    return ResolveMount(entry.id)
+  elseif entry.kind == "pet" then
+    return ResolvePet(entry.id)
+  elseif entry.kind == "toy" then
+    return ResolveToy(entry.id)
   end
   return ResolveName(entry.name)
+end
+
+-- The picker lists that name lookups reuse (RingPicker.lua), by add keyword.
+local COLLECTION_LISTS = { mount = "Mounts", pet = "Pets", toy = "Toys" }
+local COLLECTION_UNKNOWN = { mount = "collected mount", pet = "pet", toy = "toy" }
+
+-- ID of the listed row whose name is `name` (case-insensitive), or nil. Placeholder rows have no
+-- real name yet and never match.
+local function FindListed(kind, name)
+  local picker = ns.RingPicker
+  local list = picker and picker[COLLECTION_LISTS[kind]]
+  if type(list) ~= "function" then
+    return nil
+  end
+  local ok, rows = pcall(list, {})
+  if not ok or type(rows) ~= "table" then
+    return nil
+  end
+  local wanted = string_lower(name)
+  for _, row in ipairs(rows) do
+    if not row.loading and IsPlainString(row.name) and string_lower(row.name) == wanted then
+      return row.id
+    end
+  end
+  return nil
+end
+
+local function ToyFilterNote()
+  local picker = ns.RingPicker
+  local hiding = picker and picker.ToyFilterHiding
+  if type(hiding) == "function" and select(2, pcall(hiding)) == true then
+    return " Your Toy Box filters hide some toys (Collections > Toys)."
+  end
+  return ""
+end
+
+-- `add mount|pet|toy ...` text to a collection ID: id, or nil plus the message.
+local function CollectionID(entry)
+  local kind = entry.kind
+  if entry.id then
+    return entry.id
+  elseif entry.spellID then
+    local id = CallAPI("C_MountJournal", "GetMountFromSpell", entry.spellID)
+    if type(id) == "number" and not IsSecret(id) and id > 0 then
+      return id
+    end
+    return nil, "That isn't a mount."
+  end
+  local id = FindListed(kind, entry.name)
+  if id then
+    return id
+  end
+  local text = "No " .. COLLECTION_UNKNOWN[kind] .. " named " .. EscapeTyped(entry.name) .. "."
+  return nil, kind == "toy" and (text .. ToyFilterNote()) or text
 end
 
 ---------------------------------------------------------------------------
@@ -1076,14 +1179,15 @@ local function AddResolved(ring, resolved)
   return true, "Added " .. resolved.name .. " to " .. display .. " (slice " .. #ring.record.slices .. ")."
 end
 
---- Adds an item (`kind` "item", checked with C_Item.GetItemInfoInstant) or a known spell (`kind`
--- "spell") to the ring, with `/cc ring add`'s rules and texts. Returns ok, message.
+--- Adds an item (`kind` "item", checked with C_Item.GetItemInfoInstant), a known spell ("spell"), a
+-- collected mount ("mount", id = mountID), an owned pet ("pet", id = speciesID) or an owned toy
+-- ("toy", id = item ID) to the ring, with `/cc ring add`'s rules and texts. Returns ok, message.
 function Rings.AddEntry(ring, kind, id)
   local why = RingRefusal(ring)
   if why then
     return false, why
   end
-  if (kind ~= "item" and kind ~= "spell") or type(id) ~= "number" or id ~= id then
+  if not RingData.IsValidKind(kind) or type(id) ~= "number" or id ~= id then
     return false, "Couldn't add that."
   end
   local resolved, failed = ResolveEntry({ kind = kind, id = id })
@@ -1351,11 +1455,26 @@ end
 local function Add(ring, rest)
   local entry = ns.RingCommands.ParseEntry(rest)
   if not entry then
-    ns.Print("Add what? /cc ring add <item or spell>")
+    ns.Print("Add what? /cc ring add <item or spell>, or add mount|pet|toy <name or link>")
+    return
+  end
+  if entry.kind == "usage" then
+    ns.Print(ns.RingCommands.COLLECTION_USAGE[entry.word])
     return
   end
   local _, message
-  if entry.kind == "name" then
+  if COLLECTION_LISTS[entry.kind] then
+    local refusal = RingRefusal(ring)
+    local id, why
+    if not refusal then
+      id, why = CollectionID(entry)
+    end
+    if id then
+      _, message = Rings.AddEntry(ring, entry.kind, id)
+    else
+      message = refusal or why
+    end
+  elseif entry.kind == "name" then
     -- Names resolve here (bags, then spellbook); the save goes through the same checks.
     local resolved, why = ResolveName(entry.name)
     if resolved then

@@ -969,7 +969,8 @@ describe("Rings: several rings (spec 011 T4)", function()
 
     it("refuses garbage, a ring that isn't registered, and combat", function()
       local before = Copy(CouchcraftCharDB)
-      local garbage = { { "mount", 1 }, { "item", "101" }, { "item", nil }, { nil, nil }, { "spell", 0 / 0 } }
+      local garbage = { { "bogus", 1 }, { "mount", 1 }, { "pet", 0 }, { "toy", "5" }, { "item", "101" },
+        { "item", nil }, { nil, nil }, { "spell", 0 / 0 } }
       for _, args in ipairs(garbage) do
         local ok = Rings.AddEntry(one, args[1], args[2])
         assert.is_false(ok)
@@ -1919,5 +1920,170 @@ describe("Rings: collection rebuilds (spec 015 T2)", function()
     assert.same({}, wow.blocked)
     assert.is_true(ring:IsOpen())
     assert.same({}, wow.collectionWrites)
+  end)
+end)
+
+describe("Rings: adding mounts, pets and toys (spec 015 T3)", function()
+  local MOUNT, PET, TOY = 7, 40, 54452
+  local ns, Rings, ring
+
+  local function Say(text)
+    wow.chat = {}
+    SlashCmdList.COUCHCRAFT("ring 1 " .. text)
+    return (table.concat(wow.chat, "\n"):gsub("|cff33ccffCouchcraft|r: ", ""))
+  end
+
+  local function Saved()
+    return CouchcraftCharDB.rings.list[1].slices
+  end
+
+  before_each(function()
+    ns = wow.LoadAndInit({
+      savedVariables = SavedWith({}),
+      beforeLoad = function()
+        wow.mounts[MOUNT] = { name = "Swift Palomino", spellID = 23227, icon = 3001, isCollected = true }
+        wow.mounts[8] = { name = "Hidden Ram", spellID = 99, icon = 3, isCollected = true, shouldHideOnChar = true }
+        wow.mounts[9] = { name = "Lost Wolf", spellID = 98, icon = 4, isCollected = false }
+        wow.petSpecies[PET] = { name = "Bombay Cat", icon = 3002 }
+        wow.petSpecies[41] = { name = "Unowned Rat", icon = 3004 }
+        wow.pets = { { guid = "BattlePet-0-A", speciesID = PET } }
+        wow.toys[TOY] = { name = "Toy Train Set", icon = 3003, owned = true }
+        wow.toys[5] = { name = "Lost Ball", icon = 3005, owned = false }
+        wow.toyFilter = { TOY, 5 }
+      end,
+    })
+    Rings = ns.Rings
+    ring = Rings.Get("1")
+  end)
+
+  after_each(function()
+    assert.same({}, wow.collectionWrites)
+  end)
+
+  it("mount by name (any case) and by spell link saves the mount ID", function()
+    assert.equal("Added Swift Palomino to Ring 1 (slice 1).", Say("add mount swIFt palomino"))
+    assert.same({ { kind = "mount", id = MOUNT } }, Saved())
+    assert.equal("Swift Palomino is already in Ring 1.", Say("add mount |Hspell:23227|h[Swift]|h"))
+    assert.same({ { kind = "mount", id = MOUNT } }, Saved())
+    assert.equal("spell", ring.button:GetAttribute("slice-1-type"))
+    assert.equal(23227, ring.button:GetAttribute("slice-1-value"))
+  end)
+
+  it("mount by spell link adds when not in the ring", function()
+    assert.equal("Added Swift Palomino to Ring 1 (slice 1).", Say("add mount |Hspell:23227|h[Swift]|h"))
+  end)
+
+  it("mount by Mount Journal link adds the mount", function()
+    assert.equal("Added Swift Palomino to Ring 1 (slice 1).",
+      Say("add mount |Hmount:23227:1234|h[Swift Palomino]|h"))
+    assert.same({ { kind = "mount", id = MOUNT } }, Saved())
+  end)
+
+  it("refuses an uncollected, hidden or unknown mount", function()
+    assert.equal("You haven't collected that mount.", Say("add mount |Hspell:98|h[x]|h"))
+    assert.equal("You haven't collected that mount.", Say("add mount |Hspell:99|h[x]|h"))
+    assert.equal("That isn't a mount.", Say("add mount |Hspell:5|h[x]|h"))
+    assert.equal("No collected mount named Lost Wolf.", Say("add mount Lost Wolf"))
+    assert.equal("No collected mount named a||b.", Say("add mount a|b"))
+    assert.same({}, Saved())
+    assert.equal("You haven't collected that mount.", select(2, Rings.AddEntry(ring, "mount", 9)))
+    assert.equal("You haven't collected that mount.", select(2, Rings.AddEntry(ring, "mount", 8)))
+  end)
+
+  it("pet by name and by battlepet link saves the species", function()
+    assert.equal("Added Bombay Cat to Ring 1 (slice 1).", Say("add pet bombay cat"))
+    assert.same({ { kind = "pet", id = PET } }, Saved())
+    assert.equal("/summonpet BattlePet-0-A", ring.button:GetAttribute("slice-1-value"))
+    assert.equal("Bombay Cat is already in Ring 1.", Say("add pet |Hbattlepet:40:1:3|h[Cat]|h"))
+  end)
+
+  it("refuses an unowned or unsummonable pet", function()
+    assert.equal("You don't have that pet.", Say("add pet |Hbattlepet:41:1:3|h[Rat]|h"))
+    assert.equal("No pet named Unowned Rat.", Say("add pet Unowned Rat"))
+    wow.pets[1].revoked = true
+    wow.FireEvent("PET_JOURNAL_LIST_UPDATE")
+    assert.equal("You don't have that pet.", Say("add pet |Hbattlepet:40|h[Cat]|h"))
+    assert.same({}, Saved())
+  end)
+
+  it("toy by name, link, item:N and ID saves the item ID", function()
+    assert.equal("Added Toy Train Set to Ring 1 (slice 1).", Say("add toy toy train set"))
+    assert.equal("Toy Train Set is already in Ring 1.", Say("add toy |Hitem:54452::|h[T]|h"))
+    assert.equal("Toy Train Set is already in Ring 1.", Say("add toy item:54452"))
+    assert.equal("Toy Train Set is already in Ring 1.", Say("add toy 54452"))
+    assert.same({ { kind = "toy", id = TOY } }, Saved())
+    assert.equal("toy", ring.button:GetAttribute("slice-1-type"))
+  end)
+
+  it("refuses an unowned toy and a toy name that isn't listed", function()
+    assert.equal("You don't own that toy.", Say("add toy 5"))
+    assert.equal("No toy named Lost Ball.", Say("add toy Lost Ball"))
+    assert.same({}, Saved())
+  end)
+
+  it("adds the Toy Box filter note to an unmatched toy name only while filters hide toys", function()
+    wow.toyDefaultFilters = false
+    assert.truthy(Say("add toy Nope"):find("No toy named Nope. Your Toy Box filters hide some toys", 1, true))
+    assert.falsy(Say("add mount Nope"):find("Toy Box", 1, true))
+    wow.toyDefaultFilters = true
+    assert.equal("No toy named Nope.", Say("add toy Nope"))
+  end)
+
+  it("skips lists whose names are secret or still loading", function()
+    wow.toys[6] = { icon = 1, owned = true, cached = false }
+    wow.toyFilter = { 6 }
+    assert.equal("No toy named toy:6.", Say("add toy toy:6"))
+    wow.toys[7] = { name = "SECRET", icon = 1, owned = true }
+    wow.toyFilter = { 7 }
+    _G.issecretvalue = function(v) return v == "SECRET" end
+    assert.equal("No toy named SECRET.", Say("add toy SECRET"))
+    assert.same({}, Saved())
+  end)
+
+  it("the keyword alone prints a usage line and saves nothing", function()
+    assert.truthy(Say("add mount"):find("add mount <", 1, true))
+    assert.truthy(Say("add PET"):find("add pet <", 1, true))
+    assert.truthy(Say("add toy"):find("add toy <", 1, true))
+    assert.same({}, Saved())
+  end)
+
+  it("refuses in combat before looking anything up, and a full ring", function()
+    wow.inCombat = true
+    assert.equal(Rings.COMBAT_TEXT, Say("add mount Nope"))
+    wow.inCombat = false
+    for id = 101, 108 do wow.items[id] = { name = "T" .. id, icon = 1, count = 1 } end
+    for id = 101, 108 do assert.is_true((Rings.AddEntry(ring, "item", id))) end
+    assert.equal("Ring 1 is full (8 slices). Remove one first.", Say("add toy 54452"))
+  end)
+
+  it("unprefixed add is unchanged and a missing API gives a message, not an error", function()
+    wow.items[101] = { name = "Mount Thing", icon = 1, count = 1 }
+    assert.equal("Added Mount Thing to Ring 1 (slice 1).", Say("add 101"))
+    _G.C_MountJournal = nil
+    assert.equal("That isn't a mount.", Say("add mount |Hspell:23227|h[x]|h"))
+    assert.equal("No collected mount named X.", Say("add mount X"))
+  end)
+
+  it("list, move and remove name the new kinds", function()
+    Say("add mount Swift Palomino")
+    Say("add pet Bombay Cat")
+    Say("add toy 54452")
+    local listed = Say("list")
+    assert.truthy(listed:find("1. Swift Palomino (mount)", 1, true))
+    assert.truthy(listed:find("2. Bombay Cat (pet)", 1, true))
+    assert.truthy(listed:find("3. Toy Train Set (toy)", 1, true))
+    assert.truthy(Say("move 3 1"):find("Moved Toy Train Set to slot 1", 1, true))
+    assert.truthy(Say("remove 1"):find("Toy Train Set", 1, true))
+  end)
+
+  it("a ring with the ID mount still takes commands", function()
+    local saved = { CouchcraftCharDB = { rings = { list = { { id = "mount", slices = {} } } } } }
+    ns = wow.LoadAndInit({
+      savedVariables = saved,
+      beforeLoad = function() wow.toys[TOY] = { name = "Toy Train Set", icon = 3003, owned = true } end,
+    })
+    assert.is_truthy(ns.Rings.Get("mount"))
+    SlashCmdList.COUCHCRAFT("ring mount add toy 54452")
+    assert.same({ { kind = "toy", id = TOY } }, CouchcraftCharDB.rings.list[1].slices)
   end)
 end)
