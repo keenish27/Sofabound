@@ -80,8 +80,8 @@ describe("static checks (spec 008)", function()
       if IsRingFile(file) then count = count + 1 end
     end
     -- RingMath, RingBarLayout, RingData, RingCommands, RingEditorState, RingDisplay, Ring, Rings,
-    -- RingBarActions, RingPicker, RingEditor
-    assert.equal(11, count)
+    -- RingBarActions, RingPicker, RingBarPicker, RingEditor
+    assert.equal(12, count)
   end)
 
   it("AC15: no file touches Blizzard's controller menu or binding groups", function()
@@ -264,6 +264,22 @@ describe("static checks (spec 008)", function()
       assert.is_nil(text:find(EDIT_FRAME, 1, true), file .. " names " .. EDIT_FRAME)
       if file ~= GAMEPAD_MODE_READER then
         assert.is_nil(text:find("GamepadMode", 1, true), file .. " names GamepadMode")
+      end
+    end
+  end)
+
+  -- Spec 016 AC15: the picker reuses Blizzard's gamepad bar art by atlas name only, in one table.
+  it("AC15 (spec 016): gamepad bar atlas names live only in RingBarPicker.lua's ART table", function()
+    for _, file in ipairs(files) do
+      local text = Read(file)
+      if file == "RingBarPicker.lua" then
+        local art = text:match("local ART = (%b{})")
+        assert.is_truthy(art, "RingBarPicker.lua has no ART table")
+        local outside = text:gsub("local ART = %b{}", "")
+        assert.is_nil(outside:find("gamepad-actionbar", 1, true), "atlas name outside the ART table")
+        assert.is_nil(text:find("SetAtlas%(%s*[\"']"), "SetAtlas with a string literal")
+      else
+        assert.is_nil(text:find("gamepad-actionbar", 1, true), file .. " names a gamepad bar atlas")
       end
     end
   end)

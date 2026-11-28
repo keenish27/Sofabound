@@ -110,7 +110,9 @@ describe("RingEditor (spec 011 T7)", function()
     -- Spec 016 T2: RingBarActions.lua sits between Rings.lua and RingPicker.lua.
     assert.equal(pos["Rings.lua"] + 1, pos["RingBarActions.lua"])
     assert.equal(pos["RingBarActions.lua"] + 1, pos["RingPicker.lua"])
-    assert.equal(pos["RingPicker.lua"] + 1, pos["RingEditor.lua"])
+    -- Spec 016 T4: RingBarPicker.lua sits between RingPicker.lua and RingEditor.lua.
+    assert.equal(pos["RingPicker.lua"] + 1, pos["RingBarPicker.lua"])
+    assert.equal(pos["RingBarPicker.lua"] + 1, pos["RingEditor.lua"])
     assert.equal(pos["RingEditor.lua"] + 1, pos["Settings.lua"])
   end)
 

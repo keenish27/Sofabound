@@ -337,14 +337,24 @@ files under the existing Ring-file static checks (no `GamepadMode`, no wheel/rad
   page tab selection), fallbacks, glyph vs text fallback, AC15 export grep and static checks, clicks.
 - Sensitive: no (insecure display frames with atlas names; no Blizzard frame hooked, inherited or
   driven)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-28
+  - Files: Couchcraft/RingBarPicker.lua (new), tests/ring_bar_picker_spec.lua (new), Couchcraft/Couchcraft.toc (edit), tests/static_spec.lua (edit), tests/ring_editor_spec.lua (edit), tests/wow_stubs.lua (edit: mask texture stubs, outside the planned file list), tests/stubs_spec.lua (edit)
+  - Review rounds: 1 (approved; mask stubs, skipping stretched `gamepad-actionbar-bg`, and inferred page 2/3 tab atlases all accepted)
+  - Coder model: sonnet
+  - Security: n/a (Sensitive: no)
+  - Tests: added tests/ring_bar_picker_spec.lua (45), 2 mask stub tests, AC15 static check, luacheck clean, busted 1754 passing, 0 pending
+  - Open nits: RingBarPicker.lua:320 `info.icon or QUESTION_MARK_ICON` truthiness test vs header's "never compared" for secrets; :211 section focus at full alpha (Blizzard uses 0.375) and stretched; :176 circular permabound overlay on rejected square D-pad slots; "ART table lists every atlas" test only checks count/prefix
+  - Carry to: T5 passes `SlotInfo` for all 32 IDs (a missing bindable entry draws as empty/placeable); pass `gamepad = ControllerUI.IsGamepadStyle()`; widget is 384×230 and draws its own "Place Ring <ID>" title (check it doesn't clash with the editor title); escape names shown outside the picker with `RingBarPicker.EscapeName`; re-read `GetMacroIndexByName` after creating several macros in tests. Test plan (AC17): judge squashed diamonds (22 px slots), focus art brightness, circular overlay on square slots.
+  - Unverified: page 2/3 tab atlases `gamepad-actionbar-numericalpage-2|3-*` in game; overall look vs Blizzard's bar
 
 ## T5: Open the slot picker from the ring editor and place, replace and remove rings
 - Depends on: T2, T3, T4
 - Files: Couchcraft/RingEditor.lua (edit), tests/ring_editor_spec.lua (edit: rewrite the spec 011 T10
   "Place on action bar" block, add picker tests), tests/stubs_spec.lua (edit: drop/adjust the spec 011
   T10 editor cursor-path stub tests; keep any that `/cc ring macro` still needs). Rings.lua is not
-  changed: `/cc ring macro` keeps its cursor drop (user decision).
+  changed: `/cc ring macro` keeps its cursor drop (user decision). tests/static_spec.lua (edit: delete the `PLACE_FALLBACK_TEXT` branch of the PickupMacro check, per T2 Record).
 - Do:
   - Remove `PickUp`, `PLACE_FALLBACK_TEXT` and the `PickupMacro` call from RingEditor.lua; update the
     header's "Place on action bar" bullet (and the "read at call time" list).

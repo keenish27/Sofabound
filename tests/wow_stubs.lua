@@ -429,6 +429,23 @@ function Texture:GetVertexColor() return unpack(self.vertexColor or { 1, 1, 1, 1
 function Texture:SetRotation(radians) self.rotation = radians end
 function Texture:GetRotation() return self.rotation or 0 end
 function Texture.GetObjectType() return "Texture" end
+--- Like the client's AddMaskTexture(mask) / RemoveMaskTexture(mask): a mask must be a MaskTexture
+--  (raises otherwise); the list is kept in `masks`.
+function Texture:AddMaskTexture(mask)
+  if type(mask) ~= "table" or mask.objectType ~= "MaskTexture" then
+    error("AddMaskTexture: expected a MaskTexture", 2)
+  end
+  self.masks = self.masks or {}
+  for _, existing in ipairs(self.masks) do
+    if existing == mask then return end
+  end
+  self.masks[#self.masks + 1] = mask
+end
+function Texture:RemoveMaskTexture(mask)
+  for i, existing in ipairs(self.masks or {}) do
+    if existing == mask then table.remove(self.masks, i) return end
+  end
+end
 
 local FontString = setmetatable({}, { __index = Region })
 FontString.__index = FontString
@@ -702,6 +719,15 @@ function Frame:CreateTexture(name, layer, _, sublevel)
   self.textures[#self.textures + 1] = texture
   SetNamedGlobal(name, texture)
   return texture
+end
+
+--- Like the client's CreateMaskTexture([name[, layer[, template[, subLevel]]]]): a Texture whose type
+--  is "MaskTexture" (SetAtlas, SetAllPoints and the other Texture methods work on it).
+function Frame:CreateMaskTexture(name, layer, _, sublevel)
+  local mask = self:CreateTexture(name, layer, nil, sublevel)
+  mask.objectType = "MaskTexture"
+  mask.GetObjectType = function() return "MaskTexture" end
+  return mask
 end
 
 local function RawFrame(frameType, name, parent)
