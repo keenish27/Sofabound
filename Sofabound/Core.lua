@@ -1,4 +1,13 @@
 -- Addon bootstrap: event dispatch, SavedVariables, slash commands, chat output.
+--
+-- Module hooks: ns.RegisterEvent(event, fn), ns.OnBeforeMerge(fn), ns.OnInitialize(fn),
+-- ns.RegisterSlashCommand(name, fn, help), ns.Print(msg).
+-- ns.OnBeforeMerge(fn) is for one-time SavedVariables upgrades (spec 022): on this addon's
+-- ADDON_LOADED, before the defaults are merged, each fn gets the raw SofaboundDB table, so it can
+-- still see which keys the player's saved data really had. It runs only when SofaboundDB is a
+-- table (nil on a first login, junk otherwise: nothing to upgrade). Each fn runs protected: one
+-- that raises reaches WoW's error handler, and the other hooks, the merge and init still run.
+-- A hook treats the table as untrusted and must leave it a table.
 local addonName, ns = ...
 
 local CreateFrame, DEFAULT_CHAT_FRAME = CreateFrame, DEFAULT_CHAT_FRAME
@@ -49,6 +58,12 @@ end)
 -- Initialization (runs once SavedVariables are available)
 ---------------------------------------------------------------------------
 local initCallbacks = {}
+local beforeMergeCallbacks = {}
+
+--- Registers `fn(db)` to run on the raw SofaboundDB, before defaults are merged (one-time upgrades).
+function ns.OnBeforeMerge(fn)
+  beforeMergeCallbacks[#beforeMergeCallbacks + 1] = fn
+end
 
 --- Registers `fn()` to run after SavedVariables load. Modules use this instead of ADDON_LOADED.
 function ns.OnInitialize(fn)
@@ -58,6 +73,12 @@ end
 ns.RegisterEvent("ADDON_LOADED", function(loadedName)
   if loadedName ~= addonName or ns.initialized then
     return
+  end
+  local saved = SofaboundDB
+  if type(saved) == "table" then
+    for _, fn in ipairs(beforeMergeCallbacks) do
+      xpcall(fn, ReportError, saved)
+    end
   end
   SofaboundDB = ns.Util.MergeDefaults(SofaboundDB, ns.DB_DEFAULTS)
   SofaboundCharDB = ns.Util.MergeDefaults(SofaboundCharDB, ns.CHAR_DB_DEFAULTS)

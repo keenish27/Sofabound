@@ -107,6 +107,86 @@ describe("Core", function()
     assert.same({ "init boom" }, wow.errors)
   end)
 
+  describe("OnBeforeMerge (spec 022 T1)", function()
+    it("runs before the defaults merge and init, with the raw saved table", function()
+      local saved = { custom = "kept" }
+      local ns = wow.LoadAddon({ savedVariables = { SofaboundDB = saved } })
+      local order = {}
+      ns.OnBeforeMerge(function(db)
+        order[#order + 1] = "before"
+        assert.equal(saved, db)
+        assert.is_nil(db.schemaVersion) -- not merged yet
+        assert.is_nil(ns.db)
+      end)
+      ns.OnInitialize(function() order[#order + 1] = "init" end)
+      wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+      assert.same({ "before", "init" }, order)
+      assert.equal(saved, ns.db)
+      assert.equal(1, ns.db.schemaVersion)
+    end)
+
+    it("runs hooks in registration order and keeps their changes through the merge", function()
+      local ns = wow.LoadAddon({ savedVariables = { SofaboundDB = { schemaVersion = 1 } } })
+      local order = {}
+      ns.OnBeforeMerge(function(db) order[#order + 1] = 1 db.upgraded = true end)
+      ns.OnBeforeMerge(function() order[#order + 1] = 2 end)
+      wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+      assert.same({ 1, 2 }, order)
+      assert.is_true(ns.db.upgraded)
+    end)
+
+    it("is skipped when SofaboundDB is nil or not a table; the merge still runs", function()
+      for _, value in ipairs({ "junk", 5, true }) do
+        local ns = wow.LoadAddon({ savedVariables = { SofaboundDB = value } })
+        local calls = 0
+        ns.OnBeforeMerge(function() calls = calls + 1 end)
+        wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+        assert.equal(0, calls)
+        assert.equal(1, ns.db.schemaVersion)
+      end
+      local ns = wow.LoadAddon()
+      assert.is_nil(_G.SofaboundDB)
+      local calls = 0
+      ns.OnBeforeMerge(function() calls = calls + 1 end)
+      wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+      assert.equal(0, calls)
+      assert.equal(1, ns.db.schemaVersion)
+    end)
+
+    it("doesn't run for another addon's ADDON_LOADED or a second load", function()
+      local ns = wow.LoadAddon({ savedVariables = { SofaboundDB = {} } })
+      local calls = 0
+      ns.OnBeforeMerge(function() calls = calls + 1 end)
+      wow.FireEvent("ADDON_LOADED", "SomeOtherAddon")
+      assert.equal(0, calls)
+      wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+      wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+      assert.equal(1, calls)
+    end)
+
+    it("a hook that raises is reported; later hooks, the merge and init still run", function()
+      local ns = wow.LoadAddon({ savedVariables = { SofaboundDB = {} } })
+      wow.expectErrors = true
+      local got = {}
+      ns.OnBeforeMerge(function() got[#got + 1] = "first" end)
+      ns.OnBeforeMerge(function() error("upgrade boom", 0) end)
+      ns.OnBeforeMerge(function() got[#got + 1] = "last" end)
+      ns.OnInitialize(function() got[#got + 1] = "init" end)
+      wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+      assert.same({ "first", "last", "init" }, got)
+      assert.same({ "upgrade boom" }, wow.errors)
+      assert.equal(1, ns.db.schemaVersion)
+      assert.is_true(ns.initialized)
+    end)
+
+    it("the shipped StickScroll upgrade runs through it", function()
+      local saved = { schemaVersion = 1, ahStickScroll = { enabled = false } }
+      wow.LoadAndInit({ savedVariables = { SofaboundDB = saved } })
+      assert.is_nil(saved.ahStickScroll)
+      assert.is_false(saved.stickScroll.windows.AuctionHouse)
+    end)
+  end)
+
   it("dispatches events to every listener", function()
     local ns = wow.LoadAndInit()
     local got = {}

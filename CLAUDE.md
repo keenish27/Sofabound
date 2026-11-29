@@ -164,7 +164,8 @@ Never build on `main`. Lowercase, hyphen-separated: `<prefix>/<short-name>`.
 - SavedVariables: `SofaboundDB` (account) / `SofaboundCharDB` (per character), defaults merged on `ADDON_LOADED`.
 - Pure logic in modules that don't call WoW APIs, so it's unit-testable.
 - Modules hook in via `ns.OnInitialize(fn)`, `ns.RegisterEvent(event, fn)`,
-  `ns.RegisterSlashCommand(name, fn, help)` and `ns.Print(msg)` (see `Sofabound/Core.lua`).
+  `ns.RegisterSlashCommand(name, fn, help)` and `ns.Print(msg)` (see `Sofabound/Core.lua`), plus
+  `ns.OnBeforeMerge(fn)`, which runs on the raw `SofaboundDB` before defaults are merged, for one-time upgrades.
 
 ## Tooling
 

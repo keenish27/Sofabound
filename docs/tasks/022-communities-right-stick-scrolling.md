@@ -215,7 +215,17 @@ note waits for in-game approval.
   defaults merged); tests/settings_spec.lua (group order, variables, defaults, binding identity,
   parent predicate, callbacks, module absent, broken tables); tests/tab_switch_spec.lua pin.
 - Sensitive: yes (SavedVariables migration, and a new hook in Core's load path)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-29
+  - Files: Sofabound/Core.lua (edit), Sofabound/StickScrollWindows.lua (edit), Sofabound/Settings.lua (edit), CLAUDE.md (edit), tests/core_spec.lua (edit), tests/stick_scroll_settings_spec.lua (new), tests/settings_spec.lua (edit), tests/stick_scroll_spec.lua (edit), tests/tab_switch_spec.lua (edit)
+  - Review rounds: 1 (approved first round; deviations accepted: only the Auction House child exists until T3, so Settings counts moved by one; shared table named `ns.StickSettings` because static_spec's SCROLL_NAMES_ALLOWED rule rejects `StickScrollWindows`)
+  - Coder model: opus (sensitive)
+  - Security: PASS (no findings above low)
+  - Tests: core_spec OnBeforeMerge block, new stick_scroll_settings_spec (upgrade, master × child truth table, AC5 settings path); changed assertions: tab_switch_spec DB pin, settings_spec group/counts, stick_scroll_spec defaults/IsEnabled/SetEnabled helper. luacheck clean, busted 2536 passing, 0 pending
+  - Open nits: Settings.lua:49 long header line; Settings.lua:99-103 `IsStickMasterOn` repeats WindowEnabled's master check (kept to avoid a Settings→StickScrollWindows dependency); security low: junk non-table `stickScroll` plus old AH off loses the off setting (hand-edited saves only)
+  - Unverified: Settings greying and upgrade of a real 0.8.2 save (in game)
+  - Carry to T3: add the Communities child to the settings tests and assert the full AC8 order: master, "Auction House", "Communities"
 
 ## T2: Generalise StickScroll from lists to scroll targets of three kinds
 - Depends on: T1

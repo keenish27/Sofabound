@@ -19,12 +19,50 @@ local ipairs, pcall, type = ipairs, pcall, type
 local RegisterWindow = ns.StickScroll.RegisterWindow
 
 ---------------------------------------------------------------------------
+-- Settings, shared by every window
+---------------------------------------------------------------------------
+-- Spec 022: SofaboundDB.stickScroll = { enabled = <bool>, windows = { <key> = <bool> } }.
+-- `enabled` is the master switch and windows[key] is each window's own switch; a window scrolls only
+-- when both are on. Read from ns.db at call time and never cached or replaced (the Settings page
+-- holds references to both tables).
+ns.DB_DEFAULTS.stickScroll = { enabled = true, windows = { AuctionHouse = true, Communities = true } }
+
+--- One-time upgrade of spec 021's SofaboundDB.ahStickScroll = { enabled = <bool> } (spec 022 AC11).
+--  Runs on the raw saved table before the defaults are merged (ns.OnBeforeMerge), so a missing
+--  stickScroll really means the player never had one. Only an explicit `enabled == false` carries
+--  over, as the Auction House child; anything else (true, missing, junk) leaves the default on, and
+--  an existing stickScroll is never touched. ahStickScroll is always removed, so a second run does
+--  nothing. Pure: touches only `db`.
+local function MigrateStickScroll(db)
+  if type(db) ~= "table" then return end
+  local old = db.ahStickScroll
+  if db.stickScroll == nil and type(old) == "table" and old.enabled == false then
+    -- The merge fills in `enabled` and the other windows.
+    db.stickScroll = { windows = { AuctionHouse = false } }
+  end
+  db.ahStickScroll = nil
+end
+
+ns.OnBeforeMerge(MigrateStickScroll)
+
+--- True when the master switch and window `key`'s switch are both on. A missing ns.db, a missing
+--  or broken stickScroll or windows table counts as on (as before SavedVariables load).
+local function WindowEnabled(key)
+  local db = ns.db
+  local settings = type(db) == "table" and db.stickScroll
+  if type(settings) ~= "table" then return true end
+  if settings.enabled == false then return false end
+  local windows = settings.windows
+  if type(windows) ~= "table" then return true end
+  return windows[key] ~= false
+end
+
+-- Exposed for tests. Named without "Scroll": the static checks reserve capitalised Scroll names here.
+ns.StickSettings = { MigrateSaved = MigrateStickScroll, WindowEnabled = WindowEnabled }
+
+---------------------------------------------------------------------------
 -- Auction House (Blizzard_AuctionHouseUI, load-on-demand)
 ---------------------------------------------------------------------------
--- Settings: SofaboundDB.ahStickScroll = { enabled = <bool> }, read from ns.db at call time and
--- never cached or replaced (the Settings page will hold a reference to it).
-ns.DB_DEFAULTS.ahStickScroll = { enabled = true }
-
 -- The main lists, in the order the spec picks them when the cursor isn't in a known list. Each is a
 -- path of keys from AuctionHouseFrame (Blizzard_AuctionHouseUI, the export):
 --  * BrowseResultsFrame.ItemList: Shared/Blizzard_AuctionHouseBrowseResultsFrame.xml:6
@@ -94,13 +132,14 @@ RegisterWindow({
   closeEvent = "AUCTION_HOUSE_CLOSED",
   frameName = "AuctionHouseFrame",
   focusKey = "AuctionHouse", -- the Auction House entry in TabSwitchWindows.lua
-  dbKey = "ahStickScroll",
-  --- The setting. True before SavedVariables are loaded or when the table is missing.
+  displayName = "Auction House", -- its child checkbox on the Settings page (spec 022)
+  -- The SofaboundDB table holding the setting; this window's own switch is stickScroll.windows[key]
+  -- under the master stickScroll.enabled.
+  dbKey = "stickScroll",
+  --- The setting: master and this window's switch both on. True before SavedVariables are loaded or
+  --  when the tables are missing.
   IsEnabled = function()
-    local db = ns.db
-    local settings = type(db) == "table" and db.ahStickScroll
-    if type(settings) ~= "table" then return true end
-    return settings.enabled ~= false
+    return WindowEnabled("AuctionHouse")
   end,
   Lists = function(window)
     return { main = ResolveAll(window, AH_MAIN_LISTS), extra = ResolveAll(window, AH_EXTRA_LISTS) }

@@ -38,7 +38,8 @@ describe("StickScroll registry and list picking (spec 021 T2)", function()
       assert.truthy(entry)
       assert.equal("AuctionHouseFrame", entry.frameName)
       assert.equal("AuctionHouse", entry.focusKey)
-      assert.equal("ahStickScroll", entry.dbKey)
+      assert.equal("stickScroll", entry.dbKey) -- spec 022 T1
+      assert.equal("Auction House", entry.displayName)
       assert.equal("Blizzard_AuctionHouseUI", entry.addon)
       assert.is_function(entry.IsEnabled)
       assert.is_function(entry.Lists)
@@ -82,13 +83,15 @@ describe("StickScroll registry and list picking (spec 021 T2)", function()
     end)
   end)
 
-  describe("defaults and IsEnabled (AC11 defaults part)", function()
-    it("merges { enabled = true } for a new user and keeps an existing choice and table", function()
-      assert.same({ enabled = true }, ns.db.ahStickScroll)
-      local saved = { enabled = false }
-      ns = wow.LoadAndInit({ savedVariables = { SofaboundDB = { ahStickScroll = saved } } })
-      assert.equal(saved, ns.db.ahStickScroll)
-      assert.is_false(saved.enabled)
+  describe("defaults and IsEnabled (AC11 defaults part; spec 022 T1 settings shape)", function()
+    it("merges the stickScroll defaults for a new user and keeps an existing choice and tables", function()
+      assert.same({ enabled = true, windows = { AuctionHouse = true, Communities = true } }, ns.db.stickScroll)
+      local windows = { AuctionHouse = false }
+      local saved = { enabled = true, windows = windows }
+      ns = wow.LoadAndInit({ savedVariables = { SofaboundDB = { stickScroll = saved } } })
+      assert.equal(saved, ns.db.stickScroll)
+      assert.equal(windows, ns.db.stickScroll.windows)
+      assert.is_false(windows.AuctionHouse)
       assert.is_false(ns.StickScroll.GetWindows()[1].IsEnabled())
     end)
 
@@ -98,13 +101,16 @@ describe("StickScroll registry and list picking (spec 021 T2)", function()
       assert.is_true(entry.IsEnabled())
       ns = wow.LoadAndInit()
       entry = ns.StickScroll.GetWindows()[1]
-      ns.db.ahStickScroll.enabled = false
+      ns.db.stickScroll.windows.AuctionHouse = false
       assert.is_false(entry.IsEnabled())
-      ns.db.ahStickScroll.enabled = true
+      ns.db.stickScroll.windows.AuctionHouse = true
       assert.is_true(entry.IsEnabled())
-      ns.db.ahStickScroll = "nonsense"
+      ns.db.stickScroll.enabled = false
+      assert.is_false(entry.IsEnabled())
+      ns.db.stickScroll.enabled = true
+      ns.db.stickScroll = "nonsense"
       assert.is_true(entry.IsEnabled())
-      ns.db.ahStickScroll = nil
+      ns.db.stickScroll = nil
       assert.is_true(entry.IsEnabled())
     end)
   end)
@@ -452,7 +458,7 @@ describe("StickScroll registration (spec 021 rev 2 T6)", function()
   end
 
   local function SetEnabled(on)
-    ns.db.ahStickScroll.enabled = on
+    ns.db.stickScroll.windows.AuctionHouse = on -- spec 022 T1: the AH child
     StickScroll.SettingsChanged()
   end
 
