@@ -45,8 +45,11 @@ describe("RingData", function()
         RD.Names("Food"))
     end)
 
-    it("keeps macro names within 16 characters", function()
-      assert.is_true(#RD.Names("ABCDEFGH").macro <= 16)
+    it("keeps macro names within 16 characters (spec 019 AC6)", function()
+      assert.equal("SB Ring ABCDEFGH", RD.Names("ABCDEFGH").macro)
+      assert.equal(16, #RD.Names("ABCDEFGH").macro)
+      assert.equal("SB Ring Food", RD.Names("Food").macro)
+      assert.equal("SofaboundRingFood", RD.Names("Food").button)
     end)
 
     it("raises on an invalid ID", function()

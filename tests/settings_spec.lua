@@ -12,7 +12,7 @@ local BUY_NAME = "Auction House buy confirmation"
 local BUY_TOOLTIP = "A buys and B cancels in the Auction House Buy dialog while using a controller."
 local RINGS = "SOFABOUND_RINGS_ENABLED"
 local RINGS_NAME = "Controller item rings"
-local RINGS_TOOLTIP = "Tap a SB Ring macro on an action bar to open that ring."
+local RINGS_TOOLTIP = "Tap an SB Ring macro on an action bar to open that ring."
 local COMBAT_MESSAGE = "Settings can be opened after combat."
 local MISSING_MESSAGE = "The settings page isn't available on this client."
 
@@ -153,7 +153,7 @@ describe("Settings page", function()
       local n = 0
       for variable in pairs(wow.settingsUI.settings) do
         n = n + 1
-        assert.truthy(variable:match("^SOFABOUND_"))
+        assert.truthy(variable:match("^SOFABOUND_[%w_]+$"), variable)
       end
       assert.equal(5, n)
     end)
@@ -805,7 +805,7 @@ describe("Controller item rings checkbox (spec 008 AC12)", function()
     local init = inits[#inits - 1]
     assert.equal("button", inits[#inits].kind)
     assert.equal("Controller item rings", init:GetName())
-    assert.equal("Tap a SB Ring macro on an action bar to open that ring.", init:GetTooltip())
+    assert.equal("Tap an SB Ring macro on an action bar to open that ring.", init:GetTooltip())
     assert.equal(Setting(RINGS), init:GetSetting())
     assert.is_nil(init:GetParentInitializer())
     assert.equal(0, parentCalls)

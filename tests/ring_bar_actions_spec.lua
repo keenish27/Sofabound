@@ -152,6 +152,21 @@ describe("RingBarActions (spec 016 T2)", function()
       assert.is_nil(A.RingIDFromMacroName(nil))
     end)
 
+    it("recognizes only the SB prefix, not the old one (spec 019 AC6)", function()
+      assert.equal("Food", A.RingIDFromMacroName("SB Ring Food"))
+      assert.is_nil(A.RingIDFromMacroName("C" .. "C Ring Food"))
+    end)
+
+    it("the macro body Rings.EnsureMacro writes is /click SofaboundRing<ID> (spec 019 AC6)", function()
+      ns.Rings.Create()
+      local ring = ns.Rings.Get("1")
+      assert.is_table(ring)
+      local index = ns.Rings.EnsureMacro(ring)
+      assert.is_number(index)
+      local _, _, body = GetMacroInfo(index)
+      assert.equal("/click SofaboundRing1", body)
+    end)
+
     it("never touches a secret name", function()
       _G.issecretvalue = function(v) return v == names.macro end
       assert.is_nil(A.RingIDFromMacroName(names.macro))

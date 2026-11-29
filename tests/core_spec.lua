@@ -156,6 +156,40 @@ describe("Core", function()
     assert.truthy(table.concat(wow.chat, "\n"):find("/sofa echo", 1, true))
   end)
 
+  it("old slash names are gone and the help carries the Sofabound prefix (spec 019 AC4)", function()
+    local OLD = "Couch" .. "craft"
+    wow.LoadAndInit()
+    assert.is_nil(_G["SLASH_" .. OLD:upper() .. "1"])
+    assert.is_nil(_G["SLASH_" .. OLD:upper() .. "2"])
+    assert.is_nil(_G.SlashCmdList[OLD:upper()])
+    assert.is_nil(_G["SLASH_" .. OLD:upper() .. "3"])
+    wow.chat = {}
+    _G.SlashCmdList.SOFABOUND("help")
+    assert.is_true(#wow.chat > 0)
+    for _, line in ipairs(wow.chat) do
+      local plain = line:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+      assert.is_truthy(plain:find("^Sofabound: "), plain)
+      assert.is_nil(plain:find("/" .. "cc[^%a]"), plain)
+      assert.is_nil(plain:find("/" .. "cc$"), plain)
+    end
+    assert.is_truthy(table.concat(wow.chat, "\n"):find("/sofabound works too.", 1, true))
+  end)
+
+  it("doesn't read or write the old SavedVariables (spec 019 AC5)", function()
+    local OLD = "Couch" .. "craft"
+    local sentinelDB, sentinelChar = { sentinel = "db" }, { sentinel = "char" }
+    local ns = wow.LoadAndInit({ savedVariables = { [OLD .. "DB"] = sentinelDB, [OLD .. "CharDB"] = sentinelChar } })
+    assert.same({ sentinel = "db" }, sentinelDB)
+    assert.same({ sentinel = "char" }, sentinelChar)
+    assert.equal(sentinelDB, _G[OLD .. "DB"])
+    assert.equal(sentinelChar, _G[OLD .. "CharDB"])
+    assert.is_nil(ns.db.sentinel)
+    assert.is_nil(ns.charDB.sentinel)
+    assert.equal(_G.SofaboundDB, ns.db)
+    assert.equal(_G.SofaboundCharDB, ns.charDB)
+    assert.equal(1, ns.db.schemaVersion)
+  end)
+
   it("registers /sofa beside /sofabound and the help says so (AC19)", function()
     local ns = wow.LoadAndInit()
     assert.equal("/sofabound", _G.SLASH_SOFABOUND1)

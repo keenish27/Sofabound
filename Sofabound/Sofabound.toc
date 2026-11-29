@@ -2,6 +2,9 @@
 ## Title: Sofabound
 ## Notes: Controller play for World of Warcraft: Forever: bumper tab cycling, Auction House buy confirmation and controller item rings.
 ## Author: KeeganStudios
+## X-License: MIT
+## X-Curse-Project-ID: 1838909
+## Category: Controller
 ## Version: 0.7.6
 ## SavedVariables: SofaboundDB
 ## SavedVariablesPerCharacter: SofaboundCharDB

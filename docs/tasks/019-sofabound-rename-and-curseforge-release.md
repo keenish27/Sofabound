@@ -220,7 +220,16 @@ the TOC stays at 0.7.6 and AC1 is met except for the version.
   if the corresponding rename is reverted (check one by hand and say so in the Record).
 - Tests: the tests listed in Do 2 to 5.
 - Sensitive: no (tests and TOC metadata lines the client ignores; no shipped Lua changes)
-- Status: in_review
+- Status: done
+- Record:
+  - Completed: 2026-11-29
+  - Files: Sofabound/Sofabound.toc (edit), Sofabound/Settings.lua (edit; "an SB Ring" tooltip, folded in from T1 review), tests/static_spec.lua, tests/core_spec.lua, tests/ring_data_spec.lua, tests/ring_bar_actions_spec.lua, tests/settings_spec.lua (edit)
+  - Review rounds: 1 (approved first round)
+  - Coder model: sonnet
+  - Security: not required (tests and client-ignored TOC metadata)
+  - Tests: AC1–AC7 tests added (static, core, ring_data, ring_bar_actions, settings), luacheck clean, busted 1953 passing, 0 pending
+  - Open nits: core_spec AC5 test leaves the old-name DB sentinel globals set for the rest of the file; static_spec AC2 scan lists Sofabound/ from the TOC and filters tests/ to .lua (complete today, not future-proof for unlisted non-Lua files)
+  - Unverified: none
 
 ## T3: Rename Couchcraft to Sofabound in CLAUDE.md and the agent and skill files
 - Depends on: T1

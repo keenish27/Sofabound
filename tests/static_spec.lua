@@ -355,6 +355,72 @@ describe("static checks (spec 008)", function()
   end)
 end)
 
+-- Spec 019 AC2/AC3/AC1: the rename is complete. Needles are built by concatenation so this file
+-- doesn't contain the old name itself. tests/ is listed with io.popen (as core_spec does for
+-- Sofabound/), so a new test file is covered without editing a list.
+describe("rename to Sofabound (spec 019)", function()
+  local OLD = "Couch" .. "craft"
+
+  local function ReadPath(path)
+    local handle = assert(io.open(path, "r"))
+    local text = handle:read("*a")
+    handle:close()
+    return text
+  end
+
+  local function Scanned()
+    local paths = { "Sofabound/Sofabound.toc", ".luacheckrc" }
+    for _, file in ipairs(wow.TocFiles()) do paths[#paths + 1] = "Sofabound/" .. file end
+    local handle = io.popen('ls tests')
+    for file in handle:lines() do
+      if file:find("%.lua$") then paths[#paths + 1] = "tests/" .. file end
+    end
+    handle:close()
+    return paths
+  end
+
+  it("lists the files to scan, tests/ included", function()
+    local seen = {}
+    for _, path in ipairs(Scanned()) do seen[path] = true end
+    assert.is_true(seen["Sofabound/Sofabound.toc"])
+    assert.is_true(seen["Sofabound/Core.lua"])
+    assert.is_true(seen["tests/static_spec.lua"])
+    assert.is_true(seen["tests/wow_stubs.lua"])
+  end)
+
+  it("AC2: no file has the old addon name in any case", function()
+    local needle = OLD:lower()
+    for _, path in ipairs(Scanned()) do
+      assert.is_nil(ReadPath(path):lower():find(needle, 1, true), path .. " names the old addon")
+    end
+  end)
+
+  it("AC3: no old slash alias and no old ring macro prefix", function()
+    local alias, macro = "/" .. "cc", "\"C" .. "C Ring"
+    for _, path in ipairs(Scanned()) do
+      local text = ReadPath(path)
+      assert.is_nil(text:find(macro, 1, true), path .. " has the old macro prefix")
+      local at = 1
+      while true do
+        local first, last = text:find(alias, at, true)
+        if not first then break end
+        local after = text:sub(last + 1, last + 1)
+        assert.is_truthy(after:find("^%a$"), path .. " has the old slash alias")
+        at = last + 1
+      end
+    end
+  end)
+
+  it("AC1: the TOC has the new title, SavedVariables and release metadata", function()
+    assert.equal("Sofabound", wow.TocMetadata("Title"))
+    assert.equal("SofaboundDB", wow.TocMetadata("SavedVariables"))
+    assert.equal("SofaboundCharDB", wow.TocMetadata("SavedVariablesPerCharacter"))
+    assert.equal("MIT", wow.TocMetadata("X-License"))
+    assert.equal("1838909", wow.TocMetadata("X-Curse-Project-ID"))
+    assert.equal("Controller", wow.TocMetadata("Category"))
+  end)
+end)
+
 describe("chunk size guard (spec 017)", function()
   -- Lua 5.1 refuses a chunk with more than 200 locals. A file that is within 20 of the limit fails
   -- here, before the client refuses to load it.
