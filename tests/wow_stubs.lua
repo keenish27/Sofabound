@@ -16,6 +16,7 @@
 --   wow.PressBumper("RIGHT")  -- a bumper press through Sofabound's override binding
 --   wow.PressKey("PAD1")      -- any key through an override binding (down click, then up click)
 --   wow.ReleaseKey("PAD2")    -- only the up click (a press that went elsewhere)
+--   wow.KeyDown("PADDLEFT")   -- only the down click (a key held down; release with wow.ReleaseKey)
 --   wow.MakeAuctionHouse()    -- fake AuctionHouseFrame with a BuyDialog (wow.MakeBuyDialog)
 --   wow.MakeCommoditiesBuyFrame(ah)  -- adds ah.CommoditiesBuyFrame (commodity buy panel, spec 020);
 --                             -- wow.SelectCommodity(ah, itemID, price), wow.TypeCommodityQuantity(ah, n),
@@ -2761,6 +2762,9 @@ function M.Reset()
   -- The buy panel's quantity label (Blizzard_AuctionHouseCommoditiesBuyFrame.xml labelText). Its text
   -- isn't in the export, so it's unset by default (Sofabound's "Quantity" fallback); tests set it.
   _G.AUCTION_HOUSE_QUANTITY_LABEL = nil
+  -- The stack split footer's "Amount" label (Blizzard_FrameXML/Mainline/StackSplitFrame.lua); its text
+  -- isn't in the export either, so it's unset by default (Sofabound's "Amount" fallback).
+  _G.FRAME_ACTION_AMOUNT = nil
   _G.SetOverrideBindingClick = SetOverrideBindingClick
   _G.ClearOverrideBindings = ClearOverrideBindings
   _G.GetBindingAction = GetBindingAction
@@ -3069,6 +3073,19 @@ function M.PressKey(key)
     if DeliversClick(button, mouse, false) then RunClick(button, mouse, false) end
   end
   return handler ~= nil
+end
+
+--- Only the press of `key`, held down until wow.ReleaseKey(key): the bound button gets a down
+--  click if it registered for one. Returns whether a button is bound.
+function M.KeyDown(key)
+  local override = FindOverride(key)
+  if not override then return false end
+  local button = _G[override.button]
+  if button and button.scripts.OnClick then
+    local mouse = override.mouse or "LeftButton"
+    if DeliversClick(button, mouse, true) then RunClick(button, mouse, true) end
+  end
+  return button ~= nil
 end
 
 --- Only the release of `key` (its press went elsewhere, e.g. to Blizzard's binding mode before

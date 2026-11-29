@@ -40,9 +40,7 @@ describe("README", function()
     local found = 0
     for _, line in ipairs(wow.chat) do
       local name = line:match("/sofa (%S+) %- ")
-      -- ahqty is the temporary spec 020 spike command (removed in T7, with this exception); it
-      -- isn't documented in the README.
-      if name and name ~= "ahqty" then
+      if name then
         found = found + 1
         assert.truthy(text:find("`/sofa " .. name .. "`", 1, true), "README lacks /sofa " .. name)
       end

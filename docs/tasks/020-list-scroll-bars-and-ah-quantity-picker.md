@@ -662,7 +662,33 @@ release step after the last task. There is no task for them.
   tests/controller_ui_spec.lua (second icon: drawn after a divider, width, greyed look; entries
   without it unchanged).
 - Sensitive: yes (override bindings incl. LB/RB on the AH, TabSwitch pause, combat lockdown)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-29
+  - Files: Sofabound/AHQuantityPicker.lua (edit), Sofabound/ControllerUI.lua (edit: optional second
+    icon + slash divider per prompt), tests/ah_quantity_picker_spec.lua (edit), tests/controller_ui_spec.lua
+    (edit), tests/release_docs_spec.lua (edit: ahqty exception removed; identical to before T1),
+    tests/wow_stubs.lua (edit: wow.KeyDown, FRAME_ACTION_AMOUNT reset), tests/stubs_spec.lua (edit; not
+    in the planned file list)
+  - Spike command removed (command, SpikeCommand, ReadQuantity); its 6 T1 tests replaced by a "gone"
+    test and a static "ahqty appears in no TOC file" test. T6 nit fixed (prompts hidden while the ring
+    editor is shown).
+  - Review rounds: 1 (code APPROVE, no changes needed)
+  - Coder model: opus (sensitive)
+  - Security: PASS (low: if lockdown already started when PLAYER_REGEN_DISABLED runs, the D-pad/bumper
+    overrides stay on do-nothing buttons until combat ends; documented in the header)
+  - Tests: stepping, hold timeline, 12 close paths for a held key, bumper pause on every close path,
+    picker footer, supply follow/close, 6 ControllerUI second-icon tests; luacheck clean, busted 2294
+    passing, 0 pending
+  - Open nits: OwnsKey builds the action string every frame during a hold (AHQuantityPicker.lua:631-635);
+    combined D-pad icon vs pair decided once at build (comment would help, :702-703); T5 nits
+    (HoldStep catch-up step, redundant type(box) check) still open.
+  - Carry to tester: hold D-pad while the supply updates (re-bind mid-hold may stop the repeat early;
+    client auto-repeat of held override keys); hold feel 0.4/0.1 s, ×10 after 1.5 s; LB/RB steps with no
+    tab change and TabSwitch icons hidden; footer look (combined D-pad icon, LB / RB slash pair, "±10"
+    glyph, FRAME_ACTION_AMOUNT text, centred under the picker); supply 0 closes the picker; prompts
+    hidden with the ring editor over the AH; AC1 re-run with the finished picker.
+  - Unverified: all of the above in game.
 
 ## Acceptance criteria map
 - AC1: T1 (manual gate), re-checked in T7's test-plan notes · AC2: T2 (thumb), T3 (picker) ·

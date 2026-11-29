@@ -1448,6 +1448,25 @@ describe("wow_stubs Auction House and key presses", function()
       assert.is_false(wow.PressKey("PAD2"))
     end)
 
+    it("KeyDown delivers only the registered down click; ReleaseKey then the up (spec 020 T7)", function()
+      local log = {}
+      local button = _G.CreateFrame("Button", "SofaboundKeyHeld")
+      button:RegisterForClicks("AnyDown", "AnyUp")
+      button:SetScript("OnClick", function(_, _, down) log[#log + 1] = down end)
+      assert.is_false(wow.KeyDown("PADDLEFT"))
+      _G.SetOverrideBindingClick(_G.CreateFrame("Frame"), true, "PADDLEFT", "SofaboundKeyHeld")
+      assert.is_true(wow.KeyDown("PADDLEFT"))
+      assert.same({ true }, log)
+      assert.is_true(wow.ReleaseKey("PADDLEFT"))
+      assert.same({ true, false }, log)
+      local plain = _G.CreateFrame("Button", "SofaboundKeyPlainHeld")
+      plain:SetScript("OnClick", function(_, _, down) log[#log + 1] = down end)
+      _G.SetOverrideBindingClick(_G.CreateFrame("Frame"), true, "PADDRIGHT", "SofaboundKeyPlainHeld")
+      log = {}
+      assert.is_true(wow.KeyDown("PADDRIGHT")) -- up-only button: no click on the press
+      assert.same({}, log)
+    end)
+
     it("same priority: the most recently set binding wins; a lower priority never does", function()
       local first, second = _G.CreateFrame("Frame"), _G.CreateFrame("Frame")
       _G.SetOverrideBindingClick(first, true, "PAD1", "SofaboundFirst", "LeftButton")

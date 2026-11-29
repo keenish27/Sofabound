@@ -15,6 +15,9 @@
 --    never use Blizzard's prompt, footer or binding-group code and register on no shared registry.
 --    They only copy the look: slot background and border atlases (a plain dark colour when the
 --    atlases are missing), 24 px key icons, gold labels, 10 px padding, 15 px between prompts.
+--    A prompt may show two key icons with Blizzard's slash divider between them (spec 020, e.g.
+--    LB / RB): the divider is the "SLASH" symbol from the same read-only icon lookup, 16 x 24 with
+--    2 px on each side, or a "/" text when the lookup has no atlas for it.
 --
 -- Holds no state. Blizzard-side APIs (CreateFrame, UIParent, the icon lookup, the input style)
 -- are read at call time, not cached, so a missing one skips quietly and tests can swap them.
@@ -36,6 +39,10 @@ local FOOTER_ICON_SIZE, FOOTER_PADDING, FOOTER_GAP, FOOTER_LABEL_GAP = 24, 10, 1
 local FOOTER_HEIGHT = FOOTER_PADDING + FOOTER_ICON_SIZE + FOOTER_PADDING
 local FOOTER_BG_ATLAS, FOOTER_BORDER_ATLAS = "gamepad-footer-slot-bg", "gamepad-footer-slot-frameneutral"
 local DISABLED_TEXT_ALPHA = 0.5
+-- The divider between a prompt's two icons: Blizzard's slash symbol key and its spacing (from the
+-- prompt layout's divider spacing table for the slash: 2 px front and back, 16 x 24, 2 px lower).
+local DIVIDER_KEY, DIVIDER_TEXT = "SLASH", "/"
+local DIVIDER_W, DIVIDER_H, DIVIDER_PAD, DIVIDER_Y = 16, 24, 2, -2
 
 --- CreateFrame with `template`; if that raises (e.g. a template missing on this client), again
 --  with `fallback`. The second result is true when `template` was used, false for the fallback.
@@ -158,9 +165,23 @@ local function SetFooterBackground(footer)
   end
 end
 
+--- The divider and second icon of a two-icon prompt (hidden), anchored after `icon`.
+local function NewSecondIcon(footer, icon, key)
+  local divider = ControllerUI.NewKeyIcon(nil, footer, DIVIDER_KEY, DIVIDER_TEXT, DIVIDER_W)
+  divider:SetSize(DIVIDER_W, DIVIDER_H)
+  divider:SetPoint("LEFT", icon, "RIGHT", DIVIDER_PAD, DIVIDER_Y)
+  local icon2 = ControllerUI.NewKeyIcon(nil, footer, key.bindingKey2, key.fallbackText2, FOOTER_ICON_SIZE)
+  icon2:SetPoint("LEFT", divider, "RIGHT", DIVIDER_PAD, -DIVIDER_Y)
+  divider:Hide()
+  icon2:Hide()
+  return divider, icon2
+end
+
 --- A footer under `parent`: a plain hidden frame, 44 high, clamped to the screen, with one
 --  prompt per entry of `keys` (`{ bindingKey = "PAD1", fallbackText = "A" }`) in `footer.prompts`
---  (`.icon` and `.text`, hidden). The caller anchors it. Draw it with SetFooterPrompts.
+--  (`.icon` and `.text`, hidden). An entry may add a second icon (`bindingKey2`, `fallbackText2`),
+--  drawn after a slash divider (the prompt's `.divider` and `.icon2`). The caller anchors it. Draw
+--  it with SetFooterPrompts.
 function ControllerUI.NewFooter(name, parent, keys)
   local footer = ControllerUI.TryCreateFrame("Frame", name, parent, NAV_IGNORED_TEMPLATE, nil)
   footer:EnableMouse(false)
@@ -173,12 +194,14 @@ function ControllerUI.NewFooter(name, parent, keys)
   footer.prompts = {}
   for i, key in ipairs(keys) do
     local icon = ControllerUI.NewKeyIcon(nil, footer, key.bindingKey, key.fallbackText, FOOTER_ICON_SIZE)
+    local divider, icon2
+    if key.bindingKey2 ~= nil then divider, icon2 = NewSecondIcon(footer, icon, key) end
     local text = footer:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    text:SetPoint("LEFT", icon, "RIGHT", FOOTER_LABEL_GAP, 0)
+    text:SetPoint("LEFT", icon2 or icon, "RIGHT", FOOTER_LABEL_GAP, 0)
     text:SetJustifyH("LEFT")
     icon:Hide()
     text:Hide()
-    footer.prompts[i] = { icon = icon, text = text }
+    footer.prompts[i] = { icon = icon, text = text, divider = divider, icon2 = icon2 }
   end
   return footer
 end
@@ -207,20 +230,40 @@ local function HasLabel(label)
   return type(label) == "string" and label ~= ""
 end
 
+--- Draws a prompt's icons (one, or two around the divider) and returns their width.
+local function DrawIcons(prompt, enabled)
+  ControllerUI.SetIconLook(prompt.icon, enabled)
+  prompt.icon:Show()
+  if not prompt.icon2 then return FOOTER_ICON_SIZE end
+  ControllerUI.SetIconLook(prompt.divider, enabled)
+  ControllerUI.SetIconLook(prompt.icon2, enabled)
+  prompt.divider:Show()
+  prompt.icon2:Show()
+  return FOOTER_ICON_SIZE + DIVIDER_PAD + DIVIDER_W + DIVIDER_PAD + FOOTER_ICON_SIZE
+end
+
+local function HidePrompt(prompt)
+  prompt.icon:Hide()
+  prompt.text:Hide()
+  if prompt.icon2 then
+    prompt.divider:Hide()
+    prompt.icon2:Hide()
+  end
+end
+
 --- Draws one prompt (its icon look, its label) and returns its width.
 local function DrawPrompt(prompt, item)
   local enabled = item.enabled and true or false
-  ControllerUI.SetIconLook(prompt.icon, enabled)
-  prompt.icon:Show()
+  local iconsWidth = DrawIcons(prompt, enabled)
   if not HasLabel(item.label) then
     prompt.text:Hide()
-    return FOOTER_ICON_SIZE
+    return iconsWidth
   end
   prompt.text:SetText(item.label)
   prompt.text:SetTextColor(1, 0.82, 0, 1)
   prompt.text:SetAlpha(enabled and 1 or DISABLED_TEXT_ALPHA)
   prompt.text:Show()
-  return FOOTER_ICON_SIZE + FOOTER_LABEL_GAP + prompt.text:GetStringWidth()
+  return iconsWidth + FOOTER_LABEL_GAP + prompt.text:GetStringWidth()
 end
 
 local function LayOut(footer, items)
@@ -233,8 +276,7 @@ local function LayOut(footer, items)
       x = x + width + FOOTER_GAP
       shown = shown + 1
     else
-      prompt.icon:Hide()
-      prompt.text:Hide()
+      HidePrompt(prompt)
     end
   end
   if shown == 0 then

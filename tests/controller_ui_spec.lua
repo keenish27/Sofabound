@@ -430,6 +430,87 @@ describe("ControllerUI", function()
       end)
     end)
 
+    describe("a second icon per prompt (spec 020 T7)", function()
+      local PAIR_KEYS = {
+        { bindingKey = "PADLSHOULDER", fallbackText = "LB", bindingKey2 = "PADRSHOULDER", fallbackText2 = "RB" },
+        { bindingKey = "PAD1", fallbackText = "A" },
+      }
+
+      local function NewPairFooter()
+        return UI.NewFooter("SofaboundTestPairFooter", parent, PAIR_KEYS)
+      end
+
+      it("builds a hidden 16x24 slash divider and a 24 px second icon after the first; the label follows it", function()
+        local footer = NewPairFooter()
+        local pair, single = footer.prompts[1], footer.prompts[2]
+        assert.same({ 16, 24 }, { pair.divider:GetSize() })
+        assert.equal("SLASH", pair.divider.bindingKey)
+        assert.equal("/", pair.divider.label:GetText())
+        assert.same({ "LEFT", pair.icon, "RIGHT", 2, -2 }, pair.divider.points[1])
+        assert.same({ 24, 24 }, { pair.icon2:GetSize() })
+        assert.equal("PADRSHOULDER", pair.icon2.bindingKey)
+        assert.equal("RB", pair.icon2.label:GetText())
+        assert.same({ "LEFT", pair.divider, "RIGHT", 2, 2 }, pair.icon2.points[1])
+        assert.same({ "LEFT", pair.icon2, "RIGHT", 4, 0 }, pair.text.points[1])
+        assert.equal(footer, pair.divider:GetParent())
+        assert.equal(footer, pair.icon2:GetParent())
+        assert.is_false(pair.divider:IsShown())
+        assert.is_false(pair.icon2:IsShown())
+        assert.is_nil(single.divider)
+        assert.is_nil(single.icon2)
+        assert.same({ "LEFT", single.icon, "RIGHT", 4, 0 }, single.text.points[1])
+      end)
+
+      it("lays out the pair as 24 + 2 + 16 + 2 + 24 wide, then the label", function()
+        local footer = NewPairFooter()
+        UI.SetFooterPrompts(footer, { { label = "+-10", enabled = true }, { label = "Okay", enabled = true } })
+        local pair, single = footer.prompts[1], footer.prompts[2]
+        local widthPair = 24 + 2 + 16 + 2 + 24 + 4 + 24
+        assert.is_true(pair.icon:IsShown() and pair.divider:IsShown() and pair.icon2:IsShown())
+        assert.same({ "TOPLEFT", footer, "TOPLEFT", 10 + widthPair + 15, -10 }, single.icon.points[1])
+        assert.equal(10 + widthPair + 15 + (24 + 4 + 24) + 10, footer:GetWidth())
+      end)
+
+      it("is 68 wide without a label", function()
+        local footer = NewPairFooter()
+        UI.SetFooterPrompts(footer, { { label = nil, enabled = true } })
+        assert.equal(10 + 68 + 10, footer:GetWidth())
+      end)
+
+      it("greys all three parts with the prompt; text fallbacks without the icon lookup", function()
+        local footer = NewPairFooter()
+        UI.SetFooterPrompts(footer, { { label = "+-10", enabled = false } })
+        local pair = footer.prompts[1]
+        for _, part in ipairs({ pair.icon, pair.divider, pair.icon2 }) do
+          assert.is_false(part.lookEnabled)
+          assert.is_true(part.label:IsShown())
+          assert.same({ 0.5, 0.5, 0.5, 1 }, { part.label:GetTextColor() })
+        end
+        assert.equal(0.5, pair.text:GetAlpha())
+        UI.SetFooterPrompts(footer, { { label = "+-10", enabled = true } })
+        for _, part in ipairs({ pair.icon, pair.divider, pair.icon2 }) do assert.is_true(part.lookEnabled) end
+      end)
+
+      it("uses the key atlases and the SLASH symbol atlas when the lookup has them", function()
+        wow.InstallInputIcons()
+        local footer = NewPairFooter()
+        UI.SetFooterPrompts(footer, { { label = "+-10", enabled = true } })
+        local pair = footer.prompts[1]
+        assert.equal("test-PADLSHOULDER-normal", pair.icon.icon:GetAtlas())
+        assert.equal("test-SLASH-normal", pair.divider.icon:GetAtlas())
+        assert.equal("test-PADRSHOULDER-normal", pair.icon2.icon:GetAtlas())
+      end)
+
+      it("hides the divider and second icon with the prompt", function()
+        local footer = NewPairFooter()
+        UI.SetFooterPrompts(footer, { { label = "+-10", enabled = true }, { label = "Okay", enabled = true } })
+        UI.SetFooterPrompts(footer, { nil, { label = "Okay", enabled = true } })
+        local pair = footer.prompts[1]
+        assert.is_false(pair.icon:IsShown() or pair.divider:IsShown() or pair.icon2:IsShown() or pair.text:IsShown())
+        assert.same({ "TOPLEFT", footer, "TOPLEFT", 10, -10 }, footer.prompts[2].icon.points[1])
+      end)
+    end)
+
     describe("HideFooter", function()
       it("hides the footer and makes the same items redraw", function()
         local footer = NewFooter()
