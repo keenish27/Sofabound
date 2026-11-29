@@ -1,21 +1,21 @@
--- The "Couchcraft" page in Blizzard's Options window, AddOns tab (spec 005), and
--- `/couchcraft settings`. Holds the bumper, buy confirmation (spec 006) and controller item ring
+-- The "Sofabound" page in Blizzard's Options window, AddOns tab (spec 005), and
+-- `/sofabound settings`. Holds the bumper, buy confirmation (spec 006) and controller item ring
 -- (spec 008) switches, and the "Edit rings" button that opens the ring editor (spec 011).
 --
 -- Rules for this file (taint in Blizzard's Options window):
---  * Uses only Blizzard's public Settings API. Registers only Couchcraft's own category and
+--  * Uses only Blizzard's public Settings API. Registers only Sofabound's own category and
 --    settings; never touches the game menu, other categories or Blizzard's own settings. The one
 --    contact with the Options window itself is the "Edit rings" button (spec 011, user decision):
 --    out of combat it hides the shown Options window with HideUIPanel(SettingsPanel) before opening
 --    the editor. Blizzard's own close code (which flushes the panel and saves key bindings) then
---    runs inside Couchcraft's call; the in-game test plan checks that for taint. This file is the
+--    runs inside Sofabound's call; the in-game test plan checks that for taint. This file is the
 --    only one that names that window.
 --  * Settings API globals are read at call time. Anything missing skips the page quietly, and
 --    bumper switching keeps following the saved values (spec 005 AC11).
 --  * RegisterAddOnSetting runs inside a secure attribute handler in the client, and a failed call
 --    may hand back the previous call's result instead of raising, so pcall alone isn't enough.
 --    Every argument is checked first (no function values; a table to bind to; a unique,
---    COUCHCRAFT_-prefixed variable; an explicit boolean type), and each returned setting must
+--    SOFABOUND_-prefixed variable; an explicit boolean type), and each returned setting must
 --    report the variable that was asked for. Any problem leaves the page unregistered.
 --  * RegisterAddOnCategory is called last, so the page never shows half built.
 --  * Blizzard's Options code calls the "modifiable" predicate (IsMasterOn), the value-changed
@@ -26,12 +26,12 @@
 --    OnChanged only calls TabSwitch.SettingsChanged(), OnBuyConfirmChanged only calls
 --    AHBuyConfirm.SettingsChanged() and OnRingsChanged only calls Rings.SettingsChanged(); all
 --    handle combat (they do nothing in combat and PLAYER_REGEN_ENABLED catches up).
---  * The bumper settings are bound to CouchcraftDB.tabSwitch (key "enabled") and its windows table
+--  * The bumper settings are bound to SofaboundDB.tabSwitch (key "enabled") and its windows table
 --    (one key per window). The "Auction House buy confirmation" setting (spec 006) is bound to
---    CouchcraftDB.ahBuyConfirm (key "enabled"); it has no parent, so the bumper master doesn't
+--    SofaboundDB.ahBuyConfirm (key "enabled"); it has no parent, so the bumper master doesn't
 --    grey it. If the AHBuyConfirm module isn't there, that checkbox is left out and the bumper
 --    checkboxes still register. The "Controller item rings" setting (spec 008) is bound to
---    CouchcraftDB.rings (key "enabled"), also with no parent; without the Rings module it's left
+--    SofaboundDB.rings (key "enabled"), also with no parent; without the Rings module it's left
 --    out the same way. Blizzard reads and writes these tables directly, so they're never replaced.
 --  * The "Edit rings" button (CreateSettingsButtonInitializer, spec 011) sits right after the rings
 --    checkbox. It's added only when the Rings and RingEditor modules and that function exist, and
@@ -42,23 +42,23 @@ local _, ns = ...
 local ipairs, pcall, type = ipairs, pcall, type
 local InCombatLockdown = InCombatLockdown
 
-local CATEGORY_NAME = "Couchcraft"
+local CATEGORY_NAME = "Sofabound"
 local SECTION_NAME = "QoL"
-local MASTER_VARIABLE = "COUCHCRAFT_TABSWITCH_ENABLED"
+local MASTER_VARIABLE = "SOFABOUND_TABSWITCH_ENABLED"
 local MASTER_NAME = "Controller bumper tab switching"
 local MASTER_TOOLTIP = "LB/RB switch tabs in supported windows while using a controller."
-local WINDOW_VARIABLE_PREFIX = "COUCHCRAFT_TABSWITCH_WINDOW_"
-local BUY_CONFIRM_VARIABLE = "COUCHCRAFT_AHBUYCONFIRM_ENABLED"
+local WINDOW_VARIABLE_PREFIX = "SOFABOUND_TABSWITCH_WINDOW_"
+local BUY_CONFIRM_VARIABLE = "SOFABOUND_AHBUYCONFIRM_ENABLED"
 local BUY_CONFIRM_NAME = "Auction House buy confirmation"
 local BUY_CONFIRM_TOOLTIP = "A buys and B cancels in the Auction House Buy dialog while using a controller."
-local RINGS_VARIABLE = "COUCHCRAFT_RINGS_ENABLED"
+local RINGS_VARIABLE = "SOFABOUND_RINGS_ENABLED"
 local RINGS_NAME = "Controller item rings"
-local RINGS_TOOLTIP = "Tap a CC Ring macro on an action bar to open that ring."
+local RINGS_TOOLTIP = "Tap a SB Ring macro on an action bar to open that ring."
 local EDIT_RINGS_NAME = "Ring editor"
 local EDIT_RINGS_BUTTON = "Edit rings"
 local UNAPPLIED_TEXT = "Apply or cancel your Options changes first."
 local EDIT_RINGS_TOOLTIP = "Open the ring editor: add rings, fill their slots and place them on your action bars."
-local VARIABLE_PATTERN = "^COUCHCRAFT_[%w_]+$"
+local VARIABLE_PATTERN = "^SOFABOUND_[%w_]+$"
 local BOOLEAN = "boolean"
 local DEFAULT_ON = true -- Settings.Default.True
 
@@ -290,7 +290,7 @@ ns.OnInitialize(function()
 end)
 
 ---------------------------------------------------------------------------
--- /couchcraft settings
+-- /sofabound settings
 ---------------------------------------------------------------------------
 local function OpenSettings()
   local api = Settings
@@ -307,4 +307,4 @@ local function OpenSettings()
   api.OpenToCategory(category:GetID())
 end
 
-ns.RegisterSlashCommand("settings", OpenSettings, "Open the Couchcraft settings page")
+ns.RegisterSlashCommand("settings", OpenSettings, "Open the Sofabound settings page")

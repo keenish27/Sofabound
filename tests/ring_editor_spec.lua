@@ -2,7 +2,7 @@
 local wow = require("tests.wow_stubs")
 
 local COMBAT = "Can't change rings in combat."
-local OFF = "Controller item rings are turned off. Turn them on in /cc settings."
+local OFF = "Controller item rings are turned off. Turn them on in /sofa settings."
 local QUESTION_MARK_ICON = 134400
 
 local function Copy(value)
@@ -22,8 +22,8 @@ local function Init(ids, contents, opts)
   for i, id in ipairs(ids or {}) do
     list[i] = { id = id, slices = Copy((contents or {})[id] or {}) }
   end
-  local saved = { CouchcraftCharDB = { rings = { list = list } } }
-  if opts and opts.off then saved.CouchcraftDB = { rings = { enabled = false } } end
+  local saved = { SofaboundCharDB = { rings = { list = list } } }
+  if opts and opts.off then saved.SofaboundDB = { rings = { enabled = false } } end
   ns = wow.LoadAndInit({ savedVariables = saved })
   wow.items[111] = { name = "Conjured Bread", icon = 1001, count = 5 }
   wow.items[222] = { name = "Healing Potion", icon = 1002, count = 3 }
@@ -32,7 +32,7 @@ local function Init(ids, contents, opts)
   return ns
 end
 
-local function Saved(i) return CouchcraftCharDB.rings.list[i] end
+local function Saved(i) return SofaboundCharDB.rings.list[i] end
 
 local function SavedIDs(i)
   local out = {}
@@ -40,7 +40,7 @@ local function SavedIDs(i)
   return out
 end
 
-local function Run(text) SlashCmdList.COUCHCRAFT(text) end
+local function Run(text) SlashCmdList.SOFABOUND(text) end
 
 local function ChatCount(text)
   local n = 0
@@ -122,7 +122,7 @@ describe("RingEditor (spec 011 T7)", function()
     assert.equal(pos["RingEditorDrag.lua"] + 1, pos["Settings.lua"])
     for _, file in ipairs({ "RingEditorAddPicker.lua", "RingEditorPlace.lua", "RingEditorDrag.lua" }) do
       local first
-      for line in io.lines("Couchcraft/" .. file) do
+      for line in io.lines("Sofabound/" .. file) do
         if line:find("^local ") then
           first = line
           break
@@ -134,22 +134,22 @@ describe("RingEditor (spec 011 T7)", function()
 
   it("creates no frames until it's first opened", function()
     Init({ "1" })
-    assert.is_nil(_G.CouchcraftRing_Editor)
+    assert.is_nil(_G.SofaboundRing_Editor)
     assert.is_false(Editor.IsShown())
     assert.same({}, wow.overrideCalls)
   end)
 
   describe("opening (AC1)", function()
-    it("/cc rings and /cc ring open the editor and bind the ten keys on its owner", function()
+    it("/sofa rings and /sofa ring open the editor and bind the ten keys on its owner", function()
       Init({ "1" })
       Run("rings")
       assert.is_true(Editor.IsShown())
-      assert.equal(_G.CouchcraftRing_Editor, Editor.GetFrame())
+      assert.equal(_G.SofaboundRing_Editor, Editor.GetFrame())
       assert.equal("DIALOG", Editor.GetFrame():GetFrameStrata())
       assert.is_false(Editor.GetFrame().protected == true)
       local keys = wow.overrideBindings[Owner()]
       for _, b in ipairs(Editor.BINDINGS) do
-        assert.equal("CouchcraftRing_Editor_" .. b.suffix, keys[b.key].button, b.key)
+        assert.equal("SofaboundRing_Editor_" .. b.suffix, keys[b.key].button, b.key)
         assert.is_true(keys[b.key].priority)
       end
       Editor.Close()
@@ -173,7 +173,7 @@ describe("RingEditor (spec 011 T7)", function()
       Init({ "1" }, nil, { off = true })
       assert.is_false(Editor.Open())
       assert.equal(1, ChatCount(OFF))
-      assert.truthy(OFF:find("/cc settings", 1, true))
+      assert.truthy(OFF:find("/sofa settings", 1, true))
       assert.is_false(Editor.IsShown())
     end)
 
@@ -202,7 +202,7 @@ describe("RingEditor (spec 011 T7)", function()
     it("closes an open ring first", function()
       Init({ "1" }, { ["1"] = { Item(111) } })
       local ring = ns.Rings.Get("1")
-      wow.RunClickCommand("CouchcraftRing1")
+      wow.RunClickCommand("SofaboundRing1")
       assert.is_true(ring:IsOpen())
       Editor.Open()
       assert.is_false(ring:IsOpen())
@@ -211,7 +211,7 @@ describe("RingEditor (spec 011 T7)", function()
 
     it("AC17: an empty ring's tap out of combat opens the editor on that ring", function()
       Init({ "1", "Food" }, { ["1"] = { Item(111) } })
-      wow.RunClickCommand("CouchcraftRingFood")
+      wow.RunClickCommand("SofaboundRingFood")
       assert.is_true(Editor.IsShown())
       assert.equal(2, State().selected)
       assert.equal(0, ChatCount("is empty"))
@@ -220,9 +220,9 @@ describe("RingEditor (spec 011 T7)", function()
     it("AC17: in combat an empty ring's tap prints the message and opens nothing", function()
       Init({ "1", "Food" }, { ["1"] = { Item(111) } })
       EnterCombat()
-      wow.RunClickCommand("CouchcraftRingFood")
+      wow.RunClickCommand("SofaboundRingFood")
       assert.is_false(Editor.IsShown())
-      assert.equal(1, ChatCount("Ring Food is empty. Add items with /cc rings."))
+      assert.equal(1, ChatCount("Ring Food is empty. Add items with /sofa rings."))
       assert.same({}, wow.blocked)
     end)
 
@@ -233,7 +233,7 @@ describe("RingEditor (spec 011 T7)", function()
       Editor.Open()
       local n = 0
       for _, name in ipairs(UISpecialFrames) do
-        if name == "CouchcraftRing_Editor" then n = n + 1 end
+        if name == "SofaboundRing_Editor" then n = n + 1 end
       end
       assert.equal(1, n)
     end)
@@ -293,7 +293,7 @@ describe("RingEditor (spec 011 T7)", function()
     end)
 
     it("turning the rings setting off closes", function()
-      CouchcraftDB.rings.enabled = false
+      SofaboundDB.rings.enabled = false
       ns.Rings.SettingsChanged()
       AssertClosed()
       Editor.Open()
@@ -355,14 +355,14 @@ describe("RingEditor (spec 011 T7)", function()
       Press("PAD1")
       assert.equal(8, State().selected)
       assert.equal(0, ChatCount("You already have 8 rings."))
-      assert.equal(8, #CouchcraftCharDB.rings.list)
+      assert.equal(8, #SofaboundCharDB.rings.list)
     end)
 
     it("clicking the hidden ninth tab creates nothing and prints nothing", function()
       Init({ "1", "2", "3", "4", "5", "6", "7", "8" })
       Editor.Open()
       W().tabs[9]:Click()
-      assert.equal(8, #CouchcraftCharDB.rings.list)
+      assert.equal(8, #SofaboundCharDB.rings.list)
       assert.equal(0, ChatCount("You already have 8 rings."))
       assert.equal(8, #ShownTabs())
     end)
@@ -384,7 +384,7 @@ describe("RingEditor (spec 011 T7)", function()
       for _ = 1, 7 do Press("PADDDOWN") end
       assert.equal(8, State().tab)
       Press("PAD1")
-      assert.equal(8, #CouchcraftCharDB.rings.list)
+      assert.equal(8, #SofaboundCharDB.rings.list)
       assert.equal(8, #ShownTabs())
       assert.not_equal("Add ring", ShownTabs()[8])
       assert.equal(8, State().selected)
@@ -392,11 +392,11 @@ describe("RingEditor (spec 011 T7)", function()
       assert.is_true(Shown(W().tabs[8].focus))
     end)
 
-    it("/cc ring new as the 8th ring hides Add ring and keeps focus on a shown tab", function()
+    it("/sofa ring new as the 8th ring hides Add ring and keeps focus on a shown tab", function()
       Init({ "1", "2", "3", "4", "5", "6", "7" })
       Editor.Open()
       Run("ring new")
-      assert.equal(8, #CouchcraftCharDB.rings.list)
+      assert.equal(8, #SofaboundCharDB.rings.list)
       assert.equal(8, #ShownTabs())
       assert.is_true(State().tab <= 8)
       assert.is_true(Shown(W().tabs[State().tab]))
@@ -410,7 +410,7 @@ describe("RingEditor (spec 011 T7)", function()
       Press("PAD1") -- select ring 1
       Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDRIGHT") -- delete button
       Press("PAD1", "PAD1")
-      assert.equal(7, #CouchcraftCharDB.rings.list)
+      assert.equal(7, #SofaboundCharDB.rings.list)
       local tabs = ShownTabs()
       assert.equal(8, #tabs)
       assert.equal("Add ring", tabs[8])
@@ -619,7 +619,7 @@ describe("RingEditor (spec 011 T7)", function()
       assert.equal(2, State().tab)
       assert.is_true(W().tabs[2].focus:IsShown())
       Press("PAD1") -- selects Gear again; creates nothing
-      assert.equal(2, #CouchcraftCharDB.rings.list)
+      assert.equal(2, #SofaboundCharDB.rings.list)
     end)
 
     it("a slash rename keeps the selection on the renamed ring", function()
@@ -790,7 +790,7 @@ describe("RingEditor (spec 011 T7)", function()
       wow.AdvanceTime(0.1) -- throttled: not yet
       assert.equal("CLICK Other:LeftButton", _G.GetBindingAction("PADDDOWN", true))
       wow.AdvanceTime(0.15)
-      assert.equal("CLICK CouchcraftRing_Editor_Down:LeftButton", _G.GetBindingAction("PADDDOWN", true))
+      assert.equal("CLICK SofaboundRing_Editor_Down:LeftButton", _G.GetBindingAction("PADDDOWN", true))
       Press("PADDDOWN")
       assert.equal(2, State().tab)
       assert.same({}, wow.blocked)
@@ -817,11 +817,11 @@ describe("RingEditor (spec 011 T7)", function()
     it("B acts on the release of a press the editor got, and closes", function()
       Init({ "1" })
       Editor.Open()
-      local b = _G.CouchcraftRing_Editor_B
+      local b = _G.SofaboundRing_Editor_B
       assert.same({ "AnyDown", "AnyUp" }, b.registeredClicks)
       Press("PAD2")
       assert.is_false(Editor.IsShown())
-      assert.same({ "AnyDown" }, _G.CouchcraftRing_Editor_A.registeredClicks)
+      assert.same({ "AnyDown" }, _G.SofaboundRing_Editor_A.registeredClicks)
     end)
 
     it("a bare B release (its press went elsewhere) does nothing (T10 review)", function()
@@ -836,7 +836,7 @@ describe("RingEditor (spec 011 T7)", function()
     it("a B press while open, then the editor reopened: the release does nothing", function()
       Init({ "1" })
       Editor.Open()
-      _G.CouchcraftRing_Editor_B:Click("LeftButton", true) -- the press only
+      _G.SofaboundRing_Editor_B:Click("LeftButton", true) -- the press only
       Editor.Close()
       Editor.Open()
       wow.ReleaseKey("PAD2")
@@ -844,7 +844,7 @@ describe("RingEditor (spec 011 T7)", function()
     end)
   end)
 
-  describe("AC21: only Couchcraft's override bindings", function()
+  describe("AC21: only Sofabound's override bindings", function()
     it("a whole session sets bindings only on the editor's owner and calls no Blizzard binding API", function()
       Init({ "1", "Food" }, { ["1"] = { Item(111), Item(222) } })
       wow.InstallGamepadUI()
@@ -880,7 +880,7 @@ describe("RingEditor (spec 011 T7)", function()
       Init({ "1" })
       Editor.Open()
       for _, b in ipairs(Editor.BINDINGS) do
-        local button = _G["CouchcraftRing_Editor_" .. b.suffix]
+        local button = _G["SofaboundRing_Editor_" .. b.suffix]
         assert.equal("Button", button:GetObjectType())
         assert.is_nil(button.template)
         assert.is_false(button.protected == true)
@@ -1256,23 +1256,23 @@ describe("RingEditor (spec 011 T7)", function()
     describe("Delete ring", function()
       it("names the ring and its macro; B cancels with no change", function()
         Setup({ "1" }, { ["1"] = { Item(111) } })
-        CharMacro("CC Ring 1", "/click CouchcraftRing1")
+        CharMacro("SB Ring 1", "/click SofaboundRing1")
         ToButton(2)
         Press("PAD1")
         assert.equal("confirm", State().mode)
         local text = Confirm().text:GetText()
         assert.is_truthy(text:find("Ring 1", 1, true))
-        assert.is_truthy(text:find("CC Ring 1", 1, true))
+        assert.is_truthy(text:find("SB Ring 1", 1, true))
         assert.is_truthy(text:find("action bar", 1, true))
         Press("PAD2")
         assert.is_not_nil(ns.Rings.Get("1"))
         assert.same({}, wow.macroCalls)
-        assert.is_not_nil(MacroNamed("CC Ring 1"))
+        assert.is_not_nil(MacroNamed("SB Ring 1"))
       end)
 
       it("A deletes the ring and one macro (on the character index), selecting the next ring", function()
         Setup({ "1", "Food", "Tea" })
-        CharMacro("CC Ring Food", "/click CouchcraftRingFood")
+        CharMacro("SB Ring Food", "/click SofaboundRingFood")
         Press("PADDDOWN", "PAD1") -- select Food
         ToButton(2)
         Press("PAD1", "PAD1")
@@ -1330,7 +1330,7 @@ describe("RingEditor (spec 011 T7)", function()
 
       it("Enter renames: the tab shows the new name, stays selected, the macro is renamed", function()
         Setup({ "1" }, { ["1"] = { Item(111) } })
-        CharMacro("CC Ring 1", "/click CouchcraftRing1")
+        CharMacro("SB Ring 1", "/click SofaboundRing1")
         ToButton(3)
         Press("PAD1")
         local box = Type("Food")
@@ -1340,8 +1340,8 @@ describe("RingEditor (spec 011 T7)", function()
         assert.equal("Ring Food", W().tabs[1].label:GetText())
         assert.equal(1, State().selected)
         assert.equal("Food", Saved(1).id)
-        assert.is_not_nil(MacroNamed("CC Ring Food"))
-        assert.is_nil(MacroNamed("CC Ring 1"))
+        assert.is_not_nil(MacroNamed("SB Ring Food"))
+        assert.is_nil(MacroNamed("SB Ring 1"))
         assert.equal(1, ChatCount("Renamed Ring 1 to Ring Food."))
       end)
 
@@ -1387,7 +1387,7 @@ describe("RingEditor (spec 011 T7)", function()
 
       it("a taken macro name shows the refusal, keeps the box, the tab says the old name", function()
         Setup({ "1" })
-        CharMacro("CC Ring Food", "/say hi")
+        CharMacro("SB Ring Food", "/say hi")
         ToButton(3)
         Press("PAD1")
         local box = Type("Food")
@@ -1503,7 +1503,7 @@ describe("RingEditor (spec 011 T7)", function()
     end
 
     -- A stand-in for Blizzard's gamepad action bar edit frame that records every read and write
-    -- of any field (Couchcraft must never touch it: spec 011 AC15, spec 016 AC11).
+    -- of any field (Sofabound must never touch it: spec 011 AC15, spec 016 AC11).
     local touches
     local function InstallSpyEditFrame()
       touches = {}
@@ -1843,7 +1843,7 @@ describe("RingEditor (spec 011 T7)", function()
         assert.equal(0, Calls())
       end)
 
-      it("a failed place shows Couchcraft's red line (or Blizzard's), keeps the picker, clears the cursor", function()
+      it("a failed place shows Sofabound's red line (or Blizzard's), keeps the picker, clears the cursor", function()
         Setup()
         wow.placeActionFails = true
         Press("PAD4", "PAD1")
@@ -2147,13 +2147,13 @@ describe("RingEditor window art (spec 013 T1)", function()
       assert.equal("ButtonFrameTemplate", Frame().template)
       assert.equal(Editor.WINDOW_TEMPLATE, Frame().template)
       assert.is_true(Frame().templated)
-      assert.equal("Couchcraft rings", Frame().TitleContainer.TitleText:GetText())
-      assert.equal(_G.CouchcraftRing_EditorTitleText, Frame():GetTitleText())
+      assert.equal("Sofabound rings", Frame().TitleContainer.TitleText:GetText())
+      assert.equal(_G.SofaboundRing_EditorTitleText, Frame():GetTitleText())
     end)
 
     it("keeps the name, parent, top-edge anchor (spec 018 T5), DIALOG strata, clamping, mouse, no dragging", function()
       local f = Frame()
-      assert.equal(_G.CouchcraftRing_Editor, f)
+      assert.equal(_G.SofaboundRing_Editor, f)
       assert.equal(_G.UIParent, f:GetParent())
       assert.same({ "TOP", _G.UIParent, "CENTER", 0, 176 }, { f:GetPoint(1) })
       assert.equal(1, f:GetNumPoints())
@@ -2167,7 +2167,7 @@ describe("RingEditor window art (spec 013 T1)", function()
     it("is not protected and uses no secure or action-button template anywhere", function()
       for _, made in ipairs(wow.frames) do
         local name = type(made.name) == "string" and made.name or ""
-        local inEditor = made == Frame() or name:find("^CouchcraftRing_Editor") ~= nil
+        local inEditor = made == Frame() or name:find("^SofaboundRing_Editor") ~= nil
         local p = made.parent
         while not inEditor and p do
           inEditor = p == Frame()
@@ -2185,7 +2185,7 @@ describe("RingEditor window art (spec 013 T1)", function()
 
     it("closeButton is the template's CloseButton; clicking it closes without the UI panel manager", function()
       local close = Frame().CloseButton
-      assert.equal(_G.CouchcraftRing_EditorCloseButton, close)
+      assert.equal(_G.SofaboundRing_EditorCloseButton, close)
       assert.equal(close, Frame().closeButton)
       assert.equal("RedButton-Exit", close.art.normal)
       Press("PADDRIGHT")
@@ -2210,7 +2210,7 @@ describe("RingEditor window art (spec 013 T1)", function()
     it("Escape still hides it through UISpecialFrames, with no UI panel call", function()
       local count = 0
       for _, name in ipairs(UISpecialFrames) do
-        if name == "CouchcraftRing_Editor" then count = count + 1 end
+        if name == "SofaboundRing_Editor" then count = count + 1 end
         local f = _G[name]
         if f and f:IsShown() then f:Hide() end
       end
@@ -2320,7 +2320,7 @@ describe("RingEditor window art (spec 013 T1)", function()
       Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDRIGHT", "PAD1") -- Delete ring
       assert.equal("confirm", State().mode)
       Press("PAD1")
-      assert.equal(0, #CouchcraftCharDB.rings.list)
+      assert.equal(0, #SofaboundCharDB.rings.list)
       assert.equal(Editor.FALLBACK_PORTRAIT_ICON, Portrait())
       Press("PAD1") -- Add ring
       assert.equal(QUESTION_MARK_ICON, Portrait())
@@ -2349,12 +2349,12 @@ describe("RingEditor window art (spec 013 T1)", function()
       wow.missingTemplates.ButtonFrameTemplate = true
       AssertWorks()
       local f = Frame()
-      assert.equal(_G.CouchcraftRing_Editor, f)
+      assert.equal(_G.SofaboundRing_Editor, f)
       assert.is_nil(f.template)
       assert.is_false(f.templated)
       assert.is_nil(f.CloseButton)
       assert.equal("X", f.closeButton.label:GetText())
-      assert.is_nil(_G.CouchcraftRing_EditorCloseButton)
+      assert.is_nil(_G.SofaboundRing_EditorCloseButton)
       assert.equal("DIALOG", f:GetFrameStrata())
       -- The tab inset still uses InsetFrameTemplate.
       assert.equal("InsetFrameTemplate", f.tabInset.template)
@@ -3262,10 +3262,10 @@ describe("RingEditor window art (spec 013 T1)", function()
       local made = Editor.NewFromTemplate("Frame", nil, _G.UIParent, "InsetFrameTemplate")
       assert.is_true(made.templated)
       wow.missingTemplates.InsetFrameTemplate = true
-      local plain = Editor.NewFromTemplate("Frame", "CouchcraftRing_TestPlain", _G.UIParent, "InsetFrameTemplate")
+      local plain = Editor.NewFromTemplate("Frame", "SofaboundRing_TestPlain", _G.UIParent, "InsetFrameTemplate")
       assert.is_false(plain.templated)
       assert.is_nil(plain.template)
-      assert.equal(plain, _G.CouchcraftRing_TestPlain)
+      assert.equal(plain, _G.SofaboundRing_TestPlain)
     end)
 
     it("SetArt uses a known atlas, else the flat colour", function()

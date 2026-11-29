@@ -364,7 +364,7 @@ local function ToyRow(byID, id)
     icon = PlainNumber(icon) and icon or ns.RingDisplay.QUESTION_MARK }
 end
 
---- Owned toys in the Toy Box's current filtered list (Couchcraft never changes the filters).
+--- Owned toys in the Toy Box's current filtered list (Sofabound never changes the filters).
 function RingPicker.Toys(slices)
   local byID = {}
   for _, id in ipairs(OwnedFilteredToys()) do

@@ -172,7 +172,16 @@ the TOC stays at 0.7.6 and AC1 is met except for the version.
   buy confirmation) and the ring snippets' `SetBindingClick` target, and the ring macros' `/click`
   body; a missed rename on one side breaks a binding silently. Also renames the SavedVariables
   globals. No logic change, no new Blizzard frame access.)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-29
+  - Files: Couchcraft/ → Sofabound/ (git mv, all files), Sofabound/Couchcraft.toc → Sofabound/Sofabound.toc (edit), 18 other Sofabound/*.lua (edit), .luacheckrc (edit), tests/wow_stubs.lua and 21 tests/*_spec.lua (edit)
+  - Review rounds: 1 (approved first round; reviewer re-applied the substitutions independently and diffed: only intended differences)
+  - Coder model: opus (sensitive)
+  - Security: PASS (no findings)
+  - Tests: existing tests renamed only (ring_bar_actions_spec "cc ring 2" → "sb ring 2"), luacheck clean, busted 1930 passing, 0 pending
+  - Open nits: Settings tooltip "Tap a SB Ring macro…" should read "an SB Ring" (Settings.lua:56, settings_spec.lua:15, :808); folded into T2
+  - Unverified: in-game behavior (AC15, AC16)
 
 ## T2: Add the rename acceptance tests and the TOC release metadata
 - Depends on: T1

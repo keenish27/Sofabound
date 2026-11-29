@@ -145,8 +145,8 @@ describe("RingBarActions (spec 016 T2)", function()
     it("matches ring macro names with a valid ring ID only", function()
       assert.equal("Food", A.RingIDFromMacroName(names.macro))
       assert.equal("2", A.RingIDFromMacroName(otherNames.macro))
-      for _, bad in ipairs({ "Mount up", "CC Ring ", "CC Ring a b", "CC Ring toolongid", "CC Ring add",
-        "cc ring 2", 5, false }) do
+      for _, bad in ipairs({ "Mount up", "SB Ring ", "SB Ring a b", "SB Ring toolongid", "SB Ring add",
+        "sb ring 2", 5, false }) do
         assert.is_nil(A.RingIDFromMacroName(bad), tostring(bad))
       end
       assert.is_nil(A.RingIDFromMacroName(nil))
@@ -496,7 +496,7 @@ describe("RingBarActions (spec 016 T2)", function()
       AssertPlaceSequence()
     end)
 
-    it("AC6/AC7: a failed place returns Blizzard's failure text, else Couchcraft's, and clears the cursor", function()
+    it("AC6/AC7: a failed place returns Blizzard's failure text, else Sofabound's, and clears the cursor", function()
       wow.placeActionFails = true
       local ok, text = A.Place(ringIndex, 1, 1)
       assert.is_false(ok)

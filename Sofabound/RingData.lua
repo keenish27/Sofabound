@@ -5,7 +5,7 @@
 -- pet speciesID) and "toy" (item ID) (spec 015). A saved slice is { kind, id } with a positive
 -- integer ID; anything else is dropped on load.
 -- Macro-icon rules (spec 009): what counts as a valid saved `macroIcon`, what counts as the
--- question mark, and whether a macro's current icon is Couchcraft's to change.
+-- question mark, and whether a macro's current icon is Sofabound's to change.
 local _, ns = ...
 
 local type, ipairs, pairs, error, tonumber = type, ipairs, pairs, error, tonumber
@@ -55,12 +55,12 @@ function RingData.Names(id)
   if not RingData.IsValidID(id) then
     error("RingData.Names: invalid ring ID", 2)
   end
-  local base = "CouchcraftRing" .. id
+  local base = "SofaboundRing" .. id
   return {
     button = base,
     frame = base .. "_Frame",
     close = base .. "_Close",
-    macro = "CC Ring " .. id,
+    macro = "SB Ring " .. id,
     display = "Ring " .. id,
   }
 end
@@ -211,9 +211,9 @@ function RingData.IsQuestionMark(v)
 end
 
 -- Callers must pass non-secret values (check issecretvalue first).
---- True when `current` is the question mark or equals the icon Couchcraft last set (`saved`).
--- An unknown (nil) current icon is never Couchcraft's.
-function RingData.IsCouchcraftIcon(current, saved)
+--- True when `current` is the question mark or equals the icon Sofabound last set (`saved`).
+-- An unknown (nil) current icon is never Sofabound's.
+function RingData.IsSofaboundIcon(current, saved)
   if RingData.IsQuestionMark(current) then
     return true
   end

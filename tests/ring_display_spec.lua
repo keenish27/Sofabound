@@ -31,7 +31,7 @@ describe("RingDisplay (spec 008 T6)", function()
   end
 
   local function Tap(name)
-    return wow.RunClickCommand(name or "CouchcraftRing1")
+    return wow.RunClickCommand(name or "SofaboundRing1")
   end
 
   local function Shown(display)

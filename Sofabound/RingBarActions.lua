@@ -4,9 +4,9 @@
 -- the client calls.
 --
 -- Rules for this file (combat and taint):
---  * Couchcraft never names, calls or hooks Blizzard's gamepad action bar edit frame, its binding
+--  * Sofabound never names, calls or hooks Blizzard's gamepad action bar edit frame, its binding
 --    utility or the gamepad mode manager (spec 011 found the edit frame taints when driven from an
---    addon; tests/static_spec.lua forbids all three names). The storage slot is Couchcraft's own
+--    addon; tests/static_spec.lua forbids all three names). The storage slot is Sofabound's own
 --    math (RingBarLayout.StorageSlot), checked with C_GamepadUI.IsValidGamepadActionStorageSlotIndex.
 --  * Place and Remove work out of combat only (PlaceAction/PickupAction are blocked in combat) and
 --    refuse a locked slot (reserved IDs 5-8, or a storage slot the client rejects) before any
@@ -17,7 +17,7 @@
 --    the spec). The only other way the editor puts a ring macro on the cursor is a mouse drag of a
 --    ring tab (spec 018, RingEditorDrag.lua), which leaves the drop to Blizzard's bars.
 --  * Blizzard's gamepad bar updates itself from ACTIONBAR_SLOT_CHANGED, which the client fires;
---    Couchcraft fires nothing.
+--    Sofabound fires nothing.
 --  * UIErrorsFrame is only written to with AddMessage (read-only use of a shared frame, no hooks).
 --  * Every client API is looked up at call time and called under pcall where it can raise. Values
 --    that may be secret (issecretvalue) are never compared or concatenated: they count as unknown.
@@ -35,7 +35,7 @@ RingBarActions.UNAVAILABLE_TEXT = "The gamepad action bar isn't available."
 -- Placeholder for a slot whose action name is uncached, secret or of a type without a name lookup.
 RingBarActions.UNKNOWN_FALLBACK = "Unknown"
 RingBarActions.COMBAT_FALLBACK = "You can't do that while in combat."
-RingBarActions.NOT_RING_MACRO_TEXT = "That macro isn't a Couchcraft ring macro."
+RingBarActions.NOT_RING_MACRO_TEXT = "That macro isn't a Sofabound ring macro."
 RingBarActions.REMOVE_FAILED_TEXT = "Couldn't remove that ring from the slot."
 RingBarActions.NOT_A_RING_SLOT_TEXT = "That slot doesn't hold a ring."
 
@@ -113,14 +113,14 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Reading slots
 
--- "CC Ring " from RingData.Names, so the prefix is never typed here.
+-- "SB Ring " from RingData.Names, so the prefix is never typed here.
 local function MacroPrefix()
   local probe = ns.RingData.DEFAULT_ID
   local name = ns.RingData.Names(probe).macro
   return string_sub(name, 1, #name - #probe)
 end
 
---- The ring ID when `name` is a Couchcraft ring macro name (`CC Ring <ID>` with a valid ring ID),
+--- The ring ID when `name` is a Sofabound ring macro name (`SB Ring <ID>` with a valid ring ID),
 --  else nil. Never raises; a secret or non-string name is nil.
 function RingBarActions.RingIDFromMacroName(name)
   name = Plain(name, "string")
@@ -313,7 +313,7 @@ end
 --- What a slot holds. A locked slot: `{ locked = true, lockedName, button }` (nothing is read). A
 --  placeable one: `{ empty, actionType, actionID, subType, macroIndex, icon, name, isThisRing, ringID,
 --  storageSlot }`; `name` is nil when empty, a placeholder when uncached or secret. Macros are known
---  by name (see ReadSlot): `ringID` is set for a Couchcraft ring macro name; `isThisRing` when the
+--  by name (see ReadSlot): `ringID` is set for a Sofabound ring macro name; `isThisRing` when the
 --  name is the one of the macro at `ringMacroIndex` (and the slot's index matches, when trusted).
 --  nil for an ID outside 1-32.
 function RingBarActions.SlotInfo(page, id, ringMacroIndex)
@@ -398,7 +398,7 @@ function RingBarActions.Place(macroIndex, page, id)
   return false, Layout.FailureText(ringID, _G)
 end
 
---- Removes a Couchcraft ring macro from (page, id). Returns `true, ringID` on success, else
+--- Removes a Sofabound ring macro from (page, id). Returns `true, ringID` on success, else
 --  `false, ringID or nil, text` (combat, unavailable, locked, not a ring slot, or it stayed).
 function RingBarActions.Remove(page, id)
   if InCombat() then return false, nil, CombatText() end

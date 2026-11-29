@@ -2,7 +2,7 @@
 local wow = require("tests.wow_stubs")
 
 local function Read(file)
-  local handle = assert(io.open("Couchcraft/" .. file, "r"))
+  local handle = assert(io.open("Sofabound/" .. file, "r"))
   local text = handle:read("*a")
   handle:close()
   return text
@@ -25,7 +25,7 @@ local function StripLongStrings(text)
 end
 
 -- Blizzard's gamepad action bar edit frame (spec 011 T10). Calling it from addon code tainted its
--- exit path (AC15 failed in game), so no Couchcraft file may name it at all.
+-- exit path (AC15 failed in game), so no Sofabound file may name it at all.
 local EDIT_FRAME = "GamepadActionBarEditFrame"
 -- Spec 016 AC11.
 local BINDING_UTIL = "GamepadActionBarBindingUtil"
@@ -133,8 +133,8 @@ describe("static checks (spec 008)", function()
       ns.RingData.ID_RULES_TEXT, ns.RingCommands.SPACES_NOTE }) do
       assert.truthy(text:lower():find("ring", 1, true), text)
     end
-    assert.is_table(CouchcraftCharDB.rings)
-    assert.is_table(CouchcraftDB.rings)
+    assert.is_table(SofaboundCharDB.rings)
+    assert.is_table(SofaboundDB.rings)
     for _, line in ipairs(ns.RingCommands.UsageLines()) do
       assert.is_nil(line:find("[Ww]heel"))
       assert.is_nil(line:find("[Rr]adial"))
@@ -150,13 +150,13 @@ describe("static checks (spec 008)", function()
   it("AC18: no hard-coded ring 1 names; they come from RingData.Names", function()
     for _, file in ipairs(files) do
       local text = Read(file)
-      assert.is_nil(text:find("CouchcraftRing1", 1, true), file .. " hard-codes CouchcraftRing1")
-      assert.is_nil(text:find("CC Ring 1", 1, true), file .. " hard-codes CC Ring 1")
+      assert.is_nil(text:find("SofaboundRing1", 1, true), file .. " hard-codes SofaboundRing1")
+      assert.is_nil(text:find("SB Ring 1", 1, true), file .. " hard-codes SB Ring 1")
     end
   end)
 
   -- Spec 011 T10, AC21. Ring.lua's restricted snippets (long strings) may bind PAD2/LB/RB with the
-  -- handle method SetBindingClick; nothing else in Couchcraft may set, click-bind or save bindings.
+  -- handle method SetBindingClick; nothing else in Sofabound may set, click-bind or save bindings.
   it("AC21: no file saves or sets bindings outside Ring.lua's snippets", function()
     for _, file in ipairs(files) do
       local text = Read(file)
@@ -174,7 +174,7 @@ describe("static checks (spec 008)", function()
   end)
 
   it("AC21: no file names Blizzard's gamepad action bar edit frame", function()
-    local all = { "Couchcraft.toc" }
+    local all = { "Sofabound.toc" }
     for _, file in ipairs(files) do all[#all + 1] = file end
     for _, file in ipairs(all) do
       assert.is_nil(Read(file):find(EDIT_FRAME, 1, true), file .. " names " .. EDIT_FRAME)
@@ -258,7 +258,7 @@ describe("static checks (spec 008)", function()
   -- every file and the TOC. TabSwitch.lua is the one exception for GamepadMode: it only reads the
   -- frame controls manager to see whether a window has focus (spec 004, read-only, no writes).
   it("AC11 (spec 016): no file names the gamepad bar binding utility; GamepadMode only in TabSwitch.lua", function()
-    local all = { "Couchcraft.toc" }
+    local all = { "Sofabound.toc" }
     for _, file in ipairs(files) do all[#all + 1] = file end
     for _, file in ipairs(all) do
       local text = Read(file)
@@ -305,7 +305,7 @@ describe("static checks (spec 008)", function()
   -- of a ring tab only: exactly one PickupMacro( call, inside RingEditorDrag.lua's PickUpRingMacro,
   -- and the name nowhere else in that file.
   it("AC1/AC11 (spec 016), Behavior 3.4 (spec 018): PickupMacro only in RingBarActions.Place, "
-      .. "/cc ring macro and the ring tab drag", function()
+      .. "/sofa ring macro and the ring tab drag", function()
     local sawDrag = false
     for _, file in ipairs(files) do
       local text = Read(file)

@@ -59,10 +59,10 @@ ns.RegisterEvent("ADDON_LOADED", function(loadedName)
   if loadedName ~= addonName or ns.initialized then
     return
   end
-  CouchcraftDB = ns.Util.MergeDefaults(CouchcraftDB, ns.DB_DEFAULTS)
-  CouchcraftCharDB = ns.Util.MergeDefaults(CouchcraftCharDB, ns.CHAR_DB_DEFAULTS)
-  ns.db = CouchcraftDB
-  ns.charDB = CouchcraftCharDB
+  SofaboundDB = ns.Util.MergeDefaults(SofaboundDB, ns.DB_DEFAULTS)
+  SofaboundCharDB = ns.Util.MergeDefaults(SofaboundCharDB, ns.CHAR_DB_DEFAULTS)
+  ns.db = SofaboundDB
+  ns.charDB = SofaboundCharDB
   ns.initialized = true
   -- Protected like event listeners: one module failing to initialize doesn't skip the rest.
   for _, fn in ipairs(initCallbacks) do
@@ -73,20 +73,20 @@ end)
 ---------------------------------------------------------------------------
 -- Chat output
 ---------------------------------------------------------------------------
-ns.NAME_COLORED = "|cff33ccffCouchcraft|r"
+ns.NAME_COLORED = "|cff33ccffSofabound|r"
 local PREFIX = ns.NAME_COLORED .. ": "
 
 function ns.Print(message)
   DEFAULT_CHAT_FRAME:AddMessage(PREFIX .. tostring(message))
 end
 
---- Like ns.Print but without the "Couchcraft: " prefix.
+--- Like ns.Print but without the "Sofabound: " prefix.
 function ns.PrintRaw(message)
   DEFAULT_CHAT_FRAME:AddMessage(tostring(message))
 end
 
 ---------------------------------------------------------------------------
--- Slash commands: /cc <command> [args] (or /couchcraft, same handler)
+-- Slash commands: /sofa <command> [args] (or /sofabound, same handler)
 ---------------------------------------------------------------------------
 local commands = {}
 
@@ -103,9 +103,9 @@ local function PrintHelp()
   end
   sort(names)
   for _, name in ipairs(names) do
-    ns.Print("  /cc " .. name .. " - " .. commands[name].help)
+    ns.Print("  /sofa " .. name .. " - " .. commands[name].help)
   end
-  ns.Print("/couchcraft works too.")
+  ns.Print("/sofabound works too.")
 end
 
 ns.RegisterSlashCommand("help", PrintHelp, "Show this list")
@@ -123,6 +123,6 @@ function ns.HandleSlashCommand(input)
   end
 end
 
-SLASH_COUCHCRAFT1 = "/couchcraft"
-SLASH_COUCHCRAFT2 = "/cc"
-SlashCmdList.COUCHCRAFT = ns.HandleSlashCommand
+SLASH_SOFABOUND1 = "/sofabound"
+SLASH_SOFABOUND2 = "/sofa"
+SlashCmdList.SOFABOUND = ns.HandleSlashCommand

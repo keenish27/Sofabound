@@ -5,17 +5,17 @@
 -- RingEditorState.lua (pure); this file only draws that state and runs the actions it returns.
 -- Every edit goes through the Rings edit API (Rings.lua), which holds the combat and macro rules.
 --
--- Names (spec 011 design decision 1): every global here is "CouchcraftRing_" + a name, so no
+-- Names (spec 011 design decision 1): every global here is "SofaboundRing_" + a name, so no
 -- ring ID (letters and digits only) can collide with it:
---  * CouchcraftRing_Editor: the window, an unprotected frame on Blizzard's ButtonFrameTemplate
+--  * SofaboundRing_Editor: the window, an unprotected frame on Blizzard's ButtonFrameTemplate
 --    (spec 013; see "Window art" below), strata DIALOG.
---  * CouchcraftRing_EditorCloseButton, CouchcraftRing_EditorInset, CouchcraftRing_EditorBg,
---    CouchcraftRing_EditorTitleText, CouchcraftRing_EditorPortrait: made by the template from the
+--  * SofaboundRing_EditorCloseButton, SofaboundRing_EditorInset, SofaboundRing_EditorBg,
+--    SofaboundRing_EditorTitleText, SofaboundRing_EditorPortrait: made by the template from the
 --    window's name ("$parent..." in the XML). They contain "_" like every name here, so they can't
---    collide with a ring button (CouchcraftRing<ID>, letters and digits only) either.
---  * CouchcraftRing_Editor_A, _B, _X, _Y, _LB, _RB, _Up, _Down, _Left, _Right: plain (insecure,
+--    collide with a ring button (SofaboundRing<ID>, letters and digits only) either.
+--  * SofaboundRing_Editor_A, _B, _X, _Y, _LB, _RB, _Up, _Down, _Left, _Right: plain (insecure,
 --    unprotected) buttons that the controller keys click; 1x1, transparent, mouse-disabled.
---  * CouchcraftRing_EditorFooter: the footer (ControllerUI.NewFooter).
+--  * SofaboundRing_EditorFooter: the footer (ControllerUI.NewFooter).
 --
 -- The Add slice picker (spec 011 T8, spec 015) lives in RingEditorAddPicker.lua.
 -- The Place on action bar slot picker (spec 016) lives in RingEditorPlace.lua.
@@ -30,7 +30,7 @@
 -- the public RingEditor API, and only RingEditor.lua, RingEditorAddPicker.lua, RingEditorPlace.lua
 -- and RingEditorDrag.lua use it (plus the spec 017 tests).
 --
--- The confirm panel (spec 011 T9) is Couchcraft's own (no StaticPopup), drawn over the slot grid
+-- The confirm panel (spec 011 T9) is Sofabound's own (no StaticPopup), drawn over the slot grid
 -- while the state's mode is "confirm" (Clear ring, Delete ring): text, A = confirm, B = cancel, and
 -- two mouse buttons that do the same. Clear on an empty ring does nothing. The rename box is the
 -- same panel with an EditBox (max 8 letters, prefilled with the ID): A or Enter renames through
@@ -40,7 +40,7 @@
 -- The PAD override bindings are not touched while the box has focus.
 --
 -- Window art (spec 013): the window inherits ButtonFrameTemplate (Blizzard_SharedXML/Mainline/
--- SharedUIPanelTemplates.xml), an insecure display template: metal border, title bar ("Couchcraft
+-- SharedUIPanelTemplates.xml), an insecure display template: metal border, title bar ("Sofabound
 -- rings" through the template's SetTitle), a round portrait showing the selected ring's icon, and
 -- the template's close button. The ring tabs sit on an InsetFrameTemplate panel of our own; the
 -- template's full-size Inset is hidden. Checked in the export (the whole OnLoad chain of the
@@ -105,8 +105,8 @@ ns.RingEditor = RingEditor
 local Internal = {}
 ns.RingEditorInternal = Internal
 
-local EDITOR_NAME = "CouchcraftRing_Editor"
-local FOOTER_NAME = "CouchcraftRing_EditorFooter"
+local EDITOR_NAME = "SofaboundRing_Editor"
+local FOOTER_NAME = "SofaboundRing_EditorFooter"
 RingEditor.NAME = EDITOR_NAME
 RingEditor.HINT_TEXT = "Add a ring to get started."
 RingEditor.ADD_RING_TEXT = "Add ring"
@@ -157,7 +157,7 @@ local FALLBACK_PORTRAIT_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 RingEditor.WINDOW_TEMPLATE = WINDOW_TEMPLATE
 RingEditor.INSET_TEMPLATE = INSET_TEMPLATE
 RingEditor.FALLBACK_PORTRAIT_ICON = FALLBACK_PORTRAIT_ICON
-RingEditor.TITLE = "Couchcraft rings"
+RingEditor.TITLE = "Sofabound rings"
 -- The panel buttons (Clear ring, Delete ring, Rename, Place on action bar): the red Blizzard button.
 -- Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml (UIPanelButtonTemplate, an insecure
 -- Button: UIPanelButtonNoTooltipTemplate in Blizzard_SharedXML/SecureUIPanelTemplates.xml plus

@@ -1,18 +1,18 @@
--- The Couchcraft settings page (spec 005 T3, spec 006 T5): registration through the fake
+-- The Sofabound settings page (spec 005 T3, spec 006 T5): registration through the fake
 -- Settings API (wow.InstallSettings), the settings driving TabSwitch and AHBuyConfirm, and
--- /couchcraft settings.
+-- /sofabound settings.
 local wow = require("tests.wow_stubs")
 
-local PREFIX = "CouchcraftTabIndicators_"
-local MASTER = "COUCHCRAFT_TABSWITCH_ENABLED"
-local AH = "COUCHCRAFT_TABSWITCH_WINDOW_AuctionHouse"
-local COMM = "COUCHCRAFT_TABSWITCH_WINDOW_Communities"
-local BUY = "COUCHCRAFT_AHBUYCONFIRM_ENABLED"
+local PREFIX = "SofaboundTabIndicators_"
+local MASTER = "SOFABOUND_TABSWITCH_ENABLED"
+local AH = "SOFABOUND_TABSWITCH_WINDOW_AuctionHouse"
+local COMM = "SOFABOUND_TABSWITCH_WINDOW_Communities"
+local BUY = "SOFABOUND_AHBUYCONFIRM_ENABLED"
 local BUY_NAME = "Auction House buy confirmation"
 local BUY_TOOLTIP = "A buys and B cancels in the Auction House Buy dialog while using a controller."
-local RINGS = "COUCHCRAFT_RINGS_ENABLED"
+local RINGS = "SOFABOUND_RINGS_ENABLED"
 local RINGS_NAME = "Controller item rings"
-local RINGS_TOOLTIP = "Tap a CC Ring macro on an action bar to open that ring."
+local RINGS_TOOLTIP = "Tap a SB Ring macro on an action bar to open that ring."
 local COMBAT_MESSAGE = "Settings can be opened after combat."
 local MISSING_MESSAGE = "The settings page isn't available on this client."
 
@@ -117,7 +117,7 @@ describe("Settings page", function()
       assert.equal(1, #wow.settingsUI.categories)
       assert.equal(1, #wow.settingsUI.addOnCategories)
       local category = wow.settingsUI.addOnCategories[1]
-      assert.equal("Couchcraft", category:GetName())
+      assert.equal("Sofabound", category:GetName())
       local inits = Layout()
       assert.equal(7, #inits)
       assert.equal("header", inits[1].kind)
@@ -148,36 +148,36 @@ describe("Settings page", function()
       end
     end)
 
-    it("registers only COUCHCRAFT_-prefixed variables", function()
+    it("registers only SOFABOUND_-prefixed variables", function()
       Init()
       local n = 0
       for variable in pairs(wow.settingsUI.settings) do
         n = n + 1
-        assert.truthy(variable:match("^COUCHCRAFT_"))
+        assert.truthy(variable:match("^SOFABOUND_"))
       end
       assert.equal(5, n)
     end)
 
-    it("binds to the same CouchcraftDB tables, never replacing them", function()
+    it("binds to the same SofaboundDB tables, never replacing them", function()
       local ns = Init()
-      local tabSwitch, windows = CouchcraftDB.tabSwitch, CouchcraftDB.tabSwitch.windows
-      assert.equal(ns.db, CouchcraftDB)
+      local tabSwitch, windows = SofaboundDB.tabSwitch, SofaboundDB.tabSwitch.windows
+      assert.equal(ns.db, SofaboundDB)
       Setting(MASTER):SetValue(false)
       Setting(AH):SetValue(false)
-      assert.equal(false, CouchcraftDB.tabSwitch.enabled)
-      assert.equal(false, CouchcraftDB.tabSwitch.windows.AuctionHouse)
-      assert.equal(tabSwitch, CouchcraftDB.tabSwitch)
-      assert.equal(windows, CouchcraftDB.tabSwitch.windows)
-      CouchcraftDB.tabSwitch.windows.Communities = false
+      assert.equal(false, SofaboundDB.tabSwitch.enabled)
+      assert.equal(false, SofaboundDB.tabSwitch.windows.AuctionHouse)
+      assert.equal(tabSwitch, SofaboundDB.tabSwitch)
+      assert.equal(windows, SofaboundDB.tabSwitch.windows)
+      SofaboundDB.tabSwitch.windows.Communities = false
       assert.is_false(Setting(COMM):GetValue())
     end)
 
     it("builds the window checkboxes from the registry, not from stale saved keys", function()
-      Init({ savedVariables = { CouchcraftDB = { tabSwitch = { enabled = true,
+      Init({ savedVariables = { SofaboundDB = { tabSwitch = { enabled = true,
         windows = { AuctionHouse = true, Communities = true, OldWindow = false } } } } })
       assert.equal(7, #Layout())
-      assert.is_nil(Setting("COUCHCRAFT_TABSWITCH_WINDOW_OldWindow"))
-      assert.equal(false, CouchcraftDB.tabSwitch.windows.OldWindow)
+      assert.is_nil(Setting("SOFABOUND_TABSWITCH_WINDOW_OldWindow"))
+      assert.equal(false, SofaboundDB.tabSwitch.windows.OldWindow)
     end)
 
     it("a second ADDON_LOADED registers nothing again", function()
@@ -196,7 +196,7 @@ describe("Settings page", function()
 
   describe("persistence (AC7)", function()
     it("saved false values survive registration", function()
-      Init({ savedVariables = { CouchcraftDB = { schemaVersion = 1,
+      Init({ savedVariables = { SofaboundDB = { schemaVersion = 1,
         tabSwitch = { enabled = false, windows = { AuctionHouse = false, Communities = true } } } } })
       assert.is_false(Setting(MASTER):GetValue())
       assert.is_false(Setting(AH):GetValue())
@@ -204,7 +204,7 @@ describe("Settings page", function()
     end)
 
     it("a 0.3.0 DB starts with everything on", function()
-      Init({ savedVariables = { CouchcraftDB = { schemaVersion = 1 } } })
+      Init({ savedVariables = { SofaboundDB = { schemaVersion = 1 } } })
       assert.is_true(Setting(MASTER):GetValue())
       assert.is_true(Setting(AH):GetValue())
       assert.is_true(Setting(COMM):GetValue())
@@ -223,7 +223,7 @@ describe("Settings page", function()
       Setting(MASTER):SetValue(false)
       assert.is_false(inits[3]:EvaluateModifyPredicates())
       assert.is_false(inits[4]:EvaluateModifyPredicates())
-      assert.same({ AuctionHouse = true, Communities = true }, CouchcraftDB.tabSwitch.windows)
+      assert.same({ AuctionHouse = true, Communities = true }, SofaboundDB.tabSwitch.windows)
       Setting(MASTER):SetValue(true)
       assert.is_true(inits[3]:EvaluateModifyPredicates())
       assert.is_true(inits[4]:EvaluateModifyPredicates())
@@ -236,9 +236,9 @@ describe("Settings page", function()
       Init()
       LoadWindows()
       local function Snapshot()
-        return { enabled = CouchcraftDB.tabSwitch.enabled, windows = {
-          AuctionHouse = CouchcraftDB.tabSwitch.windows.AuctionHouse,
-          Communities = CouchcraftDB.tabSwitch.windows.Communities } }
+        return { enabled = SofaboundDB.tabSwitch.enabled, windows = {
+          AuctionHouse = SofaboundDB.tabSwitch.windows.AuctionHouse,
+          Communities = SofaboundDB.tabSwitch.windows.Communities } }
       end
       local before = Snapshot()
       local calls, chat = #wow.overrideCalls, #wow.chat
@@ -320,10 +320,10 @@ describe("Settings page", function()
       wow.inCombat = true
       local mark = #wow.overrideCalls
       Setting(AH):SetValue(false)
-      assert.equal(false, CouchcraftDB.tabSwitch.windows.AuctionHouse)
+      assert.equal(false, SofaboundDB.tabSwitch.windows.AuctionHouse)
       Setting(AH):SetValue(true)
       Setting(MASTER):SetValue(false)
-      assert.equal(false, CouchcraftDB.tabSwitch.enabled)
+      assert.equal(false, SofaboundDB.tabSwitch.enabled)
       assert.equal(mark, #wow.overrideCalls)
       assert.same({}, wow.blocked)
       wow.inCombat = false
@@ -353,7 +353,7 @@ describe("Settings page", function()
     end)
 
     it("a window already loaded at init follows a saved off value", function()
-      local ns = wow.LoadAddon({ savedVariables = { CouchcraftDB = {
+      local ns = wow.LoadAddon({ savedVariables = { SofaboundDB = {
         tabSwitch = { enabled = true, windows = { AuctionHouse = false } } } } })
       wow.InstallGamepadUI()
       wow.SetInputStyle("Gamepad")
@@ -369,8 +369,8 @@ describe("Settings page", function()
     end)
   end)
 
-  describe("/couchcraft settings (AC8)", function()
-    it("opens the Couchcraft category", function()
+  describe("/sofabound settings (AC8)", function()
+    it("opens the Sofabound category", function()
       local ns = Init()
       ns.HandleSlashCommand("settings")
       assert.equal(1, #wow.settingsUI.opened)
@@ -378,10 +378,10 @@ describe("Settings page", function()
       assert.is_nil(wow.settingsUI.opened[1].scrollTo)
     end)
 
-    it("is listed in /cc help", function()
+    it("is listed in /sofa help", function()
       local ns = Init()
       ns.HandleSlashCommand("help")
-      assert.is_true(ChatContains("/cc settings - Open the Couchcraft settings page"))
+      assert.is_true(ChatContains("/sofa settings - Open the Sofabound settings page"))
     end)
 
     it("in combat prints the combat message and opens nothing", function()
@@ -420,7 +420,7 @@ describe("Settings page", function()
     it("without the API: no error, no category, and switching follows the saved values", function()
       local ns
       assert.has_no.errors(function()
-        ns = Init({ noSettings = true, savedVariables = { CouchcraftDB = {
+        ns = Init({ noSettings = true, savedVariables = { SofaboundDB = {
           tabSwitch = { enabled = true, windows = { AuctionHouse = false } } } } })
       end)
       AssertNoPage()
@@ -556,8 +556,8 @@ describe("Settings page", function()
   end)
 
   describe("Auction House buy confirmation checkbox (spec 006 AC9)", function()
-    local ACTION_A = "CLICK CouchcraftAHBuyConfirmA:LeftButton"
-    local ACTION_B = "CLICK CouchcraftAHBuyConfirmB:LeftButton"
+    local ACTION_A = "CLICK SofaboundAHBuyConfirmA:LeftButton"
+    local ACTION_B = "CLICK SofaboundAHBuyConfirmB:LeftButton"
 
     --- The full fake Auction House (with the Buy dialog) loads, takes focus and opens the dialog
     --  at a confirmed price.
@@ -606,24 +606,24 @@ describe("Settings page", function()
       assert.is_false(inits[3]:EvaluateModifyPredicates())
     end)
 
-    it("reads true on a fresh DB, boolean, bound to the same CouchcraftDB.ahBuyConfirm table", function()
+    it("reads true on a fresh DB, boolean, bound to the same SofaboundDB.ahBuyConfirm table", function()
       local ns = Init()
-      local tbl = CouchcraftDB.ahBuyConfirm
+      local tbl = SofaboundDB.ahBuyConfirm
       assert.equal(ns.db.ahBuyConfirm, tbl)
       assert.is_true(Setting(BUY):GetValue())
       assert.equal("boolean", Setting(BUY):GetVariableType())
       Setting(BUY):SetValue(false)
-      assert.equal(false, CouchcraftDB.ahBuyConfirm.enabled)
-      assert.equal(tbl, CouchcraftDB.ahBuyConfirm)
+      assert.equal(false, SofaboundDB.ahBuyConfirm.enabled)
+      assert.equal(tbl, SofaboundDB.ahBuyConfirm)
       assert.is_false(ns.AHBuyConfirm.IsEnabled())
-      CouchcraftDB.ahBuyConfirm.enabled = true
+      SofaboundDB.ahBuyConfirm.enabled = true
       assert.is_true(Setting(BUY):GetValue())
     end)
 
     it("a saved false reads false after load; a 0.4.0 DB starts on", function()
-      Init({ savedVariables = { CouchcraftDB = { schemaVersion = 1, ahBuyConfirm = { enabled = false } } } })
+      Init({ savedVariables = { SofaboundDB = { schemaVersion = 1, ahBuyConfirm = { enabled = false } } } })
       assert.is_false(Setting(BUY):GetValue())
-      Init({ savedVariables = { CouchcraftDB = { schemaVersion = 1,
+      Init({ savedVariables = { SofaboundDB = { schemaVersion = 1,
         tabSwitch = { enabled = true, windows = { AuctionHouse = true, Communities = true } } } } })
       assert.is_true(Setting(BUY):GetValue())
     end)
@@ -668,7 +668,7 @@ describe("Settings page", function()
       AssertBuyUnbound()
       local mark = #wow.overrideCalls
       Setting(BUY):SetValue(false)
-      assert.equal(false, CouchcraftDB.ahBuyConfirm.enabled)
+      assert.equal(false, SofaboundDB.ahBuyConfirm.enabled)
       assert.equal(mark, #wow.overrideCalls)
       assert.same({}, wow.blocked)
       wow.inCombat = false
@@ -678,7 +678,7 @@ describe("Settings page", function()
       wow.inCombat = true
       mark = #wow.overrideCalls
       Setting(BUY):SetValue(true)
-      assert.is_true(CouchcraftDB.ahBuyConfirm.enabled)
+      assert.is_true(SofaboundDB.ahBuyConfirm.enabled)
       assert.equal(mark, #wow.overrideCalls)
       wow.inCombat = false
       wow.FireEvent("PLAYER_REGEN_ENABLED")
@@ -696,7 +696,7 @@ describe("Settings page", function()
       assert.is_not_nil(Setting(COMM))
     end)
 
-    --- Loads the addon with CouchcraftDB.ahBuyConfirm broken by `breakIt(db)` right after the
+    --- Loads the addon with SofaboundDB.ahBuyConfirm broken by `breakIt(db)` right after the
     --  defaults merge (the merge itself always repairs it), then initializes.
     local function InitWithBrokenBuyConfirm(breakIt)
       local ns = wow.LoadAddon()
@@ -715,7 +715,7 @@ describe("Settings page", function()
     it("a saved ahBuyConfirm that isn't a table at registration: no page, no error, not replaced", function()
       InitWithBrokenBuyConfirm(function(db) db.ahBuyConfirm = "broken" end)
       assert.same({}, wow.settingsUI.addOnCategories)
-      assert.equal("broken", CouchcraftDB.ahBuyConfirm)
+      assert.equal("broken", SofaboundDB.ahBuyConfirm)
     end)
 
     it("a saved non-boolean value at registration: no page, no error", function()
@@ -740,10 +740,10 @@ describe("Settings page", function()
       assert.equal(0, buyCalls)
     end)
 
-    it("without the Settings API the buy confirmation still follows CouchcraftDB.ahBuyConfirm (005 AC11)", function()
+    it("without the Settings API the buy confirmation still follows SofaboundDB.ahBuyConfirm (005 AC11)", function()
       local ns
       assert.has_no.errors(function()
-        ns = Init({ noSettings = true, savedVariables = { CouchcraftDB = { ahBuyConfirm = { enabled = false } } } })
+        ns = Init({ noSettings = true, savedVariables = { SofaboundDB = { ahBuyConfirm = { enabled = false } } } })
       end)
       assert.same({}, wow.settingsUI.addOnCategories)
       OpenBuyDialog()
@@ -760,7 +760,7 @@ describe("Settings page", function()
     it("no addon file names the game menu, its button pool or the Options panel (but Edit rings)", function()
       local forbidden = { "GameMenuFrame", "MainMenuFrameMixin", "AddButton", "SettingsPanel", "C_SettingsUtil" }
       for _, file in ipairs(wow.TocFiles()) do
-        local handle = assert(io.open("Couchcraft/" .. file, "r"))
+        local handle = assert(io.open("Sofabound/" .. file, "r"))
         local text = handle:read("*a")
         handle:close()
         for _, word in ipairs(forbidden) do
@@ -779,14 +779,14 @@ describe("Controller item rings checkbox (spec 008 AC12)", function()
   local function RingInit(opts)
     opts = opts or {}
     opts.savedVariables = opts.savedVariables or {
-      CouchcraftCharDB = { rings = { list = { { id = "1", slices = THREE } } } },
+      SofaboundCharDB = { rings = { list = { { id = "1", slices = THREE } } } },
     }
     local ns = Init(opts)
     wow.SetStick(2, 0, 0)
     return ns
   end
 
-  local function Tap() wow.RunClickCommand("CouchcraftRing1") end
+  local function Tap() wow.RunClickCommand("SofaboundRing1") end
 
   it("registers after the other checkboxes (then Edit rings): variable, texts, default, no parent", function()
     local parentCalls = 0
@@ -805,7 +805,7 @@ describe("Controller item rings checkbox (spec 008 AC12)", function()
     local init = inits[#inits - 1]
     assert.equal("button", inits[#inits].kind)
     assert.equal("Controller item rings", init:GetName())
-    assert.equal("Tap a CC Ring macro on an action bar to open that ring.", init:GetTooltip())
+    assert.equal("Tap a SB Ring macro on an action bar to open that ring.", init:GetTooltip())
     assert.equal(Setting(RINGS), init:GetSetting())
     assert.is_nil(init:GetParentInitializer())
     assert.equal(0, parentCalls)
@@ -815,13 +815,13 @@ describe("Controller item rings checkbox (spec 008 AC12)", function()
     assert.is_true(init:EvaluateModifyPredicates())
   end)
 
-  it("is bound to the same CouchcraftDB.rings table", function()
+  it("is bound to the same SofaboundDB.rings table", function()
     local ns = RingInit()
-    local tbl = CouchcraftDB.rings
+    local tbl = SofaboundDB.rings
     assert.equal(ns.db.rings, tbl)
     Setting(RINGS):SetValue(false)
-    assert.equal(false, CouchcraftDB.rings.enabled)
-    assert.equal(tbl, CouchcraftDB.rings)
+    assert.equal(false, SofaboundDB.rings.enabled)
+    assert.equal(tbl, SofaboundDB.rings)
     assert.is_false(ns.Rings.IsEnabled())
   end)
 
@@ -863,7 +863,7 @@ describe("Controller item rings checkbox (spec 008 AC12)", function()
     wow.FireEvent("PLAYER_REGEN_DISABLED")
     wow.inCombat = true
     Setting(RINGS):SetValue(false)
-    assert.equal(false, CouchcraftDB.rings.enabled)
+    assert.equal(false, SofaboundDB.rings.enabled)
     assert.is_true(ring:IsOpen())
     assert.same({}, wow.blocked)
     wow.inCombat = false
@@ -904,7 +904,7 @@ describe("Edit rings button (spec 011 T10, AC1)", function()
   local function EditInit(opts)
     opts = opts or {}
     opts.savedVariables = opts.savedVariables or {
-      CouchcraftCharDB = { rings = { list = { { id = "1", slices = {} } } } },
+      SofaboundCharDB = { rings = { list = { { id = "1", slices = {} } } } },
     }
     return Init(opts)
   end
@@ -986,7 +986,7 @@ describe("Edit rings button (spec 011 T10, AC1)", function()
   end)
 
   it("with rings off, the click says why and opens nothing", function()
-    local ns = EditInit({ savedVariables = { CouchcraftDB = { rings = { enabled = false } } } })
+    local ns = EditInit({ savedVariables = { SofaboundDB = { rings = { enabled = false } } } })
     Button().Click()
     assert.is_true(ChatContains(ns.Rings.OFF_TEXT))
     assert.is_false(ns.RingEditor.IsShown())

@@ -6,7 +6,7 @@
 -- Rules for this file:
 --  * Plain, unprotected frames only: Frame and Button with no template and no secure template. No
 --    Blizzard frame is named, hooked, inherited or driven; Blizzard's art is reused by atlas name
---    only, set on Couchcraft's own textures (the names are in ART below, each with the export file
+--    only, set on Sofabound's own textures (the names are in ART below, each with the export file
 --    it was read in). Nothing is copied from Blizzard code.
 --  * Every atlas is checked with ControllerUI.HasAtlas when it is applied. A missing atlas gives a
 --    plain colour (or nothing, for pure decoration) and never an error.

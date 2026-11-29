@@ -4,13 +4,13 @@
 -- below the dialog shows what they do (spec 007), e.g. "(A) Buy Now  (B) Cancel".
 --
 -- Rules for this file (the purchase must stay untainted):
---  * Couchcraft never calls the dialog's own methods (buy, cancel, state changes, ...), any
+--  * Sofabound never calls the dialog's own methods (buy, cancel, state changes, ...), any
 --    Auction House API function, or Click on a Blizzard frame. A purchase happens only through
---    Blizzard's secure click on Blizzard's own button: a PAD1/PAD2 press is bound to a Couchcraft
+--    Blizzard's secure click on Blizzard's own button: a PAD1/PAD2 press is bound to a Sofabound
 --    secure click button whose "clickbutton" attribute names that Blizzard button, so the
 --    button's own handler runs untainted.
 --  * Blizzard frames are only read and post-hooked (HookScript, hooksecurefunc). Nothing is
---    assigned on them. The only Couchcraft frame under the dialog is the footer: a plain,
+--    assigned on them. The only Sofabound frame under the dialog is the footer: a plain,
 --    unprotected, mouse-disabled frame from ControllerUI.NewFooter, with no click handling and no
 --    Blizzard footer or prompt code. Its labels are read from the buttons' text (read only). The
 --    secure buttons follow ControllerUI's rules (UIParent, never anchored, created once).
@@ -25,7 +25,7 @@
 --    through TabSwitch.SetPaused (a tab change would close the dialog). TabSwitch does the
 --    unbinding and rebinding with its own combat rules.
 --
--- Settings: CouchcraftDB.ahBuyConfirm = { enabled = <bool> }, read from ns.db at call time and
+-- Settings: SofaboundDB.ahBuyConfirm = { enabled = <bool> }, read from ns.db at call time and
 -- never cached or replaced (the Settings page holds a reference to it).
 local _, ns = ...
 
@@ -47,8 +47,8 @@ local TABSWITCH_KEY = "AuctionHouse"   -- the Auction House entry in TabSwitchWi
 local PAUSE_SOURCE = "AHBuyConfirm"
 local FOCUS_EVENT = "Gamepad.RefreshFrameFocus"
 local KEY_A, KEY_B = "PAD1", "PAD2"
-local NAME_A, NAME_B = "CouchcraftAHBuyConfirmA", "CouchcraftAHBuyConfirmB"
-local FOOTER_NAME = "CouchcraftAHBuyConfirmFooter"
+local NAME_A, NAME_B = "SofaboundAHBuyConfirmA", "SofaboundAHBuyConfirmB"
+local FOOTER_NAME = "SofaboundAHBuyConfirmFooter"
 local FOOTER_KEYS = { { bindingKey = KEY_A, fallbackText = "A" }, { bindingKey = KEY_B, fallbackText = "B" } }
 -- The footer's TOPLEFT offset from the dialog's BOTTOMLEFT. Start values; tuned in game.
 local FOOTER_X, FOOTER_Y = 0, 0
@@ -64,8 +64,8 @@ local combat = false       -- between PLAYER_REGEN_DISABLED and PLAYER_REGEN_ENA
 local paused = false       -- what this module last told TabSwitch.SetPaused
 local bound = false        -- PAD1/PAD2 are bound on bindingOwner
 local dialog, buttons      -- the Blizzard dialog and its three buttons (read only)
-local clickA, clickB       -- Couchcraft secure click buttons
-local footer               -- Couchcraft footer under the dialog
+local clickA, clickB       -- Sofabound secure click buttons
+local footer               -- Sofabound footer under the dialog
 local bindingOwner, pollFrame
 local callbackOwner = {}   -- private owner for the EventRegistry callback
 
@@ -248,7 +248,7 @@ local function Bind(fromPoll)
   ControllerUI.SetClickTarget(clickA, aTarget)
   ControllerUI.SetClickTarget(clickB, bTarget)
   UpdateFooter(state, not fromPoll)
-  -- The poll doesn't re-take PAD1/PAD2 while Couchcraft's ring editor is up over the dialog (spec 011),
+  -- The poll doesn't re-take PAD1/PAD2 while Sofabound's ring editor is up over the dialog (spec 011),
   -- so the two polls don't trade the keys every 0.2 s.
   local editor = ns.RingEditor
   local editorUp = fromPoll and type(editor) == "table" and IsFunction(editor.IsShown) and editor.IsShown() == true

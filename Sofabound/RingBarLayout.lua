@@ -5,7 +5,7 @@
 --
 -- Where each rule comes from (Blizzard UI export, file names only; nothing is copied):
 --   * Storage slot formula, bindable IDs, reserved IDs 5-8: Blizzard_GamepadActionBars/
---     ActionBindingUtil.lua. Couchcraft only reuses the documented math and never calls Blizzard's
+--     ActionBindingUtil.lua. Sofabound only reuses the documented math and never calls Blizzard's
 --     binding utility (it is Blizzard code and can taint if driven from an addon).
 --   * Constants (4 pageable bars, 8 slots per bar, 4 reserved, 3 standard pages): the
 --     Constants.GamepadActionBarConstants table in Blizzard_APIDocumentationGenerated/
@@ -229,7 +229,7 @@ end
 
 function RingBarLayout.AlreadyText(ringID) return RingBarLayout.TEXT.ALREADY:format(tostring(ringID)) end
 
---- Blizzard's generic bind failure when it is a string, else Couchcraft's line.
+--- Blizzard's generic bind failure when it is a string, else Sofabound's line.
 function RingBarLayout.FailureText(ringID, globals)
   return RingBarLayout.Text(globals, "GAMEPAD_BIND_FAILURE_GENERIC_FAIL",
     RingBarLayout.TEXT.FAILURE:format(tostring(ringID)))

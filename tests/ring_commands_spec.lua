@@ -148,13 +148,13 @@ describe("RingCommands", function()
     end)
   end)
 
-  it("UsageLines uses the /cc ring form", function()
+  it("UsageLines uses the /sofa ring form", function()
     local lines = RC.UsageLines()
     assert.is_true(#lines > 0)
-    assert.truthy(lines[1]:find("/cc ring", 1, true))
+    assert.truthy(lines[1]:find("/sofa ring", 1, true))
     local text = table.concat(lines, "\n")
     assert.truthy(text:find("remove <slice", 1, true))
-    for _, word in ipairs({ "new", "delete", "rename <NewID>", "move <from> <to>", "/cc rings",
+    for _, word in ipairs({ "new", "delete", "rename <NewID>", "move <from> <to>", "/sofa rings",
       "first ring" }) do
       assert.truthy(text:find(word, 1, true), word)
     end
@@ -163,11 +163,11 @@ describe("RingCommands", function()
   end)
 end)
 
--- The `/cc ring` command (spec 008 T8): wiring, add/remove/list/clear, the macro and refusals.
-describe("/cc ring commands (spec 008 T8)", function()
-  local UNKNOWN = function(id) return "No ring named " .. id .. ". /cc ring list shows your rings." end
+-- The `/sofa ring` command (spec 008 T8): wiring, add/remove/list/clear, the macro and refusals.
+describe("/sofa ring commands (spec 008 T8)", function()
+  local UNKNOWN = function(id) return "No ring named " .. id .. ". /sofa ring list shows your rings." end
   local COMBAT = "Can't change rings in combat."
-  local EMPTY = "Ring 1 is empty. Add items with /cc rings." -- spec 011: points at the editor
+  local EMPTY = "Ring 1 is empty. Add items with /sofa rings." -- spec 011: points at the editor
   local ns, loaded
 
   local function Copy(value)
@@ -178,16 +178,16 @@ describe("/cc ring commands (spec 008 T8)", function()
   end
 
   local function Init(slices)
-    local saved = { CouchcraftCharDB = { rings = { list = { { id = "1", slices = slices or {} } } } } }
+    local saved = { SofaboundCharDB = { rings = { list = { { id = "1", slices = slices or {} } } } } }
     ns = wow.LoadAndInit({ savedVariables = saved })
-    loaded = CouchcraftCharDB.rings.list[1]
+    loaded = SofaboundCharDB.rings.list[1]
     wow.InstallMacros()
     return ns
   end
 
   local function Run(text)
     local mark = #wow.chat
-    SlashCmdList.COUCHCRAFT("ring " .. text)
+    SlashCmdList.SOFABOUND("ring " .. text)
     local out = {}
     for i = mark + 1, #wow.chat do out[#out + 1] = wow.chat[i] end
     return table.concat(out, "\n")
@@ -197,7 +197,7 @@ describe("/cc ring commands (spec 008 T8)", function()
     assert.truthy(text:find(needle, 1, true), "expected '" .. needle .. "' in:\n" .. text)
   end
 
-  local function Button() return _G.CouchcraftRing1 end
+  local function Button() return _G.SofaboundRing1 end
 
   local function Attrs()
     local b = Button()
@@ -208,7 +208,7 @@ describe("/cc ring commands (spec 008 T8)", function()
     return list
   end
 
-  local function Slices() return CouchcraftCharDB.rings.list[1].slices end
+  local function Slices() return SofaboundCharDB.rings.list[1].slices end
 
   before_each(function()
     Init()
@@ -223,21 +223,21 @@ describe("/cc ring commands (spec 008 T8)", function()
   end)
 
   describe("wiring (AC19)", function()
-    it("is a /cc command listed in /cc help", function()
+    it("is a /sofa command listed in /sofa help", function()
       local mark = #wow.chat
-      SlashCmdList.COUCHCRAFT("help")
+      SlashCmdList.SOFABOUND("help")
       local text = table.concat(wow.chat, "\n", mark + 1)
-      Has(text, "/cc ring - ")
+      Has(text, "/sofa ring - ")
     end)
 
-    it("SlashCmdList.COUCHCRAFT(\"ring list\") runs the ring command", function()
+    it("SlashCmdList.SOFABOUND(\"ring list\") runs the ring command", function()
       Has(Run("1 list"), EMPTY)
     end)
 
     it("ring alone (without an editor), ring help and an unknown subcommand print the usage", function()
       ns.RingEditor = nil -- spec 011: with the editor, ring alone opens it (tested below)
       for _, text in ipairs({ "", "help", "1 help", "Food" }) do
-        Has(Run(text), "/cc ring [id] add")
+        Has(Run(text), "/sofa ring [id] add")
       end
     end)
   end)
@@ -290,10 +290,10 @@ describe("/cc ring commands (spec 008 T8)", function()
 
     local function AssertRefused(command, needle)
       Run("add 111")
-      local before = Copy(CouchcraftCharDB)
+      local before = Copy(SofaboundCharDB)
       local attrs = Attrs()
       Has(Run(command), needle)
-      assert.same(before, CouchcraftCharDB)
+      assert.same(before, SofaboundCharDB)
       assert.same(attrs, Attrs())
     end
 
@@ -306,19 +306,19 @@ describe("/cc ring commands (spec 008 T8)", function()
       for id = 1001, 1008 do Run("add " .. id) end
       assert.equal(8, #Slices())
       wow.items[1009] = { name = "Ninth", icon = 1, count = 1 }
-      local before = Copy(CouchcraftCharDB)
+      local before = Copy(SofaboundCharDB)
       Has(Run("add 1009"), "Ring 1 is full (8 slices). Remove one first.")
       Has(Run("add 1001"), "already in Ring 1") -- a duplicate is reported before full
-      assert.same(before, CouchcraftCharDB)
+      assert.same(before, SofaboundCharDB)
     end)
 
     it("refuses an unknown name, suggesting a retry while bag items load", function()
       AssertRefused("add Moonberry Juice", "Nothing called \"Moonberry Juice\" is in your bags or spellbook.")
       wow.items[777] = { name = "Moonberry Juice", icon = 7, count = 1, cached = false }
       wow.bags[3] = { size = 4, [1] = 777 }
-      local before = Copy(CouchcraftCharDB)
+      local before = Copy(SofaboundCharDB)
       Has(Run("add Moonberry Juice"), "try again in a moment")
-      assert.same(before, CouchcraftCharDB)
+      assert.same(before, SofaboundCharDB)
       assert.truthy(table.concat(wow.itemLoadRequests, ","):find("777", 1, true))
       wow.items[777].cached = true
       Has(Run("add Moonberry Juice"), "Added Moonberry Juice")
@@ -341,12 +341,12 @@ describe("/cc ring commands (spec 008 T8)", function()
     it("refuses in combat", function()
       Run("add 111")
       wow.inCombat = true
-      local before = Copy(CouchcraftCharDB)
+      local before = Copy(SofaboundCharDB)
       Has(Run("add 222"), COMBAT)
       Has(Run("remove 1"), COMBAT)
       Has(Run("clear"), COMBAT)
       Has(Run("macro"), COMBAT)
-      assert.same(before, CouchcraftCharDB)
+      assert.same(before, SofaboundCharDB)
       assert.same({}, wow.blocked)
       assert.same({}, wow.macroCalls)
     end)
@@ -369,11 +369,11 @@ describe("/cc ring commands (spec 008 T8)", function()
     end)
 
     it("remove x, remove 9, remove 0 and remove with nothing are refused", function()
-      local before = Copy(CouchcraftCharDB)
+      local before = Copy(SofaboundCharDB)
       for _, text in ipairs({ "remove x", "remove 9", "remove 0", "remove", "remove 1.5", "remove -1" }) do
         Has(Run(text), "Ring 1 has no such slice. Pick 1 to 3")
       end
-      assert.same(before, CouchcraftCharDB)
+      assert.same(before, SofaboundCharDB)
     end)
 
     it("clear empties the ring and its button", function()
@@ -407,14 +407,14 @@ describe("/cc ring commands (spec 008 T8)", function()
 
     it("edits are saved in place in the loaded record (AC10)", function()
       Run("remove 1")
-      assert.equal(loaded, CouchcraftCharDB.rings.list[1])
+      assert.equal(loaded, SofaboundCharDB.rings.list[1])
       assert.equal(loaded, ns.Rings.Get("1").record)
       assert.same({ { kind = "item", id = 222 }, { kind = "spell", id = 900 } }, loaded.slices)
     end)
 
     it("editing while the ring is open closes it and rebuilds", function()
       wow.SetStick(2, 0, 0)
-      wow.RunClickCommand("CouchcraftRing1")
+      wow.RunClickCommand("SofaboundRing1")
       assert.is_true(ns.Rings.Get("1"):IsOpen())
       Run("add 333")
       assert.is_false(ns.Rings.Get("1"):IsOpen())
@@ -445,7 +445,7 @@ describe("/cc ring commands (spec 008 T8)", function()
 
     it("refusals print the right message and save nothing", function()
       Run("add 111")
-      local before = Copy(CouchcraftCharDB)
+      local before = Copy(SofaboundCharDB)
       Has(Run("Food list"), UNKNOWN("Food"))
       Has(Run("food add 123"), UNKNOWN("food"))
       Has(Run("FOOD macro"), UNKNOWN("FOOD"))
@@ -454,21 +454,21 @@ describe("/cc ring commands (spec 008 T8)", function()
       Has(Run("Breakfast list"), rules)
       Has(Run("Caf\195\169 list"), rules)
       local spaces = Run("Food Yum add bread")
-      Has(spaces, "/cc ring [id] add")
+      Has(spaces, "/sofa ring [id] add")
       Has(spaces, ns.RingCommands.SPACES_NOTE)
-      assert.same(before, CouchcraftCharDB)
+      assert.same(before, SofaboundCharDB)
       assert.same({}, wow.macroCalls)
     end)
 
     it("a Food ring that isn't saved is still refused, with nothing saved", function()
-      local before = Copy(CouchcraftCharDB)
+      local before = Copy(SofaboundCharDB)
       Has(Run("Food list"), UNKNOWN("Food"))
       Has(Run("food add 222"), UNKNOWN("food"))
-      assert.same(before, CouchcraftCharDB)
+      assert.same(before, SofaboundCharDB)
     end)
 
     it("a saved Food ring is created at load and its commands work (spec 011 T4)", function()
-      local saved = { CouchcraftCharDB = { rings = { list = {
+      local saved = { SofaboundCharDB = { rings = { list = {
         { id = "1", slices = {} }, { id = "Food", slices = { { kind = "item", id = 111 } } },
       } } } }
       ns = wow.LoadAndInit({ savedVariables = saved })
@@ -477,14 +477,14 @@ describe("/cc ring commands (spec 008 T8)", function()
       Has(Run("Food list"), "  1. Conjured Bread (item)")
       Has(Run("food add 222"), "Added Healing Potion to Ring Food (slice 2).")
       assert.same({ { kind = "item", id = 111 }, { kind = "item", id = 222 } },
-        CouchcraftCharDB.rings.list[2].slices)
-      assert.equal(2, _G.CouchcraftRingFood:GetAttribute("slice-count"))
+        SofaboundCharDB.rings.list[2].slices)
+      assert.equal(2, _G.SofaboundRingFood:GetAttribute("slice-count"))
     end)
   end)
 
   describe("macro (AC1, made a character macro by spec 009 AC1-AC3)", function()
-    local BODY = "/click CouchcraftRing1"
-    local OLD = "An older account macro named CC Ring 1 also exists. It still works, but you can delete it in /macro."
+    local BODY = "/click SofaboundRing1"
+    local OLD = "An older account macro named SB Ring 1 also exists. It still works, but you can delete it in /macro."
     local FULL = "All character macro slots are full. Delete one and try again."
 
     local function Count(text, needle)
@@ -503,7 +503,7 @@ describe("/cc ring commands (spec 008 T8)", function()
       end
     end
 
-    -- Spec 011 T10: `/cc ring macro` = Rings.EnsureMacro + PickupMacro + the cursor line; the editor's
+    -- Spec 011 T10: `/sofa ring macro` = Rings.EnsureMacro + PickupMacro + the cursor line; the editor's
     -- Place uses EnsureMacro too. Its own results, with nothing printed and nothing on the cursor:
     describe("Rings.EnsureMacro (spec 011 T10)", function()
       it("creates the macro and returns its index, printing nothing, cursor untouched", function()
@@ -525,7 +525,7 @@ describe("/cc ring commands (spec 008 T8)", function()
       end)
 
       it("an old account macro: the note, and the account macro untouched", function()
-        wow.macros.account[1] = { name = "CC Ring 1", icon = 1, body = "", perCharacter = false }
+        wow.macros.account[1] = { name = "SB Ring 1", icon = 1, body = "", perCharacter = false }
         local index, _, note = ns.Rings.EnsureMacro(ns.Rings.Get("1"))
         assert.equal(121, index)
         assert.equal(OLD, note)
@@ -548,20 +548,20 @@ describe("/cc ring commands (spec 008 T8)", function()
       end)
     end)
 
-    it("creates a character macro CC Ring 1 that clicks the ring button and picks it up", function()
+    it("creates a character macro SB Ring 1 that clicks the ring button and picks it up", function()
       local text = Run("macro")
-      Has(text, "The CC Ring 1 macro is on your cursor. Drop it on an action bar slot.")
+      Has(text, "The SB Ring 1 macro is on your cursor. Drop it on an action bar slot.")
       assert.is_nil(text:find("older account macro", 1, true))
-      assert.same({ { kind = "create", name = "CC Ring 1", icon = 134400, body = BODY } }, wow.macroCalls)
+      assert.same({ { kind = "create", name = "SB Ring 1", icon = 134400, body = BODY } }, wow.macroCalls)
       assert.same({}, wow.macros.account)
       assert.equal(1, #wow.macros.character)
       local macro = wow.macros.character[1]
-      assert.equal("CC Ring 1", macro.name)
+      assert.equal("SB Ring 1", macro.name)
       assert.equal(BODY, macro.body)
       assert.equal(134400, macro.icon)
       assert.is_true(macro.perCharacter)
       assert.equal(134400, loaded.macroIcon)
-      assert.same({ kind = "macro", index = 121, name = "CC Ring 1" }, wow.cursor)
+      assert.same({ kind = "macro", index = 121, name = "SB Ring 1" }, wow.cursor)
     end)
 
     it("creates it with slice 1's item icon", function()
@@ -569,7 +569,7 @@ describe("/cc ring commands (spec 008 T8)", function()
       Run("add 111")
       assert.same({}, wow.macroCalls) -- no macro yet: the add writes nothing
       Run("macro")
-      assert.same({ { kind = "create", name = "CC Ring 1", icon = 5001, body = BODY } }, wow.macroCalls)
+      assert.same({ { kind = "create", name = "SB Ring 1", icon = 5001, body = BODY } }, wow.macroCalls)
       assert.equal(5001, wow.macros.character[1].icon)
       assert.equal(5001, loaded.macroIcon)
     end)
@@ -590,33 +590,33 @@ describe("/cc ring commands (spec 008 T8)", function()
       Run("macro")
       assert.equal(1, #wow.macros.character)
       assert.equal(1, #wow.macroCalls)
-      assert.same({ kind = "macro", index = 121, name = "CC Ring 1" }, wow.cursor)
+      assert.same({ kind = "macro", index = 121, name = "SB Ring 1" }, wow.cursor)
     end)
 
     it("rewrites a stale body and picks up the macro at its new index", function()
       wow.macros.character[1] = { name = "Aaa", icon = 1, body = "", perCharacter = true }
-      wow.macros.character[2] = { name = "CC Ring 1", icon = 5, body = "/click Old", perCharacter = true }
+      wow.macros.character[2] = { name = "SB Ring 1", icon = 5, body = "/click Old", perCharacter = true }
       Run("macro")
       assert.equal(2, #wow.macros.character)
       assert.equal(BODY, wow.macros.character[2].body)
       assert.equal(5, wow.macros.character[2].icon)
       assert.same({ { kind = "edit", index = 122, body = BODY } }, wow.macroCalls)
-      assert.same({ kind = "macro", index = 122, name = "CC Ring 1" }, wow.cursor)
+      assert.same({ kind = "macro", index = 122, name = "SB Ring 1" }, wow.cursor)
     end)
 
-    it("leaves an account CC Ring 1 alone, creates the character macro and mentions it once (AC2)", function()
-      wow.macros.account[1] = { name = "CC Ring 1", icon = 7, body = "/click Old", perCharacter = false }
+    it("leaves an account SB Ring 1 alone, creates the character macro and mentions it once (AC2)", function()
+      wow.macros.account[1] = { name = "SB Ring 1", icon = 7, body = "/click Old", perCharacter = false }
       local text = Run("macro")
       assert.equal(1, #wow.macros.character)
-      assert.same({ { kind = "create", name = "CC Ring 1", icon = 134400, body = BODY } }, wow.macroCalls)
-      assert.same({ name = "CC Ring 1", icon = 7, body = "/click Old", perCharacter = false }, wow.macros.account[1])
-      assert.same({ kind = "macro", index = 121, name = "CC Ring 1" }, wow.cursor)
+      assert.same({ { kind = "create", name = "SB Ring 1", icon = 134400, body = BODY } }, wow.macroCalls)
+      assert.same({ name = "SB Ring 1", icon = 7, body = "/click Old", perCharacter = false }, wow.macros.account[1])
+      assert.same({ kind = "macro", index = 121, name = "SB Ring 1" }, wow.cursor)
       assert.equal(1, Count(text, OLD))
       -- The outcome line comes first (decision 9).
       assert.truthy(text:find("on your cursor", 1, true) < text:find(OLD, 1, true))
       -- Rerun with both: GetMacroIndexByName answers with the account macro first, the scan finds
       -- the character one, so nothing is created or written.
-      assert.equal(1, GetMacroIndexByName("CC Ring 1"))
+      assert.equal(1, GetMacroIndexByName("SB Ring 1"))
       wow.macroCalls = {}
       text = Run("macro")
       assert.same({}, wow.macroCalls)
@@ -628,7 +628,7 @@ describe("/cc ring commands (spec 008 T8)", function()
 
     it("ring edits never touch the account macro (AC2)", function()
       wow.items[111].icon = 5001
-      wow.macros.account[1] = { name = "CC Ring 1", icon = 134400, body = BODY, perCharacter = false }
+      wow.macros.account[1] = { name = "SB Ring 1", icon = 134400, body = BODY, perCharacter = false }
       Run("add 111")
       Run("remove 1")
       Run("clear")
@@ -636,7 +636,7 @@ describe("/cc ring commands (spec 008 T8)", function()
       Run("macro")
       Run("add 111")
       NoAccountWrites()
-      assert.same({ name = "CC Ring 1", icon = 134400, body = BODY, perCharacter = false }, wow.macros.account[1])
+      assert.same({ name = "SB Ring 1", icon = 134400, body = BODY, perCharacter = false }, wow.macros.account[1])
     end)
 
     it("with every character slot full it prints why and creates nothing (AC3)", function()
@@ -657,7 +657,7 @@ describe("/cc ring commands (spec 008 T8)", function()
     end)
 
     it("slots full, with an old account macro: the full line, then the old-macro line", function()
-      wow.macros.account[1] = { name = "CC Ring 1", icon = 7, body = BODY, perCharacter = false }
+      wow.macros.account[1] = { name = "SB Ring 1", icon = 7, body = BODY, perCharacter = false }
       wow.FillCharacterMacros(30)
       local text = Run("macro")
       assert.equal(1, Count(text, OLD))
@@ -666,10 +666,10 @@ describe("/cc ring commands (spec 008 T8)", function()
 
     it("with every character slot full it still reuses an existing macro", function()
       wow.FillCharacterMacros(29)
-      _G.CreateMacro("CC Ring 1", 134400, BODY, true)
+      _G.CreateMacro("SB Ring 1", 134400, BODY, true)
       wow.macroCalls = {}
       Run("macro")
-      assert.equal("CC Ring 1", wow.cursor.name)
+      assert.equal("SB Ring 1", wow.cursor.name)
       assert.same({}, wow.macroCalls)
     end)
 
@@ -725,22 +725,22 @@ describe("/cc ring commands (spec 008 T8)", function()
         Has(Run("macro"), "Drop it on an action bar slot")
         assert.equal(1, #wow.macros.character)
         assert.equal(BODY, wow.macros.character[1].body)
-        assert.same({ kind = "macro", index = 121, name = "CC Ring 1" }, wow.cursor)
+        assert.same({ kind = "macro", index = 121, name = "SB Ring 1" }, wow.cursor)
       end)
 
       it("finds and reuses an existing character macro, rewriting a stale body", function()
         wow.macros.character[1] = { name = "Aaa", icon = 1, body = "", perCharacter = true }
-        wow.macros.character[2] = { name = "CC Ring 1", icon = 5, body = "/click Old", perCharacter = true }
+        wow.macros.character[2] = { name = "SB Ring 1", icon = 5, body = "/click Old", perCharacter = true }
         Run("macro")
         assert.equal(2, #wow.macros.character)
         assert.equal(BODY, wow.macros.character[2].body)
-        assert.same({ kind = "macro", index = 122, name = "CC Ring 1" }, wow.cursor)
+        assert.same({ kind = "macro", index = 122, name = "SB Ring 1" }, wow.cursor)
         Run("macro")
         assert.equal(1, #wow.macroCalls) -- the second run found a current body: no edit
       end)
 
       it("ignores a same-name account macro, mentioning it", function()
-        wow.macros.account[1] = { name = "CC Ring 1", icon = 1, body = BODY, perCharacter = false }
+        wow.macros.account[1] = { name = "SB Ring 1", icon = 1, body = BODY, perCharacter = false }
         Has(Run("macro"), OLD)
         assert.equal(1, #wow.macros.character)
         assert.equal(121, wow.cursor.index)
@@ -749,10 +749,10 @@ describe("/cc ring commands (spec 008 T8)", function()
 
       it("still reuses the macro when every character slot is full", function()
         wow.FillCharacterMacros(29)
-        _G.CreateMacro("CC Ring 1", 134400, BODY, true)
+        _G.CreateMacro("SB Ring 1", 134400, BODY, true)
         wow.macroCalls = {}
         Run("macro")
-        assert.equal("CC Ring 1", wow.cursor.name)
+        assert.equal("SB Ring 1", wow.cursor.name)
         assert.same({}, wow.macroCalls)
       end)
     end)
@@ -761,12 +761,12 @@ describe("/cc ring commands (spec 008 T8)", function()
       _G.GetMacroInfo = nil
       Run("macro")
       assert.equal(1, #wow.macros.character)
-      assert.equal("CC Ring 1", wow.cursor.name)
+      assert.equal("SB Ring 1", wow.cursor.name)
     end)
 
     it("without GetMacroInfo, an account-first GetMacroIndexByName means no character macro is found", function()
       _G.GetMacroInfo = nil
-      wow.macros.account[1] = { name = "CC Ring 1", icon = 1, body = BODY, perCharacter = false }
+      wow.macros.account[1] = { name = "SB Ring 1", icon = 1, body = BODY, perCharacter = false }
       Run("macro")
       assert.equal(1, #wow.macros.character)
       NoAccountWrites()
@@ -782,7 +782,7 @@ describe("/cc ring commands (spec 008 T8)", function()
   end)
 
   describe("macro icon (spec 009 AC4-AC8)", function()
-    local BODY = "/click CouchcraftRing1"
+    local BODY = "/click SofaboundRing1"
     local PATH = "Interface\\Icons\\INV_Misc_QuestionMark"
 
     before_each(function()
@@ -793,7 +793,7 @@ describe("/cc ring commands (spec 008 T8)", function()
     local function Macro() return wow.macros.character[1] end
 
     local function Place(icon, body)
-      wow.macros.character[1] = { name = "CC Ring 1", icon = icon, body = body or BODY, perCharacter = true }
+      wow.macros.character[1] = { name = "SB Ring 1", icon = icon, body = body or BODY, perCharacter = true }
     end
 
     local function Lines(text)
@@ -825,7 +825,7 @@ describe("/cc ring commands (spec 008 T8)", function()
         end
       end)
 
-      it("the icon Couchcraft last set gets slice 1's icon", function()
+      it("the icon Sofabound last set gets slice 1's icon", function()
         loaded.macroIcon = 4000
         Place(4000)
         Run("macro")
@@ -843,7 +843,7 @@ describe("/cc ring commands (spec 008 T8)", function()
         assert.same({ { kind = "edit", index = 121, body = BODY } }, wow.macroCalls)
       end)
 
-      it("a stale body and a Couchcraft icon are fixed by one EditMacro", function()
+      it("a stale body and a Sofabound icon are fixed by one EditMacro", function()
         Place(134400, "/click Old")
         Run("macro")
         assert.same({ { kind = "edit", index = 121, icon = 5001, body = BODY } }, wow.macroCalls)
@@ -1074,20 +1074,20 @@ describe("/cc ring commands (spec 008 T8)", function()
     local function InitRings(ids, extra)
       local list = {}
       for i, id in ipairs(ids) do list[i] = { id = id, slices = (extra and extra[id]) or {} } end
-      ns = wow.LoadAndInit({ savedVariables = { CouchcraftCharDB = { rings = { list = list } } } })
+      ns = wow.LoadAndInit({ savedVariables = { SofaboundCharDB = { rings = { list = list } } } })
       wow.InstallMacros()
       wow.items[111] = { name = "Conjured Bread", icon = 1, count = 5 }
       wow.items[222] = { name = "Healing Potion", icon = 2, count = 3 }
       wow.items[333] = { name = "Linen Bandage", icon = 3, count = 3 }
     end
 
-    local function Saved() return CouchcraftCharDB.rings.list end
+    local function Saved() return SofaboundCharDB.rings.list end
 
     it("ring alone calls the editor's Open; without an editor it prints the usage", function()
       InitRings({ "1" })
       local real = ns.RingEditor
       ns.RingEditor = nil
-      Has(Run(""), "/cc ring [id] add")
+      Has(Run(""), "/sofa ring [id] add")
       assert.is_table(real) -- the real editor is loaded (spec 011 T7)
       local opened = 0
       ns.RingEditor = { Open = function() opened = opened + 1 end }
@@ -1098,9 +1098,9 @@ describe("/cc ring commands (spec 008 T8)", function()
 
     it("ring help and an unknown subcommand print the usage", function()
       InitRings({ "1" })
-      Has(Run("help"), "/cc ring [id] add")
-      Has(Run("1 help"), "/cc ring [id] add")
-      Has(Run("1 frobnicate"), "/cc ring [id] add")
+      Has(Run("help"), "/sofa ring [id] add")
+      Has(Run("1 help"), "/sofa ring [id] add")
+      Has(Run("1 frobnicate"), "/sofa ring [id] add")
     end)
 
     it("without an ID, edits use the first ring in list order", function()
@@ -1124,9 +1124,9 @@ describe("/cc ring commands (spec 008 T8)", function()
       InitRings({ "1" })
       Run("1 add 111")
       for _, text in ipairs({ "Food list", "Food add 123", "Food delete", "Food rename X", "Food move 1 2" }) do
-        local before = Copy(CouchcraftCharDB)
+        local before = Copy(SofaboundCharDB)
         Has(Run(text), UNKNOWN("Food"))
-        assert.same(before, CouchcraftCharDB)
+        assert.same(before, SofaboundCharDB)
       end
       assert.equal("", ns.Rings.UNKNOWN_RING_TEXT("a"):gsub("[^|]", ""))
       assert.truthy(ns.Rings.UNKNOWN_RING_TEXT("a|b"):find("a||b", 1, true))
@@ -1156,18 +1156,18 @@ describe("/cc ring commands (spec 008 T8)", function()
       Has(Run("new"), "Created Ring 2.")
       assert.equal("1", Saved()[1].id)
       assert.equal("2", Saved()[2].id)
-      assert.is_table(_G.CouchcraftRing2)
+      assert.is_table(_G.SofaboundRing2)
       for _ = 3, 8 do Run("new") end
       assert.equal(8, #Saved())
-      local before = Copy(CouchcraftCharDB)
+      local before = Copy(SofaboundCharDB)
       Has(Run("new"), ns.Rings.MAX_RINGS_TEXT)
-      assert.same(before, CouchcraftCharDB)
+      assert.same(before, SofaboundCharDB)
     end)
 
     it("new with an ID or text prints the usage", function()
       InitRings({ "1" })
-      Has(Run("Food new"), "/cc ring [id] add")
-      Has(Run("new Food"), "/cc ring [id] add")
+      Has(Run("Food new"), "/sofa ring [id] add")
+      Has(Run("new Food"), "/sofa ring [id] add")
       assert.equal(1, #Saved())
     end)
 
@@ -1183,17 +1183,17 @@ describe("/cc ring commands (spec 008 T8)", function()
         { kind = "item", id = 333 } } })
       Has(Run("1 move 1 3"), "Moved Conjured Bread to slot 3 of Ring 1.")
       assert.same({ 222, 333, 111 }, { Saved()[1].slices[1].id, Saved()[1].slices[2].id, Saved()[1].slices[3].id })
-      assert.equal("item:222", _G.CouchcraftRing1:GetAttribute("slice-1-value"))
-      assert.equal("item:111", _G.CouchcraftRing1:GetAttribute("slice-3-value"))
+      assert.equal("item:222", _G.SofaboundRing1:GetAttribute("slice-1-value"))
+      assert.equal("item:111", _G.SofaboundRing1:GetAttribute("slice-3-value"))
     end)
 
     it("move with bad slots is refused with the range named and nothing changed", function()
       InitRings({ "1" }, { ["1"] = { { kind = "item", id = 111 }, { kind = "item", id = 222 },
         { kind = "item", id = 333 } } })
       for _, text in ipairs({ "1 move 0 3", "1 move 1 9", "1 move a b", "1 move 1", "1 move", "1 move 1 2 3" }) do
-        local before = Copy(CouchcraftCharDB)
+        local before = Copy(SofaboundCharDB)
         Has(Run(text), "Pick 1 to 3")
-        assert.same(before, CouchcraftCharDB)
+        assert.same(before, SofaboundCharDB)
       end
     end)
 
@@ -1227,22 +1227,22 @@ describe("/cc ring commands (spec 008 T8)", function()
 
     it("rename refuses a taken ring ID and a bad ID, saving nothing", function()
       InitRings({ "1", "Food" })
-      local before = Copy(CouchcraftCharDB)
+      local before = Copy(SofaboundCharDB)
       Has(Run("1 rename FOOD"), ns.Rings.RING_EXISTS_TEXT("FOOD"))
       Has(Run("1 rename Bad!"), ns.RingData.ID_RULES_TEXT)
       Has(Run("1 rename A B"), ns.RingData.ID_RULES_TEXT)
-      assert.same(before, CouchcraftCharDB)
+      assert.same(before, SofaboundCharDB)
     end)
 
     it("rename refuses when the macro name is taken, with T5's exact line and no change", function()
       InitRings({ "1" })
-      CreateMacro("CC Ring Food", 1, "/say hi", true)
-      local before = Copy(CouchcraftCharDB)
+      CreateMacro("SB Ring Food", 1, "/say hi", true)
+      local before = Copy(SofaboundCharDB)
       local calls = #wow.macroCalls
       local text = Run("1 rename Food")
       Has(text, ns.Rings.RENAME_MACRO_TAKEN_TEXT("Food"))
-      Has(text, "You already have a macro named CC Ring Food. Delete or rename it in /macro, then try again.")
-      assert.same(before, CouchcraftCharDB)
+      Has(text, "You already have a macro named SB Ring Food. Delete or rename it in /macro, then try again.")
+      assert.same(before, SofaboundCharDB)
       assert.equal(calls, #wow.macroCalls)
     end)
 
@@ -1252,11 +1252,11 @@ describe("/cc ring commands (spec 008 T8)", function()
       local text = ns.Rings.HIDDEN_RING_TEXT("R9")
       Has(text, "Ring R9 isn't shown (only the first 8 rings are). Delete a ring to show it.")
       for _, cmd in ipairs({ "add 222", "remove 1", "clear", "macro", "delete", "rename X", "move 1 2" }) do
-        local before = Copy(CouchcraftCharDB)
+        local before = Copy(SofaboundCharDB)
         local out = Run("R9 " .. cmd)
         Has(out, text)
         assert.is_nil(out:find(ns.Rings.UNAVAILABLE_TEXT, 1, true))
-        assert.same(before, CouchcraftCharDB)
+        assert.same(before, SofaboundCharDB)
       end
       Has(Run("R9 list"), "  1. Conjured Bread (item)")
     end)
@@ -1266,33 +1266,33 @@ describe("/cc ring commands (spec 008 T8)", function()
       wow.inCombat = true
       for _, cmd in ipairs({ "1 add 333", "1 remove 1", "1 clear", "1 macro", "1 delete", "1 rename X",
         "1 move 1 2", "add 333", "new" }) do
-        local before = Copy(CouchcraftCharDB)
+        local before = Copy(SofaboundCharDB)
         Has(Run(cmd), COMBAT)
-        assert.same(before, CouchcraftCharDB)
+        assert.same(before, SofaboundCharDB)
       end
       assert.same({}, wow.macroCalls)
     end)
 
-    it("help text for /cc help is plural", function()
+    it("help text for /sofa help is plural", function()
       InitRings({ "1" })
       local mark = #wow.chat
-      SlashCmdList.COUCHCRAFT("help")
-      Has(table.concat(wow.chat, "\n", mark + 1), "Manage your controller item rings (see /cc ring help)")
+      SlashCmdList.SOFABOUND("help")
+      Has(table.concat(wow.chat, "\n", mark + 1), "Manage your controller item rings (see /sofa ring help)")
     end)
   end)
 
   describe("rings unavailable on this client", function()
     it("edits print the unavailable message; list still shows the saved ring", function()
       local slices = { { kind = "item", id = 111 } }
-      local saved = { CouchcraftCharDB = { rings = { list = { { id = "1", slices = slices } } } } }
+      local saved = { SofaboundCharDB = { rings = { list = { { id = "1", slices = slices } } } } }
       ns = wow.LoadAndInit({ savedVariables = saved, beforeLoad = function() _G.SecureHandlerWrapScript = nil end })
       wow.items[111] = { name = "Conjured Bread", icon = 1, count = 5 }
-      local before = Copy(CouchcraftCharDB)
+      local before = Copy(SofaboundCharDB)
       Has(Run("add 222"), ns.Rings.UNAVAILABLE_TEXT)
       Has(Run("list"), "Ring 1: 1 slice")
       Has(Run("1 list"), "  1. Conjured Bread (item)")
       Has(Run("Food list"), UNKNOWN("Food"))
-      assert.same(before, CouchcraftCharDB)
+      assert.same(before, SofaboundCharDB)
     end)
   end)
 end)

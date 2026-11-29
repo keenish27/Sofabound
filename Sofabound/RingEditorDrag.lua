@@ -70,7 +70,7 @@
 --     selects the ring nor prints the can't-hold text. Dropping the macro on the editor later (any
 --     slot, the slot area, another tab) is a normal drop: the can't-hold text, cursor left alone.
 --   * Clicking a tab still selects it; Y and the Place on action bar button still open the slot
---     picker (RingEditorPlace.lua); /cc ring macro is unchanged.
+--     picker (RingEditorPlace.lua); /sofa ring macro is unchanged.
 --
 -- What GetCursorInfo returns: "item", itemID; "spell" with the spellID in the 4th return; "mount",
 -- mountID; "battlepet", petGUID (as Blizzard's own code reads them, SharedUIPanelTemplates.lua:

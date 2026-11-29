@@ -382,7 +382,7 @@ describe("RingBarLayout (spec 016 T1)", function()
   end)
 
   it("is pure: the file calls no WoW API", function()
-    local f = assert(io.open("Couchcraft/RingBarLayout.lua", "r"))
+    local f = assert(io.open("Sofabound/RingBarLayout.lua", "r"))
     local text = f:read("*a")
     f:close()
     for _, word in ipairs({ "CreateFrame", "C_GamepadUI", "GetActionInfo", "PlaceAction",
