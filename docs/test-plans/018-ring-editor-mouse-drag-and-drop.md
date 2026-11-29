@@ -169,6 +169,52 @@ Use ring 1 with at least 3 slices.
 | J3 | E | `/reload`, `/cc rings`. | Rings from the drag tests are intact; `/cc` still shows v0.7.6. | AC14, AC15 |
 | J4 | E | `/dump select(4, GetBuildInfo())` and `/cc`. | 16001 and v0.7.6. | AC14 |
 
+## Run 2: Back button in the pickers (AC16, AC17)
+
+Added after in-game run 1 (spec Behavior 4). Release under test is still v0.7.6 (reinstall per
+CLAUDE.md "Installing" first, then `/reload`).
+
+Automated for run 2: luacheck 0 warnings / 0 errors (50 files); busted 1930 successes / 0 failures /
+0 errors / 0 pending with the Blizzard export; TOC `## Version: 0.7.6` equals the newest CHANGELOG
+heading; all 24 `.lua` files in the TOC. Unit tests (AC16) cover: Back shown only in the Add slice
+picker and the slot picker; hidden in browse, no rings, controller move, Clear/Delete confirm,
+rename and the replace confirm; a click leaves the same state as controller B (focus restored);
+ignored in combat and with the editor hidden; Escape path; footer prompts unchanged; label and
+`Back` fallback; heights (352 browse, 388 in a picker). The stubs can't judge real layout, the real
+window template stretched to 388 px, the tab panel stretch, Back's margin, a real click, or the
+localized label. This section covers those.
+
+Setup: ring list with at least 2 rings, ring 1 with 3 slices and an empty slot, one free macro slot
+not needed. Controller connected for steps K4, K5 and K12.
+
+| # | Pri | Do | Expected | AC |
+|---|---|---|---|---|
+| K1 | E | `/cc rings`, select ring 1 (browse). Note the window's top edge and height (e.g. against a screen landmark or by eye). | No Back button visible in browse. Window is its normal height. | AC16 |
+| K2 | E | **Add slice picker by mouse**: click an empty slot. | Picker opens. A red **Back** button shows **bottom-left** of the right panel, below the picker, same look and font as Clear / Delete / Rename / Place. | AC16, AC17 |
+| K3 | E | While the picker is open, compare the window to K1. | The window is taller by about one button row. The **top edge has not moved** (it grew downward only). The footer moved down with the bottom edge. The tab panel on the left stretched to match (no gap, no overlap at the bottom). | AC17 |
+| K4 | E | Click **Back**. | Back at the ring list/editor in browse mode. Ring 1's slices unchanged, nothing added, no chat line. Focus is on the empty slot you clicked (where it was before the picker opened). Window shrinks to its normal height, top edge still in place, Back gone. | AC16, AC17 |
+| K5 | E | **Add slice picker by controller**: focus an empty slot, press A. Then click Back with the mouse. | Same result as K4 (focus back on that slot). Repeat but press B instead: identical result. | AC16 |
+| K6 | E | **Slot picker by mouse**: select ring 1, click the **Place on action bar** button. | Slot picker opens, Back shows bottom-left, window grown as in K3. | AC16, AC17 |
+| K7 | E | Click Back. | Back in browse with focus where it was before the picker (on the Place button). Nothing placed (`/macro` and the action bars unchanged, nothing on the cursor). | AC16, AC17 |
+| K8 | E | **Slot picker by controller**: focus a ring tab or slot, press Y. Click Back. Repeat and press B. | Both return to the same focus as before Y. Nothing placed. | AC16, AC17 |
+| K9 | E | Open the slot picker, choose a bar slot that already holds something so the **replace confirm** appears. | The confirm panel shows with its own Cancel button. **Back is hidden** (not clickable). The window may stay tall. | AC16 |
+| K10 | E | Click the confirm's **Cancel**. | Returns to the slot picker (Back shows again). Click Back: browse, nothing changed. | AC16 |
+| K11 | E | Check Back is hidden in: browse (all three focus areas: tabs, slots, buttons), Clear confirm, Delete confirm, renaming a ring, and a controller move (A on a slice). | Back is hidden every time, and the window is its normal height. | AC16 |
+| K12 | E | **Label**: read the Back button text. | Reads **Back** (Blizzard's string on an English client). Note the text if the client isn't English. | AC17 |
+| K13 | E | **Escape**: open the Add picker, press Escape. Reopen, open the slot picker, press Escape. | Escape closes the whole editor each time (unchanged). Reopen: ring unchanged, browse mode, normal height, no Back. | AC16 |
+| K14 | E | **Controller B unchanged**: in each picker press B; check the footer. | B closes the picker as before. Footer prompts still say B Back and are unchanged. D-pad and A never focus or press the Back button. | AC16 |
+| K15 | N | Open a picker, add something (Add picker) or place a ring (slot picker) the normal way. | Picker closes, Back hides, window returns to normal height. | AC16 |
+| K16 | N | Open a picker, then `/cc rings` edit from chat that ends the picker, or enter combat. | Back hidden again / editor closes, no stuck tall window on reopen. | AC16 |
+| K17 | N | Open a picker with the Add ring tab visible, then try dragging a bag item onto the picker. | Still ignored (browse-only drops), Back is not a drop target. | AC12 |
+
+### J (repeat) taint and error check for run 2
+
+Run J1 to J4 above again after steps K1 to K17, plus:
+
+| # | Pri | Do | Expected | AC |
+|---|---|---|---|---|
+| J5 | E | After K, open the gamepad action bar edit mode if you can, then press Escape; open bags, spellbook and collections. | All open and close normally. No Lua error popups, no "Interface action failed", no ADDON_ACTION_BLOCKED, no "blocked from an action only available to the Blizzard UI". | AC17 |
+
 ## Results to report back
 
 Write down: the A2 to A7 returns (especially toy A3, profession A4, mount 2nd return A6), whether D4
@@ -190,3 +236,16 @@ In-game run 1, 2026-11-28:
 Not reported one by one: the individual checklist rows (A returns, D4 once-only, B9/B10, F2/F3,
 G1, H5, H7, J taint checks). The user reported things "worked as expected". Re-check the Back
 button (AC17) and the J taint checks in run 2.
+
+In-game run 2, <date>: (empty, fill in)
+
+| Item | Result |
+|---|---|
+| Back shows bottom-left in the Add slice picker and slot picker, by mouse and controller (K2, K5, K6, K8) | |
+| Click returns to the ring list, nothing changed, focus restored (K4, K7, K8) | |
+| Back hidden in the replace confirm and all other modes (K9, K10, K11) | |
+| Window grows only while a picker is open, top edge fixed, tab panel stretches (K3) | |
+| Label reads Back (K12) | |
+| Escape closes the editor, controller B unchanged (K13, K14) | |
+| J taint and error check (J1 to J5): no Lua errors, no Interface action failed, no ADDON_ACTION_BLOCKED | |
+| Notes | |

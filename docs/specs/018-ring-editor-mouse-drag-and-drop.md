@@ -1,6 +1,6 @@
 # 018: Mouse drag and drop in the ring editor
 
-Status: Approved
+Status: Built
 Client: WoW Forever, Interface 16001
 Version bump: patch (0.7.5 → 0.7.6) (user decision)
 
@@ -229,3 +229,7 @@ None.
 - (In-game run 1, user, 2026-11-28) Mouse players need a way back out of the pickers: a red Back
   button in **both** the Add slice picker and the slot picker. Escape keeps closing the editor.
   It's added to this spec (Behavior 4, AC16, AC17) and ships in 0.7.6.
+- (T5 review, 2026-11-28) A third allowed exception to AC13: the window anchor assertion in
+  `tests/ring_editor_spec.lua` changes from CENTER to `TOP, UIParent, CENTER, 0, 176`. The window
+  sits in the same place in browse; it now grows downward from a fixed top edge while a picker is
+  open.
