@@ -4549,3 +4549,35 @@ describe("wow_stubs clip frame and mouse wheel (spec 020 T2)", function()
     end)
   end)
 end)
+
+describe("wow_stubs CVar reads (spec 020 T4)", function()
+  before_each(function() wow.Reset() end)
+
+  it("GetCVar returns the value string, the default when unset, nil when unknown", function()
+    wow.cvarDefaults.Speed = "500"
+    assert.equal("500", GetCVar("Speed"))
+    wow.cvars.Speed = "700"
+    assert.equal("700", GetCVar("Speed"))
+    assert.is_nil(GetCVar("NoSuchCVar"))
+  end)
+
+  it("GetCVarDefault returns the default and raises for an unknown CVar", function()
+    wow.cvarDefaults.Speed = "500"
+    assert.equal("500", _G.GetCVarDefault("Speed"))
+    assert.has_error(function() _G.GetCVarDefault("NoSuchCVar") end)
+  end)
+
+  it("GetCVarNumberOrDefault: the value as a number, else the default as a number", function()
+    wow.cvars.Speed, wow.cvarDefaults.Speed = "700", "500"
+    assert.equal(700, GetCVarNumberOrDefault("Speed"))
+    wow.cvars.Speed = "fast"
+    assert.equal(500, GetCVarNumberOrDefault("Speed"))
+    assert.has_error(function() GetCVarNumberOrDefault("NoSuchCVar") end)
+  end)
+
+  it("Reset empties both tables", function()
+    wow.cvars.Speed, wow.cvarDefaults.Speed = "700", "500"
+    wow.Reset()
+    assert.is_nil(GetCVar("Speed"))
+  end)
+end)

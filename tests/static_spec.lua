@@ -69,6 +69,35 @@ local function NamesCollectionFrame(text)
   return nil
 end
 
+-- Spec 020 AC15: Blizzard's smart-navigation object and stack split popup. Every identifier that
+-- starts with SmartNavigation is a use unless it is in SMART_NAV_ALLOWED; StackSplitFrame and
+-- OpenStackSplitFrame are whole identifiers (the frontiers keep them from matching inside longer
+-- names). Blizzard file paths (a word ending .lua or .xml) are removed from comments first.
+local SMART_NAV_ALLOWED = { SmartNavigationScrollSpeed = true, SmartNavigationIgnoredTemplate = true }
+local STACK_SPLIT_NAMES = { "%f[%w_]StackSplitFrame%f[^%w_]", "%f[%w_]OpenStackSplitFrame%f[^%w_]" }
+
+local function StripCommentPaths(line)
+  local start = line:find("--", 1, true)
+  if not start then return line end
+  local comment = line:sub(start):gsub("[%w_/%.%-]+%.lua%f[^%w_]", ""):gsub("[%w_/%.%-]+%.xml%f[^%w_]", "")
+  return line:sub(1, start - 1) .. comment
+end
+
+--- The first banned identifier `text` uses, or nil.
+local function BlizzardIdentifierUse(text)
+  for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+    line = StripCommentPaths(line)
+    for name in line:gmatch("%f[%w_](SmartNavigation[%w_]*)") do
+      if not SMART_NAV_ALLOWED[name] then return name end
+    end
+    for _, pattern in ipairs(STACK_SPLIT_NAMES) do
+      local found = line:match(pattern)
+      if found then return found end
+    end
+  end
+  return nil
+end
+
 describe("static checks (spec 008)", function()
   local files
 
@@ -340,6 +369,40 @@ describe("static checks (spec 008)", function()
       end
     end
     assert.is_true(sawDrag, DRAG_FILE .. " is not in the TOC")
+  end)
+
+  -- Spec 020 AC15 (Part A, T4): no file uses Blizzard's smart-navigation object (the global frame
+  -- `SmartNavigation`, SmartNavigation.xml), its mixin or its SmartNavigation_* functions, nor the
+  -- stack split popup (`StackSplitFrame`, `OpenStackSplitFrame`), as an identifier. Allowed: the CVar
+  -- name, the ignore template ControllerUI uses, prose such as "smart navigation", and Blizzard file
+  -- paths ending .lua / .xml in comments. T6 adds the Part B names to the same check.
+  it("AC15 (spec 020): no file names the smart-navigation object or the stack split popup", function()
+    local all = { "Sofabound.toc" }
+    for _, file in ipairs(files) do all[#all + 1] = file end
+    for _, file in ipairs(all) do
+      local found = BlizzardIdentifierUse(Read(file))
+      assert.is_nil(found, file .. " uses " .. tostring(found))
+    end
+  end)
+
+  it("the AC15 (spec 020) identifier check flags uses and allows the listed exceptions", function()
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation:SelectFirstButton()"))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("local x = _G.SmartNavigation"))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("f(SmartNavigation, 1)"))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("-- calls SmartNavigation here"))
+    assert.equal("SmartNavigationMixin", BlizzardIdentifierUse("SmartNavigationMixin.ShowCursor()"))
+    assert.equal("SmartNavigation_MarkFrameIgnored", BlizzardIdentifierUse("SmartNavigation_MarkFrameIgnored(f)"))
+    assert.equal("StackSplitFrame", BlizzardIdentifierUse("StackSplitFrame:Hide()"))
+    assert.equal("StackSplitFrame", BlizzardIdentifierUse("x[StackSplitFrame]"))
+    assert.equal("StackSplitFrame", BlizzardIdentifierUse("f(StackSplitFrame)"))
+    assert.equal("StackSplitFrame", BlizzardIdentifierUse("StackSplitFrame"))
+    assert.equal("StackSplitFrame", BlizzardIdentifierUse("local a = StackSplitFrame.xml -- not a comment"))
+    assert.equal("OpenStackSplitFrame", BlizzardIdentifierUse("OpenStackSplitFrame(5, b)"))
+    assert.is_nil(BlizzardIdentifierUse('local CVAR = "SmartNavigationScrollSpeed"'))
+    assert.is_nil(BlizzardIdentifierUse('local T = "SmartNavigationIgnoredTemplate"'))
+    assert.is_nil(BlizzardIdentifierUse("-- Blizzard_GamepadSmartNavigation/SmartNavigation.lua: the rule"))
+    assert.is_nil(BlizzardIdentifierUse("-- see Blizzard_FrameXML/Camelot/StackSplitFrame.xml and .lua"))
+    assert.is_nil(BlizzardIdentifierUse("-- Blizzard's smart navigation and the stack split popup"))
   end)
 
   it("FunctionBody finds a whole function and nothing past its end", function()

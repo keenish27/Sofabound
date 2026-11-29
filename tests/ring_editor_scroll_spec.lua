@@ -12,7 +12,8 @@ local function Press(...)
 end
 
 -- Opens the picker on the first empty slot of an empty ring, with `items` bag items.
-local function OpenPicker(items, slices)
+-- `pad`: the gamepad style is on before the editor opens (T4).
+local function OpenPicker(items, slices, pad)
   slices = slices or {}
   ns = wow.LoadAndInit({ savedVariables = { SofaboundCharDB = { rings = { list = { { id = "1",
     slices = slices } } } } } })
@@ -24,6 +25,7 @@ local function OpenPicker(items, slices)
     bag[i] = 500 + i
   end
   wow.bags[0] = bag
+  if pad then wow.SetInputStyle("Gamepad") end
   assert.is_true(Editor.Open())
   Press("PADDRIGHT")
   for _ = 1, #slices do Press("PADDRIGHT") end
@@ -411,6 +413,222 @@ describe("Add slice picker scrolling (spec 020 T3)", function()
     it("says nothing about a wheel", function()
       local text = Source()
       assert.is_nil(text:find("[Ww]heel"))
+    end)
+  end)
+end)
+
+describe("Add slice picker right stick (spec 020 T4)", function()
+  local function Frame() return Editor.GetFrame() end
+  local function Attached()
+    return Frame():IsGamePadStickEnabled() and Frame():GetScript("OnGamePadStick") ~= nil
+  end
+  local function Released()
+    return not Frame():IsGamePadStickEnabled() and Frame():GetScript("OnGamePadStick") == nil
+      and Clip():GetScript("OnUpdate") == nil
+  end
+  local function Offset() return select(5, W().picker.rows[1]:GetPoint(1)) end
+
+  -- Holds the stick down (y -1) and lets `seconds` pass at speed 560 px/s.
+  local function HoldDown(seconds, y)
+    wow.FireGamePadStick("Camera", 0, y or -1)
+    wow.RunOnUpdate(seconds)
+  end
+
+  local function OpenPad(items, slices)
+    OpenPicker(items, slices, true)
+    wow.cvars.SmartNavigationScrollSpeed = "560"
+    Editor.Refresh() -- re-reads the speed on the next attach check
+  end
+
+  describe("attaching", function()
+    it("attaches to the editor frame in picker mode with the gamepad style", function()
+      OpenPad(40)
+      assert.is_true(Attached())
+    end)
+
+    it("doesn't attach in mouse mode", function()
+      OpenPicker(40)
+      assert.is_true(Released())
+    end)
+
+    it("doesn't attach in browse mode", function()
+      wow.SetInputStyle("Gamepad")
+      ns = wow.LoadAndInit({ savedVariables = { SofaboundCharDB = { rings = { list = { { id = "1",
+        slices = {} } } } } } })
+      Editor = ns.RingEditor
+      wow.InstallGamepadUI()
+      wow.SetInputStyle("Gamepad")
+      assert.is_true(Editor.Open())
+      assert.equal("browse", State().mode)
+      assert.is_false(Editor.GetFrame():IsGamePadStickEnabled())
+    end)
+
+    it("attaches when the gamepad becomes active while the picker is open", function()
+      OpenPicker(40)
+      wow.SetInputStyle("Gamepad")
+      wow.FireEvent("GAME_PAD_ACTIVE_CHANGED", true)
+      assert.is_true(Attached())
+    end)
+
+    it("names no frame and leaves the editor's other scripts alone", function()
+      OpenPicker(40)
+      local onShow, onHide = Frame():GetScript("OnShow"), Frame():GetScript("OnHide")
+      wow.SetInputStyle("Gamepad")
+      wow.FireEvent("GAME_PAD_ACTIVE_CHANGED", true)
+      assert.equal(onShow, Frame():GetScript("OnShow"))
+      assert.equal(onHide, Frame():GetScript("OnHide"))
+      assert.is_nil(Frame():GetScript("OnUpdate"))
+    end)
+  end)
+
+  describe("scrolling (AC3, AC4)", function()
+    it("scrolls by y x speed x elapsed and keeps the camera still", function()
+      OpenPad(40)
+      assert.is_false(wow.FireGamePadStick("Camera", 0, -0.5))
+      wow.RunOnUpdate(0.5) -- 0.5 x 560 x 0.5 = 140 px
+      assert.equal("Item 06", ShownRows()[1])
+      assert.equal(-44, Offset())
+    end)
+
+    it("the focus becomes the fully visible row nearest the centre after a step", function()
+      OpenPad(40)
+      HoldDown(0.25) -- 140 px: rows 6..13 fully visible, the centre (252) in row 9
+      assert.equal(9, State().row)
+      assert.equal("Item 09", FocusedName())
+    end)
+
+    it("never focuses a cut-off row (part-row offset)", function()
+      OpenPad(40)
+      wow.cvars.SmartNavigationScrollSpeed = "600"
+      Editor.Refresh()
+      HoldDown(0.25) -- 150 px: row 6 (140-168) is cut off; rows 7..13 are whole; centre 262 -> row 10
+      assert.equal(10, State().row)
+      assert.equal("Item 06", ShownRows()[1]) -- the cut-off row is drawn
+      assert.not_equal(6, State().row)
+    end)
+
+    it("stick up scrolls back towards the top and the focus follows", function()
+      OpenPad(40)
+      HoldDown(1) -- 560 px
+      HoldDown(1, 1) -- back to the top
+      assert.equal("Item 01", ShownRows()[1])
+      assert.equal(4, State().row) -- the upper of the middle pair of rows 1..8
+    end)
+
+    it("stops at the end of the list", function()
+      OpenPad(12) -- max offset 4 rows (112 px)
+      HoldDown(1)
+      assert.equal("Item 05", ShownRows()[1])
+      local row = State().row
+      HoldDown(1)
+      assert.equal("Item 05", ShownRows()[1])
+      assert.equal(row, State().row)
+    end)
+
+    it("a list that can't scroll still keeps the camera, and nothing moves", function()
+      OpenPad(5)
+      assert.is_false(wow.FireGamePadStick("Camera", 0, -1))
+      wow.RunOnUpdate(1)
+      assert.equal(1, State().row)
+      assert.equal("Item 01", ShownRows()[1])
+      assert.is_true(wow.FireGamePadStick("Movement", 0, 1)) -- the left stick isn't used
+    end)
+
+    it("an empty list keeps the camera too", function()
+      OpenPad(0)
+      assert.is_true(Attached())
+      assert.is_false(wow.FireGamePadStick("Camera", 0, -1))
+    end)
+
+    it("D-pad still moves one row after a stick scroll", function()
+      OpenPad(40)
+      HoldDown(0.25)
+      wow.FireGamePadStick("Camera", 0, 0)
+      Press("PADDDOWN")
+      assert.equal(10, State().row)
+    end)
+  end)
+
+  describe("releasing (AC5)", function()
+    it("B closes the picker and releases the stick", function()
+      OpenPad(40)
+      HoldDown(0.1)
+      Press("PAD2")
+      assert.equal("browse", State().mode)
+      assert.is_true(Released())
+      assert.is_true(wow.FireGamePadStick("Camera", 0, -1)) -- the camera turns again
+    end)
+
+    it("A (add) closes the picker and releases the stick", function()
+      OpenPad(40)
+      Press("PAD1")
+      assert.equal("browse", State().mode)
+      assert.is_true(Released())
+    end)
+
+    it("the Back button releases the stick", function()
+      OpenPad(40)
+      W().back:Click()
+      assert.equal("browse", State().mode)
+      assert.is_true(Released())
+    end)
+
+    it("Escape (the editor hides) releases the stick while it is held", function()
+      OpenPad(40)
+      HoldDown(0.1)
+      local offset = Offset()
+      Frame():Hide()
+      assert.is_true(Released())
+      wow.RunOnUpdate(1)
+      assert.equal(offset, Offset())
+    end)
+
+    it("combat closes the editor and releases the stick", function()
+      OpenPad(40)
+      HoldDown(0.1)
+      wow.FireEvent("PLAYER_REGEN_DISABLED")
+      wow.inCombat = true
+      assert.is_false(Editor.IsShown())
+      assert.is_true(Released())
+      wow.inCombat = false
+    end)
+
+    it("a loading screen releases the stick", function()
+      OpenPad(40)
+      wow.FireEvent("LOADING_SCREEN_ENABLED")
+      assert.is_true(Released())
+    end)
+
+    it("mouse mode releases the stick and the editor stays in the picker", function()
+      OpenPad(40)
+      HoldDown(0.1)
+      wow.SetInputStyle("Mkb")
+      wow.FireEvent("GAME_PAD_ACTIVE_CHANGED", false)
+      assert.equal("picker", State().mode)
+      assert.is_true(Released())
+    end)
+
+    it("the ring deleted underneath (Sync to browse) releases the stick", function()
+      OpenPad(40)
+      SlashCmdList.SOFABOUND("ring 1 delete")
+      assert.is_true(Released())
+    end)
+
+    it("reopening the picker attaches again", function()
+      OpenPad(40)
+      Press("PAD2")
+      Press("PAD1")
+      assert.equal("picker", State().mode)
+      assert.is_true(Attached())
+    end)
+
+    it("a refused add keeps the picker and the stick", function()
+      OpenPad(3)
+      wow.items[501] = nil -- the row's item vanished from the game data: AddEntry refuses it
+      Press("PAD1")
+      assert.equal("picker", State().mode)
+      assert.equal(0, #SofaboundCharDB.rings.list[1].slices)
+      assert.is_true(Attached())
     end)
   end)
 end)

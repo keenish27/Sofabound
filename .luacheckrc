@@ -83,6 +83,12 @@ read_globals = {
   -- is a function before calling it.
   "GetBindingAction",
   "GetBuildInfo",
+  -- GetCVarNumberOrDefault(name) (Blizzard_SharedXMLBase/CvarUtil.lua, the reader Blizzard's
+  -- smart navigation uses) and GetCVar(name) (CVarDocumentation.lua) as its fallback: ScrollList's
+  -- right-stick top speed, the CVar SmartNavigationScrollSpeed (spec 020). Read only, each checked to
+  -- be a function and called under pcall; a built-in default when neither answers.
+  "GetCVar",
+  "GetCVarNumberOrDefault",
   -- geterrorhandler(): Core reports a listener's error to it and runs the event's other listeners.
   "geterrorhandler",
   "GetMacroIndexByName",

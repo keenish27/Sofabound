@@ -96,6 +96,8 @@ local INSTALLED = {
   -- Window-open signals the rings read (spec 008; always installed, all closed by default).
   -- WorldMapFrame is absent unless a test creates a frame with that name.
   "GetUIPanel", "UISpecialFrames", "IsAnyBagOpen",
+  -- CVar reads driven by M.cvars / M.cvarDefaults (spec 020 T4; always installed, empty by default).
+  "GetCVar", "GetCVarDefault", "GetCVarNumberOrDefault",
   "InputIconTextureSetUtility", "InputIconTextureState",
   -- Settings API; only present after M.InstallSettings() (spec 011 adds the button initializer and
   -- the Options window frame). HideUIPanel is always installed.
@@ -175,6 +177,7 @@ M.cursor = nil
 -- Pointer state (spec 018): GetCursorPosition's values, the buttons IsMouseButtonDown reports down
 -- (name -> true) and the frames the pointer is over (IsMouseOver; set with M.SetMouseOver).
 M.cursorX, M.cursorY, M.mouseDown, M.mouseOver = 0, 0, {}, {}
+M.cvars, M.cvarDefaults = {}, {} -- CVar values / defaults by name, strings (see InstallCVars)
 -- Gamepad action bar slots (spec 016; see the Action bar section): storage slot -> { type, id,
 -- texture, subType }, the call log, the error frame's messages and the configurable C_GamepadUI.
 M.actions = {}
@@ -2648,6 +2651,31 @@ end
 --- OnMouseUp(frame, button) (default "LeftButton").
 function M.MouseUp(frame, button) return RunFrameScript(frame, "OnMouseUp", button or "LeftButton") end
 
+--- CVar reads (spec 020 T4). M.cvars maps a CVar name to its current value and M.cvarDefaults to
+--  its default, both strings as the client stores them. Like the client (CVarDocumentation.lua):
+--  GetCVar returns the value string, or nil for an unknown CVar; GetCVarDefault is marked
+--  RequiresValidAndPublicCVar, so it raises for a name in neither table. GetCVarNumberOrDefault
+--  follows Blizzard_SharedXMLBase/CvarUtil.lua: the value as a number, else the default as a
+--  number (so it raises too when the value isn't a number and the CVar is unknown).
+local function InstallCVars()
+  _G.GetCVar = function(name)
+    assert(type(name) == "string", "GetCVar: name must be a string")
+    local value = M.cvars[name]
+    if value == nil then value = M.cvarDefaults[name] end
+    return value
+  end
+  _G.GetCVarDefault = function(name)
+    assert(type(name) == "string", "GetCVarDefault: name must be a string")
+    if M.cvars[name] == nil and M.cvarDefaults[name] == nil then
+      error("GetCVarDefault: unknown CVar " .. name)
+    end
+    return M.cvarDefaults[name]
+  end
+  _G.GetCVarNumberOrDefault = function(name)
+    return tonumber(_G.GetCVar(name)) or tonumber(_G.GetCVarDefault(name))
+  end
+end
+
 function M.Reset()
   for _, name in ipairs(INSTALLED) do _G[name] = nil end
   table.wipe = nil -- installed by InstallGamepadUI
@@ -2671,6 +2699,7 @@ function M.Reset()
   M.toyDefaultFilters = true
   M.professions, M.professionInfo, M.collectionWrites, M.petSummons = {}, {}, {}, {}
   M.cursorX, M.cursorY, M.mouseDown, M.mouseOver = 0, 0, {}, {}
+  M.cvars, M.cvarDefaults = {}, {}
   M.bags, M.macros, M.macroCalls, M.cursor = {}, { account = {}, character = {} }, {}, nil
   M.actions, M.actionCalls, M.uiErrors, M.invalidActionSlots = {}, {}, {}, {}
   M.gamepadFirstSlot, M.placeActionFails = 157, false
@@ -2758,6 +2787,7 @@ function M.Reset()
   _G.ClearCursor = ClearCursor
   _G.GetCursorInfo = GetCursorInfo
   _G.GetCursorPosition = function() return M.cursorX, M.cursorY end
+  InstallCVars()
   _G.IsMouseButtonDown = function(button)
     if button == nil then return next(M.mouseDown) ~= nil end
     return M.mouseDown[button] == true

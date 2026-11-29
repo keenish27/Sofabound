@@ -665,3 +665,267 @@ describe("ScrollList widget (spec 020 T2)", function()
     end)
   end)
 end)
+
+describe("ScrollList right stick (spec 020 T4)", function()
+  local ns, S, parent, owner, list, calls
+
+  -- 20 px rows in a 100 px area, 400 px of content: max offset 300.
+  local function New(content)
+    list = S.New(parent, { x = 0, y = 0, width = 213, height = 100, rowHeight = 20 })
+    list:SetContentHeight(content or 400)
+    calls = {}
+    list:SetOnScroll(function(offset, source) calls[#calls + 1] = { offset, source } end)
+    return list
+  end
+
+  before_each(function()
+    ns = wow.LoadAndInit()
+    S = ns.ScrollList
+    parent = CreateFrame("Frame", nil, UIParent)
+    parent:Show()
+    owner = CreateFrame("Frame", nil, UIParent)
+    owner:Show()
+  end)
+
+  describe("ReadStickSpeed", function()
+    it("reads the CVar through GetCVarNumberOrDefault", function()
+      wow.cvars.SmartNavigationScrollSpeed = "1200"
+      assert.equal(1200, S.ReadStickSpeed())
+    end)
+
+    it("uses the CVar's default when the value isn't a number", function()
+      wow.cvars.SmartNavigationScrollSpeed = "fast"
+      wow.cvarDefaults.SmartNavigationScrollSpeed = "650"
+      assert.equal(650, S.ReadStickSpeed())
+    end)
+
+    it("falls back to the built-in default when the CVar is unknown (GetCVarDefault raises)", function()
+      assert.equal(S.DEFAULT_STICK_SPEED, S.ReadStickSpeed())
+      assert.equal(800, S.DEFAULT_STICK_SPEED)
+    end)
+
+    it("falls back to GetCVar + tonumber when GetCVarNumberOrDefault is missing", function()
+      _G.GetCVarNumberOrDefault = nil
+      wow.cvars.SmartNavigationScrollSpeed = "900"
+      assert.equal(900, S.ReadStickSpeed())
+    end)
+
+    it("falls back to the default when both readers are missing or raise", function()
+      _G.GetCVarNumberOrDefault = function() error("boom") end
+      _G.GetCVar = function() error("boom") end
+      assert.equal(800, S.ReadStickSpeed())
+      _G.GetCVarNumberOrDefault, _G.GetCVar = nil, nil
+      assert.equal(800, S.ReadStickSpeed())
+    end)
+
+    it("ignores zero, negative and non-number values", function()
+      for _, value in ipairs({ "0", "-50", "nan" }) do
+        wow.cvars.SmartNavigationScrollSpeed = value
+        assert.equal(800, S.ReadStickSpeed(), value)
+      end
+    end)
+  end)
+
+  describe("attach and detach", function()
+    it("turns stick input on with a handler, and detach turns it all off", function()
+      New()
+      assert.is_false(list:IsStickAttached())
+      list:AttachStick(owner)
+      assert.is_true(list:IsStickAttached())
+      assert.is_true(owner:IsGamePadStickEnabled())
+      assert.is_function(owner:GetScript("OnGamePadStick"))
+      wow.FireGamePadStick("Camera", 0, 0.5)
+      assert.is_function(list:GetClip():GetScript("OnUpdate"))
+      list:DetachStick()
+      assert.is_false(list:IsStickAttached())
+      assert.is_false(owner:IsGamePadStickEnabled())
+      assert.is_nil(owner:GetScript("OnGamePadStick"))
+      assert.is_nil(list:GetClip():GetScript("OnUpdate"))
+      wow.RunOnUpdate(0.1)
+      assert.same({}, calls)
+    end)
+
+    it("detach without attach does nothing", function()
+      New()
+      list:DetachStick()
+      assert.is_false(owner:IsGamePadStickEnabled())
+    end)
+
+    it("attaching to another frame releases the first", function()
+      New()
+      list:AttachStick(parent)
+      list:AttachStick(owner)
+      assert.is_false(parent:IsGamePadStickEnabled())
+      assert.is_nil(parent:GetScript("OnGamePadStick"))
+      assert.is_true(owner:IsGamePadStickEnabled())
+    end)
+
+    it("attaching again to the same frame keeps the held stick", function()
+      New()
+      list:AttachStick(owner)
+      wow.FireGamePadStick("Camera", 0, -0.5)
+      list:AttachStick(owner)
+      wow.RunOnUpdate(0.1)
+      assert.equal(40, list:GetOffset())
+    end)
+
+    it("ignores a frame that isn't a table", function()
+      New()
+      list:AttachStick(nil)
+      assert.is_false(list:IsStickAttached())
+    end)
+  end)
+
+  describe("the handler's return per stick", function()
+    it("consumes the camera stick and the raw right stick, passes the rest", function()
+      New()
+      list:AttachStick(owner)
+      local handler = owner:GetScript("OnGamePadStick")
+      assert.is_false(handler(owner, "Camera", 0, 0))
+      assert.is_false(handler(owner, "Right", 0, 1))
+      assert.is_true(handler(owner, "Movement", 0, 1))
+      assert.is_true(handler(owner, "Left", 0, 1))
+      assert.is_true(handler(owner, nil, 0, 0))
+    end)
+
+    it("uses the same consumed set as the rings (spec 008 AC17)", function()
+      assert.same(ns.Ring.CONSUMED_STICKS, S.CONSUMED_STICKS)
+    end)
+
+    it("keeps the camera from the game even when the list can't scroll", function()
+      New(50)
+      list:AttachStick(owner)
+      assert.is_false(wow.FireGamePadStick("Camera", 0, 1))
+      wow.RunOnUpdate(0.1)
+      assert.equal(0, list:GetOffset())
+      assert.same({}, calls)
+      assert.is_true(wow.FireGamePadStick("Movement", 0, 1)) -- the left stick still moves
+    end)
+
+    it("only the camera stick's y scrolls", function()
+      New()
+      list:AttachStick(owner)
+      wow.FireGamePadStick("Right", 0, -1)
+      wow.FireGamePadStick("Movement", 0, -1)
+      assert.is_nil(list:GetClip():GetScript("OnUpdate"))
+      wow.RunOnUpdate(0.1)
+      assert.equal(0, list:GetOffset())
+    end)
+  end)
+
+  describe("OnUpdate", function()
+    it("moves y x speed x elapsed: y -0.5 (down), speed 800, 0.1 s -> 40 px down", function()
+      wow.cvars.SmartNavigationScrollSpeed = "800"
+      New()
+      list:AttachStick(owner)
+      wow.FireGamePadStick("Camera", 0, -0.5)
+      wow.RunOnUpdate(0.1)
+      assert.equal(40, list:GetOffset())
+      assert.same({ { 40, "stick" } }, calls)
+    end)
+
+    it("stick up (y > 0) scrolls towards the top", function()
+      New()
+      list:SetOffset(200)
+      calls = {}
+      list:AttachStick(owner)
+      wow.FireGamePadStick("Camera", 0, 0.5)
+      wow.RunOnUpdate(0.1)
+      assert.equal(160, list:GetOffset())
+    end)
+
+    it("uses the default speed when the CVar is missing", function()
+      New()
+      list:AttachStick(owner)
+      wow.FireGamePadStick("Camera", 0, -1)
+      wow.RunOnUpdate(0.05)
+      assert.equal(40, list:GetOffset()) -- 1 x 800 x 0.05
+    end)
+
+    it("opts.maxSpeed overrides the CVar", function()
+      wow.cvars.SmartNavigationScrollSpeed = "800"
+      New()
+      list:AttachStick(owner, { maxSpeed = 100 })
+      wow.FireGamePadStick("Camera", 0, -1)
+      wow.RunOnUpdate(0.1)
+      assert.equal(10, list:GetOffset())
+    end)
+
+    it("clamps at the end and stops reporting there", function()
+      New()
+      list:AttachStick(owner)
+      wow.FireGamePadStick("Camera", 0, -1)
+      wow.RunOnUpdate(1) -- 800 px wanted, 300 available
+      assert.equal(300, list:GetOffset())
+      wow.RunOnUpdate(0.1)
+      assert.equal(300, list:GetOffset())
+      assert.same({ { 300, "stick" } }, calls)
+    end)
+
+    it("clamps at the top and stops reporting there", function()
+      New()
+      list:SetOffset(30)
+      calls = {}
+      list:AttachStick(owner)
+      wow.FireGamePadStick("Camera", 0, 1)
+      wow.RunOnUpdate(1)
+      assert.equal(0, list:GetOffset())
+      wow.RunOnUpdate(0.1)
+      assert.same({ { 0, "stick" } }, calls)
+    end)
+
+    it("repeated off-centre stick events keep the same OnUpdate script", function()
+      New()
+      list:AttachStick(owner)
+      wow.FireGamePadStick("Camera", 0, -0.2)
+      local script = list:GetClip():GetScript("OnUpdate")
+      assert.is_function(script)
+      wow.FireGamePadStick("Camera", 0, -0.6)
+      assert.equal(script, list:GetClip():GetScript("OnUpdate"))
+      wow.FireGamePadStick("Camera", 0, -1)
+      assert.equal(script, list:GetClip():GetScript("OnUpdate"))
+      wow.RunOnUpdate(0.1)
+      assert.equal(80, list:GetOffset()) -- the latest y (-1) is used
+      wow.FireGamePadStick("Camera", 0, 0)
+      wow.FireGamePadStick("Camera", 0, 0.5)
+      assert.equal(script, list:GetClip():GetScript("OnUpdate")) -- the closure is made once
+    end)
+
+    it("detach clears the OnUpdate even if it was set some other way", function()
+      New()
+      list:AttachStick(owner)
+      list:GetClip():SetScript("OnUpdate", function() end)
+      list:DetachStick()
+      assert.is_nil(list:GetClip():GetScript("OnUpdate"))
+    end)
+
+    it("the stick back at centre clears the OnUpdate", function()
+      New()
+      list:AttachStick(owner)
+      wow.FireGamePadStick("Camera", 0, -1)
+      wow.FireGamePadStick("Camera", 0, 0)
+      assert.is_nil(list:GetClip():GetScript("OnUpdate"))
+      wow.RunOnUpdate(0.1)
+      assert.equal(0, list:GetOffset())
+    end)
+
+    it("does nothing in combat lockdown", function()
+      New()
+      list:AttachStick(owner)
+      wow.FireGamePadStick("Camera", 0, -1)
+      wow.inCombat = true
+      wow.RunOnUpdate(0.1)
+      wow.inCombat = false
+      assert.equal(0, list:GetOffset())
+    end)
+
+    it("moves the thumb with the offset", function()
+      New()
+      list:AttachStick(owner)
+      local before = list.thumbPos
+      wow.FireGamePadStick("Camera", 0, -1)
+      wow.RunOnUpdate(0.1)
+      assert.is_true(list.thumbPos > before)
+    end)
+  end)
+end)

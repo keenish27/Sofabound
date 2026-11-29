@@ -416,7 +416,29 @@ release step after the last task. There is no task for them.
   a list that doesn't scroll still keeps the camera).
 - Sensitive: yes (captures gamepad stick input and suppresses the camera on the editor frame; must
   release on every close and in combat)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-29
+  - Files: Sofabound/ScrollList.lua (edit), Sofabound/RingEditorAddPicker.lua (edit), .luacheckrc (edit:
+    GetCVar, GetCVarNumberOrDefault), tests/wow_stubs.lua (edit: CVar stubs, not in the planned file
+    list), tests/stubs_spec.lua (edit), tests/scroll_list_spec.lua (edit), tests/ring_editor_scroll_spec.lua
+    (edit), tests/static_spec.lua (edit: AC15 Part A identifier check)
+  - Review rounds: 2 (round 1: SetStickY built a new OnUpdate closure on every stick event, fixed by
+    one closure per list and SetScript only on zero/nonzero changes; round 2: APPROVE)
+  - Coder model: opus (sensitive)
+  - Security: PASS (no findings; low: style change that doesn't fire GAME_PAD_ACTIVE_CHANGED would keep
+    the camera stick held until the editor redraws or closes)
+  - Tests: +55 (stick driver, speed lookup, picker wiring, release paths, AC15 check), no existing
+    assertion changed, luacheck clean, busted 2152 passing, 0 pending
+  - Open nits: full editor Refresh on each row crossing during a stick scroll (RingEditorAddPicker.lua:374);
+    camera released at once when the picker closes with the stick tilted (rings use a short hold);
+    ClosestToCentre is O(rows) per frame. Default speed 800 px/s is our pick (client default not in export).
+  - Carry to T6: AC15 check flags the whole word `StackSplitFrame` even in comments; write "stack split popup".
+  - Carry to tester: close the picker while holding the right stick (camera jump?); switch interface style
+    with the picker open, then move the right stick; stick release stops scrolling (relies on a (0,0) event);
+    scroll smoothness/hitches.
+  - Unverified: right stick scrolls and the camera stays still in game; SmartNavigationScrollSpeed and
+    GetCVarNumberOrDefault readable on Forever; no taint from OnGamePadStick on the editor frame.
 
 ## T5: Build the quantity picker frame with mouse controls
 - Depends on: T1 and the user's AC1 pass

@@ -16,6 +16,14 @@
 -- row is entirely outside the view is hidden. The D-pad moves the focus and then scrolls just
 -- enough to show it fully. A mouse scroll or a thumb drag leaves the focus alone while it stays
 -- fully visible; when it is cut off, the focus moves to the fully visible row nearest the middle.
+-- Right stick (spec 020 T4): while the editor is shown in picker mode, out of combat and in the
+-- gamepad style, the list's stick driver (ScrollList AttachStick) is attached to the editor frame.
+-- It scrolls the list smoothly and keeps the camera still (it consumes the camera stick even when
+-- the list is too short to scroll). After each stick step the focus is the fully visible row
+-- nearest the middle (Blizzard's rule; a cut-off row is never focused). The stick is released when
+-- any of those stops: DrawPicker re-checks on every redraw (mouse mode arrives as a redraw), the
+-- picker panel's OnHide covers the editor hiding (combat closes it, loading screens, Escape) and
+-- every close path goes through ResetAddPicker.
 --
 -- This file shares the editor's internals through ns.RingEditorInternal (made by RingEditor.lua,
 -- which loads first; only RingEditor.lua, RingEditorAddPicker.lua, RingEditorPlace.lua and
@@ -187,6 +195,19 @@ local function DrawPickerRows()
   end
 end
 
+-- Attaches the right stick while the editor is shown in picker mode, out of combat, in the
+-- gamepad style; releases it otherwise.
+local function SyncStick()
+  local frame = Internal.Frame()
+  local wanted = frame ~= nil and frame:IsShown() and State().mode == "picker" and picker:IsShown()
+    and not InCombatLockdown() and ns.ControllerUI.IsGamepadStyle()
+  if wanted then
+    list:AttachStick(frame)
+  else
+    list:DetachStick()
+  end
+end
+
 local function DrawPicker()
   local state = State()
   Internal.HideRightPanel()
@@ -202,6 +223,7 @@ local function DrawPicker()
   picker.empty:SetShown(#pickerRows == 0)
   picker.empty:SetText(RingEditor.EMPTY_TEXTS[state.pickerTab] or RingEditor.NO_ITEMS_TEXT)
   picker:Show()
+  SyncStick()
 end
 
 ---------------------------------------------------------------------------
@@ -336,14 +358,15 @@ local function NewPickerTab(text, previous)
   return tab
 end
 
--- A scroll from the mouse (ScrollList.lua owns the input) or a thumb drag:
--- keep the focus while it is fully visible, else move it to the fully visible row nearest the
--- middle. Scrolls from code (focus following, rebuilds) never come here: DrawPicker redraws.
+-- A scroll from the mouse (ScrollList.lua owns the input), a thumb drag or the right stick.
+-- Mouse: keep the focus while it is fully visible, else move it to the fully visible row nearest
+-- the middle. Stick: the focus always becomes that row (Blizzard's rule after a stick step).
+-- Scrolls from code (focus following, rebuilds) never come here: DrawPicker redraws.
 local function OnListScroll(_, source)
-  if source ~= "mouse" or State().mode ~= "picker" then return end
+  if (source ~= "mouse" and source ~= "stick") or State().mode ~= "picker" then return end
   local focus = State().row
-  local shown = ns.ScrollList.OffsetToShow(focus, PICKER_ROW_H, list:GetOffset(), list:GetViewHeight(),
-    list:GetMaxOffset()) == list:GetOffset()
+  local shown = source == "mouse" and ns.ScrollList.OffsetToShow(focus, PICKER_ROW_H, list:GetOffset(),
+    list:GetViewHeight(), list:GetMaxOffset()) == list:GetOffset()
   if not shown then
     local nearest = ns.ScrollList.ClosestToCentre(#pickerRows, PICKER_ROW_H, list:GetOffset(), list:GetViewHeight())
     if nearest and nearest ~= focus then
@@ -391,6 +414,8 @@ local function NewPicker()
   picker.note:SetMaxLines(2)
   picker.note:Hide()
   picker:Hide()
+  -- The panel hides with the editor (combat, loading screens, Escape) and when picker mode ends.
+  picker:SetScript("OnHide", function() list:DetachStick() end)
   for _, tab in ipairs(picker.tabs) do
     tab:SetScript("OnClick", function() RingEditor.SelectPickerTab(tab.pickerTab) end)
   end
@@ -409,6 +434,7 @@ Internal.RebuildAddPickerRows = RebuildPickerRows
 Internal.ResetAddPicker = function()
   pickerRows, pickerRowsTab, pickerNote = {}, nil, nil
   if list then
+    list:DetachStick()
     list:SetTopInset(0)
     list:SetContentHeight(0)
     list:SetOffset(0)

@@ -1,12 +1,14 @@
 -- ScrollList (spec 020): a reusable scrolling list piece. Pure scroll maths (no WoW API, all
 -- numbers in pixels) plus a small widget: a clipping frame the caller puts its rows in, and a
--- scroll bar drawn in Blizzard's MinimalScrollBar look. Stick input arrives in a later task.
+-- scroll bar drawn in Blizzard's MinimalScrollBar look, plus an optional right-stick driver
+-- (AttachStick / DetachStick) that scrolls it smoothly, pixel by pixel.
 --
 -- Rules for this module:
 --   * Insecure, unprotected frames only, all unnamed and created on demand (never at load). No
---     bindings, no secure code, nothing here runs in or reacts to combat.
---   * It never names, hooks or writes a Blizzard ScrollBox, ScrollBar, SmartNavigation or
---     StackSplit frame. Blizzard's files are read for reference only; no code is copied.
+--     bindings, no secure code, nothing here runs in or reacts to combat (a stick step is skipped
+--     in lockdown; the owner detaches the stick before combat anyway).
+--   * It never names, hooks or writes a Blizzard ScrollBox, ScrollBar, smart navigation or stack
+--     split frame. Blizzard's files are read for reference only; no code is copied.
 --   * The bar is drawn on Sofabound textures with Blizzard's own atlas names. Blizzard's
 --     `MinimalScrollBar` template was not used: it inherits `ScrollBarMixin` (ScrollBar.lua), which
 --     builds on `CallbackRegistryMixin`, `ScrollControllerMixin` and `EventFrameMixin`, expects a
@@ -16,6 +18,18 @@
 --   * Atlases (all taken from MinimalScrollBar.xml) are each checked with ControllerUI.HasAtlas.
 --     If any is missing, the bar falls back to plain colours.
 --
+--
+-- Right stick (spec 020 T4), modelled on Blizzard's gamepad smart navigation
+-- (Blizzard_GamepadSmartNavigation/SmartNavigation.lua: OnGamepadRightStick and the OnUpdate scroll
+-- block): AttachStick(frame) turns on stick input on the owner's frame and sets its OnGamePadStick.
+-- The handler keeps the "Camera" stick's y (the mapped right stick, InputAxisBinding.lua) and
+-- returns false for the camera stick and the raw right stick, so the camera doesn't turn (spec 008
+-- AC17; the same set as Ring.CONSUMED_STICKS). Every other stick returns true and reaches the game.
+-- While y is not 0, the clip frame's OnUpdate moves the offset by y x max speed x elapsed (stick
+-- up scrolls up) and reports the step with source "stick". Max speed: opts.maxSpeed, else the CVar
+-- SmartNavigationScrollSpeed (read when attached), else DEFAULT_STICK_SPEED. DetachStick turns
+-- stick input off, clears both scripts and forgets y.
+--
 -- Offsets are pixels from the top of the content (0 = scrolled to the top, MaxOffset = the end).
 -- Rows are children of the clip frame, placed by the caller at `-(i - 1) * rowHeight + offset`
 -- below the clip's top (the clip frame cuts off what is outside it).
@@ -24,6 +38,7 @@ local _, ns = ...
 local type, pairs, ipairs, setmetatable = type, pairs, ipairs, setmetatable
 local math_max, math_min, math_abs = math.max, math.min, math.abs
 local CreateFrame, IsMouseButtonDown, GetCursorPosition = CreateFrame, IsMouseButtonDown, GetCursorPosition
+local InCombatLockdown, pcall, tonumber = InCombatLockdown, pcall, tonumber
 
 local ScrollList = {}
 ns.ScrollList = ScrollList
@@ -35,6 +50,17 @@ ScrollList.MIN_THUMB = 23    -- minThumbExtent (the XML says the real minimum is
 local ARROW_W, ARROW_H = 17, 11  -- the Back / Forward steppers (Size x="17" y="11")
 local TRACK_INSET = 19           -- the track's Anchor y="-19" / y="19"
 local EPSILON = 1e-6
+
+-- The right stick (T4). The CVar Blizzard's smart navigation and character create read for the
+-- right stick's top speed, in pixels per second.
+ScrollList.SCROLL_SPEED_CVAR = "SmartNavigationScrollSpeed"
+-- Used when the CVar can't be read. The client's own default isn't in the export (it's engine
+-- side), so this is a pick: 800 px/s at full tilt is about 3.5 views of the Add slice picker a
+-- second, quick for a long list, and a light tilt still moves slowly enough to follow.
+ScrollList.DEFAULT_STICK_SPEED = 800
+ScrollList.STICK_NAME = "Camera" -- the stick whose y scrolls (the mapped right stick)
+-- Sticks the attached frame keeps from the game (Ring.CONSUMED_STICKS, spec 008 AC17).
+ScrollList.CONSUMED_STICKS = { Camera = true, Right = true }
 
 ---------------------------------------------------------------------------
 -- Pure maths
@@ -81,7 +107,7 @@ function ScrollList.OffsetFromThumb(thumbPos, trackH, thumbH, maxOffset)
 end
 
 --- One stick step: offset - y * maxSpeed * elapsed, clamped. Stick up (y > 0) scrolls up, towards
---  offset 0 (Blizzard's SmartNavigation does the same: scroll speed = stick y x max speed).
+--  offset 0 (Blizzard's smart navigation does the same: scroll speed = stick y x max speed).
 function ScrollList.StickStep(offset, y, maxSpeed, elapsed, maxOffset)
   return Clamp(Num(offset) - Num(y) * Num(maxSpeed) * Num(elapsed), maxOffset)
 end
@@ -450,3 +476,84 @@ function List:SetShown(shown)
   self.clip:SetShown(shown)
   Refresh(self)
 end
+
+---------------------------------------------------------------------------
+-- Right stick (T4)
+---------------------------------------------------------------------------
+--- The right stick's top speed from the CVar: GetCVarNumberOrDefault (Blizzard_SharedXMLBase
+--  CvarUtil.lua) when it exists, else GetCVar + tonumber, else the default. Each read is under
+--  pcall (GetCVarDefault may raise for a CVar it doesn't know); anything not above 0 is ignored.
+function ScrollList.ReadStickSpeed()
+  local name, value = ScrollList.SCROLL_SPEED_CVAR, nil
+  if type(GetCVarNumberOrDefault) == "function" then
+    local ok, result = pcall(GetCVarNumberOrDefault, name)
+    if ok then value = result end
+  end
+  if not IsNumber(value) and type(GetCVar) == "function" then
+    local ok, result = pcall(GetCVar, name)
+    if ok and type(result) == "string" then value = tonumber(result) end
+  end
+  return ScrollList.ScrollSpeed(value, ScrollList.DEFAULT_STICK_SPEED)
+end
+
+--- One frame of stick scrolling: moves the offset when the list can scroll and reports "stick".
+local function StickUpdate(list, elapsed)
+  local y = list.stickY
+  if not IsNumber(y) or y == 0 or InCombatLockdown() then return end
+  local maxOffset = list:GetMaxOffset()
+  if maxOffset <= 0 then return end
+  Apply(list, ScrollList.StickStep(list.offset, y, list.stickSpeed, elapsed, maxOffset), "stick")
+end
+
+--- Stores the scroll stick's y; the OnUpdate runs only while it is off centre.
+--  The script is set or cleared only when y moves between 0 and off centre; the closure is made
+--  once per list.
+local function SetStickY(list, y)
+  local wasMoving = IsNumber(list.stickY) and list.stickY ~= 0
+  list.stickY = IsNumber(y) and y or 0
+  local moving = list.stickY ~= 0
+  if moving == wasMoving then return end
+  if moving and not list.stickOnUpdate then
+    list.stickOnUpdate = function(_, elapsed) StickUpdate(list, elapsed) end
+  end
+  list.clip:SetScript("OnUpdate", moving and list.stickOnUpdate or nil)
+end
+
+--- The OnGamePadStick handler for `list`: false (consumed) for the camera stick and the raw right
+--  stick, true (passed to the game) for any other.
+local function StickHandler(list)
+  return function(_, stick, _, y)
+    if stick == ScrollList.STICK_NAME then SetStickY(list, y) end
+    if ScrollList.CONSUMED_STICKS[stick] then return false end
+    return true
+  end
+end
+
+--- Scrolls the list with the right stick through `frame` (the owner's shown, unprotected frame; its
+--  OnGamePadStick is replaced while attached). opts.maxSpeed overrides the CVar. Attaching again to
+--  the same frame keeps the held y; another frame detaches the first.
+function List:AttachStick(frame, opts)
+  if type(frame) ~= "table" then return end
+  if self.stickFrame and self.stickFrame ~= frame then self:DetachStick() end
+  opts = opts or {}
+  self.stickSpeed = ScrollList.ScrollSpeed(opts.maxSpeed, nil) or ScrollList.ReadStickSpeed()
+  if self.stickFrame == frame then return end
+  self.stickFrame, self.stickY = frame, 0
+  frame:SetScript("OnGamePadStick", StickHandler(self))
+  frame:EnableGamePadStick(true)
+end
+
+--- Releases the stick: input off on the frame, its handler and the OnUpdate cleared, y forgotten.
+function List:DetachStick()
+  local frame = self.stickFrame
+  self.stickFrame = nil
+  self.stickY = 0
+  self.clip:SetScript("OnUpdate", nil) -- always, whatever y was
+  if frame then
+    frame:EnableGamePadStick(false)
+    frame:SetScript("OnGamePadStick", nil)
+  end
+end
+
+--- True while the right stick is attached.
+function List:IsStickAttached() return self.stickFrame ~= nil end
