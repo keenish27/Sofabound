@@ -1,6 +1,6 @@
 # 021: Right-stick scrolling in the Auction House
 
-Status: Approved
+Status: Built
 Client: WoW Forever, Interface 16001
 Version bump: patch (0.8.1 → 0.8.2; already applied on this branch)
 
