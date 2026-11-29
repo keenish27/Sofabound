@@ -295,7 +295,16 @@ the TOC stays at 0.7.6 and AC1 is met except for the version.
 - Acceptance: AC9, AC10, AC2 for README.md (unit tests plus reading).
 - Tests: tests/release_docs_spec.lua as above.
 - Sensitive: no (docs)
-- Status: in_review
+- Status: done
+- Record:
+  - Completed: 2026-11-29
+  - Files: LICENSE (new), README.md (new), tests/release_docs_spec.lua (new)
+  - Review rounds: 2 (round 1: README ring controls wrong (said release-to-use; it's tap again) and vague combat line, plus nits on tab-cycling windows, Buy dialog wording and a prefix-match command check, all fixed; round 2: approved)
+  - Coder model: sonnet
+  - Security: not required (docs)
+  - Tests: release_docs_spec.lua added (7), luacheck clean, busted 1953 passing, 0 pending
+  - Open nits: none
+  - Unverified: CurseForge link 404s until the project passes review
 
 ## T5: Add the packager config and the tag-triggered release workflow
 - Depends on: T1 (folder name)
