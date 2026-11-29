@@ -336,7 +336,16 @@ the TOC stays at 0.7.6 and AC1 is met except for the version.
 - Sensitive: no (tooling, per the planner rules). The workflow handles the `CF_API_KEY` secret; the
   orchestrator may choose to add a security review for it (trigger scope, permissions, pinning,
   secret exposure).
-- Status: in_review
+- Status: done
+- Record:
+  - Completed: 2026-11-29
+  - Files: .pkgmeta (new), .github/workflows/release.yml (new), tests/release_build_spec.lua (new)
+  - Review rounds: 1 (approved first round; reviewer checked move-folders/ignore behavior against packager release.sh v2.7.0, the latest release)
+  - Coder model: sonnet
+  - Security: PASS (added because the workflow handles CF_API_KEY; lows: packager pinned by tag not SHA, actions/checkout@v4 major pin, no persist-credentials: false)
+  - Tests: release_build_spec.lua added (8), luacheck clean, busted 1953 passing, 0 pending
+  - Open nits: CF_API_KEY/GITHUB_OAUTH env names are deprecated in packager v2.7.0 (CF_API_TOKEN/GH_API_TOKEN preferred; still work); .pkgmeta LICENSE comment inaccurate (ships because not ignored, not via license-output); dot-prefixed ignore entries are redundant; HasLine in release_build_spec.lua assumes 2-space indent
+  - Unverified: real zip layout and CurseForge Forever version mapping (AC17, needs a pushed tag)
 
 ## After merge (not tasks)
 - AC17: the author pushes a test tag (see T5).

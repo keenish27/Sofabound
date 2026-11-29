@@ -1,0 +1,28 @@
+name: Release
+
+# Runs only when a version tag is pushed (v0.8.0 = release, v0.8.0-beta1 = beta,
+# v0.8.0-alpha1 = alpha; the packager decides the type from the tag).
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the packager reads tags and history
+
+      # Without CF_API_KEY the packager still builds the zip and the GitHub release and skips
+      # CurseForge. The project ID comes from X-Curse-Project-ID in the TOC.
+      # If the CurseForge game version comes out wrong for Forever (interface 16xxx), add
+      # `with: args: -g 1.60.1` to this step (spec 019 fallback).
+      - uses: BigWigsMods/packager@v2.7.0
+        env:
+          CF_API_KEY: ${{ secrets.CF_API_KEY }}
+          GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,27 @@
+package-as: Sofabound
+
+# The addon lives in the Sofabound/ subfolder of the repo. The packager copies the checkout into
+# the package-as folder first, so the path is prefixed: move the inner folder to the zip root.
+move-folders:
+  Sofabound/Sofabound: Sofabound
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
+
+# Everything that is not the addon. LICENSE and CHANGELOG.md are not ignored: the changelog is
+# used by manual-changelog, and the packager copies the license into the addon folder.
+ignore:
+  - tests
+  - docs
+  - .claude
+  - .github
+  - CLAUDE.md
+  - CLAUDE.local.md
+  - .luacheckrc
+  - .busted
+  - README.md
+  - .gitignore
+  - .DS_Store
+  - "*.DS_Store"
+  - .pkgmeta
