@@ -133,3 +133,23 @@ box, bindings and footers release, bumpers work again.
 ## Result to report
 
 For each failed or RECORD step: step number, what you saw, and any chat or error text.
+
+## In-game results
+
+Run 1, 2026-11-29:
+
+| Item | Result |
+|---|---|
+| AC1 spike with `/sofabound ahqty` (T1, before Part B) | PASS (Buy by mouse and gamepad, spec 006 A; no taint or errors) |
+| Ring editor Add slice picker scroll bars (A) | PASS (user: "scroll bars worked as expected in ring ui") |
+| Quantity picker opens on X and applies (C, D) | PASS (user: "picker worked") |
+| D-pad ±1, hold repeat speeds up and switches to ±10 (D1, D2) | PASS |
+| LB/RB ±10 (D3) | PASS |
+| (X) Quantity prompt position (C1) | FAIL: cut off below the buy panel by the AH border. Fixed: moved inside the panel below the Buy button |
+| Requested addition | Right-stick hint icon on the scroll thumb, like Blizzard's lists. Added (B12, B13) |
+
+Run 2, 2026-11-29: footer position and right-stick hint checked after the fixes. PASS
+(user: "looks good").
+
+User sign-off 2026-11-29: approved. Not reported one by one: the remaining checklist rows (auto-close
+paths E, regressions F, RECORD items). Issues found in later use go into a new spec.
