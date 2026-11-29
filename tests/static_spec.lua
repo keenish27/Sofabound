@@ -80,8 +80,8 @@ describe("static checks (spec 008)", function()
       if IsRingFile(file) then count = count + 1 end
     end
     -- RingMath, RingBarLayout, RingData, RingCommands, RingEditorState, RingDisplay, Ring, Rings,
-    -- RingBarActions, RingPicker, RingBarPicker, RingEditor, RingEditorAddPicker, RingEditorPlace
-    assert.equal(14, count)
+    -- RingBarActions, RingPicker, RingBarPicker, RingEditor, RingEditorAddPicker, RingEditorPlace, RingEditorDrag
+    assert.equal(15, count)
   end)
 
   it("AC15: no file touches Blizzard's controller menu or binding groups", function()

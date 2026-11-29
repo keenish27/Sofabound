@@ -117,8 +117,10 @@ describe("RingEditor (spec 011 T7)", function()
     assert.equal(pos["RingEditor.lua"] + 1, pos["RingEditorAddPicker.lua"])
     -- Spec 017 T2: the Place on action bar picker's file follows it.
     assert.equal(pos["RingEditorAddPicker.lua"] + 1, pos["RingEditorPlace.lua"])
-    assert.equal(pos["RingEditorPlace.lua"] + 1, pos["Settings.lua"])
-    for _, file in ipairs({ "RingEditorAddPicker.lua", "RingEditorPlace.lua" }) do
+    -- Spec 018 T1: the mouse drag and drop file follows the pickers.
+    assert.equal(pos["RingEditorPlace.lua"] + 1, pos["RingEditorDrag.lua"])
+    assert.equal(pos["RingEditorDrag.lua"] + 1, pos["Settings.lua"])
+    for _, file in ipairs({ "RingEditorAddPicker.lua", "RingEditorPlace.lua", "RingEditorDrag.lua" }) do
       local first
       for line in io.lines("Couchcraft/" .. file) do
         if line:find("^local ") then

@@ -98,6 +98,8 @@ local INSTALLED = {
   -- the Options window frame). HideUIPanel is always installed.
   "Settings", "CreateSettingsListSectionHeaderInitializer", "CreateSettingsButtonInitializer",
   "SettingsPanel", "HideUIPanel",
+  -- Cursor and mouse reads (spec 018; always installed).
+  "GetCursorInfo", "GetCursorPosition", "IsMouseButtonDown",
   -- Auction House fakes; only present after M.MakeAuctionHouse().
   "C_AuctionHouse", "AuctionHouseFrame",
 }
@@ -166,6 +168,9 @@ M.macros = { account = {}, character = {} }
 -- Every CreateMacro/EditMacro/DeleteMacro that went through: { kind, name|index, icon, body }.
 M.macroCalls = {}
 M.cursor = nil
+-- Pointer state (spec 018): GetCursorPosition's values, the buttons IsMouseButtonDown reports down
+-- (name -> true) and the frames the pointer is over (IsMouseOver; set with M.SetMouseOver).
+M.cursorX, M.cursorY, M.mouseDown, M.mouseOver = 0, 0, {}, {}
 -- Gamepad action bar slots (spec 016; see the Action bar section): storage slot -> { type, id,
 -- texture, subType }, the call log, the error frame's messages and the configurable C_GamepadUI.
 M.actions = {}
@@ -498,6 +503,21 @@ function Frame:SetFrameLevel(level) self.frameLevel = level end
 function Frame:GetFrameLevel() return self.frameLevel end
 function Frame:SetClampedToScreen(clamped) self.clamped = clamped and true or false end
 function Frame:IsClampedToScreen() return self.clamped == true end
+--- RegisterForDrag(buttons...) (SimpleFrameAPIDocumentation.lua:1054): records the buttons; a later
+--  call replaces the list (the client does too). OnDragStart only fires for a registered button.
+function Frame:RegisterForDrag(...)
+  self.dragButtons = {}
+  for i = 1, select("#", ...) do self.dragButtons[(select(i, ...))] = true end
+end
+--- IsMouseOver (SimpleScriptRegionAPIDocumentation.lua:507; optional offsets, bool): true when
+--  M.SetMouseOver named this frame. The client tests the frame's rectangle; the stub has no
+--  geometry, so a test says which frames the pointer is over. A hidden frame is never "over".
+function Frame:IsMouseOver()
+  return M.mouseOver[self] == true and self:IsVisible()
+end
+--- GetEffectiveScale (SimpleRegionAPIDocumentation.lua:38, SimpleFrameAPIDocumentation.lua:381): a
+--  number; 1 unless a test sets frame.effectiveScale.
+function Frame:GetEffectiveScale() return self.effectiveScale or 1 end
 --- Like the client: isProtected, isProtectedExplicitly (both true for a secure-template frame).
 function Frame:IsProtected() return self.protected == true, self.protected == true end
 function Frame:EnableGamePadStick(enable)
@@ -2517,6 +2537,84 @@ local function NewSettingsUI()
 end
 M.settingsUI = NewSettingsUI()
 
+---------------------------------------------------------------------------
+-- Cursor and mouse (spec 018)
+---------------------------------------------------------------------------
+-- GetCursorInfo (GameCursorDocumentation.lua:74 lists no returns; the returns follow how Blizzard
+-- reads them): SharedUIPanelTemplates.lua:1946-1964 (SetIconFromMouse) reads "item", itemID; "spell"
+-- with the spellID in the 4th return (the 2nd is a slot number); "mount", mountID (passed to
+-- C_MountJournal.GetMountInfoByID); "battlepet", petGUID (to C_PetJournal.GetPetInfoByPetID);
+-- "macro", macroIndex; ContainerFrame.lua:1507 reads "money", amount. Unconfirmed from the export:
+-- a toy from the toy box (expected "item") and a profession skill (expected "spell" + spellID).
+-- Stub: M.SetCursor(type, ...) puts exactly those returns on the cursor. A cursor that
+-- PickupMacro / PlaceAction / PickupAction made (M.cursor without `info`) reads "macro", index or
+-- kind, id as before. Nothing on the cursor: no returns (like the client).
+local function GetCursorInfo()
+  local cursor = M.cursor
+  if not cursor then return end
+  if cursor.info then return unpack(cursor.info, 1, cursor.info.n) end
+  if cursor.kind == "macro" then return "macro", cursor.index end
+  -- A spell: the 2nd return is a slot number (0 here, the stub has no spellbook slot), the spellID
+  -- the 4th (SharedUIPanelTemplates.lua:1946-1964).
+  if cursor.kind == "spell" then return "spell", 0, "spell", cursor.id end
+  return cursor.kind, cursor.id
+end
+
+--- Puts `cursorType, ...` on the cursor as GetCursorInfo returns them, e.g. SetCursor("item", 5512),
+--  SetCursor("spell", slot, "spell", spellID), SetCursor("mount", mountID),
+--  SetCursor("battlepet", "BattlePet-0-A"). ClearCursor clears it. No type empties the cursor.
+function M.SetCursor(cursorType, ...)
+  if cursorType == nil then
+    M.cursor = nil
+    return
+  end
+  M.cursor = { kind = cursorType, info = { n = select("#", ...) + 1, cursorType, ... } }
+end
+
+--- Sets GetCursorPosition's return (screen pixels, like the client: divide by a frame's effective
+--  scale for UI units).
+function M.SetCursorPosition(x, y) M.cursorX, M.cursorY = x, y end
+
+--- Sets IsMouseButtonDown(button) (InputDocumentation.lua:185; the button is optional there).
+function M.SetMouseButtonDown(button, down)
+  M.mouseDown[button] = down and true or nil
+end
+
+--- Names the frames the pointer is over (none when called with no args).
+function M.SetMouseOver(...)
+  M.mouseOver = {}
+  for i = 1, select("#", ...) do M.mouseOver[(select(i, ...))] = true end
+end
+
+-- Script helpers. They run the script as the client would for a visible frame: insecure (an error
+-- in the script is raised to the caller). What the stub cannot model: whether the client also fires
+-- OnClick after a drag, and
+-- whether one release fires both OnReceiveDrag and OnClick/OnMouseUp (the in-game test plan checks
+-- these). Each helper is one event; a test that wants both calls both.
+local function RunFrameScript(frame, name, ...)
+  local handler = frame.scripts[name]
+  if not handler or not frame:IsVisible() then return false end
+  InsecureCall(handler, frame, ...)
+  return true
+end
+
+--- Only "LeftButton" counts as registered here (the client also accepts "LeftButtonDown"/"LeftButtonUp").
+--- OnDragStart(frame, "LeftButton"), only if the frame registered "LeftButton" for drag.
+--  Returns whether the script ran.
+function M.DragStart(frame)
+  if not (frame.dragButtons and frame.dragButtons.LeftButton) then return false end
+  return RunFrameScript(frame, "OnDragStart", "LeftButton")
+end
+
+--- OnDragStop(frame).
+function M.DragStop(frame) return RunFrameScript(frame, "OnDragStop") end
+
+--- OnReceiveDrag(frame).
+function M.ReceiveDrag(frame) return RunFrameScript(frame, "OnReceiveDrag") end
+
+--- OnMouseUp(frame, button) (default "LeftButton").
+function M.MouseUp(frame, button) return RunFrameScript(frame, "OnMouseUp", button or "LeftButton") end
+
 function M.Reset()
   for _, name in ipairs(INSTALLED) do _G[name] = nil end
   table.wipe = nil -- installed by InstallGamepadUI
@@ -2539,6 +2637,7 @@ function M.Reset()
   M.mounts, M.pets, M.petSpecies, M.toys, M.toyFilter = {}, {}, {}, {}, {}
   M.toyDefaultFilters = true
   M.professions, M.professionInfo, M.collectionWrites, M.petSummons = {}, {}, {}, {}
+  M.cursorX, M.cursorY, M.mouseDown, M.mouseOver = 0, 0, {}, {}
   M.bags, M.macros, M.macroCalls, M.cursor = {}, { account = {}, character = {} }, {}, nil
   M.actions, M.actionCalls, M.uiErrors, M.invalidActionSlots = {}, {}, {}, {}
   M.gamepadFirstSlot, M.placeActionFails = 157, false
@@ -2624,6 +2723,12 @@ function M.Reset()
     end,
   }
   _G.ClearCursor = ClearCursor
+  _G.GetCursorInfo = GetCursorInfo
+  _G.GetCursorPosition = function() return M.cursorX, M.cursorY end
+  _G.IsMouseButtonDown = function(button)
+    if button == nil then return next(M.mouseDown) ~= nil end
+    return M.mouseDown[button] == true
+  end
   _G.DISABLED_FONT_COLOR = Color(0.5, 0.5, 0.5)
   _G.GetTime = function() return M.time end
   _G.GetBuildInfo = function() return "1.60.1", "00000", "Jan 1 2026", 16001 end

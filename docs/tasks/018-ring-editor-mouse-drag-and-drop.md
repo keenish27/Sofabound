@@ -159,7 +159,17 @@ release step after T4, as for specs 008 to 016. No task for them.
   cursor position, reset); tests/ring_editor_drag_spec.lua (`SliceFromCursor` table of cases incl.
   raising/nil lookups handled by the caller later, non-number ids).
 - Sensitive: no (test stubs and a pure function; the new file calls no WoW API yet)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-28
+  - Files: Couchcraft/RingEditorDrag.lua (new), tests/ring_editor_drag_spec.lua (new), Couchcraft/Couchcraft.toc (edit), tests/wow_stubs.lua (edit), tests/stubs_spec.lua (edit), tests/ring_editor_spec.lua (edit), tests/static_spec.lua (edit), .luacheckrc (edit)
+  - Review rounds: 2 (round 1: should-fix, a stub spell cursor from PickupAction/PlaceAction gave the spellID in the 2nd return instead of the 4th; fixed, plus a DragStart comment nit; round 2: APPROVE)
+  - Coder model: sonnet
+  - Security: not required (Sensitive: no)
+  - Tests: 9 stub tests and 8 SliceFromCursor mapping tests added; TOC-order test and Ring file count (14 → 15) updated as approved; luacheck clean, busted 1822 passing, 0 pending
+  - Open nits: the spell-cursor stub test sets wow.cursor by hand instead of going through PickupAction; a DragStart comment sits above the doc line (cosmetic)
+  - Carry to T2: guard errors from PlayerHasToy / C_PetJournal lookups in the caller (pcall), since SliceFromCursor only handles nil lookups
+  - Unverified: toy box toys arriving as "item" and profession skills as "spell" (4th return), mount 2nd return = mountID; OnClick/OnReceiveDrag firing on one release (in-game test)
 
 ## T2: Drop items, spells, mounts, pets and toys onto the ring editor
 - Depends on: T1
