@@ -114,6 +114,10 @@ read_globals = {
   "InCombatLockdown",
   "InputIconTextureSetUtility",
   "InputIconTextureState",
+  -- InputDeviceIconVariant (NoShadow = the "-flat-" icons) and GAMEPAD_STICK_RIGHT_VERTICAL: read
+  -- by ScrollList for the right-stick hint on the thumb (spec 020); fallbacks when missing.
+  "InputDeviceIconVariant",
+  "GAMEPAD_STICK_RIGHT_VERTICAL",
   -- IsAnyBagOpen(): read-only check for open bags; closes open rings (spec 008).
   "IsAnyBagOpen",
   "issecretvalue",

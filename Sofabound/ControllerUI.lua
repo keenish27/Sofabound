@@ -86,10 +86,12 @@ local function IconState(name, default)
 end
 
 --- The active controller's atlas for binding `key` (Blizzard's read-only lookup), or nil.
-function ControllerUI.LookupAtlas(key, enabled)
+--  `variant` (optional) is one of Blizzard's icon variants (InputDeviceIconVariant: Standard, or
+--  NoShadow for the "-flat-" atlases); nil means Standard, as in Blizzard's lookup.
+function ControllerUI.LookupAtlas(key, enabled, variant)
   local util = InputIconTextureSetUtility
   if type(util) ~= "table" or type(util.GetActiveInputIconButtonTextures) ~= "function" then return nil end
-  local ok, textures = pcall(util.GetActiveInputIconButtonTextures, key)
+  local ok, textures = pcall(util.GetActiveInputIconButtonTextures, key, variant)
   if not ok or type(textures) ~= "table" then return nil end
   local atlas = textures[enabled and IconState("Normal", ICON_STATE_NORMAL)
     or IconState("Disabled", ICON_STATE_DISABLED)]

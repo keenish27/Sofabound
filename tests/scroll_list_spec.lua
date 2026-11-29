@@ -929,3 +929,193 @@ describe("ScrollList right stick (spec 020 T4)", function()
     end)
   end)
 end)
+
+describe("ScrollList right-stick hint (spec 020 follow-up)", function()
+  local ns, S, parent, owner, list
+  local FLAT = "test-<right-stick-vertical>-flat-normal"
+  local FALLBACK = "gamepad-xbox1-stick-updown-flat-normal"
+
+  -- 20 px rows in a 100 px area; 400 px of content overflows (the bar shows).
+  local function New(content)
+    list = S.New(parent, { x = 0, y = 0, width = 213, height = 100, rowHeight = 20 })
+    list:SetContentHeight(content or 400)
+    return list
+  end
+  local function Hint() return list:GetStickHint() end
+
+  before_each(function()
+    ns = wow.LoadAndInit()
+    S = ns.ScrollList
+    parent = CreateFrame("Frame", nil, UIParent)
+    parent:Show()
+    owner = CreateFrame("Frame", nil, UIParent)
+    owner:Show()
+    wow.InstallInputIcons()
+    wow.knownAtlases[FLAT] = true
+    wow.knownAtlases[FALLBACK] = true
+  end)
+
+  describe("the frame", function()
+    it("is unnamed, template-free, parented to the thumb and centred on it", function()
+      New()
+      local hint = Hint()
+      assert.is_nil(hint:GetName())
+      assert.is_nil(hint.template)
+      assert.is_false(hint:IsProtected())
+      assert.same({}, hint.events)
+      assert.equal(list.thumb, hint:GetParent())
+      assert.equal(1, #hint.points)
+      assert.same({ "CENTER", list.thumb, "CENTER", 0, 0 }, { hint:GetPoint(1) })
+    end)
+
+    it("is 32 x 32 with an ARTWORK sublevel 1 texture reaching 8 px past each edge (48 x 48)", function()
+      New()
+      local hint = Hint()
+      assert.same({ 32, 32 }, { hint:GetSize() })
+      assert.equal("ARTWORK", hint.tex.layer)
+      assert.equal(1, hint.tex.sublevel)
+      assert.same({ "TOPLEFT", hint, "TOPLEFT", -8, 8 }, { hint.tex:GetPoint(1) })
+      assert.same({ "BOTTOMRIGHT", hint, "BOTTOMRIGHT", 8, -8 }, { hint.tex:GetPoint(2) })
+    end)
+
+    it("draws above the thumb and never takes the mouse (thumb drags go through)", function()
+      New()
+      assert.is_true(Hint():GetFrameLevel() > list.thumb:GetFrameLevel())
+      assert.is_false(Hint():IsMouseEnabled())
+      assert.is_false(Hint():IsMouseWheelEnabled())
+      assert.is_true(list.thumb:IsMouseEnabled())
+    end)
+
+    it("starts hidden", function()
+      New()
+      assert.is_false(Hint():IsShown())
+    end)
+  end)
+
+  describe("when it shows", function()
+    it("shows with the stick attached and the bar shown, with the icon set's flat atlas", function()
+      New()
+      list:AttachStick(owner)
+      assert.is_true(list:IsBarShown())
+      assert.is_true(Hint():IsShown())
+      assert.is_true(Hint():IsVisible())
+      assert.equal(FLAT, Hint().tex:GetAtlas())
+    end)
+
+    it("stays hidden with the bar but no stick", function()
+      New()
+      assert.is_true(list:IsBarShown())
+      assert.is_false(Hint():IsShown())
+    end)
+
+    it("hides on detach and comes back on attach", function()
+      New()
+      list:AttachStick(owner)
+      list:DetachStick()
+      assert.is_false(Hint():IsShown())
+      list:AttachStick(owner)
+      assert.is_true(Hint():IsShown())
+    end)
+
+    it("stays hidden while everything fits, and shows once the content overflows", function()
+      New(50)
+      list:AttachStick(owner)
+      assert.is_false(list:IsBarShown())
+      assert.is_false(Hint():IsShown())
+      list:SetContentHeight(400)
+      assert.is_true(Hint():IsShown())
+      list:SetContentHeight(100) -- exactly fits
+      assert.is_false(Hint():IsShown())
+    end)
+
+    it("hides with the list and comes back with it", function()
+      New()
+      list:AttachStick(owner)
+      list:SetShown(false)
+      assert.is_false(Hint():IsShown())
+      list:SetShown(true)
+      assert.is_true(Hint():IsShown())
+    end)
+
+    it("follows the thumb as it moves (it is anchored to the thumb, not the track)", function()
+      New()
+      list:AttachStick(owner)
+      wow.FireGamePadStick("Camera", 0, -1)
+      wow.RunOnUpdate(0.1)
+      assert.is_true(list.thumbPos > 0)
+      assert.equal(list.thumb, select(2, Hint():GetPoint(1)))
+      assert.is_true(Hint():IsShown())
+    end)
+  end)
+
+  describe("the atlas", function()
+    it("looks up the right stick's vertical key in the NoShadow (flat) variant, enabled", function()
+      local seen = {}
+      local lookup = ns.ControllerUI.LookupAtlas
+      ns.ControllerUI.LookupAtlas = function(key, enabled, variant)
+        seen = { key, enabled, variant }
+        return lookup(key, enabled, variant)
+      end
+      assert.equal(FLAT, S.ResolveHintAtlas())
+      ns.ControllerUI.LookupAtlas = lookup
+      assert.same({ "<right-stick-vertical>", true, 2 }, seen)
+    end)
+
+    it("uses the built-in key and variant when Blizzard's globals are missing", function()
+      _G.GAMEPAD_STICK_RIGHT_VERTICAL = nil
+      _G.InputDeviceIconVariant = nil
+      assert.equal(FLAT, S.ResolveHintAtlas())
+    end)
+
+    it("falls back to the xbox1 flat atlas without the icon lookup", function()
+      _G.InputIconTextureSetUtility = nil
+      assert.equal(FALLBACK, S.ResolveHintAtlas())
+      New()
+      list:AttachStick(owner)
+      assert.equal(FALLBACK, Hint().tex:GetAtlas())
+      assert.is_true(Hint():IsShown())
+    end)
+
+    it("falls back when the client doesn't know the looked-up atlas", function()
+      wow.knownAtlases[FLAT] = nil
+      assert.equal(FALLBACK, S.ResolveHintAtlas())
+    end)
+
+    it("falls back when the lookup raises", function()
+      _G.InputIconTextureSetUtility.GetActiveInputIconButtonTextures = function() error("assert") end
+      assert.equal(FALLBACK, S.ResolveHintAtlas())
+    end)
+
+    it("shows no hint when neither atlas exists (the colour-fallback bar)", function()
+      wow.knownAtlases[FLAT], wow.knownAtlases[FALLBACK] = nil, nil
+      assert.is_nil(S.ResolveHintAtlas())
+      New()
+      assert.is_true(list:UsesColourFallback())
+      list:AttachStick(owner)
+      assert.is_true(list:IsBarShown())
+      assert.is_false(Hint():IsShown())
+    end)
+
+    it("shows no hint without ControllerUI", function()
+      ns.ControllerUI = nil
+      assert.is_nil(S.ResolveHintAtlas())
+    end)
+
+    it("is read again on every attach (the controller may have changed)", function()
+      New()
+      list:AttachStick(owner)
+      assert.equal(FLAT, Hint().tex:GetAtlas())
+      wow.knownAtlases[FLAT] = nil
+      list:AttachStick(owner) -- the same frame again
+      assert.equal(FALLBACK, Hint().tex:GetAtlas())
+      wow.knownAtlases[FALLBACK] = nil
+      list:AttachStick(owner)
+      assert.is_false(Hint():IsShown())
+    end)
+  end)
+
+  it("never names Blizzard's shared scroll bar hint frame or template", function()
+    local source = assert(io.open("Sofabound/ScrollList.lua")):read("*a")
+    assert.is_nil(source:find("GamepadScrollBarHint", 1, true))
+  end)
+end)

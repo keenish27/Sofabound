@@ -632,3 +632,83 @@ describe("Add slice picker right stick (spec 020 T4)", function()
     end)
   end)
 end)
+
+describe("Add slice picker right-stick hint (spec 020 follow-up)", function()
+  local FALLBACK = "gamepad-xbox1-stick-updown-flat-normal"
+  local function Hint() return Thumb().children[1] end
+
+  -- Opens the picker in the gamepad style with the hint atlas known (read again on the next attach).
+  local function OpenPad(items)
+    OpenPicker(items, nil, true)
+    wow.knownAtlases[FALLBACK] = true
+    Editor.Refresh()
+  end
+
+  it("is the list's hint, centred on the thumb and mouse-disabled", function()
+    OpenPad(40)
+    assert.is_table(Hint().tex) -- the thumb's only child: the hint frame and its texture
+    assert.equal("CENTER", (Hint():GetPoint(1)))
+    assert.equal(Thumb(), select(2, Hint():GetPoint(1)))
+    assert.is_false(Hint():IsMouseEnabled())
+  end)
+
+  it("shows on the thumb with the gamepad style and a long list", function()
+    OpenPad(40)
+    assert.is_true(Bar():IsShown())
+    assert.is_true(Hint():IsVisible())
+    assert.equal(FALLBACK, Hint().tex:GetAtlas())
+  end)
+
+  it("uses the active icon set's flat right-stick atlas when the lookup has it", function()
+    OpenPicker(40, nil, true)
+    wow.InstallInputIcons()
+    wow.knownAtlases["test-<right-stick-vertical>-flat-normal"] = true
+    Editor.Refresh()
+    assert.equal("test-<right-stick-vertical>-flat-normal", Hint().tex:GetAtlas())
+    assert.is_true(Hint():IsVisible())
+  end)
+
+  it("is hidden when the list fits (no bar)", function()
+    OpenPad(5)
+    assert.is_false(Bar():IsShown())
+    assert.is_false(Hint():IsShown())
+  end)
+
+  it("is hidden in mouse mode", function()
+    OpenPicker(40)
+    wow.knownAtlases[FALLBACK] = true
+    Editor.Refresh()
+    assert.is_true(Bar():IsShown())
+    assert.is_false(Hint():IsShown())
+  end)
+
+  it("hides when the gamepad style ends while the picker is open", function()
+    OpenPad(40)
+    wow.SetInputStyle("Mkb")
+    wow.FireEvent("GAME_PAD_ACTIVE_CHANGED", false)
+    assert.equal("picker", State().mode)
+    assert.is_false(Hint():IsShown())
+  end)
+
+  it("hides when combat closes the editor", function()
+    OpenPad(40)
+    wow.FireEvent("PLAYER_REGEN_DISABLED")
+    wow.inCombat = true
+    assert.is_false(Editor.IsShown())
+    assert.is_false(Hint():IsShown())
+    wow.inCombat = false
+  end)
+
+  it("hides when B closes the picker", function()
+    OpenPad(40)
+    Press("PAD2")
+    assert.equal("browse", State().mode)
+    assert.is_false(Hint():IsShown())
+  end)
+
+  it("is hidden when no atlas exists", function()
+    OpenPicker(40, nil, true)
+    assert.is_true(Bar():IsShown())
+    assert.is_false(Hint():IsShown())
+  end)
+end)

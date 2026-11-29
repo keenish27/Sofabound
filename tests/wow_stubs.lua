@@ -99,7 +99,8 @@ local INSTALLED = {
   "GetUIPanel", "UISpecialFrames", "IsAnyBagOpen",
   -- CVar reads driven by M.cvars / M.cvarDefaults (spec 020 T4; always installed, empty by default).
   "GetCVar", "GetCVarDefault", "GetCVarNumberOrDefault",
-  "InputIconTextureSetUtility", "InputIconTextureState",
+  "InputIconTextureSetUtility", "InputIconTextureState", "InputDeviceIconVariant",
+  "GAMEPAD_STICK_RIGHT_VERTICAL",
   -- Settings API; only present after M.InstallSettings() (spec 011 adds the button initializer and
   -- the Options window frame). HideUIPanel is always installed.
   "Settings", "CreateSettingsListSectionHeaderInitializer", "CreateSettingsButtonInitializer",
@@ -3527,16 +3528,23 @@ function M.FireCommodityResults(ah, kind)
   end
 end
 
---- Installs fakes of the controller icon lookup: InputIconTextureState (Normal/Disabled only)
---  and InputIconTextureSetUtility.GetActiveInputIconButtonTextures(key), which returns made-up
---  atlas names "test-<key>-normal" / "test-<key>-disabled". Not installed by Reset, so the
+--- Installs fakes of the controller icon lookup: InputIconTextureState (Normal/Disabled only),
+--  InputDeviceIconVariant (Standard 1 / NoShadow 2) and GAMEPAD_STICK_RIGHT_VERTICAL (its value in
+--  GamepadConstants.lua), and InputIconTextureSetUtility.GetActiveInputIconButtonTextures(key,
+--  variant), which returns made-up atlas names "test-<key>-normal" / "test-<key>-disabled". Like
+--  Blizzard's lookup (InputIconTexture.lua: SetInputIconTextureForKey stores a "-flat" copy of each
+--  name, inserted before the last dash, as the NoShadow variant; nil means Standard), variant 2
+--  gives "test-<key>-flat-normal" / "test-<key>-flat-disabled". Not installed by Reset, so the
 --  default is "no icon lookup" (Sofabound's text fallback).
 function M.InstallInputIcons()
   _G.InputIconTextureState = { Normal = 1, Disabled = 5 }
+  _G.InputDeviceIconVariant = { Standard = 1, NoShadow = 2 }
+  _G.GAMEPAD_STICK_RIGHT_VERTICAL = "<right-stick-vertical>"
   _G.InputIconTextureSetUtility = {
-    GetActiveInputIconButtonTextures = function(key)
+    GetActiveInputIconButtonTextures = function(key, variant)
       assert(type(key) == "string", "GetActiveInputIconButtonTextures: key must be a string")
-      return { [1] = "test-" .. key .. "-normal", [5] = "test-" .. key .. "-disabled" }
+      local flat = variant == 2 and "-flat" or ""
+      return { [1] = "test-" .. key .. flat .. "-normal", [5] = "test-" .. key .. flat .. "-disabled" }
     end,
   }
 end

@@ -68,6 +68,8 @@ Controller mode, Add slice picker open on a long list.
 | B9 | N | **Carry from T4.** With the picker open, change interface style (Esc > Options > Interface, if present) and then move the right stick. | No stuck camera after the editor closes; **RECORD** any stuck state. | AC5 |
 | B10 | N | Leave the picker open and close the editor via the Back button, B, and Escape in turn, each time with the stick tilted. | Stick released each time, camera works afterwards. | AC5 |
 | B11 | E | Mouse scroll and drag (A4, A5) still work after stick use. | Yes. | AC7 |
+| B12 | E | **In-game follow-up.** Controller mode, long list: look at the scroll bar thumb. | A right-stick up/down icon (your controller's set, e.g. "R") sits centred on the thumb, like the professions list, and moves with it while scrolling. Thumb dragging with the mouse still works through it. | AC5 |
+| B13 | E | Same, on a list that fits, and after switching to mouse mode. | No icon (no bar, or stick not active). Switch back to the controller and it returns. **RECORD** which icon shows on a PlayStation controller, if you have one. | AC5 |
 
 ## C. Quantity picker prompt, look and mouse (AC9, AC10, AC12, AC16, AC17)
 
@@ -75,7 +77,7 @@ Controller mode, AH open, Buy tab, open a commodity's buy panel.
 
 | # | Pri | Do | Expected | AC |
 |---|---|---|---|---|
-| C1 | E | Open a commodity; look at the footer area right after selecting. | A "(X) Quantity" prompt under the buy panel, **greyed** while results load, normal once loaded. **RECORD** the label text (`AUCTION_HOUSE_QUANTITY_LABEL`, trailing colon?), the position under the panel (offsets are 0,0), and whether grey stays up to about 0.2 s after load. | AC9 |
+| C1 | E | Open a commodity; look at the footer area right after selecting. | A "(X) Quantity" prompt inside the buy panel, centred below the Buy button (moved after the first test), **greyed** while results load, normal once loaded. **RECORD** the label text (`AUCTION_HOUSE_QUANTITY_LABEL`, trailing colon?), whether it is fully visible and not too close to the Buy button (offset 0,-16), and whether grey stays up to about 0.2 s after load. | AC9 |
 | C2 | E | Press X while the prompt is grey. | Nothing happens (X is swallowed; Blizzard's X action doesn't run either). **RECORD** if Blizzard did something. | AC9 |
 | C3 | E | Select a commodity with zero supply (or one that sold out). | Prompt hidden. | AC9 |
 | C4 | E | Press X with the prompt ready. | Picker opens, bottom-left above the quantity box, clamped to screen, in the stack-split look: 172x96, money-frame background filling it correctly (**RECORD** if the art is wrong), right-aligned amount, two arrows, Okay and Cancel with the right labels. Starts at the box's quantity (1 if empty). The prompt hides. **RECORD** whether mouse clicks fall through it. | AC10 |

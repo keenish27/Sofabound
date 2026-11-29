@@ -30,6 +30,17 @@
 -- SmartNavigationScrollSpeed (read when attached), else DEFAULT_STICK_SPEED. DetachStick turns
 -- stick input off, clears both scripts and forgets y.
 --
+-- Right-stick hint (spec 020 follow-up), modelled on Blizzard's scroll bar hint
+-- (Blizzard_GamepadSharedUtility/InputPrompts/ScrollBarHint.xml / .lua): a 32 x 32 frame whose
+-- ARTWORK (sublevel 1) texture reaches 8 px past each edge (48 x 48 drawn), centred on the thumb.
+-- Ours is a plain, unnamed, mouse-disabled frame made per list and parented to our own thumb, so
+-- it follows the thumb and draws above the thumb's art. Blizzard's shared hint frame and its
+-- template are never used (the template registers with Blizzard's shared input state). The atlas
+-- is the active controller icon set's flat ("NoShadow" variant) right-stick up/down icon, read
+-- through ControllerUI.LookupAtlas each time the stick attaches; when that lookup gives nothing the
+-- client knows, Blizzard's own xbox1 flat atlas name; when neither exists, no hint. Shown only
+-- while a stick is attached and the bar is shown.
+--
 -- Offsets are pixels from the top of the content (0 = scrolled to the top, MaxOffset = the end).
 -- Rows are children of the clip frame, placed by the caller at `-(i - 1) * rowHeight + offset`
 -- below the clip's top (the clip frame cuts off what is outside it).
@@ -61,6 +72,17 @@ ScrollList.DEFAULT_STICK_SPEED = 800
 ScrollList.STICK_NAME = "Camera" -- the stick whose y scrolls (the mapped right stick)
 -- Sticks the attached frame keeps from the game (Ring.CONSUMED_STICKS, spec 008 AC17).
 ScrollList.CONSUMED_STICKS = { Camera = true, Right = true }
+
+-- The right-stick hint on the thumb (ScrollBarHint.xml: Size 32, texture anchors -8,8 / 8,-8).
+ScrollList.HINT_SIZE = 32
+ScrollList.HINT_OUTSET = 8
+-- GAMEPAD_STICK_RIGHT_VERTICAL's value (Blizzard_SharedXML/Shared/GamepadConstants.lua), used when
+-- the global is missing.
+ScrollList.HINT_KEY = "<right-stick-vertical>"
+-- The atlas Blizzard's hint template draws, used when the icon set lookup has nothing.
+ScrollList.HINT_FALLBACK_ATLAS = "gamepad-xbox1-stick-updown-flat-normal"
+-- InputDeviceIconVariant.NoShadow (InputIconTexture.lua), used when the global is missing.
+local NO_SHADOW_VARIANT = 2
 
 ---------------------------------------------------------------------------
 -- Pure maths
@@ -278,11 +300,17 @@ local function TrackHeight(list)
   return math_max(0, list.viewH - 2 * TRACK_INSET)
 end
 
+--- The right-stick hint shows only while a stick is attached, an atlas was found and the bar shows.
+local function UpdateHint(list)
+  list.hint:SetShown(list.stickFrame ~= nil and list.hintAtlas ~= nil and list.bar:IsShown())
+end
+
 --- Redraws the bar from the current offset and sizes: shown only when the content overflows.
 local function Refresh(list)
   local maxOffset = ScrollList.MaxOffset(list.contentH, list.viewH)
   local overflow = maxOffset > 0
   list.bar:SetShown(overflow and not list.hidden)
+  UpdateHint(list)
   if not overflow or list.hidden then return end
   local trackH = TrackHeight(list)
   local size, pos = ScrollList.Thumb(list.offset, list.contentH, list.viewH, trackH, ScrollList.MIN_THUMB)
@@ -370,6 +398,22 @@ local function NewArrow(list, which, point)
   list[which .. "Arrow"] = arrow
 end
 
+--- The right-stick hint: centred on the thumb (so it moves with it), one level above it, 48 x 48
+--  drawn, never taking the mouse (thumb drags go through). Hidden until UpdateHint shows it.
+local function BuildHint(list)
+  local hint = CreateFrame("Frame", nil, list.thumb)
+  list.hint = hint
+  hint:SetSize(ScrollList.HINT_SIZE, ScrollList.HINT_SIZE)
+  hint:SetPoint("CENTER", list.thumb, "CENTER", 0, 0)
+  hint:SetFrameLevel((list.thumb:GetFrameLevel() or 0) + 1)
+  hint:EnableMouse(false)
+  local out = ScrollList.HINT_OUTSET
+  hint.tex = hint:CreateTexture(nil, "ARTWORK", nil, 1)
+  hint.tex:SetPoint("TOPLEFT", hint, "TOPLEFT", -out, out)
+  hint.tex:SetPoint("BOTTOMRIGHT", hint, "BOTTOMRIGHT", out, -out)
+  hint:Hide()
+end
+
 local function BuildBar(list)
   local bar = CreateFrame("Frame", nil, list.parent)
   list.bar = bar
@@ -402,6 +446,7 @@ local function BuildBar(list)
 
   NewArrow(list, "back", "TOP")
   NewArrow(list, "forward", "BOTTOM")
+  BuildHint(list)
 end
 
 --- Creates a list under `parent`. opts: x, y (the list's top left from the parent's top left, y
@@ -433,6 +478,8 @@ function List:GetOffset() return self.offset end
 function List:GetMaxOffset() return ScrollList.MaxOffset(self.contentH, self.viewH) end
 function List:GetRowHeight() return self.rowHeight end
 function List:IsBarShown() return self.bar:IsShown() end
+--- The right-stick hint frame (its texture is `.tex`).
+function List:GetStickHint() return self.hint end
 --- True when the bar draws with colours because an atlas was missing.
 function List:UsesColourFallback() return not self.useAtlas end
 
@@ -496,6 +543,29 @@ function ScrollList.ReadStickSpeed()
   return ScrollList.ScrollSpeed(value, ScrollList.DEFAULT_STICK_SPEED)
 end
 
+--- The right-stick hint's atlas for the active controller icon set: the flat right-stick up/down
+--  icon from ControllerUI.LookupAtlas when the client knows it, else HINT_FALLBACK_ATLAS when the
+--  client knows that, else nil. Blizzard's globals are read on each call.
+function ScrollList.ResolveHintAtlas()
+  local ui = ns.ControllerUI
+  if type(ui) ~= "table" or type(ui.HasAtlas) ~= "function" then return nil end
+  local key = type(GAMEPAD_STICK_RIGHT_VERTICAL) == "string" and GAMEPAD_STICK_RIGHT_VERTICAL
+    or ScrollList.HINT_KEY
+  local variants = InputDeviceIconVariant
+  local flat = type(variants) == "table" and variants.NoShadow or NO_SHADOW_VARIANT
+  local atlas = type(ui.LookupAtlas) == "function" and ui.LookupAtlas(key, true, flat) or nil
+  if type(atlas) == "string" and ui.HasAtlas(atlas) then return atlas end
+  if ui.HasAtlas(ScrollList.HINT_FALLBACK_ATLAS) then return ScrollList.HINT_FALLBACK_ATLAS end
+  return nil
+end
+
+--- Re-reads the hint atlas (the controller may have changed) and redraws the hint.
+local function ResolveHint(list)
+  list.hintAtlas = ScrollList.ResolveHintAtlas()
+  if list.hintAtlas then list.hint.tex:SetAtlas(list.hintAtlas) end
+  UpdateHint(list)
+end
+
 --- One frame of stick scrolling: moves the offset when the list can scroll and reports "stick".
 local function StickUpdate(list, elapsed)
   local y = list.stickY
@@ -531,16 +601,19 @@ end
 
 --- Scrolls the list with the right stick through `frame` (the owner's shown, unprotected frame; its
 --  OnGamePadStick is replaced while attached). opts.maxSpeed overrides the CVar. Attaching again to
---  the same frame keeps the held y; another frame detaches the first.
+--  the same frame keeps the held y; another frame detaches the first. Every attach re-reads the
+--  right-stick hint's atlas (the controller type may have changed).
 function List:AttachStick(frame, opts)
   if type(frame) ~= "table" then return end
   if self.stickFrame and self.stickFrame ~= frame then self:DetachStick() end
   opts = opts or {}
   self.stickSpeed = ScrollList.ScrollSpeed(opts.maxSpeed, nil) or ScrollList.ReadStickSpeed()
-  if self.stickFrame == frame then return end
-  self.stickFrame, self.stickY = frame, 0
-  frame:SetScript("OnGamePadStick", StickHandler(self))
-  frame:EnableGamePadStick(true)
+  if self.stickFrame ~= frame then
+    self.stickFrame, self.stickY = frame, 0
+    frame:SetScript("OnGamePadStick", StickHandler(self))
+    frame:EnableGamePadStick(true)
+  end
+  ResolveHint(self)
 end
 
 --- Releases the stick: input off on the frame, its handler and the OnUpdate cleared, y forgotten.
@@ -549,6 +622,7 @@ function List:DetachStick()
   self.stickFrame = nil
   self.stickY = 0
   self.clip:SetScript("OnUpdate", nil) -- always, whatever y was
+  UpdateHint(self)
   if frame then
     frame:EnableGamePadStick(false)
     frame:SetScript("OnGamePadStick", nil)

@@ -1238,6 +1238,21 @@ describe("wow_stubs controller UI support", function()
       assert.equal("test-PADLSHOULDER-disabled", textures[_G.InputIconTextureState.Disabled])
       assert.has_error(function() _G.InputIconTextureSetUtility.GetActiveInputIconButtonTextures(nil) end)
     end)
+
+    it("InstallInputIcons gives the flat names for the NoShadow variant, like Blizzard's icon sets", function()
+      wow.InstallInputIcons()
+      local lookup = _G.InputIconTextureSetUtility.GetActiveInputIconButtonTextures
+      assert.same({ Standard = 1, NoShadow = 2 }, _G.InputDeviceIconVariant)
+      assert.equal("<right-stick-vertical>", _G.GAMEPAD_STICK_RIGHT_VERTICAL)
+      local key = _G.GAMEPAD_STICK_RIGHT_VERTICAL
+      assert.equal("test-" .. key .. "-flat-normal", lookup(key, _G.InputDeviceIconVariant.NoShadow)[1])
+      assert.equal("test-" .. key .. "-flat-disabled", lookup(key, 2)[5])
+      assert.equal("test-" .. key .. "-normal", lookup(key, _G.InputDeviceIconVariant.Standard)[1])
+      assert.equal("test-" .. key .. "-normal", lookup(key)[1]) -- nil means Standard
+      wow.Reset()
+      assert.is_nil(_G.InputDeviceIconVariant)
+      assert.is_nil(_G.GAMEPAD_STICK_RIGHT_VERTICAL)
+    end)
   end)
 end)
 

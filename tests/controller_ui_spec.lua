@@ -132,6 +132,15 @@ describe("ControllerUI", function()
       assert.equal("test-PAD1-disabled", UI.LookupAtlas("PAD1", false))
     end)
 
+    it("passes an icon variant through (NoShadow gives the flat atlas; none means Standard)", function()
+      wow.InstallInputIcons()
+      local variants = _G.InputDeviceIconVariant
+      assert.equal("test-PAD1-flat-normal", UI.LookupAtlas("PAD1", true, variants.NoShadow))
+      assert.equal("test-PAD1-flat-disabled", UI.LookupAtlas("PAD1", false, variants.NoShadow))
+      assert.equal("test-PAD1-normal", UI.LookupAtlas("PAD1", true, variants.Standard))
+      assert.equal("test-PAD1-normal", UI.LookupAtlas("PAD1", true))
+    end)
+
     it("uses the fallback state values when InputIconTextureState is missing", function()
       wow.InstallInputIcons()
       _G.InputIconTextureState = nil

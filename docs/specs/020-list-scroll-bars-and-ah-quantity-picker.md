@@ -284,3 +284,5 @@ None.
   stay banned in every file.
 - The AC1 spike uses a temporary `/sofabound ahqty <n>` command, removed before release.
 - While the "(X) Quantity" prompt is greyed, X is bound to a no-op (swallowed), as in spec 006.
+- After the first in-game test: wherever ScrollList offers right-stick scrolling, a right-stick up/down
+  icon (active controller icon set) sits centred on the scroll bar thumb, like Blizzard's lists.

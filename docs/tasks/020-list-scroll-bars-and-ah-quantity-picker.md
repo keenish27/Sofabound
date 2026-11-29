@@ -437,6 +437,15 @@ release step after the last task. There is no task for them.
   - Carry to tester: close the picker while holding the right stick (camera jump?); switch interface style
     with the picker open, then move the right stick; stick release stops scrolling (relies on a (0,0) event);
     scroll smoothness/hitches.
+  - In-game follow-up (2026-11-29, user request): right-stick hint icon on the scroll bar thumb, like
+    Blizzard's lists. Own unnamed 32x32 frame (48x48 texture) parented to our thumb, CENTER, mouse off;
+    shown only with a stick attached + bar shown + atlas found; atlas from the active icon set
+    (GAMEPAD_STICK_RIGHT_VERTICAL, NoShadow variant) with xbox1 flat fallback; never touches Blizzard's
+    GamepadScrollBarHint. Files: Sofabound/ScrollList.lua, Sofabound/ControllerUI.lua (LookupAtlas
+    optional variant), .luacheckrc, tests (wow_stubs, scroll_list, ring_editor_scroll, controller_ui,
+    stubs; +30 tests). Review: code APPROVE (nits: PS icon may differ from Blizzard's fixed xbox icon;
+    redundant SetFrameLevel; atlas refreshes only on attach), security PASS (low: UpdateHint could run
+    after the stick release in DetachStick). busted 2329 passing, 0 pending.
   - Unverified: right stick scrolls and the camera stays still in game; SmartNavigationScrollSpeed and
     GetCVarNumberOrDefault readable on Forever; no taint from OnGamePadStick on the editor frame.
 
