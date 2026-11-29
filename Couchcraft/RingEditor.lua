@@ -17,15 +17,12 @@
 --    unprotected) buttons that the controller keys click; 1x1, transparent, mouse-disabled.
 --  * CouchcraftRing_EditorFooter: the footer (ControllerUI.NewFooter).
 --
--- The Add slice picker (spec 011 T8) is a panel over the slot grid, drawn while the state's mode is
--- "picker". It has six tabs (Items, Spells, Professions, Mounts, Pets, Toys; spec 015), opened with
--- LB/RB (no wrap) or a mouse click. Its rows come from RingPicker, are built when the picker opens
--- or its tab changes, and again when a bag, spell, item-data or collection event arrives (those
--- events are coalesced to one redraw per frame). A rebuild keeps the focused row by kind and id.
--- When RingPicker.Note(tab) has text (a list left incomplete on purpose, today the Toys tab under a
--- Toy Box filter), one dim line shows under the tabs and the rows sit one row lower (the last row
--- slot is dropped); it is never a row. Adding goes through Rings.AddEntry; a refusal prints and
--- keeps the picker.
+-- The Add slice picker (spec 011 T8, spec 015) lives in RingEditorAddPicker.lua.
+-- The Place on action bar slot picker (spec 016) lives in RingEditorPlace.lua.
+-- Both are drawn over the slot grid and load right after this file.
+-- ns.RingEditorInternal (made below) is the private table the editor files share: it is not part of
+-- the public RingEditor API, and only RingEditor.lua, RingEditorAddPicker.lua and RingEditorPlace.lua
+-- use it (plus the spec 017 tests).
 --
 -- The confirm panel (spec 011 T9) is Couchcraft's own (no StaticPopup), drawn over the slot grid
 -- while the state's mode is "confirm" (Clear ring, Delete ring): text, A = confirm, B = cancel, and
@@ -83,63 +80,33 @@
 --    Blizzard's gamepad action bar. On that path it only closes open rings (Ring.CloseAll), shows
 --    this frame and sets its own override bindings: no UI panel calls, no Settings panel, no
 --    Blizzard binding state.
---  * Place on action bar (spec 016; Y or the Place button): out of combat, with the gamepad action
---    bar API present (RingBarActions.Available), Rings.EnsureMacro creates or updates the ring's
---    character macro and the slot picker opens in the editor (state modes "place" and
---    "placeConfirm"): RingBarPicker draws Blizzard's gamepad bar layout over the slot grid, the
---    replace confirm reuses the confirm panel (drawn above the picker). Placing and removing go
---    only through RingBarActions.Place / Remove (out of combat, never on a locked slot); this file
---    never puts a macro on the cursor (spec 011's cursor drop is gone; `/cc ring macro` keeps its
---    own, in Rings.lua). Refusals and failures go to UIErrorsFrame in red
---    (RingBarActions.ShowError), successes to chat. ACTIONBAR_SLOT_CHANGED and UPDATE_MACROS
---    redraw the shown page (coalesced like the other events) keeping the focus; when the ring's
---    macro is gone the picker closes with a chat line. A successful place closes the picker and
---    returns the focus to where Y was pressed (RingEditorState.ClosePlace). No code in Couchcraft
---    calls, hooks or reads Blizzard's gamepad action bar edit frame, its binding utility or the
---    gamepad mode manager: calling the edit frame from addon code tainted its exit path (spec 011
---    AC15), so there is no exception to CLAUDE.md's controller-state rule.
+--  * Place on action bar (spec 016; Y or the Place button): its rules (combat, taint, placing only
+--    through RingBarActions, never touching Blizzard's gamepad action bar edit frame) are in
+--    RingEditorPlace.lua's header.
 --  * Rings are read from Rings.All() each time (never kept across a change) and retired instances
 --    are skipped. The selection follows the saved record table, so a rename keeps it.
 local _, ns = ...
 
 local type, ipairs, pcall, tostring = type, ipairs, pcall, tostring
 local InCombatLockdown, CreateFrame = InCombatLockdown, CreateFrame
--- UIParent, UISpecialFrames, GetMacroInfo, Constants and issecretvalue are read at call time.
+-- UIParent and UISpecialFrames are read at call time.
 
 local RingEditorState = ns.RingEditorState
 local ControllerUI = ns.ControllerUI
 
 local RingEditor = {}
 ns.RingEditor = RingEditor
+local Internal = {}
+ns.RingEditorInternal = Internal
 
 local EDITOR_NAME = "CouchcraftRing_Editor"
 local FOOTER_NAME = "CouchcraftRing_EditorFooter"
 RingEditor.NAME = EDITOR_NAME
 RingEditor.HINT_TEXT = "Add a ring to get started."
 RingEditor.ADD_RING_TEXT = "Add ring"
-RingEditor.NO_ITEMS_TEXT = "No usable items in your bags."
-RingEditor.NO_SPELLS_TEXT = "No spells to add."
--- The empty line for each picker tab (RingPicker.TABS names).
-RingEditor.EMPTY_TEXTS = {
-  items = RingEditor.NO_ITEMS_TEXT,
-  spells = RingEditor.NO_SPELLS_TEXT,
-  professions = "No professions learned.",
-  mounts = "No mounts collected.",
-  pets = "No pets collected.",
-  toys = "No toys to show.",
-}
-RingEditor.PICKER_TAB_LABELS = {
-  items = "Items", spells = "Spells", professions = "Professions", mounts = "Mounts",
-  pets = "Pets", toys = "Toys",
-}
-RingEditor.PICKER_TITLE = "Add slice"
 RingEditor.CONFIRM_LABEL = "Confirm"
 RingEditor.CANCEL_LABEL = "Cancel"
 RingEditor.RENAME_LABEL = "Rename"
---- The chat line when the ring's macro went away while the slot picker was open.
-function RingEditor.MACRO_GONE_TEXT(ring)
-  return "The " .. ring.names.macro .. " macro no longer exists. Press Place on action bar to make it again."
-end
 RingEditor.BUTTON_LABELS = {
   clear = "Clear ring", delete = "Delete ring", rename = "Rename", place = "Place on action bar",
 }
@@ -211,18 +178,6 @@ local FOCUS_ROW_ATLAS = "search-highlight"
 local SLOT_BACKGROUND_ATLAS = "UI-HUD-ActionBar-IconFrame-Background"
 local SLOT_BORDER_ATLAS = "UI-HUD-ActionBar-IconFrame"
 local FOCUS_SLOT_ATLAS = "UI-HUD-ActionBar-IconFrame-Mouseover"
--- The picker's six tabs: Blizzard's top tab (Blizzard_SharedXML/Mainline/
--- SharedUIPanelTemplates.xml and .lua: PanelTopTabButtonTemplate = PanelTabButtonTemplate +
--- PanelTopTabButtonMixin). It adds itself to picker.Tabs, resizes on show from the picker's
--- tabPadding / minTabWidth / maxTabWidth, shows its own mouse-over highlight, and has an inactive
--- art set (Left/Middle/Right) and an active one (LeftActive/MiddleActive/RightActive). The open tab
--- is drawn by showing the active set by hand (PanelTemplates_SelectTab does the same but also
--- disables the tab and needs a tooltip global; the tab stays clickable here). The text sits higher
--- and in the highlight font when open: the offsets are PanelTemplates_SelectTab / DeselectTab's for
--- a top tab (-selectedTextY - 7 and -deselectedTextY - 6, with Y -3 and 2).
-local PICKER_TAB_TEMPLATE = "PanelTopTabButtonTemplate"
-local TAB_TEXT_Y_SELECTED, TAB_TEXT_Y_NORMAL = -4, -8
-local TAB_FONT_SELECTED, TAB_FONT_NORMAL = "GameFontHighlightSmall", "GameFontNormalSmall"
 -- The rename box: the standard Blizzard edit box, Blizzard_SharedXML/Shared/InputBox/
 -- InputBoxTemplates.xml (InputBoxTemplate = InputBoxScriptTemplate + InputBoxVisualTemplate: border
 -- atlases Left/Middle/Right, ChatFontNormal, scripts for Tab, Escape and the focus highlight).
@@ -231,7 +186,6 @@ local INPUT_TEMPLATE = "InputBoxTemplate"
 -- must differ from the gold focus glow and the white selected row, and a green tint over the slot
 -- does that on any client.
 RingEditor.BUTTON_TEMPLATE = BUTTON_TEMPLATE
-RingEditor.PICKER_TAB_TEMPLATE = PICKER_TAB_TEMPLATE
 RingEditor.INPUT_TEMPLATE = INPUT_TEMPLATE
 RingEditor.ROW_SELECTED_ATLAS = ROW_SELECTED_ATLAS
 RingEditor.ROW_HOVER_ATLAS = ROW_HOVER_ATLAS
@@ -261,18 +215,6 @@ local TAB_COUNT = 9 -- MAX_RINGS ring tabs + the Add ring tab (shown only below 
 local INSET_ROWS = 8
 local INSET_W = TAB_W + 2 * INSET_PAD
 local INSET_H = INSET_ROWS * TAB_H + (INSET_ROWS - 1) * TAB_GAP + 2 * INSET_PAD
-local PICKER_ROWS, PICKER_ROW_H = 8, 28
-local PICKER_HEADER_H = 44
-local PICKER_ROW_W = WIDTH - GRID_X - 16
-local PICKER_TAB_Y = 8 -- the top tabs' distance below the picker's top edge
--- Six tabs share the picker's 384 px beside its title (about 60 px). Each tab is its text plus 20
--- px of border art; tabPadding -6 trims that to 14 and the minimum is 40, so at the stub's sizes
--- the row is 292 px, and with real fonts (Professions is the widest word) about 300 px. The first
--- starts at PICKER_TAB_X; the others hang off the previous tab's right edge, so they can't overlap
--- whatever width the client gives them. The tab font stays GameFontNormalSmall / HighlightSmall.
-local PICKER_TAB_X = 64
-local PICKER_TAB_PADDING, PICKER_TAB_MIN_W, PICKER_TAB_MAX_W = -6, 40, 96
-local PICKER_NOTE_H = PICKER_ROW_H -- the outside-filter note takes the height of one row
 local CONFIRM_PAD = 8  -- the confirm panel's content sits this far inside its Blizzard border
 
 local FOCUS_COLOR = { 1, 0.82, 0, 0.35 }
@@ -284,11 +226,7 @@ local CLEAR_COLOR = { 0, 0, 0, 0 } -- a missing border atlas draws nothing
 local SLOT_ART_PAD = 2 -- slot background and border extend this far past the icon
 
 local state = RingEditorState.New()
-local frame, owner, pollFrame, footer, hint, picker, confirmPanel
-local pickerRows = {}        -- RingPicker rows for the open picker (empty otherwise)
-local pickerRowsTab = nil    -- the picker tab those rows were built for
-local pickerTop = 0          -- rows scrolled off the top of the picker list
-local pickerNote = nil         -- RingPicker.Note text for the open tab, or nil
+local frame, owner, pollFrame, footer, hint, confirmPanel
 local refreshQueued = false  -- an event-driven redraw is waiting for the next frame
 local tabs, slots, panelButtons = {}, {}, {}
 local bound = false          -- the keys are bound on `owner`
@@ -299,10 +237,6 @@ local confirmKind = nil      -- "clear" or "delete" while the confirm panel is o
 local renaming = false       -- the rename box is open
 local renameRecord, renameKey = nil, nil -- the ring it is for
 local pressed = {}           -- B/Y pressed while the editor was shown (they act on that release)
--- The slot picker's helpers (spec 016), in one table to stay under Lua's 200 locals per chunk.
--- Bar.widget: the RingBarPicker widget; Bar.macroIndex: the ring's macro index while the picker is
--- open; Bar.askName: the escaped name of the action a replace confirm is about.
-local Bar = {}
 
 local function Rings() return ns.Rings end
 
@@ -339,41 +273,17 @@ local function SliceCount(ring)
   return type(slices) == "table" and #slices or 0
 end
 
-local function PickerRowDisabled(i)
-  local row = pickerRows[i]
-  return row ~= nil and row.disabled == true
-end
-
-function Bar.IsPlacing()
-  return state.mode == "place" or state.mode == "placeConfirm"
-end
-
--- The slot picker's callbacks for RingEditorState (spec 016): whether a slot can take a ring, and
--- what it holds ("empty", "thisRing", "otherRing", "other", "locked").
-function Bar.PlaceableSlot(page, id)
-  return ns.RingBarActions.IsPlaceable(page, id)
-end
-
-function Bar.PlaceSlotState(page, id)
-  local info = ns.RingBarActions.SlotInfo(page, id, Bar.macroIndex)
-  if type(info) ~= "table" or info.locked then return "locked" end
-  if info.empty then return "empty" end
-  if info.isThisRing then return "thisRing" end
-  if info.ringID then return "otherRing" end
-  return "other"
-end
-
 local function Context(rings)
   local picking = state.mode == "picker"
-  local placing = Bar.IsPlacing()
+  local placing = Internal.IsPlacing()
   return {
     ringCount = #rings,
     filled = SliceCount(SelectedRing(rings)),
     maxRings = ns.RingData.MAX_RINGS,
-    rowCount = picking and #pickerRows or 0,
-    rowDisabled = picking and PickerRowDisabled or nil,
-    placeable = placing and Bar.PlaceableSlot or nil,
-    slotState = placing and Bar.PlaceSlotState or nil,
+    rowCount = picking and Internal.AddPickerRowCount() or 0,
+    rowDisabled = picking and Internal.AddPickerRowDisabled or nil,
+    placeable = placing and Internal.PlaceableSlot or nil,
+    slotState = placing and Internal.PlaceSlotState or nil,
   }
 end
 
@@ -388,7 +298,7 @@ local function SetModeTarget(ring)
 end
 
 local function ToBrowse()
-  if Bar.IsPlacing() then
+  if Internal.IsPlacing() then
     -- Back to where Y was pressed (the slot picker saved it).
     RingEditorState.ClosePlace(state)
   elseif state.mode ~= "browse" then
@@ -396,8 +306,8 @@ local function ToBrowse()
   end
   SetModeTarget(nil)
   confirmKind = nil
-  Bar.macroIndex, Bar.askName = nil, nil
-  pickerRows, pickerRowsTab, pickerTop, pickerNote = {}, nil, 0, nil
+  Internal.ResetPlace()
+  Internal.ResetAddPicker()
 end
 
 local function Print(message)
@@ -408,33 +318,6 @@ end
 local function CloseRename()
   if confirmPanel and confirmPanel.editBox then confirmPanel.editBox:ClearFocus() end
   renaming, renameRecord, renameKey = false, nil, nil
-end
-
----------------------------------------------------------------------------
--- Picker rows
----------------------------------------------------------------------------
---- Builds the rows for the picker's current tab for `ring`. The focused row stays on the same
--- kind and id when it still exists; a tab change (or a vanished row) starts at row 1.
-local function VisibleRows()
-  return pickerNote and PICKER_ROWS - 1 or PICKER_ROWS
-end
-
-local function RebuildPickerRows(ring)
-  local focused = pickerRowsTab == state.pickerTab and pickerRows[state.row] or nil
-  pickerRows = ns.RingPicker.Rows(state.pickerTab, ring and ring.record.slices)
-  pickerRowsTab = state.pickerTab
-  pickerNote = ns.RingPicker.Note(state.pickerTab)
-  state.row = 1
-  if focused then
-    for i, row in ipairs(pickerRows) do
-      if row.kind == focused.kind and row.id == focused.id then
-        state.row = i
-        break
-      end
-    end
-  end
-  local visible = VisibleRows()
-  if state.row > visible then pickerTop = state.row - visible else pickerTop = 0 end
 end
 
 ---------------------------------------------------------------------------
@@ -610,70 +493,6 @@ local function HideRightPanel()
   for _, button in ipairs(panelButtons) do button:Hide() end
 end
 
--- Scrolls so the focused row is inside the visible window.
-local function ScrollToFocus()
-  local count = #pickerRows
-  if state.row <= pickerTop then pickerTop = state.row - 1 end
-  local visible = VisibleRows()
-  if state.row > pickerTop + visible then pickerTop = state.row - visible end
-  if pickerTop > count - visible then pickerTop = count - visible end
-  if pickerTop < 0 then pickerTop = 0 end
-end
-
-local function DrawPickerRow(widget, row, focused)
-  if not row then
-    widget:Hide()
-    return
-  end
-  widget.icon:SetTexture(row.icon)
-  widget.name:SetText(row.name)
-  widget.count:SetText(row.count and row.count > 1 and tostring(row.count) or "")
-  local alpha = row.disabled and 0.4 or 1
-  widget.icon:SetAlpha(alpha)
-  widget.name:SetAlpha(alpha)
-  widget.count:SetAlpha(alpha)
-  widget.focus:SetShown(focused)
-  widget:Show()
-end
-
---- Draws a picker tab open or not. A top tab shows its active art set (and the text raised, in the
--- highlight font); the flat fallback label just shows or hides its `selected` overlay.
-local function SetPickerTabSelected(tab, selected)
-  if not tab.templated then
-    tab.selected:SetShown(selected)
-    return
-  end
-  for _, key in ipairs({ "LeftActive", "MiddleActive", "RightActive" }) do tab[key]:SetShown(selected) end
-  for _, key in ipairs({ "Left", "Middle", "Right" }) do tab[key]:SetShown(not selected) end
-  -- The mouse-over art is closed-tab art anchored to Left/Middle/Right: hide it on the open tab
-  -- (Blizzard never shows it there because SelectTab disables the tab; this one stays enabled).
-  for _, key in ipairs({ "LeftHighlight", "MiddleHighlight", "RightHighlight" }) do
-    if tab[key] then tab[key]:SetShown(not selected) end
-  end
-  tab:SetNormalFontObject(selected and TAB_FONT_SELECTED or TAB_FONT_NORMAL)
-  tab.Text:SetPoint("CENTER", tab, "CENTER", 0, selected and TAB_TEXT_Y_SELECTED or TAB_TEXT_Y_NORMAL)
-end
-
-local function DrawPicker()
-  HideRightPanel()
-  ScrollToFocus()
-  for _, tab in ipairs(picker.tabs) do
-    SetPickerTabSelected(tab, state.pickerTab == tab.pickerTab)
-  end
-  local offset = pickerNote and PICKER_NOTE_H or 0
-  picker.note:SetText(pickerNote or "")
-  picker.note:SetShown(pickerNote ~= nil)
-  local visible = VisibleRows()
-  for i, widget in ipairs(picker.rows) do
-    widget:SetPoint("TOPLEFT", picker, "TOPLEFT", 0, -PICKER_HEADER_H - offset - (i - 1) * PICKER_ROW_H)
-    DrawPickerRow(widget, i <= visible and pickerRows[pickerTop + i] or nil, pickerTop + i == state.row)
-  end
-  picker.empty:SetPoint("TOP", picker, "TOP", 0, -PICKER_HEADER_H - offset - 20)
-  picker.empty:SetShown(#pickerRows == 0)
-  picker.empty:SetText(RingEditor.EMPTY_TEXTS[state.pickerTab] or RingEditor.NO_ITEMS_TEXT)
-  picker:Show()
-end
-
 --- The confirm text for the kind of confirm open, for `ring`.
 function RingEditor.ConfirmText(kind, ring)
   local names = ring.names
@@ -689,31 +508,14 @@ local function SetButtonText(button, text)
   if button.templated then button:SetText(text) else button.label:SetText(text) end
 end
 
--- The slot picker (spec 016): what every slot of the shown page holds, for ns.RingBarPicker.Draw.
-function Bar.PlaceView(ring)
-  local page = state.placePage or 1
-  local slotInfo = {}
-  for id = 1, ns.RingBarLayout.MAX_ID do
-    slotInfo[id] = ns.RingBarActions.SlotInfo(page, id, Bar.macroIndex)
-  end
-  return { ringID = ring.id, page = page, focus = state.placeSlot, slots = slotInfo,
-    gamepad = ControllerUI.IsGamepadStyle() }
-end
-
-function Bar.DrawPlace(ring)
-  HideRightPanel()
-  ns.RingBarPicker.Draw(Bar.widget, Bar.PlaceView(ring))
-  Bar.widget:Show()
-end
-
 local function DrawConfirm(ring)
-  if not Bar.IsPlacing() then HideRightPanel() end
+  if not Internal.IsPlacing() then HideRightPanel() end
   if renaming then
     confirmPanel.text:SetText("Rename " .. ring.names.display .. " to (1-8 letters or digits):")
     SetButtonText(confirmPanel.ok, RingEditor.RENAME_LABEL)
     confirmPanel.editBox:Show()
   elseif state.mode == "placeConfirm" then
-    confirmPanel.text:SetText(ns.RingBarLayout.ReplaceText(Bar.askName, ring.id))
+    confirmPanel.text:SetText(ns.RingBarLayout.ReplaceText(Internal.PlaceAskName(), ring.id))
     confirmPanel.message:SetText("")
     SetButtonText(confirmPanel.ok, RingEditor.CONFIRM_LABEL)
     confirmPanel.editBox:Hide()
@@ -746,18 +548,20 @@ local function Draw(rings, refreshLook)
   DrawTabs(rings)
   DrawPortrait(rings)
   local ring = SelectedRing(rings)
-  if picker and (state.mode ~= "picker" or not ring) then picker:Hide() end
-  local placing = ring and Bar.IsPlacing()
-  if Bar.widget and not placing then Bar.widget:Hide() end
+  local addPicker = Internal.AddPickerFrame()
+  if addPicker and (state.mode ~= "picker" or not ring) then addPicker:Hide() end
+  local placePicker = Internal.PlacePickerFrame()
+  local placing = ring and Internal.IsPlacing()
+  if placePicker and not placing then placePicker:Hide() end
   local confirming = ring and (renaming or (state.mode == "confirm" and confirmKind)
     or state.mode == "placeConfirm")
   if confirmPanel and not confirming then confirmPanel:Hide() end
   if ring and state.mode == "picker" then
     hint:Hide()
-    DrawPicker()
+    Internal.DrawAddPicker()
   elseif placing then
     hint:Hide()
-    Bar.DrawPlace(ring)
+    Internal.DrawPlace(ring)
     -- The replace confirm sits over the picker (the panel's frame level is above it).
     if confirming then DrawConfirm(ring) end
   elseif confirming then
@@ -888,196 +692,6 @@ function ACTIONS.close()
   RingEditor.Close()
 end
 
--- The picker (T8). The state has already switched to picker mode (row 1, Items tab).
-function ACTIONS.openPicker(_, rings)
-  local ring = SelectedRing(rings)
-  if not ring or SliceCount(ring) >= RingEditorState.SLOTS then
-    ToBrowse()
-    return
-  end
-  SetModeTarget(ring)
-  pickerRowsTab = nil
-  RebuildPickerRows(ring)
-end
-
-function ACTIONS.pickerAdd(action, rings)
-  local ring, row = SelectedRing(rings), pickerRows[action.row]
-  if not ring or not row then
-    ToBrowse()
-    return
-  end
-  local ok, message = Rings().AddEntry(ring, row.kind, row.id)
-  if ok then
-    ToBrowse()
-    RingEditorState.FocusSlot(state, SliceCount(ring))
-    return
-  end
-  Print(message)
-  -- Stay in the picker, on the same tab and row (the state left it for browse).
-  state.mode = "picker"
-  RebuildPickerRows(ring)
-end
-
-function ACTIONS.pickerTab(_, rings)
-  RebuildPickerRows(SelectedRing(rings))
-end
-
-function ACTIONS.closePicker()
-  ToBrowse()
-end
-
--- Place on action bar (spec 016): see the header comment.
-function Bar.MacroNameAt(index)
-  local getMacro = GetMacroInfo
-  if type(getMacro) ~= "function" or type(index) ~= "number" then return nil end
-  local ok, name = pcall(getMacro, index)
-  local isSecret = issecretvalue
-  if not ok or (type(isSecret) == "function" and isSecret(name)) or type(name) ~= "string" then return nil end
-  return name
-end
-
--- The character macro range (spec 009): after the account macros.
-function Bar.CharacterMacroRange()
-  local consts = type(Constants) == "table" and Constants.MacroConsts or nil
-  local function Limit(key, fallback)
-    local value = type(consts) == "table" and consts[key] or nil
-    return type(value) == "number" and value >= 1 and value or fallback
-  end
-  local first = Limit("MAX_ACCOUNT_MACROS", Rings().MACRO_FALLBACK_MAX) + 1
-  return first, first + Limit("MAX_CHARACTER_MACROS", Rings().MACRO_CHAR_FALLBACK_MAX) - 1
-end
-
---- The ring's macro index now (macro indexes move when other macros are made or deleted: macros
--- are sorted by name), or nil when the macro is gone. EnsureMacro isn't run again.
-function Bar.FindPlaceMacro(ring)
-  local name = ring.names.macro
-  if Bar.MacroNameAt(Bar.macroIndex) == name then return Bar.macroIndex end
-  local first, last = Bar.CharacterMacroRange()
-  for index = first, last do
-    if Bar.MacroNameAt(index) == name then return index end
-  end
-  return nil
-end
-
---- The ring the slot picker is for, while it is still the selected ring (same record and key), out of
--- combat, and its macro still exists. Otherwise closes the picker (with the macro line when the
--- macro is gone) and returns nil.
-local function PlaceTarget(rings)
-  local ring = SelectedRing(rings)
-  if not Bar.IsPlacing() or InCombatLockdown() or not ring or ring.record ~= modeRecord or ring.key ~= modeKey then
-    ToBrowse()
-    return nil
-  end
-  local index = Bar.FindPlaceMacro(ring)
-  if not index then
-    ToBrowse()
-    Print(RingEditor.MACRO_GONE_TEXT(ring))
-    return nil
-  end
-  Bar.macroIndex = index
-  return ring
-end
-
--- The slot to focus when the picker opens on `page`: the first slot there holding this ring's
--- macro, else the first placeable one (else slot 1).
-function Bar.StartSlot(page)
-  for id = 1, ns.RingBarLayout.MAX_ID do
-    local info = ns.RingBarActions.SlotInfo(page, id, Bar.macroIndex)
-    if type(info) == "table" and info.isThisRing then return id end
-  end
-  return ns.RingBarLayout.FirstPlaceable(function(id) return ns.RingBarActions.IsPlaceable(page, id) end) or 1
-end
-
-local function Place(ring)
-  if not ring then return end
-  local rings = Rings()
-  if InCombatLockdown() then
-    Print(rings.COMBAT_TEXT)
-    return
-  end
-  if not ns.RingBarActions.Available() then
-    Print(ns.RingBarActions.UNAVAILABLE_TEXT)
-    return
-  end
-  local index, message, note = rings.EnsureMacro(ring)
-  if not index then
-    Print(message)
-    Print(note)
-    return
-  end
-  Print(note)
-  SetModeTarget(ring)
-  confirmKind, Bar.askName = nil, nil
-  Bar.macroIndex = index
-  local page = ns.RingBarActions.FirstPageWithRing(index)
-  RingEditorState.OpenPlace(state, page, Bar.StartSlot(page))
-end
-
-function ACTIONS.place(action, rings)
-  Place(rings[action.ringIndex] or SelectedRing(rings))
-end
-
--- Places the ring on (page, slot). Success: a chat line and back to the editor where Y was pressed.
--- Failure: the red error line, the picker stays.
-function Bar.PlaceOn(rings, page, slot)
-  local ring = PlaceTarget(rings)
-  if not ring then return end
-  local ok, text = ns.RingBarActions.Place(Bar.macroIndex, page, slot)
-  if ok then
-    Print(ns.RingBarLayout.PlacedText(ring.id, page, slot, _G))
-    ToBrowse()
-  else
-    state.mode = "place"
-    ns.RingBarActions.ShowError(text)
-  end
-end
-
-function ACTIONS.placeSlot(action, rings)
-  Bar.PlaceOn(rings, action.page, action.slot)
-end
-
-function ACTIONS.placeConfirmed(action, rings)
-  Bar.askName = nil
-  Bar.PlaceOn(rings, action.page, action.slot)
-end
-
--- The state has switched to placeConfirm: keep the name for the confirm text.
-function ACTIONS.placeAsk(action, rings)
-  if not PlaceTarget(rings) then return end
-  local info = ns.RingBarActions.SlotInfo(action.page, action.slot, Bar.macroIndex)
-  Bar.askName = type(info) == "table" and ns.RingBarPicker.EscapeName(info.name) or nil
-end
-
--- B in the replace confirm (placeCancel): back to the picker, nothing changes. Assigned rather than
--- declared so no file spells the Auction House dialog's method name (ah_buy_confirm_spec AC8).
-ACTIONS["placeCancel"] = function()
-  Bar.askName = nil
-end
-
-function ACTIONS.placeAlready(_, rings)
-  local ring = PlaceTarget(rings)
-  if ring then Print(ns.RingBarLayout.AlreadyText(ring.id)) end
-end
-
-function ACTIONS.removeSlot(action, rings)
-  if not PlaceTarget(rings) then return end
-  local ok, ringID, text = ns.RingBarActions.Remove(action.page, action.slot)
-  if ok then
-    Print(ns.RingBarLayout.RemovedText(ringID, action.page, action.slot, _G))
-  else
-    ns.RingBarActions.ShowError(text)
-  end
-end
-
-function ACTIONS.placePage(_, rings)
-  PlaceTarget(rings)
-end
-
--- B in the picker: the state already restored the editor focus.
-function ACTIONS.closePlace()
-  ToBrowse()
-end
-
 -- Clear, Delete and Rename (T9). The state has already switched to confirm mode for clear and
 -- delete (the state ignores Clear on an empty ring).
 local function OpenRename(ring)
@@ -1100,7 +714,7 @@ function ACTIONS.pressButton(action, rings)
   elseif button == "rename" then
     OpenRename(ring)
   elseif button == "place" then
-    Place(ring)
+    Internal.OpenPlace(ring)
   end
 end
 
@@ -1176,17 +790,6 @@ function RingEditor.Handle(input)
   RingEditor.Refresh()
 end
 
---- A mouse click on picker tab `name`: opens it (only while shown, out of combat, in picker mode).
-function RingEditor.SelectPickerTab(name)
-  if not frame or not frame:IsShown() or InCombatLockdown() or state.mode ~= "picker" then return end
-  local rings = LiveRings()
-  Sync(rings)
-  if state.mode ~= "picker" then return end
-  local action = RingEditorState.SetPickerTab(state, name)
-  if action then RunAction(action, rings) end
-  RingEditor.Refresh()
-end
-
 --- A mouse click on a tab, slot or panel button: focus it and act like A. During a move, a slot
 -- click drops there and any other click cancels the move first.
 local function OnMouseClick(area, index)
@@ -1213,51 +816,10 @@ local function OnMouseClick(area, index)
   RingEditor.Handle("A")
 end
 
---- A mouse click on picker row `i` (of the visible window): focus it and act like A.
-local function OnPickerRowClick(i)
-  if not frame or not frame:IsShown() or InCombatLockdown() or state.mode ~= "picker" then return end
-  if not pickerRows[pickerTop + i] then return end
-  state.row = pickerTop + i
-  RingEditor.Handle("A")
-end
-
 --- A mouse click on the confirm panel's buttons, or Enter in the rename box: acts like A or B.
 local function OnConfirmClick(input)
   if not frame or not frame:IsShown() or InCombatLockdown() then return end
   if state.mode == "confirm" or state.mode == "placeConfirm" or renaming then RingEditor.Handle(input) end
-end
-
-function Bar.CanClickPlace()
-  return frame ~= nil and frame:IsShown() and not InCombatLockdown() and not renaming and state.mode == "place"
-end
-
---- A mouse click on a slot of the slot picker (spec 016): focus it and act like A. A locked slot
--- shows Blizzard's refusal in red and does nothing else (no action API call).
-function Bar.OnBarSlotClick(page, id)
-  if not Bar.CanClickPlace() then return end
-  if not ns.RingBarActions.IsPlaceable(page, id) then
-    local text
-    if ns.RingBarLayout.IsBindableID(id) then
-      text = ns.RingBarLayout.InvalidSlotText(_G) -- a slot the client rejects
-    else
-      text = ns.RingBarLayout.LockedText(id, _G) -- Interact / Inspect / Back / Jump
-    end
-    ns.RingBarActions.ShowError(text)
-    return
-  end
-  RingEditorState.SetPlaceSlot(state, page, id)
-  RingEditor.Handle("A")
-end
-
---- A mouse click on a page tab of the slot picker: show that page.
-function Bar.OnBarTabClick(page)
-  if not Bar.CanClickPlace() then return end
-  local rings = LiveRings()
-  Sync(rings)
-  if state.mode ~= "place" then return end
-  local action = RingEditorState.SetPlacePage(state, page, Context(rings))
-  if action then RunAction(action, rings) end
-  RingEditor.Refresh()
 end
 
 ---------------------------------------------------------------------------
@@ -1301,6 +863,36 @@ local function NewCell(parent, width, height)
   cell.focus:Hide()
   return cell
 end
+
+---------------------------------------------------------------------------
+-- The private table shared with RingEditorAddPicker.lua and RingEditorPlace.lua (loaded right
+-- after this file)
+---------------------------------------------------------------------------
+-- Changing values (the state is replaced on Open, the window is made on the first Open, the mode
+-- target changes all the time) are read through functions, never copied by the other files. The
+-- other files add their own entries to this table at load time and read these at call time.
+Internal.State = function() return state end
+Internal.Frame = function() return frame end
+Internal.ModeTarget = function() return modeRecord, modeKey end
+Internal.ClearConfirmKind = function() confirmKind = nil end
+Internal.Context = Context
+Internal.Rings = Rings
+Internal.LiveRings = LiveRings
+Internal.SelectedRing = SelectedRing
+Internal.SliceCount = SliceCount
+Internal.Sync = Sync
+Internal.ToBrowse = ToBrowse
+Internal.SetModeTarget = SetModeTarget
+Internal.Print = Print
+Internal.RunAction = RunAction
+Internal.HideRightPanel = HideRightPanel
+Internal.NewArt = NewArt
+Internal.NewFocus = NewFocus
+Internal.NewCell = NewCell
+Internal.SetColor = SetColor
+Internal.ACTIONS = ACTIONS
+Internal.WIDTH, Internal.GRID_X, Internal.GRID_Y = WIDTH, GRID_X, GRID_Y
+Internal.CELL_COLOR, Internal.HOVER_COLOR, Internal.SELECTED_COLOR = CELL_COLOR, HOVER_COLOR, SELECTED_COLOR
 
 -- A ring tab is a list row on the tab inset (which supplies the background): a selected-row
 -- texture, a mouse-over texture (HIGHLIGHT layer: the client shows it on mouse-over), and the focus
@@ -1411,106 +1003,6 @@ local function NewPanelButton(i, name)
   return button
 end
 
--- A picker row is a list row: a dark backdrop, Blizzard's mouse-over row art and, for the controller
--- focus, the gold row glow. The icon, name (one line, cut at the count) and count stay.
-local PICKER_NAME_W = PICKER_ROW_W - PICKER_ROW_H - 4 - 40
-local function NewPickerRow(i)
-  local row = CreateFrame("Button", nil, picker)
-  row:SetSize(PICKER_ROW_W, PICKER_ROW_H - 2)
-  row:SetPoint("TOPLEFT", picker, "TOPLEFT", 0, -PICKER_HEADER_H - (i - 1) * PICKER_ROW_H)
-  row.bg = row:CreateTexture(nil, "BACKGROUND")
-  row.bg:SetAllPoints()
-  SetColor(row.bg, CELL_COLOR)
-  row.hover = NewArt(row, "HIGHLIGHT", ROW_HOVER_ATLAS, HOVER_COLOR, true)
-  row.hover:SetAllPoints()
-  NewFocus(row, FOCUS_ROW_ATLAS)
-  row.icon = row:CreateTexture(nil, "ARTWORK")
-  row.icon:SetSize(PICKER_ROW_H - 6, PICKER_ROW_H - 6)
-  row.icon:SetPoint("LEFT", row, "LEFT", 3, 0)
-  row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-  row.name:SetPoint("LEFT", row, "LEFT", PICKER_ROW_H + 4, 0)
-  row.name:SetWidth(PICKER_NAME_W)
-  row.name:SetMaxLines(1)
-  row.name:SetJustifyH("LEFT")
-  row.count = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-  row.count:SetPoint("RIGHT", row, "RIGHT", -6, 0)
-  row:SetScript("OnClick", function() OnPickerRowClick(i) end)
-  return row
-end
-
---- A picker tab (one of the six): a PanelTopTabButtonTemplate top tab (mouse-over highlight from the
--- template; no controller focus, LB/RB switch tabs), or the flat label when the template is missing
--- or lacks what is drawn here. `selected` is the overlay that shows the open tab (the flat label's
--- own, or the template's MiddleActive art, which SetPickerTabSelected shows with the rest of its set).
-local function AnchorPickerTab(tab, previous, flatY)
-  if previous then
-    tab:SetPoint("TOPLEFT", previous, "TOPRIGHT", 0, 0)
-  else
-    tab:SetPoint("TOPLEFT", picker, "TOPLEFT", PICKER_TAB_X, flatY or -PICKER_TAB_Y)
-  end
-end
-
-local function NewPickerTab(text, previous)
-  local tab = NewFromTemplate("Button", nil, picker, PICKER_TAB_TEMPLATE)
-  if tab.templated and type(tab.LeftActive) == "table" and type(tab.MiddleActive) == "table"
-      and type(tab.RightActive) == "table" and type(tab.Left) == "table" and type(tab.Middle) == "table"
-      and type(tab.Right) == "table" and type(tab.Text) == "table" then
-    AnchorPickerTab(tab, previous)
-    tab:SetText(text)
-    tab.selected = tab.MiddleActive
-    return tab
-  end
-  tab:Hide() -- may have applied some art
-  tab = NewCell(picker, 56, 24)
-  AnchorPickerTab(tab, previous, -16)
-  tab.templated = false
-  tab.selected = tab:CreateTexture(nil, "BORDER")
-  tab.selected:SetAllPoints()
-  SetColor(tab.selected, SELECTED_COLOR)
-  tab.selected:Hide()
-  tab.text = tab:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-  tab.text:SetPoint("CENTER", tab, "CENTER", 0, 0)
-  tab.text:SetText(text)
-  return tab
-end
-
--- The Add slice panel over the grid. LB/RB switch its tabs; the open one is drawn selected. Mouse
--- users click a tab.
-local function NewPicker()
-  picker = CreateFrame("Frame", nil, frame)
-  picker:SetPoint("TOPLEFT", frame, "TOPLEFT", GRID_X, GRID_Y)
-  picker:SetSize(WIDTH - GRID_X - 16, PICKER_HEADER_H + PICKER_ROWS * PICKER_ROW_H)
-  picker.title = picker:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-  picker.title:SetPoint("TOPLEFT", picker, "TOPLEFT", 4, -4)
-  picker.title:SetText(RingEditor.PICKER_TITLE)
-  -- The top tabs read these from their parent (PanelTemplates_TabResize).
-  picker.tabPadding, picker.minTabWidth, picker.maxTabWidth =
-    PICKER_TAB_PADDING, PICKER_TAB_MIN_W, PICKER_TAB_MAX_W
-  picker.tabs = {} -- in RingEditorState.PICKER_TABS order; picker.items / picker.spells are two of them
-  for _, name in ipairs(RingEditorState.PICKER_TABS) do
-    local tab = NewPickerTab(RingEditor.PICKER_TAB_LABELS[name], picker.tabs[#picker.tabs])
-    tab.pickerTab = name
-    picker.tabs[#picker.tabs + 1] = tab
-    picker[name] = tab
-  end
-  picker.rows = {}
-  for i = 1, PICKER_ROWS do picker.rows[i] = NewPickerRow(i) end
-  picker.empty = picker:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-  picker.empty:SetPoint("TOP", picker, "TOP", 0, -PICKER_HEADER_H - 20)
-  -- The outside-filter note: the line for any Blizzard-filtered list that hides entries on purpose
-  -- (spec 015 rule 6; future filtered lists reuse it through RingPicker.Note). Not a row.
-  picker.note = picker:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-  picker.note:SetPoint("TOPLEFT", picker, "TOPLEFT", 4, -PICKER_HEADER_H)
-  picker.note:SetWidth(PICKER_ROW_W - 8)
-  picker.note:SetJustifyH("LEFT")
-  picker.note:SetMaxLines(2)
-  picker.note:Hide()
-  picker:Hide()
-  for _, tab in ipairs(picker.tabs) do
-    tab:SetScript("OnClick", function() RingEditor.SelectPickerTab(tab.pickerTab) end)
-  end
-end
-
 local CONFIRM_W, CONFIRM_BUTTON_W = WIDTH - GRID_X - 16, 120
 local CONFIRM_TEXT_W = CONFIRM_W - 2 * CONFIRM_PAD
 local EDIT_H, EDIT_H_FLAT = 20, 26 -- the template's border art is 20 high
@@ -1566,23 +1058,15 @@ local function NewConfirmArt()
   confirmPanel.art = art
 end
 
--- The slot picker (spec 016): RingBarPicker's widget over the slot grid, the same place as the Add
--- slice picker (384 x 230 fits the right panel above the footer).
-function Bar.NewBarPicker()
-  Bar.widget = ns.RingBarPicker.New(frame, { onSlotClick = Bar.OnBarSlotClick, onTabClick = Bar.OnBarTabClick })
-  Bar.widget:SetPoint("TOPLEFT", frame, "TOPLEFT", GRID_X, GRID_Y)
-  Bar.widget:Hide()
-end
-
 -- The confirm panel sits this many levels above the window, so it draws over the slot picker
 -- (picker +1, its rows +2, its slot buttons +3) when it asks before replacing a slot.
-Bar.CONFIRM_LEVEL_OFFSET = 6
+local CONFIRM_LEVEL_OFFSET = 6
 
 -- The Clear/Delete confirm, the replace confirm and the rename box: one panel over the grid.
 local function NewConfirmPanel()
   confirmPanel = CreateFrame("Frame", nil, frame)
   -- Set before its children exist, so they are made above it (parent + 1).
-  confirmPanel:SetFrameLevel((frame:GetFrameLevel() or 0) + Bar.CONFIRM_LEVEL_OFFSET)
+  confirmPanel:SetFrameLevel((frame:GetFrameLevel() or 0) + CONFIRM_LEVEL_OFFSET)
   confirmPanel:SetPoint("TOPLEFT", frame, "TOPLEFT", GRID_X, GRID_Y)
   confirmPanel:SetSize(CONFIRM_W, 200)
   confirmPanel:EnableMouse(true)
@@ -1761,8 +1245,8 @@ local function CreateWindow()
   for i = 1, TAB_COUNT do tabs[i] = NewTab(i) end
   for n = 1, RingEditorState.SLOTS do slots[n] = NewSlot(n) end
   for i, name in ipairs(RingEditorState.BUTTONS) do panelButtons[i] = NewPanelButton(i, name) end
-  NewPicker()
-  Bar.NewBarPicker()
+  Internal.NewAddPicker()
+  Internal.NewPlacePicker()
   NewConfirmPanel()
   NewKeyButtons()
   footer = ControllerUI.NewFooter(FOOTER_NAME, frame, FOOTER_KEYS)
@@ -1826,8 +1310,8 @@ function RingEditor.GetOwner() return owner end
 function RingEditor.GetState() return state end
 function RingEditor.GetWidgets()
   return {
-    tabs = tabs, slots = slots, buttons = panelButtons, hint = hint, footer = footer, picker = picker,
-    confirm = confirmPanel, barPicker = Bar.widget,
+    tabs = tabs, slots = slots, buttons = panelButtons, hint = hint, footer = footer,
+    picker = Internal.AddPickerFrame(), confirm = confirmPanel, barPicker = Internal.PlacePickerFrame(),
   }
 end
 
@@ -1850,17 +1334,6 @@ local function RefreshLook()
   RingEditor.Refresh(true)
 end
 
--- The slot picker after an action bar or macro event: close it when the ring or its macro is gone,
--- else keep the focus (moved to the nearest placeable slot if the focused one turned locked).
-function Bar.RefreshPlace(rings)
-  if not PlaceTarget(rings) then return end
-  local page = state.placePage or 1
-  local function placeable(id) return ns.RingBarActions.IsPlaceable(page, id) end
-  if not placeable(state.placeSlot) then
-    state.placeSlot = ns.RingBarLayout.Nearest(state.placeSlot, placeable) or state.placeSlot
-  end
-end
-
 -- Bag, spell and item-data events can arrive in bursts (one GET_ITEM_INFO_RECEIVED per item), and
 -- each would redraw everything. They only queue a redraw for the next frame; one redraw runs.
 local function FlushQueued()
@@ -1869,11 +1342,11 @@ local function FlushQueued()
   if state.mode == "picker" then
     local rings = LiveRings()
     Sync(rings)
-    if state.mode == "picker" then RebuildPickerRows(SelectedRing(rings)) end
-  elseif Bar.IsPlacing() then
+    if state.mode == "picker" then Internal.RebuildAddPickerRows(SelectedRing(rings)) end
+  elseif Internal.IsPlacing() then
     local rings = LiveRings()
     Sync(rings)
-    if Bar.IsPlacing() then Bar.RefreshPlace(rings) end
+    if Internal.IsPlacing() then Internal.RefreshPlace(rings) end
   end
   RingEditor.Refresh()
 end

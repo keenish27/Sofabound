@@ -26,4 +26,6 @@ RingBarActions.lua
 RingPicker.lua
 RingBarPicker.lua
 RingEditor.lua
+RingEditorAddPicker.lua
+RingEditorPlace.lua
 Settings.lua

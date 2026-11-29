@@ -80,8 +80,8 @@ describe("static checks (spec 008)", function()
       if IsRingFile(file) then count = count + 1 end
     end
     -- RingMath, RingBarLayout, RingData, RingCommands, RingEditorState, RingDisplay, Ring, Rings,
-    -- RingBarActions, RingPicker, RingBarPicker, RingEditor
-    assert.equal(12, count)
+    -- RingBarActions, RingPicker, RingBarPicker, RingEditor, RingEditorAddPicker, RingEditorPlace
+    assert.equal(14, count)
   end)
 
   it("AC15: no file touches Blizzard's controller menu or binding groups", function()
@@ -332,5 +332,40 @@ describe("static checks (spec 008)", function()
 
   it("the atlas stripping keeps everything else", function()
     assert.equal('x = "" -- wheel', StripAtlasNames('x = "gamepad-radial-menu-wheelbg" -- wheel'))
+  end)
+end)
+
+describe("chunk size guard (spec 017)", function()
+  -- Lua 5.1 refuses a chunk with more than 200 locals. A file that is within 20 of the limit fails
+  -- here, before the client refuses to load it.
+  local EXTRA = 20
+
+  local function Compile(file)
+    local text = Read(file)
+    local extra = {}
+    for n = 1, EXTRA do extra[n] = "local cc_guard_" .. n end
+    local chunk, err = loadstring(text .. "\n" .. table.concat(extra, "\n") .. "\n", "@" .. file)
+    return chunk, err
+  end
+
+  it("every TOC file still compiles with 20 more top-level locals", function()
+    for _, file in ipairs(wow.TocFiles()) do
+      local chunk, err = Compile(file)
+      assert.is_function(chunk, file .. " is too close to the 200-local limit: " .. tostring(err))
+    end
+  end)
+
+  it("names the file and the compiler error when one doesn't", function()
+    local many = {}
+    for n = 1, 190 do many[n] = "local fat_" .. n end
+    local chunk = loadstring(table.concat(many, "\n") .. "\n", "@Fake.lua")
+    assert.is_function(chunk) -- 190 fit
+    local extra = {}
+    for n = 1, EXTRA do extra[n] = "local cc_guard_" .. n end
+    local err
+    chunk, err = loadstring(table.concat(many, "\n") .. "\n" .. table.concat(extra, "\n"), "@Fake.lua")
+    assert.is_nil(chunk)
+    assert.is_truthy(err:find("Fake.lua", 1, true))
+    assert.is_truthy(err:find("local", 1, true))
   end)
 end)

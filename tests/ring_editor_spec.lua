@@ -113,7 +113,21 @@ describe("RingEditor (spec 011 T7)", function()
     -- Spec 016 T4: RingBarPicker.lua sits between RingPicker.lua and RingEditor.lua.
     assert.equal(pos["RingPicker.lua"] + 1, pos["RingBarPicker.lua"])
     assert.equal(pos["RingBarPicker.lua"] + 1, pos["RingEditor.lua"])
-    assert.equal(pos["RingEditor.lua"] + 1, pos["Settings.lua"])
+    -- Spec 017 T1: the Add slice picker's file follows RingEditor.lua.
+    assert.equal(pos["RingEditor.lua"] + 1, pos["RingEditorAddPicker.lua"])
+    -- Spec 017 T2: the Place on action bar picker's file follows it.
+    assert.equal(pos["RingEditorAddPicker.lua"] + 1, pos["RingEditorPlace.lua"])
+    assert.equal(pos["RingEditorPlace.lua"] + 1, pos["Settings.lua"])
+    for _, file in ipairs({ "RingEditorAddPicker.lua", "RingEditorPlace.lua" }) do
+      local first
+      for line in io.lines("Couchcraft/" .. file) do
+        if line:find("^local ") then
+          first = line
+          break
+        end
+      end
+      assert.is_true(first == "local _, ns = ..." or first == "local addonName, ns = ...", file)
+    end
   end)
 
   it("creates no frames until it's first opened", function()

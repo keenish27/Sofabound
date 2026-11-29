@@ -1,0 +1,221 @@
+-- Spec 017: the ring editor's pickers live in their own files. These tests pin what must not change
+-- by the split: the global frame names, the public ns.RingEditor API and (T2) opening the two
+-- pickers in any order.
+local wow = require("tests.wow_stubs")
+
+local SPELL = 5
+
+local function Press(...)
+  for _, key in ipairs({ ... }) do wow.PressKey(key) end
+end
+
+local function GlobalNames()
+  local set = {}
+  for key in pairs(_G) do
+    if type(key) == "string" and key:find("^Couchcraft") then set[key] = true end
+  end
+  return set
+end
+
+-- Names in `after` that `before` didn't have.
+local function Added(before, after)
+  local set = {}
+  for key in pairs(after) do
+    if not before[key] then set[key] = true end
+  end
+  return set
+end
+
+local function Sorted(set)
+  local list = {}
+  for key in pairs(set) do list[#list + 1] = key end
+  table.sort(list)
+  return list
+end
+
+-- The 0.7.5 editor globals: the editor, the template's children (made from the window's name;
+-- Bg, Portrait and TitleText are textures and font strings), the ten key buttons and the footer.
+local GLOBAL_NAMES = {
+  "CouchcraftRing_Editor",
+  "CouchcraftRing_EditorBg",
+  "CouchcraftRing_EditorCloseButton",
+  "CouchcraftRing_EditorFooter",
+  "CouchcraftRing_EditorInset",
+  "CouchcraftRing_EditorPortrait",
+  "CouchcraftRing_EditorTitleText",
+  "CouchcraftRing_Editor_A",
+  "CouchcraftRing_Editor_B",
+  "CouchcraftRing_Editor_Down",
+  "CouchcraftRing_Editor_LB",
+  "CouchcraftRing_Editor_Left",
+  "CouchcraftRing_Editor_RB",
+  "CouchcraftRing_Editor_Right",
+  "CouchcraftRing_Editor_Up",
+  "CouchcraftRing_Editor_X",
+  "CouchcraftRing_Editor_Y",
+}
+
+-- The ones of those that are frames (CreateFrame with a name).
+local FRAME_NAMES = {}
+for _, name in ipairs(GLOBAL_NAMES) do
+  if not (name:find("Bg$") or name:find("Portrait$") or name:find("TitleText$")) then
+    FRAME_NAMES[#FRAME_NAMES + 1] = name
+  end
+end
+
+-- Every ns.RingEditor field of 0.7.5 and its type (spec 017 AC6).
+local API = {
+  ADD_RING_TEXT = "string", BINDINGS = "table", BUTTON_LABELS = "table",
+  BUTTON_TEMPLATE = "string", BUTTON_WIDTHS = "table", CANCEL_LABEL = "string",
+  CONFIRM_LABEL = "string", ConfirmText = "function", EMPTY_TEXTS = "table",
+  FALLBACK_PORTRAIT_ICON = "string", FOCUS_ROW_ATLAS = "string", FOCUS_SLOT_ATLAS = "string",
+  GetFrame = "function", GetOwner = "function", GetState = "function", GetWidgets = "function",
+  HINT_TEXT = "string", Handle = "function", INPUT_TEMPLATE = "string",
+  INSET_TEMPLATE = "string", IsRenaming = "function", IsShown = "function",
+  MACRO_GONE_TEXT = "function", NAME = "string", NO_ITEMS_TEXT = "string",
+  NO_SPELLS_TEXT = "string", NewFromTemplate = "function", Open = "function",
+  PICKER_TAB_LABELS = "table", PICKER_TAB_TEMPLATE = "string", PICKER_TITLE = "string",
+  POLL_INTERVAL = "number", RENAME_LABEL = "string", ROW_HOVER_ATLAS = "string",
+  ROW_SELECTED_ATLAS = "string", Refresh = "function", SLOT_BACKGROUND_ATLAS = "string",
+  SLOT_BORDER_ATLAS = "string", SelectPickerTab = "function", SetArt = "function",
+  TITLE = "string", WINDOW_TEMPLATE = "string", Close = "function",
+}
+
+describe("ring editor split (spec 017)", function()
+  local ns
+
+  local function Setup()
+    local saved = { CouchcraftCharDB = { rings = { list = {
+      { id = "1", slices = { { kind = "item", id = 111 } } },
+      { id = "Food", slices = {} },
+    } } } }
+    ns = wow.LoadAndInit({ savedVariables = saved })
+    wow.items[111] = { name = "Conjured Bread", icon = 1001, count = 5 }
+    wow.items[222] = { name = "Healing Potion", icon = 1002, count = 3 }
+    wow.InstallGamepadUI()
+    wow.SetInputStyle("Gamepad")
+    wow.InstallMacros()
+    wow.InstallActionBar()
+    wow.spells[SPELL] = { name = "Fireball", icon = 999, known = true, usable = true }
+  end
+
+  local function State() return ns.RingEditor.GetState() end
+
+  describe("the global frame names (AC5)", function()
+    it("creates no editor frame or global at load (the pickers' files included)", function()
+      Setup()
+      for key in pairs(GlobalNames()) do
+        assert.is_falsy(key:find("^CouchcraftRing_Editor"), key)
+      end
+      for _, frame in ipairs(wow.frames) do
+        assert.is_falsy(type(frame.name) == "string" and frame.name:find("^CouchcraftRing_Editor"))
+      end
+    end)
+
+    it("opening the editor and both pickers creates exactly the 0.7.5 names", function()
+      Setup()
+      local before, framesBefore = GlobalNames(), #wow.frames
+      ns.RingEditor.Open()
+      Press("PADDDOWN", "PAD1", "PADDRIGHT", "PAD1") -- select Food, then A on its empty slot 1
+      assert.equal("picker", State().mode)
+      Press("PADRSHOULDER", "PADRSHOULDER", "PADRSHOULDER", "PADRSHOULDER", "PADRSHOULDER")
+      Press("PADLSHOULDER", "PADLSHOULDER", "PADLSHOULDER", "PADLSHOULDER", "PADLSHOULDER")
+      for _, name in ipairs({ "items", "spells", "professions", "mounts", "pets", "toys" }) do
+        ns.RingEditor.SelectPickerTab(name)
+      end
+      Press("PAD2") -- B closes the picker
+      assert.equal("browse", State().mode)
+      Press("PAD4") -- Y: Place on action bar
+      assert.equal("place", State().mode)
+      Press("PADRSHOULDER", "PADLSHOULDER") -- change pages
+      wow.actions[ns.RingBarActions.StorageSlot(State().placePage, State().placeSlot)] =
+        { type = "spell", id = SPELL, texture = 999 }
+      wow.FireEvent("ACTIONBAR_SLOT_CHANGED")
+      wow.AdvanceTime(0)
+      Press("PAD1") -- A on a used slot: the replace confirm
+      assert.equal("placeConfirm", State().mode)
+      Press("PAD2", "PAD2") -- cancel the confirm, close the picker
+      assert.equal("browse", State().mode)
+      ns.RingEditor.Close()
+      assert.same(GLOBAL_NAMES, Sorted(Added(before, GlobalNames())))
+      local named = {}
+      for i = framesBefore + 1, #wow.frames do
+        local name = wow.frames[i].name -- some frames reuse the field for a name font string
+        if type(name) == "string" then named[name] = true end
+      end
+      assert.same(FRAME_NAMES, Sorted(named))
+    end)
+  end)
+
+  describe("opening the pickers in any order (spec 017 T2 edge case)", function()
+    -- Whether each picker shows, against the state's mode.
+    local function AssertShown(mode)
+      local widgets = ns.RingEditor.GetWidgets()
+      assert.equal(mode, State().mode)
+      assert.equal(mode == "picker", widgets.picker:IsShown())
+      assert.equal(mode == "place", widgets.barPicker:IsShown())
+    end
+
+    local function PlacedCount()
+      local n = 0
+      for _, line in ipairs(wow.chat) do
+        if line:find("placed on", 1, true) then n = n + 1 end
+      end
+      return n
+    end
+
+    it("Add, Place, Add, Place twice, then a place on an empty slot: no errors, the 0.7.5 names", function()
+      Setup()
+      local before, framesBefore = GlobalNames(), #wow.frames
+      ns.RingEditor.Open()
+      Press("PADDDOWN", "PAD1", "PADDRIGHT") -- select Food (no slices), focus its slot 1
+      AssertShown("browse")
+      local function AddThenPlace()
+        Press("PAD1") -- A on the empty slot: the Add picker
+        AssertShown("picker")
+        Press("PAD2") -- B: back
+        AssertShown("browse")
+        Press("PAD4") -- Y: Place on action bar
+        AssertShown("place")
+      end
+      local function Back()
+        Press("PAD2") -- B: back where Y was pressed
+        AssertShown("browse")
+      end
+      -- Add -> back -> Place -> back -> Add -> back -> Place, twice.
+      for round = 1, 2 do
+        AddThenPlace()
+        Back()
+        AddThenPlace()
+        if round == 1 then Back() end
+      end
+      -- Still in the slot picker: A places on the focused (empty) slot.
+      local page, slot = State().placePage, State().placeSlot
+      local storage = ns.RingBarActions.StorageSlot(page, slot)
+      assert.is_nil(wow.actions[storage])
+      Press("PAD1")
+      AssertShown("browse")
+      assert.equal("macro", wow.actions[storage].type)
+      assert.equal(1, PlacedCount())
+      ns.RingEditor.Close()
+      assert.same(GLOBAL_NAMES, Sorted(Added(before, GlobalNames())))
+      local named = {}
+      for i = framesBefore + 1, #wow.frames do
+        local name = wow.frames[i].name
+        if type(name) == "string" then named[name] = true end
+      end
+      assert.same(FRAME_NAMES, Sorted(named))
+    end)
+  end)
+
+  describe("the public API (AC6)", function()
+    it("ns.RingEditor has exactly the 0.7.5 fields, with their types", function()
+      Setup()
+      local seen = {}
+      for key, value in pairs(ns.RingEditor) do seen[key] = type(value) end
+      local want = {}
+      for key, kind in pairs(API) do want[key] = kind end
+      assert.same(want, seen)
+    end)
+  end)
+end)
