@@ -717,7 +717,7 @@ the bump (spec AC14), so no task touches the version.
 - Sensitive: yes (test-only, but it defines the static whitelist for Blizzard's SecureHelper-wrapped
   setter and the stub every later safety test relies on; the security reviewer should check the
   whitelist isn't looser than the spec)
-- Status: todo
+- Status: in_progress
 
 ## T6: Register the AH list with Blizzard instead of driving the stick
 - Depends on: T5
@@ -831,7 +831,16 @@ the bump (spec AC14), so no task touches the version.
     busted with the export: 0 failures, 0 pending.
 - Tests: tests/settings_spec.lua (constant only).
 - Sensitive: no (text only)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-29
+  - Files: Sofabound/Settings.lua (edit), tests/settings_spec.lua (edit), CHANGELOG.md (edit)
+  - Review rounds: 1 (approved first round; no findings)
+  - Coder model: sonnet
+  - Security: not required (Sensitive: no)
+  - Tests: tooltip constant updated; luacheck clean, busted 2475 passing, 0 pending (with T5 in progress in the tree)
+  - Open nits: none
+  - Unverified: tooltip text in the real Options window
 
 ### Acceptance criteria map (revision 2)
 - AC1: T5 (stub), T6 (unit; manual in the test plan)

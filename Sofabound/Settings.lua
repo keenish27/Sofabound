@@ -68,7 +68,7 @@ local QUANTITY_TOOLTIP =
 local STICK_VARIABLE = "SOFABOUND_AHSTICKSCROLL_ENABLED"
 local STICK_NAME = "Auction House right-stick scrolling"
 local STICK_TOOLTIP = "While using a controller in the Auction House, the right stick scrolls the list under "
-  .. "the cursor (or the main list) instead of turning the camera."
+  .. "the cursor (or the main list)."
 local RINGS_VARIABLE = "SOFABOUND_RINGS_ENABLED"
 local RINGS_NAME = "Controller item rings"
 local RINGS_TOOLTIP = "Tap an SB Ring macro on an action bar to open that ring."

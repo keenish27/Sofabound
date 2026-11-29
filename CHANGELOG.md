@@ -1,7 +1,7 @@
 # Changelog
 
 ## 0.8.2 — 2026-11-29
-- At the Auction House, the right stick now scrolls the lists on a controller. It scrolls the list your cursor is in, or the main list otherwise, and goes faster the further you tilt it.
+- At the Auction House, the right stick now scrolls the lists on a controller, the same way it does in Blizzard's own windows like the quest log and mail. It scrolls the list your cursor is in, or the main list otherwise, and the D-pad keeps working afterwards.
 - You can turn this off in Options → AddOns → Sofabound.
 
 ## 0.8.1 — 2026-11-29
