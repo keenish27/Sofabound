@@ -1,233 +1,242 @@
 # 021: Right-stick scrolling in the Auction House
 
-Status: Built
+Status: Approved
 Client: WoW Forever, Interface 16001
-Version bump: patch (0.8.1 → 0.8.2)
+Version bump: patch (0.8.1 → 0.8.2; already applied on this branch)
+
+Revision 2 (2026-11-29). The first build had its own stick driver and scrolled the AH's ScrollBox
+from addon code. In game, that left Blizzard's D-pad navigation out of step with the rows: after a
+stick scroll, the cursor got stuck on a column header and couldn't reach result rows. A spike
+showed that Blizzard's own scroll registration, called from addon code, works cleanly. This
+revision switches to it.
 
 ## Goal
 With a controller, the **right stick scrolls the Auction House's lists** smoothly, the way it
-already does in Blizzard's windows that support it (professions, trainer, quest log, mail), and
-the way it does in Sofabound's Add slice picker (spec 020).
+already does in Blizzard's windows that support it (professions, trainer, quest log, mail).
 
-## Background (why the AH doesn't scroll today)
+## Background
 Blizzard's right-stick scrolling isn't automatic. In
-`Blizzard_GamepadSmartNavigation/SmartNavigation.lua` it only runs when a window calls
-`SmartNavigation:SetScrollFrameForFrame(frame, scrollBox)` (see the `OnUpdate` scroll block and
-`SetActiveFrame`). Windows opt in one by one: `Blizzard_ProfessionsFrame.lua`,
-`Blizzard_TrainerUI.lua`, `QuestFrame.lua`, `MailFrame.lua`, `GossipFrame.lua` and others do.
-`Blizzard_AuctionHouseUI` never calls it, so the stick does nothing there (it turns the camera).
+`Blizzard_GamepadSmartNavigation/SmartNavigation.lua` it only runs for a window that has called
+`SmartNavigation:SetScrollFrameForFrame(frame, scrollBox)`. That sets the window's
+`currentScrollFrame` on its panel info and turns on Blizzard's right-stick binding group while the
+window is the active frame. Blizzard's `OnUpdate` then scrolls the ScrollBox and calls
+`UpdateScrollSelection`, so the cursor moves along with the rows. That is what keeps the D-pad in
+step. Windows opt in one by one (`Blizzard_ProfessionsFrame.lua`'s `UpdateSmartNavFocus_RecipePage`,
+`Blizzard_TrainerUI.lua`, `QuestFrame.lua`, `MailFrame.lua` …). `Blizzard_AuctionHouseUI` never
+calls it.
 
-`SetScrollFrameForFrame` is wrapped by `SecureHelper:WrapFunction` and writes into Blizzard's
-smart navigation state, so **Sofabound must not call it** (CLAUDE.md: never write into Blizzard's
-shared controller state). Instead Sofabound drives the stick itself, reusing spec 020's stick
-approach, and scrolls the AH's list through the list's own public scrolling methods.
+`SetScrollFrameForFrame` is wrapped by `SecureHelper:WrapFunction`
+(`Blizzard_GamepadSmartNavigation/SecureHelper.lua`). An insecure call is passed to a secure
+attribute handler that runs the real function securely, but only out of combat. In combat the
+call is refused and Blizzard shows "Interface action failed". The function uses
+`GetPanelInfo(frame, true)`, so it never creates panel info. It does nothing when the window has
+none, e.g. after the AH has closed.
+
+Spike, 2026-11-29: with Sofabound's setting off,
+`/run SmartNavigation:SetScrollFrameForFrame(AuctionHouseFrame,AuctionHouseFrame.BrowseResultsFrame.ItemList.ScrollBox)`
+made the right stick scroll the results. The camera stayed still and the D-pad kept working.
+Buying, and closing with Escape, were clean afterwards.
 
 ## User stories
 - As a controller player browsing the AH, I tilt the right stick to scroll through search
-  results, faster the further I tilt it, instead of D-padding row by row.
+  results, faster the further I tilt it, instead of D-padding row by row. The D-pad keeps working
+  afterwards.
 - As a controller player, the right stick scrolls whichever AH list my cursor is in (e.g. the
   categories on the left), and the main list when the cursor isn't in one.
 - As a player, I can turn this off in Options → AddOns → Sofabound → QoL.
 
 ## Behavior
 
-### When it's active
-All must hold:
-- `AuctionHouseFrame` is shown and has controller focus (spec 004's AH focus tracking).
-- Controller mode is active (same check specs 004/006/020 use).
-- The setting is on.
-- Out of combat.
-- Neither spec 006's Buy dialog nor spec 020's quantity picker is shown (they're modal; the stick
-  stays released while they're up).
-- Blizzard's own right-stick scrolling isn't already running for the AH (a **read-only** check of
-  `SmartNavigation`'s state, so a future patch that opts the AH in doesn't make the list scroll
-  twice; the task picks the narrowest readable signal and records it). If the signal can't be
-  read, assume Blizzard's isn't running.
+### When Sofabound registers a scroll target
+Sofabound keeps one **desired target** for the AH: a list's `.ScrollBox`, or nil. It is non-nil
+when all of these hold:
+- `AuctionHouseFrame` is shown (and `AUCTION_HOUSE_CLOSED` hasn't fired since
+  `AUCTION_HOUSE_SHOW`);
+- the client is in the gamepad interface style (same check specs 004/006/020 use);
+- the setting is on;
+- neither spec 006's Buy dialog nor spec 020's quantity picker is shown;
+- Blizzard doesn't own the AH's scrolling this visit (see "Blizzard guard");
+- a target list is found (see "Which list").
 
-When any stops holding, the stick is released at once (`EnableGamePadStick(false)`), scrolling
-stops and the hint hides.
+Controller focus isn't required for registering. Blizzard only scrolls the active frame anyway.
+Focus only gates the hint.
 
-### Which list scrolls
-1. **The cursor's list:** read Blizzard's controller cursor button with
-   `SmartNavigation:GetCurrentButton()` (read only, never `SelectButton` or any setter). Walk up
-   its parents; if one of them is one of the AH's known scroll lists (below) and is visible, that
-   list scrolls.
+**Calls:** whenever the desired target differs from the last one Sofabound sent, and only **out of
+combat**, Sofabound calls `SmartNavigation:SetScrollFrameForFrame(AuctionHouseFrame, target)`.
+This is the only smart-navigation setter Sofabound calls. It is under `pcall`, with the frame and
+the target read at call time. It calls with nil when the desired target becomes nil. That covers
+the setting turning off, mouse mode, a modal opening and no list found. After `AUCTION_HOUSE_CLOSED`
+it also calls with nil (harmless when Blizzard has already dropped the panel), then forgets the
+last-sent value.
+
+**Re-send:** Blizzard drops the AH's panel info when the AH closes, and may not have created it yet
+when the AH opens. So Sofabound also sends again when the AH is Blizzard's active frame
+(`SmartNavigation:GetActiveFrame()`, read only) and `SmartNavigation.rightStickScrolling` is false
+while the desired target is non-nil. This happens at most once per poll.
+
+### Blizzard guard
+On each AH visit, before Sofabound's first call, it checks whether Blizzard already owns the
+scrolling: the AH is the active frame and `rightStickScrolling` is already true. If so, Sofabound
+makes no calls for the rest of that visit and shows no hint. The check is read only. It is
+re-checked on the next visit, and if the signal can't be read it counts as "not owned". This stops
+a future patch that opts the AH in from being overwritten.
+
+### Which list
+1. **The cursor's list:** read Blizzard's cursor button with `SmartNavigation:GetCurrentButton()`
+   (read only). Walk up its parents (depth cap). If one of them is one of the AH's known lists (or
+   its ScrollBox), and that list is visible, it's the target.
 2. **Otherwise, the page's main list:** the first visible list in this order:
    - browse results (`AuctionHouseFrame.BrowseResultsFrame.ItemList`)
-   - commodity buy list (`AuctionHouseFrame.CommoditiesBuyFrame.ItemList`)
-   - item buy list (`AuctionHouseFrame.ItemBuyFrame.ItemList`)
-   - sell lists (`AuctionHouseFrame.CommoditiesSellList`, `AuctionHouseFrame.ItemSellList`)
-   - auctions tab lists (`AuctionHouseFrame.AuctionsFrame` all-auctions / item / commodities /
-     bids lists, whichever is shown)
-3. **Known lists** = the ones above plus the categories list (`AuctionHouseFrame.CategoriesList`).
-   Each is reached through its `.ScrollBox` (`WowScrollBoxList`) and `.ScrollBar`. The task
-   confirms every path in the Forever export; a missing one is skipped quietly.
-4. The target is re-picked on every scroll step, so moving the cursor into another list
-   switches which list the stick scrolls.
+   - commodity buy list (`.CommoditiesBuyFrame.ItemList`)
+   - item buy list (`.ItemBuyFrame.ItemList`)
+   - sell lists (`.CommoditiesSellList`, `.ItemSellList`)
+   - auctions tab lists (`.AuctionsFrame.AllAuctionsList` / `.ItemList` / `.CommoditiesList` /
+     `.BidsList`, whichever is shown; `SummaryList` excluded)
+3. **Known lists** = the main lists plus the categories list (`.CategoriesList`). Each list is
+   reached through its `.ScrollBox` and `.ScrollBar`. A missing path is skipped quietly.
+4. The target is re-picked on a light poll (about 0.15 s) while the AH is open, and on the events
+   below. Moving the cursor into another list therefore switches the registered target, the way
+   professions switches it on recipe selection.
 
-The list table is a small per-window registry (window key → list resolver), with the AH the only
-entry for now, so later specs can add windows without restructuring.
+The window and list table stays a small registry (window key → entry), with the AH as the only
+entry.
 
-### Scrolling
-- Speed and direction follow Blizzard's rule (spec 020, `ScrollList.StickStep` /
-  `ScrollList.ScrollSpeed`): offset change = stick y × max speed × elapsed seconds, clamped to the
-  list's range. Max speed = CVar `SmartNavigationScrollSpeed` (via `ScrollList.ReadStickSpeed`),
-  else spec 020's default. Stick up scrolls towards the top.
-- The list is moved the way Blizzard's own smart navigation moves a ScrollBox: read
-  `GetDerivedScrollRange()` / `GetDerivedScrollOffset()`, compute the new offset, then
-  `SetScrollPercentage(newOffset / range)`. Nothing else on the ScrollBox is called or written,
-  and no Blizzard function is hooked or replaced.
-- A list whose range is 0 (everything fits) isn't scrolled.
-- **The controller cursor isn't moved.** It stays where it is on screen while the list scrolls
-  beneath it, so it ends up on whichever row is now under it. (Blizzard moves it to the row
-  nearest the centre, but that needs their controller code; user decision: leave it.) D-pad
-  navigation afterwards is Blizzard's, unchanged.
-- The mouse wheel, scroll bar dragging and D-pad scrolling are Blizzard's and unchanged.
-
-### Camera
-While active, the right stick **never turns the camera**, even when the current list can't
-scroll (user decision). Same handler rule as spec 020: `OnGamePadStick` returns `false` for the
-`"Camera"` stick and the raw right stick; every other stick returns `true`. The left stick is
-untouched.
+### Scrolling, cursor and camera
+All Blizzard's: speed (CVar `SmartNavigationScrollSpeed`), clamping, `SetScrollPercentage`, moving
+the cursor along with the rows (`UpdateScrollSelection`), and taking the right stick away from the
+camera through Blizzard's own binding group. **Sofabound no longer takes the stick, scrolls any
+ScrollBox, or blocks the camera in the AH.** The mouse wheel, scroll bar and D-pad are Blizzard's
+and unchanged.
 
 ### Right-stick hint
-- While active and the target list can scroll, spec 020's right-stick up/down icon (same atlas
-  lookup: `ScrollList.ResolveHintAtlas`, same 32 × 32 frame drawn 48 × 48) sits centred on the
-  target list's scroll bar thumb (`.ScrollBar` thumb; the task confirms the key in
-  `MinimalScrollBar.xml` / the AH's XML).
-- The hint is Sofabound's own unnamed, mouse-disabled frame. It is **anchored** to Blizzard's
-  thumb (`SetPoint` relative to it) but is not parented to it, and nothing on the thumb is
-  changed. Its strata is **one step above the thumb's** (e.g. MEDIUM → HIGH; capped at
-  TOOLTIP; HIGH when the thumb's can't be read), so the Auction House's own art can't cover it.
-  (In game, 2026-11-29: at the thumb's strata and level + 1, AH art drew over the hint.)
-- It hides when the list can't scroll, when the target changes to a list that can't, and when
-  the feature goes inactive. Blizzard's shared `GamepadScrollBarHint` is never used.
+- Sofabound's own hint (spec 020's icon via `ScrollList.NewStickHint` / `ApplyStickHintAtlas`,
+  32 × 32 frame, 48 × 48 art). It sits centred on the registered target list's scroll bar thumb
+  (`.ScrollBar.Track.Thumb`).
+- It shows when a target is registered (last sent, non-nil), the AH has controller focus
+  (`TabSwitch.IsControllerFocused("AuctionHouse")`), the target can scroll (range above 0.01,
+  read with `GetDerivedScrollRange` only), an atlas was found, and the thumb is visible. Otherwise
+  it's hidden.
+- Unnamed, mouse-disabled, anchored to the thumb (`SetPoint` relative to it), not parented to it.
+  Nothing on the thumb is changed. Strata is one step above the thumb's (MEDIUM → HIGH, capped at
+  TOOLTIP, HIGH fallback), level is the thumb's + 1. This fix is already built and committed.
+- Blizzard's shared `GamepadScrollBarHint` is never used (it isn't SecureHelper-wrapped, so
+  touching it from addon code would taint it).
 
-### Reuse
-The stick pieces of `ScrollList.lua` (stick handler, speed read, hint atlas and sizing) are reused
-rather than copied. If they're currently private to a `List`, the task factors the shared bits
-out into functions both callers use, with no behavior change to spec 020's Add picker.
+### What's removed from the first build
+- StickScroll's use of `ScrollList.NewStickDriver`, its stick frame, the camera rule and `StepList`.
+  Sofabound no longer calls `SetScrollPercentage` or any other ScrollBox setter in the AH.
+- `ScrollList.lua` keeps T1's shared driver and hint factory unchanged (user decision). The Add
+  picker uses the driver, and the AH uses the hint factory.
 
 ## Data & SavedVariables
 - Account-wide in `SofaboundDB`, merged with defaults on `ADDON_LOADED`:
-  ```lua
-  ahStickScroll = { enabled = true },
-  ```
-- Upgrading from 0.8.1: defaults fill it in (on). No migration; `schemaVersion` unchanged.
-- Nothing else saved (no scroll positions).
+  `ahStickScroll = { enabled = true }`. No migration; `schemaVersion` unchanged.
 
 ## Settings page
-- New checkbox **"Auction House right-stick scrolling"** in the QoL section, below "Auction House
-  quantity picker". Default on. Tooltip: while using a controller in the Auction House, the right
-  stick scrolls the list under the cursor (or the main list) instead of turning the camera.
-- Variable `SOFABOUND_AHSTICKSCROLL_ENABLED`. Spec 005's rules apply (validated registration,
-  check the returned setting, callback only notifies the feature). Not greyed out by any other
-  checkbox. Turning it off releases the stick immediately.
+- Checkbox **"Auction House right-stick scrolling"** in QoL, below "Auction House quantity picker",
+  default on (already built, T4). Variable `SOFABOUND_AHSTICKSCROLL_ENABLED`. The tooltip is
+  updated to fit the new behaviour: "While using a controller in the Auction House, the right
+  stick scrolls the list under the cursor (or the main list)." Turning it off clears the
+  registration at once out of combat, or after combat.
 
 ## Events / APIs involved
-- `Frame:EnableGamePadStick`, `OnGamePadStick`, `OnUpdate` (confirmed, spec 008/020).
-- `SmartNavigation:GetCurrentButton()` (read only) and a read-only field/method for "Blizzard
-  stick scrolling active" (task verifies).
-- ScrollBox: `GetDerivedScrollRange`, `GetDerivedScrollOffset`, `SetScrollPercentage`
-  (`Blizzard_SharedXML/Shared/Scroll/ScrollBox.lua`).
-- `GetCVar`-style read of `SmartNavigationScrollSpeed` (via spec 020's helper).
-- AH show/hide and focus (spec 004 tracking), `PLAYER_REGEN_DISABLED/ENABLED`,
-  `GAME_PAD_ACTIVE_CHANGED`, spec 006/020 modal state (through their modules, not Blizzard's).
-- Every new global read goes in `.luacheckrc` deliberately. Stubs are checked against the
-  Blizzard export.
+- `SmartNavigation:SetScrollFrameForFrame(frame, scrollBoxOrNil)`: SecureHelper-wrapped, out of
+  combat only. Confirmed in game by the spike.
+- Read only: `SmartNavigation:GetCurrentButton()`, `SmartNavigation:GetActiveFrame()`, the field
+  `SmartNavigation.rightStickScrolling`.
+- ScrollBox: `GetDerivedScrollRange` only (read, for the hint).
+- `AUCTION_HOUSE_SHOW` / `AUCTION_HOUSE_CLOSED`, the TabSwitch focus callback,
+  `GAME_PAD_ACTIVE_CHANGED`, `INPUT_DEVICE_INTERFACE_TRANSITION`, `PLAYER_REGEN_DISABLED/ENABLED`,
+  spec 006/020 modal state through their modules (`AHBuyConfirm.IsDialogVisible`,
+  `AHQuantityPicker.IsOpen`).
 
 ## Combat & taint considerations
-- Out of combat only. On `PLAYER_REGEN_DISABLED` the stick is released and the hint hidden; in
-  combat the camera behaves as normal.
-- Insecure, unprotected, unnamed frames only. No bindings at all (stick input comes through
-  `OnGamePadStick` on our own frame).
-- Never call, hook or write `SmartNavigation` (only the reads above), `GamepadMode` binding
-  groups, the binding manager, `GamepadScrollBarHint` or any AH function. Never call
-  `C_AuctionHouse` functions.
-- **Known risk, not spiked (user decision 2026-11-29):** calling `SetScrollPercentage` from addon
-  code makes the ScrollBox lay out its rows during tainted execution. That might taint values
-  Blizzard reads later when the player clicks a row, buys (item and commodity), posts or cancels.
-  The user chose to build everything and check it in the final in-game test rather than spike it
-  first. If the test shows "Interface action failed", `ADDON_ACTION_BLOCKED` or a Lua error after
-  stick scrolling, the setting can be turned off as a workaround and a follow-up spec decides
-  the fix. The test plan must cover each of those flows **after** a stick scroll.
+- **Combat (user decision):** no smart-navigation call in combat. The registration is frozen.
+  Blizzard keeps scrolling the last target, as in its own windows. Target switches, modal
+  clears and the setting turning off take effect on `PLAYER_REGEN_ENABLED`. The hint (an insecure
+  frame of our own) keeps following the registered target in combat.
+- The secure handler runs `SetScrollFrameForFrame` securely. Sofabound passes only the
+  AuctionHouseFrame global and a ScrollBox field read from it.
+- Never: `SelectButton` or any other cursor setter, `SetRightStickScrollingEnabled`, direct writes to
+  `SmartNavigation` fields, `GamepadMode` binding groups, the binding manager,
+  `GamepadScrollBarHint`, hooks on Blizzard frames or functions, bindings, AH functions,
+  `C_AuctionHouse`.
+- CLAUDE.md is updated: SecureHelper-wrapped smart-navigation helpers may be called out of combat.
+  Each one Sofabound uses is whitelisted in `tests/static_spec.lua`.
 
 ## Addon communication
 None.
 
 ## Edge cases
-- AH opened with a mouse, or switching to mouse mode while it's open: inactive; the stick is
-  released.
-- The cursor's button is inside a list that isn't one of the known AH lists, or the cursor is
-  hidden/nil: fall back to the main list.
-- No known list is visible (e.g. a page with none): nothing scrolls, the camera still doesn't turn
-  while active, no hint.
-- The list's contents change while scrolling (new search results, an auction bought): the next
-  step reads the new range and offset; nothing is cached between steps.
-- The cursor's row scrolls out of view: Blizzard decides what happens to its cursor (we don't
-  touch it). The manual test notes what it does.
-- AH closed while the stick is held: released immediately, no further steps.
-- Spec 006 Buy dialog or spec 020 quantity picker opens mid-scroll: released; it comes back when
-  they close (if still active).
-- Missing AH frame, list, ScrollBox, method or `SmartNavigation` after a patch: that piece skips
-  quietly with no errors; specs 004/006/020 are unaffected.
-- Non-English clients: no new text besides the settings label/tooltip.
+- AH opened with a mouse, or switching to mouse mode: desired target nil → cleared (out of combat).
+- AH closed: cleared and the last-sent value forgotten; the next open registers again (re-send
+  rule).
+- Panel info not created yet when the AH opens: the call does nothing; the re-send rule catches it
+  on a later poll.
+- Cursor nil, hidden, or in an unknown frame: fall back to the main list.
+- No known list visible: desired target nil → cleared, no hint.
+- Buy dialog or quantity picker opens: cleared; restored when it closes.
+- Combat starts with the AH open: frozen as above. Combat ends: catches up.
+- The AH loses controller focus (another window becomes active): registration kept, hint hidden.
+  Blizzard doesn't scroll a non-active frame.
+- Missing `SmartNavigation`, method or AH path after a patch: that piece skips quietly with no
+  errors. Specs 004/006/020 are unaffected.
 
 ## Out of scope
-- Any window other than the Auction House (later specs reuse the registry).
-- Moving Blizzard's controller cursor after a scroll.
-- Left-stick scrolling, a scroll-speed setting, horizontal scrolling.
-- Changing Blizzard's mouse wheel, scroll bar or D-pad behavior.
-- A taint spike before building (user decision; covered by the final manual test instead).
+- Any window other than the AH.
+- Sofabound's own stick input, scrolling or camera handling in the AH.
+- Blizzard's `GamepadScrollBarHint`.
+- A scroll-speed setting, left-stick or horizontal scrolling.
 
 ## Acceptance criteria
-- [ ] AC1: With the AH open and focused in controller mode, the right stick scrolls the list
-  smoothly: offset change = stick y × max speed × elapsed, clamped, up scrolls up, via
-  `SetScrollPercentage(offset / range)`. *(unit with stub ScrollBox + manual)*
-- [ ] AC2: The scrolled list is the known AH list containing `SmartNavigation:GetCurrentButton()`;
-  otherwise the first visible main list in the spec's order. The target is re-picked each step.
-  *(unit + manual: categories vs results)*
-- [ ] AC3: A list with range 0 isn't scrolled; no known list visible → nothing scrolls, no error.
+- [ ] AC1: With the AH open in controller mode, out of combat, Sofabound calls
+  `SetScrollFrameForFrame(AuctionHouseFrame, list.ScrollBox)` for the target. It calls only when the
+  desired target changes, or under the re-send rule. *(unit with stub SmartNavigation + manual:
+  the stick scrolls smoothly)*
+- [ ] AC2: The target is the visible known list containing `GetCurrentButton()`, else the first
+  visible main list in spec order. Moving the cursor between categories and results switches the
+  registered target on the next poll. *(unit + manual)*
+- [ ] AC3: Sofabound calls it with nil when: the setting is turned off, mouse mode starts, the Buy
+  dialog or quantity picker shows, or no list is visible. It also calls with nil and forgets the
+  last-sent value on `AUCTION_HOUSE_CLOSED`. It restores the target when conditions hold again.
   *(unit)*
-- [ ] AC4: While active, the camera never turns from the right stick (even with nothing to scroll);
-  other sticks pass through. *(unit on handler return values + manual)*
-- [ ] AC5: The stick is released (and scrolling stops, hint hides) when the AH hides, loses
-  controller focus, mouse mode starts, combat starts, the setting is turned off, or spec 006's Buy
-  dialog / spec 020's quantity picker shows; it re-attaches when conditions hold again.
-  *(unit + manual)*
-- [ ] AC6: The right-stick hint shows centred on the target list's scroll bar thumb while it can
-  scroll, follows the thumb, and hides otherwise. It's our own frame, anchored only.
-  *(unit + manual)*
-- [ ] AC7: The controller cursor isn't moved by Sofabound; mouse wheel, scroll bar dragging and
-  D-pad behave as before. *(static + manual)*
-- [ ] AC8: If Blizzard's own stick scrolling is running for the AH (read-only check), Sofabound
-  stays inactive. *(unit with stub)*
-- [ ] AC9: The stick code is shared with spec 020's `ScrollList` (no copied handler/speed/hint
-  logic), the Add picker's behavior is unchanged, and the window/list table is a registry with an
-  AH entry. *(static + existing spec 020 tests pass)*
-- [ ] AC10: Sofabound never calls, hooks or writes `SmartNavigation` (beyond the reads above),
-  `SetScrollFrameForFrame`, `GamepadMode` groups, the binding manager, `GamepadScrollBarHint`,
-  AH functions or `C_AuctionHouse`; it creates no bindings for this feature. *(static)*
-- [ ] AC11: QoL checkbox "Auction House right-stick scrolling" exists (default on, account-wide,
-  `SofaboundDB.ahStickScroll.enabled`), takes effect immediately, isn't greyed by others.
-  *(unit + manual)*
-- [ ] AC12: Missing AH frames, lists, ScrollBox methods or `SmartNavigation` skip quietly; specs
-  004/006/020 keep working; mouse/keyboard play is unchanged. *(unit + manual)*
-- [ ] AC13: After stick scrolling, buying an item auction, buying a commodity (with spec 006's
-  dialog), posting an auction and cancelling an auction all work with no "Interface action
-  failed", `ADDON_ACTION_BLOCKED` or Lua error. *(manual — the unspiked taint risk)*
-- [ ] AC14: The release step bumps the TOC to 0.8.2 and adds a CHANGELOG entry. luacheck is clean,
-  and busted passes with 0 pending (with the Blizzard export). *(automated)*
+- [ ] AC4: In combat, no smart-navigation call is made. Pending changes are applied on
+  `PLAYER_REGEN_ENABLED`. *(unit)*
+- [ ] AC5: Re-send: with a desired target set, AH the active frame and `rightStickScrolling` false,
+  Sofabound sends again at most once per poll. *(unit)*
+- [ ] AC6: Blizzard guard: if the AH is the active frame and `rightStickScrolling` is already true
+  before Sofabound's first call on a visit, Sofabound makes no call that visit and shows no hint.
+  It re-checks on the next visit. *(unit)*
+- [ ] AC7: The hint shows centred on the registered target's thumb while registered, focused,
+  scrollable, with an atlas and a visible thumb. It hides otherwise and keeps the strata rule (one
+  step above the thumb). *(unit + manual)*
+- [ ] AC8: After stick scrolling, the D-pad moves onto result rows and categories normally (the
+  revision-1 blocker). *(manual)*
+- [ ] AC9: Sofabound takes no stick input and scrolls no ScrollBox in the AH. StickScroll uses no
+  stick driver, `SetScrollPercentage`, `EnableGamePadStick` or `OnGamePadStick`. The Add picker
+  (spec 020) is unchanged and its tests pass. *(static + unit)*
+- [ ] AC10: Only `StickScroll.lua` names `SmartNavigation`, and only for `SetScrollFrameForFrame`,
+  `GetCurrentButton()`, `GetActiveFrame()` and reading `rightStickScrolling`. No `SelectButton`,
+  `SetRightStickScrollingEnabled`, field writes, `SmartNavigationMixin`, `GamepadScrollBarHint`,
+  `GamepadMode`, bindings, hooks or `C_AuctionHouse` in StickScroll files. *(static)*
+- [ ] AC11: The QoL checkbox exists (default on, account-wide), with the updated tooltip, and takes
+  effect immediately out of combat. *(unit + manual)*
+- [ ] AC12: Missing AH frames, lists, `SmartNavigation` or its methods skip quietly. Specs
+  004/006/020 keep working, and mouse/keyboard play is unchanged. *(unit + manual)*
+- [ ] AC13: After stick scrolling: buying an item auction, buying a commodity through spec 006's
+  dialog, posting an auction, cancelling an auction and closing the AH with Escape all work, with
+  no "Interface action failed", `ADDON_ACTION_BLOCKED` or Lua error. *(manual)*
+- [ ] AC14: Version stays 0.8.2 (already released on this branch; the release step skips). The
+  CHANGELOG 0.8.2 entry is updated to describe the new behaviour. luacheck is clean, and busted
+  passes with 0 pending (with the Blizzard export). *(automated)*
 
-## Decisions (from task planning, 2026-11-29)
-- Spec 020's static check (AC15) is narrowed: only `StickScroll.lua` may name `SmartNavigation`, and
-  only to call `GetCurrentButton()` and read `rightStickScrolling`. Every other use stays banned.
-- The stick is released whenever Blizzard's Buy dialog is visible, whatever spec 006's setting says.
-- The Auctions tab's `SummaryList` is not a known list; the stick scrolls the main auctions list there.
+## Decisions
+- 2026-11-29 (rev 1 planning, still valid): the stick is blocked whenever Blizzard's Buy dialog is
+  visible, whatever spec 006's setting says. The Auctions tab's `SummaryList` isn't a known list.
+- 2026-11-29 (rev 2, user): combat freezes the registration; modals clear it; keep the Blizzard
+  guard; keep T1's ScrollList split as built; keep Sofabound's own hint.
 
 ## Open questions
-- Whether scrolling the AH's ScrollBox from addon code taints buying/posting (AC13 decides; no
-  spike by user choice).
-- Which read-only signal shows Blizzard's own stick scrolling is active (task verifies in the
-  export; `SmartNavigation`'s scroll state is set in `SetRightStickScrollingEnabled`).
-- What Blizzard's cursor does when its row scrolls out of view (observed in the manual test).
+- Whether Blizzard creates the AH's panel info before or after `AUCTION_HOUSE_SHOW` and the AH's
+  OnShow. The re-send rule covers both; the manual test notes the first-open delay.
+- Whether the Buy dialog takes Blizzard's active frame (if it does, the nil call is belt and braces).

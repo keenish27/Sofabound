@@ -35,6 +35,14 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
 - Calling `GamepadActionBarEditFrame:BindMacro` from addon code **taints** Blizzard's gamepad
   action bar edit frame (spec 011, AC15): placing worked, but Escape afterwards gave "blocked
   from an action only available to the Blizzard UI". Never call, hook or name that frame.
+- `SmartNavigation:SetScrollFrameForFrame(AuctionHouseFrame, <list>.ScrollBox)` called from addon
+  code out of combat (2026-11-29, spec 021 spike) turned on Blizzard's right-stick scrolling for
+  the AH. The camera stayed still, the D-pad stayed in step, and buying and Escape were clean, with
+  no taint. It is wrapped by `SecureHelper:WrapFunction`
+  (`Blizzard_GamepadSmartNavigation/SecureHelper.lua`), which runs an insecure call securely out of
+  combat and refuses it in combat ("Interface action failed").
+- Scrolling a Blizzard ScrollBox from addon code (`SetScrollPercentage`) leaves smart navigation
+  out of step: the D-pad cursor got stuck on a column header (spec 021, rev 1). Let Blizzard scroll.
 
 ## Sensitive info
 
@@ -145,6 +153,14 @@ Never build on `main`. Lowercase, hyphen-separated: `<prefix>/<short-name>`.
 - Never write into Blizzard's shared controller state (`GamepadMode` binding groups, the
   binding manager, Blizzard UI templates that do so). Taint there spreads to Blizzard's own
   controller UI (spec 004).
+- Exception: Blizzard's **SecureHelper-wrapped** smart-navigation helpers may be called from
+  addon code, **out of combat only**. These are `SmartNavigation` methods wrapped with
+  `SecureHelper:WrapFunction` (e.g. `SetScrollFrameForFrame`) and `SmartNavigation_*` setters that
+  write through `SecureHelper:SetSecureValue`. Check the wrapper in the export before using one.
+  Whitelist each one used in `tests/static_spec.lua`'s smart-navigation check, which bans every
+  other use. Still banned: unwrapped `SmartNavigation` methods (e.g. `SelectButton`), direct writes
+  to its fields, `GamepadMode` binding groups, the binding manager, and unwrapped shared frames
+  such as `GamepadScrollBarHint`.
 - SavedVariables: `SofaboundDB` (account) / `SofaboundCharDB` (per character), defaults merged on `ADDON_LOADED`.
 - Pure logic in modules that don't call WoW APIs, so it's unit-testable.
 - Modules hook in via `ns.OnInitialize(fn)`, `ns.RegisterEvent(event, fn)`,

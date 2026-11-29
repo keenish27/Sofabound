@@ -25,6 +25,20 @@ model the real client: whether `OnGamePadStick` reaches our frame in the AH, the
   smart navigation picks the nearest row and centres it in the list (`SmartNavigation.lua`,
   `HandleScroll`). Up does nothing (no button above); right goes to Filter. This is Blizzard's
   behaviour, not Sofabound's; Sofabound sends and blocks no D-pad input.
+- **D-pad regression (blocker):** the D-pad moves between result rows and the categories normally
+  until Sofabound's stick scrolls the list. After that the cursor can't get back onto a result row
+  and stays on a column header. Scrolling the ScrollBox from addon code leaves Blizzard's
+  navigation out of step with the rows, so spec 021's own-driver approach can't ship as built.
+- **Spike: Blizzard's own scroll registration works from addon code.** With Sofabound's setting
+  off, after `/reload`, running
+  `/run SmartNavigation:SetScrollFrameForFrame(AuctionHouseFrame,AuctionHouseFrame.BrowseResultsFrame.ItemList.ScrollBox)`
+  made the right stick scroll the results list, with the camera still and the D-pad working
+  normally. This is how the professions page does it. `SetScrollFrameForFrame` is wrapped by
+  `SecureHelper:WrapFunction`, which runs insecure calls securely when out of combat. Buying and closing
+  the AH with Escape afterwards were clean (no blocked message, no Lua error).
+- **Decision (user, 2026-11-29):** rework spec 021 to use `SetScrollFrameForFrame` instead of
+  Sofabound's own stick driver, keep Sofabound's hint, and allow Blizzard's SecureHelper-wrapped
+  smart-navigation helpers in CLAUDE.md. Rebuild in a new session.
 - Opening the chat box releases the stick (controller focus leaves the AH), so `/run` checks need a
   `C_Timer.After` delay to see the active state.
 
