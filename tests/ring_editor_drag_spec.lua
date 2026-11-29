@@ -902,3 +902,244 @@ describe("RingEditorDrag slice drags (spec 018 T3)", function()
     end)
   end)
 end)
+
+-- Spec 018 T4: a ring tab drag puts the ring's macro on the game cursor (PickUpRingMacro).
+describe("RingEditorDrag ring tab drags (spec 018 T4)", function()
+  local ns, Editor, Drag
+
+  -- Saved rings "1" (one item) and "2" (empty), the macro API installed, editor open on ring 1.
+  local function Init(withMacros)
+    local list = { { id = "1", slices = { { kind = "item", id = 111 } } }, { id = "2", slices = {} } }
+    ns = wow.LoadAndInit({ savedVariables = { CouchcraftCharDB = { rings = { list = list } } } })
+    if withMacros ~= false then wow.InstallMacros() end
+    wow.items[111] = { name = "Conjured Bread", icon = 111, count = 1 }
+    Editor, Drag = ns.RingEditor, ns.RingEditorDrag
+    assert.is_true(Editor.Open())
+    wow.chat, wow.actionCalls = {}, {}
+  end
+
+  local function W() return Editor.GetWidgets() end
+  local function State() return Editor.GetState() end
+  local function Tab(i) return W().tabs[i] end
+  local function MacroName(id) return ns.RingData.Names(id).macro end
+  local function MacroIndex(id) return _G.GetMacroIndexByName(MacroName(id)) end
+  local function NextFrame() wow.AdvanceTime(0.02) end
+  local function Calls(kind)
+    local n = 0
+    for _, call in ipairs(wow.actionCalls) do
+      if call.kind == kind then n = n + 1 end
+    end
+    return n
+  end
+  local function Chat()
+    local out = {}
+    for n, line in ipairs(wow.chat) do out[n] = (line:gsub("^.-|r: ", "")) end
+    return out
+  end
+  local function Focus()
+    local s = State()
+    return { s.selected, s.area, s.tab, s.slot }
+  end
+
+  before_each(function() Init() end)
+
+  it("ring tabs are registered for left-button drags", function()
+    for i = 1, 2 do assert.is_true(Tab(i).dragButtons.LeftButton == true, i) end
+  end)
+
+  it("AC11: creates the ring's macro and puts it on the cursor; no chat line", function()
+    local before = Focus()
+    assert.is_true(wow.DragStart(Tab(2)))
+    local index = MacroIndex("2")
+    assert.is_true(index > 0)
+    assert.equal("/click " .. ns.RingData.Names("2").button, wow.macros.character[1].body)
+    assert.same({ { kind = "PickupMacro", arg = index, inCombat = false } }, wow.actionCalls)
+    assert.same({ "macro", index }, { GetCursorInfo() })
+    assert.same({}, Chat())
+    assert.same(before, Focus()) -- the selected ring and the focus don't change
+    assert.equal("browse", State().mode)
+    assert.same({ 111 }, { CouchcraftCharDB.rings.list[1].slices[1].id })
+  end)
+
+  it("AC11: a second drag reuses the macro", function()
+    wow.DragStart(Tab(1))
+    local index = MacroIndex("1")
+    wow.DragStop(Tab(1))
+    ClearCursor()
+    NextFrame()
+    wow.actionCalls = {}
+    assert.is_true(wow.DragStart(Tab(1)))
+    assert.equal(1, #wow.macros.character)
+    assert.equal(index, MacroIndex("1"))
+    assert.same({ "macro", index }, { GetCursorInfo() })
+  end)
+
+  it("AC11: character macro slots full prints the message and picks up nothing", function()
+    wow.FillCharacterMacros(30)
+    local before = Focus()
+    wow.DragStart(Tab(2)) -- runs the script; nothing starts
+    assert.same({ ns.Rings.CHAR_MACROS_FULL_TEXT }, Chat())
+    assert.equal(0, Calls("PickupMacro"))
+    assert.is_nil(GetCursorInfo())
+    assert.same(before, Focus())
+  end)
+
+  it("AC11: an older account macro's note is printed, as Place on action bar does", function()
+    wow.macros.account[1] = { name = MacroName("1"), icon = 1, body = "", perCharacter = false }
+    assert.is_true(wow.DragStart(Tab(1)))
+    assert.same({ ns.Rings.OldAccountMacroText(MacroName("1")) }, Chat())
+    assert.equal(1, Calls("PickupMacro"))
+  end)
+
+  it("AC11: without the macro API, prints the refusal and picks up nothing", function()
+    Init(false)
+    wow.DragStart(Tab(1)) -- runs the script; nothing starts
+    assert.same({ ns.Rings.NO_MACROS_TEXT }, Chat())
+    assert.equal(0, Calls("PickupMacro"))
+    assert.is_nil(GetCursorInfo())
+  end)
+
+  it("AC12: \"Add ring\" never starts a tab drag", function()
+    local add = Tab(3)
+    assert.truthy(add)
+    wow.DragStart(add)
+    assert.is_false(Drag.StartTabDrag(3))
+    assert.is_false(Drag.StartTabDrag(0))
+    assert.is_false(Drag.StartTabDrag(nil))
+    assert.same({}, wow.actionCalls)
+    assert.same({}, wow.macros.character)
+  end)
+
+  it("AC12: doesn't start with something on the game cursor or during a slice drag", function()
+    wow.SetCursor("item", 222)
+    wow.DragStart(Tab(1)) -- runs the script; nothing starts
+    assert.same({ "item", 222 }, { GetCursorInfo() })
+    ClearCursor()
+    wow.actionCalls = {}
+    wow.SetMouseButtonDown("LeftButton", true)
+    assert.is_true(wow.DragStart(W().slots[1]))
+    assert.is_false(Drag.StartTabDrag(2))
+    assert.same({}, wow.actionCalls)
+  end)
+
+  describe("ignored outside browse (AC12)", function()
+    local function AssertNoStart()
+      wow.chat, wow.actionCalls = {}, {}
+      wow.DragStart(Tab(1)) -- runs the script; nothing starts
+      assert.is_false(Drag.StartTabDrag(2))
+      assert.same({}, wow.actionCalls)
+      assert.same({}, wow.chat)
+      assert.same({}, wow.macros.character)
+    end
+
+    it("in the Add picker", function()
+      W().slots[5]:Click()
+      assert.equal("picker", State().mode)
+      AssertNoStart()
+    end)
+
+    it("in the Clear and Delete confirms", function()
+      W().buttons[1]:Click()
+      assert.equal("confirm", State().mode)
+      AssertNoStart()
+      W().confirm.cancel:Click()
+      W().buttons[2]:Click()
+      assert.equal("confirm", State().mode)
+      AssertNoStart()
+    end)
+
+    it("in the place picker and its replace confirm", function()
+      wow.InstallGamepadUI()
+      wow.InstallActionBar()
+      wow.actions[ns.RingBarActions.StorageSlot(1, 1)] = { type = "item", id = 111, texture = 111 }
+      wow.PressKey("PAD4")
+      assert.equal("place", State().mode)
+      -- The place picker made ring 1's macro; a tab drag must not pick it up.
+      wow.chat, wow.actionCalls = {}, {}
+      assert.is_false(Drag.StartTabDrag(1))
+      wow.PressKey("PAD1")
+      assert.equal("placeConfirm", State().mode)
+      wow.actionCalls = {}
+      assert.is_false(Drag.StartTabDrag(1))
+      assert.equal(0, Calls("PickupMacro"))
+    end)
+
+    it("during a controller move", function()
+      State().area, State().slot = "slots", 1
+      wow.PressKey("PAD1")
+      assert.equal("move", State().mode)
+      AssertNoStart()
+    end)
+
+    it("while renaming", function()
+      W().buttons[3]:Click()
+      assert.is_true(Editor.IsRenaming())
+      AssertNoStart()
+    end)
+
+    it("in combat and with the editor hidden", function()
+      wow.inCombat = true
+      AssertNoStart()
+      wow.inCombat = false
+      Editor.Close()
+      AssertNoStart()
+    end)
+  end)
+
+  describe("the release of a tab drag", function()
+    it("a click on the same tab before or with OnDragStop is swallowed (no select, no message)", function()
+      local before = Focus()
+      wow.DragStart(Tab(2))
+      local index = MacroIndex("2")
+      Tab(2):Click() -- the client may send OnClick before OnDragStop
+      wow.DragStop(Tab(2))
+      Tab(2):Click() -- or after it, in the same frame
+      wow.ReceiveDrag(Tab(2))
+      assert.same(before, Focus())
+      assert.same({}, Chat())
+      assert.same({ "macro", index }, { GetCursorInfo() })
+      assert.equal(0, Calls("ClearCursor"))
+    end)
+
+    it("dropping the macro on the editor later is a normal drop: the can't-hold text", function()
+      wow.DragStart(Tab(2))
+      local index = MacroIndex("2")
+      wow.DragStop(Tab(2))
+      NextFrame()
+      wow.ReceiveDrag(Tab(2))
+      assert.same({ "Rings can't hold that." }, Chat())
+      assert.equal(2, State().selected) -- a drop on a tab selects it (T2 rule)
+      NextFrame()
+      wow.ReceiveDrag(W().slots[1])
+      assert.same({ "Rings can't hold that.", "Rings can't hold that." }, Chat())
+      assert.same({ "macro", index }, { GetCursorInfo() })
+      assert.equal(0, Calls("ClearCursor"))
+    end)
+
+    it("released over another tab: a normal drop there", function()
+      wow.DragStart(Tab(1))
+      wow.ReceiveDrag(Tab(2))
+      assert.same({ "Rings can't hold that." }, Chat())
+      assert.equal(2, State().selected)
+    end)
+
+    it("a macro from elsewhere on the same tab is not swallowed", function()
+      wow.DragStart(Tab(2))
+      ClearCursor()
+      wow.macros.character[#wow.macros.character + 1] = { name = "Other", icon = 1, body = "", perCharacter = true }
+      wow.SetCursor("macro", MacroIndex("2") + 1)
+      wow.ReceiveDrag(Tab(2))
+      assert.same({ "Rings can't hold that." }, Chat())
+    end)
+  end)
+
+  it("AC13: a plain click on a ring tab still selects it; Y still opens the slot picker", function()
+    Tab(2):Click()
+    assert.equal(2, State().selected)
+    assert.same({}, wow.actionCalls)
+    wow.InstallGamepadUI()
+    wow.InstallActionBar()
+    wow.PressKey("PAD4")
+    assert.equal("place", State().mode)
+  end)
+end)

@@ -348,7 +348,17 @@ release step after T4, as for specs 008 to 016. No task for them.
   macro slots, combat, non-browse modes, "Add ring", selection unchanged; static test update.
 - Sensitive: yes (puts the ring's macro on the game cursor for Blizzard's action bars; re-opens a
   cursor path the spec 016 static rule closed)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-28
+  - Files: Couchcraft/RingEditorDrag.lua (edit), Couchcraft/RingEditor.lua (edit, tab drag scripts in NewTab; no new top-level locals), Couchcraft/RingEditorPlace.lua (edit, comment), Couchcraft/RingBarActions.lua (edit, comment), tests/static_spec.lua (edit, the spec 016 PickupMacro check now allows exactly one call inside PickUpRingMacro, as the user approved), tests/ring_editor_drag_spec.lua (edit)
+  - Review rounds: 1 (APPROVE with three nits)
+  - Coder model: opus (sensitive)
+  - Security: PASS (one low: the static check is text-based; aliases and other Pickup* writers aren't covered, guarding only against our own future edits)
+  - Tests: 19 tab-drag tests (AC11, AC12 tab part, release guard, plain click and Y unchanged); luacheck clean, busted 1908 passing, 0 pending
+  - Open nits: tabDrag is never cleared, so a lost OnDragStop keeps the own-tab swallow across editor reopens (clear it in StopSliceDrag and when the cursor no longer holds the macro); the tabDrag field `index` holds the tab number (rename to `tab`); the type(PickupMacro) check in PickUpRingMacro can't be true (EnsureMacro already requires the API); the security low above
+  - Design notes: added a release guard (OwnTabRelease) that swallows a click or OnReceiveDrag on the source tab while the cursor holds that ring's macro, so a release on the tab doesn't select the ring or print "can't hold"
+  - Unverified: OnReceiveDrag/OnClick/OnDragStop order on the source tab; OnDragStop arriving when releasing over a Blizzard action bar; dropping onto standard and gamepad bar slots without taint
 
 ## Acceptance criteria map
 - AC1: T2 · AC2: T1 (mapping), T2 (end to end) · AC3: T1 (mapping), T2 (message, cursor) · AC4: T2 ·

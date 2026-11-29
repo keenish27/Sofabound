@@ -21,8 +21,9 @@
 -- The Place on action bar slot picker (spec 016) lives in RingEditorPlace.lua.
 -- Both are drawn over the slot grid and load right after this file.
 -- Mouse drag and drop (spec 018) lives in RingEditorDrag.lua (loads after RingEditorPlace.lua); this
--- file only calls out to it from the slot and tab scripts, OnMouseClick, the drawing, CreateWindow,
--- RingEditor.Handle and OnHide (both stop a mouse slice drag first).
+-- file only calls out to it from the slot and tab scripts (drops, slice drags, ring tab drags),
+-- OnMouseClick, the drawing, CreateWindow, RingEditor.Handle and OnHide (both stop a mouse slice
+-- drag first).
 -- ns.RingEditorInternal (made below) is the private table the editor files share: it is not part of
 -- the public RingEditor API, and only RingEditor.lua, RingEditorAddPicker.lua, RingEditorPlace.lua
 -- and RingEditorDrag.lua use it (plus the spec 017 tests).
@@ -932,6 +933,9 @@ local function NewTab(i)
   tab.label:SetJustifyH("LEFT")
   tab:SetScript("OnClick", function() OnMouseClick("tabs", i) end)
   tab:SetScript("OnReceiveDrag", function() ns.RingEditorDrag.Drop("tabs", i) end)
+  tab:RegisterForDrag("LeftButton") -- a ring tab drag puts its macro on the cursor (spec 018)
+  tab:SetScript("OnDragStart", function() ns.RingEditorDrag.StartTabDrag(i) end)
+  tab:SetScript("OnDragStop", function() ns.RingEditorDrag.EndTabDrag(i) end)
   return tab
 end
 

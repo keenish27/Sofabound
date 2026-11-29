@@ -14,7 +14,8 @@
 --  * Place is exactly: clear the cursor, pick up the ring macro, PlaceAction(storage slot), clear the
 --    cursor. The last clear drops the replaced action, which leaves the bar only (spells, items and
 --    macros themselves are untouched). The first clear drops whatever the player held (accepted by
---    the spec). Nothing else in Couchcraft puts a ring macro on the cursor from the editor.
+--    the spec). The only other way the editor puts a ring macro on the cursor is a mouse drag of a
+--    ring tab (spec 018, RingEditorDrag.lua), which leaves the drop to Blizzard's bars.
 --  * Blizzard's gamepad bar updates itself from ACTIONBAR_SLOT_CHANGED, which the client fires;
 --    Couchcraft fires nothing.
 --  * UIErrorsFrame is only written to with AddMessage (read-only use of a shared frame, no hooks).

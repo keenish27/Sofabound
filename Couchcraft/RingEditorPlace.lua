@@ -5,7 +5,8 @@
 -- Blizzard's gamepad bar layout over the slot grid, the replace confirm reuses the editor's confirm
 -- panel (drawn above the picker). Placing and removing go only through RingBarActions.Place /
 -- Remove (out of combat, never on a locked slot); this file never puts a macro on the cursor (spec
--- 011's cursor drop is gone; `/cc ring macro` keeps its own, in Rings.lua). Refusals and failures
+-- 011's cursor drop is gone; `/cc ring macro` keeps its own, in Rings.lua, and a mouse drag of a
+-- ring tab has one, in RingEditorDrag.lua, spec 018). Refusals and failures
 -- go to UIErrorsFrame in red (RingBarActions.ShowError), successes to chat. ACTIONBAR_SLOT_CHANGED
 -- and UPDATE_MACROS redraw the shown page (RingEditor.lua coalesces them like the other events and
 -- calls RefreshPlace) keeping the focus; when the ring's macro is gone the picker closes with a chat

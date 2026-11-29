@@ -1,12 +1,13 @@
 -- Mouse drag and drop in the ring editor (spec 018). This file holds: drops from the game's cursor
 -- onto slots, the slot area and ring tabs (T2); slice drags inside the editor (swap, move to the
 -- end, remove off the window; T3); and a ring tab drag that puts the ring's macro on the cursor (the
--- one macro-pickup path, T4). The rules it follows:
+-- one cursor path, T4). The rules it follows:
 --   * Browse mode only, out of combat, never while the rename box is open (CanDrag). Anything else
 --     ignores a drop or a drag start and leaves the cursor as it was, with nothing printed.
 --   * Insecure frames only: no secure or action-button templates, no key bindings, nothing of
 --     Blizzard's controller state.
---   * A slice is never put on the game cursor, so it can't land on an action bar or in a bag.
+--   * A slice is never put on the game cursor, so it can't land on an action bar or in a bag. Only a
+--     ring tab drag puts something there (the ring's macro, T4).
 --   * Edits go through the editor's own paths (Rings.AddEntry, the swap and move actions).
 --
 -- This file shares the editor's internals through ns.RingEditorInternal (made by RingEditor.lua,
@@ -56,6 +57,21 @@
 -- checks the slot's slice; the redraw checks the selected ring), and so does the left button found
 -- up without an OnDragStop, so a lost OnDragStop never leaves a drag stuck.
 --
+-- Ring tab drags (T4). A left-drag on a ring's tab (OnDragStart; never "Add ring"; only when drags
+-- may run, no slice drag runs and the game cursor is empty) puts that ring's macro on the game
+-- cursor, for mouse drags only (spec 018 Behavior 3.4, overriding spec 016 step 2 for this case):
+--   * The macro is created or updated exactly as Place on action bar does (Rings.EnsureMacro, its
+--     message and note printed the same way). It can't be made: nothing goes on the cursor.
+--   * Then PickUpRingMacro puts it on the cursor, the editor's only cursor path and the one macro
+--     pickup in the editor files. No chat line. Blizzard's own action bars take the drop; no
+--     Blizzard frame is called, hooked or named here, and nothing of the gamepad bar's edit UI is.
+--   * The selected ring and the focus don't change. A click or OnReceiveDrag the client may send
+--     to the same tab on that release (with the macro now on the cursor) is swallowed, so it neither
+--     selects the ring nor prints the can't-hold text. Dropping the macro on the editor later (any
+--     slot, the slot area, another tab) is a normal drop: the can't-hold text, cursor left alone.
+--   * Clicking a tab still selects it; Y and the Place on action bar button still open the slot
+--     picker (RingEditorPlace.lua); /cc ring macro is unchanged.
+--
 -- What GetCursorInfo returns: "item", itemID; "spell" with the spellID in the 4th return; "mount",
 -- mountID; "battlepet", petGUID (as Blizzard's own code reads them, SharedUIPanelTemplates.lua:
 -- 1946-1964). Unverified on Forever (check in game): a toy from the toy box is expected to arrive as
@@ -65,7 +81,7 @@ local _, ns = ...
 local type, pcall, tostring, ipairs = type, pcall, tostring, ipairs
 local InCombatLockdown, CreateFrame = InCombatLockdown, CreateFrame
 -- GetCursorInfo, ClearCursor, GetTime, PlayerHasToy, C_PetJournal, issecretvalue, GetCursorPosition,
--- IsMouseButtonDown and UIParent are read at call time.
+-- IsMouseButtonDown, UIParent and the macro pickup (T4) are read at call time.
 
 local RingEditorState = ns.RingEditorState
 local Internal = ns.RingEditorInternal
@@ -164,6 +180,8 @@ RingEditorDrag.CanDrag = CanDrag
 ---------------------------------------------------------------------------
 -- Drops from the game (T2)
 ---------------------------------------------------------------------------
+local OwnTabRelease -- the release of a ring tab's own drag (T4, defined with the tab drags)
+
 --- Whether this drop is the second one of the same release (same target, same frame).
 local function SameRelease(target)
   local now = Now()
@@ -219,6 +237,7 @@ function RingEditorDrag.Drop(area, index)
   if area == "tabs" and (type(index) ~= "number" or index < 1 or index > #rings) then
     return true -- "Add ring" (or a hidden tab): not a drop target; the cursor stays as it is
   end
+  if area == "tabs" and OwnTabRelease(index, cursorType, a) then return true end
   if SameRelease(target) then return true end
   local ring = DropRing(rings, area, index)
   if ring then AddFromCursor(ring, cursorType, a, b, c) end
@@ -441,3 +460,54 @@ EndSliceDrag = RingEditorDrag.EndSliceDrag
 
 --- The pointer icon frame (tests), or nil before the first slice drag.
 function RingEditorDrag.Pointer() return pointer end
+
+---------------------------------------------------------------------------
+-- Ring tab drags (T4)
+---------------------------------------------------------------------------
+-- tabDrag = { index, macro, ended } after a tab drag put a ring's macro on the cursor: the tab, the
+-- macro index, and GetTime() of the tab's OnDragStop (nil until then).
+local tabDrag = nil
+
+--- Creates or updates `ring`'s character macro as Place on action bar does (Rings.EnsureMacro: its
+-- message and note printed the same way) and puts it on the game cursor. Returns the macro index,
+-- or nil when nothing went on the cursor. The editor's only cursor path (spec 018 Behavior 3.4).
+local function PickUpRingMacro(ring)
+  local index, message, note = Internal.Rings().EnsureMacro(ring)
+  if not index then
+    Internal.Print(message)
+    Internal.Print(note)
+    return nil
+  end
+  Internal.Print(note)
+  if type(PickupMacro) ~= "function" then return nil end
+  PickupMacro(index)
+  return index
+end
+
+--- OnDragStart on ring tab `i`: when drags may run, no slice drag runs, the game cursor is empty and
+-- `i` is a ring (never "Add ring"), puts that ring's macro on the cursor. The selected ring and the
+-- focus don't change.
+function RingEditorDrag.StartTabDrag(i)
+  if sliceDrag or not CanDrag() or ReadCursor() ~= nil then return false end
+  local rings = Internal.LiveRings()
+  Internal.Sync(rings)
+  if type(i) ~= "number" or i < 1 or i > #rings then return false end
+  local index = PickUpRingMacro(rings[i])
+  tabDrag = index and { index = i, macro = index } or nil
+  ns.RingEditor.Refresh()
+  return index ~= nil
+end
+
+--- OnDragStop on ring tab `i`: remembers when the tab drag's release happened (see OwnTabRelease).
+function RingEditorDrag.EndTabDrag(i)
+  if tabDrag and tabDrag.index == i and tabDrag.ended == nil then tabDrag.ended = Now() end
+end
+
+--- Whether a drop on tab `index` holding `cursorType, macro` is the release of that tab's own drag
+-- (a click or OnReceiveDrag the client may send to the tab the drag started on): swallowed, so the
+-- ring isn't selected and nothing is printed. Before the tab's OnDragStop, or in the same frame.
+OwnTabRelease = function(index, cursorType, macro)
+  local drag = tabDrag
+  if not drag or cursorType ~= "macro" or macro ~= drag.macro or index ~= drag.index then return false end
+  return drag.ended == nil or drag.ended == Now()
+end
