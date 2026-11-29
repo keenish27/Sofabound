@@ -74,4 +74,12 @@ Tags: **[E]** essential, **[N]** nice-to-have.
 - Any Lua error text (with the step), any blocked/taint message, any visual or behavior difference from 0.7.5.
 
 ## Results
-(to be filled in after the in-game run)
+In-game run 2026-11-28:
+
+| Item | Result |
+|---|---|
+| Quick test of the editor and both pickers after the split | PASS (looked good, no issues seen) |
+| Taint / Lua errors | PASS (none seen) |
+
+User sign-off 2026-11-28: approved. Not explicitly run: the individual checklist items above were
+not reported one by one; issues found in later use go into a new spec.
