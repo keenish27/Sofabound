@@ -220,7 +220,7 @@ the TOC stays at 0.7.6 and AC1 is met except for the version.
   if the corresponding rename is reverted (check one by hand and say so in the Record).
 - Tests: the tests listed in Do 2 to 5.
 - Sensitive: no (tests and TOC metadata lines the client ignores; no shipped Lua changes)
-- Status: todo
+- Status: in_review
 
 ## T3: Rename Couchcraft to Sofabound in CLAUDE.md and the agent and skill files
 - Depends on: T1
@@ -247,7 +247,16 @@ the TOC stays at 0.7.6 and AC1 is met except for the version.
 - Acceptance: AC14 (by reading and search); AC2 for CLAUDE.md and `.claude/`.
 - Tests: none (docs). Lint and busted still pass (unchanged code).
 - Sensitive: no (docs and tooling text)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-29
+  - Files: CLAUDE.md (edit), .claude/agents/addon-tester.md, code-reviewer.md, lua-coder.md, security-reviewer.md, task-planner.md (edit), .claude/skills/build-ticket/SKILL.md (edit), .claude/skills/spec/SKILL.md (edit)
+  - Review rounds: 1 (approved first round)
+  - Coder model: sonnet
+  - Security: not required (docs)
+  - Tests: none (docs only), luacheck clean, busted 1953 passing, 0 pending
+  - Open nits: CLAUDE.md:83-84 Layout comment column one space off after the shorter name; CLAUDE.md:54 new line is 103 chars (rest wraps ~95)
+  - Unverified: none
 
 ## T4: Add the MIT LICENSE and the README
 - Depends on: T1 (the command list comes from the renamed help)
@@ -277,7 +286,7 @@ the TOC stays at 0.7.6 and AC1 is met except for the version.
 - Acceptance: AC9, AC10, AC2 for README.md (unit tests plus reading).
 - Tests: tests/release_docs_spec.lua as above.
 - Sensitive: no (docs)
-- Status: todo
+- Status: in_review
 
 ## T5: Add the packager config and the tag-triggered release workflow
 - Depends on: T1 (folder name)
@@ -327,7 +336,7 @@ the TOC stays at 0.7.6 and AC1 is met except for the version.
 - Sensitive: no (tooling, per the planner rules). The workflow handles the `CF_API_KEY` secret; the
   orchestrator may choose to add a security review for it (trigger scope, permissions, pinning,
   secret exposure).
-- Status: todo
+- Status: in_review
 
 ## After merge (not tasks)
 - AC17: the author pushes a test tag (see T5).

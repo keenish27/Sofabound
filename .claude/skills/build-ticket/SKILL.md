@@ -1,6 +1,6 @@
 ---
 name: build-ticket
-description: Orchestrate the Couchcraft agent pipeline for one spec - plan tasks, run lua-coder, code-reviewer, security-reviewer and addon-tester in order with review loops. Use when the user says /build-ticket NNN or asks to build/implement an approved spec.
+description: Orchestrate the Sofabound agent pipeline for one spec - plan tasks, run lua-coder, code-reviewer, security-reviewer and addon-tester in order with review loops. Use when the user says /build-ticket NNN or asks to build/implement an approved spec.
 ---
 
 # Build ticket (orchestrator)
@@ -39,7 +39,7 @@ Repeat until every task is `done` or `blocked`:
 
 1. **Pick ready tasks**: `todo`, and all dependencies `done`.
    Tasks may run in parallel only if their file lists don't overlap, **including
-   `Couchcraft.toc`**. Otherwise run them one at a time. At most 3 coders at once.
+   `Sofabound.toc`**. Otherwise run them one at a time. At most 3 coders at once.
 2. **Code**: run **lua-coder** per task. Prompt: tasks file path, task ID, spec path.
    Set the task to `in_progress` first. Pick the model per "Model choice" below.
 3. **Review**: when a coder finishes, set `in_review` and run the reviewers on that task
@@ -94,10 +94,10 @@ Report. Read the spec's `Version bump:` line by its first word (`minor`, `patch`
   don't guess.
 - `none` → skip this step and say so in the progress update.
 - Already released → skip if this branch already changed the version, i.e.
-  `git log main..HEAD -G'^## Version:' --oneline -- Couchcraft/Couchcraft.toc` is non-empty.
+  `git log main..HEAD -G'^## Version:' --oneline -- Sofabound/Sofabound.toc` is non-empty.
   This avoids a double bump on resume. Spec 003 bumped its version in T2; the release
   step doesn't apply to it.
-- Uncommitted changes in `Couchcraft/Couchcraft.toc` or `CHANGELOG.md` (a crash between
+- Uncommitted changes in `Sofabound/Sofabound.toc` or `CHANGELOG.md` (a crash between
   the lua-coder edit and the commit) → don't recompute. Run luacheck and busted, check the
   TOC version equals the newest `CHANGELOG.md` heading, then commit as in step 4. If they
   don't match, ask the user.
@@ -106,7 +106,7 @@ Report. Read the spec's `Version bump:` line by its first word (`minor`, `patch`
      `patch`: X.Y.Z+1). If the spec's bracketed target (e.g. `(0.1.0 → 0.2.0)`) differs,
      ask the user.
   2. Run **lua-coder** (sonnet) with the spec path (no task ID), the current and next
-     version, and these instructions: update `## Version:` in `Couchcraft/Couchcraft.toc`,
+     version, and these instructions: update `## Version:` in `Sofabound/Sofabound.toc`,
      and add an entry at the top of `CHANGELOG.md` (below `# Changelog`):
      `## X.Y.Z — YYYY-MM-DD` using today's date, with one to three player-facing bullets
      written from the spec, not from commit messages. Don't add tests or touch the tasks
@@ -115,7 +115,7 @@ Report. Read the spec's `Version bump:` line by its first word (`minor`, `patch`
      check covers it.
   3. Run luacheck and busted yourself. Failures go back to lua-coder, max 2 rounds, then
      ask the user.
-  4. Commit only `Couchcraft/Couchcraft.toc` and `CHANGELOG.md` as `[NNN] Release vX.Y.Z`.
+  4. Commit only `Sofabound/Sofabound.toc` and `CHANGELOG.md` as `[NNN] Release vX.Y.Z`.
 
 ## 4. Verify
 When no tasks are `todo` / `in_progress`, run **addon-tester** with the spec path.
@@ -128,7 +128,7 @@ Tell the user:
 - Review rounds per task, and leftover nits.
 - Tester verdict and AC table summary; say plainly which checks did not run.
 - Path to the manual test plan in `docs/test-plans/`, and how to install the addon
-  (per "Installing" in CLAUDE.md: delete the installed `Couchcraft/`, then copy it in;
+  (per "Installing" in CLAUDE.md: delete the installed `Sofabound/`, then copy it in;
   offer to do it, never do it unasked).
 - Once the spec is merged, suggest starting a **new Claude session** for the next spec.
   All state lives in CLAUDE.md, the spec, the task Records and the test plan, and a long

@@ -1,6 +1,6 @@
 ---
 name: spec
-description: Gather requirements for a new Couchcraft addon feature by interviewing the user, then write a spec/work ticket to docs/specs/. Use when the user wants to start a new feature, change, or bug fix and no spec exists yet.
+description: Gather requirements for a new Sofabound addon feature by interviewing the user, then write a spec/work ticket to docs/specs/. Use when the user wants to start a new feature, change, or bug fix and no spec exists yet.
 ---
 
 # Spec writer

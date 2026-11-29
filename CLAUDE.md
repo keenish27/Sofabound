@@ -1,4 +1,4 @@
-# Couchcraft
+# Sofabound
 
 A World of Warcraft addon, written in Lua 5.1 (the WoW client's embedded Lua).
 
@@ -48,9 +48,10 @@ above are fine. If something sensitive is needed locally, put it in `CLAUDE.loca
 
 Installing the addon for an in-game test:
 - Only when the user asks.
-- **Delete** the installed `Couchcraft/` folder, then copy the repo's `Couchcraft/` in.
+- **Delete** the installed `Sofabound/` folder, then copy the repo's `Sofabound/` in.
   Never copy over it: files removed from the repo would linger and still load.
-- Copy only the `Couchcraft/` folder, not `tests/`, `docs/` or anything else.
+- Copy only the `Sofabound/` folder, not `tests/`, `docs/` or anything else.
+- Also delete any older copy of this addon under its former folder name, so it does not load alongside.
 
 ### API notes (from beta-era fan guides, unverified — re-check if something fails)
 - Use `C_` namespaces: `C_Spell.GetSpellInfo`, `C_Item.GetItemInfo`, etc. Old globals like
@@ -79,8 +80,8 @@ into this repo.** Re-export after game patches.
 ## Layout
 
 ```
-Couchcraft/            addon folder (copied into Interface/AddOns/)
-  Couchcraft.toc       metadata + file load order + SavedVariables
+Sofabound/            addon folder (copied into Interface/AddOns/)
+  Sofabound.toc       metadata + file load order + SavedVariables
   *.lua
 tests/                 busted unit tests; wow_stubs.lua fakes the WoW API
 docs/specs/            NNN-slug.md   requirements (from /spec)
@@ -139,22 +140,22 @@ Never build on `main`. Lowercase, hyphen-separated: `<prefix>/<short-name>`.
 
 - One addon namespace: `local addonName, ns = ...` at the top of every file. No other globals,
   except frame names that must be global for a WoW API to work (e.g. `SetOverrideBindingClick`
-  targets buttons by name). Those must start with `Couchcraft`
-  (e.g. `CouchcraftTabIndicators_AuctionHouseLeft`, spec 004).
+  targets buttons by name). Those must start with `Sofabound`
+  (e.g. `SofaboundTabIndicators_AuctionHouseLeft`, spec 004).
 - Never write into Blizzard's shared controller state (`GamepadMode` binding groups, the
   binding manager, Blizzard UI templates that do so). Taint there spreads to Blizzard's own
   controller UI (spec 004).
-- SavedVariables: `CouchcraftDB` (account) / `CouchcraftCharDB` (per character), defaults merged on `ADDON_LOADED`.
+- SavedVariables: `SofaboundDB` (account) / `SofaboundCharDB` (per character), defaults merged on `ADDON_LOADED`.
 - Pure logic in modules that don't call WoW APIs, so it's unit-testable.
 - Modules hook in via `ns.OnInitialize(fn)`, `ns.RegisterEvent(event, fn)`,
-  `ns.RegisterSlashCommand(name, fn, help)` and `ns.Print(msg)` (see `Couchcraft/Core.lua`).
+  `ns.RegisterSlashCommand(name, fn, help)` and `ns.Print(msg)` (see `Sofabound/Core.lua`).
 
 ## Tooling
 
 Installed in `~/.luarocks/bin` (not on PATH — use the full path), running on LuaJIT
 (Lua 5.1-compatible; Homebrew no longer ships plain 5.1). Run from the repo root:
 
-- Lint: `~/.luarocks/bin/luacheck Couchcraft tests`
+- Lint: `~/.luarocks/bin/luacheck Sofabound tests`
 - Tests: `~/.luarocks/bin/busted`
 
 `.luacheckrc` whitelists the WoW globals the addon may read. A new API must be added
@@ -164,7 +165,7 @@ there deliberately; an unknown global is a lint error (catches typos and removed
 (e.g. `goto`), so passing tests doesn't prove client compatibility.
 
 Tests that need Blizzard's real gamepad components load them at test time from the local
-Blizzard UI export (`wow.InstallGamepadUI()`). The folder comes from `COUCHCRAFT_BLIZZARD_UI`
+Blizzard UI export (`wow.InstallGamepadUI()`). The folder comes from `SOFABOUND_BLIZZARD_UI`
 or defaults to the standard install path above. Without the export those tests show as
 **pending**, not failed. A task only counts as verified when busted runs with the
 export and reports **0 pending**. Wrap only the tests that truly need the real components,
