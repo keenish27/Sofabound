@@ -13,7 +13,7 @@ Version under test: 0.8.0. Client: Forever (interface 16001).
 
 | # | Step | Expected | AC |
 |---|---|---|---|
-| 1 | At the character select screen, open AddOns. | One entry "Sofabound" (version 0.8.0, category Controller). No "Couchcraft" entry. Enabled. | AC15 |
+| 1 | At the character select screen, open AddOns. | One entry "Sofabound" (version 0.8.0, category Controller), with the orange controller icon left of the name instead of a `?`. No "Couchcraft" entry. Enabled. | AC15, AC19 |
 | 2 | Log in. Read the chat. | One line prefixed `Sofabound:` with the version. No Lua error popup. | AC15 |
 | 3 | Type `/sofa help`. | Command list: help, ring, rings, settings, version, each shown as `/sofa <name>`; last line "/sofabound works too." | AC15 |
 | 4 | Type `/sofabound help`. | Same output as step 3. | AC15 |
