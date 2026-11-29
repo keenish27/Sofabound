@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.6 — 2026-11-28
+- You can now use the mouse in the ring editor. Drag an item, spell, mount, battle pet or toy from your bags, spellbook or collections onto a slice to add it, or onto a ring's tab to put it in that ring.
+- Drag a slice onto another to swap them or onto an empty slice to move it. Drag a slice off the window to remove it. Drag a ring's tab onto an action bar to place the ring's macro there.
+- Playing with a controller works the same as before.
+
 ## 0.7.5 — 2026-11-28
 - "Place on action bar" in the ring editor (Y on a controller) now opens a slot picker that looks like Blizzard's gamepad action bar. Pick a page and a button with the D-pad, press A, and the ring's macro goes straight onto that slot. The macro no longer sticks to your mouse cursor, and `/cc ring macro` still works as before.
 - The picker shows what each slot holds and marks where the ring already sits. Replacing another action asks first, and X removes a ring from a slot. Slots Blizzard locks, like Interact, Inspect, Back and Jump, are shown but can't be changed.
