@@ -582,7 +582,35 @@ release step after the last task. There is no task for them.
   tests/settings_spec.lua (checkbox order, variable, default, callback, not parented, module absent).
 - Sensitive: yes (override bindings, post-hooks on Blizzard AH frames, combat lockdown, the write
   into the quantity input)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-29
+  - Files: Sofabound/AHQuantityPicker.lua (edit), Sofabound/Settings.lua (edit), .luacheckrc (edit:
+    C_AuctionHouse), tests/ah_quantity_picker_spec.lua (edit), tests/settings_spec.lua (edit),
+    tests/ah_buy_confirm_spec.lua (edit: spec 006 ban narrowed per Answer 1), tests/static_spec.lua
+    (edit: AC15 Part B check), tests/wow_stubs.lua (edit: reset AUCTION_HOUSE_QUANTITY_LABEL; not in the
+    planned file list)
+  - Deviations accepted by review: ring-editor yield also on event-driven evaluates; keys act on
+    release only if they got the press; missing C_AuctionHouse reads skip setup (AC17); prompt label
+    from AUCTION_HOUSE_QUANTITY_LABEL with "Quantity" fallback; supply-0 close left to T7.
+  - Existing assertions changed: three T5 combat tests now use wow.inCombat (PLAYER_REGEN_DISABLED
+    now closes the picker by design); settings_spec counts/indices shift by one for the new checkbox;
+    ah_buy_confirm_spec C_AuctionHouse ban narrowed (purchase functions still banned everywhere).
+  - Review rounds: 1 (code APPROVE, no changes needed)
+  - Coder model: opus (sensitive)
+  - Security: PASS (low: the ban test only matches text; the temporary /sofa ahqty is still present
+    until T7)
+  - Tests: ~48 new picker tests, 7 settings tests, AC15 Part B check with self-tests, luacheck clean,
+    busted 2243 passing, 0 pending
+  - Open nits: the "(X) Quantity" prompt still shows while the ring editor holds X
+    (AHQuantityPicker.lua:662-663; hide it when EditorShown()).
+  - Carry to tester: AUCTION_HOUSE_QUANTITY_LABEL text (trailing colon?); prompt footer position under
+    the buy panel (0,0 offsets); release-only keys feel; greyed X swallows Blizzard's X; prompt may stay
+    grey up to 0.2 s after results load; picker B vs a spec 008 ring's B if a ring opens over the AH;
+    Buy dialog opening over an open picker hands A/B back to spec 006.
+  - Unverified: HasSearchResults / GetCommoditySearchResultsQuantity behaviour on Forever and the
+    no-results value; COMMODITY_SEARCH_RESULTS_UPDATED firing; no taint from HookScript on
+    CommoditiesBuyFrame/BuyDialog or the footer child.
 
 ## T7: Add amount stepping, the bumper pause and the picker footer, and remove the spike command
 - Depends on: T6

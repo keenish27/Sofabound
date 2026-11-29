@@ -98,6 +98,29 @@ local function BlizzardIdentifierUse(text)
   return nil
 end
 
+-- Spec 020 AC15 (Part B, T6): the purchase functions are banned in every file, comments included
+-- (whole identifiers); the Auction House API is named only in AHQuantityPicker.lua, and there only
+-- as C_AuctionHouse.<one of the three allowed reads>.
+local PURCHASE_NAMES = { "%f[%w_]StartCommoditiesPurchase%f[^%w_]", "%f[%w_]ConfirmCommoditiesPurchase%f[^%w_]" }
+local AH_API = "C_AuctionHouse"
+local AH_API_FILE = "AHQuantityPicker.lua"
+local AH_API_READS = { GetCommoditySearchResultsQuantity = true, HasSearchResults = true, MakeItemKey = true }
+
+--- The first purchase function or disallowed Auction House API use in `file`'s `text`, or nil.
+local function AuctionHouseUse(file, text)
+  for _, pattern in ipairs(PURCHASE_NAMES) do
+    local found = text:match(pattern)
+    if found then return found end
+  end
+  local start = text:find(AH_API, 1, true)
+  while start do
+    local key = text:match("^" .. AH_API .. "%.([%w_]+)", start)
+    if file ~= AH_API_FILE or not AH_API_READS[key] then return AH_API .. (key and "." .. key or "") end
+    start = text:find(AH_API, start + #AH_API, true)
+  end
+  return nil
+end
+
 describe("static checks (spec 008)", function()
   local files
 
@@ -375,7 +398,7 @@ describe("static checks (spec 008)", function()
   -- `SmartNavigation`, SmartNavigation.xml), its mixin or its SmartNavigation_* functions, nor the
   -- stack split popup (`StackSplitFrame`, `OpenStackSplitFrame`), as an identifier. Allowed: the CVar
   -- name, the ignore template ControllerUI uses, prose such as "smart navigation", and Blizzard file
-  -- paths ending .lua / .xml in comments. T6 adds the Part B names to the same check.
+  -- paths ending .lua / .xml in comments. Part B (T6) has its own check below.
   it("AC15 (spec 020): no file names the smart-navigation object or the stack split popup", function()
     local all = { "Sofabound.toc" }
     for _, file in ipairs(files) do all[#all + 1] = file end
@@ -403,6 +426,40 @@ describe("static checks (spec 008)", function()
     assert.is_nil(BlizzardIdentifierUse("-- Blizzard_GamepadSmartNavigation/SmartNavigation.lua: the rule"))
     assert.is_nil(BlizzardIdentifierUse("-- see Blizzard_FrameXML/Camelot/StackSplitFrame.xml and .lua"))
     assert.is_nil(BlizzardIdentifierUse("-- Blizzard's smart navigation and the stack split popup"))
+  end)
+
+  -- Spec 020 AC15 (Part B, T6): no purchase call anywhere; the Auction House API only in the quantity
+  -- picker, only its three reads. The smart-navigation, stack split and GamepadMode checks above
+  -- still apply to every file.
+  it("AC15 (spec 020 Part B): no purchase function; the AH API only as the picker's three reads", function()
+    local all = { "Sofabound.toc" }
+    for _, file in ipairs(files) do all[#all + 1] = file end
+    local sawApiFile = false
+    for _, file in ipairs(all) do
+      if file == AH_API_FILE then sawApiFile = true end
+      local found = AuctionHouseUse(file, Read(file))
+      assert.is_nil(found, file .. " uses " .. tostring(found))
+    end
+    assert.is_true(sawApiFile, AH_API_FILE .. " is not in the TOC")
+    assert.truthy(Read(AH_API_FILE):find(AH_API .. ".GetCommoditySearchResultsQuantity(", 1, true))
+  end)
+
+  it("the AC15 (spec 020 Part B) check flags uses and allows the three reads in the picker only", function()
+    local P = AH_API_FILE
+    assert.equal("StartCommoditiesPurchase", AuctionHouseUse(P, "ah:StartCommoditiesPurchase(1)"))
+    assert.equal("ConfirmCommoditiesPurchase", AuctionHouseUse(P, "-- never ConfirmCommoditiesPurchase"))
+    assert.equal("StartCommoditiesPurchase", AuctionHouseUse("Core.lua", 'local n = "StartCommoditiesPurchase"'))
+    assert.equal("C_AuctionHouse.PlaceBid", AuctionHouseUse(P, "C_AuctionHouse.PlaceBid(1, 2)"))
+    assert.equal("C_AuctionHouse", AuctionHouseUse(P, "local api = C_AuctionHouse"))
+    assert.equal("C_AuctionHouse", AuctionHouseUse(P, 'local api = _G["C_AuctionHouse"]'))
+    assert.equal("C_AuctionHouse.MakeItemKey", AuctionHouseUse("Core.lua", "C_AuctionHouse.MakeItemKey(5)"))
+    assert.equal("C_AuctionHouse.SendSearchQuery",
+      AuctionHouseUse(P, "C_AuctionHouse.HasSearchResults(k)\nC_AuctionHouse.SendSearchQuery(k)"))
+    assert.is_nil(AuctionHouseUse(P, "local k = C_AuctionHouse.MakeItemKey(5)"))
+    assert.is_nil(AuctionHouseUse(P, "C_AuctionHouse.HasSearchResults(k)"))
+    assert.is_nil(AuctionHouseUse(P, "C_AuctionHouse.GetCommoditySearchResultsQuantity(5)"))
+    assert.is_nil(AuctionHouseUse(P, "x:StartCommoditiesPurchaseLater()"))
+    assert.is_nil(AuctionHouseUse("Core.lua", "-- the Auction House API"))
   end)
 
   it("FunctionBody finds a whole function and nothing past its end", function()

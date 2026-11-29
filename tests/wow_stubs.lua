@@ -2758,6 +2758,9 @@ function M.Reset()
     end,
   }
   _G.AUCTION_HOUSE_DIALOG_BUY_NOW, _G.CANCEL, _G.OKAY = "Buy Now", "Cancel", "Okay"
+  -- The buy panel's quantity label (Blizzard_AuctionHouseCommoditiesBuyFrame.xml labelText). Its text
+  -- isn't in the export, so it's unset by default (Sofabound's "Quantity" fallback); tests set it.
+  _G.AUCTION_HOUSE_QUANTITY_LABEL = nil
   _G.SetOverrideBindingClick = SetOverrideBindingClick
   _G.ClearOverrideBindings = ClearOverrideBindings
   _G.GetBindingAction = GetBindingAction

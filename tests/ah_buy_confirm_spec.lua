@@ -1089,9 +1089,15 @@ describe("AHBuyConfirm", function()
   end)
 
   describe("AC8: purchases only through Blizzard's secure click", function()
-    it("no addon file names the Auction House API or the dialog's methods", function()
-      local banned = { "C_AuctionHouse", "ConfirmCommoditiesPurchase", "StartCommoditiesPurchase", "BuyNow(",
+    -- Narrowed in spec 020 T6 (user decision): AHQuantityPicker.lua alone may name the Auction House
+    -- API, and only for its three reads. Every other word stays banned in every file.
+    it("no addon file names the Auction House API (but the quantity picker's three reads) or the dialog's methods",
+      function()
+      local banned = { "ConfirmCommoditiesPurchase", "StartCommoditiesPurchase", "BuyNow(",
         "Cancel(", "SetItemID", "SetDialogOverlayShown", ":Click(", "SetDisplayMode" }
+      local API, API_FILE = "C_AuctionHouse", "AHQuantityPicker.lua"
+      local ALLOWED_READS = { GetCommoditySearchResultsQuantity = true, HasSearchResults = true, MakeItemKey = true }
+      local sawApiFile = false
       for _, file in ipairs(wow.TocFiles()) do
         local handle = assert(io.open("Sofabound/" .. file, "r"))
         local source = handle:read("*a")
@@ -1099,7 +1105,19 @@ describe("AHBuyConfirm", function()
         for _, word in ipairs(banned) do
           assert.is_nil(source:find(word, 1, true), file .. " mentions " .. word)
         end
+        if file == API_FILE then
+          sawApiFile = true
+          local start = source:find(API, 1, true)
+          while start do
+            local key = source:match("^" .. API .. "%.([%w_]+)", start)
+            assert.is_true(ALLOWED_READS[key] == true, file .. " uses " .. API .. "." .. tostring(key))
+            start = source:find(API, start + #API, true)
+          end
+        else
+          assert.is_nil(source:find(API, 1, true), file .. " mentions " .. API)
+        end
       end
+      assert.is_true(sawApiFile, API_FILE .. " is not in the TOC")
     end)
 
     local function Fields(object)

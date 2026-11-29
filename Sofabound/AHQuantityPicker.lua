@@ -1,18 +1,32 @@
 -- Auction House quantity picker (spec 020 Part B). So far: finding Blizzard's commodity buy panel and
--- setting its quantity (T1), and the picker frame with its stepping maths and mouse controls (T5).
--- The setting checkbox, the (X) Quantity prompt, the controller bindings, the auto-close paths and
--- the picker footer come in T6 and T7.
+-- setting its quantity (T1), the picker frame with its stepping maths and mouse controls (T5), and
+-- the setting, the (X) Quantity prompt, the X/A/B bindings and the auto-close paths (T6). D-pad and
+-- LB/RB stepping, the bumper pause and the picker footer come in T7.
 --
 -- Rules for this file (the purchase must stay untainted as far as possible):
---  * Never opens, calls, hooks or writes Blizzard's stack split frame. The picker will be
---    Sofabound's own frame.
+--  * Never opens, calls, hooks or writes Blizzard's stack split popup. The picker is Sofabound's
+--    own frame.
 --  * No purchase calls of any kind: buying happens only through Blizzard's own Buy button and Buy
---    dialog (spec 006). No Auction House API function is called in this task.
+--    dialog (spec 006). The only Auction House API reads are the three the spec allows
+--    (MakeItemKey, HasSearchResults, GetCommoditySearchResultsQuantity), at call time under pcall,
+--    and only while the buy panel is up with every other prompt condition met.
 --  * One known write into a Blizzard panel: ApplyQuantity sets the buy panel's quantity box and
 --    then runs the box's own input-changed callback, out of combat only. Nothing is assigned on
 --    Blizzard frames, and the AH frame's callback registry is never called directly.
---  * Bindings (later tasks) use a private owner frame, separate from TabSwitch's, AHBuyConfirm's
---    and the ring editor's.
+--  * Blizzard frames are otherwise only read and post-hooked: HookScript("OnShow"/"OnHide") on the
+--    commodity buy panel and on the Buy dialog, each just re-evaluating. The prompt footer is a
+--    plain, mouse-disabled ControllerUI footer under the buy panel.
+--  * Bindings: SetOverrideBindingClick on a private owner frame, separate from TabSwitch's,
+--    AHBuyConfirm's and the ring editor's, so no feature clears another's keys. The bound buttons
+--    (SofaboundAHQuantity_X / _A / _B) are plain insecure 1x1 buttons that press no Blizzard button;
+--    each acts on the key's release, and only when it also got that key's press. Blizzard's shared
+--    controller state (the gamepad frame manager, the binding manager) is never read or written;
+--    focus is read through TabSwitch.IsControllerFocused.
+--  * Out of combat only: in combat nothing binds or shows. PLAYER_REGEN_DISABLED closes the picker
+--    and unbinds before lockdown; if lockdown has already started, the keys stay until
+--    PLAYER_REGEN_ENABLED (their buttons then do nothing).
+--  * While Sofabound's ring editor is shown (it binds X, A and B too), this module never (re)takes
+--    keys; the poll takes them back once the editor has closed.
 --  * The picker frame is Sofabound's own, unnamed, insecure frame. It copies only the look of
 --    Blizzard's stack split popup (Blizzard_FrameXML/Camelot/StackSplitFrame.xml) by texture file,
 --    font object, size and anchor, plus Blizzard's OKAY / CANCEL strings. No Blizzard code is used.
@@ -26,16 +40,28 @@
 -- supply) and the commodities list selection. So ApplyQuantity does what typing does:
 -- QuantityInput:SetQuantity(n), then the callback from InputBox:GetInputChangedCallback().
 -- Rejected "Candidate B" (BuyDisplay:SetQuantitySelected(n)) updates the display only, not the list,
--- so it isn't "exactly as typed". Whether either taints the buy path is what the AC1 spike checks.
+-- so it isn't "exactly as typed". The AC1 spike showed no taint on the buy path.
+--
+-- When the results count as loaded (spec 020 T6). Blizzard's buy display caps the quantity at the
+-- supply only when both its own resultsLoaded field is set and HasSearchResults(MakeItemKey(itemID))
+-- is true (Blizzard_AuctionHouseCommoditiesBuyFrame.lua, SetQuantitySelected). The prompt uses the
+-- same two checks (the field is only read), so "ready" means the box is capped just as the picker's
+-- maximum is. The maximum is GetCommoditySearchResultsQuantity(itemID); its no-results value isn't
+-- confirmed on Forever, so nil, a secret or a non-number counts as not loaded (greyed prompt), and a
+-- plain number below 1 as no supply (prompt hidden).
 --
 -- TEMPORARY: `/sofa ahqty <n>` (spec 020 spike) calls ApplyQuantity from chat. Removed in T7.
 --
 -- Settings: SofaboundDB.ahQuantityPicker = { enabled = <bool> }, read from ns.db at call time and
--- never cached or replaced.
+-- never cached or replaced (the Settings page holds a reference to it).
 local _, ns = ...
 
-local floor, min, pcall, tonumber, tostring, type = math.floor, math.min, pcall, tonumber, tostring, type
+local floor, ipairs, min, pairs, pcall, tonumber, tostring, type = math.floor, ipairs, math.min, pairs, pcall,
+  tonumber, tostring, type
 local InCombatLockdown = InCombatLockdown
+-- Blizzard-side APIs (CreateFrame, the binding functions, GetBindingAction, C_AddOns, EventRegistry,
+-- the Auction House API) are read at call time, not cached, so a missing one skips quietly and tests
+-- can swap them.
 
 local ControllerUI = ns.ControllerUI -- stateless; loaded before this file (TOC order)
 
@@ -48,7 +74,34 @@ local AH_FRAME_NAME = "AuctionHouseFrame"
 -- The quantity box takes at most 8 digits (its template's letters="8").
 local MAX_QUANTITY = 99999999
 
-local combat = false -- between PLAYER_REGEN_DISABLED and PLAYER_REGEN_ENABLED
+local BLIZZARD_ADDON = "Blizzard_AuctionHouseUI"
+local TABSWITCH_KEY = "AuctionHouse"   -- the Auction House entry in TabSwitchWindows.lua
+local FOCUS_EVENT = "Gamepad.RefreshFrameFocus"
+local KEY_NAME_PREFIX = "SofaboundAHQuantity_"
+local PROMPT_FOOTER_NAME = "SofaboundAHQuantityPromptFooter"
+local PROMPT_FOOTER_KEYS = { { bindingKey = "PAD3", fallbackText = "X" } }
+-- The buy panel's own label for its quantity box (Blizzard_AuctionHouseCommoditiesBuyFrame.xml).
+local PROMPT_LABEL_GLOBAL, PROMPT_LABEL_FALLBACK = "AUCTION_HOUSE_QUANTITY_LABEL", "Quantity"
+-- The prompt footer's TOPLEFT offset from the buy panel's BOTTOMLEFT. Start values; tuned in game.
+local FOOTER_X, FOOTER_Y = 0, 0
+-- Seconds between re-checks while bound: the results state and other owners' bindings can change
+-- without an event.
+local POLL_INTERVAL = 0.2
+-- What each binding mode binds: key -> the suffix of the button it clicks.
+local MODE_KEYS = {
+  prompt = { { key = "PAD3", suffix = "X" } },
+  picker = { { key = "PAD1", suffix = "A" }, { key = "PAD2", suffix = "B" } },
+}
+
+local combat = false       -- between PLAYER_REGEN_DISABLED and PLAYER_REGEN_ENABLED
+local status = nil         -- setup: nil (not tried yet), "done" or "skipped"
+local pending = false      -- setup was asked for in combat; PLAYER_REGEN_ENABLED runs it
+local bound = nil          -- the binding mode in place on bindingOwner: nil, "prompt" or "picker"
+local buyPanel, buyDisplay, buyDialog -- Blizzard's frames (read only), once set up
+local bindingOwner, pollFrame, promptFooter
+local pressed = {}         -- key button suffix -> its press reached us (acts on the release)
+local callbackOwner = {}   -- private owner for the EventRegistry callback
+local Evaluate             -- forward declaration: the only function that binds (see below)
 
 local function InCombat()
   return combat or InCombatLockdown()
@@ -361,6 +414,11 @@ local function OpenUnprotected(maxQuantity)
   return true
 end
 
+--- After the picker opened or closed: re-evaluate the prompt and the bindings (once set up).
+local function PickerChanged()
+  if status == "done" then Evaluate() end
+end
+
 --- Opens the picker above the buy panel's quantity box with range 1...maxQuantity, starting at the
 --  box's amount clamped to that range. Out of combat only, with the buy panel visible and a usable
 --  max; does nothing while already open. Returns true when opened. Never raises.
@@ -369,15 +427,24 @@ function AHQuantityPicker.Open(maxQuantity)
   local usable = AHQuantityPicker.NormalizeMax(maxQuantity)
   if not usable then return false end
   local ok, opened = pcall(OpenUnprotected, usable)
-  return ok and opened == true
+  if not (ok and opened == true) then return false end
+  PickerChanged()
+  return true
+end
+
+--- Hides the picker; no re-evaluation (Evaluate calls this itself).
+local function ClosePicker()
+  if not AHQuantityPicker.IsOpen() then return false end
+  picker:Hide()
+  value, top = nil, nil
+  return true
 end
 
 --- Hides the picker without changing Blizzard's box. Works in combat too: the picker is Sofabound's
 --  own insecure frame, and closing must never be refused. Returns true when it was open.
 function AHQuantityPicker.Close()
-  if not AHQuantityPicker.IsOpen() then return false end
-  picker:Hide()
-  value, top = nil, nil
+  if not ClosePicker() then return false end
+  PickerChanged()
   return true
 end
 
@@ -412,6 +479,333 @@ function AHQuantityPicker.SetMax(maxQuantity)
 end
 
 ---------------------------------------------------------------------------
+-- The (X) Quantity prompt (pure)
+---------------------------------------------------------------------------
+--- What the prompt shows, from `s` = { panelVisible, enabled, focused, inCombat, dialogShown,
+--  pickerOpen, loaded (booleans), supply (number or nil) }: "hidden", "grey" or "ready".
+--  Hidden unless the buy panel is visible, the setting is on and the AH has controller focus, out
+--  of combat, with spec 006's Buy dialog and the picker both closed. Then: results not loaded, or
+--  the supply unknown (not a plain number) -> "grey"; a supply below 1 -> "hidden"; else "ready".
+function AHQuantityPicker.PromptState(s)
+  if type(s) ~= "table" then return "hidden" end
+  if s.panelVisible ~= true or s.enabled ~= true or s.focused ~= true then return "hidden" end
+  if s.inCombat or s.dialogShown or s.pickerOpen then return "hidden" end
+  if s.loaded ~= true or not IsPlainNumber(s.supply) then return "grey" end
+  if not AHQuantityPicker.NormalizeMax(s.supply) then return "hidden" end
+  return "ready"
+end
+
+--- Whether an open picker may stay open: the buy panel is visible, the setting is on, the AH has
+--  controller focus, out of combat, and the Buy dialog isn't shown. (Supply changes come in T7.)
+local function MayStayOpen(s)
+  return s.panelVisible == true and s.enabled == true and s.focused == true and not s.inCombat
+    and not s.dialogShown
+end
+
+---------------------------------------------------------------------------
+-- Reading the buy panel's state (read only, at call time)
+---------------------------------------------------------------------------
+local function IsVisibleFrame(frame)
+  local ok, visible = pcall(frame.IsVisible, frame)
+  return ok and visible == true
+end
+
+local function IsFocused()
+  local tabSwitch = ns.TabSwitch
+  if type(tabSwitch) ~= "table" or not IsFunction(tabSwitch.IsControllerFocused) then return false end
+  local ok, focused = pcall(tabSwitch.IsControllerFocused, TABSWITCH_KEY)
+  return ok and focused == true
+end
+
+--- The three allowed Auction House API reads. May raise (missing API); the caller pcalls.
+local function ReadResultsUnprotected(itemID)
+  local itemKey = C_AuctionHouse.MakeItemKey(itemID)
+  if C_AuctionHouse.HasSearchResults(itemKey) ~= true then return false, nil end
+  return true, C_AuctionHouse.GetCommoditySearchResultsQuantity(itemID)
+end
+
+--- loaded, supply for the panel's item. Loaded needs Blizzard's own two checks (see the header)
+--  and a readable supply; a nil, secret or non-number supply counts as not loaded.
+local function ReadResults()
+  if buyDisplay.resultsLoaded ~= true then return false, nil end
+  local ok, itemID = pcall(buyDisplay.GetItemID, buyDisplay)
+  if not ok or not IsPlainNumber(itemID) then return false, nil end
+  local read, hasResults, supply = pcall(ReadResultsUnprotected, itemID)
+  if not (read and hasResults == true) or not IsPlainNumber(supply) then return false, nil end
+  return true, supply
+end
+
+local state = {} -- reused by ReadState, so the poll doesn't allocate
+
+--- Every PromptState input, read now. The Auction House API is read only when everything else
+--  already allows the prompt.
+local function ReadState()
+  local s = state
+  s.panelVisible = IsVisibleFrame(buyPanel)
+  s.enabled = AHQuantityPicker.IsEnabled()
+  s.focused = s.panelVisible and IsFocused() or false
+  s.inCombat = InCombat() and true or false
+  s.dialogShown = IsVisibleFrame(buyDialog)
+  s.pickerOpen = AHQuantityPicker.IsOpen()
+  s.loaded, s.supply = false, nil
+  if s.panelVisible and s.enabled and s.focused and not s.inCombat and not s.dialogShown
+    and not s.pickerOpen then
+    s.loaded, s.supply = ReadResults()
+  end
+  return s
+end
+
+---------------------------------------------------------------------------
+-- Binding (out of combat only)
+---------------------------------------------------------------------------
+local function KeyButtonName(suffix)
+  return KEY_NAME_PREFIX .. suffix
+end
+
+local function HideFooter()
+  if promptFooter then ControllerUI.HideFooter(promptFooter) end
+end
+
+local function EditorShown()
+  local editor = ns.RingEditor
+  return type(editor) == "table" and IsFunction(editor.IsShown) and editor.IsShown() == true
+end
+
+--- Whether every key of `mode` still runs our button. Other UI sets the same keys on its own owner
+--  and the last one set wins. Without GetBindingAction, assume yes (keys are re-set on events).
+local function OwnsKeys(mode)
+  local getAction = GetBindingAction
+  if not IsFunction(getAction) then return true end
+  for _, binding in ipairs(MODE_KEYS[mode]) do
+    if getAction(binding.key, true) ~= "CLICK " .. KeyButtonName(binding.suffix) .. ":LeftButton" then
+      return false
+    end
+  end
+  return true
+end
+
+local function SetKeys(mode)
+  ClearOverrideBindings(bindingOwner)
+  for _, binding in ipairs(MODE_KEYS[mode]) do
+    SetOverrideBindingClick(bindingOwner, true, binding.key, KeyButtonName(binding.suffix), "LeftButton")
+  end
+end
+
+local sincePoll = 0
+local function Poll(_, elapsed)
+  sincePoll = sincePoll + (type(elapsed) == "number" and elapsed or 0)
+  if sincePoll < POLL_INTERVAL then return end
+  sincePoll = 0
+  Evaluate(true)
+end
+
+local promptItem = { label = nil, enabled = false }
+local promptItems = { promptItem }
+
+--- The prompt footer for "ready" (enabled) or "grey". ControllerUI skips an unchanged redraw from
+--  the poll; event-driven updates redraw, so a controller change shows.
+local function ShowPrompt(promptState, fromPoll)
+  promptItem.label = GlobalText(PROMPT_LABEL_GLOBAL, PROMPT_LABEL_FALLBACK)
+  promptItem.enabled = promptState == "ready"
+  ControllerUI.SetFooterPrompts(promptFooter, promptItems, not fromPoll)
+end
+
+--- Binds `mode`'s keys ("prompt": X; "picker": A and B). Re-sets them on every event-driven
+--  evaluate and on a mode change, and from the poll only when another owner took one. Never while
+--  the ring editor is shown: then a mode change only drops the old keys, and the poll takes the
+--  new ones once the editor has closed.
+local function Bind(mode, fromPoll)
+  local changed = bound ~= mode
+  if EditorShown() then
+    if changed then ClearOverrideBindings(bindingOwner) end
+  elseif changed or not fromPoll or not OwnsKeys(mode) then
+    SetKeys(mode)
+  end
+  if changed then pressed = {} end
+  if not bound then
+    sincePoll = 0
+    pollFrame:SetScript("OnUpdate", Poll)
+  end
+  bound = mode
+end
+
+--- Removes the keys, hides the prompt and stops the poll.
+local function Unbind()
+  ClearOverrideBindings(bindingOwner)
+  HideFooter()
+  pollFrame:SetScript("OnUpdate", nil)
+  bound = nil
+  pressed = {}
+end
+
+--- The only function that binds. Closes the picker (as Cancel) when it may no longer stay open,
+--  also in combat. Then, out of combat: picker open -> A/B bound, prompt hidden; prompt ready or
+--  grey -> X bound and the prompt shown; otherwise unbound.
+Evaluate = function(fromPoll)
+  if status ~= "done" then return end
+  local s = ReadState()
+  if s.pickerOpen and not MayStayOpen(s) then
+    ClosePicker()
+    s = ReadState()
+  end
+  if InCombat() then return end
+  if s.pickerOpen then
+    HideFooter()
+    Bind("picker", fromPoll)
+    return
+  end
+  local promptState = AHQuantityPicker.PromptState(s)
+  if promptState == "hidden" then
+    if bound then Unbind() else HideFooter() end
+    return
+  end
+  ShowPrompt(promptState, fromPoll)
+  Bind("prompt", fromPoll)
+end
+
+local function OnChange()
+  Evaluate()
+end
+
+--- X: opens the picker when the prompt is ready, at most the supply. Greyed or hidden: nothing.
+local function OnXPressed()
+  if status ~= "done" or InCombat() then return end
+  local s = ReadState()
+  if AHQuantityPicker.PromptState(s) == "ready" then AHQuantityPicker.Open(s.supply) end
+end
+
+local KEY_ACTIONS = {
+  X = OnXPressed,
+  A = function() AHQuantityPicker.Confirm() end,
+  B = function() AHQuantityPicker.Close() end,
+}
+
+--- Called after the setting changed (the value is already saved). Off closes the picker at once
+--  (also in combat); out of combat the prompt and keys follow at once, in combat
+--  PLAYER_REGEN_ENABLED catches up. Safe before setup.
+function AHQuantityPicker.SettingsChanged()
+  if not AHQuantityPicker.IsEnabled() then ClosePicker() end
+  if InCombat() then return end
+  Evaluate()
+end
+
+--- nil (not tried yet), "done" or "skipped".
+function AHQuantityPicker.GetStatus()
+  return status
+end
+
+---------------------------------------------------------------------------
+-- Setup (once, out of combat)
+---------------------------------------------------------------------------
+--- A plain insecure 1x1 button for one key: it acts on the key's release, and only when it also
+--  got the key's press (a press that went elsewhere, before the binding changed, does nothing).
+local function NewKeyButton(suffix)
+  local button = CreateFrame("Button", KeyButtonName(suffix), bindingOwner)
+  button:SetSize(1, 1)
+  button:SetAlpha(0)
+  button:EnableMouse(false)
+  button:RegisterForClicks("AnyDown", "AnyUp")
+  local action = KEY_ACTIONS[suffix]
+  button:SetScript("OnClick", function(_, _, down)
+    if down then
+      pressed[suffix] = true
+    elseif pressed[suffix] then
+      pressed[suffix] = nil
+      action()
+    end
+  end)
+  return button
+end
+
+local function NewPromptFooter()
+  local footer = ControllerUI.NewFooter(PROMPT_FOOTER_NAME, buyPanel, PROMPT_FOOTER_KEYS)
+  footer:ClearAllPoints()
+  footer:SetPoint("TOPLEFT", buyPanel, "BOTTOMLEFT", FOOTER_X, FOOTER_Y)
+  return footer
+end
+
+--- Whether the three allowed Auction House API reads exist. Raises when the API table is missing;
+--  the caller pcalls.
+local function HasAuctionHouseReads()
+  return IsFunction(C_AuctionHouse.MakeItemKey) and IsFunction(C_AuctionHouse.HasSearchResults)
+    and IsFunction(C_AuctionHouse.GetCommoditySearchResultsQuantity)
+end
+
+--- Everything Blizzard-side the module needs, checked before anything is created or hooked:
+--  the binding functions, the buy panel with its quantity input and box, the display's item, the
+--  Buy dialog and (last, so nothing is read from it without a buy panel) the Auction House API's
+--  three reads. Returns the panel, display and dialog, or nil. May raise.
+local function ResolveSetup()
+  if not (IsFunction(SetOverrideBindingClick) and IsFunction(ClearOverrideBindings) and IsFunction(CreateFrame)) then
+    return nil
+  end
+  local panel, display = ResolveUnprotected()
+  if not panel or not HasMethods(panel, "HookScript") or not HasMethods(display, "GetItemID") then return nil end
+  local dialog = _G[AH_FRAME_NAME].BuyDialog
+  if not HasMethods(dialog, "HookScript", "IsVisible") then return nil end
+  if not HasAuctionHouseReads() then return nil end
+  return panel, display, dialog
+end
+
+--- Returns true when set up, false when something Blizzard-side is missing. May raise; the caller
+--  treats that as missing too. Frames are created before any hook is installed.
+local function SetUp()
+  local panel, display, dialog = ResolveSetup()
+  if not panel then return false end
+  buyPanel, buyDisplay, buyDialog = panel, display, dialog
+  bindingOwner = CreateFrame("Frame")
+  bindingOwner:EnableMouse(false)
+  pollFrame = CreateFrame("Frame")
+  for suffix in pairs(KEY_ACTIONS) do NewKeyButton(suffix) end
+  promptFooter = NewPromptFooter()
+  -- Post-hooks only: each just re-evaluates; the originals run first and untouched.
+  panel:HookScript("OnShow", OnChange)
+  panel:HookScript("OnHide", OnChange)
+  dialog:HookScript("OnShow", OnChange)
+  dialog:HookScript("OnHide", OnChange)
+  return true
+end
+
+local function RegisterListeners()
+  ns.RegisterEvent("GAME_PAD_ACTIVE_CHANGED", OnChange)
+  -- Unverified on Forever (COMMODITY_SEARCH_RESULTS_UPDATED is in the export's generated docs and
+  -- used by Blizzard's commodities list); an unknown event must not break the rest of the module.
+  pcall(ns.RegisterEvent, "COMMODITY_SEARCH_RESULTS_RECEIVED", OnChange)
+  pcall(ns.RegisterEvent, "COMMODITY_SEARCH_RESULTS_UPDATED", OnChange)
+  pcall(ns.RegisterEvent, "INPUT_DEVICE_INTERFACE_TRANSITION", OnChange)
+  local registry = EventRegistry
+  local register = type(registry) == "table" and registry.RegisterCallback
+  if IsFunction(register) then
+    pcall(register, registry, FOCUS_EVENT, OnChange, callbackOwner)
+  end
+end
+
+local function TrySetup()
+  if status then return end
+  if InCombat() then
+    pending = true
+    return
+  end
+  pending = false
+  local ok, result = pcall(SetUp)
+  if not (ok and result) then
+    status = "skipped"
+    HideFooter()
+    buyPanel, buyDisplay, buyDialog = nil, nil, nil
+    return
+  end
+  status = "done"
+  RegisterListeners()
+  Evaluate()
+end
+
+local function IsAddOnLoaded(name)
+  local api = C_AddOns
+  if type(api) ~= "table" or not IsFunction(api.IsAddOnLoaded) then return false end
+  return api.IsAddOnLoaded(name) and true or false
+end
+
+---------------------------------------------------------------------------
 -- TEMPORARY spike command (spec 020 AC1). Removed in T7.
 ---------------------------------------------------------------------------
 local USAGE = "Usage: /sofa ahqty <n>, a whole number from 1 to " .. MAX_QUANTITY .. "."
@@ -440,5 +834,28 @@ ns.RegisterSlashCommand("ahqty", AHQuantityPicker.SpikeCommand,
 ---------------------------------------------------------------------------
 -- Events
 ---------------------------------------------------------------------------
-ns.RegisterEvent("PLAYER_REGEN_DISABLED", function() combat = true end)
-ns.RegisterEvent("PLAYER_REGEN_ENABLED", function() combat = false end)
+ns.OnInitialize(function()
+  if status == nil and IsAddOnLoaded(BLIZZARD_ADDON) then TrySetup() end
+end)
+
+ns.RegisterEvent("ADDON_LOADED", function(name)
+  if name == BLIZZARD_ADDON and status == nil then TrySetup() end
+end)
+
+-- Closing the picker is always allowed (an insecure frame). Protected calls are still allowed in
+-- this handler: unbind (which also hides the prompt) before lockdown starts. If lockdown has
+-- already started, the keys and the prompt stay until PLAYER_REGEN_ENABLED; the buttons then do
+-- nothing (X, Open and Confirm refuse in combat).
+ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
+  combat = true
+  ClosePicker()
+  if InCombatLockdown() then return end
+  if bound then Unbind() end
+end)
+
+ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
+  combat = false
+  if InCombatLockdown() then return end
+  if pending then TrySetup() end
+  Evaluate()
+end)

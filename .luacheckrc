@@ -21,6 +21,11 @@ read_globals = {
   "bit",
   "C_AddOns",
   "C_ChatInfo",
+  -- C_AuctionHouse.MakeItemKey / HasSearchResults / GetCommoditySearchResultsQuantity: the quantity
+  -- picker's results check and maximum (spec 020 T6; AuctionHouseDocumentation.lua). Read at call
+  -- time under pcall, and only in AHQuantityPicker.lua; no other key is allowed anywhere
+  -- (tests/static_spec.lua, tests/ah_buy_confirm_spec.lua).
+  "C_AuctionHouse",
   -- C_Container.GetContainerNumSlots / GetContainerItemID: `/sofa ring add <name>` bag lookup (spec 008).
   "C_Container",
   -- C_GamePad.GetDeviceMappedState / StickIndexToConfigName: ring stick index (spec 008).

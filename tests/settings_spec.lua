@@ -10,6 +10,10 @@ local COMM = "SOFABOUND_TABSWITCH_WINDOW_Communities"
 local BUY = "SOFABOUND_AHBUYCONFIRM_ENABLED"
 local BUY_NAME = "Auction House buy confirmation"
 local BUY_TOOLTIP = "A buys and B cancels in the Auction House Buy dialog while using a controller."
+local QTY = "SOFABOUND_AHQUANTITYPICKER_ENABLED"
+local QTY_NAME = "Auction House quantity picker"
+local QTY_TOOLTIP =
+  "While using a controller, X on a commodity's buy panel opens a number picker to set how many to buy."
 local RINGS = "SOFABOUND_RINGS_ENABLED"
 local RINGS_NAME = "Controller item rings"
 local RINGS_TOOLTIP = "Tap an SB Ring macro on an action bar to open that ring."
@@ -112,18 +116,18 @@ describe("Settings page", function()
   end)
 
   describe("registration (AC1)", function()
-    it("registers one add-on category: a QoL header, five checkboxes, the Edit rings button", function()
+    it("registers one add-on category: a QoL header, six checkboxes, the Edit rings button", function()
       Init()
       assert.equal(1, #wow.settingsUI.categories)
       assert.equal(1, #wow.settingsUI.addOnCategories)
       local category = wow.settingsUI.addOnCategories[1]
       assert.equal("Sofabound", category:GetName())
       local inits = Layout()
-      assert.equal(7, #inits)
+      assert.equal(8, #inits)
       assert.equal("header", inits[1].kind)
       assert.equal("QoL", inits[1]:GetName())
-      assert.same({ "checkbox", "checkbox", "checkbox", "checkbox", "checkbox" },
-        { inits[2].kind, inits[3].kind, inits[4].kind, inits[5].kind, inits[6].kind })
+      assert.same({ "checkbox", "checkbox", "checkbox", "checkbox", "checkbox", "checkbox" },
+        { inits[2].kind, inits[3].kind, inits[4].kind, inits[5].kind, inits[6].kind, inits[7].kind })
       assert.equal("Controller bumper tab switching", inits[2]:GetName())
       assert.equal("LB/RB switch tabs in supported windows while using a controller.", inits[2]:GetTooltip())
       assert.equal("Auction House", inits[3]:GetName())
@@ -134,15 +138,18 @@ describe("Settings page", function()
       assert.equal(BUY_NAME, inits[5]:GetName())
       assert.equal(BUY_TOOLTIP, inits[5]:GetTooltip())
       assert.equal(Setting(BUY), inits[5]:GetSetting())
-      assert.equal(RINGS_NAME, inits[6]:GetName())
-      assert.equal(RINGS_TOOLTIP, inits[6]:GetTooltip())
-      assert.equal(Setting(RINGS), inits[6]:GetSetting())
-      assert.equal("button", inits[7].kind) -- spec 011 T10
+      assert.equal(QTY_NAME, inits[6]:GetName()) -- spec 020 T6
+      assert.equal(QTY_TOOLTIP, inits[6]:GetTooltip())
+      assert.equal(Setting(QTY), inits[6]:GetSetting())
+      assert.equal(RINGS_NAME, inits[7]:GetName())
+      assert.equal(RINGS_TOOLTIP, inits[7]:GetTooltip())
+      assert.equal(Setting(RINGS), inits[7]:GetSetting())
+      assert.equal("button", inits[8].kind) -- spec 011 T10
     end)
 
     it("all read true on a fresh DB", function()
       Init()
-      for _, variable in ipairs({ MASTER, AH, COMM, BUY, RINGS }) do
+      for _, variable in ipairs({ MASTER, AH, COMM, BUY, QTY, RINGS }) do
         assert.is_true(Setting(variable):GetValue())
         assert.equal("boolean", Setting(variable):GetVariableType())
       end
@@ -155,7 +162,7 @@ describe("Settings page", function()
         n = n + 1
         assert.truthy(variable:match("^SOFABOUND_[%w_]+$"), variable)
       end
-      assert.equal(5, n)
+      assert.equal(6, n)
     end)
 
     it("binds to the same SofaboundDB tables, never replacing them", function()
@@ -175,7 +182,7 @@ describe("Settings page", function()
     it("builds the window checkboxes from the registry, not from stale saved keys", function()
       Init({ savedVariables = { SofaboundDB = { tabSwitch = { enabled = true,
         windows = { AuctionHouse = true, Communities = true, OldWindow = false } } } } })
-      assert.equal(7, #Layout())
+      assert.equal(8, #Layout())
       assert.is_nil(Setting("SOFABOUND_TABSWITCH_WINDOW_OldWindow"))
       assert.equal(false, SofaboundDB.tabSwitch.windows.OldWindow)
     end)
@@ -531,7 +538,7 @@ describe("Settings page", function()
           return original(...)
         end
       end })
-      assert.same({ MASTER, AH, COMM, BUY, RINGS }, seen)
+      assert.same({ MASTER, AH, COMM, BUY, QTY, RINGS }, seen)
       assert.equal(1, #wow.settingsUI.addOnCategories)
     end)
 
@@ -690,7 +697,7 @@ describe("Settings page", function()
     it("without the AHBuyConfirm module the bumper checkboxes still register", function()
       Init({ before = function(ns) ns.AHBuyConfirm = nil end })
       assert.equal(1, #wow.settingsUI.addOnCategories)
-      assert.equal(6, #Layout()) -- incl. the rings checkbox and the Edit rings button
+      assert.equal(7, #Layout()) -- incl. the quantity picker and rings checkboxes and the Edit rings button
       assert.is_nil(Setting(BUY))
       assert.is_not_nil(Setting(MASTER))
       assert.is_not_nil(Setting(COMM))
@@ -751,6 +758,130 @@ describe("Settings page", function()
       ns.db.ahBuyConfirm.enabled = true
       ns.AHBuyConfirm.SettingsChanged()
       AssertBuyBound()
+    end)
+  end)
+
+  describe("Auction House quantity picker checkbox (spec 020 AC16)", function()
+    local function Index(variable)
+      for i, init in ipairs(Layout()) do
+        if init.GetSetting and init:GetSetting() and init:GetSetting():GetVariable() == variable then return i end
+      end
+      return nil
+    end
+
+    it("sits right after the buy confirmation, no parent, never greyed by the master or buy confirmation", function()
+      local parentCalls, predicateCalls = 0, 0
+      Init({ before = function()
+        local original = _G.Settings.CreateCheckbox
+        _G.Settings.CreateCheckbox = function(category, setting, tooltip)
+          local init = original(category, setting, tooltip)
+          if setting:GetVariable() == QTY then
+            local setParent, addPredicate = init.SetParentInitializer, init.AddModifyPredicate
+            init.SetParentInitializer = function(...) parentCalls = parentCalls + 1 return setParent(...) end
+            init.AddModifyPredicate = function(...) predicateCalls = predicateCalls + 1 return addPredicate(...) end
+          end
+          return init
+        end
+      end })
+      assert.equal(Index(BUY) + 1, Index(QTY))
+      local init = Layout()[Index(QTY)]
+      assert.equal(QTY_NAME, init:GetName())
+      assert.equal(QTY_TOOLTIP, init:GetTooltip())
+      assert.is_nil(init:GetParentInitializer())
+      assert.equal(0, parentCalls)
+      assert.equal(0, predicateCalls)
+      Setting(MASTER):SetValue(false)
+      Setting(BUY):SetValue(false)
+      assert.is_true(init:EvaluateModifyPredicates())
+    end)
+
+    it("reads true on a fresh DB, boolean, bound to the same SofaboundDB.ahQuantityPicker table", function()
+      local ns = Init()
+      local tbl = SofaboundDB.ahQuantityPicker
+      assert.equal(ns.db.ahQuantityPicker, tbl)
+      assert.is_true(Setting(QTY):GetValue())
+      assert.equal("boolean", Setting(QTY):GetVariableType())
+      Setting(QTY):SetValue(false)
+      assert.equal(false, SofaboundDB.ahQuantityPicker.enabled)
+      assert.equal(tbl, SofaboundDB.ahQuantityPicker)
+      assert.is_false(ns.AHQuantityPicker.IsEnabled())
+    end)
+
+    it("a saved false reads false after load; a 0.8.0 DB starts on", function()
+      Init({ savedVariables = { SofaboundDB = { schemaVersion = 1, ahQuantityPicker = { enabled = false } } } })
+      assert.is_false(Setting(QTY):GetValue())
+      Init({ savedVariables = { SofaboundDB = { schemaVersion = 1, ahBuyConfirm = { enabled = true } } } })
+      assert.is_true(Setting(QTY):GetValue())
+      assert.equal(1, SofaboundDB.schemaVersion)
+    end)
+
+    it("its callback calls only AHQuantityPicker.SettingsChanged", function()
+      local qtyCalls, buyCalls, tabCalls = 0, 0, 0
+      Init({ before = function(ns)
+        local qty, buy, tab = ns.AHQuantityPicker.SettingsChanged, ns.AHBuyConfirm.SettingsChanged,
+          ns.TabSwitch.SettingsChanged
+        ns.AHQuantityPicker.SettingsChanged = function() qtyCalls = qtyCalls + 1 return qty() end
+        ns.AHBuyConfirm.SettingsChanged = function() buyCalls = buyCalls + 1 return buy() end
+        ns.TabSwitch.SettingsChanged = function() tabCalls = tabCalls + 1 return tab() end
+      end })
+      qtyCalls, buyCalls, tabCalls = 0, 0, 0
+      Setting(QTY):SetValue(false)
+      assert.same({ 1, 0, 0 }, { qtyCalls, buyCalls, tabCalls })
+      Setting(BUY):SetValue(false)
+      Setting(MASTER):SetValue(false)
+      assert.equal(1, qtyCalls)
+    end)
+
+    it("off closes an open picker and hides the prompt at once; on brings the prompt back", function()
+      local ns = Init()
+      local ah = wow.MakeAuctionHouse()
+      local panel = wow.MakeCommoditiesBuyFrame(ah)
+      wow.loadedAddOns.Blizzard_AuctionHouseUI = true
+      wow.FireEvent("ADDON_LOADED", "Blizzard_AuctionHouseUI")
+      wow.SetGamepadFocus(ah, true)
+      wow.SelectCommodity(ah, 2589, 30)
+      wow.SetCommoditySupply(ah, 20, 30)
+      wow.FireCommodityResults(ah, "received")
+      wow.RunOnUpdate(0.25)
+      local X = "CLICK SofaboundAHQuantity_X:LeftButton"
+      assert.equal(X, _G.GetBindingAction("PAD3", true))
+      wow.PressKey("PAD3")
+      assert.is_true(ns.AHQuantityPicker.IsOpen())
+      ns.AHQuantityPicker.StepBy(4)
+      Setting(QTY):SetValue(false)
+      assert.is_false(ns.AHQuantityPicker.IsOpen())
+      assert.equal(1, panel.BuyDisplay.QuantityInput:GetQuantity())
+      assert.equal("", _G.GetBindingAction("PAD3", true))
+      assert.equal("", _G.GetBindingAction("PAD1", true))
+      assert.is_false(_G.SofaboundAHQuantityPromptFooter:IsShown())
+      Setting(QTY):SetValue(true)
+      assert.equal(X, _G.GetBindingAction("PAD3", true))
+      assert.is_true(_G.SofaboundAHQuantityPromptFooter:IsShown())
+      assert.same({}, wow.blocked)
+    end)
+
+    it("without the AHQuantityPicker module the rest of the page still registers", function()
+      Init({ before = function(ns) ns.AHQuantityPicker = nil end })
+      assert.equal(1, #wow.settingsUI.addOnCategories)
+      assert.equal(7, #Layout())
+      assert.is_nil(Setting(QTY))
+      assert.is_not_nil(Setting(BUY))
+      assert.is_not_nil(Setting(RINGS))
+    end)
+
+    it("a saved ahQuantityPicker that isn't a table at registration: no page, no error, not replaced", function()
+      local ns = wow.LoadAddon()
+      wow.InstallGamepadUI()
+      wow.InstallSettings()
+      local merge = ns.Util.MergeDefaults
+      ns.Util.MergeDefaults = function(saved, defaults)
+        local result = merge(saved, defaults)
+        if defaults == ns.DB_DEFAULTS then result.ahQuantityPicker = "broken" end
+        return result
+      end
+      assert.has_no.errors(function() wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME) end)
+      assert.same({}, wow.settingsUI.addOnCategories)
+      assert.equal("broken", SofaboundDB.ahQuantityPicker)
     end)
   end)
 
@@ -877,7 +1008,7 @@ describe("Controller item rings checkbox (spec 008 AC12)", function()
   it("without the Rings module the page still registers without the checkbox", function()
     Init({ before = function(ns) ns.Rings = nil end })
     assert.equal(1, #wow.settingsUI.addOnCategories)
-    assert.equal(5, #Layout())
+    assert.equal(6, #Layout())
     assert.is_nil(Setting(RINGS))
     assert.is_not_nil(Setting(MASTER))
     assert.is_not_nil(Setting(BUY))
@@ -995,7 +1126,7 @@ describe("Edit rings button (spec 011 T10, AC1)", function()
   it("without CreateSettingsButtonInitializer: no button, the page still registers", function()
     EditInit({ before = function() _G.CreateSettingsButtonInitializer = nil end })
     assert.equal(1, #wow.settingsUI.addOnCategories)
-    assert.equal(6, #Layout())
+    assert.equal(7, #Layout())
     assert.is_nil(Button())
     assert.is_not_nil(Setting(RINGS))
   end)
@@ -1003,13 +1134,13 @@ describe("Edit rings button (spec 011 T10, AC1)", function()
   it("a button initializer that raises: no button, the page still registers", function()
     EditInit({ before = function() _G.CreateSettingsButtonInitializer = function() error("boom") end end })
     assert.equal(1, #wow.settingsUI.addOnCategories)
-    assert.equal(6, #Layout())
+    assert.equal(7, #Layout())
   end)
 
   it("without the ring editor module: no button, the page still registers", function()
     EditInit({ before = function(ns) ns.RingEditor = nil end })
     assert.equal(1, #wow.settingsUI.addOnCategories)
-    assert.equal(6, #Layout())
+    assert.equal(7, #Layout())
     assert.is_nil(Button())
   end)
 
