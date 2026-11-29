@@ -455,3 +455,32 @@ describe("chunk size guard (spec 017)", function()
     assert.is_truthy(err:find("local", 1, true))
   end)
 end)
+
+describe("addon icon (spec 019 AC19)", function()
+  local function ReadBinary(path)
+    local handle = assert(io.open(path, "rb"))
+    local data = handle:read("*a")
+    handle:close()
+    return data
+  end
+
+  local function IconValue()
+    return Read("Sofabound.toc"):match("\n## IconTexture:[ \t]*([^\r\n]-)[ \t]*\r?\n")
+  end
+
+  it("points the TOC IconTexture at Media/Icon", function()
+    assert.are.equal("Interface\\AddOns\\Sofabound\\Media\\Icon", IconValue())
+  end)
+
+  it("has an uncompressed 64x64 32-bit TGA with 8 alpha bits at that path", function()
+    local relative = IconValue():gsub("\\", "/"):gsub("^Interface/AddOns/", "") .. ".tga"
+    local data = ReadBinary(relative)
+    assert.is_true(#data >= 18 + 64 * 64 * 4)
+    local b = { data:byte(1, 18) }
+    assert.are.equal(2, b[3])                  -- uncompressed true-color
+    assert.are.equal(64, b[13] + b[14] * 256)  -- width
+    assert.are.equal(64, b[15] + b[16] * 256)  -- height
+    assert.are.equal(32, b[17])                -- bits per pixel
+    assert.are.equal(8, b[18] % 16)            -- alpha bits
+  end)
+end)

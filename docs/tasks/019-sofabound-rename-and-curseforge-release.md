@@ -402,3 +402,26 @@ Answers: 1) `## Category: Controller` (T2 adds it and its test). 2) README links
    says nothing about the old name, and CLAUDE.md says "delete any older copy of this addon under
    its former folder name" without naming it. OK, or should AC2 allow the old name in one sentence of
    the README / CLAUDE.md?
+
+
+## T6: Add the addon icon (amendment)
+- Spec: AC19 (amendment 2026-11-29)
+- Depends on: T1, T2
+- Files: Sofabound/Sofabound.toc (edit), Sofabound/Media/Icon.tga (new, supplied by the author,
+  already decompressed by the orchestrator), tests/static_spec.lua (edit)
+- Do: add `## IconTexture: Interface\AddOns\Sofabound\Media\Icon` to the TOC metadata block. Add a
+  static test: the TOC's IconTexture is that value, the path (backslashes → `/`, `Interface/AddOns/`
+  stripped, `.tga` appended) exists in the repo, and its TGA header says image type 2
+  (uncompressed true-color), 64×64, 32 bits per pixel, 8 alpha bits.
+- Tests: the static test above.
+- Sensitive: no (metadata and a texture; no code)
+- Status: done
+- Record:
+  - Completed: 2026-11-29
+  - Files: Sofabound/Sofabound.toc (edit), Sofabound/Media/Icon.tga (new; author's 64×64 icon, RLE decompressed losslessly by the orchestrator), tests/static_spec.lua (edit)
+  - Review rounds: 1 (approved first round)
+  - Coder model: sonnet
+  - Security: not required (metadata and a texture)
+  - Tests: 2 static tests (IconTexture value; TGA header type 2, 64×64, 32 bpp, 8 alpha bits), luacheck clean, busted 1955 passing, 0 pending
+  - Open nits: static_spec.lua:476 crashes on nil instead of a clear message if IconTexture goes missing; :478 could assert exact file size
+  - Unverified: icon renders in the in-game AddOns list (AC19 manual)

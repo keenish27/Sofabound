@@ -141,7 +141,8 @@ None.
 - Migrating old saved data or rewriting old macros.
 - Renaming the local checkout folder (the Claude memory folder is keyed to its path).
 - Rewriting past specs, tasks, test plans or older changelog entries.
-- Localization, an addon icon (`## IconTexture`), screenshots, CurseForge page art.
+- Localization, screenshots, CurseForge page art. (The addon icon was added by the amendment
+  below.)
 - Wago / WoWInterface uploads.
 - Packager keyword substitution (`@project-version@`); the TOC version stays hand-edited.
 - Actually pushing a tag or uploading (author does this after merge).
@@ -194,6 +195,16 @@ None.
   it to CurseForge as an alpha, listed under World of Warcraft: Forever.
 - [ ] AC18 (manual, after merge): the GitHub repository is named `Sofabound`, the local `origin`
   remote points at the new name, and `git fetch` works.
+- [ ] AC19 (amendment 2026-11-29): the TOC has `## IconTexture: Interface\AddOns\Sofabound\Media\Icon`
+  and `Sofabound/Media/Icon.tga` exists as an uncompressed 32-bit 64×64 TGA. Unit test checks both.
+  In game, the AddOns list shows the controller icon next to "Sofabound" instead of the `?`.
+
+## Amendment (2026-11-29): addon icon
+The AddOns list showed the default `?` because the TOC had no icon. The author supplied a 64×64
+icon (orange cushioned controller). It lives in `Sofabound/Media/`, the folder for every asset the
+game loads; source art stays outside the repo. It was converted from RLE to uncompressed TGA
+(lossless) to avoid relying on RLE support in the client. Blizzard's `AddonList.lua:390-398`
+reads `IconTexture` (or `IconAtlas`) and falls back to the question mark.
 
 ## Open questions
 - ~~CurseForge project ID~~ Resolved: 1838909.
