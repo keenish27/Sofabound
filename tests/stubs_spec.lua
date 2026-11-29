@@ -4005,6 +4005,115 @@ describe("wow_stubs gamepad action bar slots (spec 016 T2)", function()
     has(Read("Blizzard_UIErrorsFrame/Mainline/UIErrorsFrame.lua"),
       "self:AddMessage(message, r, g, b, 1.0, messageType);")
   end)
+
+  it("InstallActionBar adds the flyout, outfit and equipment set name lookups; Reset removes them", function()
+    assert.is_nil(_G.GetFlyoutInfo)
+    wow.InstallActionBar()
+    wow.flyouts[84] = { name = "Blessings", description = "Bless", numSlots = 3 }
+    wow.outfits[12] = { name = "Raid Gear", icon = 9 }
+    wow.equipmentSets[3] = { name = "Tank", icon = 8 }
+    assert.same({ "Blessings", "Bless", 3, true }, { GetFlyoutInfo(84) })
+    assert.equal(0, select("#", GetFlyoutInfo(85)))
+    assert.same({ name = "Blessings", description = "Bless", numSlots = 3, isKnown = true },
+      _G.C_Flyout.GetFlyoutInfo(84))
+    assert.equal(0, select("#", _G.C_Flyout.GetFlyoutInfo(85)))
+    assert.same({ outfitID = 12, name = "Raid Gear", icon = 9 }, _G.C_TransmogOutfitInfo.GetOutfitInfo(12))
+    assert.equal(0, select("#", _G.C_TransmogOutfitInfo.GetOutfitInfo(13)))
+    assert.same({ "Tank", 8, 3, false, 0, 0, 0, 0, 0 }, { _G.C_EquipmentSet.GetEquipmentSetInfo(3) })
+    assert.equal(0, select("#", _G.C_EquipmentSet.GetEquipmentSetInfo(4)))
+    wow.Reset()
+    assert.same({}, wow.flyouts)
+    assert.same({}, wow.outfits)
+    assert.same({}, wow.equipmentSets)
+    for _, name in ipairs({ "GetFlyoutInfo", "C_Flyout", "C_TransmogOutfitInfo", "C_EquipmentSet" }) do
+      assert.is_nil(_G[name], name)
+    end
+  end)
+
+  it("C_PetJournal.GetPetInfoTableByPetID answers the pet's info table; nothing for an unknown GUID", function()
+    wow.pets[1] = { guid = "BattlePet-0-1", speciesID = 40, customName = "Whiskers", level = 3 }
+    wow.petSpecies[40] = { name = "Cat", icon = 4 }
+    local info = _G.C_PetJournal.GetPetInfoTableByPetID("BattlePet-0-1")
+    assert.same({ speciesID = 40, customName = "Whiskers", petLevel = 3, isFavorite = false, icon = 4, name = "Cat" },
+      info)
+    assert.equal(0, select("#", _G.C_PetJournal.GetPetInfoTableByPetID("BattlePet-0-9")))
+  end)
+
+  it("the export matches the action name lookup fakes", function()
+    if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+    local function Read(file)
+      local f = assert(io.open(wow.BlizzardUIPath() .. "/" .. file, "r"))
+      local text = f:read("*a")
+      f:close()
+      return (text:gsub("\r\n", "\n"))
+    end
+    local function has(text, needle)
+      assert.is_truthy(text:find(needle, 1, true), "missing in export: " .. needle)
+    end
+    local function after(text, needle, count)
+      local at = text:find(needle, 1, true)
+      assert.is_truthy(at, "missing in export: " .. needle)
+      return text:sub(at, at + count)
+    end
+    local docs = "Blizzard_APIDocumentationGenerated/"
+    -- Flyouts: the global's four returns as Blizzard's action bars read them, and C_Flyout's table.
+    has(Read("Blizzard_ActionBar/Shared/SpellFlyout.lua"), "local _, _, numSlots, isKnown = GetFlyoutInfo(flyoutID);")
+    has(Read("Blizzard_GamepadActionBars/ActionBarButton.lua"), "local _, _, numSlots = GetFlyoutInfo(self.flyoutID);")
+    local flyout = Read(docs .. "FlyoutDocumentation.lua")
+    has(flyout, 'Namespace = "C_Flyout"')
+    local getFlyout = after(flyout, 'Name = "GetFlyoutInfo",', 400)
+    has(getFlyout, "MayReturnNothing = true")
+    has(getFlyout, '{ Name = "info", Type = "FlyoutInfo", Nilable = false }')
+    local flyoutInfo = after(flyout, 'Name = "FlyoutInfo",', 500)
+    for _, field in ipairs({ '{ Name = "name", Type = "string", Nilable = false }',
+      '{ Name = "description", Type = "string", Nilable = false }',
+      '{ Name = "numSlots", Type = "number", Nilable = false }',
+      '{ Name = "isKnown", Type = "bool", Nilable = false }' }) do
+      has(flyoutInfo, field)
+    end
+    -- Outfits: GetOutfitInfo(outfitID) -> TransmogOutfitEntryInfo; ActionButton.lua passes an outfit slot's ID.
+    local outfit = Read(docs .. "TransmogOutfitInfoDocumentation.lua")
+    has(outfit, 'Namespace = "C_TransmogOutfitInfo"')
+    local getOutfit = after(outfit, 'Name = "GetOutfitInfo",', 400)
+    has(getOutfit, "MayReturnNothing = true")
+    has(getOutfit, '{ Name = "outfitID", Type = "number", Nilable = false }')
+    has(getOutfit, '{ Name = "outfitInfo", Type = "TransmogOutfitEntryInfo", Nilable = false }')
+    local entry = after(outfit, 'Name = "TransmogOutfitEntryInfo",', 500)
+    has(entry, '{ Name = "name", Type = "string", Nilable = false }')
+    has(entry, '{ Name = "icon", Type = "fileID", Nilable = false }')
+    has(Read("Blizzard_ActionBar/Shared/ActionButton.lua"),
+      'actionType == "outfit" and C_TransmogOutfitInfo.IsLockedOutfit(actionID)')
+    -- Equipment sets: GetEquipmentSetInfo(equipmentSetID) -> name, iconFileID, setID, ...
+    local sets = Read(docs .. "EquipmentManagerDocumentation.lua")
+    has(sets, 'Namespace = "C_EquipmentSet"')
+    local getSet = after(sets, 'Name = "GetEquipmentSetInfo",', 900)
+    has(getSet, "MayReturnNothing = true")
+    has(getSet, '{ Name = "equipmentSetID", Type = "number", Nilable = false }')
+    has(getSet, '{ Name = "name", Type = "string", Nilable = false },\n'
+      .. '\t\t\t\t{ Name = "iconFileID", Type = "number", Nilable = false },\n'
+      .. '\t\t\t\t{ Name = "setID", Type = "number", Nilable = false },\n'
+      .. '\t\t\t\t{ Name = "isEquipped", Type = "bool", Nilable = false },')
+    -- An equipment set slot's ID is the set's name; outfit ID 0 is the clear transmog spell.
+    local edit = Read("Blizzard_GamepadActionBars/ActionBarEditFrame.lua")
+    has(edit, "local equipmentSetName = selectedActionInfo[2];\n"
+      .. "\tlocal equipmentSetID = C_EquipmentSet.GetEquipmentSetID(equipmentSetName);")
+    has(edit, "if outfitID == 0 then\n\t\tlocal spellInfo = C_Spell.GetSpellInfo("
+      .. "Constants.TransmogOutfitDataConsts.CLEAR_TRANSMOG_OUTFIT_MANUAL_SPELL_ID);")
+    has(Read(docs .. "TransmogOutfitConstantsDocumentation.lua"),
+      '{ Name = "CLEAR_TRANSMOG_OUTFIT_MANUAL_SPELL_ID", Type = "number", Value = 1247917 }')
+    -- Pets: GetPetInfoTableByPetID(petID) -> PetJournalPetInfo with customName and name.
+    local pets = Read(docs .. "PetJournalInfoDocumentation.lua")
+    local getPet = after(pets, 'Name = "GetPetInfoTableByPetID",', 400)
+    has(getPet, "MayReturnNothing = true")
+    has(getPet, '{ Name = "petID", Type = "WOWGUID", Nilable = false }')
+    has(getPet, '{ Name = "info", Type = "PetJournalPetInfo", Nilable = false }')
+    local petInfo = after(pets, 'Name = "PetJournalPetInfo",', 1500)
+    has(petInfo, '{ Name = "customName", Type = "cstring", Nilable = true }')
+    has(petInfo, '{ Name = "name", Type = "cstring", Nilable = true }')
+    -- Mounts: GetMountInfoByID's first return is the name.
+    local mounts = Read(docs .. "MountJournalDocumentation.lua")
+    has(after(mounts, 'Name = "GetMountInfoByID",', 400), '{ Name = "name", Type = "cstring", Nilable = false }')
+  end)
 end)
 
 describe("wow_stubs mask textures (spec 016 T4)", function()

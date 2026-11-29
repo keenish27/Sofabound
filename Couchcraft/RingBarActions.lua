@@ -188,7 +188,90 @@ local function ReadSlot(slot)
   return read
 end
 
-local NAME_BY_TYPE = { spell = SpellName, item = ItemName }
+-- A plain non-empty string, else nil.
+local function PlainName(name)
+  name = Plain(name, "string")
+  if name == "" then return nil end
+  return name
+end
+
+local function Member(space, key)
+  return type(space) == "table" and Fn(space[key]) or nil
+end
+
+-- The first return of `f(arg)` as a name (nil when `f` is missing, raises or answers no plain name).
+local function CallName(f, arg)
+  if not f then return nil end
+  local ok, name = pcall(f, arg)
+  return ok and PlainName(name) or nil
+end
+
+-- `f(arg)` answers a table: its first plain name among the given fields.
+local function CallInfoName(f, arg, field, otherField)
+  if not f then return nil end
+  local ok, info = pcall(f, arg)
+  info = ok and Plain(info, "table") or nil
+  if not info then return nil end
+  return PlainName(info[field]) or (otherField and PlainName(info[otherField])) or nil
+end
+
+-- Blizzard's action bars call the global GetFlyoutInfo(flyoutID) -> name, description, numSlots,
+-- isKnown (Shared/SpellFlyout.lua, Blizzard_GamepadActionBars/ActionBarButton.lua);
+-- C_Flyout.GetFlyoutInfo(flyoutID) -> FlyoutInfo { name, ... } (FlyoutDocumentation.lua) is the fallback.
+local function FlyoutName(flyoutID)
+  return CallName(Fn(GetFlyoutInfo), flyoutID) or CallInfoName(Member(C_Flyout, "GetFlyoutInfo"), flyoutID, "name")
+end
+
+-- C_MountJournal.GetMountInfoByID(mountID) -> name, ... (MountJournalDocumentation.lua).
+local function MountName(mountID)
+  return CallName(Member(C_MountJournal, "GetMountInfoByID"), mountID)
+end
+
+-- A summonpet slot's ID is the pet's GUID. C_PetJournal.GetPetInfoByPetID(guid) -> speciesID, customName,
+-- ..., name (8th) as Blizzard's pet journal reads it; GetPetInfoTableByPetID (PetJournalInfoDocumentation.lua,
+-- customName / name fields) is the fallback. The pet's custom name wins, like the journal shows it.
+local function PetName(petGUID)
+  local get = Member(C_PetJournal, "GetPetInfoByPetID")
+  if get then
+    local ok, _, customName, _, _, _, _, _, name = pcall(get, petGUID)
+    local found = ok and (PlainName(customName) or PlainName(name)) or nil
+    if found then return found end
+  end
+  return CallInfoName(Member(C_PetJournal, "GetPetInfoTableByPetID"), petGUID, "customName", "name")
+end
+
+-- The "clear transmog" spell an outfit slot with ID 0 casts
+-- (Constants.TransmogOutfitDataConsts.CLEAR_TRANSMOG_OUTFIT_MANUAL_SPELL_ID, TransmogOutfitConstantsDocumentation.lua).
+local function ClearTransmogSpellID()
+  local c = Constants
+  local consts = type(c) == "table" and c.TransmogOutfitDataConsts or nil
+  return type(consts) == "table" and Plain(consts.CLEAR_TRANSMOG_OUTFIT_MANUAL_SPELL_ID, "number") or nil
+end
+
+-- C_TransmogOutfitInfo.GetOutfitInfo(outfitID) -> TransmogOutfitEntryInfo { name, ... }
+-- (TransmogOutfitInfoDocumentation.lua; ActionButton.lua passes an outfit slot's ID as the outfitID).
+-- Outfit ID 0 is the clear transmog action, named by its spell (Blizzard's gamepad edit frame shows it
+-- that way, ActionBarEditFrame.lua DisplayOutfitAction).
+local function OutfitName(outfitID)
+  if outfitID == 0 then
+    local spellID = ClearTransmogSpellID()
+    return spellID and SpellName(spellID) or nil
+  end
+  return CallInfoName(Member(C_TransmogOutfitInfo, "GetOutfitInfo"), outfitID, "name")
+end
+
+-- An equipment set slot's ID is the set's name (Blizzard_GamepadActionBars/ActionBarEditFrame.lua reads
+-- it as equipmentSetName; SecureTemplates.lua's equipmentset action takes a set name). A numeric ID is
+-- looked up with C_EquipmentSet.GetEquipmentSetInfo(equipmentSetID) -> name, ...
+-- (EquipmentManagerDocumentation.lua) as a fallback.
+local function EquipmentSetName(setID)
+  if type(setID) == "string" then return PlainName(setID) end
+  if type(setID) ~= "number" then return nil end
+  return CallName(Member(C_EquipmentSet, "GetEquipmentSetInfo"), setID)
+end
+
+local NAME_BY_TYPE = { spell = SpellName, item = ItemName, flyout = FlyoutName, summonmount = MountName,
+  summonpet = PetName, outfit = OutfitName, equipmentset = EquipmentSetName }
 
 local function ActionName(read)
   local name

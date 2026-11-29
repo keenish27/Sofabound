@@ -36,6 +36,8 @@
 --   wow.InstallActionBar()    -- gamepad action bar slot API (spec 016): wow.actions[slot] = { type, id,
 --                             -- texture }, wow.actionCalls (call log), wow.gamepadFirstSlot,
 --                             -- wow.invalidActionSlots[slot] = true, wow.placeActionFails = true;
+--                             -- name lookups: wow.flyouts[id] = { name, description, numSlots, isKnown },
+--                             -- wow.outfits[id] = { name, icon }, wow.equipmentSets[id] = { name, icon };
 --                             -- wow.uiErrors holds UIErrorsFrame:AddMessage calls (always installed)
 --   wow.uiPanels.center = frame / wow.bagsOpen = true  -- window-open signals (GetUIPanel, IsAnyBagOpen)
 --   wow.wraps / wow.secureActions / wow.drivers -- recorded SecureHandlerWrapScript calls, item/spell
@@ -86,6 +88,8 @@ local INSTALLED = {
   -- slot API (only after M.InstallActionBar()).
   "ClearCursor", "UIErrorsFrame", "RED_FONT_COLOR",
   "C_GamepadUI", "C_ActionBar", "PlaceAction", "PickupAction", "GetActionInfo",
+  -- Name lookups for flyout, outfit and equipment set slots (only after M.InstallActionBar()).
+  "GetFlyoutInfo", "C_Flyout", "C_TransmogOutfitInfo", "C_EquipmentSet",
   -- Window-open signals the rings read (spec 008; always installed, all closed by default).
   -- WorldMapFrame is absent unless a test creates a frame with that name.
   "GetUIPanel", "UISpecialFrames", "IsAnyBagOpen",
@@ -2078,6 +2082,15 @@ local function NewCPetJournal()
       return pet.speciesID, pet.customName, pet.level or 1, 0, 100, 0, pet.favorite == true,
         species and species.name, species and species.icon, 1
     end,
+    -- PetJournalPetInfo (PetJournalInfoDocumentation.lua; MayReturnNothing): the fields these fakes
+    -- know (speciesID, customName, petLevel, isFavorite, icon, name); nothing for an unknown GUID.
+    GetPetInfoTableByPetID = function(guid)
+      local pet = FindPet(guid)
+      if not pet then return end
+      local species = SpeciesData(pet.speciesID)
+      return { speciesID = pet.speciesID, customName = pet.customName, petLevel = pet.level or 1,
+        isFavorite = pet.favorite == true, icon = species and species.icon or 0, name = species and species.name }
+    end,
     -- name, icon, petType, creatureID, sourceText, description, isWild, canBattle, tradable,
     -- unique, obtainable, displayID (line 593); nothing for an unknown species, nil name/icon
     -- while uncached.
@@ -2423,6 +2436,46 @@ local function GetActionTexture(slot)
   return action.texture
 end
 
+-- Name lookups for non-spell, non-item action types (picker info line, spec 016 fix):
+--  * GetFlyoutInfo(flyoutID) -> name, description, numSlots, isKnown (global; Blizzard_ActionBar/Shared/
+--    SpellFlyout.lua reads all four). Nothing for an unknown flyout (C_Flyout's MayReturnNothing).
+--  * C_Flyout.GetFlyoutInfo(flyoutID) -> FlyoutInfo { name, description, numSlots, isKnown }
+--    (FlyoutDocumentation.lua, MayReturnNothing).
+--  * C_TransmogOutfitInfo.GetOutfitInfo(outfitID) -> TransmogOutfitEntryInfo (the fields these fakes know:
+--    outfitID, name, icon; TransmogOutfitInfoDocumentation.lua, MayReturnNothing).
+--  * C_EquipmentSet.GetEquipmentSetInfo(equipmentSetID) -> name, iconFileID, setID, isEquipped, numItems,
+--    numEquipped, numInInventory, numLost, numIgnored (EquipmentManagerDocumentation.lua, MayReturnNothing).
+local function InstallActionNameLookups()
+  local function Flyout(id)
+    local f = M.flyouts[id]
+    if not f then return end
+    return f.name, f.description or "", f.numSlots or 0, f.isKnown ~= false
+  end
+  _G.GetFlyoutInfo = Flyout
+  _G.C_Flyout = {
+    GetFlyoutInfo = function(id)
+      local f = M.flyouts[id]
+      if not f then return end
+      return { name = f.name, description = f.description or "", numSlots = f.numSlots or 0,
+        isKnown = f.isKnown ~= false }
+    end,
+  }
+  _G.C_TransmogOutfitInfo = {
+    GetOutfitInfo = function(id)
+      local o = M.outfits[id]
+      if not o then return end
+      return { outfitID = id, name = o.name, icon = o.icon or 0 }
+    end,
+  }
+  _G.C_EquipmentSet = {
+    GetEquipmentSetInfo = function(id)
+      local e = M.equipmentSets[id]
+      if not e then return end
+      return e.name, e.icon or 0, id, false, 0, 0, 0, 0, 0
+    end,
+  }
+end
+
 --- Installs the gamepad action bar slot API (not installed by Reset: the default is "C_GamepadUI
 --  missing"). Adds Constants.GamepadActionBarConstants (the export's values) next to any MacroConsts.
 function M.InstallActionBar()
@@ -2451,6 +2504,7 @@ function M.InstallActionBar()
   _G.GetActionInfo = GetActionInfo
   -- The global GetActionTexture is a deprecation fallback on 12.x (not installed).
   _G.C_ActionBar = { GetActionTexture = GetActionTexture, GetActionText = GetActionText }
+  InstallActionNameLookups()
 end
 
 ---------------------------------------------------------------------------
@@ -2488,6 +2542,7 @@ function M.Reset()
   M.bags, M.macros, M.macroCalls, M.cursor = {}, { account = {}, character = {} }, {}, nil
   M.actions, M.actionCalls, M.uiErrors, M.invalidActionSlots = {}, {}, {}, {}
   M.gamepadFirstSlot, M.placeActionFails = 157, false
+  M.flyouts, M.outfits, M.equipmentSets = {}, {}, {}
   M.uiPanels, M.bagsOpen = {}, false
   M.uiPanelCalls, M.settingsPanelHides = {}, 0
   M.missingTemplates, M.templateOmits = {}, {}

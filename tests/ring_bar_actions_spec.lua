@@ -298,6 +298,108 @@ describe("RingBarActions (spec 016 T2)", function()
       assert.is_true(A.SlotInfo(1, 1).empty)
     end)
 
+    describe("names for flyout, mount, pet, outfit and equipment set slots", function()
+      local secret
+
+      before_each(function()
+        secret = setmetatable({}, {})
+        wow.flyouts[84] = { name = "Blessings", numSlots = 3 }
+        wow.mounts[7] = { name = "Swift Palomino", spellID = 23227, isCollected = true }
+        wow.pets[1] = { guid = "BattlePet-0-1", speciesID = 40 }
+        wow.pets[2] = { guid = "BattlePet-0-2", speciesID = 40, customName = "Whiskers" }
+        wow.petSpecies[40] = { name = "Cat", icon = 4 }
+        wow.outfits[12] = { name = "Raid Gear" }
+        wow.equipmentSets[3] = { name = "Tank" }
+        wow.actions[Slot(1, 1)] = { type = "flyout", id = 84 }
+        wow.actions[Slot(1, 2)] = { type = "summonmount", id = 7 }
+        wow.actions[Slot(1, 3)] = { type = "summonpet", id = "BattlePet-0-1" }
+        wow.actions[Slot(1, 4)] = { type = "summonpet", id = "BattlePet-0-2" }
+        wow.actions[Slot(1, 9)] = { type = "outfit", id = 12 }
+        wow.actions[Slot(1, 10)] = { type = "equipmentset", id = 3 }
+      end)
+
+      it("name each type through its lookup (a pet's custom name wins)", function()
+        local want = { [1] = "Blessings", [2] = "Swift Palomino", [3] = "Cat", [4] = "Whiskers",
+          [9] = "Raid Gear", [10] = "Tank" }
+        for id, name in pairs(want) do
+          assert.equal(name, A.SlotInfo(1, id).name, id)
+        end
+        assert.equal("flyout", A.SlotInfo(1, 1).actionType)
+        assert.equal(84, A.SlotInfo(1, 1).actionID)
+      end)
+
+      it("a flyout falls back to C_Flyout.GetFlyoutInfo, a pet to GetPetInfoTableByPetID", function()
+        _G.GetFlyoutInfo = nil
+        assert.equal("Blessings", A.SlotInfo(1, 1).name)
+        _G.GetFlyoutInfo = function() error("boom") end
+        assert.equal("Blessings", A.SlotInfo(1, 1).name)
+        _G.GetFlyoutInfo = function() return "" end
+        assert.equal("Blessings", A.SlotInfo(1, 1).name)
+        rawset(_G.C_PetJournal, "GetPetInfoByPetID", nil)
+        assert.equal("Cat", A.SlotInfo(1, 3).name)
+        assert.equal("Whiskers", A.SlotInfo(1, 4).name)
+      end)
+
+      it("a missing API, an unknown ID or a raising lookup shows Unknown", function()
+        _G.GetFlyoutInfo, _G.C_Flyout, _G.C_MountJournal, _G.C_PetJournal = nil, nil, nil, nil
+        _G.C_TransmogOutfitInfo, _G.C_EquipmentSet = {}, nil
+        for _, id in ipairs({ 1, 2, 3, 4, 9, 10 }) do
+          assert.equal("Unknown", A.SlotInfo(1, id).name, id)
+          assert.is_false(A.SlotInfo(1, id).empty)
+        end
+        wow.InstallActionBar()
+        wow.actions[Slot(1, 11)] = { type = "flyout", id = 85 }
+        assert.equal("Unknown", A.SlotInfo(1, 11).name)
+        _G.GetFlyoutInfo = function() error("boom") end
+        _G.C_Flyout.GetFlyoutInfo = function() error("boom") end
+        _G.C_TransmogOutfitInfo.GetOutfitInfo = function() return "not a table" end
+        assert.equal("Unknown", A.SlotInfo(1, 1).name)
+        assert.equal("Unknown", A.SlotInfo(1, 9).name)
+      end)
+
+      it("an equipment set's string ID is its name (not looked up); an empty one is Unknown", function()
+        local calls = 0
+        _G.C_EquipmentSet.GetEquipmentSetInfo = function() calls = calls + 1 return "Other" end
+        wow.actions[Slot(1, 10)] = { type = "equipmentset", id = "Tank" }
+        assert.equal("Tank", A.SlotInfo(1, 10).name)
+        wow.actions[Slot(1, 10)] = { type = "equipmentset", id = "" }
+        assert.equal("Unknown", A.SlotInfo(1, 10).name)
+        assert.equal(0, calls)
+      end)
+
+      it("outfit ID 0 is named by the clear transmog spell; Unknown without the constant or the spell", function()
+        local outfitCalls = 0
+        _G.C_TransmogOutfitInfo.GetOutfitInfo = function() outfitCalls = outfitCalls + 1 return { name = "X" } end
+        wow.actions[Slot(1, 9)] = { type = "outfit", id = 0 }
+        assert.equal("Unknown", A.SlotInfo(1, 9).name)
+        _G.Constants.TransmogOutfitDataConsts = { CLEAR_TRANSMOG_OUTFIT_MANUAL_SPELL_ID = 1247917 }
+        assert.equal("Unknown", A.SlotInfo(1, 9).name)
+        wow.spells[1247917] = { name = "Clear Transmog" }
+        assert.equal("Clear Transmog", A.SlotInfo(1, 9).name)
+        _G.Constants.TransmogOutfitDataConsts = { CLEAR_TRANSMOG_OUTFIT_MANUAL_SPELL_ID = "1247917" }
+        assert.equal("Unknown", A.SlotInfo(1, 9).name)
+        _G.Constants.TransmogOutfitDataConsts = "bad"
+        assert.equal("Unknown", A.SlotInfo(1, 9).name)
+        assert.equal(0, outfitCalls)
+      end)
+
+      it("secret names (or a secret info table) show Unknown, never compared", function()
+        _G.issecretvalue = function(v) return v == secret end
+        _G.GetFlyoutInfo = function() return secret end
+        _G.C_Flyout.GetFlyoutInfo = function() return { name = secret } end
+        rawset(_G.C_MountJournal, "GetMountInfoByID", function() return secret end)
+        rawset(_G.C_PetJournal, "GetPetInfoByPetID", function() return 40, secret, 1, 0, 0, 0, false, secret end)
+        rawset(_G.C_PetJournal, "GetPetInfoTableByPetID", function() return secret end)
+        _G.C_TransmogOutfitInfo.GetOutfitInfo = function() return secret end
+        _G.C_EquipmentSet.GetEquipmentSetInfo = function() return secret end
+        wow.actions[Slot(1, 11)] = { type = "equipmentset", id = secret }
+        assert.equal("Unknown", A.SlotInfo(1, 11).name)
+        for _, id in ipairs({ 1, 2, 3, 4, 9, 10 }) do
+          assert.equal("Unknown", A.SlotInfo(1, id).name, id)
+        end
+      end)
+    end)
+
     it("locked slots return their action and button and read nothing", function()
       local reads = 0
       local get = _G.GetActionInfo

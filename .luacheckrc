@@ -147,6 +147,16 @@ read_globals = {
   "PlaceAction",
   "RED_FONT_COLOR",
   "UIErrorsFrame",
+  -- Picker info line names for flyout, outfit and equipment set slots (spec 016 fix), only in
+  -- RingBarActions.lua, read only: the global GetFlyoutInfo (Blizzard's action bars call it:
+  -- Blizzard_ActionBar/Shared/SpellFlyout.lua, Blizzard_GamepadActionBars/ActionBarButton.lua) with
+  -- C_Flyout.GetFlyoutInfo (FlyoutDocumentation.lua) as fallback, C_TransmogOutfitInfo.GetOutfitInfo
+  -- (TransmogOutfitInfoDocumentation.lua), C_EquipmentSet.GetEquipmentSetInfo
+  -- (EquipmentManagerDocumentation.lua). All checked to be functions at call time and pcalled.
+  "C_EquipmentSet",
+  "C_Flyout",
+  "C_TransmogOutfitInfo",
+  "GetFlyoutInfo",
   -- UISpecialFrames: Blizzard's list of Escape-closable frame names, read to close open rings
   -- (spec 008). The ring editor adds its own unprotected window's name once, for Escape (spec 011);
   -- no ring frame is ever added.
