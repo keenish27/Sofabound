@@ -102,7 +102,8 @@ code.
 **What the player sees and does.**
 1. In the AH with a controller, on a commodity's buy panel (the one with the quantity box and
    **Buy** button), Sofabound shows a footer prompt **(X) Quantity**, like spec 007's footer.
-   It's anchored below the buy panel, using `ControllerUI`'s footer.
+   It sits inside the buy panel, centred below its **Buy** button, using `ControllerUI`'s footer
+   (moved there after the first in-game test: below the panel it was cut off by the AH border).
    Conditions (all must hold): the buy panel is visible, its item's search results are loaded,
    the AH has controller focus (spec 004 tracking), controller mode, the setting is on, out of
    combat, spec 006's Buy dialog is **not** shown, and the picker isn't already open.

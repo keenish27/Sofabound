@@ -17,7 +17,7 @@
 --    Blizzard frames, and the AH frame's callback registry is never called directly.
 --  * Blizzard frames are otherwise only read and post-hooked: HookScript("OnShow"/"OnHide") on the
 --    commodity buy panel and on the Buy dialog, each just re-evaluating. The prompt footer is a
---    plain, mouse-disabled ControllerUI footer under the buy panel.
+--    plain, mouse-disabled ControllerUI footer inside the buy panel, below its Buy button.
 --  * Bindings: SetOverrideBindingClick on a private owner frame, separate from TabSwitch's,
 --    AHBuyConfirm's and the ring editor's, so no feature clears another's keys. The prompt binds X;
 --    the open picker binds A, B, D-pad left/right and LB/RB. The bound buttons
@@ -90,8 +90,12 @@ local PROMPT_FOOTER_NAME = "SofaboundAHQuantityPromptFooter"
 local PROMPT_FOOTER_KEYS = { { bindingKey = "PAD3", fallbackText = "X" } }
 -- The buy panel's own label for its quantity box (Blizzard_AuctionHouseCommoditiesBuyFrame.xml).
 local PROMPT_LABEL_GLOBAL, PROMPT_LABEL_FALLBACK = "AUCTION_HOUSE_QUANTITY_LABEL", "Quantity"
--- The prompt footer's TOPLEFT offset from the buy panel's BOTTOMLEFT. Start values; tuned in game.
-local FOOTER_X, FOOTER_Y = 0, 0
+-- The prompt footer sits inside the buy panel, in the empty area of BuyDisplay below its Buy button
+-- (Blizzard_AuctionHouseCommoditiesBuyFrame.xml: BuyButton is BuyDisplay's last layout child and
+-- BuyDisplay reaches the panel's bottom). Its TOP goes to the Buy button's BOTTOM, centred, with a
+-- small gap. Without a Buy button it falls back to BuyDisplay's BOTTOM, raised, so it stays inside.
+local FOOTER_X, FOOTER_Y = 0, -16
+local FOOTER_FALLBACK_X, FOOTER_FALLBACK_Y = 0, 16
 -- Seconds between re-checks while bound: the results state and other owners' bindings can change
 -- without an event.
 local POLL_INTERVAL = 0.2
@@ -870,10 +874,40 @@ local function NewKeyButton(suffix)
   return button
 end
 
+--- The buy display's Buy button (read only), or nil when it's missing or not a frame.
+local function BuyButtonOf(display)
+  local button = display.BuyButton
+  if HasMethods(button, "GetFrameLevel") then return button end
+  return nil
+end
+
+--- A frame's level read under pcall: a plain number, or nil.
+local function LevelOf(frame)
+  if not HasMethods(frame, "GetFrameLevel") then return nil end
+  local ok, level = pcall(frame.GetFrameLevel, frame)
+  if ok and not IsSecret(level) and type(level) == "number" then return level end
+  return nil
+end
+
+--- Puts the footer above BuyDisplay and its Buy button, so their art doesn't cover it.
+local function RaiseAbove(footer, display, button)
+  local level = LevelOf(footer) or 0
+  local displayLevel, buttonLevel = LevelOf(display), LevelOf(button)
+  if displayLevel and displayLevel >= level then level = displayLevel + 1 end
+  if buttonLevel and buttonLevel >= level then level = buttonLevel + 1 end
+  footer:SetFrameLevel(level)
+end
+
 local function NewPromptFooter()
   local footer = ControllerUI.NewFooter(PROMPT_FOOTER_NAME, buyPanel, PROMPT_FOOTER_KEYS)
+  local button = BuyButtonOf(buyDisplay)
   footer:ClearAllPoints()
-  footer:SetPoint("TOPLEFT", buyPanel, "BOTTOMLEFT", FOOTER_X, FOOTER_Y)
+  if button then
+    footer:SetPoint("TOP", button, "BOTTOM", FOOTER_X, FOOTER_Y)
+  else
+    footer:SetPoint("BOTTOM", buyDisplay, "BOTTOM", FOOTER_FALLBACK_X, FOOTER_FALLBACK_Y)
+  end
+  RaiseAbove(footer, buyDisplay, button)
   return footer
 end
 

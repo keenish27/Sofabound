@@ -608,6 +608,12 @@ release step after the last task. There is no task for them.
     the buy panel (0,0 offsets); release-only keys feel; greyed X swallows Blizzard's X; prompt may stay
     grey up to 0.2 s after results load; picker B vs a spec 008 ring's B if a ring opens over the AH;
     Buy dialog opening over an open picker hands A/B back to spec 006.
+  - In-game fix (2026-11-29, after the first test): the prompt footer was cut off below the buy panel
+    by the AH border. Now anchored TOP to BuyDisplay.BuyButton BOTTOM (0,-16), fallback BOTTOM of
+    BuyDisplay (0,+16), frame level raised above BuyDisplay/BuyButton (read-only, pcall). Files:
+    Sofabound/AHQuantityPicker.lua, tests/wow_stubs.lua, tests/ah_quantity_picker_spec.lua (+5 tests),
+    spec wording. Review: code APPROVE (nits: one test name, BuyButtonOf could check more methods),
+    security PASS. busted 2299 passing, 0 pending.
   - Unverified: HasSearchResults / GetCommoditySearchResultsQuantity behaviour on Forever and the
     no-results value; COMMODITY_SEARCH_RESULTS_UPDATED firing; no taint from HookScript on
     CommoditiesBuyFrame/BuyDialog or the footer child.

@@ -3333,6 +3333,7 @@ end
 --  with item, quantity, unit and total price (recorded in panel.purchaseStarts).
 local function NewBuyButton(display, panel, ah)
   local button = _G.CreateFrame("Button", nil, display)
+  button:SetSize(196, 22)
   button:SetText("Buy")
   function button:SetDisableTooltip(title) self.disableTooltipTitle = title; self:SetEnabled(title == nil) end
   button:SetScript("OnClick", function()

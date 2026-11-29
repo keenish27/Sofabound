@@ -830,7 +830,7 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
   end)
 
   describe("setup", function()
-    it("sets up on ADDON_LOADED: named 1x1 key buttons, the hidden prompt footer under the panel, nothing bound",
+    it("sets up on ADDON_LOADED: named 1x1 key buttons, the hidden prompt footer below Buy, nothing bound",
       function()
       Init()
       assert.is_nil(Q.GetStatus())
@@ -848,10 +848,54 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
       end
       local footer = Footer()
       assert.equal(panel, footer.parent)
-      assert.same({ "TOPLEFT", panel, "BOTTOMLEFT", 0, 0 }, { footer:GetPoint(1) })
+      local button = panel.BuyDisplay.BuyButton
+      assert.same({ "TOP", button, "BOTTOM", 0, -16 }, { footer:GetPoint(1) })
+      assert.is_nil(footer:GetPoint(2))
+      assert.is_true(footer:GetFrameLevel() > panel.BuyDisplay:GetFrameLevel())
+      assert.is_true(footer:GetFrameLevel() > button:GetFrameLevel())
       assert.is_false(footer:IsShown())
       AssertIdle()
       assert.same({}, wow.blocked)
+    end)
+
+    it("anchors the prompt footer inside the panel when the Buy button is missing", function()
+      Init()
+      LoadAH(function(_, p) p.BuyDisplay.BuyButton = nil end)
+      assert.equal("done", Q.GetStatus())
+      local footer = Footer()
+      assert.equal(panel, footer.parent)
+      assert.same({ "BOTTOM", panel.BuyDisplay, "BOTTOM", 0, 16 }, { footer:GetPoint(1) })
+      assert.is_nil(footer:GetPoint(2))
+      assert.is_true(footer:GetFrameLevel() > panel.BuyDisplay:GetFrameLevel())
+      assert.same({}, wow.errors)
+    end)
+
+    for what, breakIt in pairs({
+      ["not a frame"] = function(_, p) p.BuyDisplay.BuyButton = "Buy" end,
+      ["without GetFrameLevel"] = function(_, p) p.BuyDisplay.BuyButton = {} end,
+    }) do
+      it("falls back inside the panel when the Buy button is " .. what, function()
+        Init()
+        LoadAH(breakIt)
+        assert.equal("done", Q.GetStatus())
+        assert.same({ "BOTTOM", panel.BuyDisplay, "BOTTOM", 0, 16 }, { Footer():GetPoint(1) })
+        assert.same({}, wow.errors)
+      end)
+    end
+
+    it("raises the prompt footer above a Buy button with a high frame level", function()
+      Init()
+      LoadAH(function(_, p) p.BuyDisplay.BuyButton:SetFrameLevel(40) end)
+      assert.equal(41, Footer():GetFrameLevel())
+    end)
+
+    it("still sets up when the Buy button's frame level raises", function()
+      Init()
+      LoadAH(function(_, p) p.BuyDisplay.BuyButton.GetFrameLevel = function() error("boom") end end)
+      assert.equal("done", Q.GetStatus())
+      local footer = Footer()
+      assert.same({ "TOP", panel.BuyDisplay.BuyButton, "BOTTOM", 0, -16 }, { footer:GetPoint(1) })
+      assert.is_true(footer:GetFrameLevel() > panel.BuyDisplay:GetFrameLevel())
     end)
 
     it("sets up at init when the AH is already loaded", function()
