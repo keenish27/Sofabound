@@ -486,7 +486,29 @@ release step after the last task. There is no task for them.
 - Tests: tests/ah_quantity_picker_spec.lua (pure functions as a table of cases; frame layout
   assertions; mouse arrows/Okay/Cancel; template missing; max 1; Open in combat refused).
 - Sensitive: yes (Okay writes into Blizzard's AH quantity input)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-29
+  - Files: Sofabound/AHQuantityPicker.lua (edit), tests/ah_quantity_picker_spec.lua (edit),
+    tests/wow_stubs.lua (edit: SetTexCoord, SetToplevel, button state textures; not in the planned
+    file list), tests/stubs_spec.lua (edit)
+  - Deviations accepted by review: anchors follow the export's Camelot/StackSplitFrame.xml (arrows
+    RIGHT/LEFT to CENTER −59/+64,18; Okay/Cancel RIGHT/LEFT to BOTTOM −3/+5,32); background
+    SetAllPoints + tex coords; Close() works in combat; Confirm stays open if the apply fails (T6
+    closes on combat/panel hide); keyboard not enabled.
+  - Review rounds: 1 (code APPROVE, no changes needed)
+  - Coder model: opus (sensitive)
+  - Security: PASS (low: picker is anchored to Blizzard's quantity box; safe while that box is
+    unprotected)
+  - Tests: +36 picker tests and stub tests, no existing assertion changed, luacheck clean,
+    busted 2186 passing, 0 pending
+  - Open nits: HoldStep catch-up uses the call-time step for all caught-up repeats
+    (AHQuantityPicker.lua:211); redundant `type(box) ~= "table"` check (AHQuantityPicker.lua:353).
+  - Carry to T6: Confirm leaves the picker open when ApplyQuantity fails; T6 must close it on combat
+    and when the buy panel hides.
+  - Carry to tester: background art fills 172×96 correctly (if not, CENTER anchor at 256×32); picker
+    sits above the quantity box; mouse clicks don't fall through; arrow pushed/disabled art.
+  - Unverified: the look in game; SetToplevel and button state-texture setters on Forever.
 
 ## T6: Add the setting, the (X) Quantity prompt, X/A/B and the auto-close paths
 - Depends on: T5

@@ -435,6 +435,14 @@ function Texture:SetTexture(texture)
   self.atlas, self.colorTexture = nil, nil
 end
 function Texture:GetTexture() return self.texture end
+--- SetTexCoord(left, right, top, bottom) (SimpleTextureBaseAPIDocumentation.lua:580). The docs name
+--  the last two "bottom, top", but the client takes them in the XML TexCoords order (top, bottom),
+--  as Blizzard's callers do (e.g. Blizzard_AchievementUI.lua). Recorded as { left, right, top,
+--  bottom }. The 8-number corner form isn't modeled (raises).
+function Texture:SetTexCoord(left, right, top, bottom, ...)
+  if select("#", ...) > 0 then error("SetTexCoord: the 8-number form isn't modeled", 2) end
+  self.texCoord = { left, right, top, bottom }
+end
 function Texture:GetAtlas() return self.atlas end
 function Texture:SetBlendMode(mode) self.blendMode = mode end
 function Texture:SetDesaturated(desaturated) self.desaturated = desaturated and true or false end
@@ -525,6 +533,14 @@ function Frame:GetObjectType() return self.frameType end
 function Frame:SetFrameLevel(level) self.frameLevel = level end
 function Frame:GetFrameLevel() return self.frameLevel end
 function Frame:SetClampedToScreen(clamped) self.clamped = clamped and true or false end
+--- SetToplevel(toplevel) / IsToplevel (SimpleFrameAPIDocumentation.lua): the client raises a
+--  top-level frame above its strata siblings when clicked. The stub only records the flag.
+--  IsProtectedFunction in the API docs, so a protected frame refuses it in combat.
+function Frame:SetToplevel(toplevel)
+  if Blocked(self, "SetToplevel") then return end
+  self.toplevel = toplevel and true or false
+end
+function Frame:IsToplevel() return self.toplevel == true end
 function Frame:IsClampedToScreen() return self.clamped == true end
 --- RegisterForDrag(buttons...) (SimpleFrameAPIDocumentation.lua:1054): records the buttons; a later
 --  call replaces the list (the client does too). OnDragStart only fires for a registered button.
@@ -650,6 +666,26 @@ function Button:Disable()
   if changed and self.scripts.OnDisable then self.scripts.OnDisable(self) end
 end
 function Button:IsEnabled() return self.enabled end
+--- SetNormalTexture / SetPushedTexture / SetDisabledTexture(asset) and their getters
+--  (SimpleButtonAPIDocumentation.lua): the button makes (or reuses) its own texture for that state,
+--  filling the button, and sets the file on it. The client draws the normal one when enabled, the
+--  pushed one while held and the disabled one when disabled; the stub doesn't model which is drawn
+--  (tests read IsEnabled). Only file paths are modeled, not Texture objects or atlases.
+local function StateTexture(button, key, asset)
+  local texture = button[key]
+  if not texture then
+    texture = button:CreateTexture(nil, "ARTWORK")
+    texture:SetAllPoints(button)
+    button[key] = texture
+  end
+  texture:SetTexture(asset)
+end
+function Button:SetNormalTexture(asset) StateTexture(self, "normalTexture", asset) end
+function Button:SetPushedTexture(asset) StateTexture(self, "pushedTexture", asset) end
+function Button:SetDisabledTexture(asset) StateTexture(self, "disabledTexture", asset) end
+function Button:GetNormalTexture() return self.normalTexture end
+function Button:GetPushedTexture() return self.pushedTexture end
+function Button:GetDisabledTexture() return self.disabledTexture end
 --- A button with a ButtonText (`Text`, from a template) shows its text there.
 function Button:SetText(text)
   self.text = text
