@@ -373,7 +373,17 @@ note waits for in-game approval.
   and mode helper against the export where it's available), tests/static_spec.lua.
 - Sensitive: yes (registers Blizzard Communities scroll objects, including two untested kinds,
   through the SecureHelper-wrapped setter, and the combat-time close path)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-29
+  - Files: Sofabound/StickScroll.lua (edit), Sofabound/StickScrollWindows.lua (edit), tests/stick_scroll_communities_spec.lua (new), tests/wow_stubs.lua (edit), tests/stubs_spec.lua (edit), tests/static_spec.lua (edit), tests/settings_spec.lua (edit), tests/stick_scroll_spec.lua (edit)
+  - Review rounds: 1 (approved first round; deviations accepted: real Blizzard display-mode keys in `wow.SetCommunitiesMode`; tab_switch_windows_spec's local CommunitiesFrame fake kept separate; static check also bans `["CommunitiesFrame"]` indexing; stub data in one `Communities` local (200-locals limit); `MakeCommunitiesFrame` installs C_Club/C_ClubFinder/C_GuildInfo/GuildRoster watches; redundant StartVisit resets kept for one visit-start path)
+  - Coder model: opus (sensitive)
+  - Security: PASS (no findings)
+  - Tests: new stick_scroll_communities_spec (63 tests: AC1, AC2, AC4–AC7, AC13); stubs_spec Communities stub + 3 export-fidelity tests; static_spec bans PageUp, PageDown, rawset, C_Club, C_ClubFinder, C_GuildInfo, GuildRoster, SetDisplayMode and any CommunitiesFrame use; settings_spec full AC8 order (T1 carry); stick_scroll_spec window counts/indices. luacheck clean, busted 2641 passing, 0 pending
+  - Open nits: `HideHint` calls `hint:Hide()` on both hints every tick in gamepad mode (a shown flag would skip it); stub `SetCommunitiesMode` shows all five tabs in every mode
+  - Unverified: whether/when Blizzard makes CommunitiesFrame a smart-nav panel; ScrollFrame and ScrollingMessageFrame registration from addon code (AC9); AC10 interaction checks; in-game cost of the gamepad-mode visibility poll
+  - Carry to tester: the MOTD scroll child is a SimpleHTML (GuildInfo.xml:175), so the MOTD target can only be picked when the D-pad cursor reaches its scroll bar's stepper buttons; the manual plan should check the D-pad can reach the MOTD stepper at all
 
 ## Acceptance criteria map
 - AC1: T2 (engine equality), T3 (Communities; manual)

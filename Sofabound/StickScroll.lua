@@ -35,6 +35,16 @@
 -- SettingsChanged and a throttled poll (POLL_INTERVAL) that runs while a window is open or visible,
 -- while something is registered, or while a clear is pending.
 --
+-- Windows without game events (spec 022: Communities has no open or close event). Such an entry has
+-- no openEvent, and its frame's visibility stands in for the events (WatchVisibility, at the top of
+-- every sync, in combat too): hidden -> visible starts a visit exactly as an open event does (open,
+-- guard reset, a pending clear dropped), and visible -> hidden runs the same close path as a close
+-- event (OnClose: hint hidden, nil out of combat or a pending clear in combat, the last-sent target
+-- and the guard forgotten). To notice the window opening, the poll keeps running for such an entry
+-- while it is set up and the client is in the gamepad interface style: one IsVisible read every
+-- POLL_INTERVAL. The TabSwitch focus callback syncs at once, so focus on the window registers without
+-- waiting for the poll. In the mouse style the poll may stop; the next sync catches up.
+--
 -- Rules for this file (spec 021 "Combat & taint", spec 022):
 --  * Blizzard's smart navigation is used in exactly four ways, and this is the only Sofabound file
 --    allowed to name the object (tests/static_spec.lua):
@@ -83,8 +93,10 @@
 --    the flag off.
 --  * Reopen edge (accepted): if the window reopens in combat after a close left a pending clear, and
 --    Blizzard had somehow kept the old panel with our scroll object, the guard could take our stale
---    registration for Blizzard's. Blizzard drops the panel on close (RemovePanelInfo in
---    Blizzard_GamepadSmartNavigation/SmartNavigation.lua), so this shouldn't happen.
+--    registration for Blizzard's. Blizzard drops the panel on close: when it creates a panel it
+--    watches that frame's OnHide, which calls HandlePanelClose -> RemovePanelInfo
+--    (Blizzard_GamepadSmartNavigation/SmartNavigation.lua:816-817, :869-898). That holds for every
+--    panel, the Auction House and CommunitiesFrame alike, so this shouldn't happen.
 --  * The hint is Sofabound's own unnamed, mouse-disabled frame (parent UIParent), anchored with one
 --    SetPoint relative to the registered target's thumb (set again only when the thumb changes;
 --    cleared when the hint hides), never parented to it. It shows when a target is registered, the
@@ -99,11 +111,28 @@
 --  * No hooks on Blizzard frames or functions, no bindings of any kind, never Blizzard's shared
 --    scroll bar hint frame, never the binding manager or Blizzard's gamepad binding groups, no
 --    Auction House API. Window show/hide comes from events and the poll; focus from TabSwitch.
+--  * Communities (spec 022): no hooks on the Communities window or its children, no Club, Club
+--    Finder or guild API, never its display-mode setter, and nothing on any Communities frame is
+--    called or written. The window is read only as _G[entry.frameName] with frameName the string
+--    "CommunitiesFrame", plus IsVisible on it and on each target's container. TabSwitch's own
+--    Communities hooks (spec 004) are TabSwitch's, untouched here. tests/static_spec.lua checks it.
 --  * Manual checks in game (AC8, AC13): after scrolling the results with the stick, the D-pad moves
 --    onto result rows and categories normally. Then buy an item auction, buy a commodity through
 --    spec 006's dialog, post an auction, cancel an auction and close the Auction House with Escape:
 --    no "Interface action failed", no ADDON_ACTION_BLOCKED and no Lua error. Note how long the stick
 --    takes to work after the first open, and whether the Buy dialog becomes Blizzard's active frame.
+--  * Manual checks in game for Communities (spec 022 AC9, AC10):
+--     - each target scrolls with the right stick: the member list (Roster, and beside Chat with the
+--       cursor in it), chat messages, guild perks, guild rewards, guild news, the guild info text, the
+--       message of the day (if long enough), the guild/community list on the left, and applicants if
+--       available;
+--     - registering a ScrollFrame (guild info text, MOTD) and a ScrollingMessageFrame (chat) from
+--       addon code works: they scroll, and nothing is reported;
+--     - after scrolling the roster with the stick, the D-pad moves onto member rows normally and the
+--       cursor stays in step;
+--     - a member's detail popup, the Y "more actions" menu, switching tabs with the bumpers, typing
+--       in chat and closing with Escape all work;
+--     - throughout: no "Interface action failed", no ADDON_ACTION_BLOCKED and no Lua error.
 --
 -- Blizzard frame names are registry data, resolved through _G at call time.
 local _, ns = ...
@@ -140,10 +169,11 @@ local GUARD_BLIZZARD, GUARD_CHECKED = "blizzard", "checked"
 local entries = {} -- registered entries, in registration order
 local keys = {}    -- key -> true
 -- One per entry, in registration order: { entry, status (nil, "done", "skipped"), pending, open
--- (nil unknown, true after the open event, false after the close event), sentTarget (the target
--- last sent, refreshed with an equal one on each sync; nil after a nil call or a close), guard
--- (nil, "checked", "blizzard"; per visit), pendingClear, hint, hintAtlas, hintThumb, hintStrata,
--- hintLevel }.
+-- (nil unknown, true after the open event, false after the close event; for a window without events
+-- the same from its visibility), wasVisible (event-less windows only: the visibility last seen),
+-- sentTarget (the target last sent, refreshed with an equal one on each sync; nil after a nil call or
+-- a close), guard (nil, "checked", "blizzard"; per visit), pendingClear, hint, hintAtlas, hintThumb,
+-- hintStrata, hintLevel }.
 local records = {}
 local recordsByKey = {}
 local combat = false       -- between PLAYER_REGEN_DISABLED and PLAYER_REGEN_ENABLED
@@ -186,9 +216,9 @@ local RegisterWindowEvents -- defined with the events below
 --  Fields: key, frameName (Blizzard's global frame name), focusKey (its TabSwitch focus key), dbKey
 --  (its SofaboundDB table), optional addon (the load-on-demand Blizzard addon that creates the
 --  frame; setup waits for it), optional openEvent / closeEvent (game events for the window opening
---  and closing), IsEnabled(), Lists(window) -> { main = { target, ... }, extra = { target, ... } }
---  (scroll targets, see the header; new tables each call), and
---  optional IsBlocked() (true while a modal is up).
+--  and closing; without an openEvent the window's visibility is watched instead), IsEnabled(),
+--  Lists(window) -> { main = { target, ... }, extra = { target, ... } } (scroll targets, see the
+--  header; new tables each call), and optional IsBlocked() (true while a modal is up).
 function StickScroll.RegisterWindow(entry)
   local problem = ValidateEntry(entry)
   if problem then error("StickScroll.RegisterWindow: " .. problem, 2) end
@@ -611,11 +641,46 @@ local function FlushPendingClear(rec)
   if Send(rec, nil) then rec.pendingClear = nil end
 end
 
+--- A visit starts (the open event, or an event-less window becoming visible): open, the guard is
+--  reset and a pending clear from the last visit is dropped.
+local function StartVisit(rec)
+  rec.open = true
+  rec.guard, rec.pendingClear = nil, nil
+end
+
+--- The window closed: hint hidden, then the nil call (out of combat) or a pending clear (in
+--  combat), but only when something of ours is registered. The last-sent target and the guard are
+--  forgotten either way.
+local function OnClose(rec)
+  rec.open = false
+  HideHint(rec)
+  if rec.sentTarget ~= nil and not Send(rec, nil) then rec.pendingClear = true end
+  rec.sentTarget, rec.guard = nil, nil
+end
+
+--- For a window without an open event (spec 022: Communities), its visibility stands in for the
+--  open and close events: hidden -> visible starts a visit, visible -> hidden runs OnClose. The
+--  last seen state is rec.wasVisible (nil before the first look). Runs on every sync, in combat
+--  too (OnClose then leaves a pending clear). Read only on the window (IsVisible).
+local function WatchVisibility(rec)
+  if rec.entry.openEvent then return end
+  local visible = IsWindowVisible(rec)
+  local was = rec.wasVisible
+  if visible == was then return end
+  rec.wasVisible = visible
+  if visible then
+    StartVisit(rec)
+  elseif was == true then
+    OnClose(rec)
+  end
+end
+
 local UpdatePoll -- defined with the poll below
 
 local function SyncAll(fromPoll)
   for _, rec in ipairs(records) do
     if rec.status == "done" then
+      WatchVisibility(rec)
       FlushPendingClear(rec)
       Sync(rec, fromPoll)
     end
@@ -626,8 +691,12 @@ end
 ---------------------------------------------------------------------------
 -- Poll (its own frame)
 ---------------------------------------------------------------------------
+--- The poll runs for a set-up window while it is open or visible, something is registered or a
+--  clear is pending, and (spec 022) for a window without an open event all the time in the gamepad
+--  interface style: its visibility is the only way to notice it opening.
 local function NeedsPoll(rec)
   if rec.status ~= "done" then return false end
+  if not rec.entry.openEvent and Ask(ns.ControllerUI, "IsGamepadStyle") == true then return true end
   return rec.open == true or rec.sentTarget ~= nil or rec.pendingClear == true or IsWindowVisible(rec)
 end
 
@@ -769,25 +838,15 @@ end
 ---------------------------------------------------------------------------
 -- Events
 ---------------------------------------------------------------------------
---- The window closed: hint hidden, then the nil call (out of combat) or a pending clear (in
---  combat), but only when something of ours is registered. The last-sent target and the guard are
---  forgotten either way.
-local function OnClose(rec)
-  rec.open = false
-  HideHint(rec)
-  if rec.sentTarget ~= nil and not Send(rec, nil) then rec.pendingClear = true end
-  rec.sentTarget, rec.guard = nil, nil
-end
-
 --- The window's open/close events (each pcall-registered; the close event only once the open event
 --  registered, so `open` can't get stuck at false). The open event comes before a load-on-demand
---  window's addon loads, so it is recorded even before setup.
+--  window's addon loads, so it is recorded even before setup. An entry without an openEvent
+--  registers nothing here (WatchVisibility).
 RegisterWindowEvents = function(rec)
   local entry = rec.entry
   if not entry.openEvent then return end
   local opened = pcall(ns.RegisterEvent, entry.openEvent, function()
-    rec.open = true
-    rec.guard, rec.pendingClear = nil, nil -- a visit starts
+    StartVisit(rec)
     OnChange()
   end)
   if not (opened and entry.closeEvent) then return end

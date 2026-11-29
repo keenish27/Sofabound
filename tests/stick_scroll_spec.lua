@@ -45,13 +45,14 @@ describe("StickScroll registry and list picking (spec 021 T2)", function()
       assert.is_function(entry.Lists)
     end)
 
-    it("a second window registers without changes to StickScroll, in registration order", function()
+    it("a further window registers without changes to StickScroll, in registration order", function()
       local fake = FakeEntry("FakeWindow")
       StickScroll.RegisterWindow(fake)
       local windows = StickScroll.GetWindows()
-      assert.equal(2, #windows)
+      assert.equal(3, #windows) -- spec 022 T3: Auction House, then Communities
       assert.equal("AuctionHouse", windows[1].key)
-      assert.equal(fake, windows[2])
+      assert.equal("Communities", windows[2].key)
+      assert.equal(fake, windows[3])
     end)
 
     it("GetWindows returns a new array each time", function()
@@ -77,9 +78,9 @@ describe("StickScroll registry and list picking (spec 021 T2)", function()
       for _, entry in ipairs(bad) do
         assert.has_error(function() StickScroll.RegisterWindow(entry) end)
       end
-      assert.equal(1, #StickScroll.GetWindows())
-      StickScroll.RegisterWindow(FakeEntry("H", { IsBlocked = function() return false end }))
       assert.equal(2, #StickScroll.GetWindows())
+      StickScroll.RegisterWindow(FakeEntry("H", { IsBlocked = function() return false end }))
+      assert.equal(3, #StickScroll.GetWindows())
     end)
   end)
 
@@ -634,7 +635,10 @@ describe("StickScroll scroll targets of three kinds (spec 022 T2)", function()
         local before = box.IsObjectType
         spoil()
         assert.is_false(StickScroll.CanScroll(Build("box")))
-        assert.is_nil(StickScroll.PickTarget(StickScroll.GetWindows()[2]))
+        -- The fake entry is the last one registered (after Auction House and Communities).
+        local windows = StickScroll.GetWindows()
+        assert.equal(KEY, windows[#windows].key)
+        assert.is_nil(StickScroll.PickTarget(windows[#windows]))
         box.IsObjectType, box.isScrollingMessageFrame = before, nil
       end
       smf.isScrollingMessageFrame = "yes"

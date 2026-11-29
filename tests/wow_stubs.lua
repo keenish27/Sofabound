@@ -128,6 +128,9 @@ local INSTALLED = {
   "C_AuctionHouse", "AuctionHouseFrame",
   -- Blizzard's smart-navigation frame; only present after M.MakeSmartNavigation() (spec 021).
   "SmartNavigation",
+  -- Club and guild API watches; only present after M.MakeCommunitiesFrame() (spec 022). The frame
+  -- itself is a named frame, cleared with the others.
+  "C_Club", "C_ClubFinder", "C_GuildInfo", "GuildRoster",
   -- Addon restriction state; only present after M.InstallRestrictedActions() (spec 021 rev 2).
   "C_RestrictedActions",
 }
@@ -150,6 +153,7 @@ M.secureClicks = {}     -- every click delegated by a secure "click" action: { b
 M.inSecureClick = false -- true while a secure "click" action is clicking its clickbutton
 M.auctionHouseAPIReads = {} -- every C_AuctionHouse key read since MakeAuctionHouse (Sofabound's reads only)
 M.auctionHouseFunctions = {} -- C_AuctionHouse functions with set answers (else a no-op); see MakeCommoditiesBuyFrame
+M.clubAPIReads = {} -- C_Club / C_ClubFinder / C_GuildInfo key reads and GuildRoster calls (MakeCommunitiesFrame)
 M.actionButtonUseKeyDown = true -- the ActionButtonUseKeyDown CVar (used when useOnKeyDown is unset)
 M.wraps = {}            -- every SecureHandlerWrapScript: { frame, script, header, pre, post }
 M.secureActions = {}    -- item/spell secure actions that fired: { type, value, button, down, inCombat }
@@ -2800,6 +2804,7 @@ function M.Reset()
   M.overrideBindings, M.overrideCalls, M.blocked, bindingSeq = {}, {}, {}, 0
   M.secureClicks, M.inSecureClick, M.actionButtonUseKeyDown = {}, false, true
   M.auctionHouseAPIReads, M.auctionHouseFunctions = {}, {}
+  M.clubAPIReads = {}
   M.settingsUI = NewSettingsUI()
   M.knownAtlases = DefaultAtlases()
   M.wraps, M.secureActions, M.gamepadState, M.macroConditions, M.drivers = {}, {}, nil, {}, {}
@@ -3810,6 +3815,138 @@ end
 
 --- Sets a ScrollingMessageFrame's max scroll range (lines).
 function M.SetMessageFrameRange(smf, range) smf.maxScrollRange = range end
+
+---------------------------------------------------------------------------
+-- Communities window (spec 022; opt-in through M.MakeCommunitiesFrame()). Written from the export
+-- (Blizzard_Communities), not copied. Only the pieces Sofabound's stick scrolling and TabSwitch look
+-- at:
+--   * CommunitiesFrame (CommunitiesFrame.xml:303): a named, top-level frame on UIParent, hidden in its
+--     XML; FocusGamepad / UnfocusGamepad (CommunitiesFrame.lua:157/161; here they only log to `calls`).
+--   * The five tab CheckButtons ChatTab, RosterTab, GuildBenefitsTab, GuildInfoTab,
+--     GuildPreferredPlaySettingsTab (CommunitiesFrame.xml:368/382/408/418/428), so TabSwitch can set
+--     the window up and track its focus. Shown, the selected one checked, by M.SetCommunitiesMode
+--     (Blizzard does this in UpdateCommunitiesTabs; tests/tab_switch_windows_spec.lua has the full
+--     tab fake).
+--   * CommunitiesList (:362), MemberList (:467), ApplicantList (:473, hidden in XML),
+--     GuildBenefitsFrame (:536) with Perks / Rewards (:6/:13), GuildDetailsFrame (:542, hidden in XML)
+--     with Info (:163) and News (:170). Every list has .ScrollBox (WowScrollBoxList) with row buttons
+--     and .ScrollBar.Track.Thumb (MinimalScrollBar), as the AH lists: CommunitiesList.xml:162/168,
+--     CommunitiesMemberList.xml:338/344, ClubFinderApplicantList.xml:133/139, GuildPerks.xml:132/133,
+--     GuildRewards.xml:231/238, GuildNews.xml:349/355.
+--   * Info.MOTDScrollFrame and Info.DetailsFrame (GuildInfo.xml:162/246): ScrollFrameTemplate frames
+--     (M.MakeScrollFrameTarget). The MOTD gets a button inside it standing in for a cursor stop in its
+--     scroll child (Blizzard's is a SimpleHTML; the cursor rule only walks parents).
+--   * Chat (:501, CommunitiesChatTemplate): .MessageFrame, a ScrollingMessageFrame, and .ScrollBar, a
+--     MinimalScrollBar beside it (CommunitiesChatFrame.xml:6/28; M.MakeMessageFrameTarget).
+--   * GuildFinderFrame / CommunityFinderFrame (:484/:495): plain frames (the finder cards aren't
+--     scroll targets).
+-- The fake never calls a Club or guild API. It installs watches for C_Club, C_ClubFinder,
+-- C_GuildInfo (any key read is logged in M.clubAPIReads and returns a no-op) and GuildRoster (a call
+-- is logged), so tests can see Sofabound reads none of them.
+---------------------------------------------------------------------------
+-- The subframes each display mode shows, for the subframes the fake has (COMMUNITIES_FRAME_DISPLAY_MODES,
+-- CommunitiesFrame.lua:581-662). Blizzard's SetDisplayMode (:684-707) shows every subframe named in the
+-- chosen mode and hides every subframe named in any other mode; a subframe in no mode is left alone.
+-- One local (the stub file is near Lua's 200-locals limit) holding the Communities fake's data.
+local Communities = {}
+Communities.MODE_FRAMES = {
+  CHAT = { "CommunitiesList", "MemberList", "Chat" },
+  ROSTER = { "CommunitiesList", "MemberList" },
+  COMMUNITY_APPLICANT_LIST = { "CommunitiesList", "ApplicantList" },
+  GUILD_APPLICANT_LIST = { "CommunitiesList", "ApplicantList" },
+  INVITATION = { "CommunitiesList" },
+  TICKET = { "CommunitiesList" },
+  GUILD_FINDER = { "CommunitiesList", "GuildFinderFrame" },
+  COMMUNITY_FINDER = { "CommunitiesList", "CommunityFinderFrame" },
+  GUILD_BENEFITS = { "CommunitiesList", "GuildBenefitsFrame" },
+  GUILD_INFO = { "CommunitiesList", "GuildDetailsFrame" },
+  GUILD_PREFERRED_PLAY_SETTINGS = { "CommunitiesList" },
+  MINIMIZED = { "Chat" },
+}
+-- The tab checked for each mode (the applicant views belong to Roster: ClubFinderApplicantList.lua:493
+-- returns to ROSTER).
+Communities.MODE_TAB = {
+  CHAT = "ChatTab", ROSTER = "RosterTab", COMMUNITY_APPLICANT_LIST = "RosterTab",
+  GUILD_APPLICANT_LIST = "RosterTab", GUILD_BENEFITS = "GuildBenefitsTab", GUILD_INFO = "GuildInfoTab",
+  GUILD_PREFERRED_PLAY_SETTINGS = "GuildPreferredPlaySettingsTab",
+}
+Communities.TAB_KEYS = { "ChatTab", "RosterTab", "GuildBenefitsTab", "GuildInfoTab",
+  "GuildPreferredPlaySettingsTab" }
+M.COMMUNITIES_MODES = {}
+for mode in pairs(Communities.MODE_FRAMES) do M.COMMUNITIES_MODES[#M.COMMUNITIES_MODES + 1] = mode end
+table.sort(M.COMMUNITIES_MODES)
+
+function Communities.ClubWatch(name)
+  return setmetatable({}, { __index = function(_, key)
+    M.clubAPIReads[#M.clubAPIReads + 1] = name .. "." .. tostring(key)
+    return function() end
+  end })
+end
+
+--- A child frame of `parent` with scrolling parts (see AddScrolling), hidden when `hidden`.
+function Communities.List(parent, hidden)
+  local list = _G.CreateFrame("Frame", nil, parent)
+  if hidden then list:Hide() end
+  AddScrolling(list)
+  return list
+end
+
+--- Builds the global CommunitiesFrame described above (hidden, as in its XML) and returns it. The
+--  subframes start with their XML shown states; `mode` (default "CHAT") is applied with
+--  M.SetCommunitiesMode, as Blizzard's OnShow does when it selects a club.
+function M.MakeCommunitiesFrame(mode)
+  M.clubAPIReads = {}
+  for _, name in ipairs({ "C_Club", "C_ClubFinder", "C_GuildInfo" }) do _G[name] = Communities.ClubWatch(name) end
+  _G.GuildRoster = function() M.clubAPIReads[#M.clubAPIReads + 1] = "GuildRoster()" end
+  local cf = _G.CreateFrame("Frame", "CommunitiesFrame", _G.UIParent)
+  cf:Hide()
+  cf.calls = {}
+  function cf:FocusGamepad() self.calls[#self.calls + 1] = "FocusGamepad" end
+  function cf:UnfocusGamepad() self.calls[#self.calls + 1] = "UnfocusGamepad" end
+  for _, key in ipairs(Communities.TAB_KEYS) do
+    local tab = _G.CreateFrame("CheckButton", nil, cf)
+    tab:Hide()
+    cf[key] = tab
+  end
+  cf.CommunitiesList = Communities.List(cf)
+  cf.MemberList = Communities.List(cf)
+  cf.ApplicantList = Communities.List(cf, true)
+  cf.GuildBenefitsFrame = _G.CreateFrame("Frame", nil, cf)
+  cf.GuildBenefitsFrame.Perks = Communities.List(cf.GuildBenefitsFrame)
+  cf.GuildBenefitsFrame.Rewards = Communities.List(cf.GuildBenefitsFrame)
+  local details = _G.CreateFrame("Frame", nil, cf)
+  details:Hide()
+  cf.GuildDetailsFrame = details
+  details.Info = _G.CreateFrame("Frame", nil, details)
+  details.Info.MOTDScrollFrame = M.MakeScrollFrameTarget(details.Info)
+  details.Info.MOTDScrollFrame.rows = { _G.CreateFrame("Button", nil, details.Info.MOTDScrollFrame) }
+  details.Info.DetailsFrame = M.MakeScrollFrameTarget(details.Info)
+  details.News = Communities.List(details)
+  cf.Chat = _G.CreateFrame("Frame", nil, cf)
+  cf.Chat.MessageFrame, cf.Chat.ScrollBar = M.MakeMessageFrameTarget(cf.Chat)
+  cf.GuildFinderFrame = _G.CreateFrame("Frame", nil, cf)
+  cf.CommunityFinderFrame = _G.CreateFrame("Frame", nil, cf)
+  M.SetCommunitiesMode(cf, mode or "CHAT")
+  return cf
+end
+
+--- Shows the subframes `mode` (a COMMUNITIES_FRAME_DISPLAY_MODES key) shows and hides the others, as
+--  SetDisplayMode does, and shows the tabs with the mode's tab checked (UpdateCommunitiesTabs).
+function M.SetCommunitiesMode(cf, mode)
+  local shown = Communities.MODE_FRAMES[mode]
+  assert(shown, "SetCommunitiesMode: unknown mode " .. tostring(mode))
+  local update = {}
+  for _, frames in pairs(Communities.MODE_FRAMES) do
+    for _, name in ipairs(frames) do update[name] = update[name] or false end
+  end
+  for _, name in ipairs(shown) do update[name] = true end
+  for name, show in pairs(update) do cf[name]:SetShown(show) end
+  cf.displayMode = mode
+  for _, key in ipairs(Communities.TAB_KEYS) do
+    cf[key]:Show()
+    cf[key]:SetChecked(Communities.MODE_TAB[mode] == key)
+  end
+end
 
 ---------------------------------------------------------------------------
 -- Smart navigation (spec 021; opt-in through M.MakeSmartNavigation())
