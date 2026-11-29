@@ -186,7 +186,19 @@ step should be skipped for this spec.
   secure frames or Blizzard frames hooked or driven. If the coder finds it must touch `Bind`,
   `Unbind`, `OnHide`'s order or the combat handlers beyond calling a reset function from
   `ToBrowse`, stop and flag it.)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-28
+  - Files: Couchcraft/RingEditorAddPicker.lua (new), tests/ring_editor_split_spec.lua (new), Couchcraft/RingEditor.lua (edit), Couchcraft/Couchcraft.toc (edit), tests/ring_editor_spec.lua (edit, TOC-order test only), tests/static_spec.lua (edit: Ring count 12 → 13, guard test)
+  - Review rounds: 1 (APPROVE first round; reviewer diffed the move line by line, ran both snapshot tests and the guard test against 0.7.5)
+  - Coder model: sonnet
+  - Security: not run (Sensitive: no; reviewer flagged nothing security-relevant)
+  - Tests: added frame-name and `ns.RingEditor` API snapshot tests (pass on 0.7.5 and after the move) and the 20-local guard test; luacheck clean, busted 1804 passing, 0 pending
+  - Guard on 0.7.5 (AC3): fails with "RingEditor.lua is too close to the 200-local limit: RingEditor.lua:1933: main function has more than 200 local variables"
+  - Headroom: RingEditor.lua 37 locals (0.7.5: 5), RingEditorAddPicker.lua 156
+  - Deviations: `Internal.Rings` accessor added (needed by `pickerAdd`); frame snapshot lists 14 frames plus 3 texture/font-string globals
+  - Open nits: (1) no explicit "ns.RingEditorInternal exists" test, though the task listed one (every Add picker test covers it); (2) static_spec "names the file" test checks raw `loadstring`, not the guard's own message; (3) headers disagree on who uses the private table (RingEditor.lua:22-23 vs RingEditorAddPicker.lua:14) — Carry to T2: make both name all three files
+  - Unverified: in-game load and picker use (AC9, manual)
 
 ## T2: Move the Place on action bar slot picker into RingEditorPlace.lua
 - Depends on: T1
