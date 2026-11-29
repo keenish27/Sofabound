@@ -69,12 +69,82 @@ local function NamesCollectionFrame(text)
   return nil
 end
 
--- Spec 020 AC15: Blizzard's smart-navigation object and stack split popup. Every identifier that
--- starts with SmartNavigation is a use unless it is in SMART_NAV_ALLOWED; StackSplitFrame and
--- OpenStackSplitFrame are whole identifiers (the frontiers keep them from matching inside longer
--- names). Blizzard file paths (a word ending .lua or .xml) are removed from comments first.
+-- Spec 020 AC15, narrowed by spec 021 (T2, user decision; rev 2 T5): Blizzard's smart-navigation
+-- object and stack split popup. Every identifier that starts with SmartNavigation is a use unless it
+-- is in SMART_NAV_ALLOWED, or it is the bare object name in SMART_NAV_FILE used as one of the four
+-- allowed uses (SmartNavigationUse): the reads GetCurrentButton(), GetActiveFrame() and
+-- rightStickScrolling, and the SecureHelper-wrapped setter SetScrollFrameForFrame(...).
+-- StackSplitFrame, OpenStackSplitFrame and any identifier ending in SelectButton (SelectButton,
+-- TrySelectButton: the cursor setters) are whole identifiers banned in every file, comments included.
+-- SetScrollFrameForFrame is banned the same way, except inside an allowed setter use in
+-- SMART_NAV_FILE. SetRightStickScrollingEnabled is banned in every file, comments included, except
+-- that SMART_NAV_FILE's comments may name it (its header names the rules; spec 021 T6 checks that
+-- file's code). The frontiers keep these names from matching inside longer names. Blizzard file
+-- paths (a word ending .lua or .xml) are removed from comments first.
 local SMART_NAV_ALLOWED = { SmartNavigationScrollSpeed = true, SmartNavigationIgnoredTemplate = true }
-local STACK_SPLIT_NAMES = { "%f[%w_]StackSplitFrame%f[^%w_]", "%f[%w_]OpenStackSplitFrame%f[^%w_]" }
+local SMART_NAV_FILE = "StickScroll.lua"
+local STACK_SPLIT_NAMES = {
+  "%f[%w_]StackSplitFrame%f[^%w_]", "%f[%w_]OpenStackSplitFrame%f[^%w_]", "%f[%w_][%w_]*SelectButton%f[^%w_]",
+}
+local SCROLL_SETTER = "SetScrollFrameForFrame"
+local SCROLL_SETTER_NAME = "%f[%w_]SetScrollFrameForFrame%f[^%w_]"
+local STICK_TOGGLE_NAME = "%f[%w_]SetRightStickScrollingEnabled%f[^%w_]"
+
+-- True when `text` (the rest of a line after an allowed use) is neither chained (`.`, `:`, `[`, `(`)
+-- nor holds an assignment `=` (comparisons `==`, `~=`, `<=`, `>=` are fine).
+local function PlainTail(text)
+  if text:match("^%s*[%.:%[%(]") then return false end
+  return text:gsub("[=~<>]=", ""):find("=", 1, true) == nil
+end
+
+-- The position of the ")" that closes the "(" at `open` in `line` (balanced on the line), or nil when
+-- the call doesn't close on this line. Parentheses inside quoted strings aren't special-cased; the
+-- setter's arguments are a frame and a field read, so they hold none.
+local function ClosingParen(line, open)
+  local depth = 0
+  for i = open, #line do
+    local c = line:sub(i, i)
+    if c == "(" then
+      depth = depth + 1
+    elseif c == ")" then
+      depth = depth - 1
+      if depth == 0 then return i end
+    end
+  end
+  return nil
+end
+
+--- Whether the bare name SmartNavigation, spanning `line` from `first` to `last`, is one of spec 021's
+--  four allowed uses, and if so the position where scanning resumes plus whether it was the setter.
+--  * `SmartNavigation:GetCurrentButton()` / `SmartNavigation:GetActiveFrame()`: no arguments; or the
+--    field read `SmartNavigation.rightStickScrolling`. Each with a PlainTail (so a write such as
+--    `SmartNavigation.rightStickScrolling = x` or `..., a = x, 1` is not a read). An assignment before
+--    is fine (`local b = SmartNavigation:GetActiveFrame()`).
+--  * `SmartNavigation:SetScrollFrameForFrame(args)`: a method call whose closing parenthesis is found
+--    balanced on the same line (multi-line calls are flagged). The args may not name SmartNavigation,
+--    hold a function literal or a table constructor. The text after the ")" has a PlainTail, and the
+--    text before the name holds no assignment (its result isn't assigned).
+--  No alias of the object is allowed (`local nav = SmartNavigation`, `_G.SmartNavigation`).
+local function SmartNavigationUse(line, first, last)
+  local rest = line:sub(last + 1)
+  local tail = rest:match("^:GetCurrentButton%(%)(.*)$") or rest:match("^:GetActiveFrame%(%)(.*)$")
+    or rest:match("^%.rightStickScrolling%f[^%w_](.*)$")
+  if tail then
+    if PlainTail(tail) then return last + 1, false end
+    return nil
+  end
+  if not rest:match("^:SetScrollFrameForFrame%(") then return nil end
+  local open = last + #":SetScrollFrameForFrame" + 1
+  local close = ClosingParen(line, open)
+  if not close then return nil end
+  local args = line:sub(open + 1, close - 1)
+  if args:find("SmartNavigation", 1, true) or args:find("%f[%w_]function%f[^%w_]") or args:find("{", 1, true) then
+    return nil
+  end
+  if not PlainTail(line:sub(close + 1)) then return nil end
+  if line:sub(1, first - 1):gsub("[=~<>]=", ""):find("=", 1, true) then return nil end
+  return close + 1, true
+end
 
 local function StripCommentPaths(line)
   local start = line:find("--", 1, true)
@@ -83,17 +153,39 @@ local function StripCommentPaths(line)
   return line:sub(1, start - 1) .. comment
 end
 
---- The first banned identifier `text` uses, or nil.
-local function BlizzardIdentifierUse(text)
+-- The code part of `line`: everything before the first "--" (strings holding "--" aren't special-cased).
+local function CodeOf(line)
+  local start = line:find("--", 1, true)
+  return start and line:sub(1, start - 1) or line
+end
+
+--- The first banned identifier `text` (the contents of `file`, optional) uses, or nil.
+local function BlizzardIdentifierUse(text, file)
+  local isNavFile = file == SMART_NAV_FILE
   for line in (text .. "\n"):gmatch("([^\n]*)\n") do
     line = StripCommentPaths(line)
-    for name in line:gmatch("%f[%w_](SmartNavigation[%w_]*)") do
-      if not SMART_NAV_ALLOWED[name] then return name end
+    local pos, setterUses = 1, 0
+    while true do
+      local first, stop, name = line:find("%f[%w_](SmartNavigation[%w_]*)", pos)
+      if not stop then break end
+      if not SMART_NAV_ALLOWED[name] then
+        local resume, isSetter
+        if isNavFile and name == "SmartNavigation" then resume, isSetter = SmartNavigationUse(line, first, stop) end
+        if not resume then return name end
+        if isSetter then setterUses = setterUses + 1 end
+        stop = resume - 1
+      end
+      pos = stop + 1
     end
     for _, pattern in ipairs(STACK_SPLIT_NAMES) do
       local found = line:match(pattern)
       if found then return found end
     end
+    local _, setterNames = line:gsub(SCROLL_SETTER_NAME, "")
+    if setterNames > setterUses then return SCROLL_SETTER end
+    local toggleText = isNavFile and CodeOf(line) or line
+    local toggle = toggleText:match(STICK_TOGGLE_NAME)
+    if toggle then return toggle end
   end
   return nil
 end
@@ -394,18 +486,120 @@ describe("static checks (spec 008)", function()
     assert.is_true(sawDrag, DRAG_FILE .. " is not in the TOC")
   end)
 
-  -- Spec 020 AC15 (Part A, T4): no file uses Blizzard's smart-navigation object (the global frame
-  -- `SmartNavigation`, SmartNavigation.xml), its mixin or its SmartNavigation_* functions, nor the
-  -- stack split popup (`StackSplitFrame`, `OpenStackSplitFrame`), as an identifier. Allowed: the CVar
-  -- name, the ignore template ControllerUI uses, prose such as "smart navigation", and Blizzard file
-  -- paths ending .lua / .xml in comments. Part B (T6) has its own check below.
-  it("AC15 (spec 020): no file names the smart-navigation object or the stack split popup", function()
+  -- Spec 020 AC15 (Part A, T4), narrowed by spec 021 T2 and rev 2 T5 (AC10): no file uses Blizzard's
+  -- smart-navigation object (the global frame `SmartNavigation`, SmartNavigation.xml), its mixin or
+  -- its SmartNavigation_* functions, nor the stack split popup (`StackSplitFrame`,
+  -- `OpenStackSplitFrame`), nor SetScrollFrameForFrame, SetRightStickScrollingEnabled or a
+  -- *SelectButton name, as an identifier. The one exception: StickScroll.lua may name the object for
+  -- the four allowed uses (GetCurrentButton(), GetActiveFrame(), the rightStickScrolling field, and
+  -- the SecureHelper-wrapped SetScrollFrameForFrame(...) call), and its comments may name
+  -- SetRightStickScrollingEnabled. Also allowed: the CVar name, the ignore template ControllerUI uses,
+  -- prose such as "smart navigation", and Blizzard file paths ending .lua / .xml in comments. Part B
+  -- (T6) has its own check below.
+  it("AC15 (spec 020/021): only StickScroll.lua names the smart-navigation object, for the four allowed uses",
+    function()
     local all = { "Sofabound.toc" }
+    local sawReader = false
     for _, file in ipairs(files) do all[#all + 1] = file end
     for _, file in ipairs(all) do
-      local found = BlizzardIdentifierUse(Read(file))
+      if file == SMART_NAV_FILE then sawReader = true end
+      local found = BlizzardIdentifierUse(Read(file), file)
       assert.is_nil(found, file .. " uses " .. tostring(found))
     end
+    assert.is_true(sawReader, SMART_NAV_FILE .. " is not in the TOC")
+    local reader = Read(SMART_NAV_FILE)
+    assert.truthy(reader:find("SmartNavigation:GetCurrentButton()", 1, true))
+    assert.truthy(reader:find("SmartNavigation.rightStickScrolling", 1, true))
+    -- Spec 021 rev 2 (T6): the setter and the active-frame read are really there.
+    assert.truthy(reader:find("SmartNavigation:SetScrollFrameForFrame(", 1, true))
+    assert.truthy(reader:find("SmartNavigation:GetActiveFrame()", 1, true))
+  end)
+
+  it("the narrowed AC15 check (spec 021) allows the four uses in StickScroll.lua only", function()
+    local S = SMART_NAV_FILE
+    assert.is_nil(BlizzardIdentifierUse("  return SmartNavigation:GetCurrentButton()", S))
+    assert.is_nil(BlizzardIdentifierUse("  return SmartNavigation.rightStickScrolling == true", S))
+    assert.is_nil(BlizzardIdentifierUse("if SmartNavigation.rightStickScrolling ~= false then", S))
+    assert.is_nil(BlizzardIdentifierUse("local b = SmartNavigation:GetCurrentButton() -- a == b", S))
+    assert.is_nil(BlizzardIdentifierUse("  SmartNavigation:SetScrollFrameForFrame(window, box)", S))
+    assert.is_nil(BlizzardIdentifierUse(
+      "    SmartNavigation:SetScrollFrameForFrame(_G[entry.frameName], list and list.ScrollBox)", S))
+    assert.is_nil(BlizzardIdentifierUse("if box then SmartNavigation:SetScrollFrameForFrame(window, box) end", S))
+    assert.is_nil(BlizzardIdentifierUse("  if SmartNavigation:GetActiveFrame() == window then", S))
+    assert.is_nil(BlizzardIdentifierUse("local active = SmartNavigation:GetActiveFrame()", S))
+    assert.is_nil(BlizzardIdentifierUse("-- never SetRightStickScrollingEnabled (code check: spec 021 T6)", S))
+    -- Rev 1 forms of the setter and the reads, and other methods, stay banned in StickScroll.lua.
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation.SetScrollFrameForFrame(w, b)", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("x = SmartNavigation:SetScrollFrameForFrame(w, b)", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("local x=SmartNavigation:SetScrollFrameForFrame(w, b)", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation:SetScrollFrameForFrame(w, b):Show()", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation:SetScrollFrameForFrame(w, b).x = 1", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation:SetScrollFrameForFrame(w, b) y = 1", S))
+    assert.equal("SmartNavigation",
+      BlizzardIdentifierUse("SmartNavigation:SetScrollFrameForFrame(SmartNavigation, b)", S))
+    assert.equal("SmartNavigation",
+      BlizzardIdentifierUse("SmartNavigation:SetScrollFrameForFrame(w, function() end)", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation:SetScrollFrameForFrame(w, {})", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation:SetScrollFrameForFrame(w,", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation:SetScrollFrameForFrame", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation:GetActiveFrame(1)", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation:GetActiveFrame().x = 1", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation:GetActiveFrame():Hide()", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation.GetActiveFrame()", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation:GetActiveFrame() y = 1", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation:SetRightStickScrollingEnabled(true)", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation:SetTargetButtonForFrame(f, b)", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("local f = SmartNavigation.SetScrollFrameForFrame", S))
+    assert.equal("SetScrollFrameForFrame", BlizzardIdentifierUse("SetScrollFrameForFrame(w, b)", S))
+    assert.equal("SetScrollFrameForFrame", BlizzardIdentifierUse("nav:SetScrollFrameForFrame(f, box)", S))
+    assert.equal("SetScrollFrameForFrame", BlizzardIdentifierUse("-- calls SetScrollFrameForFrame", S))
+    assert.equal("SetScrollFrameForFrame", BlizzardIdentifierUse('local m = "SetScrollFrameForFrame"', S))
+    assert.equal("SetScrollFrameForFrame",
+      BlizzardIdentifierUse("SmartNavigation:SetScrollFrameForFrame(w, b) nav:SetScrollFrameForFrame(w, b)", S))
+    assert.equal("SetRightStickScrollingEnabled", BlizzardIdentifierUse("nav:SetRightStickScrollingEnabled(true)", S))
+    assert.equal("SetRightStickScrollingEnabled",
+      BlizzardIdentifierUse('local m = "SetRightStickScrollingEnabled" -- x', S))
+    -- Calls, writes, aliases and other names stay banned, in StickScroll.lua too.
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation:SelectButton(b)", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation.x = 1", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation.rightStickScrolling = true", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation.rightStickScrolling=true", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation.rightStickScrolling, a = 1, 2", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation.rightStickScrolling.x = 1", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation.rightStickScrollingX", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation:GetCurrentButton(1)", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation:GetCurrentButton():Click()", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation:GetCurrentButton().x = 1", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation.GetCurrentButton()", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("local nav = SmartNavigation", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("local nav = _G.SmartNavigation", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation[\"currentButton\"]", S))
+    assert.equal("SmartNavigation",
+      BlizzardIdentifierUse("x = SmartNavigation:GetCurrentButton() y = SmartNavigation", S))
+    assert.equal("SmartNavigationMixin", BlizzardIdentifierUse("SmartNavigationMixin.GetCurrentButton(x)", S))
+    assert.equal("SmartNavigationMixin",
+      BlizzardIdentifierUse("SmartNavigationMixin.SetScrollFrameForFrame(SmartNavigation, w, b)", S))
+    assert.equal("SmartNavigation_MarkFrameIgnored", BlizzardIdentifierUse("SmartNavigation_MarkFrameIgnored(f)", S))
+    assert.equal("SelectButton", BlizzardIdentifierUse("nav:SelectButton(b)", S))
+    assert.equal("TrySelectButton", BlizzardIdentifierUse("nav:TrySelectButton(b)", S))
+    -- Any other file: all four uses are banned, and so are the cursor and scroll setters.
+    for _, other in ipairs({ "StickScrollWindows.lua", "Core.lua", false }) do
+      local f = other or nil
+      assert.equal("SmartNavigation", BlizzardIdentifierUse("return SmartNavigation:GetCurrentButton()", f))
+      assert.equal("SmartNavigation", BlizzardIdentifierUse("return SmartNavigation.rightStickScrolling == true", f))
+      assert.equal("SmartNavigation", BlizzardIdentifierUse("if SmartNavigation:GetActiveFrame() == window then", f))
+      assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation:SetScrollFrameForFrame(window, box)", f))
+      assert.equal("SetScrollFrameForFrame", BlizzardIdentifierUse("x:SetScrollFrameForFrame(f, b)", f))
+      assert.equal("SetScrollFrameForFrame", BlizzardIdentifierUse("-- SetScrollFrameForFrame", f))
+      assert.equal("SetRightStickScrollingEnabled", BlizzardIdentifierUse("x:SetRightStickScrollingEnabled(true)", f))
+      assert.equal("SetRightStickScrollingEnabled",
+        BlizzardIdentifierUse("-- never SetRightStickScrollingEnabled", f))
+      assert.equal("SelectButton", BlizzardIdentifierUse("x:SelectButton(b)", f))
+    end
+    assert.is_nil(BlizzardIdentifierUse("local SelectButtonCount = 1", "Core.lua"))
+    assert.is_nil(BlizzardIdentifierUse("local SetScrollFrameForFrameCount = 1", "Core.lua"))
+    assert.is_nil(BlizzardIdentifierUse("local MySetRightStickScrollingEnabledX = 1", "Core.lua"))
+    assert.is_nil(BlizzardIdentifierUse("-- see Blizzard_GamepadSmartNavigation/SmartNavigation.lua", S))
   end)
 
   it("the AC15 (spec 020) identifier check flags uses and allows the listed exceptions", function()
@@ -472,6 +666,156 @@ describe("static checks (spec 008)", function()
 
   it("the atlas stripping keeps everything else", function()
     assert.equal('x = "" -- wheel', StripAtlasNames('x = "gamepad-radial-menu-wheelbg" -- wheel'))
+  end)
+end)
+
+-- Spec 021 T3, revised in rev 2 T6 (AC7, AC9, AC10): what the stick-scrolling files may touch. Each
+-- check names what it matches.
+local STICK_FILES = { "StickScroll.lua", "StickScrollWindows.lua" }
+-- Whole text, comments included: bindings, hooks, Blizzard's shared scroll bar hint, the gamepad mode
+-- manager, the Auction House API, and the cursor setters (any name ending SelectButton,
+-- SetCurrentButton, or a currentButton field).
+local STICK_BANNED = {
+  "%f[%w_]SetOverrideBinding[%w_]*", "%f[%w_]SetBinding[%w_]*", "%f[%w_]ClearOverrideBindings%f[^%w_]",
+  "%f[%w_]hooksecurefunc%f[^%w_]", "%f[%w_]HookScript%f[^%w_]", "%f[%w_]GamepadScrollBarHint[%w_]*",
+  "%f[%w_]GamepadMode%f[^%w_]", "%f[%w_]C_AuctionHouse%f[^%w_]", "%f[%w_][%w_]*SelectButton%f[^%w_]",
+  "%f[%w_]SetCurrentButton%f[^%w_]", "[%.:]currentButton%f[^%w_]",
+}
+-- Code only (comments stripped, so a header may name the rules): whole identifiers for taking stick
+-- input (EnableGamePadStick, the OnGamePadStick script), ScrollList's stick driver (NewStickDriver),
+-- scrolling a ScrollBox (SetScrollPercentage, GetDerivedScrollOffset) and Blizzard's stick toggle
+-- (SetRightStickScrollingEnabled). Spec 021 rev 2: Blizzard scrolls; Sofabound only registers.
+local STICK_CODE_BANNED = {
+  "%f[%w_]EnableGamePadStick%f[^%w_]", "%f[%w_]OnGamePadStick%f[^%w_]", "%f[%w_]NewStickDriver%f[^%w_]",
+  "%f[%w_]SetScrollPercentage%f[^%w_]", "%f[%w_]GetDerivedScrollOffset%f[^%w_]",
+  "%f[%w_]SetRightStickScrollingEnabled%f[^%w_]",
+}
+-- Names allowed after a variable holding a Blizzard scroll piece (code only): the ScrollBox `box`
+-- only for GetDerivedScrollRange (the hint's one read), the bar `bar` only for .Track, the track
+-- `track` only for .Thumb, and the thumb `thumb` only for its three read-only methods.
+local SCROLL_PIECE_FIELDS = {
+  box = { GetDerivedScrollRange = true },
+  bar = { Track = true },
+  track = { Thumb = true },
+  thumb = { IsVisible = true, GetFrameStrata = true, GetFrameLevel = true },
+}
+-- Any capitalised field or method containing "Scroll" (code only) must be one of these: the one
+-- ScrollBox read, the smart-navigation setter (its use is limited by the AC15 check above), the two
+-- scroll fields of a list, and Sofabound's own module and function names.
+local SCROLL_NAMES_ALLOWED = {
+  GetDerivedScrollRange = true, SetScrollFrameForFrame = true,
+  ScrollBox = true, ScrollBar = true, ScrollList = true, StickScroll = true, CanScroll = true,
+  BlizzardScrolling = true,
+}
+
+--- `text` without its line comments (these files have no "--" inside strings).
+local function StripComments(text)
+  return (text:gsub("%-%-[^\n]*", ""))
+end
+
+--- The first thing `text` (one of STICK_FILES) does that spec 021 doesn't allow, or nil.
+local function StickScrollUse(text)
+  for _, pattern in ipairs(STICK_BANNED) do
+    local found = text:match(pattern)
+    if found then return found end
+  end
+  local code = StripComments(text)
+  for _, pattern in ipairs(STICK_CODE_BANNED) do
+    local found = code:match(pattern)
+    if found then return found end
+  end
+  -- A list's ScrollBox / ScrollBar is reached only as list.ScrollBox / list.ScrollBar, never chained,
+  -- indexed or called.
+  for owner, field in code:gmatch("([%w_]+)%s*%.%s*(Scroll[BL][%w_]*)") do
+    if (field == "ScrollBox" or field == "ScrollBar") and owner ~= "list" then return owner .. "." .. field end
+  end
+  local chained = code:match("Scroll[BoxBar]+%s*[%.:%[]")
+  if chained then return chained end
+  for name, sep, field in code:gmatch("%f[%w_]([%l]+)%s*([%.:%[])%s*([%w_]*)") do
+    local allowed = SCROLL_PIECE_FIELDS[name]
+    if allowed and (sep == "[" or not allowed[field]) then return name .. sep .. field end
+  end
+  for name in code:gmatch("[%.:]%s*(%u[%w_]*Scroll[%w_]*)") do
+    if not SCROLL_NAMES_ALLOWED[name] then return name end
+  end
+  for name in code:gmatch("[%.:]%s*(Scroll[%w_]*)") do
+    if not SCROLL_NAMES_ALLOWED[name] then return name end
+  end
+  return nil
+end
+
+describe("stick scrolling static checks (spec 021 T3, rev 2 T6: AC7, AC9, AC10)", function()
+  local function ReadStick(file)
+    local handle = assert(io.open("Sofabound/" .. file, "r"))
+    local text = handle:read("*a")
+    handle:close()
+    return text
+  end
+
+  it("both files are in the TOC", function()
+    local seen = {}
+    for _, file in ipairs(wow.TocFiles()) do seen[file] = true end
+    for _, file in ipairs(STICK_FILES) do assert.is_true(seen[file], file) end
+  end)
+
+  it("no bindings, hooks, shared scroll bar hint, GamepadMode, AH API, cursor setter, stick input or scroll call",
+    function()
+    for _, file in ipairs(STICK_FILES) do
+      local found = StickScrollUse(ReadStick(file))
+      assert.is_nil(found, file .. " uses " .. tostring(found))
+    end
+  end)
+
+  it("the checks look at the code that really registers, reads and anchors (not vacuous)", function()
+    local code = StripComments(ReadStick("StickScroll.lua"))
+    assert.truthy(code:find("SmartNavigation:SetScrollFrameForFrame(", 1, true))
+    assert.truthy(code:find("SmartNavigation:GetActiveFrame()", 1, true))
+    assert.truthy(code:find("pcall(box.GetDerivedScrollRange, box)", 1, true))
+    assert.truthy(code:find("local box = list.ScrollBox", 1, true))
+    assert.truthy(code:find("list.ScrollBar", 1, true))
+    assert.truthy(code:find("hint:SetPoint(\"CENTER\", thumb, \"CENTER\")", 1, true))
+    -- The one SetPoint in the file is that one.
+    local _, points = code:gsub(":SetPoint%(", "")
+    assert.equal(1, points)
+  end)
+
+  it("flags what it should", function()
+    for _, bad in ipairs({
+      "SetOverrideBindingClick(o, true, k, n)", "SetBindingClick(k, n)", "ClearOverrideBindings(o)",
+      "hooksecurefunc(f, 'X', g)", "f:HookScript('OnShow', g)", "-- uses GamepadScrollBarHint",
+      "GamepadMode.FrameControlsManager", "C_AuctionHouse.PlaceBid(1)", "nav:SelectButton(b)",
+      "x:TrySelectButton(b)", "nav:SetCurrentButton(b)", "nav.currentButton = b",
+      "box:ScrollToOffset(1)", "box.ScrollToEnd(box)", "box.SetScrollPercentage(box, 1, true) box:FullUpdate()",
+      "box[name](box)", "local b = frame.ScrollBox", "list.ScrollBox:ScrollToBegin()", "list.ScrollBar:SetValue(1)",
+      "list.ScrollBox.ScrollTarget", "bar:SetScrollPercentage(0)", "bar.Back", "track:GetHeight()",
+      "thumb:SetAlpha(0)", "thumb[method](thumb)", "self.box:ScrollIncrease()", "x:ScrollByAmount(5)",
+      -- Rev 2 (T6): no scrolling, no stick input, no driver, no stick toggle.
+      "box:SetScrollPercentage(0.5)", "pcall(box.SetScrollPercentage, box, 0.5)", "box:GetDerivedScrollOffset()",
+      "pcall(box.GetDerivedScrollOffset, box)", "frame:EnableGamePadStick(true)",
+      "frame:SetScript(\"OnGamePadStick\", f)", "ScrollList.NewStickDriver({})", "local d = ScrollList.NewStickDriver",
+      "nav:SetRightStickScrollingEnabled(true)", "local m = \"SetScrollPercentage\"",
+    }) do
+      assert.is_truthy(StickScrollUse(bad), bad)
+    end
+  end)
+
+  it("allows the permitted reads, the setter call, the one ScrollBox read and the thumb anchor", function()
+    for _, good in ipairs({
+      "local box = list.ScrollBox",
+      "local box = list and list.ScrollBox",
+      "pcall(box.GetDerivedScrollRange, box)",
+      "SmartNavigation:SetScrollFrameForFrame(window, box)",
+      "pcall(Register, window, box)",
+      "local bar = list.ScrollBar local track = bar.Track local thumb = track.Thumb",
+      "ReadThumb(thumb, thumb.IsVisible) ReadThumb(thumb, thumb.GetFrameStrata) ReadThumb(thumb, thumb.GetFrameLevel)",
+      "hint:SetPoint(\"CENTER\", thumb, \"CENTER\")",
+      "local ScrollList = ns.ScrollList ns.StickScroll = StickScroll StickScroll.CanScroll(list)",
+      "-- calls ScrollToOffset in a comment is fine (prose)",
+      "-- no SetScrollPercentage, EnableGamePadStick, OnGamePadStick or NewStickDriver (header prose)",
+      "-- never SetRightStickScrollingEnabled or GetDerivedScrollOffset",
+    }) do
+      assert.is_nil(StickScrollUse(good), good)
+    end
   end)
 end)
 

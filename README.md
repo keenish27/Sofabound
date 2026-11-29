@@ -4,12 +4,27 @@ Sofabound makes World of Warcraft: Forever easier to play from the couch with a 
 
 It targets World of Warcraft: Forever (interface 16001).
 
+## New in 0.8.2
+
+- **Right-stick scrolling in the Auction House.** The right stick now scrolls the Auction House
+  lists, the same way it does in Blizzard's own windows like the quest log and mail. It scrolls
+  the list your cursor is in, or the main list otherwise, and the D-pad keeps working afterwards.
+- **Auction House quantity picker** (0.8.1). When buying a commodity, press X to pick the amount
+  with the D-pad, LB and RB, then press A to set it.
+- **Scroll bar in the ring editor's Add slice picker** (0.8.1). Scroll with the right stick, the
+  mouse wheel or the bar.
+
 ## What it does
 
 - **Tab cycling with the bumpers.** Press LB and RB to switch tabs in the Auction House and
   Communities windows.
 - **Auction House buy confirmation.** When the Auction House Buy dialog is open, press A to buy
   or B to cancel. You can turn this off in the settings.
+- **Auction House quantity picker.** When buying a commodity, press X to open a picker, change
+  the amount with the D-pad, LB and RB, and press A to set it. You can turn this off in the
+  settings.
+- **Auction House right-stick scrolling.** The right stick scrolls the list your cursor is in, or
+  the main list otherwise. You can turn this off in the settings.
 - **Controller item rings.** A ring is a radial menu, shaped like Blizzard's Start-button menu,
   with 8 slices. Each slice can hold an item, spell, mount, battle pet, toy or profession. Tap a
   ring's action bar button to open it, aim with the right stick, then tap the button again to use
@@ -41,7 +56,8 @@ The settings are also under Options, AddOns, Sofabound.
 
 ## Controller tips
 
-- Open the ring editor with `/sofa rings`. Use LB and RB to page between your rings.
+- Open the ring editor with `/sofa rings`. Use LB and RB to page between your rings. In the Add
+  slice picker, scroll the list with the right stick.
 - In the editor, choose "Place on action bar" to put a ring's macro on a slot. A ring's macro is
   named `SB Ring` followed by the ring's ID.
 - Rings are per character. Settings are shared by your account.

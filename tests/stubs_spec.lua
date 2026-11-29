@@ -4653,3 +4653,461 @@ describe("wow_stubs CVar reads (spec 020 T4)", function()
     assert.is_nil(GetCVar("Speed"))
   end)
 end)
+
+describe("wow_stubs Auction House lists and smart navigation (spec 021 T2)", function()
+  before_each(function() wow.Reset() end)
+
+  describe("MakeAuctionHouseLists", function()
+    local ah, lists
+
+    before_each(function()
+      ah = wow.MakeAuctionHouse()
+      lists = wow.MakeAuctionHouseLists(ah)
+    end)
+
+    it("puts each list at its export path, with the XML's hidden states", function()
+      assert.equal(lists.browse, ah.BrowseResultsFrame.ItemList)
+      assert.equal(lists.commoditiesBuy, ah.CommoditiesBuyFrame.ItemList)
+      assert.equal(lists.itemBuy, ah.ItemBuyFrame.ItemList)
+      assert.equal(lists.commoditiesSell, ah.CommoditiesSellList)
+      assert.equal(lists.itemSell, ah.ItemSellList)
+      assert.equal(lists.allAuctions, ah.AuctionsFrame.AllAuctionsList)
+      assert.equal(lists.auctionsItem, ah.AuctionsFrame.ItemList)
+      assert.equal(lists.auctionsCommodities, ah.AuctionsFrame.CommoditiesList)
+      assert.equal(lists.bids, ah.AuctionsFrame.BidsList)
+      assert.equal(lists.categories, ah.CategoriesList)
+      for _, panel in ipairs({ "BrowseResultsFrame", "CommoditiesBuyFrame", "ItemBuyFrame", "AuctionsFrame" }) do
+        assert.is_false(ah[panel]:IsShown(), panel)
+      end
+      for _, name in ipairs({ "commoditiesSell", "itemSell", "auctionsItem", "auctionsCommodities", "categories" }) do
+        assert.is_false(lists[name]:IsShown(), name)
+      end
+      for _, name in ipairs({ "browse", "commoditiesBuy", "itemBuy", "allAuctions", "bids" }) do
+        assert.is_true(lists[name]:IsShown(), name)
+        assert.is_false(lists[name]:IsVisible(), name) -- its panel is hidden
+      end
+    end)
+
+    it("each list has a ScrollBox with rows in its scroll target and ScrollBar.Track.Thumb", function()
+      for _, name in ipairs(wow.AUCTION_HOUSE_LIST_NAMES) do
+        local list = lists[name]
+        assert.equal(list, list.ScrollBox:GetParent())
+        assert.equal(list.ScrollBox, list.ScrollBox.ScrollTarget:GetParent())
+        assert.equal(3, #list.rows)
+        for _, row in ipairs(list.rows) do assert.equal(list.ScrollBox.ScrollTarget, row:GetParent()) end
+        assert.equal(list, list.ScrollBar:GetParent())
+        assert.equal(list.ScrollBar.Track, list.ScrollBar.Track.Thumb:GetParent())
+        assert.equal("Button", list.ScrollBar.Track.Thumb.frameType)
+      end
+    end)
+
+    it("keeps a commodity buy panel from MakeCommoditiesBuyFrame", function()
+      wow.Reset()
+      ah = wow.MakeAuctionHouse()
+      local panel = wow.MakeCommoditiesBuyFrame(ah)
+      local itemList = panel.ItemList
+      lists = wow.MakeAuctionHouseLists(ah)
+      assert.equal(panel, ah.CommoditiesBuyFrame)
+      assert.equal(itemList, lists.commoditiesBuy)
+      assert.truthy(itemList.ScrollBox)
+    end)
+
+    it("SetAuctionHouseListShown shows the list and its panel, and hides only the list", function()
+      wow.SetAuctionHouseListShown(lists.bids, true)
+      assert.is_true(lists.bids:IsVisible())
+      assert.is_true(ah.AuctionsFrame:IsShown())
+      wow.SetAuctionHouseListShown(lists.bids, false)
+      assert.is_false(lists.bids:IsShown())
+      assert.is_true(ah.AuctionsFrame:IsShown())
+      wow.SetAuctionHouseListShown(lists.categories, true)
+      assert.is_true(lists.categories:IsVisible())
+    end)
+
+    it("ScrollBox maths: offset = range * percentage; SetScrollPercentage records, clamps, skips tiny steps", function()
+      local box = lists.browse.ScrollBox
+      assert.equal(0, box:GetDerivedScrollRange())
+      assert.equal(0, box:GetDerivedScrollOffset())
+      wow.SetListScroll(lists.browse, 1000, 250)
+      assert.equal(1000, box:GetDerivedScrollRange())
+      assert.equal(250, box:GetDerivedScrollOffset())
+      box:SetScrollPercentage(0.5)
+      assert.equal(500, box:GetDerivedScrollOffset())
+      box:SetScrollPercentage(1.5, true)
+      assert.equal(1000, box:GetDerivedScrollOffset())
+      box:SetScrollPercentage(-1)
+      assert.equal(0, box:GetDerivedScrollOffset())
+      box:SetScrollPercentage(0.0000001) -- within MathUtil.Epsilon: no change
+      assert.equal(0, box.percentage)
+      assert.equal(4, #box.percentageCalls)
+      assert.same({ percentage = 1.5, noInterpolation = true, inCombat = false }, box.percentageCalls[2])
+      box.offsetOverride = "odd"
+      assert.equal("odd", box:GetDerivedScrollOffset())
+      wow.SetListScroll(lists.browse, 0, 50)
+      assert.equal(0, box.percentage)
+    end)
+  end)
+
+  describe("MakeSmartNavigation", function()
+    it("is absent until made, and Reset removes it", function()
+      assert.is_nil(_G.SmartNavigation)
+      wow.MakeSmartNavigation()
+      assert.truthy(_G.SmartNavigation)
+      wow.Reset()
+      assert.is_nil(_G.SmartNavigation)
+      assert.has_error(function() wow.SetSmartNavigationButton(nil) end)
+    end)
+
+    it("GetCurrentButton and rightStickScrolling answer from the helpers; reads are logged", function()
+      local nav = wow.MakeSmartNavigation()
+      assert.is_nil(nav:GetCurrentButton())
+      assert.is_false(nav.rightStickScrolling) -- Blizzard's start value
+      local button = CreateFrame("Button")
+      wow.SetSmartNavigationButton(button)
+      wow.SetSmartNavigationScrolling(true)
+      assert.equal(button, nav:GetCurrentButton())
+      assert.equal(button, nav.currentButton)
+      assert.is_true(nav.rightStickScrolling)
+      assert.is_nil(nav.activeInfo)
+      assert.same({ "GetCurrentButton", "rightStickScrolling", "GetCurrentButton", "currentButton",
+        "rightStickScrolling", "activeInfo" }, wow.smartNavigationReads)
+      assert.has_error(function() nav.GetCurrentButton() end) -- a method, like the mixin's
+    end)
+
+    it("every other method is a recorder that raises, and every write raises", function()
+      local nav = wow.MakeSmartNavigation()
+      assert.has_error(function() nav:SelectButton(CreateFrame("Button")) end)
+      assert.has_error(function() nav:SetRightStickScrollingEnabled(true) end)
+      assert.has_error(function() nav:SetTargetButtonForFrame({}, {}) end)
+      assert.same({ "SelectButton", "SetRightStickScrollingEnabled", "SetTargetButtonForFrame" },
+        wow.smartNavigationCalls)
+      assert.has_error(function() nav.rightStickScrolling = true end)
+      assert.has_error(function() nav.x = 1 end)
+      assert.equal(2, #wow.smartNavigationWrites)
+      assert.same({ key = "rightStickScrolling", value = true }, wow.smartNavigationWrites[1])
+      assert.is_false(nav.rightStickScrolling)
+      assert.same({}, wow.smartNavigationScrollCalls)
+      wow.Reset()
+      assert.same({}, wow.smartNavigationReads)
+      assert.same({}, wow.smartNavigationCalls)
+      assert.same({}, wow.smartNavigationWrites)
+    end)
+  end)
+
+  describe("MakeSmartNavigation scroll registration (spec 021 rev 2)", function()
+    local nav, ah, box, other
+
+    before_each(function()
+      nav = wow.MakeSmartNavigation()
+      ah, box, other = CreateFrame("Frame"), CreateFrame("Frame"), CreateFrame("Frame")
+    end)
+
+    it("GetActiveFrame is a method that answers the active frame, nil at start", function()
+      assert.is_nil(nav:GetActiveFrame())
+      wow.SetSmartNavigationActiveFrame(ah)
+      assert.equal(ah, nav:GetActiveFrame())
+      assert.has_error(function() nav.GetActiveFrame() end)
+      assert.same({ "GetActiveFrame", "GetActiveFrame", "GetActiveFrame" }, wow.smartNavigationReads)
+      assert.same({}, wow.smartNavigationCalls)
+    end)
+
+    it("SetScrollFrameForFrame is a method; every call is recorded", function()
+      nav:SetScrollFrameForFrame(ah, box)
+      assert.equal(1, #wow.smartNavigationScrollCalls)
+      local call = wow.smartNavigationScrollCalls[1]
+      assert.equal(ah, call.frame)
+      assert.equal(box, call.box)
+      assert.is_false(call.inCombat)
+      assert.is_nil(call.refused)
+      assert.has_error(function() nav.SetScrollFrameForFrame(ah, box) end)
+      assert.same({}, wow.smartNavigationCalls)
+      assert.same({}, wow.blocked)
+    end)
+
+    it("with no panel the call does nothing (GetPanelInfo never creates)", function()
+      nav:SetScrollFrameForFrame(ah, box)
+      assert.is_nil(wow.GetSmartNavigationPanel(ah))
+      assert.is_false(nav.rightStickScrolling)
+    end)
+
+    it("on the active panel the flag turns on with a box and off with nil", function()
+      wow.SetSmartNavigationPanel(ah, true)
+      wow.SetSmartNavigationActiveFrame(ah)
+      assert.is_false(nav.rightStickScrolling)
+      nav:SetScrollFrameForFrame(ah, box)
+      assert.equal(box, wow.GetSmartNavigationPanel(ah).currentScrollFrame)
+      assert.is_true(nav.rightStickScrolling)
+      nav:SetScrollFrameForFrame(ah, nil)
+      assert.is_nil(wow.GetSmartNavigationPanel(ah).currentScrollFrame)
+      assert.is_false(nav.rightStickScrolling)
+    end)
+
+    it("on a non-active panel it stores the box but leaves the flag; activating turns it on", function()
+      wow.SetSmartNavigationPanel(ah, true)
+      wow.SetSmartNavigationActiveFrame(other)
+      nav:SetScrollFrameForFrame(ah, box)
+      assert.equal(box, wow.GetSmartNavigationPanel(ah).currentScrollFrame)
+      assert.is_false(nav.rightStickScrolling)
+      wow.SetSmartNavigationActiveFrame(ah)
+      assert.is_true(nav.rightStickScrolling)
+      wow.SetSmartNavigationActiveFrame(other) -- other has no scroll frame
+      assert.is_false(nav.rightStickScrolling)
+      wow.SetSmartNavigationActiveFrame(ah)
+      wow.SetSmartNavigationActiveFrame(nil)
+      assert.is_nil(nav:GetActiveFrame())
+      assert.is_false(nav.rightStickScrolling)
+    end)
+
+    it("the same value again is a no-op; the same active frame again changes nothing", function()
+      wow.SetSmartNavigationActiveFrame(ah) -- creates the empty panel, as Blizzard's active info is one
+      assert.same({}, wow.GetSmartNavigationPanel(ah))
+      nav:SetScrollFrameForFrame(ah, box)
+      wow.SetSmartNavigationScrolling(false) -- something else turned the flag off
+      nav:SetScrollFrameForFrame(ah, box)
+      assert.is_false(nav.rightStickScrolling) -- no change, so the flag isn't touched
+      wow.SetSmartNavigationActiveFrame(ah)
+      assert.is_false(nav.rightStickScrolling)
+      assert.equal(2, #wow.smartNavigationScrollCalls)
+    end)
+
+    it("dropping and re-adding a panel gives an empty one; dropping the active panel clears it", function()
+      wow.SetSmartNavigationActiveFrame(ah)
+      nav:SetScrollFrameForFrame(ah, box)
+      assert.is_true(nav.rightStickScrolling)
+      wow.SetSmartNavigationPanel(ah, false)
+      assert.is_nil(wow.GetSmartNavigationPanel(ah))
+      assert.is_nil(nav:GetActiveFrame())
+      assert.is_false(nav.rightStickScrolling)
+      wow.SetSmartNavigationPanel(ah, true)
+      assert.same({}, wow.GetSmartNavigationPanel(ah))
+      wow.SetSmartNavigationPanel(ah, true) -- adding again keeps the panel
+      nav:SetScrollFrameForFrame(ah, box)
+      local panel = wow.GetSmartNavigationPanel(ah)
+      wow.SetSmartNavigationPanel(ah, true)
+      assert.equal(panel, wow.GetSmartNavigationPanel(ah))
+      assert.equal(box, panel.currentScrollFrame)
+    end)
+
+    it("in combat the call is refused: recorded, logged in wow.blocked, nothing changes", function()
+      wow.SetSmartNavigationActiveFrame(ah)
+      wow.inCombat = true
+      nav:SetScrollFrameForFrame(ah, box)
+      assert.is_true(wow.smartNavigationScrollCalls[1].refused)
+      assert.is_true(wow.smartNavigationScrollCalls[1].inCombat)
+      assert.same({ { kind = "SetScrollFrameForFrame", inCombat = true } }, wow.blocked)
+      assert.is_nil(wow.GetSmartNavigationPanel(ah).currentScrollFrame)
+      assert.is_false(nav.rightStickScrolling)
+    end)
+
+    it("under the stub's Combat restriction the call is refused too; other types don't refuse", function()
+      wow.InstallRestrictedActions()
+      wow.SetSmartNavigationActiveFrame(ah)
+      wow.SetAddOnRestriction(Enum.AddOnRestrictionType.Encounter, true)
+      nav:SetScrollFrameForFrame(ah, box)
+      assert.is_nil(wow.smartNavigationScrollCalls[1].refused)
+      assert.is_true(nav.rightStickScrolling)
+      wow.SetAddOnRestriction(Enum.AddOnRestrictionType.Combat, true)
+      wow.restrictionRaises = true -- the wrapper reads the state, not Sofabound's raising function
+      nav:SetScrollFrameForFrame(ah, nil)
+      local call = wow.smartNavigationScrollCalls[2]
+      assert.is_true(call.refused)
+      assert.is_false(call.inCombat)
+      assert.same({ { kind = "SetScrollFrameForFrame", inCombat = true } }, wow.blocked)
+      assert.equal(box, wow.GetSmartNavigationPanel(ah).currentScrollFrame)
+      assert.is_true(nav.rightStickScrolling)
+      assert.same({}, wow.restrictionReads)
+    end)
+
+    it("Reset clears the scroll calls, panels and active frame", function()
+      wow.SetSmartNavigationActiveFrame(ah)
+      nav:SetScrollFrameForFrame(ah, box)
+      wow.Reset()
+      assert.same({}, wow.smartNavigationScrollCalls)
+      assert.has_error(function() wow.GetSmartNavigationPanel(ah) end)
+      assert.has_error(function() wow.SetSmartNavigationActiveFrame(ah) end)
+      assert.has_error(function() wow.SetSmartNavigationPanel(ah, true) end)
+      wow.MakeSmartNavigation()
+      assert.is_nil(_G.SmartNavigation:GetActiveFrame())
+      assert.is_nil(wow.GetSmartNavigationPanel(ah))
+    end)
+  end)
+
+  describe("InstallRestrictedActions", function()
+    it("is absent until installed, and Reset removes it", function()
+      assert.is_nil(_G.C_RestrictedActions)
+      assert.is_nil(_G.Enum)
+      assert.has_error(function() wow.SetAddOnRestriction(0, true) end)
+      wow.InstallRestrictedActions()
+      assert.truthy(_G.C_RestrictedActions)
+      assert.same({ Combat = 0, Encounter = 1, ChallengeMode = 2, PvPMatch = 3, Map = 4, Chat = 5 },
+        Enum.AddOnRestrictionType)
+      wow.SetAddOnRestriction(0, true)
+      wow.restrictionRaises = true
+      assert.is_false(pcall(_G.C_RestrictedActions.IsAddOnRestrictionActive, 0))
+      assert.equal(1, #wow.restrictionReads)
+      wow.Reset()
+      assert.is_nil(_G.C_RestrictedActions)
+      assert.is_nil(_G.Enum)
+      assert.same({}, wow.restrictionReads)
+      assert.is_false(wow.restrictionRaises)
+      assert.has_error(function() wow.SetAddOnRestriction(0, true) end)
+    end)
+
+    it("answers a plain boolean per type, all false at start, and logs each read", function()
+      wow.InstallRestrictedActions()
+      local api, types = _G.C_RestrictedActions, Enum.AddOnRestrictionType
+      for _, value in pairs(types) do assert.is_false(api.IsAddOnRestrictionActive(value)) end
+      wow.SetAddOnRestriction(types.Combat, true)
+      assert.is_true(api.IsAddOnRestrictionActive(types.Combat))
+      assert.is_false(api.IsAddOnRestrictionActive(types.Encounter))
+      wow.SetAddOnRestriction(types.Combat, 1) -- any value, for non-boolean tests
+      assert.equal(1, api.IsAddOnRestrictionActive(types.Combat))
+      assert.equal(9, #wow.restrictionReads)
+      assert.same({ type = types.Encounter }, wow.restrictionReads[8])
+    end)
+
+    it("raises when told to (the pcall path)", function()
+      wow.InstallRestrictedActions()
+      wow.restrictionRaises = true
+      assert.has_error(function() _G.C_RestrictedActions.IsAddOnRestrictionActive(0) end)
+      assert.equal(1, #wow.restrictionReads)
+    end)
+
+    it("keeps its Enum entry when InstallGamepadUI runs later, and adds to an existing Enum", function()
+      wow.InstallRestrictedActions()
+      wow.InstallGamepadUI()
+      assert.equal(0, Enum.AddOnRestrictionType.Combat)
+      assert.truthy(Enum.InputDeviceInterfaceType)
+      wow.Reset()
+      wow.InstallGamepadUI()
+      assert.is_nil(Enum.AddOnRestrictionType)
+      wow.InstallRestrictedActions()
+      assert.equal(0, Enum.AddOnRestrictionType.Combat)
+      assert.truthy(Enum.InputDeviceInterfaceType)
+    end)
+  end)
+
+  describe("fidelity against Blizzard's export", function()
+    local function Read(path)
+      local f = assert(io.open(wow.BlizzardUIPath() .. "/" .. path, "r"))
+      local text = f:read("*a")
+      f:close()
+      return text
+    end
+    local function has(text, needle)
+      assert.is_truthy(text:find(needle, 1, true), "missing in export: " .. needle)
+    end
+
+    it("the AH lists sit where the fake puts them, each with a ScrollBox and a MinimalScrollBar", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local AH = "Blizzard_AuctionHouseUI/"
+      local frameXml = Read(AH .. "Shared/Blizzard_AuctionHouseFrame.xml")
+      has(frameXml, '<Frame parentKey="CategoriesList" inherits="AuctionHouseCategoriesListTemplate" hidden="true">')
+      has(frameXml,
+        '<Frame parentKey="BrowseResultsFrame" inherits="AuctionHouseBrowseResultsFrameTemplate" hidden="true">')
+      has(frameXml,
+        '<Frame parentKey="CommoditiesBuyFrame" inherits="AuctionHouseCommoditiesBuyFrameTemplate" hidden="true">')
+      has(frameXml, '<Frame parentKey="ItemBuyFrame" inherits="AuctionHouseItemBuyFrameTemplate" hidden="true">')
+      has(frameXml, '<Frame parentKey="ItemSellList" inherits="AuctionHouseItemListTemplate" hidden="true">')
+      has(frameXml,
+        '<Frame parentKey="CommoditiesSellList" inherits="AuctionHouseCommoditiesSellListTemplate" hidden="true">')
+      has(frameXml, 'parentKey="AuctionsFrame" inherits="AuctionHouseAuctionsFrameTemplate" hidden="true">')
+      has(Read(AH .. "Shared/Blizzard_AuctionHouseBrowseResultsFrame.xml"),
+        '<Frame parentKey="ItemList" inherits="AuctionHouseItemListTemplate">')
+      has(Read(AH .. "Shared/Blizzard_AuctionHouseCommoditiesBuyFrame.xml"),
+        '<Frame parentKey="ItemList" inherits="AuctionHouseCommoditiesBuyListTemplate">')
+      has(Read(AH .. "Shared/Blizzard_AuctionHouseItemBuyFrame.xml"),
+        '<Frame parentKey="ItemList" inherits="AuctionHouseItemListTemplate">')
+      local auctions = Read(AH .. "Mainline/Blizzard_AuctionHouseAuctionsFrame.xml")
+      has(auctions, '<Frame parentKey="AllAuctionsList" inherits="AuctionHouseItemListTemplate">')
+      has(auctions, '<Frame parentKey="BidsList" inherits="AuctionHouseItemListTemplate">')
+      has(auctions, '<Frame parentKey="ItemList" inherits="AuctionHouseItemListTemplate" hidden="true">')
+      has(auctions, '<Frame parentKey="CommoditiesList" inherits="AuctionHouseCommoditiesListTemplate" hidden="true">')
+      -- Every list template derives from the item list (or is the categories list); both have the parts.
+      has(Read(AH .. "Shared/Blizzard_AuctionHouseCommoditiesList.xml"),
+        'name="AuctionHouseCommoditiesListTemplate" mixin="AuctionHouseCommoditiesListMixin" '
+        .. 'inherits="AuctionHouseItemListTemplate"')
+      local listFiles = {
+        "Mainline/Blizzard_AuctionHouseItemList.xml", "Mainline/Blizzard_AuctionHouseCategoriesList.xml",
+      }
+      for _, file in ipairs(listFiles) do
+        local xml = Read(AH .. file)
+        has(xml, '<Frame parentKey="ScrollBox" inherits="WowScrollBoxList">')
+        has(xml, '<EventFrame parentKey="ScrollBar" inherits="MinimalScrollBar">')
+      end
+      local bar = Read("Blizzard_SharedXML/Shared/Scroll/MinimalScrollBar.xml")
+      has(bar, '<Frame parentKey="Track" enableMouse="true">')
+      has(bar, '<EventButton parentKey="Thumb" mixin="MinimalScrollBarThumbScriptsMixin" enableMouse="true">')
+      has(Read("Blizzard_SharedXML/Shared/Scroll/ScrollBox.xml"),
+        '<EventFrame parentKey="ScrollTarget" useParentLevel="true">')
+      has(Read("Blizzard_SharedXML/Shared/Scroll/ScrollBoxListView.lua"),
+        "self.frameFactory:Create(self:GetScrollTarget(), frameTemplateOrFrameType, self.frameFactoryResetter)")
+    end)
+
+    it("the ScrollBox maths matches ScrollBox.lua / ScrollController.lua", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local box = Read("Blizzard_SharedXML/Shared/Scroll/ScrollBox.lua")
+      has(box, "function ScrollBoxBaseMixin:SetScrollPercentage(scrollPercentage, noInterpolation)")
+      has(box, "if not ApproximatelyEqual(self:GetScrollPercentage(), scrollPercentage) then")
+      has(box, "return math.max(0, derivedExtent - visibleExtent);")
+      has(box, "return self:GetDerivedScrollRange() * self:GetScrollPercentage();")
+      local controller = Read("Blizzard_SharedXML/Shared/Scroll/ScrollController.lua")
+      has(controller, "self.scrollPercentage = Saturate(scrollPercentage);")
+      has(controller, "return self.scrollPercentage or 0;")
+      has(Read("Blizzard_SharedXMLBase/MathUtil.lua"), "Epsilon = .000001,")
+    end)
+
+    it("smart navigation: the global frame, GetCurrentButton, the scrolling flag and how Blizzard scrolls", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local D = "Blizzard_GamepadSmartNavigation/"
+      has(Read(D .. "SmartNavigation.xml"),
+        '<Frame name="SmartNavigation" parent="UIParent" hidden="true" mixin="SmartNavigationMixin">')
+      local lua = Read(D .. "SmartNavigation.lua")
+      assert.truthy(lua:find("function SmartNavigationMixin:GetCurrentButton%(%)%s*return self%.currentButton;%s*end"),
+        "GetCurrentButton only returns self.currentButton")
+      has(lua, "self.rightStickScrolling = false;")
+      has(lua, "self.rightStickScrolling = inEnable;")
+      -- The only writer of the flag is SetRightStickScrollingEnabled.
+      local _, writes = lua:gsub("self%.rightStickScrolling = ", "")
+      assert.equal(2, writes)
+      -- Blizzard scrolls a ScrollBox with one argument (no noInterpolation), clamped to 0..1.
+      has(lua, "local newOffset = (scrollOffset - (self.scrollSpeed * delta))/scrollRange;")
+      has(lua, "scrollFrame:SetScrollPercentage(newOffset);")
+    end)
+
+    it("smart navigation (rev 2): SetScrollFrameForFrame, its wrapper, GetActiveFrame and SetActiveFrame", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local D = "Blizzard_GamepadSmartNavigation/"
+      local lua = Read(D .. "SmartNavigation.lua")
+      -- The body the fake models: no panel creation, no-op on the same value, flag only when active.
+      assert.truthy(lua:find("function SmartNavigationMixin:SetScrollFrameForFrame%(inFrame, inScrollFrame%)%s*"
+        .. "local panelInfo = self:GetPanelInfo%(inFrame, true%);"), "SetScrollFrameForFrame never creates a panel")
+      has(lua, "if panelInfo.currentScrollFrame ~= inScrollFrame then")
+      has(lua, "self:SetRightStickScrollingEnabled(inScrollFrame ~= nil);")
+      has(lua, "SmartNavigationMixin.SetScrollFrameForFrame = "
+        .. "SecureHelper:WrapFunction(SmartNavigationMixin.SetScrollFrameForFrame);")
+      assert.truthy(lua:find("function SmartNavigationMixin:GetActiveFrame%(%)%s*if %(self%.activeInfo%) then%s*"
+        .. "return self%.activeInfo%.frame%s*end%s*end"), "GetActiveFrame only returns activeInfo.frame")
+      has(lua, "if not dontCreateIfNotFound and not foundPanelInfo then")
+      has(lua, "if self.activeInfo and self.activeInfo.frame == inFrame then")
+      has(lua, "if self.activeInfo.currentScrollFrame then")
+      has(lua, "self:SetRightStickScrollingEnabled(false);")
+      local helper = Read(D .. "SecureHelper.lua")
+      has(helper, "local IsAddOnRestrictionActive = C_RestrictedActions.IsAddOnRestrictionActive;")
+      has(helper, "local CombatAddOnRestriction = Enum.AddOnRestrictionType.Combat;")
+      has(helper, "return issecure() or not IsAddOnRestrictionActive(CombatAddOnRestriction);")
+      has(helper, "validate = validate or IsSecureOrOutOfCombatRestriction;")
+      has(helper, 'self:SetAttribute("invoke", args);')
+      has(helper, "DisplayInterfaceActionBlockedMessage();")
+      local G = "Blizzard_APIDocumentationGenerated/"
+      local api = Read(G .. "RestrictedActionsDocumentation.lua")
+      has(api, 'Namespace = "C_RestrictedActions",')
+      has(api, 'Name = "IsAddOnRestrictionActive",')
+      has(api, '{ Name = "active", Type = "bool", Nilable = false },')
+      local constants = Read(G .. "RestrictedActionsConstantsDocumentation.lua")
+      has(constants, 'Name = "AddOnRestrictionType",')
+      for name, value in pairs({ Combat = 0, Encounter = 1, ChallengeMode = 2, PvPMatch = 3, Map = 4, Chat = 5 }) do
+        has(constants, '{ Name = "' .. name .. '", Type = "AddOnRestrictionType", EnumValue = ' .. value .. ",")
+      end
+    end)
+  end)
+end)

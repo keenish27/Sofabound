@@ -1119,3 +1119,365 @@ describe("ScrollList right-stick hint (spec 020 follow-up)", function()
     assert.is_nil(source:find("GamepadScrollBarHint", 1, true))
   end)
 end)
+
+describe("ScrollList shared stick driver (spec 021 T1)", function()
+  local ns, S, frame, other, steps, driver
+
+  local function New(opts)
+    opts = opts or {}
+    steps = {}
+    opts.onStep = function(y, speed, elapsed) steps[#steps + 1] = { y, speed, elapsed } end
+    driver = S.NewStickDriver(opts)
+    return driver
+  end
+
+  before_each(function()
+    ns = wow.LoadAndInit()
+    S = ns.ScrollList
+    frame = CreateFrame("Frame", nil, UIParent)
+    frame:Show()
+    other = CreateFrame("Frame", nil, UIParent)
+    other:Show()
+  end)
+
+  it("creates no frame", function()
+    local before = #wow.frames
+    New()
+    assert.equal(before, #wow.frames)
+  end)
+
+  describe("attach and detach", function()
+    it("turns stick input on with a handler, and detach turns it all off", function()
+      New()
+      assert.is_false(driver:IsAttached())
+      assert.is_true(driver:Attach(frame))
+      assert.is_true(driver:IsAttached())
+      assert.is_true(frame:IsGamePadStickEnabled())
+      assert.is_function(frame:GetScript("OnGamePadStick"))
+      wow.FireGamePadStick("Camera", 0, -0.5)
+      assert.equal(-0.5, driver:GetY())
+      assert.is_function(frame:GetScript("OnUpdate")) -- no updateFrame: the attached frame's
+      driver:Detach()
+      assert.is_false(driver:IsAttached())
+      assert.is_false(frame:IsGamePadStickEnabled())
+      assert.is_nil(frame:GetScript("OnGamePadStick"))
+      assert.is_nil(frame:GetScript("OnUpdate"))
+      assert.equal(0, driver:GetY())
+      wow.RunOnUpdate(0.1)
+      assert.same({}, steps)
+    end)
+
+    it("ignores a frame that isn't a table", function()
+      New()
+      assert.is_false(driver:Attach(nil))
+      assert.is_false(driver:Attach("frame"))
+      assert.is_false(driver:IsAttached())
+    end)
+
+    it("detach without attach does nothing", function()
+      New()
+      driver:Detach()
+      assert.is_false(driver:IsAttached())
+      assert.is_false(frame:IsGamePadStickEnabled())
+    end)
+
+    it("re-attaching to another frame releases the first, and forgets its y", function()
+      New()
+      driver:Attach(frame)
+      wow.FireGamePadStick("Camera", 0, -1)
+      driver:Attach(other)
+      assert.is_false(frame:IsGamePadStickEnabled())
+      assert.is_nil(frame:GetScript("OnGamePadStick"))
+      assert.is_nil(frame:GetScript("OnUpdate"))
+      assert.is_true(other:IsGamePadStickEnabled())
+      assert.is_function(other:GetScript("OnGamePadStick"))
+      assert.equal(0, driver:GetY())
+      assert.is_nil(other:GetScript("OnUpdate"))
+      wow.RunOnUpdate(0.1)
+      assert.same({}, steps)
+    end)
+
+    it("re-attaching to the same frame keeps the held y", function()
+      New()
+      driver:Attach(frame)
+      wow.FireGamePadStick("Camera", 0, -0.5)
+      driver:Attach(frame)
+      assert.equal(-0.5, driver:GetY())
+      wow.RunOnUpdate(0.1)
+      assert.equal(1, #steps)
+    end)
+
+    it("runs its OnUpdate on opts.updateFrame and always clears it on detach", function()
+      local clip = CreateFrame("Frame", nil, UIParent)
+      clip:Show()
+      New({ updateFrame = clip })
+      driver:Attach(frame)
+      wow.FireGamePadStick("Camera", 0, 1)
+      assert.is_function(clip:GetScript("OnUpdate"))
+      assert.is_nil(frame:GetScript("OnUpdate"))
+      clip:SetScript("OnUpdate", function() end)
+      driver:Detach()
+      assert.is_nil(clip:GetScript("OnUpdate"))
+    end)
+
+    it("two drivers don't share state", function()
+      New()
+      local first = driver
+      local otherSteps = {}
+      local second = S.NewStickDriver({ onStep = function(y) otherSteps[#otherSteps + 1] = y end })
+      first:Attach(frame)
+      second:Attach(other)
+      assert.are_not.equal(frame:GetScript("OnGamePadStick"), other:GetScript("OnGamePadStick"))
+      first:Detach()
+      assert.is_true(second:IsAttached())
+      assert.is_true(other:IsGamePadStickEnabled())
+    end)
+  end)
+
+  describe("the handler (AC4)", function()
+    it("consumes the camera stick and the raw right stick, passes the rest", function()
+      New()
+      driver:Attach(frame)
+      local handler = frame:GetScript("OnGamePadStick")
+      assert.is_false(handler(frame, "Camera", 0, 0))
+      assert.is_false(handler(frame, "Right", 0, 1))
+      assert.is_true(handler(frame, "Movement", 0, 1))
+      assert.is_true(handler(frame, "Left", 0, 1))
+      assert.is_true(handler(frame, nil, 0, 0))
+    end)
+
+    it("keeps the camera from the game even when onStep scrolls nothing", function()
+      New()
+      driver:Attach(frame)
+      assert.is_false(wow.FireGamePadStick("Camera", 0, 1))
+      assert.is_false(wow.FireGamePadStick("Right", 0, 1))
+      assert.is_true(wow.FireGamePadStick("Movement", 0, 1))
+    end)
+
+    it("only the camera stick's y drives onStep", function()
+      New()
+      driver:Attach(frame)
+      wow.FireGamePadStick("Right", 0, -1)
+      wow.FireGamePadStick("Movement", 0, -1)
+      assert.equal(0, driver:GetY())
+      assert.is_nil(frame:GetScript("OnUpdate"))
+      wow.RunOnUpdate(0.1)
+      assert.same({}, steps)
+    end)
+
+    it("treats a non-number y as centred", function()
+      New()
+      driver:Attach(frame)
+      wow.FireGamePadStick("Camera", 0, -1)
+      frame:GetScript("OnGamePadStick")(frame, "Camera", 0, 0 / 0)
+      assert.equal(0, driver:GetY())
+      assert.is_nil(frame:GetScript("OnUpdate"))
+    end)
+  end)
+
+  describe("onStep", function()
+    it("gets y, speed and elapsed each frame while the stick is off centre", function()
+      wow.cvars.SmartNavigationScrollSpeed = "1200"
+      New()
+      driver:Attach(frame)
+      wow.FireGamePadStick("Camera", 0, -0.5)
+      wow.RunOnUpdate(0.1)
+      wow.FireGamePadStick("Camera", 0, 0.25)
+      wow.RunOnUpdate(0.05)
+      assert.same({ { -0.5, 1200, 0.1 }, { 0.25, 1200, 0.05 } }, steps)
+    end)
+
+    it("has no OnUpdate at y 0, and none after the stick returns to centre", function()
+      New()
+      driver:Attach(frame)
+      assert.is_nil(frame:GetScript("OnUpdate"))
+      wow.FireGamePadStick("Camera", 0, 0)
+      assert.is_nil(frame:GetScript("OnUpdate"))
+      wow.FireGamePadStick("Camera", 0, -1)
+      local script = frame:GetScript("OnUpdate")
+      assert.is_function(script)
+      wow.FireGamePadStick("Camera", 0, -0.3)
+      assert.equal(script, frame:GetScript("OnUpdate"))
+      wow.FireGamePadStick("Camera", 0, 0)
+      assert.is_nil(frame:GetScript("OnUpdate"))
+      wow.FireGamePadStick("Camera", 0, 1)
+      assert.equal(script, frame:GetScript("OnUpdate")) -- one closure per driver
+      wow.FireGamePadStick("Camera", 0, 0)
+      wow.RunOnUpdate(0.1)
+      assert.same({}, steps)
+    end)
+
+    it("is not called after detach", function()
+      New()
+      driver:Attach(frame)
+      wow.FireGamePadStick("Camera", 0, -1)
+      driver:Detach()
+      wow.RunOnUpdate(0.1)
+      assert.same({}, steps)
+    end)
+
+    it("is not called in combat lockdown", function()
+      New()
+      driver:Attach(frame)
+      wow.FireGamePadStick("Camera", 0, -1)
+      wow.inCombat = true
+      wow.RunOnUpdate(0.1)
+      wow.inCombat = false
+      assert.same({}, steps)
+      wow.RunOnUpdate(0.1)
+      assert.equal(1, #steps)
+    end)
+
+    it("survives a driver without onStep", function()
+      driver = S.NewStickDriver()
+      driver:Attach(frame)
+      wow.FireGamePadStick("Camera", 0, -1)
+      wow.RunOnUpdate(0.1)
+      driver:Detach()
+    end)
+  end)
+
+  describe("speed", function()
+    it("reads the CVar on attach", function()
+      wow.cvars.SmartNavigationScrollSpeed = "900"
+      New()
+      assert.is_nil(driver:GetSpeed())
+      driver:Attach(frame)
+      assert.equal(900, driver:GetSpeed())
+      wow.cvars.SmartNavigationScrollSpeed = "500"
+      assert.equal(900, driver:GetSpeed())
+      driver:Attach(frame) -- read again on every attach
+      assert.equal(500, driver:GetSpeed())
+    end)
+
+    it("uses the default when the CVar is missing", function()
+      New()
+      driver:Attach(frame)
+      assert.equal(S.DEFAULT_STICK_SPEED, driver:GetSpeed())
+    end)
+
+    it("opts.maxSpeed overrides the CVar, and an Attach argument overrides both", function()
+      wow.cvars.SmartNavigationScrollSpeed = "900"
+      New({ maxSpeed = 300 })
+      driver:Attach(frame)
+      assert.equal(300, driver:GetSpeed())
+      driver:Attach(frame, 150)
+      assert.equal(150, driver:GetSpeed())
+      driver:Attach(frame, 0) -- not above 0: ignored
+      assert.equal(300, driver:GetSpeed())
+    end)
+
+    it("ignores a bad opts.maxSpeed", function()
+      wow.cvars.SmartNavigationScrollSpeed = "900"
+      New({ maxSpeed = -5 })
+      driver:Attach(frame)
+      assert.equal(900, driver:GetSpeed())
+    end)
+  end)
+end)
+
+describe("ScrollList shared stick hint (spec 021 T1)", function()
+  local ns, S, parent
+  local FLAT = "test-<right-stick-vertical>-flat-normal"
+  local FALLBACK = "gamepad-xbox1-stick-updown-flat-normal"
+
+  before_each(function()
+    ns = wow.LoadAndInit()
+    S = ns.ScrollList
+    parent = CreateFrame("Frame", nil, UIParent)
+    parent:Show()
+    wow.InstallInputIcons()
+    wow.knownAtlases[FLAT] = true
+    wow.knownAtlases[FALLBACK] = true
+  end)
+
+  describe("NewStickHint (AC6)", function()
+    it("is an unnamed, template-free, unprotected frame under the parent, with no anchor", function()
+      local hint = S.NewStickHint(parent)
+      assert.is_nil(hint:GetName())
+      assert.is_nil(hint.template)
+      assert.is_false(hint:IsProtected())
+      assert.same({}, hint.events)
+      assert.equal(parent, hint:GetParent())
+      assert.equal(0, #hint.points)
+    end)
+
+    it("is 32 x 32 with an ARTWORK sublevel 1 texture reaching 8 px past each edge", function()
+      local hint = S.NewStickHint(parent)
+      assert.same({ S.HINT_SIZE, S.HINT_SIZE }, { hint:GetSize() })
+      assert.same({ 32, 32 }, { hint:GetSize() })
+      assert.equal("ARTWORK", hint.tex.layer)
+      assert.equal(1, hint.tex.sublevel)
+      assert.same({ "TOPLEFT", hint, "TOPLEFT", -8, 8 }, { hint.tex:GetPoint(1) })
+      assert.same({ "BOTTOMRIGHT", hint, "BOTTOMRIGHT", 8, -8 }, { hint.tex:GetPoint(2) })
+    end)
+
+    it("never takes the mouse and starts hidden", function()
+      local hint = S.NewStickHint(parent)
+      assert.is_false(hint:IsMouseEnabled())
+      assert.is_false(hint:IsMouseWheelEnabled())
+      assert.is_false(hint:IsShown())
+    end)
+  end)
+
+  describe("ApplyStickHintAtlas", function()
+    it("puts the icon set's flat atlas on the texture and returns it", function()
+      local hint = S.NewStickHint(parent)
+      assert.equal(FLAT, S.ApplyStickHintAtlas(hint))
+      assert.equal(FLAT, hint.tex:GetAtlas())
+      assert.is_false(hint:IsShown()) -- showing is the caller's
+    end)
+
+    it("uses the fallback atlas when the lookup has nothing the client knows", function()
+      wow.knownAtlases[FLAT] = nil
+      local hint = S.NewStickHint(parent)
+      assert.equal(FALLBACK, S.ApplyStickHintAtlas(hint))
+      assert.equal(FALLBACK, hint.tex:GetAtlas())
+    end)
+
+    it("returns nil and leaves the texture when there is no atlas", function()
+      local hint = S.NewStickHint(parent)
+      S.ApplyStickHintAtlas(hint)
+      wow.knownAtlases[FLAT], wow.knownAtlases[FALLBACK] = nil, nil
+      assert.is_nil(S.ApplyStickHintAtlas(hint))
+      assert.equal(FLAT, hint.tex:GetAtlas())
+    end)
+
+    it("survives a missing hint", function()
+      assert.equal(FLAT, S.ApplyStickHintAtlas(nil))
+    end)
+  end)
+end)
+
+describe("ScrollList keeps one copy of the stick pieces (spec 021 AC9)", function()
+  local source = assert(io.open("Sofabound/ScrollList.lua")):read("*a")
+  local function Count(plain)
+    local n, at = 0, 1
+    while true do
+      local s, e = source:find(plain, at, true)
+      if not s then return n end
+      n, at = n + 1, e + 1
+    end
+  end
+
+  it("sets OnGamePadStick, turns stick input on and reads the speed in one place each", function()
+    assert.equal(1, Count('SetScript("OnGamePadStick", self.handler)'))
+    assert.equal(2, Count('"OnGamePadStick"')) -- the set above and the clear in Detach
+    assert.equal(1, Count("EnableGamePadStick(true)"))
+    assert.equal(1, Count("EnableGamePadStick(false)"))
+    assert.equal(1, Count("CONSUMED_STICKS[stick]"))
+    assert.equal(2, Count("ScrollList.ReadStickSpeed()")) -- its definition and one call
+  end)
+
+  it("builds the hint frame and resolves its atlas in one place each", function()
+    assert.equal(1, Count('CreateTexture(nil, "ARTWORK", nil, 1)'))
+    assert.equal(1, Count("ScrollList.HINT_SIZE, ScrollList.HINT_SIZE"))
+    assert.equal(2, Count("ScrollList.ResolveHintAtlas()")) -- its definition and one call
+  end)
+
+  it("lets the List use the shared pieces", function()
+    assert.is_truthy(source:find("ScrollList.NewStickDriver({", 1, true))
+    assert.is_truthy(source:find("ScrollList.NewStickHint(list.thumb)", 1, true))
+    assert.is_truthy(source:find("ScrollList.ApplyStickHintAtlas(list.hint)", 1, true))
+  end)
+end)
