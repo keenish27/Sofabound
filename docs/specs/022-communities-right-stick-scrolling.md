@@ -1,6 +1,6 @@
 # 022: Right-stick scrolling in the Communities window
 
-Status: Approved
+Status: Built
 Client: WoW Forever, Interface 16001
 Version bump: patch (0.8.2 → 0.8.3)
 
