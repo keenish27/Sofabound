@@ -24,6 +24,10 @@
 --   wow.MakeAuctionHouseLists(ah)  -- the AH's scroll lists (spec 021): returns lists by name, each with
 --                             -- .ScrollBox/.ScrollBar.Track.Thumb/.rows; wow.SetAuctionHouseListShown(list, b),
 --                             -- wow.SetListScroll(list, range, offset)
+--   wow.MakeScrollFrameTarget(parent) -- a ScrollFrameTemplate ScrollFrame with .ScrollBar.Track.Thumb (spec 022);
+--                             -- wow.SetScrollFrameRange(frame, range); calls recorded in frame.scrollCalls
+--   wow.MakeMessageFrameTarget(parent) -- a ScrollingMessageFrame and a MinimalScrollBar beside it (returns
+--                             -- both); wow.SetMessageFrameRange(smf, range); calls in smf.scrollCalls
 --   wow.MakeSmartNavigation() -- fake of Blizzard's SmartNavigation (spec 021): GetCurrentButton,
 --                             -- GetActiveFrame, rightStickScrolling and the wrapped SetScrollFrameForFrame
 --                             -- (calls in wow.smartNavigationScrollCalls; refused in combat or under the
@@ -563,6 +567,23 @@ function Frame:SetHitRectInsets(left, right, top, bottom)
 end
 function Frame:GetHitRectInsets() return unpack(self.hitRectInsets or { 0, 0, 0, 0 }) end
 function Frame:GetObjectType() return self.frameType end
+-- The widget types the stub creates, each with the type it derives from (Button -> Frame, etc.).
+local OBJECT_TYPE_PARENTS = {
+  Button = "Frame", CheckButton = "Button", Cooldown = "Frame", EditBox = "Frame", ScrollFrame = "Frame",
+}
+--- IsObjectType(objectType) (SimpleFrameScriptObjectAPIDocumentation.lua:257): true when the frame is
+--  of that widget type or derives from it (a CheckButton is a Button and a Frame; a ScrollFrame is a
+--  Frame but a Frame isn't a ScrollFrame). Blizzard's right-stick handler relies on it
+--  (SmartNavigation.lua:490). The stub knows only the concrete types above plus "Frame"; abstract
+--  bases such as "Region" answer false here.
+function Frame:IsObjectType(objectType)
+  local frameType = self.frameType
+  while frameType do
+    if frameType == objectType then return true end
+    frameType = OBJECT_TYPE_PARENTS[frameType]
+  end
+  return false
+end
 function Frame:SetFrameLevel(level) self.frameLevel = level end
 function Frame:GetFrameLevel() return self.frameLevel end
 function Frame:SetClampedToScreen(clamped) self.clamped = clamped and true or false end
@@ -812,8 +833,30 @@ function EditBox:Hide()
   self:ClearFocus()
 end
 
+--- ScrollFrame (SimpleScrollFrameAPIDocumentation.lua): only the vertical scroll methods Blizzard's
+--  right-stick handler uses (SmartNavigation.lua:490-499): GetVerticalScrollRange (:65, the range a
+--  test sets in `verticalRange`), GetVerticalScroll (:51) and SetVerticalScroll (:103, clamped to
+--  0..range like the client). Every call is recorded in `scrollCalls` as { method, ... } so tests can
+--  assert Sofabound never scrolls or reads the offset.
+local ScrollFrame = setmetatable({}, { __index = Frame })
+ScrollFrame.__index = ScrollFrame
+local function RecordScroll(frame, method, ...)
+  frame.scrollCalls = frame.scrollCalls or {}
+  frame.scrollCalls[#frame.scrollCalls + 1] = { method, ... }
+end
+function ScrollFrame:GetVerticalScrollRange() return self.verticalRange or 0 end
+function ScrollFrame:GetVerticalScroll()
+  RecordScroll(self, "GetVerticalScroll")
+  return self.verticalScroll or 0
+end
+function ScrollFrame:SetVerticalScroll(offset)
+  RecordScroll(self, "SetVerticalScroll", offset)
+  self.verticalScroll = math.max(0, math.min(self.verticalRange or 0, offset))
+end
+
 local FRAME_CLASSES = {
   Frame = Frame, Button = Button, CheckButton = CheckButton, Cooldown = Cooldown, EditBox = EditBox,
+  ScrollFrame = ScrollFrame,
 }
 
 --- Records `template` (and `layer`) so tests can assert which font was used.
@@ -3695,6 +3738,78 @@ function M.SetListScroll(list, range, offset)
   box.range = range
   box.percentage = (range > 0) and math.max(0, math.min(1, (offset or 0) / range)) or 0
 end
+
+---------------------------------------------------------------------------
+-- Scroll objects of the two other kinds Blizzard's right stick scrolls (spec 022; opt-in). Written
+-- from the export, not copied:
+--   * ScrollFrameTemplate (Blizzard_SharedXML/SecureUIPanelTemplates.xml:24) is a ScrollFrame whose
+--     OnLoad, ScrollFrame_OnLoad (SecureUIPanelTemplates.lua:1-26), creates self.ScrollBar from
+--     SCROLL_FRAME_SCROLL_BAR_TEMPLATE, which is "MinimalScrollBar" (Mainline/ScrollDefine.lua:1):
+--     ScrollBar.Track.Thumb (Shared/Scroll/MinimalScrollBar.xml:24/51).
+--   * ScrollingMessageFrame (ScrollingMessageFrame.xml:3-7) is an intrinsic *Frame* (so
+--     IsObjectType("ScrollFrame") is false) with the KeyValue isScrollingMessageFrame = true and
+--     allowScroll = true. ScrollingMessageFrame.lua: ScrollByAmount (:131; only when scrolling is
+--     allowed, through SetScrollOffset), ScrollUp / ScrollDown (:138/:142, by +1 / -1),
+--     SetScrollOffset (:202, clamped to 0..GetMaxScrollRange), GetScrollOffset (:213) and
+--     GetMaxScrollRange (:217; Blizzard derives it from the history buffer, the stub returns
+--     `maxScrollRange`, which a test sets). It has no scroll bar of its own: Communities puts a
+--     MinimalScrollBar beside it (Blizzard_Communities/CommunitiesChatFrame.xml:6/28), so the maker
+--     returns that sibling bar too.
+-- Every scroll method is recorded in the object's `scrollCalls` ({ method, ... }), so tests can assert
+-- Sofabound called none of them. Only the methods the real object has are given (a ScrollFrame has no
+-- ScrollByAmount; a ScrollingMessageFrame has no SetVerticalScroll).
+---------------------------------------------------------------------------
+local function NewMinimalScrollBar(parent)
+  local bar = _G.CreateFrame("Frame", nil, parent)
+  bar.Track = _G.CreateFrame("Frame", nil, bar)
+  bar.Track.Thumb = _G.CreateFrame("Button", nil, bar.Track)
+  return bar
+end
+
+--- A ScrollFrameTemplate frame under `parent` (a ScrollFrame with .ScrollBar.Track.Thumb), range 0.
+function M.MakeScrollFrameTarget(parent)
+  local frame = _G.CreateFrame("ScrollFrame", nil, parent)
+  frame.verticalRange, frame.verticalScroll, frame.scrollCalls = 0, 0, {}
+  frame.ScrollBar = NewMinimalScrollBar(frame)
+  return frame
+end
+
+--- Sets a ScrollFrame's vertical scroll range (pixels).
+function M.SetScrollFrameRange(frame, range) frame.verticalRange = range end
+
+--- A ScrollingMessageFrame under `parent`, max scroll range 0, plus a MinimalScrollBar beside it
+--  (also under `parent`). Returns the message frame and the bar.
+function M.MakeMessageFrameTarget(parent)
+  local smf = _G.CreateFrame("Frame", nil, parent)
+  smf.isScrollingMessageFrame, smf.allowScroll = true, true
+  smf.maxScrollRange, smf.scrollOffset, smf.scrollCalls = 0, 0, {}
+  function smf:GetMaxScrollRange() return self.maxScrollRange end
+  function smf:GetScrollOffset()
+    RecordScroll(self, "GetScrollOffset")
+    return self.scrollOffset
+  end
+  function smf:SetScrollOffset(offset)
+    RecordScroll(self, "SetScrollOffset", offset)
+    self.scrollOffset = math.max(0, math.min(self.maxScrollRange, offset))
+  end
+  function smf:ScrollByAmount(amount)
+    RecordScroll(self, "ScrollByAmount", amount)
+    if self.allowScroll then self.scrollOffset = math.max(0, math.min(self.maxScrollRange,
+      self.scrollOffset + amount)) end
+  end
+  function smf:ScrollUp()
+    RecordScroll(self, "ScrollUp")
+    self:ScrollByAmount(1)
+  end
+  function smf:ScrollDown()
+    RecordScroll(self, "ScrollDown")
+    self:ScrollByAmount(-1)
+  end
+  return smf, NewMinimalScrollBar(parent)
+end
+
+--- Sets a ScrollingMessageFrame's max scroll range (lines).
+function M.SetMessageFrameRange(smf, range) smf.maxScrollRange = range end
 
 ---------------------------------------------------------------------------
 -- Smart navigation (spec 021; opt-in through M.MakeSmartNavigation())

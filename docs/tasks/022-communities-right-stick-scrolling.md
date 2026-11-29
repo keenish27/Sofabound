@@ -295,7 +295,17 @@ note waits for in-game approval.
   regression), tests/stubs_spec.lua (new stub objects), tests/static_spec.lua.
 - Sensitive: yes (changes what is passed to Blizzard's SecureHelper-wrapped
   `SetScrollFrameForFrame`; a wrong kind would make Blizzard's OnUpdate raise)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-29
+  - Files: Sofabound/StickScroll.lua (edit), Sofabound/StickScrollWindows.lua (edit), tests/wow_stubs.lua (edit), tests/stick_scroll_spec.lua (edit), tests/stubs_spec.lua (edit), tests/static_spec.lua (edit)
+  - Review rounds: 1 (approved first round; deviations accepted: static ban on field writes to scroll-piece variables; stubs record only each kind's real methods; message-frame bar returned as a sibling per CommunitiesChatFrame.xml; message-frame kind requires `isScrollingMessageFrame == true` exactly)
+  - Coder model: opus (sensitive)
+  - Security: PASS (no findings above low)
+  - Tests: stick_scroll_spec "scroll targets of three kinds" (kind table, mismatches, equality/re-send, hint per kind, no-setter after_each); spec 021 AH assertions changed to target shape only; stubs_spec makers + 3 export-fidelity tests; static_spec setter bans and write ban. luacheck clean, busted 2572 passing, 0 pending
+  - Open nits: ban `PageUp`/`PageDown` in STICK_CODE_BANNED (could land in T3); `Register(window, box)` parameter name now covers three kinds (rename together with static check and header form if ever); stub `IsObjectType("Region")` false vs client true; security low: write ban only covers names in SCROLL_PIECE_FIELDS (renamed locals or `rawset` not caught)
+  - Unverified: registering a ScrollFrame or ScrollingMessageFrame from addon code (AC9, in game); client `GetObjectType()` of the message-frame intrinsic; secret `IsObjectType` answers
+  - Carry to T3: consider adding `PageUp`/`PageDown` (and `rawset`) to STICK_CODE_BANNED with self-tests; targets are `{ container, scroll, bar, kind }` built fresh per call, chat bar is a sibling of MessageFrame
 
 ## T3: Add the Communities window, detected by visibility
 - Depends on: T2

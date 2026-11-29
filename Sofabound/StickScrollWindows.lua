@@ -1,11 +1,16 @@
--- The windows that get right-stick scrolling (spec 021). Each entry tells StickScroll which
--- Blizzard frame it is, its TabSwitch focus key, its setting, and which of its lists can scroll.
--- Blizzard names here are data, resolved at call time; Blizzard's UI code is never copied here.
+-- The windows that get right-stick scrolling (specs 021, 022). Each entry tells StickScroll which
+-- Blizzard frame it is, its TabSwitch focus key, its setting, and which of its scroll targets can
+-- scroll. Blizzard names here are data, resolved at call time; Blizzard's UI code is never copied
+-- here.
 --
 -- Rules for every entry:
---  * The list resolver only reads frame fields to find the lists. It calls no Blizzard method and
---    writes nothing; StickScroll does the visibility check, registers the picked list with
---    Blizzard's smart navigation (Blizzard then scrolls it) and draws the hint.
+--  * The resolver (Lists) only reads frame fields to build the scroll targets, new tables on every
+--    call: { container = <frame>, scroll = <scroll object>, bar = <scroll bar>, kind = "ScrollBox" |
+--    "ScrollFrame" | "ScrollingMessageFrame" } (StickScroll.lua's header explains the kinds). It
+--    calls no Blizzard method and writes nothing; StickScroll does the kind and visibility checks,
+--    registers the picked target's scroll object with Blizzard's smart navigation (Blizzard then
+--    scrolls it) and draws the hint. A ScrollBox and its bar are read only as list.ScrollBox and
+--    list.ScrollBar (tests/static_spec.lua).
 --  * The modal check (IsBlocked) asks Sofabound's own modules only, through their read-only getters,
 --    each guarded when the module or getter is missing (missing counts as "not shown"). It never
 --    reads Blizzard's modal frames itself.
@@ -89,7 +94,8 @@ local AH_EXTRA_LISTS = {
 }
 -- Each list has .ScrollBox (WowScrollBoxList) and .ScrollBar (MinimalScrollBar in the Mainline
 -- family Forever loads: Mainline/Blizzard_AuctionHouseItemList.xml:61/68,
--- Mainline/Blizzard_AuctionHouseCategoriesList.xml:68/74).
+-- Mainline/Blizzard_AuctionHouseCategoriesList.xml:68/74), so each becomes a "ScrollBox" target
+-- whose container is the list frame itself.
 
 --- The table at `path` under `root`, or nil when a step is missing or not a table.
 local function Resolve(root, path)
@@ -102,12 +108,19 @@ local function Resolve(root, path)
   return node
 end
 
---- The lists found under `window` for `paths`, in order; missing ones are skipped.
+--- A new "ScrollBox" target for `list`: the list is the container, its ScrollBox the scroll object
+--  and its ScrollBar the bar (both read here, at call time; StickScroll checks them).
+local function BoxTarget(list)
+  return { container = list, scroll = list.ScrollBox, bar = list.ScrollBar, kind = "ScrollBox" }
+end
+
+--- The ScrollBox targets of the lists found under `window` for `paths`, in order; missing lists are
+--  skipped.
 local function ResolveAll(window, paths)
   local found = {}
   for _, path in ipairs(paths) do
     local list = Resolve(window, path)
-    if list then found[#found + 1] = list end
+    if list then found[#found + 1] = BoxTarget(list) end
   end
   return found
 end
