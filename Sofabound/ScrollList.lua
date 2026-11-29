@@ -19,27 +19,34 @@
 --     If any is missing, the bar falls back to plain colours.
 --
 --
--- Right stick (spec 020 T4), modelled on Blizzard's gamepad smart navigation
--- (Blizzard_GamepadSmartNavigation/SmartNavigation.lua: OnGamepadRightStick and the OnUpdate scroll
--- block): AttachStick(frame) turns on stick input on the owner's frame and sets its OnGamePadStick.
--- The handler keeps the "Camera" stick's y (the mapped right stick, InputAxisBinding.lua) and
--- returns false for the camera stick and the raw right stick, so the camera doesn't turn (spec 008
--- AC17; the same set as Ring.CONSUMED_STICKS). Every other stick returns true and reaches the game.
--- While y is not 0, the clip frame's OnUpdate moves the offset by y x max speed x elapsed (stick
--- up scrolls up) and reports the step with source "stick". Max speed: opts.maxSpeed, else the CVar
--- SmartNavigationScrollSpeed (read when attached), else DEFAULT_STICK_SPEED. DetachStick turns
--- stick input off, clears both scripts and forgets y.
+-- Right stick (spec 020 T4; shared since spec 021 T1), modelled on Blizzard's gamepad smart
+-- navigation (Blizzard_GamepadSmartNavigation/SmartNavigation.lua: OnGamepadRightStick and the
+-- OnUpdate scroll block). The driver is ScrollList.NewStickDriver(opts), not tied to a List; it is
+-- the only stick handler, speed read and OnUpdate in this file. Its Attach(frame) turns on stick
+-- input on the owner's frame and sets its OnGamePadStick. The handler keeps the "Camera" stick's y
+-- (the mapped right stick, InputAxisBinding.lua) and returns false for the camera stick and the
+-- raw right stick, so the camera doesn't turn (spec 008 AC17; the same set as
+-- Ring.CONSUMED_STICKS). Every other stick returns true and reaches the game. While y is not 0, an
+-- OnUpdate (on opts.updateFrame, else the attached frame) calls opts.onStep(y, speed, elapsed),
+-- never in combat lockdown. Max speed: the Attach argument, else opts.maxSpeed, else the CVar
+-- SmartNavigationScrollSpeed (read when attached), else DEFAULT_STICK_SPEED. Detach turns stick
+-- input off, clears both scripts and forgets y.
+-- Users: the List (AttachStick / DetachStick, OnUpdate on the clip frame, each step moves the
+-- offset by y x max speed x elapsed, stick up scrolls up, reported with source "stick"; the Ring
+-- editor's Add picker uses this) and spec 021's StickScroll (the Auction House lists).
 --
--- Right-stick hint (spec 020 follow-up), modelled on Blizzard's scroll bar hint
--- (Blizzard_GamepadSharedUtility/InputPrompts/ScrollBarHint.xml / .lua): a 32 x 32 frame whose
--- ARTWORK (sublevel 1) texture reaches 8 px past each edge (48 x 48 drawn), centred on the thumb.
--- Ours is a plain, unnamed, mouse-disabled frame made per list and parented to our own thumb, so
--- it follows the thumb and draws above the thumb's art. Blizzard's shared hint frame and its
+-- Right-stick hint (spec 020 follow-up; shared since spec 021 T1), modelled on Blizzard's scroll
+-- bar hint (Blizzard_GamepadSharedUtility/InputPrompts/ScrollBarHint.xml / .lua): a 32 x 32 frame
+-- whose ARTWORK (sublevel 1) texture reaches 8 px past each edge (48 x 48 drawn). Built only by
+-- ScrollList.NewStickHint(parent): a plain, unnamed, mouse-disabled frame; the caller anchors it.
+-- The List parents its hint to our own thumb, so it follows the thumb and draws above the thumb's
+-- art; StickScroll anchors its own to Blizzard's thumb. Blizzard's shared hint frame and its
 -- template are never used (the template registers with Blizzard's shared input state). The atlas
--- is the active controller icon set's flat ("NoShadow" variant) right-stick up/down icon, read
--- through ControllerUI.LookupAtlas each time the stick attaches; when that lookup gives nothing the
--- client knows, Blizzard's own xbox1 flat atlas name; when neither exists, no hint. Shown only
--- while a stick is attached and the bar is shown.
+-- (ScrollList.ApplyStickHintAtlas / ResolveHintAtlas) is the active controller icon set's flat
+-- ("NoShadow" variant) right-stick up/down icon, read through ControllerUI.LookupAtlas each time
+-- the stick attaches; when that lookup gives nothing the client knows, Blizzard's own xbox1 flat
+-- atlas name; when neither exists, no hint. The List shows it only while a stick is attached and
+-- the bar is shown.
 --
 -- Offsets are pixels from the top of the content (0 = scrolled to the top, MaxOffset = the end).
 -- Rows are children of the clip frame, placed by the caller at `-(i - 1) * rowHeight + offset`
@@ -302,7 +309,7 @@ end
 
 --- The right-stick hint shows only while a stick is attached, an atlas was found and the bar shows.
 local function UpdateHint(list)
-  list.hint:SetShown(list.stickFrame ~= nil and list.hintAtlas ~= nil and list.bar:IsShown())
+  list.hint:SetShown(list:IsStickAttached() and list.hintAtlas ~= nil and list.bar:IsShown())
 end
 
 --- Redraws the bar from the current offset and sizes: shown only when the content overflows.
@@ -398,20 +405,13 @@ local function NewArrow(list, which, point)
   list[which .. "Arrow"] = arrow
 end
 
---- The right-stick hint: centred on the thumb (so it moves with it), one level above it, 48 x 48
---  drawn, never taking the mouse (thumb drags go through). Hidden until UpdateHint shows it.
+--- The list's right-stick hint (ScrollList.NewStickHint): parented to our own thumb and centred on
+--  it (so it moves with it), one level above it. Hidden until UpdateHint shows it.
 local function BuildHint(list)
-  local hint = CreateFrame("Frame", nil, list.thumb)
+  local hint = ScrollList.NewStickHint(list.thumb)
   list.hint = hint
-  hint:SetSize(ScrollList.HINT_SIZE, ScrollList.HINT_SIZE)
   hint:SetPoint("CENTER", list.thumb, "CENTER", 0, 0)
   hint:SetFrameLevel((list.thumb:GetFrameLevel() or 0) + 1)
-  hint:EnableMouse(false)
-  local out = ScrollList.HINT_OUTSET
-  hint.tex = hint:CreateTexture(nil, "ARTWORK", nil, 1)
-  hint.tex:SetPoint("TOPLEFT", hint, "TOPLEFT", -out, out)
-  hint.tex:SetPoint("BOTTOMRIGHT", hint, "BOTTOMRIGHT", out, -out)
-  hint:Hide()
 end
 
 local function BuildBar(list)
@@ -559,75 +559,159 @@ function ScrollList.ResolveHintAtlas()
   return nil
 end
 
---- Re-reads the hint atlas (the controller may have changed) and redraws the hint.
-local function ResolveHint(list)
-  list.hintAtlas = ScrollList.ResolveHintAtlas()
-  if list.hintAtlas then list.hint.tex:SetAtlas(list.hintAtlas) end
-  UpdateHint(list)
+---------------------------------------------------------------------------
+-- Shared right-stick pieces (the List below and spec 021's StickScroll)
+---------------------------------------------------------------------------
+--- A new right-stick hint under `parent`: an unnamed, template-free, mouse-disabled 32 x 32 frame
+--  whose ARTWORK (sublevel 1) texture (`.tex`) reaches HINT_OUTSET px past each edge (48 x 48
+--  drawn). Hidden. The caller anchors it, sets its strata / level and decides when it shows.
+function ScrollList.NewStickHint(parent)
+  local hint = CreateFrame("Frame", nil, parent)
+  hint:SetSize(ScrollList.HINT_SIZE, ScrollList.HINT_SIZE)
+  hint:EnableMouse(false)
+  local out = ScrollList.HINT_OUTSET
+  hint.tex = hint:CreateTexture(nil, "ARTWORK", nil, 1)
+  hint.tex:SetPoint("TOPLEFT", hint, "TOPLEFT", -out, out)
+  hint.tex:SetPoint("BOTTOMRIGHT", hint, "BOTTOMRIGHT", out, -out)
+  hint:Hide()
+  return hint
 end
 
---- One frame of stick scrolling: moves the offset when the list can scroll and reports "stick".
-local function StickUpdate(list, elapsed)
-  local y = list.stickY
+--- Re-reads the hint atlas (ResolveHintAtlas; the controller may have changed) and puts it on a
+--  hint made by NewStickHint. Returns the atlas, or nil when there is none (the texture is then
+--  left as it was and the caller keeps the hint hidden).
+function ScrollList.ApplyStickHintAtlas(hint)
+  local atlas = ScrollList.ResolveHintAtlas()
+  if atlas and type(hint) == "table" and hint.tex then hint.tex:SetAtlas(atlas) end
+  return atlas
+end
+
+local Driver = {}
+Driver.__index = Driver
+
+--- One frame of stick input: hands y, speed and elapsed to the owner, never in combat lockdown.
+local function DriverUpdate(driver, elapsed)
+  local y = driver.y
   if not IsNumber(y) or y == 0 or InCombatLockdown() then return end
-  local maxOffset = list:GetMaxOffset()
-  if maxOffset <= 0 then return end
-  Apply(list, ScrollList.StickStep(list.offset, y, list.stickSpeed, elapsed, maxOffset), "stick")
+  if type(driver.onStep) == "function" then driver.onStep(y, driver.speed, elapsed) end
 end
 
---- Stores the scroll stick's y; the OnUpdate runs only while it is off centre.
---  The script is set or cleared only when y moves between 0 and off centre; the closure is made
---  once per list.
-local function SetStickY(list, y)
-  local wasMoving = IsNumber(list.stickY) and list.stickY ~= 0
-  list.stickY = IsNumber(y) and y or 0
-  local moving = list.stickY ~= 0
+--- The frame whose OnUpdate drives the steps: opts.updateFrame, else the attached frame.
+local function UpdateFrame(driver)
+  return driver.updateFrame or driver.frame
+end
+
+--- Stores the scroll stick's y; the OnUpdate runs only while it is off centre. The script is set
+--  or cleared only when y moves between 0 and off centre; the closure is made once per driver.
+local function SetDriverY(driver, y)
+  local wasMoving = IsNumber(driver.y) and driver.y ~= 0
+  driver.y = IsNumber(y) and y or 0
+  local moving = driver.y ~= 0
   if moving == wasMoving then return end
-  if moving and not list.stickOnUpdate then
-    list.stickOnUpdate = function(_, elapsed) StickUpdate(list, elapsed) end
-  end
-  list.clip:SetScript("OnUpdate", moving and list.stickOnUpdate or nil)
+  local frame = UpdateFrame(driver)
+  if frame then frame:SetScript("OnUpdate", moving and driver.onUpdate or nil) end
 end
 
---- The OnGamePadStick handler for `list`: false (consumed) for the camera stick and the raw right
---  stick, true (passed to the game) for any other.
-local function StickHandler(list)
-  return function(_, stick, _, y)
-    if stick == ScrollList.STICK_NAME then SetStickY(list, y) end
+--- A right-stick driver not tied to a List. opts:
+--    onStep(y, speed, elapsed)  called each frame while the camera stick is off centre (not in
+--                               combat lockdown); the owner moves its content.
+--    updateFrame                the frame whose OnUpdate runs the steps (the List passes its clip
+--                               frame). Without it the attached frame's OnUpdate is used, so the
+--                               owner must not use that frame's OnUpdate itself.
+--    maxSpeed                   overrides the CVar (an Attach argument overrides this).
+--  Creates no frame.
+function ScrollList.NewStickDriver(opts)
+  opts = opts or {}
+  local driver = setmetatable({
+    onStep = opts.onStep, updateFrame = opts.updateFrame, maxSpeed = opts.maxSpeed, y = 0,
+  }, Driver)
+  -- The OnGamePadStick handler: false (consumed) for the camera stick and the raw right stick,
+  -- true (passed to the game) for any other.
+  driver.handler = function(_, stick, _, y)
+    if stick == ScrollList.STICK_NAME then SetDriverY(driver, y) end
     if ScrollList.CONSUMED_STICKS[stick] then return false end
     return true
   end
+  driver.onUpdate = function(_, elapsed) DriverUpdate(driver, elapsed) end
+  return driver
 end
 
---- Scrolls the list with the right stick through `frame` (the owner's shown, unprotected frame; its
---  OnGamePadStick is replaced while attached). opts.maxSpeed overrides the CVar. Attaching again to
---  the same frame keeps the held y; another frame detaches the first. Every attach re-reads the
---  right-stick hint's atlas (the controller type may have changed).
-function List:AttachStick(frame, opts)
-  if type(frame) ~= "table" then return end
-  if self.stickFrame and self.stickFrame ~= frame then self:DetachStick() end
-  opts = opts or {}
-  self.stickSpeed = ScrollList.ScrollSpeed(opts.maxSpeed, nil) or ScrollList.ReadStickSpeed()
-  if self.stickFrame ~= frame then
-    self.stickFrame, self.stickY = frame, 0
-    frame:SetScript("OnGamePadStick", StickHandler(self))
+--- Takes the right stick through `frame` (the owner's shown, unprotected frame; its OnGamePadStick
+--  is replaced while attached). The speed is read on every attach: `maxSpeed`, else opts.maxSpeed,
+--  else ReadStickSpeed. Attaching again to the same frame keeps the held y; another frame releases
+--  the first. Returns false (and does nothing) when `frame` isn't a table.
+function Driver:Attach(frame, maxSpeed)
+  if type(frame) ~= "table" then return false end
+  if self.frame and self.frame ~= frame then self:Detach() end
+  self.speed = ScrollList.ScrollSpeed(maxSpeed, nil) or ScrollList.ScrollSpeed(self.maxSpeed, nil)
+    or ScrollList.ReadStickSpeed()
+  if self.frame ~= frame then
+    self.frame, self.y = frame, 0
+    frame:SetScript("OnGamePadStick", self.handler)
     frame:EnableGamePadStick(true)
   end
-  ResolveHint(self)
+  return true
 end
 
---- Releases the stick: input off on the frame, its handler and the OnUpdate cleared, y forgotten.
-function List:DetachStick()
-  local frame = self.stickFrame
-  self.stickFrame = nil
-  self.stickY = 0
-  self.clip:SetScript("OnUpdate", nil) -- always, whatever y was
-  UpdateHint(self)
+--- Releases the stick: y forgotten, the OnUpdate cleared (always, whatever y was), stick input off
+--  on the frame and its handler cleared.
+function Driver:Detach()
+  local frame, updateFrame = self.frame, UpdateFrame(self)
+  self.y = 0
+  if updateFrame then updateFrame:SetScript("OnUpdate", nil) end
+  self.frame = nil
   if frame then
     frame:EnableGamePadStick(false)
     frame:SetScript("OnGamePadStick", nil)
   end
 end
 
+function Driver:IsAttached() return self.frame ~= nil end
+--- The camera stick's latest y (0 when centred or released).
+function Driver:GetY() return self.y end
+--- The top speed read on the last attach (nil before the first).
+function Driver:GetSpeed() return self.speed end
+
+---------------------------------------------------------------------------
+-- The List's stick
+---------------------------------------------------------------------------
+--- Re-reads the hint atlas (the controller may have changed) and redraws the hint.
+local function ResolveHint(list)
+  list.hintAtlas = ScrollList.ApplyStickHintAtlas(list.hint)
+  UpdateHint(list)
+end
+
+--- One stick step on the list: moves the offset when it can scroll and reports "stick".
+local function ListStickStep(list, y, speed, elapsed)
+  local maxOffset = list:GetMaxOffset()
+  if maxOffset <= 0 then return end
+  Apply(list, ScrollList.StickStep(list.offset, y, speed, elapsed, maxOffset), "stick")
+end
+
+--- The list's driver, made on first use (its OnUpdate runs on the clip frame).
+local function ListDriver(list)
+  if not list.stick then
+    list.stick = ScrollList.NewStickDriver({
+      updateFrame = list.clip,
+      onStep = function(y, speed, elapsed) ListStickStep(list, y, speed, elapsed) end,
+    })
+  end
+  return list.stick
+end
+
+--- Scrolls the list with the right stick through `frame` (see Driver:Attach). opts.maxSpeed
+--  overrides the CVar. Every attach re-reads the right-stick hint's atlas.
+function List:AttachStick(frame, opts)
+  if type(frame) ~= "table" then return end
+  ListDriver(self):Attach(frame, opts and opts.maxSpeed)
+  ResolveHint(self)
+end
+
+--- Releases the stick (see Driver:Detach), then hides the hint.
+function List:DetachStick()
+  ListDriver(self):Detach()
+  UpdateHint(self)
+end
+
 --- True while the right stick is attached.
-function List:IsStickAttached() return self.stickFrame ~= nil end
+function List:IsStickAttached() return self.stick ~= nil and self.stick:IsAttached() end

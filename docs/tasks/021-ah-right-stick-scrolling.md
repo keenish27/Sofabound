@@ -163,7 +163,17 @@ release step after the last task. No task covers them.
   - the hint factory.
 - Sensitive: yes (stick capture and camera suppression code that spec 020's Add picker relies on;
   release paths must stay exact)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-29
+  - Files: Sofabound/ScrollList.lua (edit), tests/scroll_list_spec.lua (edit)
+  - Review rounds: 1 (approved first round; no blockers)
+  - Coder model: opus (sensitive)
+  - Security: PASS (no findings)
+  - Tests: added driver, hint-factory and AC9 structural tests; luacheck clean, busted 2360 passing, 0 pending (T1 alone, with export)
+  - Open nits: "survives a driver without onStep" test has no assertion; Driver:Attach accepts any table (guard on EnableGamePadStick would fail quietly); doc should say Detach always clears the update frame's OnUpdate
+  - Unverified: Add picker stick scrolling unchanged in game (refactor only)
+  - Carry to T3: pass only Sofabound's own unnamed frame to Attach, never a Blizzard frame; don't put an owner poll on the attached/update frame's OnUpdate; guard the ScrollBox step (onStep has no pcall).
 
 ## T2: Add the stick-scroll registry, AH list resolution and the ScrollBox step
 - Depends on: none (parallel with T1)
@@ -228,7 +238,7 @@ release step after the last task. No task covers them.
   percentage maths, the smart-navigation setter recorders); tests/static_spec.lua.
 - Sensitive: yes (reads Blizzard's smart-navigation object and scrolls Blizzard's AH ScrollBoxes from
   addon code, the spec's unspiked taint risk)
-- Status: todo
+- Status: in_progress
 
 ## T3: Drive the AH lists with the right stick, release it on every path, and show the hint
 - Depends on: T1, T2
