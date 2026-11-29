@@ -18,6 +18,7 @@ ControllerUI.lua
 TabSwitch.lua
 TabSwitchWindows.lua
 AHBuyConfirm.lua
+AHQuantityPicker.lua
 RingMath.lua
 RingBarLayout.lua
 RingData.lua

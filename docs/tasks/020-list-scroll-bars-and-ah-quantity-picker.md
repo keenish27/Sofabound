@@ -190,7 +190,27 @@ release step after the last task. There is no task for them.
   (defaults merged, IsEnabled, Resolve missing pieces, ApplyQuantity paths, spike command refusals in
   combat / no panel / bad number, no `C_AuctionHouse` read when no panel).
 - Sensitive: yes (writes into Blizzard's AH quantity input from addon code; the buy path's taint risk)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-29
+  - Files: Sofabound/AHQuantityPicker.lua (new), tests/ah_quantity_picker_spec.lua (new),
+    Sofabound/Sofabound.toc (edit), tests/wow_stubs.lua (edit), tests/stubs_spec.lua (edit),
+    tests/release_docs_spec.lua (edit: README-commands test skips the temporary `ahqty`; T7 removes
+    the exception), tests/tab_switch_spec.lua (edit: full-DB pin gains `ahQuantityPicker = { enabled = true }`)
+  - Chosen apply path: Candidate A, `QuantityInput:SetQuantity(n)` then the box's
+    `GetInputChangedCallback()` (the exact typed path; reaches BuyDisplay and the commodities list).
+  - Review rounds: 1 (code APPROVE, no changes needed)
+  - Coder model: opus (sensitive)
+  - Security: PASS (no findings fixed; medium = buy-path taint, decided by the AC1 spike)
+  - Tests: added ah_quantity_picker_spec.lua and a commodity buy panel block in stubs_spec.lua,
+    luacheck clean, busted 1994 passing, 0 pending
+  - Open nits: combat message "Not in combat: try again after combat." reads oddly
+    (AHQuantityPicker.lua:155 and its test); stub returns 0 for no results, real client value
+    unconfirmed (T6 treats nil/secret/non-number as unknown); T7 should add a static test that
+    `ahqty` is gone.
+  - Unverified: AC1 in game (does Candidate A taint Blizzard's Buy, by mouse, gamepad and spec 006's A).
+    If the spike fails, `/reload` before further testing or normal AH use, and note whether a typed
+    quantity afterwards still buys cleanly.
 
 ## T2: Build the reusable scroll piece (ScrollList.lua)
 - Depends on: none (after T1 only because both edit the TOC, stubs and `.luacheckrc`)

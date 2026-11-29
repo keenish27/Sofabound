@@ -17,6 +17,9 @@
 --   wow.PressKey("PAD1")      -- any key through an override binding (down click, then up click)
 --   wow.ReleaseKey("PAD2")    -- only the up click (a press that went elsewhere)
 --   wow.MakeAuctionHouse()    -- fake AuctionHouseFrame with a BuyDialog (wow.MakeBuyDialog)
+--   wow.MakeCommoditiesBuyFrame(ah)  -- adds ah.CommoditiesBuyFrame (commodity buy panel, spec 020);
+--                             -- wow.SelectCommodity(ah, itemID, price), wow.TypeCommodityQuantity(ah, n),
+--                             -- wow.SetCommoditySupply(ah, supply, unitPrice), wow.FireCommodityResults(ah, kind)
 --   wow.inSecureClick         -- true while a SecureActionButtonTemplate "click" action runs
 --   wow.RunClickCommand("SofaboundRing1")  -- the /click slash command (down defaults to false)
 --   wow.SetStick(2, 0, 1)     -- right-stick state read by GetGamePadState / C_GamePad (1-based index)
@@ -121,6 +124,7 @@ M.blocked = {}          -- protected calls made in combat (the client's ADDON_AC
 M.secureClicks = {}     -- every click delegated by a secure "click" action: { button, target, mouse, inCombat }
 M.inSecureClick = false -- true while a secure "click" action is clicking its clickbutton
 M.auctionHouseAPIReads = {} -- every C_AuctionHouse key read since MakeAuctionHouse (Sofabound's reads only)
+M.auctionHouseFunctions = {} -- C_AuctionHouse functions with set answers (else a no-op); see MakeCommoditiesBuyFrame
 M.actionButtonUseKeyDown = true -- the ActionButtonUseKeyDown CVar (used when useOnKeyDown is unset)
 M.wraps = {}            -- every SecureHandlerWrapScript: { frame, script, header, pre, post }
 M.secureActions = {}    -- item/spell secure actions that fired: { type, value, button, down, inCombat }
@@ -2626,7 +2630,7 @@ function M.Reset()
   M.activeBindingGroups = {}
   M.overrideBindings, M.overrideCalls, M.blocked, bindingSeq = {}, {}, {}, 0
   M.secureClicks, M.inSecureClick, M.actionButtonUseKeyDown = {}, false, true
-  M.auctionHouseAPIReads = {}
+  M.auctionHouseAPIReads, M.auctionHouseFunctions = {}, {}
   M.settingsUI = NewSettingsUI()
   M.knownAtlases = DefaultAtlases()
   M.wraps, M.secureActions, M.gamepadState, M.macroConditions, M.drivers = {}, {}, nil, {}, {}
@@ -3079,12 +3083,13 @@ local AH_MODES = { "Buy", "ItemSell", "Auctions" }
 
 --- Installs a fake AuctionHouseFrame (a child of UIParent) with three tabs, SetDisplayMode
 --  (a mode change hides BuyDialog) and BuyDialog. Also installs a C_AuctionHouse whose every
---  read is recorded in M.auctionHouseAPIReads (the fake dialog never reads it).
+--  read is recorded in M.auctionHouseAPIReads (the fake dialog never reads it). A read returns the
+--  function in M.auctionHouseFunctions under that key, else a no-op.
 function M.MakeAuctionHouse()
-  M.auctionHouseAPIReads = {}
+  M.auctionHouseAPIReads, M.auctionHouseFunctions = {}, {}
   _G.C_AuctionHouse = setmetatable({}, { __index = function(_, key)
     M.auctionHouseAPIReads[#M.auctionHouseAPIReads + 1] = key
-    return function() end
+    return M.auctionHouseFunctions[key] or function() end
   end })
   local frame = _G.CreateFrame("Frame", "AuctionHouseFrame", _G.UIParent)
   frame.Tabs = {}
@@ -3113,6 +3118,297 @@ function M.MakeAuctionHouse()
   frame:SetScript("OnShow", function(self) self:SetDisplayMode("Buy") end)
   frame:SetDisplayMode("Buy")
   return frame
+end
+
+---------------------------------------------------------------------------
+-- Commodity buy panel (spec 020; opt-in through M.MakeCommoditiesBuyFrame(ah))
+-- Written from the export's behaviour, not copied. Paths are under Blizzard_AuctionHouseUI/Shared/:
+--   BuyFrame = Blizzard_AuctionHouseCommoditiesBuyFrame.lua/.xml, Shared = Blizzard_AuctionHouseSharedTemplates,
+--   Sell = Blizzard_AuctionHouseSellFrame.lua, List = Blizzard_AuctionHouseCommoditiesList.lua.
+-- The fake never reads C_AuctionHouse itself (Blizzard's SetQuantitySelected does, BuyFrame.lua:106-107),
+-- so M.auctionHouseAPIReads still records only Sofabound's reads. Supply and price come from fields
+-- the helpers set (panel.searchResults, panel.supply, panel.unitPrice, panel.money).
+---------------------------------------------------------------------------
+-- AuctionHouseFrameMixin:GenerateCallbackEvents (Blizzard_AuctionHouseFrame.lua:303-308) stores each
+-- event under its own name (CallbackRegistry.lua:281).
+local QUANTITY_EVENT = "CommoditiesQuantitySelectionChanged"
+local MAX_QUANTITY_LETTERS = 8 -- AuctionHouseQuantityInputEditBoxTemplate letters="8" (Shared.xml:89)
+
+--- The part of CallbackRegistryMixin the panel uses (AuctionHouseFrameMixin inherits it,
+--  Blizzard_AuctionHouseFrame.lua:301): RegisterCallback(event, fn, owner) keeps one callback per
+--  owner, TriggerEvent calls fn(owner, ...), UnregisterCallback(event, owner) drops it.
+local function AddCallbackRegistry(ah)
+  if ah.TriggerEvent then return end
+  ah.Event = { [QUANTITY_EVENT] = QUANTITY_EVENT }
+  ah.callbackRegistry = {}
+  function ah:RegisterCallback(event, fn, owner)
+    assert(type(fn) == "function", "RegisterCallback: callback must be a function")
+    assert(owner ~= nil, "RegisterCallback: owner is required")
+    local list = self.callbackRegistry[event] or {}
+    self.callbackRegistry[event] = list
+    list[owner] = fn
+  end
+  function ah:UnregisterCallback(event, owner)
+    local list = self.callbackRegistry[event]
+    if list then list[owner] = nil end
+  end
+  function ah:TriggerEvent(event, ...)
+    local calls = {}
+    for owner, fn in pairs(self.callbackRegistry[event] or {}) do calls[#calls + 1] = { owner, fn } end
+    for _, call in ipairs(calls) do call[2](call[1], ...) end
+  end
+end
+
+--- The quantity EditBox (AuctionHouseQuantityInputEditBoxTemplate, Shared.xml:89: numeric, 8 letters,
+--  autoFocus false, OnTextChanged wired; AuctionHouseQuantityInputBoxMixin, Shared.lua:591-617):
+--  - GetNumber/SetNumber as the client's numeric box (empty text reads 0);
+--  - text set from code fires OnTextChanged(self, false) when the text changes (typing fires it with
+--    true, see M.TypeCommodityQuantity). Only this box does so; the shared EditBox fake doesn't;
+--  - OnTextChanged clears a 0 to "" and calls the input-changed callback only for user input
+--    (Shared.lua:605-613); Reset sets 1 (Shared.lua:615-617).
+local function NewQuantityBox(parent)
+  local box = _G.CreateFrame("EditBox", nil, parent)
+  box:SetAutoFocus(false)
+  box:SetFontObject("PriceFont") -- AuctionHouseQuantityInputBoxMixin:OnLoad
+  box:SetMaxLetters(MAX_QUANTITY_LETTERS)
+  box.numeric = true
+  function box:SetText(text)
+    local old = self.text
+    EditBox.SetText(self, text)
+    local handler = self.scripts.OnTextChanged
+    if self.text ~= old and handler then handler(self, false) end
+  end
+  function box:GetNumber() return tonumber(self.text) or 0 end
+  function box:SetNumber(n) self:SetText(tostring(n)) end
+  function box:SetInputChangedCallback(callback) self.inputChangedCallback = callback end
+  function box:GetInputChangedCallback() return self.inputChangedCallback end
+  function box:Reset() self:SetNumber(1) end
+  box:SetScript("OnTextChanged", function(self, userInput)
+    if self:GetNumber() == 0 then self:SetText("") end
+    if userInput and self.inputChangedCallback then self.inputChangedCallback() end
+  end)
+  return box
+end
+
+--- AuctionHouseAlignedQuantityInputFrameMixin (Sell.lua:60-80): the frame forwards to its InputBox.
+local function NewQuantityInput(parent)
+  local input = _G.CreateFrame("Frame", nil, parent)
+  input.InputBox = NewQuantityBox(input)
+  input.MaxButton = _G.CreateFrame("Button", nil, input)
+  input.MaxButton:Hide() -- the buy display hides it (BuyFrame.lua:25)
+  function input:GetQuantity() return self.InputBox:GetNumber() end
+  function input:SetQuantity(quantity) self.InputBox:SetNumber(quantity) end
+  function input:SetInputChangedCallback(callback) self.InputBox:SetInputChangedCallback(callback) end
+  function input:Reset() self.InputBox:Reset() end
+  return input
+end
+
+--- An AuctionHouseAlignedPriceDisplayTemplate stand-in: SetAmount/GetAmount (copper).
+local function NewPriceDisplay(parent)
+  local display = _G.CreateFrame("Frame", nil, parent)
+  display.amount = 0
+  function display:SetAmount(amount) self.amount = amount end
+  function display:GetAmount() return self.amount end
+  return display
+end
+
+--- The display's Buy button (BuyFrame.xml:61-70, UIPanelButtonTemplate + ButtonWithDisableTooltipTemplate):
+--  SetDisableTooltip(title) disables it when a title is given (UIPanelTemplatesShared.lua:324-328).
+--  OnClick starts the purchase as BuyFrame.lua:12-15, 132-142 do: AuctionHouseFrame's purchase start
+--  with item, quantity, unit and total price (recorded in panel.purchaseStarts).
+local function NewBuyButton(display, panel, ah)
+  local button = _G.CreateFrame("Button", nil, display)
+  button:SetText("Buy")
+  function button:SetDisableTooltip(title) self.disableTooltipTitle = title; self:SetEnabled(title == nil) end
+  button:SetScript("OnClick", function()
+    local itemID = display:GetItemID()
+    if not itemID then return end
+    panel.purchaseStarts[#panel.purchaseStarts + 1] = {
+      itemID = itemID, quantity = display.QuantityInput:GetQuantity(),
+      unitPrice = display.UnitPrice:GetAmount(), totalPrice = display.TotalPrice:GetAmount(),
+      secure = M.inSecureClick,
+    }
+    ah:StartCommoditiesPurchase()
+  end)
+  return button
+end
+
+--- AuctionHouseCommoditiesBuyDisplayMixin:SetQuantitySelected (BuyFrame.lua:103-126) with a flat
+--  unit price: with results loaded the amount is capped at the supply (0 supply sets 0 and no price);
+--  the box is rewritten only when the requested amount changed; before results load the price is 0.
+local function SetQuantitySelected(display, panel, quantity)
+  local totalQuantity, totalPrice = 1, 0
+  if panel.searchResults and display.resultsLoaded then
+    totalQuantity = math.min(quantity, panel.supply)
+    totalPrice = totalQuantity * panel.unitPrice
+    if totalQuantity <= 0 then
+      display.oldQuantitySelected = 0
+      display.QuantityInput:SetQuantity(0)
+      display:SetPrice(0, 0)
+      return
+    end
+  end
+  if display.oldQuantitySelected ~= quantity then
+    display.QuantityInput:SetQuantity(display.resultsLoaded and totalQuantity or quantity)
+    display.oldQuantitySelected = quantity
+  end
+  display:SetPrice(math.ceil(totalPrice / totalQuantity), totalPrice) -- SanitizeAuctionHousePrice rounds up
+end
+
+--- BuyDisplay (AuctionHouseCommoditiesBuyDisplayTemplate, BuyFrame.xml:4-78; mixin BuyFrame.lua:18-146).
+local function NewBuyDisplay(panel, ah)
+  local display = _G.CreateFrame("Frame", nil, panel)
+  display.resultsLoaded = false
+  display.ItemDisplay = _G.CreateFrame("Button", nil, display)
+  function display.ItemDisplay:SetItem(itemID) self.itemID = itemID end
+  function display.ItemDisplay:GetItemID() return self.itemID end
+  display.QuantityInput = NewQuantityInput(display)
+  display.UnitPrice = NewPriceDisplay(display)
+  display.TotalPrice = NewPriceDisplay(display)
+  display.BuyButton = NewBuyButton(display, panel, ah)
+  function display.GetAuctionHouseFrame() return ah end
+  function display:GetItemID() return self.ItemDisplay:GetItemID() end
+  function display:GetQuantitySelected() return self.QuantityInput:GetQuantity() end
+  function display:UpdateBuyButton() -- BuyFrame.lua:54-62
+    if self.TotalPrice:GetAmount() > panel.money then
+      self.BuyButton:SetDisableTooltip("Not enough money")
+    elseif self.QuantityInput:GetQuantity() <= 0 then
+      self.BuyButton:SetDisableTooltip("None available")
+    else
+      self.BuyButton:SetDisableTooltip(nil)
+    end
+  end
+  function display:SetPrice(unitPrice, totalPrice) -- BuyFrame.lua:76-81
+    self.UnitPrice:SetAmount(unitPrice)
+    self.TotalPrice:SetAmount(totalPrice)
+    self:UpdateBuyButton()
+  end
+  function display:SetQuantitySelected(quantity) SetQuantitySelected(self, panel, quantity) end
+  function display:SetItemIDAndPrice(itemID, minPrice) -- BuyFrame.lua:64-74
+    self.ItemDisplay:SetItem(itemID)
+    self:SetQuantitySelected(itemID and 1 or 0)
+    self:SetPrice(itemID and minPrice or 0, itemID and minPrice or 0)
+  end
+  function display:OnQuantitySelectionChanged(quantity) self:SetQuantitySelected(quantity) end -- :49-52
+  -- OnLoad (BuyFrame.lua:29-33): the input callback announces the box's quantity on the AH frame.
+  display.QuantityInput:SetInputChangedCallback(function()
+    ah:TriggerEvent(QUANTITY_EVENT, display.QuantityInput:GetQuantity())
+  end)
+  display:SetScript("OnShow", function(self) -- BuyFrame.lua:38-47
+    self:RegisterEvent("COMMODITY_PURCHASE_SUCCEEDED")
+    self:RegisterEvent("COMMODITY_SEARCH_RESULTS_RECEIVED")
+    self.resultsLoaded = false
+    ah:RegisterCallback(QUANTITY_EVENT, self.OnQuantitySelectionChanged, self)
+  end)
+  display:SetScript("OnHide", function(self) -- BuyFrame.lua:87-92
+    self:UnregisterEvent("COMMODITY_PURCHASE_SUCCEEDED")
+    self:UnregisterEvent("COMMODITY_SEARCH_RESULTS_RECEIVED")
+    ah:UnregisterCallback(QUANTITY_EVENT, self)
+  end)
+  display:SetScript("OnEvent", function(self, event) -- BuyFrame.lua:94-101
+    if event == "COMMODITY_PURCHASE_SUCCEEDED" then
+      self.QuantityInput:SetQuantity(1)
+      ah:TriggerEvent(QUANTITY_EVENT, self.QuantityInput:GetQuantity())
+    elseif event == "COMMODITY_SEARCH_RESULTS_RECEIVED" then
+      self.resultsLoaded = true
+    end
+  end)
+  return display
+end
+
+--- The commodities list beside the display: only its selected quantity, which follows the AH frame's
+--  quantity event while shown (List.lua:206-220).
+local function NewItemList(panel, ah)
+  local list = _G.CreateFrame("Frame", nil, panel)
+  function list:OnCommoditiesQuantitySelectionChanged(quantity) self.quantitySelected = quantity end
+  list:SetScript("OnShow", function(self)
+    ah:RegisterCallback(QUANTITY_EVENT, self.OnCommoditiesQuantitySelectionChanged, self)
+  end)
+  list:SetScript("OnHide", function(self) ah:UnregisterCallback(QUANTITY_EVENT, self) end)
+  return list
+end
+
+--- The C_AuctionHouse answers the panel's state gives (AuctionHouseDocumentation.lua): MakeItemKey(itemID,
+--  itemLevel, itemSuffix, battlePetSpeciesID) -> ItemKey table (defaults 0); HasSearchResults(itemKey) ->
+--  bool; GetCommoditySearchResultsQuantity(itemID) -> number (never nil; 0 without results here).
+local function InstallCommodityAPI(panel)
+  local functions = M.auctionHouseFunctions
+  functions.MakeItemKey = function(itemID, itemLevel, itemSuffix, speciesID)
+    return { itemID = itemID, itemLevel = itemLevel or 0, itemSuffix = itemSuffix or 0,
+      battlePetSpeciesID = speciesID or 0 }
+  end
+  functions.HasSearchResults = function(itemKey)
+    return type(itemKey) == "table" and panel.searchResults == true and itemKey.itemID == panel:GetItemID()
+  end
+  functions.GetCommoditySearchResultsQuantity = function(itemID)
+    if panel.searchResults and itemID == panel:GetItemID() then return panel.supply end
+    return 0
+  end
+end
+
+--- Adds ah.CommoditiesBuyFrame (Blizzard_AuctionHouseFrame.xml:99, hidden) to a fake from
+--  M.MakeAuctionHouse(): BackButton-less, with BuyDisplay and ItemList. It shows only in the
+--  "CommoditiesBuy" display mode (Blizzard_AuctionHouseFrame.lua:498-502). The AH frame gets the
+--  callback registry the panel uses. Panel fields for tests: searchResults, supply, unitPrice, money
+--  (default 10^9 copper), purchaseStarts.
+function M.MakeCommoditiesBuyFrame(ah)
+  assert(type(ah) == "table" and ah.SetDisplayMode, "MakeCommoditiesBuyFrame: call MakeAuctionHouse first")
+  AddCallbackRegistry(ah)
+  local panel = _G.CreateFrame("Frame", nil, ah)
+  panel.shown = false
+  panel.searchResults, panel.supply, panel.unitPrice, panel.money = false, 0, 0, 1000000000
+  panel.purchaseStarts = {}
+  panel.BuyDisplay = NewBuyDisplay(panel, ah)
+  panel.ItemList = NewItemList(panel, ah)
+  function panel.GetAuctionHouseFrame() return ah end
+  function panel:GetItemID() return self.BuyDisplay:GetItemID() end
+  function panel:SetItemIDAndPrice(itemID, price) -- BuyFrame.lua:169-172 (the list's item isn't faked)
+    self.BuyDisplay:SetItemIDAndPrice(itemID, price)
+  end
+  ah.CommoditiesBuyFrame = panel
+  local setMode = ah.SetDisplayMode
+  function ah:SetDisplayMode(mode)
+    setMode(self, mode)
+    panel:SetShown(mode == "CommoditiesBuy")
+  end
+  InstallCommodityAPI(panel)
+  return panel
+end
+
+--- Like AuctionHouseFrameMixin:SelectBrowseResult for a commodity (Blizzard_AuctionHouseFrame.lua:685-690):
+--  the panel gets the item and minimum price, then the AH switches to CommoditiesBuy mode (showing
+--  the panel resets resultsLoaded). A different item drops the previous item's search results.
+function M.SelectCommodity(ah, itemID, minPrice)
+  local panel = ah.CommoditiesBuyFrame
+  if panel:GetItemID() ~= itemID then panel.searchResults = false end
+  panel:SetItemIDAndPrice(itemID, minPrice or 0)
+  ah:SetDisplayMode("CommoditiesBuy")
+end
+
+--- The player types `n` into the quantity box: the text changes and OnTextChanged runs with
+--  userInput = true, as the client does for typing.
+function M.TypeCommodityQuantity(ah, n)
+  local box = ah.CommoditiesBuyFrame.BuyDisplay.QuantityInput.InputBox
+  box.text = tostring(n)
+  box.scripts.OnTextChanged(box, true)
+end
+
+--- The search results for the panel's item exist, with `supply` units at `unitPrice` copper each.
+--  No event fires; see M.FireCommodityResults.
+function M.SetCommoditySupply(ah, supply, unitPrice)
+  local panel = ah.CommoditiesBuyFrame
+  panel.searchResults, panel.supply = true, supply
+  if unitPrice then panel.unitPrice = unitPrice end
+end
+
+--- Fires COMMODITY_SEARCH_RESULTS_RECEIVED (kind "received", no payload) or
+--  COMMODITY_SEARCH_RESULTS_UPDATED (kind "updated", payload itemID) (AuctionHouseDocumentation.lua).
+function M.FireCommodityResults(ah, kind)
+  if kind == "updated" then
+    M.FireEvent("COMMODITY_SEARCH_RESULTS_UPDATED", ah.CommoditiesBuyFrame:GetItemID())
+  else
+    M.FireEvent("COMMODITY_SEARCH_RESULTS_RECEIVED")
+  end
 end
 
 --- Installs fakes of the controller icon lookup: InputIconTextureState (Normal/Disabled only)
