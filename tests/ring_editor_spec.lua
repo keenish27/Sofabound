@@ -107,8 +107,12 @@ describe("RingEditor (spec 011 T7)", function()
   it("loads after Rings.lua (and RingPicker.lua) and before Settings.lua", function()
     local pos = {}
     for i, f in ipairs(wow.TocFiles()) do pos[f] = i end
-    assert.equal(pos["Rings.lua"] + 1, pos["RingPicker.lua"])
-    assert.equal(pos["RingPicker.lua"] + 1, pos["RingEditor.lua"])
+    -- Spec 016 T2: RingBarActions.lua sits between Rings.lua and RingPicker.lua.
+    assert.equal(pos["Rings.lua"] + 1, pos["RingBarActions.lua"])
+    assert.equal(pos["RingBarActions.lua"] + 1, pos["RingPicker.lua"])
+    -- Spec 016 T4: RingBarPicker.lua sits between RingPicker.lua and RingEditor.lua.
+    assert.equal(pos["RingPicker.lua"] + 1, pos["RingBarPicker.lua"])
+    assert.equal(pos["RingBarPicker.lua"] + 1, pos["RingEditor.lua"])
     assert.equal(pos["RingEditor.lua"] + 1, pos["Settings.lua"])
   end)
 
@@ -1448,19 +1452,42 @@ describe("RingEditor (spec 011 T7)", function()
     end)
   end)
 
-  describe("Place on action bar (T10, AC14, AC15, AC21)", function()
-    local PLACE_TEXT = "Place the macro on an action bar slot."
+  describe("Place on action bar: the slot picker (spec 016 T5)", function()
     local SLOTS_FULL = "All character macro slots are full. Delete one and try again."
+    local UNAVAILABLE = "The gamepad action bar isn't available."
     local EDIT_FRAME = "GamepadActionBarEditFrame"
+    local DOT = " \194\183 "
+    local SPELL = 5
 
     local function MacroName(id) return ns.RingData.Names(id).macro end
     local function MacroIndex(id) return _G.GetMacroIndexByName(MacroName(id)) end
-    local function OnCursor(id)
-      return { kind = "macro", index = MacroIndex(id), name = MacroName(id) }
+    local function Storage(page, id) return ns.RingBarActions.StorageSlot(page, id) end
+    local function Label(page, bar, button) return "Page " .. page .. DOT .. bar .. DOT .. button end
+    local function Bar() return W().barPicker end
+    local function Macro(id) return { type = "macro", id = MacroIndex(id) } end
+    local function PutSpell(page, id)
+      wow.actions[Storage(page, id)] = { type = "spell", id = SPELL, texture = 999 }
+    end
+    -- Both rings' macros are made first: the stub keeps a macro slot by index, and macros are
+    -- sorted by name, so making one later would shift the index an earlier slot points at.
+    local function PutRing(ringID, page, id)
+      ns.Rings.EnsureMacro(ns.Rings.Get("1"))
+      ns.Rings.EnsureMacro(ns.Rings.Get("Food"))
+      wow.actions[Storage(page, id)] = Macro(ringID)
+    end
+    local function Calls(kind)
+      local n = 0
+      for _, call in ipairs(wow.actionCalls) do
+        if kind == nil or call.kind == kind then n = n + 1 end
+      end
+      return n
+    end
+    local function Flush()
+      wow.AdvanceTime(0)
     end
 
     -- A stand-in for Blizzard's gamepad action bar edit frame that records every read and write
-    -- of any field (Couchcraft must never touch it: AC15).
+    -- of any field (Couchcraft must never touch it: spec 011 AC15, spec 016 AC11).
     local touches
     local function InstallSpyEditFrame()
       touches = {}
@@ -1476,13 +1503,16 @@ describe("RingEditor (spec 011 T7)", function()
 
     after_each(function() _G[EDIT_FRAME] = nil end)
 
-    -- Rings 1 (one slice) and Food; controller style unless opts.style; macro API; the spy frame.
+    -- Rings 1 (one slice) and Food; controller style unless opts.style; macro and action bar API
+    -- (unless opts.noBar); a spell Blizzard knows by name; the spy frame.
     local function Setup(opts)
       opts = opts or {}
       Init({ "1", "Food" }, { ["1"] = { Item(111) } })
       wow.InstallGamepadUI()
       wow.SetInputStyle(opts.style or "Gamepad")
       wow.InstallMacros()
+      if not opts.noBar then wow.InstallActionBar() end
+      wow.spells[SPELL] = { name = "Fireball", icon = 999, known = true, usable = true }
       InstallSpyEditFrame()
       Editor.Open()
     end
@@ -1492,130 +1522,570 @@ describe("RingEditor (spec 011 T7)", function()
       assert.is_true(Bound())
     end
 
-    it("Y on the first tab creates the macro, puts it on the cursor, prints the line, stays open", function()
+    local function AssertPicking(page, slot)
+      assert.equal("place", State().mode)
+      assert.equal(page, State().placePage)
+      assert.equal(slot, State().placeSlot)
+      assert.is_true(Shown(Bar()))
+    end
+
+    describe("opening (AC1, AC2, AC10)", function()
+      it("Y on the first tab creates the macro and opens the picker; nothing on the cursor", function()
+        Setup()
+        Press("PAD4")
+        assert.equal(MacroName("1"), wow.macros.character[1].name)
+        assert.equal("/click " .. ns.RingData.Names("1").button, wow.macros.character[1].body)
+        assert.is_true(MacroIndex("1") > 120) -- a character macro
+        AssertPicking(1, 1)
+        assert.equal("Place Ring 1", Bar().title:GetText())
+        for _, slot in ipairs(W().slots) do assert.is_false(Shown(slot)) end
+        for _, button in ipairs(W().buttons) do assert.is_false(Shown(button)) end
+        assert.is_false(Shown(W().confirm))
+        assert.is_nil(wow.cursor)
+        assert.equal(0, Calls())
+        assert.same({}, wow.chat)
+        AssertStillOpen()
+        assert.same({}, touches)
+        assert.same({}, wow.blocked)
+      end)
+
+      it("Y on another tab opens it for that ring", function()
+        Setup()
+        Press("PADDDOWN", "PAD4")
+        assert.equal(2, State().selected)
+        AssertPicking(1, 1)
+        assert.equal("Place Ring Food", Bar().title:GetText())
+        assert.equal(MacroName("Food"), wow.macros.character[1].name)
+      end)
+
+      it("Y on the slots opens it for the selected ring", function()
+        Setup()
+        Press("PADDDOWN", "PAD1", "PADDRIGHT")
+        assert.equal("slots", State().area)
+        Press("PAD4")
+        AssertPicking(1, 1)
+        assert.equal("Place Ring Food", Bar().title:GetText())
+      end)
+
+      it("the Place on action bar button (A) opens it", function()
+        Setup()
+        Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDRIGHT", "PADDRIGHT", "PADDRIGHT")
+        assert.equal("buttons", State().area)
+        assert.equal(4, State().button)
+        Press("PAD1")
+        AssertPicking(1, 1)
+      end)
+
+      it("mouse-and-keyboard style: opens with no footer and no focus art, info line still shown", function()
+        Setup({ style = "Mkb" })
+        Press("PAD4")
+        AssertPicking(1, 1)
+        assert.is_false(Shown(W().footer))
+        assert.is_false(Bar().slots[1].select:IsShown())
+        assert.equal(Label(1, "Top", "D-pad Left") .. " \226\128\148 Empty", Bar().info:GetText())
+      end)
+
+      it("C_GamepadUI missing: the unavailable line, no macro, nothing opens", function()
+        Setup({ noBar = true })
+        Press("PAD4")
+        assert.equal(1, ChatCount(UNAVAILABLE))
+        assert.same({}, wow.macros.character)
+        assert.equal("browse", State().mode)
+        assert.is_false(Shown(Bar()))
+        AssertStillOpen()
+      end)
+
+      it("character macro slots full: spec 009's message, nothing opens", function()
+        Setup()
+        wow.FillCharacterMacros(30)
+        Press("PAD4")
+        assert.equal(1, ChatCount(SLOTS_FULL))
+        assert.equal("browse", State().mode)
+        assert.is_false(Shown(Bar()))
+        AssertStillOpen()
+      end)
+
+      it("EnsureMacro failing: its message and note are printed, nothing opens", function()
+        Setup()
+        ns.Rings.EnsureMacro = function() return nil, "Macro trouble.", "A note." end
+        Press("PAD4")
+        assert.equal(1, ChatCount("Macro trouble."))
+        assert.equal(1, ChatCount("A note."))
+        assert.equal("browse", State().mode)
+      end)
+
+      it("an old account macro with the ring's name is mentioned, the picker opens for the character macro", function()
+        Setup()
+        wow.macros.account[1] = { name = MacroName("1"), icon = 1, body = "", perCharacter = false }
+        Press("PAD4")
+        assert.equal(1, ChatCount("An older account macro named " .. MacroName("1")))
+        AssertPicking(1, 1)
+        Press("PAD1")
+        local placed = wow.actions[Storage(1, 1)]
+        assert.equal("macro", placed.type)
+        assert.is_true(placed.id > 120)
+      end)
+
+      it("in combat: refused (no macro, no picker)", function()
+        Setup()
+        wow.inCombat = true
+        Press("PAD4")
+        assert.same({}, wow.macros.character)
+        assert.equal("browse", State().mode)
+        assert.same({}, wow.blocked)
+      end)
+
+      it("Y acts on the release of a press the editor got", function()
+        Setup()
+        wow.ReleaseKey("PAD4")
+        assert.equal("browse", State().mode)
+        assert.same({}, wow.macros.character)
+      end)
+
+      it("AC10: opens on the first page holding this ring's macro, focused on it", function()
+        Setup()
+        PutRing("1", 2, 14)
+        PutRing("1", 3, 2)
+        Press("PAD4")
+        AssertPicking(2, 14)
+        assert.is_true(Bar().slots[14].glow:IsShown())
+      end)
+
+      it("AC10: another ring's macro doesn't count; page 1 then", function()
+        Setup()
+        PutRing("Food", 2, 14)
+        Press("PAD4")
+        AssertPicking(1, 1)
+      end)
+
+      it("AC2a: opening focuses the first placeable slot when slot 1 is rejected", function()
+        Setup()
+        wow.invalidActionSlots[Storage(1, 1)] = true
+        Press("PAD4")
+        AssertPicking(1, 2)
+      end)
+    end)
+
+    describe("drawing (AC2, AC3)", function()
+      it("shows the page's slots, icons, this ring's highlight and the info line", function()
+        Setup()
+        PutSpell(1, 2)
+        PutRing("1", 1, 3)
+        Press("PAD4")
+        assert.equal(1, State().placePage)
+        assert.equal(3, State().placeSlot) -- this ring's slot on page 1
+        local slots = Bar().slots
+        assert.equal(999, slots[2].icon:GetTexture())
+        assert.is_true(slots[2].icon:IsShown())
+        assert.is_false(slots[2].glow:IsShown())
+        assert.is_true(slots[3].glow:IsShown())
+        assert.is_false(slots[4].icon:IsShown()) -- empty
+        assert.is_true(slots[5].lock:IsShown()) -- Interact, locked
+        assert.equal(Label(1, "Top", "D-pad Right") .. " \226\128\148 " .. MacroName("1"), Bar().info:GetText())
+        Press("PADDUP")
+        assert.equal(Label(1, "Top", "D-pad Up") .. " \226\128\148 Fireball", Bar().info:GetText())
+      end)
+
+      it("the page tab and rows follow LB / RB", function()
+        Setup()
+        PutSpell(2, 1)
+        Press("PAD4", "PADRSHOULDER")
+        AssertPicking(2, 1)
+        assert.equal(999, Bar().slots[1].icon:GetTexture())
+        assert.equal(2, Bar().page)
+      end)
+    end)
+
+    describe("focus and the footer (AC5)", function()
+      it("D-pad skips locked slots; LB/RB keep the slot ID, no wrap", function()
+        Setup()
+        Press("PAD4")
+        Press("PADDRIGHT", "PADDRIGHT") -- Top D-pad Right (3), then past the locked face buttons
+        assert.is_true(ns.RingBarActions.IsPlaceable(1, State().placeSlot))
+        assert.is_true(State().placeSlot ~= 3 and State().placeSlot > 8)
+        local id = State().placeSlot
+        Press("PADLSHOULDER")
+        AssertPicking(1, id)
+        Press("PADRSHOULDER", "PADRSHOULDER", "PADRSHOULDER")
+        AssertPicking(3, id)
+      end)
+
+      it("footer prompts: Place / Back / Remove / pages, enabled per slot", function()
+        Setup()
+        PutRing("Food", 1, 2)
+        Press("PAD4")
+        assert.same({ { 1, "Place", true }, { 2, "Back", true }, { 3, "Remove", false },
+          { 5, "Previous page", false }, { 6, "Next page", true } }, FooterLabels())
+        Press("PADDUP")
+        assert.equal(2, State().placeSlot)
+        assert.same({ 3, "Remove", true }, FooterLabels()[3])
+      end)
+
+      it("B returns the focus to where Y was pressed (tabs, slots, button)", function()
+        Setup()
+        Press("PADDDOWN", "PAD4", "PADRSHOULDER", "PAD2")
+        assert.equal("browse", State().mode)
+        assert.equal("tabs", State().area)
+        assert.equal(2, State().tab)
+        assert.is_false(Shown(Bar()))
+        assert.is_true(Shown(W().slots[1]))
+        Press("PADDUP", "PAD1", "PADDRIGHT", "PADDRIGHT", "PAD4", "PAD2")
+        assert.equal("slots", State().area)
+        assert.equal(2, State().slot)
+        Press("PADDDOWN", "PADDDOWN", "PADDRIGHT", "PADDRIGHT", "PAD1", "PAD2")
+        assert.equal("buttons", State().area)
+        assert.equal(4, State().button)
+        AssertStillOpen()
+      end)
+    end)
+
+    describe("placing (AC6, AC7, AC16)", function()
+      it("A on an empty slot places the macro, prints, closes the picker", function()
+        Setup()
+        Press("PAD4", "PAD1")
+        assert.same(Macro("1"), wow.actions[Storage(1, 1)])
+        assert.equal(1, ChatCount("Ring 1 placed on " .. Label(1, "Top", "D-pad Left") .. "."))
+        assert.equal("browse", State().mode)
+        assert.equal("tabs", State().area)
+        assert.is_false(Shown(Bar()))
+        assert.is_nil(wow.cursor)
+        assert.same({}, wow.uiErrors)
+        AssertStillOpen()
+      end)
+
+      it("places on page 2 LT D-pad with the controller only (AC12 path)", function()
+        Setup()
+        Press("PAD4", "PADRSHOULDER", "PADDDOWN")
+        AssertPicking(2, 4) -- Top D-pad Down
+        Press("PADDDOWN")
+        AssertPicking(2, 10) -- LT D-pad Up
+        Press("PAD1")
+        assert.same(Macro("1"), wow.actions[Storage(2, 10)])
+        assert.equal(1, ChatCount("Ring 1 placed on " .. Label(2, "LT", "D-pad Up") .. "."))
+      end)
+
+      it("Blizzard's bar names are used when the client has them", function()
+        Setup()
+        _G.GAMEPAD_ACTION_BAR_TOP_DISPLAY_NAME = "Main bar"
+        Press("PAD4", "PAD1")
+        _G.GAMEPAD_ACTION_BAR_TOP_DISPLAY_NAME = nil
+        assert.equal(1, ChatCount("Ring 1 placed on " .. Label(1, "Main bar", "D-pad Left") .. "."))
+      end)
+
+      it("A on a spell asks first; A replaces it and the spell itself is untouched", function()
+        Setup()
+        PutSpell(1, 1)
+        Press("PAD4", "PAD1")
+        assert.equal("placeConfirm", State().mode)
+        assert.is_true(Shown(W().confirm))
+        assert.is_true(Shown(Bar())) -- the confirm is drawn over the picker
+        assert.is_true(W().confirm:GetFrameLevel() > Bar().slots[1]:GetFrameLevel())
+        assert.equal("Replace Fireball with Ring 1?", W().confirm.text:GetText())
+        assert.same({ { 1, "Confirm", true }, { 2, "Cancel", true } }, FooterLabels())
+        assert.equal(0, Calls())
+        Press("PAD1")
+        assert.same(Macro("1"), wow.actions[Storage(1, 1)])
+        assert.equal("Fireball", wow.spells[SPELL].name)
+        assert.is_nil(wow.cursor)
+        assert.equal("browse", State().mode)
+        assert.is_false(Shown(W().confirm))
+        assert.equal(1, ChatCount("Ring 1 placed on"))
+      end)
+
+      it("B in the replace confirm changes nothing and keeps the picker on the same slot", function()
+        Setup()
+        PutSpell(1, 1)
+        Press("PAD4", "PAD1", "PAD2")
+        AssertPicking(1, 1)
+        assert.is_false(Shown(W().confirm))
+        assert.equal("spell", wow.actions[Storage(1, 1)].type)
+        assert.equal(0, Calls())
+      end)
+
+      it("another ring's macro also asks first", function()
+        Setup()
+        PutRing("Food", 1, 1)
+        Press("PAD4", "PAD1")
+        assert.equal("placeConfirm", State().mode)
+        assert.equal("Replace " .. MacroName("Food") .. " with Ring 1?", W().confirm.text:GetText())
+      end)
+
+      it("a player macro name with | codes is escaped in the confirm text", function()
+        Setup()
+        wow.macros.account[1] = { name = "Hi|cffff0000", icon = 1, body = "", perCharacter = false }
+        wow.actions[Storage(1, 1)] = { type = "macro", id = 1 }
+        Press("PAD4", "PAD1")
+        assert.equal("Replace Hi||cffff0000 with Ring 1?", W().confirm.text:GetText())
+      end)
+
+      it("A on this ring's slot: already there, nothing changes", function()
+        Setup()
+        PutRing("1", 1, 1)
+        Press("PAD4", "PAD1")
+        assert.equal(1, ChatCount("Ring 1 is already on that slot."))
+        AssertPicking(1, 1)
+        assert.equal(0, Calls())
+      end)
+
+      it("a failed place shows Couchcraft's red line (or Blizzard's), keeps the picker, clears the cursor", function()
+        Setup()
+        wow.placeActionFails = true
+        Press("PAD4", "PAD1")
+        AssertPicking(1, 1)
+        assert.is_nil(wow.actions[Storage(1, 1)])
+        assert.is_nil(wow.cursor)
+        assert.equal(1, #wow.uiErrors)
+        assert.equal("Couldn't place Ring 1 on that slot.", wow.uiErrors[1].text)
+        assert.same({ 1, 0.125, 0.125 }, { wow.uiErrors[1].r, wow.uiErrors[1].g, wow.uiErrors[1].b })
+        assert.equal(0, ChatCount("placed"))
+        _G.GAMEPAD_BIND_FAILURE_GENERIC_FAIL = "Blizzard failure."
+        Press("PAD1")
+        _G.GAMEPAD_BIND_FAILURE_GENERIC_FAIL = nil
+        assert.equal("Blizzard failure.", wow.uiErrors[2].text)
+      end)
+    end)
+
+    describe("removing (AC8)", function()
+      it("X removes a ring macro, prints, the picker stays and redraws", function()
+        Setup()
+        PutRing("Food", 1, 1)
+        Press("PAD4", "PAD3")
+        assert.is_nil(wow.actions[Storage(1, 1)])
+        assert.equal(1, ChatCount("Removed Ring Food from " .. Label(1, "Top", "D-pad Left") .. "."))
+        AssertPicking(1, 1)
+        assert.is_false(Bar().slots[1].icon:IsShown())
+        assert.is_nil(wow.cursor)
+        assert.same({}, wow.uiErrors)
+      end)
+
+      it("X removes this ring too", function()
+        Setup()
+        PutRing("1", 1, 1)
+        Press("PAD4", "PAD3")
+        assert.is_nil(wow.actions[Storage(1, 1)])
+        assert.equal(1, ChatCount("Removed Ring 1 from"))
+      end)
+
+      it("X on a spell, another macro or an empty slot does nothing", function()
+        Setup()
+        PutSpell(1, 1)
+        wow.macros.account[1] = { name = "Mine", icon = 1, body = "", perCharacter = false }
+        wow.actions[Storage(1, 2)] = { type = "macro", id = 1 }
+        Press("PAD4", "PAD3", "PADDUP", "PAD3", "PADDRIGHT", "PAD3")
+        assert.equal(0, Calls())
+        assert.equal("spell", wow.actions[Storage(1, 1)].type)
+        assert.equal("macro", wow.actions[Storage(1, 2)].type)
+        assert.same({}, wow.chat)
+      end)
+    end)
+
+    describe("mouse (AC2a)", function()
+      it("a slot click acts like A on that slot", function()
+        Setup()
+        Press("PAD4")
+        Bar().slots[10]:Click()
+        assert.same(Macro("1"), wow.actions[Storage(1, 10)])
+        assert.equal("browse", State().mode)
+      end)
+
+      it("a click on a locked slot: Blizzard's refusal in red, no action API call", function()
+        Setup()
+        Press("PAD4")
+        Bar().slots[8]:Click()
+        assert.equal("Blizzard doesn't allow changing Jump (A).", wow.uiErrors[1].text)
+        assert.equal(1, wow.uiErrors[1].r)
+        _G.BINDING_NAME_JUMP = "Jump up"
+        Bar().slots[5]:Click()
+        _G.BINDING_NAME_JUMP = nil
+        assert.equal("Blizzard doesn't allow changing Interact (X).", wow.uiErrors[2].text)
+        AssertPicking(1, 1)
+        assert.equal(0, Calls())
+        assert.same({}, wow.chat)
+      end)
+
+      it("a click on a slot the client rejects: the invalid-slot line, no call", function()
+        Setup()
+        wow.invalidActionSlots[Storage(1, 10)] = true
+        Press("PAD4")
+        Bar().slots[10]:Click()
+        assert.equal("That slot can't be changed.", wow.uiErrors[1].text)
+        assert.equal(0, Calls())
+        AssertPicking(1, 1)
+      end)
+
+      it("a page tab click shows that page; slot clicks then use it", function()
+        Setup()
+        Press("PAD4")
+        Bar().tabs[3]:Click()
+        AssertPicking(3, 1)
+        Bar().slots[2]:Click()
+        assert.same(Macro("1"), wow.actions[Storage(3, 2)])
+      end)
+
+      it("clicks do nothing in the replace confirm, in combat or when not picking", function()
+        Setup()
+        Bar().slots[1]:Click()
+        Bar().tabs[2]:Click()
+        assert.equal("browse", State().mode)
+        PutSpell(1, 1)
+        Press("PAD4", "PAD1")
+        Bar().slots[2]:Click()
+        Bar().tabs[2]:Click()
+        assert.equal("placeConfirm", State().mode)
+        assert.equal(1, State().placePage)
+        assert.equal(0, Calls())
+      end)
+
+      it("the confirm panel's buttons confirm and cancel the replace", function()
+        Setup()
+        PutSpell(1, 1)
+        Press("PAD4", "PAD1")
+        W().confirm.cancel:Click()
+        AssertPicking(1, 1)
+        Press("PAD1")
+        W().confirm.ok:Click()
+        assert.same(Macro("1"), wow.actions[Storage(1, 1)])
+      end)
+    end)
+
+    describe("refresh, combat and the ring going away (AC9)", function()
+      it("ACTIONBAR_SLOT_CHANGED redraws the page and keeps the focus", function()
+        Setup()
+        Press("PAD4", "PADDUP")
+        assert.equal(2, State().placeSlot)
+        wow.actions[Storage(1, 2)] = { type = "spell", id = SPELL, texture = 999 }
+        wow.FireEvent("ACTIONBAR_SLOT_CHANGED", Storage(1, 2))
+        Flush()
+        AssertPicking(1, 2)
+        assert.equal(999, Bar().slots[2].icon:GetTexture())
+        assert.equal(Label(1, "Top", "D-pad Up") .. " \226\128\148 Fireball", Bar().info:GetText())
+      end)
+
+      it("a focused slot that turns locked moves the focus to the nearest placeable one", function()
+        Setup()
+        Press("PAD4")
+        wow.invalidActionSlots[Storage(1, 1)] = true
+        wow.FireEvent("ACTIONBAR_SLOT_CHANGED", Storage(1, 1))
+        Flush()
+        assert.equal("place", State().mode)
+        assert.is_true(ns.RingBarActions.IsPlaceable(1, State().placeSlot))
+      end)
+
+      it("UPDATE_MACROS with the macro moved (sorted after a new one) keeps the picker", function()
+        Setup()
+        PutRing("1", 1, 3)
+        Press("PAD4")
+        local before = MacroIndex("1")
+        _G.CreateMacro("AAA", 1, "", true)
+        assert.equal(before + 1, MacroIndex("1"))
+        wow.actions[Storage(1, 3)] = Macro("1")
+        wow.FireEvent("UPDATE_MACROS")
+        Flush()
+        AssertPicking(1, 3)
+        assert.is_true(Bar().slots[3].glow:IsShown())
+        Press("PAD1")
+        assert.equal(1, ChatCount("Ring 1 is already on that slot."))
+      end)
+
+      it("the ring's macro deleted while open: the picker closes with the macro line", function()
+        Setup()
+        Press("PAD4")
+        _G.DeleteMacro(MacroIndex("1"))
+        wow.FireEvent("UPDATE_MACROS")
+        Flush()
+        assert.equal("browse", State().mode)
+        assert.is_false(Shown(Bar()))
+        assert.equal(1, ChatCount("The " .. MacroName("1") .. " macro no longer exists."))
+        AssertStillOpen()
+      end)
+
+      it("the macro renamed while open: A closes the picker instead of placing", function()
+        Setup()
+        Press("PAD4")
+        _G.EditMacro(MacroIndex("1"), "Other")
+        Press("PAD1")
+        assert.equal("browse", State().mode)
+        assert.equal(0, Calls())
+        assert.equal(1, ChatCount("macro no longer exists."))
+      end)
+
+      it("a change to the ring from outside closes the picker", function()
+        Setup()
+        Press("PAD4")
+        Run("ring clear 1")
+        assert.equal("browse", State().mode)
+        assert.is_false(Shown(Bar()))
+      end)
+
+      it("combat closes the editor, the picker and a pending confirm; nothing is placed", function()
+        Setup()
+        PutSpell(1, 1)
+        Press("PAD4", "PAD1")
+        assert.equal("placeConfirm", State().mode)
+        EnterCombat()
+        AssertClosed()
+        assert.equal("browse", State().mode)
+        assert.equal("spell", wow.actions[Storage(1, 1)].type)
+        assert.equal(0, Calls())
+        Press("PAD1")
+        assert.equal(0, Calls())
+        LeaveCombat()
+        Editor.Open()
+        assert.equal("browse", State().mode)
+        assert.is_false(Shown(Bar()))
+      end)
+
+      it("Escape (hiding the window) drops the picker", function()
+        Setup()
+        Press("PAD4")
+        Editor.GetFrame():Hide()
+        assert.equal("browse", State().mode)
+        Editor.Open()
+        assert.is_false(Shown(Bar()))
+      end)
+    end)
+
+    it("AC1: over a whole session, every macro pickup is part of the place sequence", function()
       Setup()
+      PutSpell(1, 2)
+      PutRing("Food", 1, 3)
+      Press("PAD4", "PAD1") -- place on slot 1
+      Press("PAD4") -- reopen (now on slot 1, this ring)
+      Press("PADDUP", "PAD1", "PAD1") -- replace the spell
+      Press("PADDDOWN", "PAD4", "PADDRIGHT", "PAD3") -- remove Food
+      Press("PAD2")
+      Bar().slots[12]:Click() -- not picking: nothing
       Press("PAD4")
-      assert.equal(MacroName("1"), wow.macros.character[1].name)
-      assert.equal("/click " .. ns.RingData.Names("1").button, wow.macros.character[1].body)
-      assert.is_true(MacroIndex("1") > 120) -- a character macro
-      assert.same(OnCursor("1"), wow.cursor)
-      assert.equal(1, ChatCount(PLACE_TEXT))
-      AssertStillOpen()
+      Bar().slots[12]:Click()
+      local calls = wow.actionCalls
+      local pickups = 0
+      for i, call in ipairs(calls) do
+        if call.kind == "PickupMacro" then
+          pickups = pickups + 1
+          assert.equal("ClearCursor", calls[i - 1].kind)
+          assert.equal("PlaceAction", calls[i + 1].kind)
+          assert.equal("ClearCursor", calls[i + 2].kind)
+        end
+      end
+      assert.equal(3, pickups)
+      assert.is_nil(wow.cursor)
+      assert.same({}, wow.blocked)
       assert.same({}, touches)
-      assert.same({}, wow.blocked)
-    end)
-
-    it("Y on another tab places that ring", function()
-      Setup()
-      Press("PADDDOWN", "PAD4")
-      assert.same(OnCursor("Food"), wow.cursor)
-      assert.equal(1, ChatCount(PLACE_TEXT))
-      AssertStillOpen()
-      assert.equal(2, State().selected)
-    end)
-
-    it("Y on the slots places the selected ring", function()
-      Setup()
-      Press("PADDDOWN", "PAD1", "PADDRIGHT") -- select Food, then into its slots
-      assert.equal("slots", State().area)
-      assert.equal(2, State().selected)
-      Press("PAD4")
-      assert.same(OnCursor("Food"), wow.cursor)
-      assert.equal(1, ChatCount(PLACE_TEXT))
-      AssertStillOpen()
-    end)
-
-    it("the Place button (A) does the same for the selected ring", function()
-      Setup()
-      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDRIGHT", "PADDRIGHT", "PADDRIGHT")
-      assert.equal("buttons", State().area)
-      assert.equal(4, State().button)
-      Press("PAD1")
-      assert.same(OnCursor("1"), wow.cursor)
-      assert.equal(1, ChatCount(PLACE_TEXT))
-      AssertStillOpen()
-    end)
-
-    it("mouse-and-keyboard style: the same cursor fallback", function()
-      Setup({ style = "Mkb" })
-      Press("PAD4")
-      assert.same(OnCursor("1"), wow.cursor)
-      assert.equal(1, ChatCount(PLACE_TEXT))
-      AssertStillOpen()
-    end)
-
-    it("placing twice reuses the macro", function()
-      Setup()
-      Press("PAD4", "PAD4")
-      assert.equal(1, #wow.macros.character)
-      assert.same(OnCursor("1"), wow.cursor)
-      assert.equal(2, ChatCount(PLACE_TEXT))
-    end)
-
-    it("Y acts on the release of a press the editor got", function()
-      Setup()
-      assert.same({ "AnyDown", "AnyUp" }, _G.CouchcraftRing_Editor_Y.registeredClicks)
-      wow.ReleaseKey("PAD4")
-      assert.is_nil(wow.cursor)
-      assert.same({}, wow.macros.character)
-      AssertStillOpen()
-    end)
-
-    it("character macro slots full: the spec 009 text, no cursor", function()
-      Setup()
-      wow.FillCharacterMacros(30)
-      Press("PAD4")
-      assert.equal(1, ChatCount(SLOTS_FULL))
-      assert.equal(0, ChatCount(PLACE_TEXT))
-      assert.is_nil(wow.cursor)
-      AssertStillOpen()
-    end)
-
-    it("an old account macro with the ring's name is mentioned after placing", function()
-      Setup()
-      wow.macros.account[1] = { name = MacroName("1"), icon = 1, body = "", perCharacter = false }
-      Press("PAD4")
-      assert.equal(MacroName("1"), wow.cursor.name)
-      assert.equal(MacroName("1"), wow.macros.character[1].name)
-      assert.is_true(wow.cursor.index > 120) -- the character macro, not the old account one
-      assert.equal(1, ChatCount(PLACE_TEXT))
-      assert.equal(1, ChatCount("An older account macro named " .. MacroName("1")))
-    end)
-
-    it("in combat: refused (no macro, no cursor, no line)", function()
-      Setup()
-      wow.inCombat = true
-      Press("PAD4")
-      assert.same({}, wow.macros.character)
-      assert.is_nil(wow.cursor)
-      assert.equal(0, ChatCount(PLACE_TEXT))
-      assert.same({}, wow.blocked)
-    end)
-
-    it("EnsureMacro failing: its message and note are printed, no cursor, the editor stays", function()
-      Setup()
-      ns.Rings.EnsureMacro = function() return nil, "Macro trouble.", "A note." end
-      Press("PAD4")
-      assert.equal(1, ChatCount("Macro trouble."))
-      assert.equal(1, ChatCount("A note."))
-      assert.equal(0, ChatCount(PLACE_TEXT))
-      assert.is_nil(wow.cursor)
-      AssertStillOpen()
     end)
 
     it("AC15: nothing ever reaches Blizzard's edit frame, even when it exists", function()
       Setup()
-      Press("PAD4")
-      Press("PADDDOWN", "PAD4")
-      Press("PADDRIGHT", "PAD4")
+      PutSpell(1, 2)
+      Press("PAD4", "PAD1")
+      Press("PADDDOWN", "PAD4", "PADDUP", "PAD1", "PAD1", "PAD4", "PAD3")
       wow.inCombat = true
       Press("PAD4")
       wow.inCombat = false
-      Press("PAD2")
+      Press("PAD2", "PAD2")
       assert.same({}, touches)
     end)
 
-    it("AC21: a session with Place sets, saves and click-binds nothing, and touches no edit frame", function()
+    it("AC21: a session with the picker sets, saves and click-binds nothing, and touches no edit frame", function()
       Setup()
       local forbidden = 0
       _G.SaveBindings = function() forbidden = forbidden + 1 end
@@ -1625,15 +2095,15 @@ describe("RingEditor (spec 011 T7)", function()
       for _, key in ipairs({ "PADDDOWN", "PADDUP", "PADDRIGHT", "PAD1", "PAD2", "PAD2", "PAD4" }) do
         Press(key)
       end
-      Press("PADRSHOULDER", "PAD4")
-      Press("PAD2")
+      Press("PADRSHOULDER", "PADDDOWN", "PAD1")
+      Press("PAD4", "PAD2", "PAD2")
       AssertClosed()
       assert.equal(0, forbidden)
       assert.same({}, wow.bindingCalls)
       assert.same({}, wow.blocked)
       assert.same({}, wow.uiPanelCalls)
       assert.same({}, touches)
-      assert.equal(2, ChatCount(PLACE_TEXT))
+      assert.equal(1, ChatCount("placed on"))
       local owner = Owner()
       for i = mark + 1, #wow.overrideCalls do
         local call = wow.overrideCalls[i]

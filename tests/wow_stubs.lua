@@ -33,6 +33,12 @@
 --   wow.spellbook.lines[1] = { name = "General", items = { { spellID = 5, name = "Heal" } } }
 --   wow.InstallMacros()       -- macro API fakes incl. C_Macro.GetSelectedMacroIcon and DeleteMacro
 --                             -- (wow.macros, wow.cursor, wow.FillAccountMacros(n), wow.FillCharacterMacros(n))
+--   wow.InstallActionBar()    -- gamepad action bar slot API (spec 016): wow.actions[slot] = { type, id,
+--                             -- texture }, wow.actionCalls (call log), wow.gamepadFirstSlot,
+--                             -- wow.invalidActionSlots[slot] = true, wow.placeActionFails = true;
+--                             -- name lookups: wow.flyouts[id] = { name, description, numSlots, isKnown },
+--                             -- wow.outfits[id] = { name, icon }, wow.equipmentSets[id] = { name, icon };
+--                             -- wow.uiErrors holds UIErrorsFrame:AddMessage calls (always installed)
 --   wow.uiPanels.center = frame / wow.bagsOpen = true  -- window-open signals (GetUIPanel, IsAnyBagOpen)
 --   wow.wraps / wow.secureActions / wow.drivers -- recorded SecureHandlerWrapScript calls, item/spell
 --                             -- secure actions and registered state drivers (spec 008)
@@ -78,6 +84,12 @@ local INSTALLED = {
   "GetMacroInfo", "GetNumMacros", "PickupMacro",
   -- Spec 009 additions to the macro fakes (only after M.InstallMacros()).
   "C_Macro", "DeleteMacro",
+  -- Cursor clearing and the error frame (spec 016; always installed) and the gamepad action bar
+  -- slot API (only after M.InstallActionBar()).
+  "ClearCursor", "UIErrorsFrame", "RED_FONT_COLOR",
+  "C_GamepadUI", "C_ActionBar", "PlaceAction", "PickupAction", "GetActionInfo",
+  -- Name lookups for flyout, outfit and equipment set slots (only after M.InstallActionBar()).
+  "GetFlyoutInfo", "C_Flyout", "C_TransmogOutfitInfo", "C_EquipmentSet",
   -- Window-open signals the rings read (spec 008; always installed, all closed by default).
   -- WorldMapFrame is absent unless a test creates a frame with that name.
   "GetUIPanel", "UISpecialFrames", "IsAnyBagOpen",
@@ -154,6 +166,14 @@ M.macros = { account = {}, character = {} }
 -- Every CreateMacro/EditMacro/DeleteMacro that went through: { kind, name|index, icon, body }.
 M.macroCalls = {}
 M.cursor = nil
+-- Gamepad action bar slots (spec 016; see the Action bar section): storage slot -> { type, id,
+-- texture, subType }, the call log, the error frame's messages and the configurable C_GamepadUI.
+M.actions = {}
+M.actionCalls = {}  -- every ClearCursor/PickupMacro/PlaceAction/PickupAction: { kind, arg, inCombat }
+M.uiErrors = {}     -- every UIErrorsFrame:AddMessage: { text, r, g, b, a }
+M.gamepadFirstSlot = 157
+M.invalidActionSlots = {} -- storage slots IsValidGamepadActionStorageSlotIndex rejects
+M.placeActionFails = false -- true: PlaceAction does nothing (a client-side refusal)
 
 -- Atlas names C_Texture.GetAtlasInfo knows (tests add or remove names); Reset restores the default.
 local FOOTER_ATLASES = { "gamepad-footer-slot-bg", "gamepad-footer-slot-frameneutral" }
@@ -413,6 +433,23 @@ function Texture:GetVertexColor() return unpack(self.vertexColor or { 1, 1, 1, 1
 function Texture:SetRotation(radians) self.rotation = radians end
 function Texture:GetRotation() return self.rotation or 0 end
 function Texture.GetObjectType() return "Texture" end
+--- Like the client's AddMaskTexture(mask) / RemoveMaskTexture(mask): a mask must be a MaskTexture
+--  (raises otherwise); the list is kept in `masks`.
+function Texture:AddMaskTexture(mask)
+  if type(mask) ~= "table" or mask.objectType ~= "MaskTexture" then
+    error("AddMaskTexture: expected a MaskTexture", 2)
+  end
+  self.masks = self.masks or {}
+  for _, existing in ipairs(self.masks) do
+    if existing == mask then return end
+  end
+  self.masks[#self.masks + 1] = mask
+end
+function Texture:RemoveMaskTexture(mask)
+  for i, existing in ipairs(self.masks or {}) do
+    if existing == mask then table.remove(self.masks, i) return end
+  end
+end
 
 local FontString = setmetatable({}, { __index = Region })
 FontString.__index = FontString
@@ -686,6 +723,15 @@ function Frame:CreateTexture(name, layer, _, sublevel)
   self.textures[#self.textures + 1] = texture
   SetNamedGlobal(name, texture)
   return texture
+end
+
+--- Like the client's CreateMaskTexture([name[, layer[, template[, subLevel]]]]): a Texture whose type
+--  is "MaskTexture" (SetAtlas, SetAllPoints and the other Texture methods work on it).
+function Frame:CreateMaskTexture(name, layer, _, sublevel)
+  local mask = self:CreateTexture(name, layer, nil, sublevel)
+  mask.objectType = "MaskTexture"
+  mask.GetObjectType = function() return "MaskTexture" end
+  return mask
 end
 
 local function RawFrame(frameType, name, parent)
@@ -2036,6 +2082,15 @@ local function NewCPetJournal()
       return pet.speciesID, pet.customName, pet.level or 1, 0, 100, 0, pet.favorite == true,
         species and species.name, species and species.icon, 1
     end,
+    -- PetJournalPetInfo (PetJournalInfoDocumentation.lua; MayReturnNothing): the fields these fakes
+    -- know (speciesID, customName, petLevel, isFavorite, icon, name); nothing for an unknown GUID.
+    GetPetInfoTableByPetID = function(guid)
+      local pet = FindPet(guid)
+      if not pet then return end
+      local species = SpeciesData(pet.speciesID)
+      return { speciesID = pet.speciesID, customName = pet.customName, petLevel = pet.level or 1,
+        isFavorite = pet.favorite == true, icon = species and species.icon or 0, name = species and species.name }
+    end,
     -- name, icon, petType, creatureID, sourceText, description, isWild, canBattle, tradable,
     -- unique, obtainable, displayID (line 593); nothing for an unknown species, nil name/icon
     -- while uncached.
@@ -2227,9 +2282,8 @@ end
 
 --- Installs the macro API fakes (not installed by Reset: the default is "macro API missing").
 function M.InstallMacros()
-  _G.Constants = {
-    MacroConsts = { MAX_ACCOUNT_MACROS = MAX_ACCOUNT_MACROS, MAX_CHARACTER_MACROS = MAX_CHARACTER_MACROS },
-  }
+  _G.Constants = type(_G.Constants) == "table" and _G.Constants or {}
+  _G.Constants.MacroConsts = { MAX_ACCOUNT_MACROS = MAX_ACCOUNT_MACROS, MAX_CHARACTER_MACROS = MAX_CHARACTER_MACROS }
   _G.CreateMacro = CreateMacro
   _G.EditMacro = EditMacro
   _G.DeleteMacro = DeleteMacro
@@ -2257,6 +2311,7 @@ function M.InstallMacros()
   -- numAccountMacros, numCharacterMacros.
   _G.GetNumMacros = function() return #M.macros.account, #M.macros.character end
   _G.PickupMacro = function(index)
+    M.actionCalls[#M.actionCalls + 1] = { kind = "PickupMacro", arg = index, inCombat = M.inCombat }
     local macro = MacroAt(index)
     M.cursor = macro and { kind = "macro", index = index, name = macro.name } or nil
   end
@@ -2276,6 +2331,180 @@ function M.FillCharacterMacros(count)
     M.macros.character[i] = { name = string.format("CharFiller%02d", i), icon = 1, body = "", perCharacter = true }
   end
   SortMacros(M.macros.character)
+end
+
+---------------------------------------------------------------------------
+-- Action bar (spec 016). Written from the generated docs and how Blizzard's code uses the API
+-- (see tests/stubs_spec.lua "the export matches the action bar fakes"):
+--  * GetActionInfo(slot) -> actionType, id, subType; nothing for an empty slot. A macro entry with a
+--    subType ("spell"/"item": the macro shows that spell or item right now) returns its spellID /
+--    itemID as the second value instead of the macro index, like the client
+--    (Blizzard_ActionBar/Mainline/AssistedCombatManager.lua, Shared/ActionButton.lua).
+--  * C_ActionBar.GetActionText(slot) -> a macro slot's macro name; nothing for other slots.
+--  * C_ActionBar.GetActionTexture(slot) -> the slot's texture (a macro shows its macro's icon); nil when empty.
+--  * PlaceAction(slot): the cursor's action goes into the slot and the slot's old action onto the
+--    cursor (empty slot: cursor clears). Nothing on the cursor: nothing happens. The same action as
+--    the slot's: the cursor clears, the slot is unchanged. M.placeActionFails: nothing happens.
+--  * PickupAction(slot): the slot's action moves onto the cursor (empty slot: nothing happens).
+--  * Both fire ACTIONBAR_SLOT_CHANGED(slot) when the slot changes, and are protected: in combat the
+--    call is recorded in M.blocked and not applied. ClearCursor isn't restricted (no HasRestrictions
+--    in GameCursorDocumentation.lua).
+--  * C_GamepadUI: the first storage slot is M.gamepadFirstSlot; a slot is valid when it lies in the
+--    84 standard-page slots from there and isn't in M.invalidActionSlots.
+---------------------------------------------------------------------------
+local GAMEPAD_STANDARD_SLOTS = 84 -- (4 bars * 8 slots - 4 reserved) * 3 standard pages
+
+local function LogAction(kind, arg)
+  M.actionCalls[#M.actionCalls + 1] = { kind = kind, arg = arg, inCombat = M.inCombat }
+end
+
+local function ActionBlocked(kind, slot)
+  if not M.inCombat then return false end
+  M.blocked[#M.blocked + 1] = { kind = kind, slot = slot, inCombat = true }
+  return true
+end
+
+-- The cursor form of a slot's action, and the slot form of the cursor's.
+local function CursorFromAction(action)
+  if action.type == "macro" then
+    local macro = MacroAt(action.id)
+    return { kind = "macro", index = action.id, name = macro and macro.name or nil }
+  end
+  return { kind = action.type, id = action.id, texture = action.texture, subType = action.subType }
+end
+
+local function ActionFromCursor(cursor)
+  if cursor.kind == "macro" then return { type = "macro", id = cursor.index } end
+  return { type = cursor.kind, id = cursor.id, texture = cursor.texture, subType = cursor.subType }
+end
+
+local function SameAction(a, b)
+  return a ~= nil and b ~= nil and a.type == b.type and a.id == b.id
+end
+
+local function ClearCursor()
+  LogAction("ClearCursor")
+  M.cursor = nil
+end
+
+local function PlaceAction(slot)
+  LogAction("PlaceAction", slot)
+  if ActionBlocked("PlaceAction", slot) or M.placeActionFails or M.cursor == nil then return end
+  local incoming, old = ActionFromCursor(M.cursor), M.actions[slot]
+  if SameAction(incoming, old) then
+    M.cursor = nil
+    return
+  end
+  M.actions[slot] = incoming
+  M.cursor = old and CursorFromAction(old) or nil
+  M.FireEvent("ACTIONBAR_SLOT_CHANGED", slot)
+end
+
+local function PickupAction(slot)
+  LogAction("PickupAction", slot)
+  if ActionBlocked("PickupAction", slot) then return end
+  local old = M.actions[slot]
+  if not old then return end
+  M.actions[slot] = nil
+  M.cursor = CursorFromAction(old)
+  M.FireEvent("ACTIONBAR_SLOT_CHANGED", slot)
+end
+
+local function GetActionInfo(slot)
+  local action = M.actions[slot]
+  if not action then return end
+  if action.type == "macro" and action.subType ~= nil and action.subType ~= "" then
+    return action.type, action.spellID or action.itemID or 0, action.subType
+  end
+  return action.type, action.id, action.subType
+end
+
+local function GetActionText(slot)
+  local action = M.actions[slot]
+  if not action or action.type ~= "macro" then return end
+  local macro = MacroAt(action.id)
+  if macro then return macro.name end
+end
+
+local function GetActionTexture(slot)
+  local action = M.actions[slot]
+  if not action then return nil end
+  if action.texture == nil and action.type == "macro" then
+    local macro = MacroAt(action.id)
+    return macro and macro.icon or nil
+  end
+  return action.texture
+end
+
+-- Name lookups for non-spell, non-item action types (picker info line, spec 016 fix):
+--  * GetFlyoutInfo(flyoutID) -> name, description, numSlots, isKnown (global; Blizzard_ActionBar/Shared/
+--    SpellFlyout.lua reads all four). Nothing for an unknown flyout (C_Flyout's MayReturnNothing).
+--  * C_Flyout.GetFlyoutInfo(flyoutID) -> FlyoutInfo { name, description, numSlots, isKnown }
+--    (FlyoutDocumentation.lua, MayReturnNothing).
+--  * C_TransmogOutfitInfo.GetOutfitInfo(outfitID) -> TransmogOutfitEntryInfo (the fields these fakes know:
+--    outfitID, name, icon; TransmogOutfitInfoDocumentation.lua, MayReturnNothing).
+--  * C_EquipmentSet.GetEquipmentSetInfo(equipmentSetID) -> name, iconFileID, setID, isEquipped, numItems,
+--    numEquipped, numInInventory, numLost, numIgnored (EquipmentManagerDocumentation.lua, MayReturnNothing).
+local function InstallActionNameLookups()
+  local function Flyout(id)
+    local f = M.flyouts[id]
+    if not f then return end
+    return f.name, f.description or "", f.numSlots or 0, f.isKnown ~= false
+  end
+  _G.GetFlyoutInfo = Flyout
+  _G.C_Flyout = {
+    GetFlyoutInfo = function(id)
+      local f = M.flyouts[id]
+      if not f then return end
+      return { name = f.name, description = f.description or "", numSlots = f.numSlots or 0,
+        isKnown = f.isKnown ~= false }
+    end,
+  }
+  _G.C_TransmogOutfitInfo = {
+    GetOutfitInfo = function(id)
+      local o = M.outfits[id]
+      if not o then return end
+      return { outfitID = id, name = o.name, icon = o.icon or 0 }
+    end,
+  }
+  _G.C_EquipmentSet = {
+    GetEquipmentSetInfo = function(id)
+      local e = M.equipmentSets[id]
+      if not e then return end
+      return e.name, e.icon or 0, id, false, 0, 0, 0, 0, 0
+    end,
+  }
+end
+
+--- Installs the gamepad action bar slot API (not installed by Reset: the default is "C_GamepadUI
+--  missing"). Adds Constants.GamepadActionBarConstants (the export's values) next to any MacroConsts.
+function M.InstallActionBar()
+  _G.Constants = type(_G.Constants) == "table" and _G.Constants or {}
+  _G.Constants.GamepadActionBarConstants = {
+    NUM_SLOTS_PER_GAMEPAD_ACTION_BAR_GROUP = 4, NUM_GROUPS_PER_GAMEPAD_ACTION_BAR = 2,
+    NUM_SLOTS_PER_GAMEPAD_ACTION_BAR = 8, NUM_PAGEABLE_BARS_IN_GAMEPAD_ACTION_BAR_PAGE_UNIT = 4,
+    NUM_PAGEABLE_SLOTS_PER_GAMEPAD_ACTION_BAR_PAGE_UNIT_STANDARD_PAGE = 32,
+    NUM_RESERVED_SLOTS_PER_GAMEPAD_ACTION_BAR_PAGE_UNIT = 4, NUM_PAGES_PER_GAMEPAD_ACTION_BAR_PAGE_UNIT = 4,
+    NUM_STANDARD_PAGES_PER_GAMEPAD_ACTION_BAR_PAGE_UNIT = 3, GAMEPAD_ACTION_BAR_PAGE_UNIT_SPECIAL_PAGE_INDEX = 4,
+    NUM_PAGEABLE_SLOTS_PER_GAMEPAD_ACTION_BAR_PAGE_UNIT = 96, NUM_GAMEPAD_STANCE_ACTION_BARS = 5,
+  }
+  _G.C_GamepadUI = {
+    -- firstGamepadActionStorageSlotIndex (luaIndex, not Nilable).
+    GetFirstGamepadActionStorageSlotIndex = function() return M.gamepadFirstSlot end,
+    -- isValid (bool, not Nilable).
+    IsValidGamepadActionStorageSlotIndex = function(slot)
+      if type(slot) ~= "number" then return false end
+      local first = M.gamepadFirstSlot
+      return slot >= first and slot < first + GAMEPAD_STANDARD_SLOTS and slot == math.floor(slot)
+        and not M.invalidActionSlots[slot]
+    end,
+  }
+  _G.PlaceAction = PlaceAction
+  _G.PickupAction = PickupAction
+  _G.GetActionInfo = GetActionInfo
+  -- The global GetActionTexture is a deprecation fallback on 12.x (not installed).
+  _G.C_ActionBar = { GetActionTexture = GetActionTexture, GetActionText = GetActionText }
+  InstallActionNameLookups()
 end
 
 ---------------------------------------------------------------------------
@@ -2311,6 +2540,9 @@ function M.Reset()
   M.toyDefaultFilters = true
   M.professions, M.professionInfo, M.collectionWrites, M.petSummons = {}, {}, {}, {}
   M.bags, M.macros, M.macroCalls, M.cursor = {}, { account = {}, character = {} }, {}, nil
+  M.actions, M.actionCalls, M.uiErrors, M.invalidActionSlots = {}, {}, {}, {}
+  M.gamepadFirstSlot, M.placeActionFails = 157, false
+  M.flyouts, M.outfits, M.equipmentSets = {}, {}, {}
   M.uiPanels, M.bagsOpen = {}, false
   M.uiPanelCalls, M.settingsPanelHides = {}, 0
   M.missingTemplates, M.templateOmits = {}, {}
@@ -2384,6 +2616,14 @@ function M.Reset()
     return { r = r, g = g, b = b, GetRGB = function(self) return self.r, self.g, self.b end }
   end
   _G.NORMAL_FONT_COLOR = Color(1, 0.82, 0)
+  _G.RED_FONT_COLOR = Color(1, 0.125, 0.125)
+  -- Blizzard_UIErrorsFrame's MessageFrame: AddMessage(text, r, g, b, a, messageType) is recorded.
+  _G.UIErrorsFrame = {
+    AddMessage = function(_, text, r, g, b, a)
+      M.uiErrors[#M.uiErrors + 1] = { text = text, r = r, g = g, b = b, a = a }
+    end,
+  }
+  _G.ClearCursor = ClearCursor
   _G.DISABLED_FONT_COLOR = Color(0.5, 0.5, 0.5)
   _G.GetTime = function() return M.time end
   _G.GetBuildInfo = function() return "1.60.1", "00000", "Jan 1 2026", 16001 end

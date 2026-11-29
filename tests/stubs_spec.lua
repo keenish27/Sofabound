@@ -3738,3 +3738,408 @@ describe("wow_stubs collections and professions (spec 015 T1)", function()
     end)
   end)
 end)
+
+describe("wow_stubs gamepad action bar slots (spec 016 T2)", function()
+  local FIRST = 157
+  local changed
+
+  before_each(function()
+    wow.Reset()
+    changed = {}
+    local frame = _G.CreateFrame("Frame")
+    frame:RegisterEvent("ACTIONBAR_SLOT_CHANGED")
+    frame:SetScript("OnEvent", function(_, _, slot) changed[#changed + 1] = slot end)
+  end)
+
+  local function Kinds()
+    local out = {}
+    for i, call in ipairs(wow.actionCalls) do out[i] = call.kind end
+    return out
+  end
+
+  it("Reset installs ClearCursor, UIErrorsFrame and RED_FONT_COLOR but not the slot API", function()
+    assert.is_function(_G.ClearCursor)
+    assert.is_table(_G.UIErrorsFrame)
+    assert.same({ 1, 0.125, 0.125 }, { _G.RED_FONT_COLOR:GetRGB() })
+    for _, name in ipairs({ "C_GamepadUI", "C_ActionBar", "PlaceAction", "PickupAction", "GetActionInfo",
+      "GetActionTexture", "Constants" }) do
+      assert.is_nil(_G[name], name)
+    end
+  end)
+
+  it("InstallActionBar adds the API and the export's constants; InstallMacros keeps them (both orders)", function()
+    wow.InstallActionBar()
+    for _, name in ipairs({ "PlaceAction", "PickupAction", "GetActionInfo" }) do
+      assert.is_function(_G[name], name)
+    end
+    assert.is_function(_G.C_ActionBar.GetActionTexture)
+    assert.is_function(_G.C_ActionBar.GetActionText)
+    assert.is_nil(_G.GetActionTexture)
+    local consts = _G.Constants.GamepadActionBarConstants
+    assert.equal(8, consts.NUM_SLOTS_PER_GAMEPAD_ACTION_BAR)
+    assert.equal(4, consts.NUM_PAGEABLE_BARS_IN_GAMEPAD_ACTION_BAR_PAGE_UNIT)
+    assert.equal(4, consts.NUM_RESERVED_SLOTS_PER_GAMEPAD_ACTION_BAR_PAGE_UNIT)
+    assert.equal(3, consts.NUM_STANDARD_PAGES_PER_GAMEPAD_ACTION_BAR_PAGE_UNIT)
+    wow.InstallMacros()
+    assert.is_table(_G.Constants.GamepadActionBarConstants)
+    assert.equal(120, _G.Constants.MacroConsts.MAX_ACCOUNT_MACROS)
+    wow.Reset()
+    wow.InstallMacros()
+    wow.InstallActionBar()
+    assert.equal(30, _G.Constants.MacroConsts.MAX_CHARACTER_MACROS)
+    assert.is_table(_G.Constants.GamepadActionBarConstants)
+  end)
+
+  it("C_GamepadUI: the configurable first slot and the 84 standard slots, minus the invalid set", function()
+    wow.InstallActionBar()
+    local gui = _G.C_GamepadUI
+    assert.equal(FIRST, gui.GetFirstGamepadActionStorageSlotIndex())
+    assert.is_true(gui.IsValidGamepadActionStorageSlotIndex(FIRST))
+    assert.is_true(gui.IsValidGamepadActionStorageSlotIndex(FIRST + 83))
+    assert.is_false(gui.IsValidGamepadActionStorageSlotIndex(FIRST + 84))
+    assert.is_false(gui.IsValidGamepadActionStorageSlotIndex(FIRST - 1))
+    assert.is_false(gui.IsValidGamepadActionStorageSlotIndex(FIRST + 0.5))
+    assert.is_false(gui.IsValidGamepadActionStorageSlotIndex("157"))
+    wow.invalidActionSlots[FIRST + 3] = true
+    assert.is_false(gui.IsValidGamepadActionStorageSlotIndex(FIRST + 3))
+    wow.gamepadFirstSlot = 1
+    assert.equal(1, gui.GetFirstGamepadActionStorageSlotIndex())
+    assert.is_true(gui.IsValidGamepadActionStorageSlotIndex(84))
+  end)
+
+  it("GetActionInfo and GetActionTexture read wow.actions; a macro shows its macro's icon", function()
+    wow.InstallMacros()
+    wow.InstallActionBar()
+    CreateMacro("M", 77, "/m", true)
+    wow.actions[10] = { type = "spell", id = 5, texture = 99, subType = "spell" }
+    wow.actions[11] = { type = "macro", id = 121 }
+    assert.same({ "spell", 5, "spell" }, { GetActionInfo(10) })
+    assert.equal(0, select("#", GetActionInfo(12)))
+    assert.equal(99, _G.C_ActionBar.GetActionTexture(10))
+    -- A macro showing a spell or item answers that ID, not its index; GetActionText names the macro.
+    wow.actions[13] = { type = "macro", id = 121, subType = "spell", spellID = 133 }
+    wow.actions[14] = { type = "macro", id = 121, subType = "item", itemID = 6948 }
+    assert.same({ "macro", 133, "spell" }, { GetActionInfo(13) })
+    assert.same({ "macro", 6948, "item" }, { GetActionInfo(14) })
+    assert.equal("M", _G.C_ActionBar.GetActionText(13))
+    assert.equal("M", _G.C_ActionBar.GetActionText(11))
+    assert.equal(0, select("#", _G.C_ActionBar.GetActionText(10)))
+    assert.equal(0, select("#", _G.C_ActionBar.GetActionText(12)))
+    assert.equal(77, _G.C_ActionBar.GetActionTexture(11))
+    assert.is_nil(_G.C_ActionBar.GetActionTexture(12))
+  end)
+
+  it("PlaceAction puts the cursor's macro in an empty slot, clears the cursor and fires the event", function()
+    wow.InstallMacros()
+    wow.InstallActionBar()
+    CreateMacro("M", 77, "/m", true)
+    PickupMacro(121)
+    PlaceAction(20)
+    assert.same({ type = "macro", id = 121 }, wow.actions[20])
+    assert.is_nil(wow.cursor)
+    assert.same({ 20 }, changed)
+    assert.same({ "PickupMacro", "PlaceAction" }, Kinds())
+    assert.equal(20, wow.actionCalls[2].arg)
+  end)
+
+  it("PlaceAction swaps: the old action goes onto the cursor", function()
+    wow.InstallMacros()
+    wow.InstallActionBar()
+    CreateMacro("M", 77, "/m", true)
+    CreateMacro("N", 78, "/n", true)
+    wow.actions[20] = { type = "spell", id = 5, texture = 99 }
+    PickupMacro(121)
+    PlaceAction(20)
+    assert.same({ kind = "spell", id = 5, texture = 99 }, wow.cursor)
+    wow.actions[21] = { type = "macro", id = 122 }
+    PickupMacro(121)
+    PlaceAction(21)
+    assert.same({ kind = "macro", index = 122, name = "N" }, wow.cursor)
+    ClearCursor()
+    assert.is_nil(wow.cursor)
+    assert.same({ 20, 21 }, changed)
+  end)
+
+  it("PlaceAction: nothing with an empty cursor or when told to fail; the same action clears the cursor", function()
+    wow.InstallMacros()
+    wow.InstallActionBar()
+    CreateMacro("M", 77, "/m", true)
+    PlaceAction(20)
+    assert.is_nil(wow.actions[20])
+    wow.placeActionFails = true
+    PickupMacro(121)
+    PlaceAction(20)
+    assert.is_nil(wow.actions[20])
+    assert.is_not_nil(wow.cursor)
+    wow.placeActionFails = false
+    wow.actions[20] = { type = "macro", id = 121 }
+    PlaceAction(20)
+    assert.is_nil(wow.cursor)
+    assert.same({ type = "macro", id = 121 }, wow.actions[20])
+    assert.same({}, changed)
+  end)
+
+  it("PickupAction moves the slot onto the cursor; nothing for an empty slot", function()
+    wow.InstallActionBar()
+    wow.actions[30] = { type = "item", id = 7, texture = 5 }
+    PickupAction(31)
+    assert.is_nil(wow.cursor)
+    PickupAction(30)
+    assert.is_nil(wow.actions[30])
+    assert.same({ kind = "item", id = 7, texture = 5 }, wow.cursor)
+    assert.same({ 30 }, changed)
+    assert.same({ "PickupAction", "PickupAction" }, Kinds())
+  end)
+
+  it("PlaceAction and PickupAction are blocked in combat (recorded, not applied); ClearCursor isn't", function()
+    wow.InstallMacros()
+    wow.InstallActionBar()
+    CreateMacro("M", 77, "/m", true)
+    wow.actions[30] = { type = "item", id = 7 }
+    PickupMacro(121)
+    wow.inCombat = true
+    PlaceAction(20)
+    PickupAction(30)
+    assert.is_nil(wow.actions[20])
+    assert.is_not_nil(wow.actions[30])
+    assert.same({ kind = "macro", index = 121, name = "M" }, wow.cursor)
+    assert.same({ "PlaceAction", "PickupAction" }, { wow.blocked[1].kind, wow.blocked[2].kind })
+    assert.is_true(wow.actionCalls[2].inCombat)
+    ClearCursor()
+    assert.is_nil(wow.cursor)
+    assert.equal(2, #wow.blocked)
+    assert.same({}, changed)
+  end)
+
+  it("UIErrorsFrame:AddMessage records text and colour", function()
+    _G.UIErrorsFrame:AddMessage("Bad.", _G.RED_FONT_COLOR:GetRGB())
+    assert.same({ { text = "Bad.", r = 1, g = 0.125, b = 0.125 } }, wow.uiErrors)
+  end)
+
+  it("Reset clears slots, calls, errors and settings and removes the slot API", function()
+    wow.InstallActionBar()
+    wow.actions[1] = { type = "spell", id = 1 }
+    ClearCursor()
+    _G.UIErrorsFrame:AddMessage("x")
+    wow.gamepadFirstSlot, wow.placeActionFails = 1, true
+    wow.invalidActionSlots[3] = true
+    wow.Reset()
+    assert.same({}, wow.actions)
+    assert.same({}, wow.actionCalls)
+    assert.same({}, wow.uiErrors)
+    assert.same({}, wow.invalidActionSlots)
+    assert.equal(FIRST, wow.gamepadFirstSlot)
+    assert.is_false(wow.placeActionFails)
+    assert.is_nil(_G.C_GamepadUI)
+    assert.is_nil(_G.PlaceAction)
+    assert.is_nil(_G.Constants)
+  end)
+
+  it("the export matches the action bar fakes", function()
+    if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+    local function Read(file)
+      local f = assert(io.open(wow.BlizzardUIPath() .. "/" .. file, "r"))
+      local text = f:read("*a")
+      f:close()
+      return (text:gsub("\r\n", "\n")) -- some export files use CRLF
+    end
+    local function has(text, needle)
+      assert.is_truthy(text:find(needle, 1, true), "missing in export: " .. needle)
+    end
+    local function after(text, needle, count)
+      local at = text:find(needle, 1, true)
+      assert.is_truthy(at, "missing in export: " .. needle)
+      return text:sub(at, at + count)
+    end
+    local docs = "Blizzard_APIDocumentationGenerated/"
+    -- C_GamepadUI and the constants (GamepadUIDocumentation.lua).
+    local gui = Read(docs .. "GamepadUIDocumentation.lua")
+    has(gui, 'Namespace = "C_GamepadUI"')
+    has(after(gui, 'Name = "GetFirstGamepadActionStorageSlotIndex",', 300),
+      'Name = "firstGamepadActionStorageSlotIndex", Type = "luaIndex", Nilable = false')
+    local valid = after(gui, 'Name = "IsValidGamepadActionStorageSlotIndex",', 500)
+    has(valid, 'Name = "gamepadActionStorageSlotIndex", Type = "luaIndex", Nilable = false')
+    has(valid, 'Name = "isValid", Type = "bool", Nilable = false')
+    for _, pair in ipairs({ { "NUM_SLOTS_PER_GAMEPAD_ACTION_BAR_GROUP", 4 }, { "NUM_GROUPS_PER_GAMEPAD_ACTION_BAR", 2 },
+      { "NUM_PAGEABLE_BARS_IN_GAMEPAD_ACTION_BAR_PAGE_UNIT", 4 },
+      { "NUM_RESERVED_SLOTS_PER_GAMEPAD_ACTION_BAR_PAGE_UNIT", 4 },
+      { "NUM_PAGES_PER_GAMEPAD_ACTION_BAR_PAGE_UNIT", 4 }, { "NUM_STANDARD_PAGES_PER_GAMEPAD_ACTION_BAR_PAGE_UNIT", 3 },
+      { "GAMEPAD_ACTION_BAR_PAGE_UNIT_SPECIAL_PAGE_INDEX", 4 }, { "NUM_GAMEPAD_STANCE_ACTION_BARS", 5 } }) do
+      has(gui, '{ Name = "' .. pair[1] .. '", Type = "number", Value = ' .. pair[2] .. " }")
+    end
+    -- C_ActionBar.GetActionTexture and ACTIONBAR_SLOT_CHANGED(slot) (ActionBarFrameDocumentation.lua);
+    -- the plain GetActionTexture global is only a deprecation fallback.
+    local bar = Read(docs .. "ActionBarFrameDocumentation.lua")
+    has(bar, 'Namespace = "C_ActionBar"')
+    has(after(bar, 'Name = "GetActionTexture",', 400), 'Name = "actionID", Type = "luaIndex", Nilable = false')
+    has(after(bar, 'LiteralName = "ACTIONBAR_SLOT_CHANGED",', 300), 'Name = "slot", Type = "number", Nilable = false')
+    local deprecated = Read("Blizzard_DeprecatedActionBar/Deprecated_ActionBar.lua")
+    has(deprecated, 'if not GetCVarBool("loadDeprecationFallbacks") then')
+    has(deprecated, "function GetActionTexture(actionID)")
+    local button = Read("Blizzard_ActionBar/Shared/ActionButton.lua")
+    has(button, "local texture = C_ActionBar.GetActionTexture(action);")
+    -- GetActionText (a macro slot's name, MayReturnNothing) and a macro's subType "spell" making the
+    -- second GetActionInfo value a spell ID.
+    local text = after(bar, 'Name = "GetActionText",', 500)
+    has(text, "MayReturnNothing = true")
+    has(text, 'Name = "text", Type = "string", Nilable = false')
+    has(button, "actionName:SetText(C_ActionBar.GetActionText(action));")
+    has(button, 'elseif ( actionType == "macro" and subType == "spell" ) then')
+    has(Read("Blizzard_ActionBar/Mainline/AssistedCombatManager.lua"),
+      'local type, id, subType = GetActionInfo(actionButton.action);\n\t\tif type == "macro" then\n'
+        .. '\t\t\tif subType == "spell" then\n\t\t\t\treturn id;')
+    -- ClearCursor has no restriction flag (GameCursorDocumentation.lua).
+    has(Read(docs .. "GameCursorDocumentation.lua"), 'Name = "ClearCursor",\n\t\t\tType = "Function",\n\t\t},')
+    -- GetActionInfo's return order, and PlaceAction / PickupAction / ClearCursor as Blizzard's gamepad bar
+    -- uses them (not in the generated docs).
+    has(Read("Blizzard_TutorialManager/Blizzard_TutorialHelper.lua"),
+      "local actionType, sID, subType = GetActionInfo(btn.action);")
+    local util = Read("Blizzard_GamepadActionBars/ActionBindingUtil.lua")
+    has(util, "C_GamepadUI.IsValidGamepadActionStorageSlotIndex(gamepadStorageSlotIndex)")
+    has(util, "PlaceAction(gamepadStorageSlotIndex);")
+    has(util, "PickupAction(gamepadStorageSlotIndex);\n\tClearCursor();")
+    has(util, "UIErrorsFrame:AddMessage(GAMEPAD_BIND_FAILURE_GENERIC_FAIL, RED_FONT_COLOR:GetRGB());")
+    has(util, "UIErrorsFrame:AddMessage(GAMEPAD_BIND_FAILURE_INVALID_STANDARD_SLOT, RED_FONT_COLOR:GetRGB());")
+    -- UIErrorsFrame is a MessageFrame (AddMessage(text, r, g, b, a, messageType)).
+    has(Read("Blizzard_UIErrorsFrame/Mainline/UIErrorsFrame.xml"), '<MessageFrame name="UIErrorsFrame"')
+    has(Read("Blizzard_UIErrorsFrame/Mainline/UIErrorsFrame.lua"),
+      "self:AddMessage(message, r, g, b, 1.0, messageType);")
+  end)
+
+  it("InstallActionBar adds the flyout, outfit and equipment set name lookups; Reset removes them", function()
+    assert.is_nil(_G.GetFlyoutInfo)
+    wow.InstallActionBar()
+    wow.flyouts[84] = { name = "Blessings", description = "Bless", numSlots = 3 }
+    wow.outfits[12] = { name = "Raid Gear", icon = 9 }
+    wow.equipmentSets[3] = { name = "Tank", icon = 8 }
+    assert.same({ "Blessings", "Bless", 3, true }, { GetFlyoutInfo(84) })
+    assert.equal(0, select("#", GetFlyoutInfo(85)))
+    assert.same({ name = "Blessings", description = "Bless", numSlots = 3, isKnown = true },
+      _G.C_Flyout.GetFlyoutInfo(84))
+    assert.equal(0, select("#", _G.C_Flyout.GetFlyoutInfo(85)))
+    assert.same({ outfitID = 12, name = "Raid Gear", icon = 9 }, _G.C_TransmogOutfitInfo.GetOutfitInfo(12))
+    assert.equal(0, select("#", _G.C_TransmogOutfitInfo.GetOutfitInfo(13)))
+    assert.same({ "Tank", 8, 3, false, 0, 0, 0, 0, 0 }, { _G.C_EquipmentSet.GetEquipmentSetInfo(3) })
+    assert.equal(0, select("#", _G.C_EquipmentSet.GetEquipmentSetInfo(4)))
+    wow.Reset()
+    assert.same({}, wow.flyouts)
+    assert.same({}, wow.outfits)
+    assert.same({}, wow.equipmentSets)
+    for _, name in ipairs({ "GetFlyoutInfo", "C_Flyout", "C_TransmogOutfitInfo", "C_EquipmentSet" }) do
+      assert.is_nil(_G[name], name)
+    end
+  end)
+
+  it("C_PetJournal.GetPetInfoTableByPetID answers the pet's info table; nothing for an unknown GUID", function()
+    wow.pets[1] = { guid = "BattlePet-0-1", speciesID = 40, customName = "Whiskers", level = 3 }
+    wow.petSpecies[40] = { name = "Cat", icon = 4 }
+    local info = _G.C_PetJournal.GetPetInfoTableByPetID("BattlePet-0-1")
+    assert.same({ speciesID = 40, customName = "Whiskers", petLevel = 3, isFavorite = false, icon = 4, name = "Cat" },
+      info)
+    assert.equal(0, select("#", _G.C_PetJournal.GetPetInfoTableByPetID("BattlePet-0-9")))
+  end)
+
+  it("the export matches the action name lookup fakes", function()
+    if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+    local function Read(file)
+      local f = assert(io.open(wow.BlizzardUIPath() .. "/" .. file, "r"))
+      local text = f:read("*a")
+      f:close()
+      return (text:gsub("\r\n", "\n"))
+    end
+    local function has(text, needle)
+      assert.is_truthy(text:find(needle, 1, true), "missing in export: " .. needle)
+    end
+    local function after(text, needle, count)
+      local at = text:find(needle, 1, true)
+      assert.is_truthy(at, "missing in export: " .. needle)
+      return text:sub(at, at + count)
+    end
+    local docs = "Blizzard_APIDocumentationGenerated/"
+    -- Flyouts: the global's four returns as Blizzard's action bars read them, and C_Flyout's table.
+    has(Read("Blizzard_ActionBar/Shared/SpellFlyout.lua"), "local _, _, numSlots, isKnown = GetFlyoutInfo(flyoutID);")
+    has(Read("Blizzard_GamepadActionBars/ActionBarButton.lua"), "local _, _, numSlots = GetFlyoutInfo(self.flyoutID);")
+    local flyout = Read(docs .. "FlyoutDocumentation.lua")
+    has(flyout, 'Namespace = "C_Flyout"')
+    local getFlyout = after(flyout, 'Name = "GetFlyoutInfo",', 400)
+    has(getFlyout, "MayReturnNothing = true")
+    has(getFlyout, '{ Name = "info", Type = "FlyoutInfo", Nilable = false }')
+    local flyoutInfo = after(flyout, 'Name = "FlyoutInfo",', 500)
+    for _, field in ipairs({ '{ Name = "name", Type = "string", Nilable = false }',
+      '{ Name = "description", Type = "string", Nilable = false }',
+      '{ Name = "numSlots", Type = "number", Nilable = false }',
+      '{ Name = "isKnown", Type = "bool", Nilable = false }' }) do
+      has(flyoutInfo, field)
+    end
+    -- Outfits: GetOutfitInfo(outfitID) -> TransmogOutfitEntryInfo; ActionButton.lua passes an outfit slot's ID.
+    local outfit = Read(docs .. "TransmogOutfitInfoDocumentation.lua")
+    has(outfit, 'Namespace = "C_TransmogOutfitInfo"')
+    local getOutfit = after(outfit, 'Name = "GetOutfitInfo",', 400)
+    has(getOutfit, "MayReturnNothing = true")
+    has(getOutfit, '{ Name = "outfitID", Type = "number", Nilable = false }')
+    has(getOutfit, '{ Name = "outfitInfo", Type = "TransmogOutfitEntryInfo", Nilable = false }')
+    local entry = after(outfit, 'Name = "TransmogOutfitEntryInfo",', 500)
+    has(entry, '{ Name = "name", Type = "string", Nilable = false }')
+    has(entry, '{ Name = "icon", Type = "fileID", Nilable = false }')
+    has(Read("Blizzard_ActionBar/Shared/ActionButton.lua"),
+      'actionType == "outfit" and C_TransmogOutfitInfo.IsLockedOutfit(actionID)')
+    -- Equipment sets: GetEquipmentSetInfo(equipmentSetID) -> name, iconFileID, setID, ...
+    local sets = Read(docs .. "EquipmentManagerDocumentation.lua")
+    has(sets, 'Namespace = "C_EquipmentSet"')
+    local getSet = after(sets, 'Name = "GetEquipmentSetInfo",', 900)
+    has(getSet, "MayReturnNothing = true")
+    has(getSet, '{ Name = "equipmentSetID", Type = "number", Nilable = false }')
+    has(getSet, '{ Name = "name", Type = "string", Nilable = false },\n'
+      .. '\t\t\t\t{ Name = "iconFileID", Type = "number", Nilable = false },\n'
+      .. '\t\t\t\t{ Name = "setID", Type = "number", Nilable = false },\n'
+      .. '\t\t\t\t{ Name = "isEquipped", Type = "bool", Nilable = false },')
+    -- An equipment set slot's ID is the set's name; outfit ID 0 is the clear transmog spell.
+    local edit = Read("Blizzard_GamepadActionBars/ActionBarEditFrame.lua")
+    has(edit, "local equipmentSetName = selectedActionInfo[2];\n"
+      .. "\tlocal equipmentSetID = C_EquipmentSet.GetEquipmentSetID(equipmentSetName);")
+    has(edit, "if outfitID == 0 then\n\t\tlocal spellInfo = C_Spell.GetSpellInfo("
+      .. "Constants.TransmogOutfitDataConsts.CLEAR_TRANSMOG_OUTFIT_MANUAL_SPELL_ID);")
+    has(Read(docs .. "TransmogOutfitConstantsDocumentation.lua"),
+      '{ Name = "CLEAR_TRANSMOG_OUTFIT_MANUAL_SPELL_ID", Type = "number", Value = 1247917 }')
+    -- Pets: GetPetInfoTableByPetID(petID) -> PetJournalPetInfo with customName and name.
+    local pets = Read(docs .. "PetJournalInfoDocumentation.lua")
+    local getPet = after(pets, 'Name = "GetPetInfoTableByPetID",', 400)
+    has(getPet, "MayReturnNothing = true")
+    has(getPet, '{ Name = "petID", Type = "WOWGUID", Nilable = false }')
+    has(getPet, '{ Name = "info", Type = "PetJournalPetInfo", Nilable = false }')
+    local petInfo = after(pets, 'Name = "PetJournalPetInfo",', 1500)
+    has(petInfo, '{ Name = "customName", Type = "cstring", Nilable = true }')
+    has(petInfo, '{ Name = "name", Type = "cstring", Nilable = true }')
+    -- Mounts: GetMountInfoByID's first return is the name.
+    local mounts = Read(docs .. "MountJournalDocumentation.lua")
+    has(after(mounts, 'Name = "GetMountInfoByID",', 400), '{ Name = "name", Type = "cstring", Nilable = false }')
+  end)
+end)
+
+describe("wow_stubs mask textures (spec 016 T4)", function()
+  -- Checked against SimpleFrameAPIDocumentation.lua (CreateMaskTexture(name, drawLayer, templateName,
+  -- subLevel)) and SimpleTextureAPIDocumentation.lua (AddMaskTexture(mask), mask a MaskTexture).
+  before_each(function() wow.Reset() end)
+
+  it("CreateMaskTexture makes a Texture of type MaskTexture that takes an atlas", function()
+    local frame = _G.CreateFrame("Frame")
+    local mask = frame:CreateMaskTexture(nil, "ARTWORK", nil, 2)
+    assert.equal("MaskTexture", mask:GetObjectType())
+    assert.equal("ARTWORK", mask.layer)
+    assert.equal(2, mask.sublevel)
+    mask:SetAtlas("CircleMask")
+    assert.equal("CircleMask", mask:GetAtlas())
+  end)
+
+  it("AddMaskTexture records the mask once and refuses anything that is not a MaskTexture", function()
+    local frame = _G.CreateFrame("Frame")
+    local icon, mask, plain = frame:CreateTexture(), frame:CreateMaskTexture(), frame:CreateTexture()
+    icon:AddMaskTexture(mask)
+    icon:AddMaskTexture(mask)
+    assert.equal(1, #icon.masks)
+    assert.has_error(function() icon:AddMaskTexture(plain) end)
+    assert.has_error(function() icon:AddMaskTexture(nil) end)
+    icon:RemoveMaskTexture(mask)
+    assert.equal(0, #icon.masks)
+  end)
+end)

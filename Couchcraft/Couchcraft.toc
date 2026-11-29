@@ -2,7 +2,7 @@
 ## Title: Couchcraft
 ## Notes: Couchcraft addon for World of Warcraft: Forever.
 ## Author: KeeganStudios
-## Version: 0.7.4
+## Version: 0.7.5
 ## SavedVariables: CouchcraftDB
 ## SavedVariablesPerCharacter: CouchcraftCharDB
 
@@ -15,12 +15,15 @@ TabSwitch.lua
 TabSwitchWindows.lua
 AHBuyConfirm.lua
 RingMath.lua
+RingBarLayout.lua
 RingData.lua
 RingCommands.lua
 RingEditorState.lua
 RingDisplay.lua
 Ring.lua
 Rings.lua
+RingBarActions.lua
 RingPicker.lua
+RingBarPicker.lua
 RingEditor.lua
 Settings.lua

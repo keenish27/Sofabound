@@ -131,6 +131,32 @@ read_globals = {
   "tinsert",
   "tremove",
   "UIParent",
+  -- Gamepad action bar slots for the ring slot picker (spec 016), only in RingBarActions.lua:
+  -- C_GamepadUI.GetFirstGamepadActionStorageSlotIndex / IsValidGamepadActionStorageSlotIndex
+  -- (GamepadUIDocumentation.lua), C_ActionBar.GetActionTexture / GetActionText (ActionBarFrameDocumentation.lua; the
+  -- plain global is only a deprecation fallback, Blizzard_DeprecatedActionBar), ClearCursor
+  -- (GameCursorDocumentation.lua). PlaceAction / PickupAction / GetActionInfo aren't in the generated
+  -- docs; Blizzard_ActionBar/Shared/ActionButton.lua and Blizzard_GamepadActionBars use them the
+  -- same way. UIErrorsFrame:AddMessage(text, RED_FONT_COLOR:GetRGB()) as Blizzard's gamepad bar does
+  -- (Blizzard_UIErrorsFrame; read-only use, no hooks). All read at call time and checked first.
+  "C_ActionBar",
+  "C_GamepadUI",
+  "ClearCursor",
+  "GetActionInfo",
+  "PickupAction",
+  "PlaceAction",
+  "RED_FONT_COLOR",
+  "UIErrorsFrame",
+  -- Picker info line names for flyout, outfit and equipment set slots (spec 016 fix), only in
+  -- RingBarActions.lua, read only: the global GetFlyoutInfo (Blizzard's action bars call it:
+  -- Blizzard_ActionBar/Shared/SpellFlyout.lua, Blizzard_GamepadActionBars/ActionBarButton.lua) with
+  -- C_Flyout.GetFlyoutInfo (FlyoutDocumentation.lua) as fallback, C_TransmogOutfitInfo.GetOutfitInfo
+  -- (TransmogOutfitInfoDocumentation.lua), C_EquipmentSet.GetEquipmentSetInfo
+  -- (EquipmentManagerDocumentation.lua). All checked to be functions at call time and pcalled.
+  "C_EquipmentSet",
+  "C_Flyout",
+  "C_TransmogOutfitInfo",
+  "GetFlyoutInfo",
   -- UISpecialFrames: Blizzard's list of Escape-closable frame names, read to close open rings
   -- (spec 008). The ring editor adds its own unprotected window's name once, for Escape (spec 011);
   -- no ring frame is ever added.

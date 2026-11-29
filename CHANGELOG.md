@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.7.5 — 2026-11-28
+- "Place on action bar" in the ring editor (Y on a controller) now opens a slot picker that looks like Blizzard's gamepad action bar. Pick a page and a button with the D-pad, press A, and the ring's macro goes straight onto that slot. The macro no longer sticks to your mouse cursor, and `/cc ring macro` still works as before.
+- The picker shows what each slot holds and marks where the ring already sits. Replacing another action asks first, and X removes a ring from a slot. Slots Blizzard locks, like Interact, Inspect, Back and Jump, are shown but can't be changed.
 ## 0.7.4 — 2026-11-28
 - Rings can now hold mounts, battle pets, toys and professions. The ring editor's picker has new tabs for each, which you page through with LB and RB. You can also add them with `/cc ring add`.
 - Toys only show in the picker if your Toy Box filters allow them. The picker now tells you when a filter outside the addon is hiding some.
