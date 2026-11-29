@@ -21,7 +21,8 @@
 -- The Place on action bar slot picker (spec 016) lives in RingEditorPlace.lua.
 -- Both are drawn over the slot grid and load right after this file.
 -- Mouse drag and drop (spec 018) lives in RingEditorDrag.lua (loads after RingEditorPlace.lua); this
--- file only calls out to it from the slot and tab scripts, OnMouseClick, the drawing and CreateWindow.
+-- file only calls out to it from the slot and tab scripts, OnMouseClick, the drawing, CreateWindow,
+-- RingEditor.Handle and OnHide (both stop a mouse slice drag first).
 -- ns.RingEditorInternal (made below) is the private table the editor files share: it is not part of
 -- the public RingEditor API, and only RingEditor.lua, RingEditorAddPicker.lua, RingEditorPlace.lua
 -- and RingEditorDrag.lua use it (plus the spec 017 tests).
@@ -467,10 +468,11 @@ local function DrawSlots(ring)
   local slices = ring.record.slices
   local moving = state.mode == "move"
   local focusSlots = moving or (state.mode == "browse" and state.area == "slots")
+  local dragged = ns.RingEditorDrag.HeldSlot(ring) -- a mouse slice drag (spec 018)
   for n, slot in ipairs(slots) do
     DrawSlot(slot, n, slices[n])
     slot.focus:SetShown(focusSlots and state.slot == n)
-    local held = moving and state.held == n
+    local held = (moving and state.held == n) or dragged == n
     slot.held:SetShown(held)
     slot.icon:SetAlpha(held and 0.5 or 1)
     slot:Show()
@@ -778,6 +780,7 @@ end
 --- One controller input ("A", "B", "X", "Y", "LB", "RB", "UP", "DOWN", "LEFT", "RIGHT"). Ignored
 -- while hidden or in combat.
 function RingEditor.Handle(input)
+  ns.RingEditorDrag.StopSliceDrag() -- any controller press cancels a mouse slice drag (spec 018)
   if not frame or not frame:IsShown() or InCombatLockdown() then return end
   local rings = LiveRings()
   Sync(rings)
@@ -880,6 +883,7 @@ end
 -- other files add their own entries to this table at load time and read these at call time.
 Internal.State = function() return state end
 Internal.Frame = function() return frame end
+Internal.Slots = function() return slots end
 Internal.ModeTarget = function() return modeRecord, modeKey end
 Internal.ClearConfirmKind = function() confirmKind = nil end
 Internal.Context = Context
@@ -968,6 +972,9 @@ local function NewSlot(n)
   slot.name:SetMaxLines(1)
   slot:SetScript("OnClick", function() OnMouseClick("slots", n) end)
   slot:SetScript("OnReceiveDrag", function() ns.RingEditorDrag.Drop("slots", n) end)
+  slot:RegisterForDrag("LeftButton")
+  slot:SetScript("OnDragStart", function() ns.RingEditorDrag.StartSliceDrag(n) end)
+  slot:SetScript("OnDragStop", function() ns.RingEditorDrag.EndSliceDrag() end)
   return slot
 end
 
@@ -1228,6 +1235,7 @@ local function OnShow()
 end
 
 local function OnHide()
+  ns.RingEditorDrag.StopSliceDrag() -- no change (spec 018)
   ClearPressed()
   Unbind()
   CloseRename()

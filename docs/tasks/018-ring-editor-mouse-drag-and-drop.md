@@ -296,7 +296,17 @@ release step after T4, as for specs 008 to 016. No task for them.
   edit), slice dragged in a 1-slice ring off the window, call log empty.
 - Sensitive: yes (editor close and combat cancel path through `OnHide` and `RingEditor.Handle`;
   keep `Unbind`/`OnHide` order; no secure frames, no Blizzard frames)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-28
+  - Files: Couchcraft/RingEditorDrag.lua (edit), Couchcraft/RingEditor.lua (edit, call-outs only: slot drag scripts, held look in DrawSlots, StopSliceDrag first in Handle and OnHide, Internal.Slots; no new top-level locals), tests/ring_editor_drag_spec.lua (edit)
+  - Review rounds: 3 (round 1: should-fix, a dead or orphaned drag kept its pointer icon and blocked new drags until OnDragStop; fixed with a left-up check, per-frame and redraw validity checks, IsVisible in SlotUnderPointer and a releasePending click swallow. Round 2: should-fix, left-up cancelled the drag, which would lose the edit if OnUpdate ran before OnDragStop; fixed by finishing through EndSliceDrag. Round 3: APPROVE)
+  - Coder model: opus (sensitive); round 3: opus (fable unavailable)
+  - Security: PASS (rounds 1 and 2; two lows fixed: the click after a cancelled drag is swallowed; StopSliceDrag in OnHide can't raise)
+  - Tests: 33 slice-drag tests (AC7–AC10, AC12 drag starts, cancel paths, left-up without OnDragStop, stale drags); luacheck clean, busted 1889 passing, 0 pending
+  - Open nits: the pointer icon uses TOOLTIP strata (the task said high; HIGH draws below the editor's DIALOG strata); releasePending can stay set if a cancelled drag never gets OnDragStop (worst case: one swallowed empty-cursor click later)
+  - Carry to T4 / test plan: release a slice on its own slot (expect browse, no change); check right-click cancel through IsMouseButtonDown; check IsMouseButtonDown("LeftButton") stays true for the whole drag; check the icon draws above the editor and bags
+  - Unverified: the order of OnClick, OnDragStop and the icon's OnUpdate on release; OnDragStop when releasing over the world or other windows; IsMouseOver hit testing at the real UI scale
 
 ## T4: Drag a ring tab onto an action bar
 - Depends on: T3

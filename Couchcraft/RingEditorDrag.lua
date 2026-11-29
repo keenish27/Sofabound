@@ -35,16 +35,37 @@
 --     swallowed: a refused drop prints once, and the click after an accepted drop (cursor now
 --     empty) doesn't go on to open the Add picker. To check in game.
 --
+-- Slice drags (T3). A left-drag on a filled slot of the selected ring (OnDragStart; only when drags
+-- may run and the game cursor is empty) starts a slice drag. The slice stays off the game cursor
+-- (no Pickup call, no ClearCursor): an unnamed, mouse-disabled icon on UIParent (TOOLTIP strata,
+-- above the editor) follows the pointer, the source slot draws as held (DrawSlots asks HeldSlot),
+-- and the state stays "browse". On OnDragStop (the source slot), the pointer decides (IsMouseOver):
+--   * another slot holding a slice: the editor's swap action; an empty slot: its move-to-end action
+--     (the controller move's rules and focus);
+--   * its own slot, or the window anywhere else (tabs, buttons, background): nothing;
+--   * outside the window: Rings.RemoveSlot, its message printed. The controller footer hangs below
+--     the window, so it counts as outside. IsMouseOver tests the rectangle only, so another window
+--     drawn over the editor's rectangle counts as inside.
+--   * A click the client may send on that same release is swallowed (as for drops).
+-- Cancelled with no change (icon hidden, held look gone; a later OnDragStop does nothing): a
+-- right-click (IsMouseButtonDown polled in the icon's OnUpdate; unverified in game), anything that
+-- ends browse mode or the editor's OnHide (close button, Escape through UISpecialFrames, entering
+-- combat, loading screens), and any controller press (RingEditor.Handle stops it first). There is no
+-- keyboard capture: Escape closes the editor, as it always has (spec 018 Decisions). A ring or slice
+-- changed under the drag (a slash edit) ends it with no change right away (the icon's OnUpdate
+-- checks the slot's slice; the redraw checks the selected ring), and so does the left button found
+-- up without an OnDragStop, so a lost OnDragStop never leaves a drag stuck.
+--
 -- What GetCursorInfo returns: "item", itemID; "spell" with the spellID in the 4th return; "mount",
 -- mountID; "battlepet", petGUID (as Blizzard's own code reads them, SharedUIPanelTemplates.lua:
 -- 1946-1964). Unverified on Forever (check in game): a toy from the toy box is expected to arrive as
 -- "item", a profession skill as "spell" with the spellID in the 4th return.
 local _, ns = ...
 
-local type, pcall, tostring = type, pcall, tostring
+local type, pcall, tostring, ipairs = type, pcall, tostring, ipairs
 local InCombatLockdown, CreateFrame = InCombatLockdown, CreateFrame
--- GetCursorInfo, ClearCursor, GetTime, PlayerHasToy, C_PetJournal and issecretvalue are read at
--- call time.
+-- GetCursorInfo, ClearCursor, GetTime, PlayerHasToy, C_PetJournal, issecretvalue, GetCursorPosition,
+-- IsMouseButtonDown and UIParent are read at call time.
 
 local RingEditorState = ns.RingEditorState
 local Internal = ns.RingEditorInternal
@@ -56,6 +77,7 @@ RingEditorDrag.CANT_HOLD_TEXT = "Rings can't hold that."
 
 local dropArea = nil                -- the frame behind the slots (made on the editor's first open)
 local lastDropTime, lastDropTarget = nil, nil -- the last drop, for the one-drop-per-release guard
+local lastDragEnd = nil             -- GetTime() of the last slice drag's end (T3)
 
 --- Maps a GetCursorInfo() result to a slice (RingData.KINDS): returns `kind, id`, or nil when a ring
 --  can't hold it. Pure: `lookups` supplies hasToy(itemID) and petSpecies(petGUID), which the caller
@@ -187,8 +209,10 @@ function RingEditorDrag.Drop(area, index)
   if cursorType == nil then
     -- A click right after an accepted drop of the same release (the cursor is empty now) is
     -- part of that drop.
+    -- So is a click on the release that ended a slice drag (T3).
     local now = Now()
-    return now ~= nil and now == lastDropTime and target == lastDropTarget
+    if now == nil then return false end
+    return (now == lastDropTime and target == lastDropTarget) or now == lastDragEnd
   end
   local rings = Internal.LiveRings()
   Internal.Sync(rings)
@@ -235,3 +259,185 @@ end
 
 --- The slot area frame (tests), or nil before the editor's first open.
 function RingEditorDrag.DropArea() return dropArea end
+
+---------------------------------------------------------------------------
+-- Slice drags inside the editor (T3)
+---------------------------------------------------------------------------
+-- sliceDrag = { record, key, from, slice, rightDown } while a slice drag runs, else nil. The ring is
+-- remembered by record and key (like the editor's move), so a slash edit mid-drag ends it with no
+-- change. The state's mode stays "browse".
+local sliceDrag = nil
+local pointer = nil       -- the icon that follows the pointer (made on the first slice drag)
+local releasePending = false -- a drag was cancelled before its release (OnDragStop still to come)
+local POINTER_SIZE = 36
+
+--- Hides the pointer icon and forgets the slice drag. No change to the ring, no redraw. Safe when
+-- no drag runs.
+local function StopSliceDrag()
+  if sliceDrag then releasePending = true end
+  sliceDrag = nil
+  if pointer then pointer:Hide() end
+end
+RingEditorDrag.StopSliceDrag = StopSliceDrag
+
+--- Whether `ring` (a Rings entry) is still the dragged ring and its slot still holds the slice.
+local function DragStillOn(ring, drag)
+  return ring ~= nil and drag ~= nil and ring.record == drag.record and ring.key == drag.key
+    and type(ring.record.slices) == "table" and ring.record.slices[drag.from] == drag.slice
+end
+
+--- The slot of `ring` a slice drag holds (drawn as held), or nil. Every redraw asks, so a drag whose
+-- ring, slot or slice changed under it (a slash edit, another ring selected) stops here.
+function RingEditorDrag.HeldSlot(ring)
+  if not sliceDrag then return nil end
+  if DragStillOn(ring, sliceDrag) then return sliceDrag.from end
+  StopSliceDrag()
+  return nil
+end
+
+--- Whether a slice drag is running (tests).
+function RingEditorDrag.IsDraggingSlice() return sliceDrag ~= nil end
+
+--- Whether mouse `button` is down now (IsMouseButtonDown, read at call time); `unknown` when the
+-- API is missing, raises or gives a secret.
+local function ButtonDown(button, unknown)
+  local isDown = IsMouseButtonDown
+  if type(isDown) ~= "function" then return unknown end
+  local ok, down = pcall(isDown, button)
+  down = ok and Known(down)
+  if type(down) ~= "boolean" then return unknown end
+  return down
+end
+
+local function RightDown() return ButtonDown("RightButton", false) end
+
+--- Moves the pointer icon to the mouse pointer (GetCursorPosition is in screen pixels; dividing by
+-- UIParent's effective scale gives UI units).
+local function FollowPointer()
+  local getPos, parent = GetCursorPosition, UIParent
+  if type(getPos) ~= "function" or type(parent) ~= "table" then return end
+  local x, y = getPos()
+  x, y = Known(x), Known(y)
+  if type(x) ~= "number" or type(y) ~= "number" then return end
+  local scale = Known(parent:GetEffectiveScale())
+  if type(scale) ~= "number" or scale <= 0 then scale = 1 end
+  pointer:ClearAllPoints()
+  pointer:SetPoint("CENTER", parent, "BOTTOMLEFT", x / scale, y / scale)
+end
+
+local EndSliceDrag -- RingEditorDrag.EndSliceDrag, defined below
+
+--- Each frame of a slice drag: follow the pointer. The left button up finishes the drag as its
+-- OnDragStop would (as Blizzard's chat tab drag checks its drag button each frame and stops the
+-- drag), so the result is the same whichever comes first and a late OnDragStop finds nothing.
+-- Cancelled (no change): a right-click (a press that wasn't down when the drag started), the slot's
+-- slice changed (the cheap check; a changed selection is caught by the redraw, HeldSlot), or
+-- anything that ends browse mode.
+local function OnPointerUpdate()
+  local drag = sliceDrag
+  if not drag then
+    StopSliceDrag()
+    return
+  end
+  if not ButtonDown("LeftButton", true) then
+    EndSliceDrag()
+    return
+  end
+  local right = RightDown()
+  local slices = drag.record.slices
+  if not CanDrag() or (right and not drag.rightDown)
+      or type(slices) ~= "table" or slices[drag.from] ~= drag.slice then
+    StopSliceDrag()
+    ns.RingEditor.Refresh()
+    return
+  end
+  drag.rightDown = right
+  FollowPointer()
+end
+
+--- The pointer icon: unnamed, on UIParent, above the editor's DIALOG strata, never takes the mouse.
+local function Pointer()
+  if pointer then return pointer end
+  local parent = type(UIParent) == "table" and UIParent or nil
+  pointer = CreateFrame("Frame", nil, parent)
+  pointer:SetFrameStrata("TOOLTIP")
+  pointer:SetSize(POINTER_SIZE, POINTER_SIZE)
+  pointer:EnableMouse(false)
+  pointer.icon = pointer:CreateTexture(nil, "ARTWORK")
+  pointer.icon:SetAllPoints()
+  pointer:SetScript("OnUpdate", OnPointerUpdate)
+  pointer:Hide()
+  return pointer
+end
+
+--- OnDragStart on slot `n`: starts a slice drag when drags may run, the game cursor is empty and
+-- the slot holds a slice. Nothing goes on the game cursor.
+function RingEditorDrag.StartSliceDrag(n)
+  if sliceDrag or not CanDrag() or ReadCursor() ~= nil then return false end
+  releasePending = false
+  local rings = Internal.LiveRings()
+  Internal.Sync(rings)
+  local ring = Internal.SelectedRing(rings)
+  local slices = ring and ring.record.slices
+  local slice = type(slices) == "table" and type(n) == "number" and slices[n] or nil
+  if type(slice) ~= "table" then return false end
+  sliceDrag = { record = ring.record, key = ring.key, from = n, slice = slice, rightDown = RightDown() }
+  local icon = Pointer()
+  local info = ns.RingDisplay.EntryInfo(slice)
+  icon.icon:SetTexture(info and info.icon or nil)
+  FollowPointer()
+  icon:Show()
+  ns.RingEditor.Refresh()
+  return true
+end
+
+--- The visible slot under the pointer, or nil.
+local function SlotUnderPointer()
+  for m, slot in ipairs(Internal.Slots()) do
+    if slot:IsVisible() and slot:IsMouseOver() then return m end
+  end
+  return nil
+end
+
+--- Applies a valid slice drag of slot `from` of `ring` that ended where the pointer is now.
+local function ApplySliceDrop(rings, ring, from)
+  local to = SlotUnderPointer()
+  if to then
+    if to == from then return end
+    if type(ring.record.slices[to]) == "table" then
+      Internal.RunAction({ name = "swap", a = from, b = to }, rings)
+    else
+      Internal.RunAction({ name = "moveToEnd", from = from }, rings)
+    end
+    return
+  end
+  local frame = Internal.Frame()
+  if frame and frame:IsMouseOver() then return end -- tabs, buttons, background: no change
+  -- Outside the window (the footer hangs below it, so it counts as outside): remove, as X does,
+  -- and print RemoveSlot's message either way.
+  local _, message = Internal.Rings().RemoveSlot(ring, from)
+  Internal.Print(message)
+end
+
+--- OnDragStop on the source slot: ends the slice drag by the rules in the header (swap, move to the
+-- end, nothing, or remove). A drag already cancelled, or no longer valid (editor hidden, combat,
+-- out of browse, the ring or the slot's slice changed), just stops.
+function RingEditorDrag.EndSliceDrag()
+  local drag = sliceDrag
+  StopSliceDrag()
+  if not drag and not releasePending then return false end
+  -- A click on this release is swallowed, also after a cancel (right-click, controller press).
+  releasePending, lastDragEnd = false, Now()
+  if not drag then return false end
+  if not CanDrag() then return false end
+  local rings = Internal.LiveRings()
+  Internal.Sync(rings)
+  local ring = Internal.SelectedRing(rings)
+  if DragStillOn(ring, drag) then ApplySliceDrop(rings, ring, drag.from) end
+  ns.RingEditor.Refresh()
+  return true
+end
+EndSliceDrag = RingEditorDrag.EndSliceDrag
+
+--- The pointer icon frame (tests), or nil before the first slice drag.
+function RingEditorDrag.Pointer() return pointer end

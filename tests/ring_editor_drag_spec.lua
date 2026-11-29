@@ -486,3 +486,419 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
     end)
   end)
 end)
+
+-- Spec 018 T3: slice drags inside the editor (swap, move to the end, remove off the window, cancel).
+describe("RingEditorDrag slice drags (spec 018 T3)", function()
+  local ns, Editor, Drag
+
+  -- Saved ring "1" with items 111, 222, 333 (and an empty ring "2"), editor open on ring 1.
+  local function Init(slices)
+    local list = { { id = "1", slices = slices or {
+      { kind = "item", id = 111 }, { kind = "item", id = 222 }, { kind = "item", id = 333 } } },
+      { id = "2", slices = {} } }
+    ns = wow.LoadAndInit({ savedVariables = { CouchcraftCharDB = { rings = { list = list } } } })
+    for id, name in pairs({ [111] = "Conjured Bread", [222] = "Healing Potion", [333] = "Linen Bandage",
+        [444] = "Wool Cloth" }) do
+      wow.items[id] = { name = name, icon = id, count = 1 }
+    end
+    Editor, Drag = ns.RingEditor, ns.RingEditorDrag
+    assert.is_true(Editor.Open())
+    wow.chat, wow.actionCalls = {}, {}
+  end
+
+  local function W() return Editor.GetWidgets() end
+  local function State() return Editor.GetState() end
+  local function Slot(n) return W().slots[n] end
+  local function Ids(i)
+    local out = {}
+    for n, slice in ipairs(CouchcraftCharDB.rings.list[i or 1].slices) do out[n] = slice.id end
+    return out
+  end
+  local function Pointer() return Drag.Pointer() end
+  local function PointerShown() return Pointer() ~= nil and Pointer():IsShown() end
+  local function Run(text) SlashCmdList.COUCHCRAFT(text) end
+  local function NextFrame() wow.AdvanceTime(0.02) end
+  -- The chat lines without the addon's prefix.
+  local function Chat()
+    local out = {}
+    for n, line in ipairs(wow.chat) do out[n] = (line:gsub("^.-|r: ", "")) end
+    return out
+  end
+
+  -- Starts a drag on slot `n` (asserting it started; the left button held, as the client only
+  -- starts a drag while it is) and leaves the pointer over nothing.
+  local function Start(n)
+    wow.SetMouseButtonDown("LeftButton", true)
+    assert.is_true(wow.DragStart(Slot(n)))
+    assert.is_true(Drag.IsDraggingSlice())
+  end
+
+  -- Ends the drag on the source slot `from` with the pointer over `...`.
+  local function EndOver(from, ...)
+    wow.SetMouseOver(...)
+    wow.DragStop(Slot(from))
+  end
+
+  before_each(function() Init() end)
+
+  it("slots are registered for left-button drags", function()
+    for n = 1, 8 do assert.is_true(Slot(n).dragButtons.LeftButton == true, n) end
+  end)
+
+  describe("where the drag ends (AC7, AC8)", function()
+    it("AC7: onto a filled slot swaps; focus as the controller move", function()
+      Start(1)
+      EndOver(1, Slot(3), Editor.GetFrame())
+      assert.same({ 333, 222, 111 }, Ids())
+      assert.equal("browse", State().mode)
+      assert.equal("slots", State().area)
+      assert.equal(3, State().slot)
+      assert.equal(0, #wow.chat)
+      assert.is_false(Drag.IsDraggingSlice())
+      assert.is_false(PointerShown())
+    end)
+
+    it("AC7: onto an empty slot moves it to the end (packed)", function()
+      Start(1)
+      EndOver(1, Slot(6), Editor.GetFrame())
+      assert.same({ 222, 333, 111 }, Ids())
+      assert.equal(3, State().slot)
+      assert.equal(0, #wow.chat)
+    end)
+
+    it("AC7: the last slice onto an empty slot stays put", function()
+      Start(3)
+      EndOver(3, Slot(5), Editor.GetFrame())
+      assert.same({ 111, 222, 333 }, Ids())
+      assert.equal(3, State().slot)
+    end)
+
+    it("AC7: onto its own slot, a tab, a panel button or the background changes nothing", function()
+      for _, over in ipairs({ { Slot(2) }, { W().tabs[2] }, { W().buttons[1] }, {} }) do
+        over[#over + 1] = Editor.GetFrame()
+        Start(2)
+        EndOver(2, unpack(over))
+        assert.same({ 111, 222, 333 }, Ids())
+        assert.equal(0, #wow.chat)
+        assert.equal(1, State().selected)
+        NextFrame()
+      end
+    end)
+
+    it("AC8: outside the window removes it, later slices shift down, prints RemoveSlot's text", function()
+      Start(1)
+      EndOver(1) -- over nothing of the editor
+      assert.same({ 222, 333 }, Ids())
+      assert.same({ "Removed Conjured Bread from Ring 1." }, Chat())
+      assert.equal("Healing Potion", Slot(1).name:GetText())
+      assert.is_false(PointerShown())
+    end)
+
+    it("AC8: over the footer counts as outside", function()
+      Start(2)
+      EndOver(2, W().footer)
+      assert.same({ 111, 333 }, Ids())
+      assert.same({ "Removed Healing Potion from Ring 1." }, Chat())
+    end)
+
+    it("AC8: the only slice of a 1-slice ring dragged off the window", function()
+      Init({ { kind = "item", id = 444 } })
+      Start(1)
+      EndOver(1)
+      assert.same({}, Ids())
+      assert.same({ "Removed Wool Cloth from Ring 1." }, Chat())
+      assert.equal("browse", State().mode)
+    end)
+
+    it("a click on the release that ended the drag is swallowed", function()
+      Start(1)
+      EndOver(1, Slot(1), Editor.GetFrame())
+      Slot(1):Click() -- the client may send it on the same release
+      assert.equal("browse", State().mode) -- no controller-style pick-up
+      assert.same({ 111, 222, 333 }, Ids())
+      NextFrame()
+      Slot(1):Click() -- a later click acts as before (picks the slice up)
+      assert.equal("move", State().mode)
+    end)
+  end)
+
+  describe("while dragging", function()
+    it("the source slot draws as held and the pointer icon shows the slice", function()
+      Start(2)
+      assert.equal("browse", State().mode)
+      assert.is_true(Slot(2).held:IsShown())
+      assert.equal(0.5, Slot(2).icon:GetAlpha())
+      assert.is_false(Slot(1).held:IsShown())
+      assert.equal(1, Slot(1).icon:GetAlpha())
+      assert.is_true(PointerShown())
+      assert.equal(222, Pointer().icon:GetTexture())
+      assert.equal("TOOLTIP", Pointer():GetFrameStrata())
+      assert.is_false(Pointer():IsMouseEnabled())
+      assert.is_nil(Pointer():GetName())
+      EndOver(2, Slot(2), Editor.GetFrame())
+      assert.is_false(Slot(2).held:IsShown())
+      assert.equal(1, Slot(2).icon:GetAlpha())
+    end)
+
+    it("the pointer icon follows GetCursorPosition, divided by UIParent's scale", function()
+      UIParent.effectiveScale = 2
+      wow.SetCursorPosition(300, 200)
+      Start(1)
+      local _, rel, relPoint, x, y = Pointer():GetPoint(1)
+      assert.equal(UIParent, rel)
+      assert.equal("BOTTOMLEFT", relPoint)
+      assert.same({ 150, 100 }, { x, y })
+      wow.SetCursorPosition(500, 80)
+      wow.RunOnUpdate(0.02)
+      _, _, _, x, y = Pointer():GetPoint(1)
+      assert.same({ 250, 40 }, { x, y })
+    end)
+
+    it("AC10: nothing goes on the game cursor for the whole drag", function()
+      Start(1)
+      wow.RunOnUpdate(0.02)
+      EndOver(1, Slot(3), Editor.GetFrame())
+      NextFrame()
+      Start(2)
+      EndOver(2)
+      assert.same({}, wow.actionCalls)
+      assert.is_nil(wow.cursor)
+      assert.is_nil(GetCursorInfo())
+    end)
+  end)
+
+  describe("cancel (AC9)", function()
+    local function AssertCancelled()
+      assert.is_false(Drag.IsDraggingSlice())
+      assert.is_false(PointerShown())
+      -- A later OnDragStop (the left button comes up) does nothing, even off the window.
+      if Slot(1):IsVisible() then EndOver(1) end
+      assert.same({ 111, 222, 333 }, Ids())
+      assert.equal(0, #wow.chat)
+      assert.same({}, wow.actionCalls)
+    end
+
+    it("a right-click", function()
+      Start(1)
+      wow.SetMouseButtonDown("RightButton", true)
+      wow.RunOnUpdate(0.02)
+      assert.is_false(Slot(1).held:IsShown())
+      AssertCancelled()
+    end)
+
+    it("a right button already down at the start doesn't cancel; a new press does", function()
+      wow.SetMouseButtonDown("RightButton", true)
+      Start(1)
+      wow.RunOnUpdate(0.02)
+      assert.is_true(Drag.IsDraggingSlice())
+      wow.SetMouseButtonDown("RightButton", false)
+      wow.RunOnUpdate(0.02)
+      assert.is_true(Drag.IsDraggingSlice())
+      wow.SetMouseButtonDown("RightButton", true)
+      wow.RunOnUpdate(0.02)
+      AssertCancelled()
+    end)
+
+    it("the close button / Escape (Hide)", function()
+      Start(1)
+      Editor.GetFrame():Hide() -- what UISpecialFrames does on Escape
+      AssertCancelled()
+      assert.is_false(Editor.IsShown())
+    end)
+
+    it("Close()", function()
+      Start(1)
+      Editor.Close()
+      AssertCancelled()
+    end)
+
+    it("entering combat", function()
+      Start(1)
+      wow.inCombat = true
+      wow.FireEvent("PLAYER_REGEN_DISABLED")
+      assert.is_false(Editor.IsShown())
+      AssertCancelled()
+      wow.inCombat = false
+    end)
+
+    it("a controller press cancels first, then acts as today", function()
+      Start(1)
+      wow.chat = {}
+      wow.PressKey("PADDRIGHT")
+      AssertCancelled()
+      assert.is_false(Slot(1).held:IsShown())
+      assert.equal("browse", State().mode)
+    end)
+
+    it("a controller A press cancels and then picks up as today", function()
+      State().area, State().slot = "slots", 2
+      Start(1)
+      wow.PressKey("PAD1")
+      assert.is_false(Drag.IsDraggingSlice())
+      assert.is_false(PointerShown())
+      assert.equal("move", State().mode)
+      assert.equal(2, State().held)
+      EndOver(1) -- the left button comes up off the window: nothing
+      assert.same({ 111, 222, 333 }, Ids())
+    end)
+
+    it("the ring changed by a slash edit mid-drag: stop right away, no edit", function()
+      Start(3)
+      Run("ring 1 remove 1")
+      wow.chat = {}
+      assert.is_false(Slot(3).held:IsShown()) -- the held look follows the slice, not the slot
+      assert.is_false(PointerShown())
+      assert.is_false(Drag.IsDraggingSlice())
+      assert.is_true(Drag.StartSliceDrag(1)) -- a new drag can start
+      Drag.StopSliceDrag()
+      EndOver(3)
+      assert.same({ 222, 333 }, Ids())
+      assert.equal(0, #wow.chat)
+      assert.is_false(PointerShown())
+    end)
+
+    it("a different ring selected mid-drag (slash delete): stop, no edit", function()
+      Start(1)
+      Run("ring 1 delete")
+      assert.is_false(PointerShown())
+      assert.is_false(Drag.IsDraggingSlice())
+      wow.chat = {}
+      EndOver(1)
+      assert.equal(0, #wow.chat)
+      assert.same({}, Ids(1)) -- ring 2 (now first) untouched
+    end)
+  end)
+
+  describe("a lost OnDragStop", function()
+    it("the left button up with no OnDragStop finishes next frame (swap); a late DragStop: nothing", function()
+      Start(1)
+      wow.RunOnUpdate(0.02)
+      assert.is_true(Drag.IsDraggingSlice()) -- still held: keeps going
+      wow.SetMouseOver(Slot(3), Editor.GetFrame())
+      wow.SetMouseButtonDown("LeftButton", false)
+      wow.RunOnUpdate(0.02)
+      assert.is_false(Drag.IsDraggingSlice())
+      assert.is_false(PointerShown())
+      assert.is_false(Slot(1).held:IsShown())
+      assert.same({ 333, 222, 111 }, Ids())
+      assert.equal(3, State().slot)
+      assert.equal(0, #wow.chat)
+      wow.DragStop(Slot(1)) -- the release's OnDragStop, after the icon's update: nothing
+      assert.same({ 333, 222, 111 }, Ids())
+      assert.equal(0, #wow.chat)
+      NextFrame()
+      Start(2)
+      EndOver(2, Slot(3), Editor.GetFrame())
+      assert.same({ 333, 111, 222 }, Ids())
+    end)
+
+    it("the left button up with no OnDragStop outside the window removes the slice once", function()
+      Start(1)
+      wow.SetMouseOver() -- over nothing of the editor
+      wow.SetMouseButtonDown("LeftButton", false)
+      wow.RunOnUpdate(0.02)
+      assert.is_false(Drag.IsDraggingSlice())
+      assert.is_false(PointerShown())
+      assert.same({ 222, 333 }, Ids())
+      assert.same({ "Removed Conjured Bread from Ring 1." }, Chat())
+      wow.DragStop(Slot(1)) -- a late OnDragStop: no second remove, no second message
+      wow.RunOnUpdate(0.02)
+      assert.same({ 222, 333 }, Ids())
+      assert.same({ "Removed Conjured Bread from Ring 1." }, Chat())
+    end)
+
+    it("the slot's slice changed without a redraw: the icon's update stops the drag", function()
+      Start(2)
+      local slices = CouchcraftCharDB.rings.list[1].slices
+      slices[2], slices[3] = slices[3], slices[2] -- changed behind the editor's back
+      wow.RunOnUpdate(0.02)
+      assert.is_false(Drag.IsDraggingSlice())
+      assert.is_false(PointerShown())
+    end)
+  end)
+
+  describe("a click after a cancel", function()
+    it("a click on the release after a right-click cancel is swallowed", function()
+      Start(1)
+      wow.SetMouseButtonDown("RightButton", true)
+      wow.RunOnUpdate(0.02)
+      assert.is_false(Drag.IsDraggingSlice())
+      wow.SetMouseButtonDown("RightButton", false)
+      NextFrame()
+      EndOver(1, Slot(1), Editor.GetFrame()) -- the release: OnDragStop, then maybe OnClick
+      Slot(1):Click()
+      assert.equal("browse", State().mode)
+      assert.same({ 111, 222, 333 }, Ids())
+      NextFrame()
+      Slot(1):Click()
+      assert.equal("move", State().mode)
+    end)
+  end)
+
+  describe("ignored starts (AC12)", function()
+    local function AssertNoStart(n)
+      wow.DragStart(Slot(n))
+      assert.is_false(Drag.IsDraggingSlice())
+      assert.is_true(Pointer() == nil or not Pointer():IsShown())
+    end
+
+    it("on an empty slot", function()
+      AssertNoStart(5)
+    end)
+
+    it("with something on the game cursor", function()
+      wow.SetCursor("item", 444)
+      AssertNoStart(1)
+      assert.same({ "item", 444 }, { GetCursorInfo() })
+      assert.same({}, wow.actionCalls)
+    end)
+
+    it("in the Add picker", function()
+      Slot(5):Click()
+      assert.equal("picker", State().mode)
+      assert.is_false(Drag.StartSliceDrag(1))
+    end)
+
+    it("in the Clear and Delete confirms", function()
+      W().buttons[1]:Click()
+      assert.equal("confirm", State().mode)
+      AssertNoStart(1)
+      W().confirm.cancel:Click()
+      W().buttons[2]:Click()
+      AssertNoStart(1)
+    end)
+
+    it("in the place picker and its replace confirm", function()
+      wow.InstallGamepadUI()
+      wow.InstallMacros()
+      wow.InstallActionBar()
+      wow.actions[ns.RingBarActions.StorageSlot(1, 1)] = { type = "item", id = 111, texture = 111 }
+      wow.PressKey("PAD4")
+      assert.equal("place", State().mode)
+      assert.is_false(Drag.StartSliceDrag(1))
+      wow.PressKey("PAD1")
+      assert.equal("placeConfirm", State().mode)
+      assert.is_false(Drag.StartSliceDrag(1))
+      assert.is_false(Drag.IsDraggingSlice())
+    end)
+
+    it("during a controller move", function()
+      State().area, State().slot = "slots", 1
+      wow.PressKey("PAD1")
+      assert.equal("move", State().mode)
+      AssertNoStart(2)
+    end)
+
+    it("while renaming", function()
+      W().buttons[3]:Click()
+      assert.is_true(Editor.IsRenaming())
+      AssertNoStart(1)
+    end)
+
+    it("in combat", function()
+      wow.inCombat = true
+      AssertNoStart(1)
+      wow.inCombat = false
+    end)
+  end)
+end)
