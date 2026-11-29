@@ -131,7 +131,9 @@ None.
   once by hand.
 - **Old ring macros on action bars**: they `/click` a button that no longer exists and do nothing.
   Documented in the changelog; no code handles them.
-- **`/cc` typed after the update**: unknown command (WoW's normal message). Not aliased.
+- **`/cc` typed after the update**: runs Blizzard's own `/cc` (Click Cast Bindings), which the old
+  alias had hidden. Not aliased. (Corrected 2026-11-29 after the in-game test; the first draft said
+  "unknown command".)
 - **`/sofa` taken by another addon**: last one loaded wins, as with any alias; `/sofabound` always
   works.
 - **Tag pushed without project ID or secret**: packager builds the zip and the GitHub release,

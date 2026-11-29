@@ -1,7 +1,7 @@
 # Changelog
 
 ## 0.8.0 — 2026-11-29
-- **Couchcraft is now Sofabound.** The commands are now `/sofabound` and `/sofa`. The old `/couchcraft` and `/cc` are gone.
+- **Couchcraft is now Sofabound.** The commands are now `/sofabound` and `/sofa`. `/couchcraft` is gone, and `/cc` goes back to opening Blizzard's Click Cast Bindings.
 - If you used Couchcraft:
   - Delete the old `Couchcraft` folder from `Interface/AddOns`.
   - Your rings and settings start fresh. The old ones aren't carried over.

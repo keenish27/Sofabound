@@ -17,7 +17,7 @@ Version under test: 0.8.0. Client: Forever (interface 16001).
 | 2 | Log in. Read the chat. | One line prefixed `Sofabound:` with the version. No Lua error popup. | AC15 |
 | 3 | Type `/sofa help`. | Command list: help, ring, rings, settings, version, each shown as `/sofa <name>`; last line "/sofabound works too." | AC15 |
 | 4 | Type `/sofabound help`. | Same output as step 3. | AC15 |
-| 5 | Type `/cc` and `/couchcraft`. | Neither is a Sofabound command (WoW's unknown-command message, or nothing from Sofabound). | AC15 |
+| 5 | Type `/cc` and `/couchcraft`. | Neither is a Sofabound command. `/couchcraft` does nothing; `/cc` opens Blizzard's Click Cast Bindings (Blizzard's own command). | AC15 |
 | 6 | Type `/sofa version`. | Prints `Sofabound:` and 0.8.0. | AC15 |
 | 7 | Type `/sofa settings`. | Options opens on the AddOns page "Sofabound" with the addon's checkboxes. Also reachable via Options, AddOns, Sofabound. | AC15 |
 | 8 | `/reload`. | No Lua errors; step 2 line shows again. | AC15 |
@@ -52,9 +52,11 @@ In-game run 1, 2026-11-29 (user report):
 | `/sofa` and `/sofabound` commands (steps 3, 4, 6) | PASS ("the /commands worked") |
 | Ring editor UI (step 9) | PASS ("the ui worked") |
 | Ring macro placed and used (steps 10, 11) | PASS ("the ring macro worked") |
-| Notes | No issues reported. |
+| `/couchcraft` does nothing (step 5) | PASS ("/couchcraft did nothing as expected") |
+| `/cc` (step 5) | PASS: opens Blizzard's Click Cast Bindings, not Sofabound. It also threw a Blizzard "C stack overflow" Lua warning in `Blizzard_PlayerSpells/Camelot/SpellBook/Blizzard_SpellBookFrame.lua:117` (`RemoveAllTabs`). Reproduced with Sofabound disabled, so it's a Forever client bug, not Sofabound's; no Sofabound frames in the stack. |
+| Notes | No Sofabound issues reported. |
 
-Not reported one by one: `/cc` and `/couchcraft` gone (step 5), LB/RB tab cycling and AH buy
+Not reported one by one: LB/RB tab cycling and AH buy
 confirmation (steps 12, 13), the taint/error watch (step 14), SavedVariables file (step 15), and
 the `SB Ring <ID>` macro name. The user reported things "looked good in game"; issues found in
 later use go into a new spec.
