@@ -550,6 +550,131 @@ describe("static checks (spec 008)", function()
   end)
 end)
 
+-- Spec 021 T3 (AC7, AC10): what the stick-scrolling files may touch. Each check names what it matches.
+local STICK_FILES = { "StickScroll.lua", "StickScrollWindows.lua" }
+-- Whole text, comments included: bindings, hooks, Blizzard's shared scroll bar hint, the gamepad mode
+-- manager, the Auction House API, and the cursor setters (any name ending SelectButton,
+-- SetCurrentButton, or a currentButton field).
+local STICK_BANNED = {
+  "%f[%w_]SetOverrideBinding[%w_]*", "%f[%w_]SetBinding[%w_]*", "%f[%w_]ClearOverrideBindings%f[^%w_]",
+  "%f[%w_]hooksecurefunc%f[^%w_]", "%f[%w_]HookScript%f[^%w_]", "%f[%w_]GamepadScrollBarHint[%w_]*",
+  "%f[%w_]GamepadMode%f[^%w_]", "%f[%w_]C_AuctionHouse%f[^%w_]", "%f[%w_][%w_]*SelectButton%f[^%w_]",
+  "%f[%w_]SetCurrentButton%f[^%w_]", "[%.:]currentButton%f[^%w_]",
+}
+-- Names allowed after a variable holding a Blizzard scroll piece (code only): the ScrollBox `box`
+-- only for the three methods, the bar `bar` only for .Track, the track `track` only for .Thumb, and
+-- the thumb `thumb` only for its three read-only methods.
+local SCROLL_PIECE_FIELDS = {
+  box = { GetDerivedScrollRange = true, GetDerivedScrollOffset = true, SetScrollPercentage = true },
+  bar = { Track = true },
+  track = { Thumb = true },
+  thumb = { IsVisible = true, GetFrameStrata = true, GetFrameLevel = true },
+}
+-- Any capitalised field or method containing "Scroll" (code only) must be one of these: the three
+-- ScrollBox methods, the two scroll fields of a list, and Sofabound's own module and function names.
+local SCROLL_NAMES_ALLOWED = {
+  GetDerivedScrollRange = true, GetDerivedScrollOffset = true, SetScrollPercentage = true,
+  ScrollBox = true, ScrollBar = true, ScrollList = true, StickScroll = true, CanScroll = true,
+  BlizzardScrolling = true,
+}
+
+--- `text` without its line comments (these files have no "--" inside strings).
+local function StripComments(text)
+  return (text:gsub("%-%-[^\n]*", ""))
+end
+
+--- The first thing `text` (one of STICK_FILES) does that spec 021 doesn't allow, or nil.
+local function StickScrollUse(text)
+  for _, pattern in ipairs(STICK_BANNED) do
+    local found = text:match(pattern)
+    if found then return found end
+  end
+  local code = StripComments(text)
+  -- A list's ScrollBox / ScrollBar is reached only as list.ScrollBox / list.ScrollBar, never chained,
+  -- indexed or called.
+  for owner, field in code:gmatch("([%w_]+)%s*%.%s*(Scroll[BL][%w_]*)") do
+    if (field == "ScrollBox" or field == "ScrollBar") and owner ~= "list" then return owner .. "." .. field end
+  end
+  local chained = code:match("Scroll[BoxBar]+%s*[%.:%[]")
+  if chained then return chained end
+  for name, sep, field in code:gmatch("%f[%w_]([%l]+)%s*([%.:%[])%s*([%w_]*)") do
+    local allowed = SCROLL_PIECE_FIELDS[name]
+    if allowed and (sep == "[" or not allowed[field]) then return name .. sep .. field end
+  end
+  for name in code:gmatch("[%.:]%s*(%u[%w_]*Scroll[%w_]*)") do
+    if not SCROLL_NAMES_ALLOWED[name] then return name end
+  end
+  for name in code:gmatch("[%.:]%s*(Scroll[%w_]*)") do
+    if not SCROLL_NAMES_ALLOWED[name] then return name end
+  end
+  return nil
+end
+
+describe("stick scrolling static checks (spec 021 T3: AC7, AC10)", function()
+  local function ReadStick(file)
+    local handle = assert(io.open("Sofabound/" .. file, "r"))
+    local text = handle:read("*a")
+    handle:close()
+    return text
+  end
+
+  it("both files are in the TOC", function()
+    local seen = {}
+    for _, file in ipairs(wow.TocFiles()) do seen[file] = true end
+    for _, file in ipairs(STICK_FILES) do assert.is_true(seen[file], file) end
+  end)
+
+  it("no bindings, hooks, shared scroll bar hint, GamepadMode, AH API, cursor setter or other scroll call", function()
+    for _, file in ipairs(STICK_FILES) do
+      local found = StickScrollUse(ReadStick(file))
+      assert.is_nil(found, file .. " uses " .. tostring(found))
+    end
+  end)
+
+  it("the checks look at the code that really scrolls and anchors (not vacuous)", function()
+    local code = StripComments(ReadStick("StickScroll.lua"))
+    assert.truthy(code:find("pcall(box.SetScrollPercentage, box, new / range)", 1, true))
+    assert.truthy(code:find("pcall(box.GetDerivedScrollRange, box)", 1, true))
+    assert.truthy(code:find("pcall(box.GetDerivedScrollOffset, box)", 1, true))
+    assert.truthy(code:find("local box = list.ScrollBox", 1, true))
+    assert.truthy(code:find("list.ScrollBar", 1, true))
+    assert.truthy(code:find("hint:SetPoint(\"CENTER\", thumb, \"CENTER\")", 1, true))
+    -- The one SetPoint in the file is that one.
+    local _, points = code:gsub(":SetPoint%(", "")
+    assert.equal(1, points)
+  end)
+
+  it("flags what it should", function()
+    for _, bad in ipairs({
+      "SetOverrideBindingClick(o, true, k, n)", "SetBindingClick(k, n)", "ClearOverrideBindings(o)",
+      "hooksecurefunc(f, 'X', g)", "f:HookScript('OnShow', g)", "-- uses GamepadScrollBarHint",
+      "GamepadMode.FrameControlsManager", "C_AuctionHouse.PlaceBid(1)", "nav:SelectButton(b)",
+      "x:TrySelectButton(b)", "nav:SetCurrentButton(b)", "nav.currentButton = b",
+      "box:ScrollToOffset(1)", "box.ScrollToEnd(box)", "box.SetScrollPercentage(box, 1, true) box:FullUpdate()",
+      "box[name](box)", "local b = frame.ScrollBox", "list.ScrollBox:ScrollToBegin()", "list.ScrollBar:SetValue(1)",
+      "list.ScrollBox.ScrollTarget", "bar:SetScrollPercentage(0)", "bar.Back", "track:GetHeight()",
+      "thumb:SetAlpha(0)", "thumb[method](thumb)", "self.box:ScrollIncrease()", "x:ScrollByAmount(5)",
+    }) do
+      assert.is_truthy(StickScrollUse(bad), bad)
+    end
+  end)
+
+  it("allows the permitted reads, the three ScrollBox methods and the thumb anchor", function()
+    for _, good in ipairs({
+      "local box = list.ScrollBox",
+      "pcall(box.GetDerivedScrollRange, box) pcall(box.GetDerivedScrollOffset, box)",
+      "pcall(box.SetScrollPercentage, box, new / range)",
+      "local bar = list.ScrollBar local track = bar.Track local thumb = track.Thumb",
+      "ReadThumb(thumb, thumb.IsVisible) ReadThumb(thumb, thumb.GetFrameStrata) ReadThumb(thumb, thumb.GetFrameLevel)",
+      "hint:SetPoint(\"CENTER\", thumb, \"CENTER\")",
+      "local ScrollList = ns.ScrollList ns.StickScroll = StickScroll StickScroll.CanScroll(list)",
+      "-- calls ScrollToOffset in a comment is fine (prose)",
+    }) do
+      assert.is_nil(StickScrollUse(good), good)
+    end
+  end)
+end)
+
 -- Spec 019 AC2/AC3/AC1: the rename is complete. Needles are built by concatenation so this file
 -- doesn't contain the old name itself. tests/ is listed with io.popen (as core_spec does for
 -- Sofabound/), so a new test file is covered without editing a list.

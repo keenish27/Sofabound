@@ -344,7 +344,17 @@ release step after the last task. No task covers them.
   setup) and tests/static_spec.lua.
 - Sensitive: yes (stick capture and camera suppression over Blizzard's AH, combat release, a frame
   anchored to Blizzard's scroll bar thumb, a new getter in spec 006's module)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-29
+  - Files: Sofabound/StickScroll.lua (edit), Sofabound/StickScrollWindows.lua (edit), Sofabound/AHBuyConfirm.lua (edit), tests/stick_scroll_spec.lua (edit), tests/ah_buy_confirm_spec.lua (edit), tests/static_spec.lua (edit)
+  - Review rounds: 1 (approved first round; nits only)
+  - Coder model: opus (sensitive)
+  - Security: PASS (no findings; onStep without pcall noted as informational, poll still releases)
+  - Tests: added wiring block (setup, every release path with re-attach, combat, mid-scroll modals, AC1/AC2/AC4 scrolling, hint placement/layer/re-anchor, poll), IsDialogVisible tests, AC7/AC10 static checks; luacheck clean, busted 2467 passing, 0 pending
+  - Decisions: MIN_RANGE = 0.01 (Blizzard's threshold) for StepList and the hint; new optional registry fields openEvent/closeEvent; `addon` field drives the load gate; poll on its own frame every 0.15 s
+  - Open nits: ~4 small tables per held-stick frame (Lists/ResolveAll/PickTarget), range read twice per step; static checks keyed on variable names box/bar/track/thumb (a renamed local bypasses them); if spec 006 setup is skipped after a patch, IsDialogVisible is false and the Buy dialog no longer blocks the stick (by design)
+  - Unverified: OnGamePadStick reaching our UIParent stick frame in the AH; SmartNavigation reads on Forever; hint drawing above Blizzard's thumb; SetScrollPercentage taint (AC13); cursor behaviour when its row scrolls away; item buyout StaticPopup (BUYOUT_AUCTION) — whether the stick still scrolls behind it (note in AC13 item-buy step)
 
 ## T4: Add the "Auction House right-stick scrolling" checkbox
 - Depends on: T3

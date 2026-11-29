@@ -285,6 +285,15 @@ local function IsDialogUp()
   return status == "done" and AHBuyConfirm.IsEnabled() and dialog:IsVisible() and true or false
 end
 
+--- Read only, for other modules (spec 021's stick scrolling): true when the module is set up and
+--  Blizzard's Buy dialog is visible, whatever this module's own setting says. False before setup,
+--  after a skipped setup, or when the read fails. Changes nothing.
+function AHBuyConfirm.IsDialogVisible()
+  if status ~= "done" or type(dialog) ~= "table" then return false end
+  local ok, visible = pcall(dialog.IsVisible, dialog)
+  return ok and visible == true
+end
+
 --- The only function that binds. Tells TabSwitch about a pause change (also in combat, where
 --  TabSwitch only records it), then, out of combat, binds while the dialog is up and the Auction
 --  House has controller focus, and unbinds otherwise.

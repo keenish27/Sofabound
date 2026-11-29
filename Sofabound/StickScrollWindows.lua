@@ -2,12 +2,19 @@
 -- Blizzard frame it is, its TabSwitch focus key, its setting, and which of its lists can scroll.
 -- Blizzard names here are data, resolved at call time; Blizzard's UI code is never copied here.
 --
--- Rule for every entry: the list resolver only reads frame fields to find the lists. It calls no
--- Blizzard method and writes nothing; StickScroll does the visibility check and the scrolling
--- (through the three ScrollBox methods it allows).
+-- Rules for every entry:
+--  * The list resolver only reads frame fields to find the lists. It calls no Blizzard method and
+--    writes nothing; StickScroll does the visibility check, the scrolling (through the three
+--    ScrollBox methods it allows) and the hint.
+--  * The modal check (IsBlocked) asks Sofabound's own modules only, through their read-only getters,
+--    each guarded when the module or getter is missing (missing counts as "not shown"). It never
+--    reads Blizzard's modal frames itself.
+--  * No hooks, no bindings, no Auction House API, no Blizzard controller state here. Show/close comes
+--    from the game events named in the entry (registered by StickScroll under pcall).
+--  * The taint risk and the manual checks (AC13) are described in StickScroll.lua's header.
 local _, ns = ...
 
-local ipairs, type = ipairs, type
+local ipairs, pcall, type = ipairs, pcall, type
 
 local RegisterWindow = ns.StickScroll.RegisterWindow
 
@@ -67,9 +74,24 @@ local function ResolveAll(window, paths)
   return found
 end
 
+--- True when module[getter]() answers exactly true. A missing module or getter, or one that raises,
+--  counts as false ("not shown").
+local function ModuleSays(module, getter)
+  if type(module) ~= "table" or type(module[getter]) ~= "function" then return false end
+  local ok, answer = pcall(module[getter])
+  return ok and answer == true
+end
+
 RegisterWindow({
   key = "AuctionHouse",
+  -- Load-on-demand: StickScroll sets the window up when this addon loads (or at init if it already
+  -- has).
   addon = "Blizzard_AuctionHouseUI",
+  -- The AH open/close events (Blizzard_Game/Mainline/EventRouting.lua:12/14,
+  -- Blizzard_APIDocumentationGenerated/AuctionHouseDocumentation.lua). AUCTION_HOUSE_SHOW comes
+  -- before the load-on-demand addon loads on the first visit.
+  openEvent = "AUCTION_HOUSE_SHOW",
+  closeEvent = "AUCTION_HOUSE_CLOSED",
   frameName = "AuctionHouseFrame",
   focusKey = "AuctionHouse", -- the Auction House entry in TabSwitchWindows.lua
   dbKey = "ahStickScroll",
@@ -82,5 +104,10 @@ RegisterWindow({
   end,
   Lists = function(window)
     return { main = ResolveAll(window, AH_MAIN_LISTS), extra = ResolveAll(window, AH_EXTRA_LISTS) }
+  end,
+  --- Modal: Blizzard's Buy dialog is visible (whatever spec 006's setting says; user decision, spec
+  --  021) or Sofabound's quantity picker (spec 020) is open. Read at call time through the modules.
+  IsBlocked = function()
+    return ModuleSays(ns.AHBuyConfirm, "IsDialogVisible") or ModuleSays(ns.AHQuantityPicker, "IsOpen")
   end,
 })

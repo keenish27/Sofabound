@@ -1269,3 +1269,79 @@ describe("AHBuyConfirm", function()
     end)
   end)
 end)
+
+---------------------------------------------------------------------------
+-- IsDialogVisible (spec 021 T3): a read-only getter for the stick scrolling's modal check
+---------------------------------------------------------------------------
+describe("AHBuyConfirm.IsDialogVisible (spec 021)", function()
+  local ns, ah
+
+  before_each(function()
+    ns = wow.LoadAddon()
+    wow.InstallGamepadUI()
+    wow.SetInputStyle("Gamepad")
+  end)
+
+  local function LoadAuctionHouse()
+    ah = wow.MakeAuctionHouse()
+    wow.loadedAddOns.Blizzard_AuctionHouseUI = true
+    wow.FireEvent("ADDON_LOADED", "Blizzard_AuctionHouseUI")
+  end
+
+  it("is false before setup, even with a visible dialog", function()
+    assert.is_false(ns.AHBuyConfirm.IsDialogVisible())
+    wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+    ah = wow.MakeAuctionHouse()
+    ah.BuyDialog:Show()
+    assert.is_true(ah.BuyDialog:IsVisible())
+    assert.is_false(ns.AHBuyConfirm.IsDialogVisible())
+  end)
+
+  it("follows the dialog's visibility whatever the setting says", function()
+    wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+    LoadAuctionHouse()
+    assert.is_false(ns.AHBuyConfirm.IsDialogVisible())
+    for _, enabled in ipairs({ true, false }) do
+      ns.db.ahBuyConfirm.enabled = enabled
+      ah.BuyDialog:Show()
+      assert.is_true(ns.AHBuyConfirm.IsDialogVisible(), tostring(enabled))
+      ah.BuyDialog:Hide()
+      assert.is_false(ns.AHBuyConfirm.IsDialogVisible(), tostring(enabled))
+    end
+  end)
+
+  it("is false when the AH is hidden (IsVisible, not IsShown)", function()
+    wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+    LoadAuctionHouse()
+    ah.BuyDialog:Show()
+    ah:Hide()
+    assert.is_true(ah.BuyDialog:IsShown())
+    assert.is_false(ns.AHBuyConfirm.IsDialogVisible())
+  end)
+
+  it("is false after a skipped setup", function()
+    wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+    wow.FireEvent("ADDON_LOADED", "Blizzard_AuctionHouseUI") -- no AuctionHouseFrame
+    assert.equal("skipped", ns.AHBuyConfirm.GetStatus())
+    assert.is_false(ns.AHBuyConfirm.IsDialogVisible())
+  end)
+
+  it("changes nothing: no binding, no pause, no footer, no clicks", function()
+    wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+    LoadAuctionHouse()
+    ns.db.ahBuyConfirm.enabled = false
+    ah.BuyDialog:Show()
+    local calls = #wow.overrideCalls
+    ns.AHBuyConfirm.IsDialogVisible()
+    assert.equal(calls, #wow.overrideCalls)
+    assert.same({}, ah.BuyDialog.clicks)
+    assert.is_false(_G.SofaboundAHBuyConfirmFooter:IsShown())
+  end)
+
+  it("is false when the dialog's IsVisible raises", function()
+    wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+    LoadAuctionHouse()
+    ah.BuyDialog.IsVisible = function() error("boom") end
+    assert.is_false(ns.AHBuyConfirm.IsDialogVisible())
+  end)
+end)
