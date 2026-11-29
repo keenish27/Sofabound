@@ -230,7 +230,18 @@ release step after T4, as for specs 008 to 016. No task for them.
   `PlayerHasToy` / missing `C_PetJournal`, double-script release prints once, editor hidden.
 - Sensitive: yes (reads and clears the game cursor filled by Blizzard's bags, spellbook and
   collections; new mouse scripts on editor frames; must not change controller paths)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-28
+  - Files: Couchcraft/RingEditorDrag.lua (edit), Couchcraft/RingEditor.lua (edit, call-outs only, no new top-level locals), Couchcraft/RingEditorAddPicker.lua (edit, comment), Couchcraft/RingEditorPlace.lua (edit, comment), tests/ring_editor_drag_spec.lua (edit)
+  - Review rounds: 1 (APPROVE with two nits)
+  - Coder model: opus (sensitive)
+  - Security: PASS (no findings above low)
+  - Tests: 34 drop tests added (AC1–AC6, AC12 drops, double-script release, toy/pet lookup errors); luacheck clean, busted 1856 passing, 0 pending
+  - Open nits: the drop area sits at the window's own frame level (if drops in the gaps fail in game, raise it to window level + 1 and raise the slots above it); Internal.Sync runs before the "Add ring" range check in Drop (harmless); the security reviewer notes the 3rd GetCursorInfo return is passed through without the secret check (unused today)
+  - Design notes: Drop(area, index) instead of Drop(target); a one-drop-per-release guard keyed on GetTime() + target
+  - Carry to T3/T4: wrap GetCursorInfo's 3rd return in Known() if it is ever read; the test plan should drop a bag item in the gap between slots and just outside the grid edge
+  - Unverified: whether one release fires both OnReceiveDrag and OnClick/OnMouseUp; GetTime constant within a frame on Forever; drop-area hit testing; toy/profession/mount cursor returns
 
 ## T3: Rearrange and remove slices by dragging them
 - Depends on: T2

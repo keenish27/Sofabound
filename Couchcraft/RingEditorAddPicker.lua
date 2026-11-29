@@ -11,7 +11,8 @@
 -- keeps the picker.
 --
 -- This file shares the editor's internals through ns.RingEditorInternal (made by RingEditor.lua,
--- which loads first; only RingEditor.lua, RingEditorAddPicker.lua and RingEditorPlace.lua use it).
+-- which loads first; only RingEditor.lua, RingEditorAddPicker.lua, RingEditorPlace.lua and
+-- RingEditorDrag.lua use it).
 -- It adds functions and constants to that table and to ns.RingEditor at load time, and reads the
 -- editor's changing values (state, window frame) through the table's accessors at call time, never
 -- copied.

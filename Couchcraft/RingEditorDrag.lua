@@ -1,27 +1,61 @@
--- Mouse drag and drop in the ring editor (spec 018). This file will hold: drops from the game's
--- cursor onto slots, the slot area and ring tabs; slice drags inside the editor (swap, move to the
--- end, remove off the window); and a ring tab drag that puts the ring's macro on the cursor (the one
--- macro-pickup path, spec 018 T4). The rules it follows:
---   * Browse mode only, out of combat, never while the rename box is open. Anything else ignores a
---     drop or a drag start and leaves the cursor as it was.
+-- Mouse drag and drop in the ring editor (spec 018). This file holds: drops from the game's cursor
+-- onto slots, the slot area and ring tabs (T2); slice drags inside the editor (swap, move to the
+-- end, remove off the window; T3); and a ring tab drag that puts the ring's macro on the cursor (the
+-- one macro-pickup path, T4). The rules it follows:
+--   * Browse mode only, out of combat, never while the rename box is open (CanDrag). Anything else
+--     ignores a drop or a drag start and leaves the cursor as it was, with nothing printed.
 --   * Insecure frames only: no secure or action-button templates, no key bindings, nothing of
 --     Blizzard's controller state.
 --   * A slice is never put on the game cursor, so it can't land on an action bar or in a bag.
 --   * Edits go through the editor's own paths (Rings.AddEntry, the swap and move actions).
 --
--- What is here so far (T1): the pure mapping from what GetCursorInfo returns to a slice kind and id.
--- Unverified on Forever (check in game): a toy from the toy box is expected to arrive as "item", a
--- profession skill as "spell" with the spellID in the 4th return. Mount (the 2nd return is the
--- mountID) and battle pet (the 2nd return is the petGUID) follow how Blizzard's own code reads
--- them (SharedUIPanelTemplates.lua:1946-1964).
+-- This file shares the editor's internals through ns.RingEditorInternal (made by RingEditor.lua,
+-- which loads first) and reads the editor's changing values (state, window frame) through its
+-- accessors at call time, never copied.
+--
+-- Drops (T2). A drop is OnReceiveDrag on a slot, a ring tab or the slot area, or a click with
+-- something on the cursor (a slot or tab OnClick through RingEditor.lua's OnMouseClick, the slot
+-- area's OnMouseUp), like Blizzard's own item slots:
+--   * The cursor is read with GetCursorInfo at call time. Empty: not a drop (a plain click goes on
+--     as before).
+--   * A slot or the slot area adds to the selected ring; a ring tab adds to that ring and selects it
+--     first (also when the add is then refused, so the player sees why). "Add ring" is not a target:
+--     a drop or a click there with something on the cursor does nothing and leaves the cursor alone.
+--   * What the cursor holds is mapped by SliceFromCursor. Toy and pet lookups (PlayerHasToy,
+--     C_PetJournal.GetPetInfoByPetID) are read at call time under pcall; an error, a missing API or a
+--     secret value counts as unknown. Nothing a ring can hold: CANT_HOLD_TEXT is printed and the
+--     cursor is left alone.
+--   * Rings.AddEntry adds at the end (a filled slot is never replaced). Added: ClearCursor, focus
+--     on the new slice, redraw, no chat line (as the Add picker). Refused: its message is printed
+--     and the cursor is left alone.
+--   * One release, one drop. The stub can't tell whether the client fires both OnReceiveDrag and
+--     OnClick (or OnMouseUp) on one release (Blizzard's mail attachment button wires both to the
+--     same toggle, which hints it doesn't, but that's unconfirmed). So a second drop on the same
+--     target within the same frame (same GetTime value; GetTime is fixed for the whole frame) is
+--     swallowed: a refused drop prints once, and the click after an accepted drop (cursor now
+--     empty) doesn't go on to open the Add picker. To check in game.
+--
+-- What GetCursorInfo returns: "item", itemID; "spell" with the spellID in the 4th return; "mount",
+-- mountID; "battlepet", petGUID (as Blizzard's own code reads them, SharedUIPanelTemplates.lua:
+-- 1946-1964). Unverified on Forever (check in game): a toy from the toy box is expected to arrive as
+-- "item", a profession skill as "spell" with the spellID in the 4th return.
 local _, ns = ...
 
-local type = type
+local type, pcall, tostring = type, pcall, tostring
+local InCombatLockdown, CreateFrame = InCombatLockdown, CreateFrame
+-- GetCursorInfo, ClearCursor, GetTime, PlayerHasToy, C_PetJournal and issecretvalue are read at
+-- call time.
+
+local RingEditorState = ns.RingEditorState
+local Internal = ns.RingEditorInternal
 
 local RingEditorDrag = {}
 ns.RingEditorDrag = RingEditorDrag
 
 RingEditorDrag.CANT_HOLD_TEXT = "Rings can't hold that."
+
+local dropArea = nil                -- the frame behind the slots (made on the editor's first open)
+local lastDropTime, lastDropTarget = nil, nil -- the last drop, for the one-drop-per-release guard
 
 --- Maps a GetCursorInfo() result to a slice (RingData.KINDS): returns `kind, id`, or nil when a ring
 --  can't hold it. Pure: `lookups` supplies hasToy(itemID) and petSpecies(petGUID), which the caller
@@ -45,3 +79,159 @@ function RingEditorDrag.SliceFromCursor(lookups, cursorType, a, _, c)
   end
   return nil
 end
+
+---------------------------------------------------------------------------
+-- Reading the game (at call time, guarded)
+---------------------------------------------------------------------------
+--- `value`, or nil when it is a secret (addons can't compare or do math on one).
+local function Known(value)
+  local check = issecretvalue
+  if type(check) == "function" and check(value) then return nil end
+  return value
+end
+
+--- The first return of `fn(...)` under pcall; nil when `fn` is missing, raises or gives a secret.
+local function SafeFirst(fn, ...)
+  if type(fn) ~= "function" then return nil end
+  local ok, value = pcall(fn, ...)
+  if not ok then return nil end
+  return Known(value)
+end
+
+-- The lookups SliceFromCursor gets: each reads its API at call time and never raises.
+local LOOKUPS = {
+  hasToy = function(itemID) return SafeFirst(PlayerHasToy, itemID) end,
+  petSpecies = function(petGUID)
+    local journal = C_PetJournal
+    return SafeFirst(type(journal) == "table" and journal.GetPetInfoByPetID, petGUID)
+  end,
+}
+
+--- What is on the game cursor (GetCursorInfo's first four returns), or nil when it is empty or
+-- can't be read.
+local function ReadCursor()
+  local get = GetCursorInfo
+  if type(get) ~= "function" then return nil end
+  local ok, cursorType, a, b, c = pcall(get)
+  if not ok or type(Known(cursorType)) ~= "string" then return nil end
+  return cursorType, Known(a), b, Known(c)
+end
+
+--- GetTime(), or nil without it.
+local function Now()
+  local getTime = GetTime
+  if type(getTime) ~= "function" then return nil end
+  local now = getTime()
+  return type(now) == "number" and now or nil
+end
+
+---------------------------------------------------------------------------
+-- The browse-mode gate
+---------------------------------------------------------------------------
+--- Whether a drop or a drag start may run now: the editor shown, out of combat, in browse mode and
+-- not renaming.
+local function CanDrag()
+  local frame = Internal.Frame()
+  if not frame or not frame:IsShown() or InCombatLockdown() then return false end
+  if ns.RingEditor.IsRenaming() then return false end
+  local state = Internal.State()
+  return state ~= nil and state.mode == "browse"
+end
+RingEditorDrag.CanDrag = CanDrag
+
+---------------------------------------------------------------------------
+-- Drops from the game (T2)
+---------------------------------------------------------------------------
+--- Whether this drop is the second one of the same release (same target, same frame).
+local function SameRelease(target)
+  local now = Now()
+  if now ~= nil and now == lastDropTime and target == lastDropTarget then return true end
+  lastDropTime, lastDropTarget = now, target
+  return false
+end
+
+--- The ring a drop on `area`/`index` goes to; a ring tab selects its ring first (focus on that tab).
+local function DropRing(rings, area, index)
+  if area == "tabs" then
+    Internal.RunAction({ name = "selectTab", index = index }, rings)
+    local state = Internal.State()
+    state.area, state.tab = "tabs", index
+  end
+  return Internal.SelectedRing(rings)
+end
+
+--- Adds what the cursor holds (`cursorType, a, b, c`) to `ring`, by the drop rules in the header.
+local function AddFromCursor(ring, cursorType, a, b, c)
+  local kind, id = RingEditorDrag.SliceFromCursor(LOOKUPS, cursorType, a, b, c)
+  if not kind then
+    Internal.Print(RingEditorDrag.CANT_HOLD_TEXT)
+    return
+  end
+  local ok, message = Internal.Rings().AddEntry(ring, kind, id)
+  if not ok then
+    Internal.Print(message)
+    return
+  end
+  local clear = ClearCursor
+  if type(clear) == "function" then clear() end
+  RingEditorState.FocusSlot(Internal.State(), Internal.SliceCount(ring))
+end
+
+--- A drop on a slot (`area` "slots", `index` its number), a ring tab ("tabs", its index) or the
+-- slot area ("area"). Returns true when it was a drop (handled, refused or ignored on "Add ring"),
+-- so a click stops there; false when nothing was on the cursor or drops can't run now.
+function RingEditorDrag.Drop(area, index)
+  if not CanDrag() then return false end
+  local target = area .. ":" .. tostring(index)
+  local cursorType, a, b, c = ReadCursor()
+  if cursorType == nil then
+    -- A click right after an accepted drop of the same release (the cursor is empty now) is
+    -- part of that drop.
+    local now = Now()
+    return now ~= nil and now == lastDropTime and target == lastDropTarget
+  end
+  local rings = Internal.LiveRings()
+  Internal.Sync(rings)
+  if area == "tabs" and (type(index) ~= "number" or index < 1 or index > #rings) then
+    return true -- "Add ring" (or a hidden tab): not a drop target; the cursor stays as it is
+  end
+  if SameRelease(target) then return true end
+  local ring = DropRing(rings, area, index)
+  if ring then AddFromCursor(ring, cursorType, a, b, c) end
+  ns.RingEditor.Refresh()
+  return true
+end
+
+---------------------------------------------------------------------------
+-- The slot area (one frame behind the 8 slots)
+---------------------------------------------------------------------------
+--- Makes the slot area on the editor window (once; RingEditor.lua's CreateWindow calls it). It is
+-- an unnamed, mouse-enabled frame at the window's own frame level, so the slots (one level up) stay
+-- on top; it covers the grid and half a gap around it, not the tabs or the panel buttons. Shown
+-- only while the slot grid is (ShowDropArea).
+function RingEditorDrag.NewDropArea()
+  local frame = Internal.Frame()
+  if dropArea or not frame then return dropArea end
+  local size, gap, cols = Internal.SLOT_SIZE, Internal.SLOT_GAP, RingEditorState.COLUMNS
+  local rows = RingEditorState.SLOTS / cols
+  local pad = gap / 2
+  dropArea = CreateFrame("Frame", nil, frame)
+  dropArea:SetFrameLevel(frame:GetFrameLevel())
+  dropArea:SetPoint("TOPLEFT", frame, "TOPLEFT", Internal.GRID_X - pad, Internal.GRID_Y + pad)
+  dropArea:SetSize(cols * size + (cols - 1) * gap + 2 * pad, rows * size + (rows - 1) * gap + 2 * pad)
+  dropArea:EnableMouse(true)
+  dropArea:SetScript("OnReceiveDrag", function() RingEditorDrag.Drop("area") end)
+  dropArea:SetScript("OnMouseUp", function(_, button)
+    if button == "LeftButton" then RingEditorDrag.Drop("area") end
+  end)
+  dropArea:Hide()
+  return dropArea
+end
+
+--- Shows or hides the slot area with the slot grid (RingEditor.lua's DrawSlots / HideRightPanel).
+function RingEditorDrag.ShowDropArea(shown)
+  if dropArea then dropArea:SetShown(shown and true or false) end
+end
+
+--- The slot area frame (tests), or nil before the editor's first open.
+function RingEditorDrag.DropArea() return dropArea end

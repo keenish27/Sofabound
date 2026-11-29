@@ -20,9 +20,11 @@
 -- The Add slice picker (spec 011 T8, spec 015) lives in RingEditorAddPicker.lua.
 -- The Place on action bar slot picker (spec 016) lives in RingEditorPlace.lua.
 -- Both are drawn over the slot grid and load right after this file.
+-- Mouse drag and drop (spec 018) lives in RingEditorDrag.lua (loads after RingEditorPlace.lua); this
+-- file only calls out to it from the slot and tab scripts, OnMouseClick, the drawing and CreateWindow.
 -- ns.RingEditorInternal (made below) is the private table the editor files share: it is not part of
--- the public RingEditor API, and only RingEditor.lua, RingEditorAddPicker.lua and RingEditorPlace.lua
--- use it (plus the spec 017 tests).
+-- the public RingEditor API, and only RingEditor.lua, RingEditorAddPicker.lua, RingEditorPlace.lua
+-- and RingEditorDrag.lua use it (plus the spec 017 tests).
 --
 -- The confirm panel (spec 011 T9) is Couchcraft's own (no StaticPopup), drawn over the slot grid
 -- while the state's mode is "confirm" (Clear ring, Delete ring): text, A = confirm, B = cancel, and
@@ -473,6 +475,7 @@ local function DrawSlots(ring)
     slot.icon:SetAlpha(held and 0.5 or 1)
     slot:Show()
   end
+  ns.RingEditorDrag.ShowDropArea(true)
 end
 
 local function DrawButtons(ring)
@@ -489,6 +492,7 @@ local function DrawButtons(ring)
 end
 
 local function HideRightPanel()
+  ns.RingEditorDrag.ShowDropArea(false)
   for _, slot in ipairs(slots) do slot:Hide() end
   for _, button in ipairs(panelButtons) do button:Hide() end
 end
@@ -791,9 +795,12 @@ function RingEditor.Handle(input)
 end
 
 --- A mouse click on a tab, slot or panel button: focus it and act like A. During a move, a slot
--- click drops there and any other click cancels the move first.
+-- click drops there and any other click cancels the move first. In browse, a slot or tab click
+-- with something on the game cursor is a drop (spec 018, RingEditorDrag.lua), never "select / open
+-- the Add picker".
 local function OnMouseClick(area, index)
   if not frame or not frame:IsShown() or InCombatLockdown() or renaming then return end
+  if state.mode == "browse" and area ~= "buttons" and ns.RingEditorDrag.Drop(area, index) then return end
   if state.mode == "move" then
     if area == "slots" then
       state.slot = index
@@ -865,8 +872,8 @@ local function NewCell(parent, width, height)
 end
 
 ---------------------------------------------------------------------------
--- The private table shared with RingEditorAddPicker.lua and RingEditorPlace.lua (loaded right
--- after this file)
+-- The private table shared with RingEditorAddPicker.lua, RingEditorPlace.lua and RingEditorDrag.lua
+-- (loaded right after this file)
 ---------------------------------------------------------------------------
 -- Changing values (the state is replaced on Open, the window is made on the first Open, the mode
 -- target changes all the time) are read through functions, never copied by the other files. The
@@ -892,6 +899,7 @@ Internal.NewCell = NewCell
 Internal.SetColor = SetColor
 Internal.ACTIONS = ACTIONS
 Internal.WIDTH, Internal.GRID_X, Internal.GRID_Y = WIDTH, GRID_X, GRID_Y
+Internal.SLOT_SIZE, Internal.SLOT_GAP = SLOT_SIZE, SLOT_GAP
 Internal.CELL_COLOR, Internal.HOVER_COLOR, Internal.SELECTED_COLOR = CELL_COLOR, HOVER_COLOR, SELECTED_COLOR
 
 -- A ring tab is a list row on the tab inset (which supplies the background): a selected-row
@@ -919,6 +927,7 @@ local function NewTab(i)
   tab.label:SetMaxLines(1)
   tab.label:SetJustifyH("LEFT")
   tab:SetScript("OnClick", function() OnMouseClick("tabs", i) end)
+  tab:SetScript("OnReceiveDrag", function() ns.RingEditorDrag.Drop("tabs", i) end)
   return tab
 end
 
@@ -958,6 +967,7 @@ local function NewSlot(n)
   slot.name:SetWidth(SLOT_SIZE - 6)
   slot.name:SetMaxLines(1)
   slot:SetScript("OnClick", function() OnMouseClick("slots", n) end)
+  slot:SetScript("OnReceiveDrag", function() ns.RingEditorDrag.Drop("slots", n) end)
   return slot
 end
 
@@ -1242,6 +1252,7 @@ local function CreateWindow()
   end
   NewTabInset()
   NewHint()
+  ns.RingEditorDrag.NewDropArea() -- behind the slots (spec 018)
   for i = 1, TAB_COUNT do tabs[i] = NewTab(i) end
   for n = 1, RingEditorState.SLOTS do slots[n] = NewSlot(n) end
   for i, name in ipairs(RingEditorState.BUTTONS) do panelButtons[i] = NewPanelButton(i, name) end
