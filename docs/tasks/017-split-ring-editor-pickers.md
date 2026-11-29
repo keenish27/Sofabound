@@ -270,7 +270,18 @@ step should be skipped for this spec.
 - Sensitive: yes (moves the code that drives Blizzard's gamepad action bar through
   `RingBarActions.Place` / `Remove`, its combat-lockdown guards and the editor's combat close path;
   must keep the no-edit-frame / no-binding-utility / no-gamepad-mode rule and add no global)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-28
+  - Files: Couchcraft/RingEditorPlace.lua (new), Couchcraft/RingEditor.lua (edit), Couchcraft/RingEditorAddPicker.lua (edit, header only), Couchcraft/Couchcraft.toc (edit), tests/ring_editor_spec.lua (edit, TOC-order test only), tests/static_spec.lua (edit: Ring count 13 → 14), tests/ring_editor_split_spec.lua (edit: mixed-order picker test)
+  - Review rounds: 1 (code review APPROVE first round; diffed every moved function against 0.7.5, combat checks and call order unchanged)
+  - Coder model: opus (sensitive)
+  - Security: PASS (no findings; combat guards in Place/PlaceTarget/CanClickPlace unchanged, EscapeName kept, no new globals, no Blizzard edit-frame or controller-state access)
+  - Tests: added Add/Place mixed-order test (two rounds, ends with a placement and the 0.7.5 frame/global snapshot); luacheck clean, busted 1805 passing, 0 pending
+  - Headroom (AC4): RingEditor.lua 39 locals, RingEditorAddPicker.lua 156, RingEditorPlace.lua 170
+  - New private-table entries: `ModeTarget()`, `ClearConfirmKind()`, `Context`; `CONFIRM_LEVEL_OFFSET` now a RingEditor.lua local. T1 nit 3 (header disagreement) fixed.
+  - Open nits: mixed-order test always starts each round with Add, never Place first on a fresh editor (spec 016 tests cover that); RingEditor.lua:721 double blank line (pre-existing)
+  - Unverified: AC9 in game (load, both pickers, placing) — manual
 
 ## Acceptance criteria map
 - AC1: T1 (AddPicker file, TOC, test), T2 (Place file, TOC, test) · AC2: T1 (`PICKER_`), T2 (`Bar`) ·

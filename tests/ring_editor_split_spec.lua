@@ -147,6 +147,67 @@ describe("ring editor split (spec 017)", function()
     end)
   end)
 
+  describe("opening the pickers in any order (spec 017 T2 edge case)", function()
+    -- Whether each picker shows, against the state's mode.
+    local function AssertShown(mode)
+      local widgets = ns.RingEditor.GetWidgets()
+      assert.equal(mode, State().mode)
+      assert.equal(mode == "picker", widgets.picker:IsShown())
+      assert.equal(mode == "place", widgets.barPicker:IsShown())
+    end
+
+    local function PlacedCount()
+      local n = 0
+      for _, line in ipairs(wow.chat) do
+        if line:find("placed on", 1, true) then n = n + 1 end
+      end
+      return n
+    end
+
+    it("Add, Place, Add, Place twice, then a place on an empty slot: no errors, the 0.7.5 names", function()
+      Setup()
+      local before, framesBefore = GlobalNames(), #wow.frames
+      ns.RingEditor.Open()
+      Press("PADDDOWN", "PAD1", "PADDRIGHT") -- select Food (no slices), focus its slot 1
+      AssertShown("browse")
+      local function AddThenPlace()
+        Press("PAD1") -- A on the empty slot: the Add picker
+        AssertShown("picker")
+        Press("PAD2") -- B: back
+        AssertShown("browse")
+        Press("PAD4") -- Y: Place on action bar
+        AssertShown("place")
+      end
+      local function Back()
+        Press("PAD2") -- B: back where Y was pressed
+        AssertShown("browse")
+      end
+      -- Add -> back -> Place -> back -> Add -> back -> Place, twice.
+      for round = 1, 2 do
+        AddThenPlace()
+        Back()
+        AddThenPlace()
+        if round == 1 then Back() end
+      end
+      -- Still in the slot picker: A places on the focused (empty) slot.
+      local page, slot = State().placePage, State().placeSlot
+      local storage = ns.RingBarActions.StorageSlot(page, slot)
+      assert.is_nil(wow.actions[storage])
+      Press("PAD1")
+      AssertShown("browse")
+      assert.equal("macro", wow.actions[storage].type)
+      assert.equal(1, PlacedCount())
+      ns.RingEditor.Close()
+      assert.same(GLOBAL_NAMES, Sorted(Added(before, GlobalNames())))
+      local named = {}
+      for i = framesBefore + 1, #wow.frames do
+        local name = wow.frames[i].name
+        if type(name) == "string" then named[name] = true end
+      end
+      assert.same(FRAME_NAMES, Sorted(named))
+    end)
+  end)
+
   describe("the public API (AC6)", function()
     it("ns.RingEditor has exactly the 0.7.5 fields, with their types", function()
       Setup()
