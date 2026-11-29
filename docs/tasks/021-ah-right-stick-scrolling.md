@@ -1,7 +1,12 @@
 # Tasks for 021: Right-stick scrolling in the Auction House
 Spec: docs/specs/021-ah-right-stick-scrolling.md
 
-Four tasks. Order: T1 and T2 (parallel), then T3, then T4.
+**Revision 2 (2026-11-29):** the spec now registers the AH list with Blizzard's own
+`SmartNavigation:SetScrollFrameForFrame` instead of driving the stick itself. T1–T4 below are the
+revision-1 build (done, Records kept). The rework is T5–T7 in "Revision 2 tasks" at the end:
+T5 and T7 in parallel, then T6.
+
+Revision 1: four tasks. Order: T1 and T2 (parallel), then T3, then T4.
 
 - T1: Factor the stick driver and the right-stick hint out of `ScrollList`'s `List` into shared
   functions. The Add picker keeps its exact behaviour. Sensitive: yes.
@@ -399,7 +404,7 @@ release step after the last task. No task covers them.
   - Open nits: ragged comment wrapping in Settings.lua header (:3-5, :24); local Index helper in the new test block may duplicate an existing one
   - Unverified: toggling in the real Options window and the stick releasing/re-attaching in game
 
-## Acceptance criteria map
+## Acceptance criteria map (revision 1 ACs; see Revision 2 tasks for the current map)
 - AC1: T2 (step), T3 (stick drives it; manual)
 - AC2: T2 (pick), T3 (re-picked per step)
 - AC3: T2
@@ -416,11 +421,11 @@ release step after the last task. No task covers them.
 - AC14: every task (lint, busted 0 pending), plus `/build-ticket`'s release step (0.8.2 and the
   CHANGELOG)
 
-## Gaps
+## Gaps (revision 1)
 None. Every acceptance criterion maps to a task. AC13 is manual and goes into the test plan, and
 AC14's version and CHANGELOG go to the release step.
 
-## Questions for the user
+## Questions for the user (revision 1)
 Answered by the user 2026-11-29: 1 yes (narrow it), 2 yes (release whatever the setting), 3 no (leave it out). The plan's defaults stand.
 
 1. **Narrowing the spec 020 smart-navigation static check.** `tests/static_spec.lua` (spec 020 AC15)
@@ -436,3 +441,419 @@ Answered by the user 2026-11-29: 1 yes (narrow it), 2 yes (release whatever the 
    summary). The spec's known lists don't include it, so the plan leaves it out: the stick scrolls the
    main auctions list even when the cursor is in the summary. Add it as a known (non-main) list like
    the categories?
+
+## Revision 2 tasks (2026-11-29)
+
+Spec revision 2 replaces Sofabound's own stick driver in the AH with Blizzard's registration,
+`SmartNavigation:SetScrollFrameForFrame(AuctionHouseFrame, list.ScrollBox)`. Blizzard then scrolls,
+moves the cursor with the rows, and keeps the camera still. Three tasks:
+
+- T5: Stubs and the narrowed smart-navigation static whitelist. Test-only. Sensitive: yes (it is
+  the guard on the sensitive call).
+- T6: Rework `StickScroll.lua` from stick driver to registration (desired target, send, re-send,
+  Blizzard guard, combat freeze, close), re-gate the hint, rewrite `tests/stick_scroll_spec.lua`
+  and the stick-file static checks. Sensitive: yes.
+- T7: Settings tooltip and CHANGELOG 0.8.2 wording. Sensitive: no.
+
+**Order:** T5 and T7 in parallel, then T6. T6 needs T5's stubs, and both edit `tests/static_spec.lua`
+(T5 the spec 020/021 smart-navigation block at :72-125 / :420-501, T6 the stick-file block at
+:553-676). T7 touches only `Sofabound/Settings.lua`, `tests/settings_spec.lua` and `CHANGELOG.md`,
+so it shares no file with T5 or T6.
+
+**Not changed:** `Sofabound/ScrollList.lua` and `tests/scroll_list_spec.lua` (T1 stays as built, user
+decision; the Add picker keeps the driver, the AH keeps using `NewStickHint` /
+`ApplyStickHintAtlas`). `Sofabound/AHBuyConfirm.lua` (`IsDialogVisible` stays as T3 built it). The
+TOC (same files, same order). `ns.DB_DEFAULTS.ahStickScroll`. Version 0.8.2: the release step skips
+the bump (spec AC14), so no task touches the version.
+
+### Design decisions (planner; the coder re-checks against the export)
+
+- **Blizzard's function** (export, `Blizzard_GamepadSmartNavigation/SmartNavigation.lua`):
+  - `SetScrollFrameForFrame` :1017-1028, wrapped at :1030. It uses `GetPanelInfo(inFrame, true)`
+    (:826-844, never creates). It does nothing when the panel is missing or when `currentScrollFrame`
+    already equals the argument. Otherwise it stores the argument, and if that panel is the active
+    one, calls `SetRightStickScrollingEnabled(arg ~= nil)` (:300-315: sets `rightStickScrolling`
+    and toggles Blizzard's own binding group).
+  - `SetActiveFrame` :904-935: on a change it sets the flag false, then true when the new active
+    panel has a `currentScrollFrame`.
+  - `GetActiveFrame` :1874-1878: returns `activeInfo.frame` or nil, no side effects, not wrapped.
+  - `RemovePanelInfo` :873-898 (via `HandlePanelClose` :869): Blizzard drops the AH's panel on close.
+  - `SecureHelper.lua:162-191` (`WrapFunction`): an insecure call goes through the `invoke`
+    attribute. The default validator (:26-28) is `issecure() or not
+    C_RestrictedActions.IsAddOnRestrictionActive(Combat)`. When it is refused, Blizzard shows
+    "Interface action failed" and raises **no** Lua error, so `pcall` can't detect a refused call.
+    The combat gate before the call is the only protection. Secret arguments assert (:107), but a
+    frame and a ScrollBox are never secret.
+- **What happens to StickScroll.lua** (T6):
+  - **Kept as is:** the registry (`RegisterWindow` / `GetWindows`, same entry fields and
+    validation), `CurrentButton`, `PickTarget` with `ListContaining` / `ListsOf` / `ParentOf`,
+    `MAX_PARENT_DEPTH`, `MIN_RANGE`, `POLL_INTERVAL`, the poll frame and throttle, the open/close
+    event registration, the focus callback, `GAME_PAD_ACTIVE_CHANGED` /
+    `INPUT_DEVICE_INTERFACE_TRANSITION`, the setup path (load-on-demand gate, combat-deferred
+    setup), `GetStatus`, `IsPolling`, `SettingsChanged`, and the hint pieces (`ThumbOf`,
+    `ReadThumb`, `StrataAbove`, `LayerHint`, `HideHint`, the strata rule).
+  - **Kept, new role:** `BlizzardScrolling()` (the same read of `rightStickScrolling`) now feeds the
+    Blizzard guard and the re-send rule. `IsBlocked` (StickScrollWindows) and `IsEnabled` feed the
+    desired target.
+  - **Simplified:** `ScrollBoxOf` needs only a table `.ScrollBox` with a `GetDerivedScrollRange`
+    function (the hint's one read). The `GetDerivedScrollOffset` / `SetScrollPercentage` checks go.
+    `IsUsable` / `CanScroll` follow. `ShouldBeActive` becomes `DesiredTarget(rec)`. It returns the
+    picked list or nil, and checks: setup done, window open (not closed since the open event) and
+    visible, gamepad style, `IsEnabled`, not `IsBlocked` (an error counts as blocked), and
+    `PickTarget`. Focus, combat and the Blizzard signal are **not** in it: focus gates only the
+    hint, combat gates only the call, and the guard replaces the old Blizzard check.
+  - **Deleted:** `StepList`, `Step`, `Activate`, `Release` as written, the stick frame
+    (`rec.frame`), `rec.driver`, the `ScrollList.NewStickDriver` requirement in `CanSetUp`,
+    `GetStickFrame`, `IsActive`, and the "release on PLAYER_REGEN_DISABLED" behaviour (combat now
+    freezes instead).
+  - **New:** `ActiveFrame()` (`SmartNavigation:GetActiveFrame()` under `pcall`; a table or nil),
+    `Send(rec, list)` and `Sync(rec, fromPoll)`, all below. New read-only status:
+    `StickScroll.GetRegisteredList(key)` (the last-sent list, or nil). Tests use it in place of
+    `IsActive`.
+- **The call:** `Send(rec, list)` reads the window as `_G[entry.frameName]` and the box as
+  `list and list.ScrollBox` at call time. It calls `SmartNavigation:SetScrollFrameForFrame(window,
+  box)` inside a function run through `pcall`. Only frame and box are passed, never a function or a
+  table of ours. It records `rec.sentList = list` (nil for nil) once the call returns, and also when
+  the pcall fails: a missing object or method counts as "sent", so it isn't retried every poll. The
+  coder records this choice. `Send` itself returns at once when `CallBlocked()` is true, so no code
+  path can call in combat.
+- **Combat gate for the call** (user decision 2026-11-29, spec "Combat & taint"): `CallBlocked()` is
+  true when `InCombat()` (the `PLAYER_REGEN_DISABLED` flag or `InCombatLockdown()`) **or** Blizzard's
+  wrapper validator would refuse the call. That second check is
+  `C_RestrictedActions.IsAddOnRestrictionActive(Enum.AddOnRestrictionType.Combat)`
+  (SecureHelper.lua:14-15, :26-28), read under `pcall`, at call time, and only when
+  `C_RestrictedActions`, its `IsAddOnRestrictionActive` function and `Enum.AddOnRestrictionType.Combat`
+  all exist. If any piece is missing, or the pcall fails, that check is ignored and the usual combat
+  check alone decides. Only exactly `true` counts as active. The API exists on Forever: it is in the
+  export at `Blizzard_APIDocumentationGenerated/RestrictedActionsDocumentation.lua:55-68`, and
+  `Combat` = 0 at `RestrictedActionsConstantsDocumentation.lua:19-26`. Its documentation says it
+  "will always return false during dispatch of ADDON_RESTRICTION_STATE_CHANGED", so Sofabound
+  doesn't register that event or call from it. `Sync` uses `CallBlocked()` wherever it checks
+  combat (step 2), and so does the close handler. The hint follows `InCombat()` as before. Catch-up
+  when only the restriction was active (no `PLAYER_REGEN_ENABLED` fires) comes from the poll.
+- **Sync(rec, fromPoll)** is the only caller of `Send` except the close handler:
+  1. `desired = DesiredTarget(rec)`.
+  2. If `CallBlocked()`: no call. Update the hint from `rec.sentList` (the frozen registration) and
+     return.
+  3. If `rec.guard == "blizzard"`: no call, hint hidden, return.
+  4. **Guard** (once per visit, before the first non-nil send): if `rec.guard == nil` and desired is
+     non-nil: when `ActiveFrame() == window` and `BlizzardScrolling()`, set `rec.guard =
+     "blizzard"`, hide the hint and return. Otherwise set `rec.guard = "checked"`. An unreadable
+     signal counts as not owned.
+  5. If the desired box differs from the last-sent box: `Send(rec, desired)`.
+  6. Else, **re-send** only when `fromPoll`, desired is non-nil, `ActiveFrame() == window` and
+     `not BlizzardScrolling()`: `Send(rec, desired)`. At most once per poll tick, and never from
+     events.
+  7. Update the hint.
+- **Visits:** `rec.guard` is reset to nil on the open event and at setup, when a visit starts.
+  `PLAYER_REGEN_ENABLED` doesn't reset it.
+- **Close (`AUCTION_HOUSE_CLOSED`):** `rec.open = false`, hint hidden. If not `CallBlocked()`:
+  `Send(rec, nil)`. Otherwise set `rec.pendingClear = true` instead (spec: no call in combat). In
+  both cases forget `rec.sentList` (nil) and reset `rec.guard`. On `PLAYER_REGEN_ENABLED` and on
+  each poll tick, if `pendingClear` is set, `CallBlocked()` is false and the AH hasn't reopened
+  (`rec.open ~= true`), send nil once, then clear the flag. A reopen also clears the flag.
+  Accepted edge: if the AH reopens in combat and Blizzard had somehow kept the old panel with our
+  box, the guard could take our stale registration for Blizzard's. Blizzard drops the panel on
+  close (:869-898), so this shouldn't happen. It is noted in the header.
+- **Combat:** `PLAYER_REGEN_DISABLED` only sets the flag. Nothing is released or sent, and the hint
+  keeps following `rec.sentList` (focus, range, thumb). `InCombat()` stays `combat or
+  InCombatLockdown()`. `PLAYER_REGEN_ENABLED` runs pending setup, the pending clear, then
+  `Sync` for every record (catch-up). `SettingsChanged` and the event handlers stay out-of-combat
+  only as today. In combat the poll still runs but `Sync` makes no call (step 2).
+- **Hint:** parented to `UIParent` (the stick frame is gone). It is still Sofabound's own unnamed,
+  mouse-disabled frame, anchored with one `SetPoint` to the thumb and never parented to it. It is
+  shown when all of these hold, otherwise hidden: `rec.sentList` is non-nil, the guard isn't
+  "blizzard", `TabSwitch.IsControllerFocused(entry.focusKey)` is true,
+  `CanScroll(rec.sentList)` (range > `MIN_RANGE`), `rec.hintAtlas`, and the thumb is visible. The
+  atlas is re-read on event-driven syncs and when `sentList` goes from nil to a list, not on every
+  poll. In combat it only moves or re-layers our own frame, relative to a non-protected thumb
+  (MinimalScrollBar). The coder confirms in the export that the thumb isn't protected.
+- **Poll:** runs while the window is open or visible, while `rec.sentList` is non-nil, or while
+  `rec.pendingClear` is set (so a pending clear can still happen when only the restriction blocked
+  it). Each tick calls `Sync(rec, true)`.
+- **Static whitelist (T5)**, in `tests/static_spec.lua`'s spec 020/021 block. Only in
+  `StickScroll.lua`, and only on the bare object name `SmartNavigation`:
+  - `SmartNavigation:GetCurrentButton()` and `SmartNavigation:GetActiveFrame()`: no arguments, not
+    chained (`.`, `:`, `[`, `(` after the `)`), no assignment later on the line. Comparisons such as
+    `== window` are fine.
+  - `SmartNavigation.rightStickScrolling`: read only (unchanged rule).
+  - `SmartNavigation:SetScrollFrameForFrame(`: a method call with arguments. The argument text may
+    not name `SmartNavigation` again. The call is not chained after its closing `)` and its result
+    is not assigned (`x = SmartNavigation:SetScrollFrameForFrame(...)` is flagged). The coder states
+    how the closing parenthesis is found (balanced on the line). Multi-line calls aren't supported,
+    and the code must keep the call on one line.
+
+  Still banned: `SetScrollFrameForFrame` anywhere else, in other files, as a field read
+  (`SmartNavigation.SetScrollFrameForFrame`), or through an alias. Also every `*SelectButton`,
+  `SetRightStickScrollingEnabled` (it is wrapped too, but the spec bans it; add it as a whole
+  identifier banned in every file), field writes, aliases (`local nav = SmartNavigation`,
+  `_G.SmartNavigation`), `SmartNavigationMixin`, and `SmartNavigation_*` (all files). The CVar
+  and ignore-template allowances stay.
+- **Stick-file static checks (T6)**, the `STICK_FILES` block:
+  - **Add, code only (comments stripped, so the header can name the rules):** `EnableGamePadStick`,
+    `OnGamePadStick`, `NewStickDriver`, `SetScrollPercentage`, `GetDerivedScrollOffset`,
+    `SetRightStickScrollingEnabled` (AC9/AC10).
+  - **Keep:** bindings, hooks, `GamepadScrollBarHint`, `GamepadMode`, `C_AuctionHouse`, the cursor
+    setters, and the list/bar/track/thumb field rules.
+  - **Narrow:** `SCROLL_PIECE_FIELDS.box` to `GetDerivedScrollRange` only. `SCROLL_NAMES_ALLOWED`
+    drops `GetDerivedScrollOffset` / `SetScrollPercentage` and adds `SetScrollFrameForFrame`
+    (its "Scroll" would otherwise trip the capitalised-Scroll rule) and any new Sofabound names
+    containing "Scroll".
+  - **Replace** the rev-1 "not vacuous" assertions (`pcall(box.SetScrollPercentage…)`,
+    `GetDerivedScrollOffset`) with ones that find the `SmartNavigation:SetScrollFrameForFrame(`
+    call, the `GetActiveFrame()` read, `local box = list.ScrollBox`, and still exactly one
+    `:SetPoint(` (the hint).
+  - **Update** the flags/allows self-tests to match: `box:SetScrollPercentage(…)` now flagged,
+    `frame:EnableGamePadStick(true)` flagged, `ScrollList.NewStickDriver(` flagged.
+
+  T6 also adds, in the T5 smart-navigation block, the non-vacuous assertion that `StickScroll.lua`
+  contains `SmartNavigation:SetScrollFrameForFrame(` and `SmartNavigation:GetActiveFrame()`. It
+  can't go in T5, because the file doesn't have them before T6.
+- **Stub** (T5), `wow.MakeSmartNavigation()` extended. Written from the export, not copied:
+  - State: `panels` (frame → `{ currentScrollFrame }`), `activeFrame`, `rightStickScrolling`,
+    `currentButton`.
+  - `GetActiveFrame()`: method-call check, returns `activeFrame`.
+  - `SetScrollFrameForFrame(frame, box)`: method-call check. Every call is recorded in
+    `wow.smartNavigationScrollCalls` as `{ frame, box, inCombat = wow.inCombat }`. When the wrapper's
+    validator would refuse (`wow.inCombat`, or the stub's Combat restriction below is active), it
+    models the refusal: recorded with `refused = true`, an entry
+    `{ kind = "SetScrollFrameForFrame", inCombat = true }` is added to the existing `wow.blocked`
+    list (wow_stubs.lua:135, the stubs' in-combat refusal log), and nothing changes. Existing tests
+    that assert `wow.blocked` is empty then also catch a combat call. Out of combat: no panel → no-op. Same value → no-op. Else store it, and if `frame ==
+    activeFrame`, set `rightStickScrolling = (box ~= nil)`.
+  - Helpers: `wow.SetSmartNavigationPanel(frame, present)` (adding creates an empty panel, removing
+    drops it, as RemovePanelInfo does) and `wow.SetSmartNavigationActiveFrame(frame)` (models
+    SetActiveFrame: flag false, then true if the new frame's panel has a `currentScrollFrame`; nil
+    → no active frame). `wow.SetSmartNavigationScrolling(v)` stays for the guard tests (Blizzard
+    owning it).
+  - Every other capitalised method (`SelectButton`, `SetRightStickScrollingEnabled`,
+    `SetTargetButtonForFrame` …) is still a recorder that raises, and every write still raises.
+    Reset between tests as today.
+- **Restriction stub** (T5), checked against the export (RestrictedActionsDocumentation.lua:55-68,
+  RestrictedActionsConstantsDocumentation.lua:19-31):
+  - Opt-in `wow.InstallRestrictedActions()` gives a global `C_RestrictedActions` with
+    `IsAddOnRestrictionActive(type)`. It returns a plain boolean per type (all false at start) and
+    logs each call in `wow.restrictionReads`.
+  - `wow.SetAddOnRestriction(type, active)` sets one type.
+  - `Enum.AddOnRestrictionType = { Combat = 0, Encounter = 1, ChallengeMode = 2, PvPMatch = 3,
+    Map = 4, Chat = 5 }` is added to the stubs' existing `Enum`, also only on install.
+  - Without the install, both are absent, which is the "missing → ignore" case. Add
+    `C_RestrictedActions` to the globals reset list (wow_stubs.lua near :73-119).
+  - Tests can make it raise (e.g. `wow.SetAddOnRestriction("raise")` or a documented field) to cover
+    the pcall path.
+- **Tooltip** (T7, spec "Settings page"): "While using a controller in the Auction House, the right
+  stick scrolls the list under the cursor (or the main list)."
+- **CHANGELOG 0.8.2** (T7, AC14). The current entry says the stick scrolls the list the cursor is in
+  or the main list, faster the further you tilt. That is still true, but it doesn't say it is now
+  Blizzard's own scrolling, which keeps the D-pad in step. Suggested wording (Blizzard-style, the
+  coder may polish): "At the Auction House, the right stick now scrolls the lists on a controller,
+  the same way it does in Blizzard's own windows like the quest log and mail. It scrolls the list
+  your cursor is in, or the main list otherwise, and the D-pad keeps working afterwards." The
+  second bullet ("You can turn this off …") stays. The heading and date stay.
+
+## T5: Model Blizzard's scroll registration in the stubs and whitelist it for StickScroll.lua
+- Depends on: none (parallel with T7)
+- Files: tests/wow_stubs.lua (edit: `MakeSmartNavigation` and helpers, the new
+  `InstallRestrictedActions` / `SetAddOnRestriction`, the globals reset list, header comment at :27-28),
+  tests/stubs_spec.lua (edit: the `MakeSmartNavigation` block at :4750ff and the export-fidelity
+  test at :4865ff), tests/static_spec.lua (edit: the spec 020/021 smart-navigation block only,
+  :72-125 and :420-501)
+- Do:
+  1. Extend the stub as in Design decisions "Stub". Each modelled behaviour gets a file:line comment
+     to the export (SmartNavigation.lua :826-844, :904-935, :1017-1030, :1874-1878; SecureHelper.lua
+     :26-28, :162-191). Keep the read log (`smartNavigationReads`), and keep the raising recorders
+     for every other method. The existing test that expects `SetScrollFrameForFrame` to raise
+     (stubs_spec :4779-4782) changes to expect a recorded call. Also add the restriction stub
+     (Design decisions "Restriction stub"). The stub's `SetScrollFrameForFrame` refuses when that
+     stub's Combat restriction is active, as well as in combat. `.luacheckrc` is not T5's file; T6
+     adds the global there, and the stubs file doesn't need it.
+  2. Extend the export-fidelity test (pending without the export). It should check that the export
+     still has the `SetScrollFrameForFrame` body (`GetPanelInfo(inFrame, true)`,
+     `if panelInfo.currentScrollFrame ~= inScrollFrame then`,
+     `self:SetRightStickScrollingEnabled(inScrollFrame ~= nil);`), the
+     `SecureHelper:WrapFunction(SmartNavigationMixin.SetScrollFrameForFrame)` line, `GetActiveFrame`
+     returning `self.activeInfo.frame`, `SetActiveFrame`'s `if self.activeInfo.currentScrollFrame
+     then`, and `SecureHelper.lua`'s default validator (`IsAddOnRestrictionActive(CombatAddOnRestriction)`
+     and `local CombatAddOnRestriction = Enum.AddOnRestrictionType.Combat;`). It should also check
+     the API documentation (`Name = "IsAddOnRestrictionActive"`, and the `Combat` field with
+     `EnumValue = 0` in RestrictedActionsConstantsDocumentation.lua).
+     If any of these changed, the test fails, so the stub is re-checked after a patch.
+  3. Narrow the smart-navigation check as in Design decisions "Static whitelist". Move
+     `SetScrollFrameForFrame` out of the every-file `STACK_SPLIT_NAMES` ban into the
+     StickScroll-only rule, and add `SetRightStickScrollingEnabled` as a whole identifier banned
+     everywhere. Update the block's comment and the `it(...)` titles ("two reads" → the four
+     allowed uses).
+  4. Self-tests (in the block at :446-501):
+     - **Allowed in StickScroll.lua:** `pcall(Register)` where the line is
+       `SmartNavigation:SetScrollFrameForFrame(window, box)`, `if SmartNavigation:GetActiveFrame()
+       == window then`, and the existing reads.
+     - **Flagged in StickScroll.lua:** `SmartNavigation.SetScrollFrameForFrame(w, b)`,
+       `x = SmartNavigation:SetScrollFrameForFrame(w, b)`,
+       `SmartNavigation:SetScrollFrameForFrame(w, b):Show()`,
+       `SmartNavigation:SetScrollFrameForFrame(SmartNavigation, b)`, `SmartNavigation:GetActiveFrame(1)`,
+       `SmartNavigation:GetActiveFrame().x = 1`, `SmartNavigation:GetActiveFrame():Hide()`,
+       `SmartNavigation:SetRightStickScrollingEnabled(true)`, `SmartNavigation:SetTargetButtonForFrame(f, b)`,
+       `local f = SmartNavigation.SetScrollFrameForFrame`, and a bare `SetScrollFrameForFrame(w, b)`.
+     - **Flagged in other files** (`StickScrollWindows.lua`, `Core.lua`, no file): each allowed
+       form, plus `SetRightStickScrollingEnabled` in a comment and in code.
+  5. Don't touch the `STICK_FILES` block (:553-676); T6 owns it.
+- Acceptance:
+  - AC10 (whitelist part): the check allows exactly the four uses in `StickScroll.lua` and nothing
+    elsewhere, and the self-tests above pass. The current `StickScroll.lua` (rev 1, only the two
+    reads) still passes.
+  - AC1/AC5/AC12 (stub part): stubs_spec shows that, in the stub, a call with no panel does nothing;
+    a call on the active frame's panel turns the flag on and nil turns it off; a call on a
+    non-active panel stores but leaves the flag; a later `SetSmartNavigationActiveFrame` to that
+    panel turns the flag on; repeating the same value is a no-op; dropping the panel and re-adding
+    it gives an empty panel; a call in combat, or while the stub's Combat restriction is active, is
+    recorded as refused (in `wow.blocked`) and changes nothing; and the other methods and writes
+    still raise. The restriction stub is absent until installed, answers per type, logs reads, and
+    resets between tests.
+  - AC14 (part): luacheck clean. busted with the export: 0 failures, 0 pending. All other existing
+    tests pass untouched, including the rev-1 `stick_scroll_spec.lua`, because nothing in
+    `Sofabound/` changes.
+- Tests: tests/stubs_spec.lua (stub behaviour table above, export fidelity), tests/static_spec.lua
+  (self-tests above).
+- Sensitive: yes (test-only, but it defines the static whitelist for Blizzard's SecureHelper-wrapped
+  setter and the stub every later safety test relies on; the security reviewer should check the
+  whitelist isn't looser than the spec)
+- Status: todo
+
+## T6: Register the AH list with Blizzard instead of driving the stick
+- Depends on: T5
+- Files: Sofabound/StickScroll.lua (edit: rework), Sofabound/StickScrollWindows.lua (edit: header
+  comment only), tests/stick_scroll_spec.lua (edit: rewrite the wiring block, delete the StepList
+  block), tests/static_spec.lua (edit: the `STICK_FILES` block at :553-676, plus the two
+  non-vacuous assertions in the smart-navigation block), .luacheckrc (edit: the `SmartNavigation`
+  comment at :141-145, and a new read-only `C_RestrictedActions` entry; `Enum` is already there at
+  :83)
+- Do:
+  1. Rework `StickScroll.lua` as in Design decisions ("What happens to StickScroll.lua", "The
+     call", "Sync", "Visits", "Close", "Combat", "Hint", "Poll"). Keep the keep-list as it is. Delete
+     the delete-list, with no leftover dead code or unused locals (luacheck).
+  2. Rewrite the header to the rev-2 rules:
+     - the four allowed smart-navigation uses, and that the setter is SecureHelper-wrapped, called
+       out of combat only, under pcall, with only the AH frame and a ScrollBox field;
+     - a refused call isn't a Lua error, so the combat gate is the protection;
+     - only `GetDerivedScrollRange` on a ScrollBox, and only for the hint;
+     - no stick input, no ScrollBox scrolling, no camera handling (in prose, without the banned
+       identifiers);
+     - the hint rules, the Blizzard guard, the re-send rule, the combat freeze and the reopen edge;
+     - the AC8 and AC13 manual checks (D-pad after stick scrolling; buy item, buy commodity via spec
+       006, post, cancel, Escape; no "Interface action failed", `ADDON_ACTION_BLOCKED` or Lua error;
+       note the first-open delay and whether the Buy dialog takes the active frame).
+  3. `StickScrollWindows.lua`: fix the header line that says StickScroll scrolls "through the three
+     ScrollBox methods". Now StickScroll registers the list with Blizzard and draws the hint. No code
+     change.
+  4. `.luacheckrc`: update the comment on `SmartNavigation` to name the four uses. Add
+     `C_RestrictedActions`, with a comment that it is read only, for `IsAddOnRestrictionActive(Combat)`
+     before the call in StickScroll.lua (spec 021), and its export reference. No other new globals
+     are expected. If the coder reads `AuctionHouseFrame` directly instead of through `_G`, it needs
+     whitelisting (prefer `_G[entry.frameName]`, as today).
+  5. Static: as in Design decisions "Stick-file static checks". The coder states what each new check
+     matches.
+  6. Tests: rewrite `tests/stick_scroll_spec.lua`'s wiring block around
+     `wow.smartNavigationScrollCalls`, `GetRegisteredList`, the panel and active-frame helpers.
+     Delete the StepList tests and every stick, driver and camera test. Keep the T2 registry,
+     defaults, lists, `BlizzardScrolling`, `CurrentButton` and `PickTarget` tests (adjust the
+     `ScrollBoxOf` "missing method" cases to the single-method rule).
+- Acceptance (each unit unless marked):
+  - AC1: AH open in gamepad mode, out of combat, panel present → exactly one call `(ah,
+    lists.browse.ScrollBox)`. Further polls with nothing changed → no call. A change in target →
+    one call with the new box. Manual: smooth scrolling (test plan).
+  - AC2: cursor in categories → the next poll calls with the categories box. Back in results →
+    results box. The fallback order is covered by the kept PickTarget tests.
+  - AC3: each of setting off (`SettingsChanged`), mouse style (`INPUT_DEVICE_INTERFACE_TRANSITION`),
+    Buy dialog visible, quantity picker open, no visible list → one call with nil. Each restore →
+    one call with the box again. `AUCTION_HOUSE_CLOSED` → a nil call, `GetRegisteredList` nil, and
+    the next `AUCTION_HOUSE_SHOW` registers again.
+  - AC4: in combat, after `PLAYER_REGEN_DISABLED` and also with lockdown alone, cursor moves, modal
+    opens, setting off, mouse mode and AH close make zero calls (no refused calls recorded in the
+    stub). `PLAYER_REGEN_ENABLED` applies the latest desired state in one call. A close in combat
+    sends nil after combat only if the AH hasn't reopened. The hint keeps following the frozen
+    target in combat.
+    - **Restriction gate** (user decision): with `wow.InstallRestrictedActions()` and the Combat
+      restriction active but no lockdown and no `PLAYER_REGEN_DISABLED`: target changes, modals,
+      setting off and AH close make zero calls and nothing in `wow.blocked`. When the restriction
+      clears, the next poll applies the latest state in one call, including a pending clear after
+      a close.
+    - Other restriction types (e.g. `Encounter`) active alone don't block.
+    - With `C_RestrictedActions` or `Enum.AddOnRestrictionType` missing, or
+      `IsAddOnRestrictionActive` raising or returning a non-true value, only the usual combat check
+      decides, with no error.
+    - The restriction is read with the Combat value (`wow.restrictionReads`), and only before a call.
+  - AC5: target registered while the AH wasn't active (flag stays false). The AH becomes the active
+    frame without a panel, and the panel is re-added with no scroll frame: the next poll re-sends
+    once, and the flag turns true. Events never re-send. At most one re-send per poll tick.
+  - AC6: AH active and flag already true at the visit's first would-be call → no call for the whole
+    visit, even as the target changes, and no hint. Next visit (close + show) with the flag false →
+    registers. Unreadable `SmartNavigation` → counts as not owned.
+  - AC7: hint centred on `GetRegisteredList()`'s thumb, one strata step above it (existing strata
+    tests adapted). Hidden when: not registered, focus lost (registration kept: no nil call), range
+    ≤ 0.01, no atlas, thumb hidden or missing, guard "blizzard". Moves when the registered list
+    changes. Parented to UIParent, not to the thumb.
+  - AC9: static: no `EnableGamePadStick`, `OnGamePadStick`, `NewStickDriver`,
+    `SetScrollPercentage` or `GetDerivedScrollOffset` in either StickScroll file. Unit: no ScrollBox
+    `percentageCalls` on any AH list after polls, cursor moves and `wow.FireGamePadStick("Camera",
+    0, 1)`. That stick event isn't consumed by Sofabound (returns true). `scroll_list_spec.lua` and
+    `ring_editor_scroll_spec.lua` pass untouched.
+  - AC10: the stick-file checks and the smart-navigation block pass. The stub records no other
+    smart-navigation method call and no write.
+  - AC11 (behaviour part): toggling the setting off and on out of combat sends nil and then the box
+    at once. In combat it waits for `PLAYER_REGEN_ENABLED`.
+  - AC12: missing `SmartNavigation`, missing `SetScrollFrameForFrame` / `GetActiveFrame`, a raising
+    method, missing AH, missing lists or ScrollBox, missing AHBuyConfirm / AHQuantityPicker →
+    no error, no retry storm (at most one attempt per target change), setup still "done" where the
+    AH exists. Spec 004/006/020 tests pass unchanged.
+  - AC14 (part): luacheck clean. busted with the export: 0 failures, 0 pending.
+- Tests: tests/stick_scroll_spec.lua (as above), tests/static_spec.lua (as above).
+- Sensitive: yes (calls Blizzard's SecureHelper-wrapped smart-navigation setter from addon code,
+  combat gating where a refused call is silent to `pcall`, reads Blizzard's active frame, and
+  anchors a frame to Blizzard's thumb in combat)
+- Status: todo
+
+## T7: Update the stick-scrolling tooltip and the 0.8.2 changelog entry
+- Depends on: none (parallel with T5; T6 doesn't need it)
+- Files: Sofabound/Settings.lua (edit: `STICK_TOOLTIP` at :70-71 only), tests/settings_spec.lua
+  (edit: the `STICK_TOOLTIP` constant at :19-20 only), CHANGELOG.md (edit: the 0.8.2 entry only)
+- Do:
+  1. Set the tooltip to the spec's text exactly (Design decisions "Tooltip"), in both the code and
+     the test constant.
+  2. Rewrite the 0.8.2 entry's first bullet as in Design decisions "CHANGELOG 0.8.2". Keep the
+     heading, the date and the second bullet. Don't touch the version anywhere (TOC, Core).
+  3. No other Settings.lua change. The header already says the callback only calls
+     `StickScroll.SettingsChanged()`, which T6 keeps.
+- Acceptance:
+  - AC11 (tooltip part): the checkbox's tooltip equals the spec text (existing settings_spec
+    assertion, new constant).
+  - AC14 (CHANGELOG part): the 0.8.2 entry describes Blizzard-style scrolling with the D-pad in step
+    and no longer implies Sofabound's own stick handling. Version still 0.8.2. luacheck clean,
+    busted with the export: 0 failures, 0 pending.
+- Tests: tests/settings_spec.lua (constant only).
+- Sensitive: no (text only)
+- Status: todo
+
+### Acceptance criteria map (revision 2)
+- AC1: T5 (stub), T6 (unit; manual in the test plan)
+- AC2: T6 (kept PickTarget tests plus poll switching; manual)
+- AC3: T6
+- AC4: T6 (combat and the Combat restriction gate), T5 (stub records refused calls; restriction stub)
+- AC5: T5 (stub panel and active-frame model), T6
+- AC6: T6
+- AC7: T6 (unit; manual)
+- AC8: manual only. T6's header lists it, and it goes to the addon-tester's plan.
+- AC9: T6 (static and unit). ScrollList and the Add picker tests stay untouched.
+- AC10: T5 (smart-navigation whitelist), T6 (stick-file checks, non-vacuous assertions)
+- AC11: T7 (tooltip), T6 (immediate and after-combat effect), T4 (checkbox, done)
+- AC12: T5 (stub no-op without a panel), T6
+- AC13: manual only. T6's header lists the steps, and it goes to the addon-tester's plan.
+- AC14: T7 (CHANGELOG), every task (luacheck, busted 0 pending). The version stays 0.8.2, and no
+  task touches it (the release step skips).
+
+### Gaps (revision 2)
+None. AC8 and AC13 are manual-only by the spec and go to the test plan.
+
+### Questions for the user (revision 2)
+None open. The user answered the extra combat check on 2026-11-29: check both. Before the call,
+"in combat" means `InCombatLockdown()` or the Combat addon restriction, the latter only when the
+API exists. This is built into T5 (stub) and T6 (`CallBlocked`, tests, `.luacheckrc`).

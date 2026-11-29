@@ -155,6 +155,10 @@ and unchanged.
   Blizzard keeps scrolling the last target, as in its own windows. Target switches, modal
   clears and the setting turning off take effect on `PLAYER_REGEN_ENABLED`. The hint (an insecure
   frame of our own) keeps following the registered target in combat.
+- "In combat" for these calls means `InCombatLockdown()` **or**
+  `C_RestrictedActions.IsAddOnRestrictionActive(Enum.AddOnRestrictionType.Combat)` (the check
+  Blizzard's wrapper uses), the latter read under pcall only when it exists (user decision,
+  2026-11-29).
 - The secure handler runs `SetScrollFrameForFrame` securely. Sofabound passes only the
   AuctionHouseFrame global and a ScrollBox field read from it.
 - Never: `SelectButton` or any other cursor setter, `SetRightStickScrollingEnabled`, direct writes to
