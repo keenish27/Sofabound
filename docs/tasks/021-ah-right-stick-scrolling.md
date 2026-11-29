@@ -717,7 +717,18 @@ the bump (spec AC14), so no task touches the version.
 - Sensitive: yes (test-only, but it defines the static whitelist for Blizzard's SecureHelper-wrapped
   setter and the stub every later safety test relies on; the security reviewer should check the
   whitelist isn't looser than the spec)
-- Status: in_progress
+- Status: done
+- Record:
+  - Completed: 2026-11-29
+  - Files: tests/wow_stubs.lua (edit), tests/stubs_spec.lua (edit), tests/static_spec.lua (edit: smart-navigation block)
+  - Review rounds: 1 (approved first round; nits only)
+  - Coder model: opus (sensitive)
+  - Security: PASS (three low findings left open, below)
+  - Tests: SmartNavigation scroll-registration stub (panels, active frame, combat/restriction refusal) + InstallRestrictedActions stub, 14 stub tests + export fidelity check; narrowed whitelist with self-tests; luacheck clean, busted 2490 passing, 0 pending
+  - Decisions: in StickScroll.lua only code (not comments) is checked for SetRightStickScrollingEnabled; the setter call must sit alone on one line with no `=` before it, no `function`/`{`/SmartNavigation in its args, nothing chained after
+  - Open nits: setter args not limited to two plain names (`(w, b, x)` / `(UIParent, t)` pass) and a `)` inside a string fools the paren matcher; result may be returned/passed on; restriction-only refusals logged as inCombat = true; `_G["Smart".."Navigation"]` and `--` inside strings not caught (regex limits)
+  - Unverified: whether the client raises the Combat restriction exactly during combat lockdown
+  - Carry to T6: put the call alone on its line inside a named function wrapped by pcall (`local ok = pcall(function() ... end)` on one line is flagged); header prose may name the call only in the full form `SmartNavigation:SetScrollFrameForFrame(window, box)` with nothing after `)`; tests expecting a non-true restriction value should use nil/false (truthy values are refused by the stub)
 
 ## T6: Register the AH list with Blizzard instead of driving the stick
 - Depends on: T5

@@ -24,9 +24,16 @@
 --   wow.MakeAuctionHouseLists(ah)  -- the AH's scroll lists (spec 021): returns lists by name, each with
 --                             -- .ScrollBox/.ScrollBar.Track.Thumb/.rows; wow.SetAuctionHouseListShown(list, b),
 --                             -- wow.SetListScroll(list, range, offset)
---   wow.MakeSmartNavigation() -- read-only fake of Blizzard's SmartNavigation (spec 021):
---                             -- wow.SetSmartNavigationButton(b), wow.SetSmartNavigationScrolling(v);
+--   wow.MakeSmartNavigation() -- fake of Blizzard's SmartNavigation (spec 021): GetCurrentButton,
+--                             -- GetActiveFrame, rightStickScrolling and the wrapped SetScrollFrameForFrame
+--                             -- (calls in wow.smartNavigationScrollCalls; refused in combat or under the
+--                             -- Combat restriction, logged in wow.blocked); wow.SetSmartNavigationButton(b),
+--                             -- wow.SetSmartNavigationScrolling(v), wow.SetSmartNavigationPanel(frame, present),
+--                             -- wow.SetSmartNavigationActiveFrame(frame), wow.GetSmartNavigationPanel(frame);
 --                             -- wow.smartNavigationReads / Calls / Writes
+--   wow.InstallRestrictedActions() -- C_RestrictedActions.IsAddOnRestrictionActive and
+--                             -- Enum.AddOnRestrictionType (spec 021 rev 2); wow.SetAddOnRestriction(type, v),
+--                             -- wow.restrictionRaises, wow.restrictionReads
 --   wow.inSecureClick         -- true while a SecureActionButtonTemplate "click" action runs
 --   wow.RunClickCommand("SofaboundRing1")  -- the /click slash command (down defaults to false)
 --   wow.SetStick(2, 0, 1)     -- right-stick state read by GetGamePadState / C_GamePad (1-based index)
@@ -117,6 +124,8 @@ local INSTALLED = {
   "C_AuctionHouse", "AuctionHouseFrame",
   -- Blizzard's smart-navigation frame; only present after M.MakeSmartNavigation() (spec 021).
   "SmartNavigation",
+  -- Addon restriction state; only present after M.InstallRestrictedActions() (spec 021 rev 2).
+  "C_RestrictedActions",
 }
 
 M.frames = {}          -- every frame created via CreateFrame
@@ -189,9 +198,19 @@ M.cursor = nil
 M.cursorX, M.cursorY, M.mouseDown, M.mouseOver = 0, 0, {}, {}
 M.cvars, M.cvarDefaults = {}, {} -- CVar values / defaults by name, strings (see InstallCVars)
 -- The fake SmartNavigation's log (spec 021; see M.MakeSmartNavigation): every key read (in order),
--- every call to a method other than GetCurrentButton, and every write. Calls and writes also raise.
+-- every call to a method other than GetCurrentButton / GetActiveFrame / SetScrollFrameForFrame, and
+-- every write. Those calls and writes also raise. SetScrollFrameForFrame calls go to
+-- M.smartNavigationScrollCalls instead: { frame, box, inCombat, refused }.
 M.smartNavigationReads, M.smartNavigationCalls, M.smartNavigationWrites = {}, {}, {}
-local smartNavState = nil -- the fake's current button and scrolling flag (MakeSmartNavigation)
+M.smartNavigationScrollCalls = {}
+-- The fake's state (MakeSmartNavigation): currentButton, rightStickScrolling, activeFrame and panels
+-- (frame -> { currentScrollFrame }).
+local smartNavState = nil
+-- Addon restrictions (spec 021 rev 2; see M.InstallRestrictedActions): the value
+-- IsAddOnRestrictionActive returns per type (nil until installed), every read { type }, and
+-- M.restrictionRaises = true makes the function raise.
+local restrictionState = nil
+M.restrictionReads, M.restrictionRaises = {}, false
 -- Gamepad action bar slots (spec 016; see the Action bar section): storage slot -> { type, id,
 -- texture, subType }, the call log, the error frame's messages and the configurable C_GamepadUI.
 M.actions = {}
@@ -2751,7 +2770,9 @@ function M.Reset()
   M.cursorX, M.cursorY, M.mouseDown, M.mouseOver = 0, 0, {}, {}
   M.cvars, M.cvarDefaults = {}, {}
   M.smartNavigationReads, M.smartNavigationCalls, M.smartNavigationWrites = {}, {}, {}
+  M.smartNavigationScrollCalls = {}
   smartNavState = nil
+  restrictionState, M.restrictionReads, M.restrictionRaises = nil, {}, false
   M.bags, M.macros, M.macroCalls, M.cursor = {}, { account = {}, character = {} }, {}, nil
   M.actions, M.actionCalls, M.uiErrors, M.invalidActionSlots = {}, {}, {}, {}
   M.gamepadFirstSlot, M.placeActionFails = 157, false
@@ -3009,6 +3030,8 @@ function M.InstallGamepadUI()
     -- SpellBookConstantsDocumentation.lua (spec 011 T8).
     SpellBookSpellBank = { Player = 0, Pet = 1 },
     SpellBookItemType = { None = 0, Spell = 1, FutureSpell = 2, PetAction = 3, Flyout = 4 },
+    -- Kept when M.InstallRestrictedActions() ran first (nil otherwise).
+    AddOnRestrictionType = _G.Enum and _G.Enum.AddOnRestrictionType,
   }
   _G.C_InputInterfaceStyle = {
     GetCurrentStyle = function() return _G.Enum.InputDeviceInterfaceType[M.inputStyle] end,
@@ -3676,26 +3699,72 @@ end
 ---------------------------------------------------------------------------
 -- Smart navigation (spec 021; opt-in through M.MakeSmartNavigation())
 -- Blizzard_GamepadSmartNavigation/SmartNavigation.xml:59 makes the global frame `SmartNavigation`
--- (parent UIParent, hidden, SmartNavigationMixin). Sofabound may only call GetCurrentButton
--- (SmartNavigation.lua:1825-1827, returns self.currentButton, no side effects) and read the plain
--- field rightStickScrolling (false at :126, set only by SetRightStickScrollingEnabled :300-315).
--- The fake is a proxy: those two answer from M.SetSmartNavigationButton / M.SetSmartNavigationScrolling,
--- the currentButton field reads the same value, any other method name (a capitalised key) is a
--- recorder that raises, other fields read nil, and any write is recorded and raises. Every key read
--- is logged in M.smartNavigationReads.
+-- (parent UIParent, hidden, SmartNavigationMixin). Sofabound may use four things on it (spec 021
+-- rev 2), each modelled from SmartNavigation.lua:
+--   * GetCurrentButton() (:1825-1827): returns self.currentButton, no side effects.
+--   * GetActiveFrame() (:1874-1878): returns activeInfo.frame or nil, no side effects, not wrapped.
+--   * the plain field rightStickScrolling (false at :126; written only by SetRightStickScrollingEnabled
+--     :300-315).
+--   * SetScrollFrameForFrame(frame, box) (:1017-1028), wrapped by SecureHelper:WrapFunction at :1030.
+--     An insecure call is handed to the "invoke" attribute (SecureHelper.lua:162-191), whose default
+--     validator (:26-28) allows it only when not IsAddOnRestrictionActive(Combat). A refused call shows
+--     "Interface action failed" and raises no Lua error; the fake records it as refused (also in
+--     M.blocked) and changes nothing. In the fake, "refused" means M.inCombat or a truthy stored Combat
+--     restriction (M.SetAddOnRestriction), read directly, so M.restrictionRaises doesn't affect it.
+--     Allowed: GetPanelInfo(frame, true) (:826-844) never creates a panel, so no panel -> no-op; the
+--     same box again -> no-op; else the panel stores the box and, if it is the active panel, the flag
+--     becomes (box ~= nil).
+-- Panels and the active frame are test-driven: M.SetSmartNavigationPanel (CreatePanelInfo /
+-- RemovePanelInfo :873-898) and M.SetSmartNavigationActiveFrame (SetActiveFrame :904-935). The fake is
+-- a proxy: any other method name (a capitalised key) is a recorder that raises, other fields read nil,
+-- and any write is recorded and raises. Every key read is logged in M.smartNavigationReads.
 ---------------------------------------------------------------------------
+local COMBAT_RESTRICTION = 0 -- Enum.AddOnRestrictionType.Combat (RestrictedActionsConstantsDocumentation.lua)
+
+-- SecureHelper.lua:26-28 for an insecure caller: refused while the Combat restriction is active. The
+-- fake also treats M.inCombat as active (the client raises the restriction with combat lockdown).
+local function WrapperRefuses()
+  return M.inCombat or (restrictionState ~= nil and restrictionState[COMBAT_RESTRICTION] and true) or false
+end
+
+-- SetScrollFrameForFrame's body (:1017-1028), once the wrapper has let the call through.
+local function ApplyScrollFrame(frame, box)
+  local panel = smartNavState.panels[frame]
+  if not panel or panel.currentScrollFrame == box then return end
+  panel.currentScrollFrame = box
+  if smartNavState.activeFrame == frame then smartNavState.rightStickScrolling = (box ~= nil) end
+end
+
+local function NewSetScrollFrameForFrame(nav)
+  return function(self, frame, box)
+    assert(self == nav, "SmartNavigation.SetScrollFrameForFrame: call it as a method")
+    local call = { frame = frame, box = box, inCombat = M.inCombat }
+    M.smartNavigationScrollCalls[#M.smartNavigationScrollCalls + 1] = call
+    if WrapperRefuses() then
+      call.refused = true
+      M.blocked[#M.blocked + 1] = { kind = "SetScrollFrameForFrame", inCombat = true }
+      return
+    end
+    ApplyScrollFrame(frame, box)
+  end
+end
+
 function M.MakeSmartNavigation()
-  smartNavState = { currentButton = nil, rightStickScrolling = false }
+  smartNavState = { currentButton = nil, rightStickScrolling = false, activeFrame = nil, panels = {} }
   local nav
+  local methods = {}
+  methods.GetCurrentButton = function(self)
+    assert(self == nav, "SmartNavigation.GetCurrentButton: call it as a method")
+    return smartNavState.currentButton
+  end
+  methods.GetActiveFrame = function(self)
+    assert(self == nav, "SmartNavigation.GetActiveFrame: call it as a method")
+    return smartNavState.activeFrame
+  end
   nav = setmetatable({}, {
     __index = function(_, key)
       M.smartNavigationReads[#M.smartNavigationReads + 1] = key
-      if key == "GetCurrentButton" then
-        return function(self)
-          assert(self == nav, "SmartNavigation.GetCurrentButton: call it as a method")
-          return smartNavState.currentButton
-        end
-      end
+      if methods[key] then return methods[key] end
       if key == "currentButton" or key == "rightStickScrolling" then return smartNavState[key] end
       if type(key) == "string" and key:match("^%u") then
         return function()
@@ -3710,6 +3779,7 @@ function M.MakeSmartNavigation()
       error("SmartNavigation." .. tostring(key) .. " written; Sofabound must not", 2)
     end,
   })
+  methods.SetScrollFrameForFrame = NewSetScrollFrameForFrame(nav)
   _G.SmartNavigation = nav
   return nav
 end
@@ -3720,10 +3790,75 @@ function M.SetSmartNavigationButton(button)
   smartNavState.currentButton = button
 end
 
---- Blizzard's own right-stick scrolling flag (any value, to test non-booleans).
+--- Blizzard's own right-stick scrolling flag (any value, to test non-booleans), e.g. Blizzard
+--  owning the window's scrolling.
 function M.SetSmartNavigationScrolling(value)
   assert(smartNavState, "SetSmartNavigationScrolling: call MakeSmartNavigation first")
   smartNavState.rightStickScrolling = value
+end
+
+--- Adds (`present` true) or drops a panel for `frame`. Adding keeps an existing panel, else creates an
+--  empty one (CreatePanelInfo: no currentScrollFrame). Dropping models RemovePanelInfo (:873-898): the
+--  panel goes, and if `frame` was active, the active frame clears (SetActiveFrame(nil): flag false).
+function M.SetSmartNavigationPanel(frame, present)
+  assert(smartNavState, "SetSmartNavigationPanel: call MakeSmartNavigation first")
+  assert(frame ~= nil, "SetSmartNavigationPanel: frame required")
+  if present then
+    smartNavState.panels[frame] = smartNavState.panels[frame] or {}
+    return
+  end
+  smartNavState.panels[frame] = nil
+  if smartNavState.activeFrame == frame then M.SetSmartNavigationActiveFrame(nil) end
+end
+
+--- Makes `frame` Blizzard's active frame (nil: none), modelling SetActiveFrame (:904-935). Blizzard's
+--  active info is always a panel, so a frame without one gets an empty panel first (GetPanelInfo
+--  creates it). On a change the flag goes false, then true when the new panel has a
+--  currentScrollFrame. The same frame again changes nothing.
+function M.SetSmartNavigationActiveFrame(frame)
+  assert(smartNavState, "SetSmartNavigationActiveFrame: call MakeSmartNavigation first")
+  if frame ~= nil then smartNavState.panels[frame] = smartNavState.panels[frame] or {} end
+  if smartNavState.activeFrame == frame then return end
+  smartNavState.rightStickScrolling = false
+  smartNavState.activeFrame = frame
+  if frame ~= nil and smartNavState.panels[frame].currentScrollFrame then
+    smartNavState.rightStickScrolling = true
+  end
+end
+
+--- The fake's panel for `frame` ({ currentScrollFrame }), or nil. For assertions.
+function M.GetSmartNavigationPanel(frame)
+  assert(smartNavState, "GetSmartNavigationPanel: call MakeSmartNavigation first")
+  return smartNavState.panels[frame]
+end
+
+---------------------------------------------------------------------------
+-- Addon restrictions (spec 021 rev 2; opt-in through M.InstallRestrictedActions())
+-- Blizzard_APIDocumentationGenerated/RestrictedActionsDocumentation.lua:55-68:
+-- C_RestrictedActions.IsAddOnRestrictionActive(type) -> active (bool, not nilable).
+-- RestrictedActionsConstantsDocumentation.lua:19-31: Enum.AddOnRestrictionType, Combat = 0 ... Chat = 5.
+-- SecureHelper.lua:14-15 reads both at load; its validator (:26-28) refuses while Combat is active.
+-- Absent until installed (the "missing -> ignore" case). Every read is logged in M.restrictionReads as
+-- { type }; M.restrictionRaises = true makes the function raise (the pcall path).
+---------------------------------------------------------------------------
+function M.InstallRestrictedActions()
+  restrictionState = { [0] = false, [1] = false, [2] = false, [3] = false, [4] = false, [5] = false }
+  _G.Enum = _G.Enum or {}
+  _G.Enum.AddOnRestrictionType = { Combat = 0, Encounter = 1, ChallengeMode = 2, PvPMatch = 3, Map = 4, Chat = 5 }
+  _G.C_RestrictedActions = {
+    IsAddOnRestrictionActive = function(restrictionType)
+      M.restrictionReads[#M.restrictionReads + 1] = { type = restrictionType }
+      if M.restrictionRaises then error("IsAddOnRestrictionActive: raised for the test", 2) end
+      return restrictionState[restrictionType]
+    end,
+  }
+end
+
+--- Sets what IsAddOnRestrictionActive returns for `restrictionType` (a number; any value, to test
+--  non-booleans; the wrapper fake refuses on any truthy Combat value, as Blizzard's `not` would).
+function M.SetAddOnRestriction(restrictionType, active)
+  assert(restrictionState, "SetAddOnRestriction: call InstallRestrictedActions first")
+  restrictionState[restrictionType] = active
 end
 
 --- Installs fakes of the controller icon lookup: InputIconTextureState (Normal/Disabled only),
