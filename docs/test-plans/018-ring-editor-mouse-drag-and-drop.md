@@ -176,3 +176,17 @@ printed once everywhere (and A8), whether B9 and B10 added in gaps and just outs
 (icon above editor and bags), F2 (left held for the whole drag), G1 (right-click cancel), H2/H4
 (standard and gamepad bar drops), H5 (own tab silent), H7 (macros full), and any taint or Lua
 error line from J1 and J2 with the step number.
+
+## Results
+In-game run 1, 2026-11-28:
+
+| Item | Result |
+|---|---|
+| Drag in: items, spells, pets, toys, professions added to slices (B, A) | PASS |
+| Rearrange slices with the mouse (F) | PASS |
+| Ring tab dragged onto an action bar (H) | PASS |
+| Gap found: no mouse way back out of the action bar slot picker; Escape closes the whole editor, so only controller B works | Added to the spec as Behavior 4 / AC16–AC17 (Back button in both pickers) |
+
+Not reported one by one: the individual checklist rows (A returns, D4 once-only, B9/B10, F2/F3,
+G1, H5, H7, J taint checks). The user reported things "worked as expected". Re-check the Back
+button (AC17) and the J taint checks in run 2.

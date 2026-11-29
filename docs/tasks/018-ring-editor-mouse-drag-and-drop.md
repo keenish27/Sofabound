@@ -1,7 +1,7 @@
 # Tasks for 018: Mouse drag and drop in the ring editor
 Spec: docs/specs/018-ring-editor-mouse-drag-and-drop.md
 
-Four tasks. Order: T1 → T2 → T3 → T4. No parallel tasks: T2 to T4 all edit
+Five tasks. Order: T1 → T2 → T3 → T4 → T5 (T5 added after in-game run 1). No parallel tasks: T2 to T4 all edit
 `Couchcraft/RingEditorDrag.lua`, `Couchcraft/RingEditor.lua` and `tests/ring_editor_drag_spec.lua`.
 
 - T1: Test stubs for the cursor, drag scripts and mouse-over, plus the new file `RingEditorDrag.lua`
@@ -360,12 +360,133 @@ release step after T4, as for specs 008 to 016. No task for them.
   - Design notes: added a release guard (OwnTabRelease) that swallows a click or OnReceiveDrag on the source tab while the cursor holds that ring's macro, so a release on the tab doesn't select the ring or print "can't hold"
   - Unverified: OnReceiveDrag/OnClick/OnDragStop order on the source tab; OnDragStop arriving when releasing over a Blizzard action bar; dropping onto standard and gamepad bar slots without taint
 
+## T5: Add a mouse Back button to the Add slice and slot pickers
+- Depends on: T4 (the spec amendment after in-game run 1: Behavior 4, AC16, AC17; ships in 0.7.6)
+- Files: Couchcraft/RingEditor.lua (edit), tests/ring_editor_drag_spec.lua (edit: new describe block),
+  CHANGELOG.md (edit: one bullet in the existing 0.7.6 entry). Comment-only edits allowed in
+  Couchcraft/RingEditorAddPicker.lua and Couchcraft/RingEditorPlace.lua headers ("B or the Back
+  button"). No TOC change, no new file.
+- Do:
+  1. **Where it lives: RingEditor.lua, not the picker files.** Both pickers already draw through
+     `Draw()` in RingEditor.lua, and the red-button builder `NewRedButton` (template, fonts, flat
+     fallback) is a file-local there and not on the private table. One button serves both pickers.
+     - Make it in `CreateWindow` (after `NewConfirmPanel()`, or right after the pickers), never at
+       load: `NewRedButton(frame, <width, e.g. BUTTON_WIDTHS.rename = 72>, BUTTON_H, <label>)`.
+       **Unnamed** (no new global, no new named frame) so the spec 017 snapshot test in
+       `tests/ring_editor_split_spec.lua` (GLOBAL_NAMES / FRAME_NAMES) passes unchanged.
+     - Keep it out of `panelButtons` (that list is the controller's browse button row: focus,
+       Clear-disabled logic, `RingEditorState.BUTTONS` indexes). The Back button is never focusable;
+       its `focus` overlay from `NewRedButton` stays hidden.
+     - **Placement**: the pickers cover the grid and the panel button row (Add picker: GRID_Y -64 down
+       to -332 in a 352-high window, 268 px tall; slot picker: -64 to -294), so the panel row at
+       `BUTTON_Y` (-260) is under both, and only ~20 px is free below the Add picker. The Add
+       picker's header has no room either (title at x 4, six top tabs from x 64 to about x 364 of
+       384). Planned spot: the empty band between the window's title bar and the right panel,
+       right-aligned with the pickers' right edge, e.g.
+       `SetPoint("BOTTOMRIGHT", frame, "TOPLEFT", WIDTH - 16, GRID_Y + 4)` (about -34 to -60).
+       Check it against ButtonFrameTemplate's TitleContainer / close button in the export
+       (`Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml`) so it doesn't overlap the title
+       text or the close button; final offsets are tuned in game (see Questions).
+     - Label: Blizzard's global string `BACK`, which Blizzard's own UIPanelButtonTemplate Back
+       buttons use (`text="BACK"`, e.g. `Blizzard_ArchaeologyUI/Blizzard_ArchaeologyUI.xml:770`,
+       `Blizzard_Professions/Blizzard_ProfessionsCrafterOrderView.xml:115`,
+       `Blizzard_UIPanels_Game/Mainline/QuestMapFrame.xml:707`). GlobalStrings.lua itself isn't in
+       the export, so its value can't be read there. Read it at call time with the existing helper
+       `ns.RingBarLayout.Text(_G, "BACK", "Back")` (a non-empty string, else `Back`); that reads
+       through `_G`, so no `.luacheckrc` entry is needed. Set the text when the button is made
+       (if the coder sets it on each draw instead, that also follows a late-loaded string; either is
+       fine, say which).
+     - Keep the fallback text somewhere that isn't `ns.RingEditor` (the spec 017 API snapshot pins
+       its keys): e.g. `Internal.BACK_FALLBACK = "Back"` on the private table, or the literal in
+       the `Text` call.
+  2. **Shown only in the two pickers** (spec Behavior 4.1, 4.3): in `Draw()`, after the mode branches,
+     `back:SetShown(ring ~= nil and not renaming and (state.mode == "picker" or state.mode == "place"))`.
+     So it is hidden in browse (any focus area), move, confirm (Clear / Delete), rename,
+     `placeConfirm` (the confirm panel's own Cancel is the mouse way out there) and with no ring.
+     `Draw` only runs while the window is shown; the button is a child of the window, so it hides
+     with it.
+  3. **Click = B in that picker** (Behavior 4.2): `OnClick` → a local handler (name it e.g.
+     `OnBackClick`; no `Cancel(`/`:Click(` in the source, see the text bans in the Design decisions
+     above) that returns unless the window is shown, not `InCombatLockdown()`, not renaming, and
+     `state.mode` is `"picker"` or `"place"`; then `RingEditor.Handle("B")`. That runs the exact
+     controller path: `PickerKey` B → `closePicker` → `ToBrowse` (focus left where A was pressed),
+     `PlaceKey` B → `RingEditorState.ClosePlace` (restores `placeReturn`) → `closePlace`. Don't call
+     `ToBrowse`, `ClosePlace` or the ACTIONS directly, and don't go through the B key button or its
+     `pressed` release tracking (that's for the controller key only). In `placeConfirm` the handler
+     does nothing (B there would mean the confirm's Cancel, which has its own button).
+  4. **Unchanged**: Escape (UISpecialFrames) still closes the whole editor from either picker;
+     `RingEditorState` (Handle, Prompts, footer labels) unchanged, so the footer still says B Back;
+     controller keys never reach or focus the button; no drag/drop change (the button is not a drop
+     target, and drops are already ignored outside browse).
+  5. **Locals**: at most two new top-level locals in RingEditor.lua (e.g. `backButton` and
+     `OnBackClick`); prefer none (keep the button on `frame` or the private table, define the handler
+     inside the creating function). Record the measured headroom in the Record; the spec 017 chunk
+     guard (`tests/static_spec.lua`, 20 spare) must pass.
+  6. Expose it for tests as `GetWidgets().back` (a new key in the returned table, not on
+     `ns.RingEditor`). Update RingEditor.lua's header (the picker paragraph and the mouse sentence)
+     to mention the Back button.
+  7. CHANGELOG.md: one plain-language bullet in the existing 0.7.6 entry, e.g. "The Add slice picker
+     and the Place on action bar slot picker now have a Back button for mouse players." The TOC
+     version stays 0.7.6.
+- Acceptance:
+  - AC16: Back shows in the Add slice picker and the slot picker; a click does what B does there
+    (picker closed, mode browse, focus restored exactly as after PAD2); hidden in browse, confirm
+    (Clear, Delete), `placeConfirm`, controller move and rename; Escape still closes the editor;
+    controller B and the footer prompts unchanged (unit tests).
+  - AC13 (part): no existing assertion changes; the spec 017 snapshots (global names, named frames,
+    `ns.RingEditor` keys) pass unchanged; the chunk guard passes; luacheck clean; busted with the
+    export 0 failures, 0 pending.
+  - AC14: still 0.7.6; the 0.7.6 CHANGELOG entry mentions the Back button.
+  - AC17 (manual, for addon-tester's test plan): open the Add slice picker (click an empty slot) and
+    the slot picker (Place on action bar button, and Y on a controller), click Back in each: back at
+    the ring editor with nothing changed and the focus where it was; check the button's position
+    against the title bar and close button and that the label reads Blizzard's "Back"; Escape from
+    each picker still closes the whole editor; no Lua errors, no "Interface action failed" /
+    ADDON_ACTION_BLOCKED.
+- Tests: tests/ring_editor_drag_spec.lua, new `describe("Back button (spec 018 AC16)")`:
+  - made on first Open, unnamed, `UIPanelButtonTemplate`, `BUTTON_FONT` / highlight / disabled
+    fonts as the panel buttons, not protected; no new `^Couchcraft` global; not in `GetWidgets().buttons`.
+  - label: `_G.BACK` set to a test string → that text; `_G.BACK` nil or `""` → `Back`.
+  - hidden in browse (tabs, slots, buttons focus), with no rings (hint), in move, Clear and Delete
+    confirm, rename and `placeConfirm`.
+  - Add picker opened from an empty slot by click and by A: shown; click → mode browse, picker hidden,
+    Back hidden, `state.area`/`state.slot`/`state.selected` equal to a parallel run that pressed
+    PAD2, ring slices unchanged, no chat line.
+  - slot picker opened by Y on a tab, Y on a slot and the Place button: click → `placeReturn` focus
+    restored (same as PAD2), `wow.actions` unchanged, no `PickupMacro` / `PlaceAction` in
+    `wow.actionCalls`.
+  - in `placeConfirm`: hidden, and calling its OnClick script directly leaves the mode
+    `placeConfirm` and nothing placed.
+  - click ignored in combat (`InCombatLockdown` true) and while the editor is hidden.
+  - footer prompts in picker and place modes equal `RingEditorState.Prompts` (B = "Back") with the
+    button present; controller D-pad/A never focus or press it.
+  - Escape path (`frame:Hide()` from each picker): editor closed, mode browse.
+  - Back hidden again after the picker closes by PAD2, by a successful add, by a successful place,
+    and by a slash edit that ends the picker (Sync → ToBrowse).
+  - `UIPanelButtonTemplate` missing: flat button with the label, click still works.
+- Sensitive: no (one insecure, unnamed button on Couchcraft's own editor window, reusing the existing
+  controller B path; no secure frames, bindings, Blizzard frames or cursor calls; reads the `BACK`
+  global string only)
+- Status: done
+- Record:
+  - Completed: 2026-11-28
+  - Files: Couchcraft/RingEditor.lua (edit: unnamed red Back button bottom-left, DrawWindowSize, window anchored once by TOP, tab inset grows with the window), tests/ring_editor_drag_spec.lua (edit), tests/ring_editor_spec.lua (edit, one anchor assertion), CHANGELOG.md (edit, one bullet in 0.7.6)
+  - Layout: per the user's answer to question 4. Back sits bottom-left (x = GRID_X, 16 px from the bottom), as Blizzard's red BACK buttons do. The window is 388 px (352 + 36) in picker / place / placeConfirm and 352 otherwise, growing downward from a fixed top edge.
+  - Review rounds: 2 (round 1: should-fix, missing tests for focus parity with PAD2 and for several hidden cases; nits: re-anchor by TOP, readability, BACK leak, tab inset; all fixed. Round 2: APPROVE)
+  - Coder model: sonnet
+  - Security: not required (Sensitive: no)
+  - Tests: T5 block (parallel Back/PAD2 focus runs for both pickers and every way they open, heights, hidden cases, Escape, label/fallback); luacheck clean, busted 1930 passing, 0 pending
+  - AC13 exception: tests/ring_editor_spec.lua:2158 window anchor changed from { "CENTER", UIParent, "CENTER", 0, 0 } to { "TOP", UIParent, "CENTER", 0, 176 }. Same position on screen in browse; needed so the window grows downward without re-anchoring (reviewer round 1 finding 4, accepted in round 2).
+  - Open nits: `(placing and true or false)` in pickerOpen is redundant; the tab inset grows by SetHeight rather than a bottom anchor (same result on screen)
+  - Unverified: the real window template stretched to 388 px, the taller tab inset, Back's bottom margin, a real click, and the label in a localized client
+
 ## Acceptance criteria map
 - AC1: T2 · AC2: T1 (mapping), T2 (end to end) · AC3: T1 (mapping), T2 (message, cursor) · AC4: T2 ·
   AC5: T2 · AC6: T2 · AC7: T3 · AC8: T3 · AC9: T3 · AC10: T3 · AC11: T4 · AC12: T2 (drops), T3
   (slice drags), T4 (tab drags) · AC13: every task (lint, busted 0 pending, existing assertions) ·
-  AC14: `/build-ticket` release step (0.7.6 + CHANGELOG) · AC15 (manual): test-plan notes in T4
-  (addon-tester).
+  AC14: `/build-ticket` release step (0.7.6 + CHANGELOG), T5 (Back button line in the 0.7.6 entry) ·
+  AC15 (manual): test-plan notes in T4 (addon-tester) · AC16: T5 · AC17 (manual): test-plan notes
+  in T5 (addon-tester).
 
 ## Gaps
 None. Every acceptance criterion maps to a task (AC14 to the release step, as in specs 008 to 016).
@@ -386,3 +507,21 @@ None. Every acceptance criterion maps to a task (AC14 to the release step, as in
    The plan keeps that: Escape mid-drag closes the editor, which cancels the drag with no change
    (meets AC9). Making Escape cancel only the drag and keep the editor open would need keyboard
    capture on the editor, which the plan avoids. Is closing the editor acceptable?
+
+## Questions for the user (T5, answered 2026-11-28)
+4. **Where the Back button sits.** Both pickers cover the grid and the panel button row, and the
+   Add slice picker reaches to about 20 px above the window's bottom edge, so there's no room under
+   it. T5 puts Back top right of the right panel, in the empty band between the title bar and the
+   pickers, right-aligned with the picker edge. Other options: shrink the Add picker by one row and
+   put Back bottom right under both pickers (Blizzard often puts buttons there), or make the window
+   taller. OK with top right?
+   **Answer (user, 2026-11-28): follow Blizzard's layout, bottom-left, with a taller window while a
+   picker is open.** Blizzard's red `BACK` buttons sit bottom-left of their panel in most of the
+   export (`Blizzard_GroupFinder_VanillaStyle/Mainline/Blizzard_LFGVanilla_Listing.xml:308`,
+   `Blizzard_ArchaeologyUI/Blizzard_ArchaeologyUI.xml:770`,
+   `Blizzard_Professions/Blizzard_ProfessionsSpecializations.xml:59`). So while the Add slice picker
+   or the slot picker is open, the editor window grows by about one button row (button height plus
+   padding), and Back sits bottom-left of the right panel (left edge = GRID_X, below the picker).
+   In every other mode the window keeps its current height, so the browse view looks as it does
+   now. The footer stays anchored to the window's bottom, so it moves down with it. This
+   replaces T5's "top right" placement.

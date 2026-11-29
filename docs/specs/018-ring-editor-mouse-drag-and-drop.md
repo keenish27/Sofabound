@@ -1,6 +1,6 @@
 # 018: Mouse drag and drop in the ring editor
 
-Status: Built
+Status: Approved
 Client: WoW Forever, Interface 16001
 Version bump: patch (0.7.5 → 0.7.6) (user decision)
 
@@ -85,6 +85,24 @@ starts are ignored and the cursor is left as it was. The editor is never open in
    spec 016 step 2 for this case). Clicking a tab still selects it; Y and the **Place on action
    bar** button still open spec 016's slot picker. `/cc ring macro` is unchanged.
 5. Dragging a ring tab doesn't change the selected ring.
+
+### 4. Back from the pickers (amendment, 2026-11-28)
+Found in the first in-game run: with a mouse there is no way back out of the Add slice picker or
+the "Place on action bar" slot picker. Neither has a clickable Back, and Escape closes the whole
+editor, so a mouse player has to press B on a controller.
+1. While the **Add slice picker** or the **slot picker** is open, the editor shows a red
+   Blizzard-style **Back** button (the same button template and fonts as Clear / Delete / Rename /
+   Place). Use Blizzard's own "Back" string if the client has one; otherwise the text `Back`.
+   Following Blizzard's layout, it sits **bottom-left** of the right panel, below the picker. To
+   make room, the editor window grows by about one button row while either picker is open, and
+   goes back to its normal height when the picker closes (user decision).
+2. Clicking it does exactly what B does in that picker: close it and go back to the editor with
+   the focus where it was before the picker opened. Nothing else changes.
+3. It is hidden in every other mode. In the slot picker's replace confirm the confirm panel's own
+   Cancel button is used (B there means Cancel), so Back is hidden or does nothing while that
+   confirm is up.
+4. Escape is unchanged: it still closes the whole editor.
+5. Mouse only. The controller keeps using B, and the footer prompts don't change.
 
 ### Mouse vs controller
 Controller input is unchanged. A mouse drag in progress doesn't block the controller, but any
@@ -189,6 +207,13 @@ None.
       onto an action bar slot and use it. No Lua errors, no "Interface action failed" /
       ADDON_ACTION_BLOCKED, and Escape afterwards works normally.
 
+- [ ] AC16: While the Add slice picker or the slot picker is open, a red Back button shows. A
+      click does what B does there (picker closed, focus back where it was before). It's hidden
+      in browse mode, confirms, controller move and rename. Escape still closes the editor, and
+      controller B and the footer prompts are unchanged (unit test).
+- [ ] AC17 (in game, manual): open each picker with the mouse and click Back: you're back at the
+      ring list, nothing changed. No Lua errors or taint messages.
+
 ## Open questions
 - None for the user. The unverified cursor returns (mount, battle pet, toy, profession spells)
   are for the coder to confirm from the export where possible and for the in-game test.
@@ -201,3 +226,6 @@ None.
   named function in `RingEditorDrag.lua` (the ring tab drag). It stays forbidden everywhere else.
 - Escape during a slice drag closes the editor as it does today. Closing cancels the drag with
   no change, which meets AC9. No keyboard capture during drags.
+- (In-game run 1, user, 2026-11-28) Mouse players need a way back out of the pickers: a red Back
+  button in **both** the Add slice picker and the slot picker. Escape keeps closing the editor.
+  It's added to this spec (Behavior 4, AC16, AC17) and ships in 0.7.6.

@@ -3,6 +3,7 @@
 ## 0.7.6 — 2026-11-28
 - You can now use the mouse in the ring editor. Drag an item, spell, mount, battle pet or toy from your bags, spellbook or collections onto a slice to add it, or onto a ring's tab to put it in that ring.
 - Drag a slice onto another to swap them or onto an empty slice to move it. Drag a slice off the window to remove it. Drag a ring's tab onto an action bar to place the ring's macro there.
+- The Add slice picker and the Place on action bar slot picker now have a Back button for mouse players, bottom left under the picker. The window grows a little while either picker is open.
 - Playing with a controller works the same as before.
 
 ## 0.7.5 — 2026-11-28

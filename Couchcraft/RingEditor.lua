@@ -19,7 +19,9 @@
 --
 -- The Add slice picker (spec 011 T8, spec 015) lives in RingEditorAddPicker.lua.
 -- The Place on action bar slot picker (spec 016) lives in RingEditorPlace.lua.
--- Both are drawn over the slot grid and load right after this file.
+-- Both are drawn over the slot grid and load right after this file. While either is open the window
+-- is one button row taller and a red Back button (frame.backButton, unnamed) sits bottom-left of the
+-- right panel: a click does what B does there.
 -- Mouse drag and drop (spec 018) lives in RingEditorDrag.lua (loads after RingEditorPlace.lua); this
 -- file only calls out to it from the slot and tab scripts (drops, slice drags, ring tab drags),
 -- OnMouseClick, the drawing, CreateWindow, RingEditor.Handle and OnHide (both stop a mouse slice
@@ -551,6 +553,21 @@ local function DrawFooter(rings, refreshLook)
   ControllerUI.SetFooterPrompts(footer, prompts, refreshLook)
 end
 
+-- The window is one button row taller while the Add slice picker or the slot picker is open, so the
+-- Back button sits below the picker (Blizzard's layout). It is anchored by its top edge (set once in
+-- CreateWindow), so only the height changes. The footer hangs from the window's bottom and follows;
+-- the tab inset's height follows too (its top-left stays put).
+local function DrawWindowSize(tall, backShown)
+  tall = tall and true or false
+  if frame.tall ~= tall then
+    frame.tall = tall
+    local extra = tall and (BUTTON_H + 10) or 0
+    frame:SetHeight(HEIGHT + extra)
+    frame.tabInset:SetHeight(INSET_H + extra)
+  end
+  frame.backButton:SetShown(backShown)
+end
+
 local function Draw(rings, refreshLook)
   DrawTabs(rings)
   DrawPortrait(rings)
@@ -582,6 +599,9 @@ local function Draw(rings, refreshLook)
     HideRightPanel()
     hint:SetShown(#rings == 0)
   end
+  local pickerOpen = state.mode == "picker" or (placing and true or false)
+  DrawWindowSize(ring ~= nil and pickerOpen,
+    ring ~= nil and not renaming and (state.mode == "picker" or state.mode == "place"))
   DrawFooter(rings, refreshLook)
 end
 
@@ -1247,12 +1267,28 @@ local function OnHide()
   if footer then ControllerUI.HideFooter(footer) end
 end
 
+-- The mouse way out of the two pickers: a click does what B does there (RingEditor.Handle("B")).
+-- Unnamed, not in panelButtons, never focused; shown by Draw. Label read once, here.
+local function NewBackButton()
+  local back = NewRedButton(frame, BUTTON_WIDTHS.rename, BUTTON_H,
+    ns.RingBarLayout.Text(_G, "BACK", "Back"))
+  back:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", GRID_X, 16)
+  back:SetScript("OnClick", function()
+    if frame:IsShown() and not InCombatLockdown() and not renaming
+        and (state.mode == "picker" or state.mode == "place") then
+      RingEditor.Handle("B")
+    end
+  end)
+  back:Hide()
+  frame.backButton = back
+end
+
 local function CreateWindow()
   local parent = type(UIParent) == "table" and UIParent or nil
   frame = NewFromTemplate("Frame", EDITOR_NAME, parent, WINDOW_TEMPLATE)
   frame:Hide()
   frame:SetSize(WIDTH, HEIGHT)
-  frame:SetPoint("CENTER", parent, "CENTER", 0, 0)
+  frame:SetPoint("TOP", parent, "CENTER", 0, HEIGHT / 2) -- by the top edge: a taller window grows down
   frame:SetFrameStrata("DIALOG")
   frame:SetClampedToScreen(true)
   frame:EnableMouse(true)
@@ -1271,6 +1307,7 @@ local function CreateWindow()
   Internal.NewAddPicker()
   Internal.NewPlacePicker()
   NewConfirmPanel()
+  NewBackButton()
   NewKeyButtons()
   footer = ControllerUI.NewFooter(FOOTER_NAME, frame, FOOTER_KEYS)
   footer:ClearAllPoints()
@@ -1335,6 +1372,7 @@ function RingEditor.GetWidgets()
   return {
     tabs = tabs, slots = slots, buttons = panelButtons, hint = hint, footer = footer,
     picker = Internal.AddPickerFrame(), confirm = confirmPanel, barPicker = Internal.PlacePickerFrame(),
+    back = frame and frame.backButton,
   }
 end
 

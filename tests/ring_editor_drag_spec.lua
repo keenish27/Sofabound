@@ -1143,3 +1143,288 @@ describe("RingEditorDrag ring tab drags (spec 018 T4)", function()
     assert.equal("place", State().mode)
   end)
 end)
+
+-- Spec 018 T5: the Back button of the two pickers, and the window height that makes room for it.
+describe("RingEditor Back button (spec 018 T5)", function()
+  local ns, Editor
+  local TALL, NORMAL = 352 + 26 + 10, 352
+
+  local function Init(opts)
+    opts = opts or {}
+    local list = opts.list or { { id = "1", slices = { { kind = "item", id = 111 } } }, { id = "2", slices = {} } }
+    ns = wow.LoadAndInit({ savedVariables = { CouchcraftCharDB = { rings = { list = list } } } })
+    wow.items[111] = { name = "Conjured Bread", icon = 111, count = 1 }
+    wow.items[222] = { name = "Healing Potion", icon = 222, count = 1, spell = "Heal" }
+    wow.items[111].spell = true
+    wow.bags[0] = { size = 2, 111, 222 }
+    wow.InstallGamepadUI()
+    wow.InstallMacros()
+    wow.InstallActionBar()
+    if opts.setup then opts.setup() end
+    Editor = ns.RingEditor
+    if opts.open ~= false then assert.is_true(Editor.Open()) end
+  end
+
+  local function W() return Editor.GetWidgets() end
+  local function State() return Editor.GetState() end
+  local function Frame() return _G.CouchcraftRing_Editor end
+  local function Run(text) SlashCmdList.COUCHCRAFT(text) end
+  local function Top(widget) return select(5, widget:GetPoint(1)) end
+  local function ButtonIndex(name)
+    for i, b in ipairs(W().buttons) do if b.buttonName == name then return i end end
+  end
+  local function Snapshot()
+    local st = State()
+    local back = st.placeReturn
+    return {
+      area = st.area, tab = st.tab, slot = st.slot, button = st.button, selected = st.selected,
+      mode = st.mode, back = back and { back.area, back.tab, back.slot, back.button } or false,
+    }
+  end
+  local function AssertBrowseAndNormal()
+    assert.equal("browse", State().mode)
+    assert.equal(NORMAL, Frame():GetHeight())
+    assert.is_false(W().back:IsShown())
+  end
+
+  after_each(function() _G.BACK = nil end)
+
+  it("browse: normal height, Back hidden, unnamed and not a panel button", function()
+    Init()
+    assert.equal(NORMAL, Frame():GetHeight())
+    assert.is_false(W().back:IsShown())
+    assert.is_nil(W().back:GetName())
+    for _, b in ipairs(W().buttons) do assert.not_equal(W().back, b) end
+    assert.same({ "TOP", _G.UIParent, "CENTER", 0, 176 }, { Frame():GetPoint(1) })
+    assert.equal(1, Frame():GetNumPoints())
+  end)
+
+  describe("Add slice picker", function()
+    it("taller window, Back bottom-left below the picker, the window anchor never changes", function()
+      Init()
+      local normalInset = Frame().tabInset:GetHeight()
+      W().slots[2]:Click()
+      assert.equal("picker", State().mode)
+      assert.equal(TALL, Frame():GetHeight())
+      assert.is_true(W().back:IsShown())
+      local point, rel, relPoint, x, y = W().back:GetPoint(1)
+      assert.same({ "BOTTOMLEFT", Frame(), "BOTTOMLEFT", 200 }, { point, rel, relPoint, x })
+      local pickerBottom = Top(W().picker) - W().picker:GetHeight()
+      assert.is_true(-(TALL - y - 26) < pickerBottom)
+      assert.equal(200, select(4, W().picker:GetPoint(1)))
+      assert.same({ "TOP", _G.UIParent, "CENTER", 0, 176 }, { Frame():GetPoint(1) })
+      assert.equal(1, Frame():GetNumPoints())
+      -- the tab inset follows the window's height
+      local inset = Frame().tabInset
+      assert.equal(36, inset:GetHeight() - normalInset)
+      W().back:Click()
+      assert.equal(normalInset, inset:GetHeight())
+      AssertBrowseAndNormal()
+    end)
+
+    it("Back restores the focus exactly as PAD2 does", function()
+      local function Run1(useBack)
+        Init()
+        State().area, State().slot = "slots", 2
+        wow.PressKey("PAD1")
+        assert.equal("picker", State().mode)
+        if useBack then W().back:Click() else wow.PressKey("PAD2") end
+        return Snapshot()
+      end
+      local viaPad = Run1(false)
+      local viaBack = Run1(true)
+      assert.same(viaPad, viaBack)
+      assert.equal("slots", viaBack.area)
+      assert.equal(2, viaBack.slot)
+    end)
+
+    it("Back restores the focus after a mouse click on the empty slot", function()
+      local function Run1(useBack)
+        Init()
+        W().slots[2]:Click()
+        if useBack then W().back:Click() else wow.PressKey("PAD2") end
+        return Snapshot()
+      end
+      assert.same(Run1(false), Run1(true))
+    end)
+  end)
+
+  describe("slot picker", function()
+    -- Opens it from: "tab" (Y on a tab), "slot" (Y on a slot), "button" (the Place button).
+    local function Open(from)
+      Init()
+      if from == "tab" then
+        State().area = "tabs"
+        wow.PressKey("PAD4")
+      elseif from == "slot" then
+        State().area, State().slot = "slots", 3
+        wow.PressKey("PAD4")
+      else
+        W().buttons[ButtonIndex("place")]:Click()
+      end
+      assert.equal("place", State().mode)
+    end
+
+    local function Copy(t)
+      local out = {}
+      for k, v in pairs(t) do out[k] = type(v) == "table" and Copy(v) or v end
+      return out
+    end
+
+    for _, from in ipairs({ "tab", "slot", "button" }) do
+      it("taller with Back shown; Back restores the focus like PAD2 (opened from " .. from .. ")", function()
+        local function Run1(useBack)
+          Open(from)
+          assert.equal(TALL, Frame():GetHeight())
+          assert.is_true(W().back:IsShown())
+          local pickerBottom = Top(W().barPicker) - W().barPicker:GetHeight()
+          assert.is_true(-(TALL - select(5, W().back:GetPoint(1)) - 26) < pickerBottom)
+          local actions, calls = Copy(wow.actions), Copy(wow.actionCalls)
+          if useBack then W().back:Click() else wow.PressKey("PAD2") end
+          assert.same(actions, wow.actions)
+          assert.same(calls, wow.actionCalls)
+          assert.is_nil(State().placeReturn)
+          return Snapshot()
+        end
+        local viaPad = Run1(false)
+        local viaBack = Run1(true)
+        assert.same(viaPad, viaBack)
+        AssertBrowseAndNormal()
+      end)
+    end
+
+    it("Back stays hidden in the replace confirm, and a click there does nothing", function()
+      Open("tab")
+      wow.actions[ns.RingBarActions.StorageSlot(1, 1)] = { type = "spell", id = 1, texture = 9 }
+      wow.PressKey("PAD1")
+      assert.equal("placeConfirm", State().mode)
+      assert.is_false(W().back:IsShown())
+      assert.equal(TALL, Frame():GetHeight())
+      W().back:Click()
+      assert.equal("placeConfirm", State().mode)
+      wow.PressKey("PAD2")
+      assert.equal("place", State().mode)
+      assert.is_true(W().back:IsShown())
+    end)
+
+    it("a successful place ends at normal height with Back hidden", function()
+      Open("tab")
+      wow.PressKey("PAD1") -- an empty slot: places the ring's macro
+      AssertBrowseAndNormal()
+    end)
+
+    it("Escape (the window hiding) from the picker: browse, and the next Open is normal", function()
+      Open("tab")
+      Frame():Hide()
+      assert.equal("browse", State().mode)
+      assert.is_true(Editor.Open())
+      AssertBrowseAndNormal()
+    end)
+  end)
+
+  it("Escape from the Add picker: browse, and the next Open is normal", function()
+    Init()
+    W().slots[2]:Click()
+    Frame():Hide()
+    assert.equal("browse", State().mode)
+    assert.is_true(Editor.Open())
+    AssertBrowseAndNormal()
+  end)
+
+  it("hidden with no rings (the hint shows)", function()
+    Init({ list = {} })
+    AssertBrowseAndNormal()
+    assert.is_true(W().hint:IsShown())
+  end)
+
+  it("hidden in the Clear and Delete confirms", function()
+    Init()
+    for _, name in ipairs({ "clear", "delete" }) do
+      W().buttons[ButtonIndex(name)]:Click()
+      assert.equal("confirm", State().mode)
+      assert.equal(NORMAL, Frame():GetHeight())
+      assert.is_false(W().back:IsShown())
+      wow.PressKey("PAD2")
+    end
+  end)
+
+  it("hidden during rename", function()
+    Init()
+    W().buttons[ButtonIndex("rename")]:Click()
+    assert.is_true(Editor.IsRenaming())
+    assert.equal(NORMAL, Frame():GetHeight())
+    assert.is_false(W().back:IsShown())
+  end)
+
+  it("hidden during a controller move", function()
+    Init()
+    State().area, State().slot = "slots", 1
+    wow.PressKey("PAD1")
+    assert.equal("move", State().mode)
+    assert.equal(NORMAL, Frame():GetHeight())
+    assert.is_false(W().back:IsShown())
+  end)
+
+  it("a successful add ends at normal height with Back hidden", function()
+    Init()
+    W().slots[2]:Click()
+    assert.equal("picker", State().mode)
+    wow.PressKey("PADDDOWN") -- the first row is already in the ring (dimmed)
+    wow.PressKey("PAD1")
+    AssertBrowseAndNormal()
+    assert.equal(2, ns.Rings.Get("1") and #ns.Rings.Get("1").record.slices)
+  end)
+
+  it("a slash edit that drops the picker ends at normal height with Back hidden", function()
+    Init()
+    W().slots[2]:Click()
+    assert.equal(TALL, Frame():GetHeight())
+    Run("ring 1 clear")
+    AssertBrowseAndNormal()
+  end)
+
+  it("a click while the editor is hidden is ignored", function()
+    Init()
+    W().slots[2]:Click()
+    local back = W().back
+    Frame():Hide()
+    State().mode = "picker" -- as if a stale state were left behind
+    back:Click()
+    assert.equal("picker", State().mode)
+  end)
+
+  it("a click is ignored in combat", function()
+    Init()
+    W().slots[2]:Click()
+    wow.inCombat = true
+    W().back:Click()
+    wow.inCombat = false
+    assert.equal("picker", State().mode)
+  end)
+
+  describe("label", function()
+    it("is Blizzard's BACK string, read when the window is made", function()
+      _G.BACK = "Retour"
+      Init()
+      assert.equal("Retour", W().back:GetText())
+    end)
+
+    it("falls back to Back when BACK is missing or empty", function()
+      Init()
+      assert.equal("Back", W().back:GetText())
+      _G.BACK = ""
+      Init()
+      assert.equal("Back", W().back:GetText())
+    end)
+
+    it("the flat fallback (no UIPanelButtonTemplate) shows the label and a click still works", function()
+      Init({ setup = function() wow.missingTemplates.UIPanelButtonTemplate = true end })
+      assert.is_false(W().back.templated)
+      assert.equal("Back", W().back.label:GetText())
+      W().slots[2]:Click()
+      assert.is_true(W().back:IsShown())
+      W().back:Click()
+      AssertBrowseAndNormal()
+    end)
+  end)
+end)
