@@ -31,6 +31,8 @@ local EDIT_FRAME = "GamepadActionBarEditFrame"
 local BINDING_UTIL = "GamepadActionBarBindingUtil"
 local GAMEPAD_MODE_READER = "TabSwitch.lua"
 local BAR_ACTIONS = "RingBarActions.lua"
+-- Spec 018 Behavior 3.4: the ring tab drag's one PickupMacro.
+local DRAG_FILE = "RingEditorDrag.lua"
 
 -- The text of a top-level function from its header line to its closing "end" at column 0, or nil.
 local function FunctionBody(text, header)
@@ -80,8 +82,8 @@ describe("static checks (spec 008)", function()
       if IsRingFile(file) then count = count + 1 end
     end
     -- RingMath, RingBarLayout, RingData, RingCommands, RingEditorState, RingDisplay, Ring, Rings,
-    -- RingBarActions, RingPicker, RingBarPicker, RingEditor, RingEditorAddPicker, RingEditorPlace
-    assert.equal(14, count)
+    -- RingBarActions, RingPicker, RingBarPicker, RingEditor, RingEditorAddPicker, RingEditorPlace, RingEditorDrag
+    assert.equal(15, count)
   end)
 
   it("AC15: no file touches Blizzard's controller menu or binding groups", function()
@@ -299,10 +301,27 @@ describe("static checks (spec 008)", function()
     assert.truthy(text:find("PickupAction(", 1, true))
   end)
 
-  it("AC1/AC11 (spec 016): PickupMacro only in RingBarActions.Place and /cc ring macro", function()
+  -- Spec 016 closed the editor's cursor path; spec 018 Behavior 3.4 brings it back for mouse drags
+  -- of a ring tab only: exactly one PickupMacro( call, inside RingEditorDrag.lua's PickUpRingMacro,
+  -- and the name nowhere else in that file.
+  it("AC1/AC11 (spec 016), Behavior 3.4 (spec 018): PickupMacro only in RingBarActions.Place, "
+      .. "/cc ring macro and the ring tab drag", function()
+    local sawDrag = false
     for _, file in ipairs(files) do
       local text = Read(file)
-      if file == BAR_ACTIONS then
+      if file == DRAG_FILE then
+        sawDrag = true
+        local pick = FunctionBody(text, "local function PickUpRingMacro(ring)")
+        assert.truthy(pick, "RingEditorDrag.lua PickUpRingMacro not found")
+        local _, inside = pick:gsub("PickupMacro%(", "")
+        local _, total = text:gsub("PickupMacro%(", "")
+        assert.equal(1, inside, "PickUpRingMacro calls PickupMacro once")
+        assert.equal(1, total, "RingEditorDrag.lua calls PickupMacro only in PickUpRingMacro")
+        local at = text:find(pick, 1, true)
+        local outside = text:sub(1, at - 1) .. text:sub(at + #pick)
+        assert.is_nil(outside:find("PickupMacro", 1, true),
+          "RingEditorDrag.lua names PickupMacro outside PickUpRingMacro")
+      elseif file == BAR_ACTIONS then
         local place = FunctionBody(text, "function RingBarActions.Place(")
         assert.truthy(place, "RingBarActions.Place not found")
         assert.truthy(place:find("PickupMacro(", 1, true), "Place doesn't pick up the macro")
@@ -320,6 +339,7 @@ describe("static checks (spec 008)", function()
         assert.is_nil(text:find("PickupMacro", 1, true), file .. " names PickupMacro")
       end
     end
+    assert.is_true(sawDrag, DRAG_FILE .. " is not in the TOC")
   end)
 
   it("FunctionBody finds a whole function and nothing past its end", function()

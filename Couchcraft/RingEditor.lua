@@ -19,10 +19,16 @@
 --
 -- The Add slice picker (spec 011 T8, spec 015) lives in RingEditorAddPicker.lua.
 -- The Place on action bar slot picker (spec 016) lives in RingEditorPlace.lua.
--- Both are drawn over the slot grid and load right after this file.
+-- Both are drawn over the slot grid and load right after this file. While either is open the window
+-- is one button row taller and a red Back button (frame.backButton, unnamed) sits bottom-left of the
+-- right panel: a click does what B does there.
+-- Mouse drag and drop (spec 018) lives in RingEditorDrag.lua (loads after RingEditorPlace.lua); this
+-- file only calls out to it from the slot and tab scripts (drops, slice drags, ring tab drags),
+-- OnMouseClick, the drawing, CreateWindow, RingEditor.Handle and OnHide (both stop a mouse slice
+-- drag first).
 -- ns.RingEditorInternal (made below) is the private table the editor files share: it is not part of
--- the public RingEditor API, and only RingEditor.lua, RingEditorAddPicker.lua and RingEditorPlace.lua
--- use it (plus the spec 017 tests).
+-- the public RingEditor API, and only RingEditor.lua, RingEditorAddPicker.lua, RingEditorPlace.lua
+-- and RingEditorDrag.lua use it (plus the spec 017 tests).
 --
 -- The confirm panel (spec 011 T9) is Couchcraft's own (no StaticPopup), drawn over the slot grid
 -- while the state's mode is "confirm" (Clear ring, Delete ring): text, A = confirm, B = cancel, and
@@ -465,14 +471,16 @@ local function DrawSlots(ring)
   local slices = ring.record.slices
   local moving = state.mode == "move"
   local focusSlots = moving or (state.mode == "browse" and state.area == "slots")
+  local dragged = ns.RingEditorDrag.HeldSlot(ring) -- a mouse slice drag (spec 018)
   for n, slot in ipairs(slots) do
     DrawSlot(slot, n, slices[n])
     slot.focus:SetShown(focusSlots and state.slot == n)
-    local held = moving and state.held == n
+    local held = (moving and state.held == n) or dragged == n
     slot.held:SetShown(held)
     slot.icon:SetAlpha(held and 0.5 or 1)
     slot:Show()
   end
+  ns.RingEditorDrag.ShowDropArea(true)
 end
 
 local function DrawButtons(ring)
@@ -489,6 +497,7 @@ local function DrawButtons(ring)
 end
 
 local function HideRightPanel()
+  ns.RingEditorDrag.ShowDropArea(false)
   for _, slot in ipairs(slots) do slot:Hide() end
   for _, button in ipairs(panelButtons) do button:Hide() end
 end
@@ -544,6 +553,21 @@ local function DrawFooter(rings, refreshLook)
   ControllerUI.SetFooterPrompts(footer, prompts, refreshLook)
 end
 
+-- The window is one button row taller while the Add slice picker or the slot picker is open, so the
+-- Back button sits below the picker (Blizzard's layout). It is anchored by its top edge (set once in
+-- CreateWindow), so only the height changes. The footer hangs from the window's bottom and follows;
+-- the tab inset's height follows too (its top-left stays put).
+local function DrawWindowSize(tall, backShown)
+  tall = tall and true or false
+  if frame.tall ~= tall then
+    frame.tall = tall
+    local extra = tall and (BUTTON_H + 10) or 0
+    frame:SetHeight(HEIGHT + extra)
+    frame.tabInset:SetHeight(INSET_H + extra)
+  end
+  frame.backButton:SetShown(backShown)
+end
+
 local function Draw(rings, refreshLook)
   DrawTabs(rings)
   DrawPortrait(rings)
@@ -575,6 +599,9 @@ local function Draw(rings, refreshLook)
     HideRightPanel()
     hint:SetShown(#rings == 0)
   end
+  local pickerOpen = state.mode == "picker" or (placing and true or false)
+  DrawWindowSize(ring ~= nil and pickerOpen,
+    ring ~= nil and not renaming and (state.mode == "picker" or state.mode == "place"))
   DrawFooter(rings, refreshLook)
 end
 
@@ -774,6 +801,7 @@ end
 --- One controller input ("A", "B", "X", "Y", "LB", "RB", "UP", "DOWN", "LEFT", "RIGHT"). Ignored
 -- while hidden or in combat.
 function RingEditor.Handle(input)
+  ns.RingEditorDrag.StopSliceDrag() -- any controller press cancels a mouse slice drag (spec 018)
   if not frame or not frame:IsShown() or InCombatLockdown() then return end
   local rings = LiveRings()
   Sync(rings)
@@ -791,9 +819,12 @@ function RingEditor.Handle(input)
 end
 
 --- A mouse click on a tab, slot or panel button: focus it and act like A. During a move, a slot
--- click drops there and any other click cancels the move first.
+-- click drops there and any other click cancels the move first. In browse, a slot or tab click
+-- with something on the game cursor is a drop (spec 018, RingEditorDrag.lua), never "select / open
+-- the Add picker".
 local function OnMouseClick(area, index)
   if not frame or not frame:IsShown() or InCombatLockdown() or renaming then return end
+  if state.mode == "browse" and area ~= "buttons" and ns.RingEditorDrag.Drop(area, index) then return end
   if state.mode == "move" then
     if area == "slots" then
       state.slot = index
@@ -865,14 +896,15 @@ local function NewCell(parent, width, height)
 end
 
 ---------------------------------------------------------------------------
--- The private table shared with RingEditorAddPicker.lua and RingEditorPlace.lua (loaded right
--- after this file)
+-- The private table shared with RingEditorAddPicker.lua, RingEditorPlace.lua and RingEditorDrag.lua
+-- (loaded right after this file)
 ---------------------------------------------------------------------------
 -- Changing values (the state is replaced on Open, the window is made on the first Open, the mode
 -- target changes all the time) are read through functions, never copied by the other files. The
 -- other files add their own entries to this table at load time and read these at call time.
 Internal.State = function() return state end
 Internal.Frame = function() return frame end
+Internal.Slots = function() return slots end
 Internal.ModeTarget = function() return modeRecord, modeKey end
 Internal.ClearConfirmKind = function() confirmKind = nil end
 Internal.Context = Context
@@ -892,6 +924,7 @@ Internal.NewCell = NewCell
 Internal.SetColor = SetColor
 Internal.ACTIONS = ACTIONS
 Internal.WIDTH, Internal.GRID_X, Internal.GRID_Y = WIDTH, GRID_X, GRID_Y
+Internal.SLOT_SIZE, Internal.SLOT_GAP = SLOT_SIZE, SLOT_GAP
 Internal.CELL_COLOR, Internal.HOVER_COLOR, Internal.SELECTED_COLOR = CELL_COLOR, HOVER_COLOR, SELECTED_COLOR
 
 -- A ring tab is a list row on the tab inset (which supplies the background): a selected-row
@@ -919,6 +952,10 @@ local function NewTab(i)
   tab.label:SetMaxLines(1)
   tab.label:SetJustifyH("LEFT")
   tab:SetScript("OnClick", function() OnMouseClick("tabs", i) end)
+  tab:SetScript("OnReceiveDrag", function() ns.RingEditorDrag.Drop("tabs", i) end)
+  tab:RegisterForDrag("LeftButton") -- a ring tab drag puts its macro on the cursor (spec 018)
+  tab:SetScript("OnDragStart", function() ns.RingEditorDrag.StartTabDrag(i) end)
+  tab:SetScript("OnDragStop", function() ns.RingEditorDrag.EndTabDrag(i) end)
   return tab
 end
 
@@ -958,6 +995,10 @@ local function NewSlot(n)
   slot.name:SetWidth(SLOT_SIZE - 6)
   slot.name:SetMaxLines(1)
   slot:SetScript("OnClick", function() OnMouseClick("slots", n) end)
+  slot:SetScript("OnReceiveDrag", function() ns.RingEditorDrag.Drop("slots", n) end)
+  slot:RegisterForDrag("LeftButton")
+  slot:SetScript("OnDragStart", function() ns.RingEditorDrag.StartSliceDrag(n) end)
+  slot:SetScript("OnDragStop", function() ns.RingEditorDrag.EndSliceDrag() end)
   return slot
 end
 
@@ -1218,6 +1259,7 @@ local function OnShow()
 end
 
 local function OnHide()
+  ns.RingEditorDrag.StopSliceDrag() -- no change (spec 018)
   ClearPressed()
   Unbind()
   CloseRename()
@@ -1225,12 +1267,28 @@ local function OnHide()
   if footer then ControllerUI.HideFooter(footer) end
 end
 
+-- The mouse way out of the two pickers: a click does what B does there (RingEditor.Handle("B")).
+-- Unnamed, not in panelButtons, never focused; shown by Draw. Label read once, here.
+local function NewBackButton()
+  local back = NewRedButton(frame, BUTTON_WIDTHS.rename, BUTTON_H,
+    ns.RingBarLayout.Text(_G, "BACK", "Back"))
+  back:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", GRID_X, 16)
+  back:SetScript("OnClick", function()
+    if frame:IsShown() and not InCombatLockdown() and not renaming
+        and (state.mode == "picker" or state.mode == "place") then
+      RingEditor.Handle("B")
+    end
+  end)
+  back:Hide()
+  frame.backButton = back
+end
+
 local function CreateWindow()
   local parent = type(UIParent) == "table" and UIParent or nil
   frame = NewFromTemplate("Frame", EDITOR_NAME, parent, WINDOW_TEMPLATE)
   frame:Hide()
   frame:SetSize(WIDTH, HEIGHT)
-  frame:SetPoint("CENTER", parent, "CENTER", 0, 0)
+  frame:SetPoint("TOP", parent, "CENTER", 0, HEIGHT / 2) -- by the top edge: a taller window grows down
   frame:SetFrameStrata("DIALOG")
   frame:SetClampedToScreen(true)
   frame:EnableMouse(true)
@@ -1242,12 +1300,14 @@ local function CreateWindow()
   end
   NewTabInset()
   NewHint()
+  ns.RingEditorDrag.NewDropArea() -- behind the slots (spec 018)
   for i = 1, TAB_COUNT do tabs[i] = NewTab(i) end
   for n = 1, RingEditorState.SLOTS do slots[n] = NewSlot(n) end
   for i, name in ipairs(RingEditorState.BUTTONS) do panelButtons[i] = NewPanelButton(i, name) end
   Internal.NewAddPicker()
   Internal.NewPlacePicker()
   NewConfirmPanel()
+  NewBackButton()
   NewKeyButtons()
   footer = ControllerUI.NewFooter(FOOTER_NAME, frame, FOOTER_KEYS)
   footer:ClearAllPoints()
@@ -1312,6 +1372,7 @@ function RingEditor.GetWidgets()
   return {
     tabs = tabs, slots = slots, buttons = panelButtons, hint = hint, footer = footer,
     picker = Internal.AddPickerFrame(), confirm = confirmPanel, barPicker = Internal.PlacePickerFrame(),
+    back = frame and frame.backButton,
   }
 end
 

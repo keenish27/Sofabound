@@ -126,6 +126,13 @@ read_globals = {
   -- SettingsPanel: Blizzard's Options window, read (IsShown) and hidden by the "Edit rings" button
   -- (spec 011). Only Settings.lua names it.
   "SettingsPanel",
+  -- Cursor and pointer reads for mouse drag and drop (spec 018), only in RingEditorDrag.lua:
+  -- GetCursorInfo (GameCursorDocumentation.lua:74; the returns follow Blizzard's own readers,
+  -- SharedUIPanelTemplates.lua:1946-1964), GetCursorPosition and IsMouseButtonDown
+  -- (InputDocumentation.lua:30, :185).
+  "GetCursorInfo",
+  "GetCursorPosition",
+  "IsMouseButtonDown",
   "strsplit",
   "strtrim",
   "tinsert",

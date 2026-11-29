@@ -117,8 +117,10 @@ describe("RingEditor (spec 011 T7)", function()
     assert.equal(pos["RingEditor.lua"] + 1, pos["RingEditorAddPicker.lua"])
     -- Spec 017 T2: the Place on action bar picker's file follows it.
     assert.equal(pos["RingEditorAddPicker.lua"] + 1, pos["RingEditorPlace.lua"])
-    assert.equal(pos["RingEditorPlace.lua"] + 1, pos["Settings.lua"])
-    for _, file in ipairs({ "RingEditorAddPicker.lua", "RingEditorPlace.lua" }) do
+    -- Spec 018 T1: the mouse drag and drop file follows the pickers.
+    assert.equal(pos["RingEditorPlace.lua"] + 1, pos["RingEditorDrag.lua"])
+    assert.equal(pos["RingEditorDrag.lua"] + 1, pos["Settings.lua"])
+    for _, file in ipairs({ "RingEditorAddPicker.lua", "RingEditorPlace.lua", "RingEditorDrag.lua" }) do
       local first
       for line in io.lines("Couchcraft/" .. file) do
         if line:find("^local ") then
@@ -2149,11 +2151,11 @@ describe("RingEditor window art (spec 013 T1)", function()
       assert.equal(_G.CouchcraftRing_EditorTitleText, Frame():GetTitleText())
     end)
 
-    it("keeps the name, parent, centre anchor, DIALOG strata, clamping, mouse and no dragging", function()
+    it("keeps the name, parent, top-edge anchor (spec 018 T5), DIALOG strata, clamping, mouse, no dragging", function()
       local f = Frame()
       assert.equal(_G.CouchcraftRing_Editor, f)
       assert.equal(_G.UIParent, f:GetParent())
-      assert.same({ "CENTER", _G.UIParent, "CENTER", 0, 0 }, { f:GetPoint(1) })
+      assert.same({ "TOP", _G.UIParent, "CENTER", 0, 176 }, { f:GetPoint(1) })
       assert.equal(1, f:GetNumPoints())
       assert.equal("DIALOG", f:GetFrameStrata())
       assert.is_true(f:IsClampedToScreen())
