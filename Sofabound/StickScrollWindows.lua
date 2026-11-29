@@ -4,14 +4,14 @@
 --
 -- Rules for every entry:
 --  * The list resolver only reads frame fields to find the lists. It calls no Blizzard method and
---    writes nothing; StickScroll does the visibility check, the scrolling (through the three
---    ScrollBox methods it allows) and the hint.
+--    writes nothing; StickScroll does the visibility check, registers the picked list with
+--    Blizzard's smart navigation (Blizzard then scrolls it) and draws the hint.
 --  * The modal check (IsBlocked) asks Sofabound's own modules only, through their read-only getters,
 --    each guarded when the module or getter is missing (missing counts as "not shown"). It never
 --    reads Blizzard's modal frames itself.
 --  * No hooks, no bindings, no Auction House API, no Blizzard controller state here. Show/close comes
 --    from the game events named in the entry (registered by StickScroll under pcall).
---  * The taint risk and the manual checks (AC13) are described in StickScroll.lua's header.
+--  * The combat and taint rules and the manual checks (AC8, AC13) are in StickScroll.lua's header.
 local _, ns = ...
 
 local ipairs, pcall, type = ipairs, pcall, type

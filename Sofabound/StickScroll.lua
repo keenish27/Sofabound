@@ -1,58 +1,84 @@
--- Right-stick scrolling for Blizzard windows that don't support it themselves (spec 021). The
--- engine: a registry of windows (StickScrollWindows.lua holds the entries, for now only the
--- Auction House), the read-only check for Blizzard's own stick scrolling, picking which list to
--- scroll, the ScrollBox step, and the wiring: when a window is active, the right stick drives its
--- list through ScrollList's shared stick driver (spec 020), and ScrollList's shared hint sits on the
--- target list's scroll bar thumb.
+-- Right-stick scrolling for Blizzard windows that don't opt in to it themselves (spec 021, revision
+-- 2). The engine: a registry of windows (StickScrollWindows.lua holds the entries, for now only the
+-- Auction House), picking which list should scroll, registering that list's ScrollBox with
+-- Blizzard's smart navigation so Blizzard's own right-stick scrolling runs for the window, and
+-- ScrollList's shared hint on the registered list's scroll bar thumb.
 --
--- When a window is active (Evaluate, the only function that attaches): its frame is visible (and
--- its close event hasn't fired since its open event), it has controller focus
--- (TabSwitch.IsControllerFocused), the client is in the gamepad interface style, its setting is on,
--- we're out of combat, its IsBlocked() is false (for the Auction House: Blizzard's Buy dialog is
--- visible or Sofabound's quantity picker is open) and Blizzard's own stick scrolling isn't running.
--- Evaluate runs on the window's open/close events, the TabSwitch focus callback, controller and
--- interface-style changes, the end of combat, SettingsChanged and a throttled poll (POLL_INTERVAL)
--- that runs only while a window is open or visible. Every stick step re-checks the conditions
--- before it scrolls, so a modal opening mid-scroll releases the stick in the same frame. When any
--- condition fails the stick is released at once: stick input off, no OnUpdate, hint hidden.
+-- The desired target (DesiredTarget) is a list, or nil. It is a list when: the window is set up, its
+-- frame is visible (and its close event hasn't fired since its open event), the client is in the
+-- gamepad interface style, its setting is on, its IsBlocked() is false (for the Auction House:
+-- Blizzard's Buy dialog is visible or Sofabound's quantity picker is open; an error counts as
+-- blocked) and PickTarget finds a list. Controller focus isn't needed: Blizzard only scrolls its
+-- active frame. Sync compares it with the list last sent (sentList) on the open/close events, the
+-- TabSwitch focus callback, controller and interface-style changes, the end of combat,
+-- SettingsChanged and a throttled poll (POLL_INTERVAL) that runs while a window is open or visible,
+-- while something is registered, or while a clear is pending.
 --
 -- Rules for this file (spec 021 "Combat & taint"):
---  * Blizzard's smart navigation is only read, and only in two ways: its GetCurrentButton method
---    (returns the cursor's button, no side effects) under pcall, and its plain boolean field
---    rightStickScrolling (set only by Blizzard's SetRightStickScrollingEnabled; only exactly true
---    counts as "Blizzard's stick scrolling is running"). No other method is called and nothing is
---    written; the cursor is never moved. This is the only Sofabound file allowed to name
---    the object (tests/static_spec.lua). A missing object or method reads as "no cursor button" and
---    "Blizzard's isn't running".
---  * A Blizzard list is scrolled only through three ScrollBox methods: GetDerivedScrollRange,
---    GetDerivedScrollOffset and SetScrollPercentage(offset / range), the way Blizzard's smart
---    navigation scrolls a ScrollBox (Blizzard_GamepadSmartNavigation/SmartNavigation.lua, the
---    right-stick block of its OnUpdate, which passes one argument and scrolls only when the range is
---    above 0.01, MIN_RANGE here). Nothing else on the ScrollBox is called or written, and nothing is
---    cached between steps.
---  * The scroll bar is only read: its Track.Thumb field, and on the thumb IsVisible,
---    GetFrameStrata and GetFrameLevel. The hint is Sofabound's own unnamed, mouse-disabled frame,
---    parented to Sofabound's stick frame and anchored with one SetPoint relative to the thumb (set
---    again only when the thumb changes; cleared when the hint hides). Nothing on the thumb is set.
---    Its strata is one step above the thumb's (MEDIUM -> HIGH, capped at TOOLTIP; HIGH when the
---    thumb's is unreadable or unknown) and its level the thumb's + 1: in game (2026-11-29) the
---    Auction House's own art drew over a hint at the thumb's strata.
---  * The stick is taken only through Sofabound's own unnamed, unprotected frame (parented to
---    UIParent, shown only while active, never a Blizzard frame) via ScrollList.NewStickDriver: the
---    camera stick and the raw right stick are consumed (even with no list to scroll), every other
---    stick passes. The driver's OnUpdate runs on that frame; the poll has a frame of its own.
+--  * Blizzard's smart navigation is used in exactly four ways, and this is the only Sofabound file
+--    allowed to name the object (tests/static_spec.lua):
+--     - read: its GetCurrentButton method under pcall (the cursor's button, no side effects);
+--     - read: its GetActiveFrame method under pcall (its active window, no side effects, not
+--       wrapped);
+--     - read: its plain boolean field rightStickScrolling (only exactly true counts as on);
+--     - the one setter, inside Register, under pcall, alone on its line:
+--       SmartNavigation:SetScrollFrameForFrame(window, box)
+--    The setter is wrapped by Blizzard's SecureHelper (WrapFunction in
+--    Blizzard_GamepadSmartNavigation/SecureHelper.lua): an insecure call is handed to a secure attribute handler that
+--    runs it securely, but only while its validator allows it (not in the Combat addon restriction).
+--    Only two things are passed: the window frame (the registry's global, read through _G at call
+--    time) and a list's ScrollBox field read at call time, or nil. Never a function or a table of
+--    ours. Nothing on the object is written, no other method is called, the cursor is never moved,
+--    and Blizzard's stick toggle (SetRightStickScrollingEnabled) is never called.
+--  * A refused setter call is not a Lua error (Blizzard shows "Interface action failed"), so pcall
+--    can't catch it. The combat gate before the call (CallBlocked) is the protection: no call while
+--    PLAYER_REGEN_DISABLED has fired, while InCombatLockdown() is true, or while
+--    C_RestrictedActions.IsAddOnRestrictionActive(Enum.AddOnRestrictionType.Combat) answers exactly
+--    true (read under pcall right before a call, only when the function and the enum value exist;
+--    otherwise only the combat check decides). Send itself checks it, so no path can call in combat.
+--    ADDON_RESTRICTION_STATE_CHANGED isn't used (the read always answers false while it dispatches);
+--    the poll catches up when only the restriction blocked a call.
+--  * Combat freezes the registration: nothing is sent or cleared, Blizzard keeps scrolling the last
+--    list, and the hint keeps following it. PLAYER_REGEN_ENABLED runs pending setup and a pending
+--    clear, then syncs every window. A close in combat leaves a pending clear (pendingClear): the
+--    nil call goes out once the gate opens, only if the window hasn't reopened.
+--  * Sofabound takes no stick input, scrolls no ScrollBox and leaves the camera alone; Blizzard's
+--    smart navigation does all three once the list is registered. On a ScrollBox only
+--    GetDerivedScrollRange is read, and only for the hint (range above MIN_RANGE, Blizzard's own
+--    threshold).
+--  * Blizzard guard: once per visit (reset on the open event and at setup), before the first non-nil
+--    call while nothing of ours is registered, Sync checks whether Blizzard already owns the
+--    window's scrolling: the window is the active frame and rightStickScrolling is already true. If
+--    so (guard "blizzard"), no call is made for the rest of the visit and the hint stays hidden. An
+--    unreadable signal counts as not owned.
+--  * Re-send: Blizzard drops a window's panel when it closes and may create it after the open
+--    event, so a call can land on no panel and do nothing. From the poll only (never from events),
+--    at most once per tick, the current target is sent again when the window is Blizzard's active
+--    frame and rightStickScrolling is false. A pcall that fails (missing object or method) still
+--    counts as sent, so it isn't retried every poll.
+--  * Reopen edge (accepted): if the window reopens in combat after a close left a pending clear, and
+--    Blizzard had somehow kept the old panel with our box, the guard could take our stale
+--    registration for Blizzard's. Blizzard drops the panel on close (RemovePanelInfo in
+--    Blizzard_GamepadSmartNavigation/SmartNavigation.lua), so this shouldn't happen.
+--  * The hint is Sofabound's own unnamed, mouse-disabled frame (parent UIParent), anchored with one
+--    SetPoint relative to the registered list's thumb (set again only when the thumb changes;
+--    cleared when the hint hides), never parented to it. It shows when a list is registered, the
+--    guard isn't "blizzard", the window has controller focus (TabSwitch.IsControllerFocused), the
+--    list can scroll, an atlas was found and the thumb is visible. The scroll bar is only read: its
+--    Track.Thumb field, and on the thumb IsVisible, GetFrameStrata and GetFrameLevel. Its strata is
+--    one step above the thumb's (MEDIUM -> HIGH, capped at TOOLTIP; HIGH when the thumb's is
+--    unreadable or unknown) and its level the thumb's + 1. The thumb (MinimalScrollBar's EventButton,
+--    Blizzard_SharedXML/Shared/Scroll/MinimalScrollBar.xml) isn't protected, so moving our own frame
+--    relative to it is allowed in combat. The atlas is re-read on event-driven syncs and when a list
+--    gets registered, not on every poll.
 --  * No hooks on Blizzard frames or functions, no bindings of any kind, never Blizzard's shared
 --    scroll bar hint frame, never the binding manager or Blizzard's gamepad binding groups, no
 --    Auction House API. Window show/hide comes from events and the poll; focus from TabSwitch.
---  * Out of combat only. PLAYER_REGEN_DISABLED releases the stick (insecure frames, so allowed even
---    in lockdown) and nothing attaches until PLAYER_REGEN_ENABLED. Setup waits for the end of combat.
---  * Known risk, not spiked (user decision 2026-11-29): SetScrollPercentage from addon code lays out
---    the ScrollBox's rows during tainted execution, which might taint what Blizzard reads later when
---    the player buys, posts or cancels. The final in-game test (AC13) checks, after a stick scroll:
---    buying an item auction, buying a commodity through spec 006's dialog, posting an auction and
---    cancelling one, each with no "Interface action failed", no ADDON_ACTION_BLOCKED and no Lua
---    error, and notes what Blizzard's cursor does when its row scrolls out of view. The setting is
---    the workaround if it fails.
+--  * Manual checks in game (AC8, AC13): after scrolling the results with the stick, the D-pad moves
+--    onto result rows and categories normally. Then buy an item auction, buy a commodity through
+--    spec 006's dialog, post an auction, cancel an auction and close the Auction House with Escape:
+--    no "Interface action failed", no ADDON_ACTION_BLOCKED and no Lua error. Note how long the stick
+--    takes to work after the first open, and whether the Buy dialog becomes Blizzard's active frame.
 --
 -- Blizzard frame names are registry data, resolved through _G at call time.
 local _, ns = ...
@@ -60,8 +86,8 @@ local _, ns = ...
 local error, ipairs, pcall, type = error, ipairs, pcall, type
 local math_huge, math_min = math.huge, math.min
 local InCombatLockdown = InCombatLockdown
--- CreateFrame, UIParent, C_AddOns and EventRegistry are read at call time, so a missing one skips
--- quietly and tests can swap them.
+-- CreateFrame, UIParent, C_AddOns, C_RestrictedActions, Enum and EventRegistry are read at call
+-- time, so a missing one skips quietly and tests can swap them.
 
 local ScrollList = ns.ScrollList -- loaded before this file (TOC order)
 
@@ -70,11 +96,11 @@ ns.StickScroll = StickScroll
 
 -- How many parents of the cursor's button are checked for a known list.
 StickScroll.MAX_PARENT_DEPTH = 30
--- A list scrolls (and shows the hint) only when its range is above this many pixels: Blizzard's
--- smart navigation uses the same threshold (`scrollRange > 0.01`), so a sub-pixel range that comes
--- from rounding counts as "everything fits".
+-- A list shows the hint only when its range is above this many pixels: Blizzard's smart navigation
+-- uses the same threshold (`scrollRange > 0.01`), so a sub-pixel range that comes from rounding
+-- counts as "everything fits".
 StickScroll.MIN_RANGE = 0.01
--- Seconds between polls while a window is open or visible.
+-- Seconds between polls.
 StickScroll.POLL_INTERVAL = 0.15
 -- The hint's strata when the thumb's can't be read or isn't a known strata.
 StickScroll.HINT_FALLBACK_STRATA = "HIGH"
@@ -84,12 +110,14 @@ StickScroll.STRATA_ORDER = {
 }
 local MAX_FRAME_LEVEL = 10000 -- the client's highest frame level
 local FOCUS_EVENT = "Gamepad.RefreshFrameFocus"
+local GUARD_BLIZZARD, GUARD_CHECKED = "blizzard", "checked"
 
 local entries = {} -- registered entries, in registration order
 local keys = {}    -- key -> true
 -- One per entry, in registration order: { entry, status (nil, "done", "skipped"), pending, open
--- (nil unknown, true after the open event, false after the close event), active, frame, driver,
--- hint, hintAtlas, hintThumb, hintStrata, hintLevel }.
+-- (nil unknown, true after the open event, false after the close event), sentList (the list last
+-- sent, nil after a nil call or a close), guard (nil, "checked", "blizzard"; per visit),
+-- pendingClear, hint, hintAtlas, hintThumb, hintStrata, hintLevel }.
 local records = {}
 local recordsByKey = {}
 local combat = false       -- between PLAYER_REGEN_DISABLED and PLAYER_REGEN_ENABLED
@@ -153,7 +181,7 @@ function StickScroll.GetWindows()
 end
 
 ---------------------------------------------------------------------------
--- Smart navigation (read only; the only two reads allowed)
+-- Smart navigation (the three reads and the one setter allowed)
 ---------------------------------------------------------------------------
 local function ReadScrollingFlag()
   return SmartNavigation.rightStickScrolling == true
@@ -161,6 +189,15 @@ end
 
 local function ReadCurrentButton()
   return SmartNavigation:GetCurrentButton()
+end
+
+local function ReadActiveFrame()
+  return SmartNavigation:GetActiveFrame()
+end
+
+--- The setter, run only through pcall in Send, and only out of combat (CallBlocked).
+local function Register(window, box)
+  SmartNavigation:SetScrollFrameForFrame(window, box)
 end
 
 --- True only when Blizzard's own right-stick scrolling flag is exactly true. A missing object, a
@@ -177,6 +214,34 @@ function StickScroll.CurrentButton()
   return nil
 end
 
+--- Blizzard's active window (a table), or nil when there is none or it can't be read.
+local function ActiveFrame()
+  local ok, frame = pcall(ReadActiveFrame)
+  if ok and type(frame) == "table" then return frame end
+  return nil
+end
+
+--- True when Blizzard's SecureHelper would refuse an insecure call: the Combat addon restriction is
+--  exactly true. False when the API or the enum value is missing, or the read raises.
+local function ReadCombatRestriction()
+  local api = C_RestrictedActions
+  local types = type(Enum) == "table" and Enum.AddOnRestrictionType
+  local combatType = type(types) == "table" and types.Combat
+  if type(api) ~= "table" or not IsFunction(api.IsAddOnRestrictionActive) or combatType == nil
+    or combatType == false then
+    return false
+  end
+  return api.IsAddOnRestrictionActive(combatType) == true
+end
+
+--- No smart-navigation call may be made now: combat (PLAYER_REGEN_DISABLED or lockdown) or the
+--  Combat addon restriction (read only when the combat check passes).
+local function CallBlocked()
+  if InCombat() then return true end
+  local ok, active = pcall(ReadCombatRestriction)
+  return ok and active == true
+end
+
 ---------------------------------------------------------------------------
 -- Lists
 ---------------------------------------------------------------------------
@@ -191,37 +256,27 @@ local function IsPlainNumber(value)
   return value == value and value ~= math_huge and value ~= -math_huge
 end
 
---- `list`'s ScrollBox when it has the three methods the step uses, else nil.
+--- `list`'s ScrollBox when it has the one method the hint reads, else nil.
 local function ScrollBoxOf(list)
   if type(list) ~= "table" then return nil end
   local box = list.ScrollBox
-  if type(box) ~= "table" then return nil end
-  if type(box.GetDerivedScrollRange) ~= "function" or type(box.GetDerivedScrollOffset) ~= "function"
-    or type(box.SetScrollPercentage) ~= "function" then
-    return nil
-  end
+  if type(box) ~= "table" or type(box.GetDerivedScrollRange) ~= "function" then return nil end
   return box
 end
 
---- The ScrollBox's range when it is a plain number above MIN_RANGE, else nil.
-local function ScrollableRange(box)
-  local ok, range = pcall(box.GetDerivedScrollRange, box)
-  if not ok or not IsPlainNumber(range) or range <= StickScroll.MIN_RANGE then return nil end
-  return range
-end
-
---- True when `list` is a frame that's visible and its ScrollBox has the three methods.
+--- True when `list` is a frame that's visible and has a ScrollBox (ScrollBoxOf).
 local function IsUsable(list)
   if not ScrollBoxOf(list) or type(list.IsVisible) ~= "function" then return false end
   local ok, visible = pcall(list.IsVisible, list)
   return ok and visible == true
 end
-StickScroll.IsUsable = IsUsable
 
---- True when `list`'s ScrollBox can scroll (range above MIN_RANGE).
+--- True when `list`'s ScrollBox can scroll: its range is a plain number above MIN_RANGE.
 function StickScroll.CanScroll(list)
   local box = ScrollBoxOf(list)
-  return box ~= nil and ScrollableRange(box) ~= nil
+  if not box then return false end
+  local ok, range = pcall(box.GetDerivedScrollRange, box)
+  return ok and IsPlainNumber(range) and range > StickScroll.MIN_RANGE
 end
 
 --- `frame`'s parent, or nil.
@@ -261,7 +316,7 @@ local function ListContaining(frame, groups)
   return nil
 end
 
---- The list the stick should scroll for `entry`: the visible known list holding Blizzard's cursor
+--- The list that should scroll for `entry`: the visible known list holding Blizzard's cursor
 --  button, else the first visible main list, else nil. Re-read on every call.
 function StickScroll.PickTarget(entry)
   local main, extra = ListsOf(entry)
@@ -275,22 +330,6 @@ function StickScroll.PickTarget(entry)
     if IsUsable(list) then return list end
   end
   return nil
-end
-
---- One scroll step on `list`'s ScrollBox: offset change = y * speed * elapsed (ScrollList.StickStep),
---  clamped to 0..range, applied as SetScrollPercentage(new / range) only when the offset changes.
---  Returns true when it scrolled. A missing ScrollBox or method, a range that isn't a plain number
---  above MIN_RANGE, an offset that isn't a plain number, or an error → false, quietly.
-function StickScroll.StepList(list, y, speed, elapsed)
-  local box = ScrollBoxOf(list)
-  if not box then return false end
-  local range = ScrollableRange(box)
-  if not range then return false end
-  local ok, offset = pcall(box.GetDerivedScrollOffset, box)
-  if not ok or not IsPlainNumber(offset) then return false end
-  local new = ScrollList.StickStep(offset, y, speed, elapsed, range)
-  if new == offset then return false end
-  return (pcall(box.SetScrollPercentage, box, new / range))
 end
 
 ---------------------------------------------------------------------------
@@ -352,12 +391,24 @@ local function LayerHint(rec, thumb)
   end
 end
 
---- Shows the hint centred on `target`'s thumb when the window is active, `target` can scroll, an
---  atlas was found and the thumb is visible; hides it otherwise.
-local function UpdateHint(rec, target)
+--- What module[method](...) returns under pcall, or nil when it is missing or raises.
+local function Ask(module, method, ...)
+  if type(module) ~= "table" or not IsFunction(module[method]) then return nil end
+  local ok, answer = pcall(module[method], ...)
+  if ok then return answer end
+  return nil
+end
+
+--- Shows the hint centred on the registered list's thumb when the guard isn't "blizzard", the
+--  window has controller focus, the list can scroll, an atlas was found and the thumb is visible;
+--  hides it otherwise.
+local function UpdateHint(rec)
   local hint = rec.hint
   if not hint then return end
-  local thumb = rec.active and rec.hintAtlas and target and StickScroll.CanScroll(target) and ThumbOf(target)
+  local list = rec.sentList
+  local thumb = list and rec.guard ~= GUARD_BLIZZARD and rec.hintAtlas
+    and Ask(ns.TabSwitch, "IsControllerFocused", rec.entry.focusKey) == true
+    and StickScroll.CanScroll(list) and ThumbOf(list)
   if not thumb or ReadThumb(thumb, thumb.IsVisible) ~= true then
     HideHint(rec)
     return
@@ -372,7 +423,7 @@ local function UpdateHint(rec, target)
 end
 
 ---------------------------------------------------------------------------
--- Activation
+-- Registration
 ---------------------------------------------------------------------------
 local function WindowOf(rec)
   local window = _G[rec.entry.frameName]
@@ -387,14 +438,6 @@ local function IsWindowVisible(rec)
   return ok and visible == true
 end
 
---- What module[method](...) returns under pcall, or nil when it is missing or raises.
-local function Ask(module, method, ...)
-  if type(module) ~= "table" or not IsFunction(module[method]) then return nil end
-  local ok, answer = pcall(module[method], ...)
-  if ok then return answer end
-  return nil
-end
-
 --- true, false, or "error" (raised) from the entry's optional function `field`.
 local function EntrySays(entry, field)
   local fn = entry[field]
@@ -404,83 +447,113 @@ local function EntrySays(entry, field)
   return answer == true
 end
 
---- Whether every condition for `rec`'s window holds right now (read only).
-local function ShouldBeActive(rec)
+--- The list `rec`'s window should have registered right now, or nil (read only).
+local function DesiredTarget(rec)
   local entry = rec.entry
-  if rec.status ~= "done" or InCombat() or rec.open == false then return false end
-  if not IsWindowVisible(rec) then return false end
-  if Ask(ns.TabSwitch, "IsControllerFocused", entry.focusKey) ~= true then return false end
-  if Ask(ns.ControllerUI, "IsGamepadStyle") ~= true then return false end
-  if EntrySays(entry, "IsEnabled") ~= true then return false end
-  if EntrySays(entry, "IsBlocked") ~= false then return false end -- an error counts as blocked
-  return not StickScroll.BlizzardScrolling()
+  if rec.status ~= "done" or rec.open == false then return nil end
+  if not IsWindowVisible(rec) then return nil end
+  if Ask(ns.ControllerUI, "IsGamepadStyle") ~= true then return nil end
+  if EntrySays(entry, "IsEnabled") ~= true then return nil end
+  if EntrySays(entry, "IsBlocked") ~= false then return nil end -- an error counts as blocked
+  return StickScroll.PickTarget(entry)
 end
 
---- Releases the stick at once: stick input off, no OnUpdate, hint hidden, frame hidden.
-local function Release(rec)
-  rec.active = false
-  if rec.driver then rec.driver:Detach() end
-  HideHint(rec)
-  if rec.frame then rec.frame:Hide() end
+--- Registers `list`'s ScrollBox (nil: clears) for the window. Returns false at once when a call
+--  isn't allowed now (CallBlocked); otherwise calls under pcall, records `list` as sent (also when
+--  the pcall fails, so a missing object or method isn't retried every poll) and returns true.
+local function Send(rec, list)
+  if CallBlocked() then return false end
+  local window = WindowOf(rec)
+  local box = list and list.ScrollBox
+  if window then pcall(Register, window, box) end
+  rec.sentList = list
+  return true
 end
 
---- Shows the stick frame and takes the stick (once), then points the hint at the current target.
---  The hint atlas is re-read on attach and when `refreshLook` is set (event-driven evaluates: the
---  controller may have changed), not on every poll.
-local function Activate(rec, refreshLook)
-  if not rec.driver:IsAttached() then
-    rec.frame:Show()
-    rec.driver:Attach(rec.frame)
-    refreshLook = true
+--- True when the window is Blizzard's active frame.
+local function IsActiveFrame(rec)
+  local window = WindowOf(rec)
+  return window ~= nil and ActiveFrame() == window
+end
+
+--- The once-per-visit Blizzard guard, run right before a non-nil call until it has been decided.
+--  Returns true (and remembers it for the visit) when nothing of ours is registered and Blizzard
+--  already owns the window's scrolling; otherwise the visit is marked checked.
+local function BlizzardOwns(rec)
+  if rec.guard ~= nil then return false end
+  if rec.sentList == nil and IsActiveFrame(rec) and StickScroll.BlizzardScrolling() then
+    rec.guard = GUARD_BLIZZARD
+    return true
   end
-  if refreshLook then rec.hintAtlas = ScrollList.ApplyStickHintAtlas(rec.hint) end
-  rec.active = true
-  UpdateHint(rec, StickScroll.PickTarget(rec.entry))
+  rec.guard = GUARD_CHECKED
+  return false
+end
+
+--- Brings the registration in line with DesiredTarget: a call when the target changed, or (poll
+--  only) the re-send when the window is active and Blizzard's flag is off. Frozen while CallBlocked.
+--  Then updates the hint (re-reading its atlas on event-driven syncs and when a list gets
+--  registered).
+local function Sync(rec, fromPoll)
+  if rec.status ~= "done" then return end
+  local desired = DesiredTarget(rec)
+  if rec.guard == GUARD_BLIZZARD then
+    HideHint(rec)
+    return
+  end
+  local wasRegistered = rec.sentList ~= nil
+  local wantsCall = desired ~= rec.sentList
+  if not wantsCall and fromPoll and desired ~= nil then
+    wantsCall = IsActiveFrame(rec) and not StickScroll.BlizzardScrolling()
+  end
+  if wantsCall and not CallBlocked() then
+    if desired ~= nil and BlizzardOwns(rec) then
+      HideHint(rec)
+      return
+    end
+    Send(rec, desired)
+  end
+  if not fromPoll or (not wasRegistered and rec.sentList ~= nil) then
+    rec.hintAtlas = ScrollList.ApplyStickHintAtlas(rec.hint)
+  end
+  UpdateHint(rec)
+end
+
+--- Sends the nil call a close in combat left pending, once nothing blocks it, unless the window has
+--  reopened (then the flag is dropped).
+local function FlushPendingClear(rec)
+  if not rec.pendingClear then return end
+  if rec.open == true then
+    rec.pendingClear = nil
+    return
+  end
+  if Send(rec, nil) then rec.pendingClear = nil end
 end
 
 local UpdatePoll -- defined with the poll below
 
---- The only function that attaches: active when ShouldBeActive, else released (when it was active).
-local function EvaluateRecord(rec, refreshLook)
-  if rec.status ~= "done" then return end
-  if ShouldBeActive(rec) then
-    Activate(rec, refreshLook)
-  elseif rec.active then
-    Release(rec)
+local function SyncAll(fromPoll)
+  for _, rec in ipairs(records) do
+    if rec.status == "done" then
+      FlushPendingClear(rec)
+      Sync(rec, fromPoll)
+    end
   end
-end
-
-local function EvaluateAll(refreshLook)
-  for _, rec in ipairs(records) do EvaluateRecord(rec, refreshLook) end
   UpdatePoll()
 end
 
---- One stick step (the driver's onStep): re-checks every condition first, so a modal or a lost
---  focus releases the stick before anything scrolls; then re-picks the target, moves the hint and
---  scrolls.
-local function Step(rec, y, speed, elapsed)
-  if not ShouldBeActive(rec) then
-    Release(rec)
-    UpdatePoll()
-    return
-  end
-  local target = StickScroll.PickTarget(rec.entry)
-  UpdateHint(rec, target)
-  if target then StickScroll.StepList(target, y, speed, elapsed) end
-end
-
 ---------------------------------------------------------------------------
--- Poll (its own frame; only while a window is open, visible or active)
+-- Poll (its own frame)
 ---------------------------------------------------------------------------
 local function NeedsPoll(rec)
-  return rec.status == "done" and (rec.active or rec.open == true or IsWindowVisible(rec))
+  if rec.status ~= "done" then return false end
+  return rec.open == true or rec.sentList ~= nil or rec.pendingClear == true or IsWindowVisible(rec)
 end
 
 local function Poll(_, elapsed)
   sincePoll = sincePoll + (type(elapsed) == "number" and elapsed or 0)
   if sincePoll < StickScroll.POLL_INTERVAL then return end
   sincePoll = 0
-  EvaluateAll(false)
+  SyncAll(true)
 end
 
 UpdatePoll = function()
@@ -506,18 +579,13 @@ function StickScroll.GetStatus(key)
   return rec and rec.status or nil
 end
 
---- True while the window `key` has the stick.
-function StickScroll.IsActive(key)
+--- The list last sent for the window `key` (what Blizzard should be scrolling), or nil.
+function StickScroll.GetRegisteredList(key)
   local rec = recordsByKey[key]
-  return rec ~= nil and rec.active == true
+  return rec and rec.sentList or nil
 end
 
---- The window's stick frame and hint (Sofabound's own; nil before setup).
-function StickScroll.GetStickFrame(key)
-  local rec = recordsByKey[key]
-  return rec and rec.frame or nil
-end
-
+--- The window's hint (Sofabound's own; nil before setup).
 function StickScroll.GetHint(key)
   local rec = recordsByKey[key]
   return rec and rec.hint or nil
@@ -527,18 +595,22 @@ end
 function StickScroll.IsPolling() return polling end
 
 --- Called after a setting changed (the value is already saved). Out of combat it applies at once;
---  in combat nothing attaches and PLAYER_REGEN_ENABLED catches up. Safe before setup.
+--  in combat nothing is sent and PLAYER_REGEN_ENABLED catches up. Safe before setup.
 function StickScroll.SettingsChanged()
   if InCombat() then return end
-  EvaluateAll(true)
+  SyncAll(false)
 end
 
 ---------------------------------------------------------------------------
 -- Setup (once per window, out of combat)
 ---------------------------------------------------------------------------
+--- Event-driven sync, out of combat only; in combat only the poll is started or stopped.
 local function OnChange()
-  if InCombat() then return end
-  EvaluateAll(true)
+  if InCombat() then
+    UpdatePoll()
+    return
+  end
+  SyncAll(false)
 end
 
 local function RegisterListeners()
@@ -556,30 +628,23 @@ local function RegisterListeners()
 end
 
 --- Everything the window needs before anything is created: CreateFrame, UIParent, ScrollList's
---  shared stick pieces and the window frame.
+--  shared hint pieces and the window frame.
 local function CanSetUp(rec)
   if not (IsFunction(CreateFrame) and type(UIParent) == "table") then return false end
-  if type(ScrollList) ~= "table" or not (IsFunction(ScrollList.NewStickDriver)
-    and IsFunction(ScrollList.NewStickHint) and IsFunction(ScrollList.ApplyStickHintAtlas)) then
+  if type(ScrollList) ~= "table" or not (IsFunction(ScrollList.NewStickHint)
+    and IsFunction(ScrollList.ApplyStickHintAtlas)) then
     return false
   end
   return WindowOf(rec) ~= nil
 end
 
 --- Returns true when set up, false when something is missing. May raise; the caller treats that
---  as missing too. Creates the window's stick frame (hidden), its driver and hint, and the shared
---  poll frame.
+--  as missing too. Creates the window's hint (hidden, on UIParent) and the shared poll frame.
 local function SetUp(rec)
   if not CanSetUp(rec) then return false end
-  local frame = CreateFrame("Frame", nil, UIParent)
-  frame:Hide()
-  frame:EnableMouse(false)
-  local hint = ScrollList.NewStickHint(frame)
-  local driver = ScrollList.NewStickDriver({
-    onStep = function(y, speed, elapsed) Step(rec, y, speed, elapsed) end,
-  })
+  local hint = ScrollList.NewStickHint(UIParent)
   if not pollFrame then pollFrame = CreateFrame("Frame", nil, UIParent) end
-  rec.frame, rec.hint, rec.driver = frame, hint, driver
+  rec.hint = hint
   return true
 end
 
@@ -593,12 +658,13 @@ local function TrySetup(rec)
   local ok, result = pcall(SetUp, rec)
   if not (ok and result) then
     rec.status = "skipped"
-    rec.frame, rec.hint, rec.driver = nil, nil, nil
+    rec.hint = nil
     return
   end
   rec.status = "done"
+  rec.guard = nil -- a visit starts
   RegisterListeners()
-  EvaluateAll(true)
+  SyncAll(false)
 end
 
 local function IsAddOnLoaded(name)
@@ -611,6 +677,16 @@ end
 ---------------------------------------------------------------------------
 -- Events
 ---------------------------------------------------------------------------
+--- The window closed: hint hidden, then the nil call (out of combat) or a pending clear (in
+--  combat), but only when something of ours is registered. The last-sent list and the guard are
+--  forgotten either way.
+local function OnClose(rec)
+  rec.open = false
+  HideHint(rec)
+  if rec.sentList ~= nil and not Send(rec, nil) then rec.pendingClear = true end
+  rec.sentList, rec.guard = nil, nil
+end
+
 --- The window's open/close events (each pcall-registered; the close event only once the open event
 --  registered, so `open` can't get stuck at false). The open event comes before a load-on-demand
 --  window's addon loads, so it is recorded even before setup.
@@ -619,12 +695,12 @@ RegisterWindowEvents = function(rec)
   if not entry.openEvent then return end
   local opened = pcall(ns.RegisterEvent, entry.openEvent, function()
     rec.open = true
+    rec.guard, rec.pendingClear = nil, nil -- a visit starts
     OnChange()
   end)
   if not (opened and entry.closeEvent) then return end
   pcall(ns.RegisterEvent, entry.closeEvent, function()
-    rec.open = false
-    if rec.active then Release(rec) end -- at once, also in combat
+    OnClose(rec)
     OnChange()
   end)
 end
@@ -642,12 +718,9 @@ ns.RegisterEvent("ADDON_LOADED", function(name)
   end
 end)
 
--- Releasing is always allowed (insecure, unprotected frames), also once lockdown has started.
+-- Combat freezes the registration: nothing is sent or cleared until it ends.
 ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
   combat = true
-  for _, rec in ipairs(records) do
-    if rec.active then Release(rec) end
-  end
 end)
 
 ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
@@ -656,5 +729,5 @@ ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
   for _, rec in ipairs(records) do
     if rec.pending then TrySetup(rec) end
   end
-  EvaluateAll(true)
+  SyncAll(false)
 end)

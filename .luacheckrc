@@ -139,10 +139,17 @@ read_globals = {
   "SetOverrideBindingClick",
   "Settings",
   -- SmartNavigation: Blizzard's controller cursor frame (Blizzard_GamepadSmartNavigation/
-  -- SmartNavigation.xml:59). Read only, and only in StickScroll.lua (spec 021): GetCurrentButton()
-  -- under pcall (SmartNavigation.lua:1825) and the rightStickScrolling field (:126, :300-315). Every
-  -- other use is banned (tests/static_spec.lua).
+  -- SmartNavigation.xml:59). Only in StickScroll.lua (spec 021), for four uses: the reads
+  -- GetCurrentButton() (SmartNavigation.lua:1825) and GetActiveFrame() (:1874-1878) under pcall and
+  -- the rightStickScrolling field (:126, :300-315), and the SecureHelper-wrapped setter
+  -- SetScrollFrameForFrame (:1017-1030), called under pcall and only out of combat. Every other use
+  -- is banned (tests/static_spec.lua).
   "SmartNavigation",
+  -- C_RestrictedActions: read only, IsAddOnRestrictionActive(Enum.AddOnRestrictionType.Combat)
+  -- under pcall right before StickScroll.lua's smart-navigation setter call (spec 021), the check
+  -- Blizzard's SecureHelper validator makes (SecureHelper.lua:14-15, :26-28;
+  -- RestrictedActionsDocumentation.lua:55-68). Skipped when missing.
+  "C_RestrictedActions",
   -- SettingsPanel: Blizzard's Options window, read (IsShown) and hidden by the "Edit rings" button
   -- (spec 011). Only Settings.lua names it.
   "SettingsPanel",

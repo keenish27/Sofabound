@@ -510,6 +510,9 @@ describe("static checks (spec 008)", function()
     local reader = Read(SMART_NAV_FILE)
     assert.truthy(reader:find("SmartNavigation:GetCurrentButton()", 1, true))
     assert.truthy(reader:find("SmartNavigation.rightStickScrolling", 1, true))
+    -- Spec 021 rev 2 (T6): the setter and the active-frame read are really there.
+    assert.truthy(reader:find("SmartNavigation:SetScrollFrameForFrame(", 1, true))
+    assert.truthy(reader:find("SmartNavigation:GetActiveFrame()", 1, true))
   end)
 
   it("the narrowed AC15 check (spec 021) allows the four uses in StickScroll.lua only", function()
@@ -666,7 +669,8 @@ describe("static checks (spec 008)", function()
   end)
 end)
 
--- Spec 021 T3 (AC7, AC10): what the stick-scrolling files may touch. Each check names what it matches.
+-- Spec 021 T3, revised in rev 2 T6 (AC7, AC9, AC10): what the stick-scrolling files may touch. Each
+-- check names what it matches.
 local STICK_FILES = { "StickScroll.lua", "StickScrollWindows.lua" }
 -- Whole text, comments included: bindings, hooks, Blizzard's shared scroll bar hint, the gamepad mode
 -- manager, the Auction House API, and the cursor setters (any name ending SelectButton,
@@ -677,19 +681,29 @@ local STICK_BANNED = {
   "%f[%w_]GamepadMode%f[^%w_]", "%f[%w_]C_AuctionHouse%f[^%w_]", "%f[%w_][%w_]*SelectButton%f[^%w_]",
   "%f[%w_]SetCurrentButton%f[^%w_]", "[%.:]currentButton%f[^%w_]",
 }
+-- Code only (comments stripped, so a header may name the rules): whole identifiers for taking stick
+-- input (EnableGamePadStick, the OnGamePadStick script), ScrollList's stick driver (NewStickDriver),
+-- scrolling a ScrollBox (SetScrollPercentage, GetDerivedScrollOffset) and Blizzard's stick toggle
+-- (SetRightStickScrollingEnabled). Spec 021 rev 2: Blizzard scrolls; Sofabound only registers.
+local STICK_CODE_BANNED = {
+  "%f[%w_]EnableGamePadStick%f[^%w_]", "%f[%w_]OnGamePadStick%f[^%w_]", "%f[%w_]NewStickDriver%f[^%w_]",
+  "%f[%w_]SetScrollPercentage%f[^%w_]", "%f[%w_]GetDerivedScrollOffset%f[^%w_]",
+  "%f[%w_]SetRightStickScrollingEnabled%f[^%w_]",
+}
 -- Names allowed after a variable holding a Blizzard scroll piece (code only): the ScrollBox `box`
--- only for the three methods, the bar `bar` only for .Track, the track `track` only for .Thumb, and
--- the thumb `thumb` only for its three read-only methods.
+-- only for GetDerivedScrollRange (the hint's one read), the bar `bar` only for .Track, the track
+-- `track` only for .Thumb, and the thumb `thumb` only for its three read-only methods.
 local SCROLL_PIECE_FIELDS = {
-  box = { GetDerivedScrollRange = true, GetDerivedScrollOffset = true, SetScrollPercentage = true },
+  box = { GetDerivedScrollRange = true },
   bar = { Track = true },
   track = { Thumb = true },
   thumb = { IsVisible = true, GetFrameStrata = true, GetFrameLevel = true },
 }
--- Any capitalised field or method containing "Scroll" (code only) must be one of these: the three
--- ScrollBox methods, the two scroll fields of a list, and Sofabound's own module and function names.
+-- Any capitalised field or method containing "Scroll" (code only) must be one of these: the one
+-- ScrollBox read, the smart-navigation setter (its use is limited by the AC15 check above), the two
+-- scroll fields of a list, and Sofabound's own module and function names.
 local SCROLL_NAMES_ALLOWED = {
-  GetDerivedScrollRange = true, GetDerivedScrollOffset = true, SetScrollPercentage = true,
+  GetDerivedScrollRange = true, SetScrollFrameForFrame = true,
   ScrollBox = true, ScrollBar = true, ScrollList = true, StickScroll = true, CanScroll = true,
   BlizzardScrolling = true,
 }
@@ -706,6 +720,10 @@ local function StickScrollUse(text)
     if found then return found end
   end
   local code = StripComments(text)
+  for _, pattern in ipairs(STICK_CODE_BANNED) do
+    local found = code:match(pattern)
+    if found then return found end
+  end
   -- A list's ScrollBox / ScrollBar is reached only as list.ScrollBox / list.ScrollBar, never chained,
   -- indexed or called.
   for owner, field in code:gmatch("([%w_]+)%s*%.%s*(Scroll[BL][%w_]*)") do
@@ -726,7 +744,7 @@ local function StickScrollUse(text)
   return nil
 end
 
-describe("stick scrolling static checks (spec 021 T3: AC7, AC10)", function()
+describe("stick scrolling static checks (spec 021 T3, rev 2 T6: AC7, AC9, AC10)", function()
   local function ReadStick(file)
     local handle = assert(io.open("Sofabound/" .. file, "r"))
     local text = handle:read("*a")
@@ -740,18 +758,19 @@ describe("stick scrolling static checks (spec 021 T3: AC7, AC10)", function()
     for _, file in ipairs(STICK_FILES) do assert.is_true(seen[file], file) end
   end)
 
-  it("no bindings, hooks, shared scroll bar hint, GamepadMode, AH API, cursor setter or other scroll call", function()
+  it("no bindings, hooks, shared scroll bar hint, GamepadMode, AH API, cursor setter, stick input or scroll call",
+    function()
     for _, file in ipairs(STICK_FILES) do
       local found = StickScrollUse(ReadStick(file))
       assert.is_nil(found, file .. " uses " .. tostring(found))
     end
   end)
 
-  it("the checks look at the code that really scrolls and anchors (not vacuous)", function()
+  it("the checks look at the code that really registers, reads and anchors (not vacuous)", function()
     local code = StripComments(ReadStick("StickScroll.lua"))
-    assert.truthy(code:find("pcall(box.SetScrollPercentage, box, new / range)", 1, true))
+    assert.truthy(code:find("SmartNavigation:SetScrollFrameForFrame(", 1, true))
+    assert.truthy(code:find("SmartNavigation:GetActiveFrame()", 1, true))
     assert.truthy(code:find("pcall(box.GetDerivedScrollRange, box)", 1, true))
-    assert.truthy(code:find("pcall(box.GetDerivedScrollOffset, box)", 1, true))
     assert.truthy(code:find("local box = list.ScrollBox", 1, true))
     assert.truthy(code:find("list.ScrollBar", 1, true))
     assert.truthy(code:find("hint:SetPoint(\"CENTER\", thumb, \"CENTER\")", 1, true))
@@ -770,21 +789,30 @@ describe("stick scrolling static checks (spec 021 T3: AC7, AC10)", function()
       "box[name](box)", "local b = frame.ScrollBox", "list.ScrollBox:ScrollToBegin()", "list.ScrollBar:SetValue(1)",
       "list.ScrollBox.ScrollTarget", "bar:SetScrollPercentage(0)", "bar.Back", "track:GetHeight()",
       "thumb:SetAlpha(0)", "thumb[method](thumb)", "self.box:ScrollIncrease()", "x:ScrollByAmount(5)",
+      -- Rev 2 (T6): no scrolling, no stick input, no driver, no stick toggle.
+      "box:SetScrollPercentage(0.5)", "pcall(box.SetScrollPercentage, box, 0.5)", "box:GetDerivedScrollOffset()",
+      "pcall(box.GetDerivedScrollOffset, box)", "frame:EnableGamePadStick(true)",
+      "frame:SetScript(\"OnGamePadStick\", f)", "ScrollList.NewStickDriver({})", "local d = ScrollList.NewStickDriver",
+      "nav:SetRightStickScrollingEnabled(true)", "local m = \"SetScrollPercentage\"",
     }) do
       assert.is_truthy(StickScrollUse(bad), bad)
     end
   end)
 
-  it("allows the permitted reads, the three ScrollBox methods and the thumb anchor", function()
+  it("allows the permitted reads, the setter call, the one ScrollBox read and the thumb anchor", function()
     for _, good in ipairs({
       "local box = list.ScrollBox",
-      "pcall(box.GetDerivedScrollRange, box) pcall(box.GetDerivedScrollOffset, box)",
-      "pcall(box.SetScrollPercentage, box, new / range)",
+      "local box = list and list.ScrollBox",
+      "pcall(box.GetDerivedScrollRange, box)",
+      "SmartNavigation:SetScrollFrameForFrame(window, box)",
+      "pcall(Register, window, box)",
       "local bar = list.ScrollBar local track = bar.Track local thumb = track.Thumb",
       "ReadThumb(thumb, thumb.IsVisible) ReadThumb(thumb, thumb.GetFrameStrata) ReadThumb(thumb, thumb.GetFrameLevel)",
       "hint:SetPoint(\"CENTER\", thumb, \"CENTER\")",
       "local ScrollList = ns.ScrollList ns.StickScroll = StickScroll StickScroll.CanScroll(list)",
       "-- calls ScrollToOffset in a comment is fine (prose)",
+      "-- no SetScrollPercentage, EnableGamePadStick, OnGamePadStick or NewStickDriver (header prose)",
+      "-- never SetRightStickScrollingEnabled or GetDerivedScrollOffset",
     }) do
       assert.is_nil(StickScrollUse(good), good)
     end

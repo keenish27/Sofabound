@@ -821,7 +821,18 @@ the bump (spec AC14), so no task touches the version.
 - Sensitive: yes (calls Blizzard's SecureHelper-wrapped smart-navigation setter from addon code,
   combat gating where a refused call is silent to `pcall`, reads Blizzard's active frame, and
   anchors a frame to Blizzard's thumb in combat)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-29
+  - Files: Sofabound/StickScroll.lua (edit: reworked), Sofabound/StickScrollWindows.lua (edit: header), .luacheckrc (edit), tests/stick_scroll_spec.lua (edit), tests/static_spec.lua (edit: STICK_FILES block + two smart-navigation asserts)
+  - Review rounds: 1 (approved first round; nits only)
+  - Coder model: opus (sensitive)
+  - Security: PASS (no findings)
+  - Tests: wiring block rewritten (registration per AC1–AC7, AC9–AC12, combat + Combat-restriction gate, guard, re-send, open/close/reopen, hint gating), StepList/driver/camera tests removed, after_each asserts no blocked calls or smart-navigation writes; STICK_CODE_BANNED static check; luacheck clean, busted 2504 passing, 0 pending
+  - Kept/deleted: kept registry, CurrentButton, PickTarget, poll, events, setup, hint (now parented to UIParent); deleted StepList, Step/Activate/Release, stick frame and driver, GetStickFrame, IsActive, release-on-combat; new ActiveFrame, Register, CallBlocked, Send, BlizzardOwns, Sync, FlushPendingClear, OnClose, GetRegisteredList
+  - Decisions: restriction read only when a call is due; guard takes over only when nothing of ours is registered; close sends nil only if ours is registered; a failed pcall counts as sent
+  - Open nits: header (:56-58) says a failed pcall isn't retried every poll, but the re-send rule retries once per tick while the AH is active and the flag is off; unreachable `rec.open == true` branch in FlushPendingClear (defensive, uncommented); StickScroll.lua:27 over-long header line
+  - Unverified: everything in game (AC8 D-pad after scroll, AC13 buy/post/cancel/Escape); whether the Combat restriction tracks lockdown exactly; first-open delay before Blizzard creates the AH panel
 
 ## T7: Update the stick-scrolling tooltip and the 0.8.2 changelog entry
 - Depends on: none (parallel with T5; T6 doesn't need it)
