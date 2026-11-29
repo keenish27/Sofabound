@@ -382,7 +382,16 @@ release step after the last task. No task covers them.
   only `SettingsChanged`, no parent, module absent, broken saved value).
 - Sensitive: no (one more checkbox through the existing validated Settings registration, no new
   Blizzard API)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-29
+  - Files: Sofabound/Settings.lua (edit), tests/settings_spec.lua (edit)
+  - Review rounds: 1 (approved first round; nits only)
+  - Coder model: sonnet
+  - Security: not required (Sensitive: no; reviewer found nothing security-relevant)
+  - Tests: new checkbox describe block (order, binding, default, callback, module absent, broken saved value); count/index shifts in existing assertions; luacheck clean, busted 2473 passing, 0 pending
+  - Open nits: ragged comment wrapping in Settings.lua header (:3-5, :24); local Index helper in the new test block may duplicate an existing one
+  - Unverified: toggling in the real Options window and the stick releasing/re-attaching in game
 
 ## Acceptance criteria map
 - AC1: T2 (step), T3 (stick drives it; manual)
