@@ -155,4 +155,16 @@ Open Blizzard's gamepad action bar edit mode next to Couchcraft's picker (take s
 
 ## Results
 
-(To be filled in after the in-game run.)
+In-game run 2026-11-28:
+
+| Item | Result |
+|---|---|
+| Placing a ring with the picker (page 2 · LT · D-pad Down), replace, remove | PASS (worked as expected, no visible errors) |
+| D3 `/dump GetActionInfo(first + 35)` on the ring slot | PASS: `"macro", 121, ""` |
+| D4 `/dump C_ActionBar.GetActionText(first + 35)` | PASS: `"CC Ring Food"` |
+| Taint (F): no Interface action failed / blocked messages, no Lua errors | PASS (none seen) |
+| Row labels (AC17 look) | FAIL: Blizzard's bar names were cut off ("Gamepad Top..."); fixed, rows now show trigger glyphs only (user decision); re-checked: PASS |
+| Info line names | FAIL: spell flyouts (e.g. Blessings) showed "Unknown"; fixed, flyout/mount/pet/outfit/equipment set slots now named; re-checked: PASS |
+
+User sign-off 2026-11-28: approved; looks good for now. Not explicitly run: the remaining detail
+items (A, C, E, G specifics); issues found in later use go into a new spec.
