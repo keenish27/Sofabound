@@ -40,3 +40,23 @@ Version under test: 0.8.0. Client: Forever (interface 16001).
 | 20 | Download the zip from the GitHub release the workflow made and list it. | Root is a single `Sofabound/` folder holding `Sofabound.toc` and the Lua files (LICENSE and CHANGELOG.md may be inside). No tests, docs, .claude, .github, CLAUDE.md or README.md. | AC17 |
 | 21 | Check the CurseForge project's Files tab. | An alpha file for the tag, listed under World of Warcraft: Forever, with the changelog text. If the game version is wrong, add `with: args: -g 1.60.1` to the packager step. | AC17 |
 | 22 | Delete the test tag if unwanted: `git push origin :refs/tags/v0.8.0-alpha1`, `git tag -d v0.8.0-alpha1`. Delete the alpha release on GitHub and CurseForge by hand. | Tag and release gone. | AC17 |
+
+## Results
+
+In-game run 1, 2026-11-29 (user report):
+
+| Item | Result |
+|---|---|
+| Sofabound name everywhere: AddOns list, login line, Options → AddOns page (steps 1, 2, 7) | PASS ("i saw sofabound everywhere") |
+| Addon icon in the AddOns list instead of `?` (step 1, AC19) | PASS ("the icon showed up under addons") |
+| `/sofa` and `/sofabound` commands (steps 3, 4, 6) | PASS ("the /commands worked") |
+| Ring editor UI (step 9) | PASS ("the ui worked") |
+| Ring macro placed and used (steps 10, 11) | PASS ("the ring macro worked") |
+| Notes | No issues reported. |
+
+Not reported one by one: `/cc` and `/couchcraft` gone (step 5), LB/RB tab cycling and AH buy
+confirmation (steps 12, 13), the taint/error watch (step 14), SavedVariables file (step 15), and
+the `SB Ring <ID>` macro name. The user reported things "looked good in game"; issues found in
+later use go into a new spec.
+
+After-merge steps 16–22 (AC17, AC18): not run yet.

@@ -148,46 +148,46 @@ None.
 - Actually pushing a tag or uploading (author does this after merge).
 
 ## Acceptance criteria
-- [ ] AC1: The repo has `Sofabound/Sofabound.toc` and no `Couchcraft/` folder; the TOC has
+- [x] AC1: The repo has `Sofabound/Sofabound.toc` and no `Couchcraft/` folder; the TOC has
   `## Title: Sofabound`, `## Version: 0.8.0`, `## SavedVariables: SofaboundDB`,
   `## SavedVariablesPerCharacter: SofaboundCharDB`, `## X-License: MIT` and an
   `## X-Curse-Project-ID: 1838909`.
-- [ ] AC2: A case-insensitive search for `couchcraft` finds no match in `Sofabound/`, `tests/`,
+- [x] AC2: A case-insensitive search for `couchcraft` finds no match in `Sofabound/`, `tests/`,
   `.luacheckrc`, `.busted`, `.pkgmeta`, `.github/`, `README.md`, `CLAUDE.md` or `.claude/`
   (the 0.8.0 changelog entry and docs for specs 001–018 may mention it). A unit test (in
   `static_spec.lua`) checks this for `Sofabound/` and `tests/`.
-- [ ] AC3: A search for `/cc` and `"CC Ring` finds no match in `Sofabound/` or `tests/`.
-- [ ] AC4: Unit test: loading the addon registers `SLASH_SOFABOUND1 = "/sofabound"`,
+- [x] AC3: A search for `/cc` and `"CC Ring` finds no match in `Sofabound/` or `tests/`.
+- [x] AC4: Unit test: loading the addon registers `SLASH_SOFABOUND1 = "/sofabound"`,
   `SLASH_SOFABOUND2 = "/sofa"`, and `SlashCmdList.SOFABOUND` runs the command handler; `help` output
   says "/sofabound works too." and uses the `Sofabound:` prefix.
-- [ ] AC5: Unit test: after `ADDON_LOADED`, `SofaboundDB` and `SofaboundCharDB` hold the merged
+- [x] AC5: Unit test: after `ADDON_LOADED`, `SofaboundDB` and `SofaboundCharDB` hold the merged
   defaults; `CouchcraftDB` is not read or written.
-- [ ] AC6: Unit test: a new ring's macro is named `SB Ring <ID>` with body `/click SofaboundRing<ID>`;
+- [x] AC6: Unit test: a new ring's macro is named `SB Ring <ID>` with body `/click SofaboundRing<ID>`;
   an 8-character ID gives a 16-character name; `RingIDFromMacroName("SB Ring Food")` returns the ID
   and `"CC Ring Food"` returns nil.
-- [ ] AC7: Unit test: the settings category is named "Sofabound" and every registered variable
+- [x] AC7: Unit test: the settings category is named "Sofabound" and every registered variable
   matches `^SOFABOUND_[%w_]+$`.
-- [ ] AC8: Lint (`luacheck Sofabound tests`) is clean, busted passes with the Blizzard export
+- [x] AC8: Lint (`luacheck Sofabound tests`) is clean, busted passes with the Blizzard export
   (env var `SOFABOUND_BLIZZARD_UI` or the default path) and reports 0 pending.
-- [ ] AC9: `LICENSE` contains the MIT license with "Copyright (c) 2026 KeeganStudios".
-- [ ] AC10: `README.md` exists, names Sofabound, lists the `/sofabound`/`/sofa` commands that the
+- [x] AC9: `LICENSE` contains the MIT license with "Copyright (c) 2026 KeeganStudios".
+- [x] AC10: `README.md` exists, names Sofabound, lists the `/sofabound`/`/sofa` commands that the
   help list shows, and contains no usernames, email addresses or home-folder paths.
-- [ ] AC11: `.pkgmeta` has `package-as: Sofabound`, moves `Sofabound/` to the zip root, ignores
+- [x] AC11: `.pkgmeta` has `package-as: Sofabound`, moves `Sofabound/` to the zip root, ignores
   every non-addon path (tests, docs, .claude, .github, CLAUDE.md, lint/test config, README) and
   sets `manual-changelog` to `CHANGELOG.md`.
-- [ ] AC12: `.github/workflows/release.yml` triggers only on `v*` tags, uses `BigWigsMods/packager`
+- [x] AC12: `.github/workflows/release.yml` triggers only on `v*` tags, uses `BigWigsMods/packager`
   pinned to an exact version ≥ v2.7.0, reads `CF_API_KEY` from secrets and contains no literal
   tokens.
-- [ ] AC13: CHANGELOG.md has a 0.8.0 entry whose first bullet, in bold, says Couchcraft is now
+- [x] AC13: CHANGELOG.md has a 0.8.0 entry whose first bullet, in bold, says Couchcraft is now
   Sofabound and names the new commands; it also covers the fresh start (old rings not kept, delete
   old `CC Ring` macros and the old `Couchcraft` folder, macros now `SB Ring <ID>`) and the
   CurseForge/MIT release.
-- [ ] AC14: CLAUDE.md, `.claude/agents/*.md` and `.claude/skills/*/SKILL.md` refer to Sofabound,
+- [x] AC14: CLAUDE.md, `.claude/agents/*.md` and `.claude/skills/*/SKILL.md` refer to Sofabound,
   the `Sofabound/` folder, `Sofabound*` frame names and `SOFABOUND_BLIZZARD_UI`.
-- [ ] AC15 (in game): with only `Sofabound/` installed, the AddOns list shows "Sofabound", login
+- [x] AC15 (in game): with only `Sofabound/` installed, the AddOns list shows "Sofabound", login
   prints the `Sofabound:` version line, `/sofa help` and `/sofabound help` list the commands,
   Options → AddOns shows a "Sofabound" page, and no Lua errors appear.
-- [ ] AC16 (in game): `/sofa rings` opens the editor; create a ring, place it on the action bar,
+- [x] AC16 (in game): `/sofa rings` opens the editor; create a ring, place it on the action bar,
   open it with a tap and use a slice; the macro is named `SB Ring <ID>`; bumper tab cycling and AH
   buy confirmation still work; no "Interface action failed" / ADDON_ACTION_BLOCKED.
 - [ ] AC17 (manual, after merge, author): pushing a test tag (e.g. `v0.8.0-alpha1`) builds a zip
@@ -195,7 +195,7 @@ None.
   it to CurseForge as an alpha, listed under World of Warcraft: Forever.
 - [ ] AC18 (manual, after merge): the GitHub repository is named `Sofabound`, the local `origin`
   remote points at the new name, and `git fetch` works.
-- [ ] AC19 (amendment 2026-11-29): the TOC has `## IconTexture: Interface\AddOns\Sofabound\Media\Icon`
+- [x] AC19 (amendment 2026-11-29): the TOC has `## IconTexture: Interface\AddOns\Sofabound\Media\Icon`
   and `Sofabound/Media/Icon.tga` exists as an uncompressed 32-bit 64×64 TGA. Unit test checks both.
   In game, the AddOns list shows the controller icon next to "Sofabound" instead of the `?`.
 
