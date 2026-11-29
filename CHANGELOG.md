@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.2 — 2026-11-29
+- At the Auction House, the right stick now scrolls the lists on a controller. It scrolls the list your cursor is in, or the main list otherwise, and goes faster the further you tilt it.
+- You can turn this off in Options → AddOns → Sofabound.
+
 ## 0.8.1 — 2026-11-29
 - The Add slice picker in the ring editor now has a scroll bar. Scroll the list with the right stick on a controller, or with the mouse wheel or by dragging the bar.
 - At the Auction House, buying a commodity now offers a quantity picker. Press X to open it, change the amount with the D-pad, LB and RB, and press A to set it.
