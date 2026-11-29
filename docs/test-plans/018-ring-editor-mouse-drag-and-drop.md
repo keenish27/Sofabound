@@ -237,15 +237,18 @@ Not reported one by one: the individual checklist rows (A returns, D4 once-only,
 G1, H5, H7, J taint checks). The user reported things "worked as expected". Re-check the Back
 button (AC17) and the J taint checks in run 2.
 
-In-game run 2, <date>: (empty, fill in)
+In-game run 2, 2026-11-28:
 
 | Item | Result |
 |---|---|
-| Back shows bottom-left in the Add slice picker and slot picker, by mouse and controller (K2, K5, K6, K8) | |
-| Click returns to the ring list, nothing changed, focus restored (K4, K7, K8) | |
-| Back hidden in the replace confirm and all other modes (K9, K10, K11) | |
-| Window grows only while a picker is open, top edge fixed, tab panel stretches (K3) | |
-| Label reads Back (K12) | |
-| Escape closes the editor, controller B unchanged (K13, K14) | |
-| J taint and error check (J1 to J5): no Lua errors, no Interface action failed, no ADDON_ACTION_BLOCKED | |
-| Notes | |
+| Back shows bottom-left in the Add slice picker and slot picker, by mouse and controller (K2, K5, K6, K8) | PASS (seen in both pickers) |
+| Click returns to the ring list, nothing changed, focus restored (K4, K7, K8) | PASS (worked in both) |
+| Back hidden in the replace confirm and all other modes (K9, K10, K11) | PASS (user: "as far as I can tell all tests passed") |
+| Window grows only while a picker is open, top edge fixed, tab panel stretches (K3) | PASS (user: "as far as I can tell all tests passed") |
+| Label reads Back (K12) | PASS (user: "as far as I can tell all tests passed") |
+| Escape closes the editor, controller B unchanged (K13, K14) | PASS (user: "as far as I can tell all tests passed") |
+| J taint and error check (J1 to J5): no Lua errors, no Interface action failed, no ADDON_ACTION_BLOCKED |PASS (user: "as far as I can tell all tests passed") |
+| Notes | No issues reported. |
+
+User sign-off 2026-11-28: approved ("this is good"). Not reported one by one: the individual
+run 1 and run 2 rows beyond the Back button; issues found in later use go into a new spec.
