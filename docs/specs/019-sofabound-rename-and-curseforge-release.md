@@ -1,6 +1,6 @@
 # 019: Rename to Sofabound and prepare the CurseForge release
 
-Status: Approved
+Status: Built
 Client: 16001
 Version bump: minor (0.7.5 → 0.8.0)
 
