@@ -1238,6 +1238,21 @@ describe("wow_stubs controller UI support", function()
       assert.equal("test-PADLSHOULDER-disabled", textures[_G.InputIconTextureState.Disabled])
       assert.has_error(function() _G.InputIconTextureSetUtility.GetActiveInputIconButtonTextures(nil) end)
     end)
+
+    it("InstallInputIcons gives the flat names for the NoShadow variant, like Blizzard's icon sets", function()
+      wow.InstallInputIcons()
+      local lookup = _G.InputIconTextureSetUtility.GetActiveInputIconButtonTextures
+      assert.same({ Standard = 1, NoShadow = 2 }, _G.InputDeviceIconVariant)
+      assert.equal("<right-stick-vertical>", _G.GAMEPAD_STICK_RIGHT_VERTICAL)
+      local key = _G.GAMEPAD_STICK_RIGHT_VERTICAL
+      assert.equal("test-" .. key .. "-flat-normal", lookup(key, _G.InputDeviceIconVariant.NoShadow)[1])
+      assert.equal("test-" .. key .. "-flat-disabled", lookup(key, 2)[5])
+      assert.equal("test-" .. key .. "-normal", lookup(key, _G.InputDeviceIconVariant.Standard)[1])
+      assert.equal("test-" .. key .. "-normal", lookup(key)[1]) -- nil means Standard
+      wow.Reset()
+      assert.is_nil(_G.InputDeviceIconVariant)
+      assert.is_nil(_G.GAMEPAD_STICK_RIGHT_VERTICAL)
+    end)
   end)
 end)
 
@@ -1446,6 +1461,25 @@ describe("wow_stubs Auction House and key presses", function()
     it("is false when the bound button is missing", function()
       _G.SetOverrideBindingClick(_G.CreateFrame("Frame"), false, "PAD2", "SofaboundNoSuchButton")
       assert.is_false(wow.PressKey("PAD2"))
+    end)
+
+    it("KeyDown delivers only the registered down click; ReleaseKey then the up (spec 020 T7)", function()
+      local log = {}
+      local button = _G.CreateFrame("Button", "SofaboundKeyHeld")
+      button:RegisterForClicks("AnyDown", "AnyUp")
+      button:SetScript("OnClick", function(_, _, down) log[#log + 1] = down end)
+      assert.is_false(wow.KeyDown("PADDLEFT"))
+      _G.SetOverrideBindingClick(_G.CreateFrame("Frame"), true, "PADDLEFT", "SofaboundKeyHeld")
+      assert.is_true(wow.KeyDown("PADDLEFT"))
+      assert.same({ true }, log)
+      assert.is_true(wow.ReleaseKey("PADDLEFT"))
+      assert.same({ true, false }, log)
+      local plain = _G.CreateFrame("Button", "SofaboundKeyPlainHeld")
+      plain:SetScript("OnClick", function(_, _, down) log[#log + 1] = down end)
+      _G.SetOverrideBindingClick(_G.CreateFrame("Frame"), true, "PADDRIGHT", "SofaboundKeyPlainHeld")
+      log = {}
+      assert.is_true(wow.KeyDown("PADDRIGHT")) -- up-only button: no click on the press
+      assert.same({}, log)
     end)
 
     it("same priority: the most recently set binding wins; a lower priority never does", function()
@@ -2437,6 +2471,44 @@ describe("wow_stubs display and item/spell data (spec 008 T6)", function()
       t:SetAtlas("b", true)
       assert.is_nil(t.colorTexture)
       assert.equal("b", t:GetAtlas())
+    end)
+
+    it("record SetTexCoord as left, right, top, bottom and refuse the 8-number form (spec 020 T5)", function()
+      local t = _G.CreateFrame("Frame"):CreateTexture()
+      t:SetTexCoord(0, 0.671875, 0, 0.75)
+      assert.same({ 0, 0.671875, 0, 0.75 }, t.texCoord)
+      assert.has_error(function() t:SetTexCoord(0, 0, 0, 1, 1, 0, 1, 1) end)
+    end)
+  end)
+
+  describe("button state textures and top-level frames (spec 020 T5)", function()
+    it("a button makes one filling texture per state and reuses it", function()
+      local b = _G.CreateFrame("Button")
+      assert.is_nil(b:GetNormalTexture())
+      b:SetNormalTexture("a-Up")
+      b:SetPushedTexture("a-Down")
+      b:SetDisabledTexture("a-Disabled")
+      local normal = b:GetNormalTexture()
+      assert.equal("a-Up", normal:GetTexture())
+      assert.equal("a-Down", b:GetPushedTexture():GetTexture())
+      assert.equal("a-Disabled", b:GetDisabledTexture():GetTexture())
+      assert.equal(b, normal.allPoints)
+      b:SetNormalTexture("b-Up")
+      assert.equal(normal, b:GetNormalTexture())
+      assert.equal("b-Up", normal:GetTexture())
+      assert.equal(3, #b.textures)
+    end)
+
+    it("SetToplevel records the flag and is refused on a protected frame in combat", function()
+      local f = _G.CreateFrame("Frame")
+      assert.is_false(f:IsToplevel())
+      f:SetToplevel(true)
+      assert.is_true(f:IsToplevel())
+      local secure = _G.CreateFrame("Frame", nil, nil, "SecureFrameTemplate")
+      wow.inCombat = true
+      secure:SetToplevel(true)
+      assert.is_false(secure:IsToplevel())
+      wow.inCombat = false
     end)
   end)
 
@@ -4249,5 +4321,335 @@ describe("wow_stubs cursor and drag helpers (spec 018 T1)", function()
     frame:RegisterForDrag("LeftButton")
     assert.is_false(wow.DragStart(frame))
     assert.is_false(wow.MouseUp(frame))
+  end)
+end)
+
+describe("wow_stubs commodity buy panel (spec 020 T1)", function()
+  local ah, panel, display, box
+
+  before_each(function()
+    wow.Reset()
+    ah = wow.MakeAuctionHouse()
+    panel = wow.MakeCommoditiesBuyFrame(ah)
+    display = panel.BuyDisplay
+    box = display.QuantityInput.InputBox
+  end)
+
+  local function Loaded(supply, unitPrice)
+    wow.SelectCommodity(ah, 2589, unitPrice)
+    wow.SetCommoditySupply(ah, supply, unitPrice)
+    wow.FireCommodityResults(ah, "received")
+  end
+
+  it("is hidden until the AH is in CommoditiesBuy mode, like the XML's hidden panel", function()
+    assert.equal(panel, ah.CommoditiesBuyFrame)
+    assert.is_false(panel:IsShown())
+    wow.SelectCommodity(ah, 2589, 50)
+    assert.is_true(panel:IsVisible())
+    assert.equal(2589, panel:GetItemID())
+    assert.equal(2589, display.ItemDisplay:GetItemID())
+    ah.Tabs[1]:Click()
+    assert.is_false(panel:IsShown())
+  end)
+
+  it("selecting starts at 1 with the minimum price, and showing resets resultsLoaded", function()
+    display.resultsLoaded = true
+    wow.SelectCommodity(ah, 2589, 50)
+    assert.equal(1, display.QuantityInput:GetQuantity())
+    assert.equal(50, display.UnitPrice:GetAmount())
+    assert.equal(50, display.TotalPrice:GetAmount())
+    assert.is_false(display.resultsLoaded)
+  end)
+
+  it("resultsLoaded is set by COMMODITY_SEARCH_RESULTS_RECEIVED while shown only", function()
+    wow.FireCommodityResults(ah, "received")
+    assert.is_false(display.resultsLoaded)
+    wow.SelectCommodity(ah, 2589, 50)
+    wow.FireCommodityResults(ah, "updated")
+    assert.is_false(display.resultsLoaded)
+    wow.FireCommodityResults(ah, "received")
+    assert.is_true(display.resultsLoaded)
+  end)
+
+  it("typing runs the input callback: display and list update, capped at the supply", function()
+    Loaded(20, 30)
+    wow.TypeCommodityQuantity(ah, 7)
+    assert.equal(7, display.QuantityInput:GetQuantity())
+    assert.equal(30, display.UnitPrice:GetAmount())
+    assert.equal(210, display.TotalPrice:GetAmount())
+    assert.equal(7, panel.ItemList.quantitySelected)
+    assert.is_true(display.BuyButton:IsEnabled())
+    wow.TypeCommodityQuantity(ah, 25)
+    assert.equal(20, display.QuantityInput:GetQuantity())
+    assert.equal(600, display.TotalPrice:GetAmount())
+  end)
+
+  it("setting the quantity from code doesn't run the callback (OnTextChanged userInput false)", function()
+    Loaded(20, 30)
+    local calls = 0
+    local original = box:GetInputChangedCallback()
+    box:SetInputChangedCallback(function() calls = calls + 1; original() end)
+    display.QuantityInput:SetQuantity(7)
+    assert.equal(7, box:GetNumber())
+    assert.equal("7", box:GetText())
+    assert.equal(0, calls)
+    assert.equal(30, display.TotalPrice:GetAmount()) -- unchanged: still the price for 1
+    assert.is_nil(panel.ItemList.quantitySelected)
+  end)
+
+  it("set then calling the box's own callback ends in the same state as typing", function()
+    Loaded(20, 30)
+    wow.TypeCommodityQuantity(ah, 7)
+    local typed = { display.QuantityInput:GetQuantity(), display.UnitPrice:GetAmount(),
+      display.TotalPrice:GetAmount(), panel.ItemList.quantitySelected, display.BuyButton:IsEnabled() }
+    wow.SelectCommodity(ah, 2590, 30)
+    Loaded(20, 30)
+    display.QuantityInput:SetQuantity(7)
+    box:GetInputChangedCallback()()
+    assert.same(typed, { display.QuantityInput:GetQuantity(), display.UnitPrice:GetAmount(),
+      display.TotalPrice:GetAmount(), panel.ItemList.quantitySelected, display.BuyButton:IsEnabled() })
+  end)
+
+  it("a 0 clears the box; zero supply sets 0, no price and disables Buy", function()
+    Loaded(0, 30)
+    wow.TypeCommodityQuantity(ah, 5)
+    assert.equal("", box:GetText())
+    assert.equal(0, box:GetNumber())
+    assert.equal(0, display.TotalPrice:GetAmount())
+    assert.is_false(display.BuyButton:IsEnabled())
+  end)
+
+  it("before results load the price reads 0, as Blizzard's SetQuantitySelected does", function()
+    wow.SelectCommodity(ah, 2589, 30)
+    wow.TypeCommodityQuantity(ah, 4)
+    assert.equal(4, display.QuantityInput:GetQuantity())
+    assert.equal(0, display.TotalPrice:GetAmount())
+  end)
+
+  it("Buy is disabled when the total is more than the player's money", function()
+    Loaded(20, 30)
+    panel.money = 100
+    wow.TypeCommodityQuantity(ah, 4)
+    assert.is_false(display.BuyButton:IsEnabled())
+    assert.equal("Not enough money", display.BuyButton.disableTooltipTitle)
+  end)
+
+  it("Buy starts the purchase with the panel's quantity and prices", function()
+    Loaded(20, 30)
+    wow.TypeCommodityQuantity(ah, 3)
+    display.BuyButton:Click()
+    assert.same({ itemID = 2589, quantity = 3, unitPrice = 30, totalPrice = 90, secure = false },
+      panel.purchaseStarts[1])
+    assert.is_true(ah.BuyDialog:IsShown())
+  end)
+
+  it("COMMODITY_PURCHASE_SUCCEEDED resets to 1 and announces it", function()
+    Loaded(20, 30)
+    wow.TypeCommodityQuantity(ah, 3)
+    wow.FireEvent("COMMODITY_PURCHASE_SUCCEEDED")
+    assert.equal(1, display.QuantityInput:GetQuantity())
+    assert.equal(1, panel.ItemList.quantitySelected)
+  end)
+
+  it("hiding unregisters the display and list from the quantity event", function()
+    Loaded(20, 30)
+    ah.Tabs[1]:Click()
+    ah:TriggerEvent("CommoditiesQuantitySelectionChanged", 9)
+    assert.is_nil(panel.ItemList.quantitySelected)
+    assert.is_false(display:IsEventRegistered("COMMODITY_SEARCH_RESULTS_RECEIVED"))
+  end)
+
+  it("the C_AuctionHouse answers follow the panel and are recorded as reads", function()
+    wow.SelectCommodity(ah, 2589, 30)
+    local api = _G.C_AuctionHouse
+    assert.is_false(api.HasSearchResults(api.MakeItemKey(2589)))
+    assert.equal(0, api.GetCommoditySearchResultsQuantity(2589))
+    wow.SetCommoditySupply(ah, 12, 30)
+    assert.is_true(api.HasSearchResults(api.MakeItemKey(2589)))
+    assert.equal(12, api.GetCommoditySearchResultsQuantity(2589))
+    assert.equal(0, api.GetCommoditySearchResultsQuantity(1))
+    assert.same({ itemID = 2589, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, api.MakeItemKey(2589))
+    -- The function is read before its argument is evaluated.
+    assert.same({ "HasSearchResults", "MakeItemKey", "GetCommoditySearchResultsQuantity",
+      "HasSearchResults", "MakeItemKey", "GetCommoditySearchResultsQuantity", "GetCommoditySearchResultsQuantity",
+      "MakeItemKey" }, wow.auctionHouseAPIReads)
+  end)
+
+  it("the panel itself never reads C_AuctionHouse", function()
+    Loaded(20, 30)
+    wow.TypeCommodityQuantity(ah, 7)
+    display.BuyButton:Click()
+    wow.FireEvent("COMMODITY_PURCHASE_SUCCEEDED")
+    assert.same({}, wow.auctionHouseAPIReads)
+  end)
+
+  it("a different item drops the old search results", function()
+    Loaded(20, 30)
+    wow.SelectCommodity(ah, 2590, 30)
+    assert.is_false(panel.searchResults)
+  end)
+
+  describe("fidelity against Blizzard's export", function()
+    local function Read(file)
+      local f = assert(io.open(wow.BlizzardUIPath() .. "/Blizzard_AuctionHouseUI/Shared/" .. file, "r"))
+      local text = f:read("*a")
+      f:close()
+      return text
+    end
+
+    it("the export has the panel structure and calls the fake mirrors", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local buyLua, buyXml = Read("Blizzard_AuctionHouseCommoditiesBuyFrame.lua"),
+        Read("Blizzard_AuctionHouseCommoditiesBuyFrame.xml")
+      local shared, sell = Read("Blizzard_AuctionHouseSharedTemplates.lua"), Read("Blizzard_AuctionHouseSellFrame.lua")
+      local sharedXml = Read("Blizzard_AuctionHouseSharedTemplates.xml")
+      local frameXml = Read("Blizzard_AuctionHouseFrame.xml")
+      local frameLua = Read("Blizzard_AuctionHouseFrame.lua")
+      local function has(text, needle)
+        assert.is_truthy(text:find(needle, 1, true), "missing in export: " .. needle)
+      end
+      has(frameXml, 'parentKey="CommoditiesBuyFrame" inherits="AuctionHouseCommoditiesBuyFrameTemplate" hidden="true"')
+      has(frameLua, '"CommoditiesQuantitySelectionChanged",')
+      has(buyXml, 'parentKey="BuyDisplay"')
+      has(buyXml, 'parentKey="ItemDisplay"')
+      has(buyXml, 'parentKey="QuantityInput"')
+      has(buyXml, 'parentKey="UnitPrice"')
+      has(buyXml, 'parentKey="TotalPrice"')
+      has(buyXml, 'parentKey="BuyButton"')
+      has(buyLua, "self.QuantityInput:SetInputChangedCallback(QuantityInputChanged);")
+      has(buyLua, "self.resultsLoaded = false;")
+      has(buyLua, "self.resultsLoaded = true;")
+      has(buyLua, "function AuctionHouseCommoditiesBuyDisplayMixin:SetQuantitySelected(quantity)")
+      has(buyLua, "if self.oldQuantitySelected ~= quantity then")
+      has(sell, "function AuctionHouseAlignedQuantityInputFrameMixin:SetQuantity(quantity)")
+      has(sell, "self.InputBox:SetNumber(quantity);")
+      has(sell, "return self.InputBox:GetNumber();")
+      has(shared, "function AuctionHouseQuantityInputBoxMixin:GetInputChangedCallback()")
+      has(shared, "if userInput and self.inputChangedCallback then")
+      has(sharedXml, 'name="AuctionHouseQuantityInputEditBoxTemplate" letters="8" numeric="true" autoFocus="false"')
+    end)
+  end)
+end)
+
+describe("wow_stubs clip frame and mouse wheel (spec 020 T2)", function()
+  local frame
+
+  before_each(function()
+    wow.Reset()
+    frame = CreateFrame("Frame", nil, UIParent)
+  end)
+
+  it("SetClipsChildren is off by default and records the flag", function()
+    assert.is_false(frame:GetClipsChildren())
+    frame:SetClipsChildren(true)
+    assert.is_true(frame:GetClipsChildren())
+    frame:SetClipsChildren(false)
+    assert.is_false(frame:GetClipsChildren())
+  end)
+
+  it("OnMouseWheel only fires once the wheel is enabled, separately from EnableMouse", function()
+    local seen = {}
+    frame:SetScript("OnMouseWheel", function(_, delta) seen[#seen + 1] = delta end)
+    frame:EnableMouse(true)
+    assert.is_false(wow.MouseWheel(frame, 1))
+    frame:EnableMouseWheel(true)
+    assert.is_true(frame:IsMouseWheelEnabled())
+    assert.is_true(wow.MouseWheel(frame, -1))
+    assert.same({ -1 }, seen)
+  end)
+
+  it("does not deliver the wheel to a hidden frame", function()
+    local n = 0
+    frame:SetScript("OnMouseWheel", function() n = n + 1 end)
+    frame:EnableMouseWheel(true)
+    frame:Hide()
+    assert.is_false(wow.MouseWheel(frame, 1))
+    assert.equal(0, n)
+  end)
+
+  it("EnableMouseWheel is refused on a protected frame in combat, like the API docs say", function()
+    local secure = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
+    wow.inCombat = true
+    secure:EnableMouseWheel(true)
+    wow.inCombat = false
+    assert.is_false(secure:IsMouseWheelEnabled())
+    assert.equal("EnableMouseWheel", wow.blocked[#wow.blocked].kind)
+  end)
+
+  it("MouseDown needs EnableMouse and runs OnMouseDown with the button", function()
+    local seen
+    frame:SetScript("OnMouseDown", function(_, button) seen = button end)
+    assert.is_false(wow.MouseDown(frame))
+    frame:EnableMouse(true)
+    assert.is_true(wow.MouseDown(frame))
+    assert.equal("LeftButton", seen)
+    wow.MouseDown(frame, "RightButton")
+    assert.equal("RightButton", seen)
+  end)
+
+  it("SetHitRectInsets records left, right, top, bottom", function()
+    assert.same({ 0, 0, 0, 0 }, { frame:GetHitRectInsets() })
+    frame:SetHitRectInsets(-4, -3, -2, -1)
+    assert.same({ -4, -3, -2, -1 }, { frame:GetHitRectInsets() })
+  end)
+
+  describe("fidelity against Blizzard's export", function()
+    local base = wow.BlizzardUIPath and wow.BlizzardUIPath()
+
+    local function Read(relative)
+      local file = base and io.open(base .. "/" .. relative, "r")
+      if not file then return nil end
+      local text = file:read("*a")
+      file:close()
+      return text
+    end
+
+    it("matches the API docs and Blizzard's wheel direction", function()
+      local frameDocs = Read("Blizzard_APIDocumentationGenerated/SimpleFrameAPIDocumentation.lua")
+      local regionDocs = Read("Blizzard_APIDocumentationGenerated/SimpleScriptRegionAPIDocumentation.lua")
+      local controller = Read("Blizzard_SharedXML/Shared/Scroll/ScrollController.lua")
+      if not (frameDocs and regionDocs and controller) then return pending("Blizzard UI export not available") end
+      assert.is_truthy(frameDocs:find('Name = "SetClipsChildren"', 1, true))
+      assert.is_truthy(frameDocs:find('Name = "SetHitRectInsets"', 1, true))
+      assert.is_truthy(regionDocs:find('Name = "EnableMouseWheel"', 1, true))
+      -- EnableMouseWheel is IsProtectedFunction (the stub refuses it on protected frames in combat).
+      local at = regionDocs:find('Name = "EnableMouseWheel"', 1, true)
+      assert.is_truthy(regionDocs:sub(at, at + 120):find("IsProtectedFunction = true", 1, true))
+      -- A negative wheel value scrolls towards the end, otherwise towards the start.
+      assert.is_truthy(controller:find("if value < 0 then", 1, true))
+      assert.is_truthy(controller:find("self:ScrollIncrease(panFactor)", 1, true))
+    end)
+  end)
+end)
+
+describe("wow_stubs CVar reads (spec 020 T4)", function()
+  before_each(function() wow.Reset() end)
+
+  it("GetCVar returns the value string, the default when unset, nil when unknown", function()
+    wow.cvarDefaults.Speed = "500"
+    assert.equal("500", GetCVar("Speed"))
+    wow.cvars.Speed = "700"
+    assert.equal("700", GetCVar("Speed"))
+    assert.is_nil(GetCVar("NoSuchCVar"))
+  end)
+
+  it("GetCVarDefault returns the default and raises for an unknown CVar", function()
+    wow.cvarDefaults.Speed = "500"
+    assert.equal("500", _G.GetCVarDefault("Speed"))
+    assert.has_error(function() _G.GetCVarDefault("NoSuchCVar") end)
+  end)
+
+  it("GetCVarNumberOrDefault: the value as a number, else the default as a number", function()
+    wow.cvars.Speed, wow.cvarDefaults.Speed = "700", "500"
+    assert.equal(700, GetCVarNumberOrDefault("Speed"))
+    wow.cvars.Speed = "fast"
+    assert.equal(500, GetCVarNumberOrDefault("Speed"))
+    assert.has_error(function() GetCVarNumberOrDefault("NoSuchCVar") end)
+  end)
+
+  it("Reset empties both tables", function()
+    wow.cvars.Speed, wow.cvarDefaults.Speed = "700", "500"
+    wow.Reset()
+    assert.is_nil(GetCVar("Speed"))
   end)
 end)

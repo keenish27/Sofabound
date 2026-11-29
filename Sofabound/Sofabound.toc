@@ -5,7 +5,7 @@
 ## X-License: MIT
 ## X-Curse-Project-ID: 1838909
 ## Category: Controller
-## Version: 0.8.0
+## Version: 0.8.1
 ## IconTexture: Interface\AddOns\Sofabound\Media\Icon
 ## SavedVariables: SofaboundDB
 ## SavedVariablesPerCharacter: SofaboundCharDB
@@ -15,9 +15,11 @@ Core.lua
 Version.lua
 TabCycler.lua
 ControllerUI.lua
+ScrollList.lua
 TabSwitch.lua
 TabSwitchWindows.lua
 AHBuyConfirm.lua
+AHQuantityPicker.lua
 RingMath.lua
 RingBarLayout.lua
 RingData.lua

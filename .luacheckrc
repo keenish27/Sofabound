@@ -21,6 +21,11 @@ read_globals = {
   "bit",
   "C_AddOns",
   "C_ChatInfo",
+  -- C_AuctionHouse.MakeItemKey / HasSearchResults / GetCommoditySearchResultsQuantity: the quantity
+  -- picker's results check and maximum (spec 020 T6; AuctionHouseDocumentation.lua). Read at call
+  -- time under pcall, and only in AHQuantityPicker.lua; no other key is allowed anywhere
+  -- (tests/static_spec.lua, tests/ah_buy_confirm_spec.lua).
+  "C_AuctionHouse",
   -- C_Container.GetContainerNumSlots / GetContainerItemID: `/sofa ring add <name>` bag lookup (spec 008).
   "C_Container",
   -- C_GamePad.GetDeviceMappedState / StickIndexToConfigName: ring stick index (spec 008).
@@ -83,6 +88,12 @@ read_globals = {
   -- is a function before calling it.
   "GetBindingAction",
   "GetBuildInfo",
+  -- GetCVarNumberOrDefault(name) (Blizzard_SharedXMLBase/CvarUtil.lua, the reader Blizzard's
+  -- smart navigation uses) and GetCVar(name) (CVarDocumentation.lua) as its fallback: ScrollList's
+  -- right-stick top speed, the CVar SmartNavigationScrollSpeed (spec 020). Read only, each checked to
+  -- be a function and called under pcall; a built-in default when neither answers.
+  "GetCVar",
+  "GetCVarNumberOrDefault",
   -- geterrorhandler(): Core reports a listener's error to it and runs the event's other listeners.
   "geterrorhandler",
   "GetMacroIndexByName",
@@ -103,6 +114,10 @@ read_globals = {
   "InCombatLockdown",
   "InputIconTextureSetUtility",
   "InputIconTextureState",
+  -- InputDeviceIconVariant (NoShadow = the "-flat-" icons) and GAMEPAD_STICK_RIGHT_VERTICAL: read
+  -- by ScrollList for the right-stick hint on the thumb (spec 020); fallbacks when missing.
+  "InputDeviceIconVariant",
+  "GAMEPAD_STICK_RIGHT_VERTICAL",
   -- IsAnyBagOpen(): read-only check for open bags; closes open rings (spec 008).
   "IsAnyBagOpen",
   "issecretvalue",

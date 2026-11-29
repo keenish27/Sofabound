@@ -1113,7 +1113,8 @@ describe("TabSwitch", function()
         assert.same({ schemaVersion = 1,
           tabSwitch = { enabled = true, windows = { AuctionHouse = true, Communities = true } },
           ahBuyConfirm = { enabled = true },
-          rings = { enabled = true } }, saved) -- spec 006 T4 and spec 008 T2 defaults
+          ahQuantityPicker = { enabled = true },
+          rings = { enabled = true } }, saved) -- spec 006 T4, spec 008 T2 and spec 020 T1 defaults
       end)
 
       it("saved false values survive a reload, and the saved tables are kept (not replaced)", function()

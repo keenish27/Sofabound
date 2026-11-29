@@ -16,7 +16,11 @@
 --   wow.PressBumper("RIGHT")  -- a bumper press through Sofabound's override binding
 --   wow.PressKey("PAD1")      -- any key through an override binding (down click, then up click)
 --   wow.ReleaseKey("PAD2")    -- only the up click (a press that went elsewhere)
+--   wow.KeyDown("PADDLEFT")   -- only the down click (a key held down; release with wow.ReleaseKey)
 --   wow.MakeAuctionHouse()    -- fake AuctionHouseFrame with a BuyDialog (wow.MakeBuyDialog)
+--   wow.MakeCommoditiesBuyFrame(ah)  -- adds ah.CommoditiesBuyFrame (commodity buy panel, spec 020);
+--                             -- wow.SelectCommodity(ah, itemID, price), wow.TypeCommodityQuantity(ah, n),
+--                             -- wow.SetCommoditySupply(ah, supply, unitPrice), wow.FireCommodityResults(ah, kind)
 --   wow.inSecureClick         -- true while a SecureActionButtonTemplate "click" action runs
 --   wow.RunClickCommand("SofaboundRing1")  -- the /click slash command (down defaults to false)
 --   wow.SetStick(2, 0, 1)     -- right-stick state read by GetGamePadState / C_GamePad (1-based index)
@@ -93,7 +97,10 @@ local INSTALLED = {
   -- Window-open signals the rings read (spec 008; always installed, all closed by default).
   -- WorldMapFrame is absent unless a test creates a frame with that name.
   "GetUIPanel", "UISpecialFrames", "IsAnyBagOpen",
-  "InputIconTextureSetUtility", "InputIconTextureState",
+  -- CVar reads driven by M.cvars / M.cvarDefaults (spec 020 T4; always installed, empty by default).
+  "GetCVar", "GetCVarDefault", "GetCVarNumberOrDefault",
+  "InputIconTextureSetUtility", "InputIconTextureState", "InputDeviceIconVariant",
+  "GAMEPAD_STICK_RIGHT_VERTICAL",
   -- Settings API; only present after M.InstallSettings() (spec 011 adds the button initializer and
   -- the Options window frame). HideUIPanel is always installed.
   "Settings", "CreateSettingsListSectionHeaderInitializer", "CreateSettingsButtonInitializer",
@@ -121,6 +128,7 @@ M.blocked = {}          -- protected calls made in combat (the client's ADDON_AC
 M.secureClicks = {}     -- every click delegated by a secure "click" action: { button, target, mouse, inCombat }
 M.inSecureClick = false -- true while a secure "click" action is clicking its clickbutton
 M.auctionHouseAPIReads = {} -- every C_AuctionHouse key read since MakeAuctionHouse (Sofabound's reads only)
+M.auctionHouseFunctions = {} -- C_AuctionHouse functions with set answers (else a no-op); see MakeCommoditiesBuyFrame
 M.actionButtonUseKeyDown = true -- the ActionButtonUseKeyDown CVar (used when useOnKeyDown is unset)
 M.wraps = {}            -- every SecureHandlerWrapScript: { frame, script, header, pre, post }
 M.secureActions = {}    -- item/spell secure actions that fired: { type, value, button, down, inCombat }
@@ -171,6 +179,7 @@ M.cursor = nil
 -- Pointer state (spec 018): GetCursorPosition's values, the buttons IsMouseButtonDown reports down
 -- (name -> true) and the frames the pointer is over (IsMouseOver; set with M.SetMouseOver).
 M.cursorX, M.cursorY, M.mouseDown, M.mouseOver = 0, 0, {}, {}
+M.cvars, M.cvarDefaults = {}, {} -- CVar values / defaults by name, strings (see InstallCVars)
 -- Gamepad action bar slots (spec 016; see the Action bar section): storage slot -> { type, id,
 -- texture, subType }, the call log, the error frame's messages and the configurable C_GamepadUI.
 M.actions = {}
@@ -428,6 +437,14 @@ function Texture:SetTexture(texture)
   self.atlas, self.colorTexture = nil, nil
 end
 function Texture:GetTexture() return self.texture end
+--- SetTexCoord(left, right, top, bottom) (SimpleTextureBaseAPIDocumentation.lua:580). The docs name
+--  the last two "bottom, top", but the client takes them in the XML TexCoords order (top, bottom),
+--  as Blizzard's callers do (e.g. Blizzard_AchievementUI.lua). Recorded as { left, right, top,
+--  bottom }. The 8-number corner form isn't modeled (raises).
+function Texture:SetTexCoord(left, right, top, bottom, ...)
+  if select("#", ...) > 0 then error("SetTexCoord: the 8-number form isn't modeled", 2) end
+  self.texCoord = { left, right, top, bottom }
+end
 function Texture:GetAtlas() return self.atlas end
 function Texture:SetBlendMode(mode) self.blendMode = mode end
 function Texture:SetDesaturated(desaturated) self.desaturated = desaturated and true or false end
@@ -498,10 +515,34 @@ function Frame:SetFrameStrata(strata) self.strata = strata end
 function Frame:GetFrameStrata() return self.strata end
 function Frame:EnableMouse(enable) self.mouseEnabled = enable and true or false end
 function Frame:IsMouseEnabled() return self.mouseEnabled end
+--- SetClipsChildren(clips) / GetClipsChildren (SimpleFrameAPIDocumentation.lua): a frame cuts off
+--  what its children draw outside it. The stub only records the flag (no geometry), default off.
+function Frame:SetClipsChildren(clips) self.clipsChildren = clips and true or false end
+function Frame:GetClipsChildren() return self.clipsChildren == true end
+--- EnableMouseWheel(enable) (SimpleScriptRegionAPIDocumentation.lua:95) / IsMouseWheelEnabled:
+--  OnMouseWheel only fires while enabled (default off, like the client; separate from EnableMouse).
+function Frame:EnableMouseWheel(enable)
+  if Blocked(self, "EnableMouseWheel") then return end -- IsProtectedFunction in the API docs
+  self.mouseWheelEnabled = enable and true or false
+end
+function Frame:IsMouseWheelEnabled() return self.mouseWheelEnabled == true end
+--- SetHitRectInsets(left, right, top, bottom): recorded as { left, right, top, bottom }.
+function Frame:SetHitRectInsets(left, right, top, bottom)
+  self.hitRectInsets = { left or 0, right or 0, top or 0, bottom or 0 }
+end
+function Frame:GetHitRectInsets() return unpack(self.hitRectInsets or { 0, 0, 0, 0 }) end
 function Frame:GetObjectType() return self.frameType end
 function Frame:SetFrameLevel(level) self.frameLevel = level end
 function Frame:GetFrameLevel() return self.frameLevel end
 function Frame:SetClampedToScreen(clamped) self.clamped = clamped and true or false end
+--- SetToplevel(toplevel) / IsToplevel (SimpleFrameAPIDocumentation.lua): the client raises a
+--  top-level frame above its strata siblings when clicked. The stub only records the flag.
+--  IsProtectedFunction in the API docs, so a protected frame refuses it in combat.
+function Frame:SetToplevel(toplevel)
+  if Blocked(self, "SetToplevel") then return end
+  self.toplevel = toplevel and true or false
+end
+function Frame:IsToplevel() return self.toplevel == true end
 function Frame:IsClampedToScreen() return self.clamped == true end
 --- RegisterForDrag(buttons...) (SimpleFrameAPIDocumentation.lua:1054): records the buttons; a later
 --  call replaces the list (the client does too). OnDragStart only fires for a registered button.
@@ -627,6 +668,26 @@ function Button:Disable()
   if changed and self.scripts.OnDisable then self.scripts.OnDisable(self) end
 end
 function Button:IsEnabled() return self.enabled end
+--- SetNormalTexture / SetPushedTexture / SetDisabledTexture(asset) and their getters
+--  (SimpleButtonAPIDocumentation.lua): the button makes (or reuses) its own texture for that state,
+--  filling the button, and sets the file on it. The client draws the normal one when enabled, the
+--  pushed one while held and the disabled one when disabled; the stub doesn't model which is drawn
+--  (tests read IsEnabled). Only file paths are modeled, not Texture objects or atlases.
+local function StateTexture(button, key, asset)
+  local texture = button[key]
+  if not texture then
+    texture = button:CreateTexture(nil, "ARTWORK")
+    texture:SetAllPoints(button)
+    button[key] = texture
+  end
+  texture:SetTexture(asset)
+end
+function Button:SetNormalTexture(asset) StateTexture(self, "normalTexture", asset) end
+function Button:SetPushedTexture(asset) StateTexture(self, "pushedTexture", asset) end
+function Button:SetDisabledTexture(asset) StateTexture(self, "disabledTexture", asset) end
+function Button:GetNormalTexture() return self.normalTexture end
+function Button:GetPushedTexture() return self.pushedTexture end
+function Button:GetDisabledTexture() return self.disabledTexture end
 --- A button with a ButtonText (`Text`, from a template) shows its text there.
 function Button:SetText(text)
   self.text = text
@@ -2612,8 +2673,46 @@ function M.DragStop(frame) return RunFrameScript(frame, "OnDragStop") end
 --- OnReceiveDrag(frame).
 function M.ReceiveDrag(frame) return RunFrameScript(frame, "OnReceiveDrag") end
 
+--- OnMouseWheel(frame, delta): +1 is a notch up (away from the player), -1 down. Only runs when the
+--  frame enabled the wheel and is visible, like the client. Returns whether the script ran.
+function M.MouseWheel(frame, delta)
+  if not frame:IsMouseWheelEnabled() then return false end
+  return RunFrameScript(frame, "OnMouseWheel", delta)
+end
+
+--- OnMouseDown(frame, button) (default "LeftButton"); needs EnableMouse on the frame.
+function M.MouseDown(frame, button)
+  if not frame:IsMouseEnabled() then return false end
+  return RunFrameScript(frame, "OnMouseDown", button or "LeftButton")
+end
+
 --- OnMouseUp(frame, button) (default "LeftButton").
 function M.MouseUp(frame, button) return RunFrameScript(frame, "OnMouseUp", button or "LeftButton") end
+
+--- CVar reads (spec 020 T4). M.cvars maps a CVar name to its current value and M.cvarDefaults to
+--  its default, both strings as the client stores them. Like the client (CVarDocumentation.lua):
+--  GetCVar returns the value string, or nil for an unknown CVar; GetCVarDefault is marked
+--  RequiresValidAndPublicCVar, so it raises for a name in neither table. GetCVarNumberOrDefault
+--  follows Blizzard_SharedXMLBase/CvarUtil.lua: the value as a number, else the default as a
+--  number (so it raises too when the value isn't a number and the CVar is unknown).
+local function InstallCVars()
+  _G.GetCVar = function(name)
+    assert(type(name) == "string", "GetCVar: name must be a string")
+    local value = M.cvars[name]
+    if value == nil then value = M.cvarDefaults[name] end
+    return value
+  end
+  _G.GetCVarDefault = function(name)
+    assert(type(name) == "string", "GetCVarDefault: name must be a string")
+    if M.cvars[name] == nil and M.cvarDefaults[name] == nil then
+      error("GetCVarDefault: unknown CVar " .. name)
+    end
+    return M.cvarDefaults[name]
+  end
+  _G.GetCVarNumberOrDefault = function(name)
+    return tonumber(_G.GetCVar(name)) or tonumber(_G.GetCVarDefault(name))
+  end
+end
 
 function M.Reset()
   for _, name in ipairs(INSTALLED) do _G[name] = nil end
@@ -2626,7 +2725,7 @@ function M.Reset()
   M.activeBindingGroups = {}
   M.overrideBindings, M.overrideCalls, M.blocked, bindingSeq = {}, {}, {}, 0
   M.secureClicks, M.inSecureClick, M.actionButtonUseKeyDown = {}, false, true
-  M.auctionHouseAPIReads = {}
+  M.auctionHouseAPIReads, M.auctionHouseFunctions = {}, {}
   M.settingsUI = NewSettingsUI()
   M.knownAtlases = DefaultAtlases()
   M.wraps, M.secureActions, M.gamepadState, M.macroConditions, M.drivers = {}, {}, nil, {}, {}
@@ -2638,6 +2737,7 @@ function M.Reset()
   M.toyDefaultFilters = true
   M.professions, M.professionInfo, M.collectionWrites, M.petSummons = {}, {}, {}, {}
   M.cursorX, M.cursorY, M.mouseDown, M.mouseOver = 0, 0, {}, {}
+  M.cvars, M.cvarDefaults = {}, {}
   M.bags, M.macros, M.macroCalls, M.cursor = {}, { account = {}, character = {} }, {}, nil
   M.actions, M.actionCalls, M.uiErrors, M.invalidActionSlots = {}, {}, {}, {}
   M.gamepadFirstSlot, M.placeActionFails = 157, false
@@ -2660,6 +2760,12 @@ function M.Reset()
     end,
   }
   _G.AUCTION_HOUSE_DIALOG_BUY_NOW, _G.CANCEL, _G.OKAY = "Buy Now", "Cancel", "Okay"
+  -- The buy panel's quantity label (Blizzard_AuctionHouseCommoditiesBuyFrame.xml labelText). Its text
+  -- isn't in the export, so it's unset by default (Sofabound's "Quantity" fallback); tests set it.
+  _G.AUCTION_HOUSE_QUANTITY_LABEL = nil
+  -- The stack split footer's "Amount" label (Blizzard_FrameXML/Mainline/StackSplitFrame.lua); its text
+  -- isn't in the export either, so it's unset by default (Sofabound's "Amount" fallback).
+  _G.FRAME_ACTION_AMOUNT = nil
   _G.SetOverrideBindingClick = SetOverrideBindingClick
   _G.ClearOverrideBindings = ClearOverrideBindings
   _G.GetBindingAction = GetBindingAction
@@ -2725,6 +2831,7 @@ function M.Reset()
   _G.ClearCursor = ClearCursor
   _G.GetCursorInfo = GetCursorInfo
   _G.GetCursorPosition = function() return M.cursorX, M.cursorY end
+  InstallCVars()
   _G.IsMouseButtonDown = function(button)
     if button == nil then return next(M.mouseDown) ~= nil end
     return M.mouseDown[button] == true
@@ -2969,6 +3076,19 @@ function M.PressKey(key)
   return handler ~= nil
 end
 
+--- Only the press of `key`, held down until wow.ReleaseKey(key): the bound button gets a down
+--  click if it registered for one. Returns whether a button is bound.
+function M.KeyDown(key)
+  local override = FindOverride(key)
+  if not override then return false end
+  local button = _G[override.button]
+  if button and button.scripts.OnClick then
+    local mouse = override.mouse or "LeftButton"
+    if DeliversClick(button, mouse, true) then RunClick(button, mouse, true) end
+  end
+  return button ~= nil
+end
+
 --- Only the release of `key` (its press went elsewhere, e.g. to Blizzard's binding mode before
 --  the override was set): the bound button gets an up click if it registered for one. Returns
 --  whether a button is bound.
@@ -3079,12 +3199,13 @@ local AH_MODES = { "Buy", "ItemSell", "Auctions" }
 
 --- Installs a fake AuctionHouseFrame (a child of UIParent) with three tabs, SetDisplayMode
 --  (a mode change hides BuyDialog) and BuyDialog. Also installs a C_AuctionHouse whose every
---  read is recorded in M.auctionHouseAPIReads (the fake dialog never reads it).
+--  read is recorded in M.auctionHouseAPIReads (the fake dialog never reads it). A read returns the
+--  function in M.auctionHouseFunctions under that key, else a no-op.
 function M.MakeAuctionHouse()
-  M.auctionHouseAPIReads = {}
+  M.auctionHouseAPIReads, M.auctionHouseFunctions = {}, {}
   _G.C_AuctionHouse = setmetatable({}, { __index = function(_, key)
     M.auctionHouseAPIReads[#M.auctionHouseAPIReads + 1] = key
-    return function() end
+    return M.auctionHouseFunctions[key] or function() end
   end })
   local frame = _G.CreateFrame("Frame", "AuctionHouseFrame", _G.UIParent)
   frame.Tabs = {}
@@ -3115,16 +3236,315 @@ function M.MakeAuctionHouse()
   return frame
 end
 
---- Installs fakes of the controller icon lookup: InputIconTextureState (Normal/Disabled only)
---  and InputIconTextureSetUtility.GetActiveInputIconButtonTextures(key), which returns made-up
---  atlas names "test-<key>-normal" / "test-<key>-disabled". Not installed by Reset, so the
+---------------------------------------------------------------------------
+-- Commodity buy panel (spec 020; opt-in through M.MakeCommoditiesBuyFrame(ah))
+-- Written from the export's behaviour, not copied. Paths are under Blizzard_AuctionHouseUI/Shared/:
+--   BuyFrame = Blizzard_AuctionHouseCommoditiesBuyFrame.lua/.xml, Shared = Blizzard_AuctionHouseSharedTemplates,
+--   Sell = Blizzard_AuctionHouseSellFrame.lua, List = Blizzard_AuctionHouseCommoditiesList.lua.
+-- The fake never reads C_AuctionHouse itself (Blizzard's SetQuantitySelected does, BuyFrame.lua:106-107),
+-- so M.auctionHouseAPIReads still records only Sofabound's reads. Supply and price come from fields
+-- the helpers set (panel.searchResults, panel.supply, panel.unitPrice, panel.money).
+---------------------------------------------------------------------------
+-- AuctionHouseFrameMixin:GenerateCallbackEvents (Blizzard_AuctionHouseFrame.lua:303-308) stores each
+-- event under its own name (CallbackRegistry.lua:281).
+local QUANTITY_EVENT = "CommoditiesQuantitySelectionChanged"
+local MAX_QUANTITY_LETTERS = 8 -- AuctionHouseQuantityInputEditBoxTemplate letters="8" (Shared.xml:89)
+
+--- The part of CallbackRegistryMixin the panel uses (AuctionHouseFrameMixin inherits it,
+--  Blizzard_AuctionHouseFrame.lua:301): RegisterCallback(event, fn, owner) keeps one callback per
+--  owner, TriggerEvent calls fn(owner, ...), UnregisterCallback(event, owner) drops it.
+local function AddCallbackRegistry(ah)
+  if ah.TriggerEvent then return end
+  ah.Event = { [QUANTITY_EVENT] = QUANTITY_EVENT }
+  ah.callbackRegistry = {}
+  function ah:RegisterCallback(event, fn, owner)
+    assert(type(fn) == "function", "RegisterCallback: callback must be a function")
+    assert(owner ~= nil, "RegisterCallback: owner is required")
+    local list = self.callbackRegistry[event] or {}
+    self.callbackRegistry[event] = list
+    list[owner] = fn
+  end
+  function ah:UnregisterCallback(event, owner)
+    local list = self.callbackRegistry[event]
+    if list then list[owner] = nil end
+  end
+  function ah:TriggerEvent(event, ...)
+    local calls = {}
+    for owner, fn in pairs(self.callbackRegistry[event] or {}) do calls[#calls + 1] = { owner, fn } end
+    for _, call in ipairs(calls) do call[2](call[1], ...) end
+  end
+end
+
+--- The quantity EditBox (AuctionHouseQuantityInputEditBoxTemplate, Shared.xml:89: numeric, 8 letters,
+--  autoFocus false, OnTextChanged wired; AuctionHouseQuantityInputBoxMixin, Shared.lua:591-617):
+--  - GetNumber/SetNumber as the client's numeric box (empty text reads 0);
+--  - text set from code fires OnTextChanged(self, false) when the text changes (typing fires it with
+--    true, see M.TypeCommodityQuantity). Only this box does so; the shared EditBox fake doesn't;
+--  - OnTextChanged clears a 0 to "" and calls the input-changed callback only for user input
+--    (Shared.lua:605-613); Reset sets 1 (Shared.lua:615-617).
+local function NewQuantityBox(parent)
+  local box = _G.CreateFrame("EditBox", nil, parent)
+  box:SetAutoFocus(false)
+  box:SetFontObject("PriceFont") -- AuctionHouseQuantityInputBoxMixin:OnLoad
+  box:SetMaxLetters(MAX_QUANTITY_LETTERS)
+  box.numeric = true
+  function box:SetText(text)
+    local old = self.text
+    EditBox.SetText(self, text)
+    local handler = self.scripts.OnTextChanged
+    if self.text ~= old and handler then handler(self, false) end
+  end
+  function box:GetNumber() return tonumber(self.text) or 0 end
+  function box:SetNumber(n) self:SetText(tostring(n)) end
+  function box:SetInputChangedCallback(callback) self.inputChangedCallback = callback end
+  function box:GetInputChangedCallback() return self.inputChangedCallback end
+  function box:Reset() self:SetNumber(1) end
+  box:SetScript("OnTextChanged", function(self, userInput)
+    if self:GetNumber() == 0 then self:SetText("") end
+    if userInput and self.inputChangedCallback then self.inputChangedCallback() end
+  end)
+  return box
+end
+
+--- AuctionHouseAlignedQuantityInputFrameMixin (Sell.lua:60-80): the frame forwards to its InputBox.
+local function NewQuantityInput(parent)
+  local input = _G.CreateFrame("Frame", nil, parent)
+  input.InputBox = NewQuantityBox(input)
+  input.MaxButton = _G.CreateFrame("Button", nil, input)
+  input.MaxButton:Hide() -- the buy display hides it (BuyFrame.lua:25)
+  function input:GetQuantity() return self.InputBox:GetNumber() end
+  function input:SetQuantity(quantity) self.InputBox:SetNumber(quantity) end
+  function input:SetInputChangedCallback(callback) self.InputBox:SetInputChangedCallback(callback) end
+  function input:Reset() self.InputBox:Reset() end
+  return input
+end
+
+--- An AuctionHouseAlignedPriceDisplayTemplate stand-in: SetAmount/GetAmount (copper).
+local function NewPriceDisplay(parent)
+  local display = _G.CreateFrame("Frame", nil, parent)
+  display.amount = 0
+  function display:SetAmount(amount) self.amount = amount end
+  function display:GetAmount() return self.amount end
+  return display
+end
+
+--- The display's Buy button (BuyFrame.xml:61-70, UIPanelButtonTemplate + ButtonWithDisableTooltipTemplate):
+--  SetDisableTooltip(title) disables it when a title is given (UIPanelTemplatesShared.lua:324-328).
+--  OnClick starts the purchase as BuyFrame.lua:12-15, 132-142 do: AuctionHouseFrame's purchase start
+--  with item, quantity, unit and total price (recorded in panel.purchaseStarts).
+local function NewBuyButton(display, panel, ah)
+  local button = _G.CreateFrame("Button", nil, display)
+  button:SetSize(196, 22)
+  button:SetText("Buy")
+  function button:SetDisableTooltip(title) self.disableTooltipTitle = title; self:SetEnabled(title == nil) end
+  button:SetScript("OnClick", function()
+    local itemID = display:GetItemID()
+    if not itemID then return end
+    panel.purchaseStarts[#panel.purchaseStarts + 1] = {
+      itemID = itemID, quantity = display.QuantityInput:GetQuantity(),
+      unitPrice = display.UnitPrice:GetAmount(), totalPrice = display.TotalPrice:GetAmount(),
+      secure = M.inSecureClick,
+    }
+    ah:StartCommoditiesPurchase()
+  end)
+  return button
+end
+
+--- AuctionHouseCommoditiesBuyDisplayMixin:SetQuantitySelected (BuyFrame.lua:103-126) with a flat
+--  unit price: with results loaded the amount is capped at the supply (0 supply sets 0 and no price);
+--  the box is rewritten only when the requested amount changed; before results load the price is 0.
+local function SetQuantitySelected(display, panel, quantity)
+  local totalQuantity, totalPrice = 1, 0
+  if panel.searchResults and display.resultsLoaded then
+    totalQuantity = math.min(quantity, panel.supply)
+    totalPrice = totalQuantity * panel.unitPrice
+    if totalQuantity <= 0 then
+      display.oldQuantitySelected = 0
+      display.QuantityInput:SetQuantity(0)
+      display:SetPrice(0, 0)
+      return
+    end
+  end
+  if display.oldQuantitySelected ~= quantity then
+    display.QuantityInput:SetQuantity(display.resultsLoaded and totalQuantity or quantity)
+    display.oldQuantitySelected = quantity
+  end
+  display:SetPrice(math.ceil(totalPrice / totalQuantity), totalPrice) -- SanitizeAuctionHousePrice rounds up
+end
+
+--- BuyDisplay (AuctionHouseCommoditiesBuyDisplayTemplate, BuyFrame.xml:4-78; mixin BuyFrame.lua:18-146).
+local function NewBuyDisplay(panel, ah)
+  local display = _G.CreateFrame("Frame", nil, panel)
+  display.resultsLoaded = false
+  display.ItemDisplay = _G.CreateFrame("Button", nil, display)
+  function display.ItemDisplay:SetItem(itemID) self.itemID = itemID end
+  function display.ItemDisplay:GetItemID() return self.itemID end
+  display.QuantityInput = NewQuantityInput(display)
+  display.UnitPrice = NewPriceDisplay(display)
+  display.TotalPrice = NewPriceDisplay(display)
+  display.BuyButton = NewBuyButton(display, panel, ah)
+  function display.GetAuctionHouseFrame() return ah end
+  function display:GetItemID() return self.ItemDisplay:GetItemID() end
+  function display:GetQuantitySelected() return self.QuantityInput:GetQuantity() end
+  function display:UpdateBuyButton() -- BuyFrame.lua:54-62
+    if self.TotalPrice:GetAmount() > panel.money then
+      self.BuyButton:SetDisableTooltip("Not enough money")
+    elseif self.QuantityInput:GetQuantity() <= 0 then
+      self.BuyButton:SetDisableTooltip("None available")
+    else
+      self.BuyButton:SetDisableTooltip(nil)
+    end
+  end
+  function display:SetPrice(unitPrice, totalPrice) -- BuyFrame.lua:76-81
+    self.UnitPrice:SetAmount(unitPrice)
+    self.TotalPrice:SetAmount(totalPrice)
+    self:UpdateBuyButton()
+  end
+  function display:SetQuantitySelected(quantity) SetQuantitySelected(self, panel, quantity) end
+  function display:SetItemIDAndPrice(itemID, minPrice) -- BuyFrame.lua:64-74
+    self.ItemDisplay:SetItem(itemID)
+    self:SetQuantitySelected(itemID and 1 or 0)
+    self:SetPrice(itemID and minPrice or 0, itemID and minPrice or 0)
+  end
+  function display:OnQuantitySelectionChanged(quantity) self:SetQuantitySelected(quantity) end -- :49-52
+  -- OnLoad (BuyFrame.lua:29-33): the input callback announces the box's quantity on the AH frame.
+  display.QuantityInput:SetInputChangedCallback(function()
+    ah:TriggerEvent(QUANTITY_EVENT, display.QuantityInput:GetQuantity())
+  end)
+  display:SetScript("OnShow", function(self) -- BuyFrame.lua:38-47
+    self:RegisterEvent("COMMODITY_PURCHASE_SUCCEEDED")
+    self:RegisterEvent("COMMODITY_SEARCH_RESULTS_RECEIVED")
+    self.resultsLoaded = false
+    ah:RegisterCallback(QUANTITY_EVENT, self.OnQuantitySelectionChanged, self)
+  end)
+  display:SetScript("OnHide", function(self) -- BuyFrame.lua:87-92
+    self:UnregisterEvent("COMMODITY_PURCHASE_SUCCEEDED")
+    self:UnregisterEvent("COMMODITY_SEARCH_RESULTS_RECEIVED")
+    ah:UnregisterCallback(QUANTITY_EVENT, self)
+  end)
+  display:SetScript("OnEvent", function(self, event) -- BuyFrame.lua:94-101
+    if event == "COMMODITY_PURCHASE_SUCCEEDED" then
+      self.QuantityInput:SetQuantity(1)
+      ah:TriggerEvent(QUANTITY_EVENT, self.QuantityInput:GetQuantity())
+    elseif event == "COMMODITY_SEARCH_RESULTS_RECEIVED" then
+      self.resultsLoaded = true
+    end
+  end)
+  return display
+end
+
+--- The commodities list beside the display: only its selected quantity, which follows the AH frame's
+--  quantity event while shown (List.lua:206-220).
+local function NewItemList(panel, ah)
+  local list = _G.CreateFrame("Frame", nil, panel)
+  function list:OnCommoditiesQuantitySelectionChanged(quantity) self.quantitySelected = quantity end
+  list:SetScript("OnShow", function(self)
+    ah:RegisterCallback(QUANTITY_EVENT, self.OnCommoditiesQuantitySelectionChanged, self)
+  end)
+  list:SetScript("OnHide", function(self) ah:UnregisterCallback(QUANTITY_EVENT, self) end)
+  return list
+end
+
+--- The C_AuctionHouse answers the panel's state gives (AuctionHouseDocumentation.lua): MakeItemKey(itemID,
+--  itemLevel, itemSuffix, battlePetSpeciesID) -> ItemKey table (defaults 0); HasSearchResults(itemKey) ->
+--  bool; GetCommoditySearchResultsQuantity(itemID) -> number (never nil; 0 without results here).
+local function InstallCommodityAPI(panel)
+  local functions = M.auctionHouseFunctions
+  functions.MakeItemKey = function(itemID, itemLevel, itemSuffix, speciesID)
+    return { itemID = itemID, itemLevel = itemLevel or 0, itemSuffix = itemSuffix or 0,
+      battlePetSpeciesID = speciesID or 0 }
+  end
+  functions.HasSearchResults = function(itemKey)
+    return type(itemKey) == "table" and panel.searchResults == true and itemKey.itemID == panel:GetItemID()
+  end
+  functions.GetCommoditySearchResultsQuantity = function(itemID)
+    if panel.searchResults and itemID == panel:GetItemID() then return panel.supply end
+    return 0
+  end
+end
+
+--- Adds ah.CommoditiesBuyFrame (Blizzard_AuctionHouseFrame.xml:99, hidden) to a fake from
+--  M.MakeAuctionHouse(): BackButton-less, with BuyDisplay and ItemList. It shows only in the
+--  "CommoditiesBuy" display mode (Blizzard_AuctionHouseFrame.lua:498-502). The AH frame gets the
+--  callback registry the panel uses. Panel fields for tests: searchResults, supply, unitPrice, money
+--  (default 10^9 copper), purchaseStarts.
+function M.MakeCommoditiesBuyFrame(ah)
+  assert(type(ah) == "table" and ah.SetDisplayMode, "MakeCommoditiesBuyFrame: call MakeAuctionHouse first")
+  AddCallbackRegistry(ah)
+  local panel = _G.CreateFrame("Frame", nil, ah)
+  panel.shown = false
+  panel.searchResults, panel.supply, panel.unitPrice, panel.money = false, 0, 0, 1000000000
+  panel.purchaseStarts = {}
+  panel.BuyDisplay = NewBuyDisplay(panel, ah)
+  panel.ItemList = NewItemList(panel, ah)
+  function panel.GetAuctionHouseFrame() return ah end
+  function panel:GetItemID() return self.BuyDisplay:GetItemID() end
+  function panel:SetItemIDAndPrice(itemID, price) -- BuyFrame.lua:169-172 (the list's item isn't faked)
+    self.BuyDisplay:SetItemIDAndPrice(itemID, price)
+  end
+  ah.CommoditiesBuyFrame = panel
+  local setMode = ah.SetDisplayMode
+  function ah:SetDisplayMode(mode)
+    setMode(self, mode)
+    panel:SetShown(mode == "CommoditiesBuy")
+  end
+  InstallCommodityAPI(panel)
+  return panel
+end
+
+--- Like AuctionHouseFrameMixin:SelectBrowseResult for a commodity (Blizzard_AuctionHouseFrame.lua:685-690):
+--  the panel gets the item and minimum price, then the AH switches to CommoditiesBuy mode (showing
+--  the panel resets resultsLoaded). A different item drops the previous item's search results.
+function M.SelectCommodity(ah, itemID, minPrice)
+  local panel = ah.CommoditiesBuyFrame
+  if panel:GetItemID() ~= itemID then panel.searchResults = false end
+  panel:SetItemIDAndPrice(itemID, minPrice or 0)
+  ah:SetDisplayMode("CommoditiesBuy")
+end
+
+--- The player types `n` into the quantity box: the text changes and OnTextChanged runs with
+--  userInput = true, as the client does for typing.
+function M.TypeCommodityQuantity(ah, n)
+  local box = ah.CommoditiesBuyFrame.BuyDisplay.QuantityInput.InputBox
+  box.text = tostring(n)
+  box.scripts.OnTextChanged(box, true)
+end
+
+--- The search results for the panel's item exist, with `supply` units at `unitPrice` copper each.
+--  No event fires; see M.FireCommodityResults.
+function M.SetCommoditySupply(ah, supply, unitPrice)
+  local panel = ah.CommoditiesBuyFrame
+  panel.searchResults, panel.supply = true, supply
+  if unitPrice then panel.unitPrice = unitPrice end
+end
+
+--- Fires COMMODITY_SEARCH_RESULTS_RECEIVED (kind "received", no payload) or
+--  COMMODITY_SEARCH_RESULTS_UPDATED (kind "updated", payload itemID) (AuctionHouseDocumentation.lua).
+function M.FireCommodityResults(ah, kind)
+  if kind == "updated" then
+    M.FireEvent("COMMODITY_SEARCH_RESULTS_UPDATED", ah.CommoditiesBuyFrame:GetItemID())
+  else
+    M.FireEvent("COMMODITY_SEARCH_RESULTS_RECEIVED")
+  end
+end
+
+--- Installs fakes of the controller icon lookup: InputIconTextureState (Normal/Disabled only),
+--  InputDeviceIconVariant (Standard 1 / NoShadow 2) and GAMEPAD_STICK_RIGHT_VERTICAL (its value in
+--  GamepadConstants.lua), and InputIconTextureSetUtility.GetActiveInputIconButtonTextures(key,
+--  variant), which returns made-up atlas names "test-<key>-normal" / "test-<key>-disabled". Like
+--  Blizzard's lookup (InputIconTexture.lua: SetInputIconTextureForKey stores a "-flat" copy of each
+--  name, inserted before the last dash, as the NoShadow variant; nil means Standard), variant 2
+--  gives "test-<key>-flat-normal" / "test-<key>-flat-disabled". Not installed by Reset, so the
 --  default is "no icon lookup" (Sofabound's text fallback).
 function M.InstallInputIcons()
   _G.InputIconTextureState = { Normal = 1, Disabled = 5 }
+  _G.InputDeviceIconVariant = { Standard = 1, NoShadow = 2 }
+  _G.GAMEPAD_STICK_RIGHT_VERTICAL = "<right-stick-vertical>"
   _G.InputIconTextureSetUtility = {
-    GetActiveInputIconButtonTextures = function(key)
+    GetActiveInputIconButtonTextures = function(key, variant)
       assert(type(key) == "string", "GetActiveInputIconButtonTextures: key must be a string")
-      return { [1] = "test-" .. key .. "-normal", [5] = "test-" .. key .. "-disabled" }
+      local flat = variant == 2 and "-flat" or ""
+      return { [1] = "test-" .. key .. flat .. "-normal", [5] = "test-" .. key .. flat .. "-disabled" }
     end,
   }
 end

@@ -1,6 +1,7 @@
 -- The "Sofabound" page in Blizzard's Options window, AddOns tab (spec 005), and
--- `/sofabound settings`. Holds the bumper, buy confirmation (spec 006) and controller item ring
--- (spec 008) switches, and the "Edit rings" button that opens the ring editor (spec 011).
+-- `/sofabound settings`. Holds the bumper, buy confirmation (spec 006), Auction House quantity picker
+-- (spec 020) and controller item ring (spec 008) switches, and the "Edit rings" button that opens
+-- the ring editor (spec 011).
 --
 -- Rules for this file (taint in Blizzard's Options window):
 --  * Uses only Blizzard's public Settings API. Registers only Sofabound's own category and
@@ -19,18 +20,23 @@
 --    report the variable that was asked for. Any problem leaves the page unregistered.
 --  * RegisterAddOnCategory is called last, so the page never shows half built.
 --  * Blizzard's Options code calls the "modifiable" predicate (IsMasterOn), the value-changed
---    callbacks (OnChanged, OnBuyConfirmChanged, OnRingsChanged) and the "Edit rings" button's click
+--    callbacks (OnChanged, OnBuyConfirmChanged, OnQuantityPickerChanged, OnRingsChanged) and the
+--    "Edit rings" button's click
 --    (OnEditRings: refuses in combat; with unapplied Options changes it asks the player to apply or
 --    cancel them and opens nothing, since hiding would drop them; else hides the Options window and
 --    calls RingEditor.Open(), which does its own off/unavailable checks). The predicate only reads.
 --    OnChanged only calls TabSwitch.SettingsChanged(), OnBuyConfirmChanged only calls
---    AHBuyConfirm.SettingsChanged() and OnRingsChanged only calls Rings.SettingsChanged(); all
---    handle combat (they do nothing in combat and PLAYER_REGEN_ENABLED catches up).
+--    AHBuyConfirm.SettingsChanged(), OnQuantityPickerChanged only calls
+--    AHQuantityPicker.SettingsChanged() and OnRingsChanged only calls Rings.SettingsChanged(); all
+--    handle combat (they apply nothing protected in combat and PLAYER_REGEN_ENABLED catches up).
 --  * The bumper settings are bound to SofaboundDB.tabSwitch (key "enabled") and its windows table
 --    (one key per window). The "Auction House buy confirmation" setting (spec 006) is bound to
 --    SofaboundDB.ahBuyConfirm (key "enabled"); it has no parent, so the bumper master doesn't
 --    grey it. If the AHBuyConfirm module isn't there, that checkbox is left out and the bumper
---    checkboxes still register. The "Controller item rings" setting (spec 008) is bound to
+--    checkboxes still register. The "Auction House quantity picker" setting (spec 020) sits right
+--    after it, bound to SofaboundDB.ahQuantityPicker (key "enabled"), also with no parent (neither
+--    the bumper master nor the buy confirmation greys it); without the AHQuantityPicker module it's
+--    left out the same way. The "Controller item rings" setting (spec 008) is bound to
 --    SofaboundDB.rings (key "enabled"), also with no parent; without the Rings module it's left
 --    out the same way. Blizzard reads and writes these tables directly, so they're never replaced.
 --  * The "Edit rings" button (CreateSettingsButtonInitializer, spec 011) sits right after the rings
@@ -51,6 +57,10 @@ local WINDOW_VARIABLE_PREFIX = "SOFABOUND_TABSWITCH_WINDOW_"
 local BUY_CONFIRM_VARIABLE = "SOFABOUND_AHBUYCONFIRM_ENABLED"
 local BUY_CONFIRM_NAME = "Auction House buy confirmation"
 local BUY_CONFIRM_TOOLTIP = "A buys and B cancels in the Auction House Buy dialog while using a controller."
+local QUANTITY_VARIABLE = "SOFABOUND_AHQUANTITYPICKER_ENABLED"
+local QUANTITY_NAME = "Auction House quantity picker"
+local QUANTITY_TOOLTIP =
+  "While using a controller, X on a commodity's buy panel opens a number picker to set how many to buy."
 local RINGS_VARIABLE = "SOFABOUND_RINGS_ENABLED"
 local RINGS_NAME = "Controller item rings"
 local RINGS_TOOLTIP = "Tap an SB Ring macro on an action bar to open that ring."
@@ -79,6 +89,11 @@ end
 --- Value-changed callback for the buy confirmation setting. The value is already saved.
 local function OnBuyConfirmChanged()
   ns.AHBuyConfirm.SettingsChanged()
+end
+
+--- Value-changed callback for the Auction House quantity picker setting. The value is already saved.
+local function OnQuantityPickerChanged()
+  ns.AHQuantityPicker.SettingsChanged()
 end
 
 --- Value-changed callback for the controller item rings setting. The value is already saved.
@@ -142,6 +157,21 @@ end
 local function GetBuyConfirmTable()
   local db = ns.db
   local tbl = type(db) == "table" and db.ahBuyConfirm
+  if type(tbl) ~= "table" then return nil end
+  return tbl
+end
+
+--- True when the quantity picker module is loaded (spec 020). Without it, its checkbox is left out
+--  and the rest of the page still registers.
+local function HasQuantityPicker()
+  local module = ns.AHQuantityPicker
+  return type(module) == "table" and IsFunction(module.SettingsChanged)
+end
+
+--- The saved table the quantity picker setting binds to, or nil when it isn't usable.
+local function GetQuantityPickerTable()
+  local db = ns.db
+  local tbl = type(db) == "table" and db.ahQuantityPicker
   if type(tbl) ~= "table" then return nil end
   return tbl
 end
@@ -215,6 +245,11 @@ local function Build(api)
     buyConfirm = GetBuyConfirmTable()
     if not buyConfirm then error("saved tables missing") end
   end
+  local quantityPicker = nil
+  if HasQuantityPicker() then
+    quantityPicker = GetQuantityPickerTable()
+    if not quantityPicker then error("saved tables missing") end
+  end
   local rings = nil
   if HasRings() then
     rings = GetRingsTable()
@@ -250,6 +285,14 @@ local function Build(api)
     if type(init) ~= "table" then error("checkbox not created") end
   end
 
+  -- Independent of the bumper master and the buy confirmation (no parent initializer).
+  local quantitySetting = nil
+  if quantityPicker then
+    quantitySetting = RegisterBoolean(api, cat, used, QUANTITY_VARIABLE, "enabled", quantityPicker, QUANTITY_NAME)
+    local init = api.CreateCheckbox(cat, quantitySetting, QUANTITY_TOOLTIP)
+    if type(init) ~= "table" then error("checkbox not created") end
+  end
+
   -- Also independent of the bumper master (no parent initializer).
   local ringsSetting = nil
   if rings then
@@ -265,6 +308,9 @@ local function Build(api)
   end
   if buyConfirmSetting then
     buyConfirmSetting:SetValueChangedCallback(OnBuyConfirmChanged)
+  end
+  if quantitySetting then
+    quantitySetting:SetValueChangedCallback(OnQuantityPickerChanged)
   end
   if ringsSetting then
     ringsSetting:SetValueChangedCallback(OnRingsChanged)

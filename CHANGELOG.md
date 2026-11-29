@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.1 — 2026-11-29
+- The Add slice picker in the ring editor now has a scroll bar. Scroll the list with the right stick on a controller, or with the mouse wheel or by dragging the bar.
+- At the Auction House, buying a commodity now offers a quantity picker. Press X to open it, change the amount with the D-pad, LB and RB, and press A to set it.
+- You can turn the quantity picker off in Options → AddOns → Sofabound.
+
 ## 0.8.0 — 2026-11-29
 - **Couchcraft is now Sofabound.** The commands are now `/sofabound` and `/sofa`. `/couchcraft` is gone, and `/cc` goes back to opening Blizzard's Click Cast Bindings.
 - If you used Couchcraft:
