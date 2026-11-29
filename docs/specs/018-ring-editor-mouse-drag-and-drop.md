@@ -1,6 +1,6 @@
 # 018: Mouse drag and drop in the ring editor
 
-Status: Approved
+Status: Built
 Client: WoW Forever, Interface 16001
 Version bump: patch (0.7.5 → 0.7.6) (user decision)
 
