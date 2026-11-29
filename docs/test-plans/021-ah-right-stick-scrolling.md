@@ -12,6 +12,11 @@ SavedVariables unchanged. The stubs can't model the real client: whether Blizzar
 accepts our calls, when Blizzard creates the AH's panel info, real cursor reads, drawing order, or
 taint. That is what this run checks.
 
+## Revision 2 in-game result (2026-11-29): APPROVED by the user
+- Stick scrolling and the D-pad worked as expected. The revision 1 blocker (AC8) is fixed.
+- No "Interface action failed", no blocked-action message and no Lua errors (AC13).
+- The user reported overall results, not each step one by one.
+
 ## History: revision 1 in-game results (2026-11-29, first run, superseded)
 
 These are results of the revision-1 build (Sofabound's own stick driver). Kept for context only. Revision 2 replaces that driver with Blizzard's `SetScrollFrameForFrame`, so none of them apply to the checklist below.
