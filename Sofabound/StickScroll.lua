@@ -34,6 +34,9 @@
 --    GetFrameStrata and GetFrameLevel. The hint is Sofabound's own unnamed, mouse-disabled frame,
 --    parented to Sofabound's stick frame and anchored with one SetPoint relative to the thumb (set
 --    again only when the thumb changes; cleared when the hint hides). Nothing on the thumb is set.
+--    Its strata is one step above the thumb's (MEDIUM -> HIGH, capped at TOOLTIP; HIGH when the
+--    thumb's is unreadable or unknown) and its level the thumb's + 1: in game (2026-11-29) the
+--    Auction House's own art drew over a hint at the thumb's strata.
 --  * The stick is taken only through Sofabound's own unnamed, unprotected frame (parented to
 --    UIParent, shown only while active, never a Blizzard frame) via ScrollList.NewStickDriver: the
 --    camera stick and the raw right stick are consumed (even with no list to scroll), every other
@@ -73,8 +76,12 @@ StickScroll.MAX_PARENT_DEPTH = 30
 StickScroll.MIN_RANGE = 0.01
 -- Seconds between polls while a window is open or visible.
 StickScroll.POLL_INTERVAL = 0.15
--- The hint's strata when the thumb's can't be read.
+-- The hint's strata when the thumb's can't be read or isn't a known strata.
 StickScroll.HINT_FALLBACK_STRATA = "HIGH"
+-- Frame strata from lowest to highest; the hint goes one step above the thumb's.
+StickScroll.STRATA_ORDER = {
+  "BACKGROUND", "LOW", "MEDIUM", "HIGH", "DIALOG", "FULLSCREEN", "FULLSCREEN_DIALOG", "TOOLTIP",
+}
 local MAX_FRAME_LEVEL = 10000 -- the client's highest frame level
 local FOCUS_EVENT = "Gamepad.RefreshFrameFocus"
 
@@ -319,11 +326,20 @@ local function HideHint(rec)
   end
 end
 
---- Strata from the thumb (else HINT_FALLBACK_STRATA) and a level one above the thumb's; set only
+--- The strata one step above `strata` (TOOLTIP stays TOOLTIP); HINT_FALLBACK_STRATA when `strata`
+--  isn't one of STRATA_ORDER. Pure.
+function StickScroll.StrataAbove(strata)
+  local order = StickScroll.STRATA_ORDER
+  for i, name in ipairs(order) do
+    if name == strata then return order[math_min(i + 1, #order)] end
+  end
+  return StickScroll.HINT_FALLBACK_STRATA
+end
+
+--- Strata one step above the thumb's (see StrataAbove) and a level one above the thumb's; set only
 --  when they change.
 local function LayerHint(rec, thumb)
-  local strata = ReadThumb(thumb, thumb.GetFrameStrata)
-  if type(strata) ~= "string" or strata == "" then strata = StickScroll.HINT_FALLBACK_STRATA end
+  local strata = StickScroll.StrataAbove(ReadThumb(thumb, thumb.GetFrameStrata))
   local level = ReadThumb(thumb, thumb.GetFrameLevel)
   level = IsPlainNumber(level) and math_min(level + 1, MAX_FRAME_LEVEL) or 1
   if strata ~= rec.hintStrata then

@@ -97,7 +97,9 @@ untouched.
   `MinimalScrollBar.xml` / the AH's XML).
 - The hint is Sofabound's own unnamed, mouse-disabled frame. It is **anchored** to Blizzard's
   thumb (`SetPoint` relative to it) but is not parented to it, and nothing on the thumb is
-  changed. Strata/level high enough to draw over the thumb.
+  changed. Its strata is **one step above the thumb's** (e.g. MEDIUM → HIGH; capped at
+  TOOLTIP; HIGH when the thumb's can't be read), so the Auction House's own art can't cover it.
+  (In game, 2026-11-29: at the thumb's strata and level + 1, AH art drew over the hint.)
 - It hides when the list can't scroll, when the target changes to a list that can't, and when
   the feature goes inactive. Blizzard's shared `GamepadScrollBarHint` is never used.
 

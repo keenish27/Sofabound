@@ -354,6 +354,12 @@ release step after the last task. No task covers them.
   - Tests: added wiring block (setup, every release path with re-attach, combat, mid-scroll modals, AC1/AC2/AC4 scrolling, hint placement/layer/re-anchor, poll), IsDialogVisible tests, AC7/AC10 static checks; luacheck clean, busted 2467 passing, 0 pending
   - Decisions: MIN_RANGE = 0.01 (Blizzard's threshold) for StepList and the hint; new optional registry fields openEvent/closeEvent; `addon` field drives the load gate; poll on its own frame every 0.15 s
   - Open nits: ~4 small tables per held-stick frame (Lists/ResolveAll/PickTarget), range read twice per step; static checks keyed on variable names box/bar/track/thumb (a renamed local bypasses them); if spec 006 setup is skipped after a patch, IsDialogVisible is false and the Buy dialog no longer blocks the stick (by design)
+  - Fix after in-game test (2026-11-29): the hint was covered by AH art at the thumb's strata
+    (MEDIUM, level + 1). LayerHint now uses StrataAbove (one strata step above the thumb's, capped
+    at TOOLTIP, HIGH fallback); spec hint section updated by user decision. Coder: opus. Code
+    review APPROVE (nit: type-check strata before comparing), security PASS (low: TOOLTIP cap
+    could draw over GameTooltip if Blizzard ever raised the thumb; DIALOG cap optional). busted 2475,
+    0 pending.
   - Unverified: OnGamePadStick reaching our UIParent stick frame in the AH; SmartNavigation reads on Forever; hint drawing above Blizzard's thumb; SetScrollPercentage taint (AC13); cursor behaviour when its row scrolls away; item buyout StaticPopup (BUYOUT_AUCTION) — whether the stick still scrolls behind it (note in AC13 item-buy step)
 
 ## T4: Add the "Auction House right-stick scrolling" checkbox

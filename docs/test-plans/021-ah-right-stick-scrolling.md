@@ -6,13 +6,27 @@ Branch: spec/021-ah-right-stick-scrolling
 Client: WoW Forever, Interface 16001. Release under test: v0.8.2
 
 Automated checks already passed: luacheck 0 warnings / 0 errors (60 files); busted 2473
-successes / 0 failures / 0 errors / 0 pending with the Blizzard export; TOC `## Version: 0.8.2`
+successes / 0 failures / 0 errors / 0 pending with the Blizzard export (2475 after the hint
+strata fix); TOC `## Version: 0.8.2`
 equals the newest CHANGELOG heading `## 0.8.2`; Interface 16001; every `.lua` file is in the TOC;
 SavedVariables unchanged. Unit tests cover the scroll maths, target picking, every release and
 re-attach path, camera return values, the hint anchoring, the setting, and static checks (no
 bindings, hooks, `GamepadScrollBarHint`, `C_AuctionHouse`, `SelectButton`). The stubs can't
 model the real client: whether `OnGamePadStick` reaches our frame in the AH, the real
 `SmartNavigation` reads, drawing order, or taint.
+
+## In-game results so far (2026-11-29, first run)
+- The stick scrolls the browse results list (with the setting off it turns the camera instead);
+  Blizzard's own `rightStickScrolling` reads false, so the scrolling is Sofabound's.
+- Step 15 failed on v0.8.2 as built: the hint was shown, anchored and centred on the thumb (thumb
+  MEDIUM, level 7, 8 × 23) but AH art drew over it at MEDIUM / level 8. Fixed: the hint now uses
+  the strata one step above the thumb's (HIGH here). Re-run step 15.
+- D-pad from a column header (Name / Available) after a stick scroll makes the list jump: Blizzard's
+  smart navigation picks the nearest row and centres it in the list (`SmartNavigation.lua`,
+  `HandleScroll`). Up does nothing (no button above); right goes to Filter. This is Blizzard's
+  behaviour, not Sofabound's; Sofabound sends and blocks no D-pad input.
+- Opening the chat box releases the stick (controller focus leaves the AH), so `/run` checks need a
+  `C_Timer.After` delay to see the active state.
 
 ## Setup
 

@@ -918,7 +918,7 @@ describe("StickScroll wiring (spec 021 T3)", function()
   describe("the hint (AC6)", function()
     local function Thumb(name) return lists[name].ScrollBar.Track.Thumb end
 
-    it("shows centred on the target's thumb, anchored (not parented), above it", function()
+    it("shows centred on the target's thumb, anchored (not parented), one strata step above it", function()
       Thumb("browse"):SetFrameStrata("MEDIUM")
       Thumb("browse"):SetFrameLevel(40)
       Focus()
@@ -926,7 +926,7 @@ describe("StickScroll wiring (spec 021 T3)", function()
       assert.is_true(hint:IsVisible())
       assert.same({ { "CENTER", Thumb("browse"), "CENTER", 0, 0 } }, hint.points)
       assert.equal(Frame(), hint:GetParent())
-      assert.equal("MEDIUM", hint:GetFrameStrata())
+      assert.equal("HIGH", hint:GetFrameStrata())
       assert.equal(41, hint:GetFrameLevel())
       assert.equal(HINT_ATLAS, hint.tex:GetAtlas())
       assert.equal(0, #Thumb("browse").children)
@@ -938,6 +938,43 @@ describe("StickScroll wiring (spec 021 T3)", function()
       Focus()
       assert.equal("HIGH", Hint():GetFrameStrata())
       assert.equal(1, Hint():GetFrameLevel())
+    end)
+
+    it("goes one strata step above each thumb strata, capped at TOOLTIP", function()
+      local expected = {
+        BACKGROUND = "LOW", LOW = "MEDIUM", MEDIUM = "HIGH", HIGH = "DIALOG", DIALOG = "FULLSCREEN",
+        FULLSCREEN = "FULLSCREEN_DIALOG", FULLSCREEN_DIALOG = "TOOLTIP", TOOLTIP = "TOOLTIP",
+      }
+      Focus()
+      for thumbStrata, hintStrata in pairs(expected) do
+        Thumb("browse"):SetFrameStrata(thumbStrata)
+        Poll()
+        assert.equal(hintStrata, Hint():GetFrameStrata(), thumbStrata)
+        assert.equal(hintStrata, ns.StickScroll.StrataAbove(thumbStrata), thumbStrata)
+      end
+    end)
+
+    it("uses HIGH when the thumb's strata is unknown, empty, nil or not a string", function()
+      Focus()
+      for _, value in ipairs({ "PARENT", "medium", "", 7, false }) do
+        Thumb("browse"):SetFrameStrata("TOOLTIP")
+        Poll()
+        Thumb("browse"):SetFrameStrata(value)
+        Poll()
+        assert.equal("HIGH", Hint():GetFrameStrata(), tostring(value))
+      end
+      Thumb("browse"):SetFrameStrata("TOOLTIP")
+      Poll()
+      Thumb("browse").GetFrameStrata = function() return nil end
+      Poll()
+      assert.equal("HIGH", Hint():GetFrameStrata())
+      Thumb("browse").GetFrameStrata = nil -- back to the stub's method
+      Thumb("browse"):SetFrameStrata("TOOLTIP")
+      Poll()
+      assert.equal("TOOLTIP", Hint():GetFrameStrata())
+      Thumb("browse").GetFrameStrata = "MEDIUM" -- not a function: unreadable
+      Poll()
+      assert.equal("HIGH", Hint():GetFrameStrata())
     end)
 
     it("follows the thumb's level when it changes (e.g. the AH is raised); caps at 10000", function()
