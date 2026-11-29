@@ -10,6 +10,13 @@
 -- slot is dropped); it is never a row. Adding goes through Rings.AddEntry; a refusal prints and
 -- keeps the picker.
 --
+-- Scrolling (spec 020): the rows are children of a ScrollList's clip frame (ScrollList.lua owns all
+-- the scroll maths, the bar and the mouse scroll). The list position is a pixel offset, so a row can
+-- sit half cut off; nine row widgets are enough to cover the view at any offset, and a widget whose
+-- row is entirely outside the view is hidden. The D-pad moves the focus and then scrolls just
+-- enough to show it fully. A mouse scroll or a thumb drag leaves the focus alone while it stays
+-- fully visible; when it is cut off, the focus moves to the fully visible row nearest the middle.
+--
 -- This file shares the editor's internals through ns.RingEditorInternal (made by RingEditor.lua,
 -- which loads first; only RingEditor.lua, RingEditorAddPicker.lua, RingEditorPlace.lua and
 -- RingEditorDrag.lua use it).
@@ -65,7 +72,8 @@ RingEditor.PICKER_TITLE = "Add slice"
 -- Layout (pixels), against the editor's WIDTH, GRID_X and GRID_Y.
 local PICKER_ROWS, PICKER_ROW_H = 8, 28
 local PICKER_HEADER_H = 44
-local PICKER_ROW_W = Internal.WIDTH - Internal.GRID_X - 16
+local PICKER_ROW_W = Internal.WIDTH - Internal.GRID_X - 16 -- the list's whole width, bar room included
+local PICKER_WIDGETS = PICKER_ROWS + 1 -- a half-scrolled list shows a part of one more row
 local PICKER_TAB_Y = 8 -- the top tabs' distance below the picker's top edge
 -- Six tabs share the picker's 384 px beside its title (about 60 px). Each tab is its text plus 20
 -- px of border art; tabPadding -6 trims that to 14 and the minimum is 40, so at the stub's sizes
@@ -75,12 +83,12 @@ local PICKER_TAB_Y = 8 -- the top tabs' distance below the picker's top edge
 local PICKER_TAB_X = 64
 local PICKER_TAB_PADDING, PICKER_TAB_MIN_W, PICKER_TAB_MAX_W = -6, 40, 96
 local PICKER_NOTE_H = PICKER_ROW_H -- the outside-filter note takes the height of one row
-local PICKER_NAME_W = PICKER_ROW_W - PICKER_ROW_H - 4 - 40
+local PICKER_NAME_W = PICKER_ROW_W - ns.ScrollList.RESERVED - PICKER_ROW_H - 4 - 40
 
 local picker                 -- the panel frame, made by NewAddPicker
 local pickerRows = {}        -- RingPicker rows for the open picker (empty otherwise)
 local pickerRowsTab = nil    -- the picker tab those rows were built for
-local pickerTop = 0          -- rows scrolled off the top of the picker list
+local list                   -- the ScrollList holding the rows, made by NewPicker
 local pickerNote = nil       -- RingPicker.Note text for the open tab, or nil
 
 local function State() return Internal.State() end
@@ -88,10 +96,6 @@ local function State() return Internal.State() end
 ---------------------------------------------------------------------------
 -- Picker rows
 ---------------------------------------------------------------------------
-local function VisibleRows()
-  return pickerNote and PICKER_ROWS - 1 or PICKER_ROWS
-end
-
 --- Builds the rows for the picker's current tab for `ring`. The focused row stays on the same
 -- kind and id when it still exists; a tab change (or a vanished row) starts at row 1.
 local function RebuildPickerRows(ring)
@@ -109,8 +113,11 @@ local function RebuildPickerRows(ring)
       end
     end
   end
-  local visible = VisibleRows()
-  if state.row > visible then pickerTop = state.row - visible else pickerTop = 0 end
+  if list then
+    list:SetTopInset(pickerNote and PICKER_NOTE_H or 0)
+    list:SetContentHeight(#pickerRows * PICKER_ROW_H)
+    if not focused then list:SetOffset(0) end -- a new tab starts at the top
+  end
 end
 
 local function PickerRowDisabled(i)
@@ -121,22 +128,20 @@ end
 ---------------------------------------------------------------------------
 -- Drawing
 ---------------------------------------------------------------------------
--- Scrolls so the focused row is inside the visible window.
+-- Scrolls just enough to show the focused row fully (it does nothing when it already is).
 local function ScrollToFocus()
-  local state = State()
-  local count = #pickerRows
-  if state.row <= pickerTop then pickerTop = state.row - 1 end
-  local visible = VisibleRows()
-  if state.row > pickerTop + visible then pickerTop = state.row - visible end
-  if pickerTop > count - visible then pickerTop = count - visible end
-  if pickerTop < 0 then pickerTop = 0 end
+  local offset = list:GetOffset()
+  list:SetOffset(ns.ScrollList.OffsetToShow(State().row, PICKER_ROW_H, offset, list:GetViewHeight(),
+    list:GetMaxOffset()), "code")
 end
 
-local function DrawPickerRow(widget, row, focused)
+local function DrawPickerRow(widget, row, focused, index)
   if not row then
+    widget.rowIndex = nil
     widget:Hide()
     return
   end
+  widget.rowIndex = index
   widget.icon:SetTexture(row.icon)
   widget.name:SetText(row.name)
   widget.count:SetText(row.count and row.count > 1 and tostring(row.count) or "")
@@ -166,6 +171,22 @@ local function SetPickerTabSelected(tab, selected)
   tab.Text:SetPoint("CENTER", tab, "CENTER", 0, selected and TAB_TEXT_Y_SELECTED or TAB_TEXT_Y_NORMAL)
 end
 
+-- Places and fills the row widgets for the list's current offset: widget i shows the row at the top
+-- of the view plus i - 1. A row entirely outside the view (or past the last row) is hidden.
+local function DrawPickerRows()
+  local state = State()
+  local offset, view = list:GetOffset(), list:GetViewHeight()
+  local first = (offset - offset % PICKER_ROW_H) / PICKER_ROW_H + 1
+  local inset = pickerNote and PICKER_NOTE_H or 0
+  for i, widget in ipairs(picker.rows) do
+    local index = first + i - 1
+    local top = (index - 1) * PICKER_ROW_H
+    widget:SetPoint("TOPLEFT", picker, "TOPLEFT", 0, -PICKER_HEADER_H - inset - top + offset)
+    local inView = top < offset + view and top + PICKER_ROW_H > offset
+    DrawPickerRow(widget, inView and pickerRows[index] or nil, index == state.row, index)
+  end
+end
+
 local function DrawPicker()
   local state = State()
   Internal.HideRightPanel()
@@ -176,11 +197,7 @@ local function DrawPicker()
   local offset = pickerNote and PICKER_NOTE_H or 0
   picker.note:SetText(pickerNote or "")
   picker.note:SetShown(pickerNote ~= nil)
-  local visible = VisibleRows()
-  for i, widget in ipairs(picker.rows) do
-    widget:SetPoint("TOPLEFT", picker, "TOPLEFT", 0, -PICKER_HEADER_H - offset - (i - 1) * PICKER_ROW_H)
-    DrawPickerRow(widget, i <= visible and pickerRows[pickerTop + i] or nil, pickerTop + i == state.row)
-  end
+  DrawPickerRows()
   picker.empty:SetPoint("TOP", picker, "TOP", 0, -PICKER_HEADER_H - offset - 20)
   picker.empty:SetShown(#pickerRows == 0)
   picker.empty:SetText(RingEditor.EMPTY_TEXTS[state.pickerTab] or RingEditor.NO_ITEMS_TEXT)
@@ -244,12 +261,13 @@ function RingEditor.SelectPickerTab(name)
   RingEditor.Refresh()
 end
 
---- A mouse click on picker row `i` (of the visible window): focus it and act like A.
-local function OnPickerRowClick(i)
+--- A mouse click on a picker row widget (it knows which row it shows): focus it and act like A.
+local function OnPickerRowClick(widget)
   local frame, state = Internal.Frame(), State()
   if not frame or not frame:IsShown() or InCombatLockdown() or state.mode ~= "picker" then return end
-  if not pickerRows[pickerTop + i] then return end
-  state.row = pickerTop + i
+  local index = widget.rowIndex
+  if not index or not pickerRows[index] then return end
+  state.row = index
   RingEditor.Handle("A")
 end
 
@@ -259,8 +277,8 @@ end
 -- A picker row is a list row: a dark backdrop, Blizzard's mouse-over row art and, for the controller
 -- focus, the gold row glow. The icon, name (one line, cut at the count) and count stay.
 local function NewPickerRow(i)
-  local row = CreateFrame("Button", nil, picker)
-  row:SetSize(PICKER_ROW_W, PICKER_ROW_H - 2)
+  local row = CreateFrame("Button", nil, list:GetClip())
+  row:SetSize(list:GetRowWidth(), PICKER_ROW_H - 2)
   row:SetPoint("TOPLEFT", picker, "TOPLEFT", 0, -PICKER_HEADER_H - (i - 1) * PICKER_ROW_H)
   row.bg = row:CreateTexture(nil, "BACKGROUND")
   row.bg:SetAllPoints()
@@ -278,7 +296,7 @@ local function NewPickerRow(i)
   row.name:SetJustifyH("LEFT")
   row.count = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
   row.count:SetPoint("RIGHT", row, "RIGHT", -6, 0)
-  row:SetScript("OnClick", function() OnPickerRowClick(i) end)
+  row:SetScript("OnClick", function() OnPickerRowClick(row) end)
   return row
 end
 
@@ -318,6 +336,25 @@ local function NewPickerTab(text, previous)
   return tab
 end
 
+-- A scroll from the mouse (ScrollList.lua owns the input) or a thumb drag:
+-- keep the focus while it is fully visible, else move it to the fully visible row nearest the
+-- middle. Scrolls from code (focus following, rebuilds) never come here: DrawPicker redraws.
+local function OnListScroll(_, source)
+  if source ~= "mouse" or State().mode ~= "picker" then return end
+  local focus = State().row
+  local shown = ns.ScrollList.OffsetToShow(focus, PICKER_ROW_H, list:GetOffset(), list:GetViewHeight(),
+    list:GetMaxOffset()) == list:GetOffset()
+  if not shown then
+    local nearest = ns.ScrollList.ClosestToCentre(#pickerRows, PICKER_ROW_H, list:GetOffset(), list:GetViewHeight())
+    if nearest and nearest ~= focus then
+      State().row = nearest
+      RingEditor.Refresh()
+      return
+    end
+  end
+  DrawPickerRows()
+end
+
 -- The Add slice panel over the grid. LB/RB switch its tabs; the open one is drawn selected. Mouse
 -- users click a tab.
 local function NewPicker()
@@ -338,8 +375,11 @@ local function NewPicker()
     picker.tabs[#picker.tabs + 1] = tab
     picker[name] = tab
   end
+  list = ns.ScrollList.New(picker, { x = 0, y = -PICKER_HEADER_H, width = PICKER_ROW_W,
+    height = PICKER_ROWS * PICKER_ROW_H, rowHeight = PICKER_ROW_H })
+  list:SetOnScroll(OnListScroll)
   picker.rows = {}
-  for i = 1, PICKER_ROWS do picker.rows[i] = NewPickerRow(i) end
+  for i = 1, PICKER_WIDGETS do picker.rows[i] = NewPickerRow(i) end
   picker.empty = picker:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
   picker.empty:SetPoint("TOP", picker, "TOP", 0, -PICKER_HEADER_H - 20)
   -- The outside-filter note: the line for any Blizzard-filtered list that hides entries on purpose
@@ -367,5 +407,10 @@ Internal.AddPickerRowDisabled = PickerRowDisabled
 Internal.RebuildAddPickerRows = RebuildPickerRows
 --- Drops the rows and scroll position (the editor left picker mode).
 Internal.ResetAddPicker = function()
-  pickerRows, pickerRowsTab, pickerTop, pickerNote = {}, nil, 0, nil
+  pickerRows, pickerRowsTab, pickerNote = {}, nil, nil
+  if list then
+    list:SetTopInset(0)
+    list:SetContentHeight(0)
+    list:SetOffset(0)
+  end
 end

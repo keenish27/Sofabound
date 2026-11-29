@@ -343,7 +343,23 @@ release step after the last task. There is no task for them.
   closed and reopened at offset 0, a disabled row focused by the centre rule behaves as today).
 - Sensitive: no (insecure drawing and mouse scripts on Sofabound's own picker; no bindings, no
   Blizzard frames)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-29
+  - Files: Sofabound/RingEditorAddPicker.lua (edit), tests/ring_editor_scroll_spec.lua (new)
+  - Review rounds: 2 (round 1: missing tests for a disabled row reached by the centre rule and for
+    a rebuild from a part-row offset, plus test-name nits; round 2: APPROVE)
+  - Coder model: sonnet
+  - Security: n/a (Sensitive: no)
+  - Tests: added ring_editor_scroll_spec.lua (34 tests), no existing assertion changed, luacheck clean,
+    busted 2097 passing, 0 pending
+  - Open nits: no picker-level thumb size/position check (T2 unit-tests the maths)
+  - Carry to tester: a partly scrolled-out row's widget sticks up into the tab/note area (rows at
+    F+3, above the tabs). Manual step: drag the thumb to a part-row offset, click the bottom edge of
+    each tab and the note, confirm nothing is added. If it fails, hide or disable mouse on widgets
+    whose row starts above the view.
+  - Unverified: clipping of half rows, bar look beside rows and below the Toys note, mouse wheel over
+    rows, thumb drag at non-1 UI scale.
 
 ## T4: Scroll the Add slice picker with the right stick
 - Depends on: T3
