@@ -1,6 +1,6 @@
 # 017: Split the ring editor's pickers out of RingEditor.lua
 
-Status: Approved
+Status: Built
 Client: 16001
 Version bump: none (stays 0.7.5)
 
