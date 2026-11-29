@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0 — 2026-11-29
+- **Couchcraft is now Sofabound.** The commands are now `/sofabound` and `/sofa`. The old `/couchcraft` and `/cc` are gone.
+- If you used Couchcraft:
+  - Delete the old `Couchcraft` folder from `Interface/AddOns`.
+  - Your rings and settings start fresh. The old ones aren't carried over.
+  - Delete your old `CC Ring` macros by hand. Ring macros are now called `SB Ring <ID>`.
+- Sofabound is now on CurseForge, under the MIT license.
+
 ## 0.7.6 — 2026-11-28
 - You can now use the mouse in the ring editor. Drag an item, spell, mount, battle pet or toy from your bags, spellbook or collections onto a slice to add it, or onto a ring's tab to put it in that ring.
 - Drag a slice onto another to swap them or onto an empty slice to move it. Drag a slice off the window to remove it. Drag a ring's tab onto an action bar to place the ring's macro there.
