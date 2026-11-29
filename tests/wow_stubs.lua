@@ -502,6 +502,22 @@ function Frame:SetFrameStrata(strata) self.strata = strata end
 function Frame:GetFrameStrata() return self.strata end
 function Frame:EnableMouse(enable) self.mouseEnabled = enable and true or false end
 function Frame:IsMouseEnabled() return self.mouseEnabled end
+--- SetClipsChildren(clips) / GetClipsChildren (SimpleFrameAPIDocumentation.lua): a frame cuts off
+--  what its children draw outside it. The stub only records the flag (no geometry), default off.
+function Frame:SetClipsChildren(clips) self.clipsChildren = clips and true or false end
+function Frame:GetClipsChildren() return self.clipsChildren == true end
+--- EnableMouseWheel(enable) (SimpleScriptRegionAPIDocumentation.lua:95) / IsMouseWheelEnabled:
+--  OnMouseWheel only fires while enabled (default off, like the client; separate from EnableMouse).
+function Frame:EnableMouseWheel(enable)
+  if Blocked(self, "EnableMouseWheel") then return end -- IsProtectedFunction in the API docs
+  self.mouseWheelEnabled = enable and true or false
+end
+function Frame:IsMouseWheelEnabled() return self.mouseWheelEnabled == true end
+--- SetHitRectInsets(left, right, top, bottom): recorded as { left, right, top, bottom }.
+function Frame:SetHitRectInsets(left, right, top, bottom)
+  self.hitRectInsets = { left or 0, right or 0, top or 0, bottom or 0 }
+end
+function Frame:GetHitRectInsets() return unpack(self.hitRectInsets or { 0, 0, 0, 0 }) end
 function Frame:GetObjectType() return self.frameType end
 function Frame:SetFrameLevel(level) self.frameLevel = level end
 function Frame:GetFrameLevel() return self.frameLevel end
@@ -2615,6 +2631,19 @@ function M.DragStop(frame) return RunFrameScript(frame, "OnDragStop") end
 
 --- OnReceiveDrag(frame).
 function M.ReceiveDrag(frame) return RunFrameScript(frame, "OnReceiveDrag") end
+
+--- OnMouseWheel(frame, delta): +1 is a notch up (away from the player), -1 down. Only runs when the
+--  frame enabled the wheel and is visible, like the client. Returns whether the script ran.
+function M.MouseWheel(frame, delta)
+  if not frame:IsMouseWheelEnabled() then return false end
+  return RunFrameScript(frame, "OnMouseWheel", delta)
+end
+
+--- OnMouseDown(frame, button) (default "LeftButton"); needs EnableMouse on the frame.
+function M.MouseDown(frame, button)
+  if not frame:IsMouseEnabled() then return false end
+  return RunFrameScript(frame, "OnMouseDown", button or "LeftButton")
+end
 
 --- OnMouseUp(frame, button) (default "LeftButton").
 function M.MouseUp(frame, button) return RunFrameScript(frame, "OnMouseUp", button or "LeftButton") end

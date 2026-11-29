@@ -4458,3 +4458,94 @@ describe("wow_stubs commodity buy panel (spec 020 T1)", function()
     end)
   end)
 end)
+
+describe("wow_stubs clip frame and mouse wheel (spec 020 T2)", function()
+  local frame
+
+  before_each(function()
+    wow.Reset()
+    frame = CreateFrame("Frame", nil, UIParent)
+  end)
+
+  it("SetClipsChildren is off by default and records the flag", function()
+    assert.is_false(frame:GetClipsChildren())
+    frame:SetClipsChildren(true)
+    assert.is_true(frame:GetClipsChildren())
+    frame:SetClipsChildren(false)
+    assert.is_false(frame:GetClipsChildren())
+  end)
+
+  it("OnMouseWheel only fires once the wheel is enabled, separately from EnableMouse", function()
+    local seen = {}
+    frame:SetScript("OnMouseWheel", function(_, delta) seen[#seen + 1] = delta end)
+    frame:EnableMouse(true)
+    assert.is_false(wow.MouseWheel(frame, 1))
+    frame:EnableMouseWheel(true)
+    assert.is_true(frame:IsMouseWheelEnabled())
+    assert.is_true(wow.MouseWheel(frame, -1))
+    assert.same({ -1 }, seen)
+  end)
+
+  it("does not deliver the wheel to a hidden frame", function()
+    local n = 0
+    frame:SetScript("OnMouseWheel", function() n = n + 1 end)
+    frame:EnableMouseWheel(true)
+    frame:Hide()
+    assert.is_false(wow.MouseWheel(frame, 1))
+    assert.equal(0, n)
+  end)
+
+  it("EnableMouseWheel is refused on a protected frame in combat, like the API docs say", function()
+    local secure = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
+    wow.inCombat = true
+    secure:EnableMouseWheel(true)
+    wow.inCombat = false
+    assert.is_false(secure:IsMouseWheelEnabled())
+    assert.equal("EnableMouseWheel", wow.blocked[#wow.blocked].kind)
+  end)
+
+  it("MouseDown needs EnableMouse and runs OnMouseDown with the button", function()
+    local seen
+    frame:SetScript("OnMouseDown", function(_, button) seen = button end)
+    assert.is_false(wow.MouseDown(frame))
+    frame:EnableMouse(true)
+    assert.is_true(wow.MouseDown(frame))
+    assert.equal("LeftButton", seen)
+    wow.MouseDown(frame, "RightButton")
+    assert.equal("RightButton", seen)
+  end)
+
+  it("SetHitRectInsets records left, right, top, bottom", function()
+    assert.same({ 0, 0, 0, 0 }, { frame:GetHitRectInsets() })
+    frame:SetHitRectInsets(-4, -3, -2, -1)
+    assert.same({ -4, -3, -2, -1 }, { frame:GetHitRectInsets() })
+  end)
+
+  describe("fidelity against Blizzard's export", function()
+    local base = wow.BlizzardUIPath and wow.BlizzardUIPath()
+
+    local function Read(relative)
+      local file = base and io.open(base .. "/" .. relative, "r")
+      if not file then return nil end
+      local text = file:read("*a")
+      file:close()
+      return text
+    end
+
+    it("matches the API docs and Blizzard's wheel direction", function()
+      local frameDocs = Read("Blizzard_APIDocumentationGenerated/SimpleFrameAPIDocumentation.lua")
+      local regionDocs = Read("Blizzard_APIDocumentationGenerated/SimpleScriptRegionAPIDocumentation.lua")
+      local controller = Read("Blizzard_SharedXML/Shared/Scroll/ScrollController.lua")
+      if not (frameDocs and regionDocs and controller) then return pending("Blizzard UI export not available") end
+      assert.is_truthy(frameDocs:find('Name = "SetClipsChildren"', 1, true))
+      assert.is_truthy(frameDocs:find('Name = "SetHitRectInsets"', 1, true))
+      assert.is_truthy(regionDocs:find('Name = "EnableMouseWheel"', 1, true))
+      -- EnableMouseWheel is IsProtectedFunction (the stub refuses it on protected frames in combat).
+      local at = regionDocs:find('Name = "EnableMouseWheel"', 1, true)
+      assert.is_truthy(regionDocs:sub(at, at + 120):find("IsProtectedFunction = true", 1, true))
+      -- A negative wheel value scrolls towards the end, otherwise towards the start.
+      assert.is_truthy(controller:find("if value < 0 then", 1, true))
+      assert.is_truthy(controller:find("self:ScrollIncrease(panFactor)", 1, true))
+    end)
+  end)
+end)

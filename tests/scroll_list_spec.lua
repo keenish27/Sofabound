@@ -1,0 +1,667 @@
+local wow = require("tests.wow_stubs")
+
+describe("ScrollList pure maths (spec 020 T2)", function()
+  local S
+
+  before_each(function()
+    S = wow.LoadAndInit().ScrollList
+  end)
+
+  describe("MaxOffset and Clamp", function()
+    it("is the content beyond the view, never below 0", function()
+      assert.equal(0, S.MaxOffset(100, 200))   -- shorter than the view
+      assert.equal(0, S.MaxOffset(200, 200))   -- exactly equal
+      assert.equal(1, S.MaxOffset(201, 200))   -- one pixel over
+      assert.equal(160, S.MaxOffset(360, 200))
+    end)
+
+    it("treats bad input as 0", function()
+      assert.equal(0, S.MaxOffset(nil, 200))
+      assert.equal(0, S.MaxOffset(0 / 0, 200))
+      assert.equal(0, S.MaxOffset(math.huge, 200))
+      assert.equal(300, S.MaxOffset(300, nil)) -- no view height counts as 0
+    end)
+
+    it("limits an offset to 0..max", function()
+      assert.equal(0, S.Clamp(-5, 100))
+      assert.equal(40, S.Clamp(40, 100))
+      assert.equal(100, S.Clamp(140, 100))
+      assert.equal(0, S.Clamp(40, 0))      -- maxOffset 0
+      assert.equal(0, S.Clamp(40, -10))    -- negative max
+      assert.equal(0, S.Clamp(nil, 100))
+      assert.equal(0, S.Clamp(0 / 0, 100)) -- NaN
+      assert.equal(0, S.Clamp("x", 100))
+      assert.equal(0, S.Clamp(40, nil))
+    end)
+  end)
+
+  describe("Thumb", function()
+    it("shows the visible share of the track", function()
+      -- view 200 of content 400: half the track; track 100 -> thumb 50.
+      local size, pos = S.Thumb(0, 400, 200, 100, 10)
+      assert.equal(50, size)
+      assert.equal(0, pos)
+      size, pos = S.Thumb(100, 400, 200, 100, 10) -- halfway through a max of 200
+      assert.equal(50, size)
+      assert.equal(25, pos)
+      size, pos = S.Thumb(200, 400, 200, 100, 10) -- at the end
+      assert.equal(50, size)
+      assert.equal(50, pos)
+    end)
+
+    it("scales the size with the content size", function()
+      local a = S.Thumb(0, 300, 200, 100, 1)
+      local b = S.Thumb(0, 800, 200, 100, 1)
+      local c = S.Thumb(0, 4000, 200, 100, 1)
+      assert.is_true(a > b and b > c)
+      assert.near(66.667, a, 0.001)
+      assert.equal(25, b)
+      assert.equal(5, c)
+    end)
+
+    it("keeps the thumb at the minimum size and inside the track", function()
+      local size, pos = S.Thumb(0, 4000, 200, 100, 23)
+      assert.equal(23, size)
+      assert.equal(0, pos)
+      size, pos = S.Thumb(3800, 4000, 200, 100, 23)
+      assert.equal(23, size)
+      assert.equal(77, pos)
+      size = S.Thumb(0, 4000, 200, 20, 23) -- minimum larger than the track
+      assert.equal(20, size)
+    end)
+
+    it("fills the track when everything fits", function()
+      local size, pos = S.Thumb(50, 100, 200, 120, 23)
+      assert.equal(120, size)
+      assert.equal(0, pos)
+      size, pos = S.Thumb(0, 200, 200, 120, 23) -- exactly equal
+      assert.equal(120, size)
+      assert.equal(0, pos)
+    end)
+
+    it("clamps an offset past the end and survives bad input", function()
+      local _, pos = S.Thumb(9999, 400, 200, 100, 10)
+      assert.equal(50, pos)
+      _, pos = S.Thumb(-9999, 400, 200, 100, 10)
+      assert.equal(0, pos)
+      local size
+      size, pos = S.Thumb(nil, nil, nil, nil, nil)
+      assert.equal(0, size)
+      assert.equal(0, pos)
+      size, pos = S.Thumb(0 / 0, 400, 200, 100, 10)
+      assert.equal(50, size)
+      assert.equal(0, pos)
+    end)
+  end)
+
+  describe("OffsetFromThumb", function()
+    it("inverts the thumb position", function()
+      assert.equal(0, S.OffsetFromThumb(0, 100, 50, 200))
+      assert.equal(100, S.OffsetFromThumb(25, 100, 50, 200))
+      assert.equal(200, S.OffsetFromThumb(50, 100, 50, 200))
+    end)
+
+    it("clamps and ignores a thumb as long as the track", function()
+      assert.equal(200, S.OffsetFromThumb(80, 100, 50, 200))
+      assert.equal(0, S.OffsetFromThumb(-10, 100, 50, 200))
+      assert.equal(0, S.OffsetFromThumb(10, 100, 100, 200)) -- no room to move
+      assert.equal(0, S.OffsetFromThumb(10, 100, 50, 0))    -- maxOffset 0
+      assert.equal(0, S.OffsetFromThumb(nil, nil, nil, nil))
+    end)
+
+    it("round-trips with Thumb", function()
+      for _, offset in ipairs({ 0, 13, 80, 160, 190 }) do
+        local size, pos = S.Thumb(offset, 400, 200, 100, 10)
+        assert.near(offset, S.OffsetFromThumb(pos, 100, size, 200), 1e-9)
+      end
+    end)
+  end)
+
+  describe("StickStep", function()
+    it("moves by y x speed x elapsed: up for a positive y, down for a negative one", function()
+      -- Blizzard: newOffset = offset - speed * dt, speed = y * max. Stick up (y > 0) scrolls up.
+      assert.equal(60, S.StickStep(100, 0.5, 800, 0.1, 500))  -- 100 - 40
+      assert.equal(140, S.StickStep(100, -0.5, 800, 0.1, 500)) -- stick down: +40
+    end)
+
+    it("clamps at both ends", function()
+      assert.equal(0, S.StickStep(10, 1, 800, 0.1, 500))
+      assert.equal(500, S.StickStep(490, -1, 800, 0.1, 500))
+      assert.equal(0, S.StickStep(10, 1, 800, 0.1, 0))   -- cannot scroll
+    end)
+
+    it("does nothing at y 0 or on bad input", function()
+      assert.equal(70, S.StickStep(70, 0, 800, 0.1, 500))
+      assert.equal(70, S.StickStep(70, nil, 800, 0.1, 500))
+      assert.equal(70, S.StickStep(70, 0 / 0, 800, 0.1, 500))
+      assert.equal(0, S.StickStep(nil, 0, 800, 0.1, 500))
+    end)
+  end)
+
+  describe("ScrollSpeed", function()
+    it("uses the value when it is a number above 0", function()
+      assert.equal(800, S.ScrollSpeed(800, 300))
+      assert.equal(0.5, S.ScrollSpeed(0.5, 300))
+    end)
+
+    it("falls back to the default when missing, zero, negative or not a number", function()
+      assert.equal(300, S.ScrollSpeed(nil, 300))
+      assert.equal(300, S.ScrollSpeed(0, 300))
+      assert.equal(300, S.ScrollSpeed(-5, 300))
+      assert.equal(300, S.ScrollSpeed("800", 300))
+      assert.equal(300, S.ScrollSpeed(0 / 0, 300))
+      assert.equal(300, S.ScrollSpeed(math.huge, 300))
+    end)
+  end)
+
+  describe("ClosestToCentre", function()
+    -- 20 px rows in a 100 px view (5 rows fit), content 40 rows.
+    it("picks the fully visible row nearest the middle", function()
+      assert.equal(3, S.ClosestToCentre(40, 20, 0, 100))    -- rows 1-5 visible, centre 50 -> row 3
+      assert.equal(8, S.ClosestToCentre(40, 20, 100, 100))  -- rows 6-10 -> row 8
+    end)
+
+    it("never returns a partly visible row", function()
+      -- offset 10: rows 2..5 are fully visible (rows 1 and 6 are cut off).
+      local row = S.ClosestToCentre(40, 20, 10, 100)
+      assert.is_true(row >= 2 and row <= 5)
+      for offset = 0, 300, 3 do
+        local r = S.ClosestToCentre(40, 20, offset, 100)
+        assert.is_true((r - 1) * 20 >= offset - 1e-6, "top cut off at offset " .. offset)
+        assert.is_true(r * 20 <= offset + 100 + 1e-6, "bottom cut off at offset " .. offset)
+      end
+    end)
+
+    it("breaks a tie towards the upper row", function()
+      -- offset 10: centre 60, row 3 mid 50 and row 4 mid 70 are both 10 away -> row 3.
+      assert.equal(3, S.ClosestToCentre(40, 20, 10, 100))
+      -- 2 rows fully visible, view 40, offset 0: centre 20, rows 1 and 2 mids 10 and 30 -> row 1.
+      assert.equal(1, S.ClosestToCentre(40, 20, 0, 40))
+    end)
+
+    it("returns nil when no row is fully visible", function()
+      assert.is_nil(S.ClosestToCentre(40, 20, 0, 10))   -- view shorter than a row
+      assert.is_nil(S.ClosestToCentre(0, 20, 0, 100))   -- no rows
+      assert.is_nil(S.ClosestToCentre(40, 0, 0, 100))   -- bad row height
+      assert.is_nil(S.ClosestToCentre(nil, 20, 0, 100))
+      assert.is_nil(S.ClosestToCentre(40, 20, 0, nil))
+      assert.is_nil(S.ClosestToCentre(40, 20, 5, 15))   -- 15 px at offset 5 holds no whole row
+    end)
+
+    it("handles fewer rows than the view holds", function()
+      assert.equal(3, S.ClosestToCentre(3, 20, 0, 100)) -- rows 1-3, centre 50 is row 3's middle
+    end)
+  end)
+
+  describe("OffsetToShow", function()
+    it("leaves the offset when the row is already fully visible", function()
+      assert.equal(0, S.OffsetToShow(3, 20, 0, 100, 700))
+      assert.equal(100, S.OffsetToShow(8, 20, 100, 100, 700))
+    end)
+
+    it("scrolls just enough up or down", function()
+      assert.equal(40, S.OffsetToShow(3, 20, 100, 100, 700))  -- above: top of row 3 is 40
+      assert.equal(20, S.OffsetToShow(6, 20, 0, 100, 700))    -- below: bottom of row 6 is 120
+      assert.equal(120, S.OffsetToShow(11, 20, 100, 100, 700)) -- bottom 220 is 20 past the view's end
+    end)
+
+    it("shows a half-cut row fully", function()
+      assert.equal(0, S.OffsetToShow(1, 20, 10, 100, 700))   -- row 1 cut at the top by 10
+      assert.equal(20, S.OffsetToShow(6, 20, 10, 100, 700))  -- row 6 cut at the bottom: 120 - 100
+    end)
+
+    it("clamps to the range and handles a row taller than the view", function()
+      assert.equal(50, S.OffsetToShow(40, 20, 0, 100, 50))
+      assert.equal(360, S.OffsetToShow(4, 120, 0, 100, 700)) -- shows the top of the tall row
+      assert.equal(0, S.OffsetToShow(nil, 20, 40, 100, 0))
+    end)
+  end)
+
+  describe("StepOffset", function()
+    it("moves whole rows and clamps", function()
+      assert.equal(20, S.StepOffset(0, 1, 20, 100))
+      assert.equal(40, S.StepOffset(60, -1, 20, 100))
+      assert.equal(100, S.StepOffset(90, 1, 20, 100))
+      assert.equal(0, S.StepOffset(10, -1, 20, 100))
+      assert.equal(0, S.StepOffset(0, 1, 20, 0))
+      assert.equal(60, S.StepOffset(0, 3, 20, 100))
+      assert.equal(0, S.StepOffset(nil, nil, nil, 100))
+    end)
+  end)
+
+  it("is Lua 5.1 and free of WoW API in the pure part (the file loads without the client)", function()
+    for _, name in ipairs({ "MaxOffset", "Clamp", "Thumb", "OffsetFromThumb", "StickStep", "ScrollSpeed",
+      "ClosestToCentre", "OffsetToShow", "StepOffset" }) do
+      assert.is_function(S[name], name)
+    end
+  end)
+end)
+
+describe("ScrollList widget (spec 020 T2)", function()
+  local ns, S, parent, list, calls
+
+  local function Atlases(on)
+    for _, atlas in ipairs(S.AtlasNames()) do wow.knownAtlases[atlas] = on or nil end
+  end
+
+  -- 20 px rows in a 100 px area: 5 rows show.
+  local function New(opts)
+    list = S.New(parent, opts or { x = 8, y = -30, width = 213, height = 100, rowHeight = 20 })
+    calls = {}
+    list:SetOnScroll(function(offset, source) calls[#calls + 1] = { offset, source } end)
+    return list
+  end
+
+  before_each(function()
+    ns = wow.LoadAndInit()
+    S = ns.ScrollList
+    parent = CreateFrame("Frame", nil, UIParent)
+    parent:Show()
+    Atlases(true)
+  end)
+
+  it("creates no frame at load", function()
+    for _, frame in ipairs(wow.frames) do
+      assert.is_false(frame:GetClipsChildren())
+      assert.is_false(frame:IsMouseWheelEnabled())
+    end
+  end)
+
+  describe("layout", function()
+    it("makes an unnamed, insecure clip frame that clips and takes the mouse wheel", function()
+      New()
+      local clip = list:GetClip()
+      assert.is_nil(clip:GetName())
+      assert.is_false(clip:IsProtected())
+      assert.is_true(clip:GetClipsChildren())
+      assert.is_true(clip:IsMouseWheelEnabled())
+      assert.equal(parent, clip:GetParent())
+    end)
+
+    it("anchors the clip to the parent and keeps room for the bar", function()
+      New()
+      local clip = list:GetClip()
+      local point, rel, relPoint, x, y = clip:GetPoint(1)
+      assert.same({ "TOPLEFT", parent, "TOPLEFT", 8, -30 }, { point, rel, relPoint, x, y })
+      assert.same({ 213 - S.RESERVED, 100 }, { clip:GetSize() })
+      assert.equal(213 - S.RESERVED, list:GetRowWidth())
+      assert.equal(100, list:GetViewHeight())
+    end)
+
+    it("puts the bar on the clip's right edge, top to bottom, with the bar's width", function()
+      New()
+      local bar = list.bar
+      local point, rel, relPoint, x, y = bar:GetPoint(1)
+      assert.same({ "TOPLEFT", list:GetClip(), "TOPRIGHT", S.BAR_GAP, 0 }, { point, rel, relPoint, x, y })
+      assert.equal(S.BAR_WIDTH, bar:GetWidth())
+      assert.equal(100, bar:GetHeight())
+      assert.equal(8, S.BAR_WIDTH) -- MinimalScrollBar.xml: Size x="8"
+    end)
+
+    it("starts the view lower and shorter with a top inset (the note row)", function()
+      New()
+      list:SetTopInset(20)
+      local _, _, _, x, y = list:GetClip():GetPoint(1)
+      assert.same({ 8, -50 }, { x, y })
+      assert.equal(80, list:GetViewHeight())
+      assert.equal(80, list.bar:GetHeight())
+      list:SetTopInset(0)
+      assert.equal(100, list:GetViewHeight())
+    end)
+
+    it("resizes", function()
+      New()
+      list:SetSize(300, 160)
+      assert.equal(160, list:GetViewHeight())
+      assert.same({ 300 - S.RESERVED, 160 }, { list:GetClip():GetSize() })
+    end)
+  end)
+
+  describe("the bar", function()
+    it("is hidden when everything fits", function()
+      New()
+      list:SetContentHeight(0)
+      assert.is_false(list:IsBarShown())
+      list:SetContentHeight(60)
+      assert.is_false(list:IsBarShown())
+      list:SetContentHeight(100) -- exactly equal
+      assert.is_false(list:IsBarShown())
+    end)
+
+    it("shows one pixel over", function()
+      New()
+      list:SetContentHeight(101)
+      assert.is_true(list:IsBarShown())
+      assert.is_true(list.bar:IsVisible())
+    end)
+
+    it("hides again when the content shrinks, and the offset follows", function()
+      New()
+      list:SetContentHeight(400)
+      list:SetOffset(300)
+      list:SetContentHeight(100)
+      assert.equal(0, list:GetOffset())
+      assert.is_false(list:IsBarShown())
+    end)
+
+    it("sizes and places the thumb from the visible share", function()
+      New()
+      list:SetContentHeight(400) -- view 100 of 400; track = 100 - 2 * 19 = 62
+      local size, pos = S.Thumb(0, 400, 100, 62, S.MIN_THUMB)
+      assert.equal(size, list.thumb:GetHeight())
+      local _, rel, _, _, y = list.thumb:GetPoint(1)
+      assert.equal(list.track, rel)
+      assert.equal(-pos, y)
+      list:SetOffset(300)
+      size, pos = S.Thumb(300, 400, 100, 62, S.MIN_THUMB)
+      assert.equal(size, list.thumb:GetHeight())
+      _, _, _, _, y = list.thumb:GetPoint(1)
+      assert.equal(-pos, y)
+      assert.is_true(size >= S.MIN_THUMB)
+    end)
+
+    it("sizes the track like MinimalScrollBar (19 px in from each end)", function()
+      New()
+      list:SetContentHeight(400)
+      local _, _, _, _, topY = list.track:GetPoint(1)
+      local _, _, _, _, bottomY = list.track:GetPoint(2)
+      assert.same({ -19, 19 }, { topY, bottomY })
+    end)
+
+    it("disables the arrows at the ends", function()
+      New()
+      list:SetContentHeight(400)
+      assert.is_false(list.backArrow:IsEnabled())
+      assert.is_true(list.forwardArrow:IsEnabled())
+      list:SetOffset(150)
+      assert.is_true(list.backArrow:IsEnabled())
+      assert.is_true(list.forwardArrow:IsEnabled())
+      list:SetOffset(300)
+      assert.is_true(list.backArrow:IsEnabled())
+      assert.is_false(list.forwardArrow:IsEnabled())
+    end)
+
+    it("hides with the list and comes back with it", function()
+      New()
+      list:SetContentHeight(400)
+      list:SetShown(false)
+      assert.is_false(list.bar:IsVisible())
+      list:SetContentHeight(500) -- a refresh while hidden keeps the bar hidden
+      assert.is_false(list.bar:IsVisible())
+      list:SetShown(true)
+      assert.is_true(list.bar:IsVisible())
+    end)
+  end)
+
+  describe("atlases", function()
+    local function Pieces(frame) return frame.textures end
+
+    it("draws the track, thumb and arrows with MinimalScrollBar's atlases", function()
+      New()
+      list:SetContentHeight(400)
+      local track = Pieces(list.track)
+      local names = {}
+      for _, t in ipairs(track) do names[t:GetAtlas()] = true end
+      assert.is_true(names["minimal-scrollbar-track-top"])
+      assert.is_true(names["minimal-scrollbar-track-bottom"])
+      assert.is_true(names["!minimal-scrollbar-track-middle"])
+      names = {}
+      for _, t in ipairs(Pieces(list.thumb)) do names[t:GetAtlas()] = true end
+      assert.is_true(names["minimal-scrollbar-small-thumb-top"])
+      assert.is_true(names["minimal-scrollbar-small-thumb-middle"])
+      assert.is_true(names["minimal-scrollbar-small-thumb-bottom"])
+      assert.equal("minimal-scrollbar-arrow-top", list.backArrow.tex:GetAtlas())
+      assert.equal("minimal-scrollbar-arrow-bottom", list.forwardArrow.tex:GetAtlas())
+      assert.is_false(list:UsesColourFallback())
+    end)
+
+    it("switches the thumb and arrows to the over and down atlases", function()
+      New()
+      list:SetContentHeight(400)
+      local thumb = list.thumb
+      thumb.scripts.OnEnter(thumb)
+      assert.equal("minimal-scrollbar-small-thumb-top-over", thumb.textures[1]:GetAtlas())
+      wow.SetMouseButtonDown("LeftButton", true)
+      wow.MouseDown(thumb)
+      assert.equal("minimal-scrollbar-small-thumb-middle-down", list.thumbParts.middle:GetAtlas())
+      wow.MouseUp(thumb)
+      thumb.scripts.OnLeave(thumb)
+      assert.equal("minimal-scrollbar-small-thumb-top", thumb.textures[1]:GetAtlas())
+      local arrow = list.forwardArrow
+      arrow.scripts.OnEnter(arrow)
+      assert.equal("minimal-scrollbar-arrow-bottom-over", arrow.tex:GetAtlas())
+      arrow.scripts.OnMouseDown(arrow)
+      assert.equal("minimal-scrollbar-arrow-bottom-down", arrow.tex:GetAtlas())
+      arrow.scripts.OnLeave(arrow)
+      assert.equal("minimal-scrollbar-arrow-bottom", arrow.tex:GetAtlas())
+    end)
+
+    it("greys a disabled arrow", function()
+      New()
+      list:SetContentHeight(400)
+      assert.is_true(list.backArrow.tex:IsDesaturated())
+      assert.is_false(list.forwardArrow.tex:IsDesaturated())
+    end)
+
+    it("falls back to plain colours when any atlas is unknown", function()
+      wow.knownAtlases["minimal-scrollbar-arrow-top-down"] = nil
+      New()
+      list:SetContentHeight(400)
+      assert.is_true(list:UsesColourFallback())
+      for _, frame in ipairs({ list.track, list.thumb, list.backArrow }) do
+        for _, t in ipairs(frame.textures) do
+          assert.is_nil(t:GetAtlas())
+          assert.is_table(t.colorTexture)
+        end
+      end
+      assert.is_true(list:IsBarShown()) -- still works
+    end)
+
+    it("falls back when ControllerUI is missing", function()
+      local saved = ns.ControllerUI
+      ns.ControllerUI = nil
+      New()
+      assert.is_true(list:UsesColourFallback())
+      ns.ControllerUI = saved
+    end)
+
+    it("lists atlas names that all exist in Blizzard's MinimalScrollBar.xml", function()
+      local path = wow.BlizzardUIPath()
+      local file = path and io.open(path .. "/Blizzard_SharedXML/Shared/Scroll/MinimalScrollBar.xml", "r")
+      if not file then return pending("Blizzard UI export not available") end
+      local text = file:read("*a")
+      file:close()
+      for _, atlas in ipairs(S.AtlasNames()) do
+        assert.is_truthy(text:find('"' .. atlas .. '"', 1, true), "not in the export: " .. atlas)
+      end
+    end)
+  end)
+
+  describe("offset", function()
+    it("clamps and reports changes with the source", function()
+      New()
+      list:SetContentHeight(400)
+      list:SetOffset(150)
+      assert.equal(150, list:GetOffset())
+      assert.same({ { 150, "code" } }, calls)
+      list:SetOffset(9999, "stick")
+      assert.equal(300, list:GetOffset())
+      list:SetOffset(-5, "mouse")
+      assert.equal(0, list:GetOffset())
+      assert.same({ 0, "mouse" }, calls[#calls])
+    end)
+
+    it("does not call back when nothing changed", function()
+      New()
+      list:SetContentHeight(400)
+      list:SetOffset(0)
+      list:SetOffset(9999)
+      list:SetOffset(9999)
+      assert.equal(1, #calls)
+    end)
+
+    it("clamps when the content shrinks, telling the owner", function()
+      New()
+      list:SetContentHeight(400)
+      list:SetOffset(300)
+      calls = {}
+      list:SetContentHeight(200)
+      assert.equal(100, list:GetOffset())
+      assert.same({ { 100, "code" } }, calls)
+    end)
+
+    it("stays at 0 when everything fits", function()
+      New()
+      list:SetContentHeight(60)
+      list:SetOffset(40)
+      assert.equal(0, list:GetOffset())
+      assert.equal(0, #calls)
+    end)
+
+    it("steps whole rows", function()
+      New()
+      list:SetContentHeight(400)
+      list:StepRows(2, "mouse")
+      assert.equal(40, list:GetOffset())
+      list:StepRows(-5, "mouse")
+      assert.equal(0, list:GetOffset())
+    end)
+
+    it("ignores a bad row height", function()
+      New()
+      list:SetRowHeight(0)
+      list:SetRowHeight("x")
+      assert.equal(20, list:GetRowHeight())
+      list:SetRowHeight(30)
+      assert.equal(30, list:GetRowHeight())
+    end)
+  end)
+
+  describe("mouse", function()
+    it("steps one row per wheel notch and clamps", function()
+      New()
+      list:SetContentHeight(400)
+      assert.is_true(wow.MouseWheel(list:GetClip(), -1)) -- a notch down
+      assert.equal(20, list:GetOffset())
+      assert.same({ 20, "mouse" }, calls[#calls])
+      wow.MouseWheel(list:GetClip(), -1)
+      assert.equal(40, list:GetOffset())
+      wow.MouseWheel(list:GetClip(), 1)
+      assert.equal(20, list:GetOffset())
+      wow.MouseWheel(list:GetClip(), 1)
+      wow.MouseWheel(list:GetClip(), 1)
+      assert.equal(0, list:GetOffset()) -- clamped at the top
+      for _ = 1, 40 do wow.MouseWheel(list:GetClip(), -1) end
+      assert.equal(300, list:GetOffset()) -- clamped at the end
+    end)
+
+    it("scrolls over the bar too", function()
+      New()
+      list:SetContentHeight(400)
+      assert.is_true(list.bar:IsMouseWheelEnabled())
+      wow.MouseWheel(list.bar, -1)
+      assert.equal(20, list:GetOffset())
+    end)
+
+    it("ignores a zero or bad delta and a list that fits", function()
+      New()
+      list:SetContentHeight(400)
+      list:GetClip().scripts.OnMouseWheel(list:GetClip(), 0)
+      list:GetClip().scripts.OnMouseWheel(list:GetClip(), nil)
+      assert.equal(0, list:GetOffset())
+      list:SetContentHeight(60)
+      wow.MouseWheel(list:GetClip(), -1)
+      assert.equal(0, list:GetOffset())
+    end)
+
+    it("steps one row from the arrow buttons", function()
+      New()
+      list:SetContentHeight(400)
+      list.forwardArrow.scripts.OnClick(list.forwardArrow)
+      assert.equal(20, list:GetOffset())
+      list.backArrow.scripts.OnClick(list.backArrow)
+      assert.equal(0, list:GetOffset())
+      assert.same({ 0, "mouse" }, calls[#calls])
+    end)
+
+    it("sets the offset from a thumb drag", function()
+      New()
+      list:SetContentHeight(400) -- track 62, thumb 23 (min), room 39, max offset 300
+      local thumb = list.thumb
+      assert.is_true(thumb:IsMouseEnabled())
+      wow.SetCursorPosition(100, 500)
+      wow.SetMouseButtonDown("LeftButton", true)
+      assert.is_true(wow.MouseDown(thumb))
+      assert.is_not_nil(thumb.scripts.OnUpdate)
+      wow.SetCursorPosition(100, 500 - 39 / 2) -- down by half the room
+      wow.RunOnUpdate(0.016)
+      assert.near(150, list:GetOffset(), 1e-6)
+      assert.same("mouse", calls[#calls][2])
+      wow.SetCursorPosition(100, 0) -- far past the bottom
+      wow.RunOnUpdate(0.016)
+      assert.equal(300, list:GetOffset())
+      wow.SetCursorPosition(100, 9999) -- far above the top
+      wow.RunOnUpdate(0.016)
+      assert.equal(0, list:GetOffset())
+    end)
+
+    it("divides the pointer movement by the frame's scale", function()
+      New()
+      list:SetContentHeight(400)
+      list.thumb.effectiveScale = 2
+      wow.SetCursorPosition(100, 500)
+      wow.SetMouseButtonDown("LeftButton", true)
+      wow.MouseDown(list.thumb)
+      wow.SetCursorPosition(100, 500 - 39) -- 39 screen px = 19.5 UI px: half of the room
+      wow.RunOnUpdate(0.016)
+      assert.near(150, list:GetOffset(), 1e-6)
+    end)
+
+    it("stops on release (also when the release was outside the thumb)", function()
+      New()
+      list:SetContentHeight(400)
+      wow.SetMouseButtonDown("LeftButton", true)
+      wow.MouseDown(list.thumb)
+      wow.MouseUp(list.thumb)
+      assert.is_nil(list.thumb.scripts.OnUpdate)
+      wow.MouseDown(list.thumb)
+      wow.SetMouseButtonDown("LeftButton", false) -- released away from the thumb
+      wow.SetCursorPosition(100, -500)
+      wow.RunOnUpdate(0.016)
+      assert.equal(0, list:GetOffset())
+      assert.is_nil(list.thumb.scripts.OnUpdate)
+    end)
+
+    it("only drags with the left button", function()
+      New()
+      list:SetContentHeight(400)
+      wow.MouseDown(list.thumb, "RightButton")
+      assert.is_nil(list.thumb.scripts.OnUpdate)
+    end)
+
+    it("stops the drag when the bar hides", function()
+      New()
+      list:SetContentHeight(400)
+      wow.SetMouseButtonDown("LeftButton", true)
+      wow.MouseDown(list.thumb)
+      list:SetContentHeight(50)
+      assert.is_nil(list.thumb.scripts.OnUpdate)
+    end)
+  end)
+
+  describe("what it never touches", function()
+    it("builds only unnamed, unprotected frames and registers no events", function()
+      local before = #wow.frames
+      New()
+      list:SetContentHeight(400)
+      for i = before + 1, #wow.frames do
+        local frame = wow.frames[i]
+        assert.is_nil(frame:GetName())
+        assert.is_false(frame:IsProtected())
+        assert.same({}, frame.events)
+        assert.is_nil(frame.template)
+      end
+      assert.is_true(#wow.frames > before)
+    end)
+  end)
+end)

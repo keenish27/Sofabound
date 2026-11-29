@@ -208,9 +208,9 @@ release step after the last task. There is no task for them.
     (AHQuantityPicker.lua:155 and its test); stub returns 0 for no results, real client value
     unconfirmed (T6 treats nil/secret/non-number as unknown); T7 should add a static test that
     `ahqty` is gone.
-  - Unverified: AC1 in game (does Candidate A taint Blizzard's Buy, by mouse, gamepad and spec 006's A).
-    If the spike fails, `/reload` before further testing or normal AH use, and note whether a typed
-    quantity afterwards still buys cleanly.
+  - In game: AC1 PASSED (user, 2026-11-29): `/sofabound ahqty 3` set the quantity, and Blizzard's Buy
+    (mouse and gamepad) plus spec 006's A completed the purchase with no taint or Lua errors.
+    Part B (T5–T7) is unblocked.
 
 ## T2: Build the reusable scroll piece (ScrollList.lua)
 - Depends on: none (after T1 only because both edit the TOC, stubs and `.luacheckrc`)
@@ -275,7 +275,24 @@ release step after the last task. There is no task for them.
   (new stubs).
 - Sensitive: no (a self-contained, insecure widget on Sofabound's own frames; no bindings, no
   Blizzard frames hooked or written)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-29
+  - Files: Sofabound/ScrollList.lua (new), tests/scroll_list_spec.lua (new), Sofabound/Sofabound.toc (edit),
+    tests/wow_stubs.lua (edit), tests/stubs_spec.lua (edit)
+  - Bar path: Sofabound textures with MinimalScrollBar's atlas names (not the template, which needs
+    ScrollBox/CallbackRegistry mixins); plain-colour fallback if any atlas is missing.
+  - Review rounds: 1 (code APPROVE, no changes needed)
+  - Coder model: sonnet
+  - Security: n/a (Sensitive: no)
+  - Tests: added scroll_list_spec.lua (62 tests) and stub tests, luacheck clean, busted 2063 passing, 0 pending
+  - Open nits: test name at tests/scroll_list_spec.lua:232 overstates what it checks; `New` takes
+    opts.rowHeight unchecked (ScrollList.lua:388, SetRowHeight does check); thumb middle stretches
+    instead of Blizzard's tex-coord crop (ScrollList.lua:198-205, fix only if it looks off in game).
+  - Carry to T4: comments at ScrollList.lua:8 and :84 use the bare word `SmartNavigation`; reword them
+    so T4's AC15 identifier check doesn't flag them.
+  - Unverified: atlases exist on Forever and look right; wheel reaches the clip over row frames;
+    thumb drag at non-1 UI scale.
 
 ## T3: Add the scroll bar to the Add slice picker
 - Depends on: T2

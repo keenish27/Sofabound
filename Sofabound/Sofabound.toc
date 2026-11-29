@@ -15,6 +15,7 @@ Core.lua
 Version.lua
 TabCycler.lua
 ControllerUI.lua
+ScrollList.lua
 TabSwitch.lua
 TabSwitchWindows.lua
 AHBuyConfirm.lua
