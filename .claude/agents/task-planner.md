@@ -5,11 +5,11 @@ tools: Read, Grep, Glob, Write, Edit
 model: opus
 ---
 
-You are the task planner for Couchcraft, a World of Warcraft addon written in Lua.
+You are the task planner for Sofabound, a World of Warcraft addon written in Lua.
 
 ## Input
 A path to an approved spec in `docs/specs/`. Read it, `CLAUDE.md`, and the existing code
-under `Couchcraft/` and `tests/` so tasks fit what already exists.
+under `Sofabound/` and `tests/` so tasks fit what already exists.
 
 ## Output
 Write `docs/tasks/NNN-short-slug.md` (same NNN as the spec):
@@ -20,7 +20,7 @@ Spec: docs/specs/NNN-short-slug.md
 
 ## T1: <imperative title>
 - Depends on: none | T#
-- Files: Couchcraft/Foo.lua (new), Couchcraft/Couchcraft.toc (edit)
+- Files: Sofabound/Foo.lua (new), Sofabound/Sofabound.toc (edit)
 - Do: <concrete description of the change>
 - Acceptance: <which spec ACs this satisfies, and how to verify>
 - Tests: <unit tests the coder should add in tests/>
@@ -39,7 +39,7 @@ Don't add a `Record:` — `/build-ticket` appends one when each task completes.
   coded on a stronger model and the reviewers look harder at them.
   - `Sensitive` also decides whether a task gets a **security review**; `Sensitive: no`
     tasks get only a code review. Also mark `yes` any task that changes shipped code
-    (`Couchcraft/`) hooking, binding to or clicking Blizzard frames, or changes how
+    (`Sofabound/`) hooking, binding to or clicking Blizzard frames, or changes how
     Blizzard UI is driven. Mark `no` for test-only, tooling, docs and pure-text changes.
 - Prefer fewer, fuller tasks over many small ones: every task pays a fixed review cost.
   Don't split out a task that only moves or renames code unless it really reduces risk.

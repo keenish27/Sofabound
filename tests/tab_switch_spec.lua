@@ -3,7 +3,7 @@
 -- fakes, and its return value (whether the export loaded) is ignored.
 local wow = require("tests.wow_stubs")
 
-local PREFIX = "CouchcraftTabIndicators_"
+local PREFIX = "SofaboundTabIndicators_"
 
 local function Load()
   local ns = wow.LoadAddon()
@@ -176,7 +176,7 @@ describe("TabSwitch", function()
       end
     end
 
-    it("window that exists before init (addon loaded before Couchcraft)", function()
+    it("window that exists before init (addon loaded before Sofabound)", function()
       local window = MakeWindow("FakeWin", 3)
       Register(ns, Entry("Win", "FakeWin"))
       Init()
@@ -405,7 +405,7 @@ describe("TabSwitch", function()
       AssertNoBlizzardComponent()
     end)
 
-    it("binds the bumpers to the entry's buttons on a private Couchcraft owner while focused", function()
+    it("binds the bumpers to the entry's buttons on a private Sofabound owner while focused", function()
       Init()
       wow.SetGamepadFocus(window, false)
       AssertUnbound()
@@ -865,7 +865,7 @@ describe("TabSwitch", function()
       Register(ns, Entry("Win", "FakeWin"))
       Init()
       wow.SetGamepadFocus(window, true)
-      wow.inCombat = true -- lockdown before the event: Couchcraft can't unbind any more
+      wow.inCombat = true -- lockdown before the event: Sofabound can't unbind any more
       wow.FireEvent("PLAYER_REGEN_DISABLED")
       wow.PressBumper("RIGHT")
       wow.AdvanceTime(1)
@@ -1023,7 +1023,7 @@ describe("TabSwitch", function()
 
     it("no addon file references Blizzard's tab component, binding groups or icon templates", function()
       for _, file in ipairs(wow.TocFiles()) do
-        local handle = assert(io.open("Couchcraft/" .. file, "r"))
+        local handle = assert(io.open("Sofabound/" .. file, "r"))
         local source = handle:read("*a")
         handle:close()
         for _, banned in ipairs({ "GamepadTabIndicators", "BindingGroup", "SmartNavigation_MarkFrameIgnored",
@@ -1037,7 +1037,7 @@ describe("TabSwitch", function()
   describe("tabs switch only through secure clicks (AC15)", function()
     it("no addon file clicks a Blizzard frame or calls a Blizzard tab function", function()
       for _, file in ipairs(wow.TocFiles()) do
-        local handle = assert(io.open("Couchcraft/" .. file, "r"))
+        local handle = assert(io.open("Sofabound/" .. file, "r"))
         local source = handle:read("*a")
         handle:close()
         for _, banned in ipairs({ ":Click(", "_OnClick", "CollectionsJournal_ClickTab", "SetActiveTab",
@@ -1108,7 +1108,7 @@ describe("TabSwitch", function()
 
       it("a 0.3.0 DB starts with everything on, schemaVersion unchanged", function()
         local saved = { schemaVersion = 1 }
-        local loaded = wow.LoadAndInit({ savedVariables = { CouchcraftDB = saved } })
+        local loaded = wow.LoadAndInit({ savedVariables = { SofaboundDB = saved } })
         assert.equal(saved, loaded.db)
         assert.same({ schemaVersion = 1,
           tabSwitch = { enabled = true, windows = { AuctionHouse = true, Communities = true } },
@@ -1120,7 +1120,7 @@ describe("TabSwitch", function()
         local windows = { AuctionHouse = false, Communities = true }
         local tabSwitch = { enabled = false, windows = windows }
         local loaded = wow.LoadAndInit({ savedVariables = {
-          CouchcraftDB = { schemaVersion = 1, tabSwitch = tabSwitch } } })
+          SofaboundDB = { schemaVersion = 1, tabSwitch = tabSwitch } } })
         assert.equal(tabSwitch, loaded.db.tabSwitch)
         assert.equal(windows, loaded.db.tabSwitch.windows)
         assert.same({ enabled = false, windows = { AuctionHouse = false, Communities = true } }, tabSwitch)
@@ -1132,14 +1132,14 @@ describe("TabSwitch", function()
       end)
 
       it("corrupted values are replaced with defaults", function()
-        local loaded = wow.LoadAndInit({ savedVariables = { CouchcraftDB = { schemaVersion = 1, tabSwitch = "x" } } })
+        local loaded = wow.LoadAndInit({ savedVariables = { SofaboundDB = { schemaVersion = 1, tabSwitch = "x" } } })
         assert.same({ enabled = true, windows = { AuctionHouse = true, Communities = true } }, loaded.db.tabSwitch)
 
-        loaded = wow.LoadAndInit({ savedVariables = { CouchcraftDB = { schemaVersion = 1,
+        loaded = wow.LoadAndInit({ savedVariables = { SofaboundDB = { schemaVersion = 1,
           tabSwitch = { enabled = "yes", windows = 5 } } } })
         assert.same({ enabled = true, windows = { AuctionHouse = true, Communities = true } }, loaded.db.tabSwitch)
 
-        loaded = wow.LoadAndInit({ savedVariables = { CouchcraftDB = { schemaVersion = 1,
+        loaded = wow.LoadAndInit({ savedVariables = { SofaboundDB = { schemaVersion = 1,
           tabSwitch = { enabled = true, windows = { AuctionHouse = "off", Communities = false } } } } })
         assert.same({ enabled = true, windows = { AuctionHouse = true, Communities = false } }, loaded.db.tabSwitch)
       end)
@@ -1454,7 +1454,7 @@ describe("TabSwitch", function()
         ns.TabSwitch.SettingsChanged()
         assert.equal(tabSwitch, ns.db.tabSwitch)
         assert.equal(windows, ns.db.tabSwitch.windows)
-        assert.equal(_G.CouchcraftDB.tabSwitch, tabSwitch)
+        assert.equal(_G.SofaboundDB.tabSwitch, tabSwitch)
       end)
     end)
   end)

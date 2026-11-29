@@ -27,16 +27,16 @@ describe("ControllerUI", function()
 
   describe("TryCreateFrame", function()
     it("uses the template when it exists", function()
-      local frame, used = UI.TryCreateFrame("Frame", "CouchcraftTestFrame", _G.UIParent,
+      local frame, used = UI.TryCreateFrame("Frame", "SofaboundTestFrame", _G.UIParent,
         "SmartNavigationIgnoredTemplate")
       assert.is_true(used)
       assert.equal("SmartNavigationIgnoredTemplate", frame.template)
-      assert.equal(frame, _G.CouchcraftTestFrame)
+      assert.equal(frame, _G.SofaboundTestFrame)
     end)
 
     it("falls back when the template raises", function()
       local before = #wow.frames
-      local frame, used = UI.TryCreateFrame("Button", "CouchcraftTestButton", _G.UIParent, "NoSuchTemplate",
+      local frame, used = UI.TryCreateFrame("Button", "SofaboundTestButton", _G.UIParent, "NoSuchTemplate",
         "SecureActionButtonTemplate")
       assert.is_false(used)
       assert.equal("SecureActionButtonTemplate", frame.template)
@@ -46,8 +46,8 @@ describe("ControllerUI", function()
 
   describe("NewSecureClickButton", function()
     it("is a 1x1, transparent, mouse-off, shown, protected button on UIParent with no points", function()
-      local button = UI.NewSecureClickButton("CouchcraftTestSecure")
-      assert.equal(button, _G.CouchcraftTestSecure)
+      local button = UI.NewSecureClickButton("SofaboundTestSecure")
+      assert.equal(button, _G.SofaboundTestSecure)
       assert.equal("Button", button:GetObjectType())
       assert.equal(_G.UIParent, button:GetParent())
       assert.equal(0, button:GetNumPoints())
@@ -60,7 +60,7 @@ describe("ControllerUI", function()
     end)
 
     it("sets type=click, useOnKeyDown=true and registers AnyDown/AnyUp", function()
-      local button = UI.NewSecureClickButton("CouchcraftTestSecure")
+      local button = UI.NewSecureClickButton("SofaboundTestSecure")
       assert.equal("click", button:GetAttribute("type"))
       assert.is_true(button:GetAttribute("useOnKeyDown"))
       assert.same({ "AnyDown", "AnyUp" }, button.registeredClicks)
@@ -71,7 +71,7 @@ describe("ControllerUI", function()
       local log = {}
       local target = _G.CreateFrame("Button", nil, _G.UIParent)
       target:SetScript("OnClick", function() log[#log + 1] = wow.inSecureClick and "target(secure)" or "target" end)
-      local button = UI.NewSecureClickButton("CouchcraftTestSecure", function() log[#log + 1] = "post" end)
+      local button = UI.NewSecureClickButton("SofaboundTestSecure", function() log[#log + 1] = "post" end)
       assert.is_nil(button:GetScript("PreClick"))
       UI.SetClickTarget(button, target)
       button:Click("LeftButton", true)
@@ -80,7 +80,7 @@ describe("ControllerUI", function()
     end)
 
     it("sets no PostClick when postClick isn't a function", function()
-      local button = UI.NewSecureClickButton("CouchcraftTestSecure", "not a function")
+      local button = UI.NewSecureClickButton("SofaboundTestSecure", "not a function")
       assert.is_nil(button:GetScript("PostClick"))
     end)
 
@@ -92,7 +92,7 @@ describe("ControllerUI", function()
         end
         return realCreateFrame(frameType, name, parent, template)
       end
-      local button = UI.NewSecureClickButton("CouchcraftTestSecure")
+      local button = UI.NewSecureClickButton("SofaboundTestSecure")
       assert.equal("SecureActionButtonTemplate", button.template)
       assert.is_true(button.protected)
       assert.equal(_G.UIParent, button:GetParent())
@@ -102,7 +102,7 @@ describe("ControllerUI", function()
 
   describe("SetClickTarget", function()
     it("writes the clickbutton attribute only when it changes", function()
-      local button = UI.NewSecureClickButton("CouchcraftTestSecure")
+      local button = UI.NewSecureClickButton("SofaboundTestSecure")
       local target = _G.CreateFrame("Button", nil, _G.UIParent)
       local writes = {}
       local realSet = button.SetAttribute
@@ -152,12 +152,12 @@ describe("ControllerUI", function()
 
   describe("NewKeyIcon and SetIconLook", function()
     local function NewIcon()
-      return UI.NewKeyIcon("CouchcraftTestIcon", _G.UIParent, "PAD1", "A")
+      return UI.NewKeyIcon("SofaboundTestIcon", _G.UIParent, "PAD1", "A")
     end
 
     it("builds a plain 26x26 frame with an icon texture, a label and the binding key", function()
       local icon = NewIcon()
-      assert.equal(icon, _G.CouchcraftTestIcon)
+      assert.equal(icon, _G.SofaboundTestIcon)
       assert.equal("Frame", icon:GetObjectType())
       assert.equal(_G.UIParent, icon:GetParent())
       assert.equal("SmartNavigationIgnoredTemplate", icon.template)
@@ -239,7 +239,7 @@ describe("ControllerUI", function()
     local parent
 
     local function NewFooter()
-      return UI.NewFooter("CouchcraftTestFooter", parent, KEYS)
+      return UI.NewFooter("SofaboundTestFooter", parent, KEYS)
     end
 
     before_each(function()
@@ -250,7 +250,7 @@ describe("ControllerUI", function()
     describe("NewFooter", function()
       it("is a plain, hidden, mouse-off, clamped 44 high frame one level above its parent", function()
         local footer = NewFooter()
-        assert.equal(footer, _G.CouchcraftTestFooter)
+        assert.equal(footer, _G.SofaboundTestFooter)
         assert.equal(parent, footer:GetParent())
         assert.equal("SmartNavigationIgnoredTemplate", footer.template)
         assert.is_nil(footer.protected)

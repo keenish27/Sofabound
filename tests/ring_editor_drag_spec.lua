@@ -85,7 +85,7 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
   local function Init(ids, contents)
     local list = {}
     for i, id in ipairs(ids) do list[i] = { id = id, slices = Copy((contents or {})[id] or {}) } end
-    ns = wow.LoadAndInit({ savedVariables = { CouchcraftCharDB = { rings = { list = list } } } })
+    ns = wow.LoadAndInit({ savedVariables = { SofaboundCharDB = { rings = { list = list } } } })
     for id, name in pairs({ [111] = "Conjured Bread", [222] = "Healing Potion", [333] = "Linen Bandage",
         [444] = "Wool Cloth", [555] = "Silk Cloth", [666] = "Mageweave", [777] = "Runecloth",
         [888] = "Felcloth", [999] = "Mooncloth" }) do
@@ -107,7 +107,7 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
   local function State() return Editor.GetState() end
   local function Slices(i)
     local out = {}
-    for n, slice in ipairs(CouchcraftCharDB.rings.list[i].slices) do out[n] = { slice.kind, slice.id } end
+    for n, slice in ipairs(SofaboundCharDB.rings.list[i].slices) do out[n] = { slice.kind, slice.id } end
     return out
   end
   local function Cleared()
@@ -373,10 +373,10 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
     end)
 
     it("AC5: a full ring still moves the selection and prints the message", function()
-      CouchcraftCharDB.rings.list[2].slices = {}
+      SofaboundCharDB.rings.list[2].slices = {}
       for i, id in ipairs({ 333, 444, 555, 666, 777, 888, 999, 123 }) do
         wow.items[123] = wow.items[123] or { name = "Extra", icon = 123, count = 1 }
-        CouchcraftCharDB.rings.list[2].slices[i] = { kind = "item", id = id }
+        SofaboundCharDB.rings.list[2].slices[i] = { kind = "item", id = id }
       end
       wow.SetCursor("item", 222)
       W().tabs[2]:Click()
@@ -398,7 +398,7 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
       wow.SetCursor("item", 222)
       wow.ReceiveDrag(addTab)
       addTab:Click()
-      assert.equal(2, #CouchcraftCharDB.rings.list)
+      assert.equal(2, #SofaboundCharDB.rings.list)
       assert.equal(0, #wow.chat)
       assert.equal(0, Cleared())
       assert.same({ "item", 222 }, { GetCursorInfo() })
@@ -496,7 +496,7 @@ describe("RingEditorDrag slice drags (spec 018 T3)", function()
     local list = { { id = "1", slices = slices or {
       { kind = "item", id = 111 }, { kind = "item", id = 222 }, { kind = "item", id = 333 } } },
       { id = "2", slices = {} } }
-    ns = wow.LoadAndInit({ savedVariables = { CouchcraftCharDB = { rings = { list = list } } } })
+    ns = wow.LoadAndInit({ savedVariables = { SofaboundCharDB = { rings = { list = list } } } })
     for id, name in pairs({ [111] = "Conjured Bread", [222] = "Healing Potion", [333] = "Linen Bandage",
         [444] = "Wool Cloth" }) do
       wow.items[id] = { name = name, icon = id, count = 1 }
@@ -511,12 +511,12 @@ describe("RingEditorDrag slice drags (spec 018 T3)", function()
   local function Slot(n) return W().slots[n] end
   local function Ids(i)
     local out = {}
-    for n, slice in ipairs(CouchcraftCharDB.rings.list[i or 1].slices) do out[n] = slice.id end
+    for n, slice in ipairs(SofaboundCharDB.rings.list[i or 1].slices) do out[n] = slice.id end
     return out
   end
   local function Pointer() return Drag.Pointer() end
   local function PointerShown() return Pointer() ~= nil and Pointer():IsShown() end
-  local function Run(text) SlashCmdList.COUCHCRAFT(text) end
+  local function Run(text) SlashCmdList.SOFABOUND(text) end
   local function NextFrame() wow.AdvanceTime(0.02) end
   -- The chat lines without the addon's prefix.
   local function Chat()
@@ -809,7 +809,7 @@ describe("RingEditorDrag slice drags (spec 018 T3)", function()
 
     it("the slot's slice changed without a redraw: the icon's update stops the drag", function()
       Start(2)
-      local slices = CouchcraftCharDB.rings.list[1].slices
+      local slices = SofaboundCharDB.rings.list[1].slices
       slices[2], slices[3] = slices[3], slices[2] -- changed behind the editor's back
       wow.RunOnUpdate(0.02)
       assert.is_false(Drag.IsDraggingSlice())
@@ -910,7 +910,7 @@ describe("RingEditorDrag ring tab drags (spec 018 T4)", function()
   -- Saved rings "1" (one item) and "2" (empty), the macro API installed, editor open on ring 1.
   local function Init(withMacros)
     local list = { { id = "1", slices = { { kind = "item", id = 111 } } }, { id = "2", slices = {} } }
-    ns = wow.LoadAndInit({ savedVariables = { CouchcraftCharDB = { rings = { list = list } } } })
+    ns = wow.LoadAndInit({ savedVariables = { SofaboundCharDB = { rings = { list = list } } } })
     if withMacros ~= false then wow.InstallMacros() end
     wow.items[111] = { name = "Conjured Bread", icon = 111, count = 1 }
     Editor, Drag = ns.RingEditor, ns.RingEditorDrag
@@ -958,7 +958,7 @@ describe("RingEditorDrag ring tab drags (spec 018 T4)", function()
     assert.same({}, Chat())
     assert.same(before, Focus()) -- the selected ring and the focus don't change
     assert.equal("browse", State().mode)
-    assert.same({ 111 }, { CouchcraftCharDB.rings.list[1].slices[1].id })
+    assert.same({ 111 }, { SofaboundCharDB.rings.list[1].slices[1].id })
   end)
 
   it("AC11: a second drag reuses the macro", function()
@@ -1152,7 +1152,7 @@ describe("RingEditor Back button (spec 018 T5)", function()
   local function Init(opts)
     opts = opts or {}
     local list = opts.list or { { id = "1", slices = { { kind = "item", id = 111 } } }, { id = "2", slices = {} } }
-    ns = wow.LoadAndInit({ savedVariables = { CouchcraftCharDB = { rings = { list = list } } } })
+    ns = wow.LoadAndInit({ savedVariables = { SofaboundCharDB = { rings = { list = list } } } })
     wow.items[111] = { name = "Conjured Bread", icon = 111, count = 1 }
     wow.items[222] = { name = "Healing Potion", icon = 222, count = 1, spell = "Heal" }
     wow.items[111].spell = true
@@ -1167,8 +1167,8 @@ describe("RingEditor Back button (spec 018 T5)", function()
 
   local function W() return Editor.GetWidgets() end
   local function State() return Editor.GetState() end
-  local function Frame() return _G.CouchcraftRing_Editor end
-  local function Run(text) SlashCmdList.COUCHCRAFT(text) end
+  local function Frame() return _G.SofaboundRing_Editor end
+  local function Run(text) SlashCmdList.SOFABOUND(text) end
   local function Top(widget) return select(5, widget:GetPoint(1)) end
   local function ButtonIndex(name)
     for i, b in ipairs(W().buttons) do if b.buttonName == name then return i end end

@@ -12,7 +12,7 @@ end
 local function GlobalNames()
   local set = {}
   for key in pairs(_G) do
-    if type(key) == "string" and key:find("^Couchcraft") then set[key] = true end
+    if type(key) == "string" and key:find("^Sofabound") then set[key] = true end
   end
   return set
 end
@@ -36,23 +36,23 @@ end
 -- The 0.7.5 editor globals: the editor, the template's children (made from the window's name;
 -- Bg, Portrait and TitleText are textures and font strings), the ten key buttons and the footer.
 local GLOBAL_NAMES = {
-  "CouchcraftRing_Editor",
-  "CouchcraftRing_EditorBg",
-  "CouchcraftRing_EditorCloseButton",
-  "CouchcraftRing_EditorFooter",
-  "CouchcraftRing_EditorInset",
-  "CouchcraftRing_EditorPortrait",
-  "CouchcraftRing_EditorTitleText",
-  "CouchcraftRing_Editor_A",
-  "CouchcraftRing_Editor_B",
-  "CouchcraftRing_Editor_Down",
-  "CouchcraftRing_Editor_LB",
-  "CouchcraftRing_Editor_Left",
-  "CouchcraftRing_Editor_RB",
-  "CouchcraftRing_Editor_Right",
-  "CouchcraftRing_Editor_Up",
-  "CouchcraftRing_Editor_X",
-  "CouchcraftRing_Editor_Y",
+  "SofaboundRing_Editor",
+  "SofaboundRing_EditorBg",
+  "SofaboundRing_EditorCloseButton",
+  "SofaboundRing_EditorFooter",
+  "SofaboundRing_EditorInset",
+  "SofaboundRing_EditorPortrait",
+  "SofaboundRing_EditorTitleText",
+  "SofaboundRing_Editor_A",
+  "SofaboundRing_Editor_B",
+  "SofaboundRing_Editor_Down",
+  "SofaboundRing_Editor_LB",
+  "SofaboundRing_Editor_Left",
+  "SofaboundRing_Editor_RB",
+  "SofaboundRing_Editor_Right",
+  "SofaboundRing_Editor_Up",
+  "SofaboundRing_Editor_X",
+  "SofaboundRing_Editor_Y",
 }
 
 -- The ones of those that are frames (CreateFrame with a name).
@@ -85,7 +85,7 @@ describe("ring editor split (spec 017)", function()
   local ns
 
   local function Setup()
-    local saved = { CouchcraftCharDB = { rings = { list = {
+    local saved = { SofaboundCharDB = { rings = { list = {
       { id = "1", slices = { { kind = "item", id = 111 } } },
       { id = "Food", slices = {} },
     } } } }
@@ -105,10 +105,10 @@ describe("ring editor split (spec 017)", function()
     it("creates no editor frame or global at load (the pickers' files included)", function()
       Setup()
       for key in pairs(GlobalNames()) do
-        assert.is_falsy(key:find("^CouchcraftRing_Editor"), key)
+        assert.is_falsy(key:find("^SofaboundRing_Editor"), key)
       end
       for _, frame in ipairs(wow.frames) do
-        assert.is_falsy(type(frame.name) == "string" and frame.name:find("^CouchcraftRing_Editor"))
+        assert.is_falsy(type(frame.name) == "string" and frame.name:find("^SofaboundRing_Editor"))
       end
     end)
 

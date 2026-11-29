@@ -5,13 +5,13 @@
 -- Blizzard's gamepad bar layout over the slot grid, the replace confirm reuses the editor's confirm
 -- panel (drawn above the picker). Placing and removing go only through RingBarActions.Place /
 -- Remove (out of combat, never on a locked slot); this file never puts a macro on the cursor (spec
--- 011's cursor drop is gone; `/cc ring macro` keeps its own, in Rings.lua, and a mouse drag of a
+-- 011's cursor drop is gone; `/sofa ring macro` keeps its own, in Rings.lua, and a mouse drag of a
 -- ring tab has one, in RingEditorDrag.lua, spec 018). Refusals and failures
 -- go to UIErrorsFrame in red (RingBarActions.ShowError), successes to chat. ACTIONBAR_SLOT_CHANGED
 -- and UPDATE_MACROS redraw the shown page (RingEditor.lua coalesces them like the other events and
 -- calls RefreshPlace) keeping the focus; when the ring's macro is gone the picker closes with a chat
 -- line. A successful place closes the picker and returns the focus to where Y was pressed
--- (RingEditorState.ClosePlace). No code in Couchcraft calls, hooks or reads Blizzard's gamepad
+-- (RingEditorState.ClosePlace). No code in Sofabound calls, hooks or reads Blizzard's gamepad
 -- action bar edit frame, its binding utility or the gamepad mode manager: calling the edit frame
 -- from addon code tainted its exit path (spec 011 AC15), so there is no exception to CLAUDE.md's
 -- controller-state rule.

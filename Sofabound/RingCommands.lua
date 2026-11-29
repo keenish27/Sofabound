@@ -1,4 +1,4 @@
--- Ring command parsing (no WoW API calls): `/cc ring [id] <sub> [rest]` and add-entry text.
+-- Ring command parsing (no WoW API calls): `/sofa ring [id] <sub> [rest]` and add-entry text.
 -- The `ring` slash command itself lives in Rings.lua; this file is only the parser and the help.
 local _, ns = ...
 
@@ -21,9 +21,9 @@ local function Usage(reason, id)
 end
 
 --- The line printed when `rename` has no new ID.
-RingCommands.RENAME_USAGE = "/cc ring [id] rename <NewID> - Give the ring a new ID"
+RingCommands.RENAME_USAGE = "/sofa ring [id] rename <NewID> - Give the ring a new ID"
 
---- Parses the text after `/cc ring`. Empty text means `open` (the editor). An omitted ID is nil
+--- Parses the text after `/sofa ring`. Empty text means `open` (the editor). An omitted ID is nil
 -- (the handler picks the first ring). Returns
 -- `{ ok = true, id, sub, rest }` or `{ ok = false, reason = "usage"|"badid"|"spaces", id }`.
 function RingCommands.Parse(args)
@@ -122,27 +122,27 @@ end
 
 --- The usage line printed for a bare `add mount`, `add pet` or `add toy`.
 RingCommands.COLLECTION_USAGE = {
-  mount = "/cc ring [id] add mount <name or spell link> - Add a collected mount",
-  pet = "/cc ring [id] add pet <name or pet link> - Add a pet you own",
-  toy = "/cc ring [id] add toy <name, link or item ID> - Add a toy you own",
+  mount = "/sofa ring [id] add mount <name or spell link> - Add a collected mount",
+  pet = "/sofa ring [id] add pet <name or pet link> - Add a pet you own",
+  toy = "/sofa ring [id] add toy <name, link or item ID> - Add a toy you own",
 }
 
 --- Help lines for the ring subcommands.
 function RingCommands.UsageLines()
   return {
-    "/cc ring - Open the ring editor",
-    "/cc rings - Open the ring editor",
-    "/cc ring new - Create the next ring",
-    "/cc ring [id] add <item or spell> - Add an item or spell to the ring",
+    "/sofa ring - Open the ring editor",
+    "/sofa rings - Open the ring editor",
+    "/sofa ring new - Create the next ring",
+    "/sofa ring [id] add <item or spell> - Add an item or spell to the ring",
     RingCommands.COLLECTION_USAGE.mount,
     RingCommands.COLLECTION_USAGE.pet,
     RingCommands.COLLECTION_USAGE.toy,
-    "/cc ring [id] remove <slice number> - Remove that slice; later slices move up",
-    "/cc ring [id] move <from> <to> - Move a slice to another slot",
-    "/cc ring [id] list - Show what is in the ring (no id: every ring)",
-    "/cc ring [id] clear - Empty the ring",
-    "/cc ring [id] macro - Create the macro that opens the ring",
-    "/cc ring [id] delete - Delete the ring and its macro",
+    "/sofa ring [id] remove <slice number> - Remove that slice; later slices move up",
+    "/sofa ring [id] move <from> <to> - Move a slice to another slot",
+    "/sofa ring [id] list - Show what is in the ring (no id: every ring)",
+    "/sofa ring [id] clear - Empty the ring",
+    "/sofa ring [id] macro - Create the macro that opens the ring",
+    "/sofa ring [id] delete - Delete the ring and its macro",
     RingCommands.RENAME_USAGE,
     "[id] is the ring's ID, and defaults to your first ring. " .. ns.RingData.ID_RULES_TEXT,
   }

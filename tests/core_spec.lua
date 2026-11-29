@@ -31,10 +31,10 @@ describe("Core", function()
   it("TOC lists every addon .lua file", function()
     local listed = {}
     for _, f in ipairs(wow.TocFiles()) do listed[f] = true end
-    local handle = io.popen('ls "Couchcraft"')
+    local handle = io.popen('ls "Sofabound"')
     for f in handle:lines() do
       if f:match("%.lua$") then
-        assert.is_true(listed[f] == true, f .. " is missing from Couchcraft.toc")
+        assert.is_true(listed[f] == true, f .. " is missing from Sofabound.toc")
       end
     end
     handle:close()
@@ -44,10 +44,10 @@ describe("Core", function()
     local files = wow.TocFiles()
     local seen = {}
     for _, f in ipairs(files) do
-      assert.is_nil(seen[f], f .. " is listed twice in Couchcraft.toc")
+      assert.is_nil(seen[f], f .. " is listed twice in Sofabound.toc")
       seen[f] = true
-      local handle = io.open("Couchcraft/" .. f, "r")
-      assert.is_truthy(handle, f .. " is listed in Couchcraft.toc but missing on disk")
+      local handle = io.open("Sofabound/" .. f, "r")
+      assert.is_truthy(handle, f .. " is listed in Sofabound.toc but missing on disk")
       if handle then handle:close() end
     end
     -- Core depends on ns.Util; every later module depends on Core.
@@ -59,10 +59,10 @@ describe("Core", function()
     -- LoadAddon resets wow.chat, so this also catches output during ADDON_LOADED.
     local ns = wow.LoadAndInit()
     wow.FireEvent("PLAYER_ENTERING_WORLD", true, false)
-    assert.same({ "|cff33ccffCouchcraft|r v" .. wow.TocMetadata("Version") .. " loaded." }, wow.chat)
+    assert.same({ "|cff33ccffSofabound|r v" .. wow.TocMetadata("Version") .. " loaded." }, wow.chat)
     for _, frame in ipairs(wow.frames) do
       for _, fontString in ipairs(frame.fontStrings or {}) do
-        assert.not_equal("Welcome to Couchcraft!", fontString:GetText())
+        assert.not_equal("Welcome to Sofabound!", fontString:GetText())
       end
     end
     assert.is_nil(ns.Welcome)
@@ -74,12 +74,12 @@ describe("Core", function()
     assert.is_nil(ns.db)
     wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
     assert.equal(1, ns.db.schemaVersion)
-    assert.equal(_G.CouchcraftDB, ns.db)
+    assert.equal(_G.SofaboundDB, ns.db)
     assert.is_table(ns.charDB)
   end)
 
   it("keeps existing saved data on load", function()
-    local ns = wow.LoadAndInit({ savedVariables = { CouchcraftDB = { schemaVersion = 1, custom = "kept" } } })
+    local ns = wow.LoadAndInit({ savedVariables = { SofaboundDB = { schemaVersion = 1, custom = "kept" } } })
     assert.equal("kept", ns.db.custom)
   end)
 
@@ -148,25 +148,59 @@ describe("Core", function()
     local ns = wow.LoadAndInit()
     local received
     ns.RegisterSlashCommand("Echo", function(args) received = args end, "Echo args")
-    _G.SlashCmdList.COUCHCRAFT("  echo   hello world  ")
+    _G.SlashCmdList.SOFABOUND("  echo   hello world  ")
     assert.equal("hello world", received)
 
     wow.chat = {}
-    _G.SlashCmdList.COUCHCRAFT("nonsense")
-    assert.truthy(table.concat(wow.chat, "\n"):find("/cc echo", 1, true))
+    _G.SlashCmdList.SOFABOUND("nonsense")
+    assert.truthy(table.concat(wow.chat, "\n"):find("/sofa echo", 1, true))
   end)
 
-  it("registers /cc beside /couchcraft and the help says so (AC19)", function()
-    local ns = wow.LoadAndInit()
-    assert.equal("/couchcraft", _G.SLASH_COUCHCRAFT1)
-    assert.equal("/cc", _G.SLASH_COUCHCRAFT2)
-    assert.equal(ns.HandleSlashCommand, _G.SlashCmdList.COUCHCRAFT)
+  it("old slash names are gone and the help carries the Sofabound prefix (spec 019 AC4)", function()
+    local OLD = "Couch" .. "craft"
+    wow.LoadAndInit()
+    assert.is_nil(_G["SLASH_" .. OLD:upper() .. "1"])
+    assert.is_nil(_G["SLASH_" .. OLD:upper() .. "2"])
+    assert.is_nil(_G.SlashCmdList[OLD:upper()])
+    assert.is_nil(_G["SLASH_" .. OLD:upper() .. "3"])
     wow.chat = {}
-    _G.SlashCmdList.COUCHCRAFT("help")
+    _G.SlashCmdList.SOFABOUND("help")
+    assert.is_true(#wow.chat > 0)
+    for _, line in ipairs(wow.chat) do
+      local plain = line:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+      assert.is_truthy(plain:find("^Sofabound: "), plain)
+      assert.is_nil(plain:find("/" .. "cc[^%a]"), plain)
+      assert.is_nil(plain:find("/" .. "cc$"), plain)
+    end
+    assert.is_truthy(table.concat(wow.chat, "\n"):find("/sofabound works too.", 1, true))
+  end)
+
+  it("doesn't read or write the old SavedVariables (spec 019 AC5)", function()
+    local OLD = "Couch" .. "craft"
+    local sentinelDB, sentinelChar = { sentinel = "db" }, { sentinel = "char" }
+    local ns = wow.LoadAndInit({ savedVariables = { [OLD .. "DB"] = sentinelDB, [OLD .. "CharDB"] = sentinelChar } })
+    assert.same({ sentinel = "db" }, sentinelDB)
+    assert.same({ sentinel = "char" }, sentinelChar)
+    assert.equal(sentinelDB, _G[OLD .. "DB"])
+    assert.equal(sentinelChar, _G[OLD .. "CharDB"])
+    assert.is_nil(ns.db.sentinel)
+    assert.is_nil(ns.charDB.sentinel)
+    assert.equal(_G.SofaboundDB, ns.db)
+    assert.equal(_G.SofaboundCharDB, ns.charDB)
+    assert.equal(1, ns.db.schemaVersion)
+  end)
+
+  it("registers /sofa beside /sofabound and the help says so (AC19)", function()
+    local ns = wow.LoadAndInit()
+    assert.equal("/sofabound", _G.SLASH_SOFABOUND1)
+    assert.equal("/sofa", _G.SLASH_SOFABOUND2)
+    assert.equal(ns.HandleSlashCommand, _G.SlashCmdList.SOFABOUND)
+    wow.chat = {}
+    _G.SlashCmdList.SOFABOUND("help")
     local text = table.concat(wow.chat, "\n")
-    assert.truthy(text:find("/cc help", 1, true))
-    assert.truthy(text:find("/cc settings", 1, true))
-    assert.truthy(text:find("/cc version", 1, true))
-    assert.truthy(text:find("/couchcraft works too.", 1, true))
+    assert.truthy(text:find("/sofa help", 1, true))
+    assert.truthy(text:find("/sofa settings", 1, true))
+    assert.truthy(text:find("/sofa version", 1, true))
+    assert.truthy(text:find("/sofabound works too.", 1, true))
   end)
 end)

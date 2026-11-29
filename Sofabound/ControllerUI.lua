@@ -5,7 +5,7 @@
 --  * A secure button is a SecureActionButtonTemplate button with type "click". Its "clickbutton"
 --    attribute names the Blizzard button to press. A key bound to it with SetOverrideBindingClick
 --    is a hardware event, so Blizzard's secure action code clicks that button and the button's own
---    handler runs untainted. Couchcraft code never calls Click on a Blizzard frame itself.
+--    handler runs untainted. Sofabound code never calls Click on a Blizzard frame itself.
 --  * Secure buttons are parented to UIParent and never anchored, so no Blizzard window gets a
 --    protected child or anchor. They're 1x1, transparent, mouse-disabled and shown once.
 --  * Secure buttons are created and their attributes written only out of combat. These helpers

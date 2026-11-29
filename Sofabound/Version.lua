@@ -1,4 +1,4 @@
--- Shows the addon version (read from the TOC) at login and on /couchcraft version.
+-- Shows the addon version (read from the TOC) at login and on /sofabound version.
 local addonName, ns = ...
 
 local type = type

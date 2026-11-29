@@ -1,6 +1,6 @@
 ---
 name: code-reviewer
-description: Reviews Couchcraft Lua changes for correctness, WoW addon best practices, maintainability, and performance. Read-only; returns findings. Use after lua-coder finishes a task.
+description: Reviews Sofabound Lua changes for correctness, WoW addon best practices, maintainability, and performance. Read-only; returns findings. Use after lua-coder finishes a task.
 tools: Read, Grep, Glob, Bash
 model: opus
 ---

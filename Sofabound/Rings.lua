@@ -38,29 +38,29 @@
 --    when missing. UISpecialFrames names ending in "Tooltip" (and any GameTooltip frame) are
 --    skipped: a pinned chat-link tooltip (ItemRefTooltip) stays up until dismissed and isn't a
 --    game window, so it must not close every ring. On Forever the game menu is a "center" UI panel (Blizzard's Mainline
---    UIPanelWindows.lua), so the panel check covers it. Couchcraft never adds a ring frame to
+--    UIPanelWindows.lua), so the panel check covers it. Sofabound never adds a ring frame to
 --    UISpecialFrames (Blizzard's Escape handling would hide a protected frame from insecure code).
---    The only Couchcraft name in it is the unprotected ring editor window (RingEditor.lua, spec
+--    The only Sofabound name in it is the unprotected ring editor window (RingEditor.lua, spec
 --    011), so a ring opened while the editor is up closes at the next window check.
 --  * The window check runs on an unprotected child of each ring frame, so its OnUpdate runs only
 --    while that ring is open.
 --  * If any API the secure core needs is missing, rings turn off with one chat message and
---    nothing else here runs. A missing macro API doesn't count (only `/cc ring macro` needs it).
---  * `/cc ring` (the bottom of this file): `list` works any time; edits and `macro` are refused
+--    nothing else here runs. A missing macro API doesn't count (only `/sofa ring macro` needs it).
+--  * `/sofa ring` (the bottom of this file): `list` works any time; edits and `macro` are refused
 --    in combat. Edits go through the edit API above, which rebuilds the ring through
 --    ring:SetSlices; a rebuild that can't run is marked for PLAYER_REGEN_ENABLED. Chat input (and
 --    the editor's picks) are untrusted: the pure parser (RingCommands.lua) classifies chat text,
 --    item IDs are checked with C_Item.GetItemInfoInstant and spells must be known before
 --    anything is saved.
 --  * The macro only ever contains `/click <ring button name>` and is a character macro (spec
---    009). Macro APIs are looked up at call time; when one is missing only `/cc ring macro` and
+--    009). Macro APIs are looked up at call time; when one is missing only `/sofa ring macro` and
 --    the editor's Place say so. Both create or update the macro through Rings.EnsureMacro (spec 011
 --    T10), which prints nothing and returns the index or why there's none. Account macros are
 --    only ever looked up (to mention a v0.6.0 leftover), never edited, deleted or given an icon.
 --  * The macro's icon (spec 009) is slice 1's icon, or the question mark for an empty ring. It's
---    set by `/cc ring macro` and after a successful add, remove or clear, and only while the
---    macro's current icon is Couchcraft's (RingData.IsCouchcraftIcon: the question mark or the
---    icon Couchcraft last set, saved as record.macroIcon). An icon that can't be read, or is
+--    set by `/sofa ring macro` and after a successful add, remove or clear, and only while the
+--    macro's current icon is Sofabound's (RingData.IsSofaboundIcon: the question mark or the
+--    icon Sofabound last set, saved as record.macroIcon). An icon that can't be read, or is
 --    secret, is the player's: hands off. The saved icon changes only after a write that returned
 --    an index.
 local _, ns = ...
@@ -81,7 +81,7 @@ local Rings = {}
 ns.Rings = Rings
 
 Rings.UNAVAILABLE_TEXT = "Controller item rings are unavailable on this client."
-Rings.OFF_TEXT = "Controller item rings are turned off. Turn them on in /cc settings."
+Rings.OFF_TEXT = "Controller item rings are turned off. Turn them on in /sofa settings."
 Rings.WINDOW_POLL = 0.2 -- seconds between window checks while a ring is open
 Rings.PANEL_KEYS = { "left", "center", "right", "doublewide", "fullscreen" }
 
@@ -196,7 +196,7 @@ end
 ---------------------------------------------------------------------------
 -- Settings
 ---------------------------------------------------------------------------
---- The "Controller item rings" setting (CouchcraftDB.rings.enabled); on unless saved false.
+--- The "Controller item rings" setting (SofaboundDB.rings.enabled); on unless saved false.
 function Rings.IsEnabled()
   local db = ns.db
   local rings = type(db) == "table" and db.rings
@@ -491,19 +491,19 @@ for _, event in ipairs({ "NEW_MOUNT_ADDED", "MOUNT_JOURNAL_USABILITY_CHANGED", "
 end
 
 ---------------------------------------------------------------------------
--- `/cc ring [ID] <subcommand> [args]`
+-- `/sofa ring [ID] <subcommand> [args]`
 ---------------------------------------------------------------------------
 Rings.COMBAT_TEXT = "Can't change rings in combat."
 Rings.MAX_RINGS_TEXT = "You already have " .. RingData.MAX_RINGS .. " rings."
 Rings.NO_SUCH_RING_TEXT = "That ring no longer exists."
-Rings.NO_RINGS_TEXT = "You have no rings. Create one with /cc ring new or /cc rings."
+Rings.NO_RINGS_TEXT = "You have no rings. Create one with /sofa ring new or /sofa rings."
 Rings.NO_MACROS_TEXT = "Macros aren't available on this client."
 Rings.CHAR_MACROS_FULL_TEXT = "All character macro slots are full. Delete one and try again."
 Rings.MACRO_FAILED_TEXT = "Couldn't create the macro. Try again out of combat."
 Rings.MACRO_FALLBACK_MAX = 120 -- Constants.MacroConsts.MAX_ACCOUNT_MACROS in the export
 Rings.MACRO_CHAR_FALLBACK_MAX = 30 -- Constants.MacroConsts.MAX_CHARACTER_MACROS in the export
 Rings.FALLBACK_BAG_SLOTS = 4   -- NUM_BAG_SLOTS on Mainline (bags 0..4)
--- Required for `/cc ring macro`. Finding the existing macro also needs GetMacroIndexByName (not in
+-- Required for `/sofa ring macro`. Finding the existing macro also needs GetMacroIndexByName (not in
 -- the export, unverified on Forever) or GetMacroInfo (used by Blizzard's macro UI).
 Rings.MACRO_APIS = { "CreateMacro", "EditMacro", "GetNumMacros", "PickupMacro" }
 
@@ -914,11 +914,11 @@ local function CurrentIcon(index)
   return icon
 end
 
--- `wanted` when the macro's current icon is Couchcraft's and differs from it; nil when the icon
+-- `wanted` when the macro's current icon is Sofabound's and differs from it; nil when the icon
 -- stays (the player's, unreadable, or already right).
 local function IconToSet(index, record, wanted)
   local current = CurrentIcon(index)
-  if current == nil or current == wanted or not RingData.IsCouchcraftIcon(current, record.macroIcon) then
+  if current == nil or current == wanted or not RingData.IsSofaboundIcon(current, record.macroIcon) then
     return nil
   end
   return wanted
@@ -933,7 +933,7 @@ local function WrittenIndex(ok, index)
 end
 
 -- After a successful ring edit: gives the character macro slice 1's icon when its icon is
--- Couchcraft's. Prints nothing; without the macro APIs or the macro, makes no macro call.
+-- Sofabound's. Prints nothing; without the macro APIs or the macro, makes no macro call.
 local function SyncMacroIcon(ring)
   if not HasMacroAPIs() then
     return
@@ -950,7 +950,7 @@ local function SyncMacroIcon(ring)
 end
 
 -- Brings an existing character macro up to date with at most one EditMacro: a stale body is
--- rewritten and a Couchcraft icon gets the wanted one. Returns the index to pick up, or false when
+-- rewritten and a Sofabound icon gets the wanted one. Returns the index to pick up, or false when
 -- the edit raised.
 local function UpdateMacro(index, record, body, wanted)
   local oldBody = select(3, MacroInfo(index))
@@ -989,9 +989,9 @@ local function CreateCharacterMacro(record, name, body, wanted)
 end
 
 --- Creates or updates `ring`'s character macro (spec 009 rules: the body clicks the ring's button,
--- the icon follows slice 1 while it's Couchcraft's). Out of combat only. Returns `index, message,
+-- the icon follows slice 1 while it's Sofabound's). Out of combat only. Returns `index, message,
 -- note`: the macro's index (nil when there's none to place, with `message` saying why), and the
--- v0.6.0 account-macro line when such a macro exists (or nil). Prints nothing; `/cc ring macro` and
+-- v0.6.0 account-macro line when such a macro exists (or nil). Prints nothing; `/sofa ring macro` and
 -- the editor's Place both use it (spec 011 T10).
 function Rings.EnsureMacro(ring)
   if InCombatLockdown() then
@@ -1181,7 +1181,7 @@ end
 
 --- Adds an item (`kind` "item", checked with C_Item.GetItemInfoInstant), a known spell ("spell"), a
 -- collected mount ("mount", id = mountID), an owned pet ("pet", id = speciesID) or an owned toy
--- ("toy", id = item ID) to the ring, with `/cc ring add`'s rules and texts. Returns ok, message.
+-- ("toy", id = item ID) to the ring, with `/sofa ring add`'s rules and texts. Returns ok, message.
 function Rings.AddEntry(ring, kind, id)
   local why = RingRefusal(ring)
   if why then
@@ -1199,7 +1199,7 @@ end
 
 -- The "no such slice" text for a ring with `count` slices.
 local function NoSuchSlice(display, count)
-  return display .. " has no such slice. Pick 1 to " .. count .. " (see /cc ring list)."
+  return display .. " has no such slice. Pick 1 to " .. count .. " (see /sofa ring list)."
 end
 
 -- Refusal for a slot edit on `ring`: the ring checks, then an empty ring.
@@ -1386,7 +1386,7 @@ local function RenameRingMacro(index, oldNames, newID)
   if WrittenIndex(pcall(EditMacro, index, newNames.macro, nil, body)) then
     return " Its macro is now " .. newNames.macro .. "."
   end
-  return " Couldn't rename its macro " .. oldNames.macro .. "; make a new one with /cc ring "
+  return " Couldn't rename its macro " .. oldNames.macro .. "; make a new one with /sofa ring "
     .. newID .. " macro."
 end
 
@@ -1455,7 +1455,7 @@ end
 local function Add(ring, rest)
   local entry = ns.RingCommands.ParseEntry(rest)
   if not entry then
-    ns.Print("Add what? /cc ring add <item or spell>, or add mount|pet|toy <name or link>")
+    ns.Print("Add what? /sofa ring add <item or spell>, or add mount|pet|toy <name or link>")
     return
   end
   if entry.kind == "usage" then
@@ -1520,7 +1520,7 @@ local function Move(ring, rest)
   end
   local from, to = ParseSlot(rest)
   if not from or from < 1 or from > count or to < 1 or to > count then
-    ns.Print(NoSuchSlice(display, count) .. " Use /cc ring move <from> <to>.")
+    ns.Print(NoSuchSlice(display, count) .. " Use /sofa ring move <from> <to>.")
     return
   end
   local _, message = Rings.MoveSlot(ring, from, to)
@@ -1554,7 +1554,7 @@ end
 
 --- The text for an ID that isn't a saved ring (the typed ID's `|` doubled).
 function Rings.UNKNOWN_RING_TEXT(typed)
-  return "No ring named " .. EscapeTyped(typed) .. ". /cc ring list shows your rings."
+  return "No ring named " .. EscapeTyped(typed) .. ". /sofa ring list shows your rings."
 end
 
 -- The saved records the player can see: the first MAX_RINGS usable ones (empty without saved data).
@@ -1624,7 +1624,7 @@ local function DefaultRecord()
   return VisibleRecords()[1]
 end
 
---- `/cc ring ...` handler. `list` works in combat; every edit is refused there.
+--- `/sofa ring ...` handler. `list` works in combat; every edit is refused there.
 function Rings.HandleCommand(args)
   local parsed = ns.RingCommands.Parse(args)
   if not parsed.ok then
@@ -1675,4 +1675,4 @@ function Rings.HandleCommand(args)
   end
 end
 
-ns.RegisterSlashCommand("ring", Rings.HandleCommand, "Manage your controller item rings (see /cc ring help)")
+ns.RegisterSlashCommand("ring", Rings.HandleCommand, "Manage your controller item rings (see /sofa ring help)")

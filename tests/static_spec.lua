@@ -2,7 +2,7 @@
 local wow = require("tests.wow_stubs")
 
 local function Read(file)
-  local handle = assert(io.open("Couchcraft/" .. file, "r"))
+  local handle = assert(io.open("Sofabound/" .. file, "r"))
   local text = handle:read("*a")
   handle:close()
   return text
@@ -25,7 +25,7 @@ local function StripLongStrings(text)
 end
 
 -- Blizzard's gamepad action bar edit frame (spec 011 T10). Calling it from addon code tainted its
--- exit path (AC15 failed in game), so no Couchcraft file may name it at all.
+-- exit path (AC15 failed in game), so no Sofabound file may name it at all.
 local EDIT_FRAME = "GamepadActionBarEditFrame"
 -- Spec 016 AC11.
 local BINDING_UTIL = "GamepadActionBarBindingUtil"
@@ -133,8 +133,8 @@ describe("static checks (spec 008)", function()
       ns.RingData.ID_RULES_TEXT, ns.RingCommands.SPACES_NOTE }) do
       assert.truthy(text:lower():find("ring", 1, true), text)
     end
-    assert.is_table(CouchcraftCharDB.rings)
-    assert.is_table(CouchcraftDB.rings)
+    assert.is_table(SofaboundCharDB.rings)
+    assert.is_table(SofaboundDB.rings)
     for _, line in ipairs(ns.RingCommands.UsageLines()) do
       assert.is_nil(line:find("[Ww]heel"))
       assert.is_nil(line:find("[Rr]adial"))
@@ -150,13 +150,13 @@ describe("static checks (spec 008)", function()
   it("AC18: no hard-coded ring 1 names; they come from RingData.Names", function()
     for _, file in ipairs(files) do
       local text = Read(file)
-      assert.is_nil(text:find("CouchcraftRing1", 1, true), file .. " hard-codes CouchcraftRing1")
-      assert.is_nil(text:find("CC Ring 1", 1, true), file .. " hard-codes CC Ring 1")
+      assert.is_nil(text:find("SofaboundRing1", 1, true), file .. " hard-codes SofaboundRing1")
+      assert.is_nil(text:find("SB Ring 1", 1, true), file .. " hard-codes SB Ring 1")
     end
   end)
 
   -- Spec 011 T10, AC21. Ring.lua's restricted snippets (long strings) may bind PAD2/LB/RB with the
-  -- handle method SetBindingClick; nothing else in Couchcraft may set, click-bind or save bindings.
+  -- handle method SetBindingClick; nothing else in Sofabound may set, click-bind or save bindings.
   it("AC21: no file saves or sets bindings outside Ring.lua's snippets", function()
     for _, file in ipairs(files) do
       local text = Read(file)
@@ -174,7 +174,7 @@ describe("static checks (spec 008)", function()
   end)
 
   it("AC21: no file names Blizzard's gamepad action bar edit frame", function()
-    local all = { "Couchcraft.toc" }
+    local all = { "Sofabound.toc" }
     for _, file in ipairs(files) do all[#all + 1] = file end
     for _, file in ipairs(all) do
       assert.is_nil(Read(file):find(EDIT_FRAME, 1, true), file .. " names " .. EDIT_FRAME)
@@ -258,7 +258,7 @@ describe("static checks (spec 008)", function()
   -- every file and the TOC. TabSwitch.lua is the one exception for GamepadMode: it only reads the
   -- frame controls manager to see whether a window has focus (spec 004, read-only, no writes).
   it("AC11 (spec 016): no file names the gamepad bar binding utility; GamepadMode only in TabSwitch.lua", function()
-    local all = { "Couchcraft.toc" }
+    local all = { "Sofabound.toc" }
     for _, file in ipairs(files) do all[#all + 1] = file end
     for _, file in ipairs(all) do
       local text = Read(file)
@@ -305,7 +305,7 @@ describe("static checks (spec 008)", function()
   -- of a ring tab only: exactly one PickupMacro( call, inside RingEditorDrag.lua's PickUpRingMacro,
   -- and the name nowhere else in that file.
   it("AC1/AC11 (spec 016), Behavior 3.4 (spec 018): PickupMacro only in RingBarActions.Place, "
-      .. "/cc ring macro and the ring tab drag", function()
+      .. "/sofa ring macro and the ring tab drag", function()
     local sawDrag = false
     for _, file in ipairs(files) do
       local text = Read(file)
@@ -355,6 +355,72 @@ describe("static checks (spec 008)", function()
   end)
 end)
 
+-- Spec 019 AC2/AC3/AC1: the rename is complete. Needles are built by concatenation so this file
+-- doesn't contain the old name itself. tests/ is listed with io.popen (as core_spec does for
+-- Sofabound/), so a new test file is covered without editing a list.
+describe("rename to Sofabound (spec 019)", function()
+  local OLD = "Couch" .. "craft"
+
+  local function ReadPath(path)
+    local handle = assert(io.open(path, "r"))
+    local text = handle:read("*a")
+    handle:close()
+    return text
+  end
+
+  local function Scanned()
+    local paths = { "Sofabound/Sofabound.toc", ".luacheckrc" }
+    for _, file in ipairs(wow.TocFiles()) do paths[#paths + 1] = "Sofabound/" .. file end
+    local handle = io.popen('ls tests')
+    for file in handle:lines() do
+      if file:find("%.lua$") then paths[#paths + 1] = "tests/" .. file end
+    end
+    handle:close()
+    return paths
+  end
+
+  it("lists the files to scan, tests/ included", function()
+    local seen = {}
+    for _, path in ipairs(Scanned()) do seen[path] = true end
+    assert.is_true(seen["Sofabound/Sofabound.toc"])
+    assert.is_true(seen["Sofabound/Core.lua"])
+    assert.is_true(seen["tests/static_spec.lua"])
+    assert.is_true(seen["tests/wow_stubs.lua"])
+  end)
+
+  it("AC2: no file has the old addon name in any case", function()
+    local needle = OLD:lower()
+    for _, path in ipairs(Scanned()) do
+      assert.is_nil(ReadPath(path):lower():find(needle, 1, true), path .. " names the old addon")
+    end
+  end)
+
+  it("AC3: no old slash alias and no old ring macro prefix", function()
+    local alias, macro = "/" .. "cc", "\"C" .. "C Ring"
+    for _, path in ipairs(Scanned()) do
+      local text = ReadPath(path)
+      assert.is_nil(text:find(macro, 1, true), path .. " has the old macro prefix")
+      local at = 1
+      while true do
+        local first, last = text:find(alias, at, true)
+        if not first then break end
+        local after = text:sub(last + 1, last + 1)
+        assert.is_truthy(after:find("^%a$"), path .. " has the old slash alias")
+        at = last + 1
+      end
+    end
+  end)
+
+  it("AC1: the TOC has the new title, SavedVariables and release metadata", function()
+    assert.equal("Sofabound", wow.TocMetadata("Title"))
+    assert.equal("SofaboundDB", wow.TocMetadata("SavedVariables"))
+    assert.equal("SofaboundCharDB", wow.TocMetadata("SavedVariablesPerCharacter"))
+    assert.equal("MIT", wow.TocMetadata("X-License"))
+    assert.equal("1838909", wow.TocMetadata("X-Curse-Project-ID"))
+    assert.equal("Controller", wow.TocMetadata("Category"))
+  end)
+end)
+
 describe("chunk size guard (spec 017)", function()
   -- Lua 5.1 refuses a chunk with more than 200 locals. A file that is within 20 of the limit fails
   -- here, before the client refuses to load it.
@@ -387,5 +453,34 @@ describe("chunk size guard (spec 017)", function()
     assert.is_nil(chunk)
     assert.is_truthy(err:find("Fake.lua", 1, true))
     assert.is_truthy(err:find("local", 1, true))
+  end)
+end)
+
+describe("addon icon (spec 019 AC19)", function()
+  local function ReadBinary(path)
+    local handle = assert(io.open(path, "rb"))
+    local data = handle:read("*a")
+    handle:close()
+    return data
+  end
+
+  local function IconValue()
+    return Read("Sofabound.toc"):match("\n## IconTexture:[ \t]*([^\r\n]-)[ \t]*\r?\n")
+  end
+
+  it("points the TOC IconTexture at Media/Icon", function()
+    assert.are.equal("Interface\\AddOns\\Sofabound\\Media\\Icon", IconValue())
+  end)
+
+  it("has an uncompressed 64x64 32-bit TGA with 8 alpha bits at that path", function()
+    local relative = IconValue():gsub("\\", "/"):gsub("^Interface/AddOns/", "") .. ".tga"
+    local data = ReadBinary(relative)
+    assert.is_true(#data >= 18 + 64 * 64 * 4)
+    local b = { data:byte(1, 18) }
+    assert.are.equal(2, b[3])                  -- uncompressed true-color
+    assert.are.equal(64, b[13] + b[14] * 256)  -- width
+    assert.are.equal(64, b[15] + b[16] * 256)  -- height
+    assert.are.equal(32, b[17])                -- bits per pixel
+    assert.are.equal(8, b[18] % 16)            -- alpha bits
   end)
 end)

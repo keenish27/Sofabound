@@ -1,7 +1,7 @@
 -- Controller bumper tab switching for Blizzard windows that don't support it (spec 004).
 --
 -- Each supported window is a registry entry (ns.TabSwitch.RegisterWindow). When its Blizzard
--- addon loads, Couchcraft resolves the window and creates, out of combat:
+-- addon loads, Sofabound resolves the window and creates, out of combat:
 --  * LB/RB icons: plain, unprotected frames under the window (or getParent(window)). They only
 --    show where the bumpers act; they have no click handling.
 --  * Two secure click buttons (SecureActionButtonTemplate, type "click"), parented to UIParent,
@@ -9,17 +9,17 @@
 --    points at the Blizzard button that selects the previous/next tab. They're built by
 --    ns.ControllerUI.NewSecureClickButton (ControllerUI.lua holds the secure-button setup rules).
 -- While the window has controller focus (and only out of combat), the bumpers are bound to the
--- secure buttons with SetOverrideBindingClick on a private Couchcraft frame. A press is a
+-- secure buttons with SetOverrideBindingClick on a private Sofabound frame. A press is a
 -- hardware event, so Blizzard's secure action code clicks the tab and the tab's own handler runs
--- untainted (spec 004 AC15). Couchcraft code never clicks or selects a Blizzard tab itself: it
+-- untainted (spec 004 AC15). Sofabound code never clicks or selects a Blizzard tab itself: it
 -- only reads the tabs, sets attributes on its own buttons and updates its own icons.
 --
 -- Rules for this file:
 --  * Blizzard frame names are registry data, resolved through _G[name] at setup time.
 --  * Blizzard's UI code is read for reference only and never copied here.
---  * The secure buttons get global names ("CouchcraftTabIndicators_<key>Left"/"Right") because
---    SetOverrideBindingClick targets a button by name. CLAUDE.md allows "Couchcraft…" frame names.
---  * Couchcraft never touches Blizzard's tab component or GamepadMode binding groups: they write
+--  * The secure buttons get global names ("SofaboundTabIndicators_<key>Left"/"Right") because
+--    SetOverrideBindingClick targets a button by name. CLAUDE.md allows "Sofabound…" frame names.
+--  * Sofabound never touches Blizzard's tab component or GamepadMode binding groups: they write
 --    Blizzard's shared controller-binding state, and taint there spreads to Blizzard's own
 --    controller UI (spec 004, "How it should be built"). GamepadMode is only read, for focus.
 --  * Nothing on a Blizzard frame is assigned or replaced: focus methods are hooked with
@@ -29,7 +29,7 @@
 --    handler), never from OnShow/OnHide scripts. The secure buttons live under UIParent so they
 --    never make a Blizzard window protected.
 --
--- Settings (spec 005): CouchcraftDB.tabSwitch = { enabled = <master>, windows = { [key] = bool } }.
+-- Settings (spec 005): SofaboundDB.tabSwitch = { enabled = <master>, windows = { [key] = bool } }.
 -- A window is "on" when the master is on and its own value isn't false. The settings gate
 -- binding, showing the icons and updating the click targets: an "off" window is treated as
 -- unfocused (unbound, icons hidden) and Refresh/UpdateTargets do nothing for it. Focus is still
@@ -38,7 +38,7 @@
 -- combat and PLAYER_REGEN_ENABLED catches up. The settings table is read from ns.db at call
 -- time and never cached or replaced (the Settings page holds references to it).
 --
--- Pauses (spec 006): another Couchcraft module can pause a window with
+-- Pauses (spec 006): another Sofabound module can pause a window with
 -- TabSwitch.SetPaused(key, source, paused), e.g. while a dialog that a tab change would close is
 -- open. Pauses are a third gate alongside focus and settings: a paused window is treated as
 -- unfocused (unbound, icons hidden) and Refresh does nothing for it, while focus is still
@@ -59,12 +59,12 @@ local ControllerUI = ns.ControllerUI -- stateless; loaded before this file (TOC 
 local TabSwitch = {}
 ns.TabSwitch = TabSwitch
 
--- Defaults merged into CouchcraftDB on ADDON_LOADED (Core). RegisterWindow adds each window's
+-- Defaults merged into SofaboundDB on ADDON_LOADED (Core). RegisterWindow adds each window's
 -- key, so every window registered at file load gets its default before the merge.
 local WINDOW_DEFAULTS = {}
 ns.DB_DEFAULTS.tabSwitch = { enabled = true, windows = WINDOW_DEFAULTS }
 
-local FRAME_PREFIX = "CouchcraftTabIndicators_"
+local FRAME_PREFIX = "SofaboundTabIndicators_"
 local FOCUS_EVENT = "Gamepad.RefreshFrameFocus"
 local KEY_LEFT, KEY_RIGHT = "PADLSHOULDER", "PADRSHOULDER"
 -- Seconds between checks of the bound window's selection, which the mouse, the A button or
@@ -77,7 +77,7 @@ local callbackOwner = {}   -- private owner for the EventRegistry callback
 local fcmCallbackRegistered = false
 local transitionRegistered = false
 local combat = false       -- between PLAYER_REGEN_DISABLED and PLAYER_REGEN_ENABLED
-local bindingOwner = CreateFrame("Frame") -- private owner of every Couchcraft override binding
+local bindingOwner = CreateFrame("Frame") -- private owner of every Sofabound override binding
 local pollFrame = CreateFrame("Frame")    -- private; its OnUpdate is set only while bound
 local boundRec = nil       -- the one entry whose secure buttons the bumpers are bound to
 local pauses = {}          -- key -> { [source] = true }; a key is absent when nothing pauses it
@@ -103,7 +103,7 @@ local function ValidateEntry(entry)
   return nil
 end
 
---- Adds a supported window. key/addon/frameName/focus/displayName are Couchcraft's own
+--- Adds a supported window. key/addon/frameName/focus/displayName are Sofabound's own
 --  constants, so a bad one raises at load time. Function fields (getTabs, isSelected,
 --  clickTarget, and the optional isEnabled, getParent, onSetup) are checked at setup and skip
 --  the entry quietly. The window's settings default (on) is added to ns.DB_DEFAULTS.
@@ -196,7 +196,7 @@ local function Snapshot(rec)
 end
 
 --- The Blizzard button the entry names for tabs[index], if it's a frame with a Click method;
---  otherwise nil. Couchcraft never calls that method: only Blizzard's secure action does.
+--  otherwise nil. Sofabound never calls that method: only Blizzard's secure action does.
 local function ClickTargetAt(rec, tabs, index)
   if not index then return nil end
   local target = rec.entry.clickTarget(rec.window, tabs[index])
@@ -287,7 +287,7 @@ local function NewSecureButton(rec, side)
   return ControllerUI.NewSecureClickButton(FRAME_PREFIX .. rec.entry.key .. side, function() UpdateTargets(rec) end)
 end
 
---- Couchcraft-owned frames only, created at setup (out of combat). The icons start hidden.
+--- Sofabound-owned frames only, created at setup (out of combat). The icons start hidden.
 local function CreateFrames(rec)
   local container = CreateFrame("Frame", FRAME_PREFIX .. rec.entry.key, rec.parent)
   container:Hide()
@@ -363,7 +363,7 @@ function TabSwitch.SettingsChanged()
   ApplyAll()
 end
 
---- Pauses or unpauses the window `key` for `source` (both Couchcraft's own string constants; a
+--- Pauses or unpauses the window `key` for `source` (both Sofabound's own string constants; a
 --  non-string raises). The window stays paused while any source pauses it. A key with no entry,
 --  or one not set up (yet or ever), is fine: the pause is kept and applies once it sets up. Out
 --  of combat the change applies at once; in combat it's only recorded and PLAYER_REGEN_ENABLED

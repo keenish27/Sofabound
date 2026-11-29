@@ -1,15 +1,15 @@
--- luacheck config: Lua 5.1 plus the WoW globals Couchcraft is allowed to touch.
+-- luacheck config: Lua 5.1 plus the WoW globals Sofabound is allowed to touch.
 std = "lua51"
 max_line_length = 120
 exclude_files = { ".luarocks", "lua_modules" }
 
 -- Globals the addon may create or assign (SavedVariables, slash command registration).
 globals = {
-  "CouchcraftDB",
-  "CouchcraftCharDB",
-  "SLASH_COUCHCRAFT1",
-  "SLASH_COUCHCRAFT2",
-  SlashCmdList = { fields = { "COUCHCRAFT" } },
+  "SofaboundDB",
+  "SofaboundCharDB",
+  "SLASH_SOFABOUND1",
+  "SLASH_SOFABOUND2",
+  SlashCmdList = { fields = { "SOFABOUND" } },
 }
 
 -- WoW API the addon may read. Add new APIs here as code starts using them;
@@ -21,13 +21,13 @@ read_globals = {
   "bit",
   "C_AddOns",
   "C_ChatInfo",
-  -- C_Container.GetContainerNumSlots / GetContainerItemID: `/cc ring add <name>` bag lookup (spec 008).
+  -- C_Container.GetContainerNumSlots / GetContainerItemID: `/sofa ring add <name>` bag lookup (spec 008).
   "C_Container",
   -- C_GamePad.GetDeviceMappedState / StickIndexToConfigName: ring stick index (spec 008).
   "C_GamePad",
   "C_InputInterfaceStyle",
   "C_Item",
-  -- C_Macro.GetSelectedMacroIcon(index): the ring macro's chosen icon, to tell Couchcraft's icon from
+  -- C_Macro.GetSelectedMacroIcon(index): the ring macro's chosen icon, to tell Sofabound's icon from
   -- the player's (spec 009). In the export's generated docs; unverified on Forever, so it's checked
   -- to be a function at call time and GetMacroInfo's icon is the fallback.
   "C_Macro",
@@ -52,13 +52,13 @@ read_globals = {
   "C_Texture",
   "C_Timer",
   -- Constants.MacroConsts.MAX_ACCOUNT_MACROS / MAX_CHARACTER_MACROS: where character macros start
-  -- and how many there can be, for `/cc ring macro` (specs 008, 009); fallbacks 120 and 30.
+  -- and how many there can be, for `/sofa ring macro` (specs 008, 009); fallbacks 120 and 30.
   "Constants",
   "CANCEL", -- footer label fallback (spec 007, see AUCTION_HOUSE_DIALOG_BUY_NOW)
   "ClearOverrideBindings",
   "CreateFrame",
   -- CreateMacro / EditMacro / GetNumMacros / PickupMacro (required) and GetMacroIndexByName /
-  -- GetMacroInfo (either one finds the existing macro): `/cc ring macro` (spec 008), now a
+  -- GetMacroInfo (either one finds the existing macro): `/sofa ring macro` (spec 008), now a
   -- character macro whose icon follows slice 1 (spec 009); checked to be functions at call time.
   -- GetMacroIndexByName isn't in the export (unverified on Forever); it's used only when it answers
   -- inside the character range, otherwise the character macros are scanned with GetMacroInfo.
@@ -109,7 +109,7 @@ read_globals = {
   -- Blizzard colour objects; the ring labels read them through _G at call time (spec 014).
   "NORMAL_FONT_COLOR",
   "DISABLED_FONT_COLOR",
-  -- NUM_BAG_SLOTS: last bag index for the `/cc ring add <name>` bag scan (spec 008); fallback 4.
+  -- NUM_BAG_SLOTS: last bag index for the `/sofa ring add <name>` bag scan (spec 008); fallback 4.
   "NUM_BAG_SLOTS",
   "OKAY", -- footer label fallback (spec 007, see AUCTION_HOUSE_DIALOG_BUY_NOW)
   "PickupMacro",

@@ -19,7 +19,7 @@ local function Copy(value)
 end
 
 local function SavedWith(slices)
-  return { CouchcraftCharDB = { rings = { list = { { id = "1", slices = Copy(slices) } } } } }
+  return { SofaboundCharDB = { rings = { list = { { id = "1", slices = Copy(slices) } } } } }
 end
 
 local function Init(savedVariables)
@@ -27,7 +27,7 @@ local function Init(savedVariables)
 end
 
 local function Tap(name)
-  return wow.RunClickCommand(name or "CouchcraftRing1")
+  return wow.RunClickCommand(name or "SofaboundRing1")
 end
 
 local function Count(text)
@@ -94,29 +94,29 @@ describe("Rings (spec 008 T7)", function()
     it("creates ring 1 and Food with their valid slices; the duplicate is kept, not created", function()
       local foodBefore = Copy(SAVED.rings.list[2])
       local dupBefore = Copy(SAVED.rings.list[3])
-      assert.has_no.errors(function() ns = Init({ CouchcraftCharDB = SAVED }) end)
+      assert.has_no.errors(function() ns = Init({ SofaboundCharDB = SAVED }) end)
       local ring = ns.Rings.Get("1")
       assert.is_not_nil(ring)
-      assert.equal(_G.CouchcraftRing1, ring.button)
+      assert.equal(_G.SofaboundRing1, ring.button)
       assert.same({ { "item", "item:111" }, { "spell", 222 }, { "item", "item:333" } }, Slices(ring.button))
       local food = ns.Rings.Get("Food")
       assert.is_not_nil(food)
-      assert.equal(_G.CouchcraftRingFood, food.button)
+      assert.equal(_G.SofaboundRingFood, food.button)
       assert.same({ { "item", "item:444" } }, Slices(food.button))
-      assert.is_nil(_G.CouchcraftRingFOOD)
-      assert.same(foodBefore, CouchcraftCharDB.rings.list[2])
-      assert.same(dupBefore, CouchcraftCharDB.rings.list[3])
-      assert.equal(SAVED, CouchcraftCharDB)
-      assert.equal(CouchcraftCharDB.rings.list[1], ring.record)
-      assert.equal(CouchcraftCharDB.rings.list[2], food.record)
+      assert.is_nil(_G.SofaboundRingFOOD)
+      assert.same(foodBefore, SofaboundCharDB.rings.list[2])
+      assert.same(dupBefore, SofaboundCharDB.rings.list[3])
+      assert.equal(SAVED, SofaboundCharDB)
+      assert.equal(SofaboundCharDB.rings.list[1], ring.record)
+      assert.equal(SofaboundCharDB.rings.list[2], food.record)
       assert.same({ ring, food }, ns.Rings.All())
     end)
 
     it("a /reload with the same saved table gives the same result", function()
-      Init({ CouchcraftCharDB = SAVED })
-      local after = Copy(CouchcraftCharDB)
-      ns = Init({ CouchcraftCharDB = CouchcraftCharDB })
-      assert.same(after, CouchcraftCharDB)
+      Init({ SofaboundCharDB = SAVED })
+      local after = Copy(SofaboundCharDB)
+      ns = Init({ SofaboundCharDB = SofaboundCharDB })
+      assert.same(after, SofaboundCharDB)
       assert.same({ { "item", "item:111" }, { "spell", 222 }, { "item", "item:333" } },
         Slices(ns.Rings.Get("1").button))
       assert.same({ { "item", "item:444" } }, Slices(ns.Rings.Get("Food").button))
@@ -125,7 +125,7 @@ describe("Rings (spec 008 T7)", function()
 
     it("empty saved data stays empty: no ring is added or created (spec 011 AC3)", function()
       ns = wow.LoadAndInit()
-      assert.same({}, CouchcraftCharDB.rings.list)
+      assert.same({}, SofaboundCharDB.rings.list)
       assert.is_nil(ns.Rings.Get("1"))
       assert.same({}, ns.Rings.All())
       assert.is_nil(ns.Rings.Record("1"))
@@ -134,7 +134,7 @@ describe("Rings (spec 008 T7)", function()
 
     it("garbage saved rings don't raise and still give ring 1", function()
       assert.has_no.errors(function()
-        ns = Init({ CouchcraftCharDB = { rings = { list = { 5, "x", { id = 7 }, { id = "1", slices = "no" } } } } })
+        ns = Init({ SofaboundCharDB = { rings = { list = { 5, "x", { id = 7 }, { id = "1", slices = "no" } } } } })
       end)
       assert.is_not_nil(ns.Rings.Get("1"))
       assert.equal(0, ns.Rings.Get("1").button:GetAttribute("slice-count"))
@@ -143,7 +143,7 @@ describe("Rings (spec 008 T7)", function()
     it("rings start closed after login or /reload", function()
       assert.is_false(Rings.Get("1"):IsOpen())
       assert.is_false(Rings.Get("1").frame:IsShown())
-      ns = Init({ CouchcraftCharDB = CouchcraftCharDB })
+      ns = Init({ SofaboundCharDB = SofaboundCharDB })
       assert.is_false(ns.Rings.Get("1"):IsOpen())
     end)
 
@@ -166,11 +166,11 @@ describe("Rings (spec 008 T7)", function()
       local list = {}
       for i = 1, 8 do list[i] = { id = "R" .. i, slices = {} } end
       list[9] = { id = "Food", slices = { { kind = "item", id = 4 } } }
-      ns = Init({ CouchcraftCharDB = { rings = { list = list } } })
-      assert.equal(CouchcraftCharDB.rings.list[9], ns.Rings.Record("food"))
-      assert.equal(CouchcraftCharDB.rings.list[9], ns.Rings.Record("FOOD"))
+      ns = Init({ SofaboundCharDB = { rings = { list = list } } })
+      assert.equal(SofaboundCharDB.rings.list[9], ns.Rings.Record("food"))
+      assert.equal(SofaboundCharDB.rings.list[9], ns.Rings.Record("FOOD"))
       assert.is_nil(ns.Rings.Get("Food")) -- the 9th: kept, not created
-      assert.equal(CouchcraftCharDB.rings.list[1], ns.Rings.Record("r1"))
+      assert.equal(SofaboundCharDB.rings.list[1], ns.Rings.Record("r1"))
       assert.is_nil(ns.Rings.Record("Other"))
     end)
 
@@ -180,7 +180,7 @@ describe("Rings (spec 008 T7)", function()
       assert.is_nil(Rings.CreateRing(nil))
       EnterCombat()
       assert.is_nil(Rings.CreateRing({ id = "Food", slices = {} }))
-      assert.is_nil(_G.CouchcraftRingFood)
+      assert.is_nil(_G.SofaboundRingFood)
       assert.same({}, wow.blocked)
     end)
   end)
@@ -200,12 +200,12 @@ describe("Rings (spec 008 T7)", function()
       assert.equal(food, Rings.Get("food"))
       assert.not_equal(one, food)
       assert.same({ one, food }, Rings.All())
-      assert.equal(_G.CouchcraftRingFood, food.button)
+      assert.equal(_G.SofaboundRingFood, food.button)
       assert.same({ { "item", "item:900" }, { "item", "item:901" } }, Slices(food.button))
     end)
 
     it("Record returns the Food record when it's saved", function()
-      CouchcraftCharDB.rings.list[#CouchcraftCharDB.rings.list + 1] = foodRecord
+      SofaboundCharDB.rings.list[#SofaboundCharDB.rings.list + 1] = foodRecord
       assert.equal(foodRecord, Rings.Record("food"))
       assert.equal(one.record, Rings.Record("1"))
     end)
@@ -223,7 +223,7 @@ describe("Rings (spec 008 T7)", function()
     it("opening one closes the other", function()
       Tap()
       assert.is_true(one:IsOpen())
-      Tap("CouchcraftRingFood")
+      Tap("SofaboundRingFood")
       assert.is_true(food:IsOpen())
       assert.is_false(one:IsOpen())
       Tap()
@@ -401,16 +401,16 @@ describe("Rings (spec 008 T7)", function()
       ring = Rings.Get("1")
     end)
 
-    it("IsEnabled reads CouchcraftDB.rings.enabled, default on", function()
-      assert.is_true(CouchcraftDB.rings.enabled)
+    it("IsEnabled reads SofaboundDB.rings.enabled, default on", function()
+      assert.is_true(SofaboundDB.rings.enabled)
       assert.is_true(Rings.IsEnabled())
-      CouchcraftDB.rings.enabled = false
+      SofaboundDB.rings.enabled = false
       assert.is_false(Rings.IsEnabled())
     end)
 
     it("a saved false starts with taps refused", function()
       ns = wow.LoadAndInit({ savedVariables = {
-        CouchcraftDB = { rings = { enabled = false } }, CouchcraftCharDB = SavedWith(THREE).CouchcraftCharDB,
+        SofaboundDB = { rings = { enabled = false } }, SofaboundCharDB = SavedWith(THREE).SofaboundCharDB,
       } })
       Tap()
       assert.is_false(ns.Rings.Get("1"):IsOpen())
@@ -420,14 +420,14 @@ describe("Rings (spec 008 T7)", function()
     it("off closes an open ring and refuses taps; on again works; contents kept", function()
       Tap()
       assert.is_true(ring:IsOpen())
-      CouchcraftDB.rings.enabled = false
+      SofaboundDB.rings.enabled = false
       Rings.SettingsChanged()
       assert.is_false(ring:IsOpen())
       Tap()
       assert.is_false(ring:IsOpen())
       assert.equal(3, ring.button:GetAttribute("slice-count"))
-      assert.equal(3, #CouchcraftCharDB.rings.list[1].slices)
-      CouchcraftDB.rings.enabled = true
+      assert.equal(3, #SofaboundCharDB.rings.list[1].slices)
+      SofaboundDB.rings.enabled = true
       Rings.SettingsChanged()
       Tap()
       assert.is_true(ring:IsOpen())
@@ -437,7 +437,7 @@ describe("Rings (spec 008 T7)", function()
     it("off in combat waits for PLAYER_REGEN_ENABLED", function()
       Tap()
       EnterCombat()
-      CouchcraftDB.rings.enabled = false
+      SofaboundDB.rings.enabled = false
       Rings.SettingsChanged()
       assert.is_true(ring:IsOpen())
       assert.same({}, wow.blocked)
@@ -455,7 +455,7 @@ describe("Rings (spec 008 T7)", function()
       ns = wow.LoadAddon({ savedVariables = SavedWith(THREE) })
       wow.inCombat = true
       wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
-      assert.is_nil(_G.CouchcraftRing1)
+      assert.is_nil(_G.SofaboundRing1)
       assert.is_false(ns.Rings.IsAvailable())
       assert.same({}, wow.blocked)
       wow.FireEvent("BAG_UPDATE_DELAYED")
@@ -553,9 +553,9 @@ describe("Rings (spec 008 T7)", function()
       end)
     end
 
-    it("/cc ring list keeps the plain spell name (spec 014 AC3)", function()
+    it("/sofa ring list keeps the plain spell name (spec 014 AC3)", function()
       wow.spells[222] = { name = "Heal", icon = 5, known = true, usable = true, subtext = "Rank 4" }
-      SlashCmdList.COUCHCRAFT("ring 1 list")
+      SlashCmdList.SOFABOUND("ring 1 list")
       assert.is_true(Count("Heal (spell)") > 0)
       assert.equal(0, Count("Rank 4"))
     end)
@@ -592,8 +592,8 @@ describe("Rings (spec 008 T7)", function()
       it("without " .. case[1] .. ": one message, no ring frames, other features unaffected", function()
         InitWithout(case[2])
         assert.equal(1, Count(UNAVAILABLE))
-        assert.is_nil(_G.CouchcraftRing1)
-        assert.is_nil(_G.CouchcraftRing1_Close)
+        assert.is_nil(_G.SofaboundRing1)
+        assert.is_nil(_G.SofaboundRing1_Close)
         assert.is_false(HasSecureHandlerFrame())
         assert.is_false(ns.Rings.IsAvailable())
         assert.is_nil(ns.Rings.Get("1"))
@@ -610,12 +610,12 @@ describe("Rings (spec 008 T7)", function()
         -- The rest of the addon loaded: the settings page with the bumper checkboxes, and
         -- bumper switching's saved state.
         assert.equal(1, #wow.settingsUI.addOnCategories)
-        assert.is_not_nil(wow.settingsUI.settings.COUCHCRAFT_TABSWITCH_ENABLED)
-        assert.is_not_nil(wow.settingsUI.settings.COUCHCRAFT_AHBUYCONFIRM_ENABLED)
+        assert.is_not_nil(wow.settingsUI.settings.SOFABOUND_TABSWITCH_ENABLED)
+        assert.is_not_nil(wow.settingsUI.settings.SOFABOUND_AHBUYCONFIRM_ENABLED)
         assert.is_true(ns.TabSwitch.IsEnabled())
         assert.is_true(ns.AHBuyConfirm.IsEnabled())
         -- Saved rings untouched.
-        assert.same(THREE, CouchcraftCharDB.rings.list[1].slices)
+        assert.same(THREE, SofaboundCharDB.rings.list[1].slices)
       end)
     end
 
@@ -629,7 +629,7 @@ describe("Rings (spec 008 T7)", function()
         end
       end)
       assert.equal(1, Count(UNAVAILABLE))
-      assert.is_nil(_G.CouchcraftRing1)
+      assert.is_nil(_G.SofaboundRing1)
       assert.is_false(ns.Rings.IsAvailable())
       assert.is_nil(ns.Rings.Get("1"))
       local header = ns.Ring.GetHeader()
@@ -664,7 +664,7 @@ describe("Rings (spec 008 T7)", function()
       assert.equal(mark, #wow.chat)
     end)
 
-    it("missing macro APIs don't turn rings off (only /cc ring macro needs them)", function()
+    it("missing macro APIs don't turn rings off (only /sofa ring macro needs them)", function()
       assert.is_nil(_G.CreateMacro)
       assert.is_nil(_G.EditMacro)
       assert.is_nil(_G.GetMacroIndexByName)
@@ -675,7 +675,7 @@ describe("Rings (spec 008 T7)", function()
   end)
 
   it("Rings.lua never names Blizzard's controller menu or binding state", function()
-    local handle = assert(io.open("Couchcraft/Rings.lua", "r"))
+    local handle = assert(io.open("Sofabound/Rings.lua", "r"))
     local text = handle:read("*a")
     handle:close()
     assert.is_nil(text:find("[Ww]heel"))
@@ -691,7 +691,7 @@ describe("Rings: several rings (spec 011 T4)", function()
   local ns, Rings, changes
 
   local function Load(list)
-    ns = wow.LoadAndInit({ savedVariables = { CouchcraftCharDB = { rings = { list = list } } } })
+    ns = wow.LoadAndInit({ savedVariables = { SofaboundCharDB = { rings = { list = list } } } })
     Rings = ns.Rings
     changes = {}
     Rings.OnChange(function(ring) changes[#changes + 1] = ring end)
@@ -725,7 +725,7 @@ describe("Rings: several rings (spec 011 T4)", function()
   local function RingGlobals()
     local names = {}
     for name in pairs(_G) do
-      if type(name) == "string" and name:find("^CouchcraftRing") then names[#names + 1] = name end
+      if type(name) == "string" and name:find("^SofaboundRing") then names[#names + 1] = name end
     end
     return names
   end
@@ -737,9 +737,9 @@ describe("Rings: several rings (spec 011 T4)", function()
   end
 
   describe("load (AC3, AC4)", function()
-    it("no saved data: an empty saved list and no CouchcraftRing globals", function()
+    it("no saved data: an empty saved list and no SofaboundRing globals", function()
       ns = wow.LoadAndInit()
-      assert.same({ list = {} }, CouchcraftCharDB.rings)
+      assert.same({ list = {} }, SofaboundCharDB.rings)
       assert.same({}, RingGlobals())
       assert.same({}, ns.Rings.All())
       assert.is_true(ns.Rings.IsAvailable())
@@ -750,12 +750,12 @@ describe("Rings: several rings (spec 011 T4)", function()
       local bad = { id = "Bad!", slices = { { kind = "item", id = 8 } } }
       Load({ Rec("1", 3), Rec("Food", 2), dup, bad })
       assert.same({ "1", "Food" }, Ids(Rings.All()))
-      assert.equal(3, _G.CouchcraftRing1:GetAttribute("slice-count"))
-      assert.equal(2, _G.CouchcraftRingFood:GetAttribute("slice-count"))
-      assert.same({ id = "FOOD", slices = { { kind = "item", id = 7 } } }, CouchcraftCharDB.rings.list[3])
-      assert.same({ id = "Bad!", slices = { { kind = "item", id = 8 } } }, CouchcraftCharDB.rings.list[4])
-      assert.equal(dup, CouchcraftCharDB.rings.list[3])
-      assert.equal(4, #CouchcraftCharDB.rings.list)
+      assert.equal(3, _G.SofaboundRing1:GetAttribute("slice-count"))
+      assert.equal(2, _G.SofaboundRingFood:GetAttribute("slice-count"))
+      assert.same({ id = "FOOD", slices = { { kind = "item", id = 7 } } }, SofaboundCharDB.rings.list[3])
+      assert.same({ id = "Bad!", slices = { { kind = "item", id = 8 } } }, SofaboundCharDB.rings.list[4])
+      assert.equal(dup, SofaboundCharDB.rings.list[3])
+      assert.equal(4, #SofaboundCharDB.rings.list)
       assert.same({ "1", "Food" }, PageOrder())
     end)
 
@@ -765,11 +765,11 @@ describe("Rings: several rings (spec 011 T4)", function()
       local nine, ten = Rec("R9", 1), Rec("R10", 1)
       Load(list)
       assert.same({ "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8" }, Ids(Rings.All()))
-      assert.is_nil(_G.CouchcraftRingR9)
-      assert.is_nil(_G.CouchcraftRingR10)
+      assert.is_nil(_G.SofaboundRingR9)
+      assert.is_nil(_G.SofaboundRingR10)
       assert.is_nil(Rings.Get("R9"))
-      assert.same(nine, CouchcraftCharDB.rings.list[9])
-      assert.same(ten, CouchcraftCharDB.rings.list[10])
+      assert.same(nine, SofaboundCharDB.rings.list[9])
+      assert.same(ten, SofaboundCharDB.rings.list[10])
       assert.equal(8, #PageOrder())
     end)
 
@@ -777,10 +777,10 @@ describe("Rings: several rings (spec 011 T4)", function()
       local list = {}
       for i = 1, 10 do list[i] = Rec("R" .. i, i % 2) end
       Load(list)
-      local saved = Copy(CouchcraftCharDB)
+      local saved = Copy(SofaboundCharDB)
       local ids, order = Ids(Rings.All()), PageOrder()
-      Load(CouchcraftCharDB.rings.list)
-      assert.same(saved, CouchcraftCharDB)
+      Load(SofaboundCharDB.rings.list)
+      assert.same(saved, SofaboundCharDB)
       assert.same(ids, Ids(Rings.All()))
       assert.same(order, PageOrder())
       assert.same({ "R1", "R3", "R5", "R7" }, order) -- empty rings aren't paged
@@ -789,8 +789,8 @@ describe("Rings: several rings (spec 011 T4)", function()
     it("an upgraded v0.6.x ring 1 keeps its slices and macro icon", function()
       Load({ { id = "1", slices = { { kind = "spell", id = 900 } }, macroIcon = 4242 } })
       assert.same({ { id = "1", slices = { { kind = "spell", id = 900 } }, macroIcon = 4242 } },
-        CouchcraftCharDB.rings.list)
-      assert.equal(900, _G.CouchcraftRing1:GetAttribute("slice-1-value"))
+        SofaboundCharDB.rings.list)
+      assert.equal(900, _G.SofaboundRing1:GetAttribute("slice-1-value"))
     end)
 
     it("CREATABLE is gone", function()
@@ -807,9 +807,9 @@ describe("Rings: several rings (spec 011 T4)", function()
       assert.is_true(ok)
       assert.equal("2", ring.id)
       assert.equal(ring, Rings.Get("2"))
-      assert.equal(_G.CouchcraftRing2, ring.button)
-      assert.same({ id = "2", slices = {} }, CouchcraftCharDB.rings.list[3])
-      assert.equal(CouchcraftCharDB.rings.list[3], ring.record)
+      assert.equal(_G.SofaboundRing2, ring.button)
+      assert.same({ id = "2", slices = {} }, SofaboundCharDB.rings.list[3])
+      assert.equal(SofaboundCharDB.rings.list[3], ring.record)
       assert.same({ "1", "Food", "2" }, Ids(Rings.All()))
       assert.same({}, wow.macroCalls)
       assert.same({ ring }, changes)
@@ -820,7 +820,7 @@ describe("Rings: several rings (spec 011 T4)", function()
       Load({})
       assert.equal("1", select(2, Rings.Create()).id)
       assert.equal("2", select(2, Rings.Create()).id)
-      assert.same({ { id = "1", slices = {} }, { id = "2", slices = {} } }, CouchcraftCharDB.rings.list)
+      assert.same({ { id = "1", slices = {} }, { id = "2", slices = {} } }, SofaboundCharDB.rings.list)
       assert.equal(2, #changes)
     end)
 
@@ -828,38 +828,38 @@ describe("Rings: several rings (spec 011 T4)", function()
       local list = {}
       for i = 1, 8 do list[i] = Rec("R" .. i) end
       Load(list)
-      local before = Copy(CouchcraftCharDB)
+      local before = Copy(SofaboundCharDB)
       assert.same({ false, MAX_TEXT }, { Rings.Create() })
-      assert.same(before, CouchcraftCharDB)
+      assert.same(before, SofaboundCharDB)
       list = {}
       for i = 1, 9 do list[i] = Rec("R" .. i) end
       Load(list)
-      before = Copy(CouchcraftCharDB)
+      before = Copy(SofaboundCharDB)
       assert.same({ false, MAX_TEXT }, { Rings.Create() })
-      assert.same(before, CouchcraftCharDB)
+      assert.same(before, SofaboundCharDB)
       assert.same({}, changes)
     end)
 
     it("in combat it's refused and nothing is saved", function()
       Load({ Rec("1", 1) })
-      local before = Copy(CouchcraftCharDB)
+      local before = Copy(SofaboundCharDB)
       wow.inCombat = true
       assert.same({ false, COMBAT }, { Rings.Create() })
-      assert.same(before, CouchcraftCharDB)
-      assert.is_nil(_G.CouchcraftRing2)
+      assert.same(before, SofaboundCharDB)
+      assert.is_nil(_G.SofaboundRing2)
       assert.same({}, changes)
       assert.same({}, wow.blocked)
     end)
 
     it("a foreign global with the new ring's name: refused and the record is taken back", function()
       Load({ Rec("1", 1) })
-      _G.CouchcraftRing2 = {}
-      finally(function() _G.CouchcraftRing2 = nil end) -- not a stub frame: Reset wouldn't clear it
-      local before = Copy(CouchcraftCharDB)
+      _G.SofaboundRing2 = {}
+      finally(function() _G.SofaboundRing2 = nil end) -- not a stub frame: Reset wouldn't clear it
+      local before = Copy(SofaboundCharDB)
       local ok, message = Rings.Create()
       assert.is_false(ok)
       assert.equal("Couldn't create Ring 2.", message)
-      assert.same(before, CouchcraftCharDB)
+      assert.same(before, SofaboundCharDB)
       assert.same({ "1" }, Ids(Rings.All()))
       assert.same({}, changes)
     end)
@@ -869,7 +869,7 @@ describe("Rings: several rings (spec 011 T4)", function()
       local ok, message = ns.Rings.Create()
       assert.is_false(ok)
       assert.equal("Controller item rings are unavailable on this client.", message)
-      assert.same({ list = {} }, CouchcraftCharDB.rings)
+      assert.same({ list = {} }, SofaboundCharDB.rings)
     end)
   end)
 
@@ -917,7 +917,7 @@ describe("Rings: several rings (spec 011 T4)", function()
       Items()
       wow.InstallMacros()
       wow.macros.character[1] = {
-        name = "CC Ring 1", icon = 134400, body = "/click CouchcraftRing1", perCharacter = true,
+        name = "SB Ring 1", icon = 134400, body = "/click SofaboundRing1", perCharacter = true,
       }
       one = Rings.Get("1")
     end)
@@ -926,11 +926,11 @@ describe("Rings: several rings (spec 011 T4)", function()
       local ok, message = Rings.AddEntry(one, "item", 101)
       assert.is_true(ok)
       assert.equal("Added Thing101 to Ring 1 (slice 1).", message)
-      assert.same({ { kind = "item", id = 101 } }, CouchcraftCharDB.rings.list[1].slices)
+      assert.same({ { kind = "item", id = 101 } }, SofaboundCharDB.rings.list[1].slices)
       assert.equal(1, one.button:GetAttribute("slice-count"))
       assert.equal("item:101", one.button:GetAttribute("slice-1-value"))
       assert.equal(5101, wow.macros.character[1].icon)
-      assert.equal(5101, CouchcraftCharDB.rings.list[1].macroIcon)
+      assert.equal(5101, SofaboundCharDB.rings.list[1].macroIcon)
       assert.same({ { kind = "edit", index = 121, icon = 5101 } }, wow.macroCalls)
       assert.same({ "1" }, PageOrder())
       assert.same({ one }, changes)
@@ -950,25 +950,25 @@ describe("Rings: several rings (spec 011 T4)", function()
         { "spell", 902, "You don't know Smite." },
       }
       for _, case in ipairs(cases) do
-        local before = Copy(CouchcraftCharDB)
+        local before = Copy(SofaboundCharDB)
         assert.same({ false, case[3] }, { Rings.AddEntry(one, case[1], case[2]) })
-        assert.same(before, CouchcraftCharDB)
+        assert.same(before, SofaboundCharDB)
       end
       assert.is_true((Rings.AddEntry(one, "item", 101)))
-      local before = Copy(CouchcraftCharDB)
+      local before = Copy(SofaboundCharDB)
       assert.same({ false, "Thing101 is already in Ring 1." }, { Rings.AddEntry(one, "item", 101) })
-      assert.same(before, CouchcraftCharDB)
+      assert.same(before, SofaboundCharDB)
       for id = 102, 108 do assert.is_true((Rings.AddEntry(one, "item", id))) end
-      before = Copy(CouchcraftCharDB)
+      before = Copy(SofaboundCharDB)
       local calls = #wow.macroCalls
       assert.same({ false, "Ring 1 is full (8 slices). Remove one first." }, { Rings.AddEntry(one, "item", 109) })
-      assert.same(before, CouchcraftCharDB)
+      assert.same(before, SofaboundCharDB)
       assert.equal(calls, #wow.macroCalls)
       assert.equal(8, #changes)
     end)
 
     it("refuses garbage, a ring that isn't registered, and combat", function()
-      local before = Copy(CouchcraftCharDB)
+      local before = Copy(SofaboundCharDB)
       local garbage = { { "bogus", 1 }, { "mount", 1 }, { "pet", 0 }, { "toy", "5" }, { "item", "101" },
         { "item", nil }, { nil, nil }, { "spell", 0 / 0 } }
       for _, args in ipairs(garbage) do
@@ -979,7 +979,7 @@ describe("Rings: several rings (spec 011 T4)", function()
       assert.same({ false, "That ring no longer exists." }, { Rings.AddEntry(nil, "item", 101) })
       wow.inCombat = true
       assert.same({ false, COMBAT }, { Rings.AddEntry(one, "item", 101) })
-      assert.same(before, CouchcraftCharDB)
+      assert.same(before, SofaboundCharDB)
       assert.same({}, changes)
       assert.same({}, wow.blocked)
     end)
@@ -1042,7 +1042,7 @@ describe("Rings: several rings (spec 011 T4)", function()
       local ok, message = Rings.ClearRing(one)
       assert.is_true(ok)
       assert.equal("Ring 1 is now empty.", message)
-      assert.same({}, CouchcraftCharDB.rings.list[1].slices)
+      assert.same({}, SofaboundCharDB.rings.list[1].slices)
       assert.equal(0, one.button:GetAttribute("slice-count"))
       assert.same({}, PageOrder())
       assert.same({ one }, changes)
@@ -1057,8 +1057,8 @@ describe("Rings: several rings (spec 011 T4)", function()
     end)
 
     it("bad slots, an empty ring, a ring that isn't registered and combat are refused with nothing changed", function()
-      local before = Copy(CouchcraftCharDB)
-      local NO_SLICE = "Ring 1 has no such slice. Pick 1 to 4 (see /cc ring list)."
+      local before = Copy(SofaboundCharDB)
+      local NO_SLICE = "Ring 1 has no such slice. Pick 1 to 4 (see /sofa ring list)."
       for _, bad in ipairs({ 0, 5, 1.5, -1, "1", false }) do
         assert.same({ false, NO_SLICE }, { Rings.RemoveSlot(one, bad) })
         assert.same({ false, NO_SLICE }, { Rings.MoveSlot(one, bad, 1) })
@@ -1066,7 +1066,7 @@ describe("Rings: several rings (spec 011 T4)", function()
         assert.same({ false, NO_SLICE }, { Rings.SwapSlots(one, bad, 1) })
         assert.same({ false, NO_SLICE }, { Rings.SwapSlots(one, 1, bad) })
       end
-      local EMPTY = "Ring Food is empty. Add items with /cc rings."
+      local EMPTY = "Ring Food is empty. Add items with /sofa rings."
       assert.same({ false, EMPTY }, { Rings.RemoveSlot(food, 1) })
       assert.same({ false, EMPTY }, { Rings.MoveSlot(food, 1, 1) })
       assert.same({ false, EMPTY }, { Rings.SwapSlots(food, 1, 1) })
@@ -1079,15 +1079,15 @@ describe("Rings: several rings (spec 011 T4)", function()
       assert.same({ false, COMBAT }, { Rings.MoveSlot(one, 1, 2) })
       assert.same({ false, COMBAT }, { Rings.SwapSlots(one, 1, 2) })
       assert.same({ false, COMBAT }, { Rings.ClearRing(one) })
-      assert.same(before, CouchcraftCharDB)
+      assert.same(before, SofaboundCharDB)
       assert.same({}, changes)
       assert.same({}, wow.blocked)
     end)
 
     it("slash add/remove/clear go through the API (listeners run)", function()
-      SlashCmdList.COUCHCRAFT("ring 1 remove 1")
-      SlashCmdList.COUCHCRAFT("ring Food add 105")
-      SlashCmdList.COUCHCRAFT("ring Food clear")
+      SlashCmdList.SOFABOUND("ring 1 remove 1")
+      SlashCmdList.SOFABOUND("ring Food add 105")
+      SlashCmdList.SOFABOUND("ring Food clear")
       assert.same({ one, food, food }, changes)
       assert.same({ 102, 103, 104 }, SavedIDs(one))
       assert.same({}, SavedIDs(food))
@@ -1139,7 +1139,7 @@ describe("Rings: several rings (spec 011 T4)", function()
       assert.same({}, wow.collectionWrites)
     end)
 
-    it("/cc ring list shows mount, pet and toy names (spec 015)", function()
+    it("/sofa ring list shows mount, pet and toy names (spec 015)", function()
       Load({ { id = "1", slices = {
         { kind = "mount", id = 7 }, { kind = "pet", id = 40 }, { kind = "toy", id = 54452 },
         { kind = "toy", id = 9 },
@@ -1147,7 +1147,7 @@ describe("Rings: several rings (spec 011 T4)", function()
       wow.mounts[7] = { name = "Swift Palomino", spellID = 23227, icon = 3001, isCollected = true }
       wow.petSpecies[40] = { name = "Bombay Cat", icon = 3002 }
       wow.toys[54452] = { name = "Toy Train Set", icon = 3003, owned = true }
-      SlashCmdList.COUCHCRAFT("ring 1 list")
+      SlashCmdList.SOFABOUND("ring 1 list")
       assert.equal(1, Count("1. Swift Palomino (mount)"))
       assert.equal(1, Count("2. Bombay Cat (pet)"))
       assert.equal(1, Count("3. Toy Train Set (toy)"))
@@ -1172,7 +1172,7 @@ describe("Rings: delete and rename (spec 011 T5)", function()
   local ns, Rings, changes
 
   local function Load(list)
-    ns = wow.LoadAndInit({ savedVariables = { CouchcraftCharDB = { rings = { list = list } } } })
+    ns = wow.LoadAndInit({ savedVariables = { SofaboundCharDB = { rings = { list = list } } } })
     Rings = ns.Rings
     changes = {}
     Rings.OnChange(function(ring) changes[#changes + 1] = ring end)
@@ -1194,7 +1194,7 @@ describe("Rings: delete and rename (spec 011 T5)", function()
 
   local function SavedIds()
     local ids = {}
-    for i, record in ipairs(CouchcraftCharDB.rings.list) do ids[i] = record.id end
+    for i, record in ipairs(SofaboundCharDB.rings.list) do ids[i] = record.id end
     return ids
   end
 
@@ -1256,24 +1256,24 @@ describe("Rings: delete and rename (spec 011 T5)", function()
     it("deletes the ring, its saved record and this character's macro, never an account macro", function()
       Load({ Rec("1", 1), Rec("Food", 2, 5101) })
       wow.InstallMacros()
-      AccountMacro("CC Ring Food", "/click CouchcraftRingFood")
-      CharMacro("CC Ring 1", "/click CouchcraftRing1")
-      CharMacro("CC Ring Food", "/click CouchcraftRingFood")
+      AccountMacro("SB Ring Food", "/click SofaboundRingFood")
+      CharMacro("SB Ring 1", "/click SofaboundRing1")
+      CharMacro("SB Ring Food", "/click SofaboundRingFood")
       local food = Rings.Get("Food")
-      local charIndex = _G.GetMacroIndexByName("CC Ring Food") -- the account one comes first
+      local charIndex = _G.GetMacroIndexByName("SB Ring Food") -- the account one comes first
       assert.equal(1, charIndex)
       local ok, message = Rings.Delete("food")
       assert.is_true(ok)
-      assert.equal("Deleted Ring Food and its macro CC Ring Food.", message)
+      assert.equal("Deleted Ring Food and its macro SB Ring Food.", message)
       assert.same({ "1" }, SavedIds())
       assert.is_nil(Rings.Get("Food"))
       assert.same({ "1" }, Ids(Rings.All()))
       assert.equal(1, #wow.macroCalls)
       assert.same({ kind = "delete", index = BASE + 2 }, wow.macroCalls[1])
-      assert.is_nil(MacroNamed("character", "CC Ring Food"))
-      assert.is_not_nil(MacroNamed("character", "CC Ring 1"))
-      assert.same({ name = "CC Ring Food", icon = 1, body = "/click CouchcraftRingFood", perCharacter = false },
-        MacroNamed("account", "CC Ring Food"))
+      assert.is_nil(MacroNamed("character", "SB Ring Food"))
+      assert.is_not_nil(MacroNamed("character", "SB Ring 1"))
+      assert.same({ name = "SB Ring Food", icon = 1, body = "/click SofaboundRingFood", perCharacter = false },
+        MacroNamed("account", "SB Ring Food"))
       assert.is_true(ns.Ring.IsRetired(food))
       assert.same({ food }, changes)
     end)
@@ -1281,18 +1281,18 @@ describe("Rings: delete and rename (spec 011 T5)", function()
     it("an account macro with the ring's name alone isn't touched: no delete call", function()
       Load({ Rec("Food", 1) })
       wow.InstallMacros()
-      AccountMacro("CC Ring Food", "/click CouchcraftRingFood")
+      AccountMacro("SB Ring Food", "/click SofaboundRingFood")
       local ok, message = Rings.Delete("Food")
       assert.is_true(ok)
       assert.equal("Deleted Ring Food. It had no macro.", message)
       assert.same({}, wow.macroCalls)
-      assert.is_not_nil(MacroNamed("account", "CC Ring Food"))
+      assert.is_not_nil(MacroNamed("account", "SB Ring Food"))
     end)
 
     it("without a character macro: no delete call", function()
       Load({ Rec("1", 1), Rec("Food", 1) })
       wow.InstallMacros()
-      CharMacro("CC Ring 1", "/click CouchcraftRing1")
+      CharMacro("SB Ring 1", "/click SofaboundRing1")
       assert.same({ true, "Deleted Ring Food. It had no macro." }, { Rings.Delete("Food") })
       assert.same({}, wow.macroCalls)
     end)
@@ -1300,7 +1300,7 @@ describe("Rings: delete and rename (spec 011 T5)", function()
     it("with DeleteMacro missing (or no macro API) the ring is still deleted", function()
       Load({ Rec("1", 1), Rec("Food", 1) })
       wow.InstallMacros()
-      CharMacro("CC Ring Food", "/click CouchcraftRingFood")
+      CharMacro("SB Ring Food", "/click SofaboundRingFood")
       _G.DeleteMacro = nil
       assert.same({ true, "Deleted Ring Food." }, { Rings.Delete("Food") })
       assert.same({ "1" }, SavedIds())
@@ -1313,23 +1313,23 @@ describe("Rings: delete and rename (spec 011 T5)", function()
     it("DeleteMacro raising: the ring is deleted and the message says the macro wasn't", function()
       Load({ Rec("Food", 1) })
       wow.InstallMacros()
-      CharMacro("CC Ring Food", "/click CouchcraftRingFood")
+      CharMacro("SB Ring Food", "/click SofaboundRingFood")
       _G.DeleteMacro = function() error("boom") end
       local ok, message
       assert.has_no.errors(function() ok, message = Rings.Delete("Food") end)
       assert.is_true(ok)
-      assert.equal("Deleted Ring Food, but couldn't delete its macro CC Ring Food. Delete it in /macro.", message)
+      assert.equal("Deleted Ring Food, but couldn't delete its macro SB Ring Food. Delete it in /macro.", message)
       assert.same({}, SavedIds())
     end)
 
     it("in combat it's refused and nothing changes", function()
       Load({ Rec("1", 1), Rec("Food", 1) })
       wow.InstallMacros()
-      CharMacro("CC Ring Food", "/click CouchcraftRingFood")
-      local before, macros = Copy(CouchcraftCharDB), Copy(wow.macros)
+      CharMacro("SB Ring Food", "/click SofaboundRingFood")
+      local before, macros = Copy(SofaboundCharDB), Copy(wow.macros)
       wow.inCombat = true
       assert.same({ false, COMBAT }, { Rings.Delete("Food") })
-      assert.same(before, CouchcraftCharDB)
+      assert.same(before, SofaboundCharDB)
       assert.same(macros, wow.macros)
       assert.same({}, wow.macroCalls)
       assert.is_not_nil(Rings.Get("Food"))
@@ -1342,11 +1342,11 @@ describe("Rings: delete and rename (spec 011 T5)", function()
       local list = {}
       for i = 1, 9 do list[i] = Rec("R" .. i, 1) end
       Load(list)
-      local before = Copy(CouchcraftCharDB)
+      local before = Copy(SofaboundCharDB)
       for _, id in ipairs({ "Nope", "R9", 5, {}, "Bad!" }) do
         assert.same({ false, NO_SUCH }, { Rings.Delete(id) })
       end
-      assert.same(before, CouchcraftCharDB)
+      assert.same(before, SofaboundCharDB)
       assert.same({}, changes)
     end)
 
@@ -1354,23 +1354,23 @@ describe("Rings: delete and rename (spec 011 T5)", function()
       Load({ Rec("1", 1, 5101), Rec("Food", 1, 4242) })
       Rings.Delete("1")
       assert.same({ { id = "Food", slices = { { kind = "item", id = 101 } }, macroIcon = 4242 } },
-        CouchcraftCharDB.rings.list)
+        SofaboundCharDB.rings.list)
     end)
 
     it("an open ring is closed with its bindings, and its button opens nothing afterwards", function()
       Load({ Rec("1", 2), Rec("Food", 2) })
       local one = Rings.Get("1")
       wow.SetStick(STICK, 0, 0)
-      wow.RunClickCommand("CouchcraftRing1")
+      wow.RunClickCommand("SofaboundRing1")
       assert.is_true(one:IsOpen())
       assert.is_true(Rings.Delete("1"))
       assert.is_false(one:IsOpen())
       assert.is_true(NoBindingsLeft())
       local chat = #wow.chat
-      wow.RunClickCommand("CouchcraftRing1")
+      wow.RunClickCommand("SofaboundRing1")
       assert.is_false(one:IsOpen())
       assert.equal(chat, #wow.chat)
-      assert.same({ "item", "item:101" }, OpenAndUseSlot1("CouchcraftRingFood"))
+      assert.same({ "item", "item:101" }, OpenAndUseSlot1("SofaboundRingFood"))
     end)
 
     it("with 9 saved rings, deleting one creates the 9th at once, in saved order", function()
@@ -1381,15 +1381,15 @@ describe("Rings: delete and rename (spec 011 T5)", function()
       assert.is_true(Rings.Delete("R2"))
       local nine = Rings.Get("R9")
       assert.is_not_nil(nine)
-      assert.equal(_G.CouchcraftRingR9, nine.button)
+      assert.equal(_G.SofaboundRingR9, nine.button)
       assert.equal(1, nine.button:GetAttribute("slice-count"))
       assert.same({ "R1", "R3", "R4", "R5", "R6", "R7", "R8", "R9" }, Ids(Rings.All()))
       assert.same(IndexesOf("R1", "R3", "R4", "R5", "R6", "R7", "R8", "R9"), PageIndexes())
       assert.same({ "R1", "R3", "R4", "R5", "R6", "R7", "R8", "R9" }, SavedIds())
       assert.equal(1, #changes)
-      assert.same({ "item", "item:101" }, OpenAndUseSlot1("CouchcraftRingR9"))
+      assert.same({ "item", "item:101" }, OpenAndUseSlot1("SofaboundRingR9"))
       -- A reload shows the same set.
-      Load(CouchcraftCharDB.rings.list)
+      Load(SofaboundCharDB.rings.list)
       assert.same({ "R1", "R3", "R4", "R5", "R6", "R7", "R8", "R9" }, Ids(Rings.All()))
     end)
 
@@ -1397,12 +1397,12 @@ describe("Rings: delete and rename (spec 011 T5)", function()
       local list = {}
       for i = 1, 9 do list[i] = Rec("R" .. i, 1) end
       Load(list)
-      _G.CouchcraftRingR9 = {}
-      finally(function() _G.CouchcraftRingR9 = nil end)
+      _G.SofaboundRingR9 = {}
+      finally(function() _G.SofaboundRingR9 = nil end)
       assert.is_true(Rings.Delete("R1"))
       assert.is_nil(Rings.Get("R9"))
       assert.same({ "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9" }, SavedIds())
-      _G.CouchcraftRingR9 = nil
+      _G.SofaboundRingR9 = nil
       local new = ns.Ring.New
       ns.Ring.New = function(record)
         if record.id == "R9" then error("boom") end
@@ -1428,7 +1428,7 @@ describe("Rings: delete and rename (spec 011 T5)", function()
   describe("Create raising (T4 carry)", function()
     it("Ring.New raising: refused, nothing saved, no ring", function()
       Load({ Rec("1", 1) })
-      local before = Copy(CouchcraftCharDB)
+      local before = Copy(SofaboundCharDB)
       local new = ns.Ring.New
       ns.Ring.New = function() error("boom") end
       local ok, message
@@ -1436,14 +1436,14 @@ describe("Rings: delete and rename (spec 011 T5)", function()
       ns.Ring.New = new
       assert.is_false(ok)
       assert.equal("Couldn't create Ring 2.", message)
-      assert.same(before, CouchcraftCharDB)
+      assert.same(before, SofaboundCharDB)
       assert.same({ "1" }, Ids(Rings.All()))
       assert.same({}, changes)
     end)
 
     it("a raise after the ring was registered: it's taken back out and retired", function()
       Load({ Rec("1", 1) })
-      local before = Copy(CouchcraftCharDB)
+      local before = Copy(SofaboundCharDB)
       local setPageOrder, raised = ns.Ring.SetPageOrder, false
       ns.Ring.SetPageOrder = function(...)
         if not raised then
@@ -1456,14 +1456,14 @@ describe("Rings: delete and rename (spec 011 T5)", function()
       assert.has_no.errors(function() ok = Rings.Create() end)
       ns.Ring.SetPageOrder = setPageOrder
       assert.is_false(ok)
-      assert.same(before, CouchcraftCharDB)
+      assert.same(before, SofaboundCharDB)
       assert.is_nil(Rings.Get("2"))
       assert.same({ "1" }, Ids(Rings.All()))
       local chat = #wow.chat
-      wow.RunClickCommand("CouchcraftRing2")
+      wow.RunClickCommand("SofaboundRing2")
       assert.equal(chat, #wow.chat) -- retired: a tap does nothing
       -- The idle frames are reused by the next create.
-      local button = _G.CouchcraftRing2
+      local button = _G.SofaboundRing2
       local _, ring = Rings.Create()
       assert.equal(button, ring.button)
     end)
@@ -1473,26 +1473,26 @@ describe("Rings: delete and rename (spec 011 T5)", function()
     it("1 -> Food: the record, the macro (one EditMacro, re-sorted) and the new frames", function()
       Load({ Rec("1", 2, 5101), Rec("Two", 1) })
       wow.InstallMacros()
-      CharMacro("CC Ring 1", "/click CouchcraftRing1", 5101)
-      CharMacro("CC Ring Bread", "/eat")
-      local one, record = Rings.Get("1"), CouchcraftCharDB.rings.list[1]
-      assert.equal(BASE + 1, _G.GetMacroIndexByName("CC Ring 1"))
+      CharMacro("SB Ring 1", "/click SofaboundRing1", 5101)
+      CharMacro("SB Ring Bread", "/eat")
+      local one, record = Rings.Get("1"), SofaboundCharDB.rings.list[1]
+      assert.equal(BASE + 1, _G.GetMacroIndexByName("SB Ring 1"))
       local ok, message = Rings.Rename("1", "Food")
       assert.is_true(ok)
-      assert.equal("Renamed Ring 1 to Ring Food. Its macro is now CC Ring Food.", message)
+      assert.equal("Renamed Ring 1 to Ring Food. Its macro is now SB Ring Food.", message)
       assert.equal("Food", record.id)
       assert.equal(5101, record.macroIcon)
       assert.same({ "Food", "Two" }, SavedIds())
-      assert.same({ { kind = "edit", index = BASE + 1, name = "CC Ring Food", body = "/click CouchcraftRingFood" } },
+      assert.same({ { kind = "edit", index = BASE + 1, name = "SB Ring Food", body = "/click SofaboundRingFood" } },
         wow.macroCalls)
-      assert.equal(BASE + 2, _G.GetMacroIndexByName("CC Ring Food")) -- re-sorted after Bread
-      assert.equal(0, _G.GetMacroIndexByName("CC Ring 1"))
-      assert.equal(5101, MacroNamed("character", "CC Ring Food").icon)
+      assert.equal(BASE + 2, _G.GetMacroIndexByName("SB Ring Food")) -- re-sorted after Bread
+      assert.equal(0, _G.GetMacroIndexByName("SB Ring 1"))
+      assert.equal(5101, MacroNamed("character", "SB Ring Food").icon)
       local food = Rings.Get("Food")
       assert.is_nil(Rings.Get("1"))
       assert.not_equal(one, food)
       assert.equal(record, food.record)
-      assert.equal(_G.CouchcraftRingFood, food.button)
+      assert.equal(_G.SofaboundRingFood, food.button)
       assert.same({ "Food", "Two" }, Ids(Rings.All()))
       assert.same({ food }, changes)
       assert.is_true(ns.Ring.IsRetired(one))
@@ -1503,9 +1503,9 @@ describe("Rings: delete and rename (spec 011 T5)", function()
       Load({ Rec("1", 2) })
       local one = Rings.Get("1")
       assert.is_true(Rings.Rename("1", "Food"))
-      assert.same({ "item", "item:101" }, OpenAndUseSlot1("CouchcraftRingFood"))
+      assert.same({ "item", "item:101" }, OpenAndUseSlot1("SofaboundRingFood"))
       local chat = #wow.chat
-      wow.RunClickCommand("CouchcraftRing1")
+      wow.RunClickCommand("SofaboundRing1")
       assert.is_false(one:IsOpen())
       assert.equal(chat, #wow.chat)
       assert.is_true(NoBindingsLeft())
@@ -1515,7 +1515,7 @@ describe("Rings: delete and rename (spec 011 T5)", function()
       Load({ Rec("1", 2) })
       local one = Rings.Get("1")
       wow.SetStick(STICK, 0, 0)
-      wow.RunClickCommand("CouchcraftRing1")
+      wow.RunClickCommand("SofaboundRing1")
       assert.is_true(one:IsOpen())
       assert.is_true(Rings.Rename("1", "Food"))
       assert.is_false(one:IsOpen())
@@ -1524,7 +1524,7 @@ describe("Rings: delete and rename (spec 011 T5)", function()
 
     it("renaming back to the old ID reuses the idle frames", function()
       Load({ Rec("1", 2) })
-      local one, button = Rings.Get("1"), _G.CouchcraftRing1
+      local one, button = Rings.Get("1"), _G.SofaboundRing1
       local count = ns.Ring.GetHeader():GetAttribute("ring-count")
       assert.is_true(Rings.Rename("1", "Food"))
       assert.is_true(Rings.Rename("Food", "1"))
@@ -1532,7 +1532,7 @@ describe("Rings: delete and rename (spec 011 T5)", function()
       assert.equal(button, Rings.Get("1").button)
       assert.equal(count + 1, ns.Ring.GetHeader():GetAttribute("ring-count"))
       assert.equal(2, button:GetAttribute("slice-count"))
-      assert.same({ "item", "item:101" }, OpenAndUseSlot1("CouchcraftRing1"))
+      assert.same({ "item", "item:101" }, OpenAndUseSlot1("SofaboundRing1"))
     end)
 
     it("refusals (reserved, bad, taken in any case, hidden ring's ID, garbage, combat) change nothing", function()
@@ -1540,8 +1540,8 @@ describe("Rings: delete and rename (spec 011 T5)", function()
       for i = 3, 9 do list[i] = Rec("R" .. i, 1) end
       Load(list)
       wow.InstallMacros()
-      CharMacro("CC Ring 1", "/click CouchcraftRing1")
-      local before, macros = Copy(CouchcraftCharDB), Copy(wow.macros)
+      CharMacro("SB Ring 1", "/click SofaboundRing1")
+      local before, macros = Copy(SofaboundCharDB), Copy(wow.macros)
       local cases = {
         { "delete", ID_RULES }, { "rename", ID_RULES }, { "Bad!", ID_RULES }, { "", ID_RULES },
         { "TooLongID", ID_RULES }, { 5, ID_RULES }, { nil, ID_RULES },
@@ -1556,31 +1556,31 @@ describe("Rings: delete and rename (spec 011 T5)", function()
       wow.inCombat = true
       assert.same({ false, COMBAT }, { Rings.Rename("1", "Ok") })
       wow.inCombat = false
-      assert.same(before, CouchcraftCharDB)
+      assert.same(before, SofaboundCharDB)
       assert.same(macros, wow.macros)
       assert.same({}, wow.macroCalls)
       assert.same({}, wow.blocked)
       assert.same({}, changes)
-      assert.is_nil(_G.CouchcraftRingOk)
+      assert.is_nil(_G.SofaboundRingOk)
       assert.is_false(ns.Ring.IsRetired(Rings.Get("1")))
     end)
 
     it("the same ID exactly is a no-op success", function()
       Load({ Rec("Food", 1) })
       wow.InstallMacros()
-      CharMacro("CC Ring Food", "/click CouchcraftRingFood")
-      local ring, before = Rings.Get("Food"), Copy(CouchcraftCharDB)
+      CharMacro("SB Ring Food", "/click SofaboundRingFood")
+      local ring, before = Rings.Get("Food"), Copy(SofaboundCharDB)
       assert.same({ true, "Ring Food already has that name." }, { Rings.Rename("Food", "Food") })
       assert.equal(ring, Rings.Get("Food"))
       assert.is_false(ns.Ring.IsRetired(ring))
-      assert.same(before, CouchcraftCharDB)
+      assert.same(before, SofaboundCharDB)
       assert.same({}, wow.macroCalls)
     end)
 
     it("without macro APIs the rename goes ahead with no macro call", function()
       Load({ Rec("1", 1) })
       assert.same({ true, "Renamed Ring 1 to Ring Food." }, { Rings.Rename("1", "Food") })
-      assert.equal("Food", CouchcraftCharDB.rings.list[1].id)
+      assert.equal("Food", SofaboundCharDB.rings.list[1].id)
     end)
 
     it("with no macro for the ring the rename goes ahead with no macro call", function()
@@ -1593,21 +1593,21 @@ describe("Rings: delete and rename (spec 011 T5)", function()
     it("EditMacro raising: the rename stands and the message says how to fix the macro", function()
       Load({ Rec("1", 1) })
       wow.InstallMacros()
-      CharMacro("CC Ring 1", "/click CouchcraftRing1")
+      CharMacro("SB Ring 1", "/click SofaboundRing1")
       _G.EditMacro = function() error("boom") end
       local ok, message
       assert.has_no.errors(function() ok, message = Rings.Rename("1", "Food") end)
       assert.is_true(ok)
-      assert.equal("Renamed Ring 1 to Ring Food. Couldn't rename its macro CC Ring 1; make a new one with "
-        .. "/cc ring Food macro.", message)
+      assert.equal("Renamed Ring 1 to Ring Food. Couldn't rename its macro SB Ring 1; make a new one with "
+        .. "/sofa ring Food macro.", message)
       assert.is_not_nil(Rings.Get("Food"))
     end)
 
     it("Ring.New failing: refused, the old ID restored and its ring working again", function()
       Load({ Rec("1", 2), Rec("Two", 1) })
       wow.InstallMacros()
-      CharMacro("CC Ring 1", "/click CouchcraftRing1")
-      local one, before = Rings.Get("1"), Copy(CouchcraftCharDB)
+      CharMacro("SB Ring 1", "/click SofaboundRing1")
+      local one, before = Rings.Get("1"), Copy(SofaboundCharDB)
       for _, failure in ipairs({ "nil", "raise" }) do
         local new = ns.Ring.New
         ns.Ring.New = function(record)
@@ -1622,13 +1622,13 @@ describe("Rings: delete and rename (spec 011 T5)", function()
         ns.Ring.New = new
         assert.is_false(ok)
         assert.equal("Couldn't rename Ring 1.", message)
-        assert.same(before, CouchcraftCharDB)
+        assert.same(before, SofaboundCharDB)
         assert.equal(one, Rings.Get("1"))
         assert.is_false(ns.Ring.IsRetired(one))
         assert.same({ "1", "Two" }, Ids(Rings.All()))
         assert.same(IndexesOf("1", "Two"), PageIndexes())
         assert.same({}, wow.macroCalls)
-        assert.same({ "item", "item:101" }, OpenAndUseSlot1("CouchcraftRing1"))
+        assert.same({ "item", "item:101" }, OpenAndUseSlot1("SofaboundRing1"))
       end
       assert.same({}, changes)
     end)
@@ -1647,47 +1647,47 @@ describe("Rings: delete and rename (spec 011 T5)", function()
 
     local function ExpectRefused()
       local macros = Copy(wow.macros)
-      local taken = "You already have a macro named CC Ring Food. Delete or rename it in /macro, then try again."
+      local taken = "You already have a macro named SB Ring Food. Delete or rename it in /macro, then try again."
       assert.same({ false, taken }, { Rings.Rename("1", "Food") })
-      assert.equal("1", CouchcraftCharDB.rings.list[1].id)
-      assert.same(before, CouchcraftCharDB)
+      assert.equal("1", SofaboundCharDB.rings.list[1].id)
+      assert.same(before, SofaboundCharDB)
       assert.same(macros, wow.macros)
       assert.same({}, wow.macroCalls)
-      assert.is_nil(_G.CouchcraftRingFood)
+      assert.is_nil(_G.SofaboundRingFood)
       assert.is_false(ns.Ring.IsRetired(Rings.Get("1")))
-      assert.same({ "item", "item:101" }, OpenAndUseSlot1("CouchcraftRing1"))
+      assert.same({ "item", "item:101" }, OpenAndUseSlot1("SofaboundRing1"))
       assert.same({}, changes)
     end
 
-    it("ring 1 with its macro plus a hand-made character CC Ring Food: refused", function()
+    it("ring 1 with its macro plus a hand-made character SB Ring Food: refused", function()
       Load({ Rec("1", 1) })
       wow.InstallMacros()
-      CharMacro("CC Ring 1", "/click CouchcraftRing1")
-      CharMacro("CC Ring Food", "/say hi")
-      before = Copy(CouchcraftCharDB)
+      CharMacro("SB Ring 1", "/click SofaboundRing1")
+      CharMacro("SB Ring Food", "/say hi")
+      before = Copy(SofaboundCharDB)
       ExpectRefused()
     end)
 
-    it("ring 1 with no macro and a character CC Ring Food: still refused", function()
+    it("ring 1 with no macro and a character SB Ring Food: still refused", function()
       Load({ Rec("1", 1) })
       wow.InstallMacros()
-      CharMacro("CC Ring Food", "/say hi")
-      before = Copy(CouchcraftCharDB)
+      CharMacro("SB Ring Food", "/say hi")
+      before = Copy(SofaboundCharDB)
       ExpectRefused()
     end)
 
-    it("only an account CC Ring Food: the rename goes ahead", function()
+    it("only an account SB Ring Food: the rename goes ahead", function()
       Load({ Rec("1", 1) })
       wow.InstallMacros()
-      CharMacro("CC Ring 1", "/click CouchcraftRing1")
-      AccountMacro("CC Ring Food", "/say hi")
+      CharMacro("SB Ring 1", "/click SofaboundRing1")
+      AccountMacro("SB Ring Food", "/say hi")
       assert.is_true((Rings.Rename("1", "Food")))
       assert.equal(1, #wow.macroCalls)
       assert.equal("edit", wow.macroCalls[1].kind)
       assert.equal(BASE + 1, wow.macroCalls[1].index)
-      assert.same({ name = "CC Ring Food", icon = 1, body = "/say hi", perCharacter = false },
-        MacroNamed("account", "CC Ring Food"))
-      assert.equal("/click CouchcraftRingFood", MacroNamed("character", "CC Ring Food").body)
+      assert.same({ name = "SB Ring Food", icon = 1, body = "/say hi", perCharacter = false },
+        MacroNamed("account", "SB Ring Food"))
+      assert.equal("/click SofaboundRingFood", MacroNamed("character", "SB Ring Food").body)
     end)
 
     it("case-only rename food -> Food where the found macro is the ring's own: goes ahead", function()
@@ -1695,7 +1695,7 @@ describe("Rings: delete and rename (spec 011 T5)", function()
       for _, ignoreCase in ipairs({ false, true }) do
         Load({ Rec("food", 1) })
         wow.InstallMacros()
-        CharMacro("CC Ring food", "/click CouchcraftRingfood")
+        CharMacro("SB Ring food", "/click SofaboundRingfood")
         local old = Rings.Get("food")
         if ignoreCase then
           _G.GetMacroIndexByName = function(name)
@@ -1707,11 +1707,11 @@ describe("Rings: delete and rename (spec 011 T5)", function()
         end
         local ok, message = Rings.Rename("food", "Food")
         assert.is_true(ok)
-        assert.equal("Renamed Ring food to Ring Food. Its macro is now CC Ring Food.", message)
-        assert.same({ { kind = "edit", index = BASE + 1, name = "CC Ring Food", body = "/click CouchcraftRingFood" } },
+        assert.equal("Renamed Ring food to Ring Food. Its macro is now SB Ring Food.", message)
+        assert.same({ { kind = "edit", index = BASE + 1, name = "SB Ring Food", body = "/click SofaboundRingFood" } },
           wow.macroCalls)
-        assert.equal("Food", CouchcraftCharDB.rings.list[1].id)
-        assert.equal(_G.CouchcraftRingFood, Rings.Get("Food").button)
+        assert.equal("Food", SofaboundCharDB.rings.list[1].id)
+        assert.equal(_G.SofaboundRingFood, Rings.Get("Food").button)
         assert.not_equal(old, Rings.Get("Food")) -- globals are case-sensitive: new frames
         assert.is_true(ns.Ring.IsRetired(old))
       end
@@ -1720,7 +1720,7 @@ describe("Rings: delete and rename (spec 011 T5)", function()
     it("macro APIs not installed: the check is skipped and the rename goes ahead", function()
       Load({ Rec("1", 1) })
       assert.is_true((Rings.Rename("1", "Food")))
-      assert.equal("Food", CouchcraftCharDB.rings.list[1].id)
+      assert.equal("Food", SofaboundCharDB.rings.list[1].id)
     end)
   end)
 end)
@@ -1852,7 +1852,7 @@ describe("Rings: collection rebuilds (spec 015 T2)", function()
 
   it("RefreshActions rebuilds only the rings that changed", function()
     ns = wow.LoadAndInit({
-      savedVariables = { CouchcraftCharDB = { rings = { list = {
+      savedVariables = { SofaboundCharDB = { rings = { list = {
         { id = "1", slices = { { kind = "pet", id = PET } } },
         { id = "2", slices = { { kind = "item", id = 111 } } },
       } } } },
@@ -1929,12 +1929,12 @@ describe("Rings: adding mounts, pets and toys (spec 015 T3)", function()
 
   local function Say(text)
     wow.chat = {}
-    SlashCmdList.COUCHCRAFT("ring 1 " .. text)
-    return (table.concat(wow.chat, "\n"):gsub("|cff33ccffCouchcraft|r: ", ""))
+    SlashCmdList.SOFABOUND("ring 1 " .. text)
+    return (table.concat(wow.chat, "\n"):gsub("|cff33ccffSofabound|r: ", ""))
   end
 
   local function Saved()
-    return CouchcraftCharDB.rings.list[1].slices
+    return SofaboundCharDB.rings.list[1].slices
   end
 
   before_each(function()
@@ -2077,13 +2077,13 @@ describe("Rings: adding mounts, pets and toys (spec 015 T3)", function()
   end)
 
   it("a ring with the ID mount still takes commands", function()
-    local saved = { CouchcraftCharDB = { rings = { list = { { id = "mount", slices = {} } } } } }
+    local saved = { SofaboundCharDB = { rings = { list = { { id = "mount", slices = {} } } } } }
     ns = wow.LoadAndInit({
       savedVariables = saved,
       beforeLoad = function() wow.toys[TOY] = { name = "Toy Train Set", icon = 3003, owned = true } end,
     })
     assert.is_truthy(ns.Rings.Get("mount"))
-    SlashCmdList.COUCHCRAFT("ring mount add toy 54452")
-    assert.same({ { kind = "toy", id = TOY } }, CouchcraftCharDB.rings.list[1].slices)
+    SlashCmdList.SOFABOUND("ring mount add toy 54452")
+    assert.same({ { kind = "toy", id = TOY } }, SofaboundCharDB.rings.list[1].slices)
   end)
 end)

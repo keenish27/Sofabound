@@ -1,15 +1,15 @@
 -- The Auction House buy confirmation module (spec 006 T4): A (PAD1) buys and B (PAD2) cancels in
--- the commodity Buy dialog, through Couchcraft's secure click buttons. Uses the fake Auction House
+-- the commodity Buy dialog, through Sofabound's secure click buttons. Uses the fake Auction House
 -- and Buy dialog from tests/wow_stubs.lua (written from the export's behaviour, not copied).
 -- InstallGamepadUI is used only for the focus and input-style fakes; its return value (whether the
 -- export loaded) gates nothing here, so these tests run with or without the export.
 local wow = require("tests.wow_stubs")
 
-local NAME_A, NAME_B = "CouchcraftAHBuyConfirmA", "CouchcraftAHBuyConfirmB"
-local PROMPT_A, PROMPT_B = "CouchcraftAHBuyConfirmAPrompt", "CouchcraftAHBuyConfirmBPrompt" -- removed (spec 007)
-local FOOTER = "CouchcraftAHBuyConfirmFooter"
+local NAME_A, NAME_B = "SofaboundAHBuyConfirmA", "SofaboundAHBuyConfirmB"
+local PROMPT_A, PROMPT_B = "SofaboundAHBuyConfirmAPrompt", "SofaboundAHBuyConfirmBPrompt" -- removed (spec 007)
+local FOOTER = "SofaboundAHBuyConfirmFooter"
 local GOLD = { 1, 0.82, 0, 1 }
-local AH_ICONS = "CouchcraftTabIndicators_AuctionHouse"
+local AH_ICONS = "SofaboundTabIndicators_AuctionHouse"
 
 local function ClickA() return _G[NAME_A] end
 local function ClickB() return _G[NAME_B] end
@@ -199,7 +199,7 @@ describe("AHBuyConfirm", function()
     end
   end
 
-  --- Blizzard_AuctionHouseUI loads (load-on-demand) after Couchcraft initialized.
+  --- Blizzard_AuctionHouseUI loads (load-on-demand) after Sofabound initialized.
   local function LoadAuctionHouse(prepare)
     ah = wow.MakeAuctionHouse()
     dialog = ah.BuyDialog
@@ -327,7 +327,7 @@ describe("AHBuyConfirm", function()
     it("a 0.4.0 DB gets the default, schemaVersion unchanged, other settings kept", function()
       local tabSwitch = { enabled = false, windows = { AuctionHouse = false, Communities = true } }
       local saved = { schemaVersion = 1, tabSwitch = tabSwitch }
-      local loaded = wow.LoadAndInit({ savedVariables = { CouchcraftDB = saved } })
+      local loaded = wow.LoadAndInit({ savedVariables = { SofaboundDB = saved } })
       assert.equal(saved, loaded.db)
       assert.same({ enabled = true }, saved.ahBuyConfirm)
       assert.equal(1, saved.schemaVersion)
@@ -338,7 +338,7 @@ describe("AHBuyConfirm", function()
     it("a saved false survives a reload and the table is kept", function()
       local settings = { enabled = false }
       local loaded = wow.LoadAndInit({ savedVariables = {
-        CouchcraftDB = { schemaVersion = 1, ahBuyConfirm = settings } } })
+        SofaboundDB = { schemaVersion = 1, ahBuyConfirm = settings } } })
       assert.equal(settings, loaded.db.ahBuyConfirm)
       assert.is_false(settings.enabled)
       assert.is_false(loaded.AHBuyConfirm.IsEnabled())
@@ -358,7 +358,7 @@ describe("AHBuyConfirm", function()
       ns.AHBuyConfirm.SettingsChanged()
       wow.FireEvent("PLAYER_REGEN_DISABLED")
       wow.FireEvent("PLAYER_REGEN_ENABLED")
-      assert.equal(0, CountNamedPrefix("CouchcraftAHBuyConfirm"))
+      assert.equal(0, CountNamedPrefix("SofaboundAHBuyConfirm"))
       assert.same({}, wow.overrideCalls)
     end)
 
@@ -388,7 +388,7 @@ describe("AHBuyConfirm", function()
       assert.equal("B", Prompt(2).icon.label:GetText())
       assert.equal(24, Prompt(1).icon:GetWidth())
       assert.is_false(Shown(footer))
-      -- AC5: the old prompts are gone; the footer is the dialog's only Couchcraft child.
+      -- AC5: the old prompts are gone; the footer is the dialog's only Sofabound child.
       assert.is_nil(_G[PROMPT_A])
       assert.is_nil(_G[PROMPT_B])
       local buttons = { [dialog.BuyNowButton] = true, [dialog.CancelButton] = true, [dialog.OkayButton] = true }
@@ -417,7 +417,7 @@ describe("AHBuyConfirm", function()
       LoadAuctionHouse()
       wow.FireEvent("ADDON_LOADED", "Blizzard_AuctionHouseUI")
       assert.equal(1, CountNamedPrefix(FOOTER))
-      assert.equal(3, CountNamedPrefix("CouchcraftAHBuyConfirm")) -- A, B and the footer
+      assert.equal(3, CountNamedPrefix("SofaboundAHBuyConfirm")) -- A, B and the footer
     end)
   end)
 
@@ -1007,7 +1007,7 @@ describe("AHBuyConfirm", function()
 
   describe("AC8: the footer uses no Blizzard prompt or footer code (spec 007)", function()
     local function Source(file)
-      local handle = assert(io.open("Couchcraft/" .. file, "r"))
+      local handle = assert(io.open("Sofabound/" .. file, "r"))
       local source = handle:read("*a")
       handle:close()
       return source
@@ -1093,7 +1093,7 @@ describe("AHBuyConfirm", function()
       local banned = { "C_AuctionHouse", "ConfirmCommoditiesPurchase", "StartCommoditiesPurchase", "BuyNow(",
         "Cancel(", "SetItemID", "SetDialogOverlayShown", ":Click(", "SetDisplayMode" }
       for _, file in ipairs(wow.TocFiles()) do
-        local handle = assert(io.open("Couchcraft/" .. file, "r"))
+        local handle = assert(io.open("Sofabound/" .. file, "r"))
         local source = handle:read("*a")
         handle:close()
         for _, word in ipairs(banned) do
@@ -1108,7 +1108,7 @@ describe("AHBuyConfirm", function()
       return copy
     end
 
-    -- Stub bookkeeping: Couchcraft's footer is a child of the dialog.
+    -- Stub bookkeeping: Sofabound's footer is a child of the dialog.
     local IGNORED = { children = true }
 
     local function AssertSame(before, after, what, allowed)
@@ -1168,7 +1168,7 @@ describe("AHBuyConfirm", function()
   describe("AC10: missing pieces skip quietly", function()
     local function AssertSkipped()
       assert.equal("skipped", ns.AHBuyConfirm.GetStatus())
-      assert.equal(0, CountNamedPrefix("CouchcraftAHBuyConfirm"))
+      assert.equal(0, CountNamedPrefix("SofaboundAHBuyConfirm"))
       Focus()
       Open("PriceConfirmed")
       assert.is_nil(Binding("PAD1"))
@@ -1241,7 +1241,7 @@ describe("AHBuyConfirm", function()
       EnterCombat()
       wow.FireEvent("ADDON_LOADED", "Blizzard_AuctionHouseUI")
       assert.is_nil(ns.AHBuyConfirm.GetStatus())
-      assert.equal(0, CountNamedPrefix("CouchcraftAHBuyConfirm"))
+      assert.equal(0, CountNamedPrefix("SofaboundAHBuyConfirm"))
       LeaveCombat()
       assert.equal("done", ns.AHBuyConfirm.GetStatus())
       Focus()

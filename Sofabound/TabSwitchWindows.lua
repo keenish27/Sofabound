@@ -5,10 +5,10 @@
 -- code is never copied here.
 --
 -- Rule for every entry: only read the window's tab list and its selected tab, and name the
--- button whose own click handler selects a tab. Couchcraft never calls that button, a Blizzard
+-- button whose own click handler selects a tab. Sofabound never calls that button, a Blizzard
 -- tab function or any other Blizzard method: the tab is clicked by Blizzard's secure action code
 -- from the bumper press (TabSwitch, spec 004 AC15). No field is written on a Blizzard frame
--- (Couchcraft only adds its own icon frames under the window). To hear about tab changes, an
+-- (Sofabound only adds its own icon frames under the window). To hear about tab changes, an
 -- entry's onSetup may hook a Blizzard method with hooksecurefunc; it never replaces one.
 local _, ns = ...
 

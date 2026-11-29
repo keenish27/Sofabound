@@ -475,7 +475,7 @@ describe("RingBarPicker (spec 016 T4)", function()
 
   describe("art and Blizzard frames (AC15)", function()
     local function ReadSelf()
-      local file = assert(io.open("Couchcraft/RingBarPicker.lua", "r"))
+      local file = assert(io.open("Sofabound/RingBarPicker.lua", "r"))
       local text = file:read("*a")
       file:close()
       return text

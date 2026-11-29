@@ -4,7 +4,7 @@
 -- fakes; its return value (whether the export loaded) gates nothing here.
 local wow = require("tests.wow_stubs")
 
-local PREFIX = "CouchcraftTabIndicators_"
+local PREFIX = "SofaboundTabIndicators_"
 
 local function Container(key) return _G[PREFIX .. key] end
 -- The visible LB/RB icons (plain frames under the window).
@@ -110,7 +110,7 @@ local function Fields(object)
   return copy
 end
 
---- A snapshot of everything Couchcraft must not change on the AH: the window's and each tab's
+--- A snapshot of everything Sofabound must not change on the AH: the window's and each tab's
 --  fields (methods included) and their script handlers.
 local function SnapshotAuctionHouse(frame)
   local snap = { window = Fields(frame), scripts = Fields(frame.scripts), tabs = {} }
@@ -121,7 +121,7 @@ local function SnapshotAuctionHouse(frame)
 end
 
 -- Fields the fake itself changes as tabs switch and the window shows/hides; the stub's own
--- bookkeeping of children is updated when Couchcraft parents its container to the window.
+-- bookkeeping of children is updated when Sofabound parents its container to the window.
 local AH_STATE = { selectedTab = true, displayMode = true, shown = true, enabled = true, children = true,
   insecureClicks = true }
 
@@ -228,7 +228,7 @@ describe("TabSwitchWindows", function()
   describe("Auction House (T3)", function()
     local ah
 
-    --- Couchcraft initialized, then Blizzard_AuctionHouseUI loads (it's load-on-demand).
+    --- Sofabound initialized, then Blizzard_AuctionHouseUI loads (it's load-on-demand).
     local function LoadAuctionHouse()
       wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
       ah = MakeAuctionHouse()
@@ -373,7 +373,7 @@ describe("TabSwitchWindows", function()
       assert.equal(ah.Tabs[1], LeftClick("AuctionHouse"):GetAttribute("clickbutton"))
     end)
 
-    it("ADDON_LOADED twice gives one set of Couchcraft frames (AC7)", function()
+    it("ADDON_LOADED twice gives one set of Sofabound frames (AC7)", function()
       LoadAuctionHouse()
       wow.FireEvent("ADDON_LOADED", "Blizzard_AuctionHouseUI")
       for _, suffix in ipairs({ "", "Left", "Right", "LeftIcon", "RightIcon" }) do
@@ -381,7 +381,7 @@ describe("TabSwitchWindows", function()
       end
     end)
 
-    it("sets up once when the AH is already loaded at Couchcraft's init (AC7)", function()
+    it("sets up once when the AH is already loaded at Sofabound's init (AC7)", function()
       ah = MakeAuctionHouse()
       wow.loadedAddOns.Blizzard_AuctionHouseUI = true
       wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
@@ -530,7 +530,7 @@ describe("TabSwitchWindows", function()
   describe("Communities (T6)", function()
     local comm
 
-    --- Couchcraft initialized, then Blizzard_Communities loads and the window is created.
+    --- Sofabound initialized, then Blizzard_Communities loads and the window is created.
     local function LoadCommunities(opts)
       wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
       comm = MakeCommunities(opts)
@@ -741,7 +741,7 @@ describe("TabSwitchWindows", function()
       assert.same({}, wow.blocked)
     end)
 
-    it("sets up once when Blizzard_Communities loaded before Couchcraft (AC7)", function()
+    it("sets up once when Blizzard_Communities loaded before Sofabound (AC7)", function()
       comm = MakeCommunities()
       wow.loadedAddOns.Blizzard_Communities = true
       wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
@@ -870,7 +870,7 @@ describe("TabSwitchWindows", function()
   describe("settings (spec 005)", function()
     local ah, comm
 
-    --- Couchcraft initialized, then both windows' addons load.
+    --- Sofabound initialized, then both windows' addons load.
     local function LoadBoth()
       wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
       ah = MakeAuctionHouse()
@@ -1036,7 +1036,7 @@ describe("TabSwitchWindows", function()
       AssertNoBlizzardComponent()
     end)
 
-    it("UpdateCommunitiesTabs while Communities is off changes nothing of Couchcraft's", function()
+    it("UpdateCommunitiesTabs while Communities is off changes nothing of Sofabound's", function()
       LoadBoth()
       Change(nil, false, "Communities")
       wow.SetGamepadFocus(comm, true)

@@ -1,5 +1,5 @@
 -- One controller item ring (spec 008): a hidden secure button that a macro clicks
--- (`/click CouchcraftRing<ID>`), a protected ring frame, and a close button bound to B while
+-- (`/click SofaboundRing<ID>`), a protected ring frame, and a close button bound to B while
 -- the ring is open. Tap once to open, aim with the right stick, tap again to use the slice the
 -- stick points at (or close with the stick centered). Every ring is an instance made by
 -- Ring.New(record); there is no module-level "the ring".
@@ -21,14 +21,14 @@
 -- same button name reuses it instead of making new frames.
 --
 -- Rules for this file (combat and taint):
---  * Global names follow the spec's patterns, from RingData.Names: CouchcraftRing<ID> (the
---    button) and CouchcraftRing<ID>_Close (the close button, named because SetBindingClick binds
+--  * Global names follow the spec's patterns, from RingData.Names: SofaboundRing<ID> (the
+--    button) and SofaboundRing<ID>_Close (the close button, named because SetBindingClick binds
 --    by name). They must be global for `/click` and SetBindingClick (CLAUDE.md's
---    Couchcraft-prefixed global-name exception). IDs can't contain "_", so no ring's button can
+--    Sofabound-prefixed global-name exception). IDs can't contain "_", so no ring's button can
 --    take another ring's close-button name. Ring.New refuses when either name already exists,
 --    unless both are a retired instance's own frames with exactly that name (reuse).
---  * The two shared page buttons are CouchcraftRing_PagePrev and CouchcraftRing_PageNext (named
---    for SetBindingClick; the CouchcraftRing_<Name> pattern can't match a ring ID). They are made
+--  * The two shared page buttons are SofaboundRing_PagePrev and SofaboundRing_PageNext (named
+--    for SetBindingClick; the SofaboundRing_<Name> pattern can't match a ring ID). They are made
 --    with the header; the first Ring.New refuses when either name is already taken. The ring
 --    frame and the header stay unnamed.
 --  * In combat only the restricted environment changes anything: the snippets below set `open`,
@@ -96,8 +96,8 @@ Ring.CAMERA_STICK_NAME = "Camera" -- the stick config name the camera follows
 Ring.CONSUMED_STICKS = { [Ring.CAMERA_STICK_NAME] = true, Right = true }
 Ring.CAMERA_HOLD_MAX = 0.5 -- seconds the camera stays held after a ring closes, at most
 
-Ring.PAGE_PREV_NAME = "CouchcraftRing_PagePrev"
-Ring.PAGE_NEXT_NAME = "CouchcraftRing_PageNext"
+Ring.PAGE_PREV_NAME = "SofaboundRing_PagePrev"
+Ring.PAGE_NEXT_NAME = "SofaboundRing_PageNext"
 
 ---------------------------------------------------------------------------
 -- Restricted snippets (built once). See the file header for the text rules.
@@ -679,7 +679,7 @@ function Ring.IsCameraHeld()
   return holdFrame ~= nil and holdFrame:IsShown() and true or false
 end
 
-Ring.EMPTY_TEXT = "%s is empty. Add items with /cc rings."
+Ring.EMPTY_TEXT = "%s is empty. Add items with /sofa rings."
 
 --- Insecure, from the ring button's PostClick: summons the pet the snippet picked on this up click
 -- (the button's `pet-guid`, re-checked) with C_PetJournal.SummonPetByGUID, looked up at call time

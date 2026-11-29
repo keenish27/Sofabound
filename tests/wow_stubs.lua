@@ -3,8 +3,8 @@
 --
 -- Usage in a spec:
 --   local wow = require("tests.wow_stubs")
---   local ns = wow.LoadAddon({ savedVariables = { CouchcraftDB = {...} } })
---   wow.FireEvent("ADDON_LOADED", "Couchcraft")
+--   local ns = wow.LoadAddon({ savedVariables = { SofaboundDB = {...} } })
+--   wow.FireEvent("ADDON_LOADED", "Sofabound")
 --   wow.AdvanceTime(5)        -- runs C_Timer.After callbacks that come due
 --   wow.FinishAnimations()    -- completes every playing animation group
 --   wow.InstallGamepadUI()    -- controller UI fakes + Blizzard's real TabIndicators.lua,
@@ -13,12 +13,12 @@
 --   wow.InstallSettings()     -- fake Blizzard Settings API; assertions via wow.settingsUI
 --                             -- (also CreateSettingsButtonInitializer and a hidden SettingsPanel frame)
 --   wow.HasBlizzardUI()       -- tests needing the real component call pending() when false
---   wow.PressBumper("RIGHT")  -- a bumper press through Couchcraft's override binding
+--   wow.PressBumper("RIGHT")  -- a bumper press through Sofabound's override binding
 --   wow.PressKey("PAD1")      -- any key through an override binding (down click, then up click)
 --   wow.ReleaseKey("PAD2")    -- only the up click (a press that went elsewhere)
 --   wow.MakeAuctionHouse()    -- fake AuctionHouseFrame with a BuyDialog (wow.MakeBuyDialog)
 --   wow.inSecureClick         -- true while a SecureActionButtonTemplate "click" action runs
---   wow.RunClickCommand("CouchcraftRing1")  -- the /click slash command (down defaults to false)
+--   wow.RunClickCommand("SofaboundRing1")  -- the /click slash command (down defaults to false)
 --   wow.SetStick(2, 0, 1)     -- right-stick state read by GetGamePadState / C_GamePad (1-based index)
 --   wow.SetMacroConditions({ dead = true })  -- macro conditions that state drivers evaluate
 --   wow.items[123] = { name = "Bread", icon = 1, count = 5 }   -- C_Item data (see M.items)
@@ -48,8 +48,8 @@
 
 local M = {}
 
-local ADDON_NAME = "Couchcraft"
-local TOC_PATH = "Couchcraft/Couchcraft.toc"
+local ADDON_NAME = "Sofabound"
+local TOC_PATH = "Sofabound/Sofabound.toc"
 
 -- Globals this module installs; cleared on each Reset so specs don't leak state.
 local INSTALLED = {
@@ -61,7 +61,7 @@ local INSTALLED = {
   "wipe", "strsplit", "strtrim", "tinsert", "tremove", "C_Timer", "C_AddOns", "UIParent",
   -- Atlas lookup and the Buy dialog button-text globals (spec 007).
   "C_Texture", "AUCTION_HOUSE_DIALOG_BUY_NOW", "CANCEL", "OKAY",
-  "CouchcraftDB", "CouchcraftCharDB", "SLASH_COUCHCRAFT1", "SLASH_COUCHCRAFT2",
+  "SofaboundDB", "SofaboundCharDB", "SLASH_SOFABOUND1", "SLASH_SOFABOUND2",
   -- Controller UI; only present after M.InstallGamepadUI(). The two mixins are defined by
   -- Blizzard's TabIndicators.lua when it's loaded from the export.
   "GamepadTabIndicatorsMixin", "GamepadTabIndicatorButtonMixin", "GamepadMode", "EventRegistry",
@@ -120,7 +120,7 @@ M.overrideCalls = {}    -- every SetOverrideBindingClick/ClearOverrideBindings: 
 M.blocked = {}          -- protected calls made in combat (the client's ADDON_ACTION_BLOCKED); not applied
 M.secureClicks = {}     -- every click delegated by a secure "click" action: { button, target, mouse, inCombat }
 M.inSecureClick = false -- true while a secure "click" action is clicking its clickbutton
-M.auctionHouseAPIReads = {} -- every C_AuctionHouse key read since MakeAuctionHouse (Couchcraft's reads only)
+M.auctionHouseAPIReads = {} -- every C_AuctionHouse key read since MakeAuctionHouse (Sofabound's reads only)
 M.actionButtonUseKeyDown = true -- the ActionButtonUseKeyDown CVar (used when useOnKeyDown is unset)
 M.wraps = {}            -- every SecureHandlerWrapScript: { frame, script, header, pre, post }
 M.secureActions = {}    -- item/spell secure actions that fired: { type, value, button, down, inCombat }
@@ -839,7 +839,7 @@ end
 --- Blizzard's window templates (spec 013), modeled on Blizzard_SharedXML/Mainline/
 --  SharedUIPanelTemplates.xml (ButtonFrameTemplate, PortraitFrameBaseTemplate, InsetFrameTemplate,
 --  UIPanelCloseButton*), PortraitFrame.lua (TitledPanelMixin, PortraitFrameMixin) and the Camelot
---  override in Blizzard_SharedXML/Camelot/SharedUIPanelTemplates.lua. Only what Couchcraft reads is
+--  override in Blizzard_SharedXML/Camelot/SharedUIPanelTemplates.lua. Only what Sofabound reads is
 --  faked: the children, their names, the art the XML assigns, SetTitle and SetPortraitToAsset. The
 --  NineSlice border, the focus glow and the jump hints are empty frames here (art only in the client).
 local CLOSE_BUTTON_ART = {
@@ -898,7 +898,7 @@ local function HiddenChild(parent, level)
   return child
 end
 
---- The TitledPanelMixin / PortraitFrameMixin methods Couchcraft may call.
+--- The TitledPanelMixin / PortraitFrameMixin methods Sofabound may call.
 local PortraitFrameMethods = {}
 function PortraitFrameMethods:GetTitleText() return self.TitleContainer.TitleText end
 function PortraitFrameMethods:SetTitle(title) self:GetTitleText():SetText(title) end
@@ -974,7 +974,7 @@ end
 --  texture sizes). OnShow resizes the tab to its text with the parent's tabPadding / minTabWidth /
 --  maxTabWidth (PanelTemplates_TabResize: text width + 20 + padding, clamped); the fake treats the
 --  Left/Right art widths as 0 and records the result in `resizedWith`. OnEnter/OnLeave only show a
---  tooltip for truncated text (not modeled). Only what Couchcraft reads is faked.
+--  tooltip for truncated text (not modeled). Only what Sofabound reads is faked.
 local TAB_SIDES_PADDING = 20
 local function TopTabResize(tab)
   local parent = tab.parent or {}
@@ -2024,7 +2024,7 @@ local function GuardWrites(space, api)
       if type(key) == "string" and (key:find("^Set") or COLLECTION_WRITERS[key]) then
         return function()
           M.collectionWrites[#M.collectionWrites + 1] = space .. "." .. key
-          error(space .. "." .. key .. " must never be called by Couchcraft", 2)
+          error(space .. "." .. key .. " must never be called by Sofabound", 2)
         end
       end
       return nil
@@ -2774,7 +2774,7 @@ end
 -- Controller UI: GamepadMode/EventRegistry fakes, plus Blizzard's real tab indicators
 -- component loaded from the local UI export (never copied into this repo)
 ---------------------------------------------------------------------------
-local BLIZZARD_UI_ENV = "COUCHCRAFT_BLIZZARD_UI"
+local BLIZZARD_UI_ENV = "SOFABOUND_BLIZZARD_UI"
 local BLIZZARD_UI_DEFAULT = "/Applications/World of Warcraft/_forever_/BlizzardInterfaceCode/Interface/AddOns"
 local TAB_INDICATORS_FILE = "Blizzard_GamepadSharedUtility/Tab/TabIndicators.lua"
 
@@ -2782,7 +2782,7 @@ local TAB_INDICATORS_FILE = "Blizzard_GamepadSharedUtility/Tab/TabIndicators.lua
 M.BLIZZARD_UI_MISSING = "Blizzard UI export not found; set " .. BLIZZARD_UI_ENV
 
 --- Folder of the Blizzard UI export (".../BlizzardInterfaceCode/Interface/AddOns"): the
---  COUCHCRAFT_BLIZZARD_UI environment variable if set and non-empty, else the default install.
+--  SOFABOUND_BLIZZARD_UI environment variable if set and non-empty, else the default install.
 function M.BlizzardUIPath()
   local path = os.getenv(BLIZZARD_UI_ENV)
   if path == nil or path == "" then path = BLIZZARD_UI_DEFAULT end
@@ -3030,7 +3030,7 @@ local function BuyDialogButton(dialog, key, which, text)
 end
 
 -- The fake deliberately omits BuyNow's 2 s timer and OnHide's CancelCommoditiesPurchase/
--- RefreshSearchResults, so the C_AuctionHouse watch records only Couchcraft's reads.
+-- RefreshSearchResults, so the C_AuctionHouse watch records only Sofabound's reads.
 --- A fake AuctionHouseFrame.BuyDialog: unnamed, hidden, child of `parent`, with BuyNowButton,
 --  CancelButton and OkayButton. See SetState for the button states; records `state`, `clicks`
 --  and `purchases`. Set `notEnoughMoney` to leave Buy Now disabled when a price is shown.
@@ -3118,7 +3118,7 @@ end
 --- Installs fakes of the controller icon lookup: InputIconTextureState (Normal/Disabled only)
 --  and InputIconTextureSetUtility.GetActiveInputIconButtonTextures(key), which returns made-up
 --  atlas names "test-<key>-normal" / "test-<key>-disabled". Not installed by Reset, so the
---  default is "no icon lookup" (Couchcraft's text fallback).
+--  default is "no icon lookup" (Sofabound's text fallback).
 function M.InstallInputIcons()
   _G.InputIconTextureState = { Normal = 1, Disabled = 5 }
   _G.InputIconTextureSetUtility = {
@@ -3288,7 +3288,7 @@ function M.LoadAddon(opts)
   if opts.beforeLoad then opts.beforeLoad() end
   local ns = {}
   for _, file in ipairs(M.TocFiles()) do
-    local chunk = assert(loadfile("Couchcraft/" .. file))
+    local chunk = assert(loadfile("Sofabound/" .. file))
     chunk(ADDON_NAME, ns)
   end
   return ns

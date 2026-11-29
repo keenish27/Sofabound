@@ -1,6 +1,6 @@
 ---
 name: security-reviewer
-description: Audits Couchcraft Lua changes for security issues specific to WoW addons - untrusted input from addon messages/chat/SavedVariables, code execution, taint, and abuse by other players. Read-only; returns findings.
+description: Audits Sofabound Lua changes for security issues specific to WoW addons - untrusted input from addon messages/chat/SavedVariables, code execution, taint, and abuse by other players. Read-only; returns findings.
 tools: Read, Grep, Glob, Bash
 model: opus
 ---

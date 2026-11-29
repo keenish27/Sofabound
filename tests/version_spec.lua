@@ -2,7 +2,7 @@ local wow = require("tests.wow_stubs")
 
 describe("Version", function()
   local function Expected()
-    return "|cff33ccffCouchcraft|r v" .. wow.TocMetadata("Version") .. " loaded."
+    return "|cff33ccffSofabound|r v" .. wow.TocMetadata("Version") .. " loaded."
   end
 
   before_each(function() wow.LoadAndInit() end)
@@ -24,25 +24,25 @@ describe("Version", function()
     assert.equal(1, #wow.chat)
   end)
 
-  it("/couchcraft version prints the line, also after the login line", function()
-    _G.SlashCmdList.COUCHCRAFT("version")
+  it("/sofabound version prints the line, also after the login line", function()
+    _G.SlashCmdList.SOFABOUND("version")
     assert.same({ Expected() }, wow.chat)
     wow.chat = {}
     wow.FireEvent("PLAYER_ENTERING_WORLD", true, false)
-    _G.SlashCmdList.COUCHCRAFT("version")
+    _G.SlashCmdList.SOFABOUND("version")
     assert.same({ Expected(), Expected() }, wow.chat)
   end)
 
   it("help lists version", function()
-    _G.SlashCmdList.COUCHCRAFT("help")
-    assert.truthy(table.concat(wow.chat, "\n"):find("/cc version - Show the addon version", 1, true))
+    _G.SlashCmdList.SOFABOUND("help")
+    assert.truthy(table.concat(wow.chat, "\n"):find("/sofa version - Show the addon version", 1, true))
   end)
 
   describe("falls back to vunknown", function()
-    local unknown = "|cff33ccffCouchcraft|r vunknown loaded."
+    local unknown = "|cff33ccffSofabound|r vunknown loaded."
 
     local function Check()
-      assert.has_no.errors(function() _G.SlashCmdList.COUCHCRAFT("version") end)
+      assert.has_no.errors(function() _G.SlashCmdList.SOFABOUND("version") end)
       assert.same({ unknown }, wow.chat)
     end
 
@@ -64,7 +64,7 @@ describe("Version", function()
 
   it("no Lua file contains the 0.2.0 version string", function()
     for _, file in ipairs(wow.TocFiles()) do
-      local handle = assert(io.open("Couchcraft/" .. file, "r"))
+      local handle = assert(io.open("Sofabound/" .. file, "r"))
       local text = handle:read("*a")
       handle:close()
       assert.is_nil(text:find("0.2.0", 1, true), file .. " contains 0.2.0")

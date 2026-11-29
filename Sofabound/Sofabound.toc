@@ -1,10 +1,14 @@
 ## Interface: 16001
-## Title: Couchcraft
-## Notes: Couchcraft addon for World of Warcraft: Forever.
+## Title: Sofabound
+## Notes: Controller play for World of Warcraft: Forever: bumper tab cycling, Auction House buy confirmation and controller item rings.
 ## Author: KeeganStudios
-## Version: 0.7.6
-## SavedVariables: CouchcraftDB
-## SavedVariablesPerCharacter: CouchcraftCharDB
+## X-License: MIT
+## X-Curse-Project-ID: 1838909
+## Category: Controller
+## Version: 0.8.0
+## IconTexture: Interface\AddOns\Sofabound\Media\Icon
+## SavedVariables: SofaboundDB
+## SavedVariablesPerCharacter: SofaboundCharDB
 
 Util.lua
 Core.lua

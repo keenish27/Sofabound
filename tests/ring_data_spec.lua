@@ -38,15 +38,18 @@ describe("RingData", function()
 
   describe("Names", function()
     it("matches the spec for 1 and Food", function()
-      assert.same({ button = "CouchcraftRing1", frame = "CouchcraftRing1_Frame",
-        close = "CouchcraftRing1_Close", macro = "CC Ring 1", display = "Ring 1" }, RD.Names("1"))
-      assert.same({ button = "CouchcraftRingFood", frame = "CouchcraftRingFood_Frame",
-        close = "CouchcraftRingFood_Close", macro = "CC Ring Food", display = "Ring Food" },
+      assert.same({ button = "SofaboundRing1", frame = "SofaboundRing1_Frame",
+        close = "SofaboundRing1_Close", macro = "SB Ring 1", display = "Ring 1" }, RD.Names("1"))
+      assert.same({ button = "SofaboundRingFood", frame = "SofaboundRingFood_Frame",
+        close = "SofaboundRingFood_Close", macro = "SB Ring Food", display = "Ring Food" },
         RD.Names("Food"))
     end)
 
-    it("keeps macro names within 16 characters", function()
-      assert.is_true(#RD.Names("ABCDEFGH").macro <= 16)
+    it("keeps macro names within 16 characters (spec 019 AC6)", function()
+      assert.equal("SB Ring ABCDEFGH", RD.Names("ABCDEFGH").macro)
+      assert.equal(16, #RD.Names("ABCDEFGH").macro)
+      assert.equal("SB Ring Food", RD.Names("Food").macro)
+      assert.equal("SofaboundRingFood", RD.Names("Food").button)
     end)
 
     it("raises on an invalid ID", function()
@@ -305,23 +308,23 @@ describe("RingData", function()
     end)
 
     it("decides ownership", function()
-      assert.is_true(RD.IsCouchcraftIcon(134400, nil))
-      assert.is_true(RD.IsCouchcraftIcon("interface\\icons\\inv_misc_questionmark", nil))
-      assert.is_true(RD.IsCouchcraftIcon(5001, 5001))
-      assert.is_true(RD.IsCouchcraftIcon("Interface\\Icons\\Foo", "Interface\\Icons\\Foo"))
-      assert.is_false(RD.IsCouchcraftIcon(999, 5001))
-      assert.is_false(RD.IsCouchcraftIcon("a", "b"))
-      assert.is_false(RD.IsCouchcraftIcon(nil, nil))
-      assert.is_false(RD.IsCouchcraftIcon(nil, 5001))
-      assert.is_false(RD.IsCouchcraftIcon(5001, nil))
-      assert.is_false(RD.IsCouchcraftIcon(0, 0))
-      assert.is_false(RD.IsCouchcraftIcon(5001, "5001"))
-      assert.is_false(RD.IsCouchcraftIcon("5001", 5001))
+      assert.is_true(RD.IsSofaboundIcon(134400, nil))
+      assert.is_true(RD.IsSofaboundIcon("interface\\icons\\inv_misc_questionmark", nil))
+      assert.is_true(RD.IsSofaboundIcon(5001, 5001))
+      assert.is_true(RD.IsSofaboundIcon("Interface\\Icons\\Foo", "Interface\\Icons\\Foo"))
+      assert.is_false(RD.IsSofaboundIcon(999, 5001))
+      assert.is_false(RD.IsSofaboundIcon("a", "b"))
+      assert.is_false(RD.IsSofaboundIcon(nil, nil))
+      assert.is_false(RD.IsSofaboundIcon(nil, 5001))
+      assert.is_false(RD.IsSofaboundIcon(5001, nil))
+      assert.is_false(RD.IsSofaboundIcon(0, 0))
+      assert.is_false(RD.IsSofaboundIcon(5001, "5001"))
+      assert.is_false(RD.IsSofaboundIcon("5001", 5001))
     end)
 
     it("never raises on odd input", function()
       assert.has_no.errors(function()
-        RD.IsCouchcraftIcon({}, {})
+        RD.IsSofaboundIcon({}, {})
         RD.IsQuestionMark(function() end)
         RD.IsValidMacroIcon(0 / 0)
       end)
@@ -356,17 +359,17 @@ describe("RingData", function()
       end)
 
       it("leaves a missing icon absent on load (upgrade from 0.6.0)", function()
-        wow.LoadAndInit({ savedVariables = { CouchcraftCharDB = { rings = { list = {
+        wow.LoadAndInit({ savedVariables = { SofaboundCharDB = { rings = { list = {
           { id = "1", slices = { { kind = "item", id = 5 } } } } } } } })
-        local record = CouchcraftCharDB.rings.list[1]
+        local record = SofaboundCharDB.rings.list[1]
         assert.is_nil(record.macroIcon)
         assert.same({ { kind = "item", id = 5 } }, record.slices)
       end)
 
       it("keeps a saved valid icon on load", function()
-        wow.LoadAndInit({ savedVariables = { CouchcraftCharDB = { rings = { list = {
+        wow.LoadAndInit({ savedVariables = { SofaboundCharDB = { rings = { list = {
           { id = "1", slices = {}, macroIcon = 135432 } } } } } })
-        assert.equal(135432, CouchcraftCharDB.rings.list[1].macroIcon)
+        assert.equal(135432, SofaboundCharDB.rings.list[1].macroIcon)
       end)
     end)
   end)
@@ -554,16 +557,16 @@ describe("RingData", function()
   describe("saved data on load", function()
     it("gives defaults and no ring (spec 011 AC3)", function()
       wow.LoadAndInit()
-      assert.is_true(CouchcraftDB.rings.enabled)
-      assert.same({ list = {} }, CouchcraftCharDB.rings)
+      assert.is_true(SofaboundDB.rings.enabled)
+      assert.same({ list = {} }, SofaboundCharDB.rings)
     end)
 
     it("keeps a saved ring 1 on load (spec 011 AC4)", function()
-      wow.LoadAndInit({ savedVariables = { CouchcraftCharDB = { rings = { list = {
+      wow.LoadAndInit({ savedVariables = { SofaboundCharDB = { rings = { list = {
         { id = "1", slices = { { kind = "spell", id = 9 } } },
       } } } } })
       assert.same({ list = { { id = "1", slices = { { kind = "spell", id = 9 } } } } },
-        CouchcraftCharDB.rings)
+        SofaboundCharDB.rings)
     end)
   end)
 end)
