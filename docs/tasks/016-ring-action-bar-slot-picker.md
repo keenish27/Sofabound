@@ -348,6 +348,7 @@ files under the existing Ring-file static checks (no `GamepadMode`, no wheel/rad
   - Open nits: RingBarPicker.lua:320 `info.icon or QUESTION_MARK_ICON` truthiness test vs header's "never compared" for secrets; :211 section focus at full alpha (Blizzard uses 0.375) and stretched; :176 circular permabound overlay on rejected square D-pad slots; "ART table lists every atlas" test only checks count/prefix
   - Carry to: T5 passes `SlotInfo` for all 32 IDs (a missing bindable entry draws as empty/placeable); pass `gamepad = ControllerUI.IsGamepadStyle()`; widget is 384×230 and draws its own "Place Ring <ID>" title (check it doesn't clash with the editor title); escape names shown outside the picker with `RingBarPicker.EscapeName`; re-read `GetMacroIndexByName` after creating several macros in tests. Test plan (AC17): judge squashed diamonds (22 px slots), focus art brightness, circular overlay on square slots.
   - Unverified: page 2/3 tab atlases `gamepad-actionbar-numericalpage-2|3-*` in game; overall look vs Blizzard's bar
+  - Post-build change (2026-11-28, user decision after in-game test): Blizzard's bar names were cut off in the row label column ("Gamepad Top..."), so rows now show modifier glyphs only (28 px, vertically centred) and no text label; the bar name stays in the info line. Don't re-add a row label. Review: approved (doc touch-ups to AC2 and test plan B2 applied).
 
 ## T5: Open the slot picker from the ring editor and place, replace and remove rings
 - Depends on: T2, T3, T4

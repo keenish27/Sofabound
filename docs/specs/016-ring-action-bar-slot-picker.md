@@ -118,8 +118,11 @@ Rules:
   `GAMEPAD_BIND_FAILURE_INVALID_STANDARD_SLOT`) and the locked actions' names where a global fits
   (e.g. `BINDING_NAME_JUMP`). The strings aren't in the export (they come from the client), so
   the task checks each with `type(_G[name]) == "string"` and falls back.
-- Bars are shown with their modifier glyphs (none / LT / RT / LT+RT) next to Blizzard's bar name,
-  not only Couchcraft's "Top/LT/RT/LT+RT" text, which is the fallback.
+- Bar rows are labelled with their modifier glyphs only (none / LT / RT / LT+RT), like Blizzard's
+  gamepad bar on the HUD; no text label in the row (user decision 2026-11-28, after in-game test:
+  Blizzard's full names such as "Gamepad Bottom Bar" were cut off in the row's label column).
+  Blizzard's bar name (or the "Top/LT/RT/LT+RT" fallback) appears in the info line for the
+  focused slot. A glyph that can't be shown falls back to its text ("LT", "RT").
 - Refusals and failures (locked slot, couldn't place) appear the way Blizzard's edit mode shows
   them: red text in `UIErrorsFrame` (`UIErrorsFrame:AddMessage(text, RED_FONT_COLOR:GetRGB())`,
   read-only use of a shared frame, no hooks). Success lines ("placed", "removed") stay chat lines
@@ -235,7 +238,7 @@ None.
 
 ## Acceptance criteria
 - [ ] AC1: Y / Place on action bar, out of combat, creates or updates the ring macro (spec 009 rules) and opens the slot picker; with the macro slots full it prints spec 009's message and nothing opens. No ring editor code path puts the macro on the cursor any more (`/cc ring macro` keeps its spec 009 cursor drop, user decision) (unit test: `PickupMacro` is only called inside the place sequence followed by `PlaceAction`).
-- [ ] AC2: The picker shows page tabs 1–3 and four bars labelled Top, LT, RT, LT+RT, each with a D-pad and a face-button diamond of 4 slots.
+- [ ] AC2: The picker shows page tabs 1–3 and four bars (Top, LT, RT, LT+RT), each row marked by its modifier glyphs only (none / LT / RT / LT+RT, text fallback; no text label, user decision 2026-11-28), each with a D-pad and a face-button diamond of 4 slots. Blizzard's bar name appears in the info line.
 - [ ] AC2a: Locked slots follow Blizzard's rule: a slot is placeable only if its ID is bindable (not 5–8) **and** `C_GamepadUI.IsValidGamepadActionStorageSlotIndex` accepts its storage slot (unit test: a stubbed invalid storage slot makes an otherwise bindable slot locked). Top face slots show Interact (X), Inspect (Y), Back (B), Jump (A), desaturated with a lock mark. D-pad focus skips locked slots; clicking one prints `Blizzard doesn't allow changing <action> (<button>).`; `PlaceAction`/`PickupAction` are never called for a locked slot (unit test).
 - [ ] AC3: Each bindable slot shows its current action icon or empty; slots holding this ring's macro are highlighted; the focused slot's line shows `Page N · <bar> · <button> — <name or Empty>`.
 - [ ] AC4: The storage-slot function returns the same index as Blizzard's formula for all 3 pages × 28 bindable IDs (unit test with `first` = 1 and another value), and nil for reserved IDs, page 4 and out-of-range input.

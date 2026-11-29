@@ -144,7 +144,7 @@ describe("RingBarPicker (spec 016 T4)", function()
       Build()
     end)
 
-    it("sets the title, selects the shown page tab and shows the Blizzard bar names", function()
+    it("sets the title, selects the shown page tab and has no row labels", function()
       _G.GAMEPAD_ACTION_BAR_LEFT_DISPLAY_NAME = "Left"
       P.Draw(widget, View({ page = 2 }))
       assert.equal("Place Ring Food", widget.title:GetText())
@@ -152,10 +152,14 @@ describe("RingBarPicker (spec 016 T4)", function()
       assert.equal("gamepad-actionbar-numericalpage-2-selected", widget.tabs[2].art:GetAtlas())
       assert.equal("gamepad-actionbar-numericalpage-3-normal", widget.tabs[3].art:GetAtlas())
       for page = 1, 3 do assert.is_false(widget.tabs[page].text:IsShown()) end
-      assert.equal("Top", widget.rows[1].name:GetText())
-      assert.equal("Left", widget.rows[2].name:GetText())
-      assert.equal("RT", widget.rows[3].name:GetText())
-      assert.equal("LT+RT", widget.rows[4].name:GetText())
+      for bar = 1, 4 do assert.is_nil(widget.rows[bar].name) end
+      _G.GAMEPAD_ACTION_BAR_LEFT_DISPLAY_NAME = nil
+    end)
+
+    it("puts the Blizzard bar name in the info line", function()
+      _G.GAMEPAD_ACTION_BAR_LEFT_DISPLAY_NAME = "Left"
+      P.Draw(widget, View({ focus = Layout.BARS[2].first }))
+      assert.is_truthy(widget.info:GetText():find("Left", 1, true))
       _G.GAMEPAD_ACTION_BAR_LEFT_DISPLAY_NAME = nil
     end)
 

@@ -72,7 +72,7 @@ local HEADER_H, ROW_H, ROW_STEP = 26, 44, 46
 local LABEL_X = 6
 local DIAMOND_X = { 110, 232 }
 local TAB_SIZE, TAB_GAP = 24, 4
-local GLYPH_SIZE = 18
+local GLYPH_SIZE = 28
 RingBarPicker.WIDTH, RingBarPicker.HEIGHT = WIDTH, HEIGHT
 
 local QUESTION_MARK_ICON = 134400
@@ -195,7 +195,7 @@ local function NewGlyphs(row, bar)
   local glyphs = {}
   for i, key in ipairs(Layout.BARS[bar].modifiers) do
     local glyph = ControllerUI.NewKeyIcon(nil, row, key, MODIFIER_TEXT[key] or key, GLYPH_SIZE)
-    glyph:SetPoint("TOPLEFT", row, "TOPLEFT", LABEL_X + (i - 1) * (GLYPH_SIZE + 2), -(ROW_H - GLYPH_SIZE - 4))
+    glyph:SetPoint("LEFT", row, "LEFT", LABEL_X + (i - 1) * (GLYPH_SIZE + 4), 0)
     glyphs[i] = glyph
   end
   return glyphs
@@ -210,11 +210,6 @@ local function NewRow(widget, bar)
   SetColor(row.bg, ROW_COLOR)
   row.focusBg = NewArt(row, "BACKGROUND", 1, ART.ROW_FOCUS, FOCUS_COLOR)
   row.focusBg:SetAllPoints()
-  row.name = row:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-  row.name:SetPoint("TOPLEFT", row, "TOPLEFT", LABEL_X, -5)
-  row.name:SetWidth(DIAMOND_X[1] - LABEL_X - 6)
-  row.name:SetJustifyH("LEFT")
-  row.name:SetWordWrap(false)
   row.glyphs = NewGlyphs(row, bar)
   row.slots = {}
   for d, diamond in ipairs(Layout.DIAMONDS) do
@@ -352,7 +347,6 @@ function RingBarPicker.Draw(widget, view)
   local focus = type(view.focus) == "number" and widget.slots[view.focus] and view.focus or nil
   local focusBar = focus and Layout.Describe(focus).bar
   for bar, row in ipairs(widget.rows) do
-    row.name:SetText(Layout.BarName(bar, _G))
     Toggle(row.focusBg, view.gamepad == true and focusBar == bar)
     DrawGlyphs(row)
     for id, button in pairs(row.slots) do

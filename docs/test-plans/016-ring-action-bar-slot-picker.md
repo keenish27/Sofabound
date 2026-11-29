@@ -46,7 +46,7 @@ they settle the "Unverified" lines in the task Records.
 | A1 | E | `/dump select(4, GetBuildInfo())` | 16001. | AC14 |
 | A2 | E | **RECORD** `/dump C_GamepadUI.GetFirstGamepadActionStorageSlotIndex()` and `/dump C_GamepadUI.IsValidGamepadActionStorageSlotIndex(1)`. | Both exist; a number, then true or false. Write down the first index. | AC4 |
 | A3 | N | **RECORD** `/dump PlaceAction`, `/dump PickupAction`, `/dump C_ActionBar.GetActionText`, `/dump C_ActionBar.GetActionTexture`. | Each is a function (nil means a fallback path is used; note which). | AC6 |
-| A4 | E | **RECORD** `/dump GAMEPAD_ACTION_BAR_TOP_DISPLAY_NAME, GAMEPAD_ACTION_BAR_LEFT_DISPLAY_NAME, GAMEPAD_ACTION_BAR_RIGHT_DISPLAY_NAME, GAMEPAD_ACTION_BAR_BOTTOM_DISPLAY_NAME` | Four strings, or nil for any that don't exist (fallbacks Top, LT, RT, LT+RT then show). Write them down. | AC16 |
+| A4 | E | **RECORD** `/dump GAMEPAD_ACTION_BAR_TOP_DISPLAY_NAME, GAMEPAD_ACTION_BAR_LEFT_DISPLAY_NAME, GAMEPAD_ACTION_BAR_RIGHT_DISPLAY_NAME, GAMEPAD_ACTION_BAR_BOTTOM_DISPLAY_NAME` | Four strings, or nil for any that don't exist (fallbacks Top, LT, RT, LT+RT then show in the info line). Write them down. | AC16 |
 | A5 | E | **RECORD** `/dump GAMEPAD_BIND_FAILURE_GENERIC_FAIL, GAMEPAD_BIND_FAILURE_INVALID_STANDARD_SLOT, BINDING_NAME_JUMP, UNKNOWN, ERR_NOT_IN_COMBAT` | Strings or nil; write down the wording. | AC16 |
 | A6 | E | **RECORD** `/dump C_Texture.GetAtlasInfo("gamepad-actionbar-numericalpage-2-normal")`, then the same with `-3-normal`, `-2-selected`, `-3-selected`. | A table each (nil means the page 2 or 3 tab falls back to a plain tab with the number as text; note which). | AC15, AC17 |
 | A7 | N | `/dump C_Texture.GetAtlasInfo("gamepad-actionbar-circleslot-permabound")`, then `gamepad-actionbar-focus-bg-section`, `gamepad-actionbar-fx-circglw`, `crosshair_inspect_32`, `128-redbutton-exit`, `gamepad-ability-icon-jump`. | Tables, or note which are nil. | AC15 |
@@ -56,7 +56,7 @@ they settle the "Unverified" lines in the task Records.
 | # | Pri | Do | Expected | AC |
 |---|---|---|---|---|
 | B1 | E | Out of combat `/cc rings`. Focus a ring tab and press Y. | The ring's macro `CC Ring <ID>` is made or updated (check `/macro`, character tab). The slot picker opens inside the editor, titled `Place Ring <ID>`. Nothing is on the mouse cursor. | AC1 |
-| B2 | E | Look at the picker: tabs and rows. | Page tabs 1 2 3, page 1 selected. Four rows: Top, LT, RT, LT+RT (or Blizzard's names from A4), each with a D-pad diamond and a face-button diamond of 4 slots. LT, RT, LT+RT rows show trigger glyphs. | AC2 |
+| B2 | E | Look at the picker: tabs and rows. | Page tabs 1 2 3, page 1 selected. Four rows: top row with no glyph, then LT, RT, LT+RT glyphs (larger, vertically centred, not overlapping the D-pad diamond), each with a D-pad diamond and a face-button diamond of 4 slots. No text label in the rows; Blizzard's bar name (A4) or the fallback shows in the info line when a slot is focused. | AC2 |
 | B3 | E | Close the picker (B). Focus a slot in the ring grid and press Y; then focus the **Place on action bar** button and press A. | Both open the picker for the selected ring. | AC1 |
 | B4 | E | Press B in the picker. | Picker closes. Focus returns to where Y was pressed (tab, slot or button). The editor stays open. | AC5 |
 | B5 | E | Use mouse and keyboard: click **Place on action bar**. | Picker opens; nothing on the cursor. | AC1 |
