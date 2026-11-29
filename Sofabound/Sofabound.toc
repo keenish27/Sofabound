@@ -20,6 +20,8 @@ TabSwitch.lua
 TabSwitchWindows.lua
 AHBuyConfirm.lua
 AHQuantityPicker.lua
+StickScroll.lua
+StickScrollWindows.lua
 RingMath.lua
 RingBarLayout.lua
 RingData.lua

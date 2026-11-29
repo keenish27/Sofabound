@@ -21,6 +21,12 @@
 --   wow.MakeCommoditiesBuyFrame(ah)  -- adds ah.CommoditiesBuyFrame (commodity buy panel, spec 020);
 --                             -- wow.SelectCommodity(ah, itemID, price), wow.TypeCommodityQuantity(ah, n),
 --                             -- wow.SetCommoditySupply(ah, supply, unitPrice), wow.FireCommodityResults(ah, kind)
+--   wow.MakeAuctionHouseLists(ah)  -- the AH's scroll lists (spec 021): returns lists by name, each with
+--                             -- .ScrollBox/.ScrollBar.Track.Thumb/.rows; wow.SetAuctionHouseListShown(list, b),
+--                             -- wow.SetListScroll(list, range, offset)
+--   wow.MakeSmartNavigation() -- read-only fake of Blizzard's SmartNavigation (spec 021):
+--                             -- wow.SetSmartNavigationButton(b), wow.SetSmartNavigationScrolling(v);
+--                             -- wow.smartNavigationReads / Calls / Writes
 --   wow.inSecureClick         -- true while a SecureActionButtonTemplate "click" action runs
 --   wow.RunClickCommand("SofaboundRing1")  -- the /click slash command (down defaults to false)
 --   wow.SetStick(2, 0, 1)     -- right-stick state read by GetGamePadState / C_GamePad (1-based index)
@@ -109,6 +115,8 @@ local INSTALLED = {
   "GetCursorInfo", "GetCursorPosition", "IsMouseButtonDown",
   -- Auction House fakes; only present after M.MakeAuctionHouse().
   "C_AuctionHouse", "AuctionHouseFrame",
+  -- Blizzard's smart-navigation frame; only present after M.MakeSmartNavigation() (spec 021).
+  "SmartNavigation",
 }
 
 M.frames = {}          -- every frame created via CreateFrame
@@ -180,6 +188,10 @@ M.cursor = nil
 -- (name -> true) and the frames the pointer is over (IsMouseOver; set with M.SetMouseOver).
 M.cursorX, M.cursorY, M.mouseDown, M.mouseOver = 0, 0, {}, {}
 M.cvars, M.cvarDefaults = {}, {} -- CVar values / defaults by name, strings (see InstallCVars)
+-- The fake SmartNavigation's log (spec 021; see M.MakeSmartNavigation): every key read (in order),
+-- every call to a method other than GetCurrentButton, and every write. Calls and writes also raise.
+M.smartNavigationReads, M.smartNavigationCalls, M.smartNavigationWrites = {}, {}, {}
+local smartNavState = nil -- the fake's current button and scrolling flag (MakeSmartNavigation)
 -- Gamepad action bar slots (spec 016; see the Action bar section): storage slot -> { type, id,
 -- texture, subType }, the call log, the error frame's messages and the configurable C_GamepadUI.
 M.actions = {}
@@ -2738,6 +2750,8 @@ function M.Reset()
   M.professions, M.professionInfo, M.collectionWrites, M.petSummons = {}, {}, {}, {}
   M.cursorX, M.cursorY, M.mouseDown, M.mouseOver = 0, 0, {}, {}
   M.cvars, M.cvarDefaults = {}, {}
+  M.smartNavigationReads, M.smartNavigationCalls, M.smartNavigationWrites = {}, {}, {}
+  smartNavState = nil
   M.bags, M.macros, M.macroCalls, M.cursor = {}, { account = {}, character = {} }, {}, nil
   M.actions, M.actionCalls, M.uiErrors, M.invalidActionSlots = {}, {}, {}, {}
   M.gamepadFirstSlot, M.placeActionFails = 157, false
@@ -3526,6 +3540,190 @@ function M.FireCommodityResults(ah, kind)
   else
     M.FireEvent("COMMODITY_SEARCH_RESULTS_RECEIVED")
   end
+end
+
+---------------------------------------------------------------------------
+-- Auction House lists (spec 021; opt-in through M.MakeAuctionHouseLists(ah))
+-- Written from the export's structure, not copied. Paths are under Blizzard_AuctionHouseUI/:
+--   Shared/Blizzard_AuctionHouseFrame.xml: CategoriesList :76 (hidden), BrowseResultsFrame :82 (hidden),
+--     CommoditiesBuyFrame :99 (hidden), ItemBuyFrame :107 (hidden), ItemSellList :126 (hidden),
+--     CommoditiesSellList :147 (hidden), AuctionsFrame :163 (hidden)
+--   Shared/Blizzard_AuctionHouseBrowseResultsFrame.xml:6, Shared/Blizzard_AuctionHouseCommoditiesBuyFrame.xml:98,
+--   Shared/Blizzard_AuctionHouseItemBuyFrame.xml:44: each panel's ItemList (shown)
+--   Mainline/Blizzard_AuctionHouseAuctionsFrame.xml: AllAuctionsList :129, BidsList :143 (shown),
+--     ItemList :155, CommoditiesList :169 (hidden)
+--   Mainline/Blizzard_AuctionHouseItemList.xml:61/68 and Mainline/Blizzard_AuctionHouseCategoriesList.xml:68/74:
+--     every list has .ScrollBox (WowScrollBoxList) and .ScrollBar (MinimalScrollBar)
+--   Blizzard_SharedXML/Shared/Scroll/MinimalScrollBar.xml:24/51: ScrollBar.Track.Thumb
+--   Blizzard_SharedXML/Shared/Scroll/ScrollBox.xml:33: ScrollBox.ScrollTarget; ScrollBoxListView.lua:25
+--     creates the row frames with the scroll target as parent.
+-- The ScrollBox keeps a range and a percentage (ScrollController.lua:156-178):
+--   GetDerivedScrollRange (ScrollBox.lua:389) returns box.range (Blizzard: max(0, extent - visible));
+--   GetDerivedScrollOffset (:395) returns range * percentage;
+--   SetScrollPercentage(p, noInterpolation) (:304) does nothing when p is within MathUtil.Epsilon
+--   (1e-6, MathUtil.lua:4/91) of the current percentage, else stores p clamped to 0..1 (Saturate,
+--   ScrollController.lua:177). Interpolation (smooth scrolling) isn't modelled: the stored value is
+--   the end value at once. Every call is recorded in box.percentageCalls.
+-- Display modes don't show or hide these panels (the real AH does); tests use
+-- M.SetAuctionHouseListShown. The fake never reads C_AuctionHouse.
+---------------------------------------------------------------------------
+local AH_LIST_PATHS = {
+  -- name, panel key on the AH frame (nil: the list sits on the AH frame), list key, hidden at start
+  { name = "browse", panel = "BrowseResultsFrame", key = "ItemList", hidden = false },
+  { name = "commoditiesBuy", panel = "CommoditiesBuyFrame", key = "ItemList", hidden = false },
+  { name = "itemBuy", panel = "ItemBuyFrame", key = "ItemList", hidden = false },
+  { name = "commoditiesSell", key = "CommoditiesSellList", hidden = true },
+  { name = "itemSell", key = "ItemSellList", hidden = true },
+  { name = "allAuctions", panel = "AuctionsFrame", key = "AllAuctionsList", hidden = false },
+  { name = "auctionsItem", panel = "AuctionsFrame", key = "ItemList", hidden = true },
+  { name = "auctionsCommodities", panel = "AuctionsFrame", key = "CommoditiesList", hidden = true },
+  { name = "bids", panel = "AuctionsFrame", key = "BidsList", hidden = false },
+  { name = "categories", key = "CategoriesList", hidden = true },
+}
+M.AUCTION_HOUSE_LIST_NAMES = {}
+for i, path in ipairs(AH_LIST_PATHS) do M.AUCTION_HOUSE_LIST_NAMES[i] = path.name end
+
+local SCROLL_EPSILON = 0.000001 -- MathUtil.Epsilon
+local ROWS_PER_LIST = 3
+
+local function NewScrollBox(list)
+  local box = _G.CreateFrame("Frame", nil, list)
+  box.ScrollTarget = _G.CreateFrame("Frame", nil, box)
+  box.range, box.percentage, box.percentageCalls = 0, 0, {}
+  box.offsetOverride = nil -- tests: a value GetDerivedScrollOffset returns instead (e.g. a non-number)
+  function box:GetDerivedScrollRange() return self.range end
+  function box:GetDerivedScrollOffset()
+    if self.offsetOverride ~= nil then return self.offsetOverride end
+    return self.range * self.percentage
+  end
+  function box:SetScrollPercentage(percentage, noInterpolation)
+    self.percentageCalls[#self.percentageCalls + 1] = { percentage = percentage,
+      noInterpolation = noInterpolation, inCombat = M.inCombat }
+    if math.abs(self.percentage - percentage) >= SCROLL_EPSILON then
+      self.percentage = math.max(0, math.min(1, percentage))
+    end
+  end
+  return box
+end
+
+local function NewScrollBar(list)
+  local bar = _G.CreateFrame("Frame", nil, list)
+  bar.Track = _G.CreateFrame("Frame", nil, bar)
+  bar.Track.Thumb = _G.CreateFrame("Button", nil, bar.Track)
+  return bar
+end
+
+--- Gives `list` (a frame) a ScrollBox with ROWS_PER_LIST row buttons and a ScrollBar.
+local function AddScrolling(list)
+  list.ScrollBox = NewScrollBox(list)
+  list.ScrollBar = NewScrollBar(list)
+  list.rows = {}
+  for i = 1, ROWS_PER_LIST do
+    list.rows[i] = _G.CreateFrame("Button", nil, list.ScrollBox.ScrollTarget)
+  end
+end
+
+--- Adds every Auction House list Sofabound's stick scrolling knows (spec 021) to a fake from
+--  M.MakeAuctionHouse(), with the panels and hidden states the XML gives them. A CommoditiesBuyFrame
+--  from M.MakeCommoditiesBuyFrame is kept and its ItemList gets the scrolling parts. Returns a table
+--  of the lists by name (M.AUCTION_HOUSE_LIST_NAMES); each list has .ScrollBox, .ScrollBar.Track.Thumb
+--  and .rows (buttons inside the ScrollBox).
+function M.MakeAuctionHouseLists(ah)
+  assert(type(ah) == "table" and ah.SetDisplayMode, "MakeAuctionHouseLists: call MakeAuctionHouse first")
+  local lists = {}
+  for _, path in ipairs(AH_LIST_PATHS) do
+    local owner = ah
+    if path.panel then
+      owner = ah[path.panel]
+      if not owner then
+        owner = _G.CreateFrame("Frame", nil, ah)
+        owner:Hide()
+        ah[path.panel] = owner
+      end
+    end
+    local list = owner[path.key]
+    if not list then
+      list = _G.CreateFrame("Frame", nil, owner)
+      if path.hidden then list:Hide() end
+      owner[path.key] = list
+    end
+    AddScrolling(list)
+    lists[path.name] = list
+  end
+  return lists
+end
+
+--- Shows `list` and its panel (every ancestor below AuctionHouseFrame), or hides only `list`.
+function M.SetAuctionHouseListShown(list, shown)
+  if not shown then
+    list:Hide()
+    return
+  end
+  local frame = list
+  while frame and frame.name ~= "AuctionHouseFrame" do
+    frame:Show()
+    frame = frame:GetParent()
+  end
+end
+
+--- Sets a list's ScrollBox to `range` pixels of scrolling at `offset` (0 when omitted).
+function M.SetListScroll(list, range, offset)
+  local box = list.ScrollBox
+  box.range = range
+  box.percentage = (range > 0) and math.max(0, math.min(1, (offset or 0) / range)) or 0
+end
+
+---------------------------------------------------------------------------
+-- Smart navigation (spec 021; opt-in through M.MakeSmartNavigation())
+-- Blizzard_GamepadSmartNavigation/SmartNavigation.xml:59 makes the global frame `SmartNavigation`
+-- (parent UIParent, hidden, SmartNavigationMixin). Sofabound may only call GetCurrentButton
+-- (SmartNavigation.lua:1825-1827, returns self.currentButton, no side effects) and read the plain
+-- field rightStickScrolling (false at :126, set only by SetRightStickScrollingEnabled :300-315).
+-- The fake is a proxy: those two answer from M.SetSmartNavigationButton / M.SetSmartNavigationScrolling,
+-- the currentButton field reads the same value, any other method name (a capitalised key) is a
+-- recorder that raises, other fields read nil, and any write is recorded and raises. Every key read
+-- is logged in M.smartNavigationReads.
+---------------------------------------------------------------------------
+function M.MakeSmartNavigation()
+  smartNavState = { currentButton = nil, rightStickScrolling = false }
+  local nav
+  nav = setmetatable({}, {
+    __index = function(_, key)
+      M.smartNavigationReads[#M.smartNavigationReads + 1] = key
+      if key == "GetCurrentButton" then
+        return function(self)
+          assert(self == nav, "SmartNavigation.GetCurrentButton: call it as a method")
+          return smartNavState.currentButton
+        end
+      end
+      if key == "currentButton" or key == "rightStickScrolling" then return smartNavState[key] end
+      if type(key) == "string" and key:match("^%u") then
+        return function()
+          M.smartNavigationCalls[#M.smartNavigationCalls + 1] = key
+          error("SmartNavigation:" .. key .. " called; Sofabound must not", 2)
+        end
+      end
+      return nil
+    end,
+    __newindex = function(_, key, value)
+      M.smartNavigationWrites[#M.smartNavigationWrites + 1] = { key = key, value = value }
+      error("SmartNavigation." .. tostring(key) .. " written; Sofabound must not", 2)
+    end,
+  })
+  _G.SmartNavigation = nav
+  return nav
+end
+
+--- Blizzard's controller cursor moves to `button` (nil: no cursor button).
+function M.SetSmartNavigationButton(button)
+  assert(smartNavState, "SetSmartNavigationButton: call MakeSmartNavigation first")
+  smartNavState.currentButton = button
+end
+
+--- Blizzard's own right-stick scrolling flag (any value, to test non-booleans).
+function M.SetSmartNavigationScrolling(value)
+  assert(smartNavState, "SetSmartNavigationScrolling: call MakeSmartNavigation first")
+  smartNavState.rightStickScrolling = value
 end
 
 --- Installs fakes of the controller icon lookup: InputIconTextureState (Normal/Disabled only),

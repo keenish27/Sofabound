@@ -238,7 +238,17 @@ release step after the last task. No task covers them.
   percentage maths, the smart-navigation setter recorders); tests/static_spec.lua.
 - Sensitive: yes (reads Blizzard's smart-navigation object and scrolls Blizzard's AH ScrollBoxes from
   addon code, the spec's unspiked taint risk)
-- Status: in_progress
+- Status: done
+- Record:
+  - Completed: 2026-11-29
+  - Files: Sofabound/StickScroll.lua (new), Sofabound/StickScrollWindows.lua (new), tests/stick_scroll_spec.lua (new), Sofabound/Sofabound.toc (edit), .luacheckrc (edit), tests/wow_stubs.lua (edit), tests/stubs_spec.lua (edit), tests/static_spec.lua (edit), tests/tab_switch_spec.lua (edit)
+  - Review rounds: 1 (approved first round; nits only)
+  - Coder model: opus (sensitive)
+  - Security: PASS (two low findings left open, see below)
+  - Tests: added stick_scroll_spec (36 tests), stub fidelity checks, narrowed SmartNavigation static check with self-tests; luacheck clean, busted 2408 passing, 0 pending
+  - Open nits: StepList uses range <= 0, Blizzard uses 0.01 (sub-pixel range could show a hint on a list that fits); static read check is line-by-line (multi-line write, chained call on next line, CurrentButton() result use, runtime-built name not caught); "only three ScrollBox methods" rule enforced by comment only; `addon` field unused so far; `_G.issecretvalue` vs bare `issecretvalue` elsewhere
+  - Unverified: SmartNavigation GetCurrentButton/rightStickScrolling on Forever; taint from SetScrollPercentage on AH lists (AC13, manual)
+  - Carry to T3: StepList guards itself (pcall + plain-number checks), so onStep may call it directly; use the entry's `addon` field for the ADDON_LOADED / IsAddOnLoaded gate or drop it; consider a 0.01 threshold for the hint's "can scroll" check; enforce the out-of-combat rule when wiring.
 
 ## T3: Drive the AH lists with the right stick, release it on every path, and show the hint
 - Depends on: T1, T2

@@ -4653,3 +4653,231 @@ describe("wow_stubs CVar reads (spec 020 T4)", function()
     assert.is_nil(GetCVar("Speed"))
   end)
 end)
+
+describe("wow_stubs Auction House lists and smart navigation (spec 021 T2)", function()
+  before_each(function() wow.Reset() end)
+
+  describe("MakeAuctionHouseLists", function()
+    local ah, lists
+
+    before_each(function()
+      ah = wow.MakeAuctionHouse()
+      lists = wow.MakeAuctionHouseLists(ah)
+    end)
+
+    it("puts each list at its export path, with the XML's hidden states", function()
+      assert.equal(lists.browse, ah.BrowseResultsFrame.ItemList)
+      assert.equal(lists.commoditiesBuy, ah.CommoditiesBuyFrame.ItemList)
+      assert.equal(lists.itemBuy, ah.ItemBuyFrame.ItemList)
+      assert.equal(lists.commoditiesSell, ah.CommoditiesSellList)
+      assert.equal(lists.itemSell, ah.ItemSellList)
+      assert.equal(lists.allAuctions, ah.AuctionsFrame.AllAuctionsList)
+      assert.equal(lists.auctionsItem, ah.AuctionsFrame.ItemList)
+      assert.equal(lists.auctionsCommodities, ah.AuctionsFrame.CommoditiesList)
+      assert.equal(lists.bids, ah.AuctionsFrame.BidsList)
+      assert.equal(lists.categories, ah.CategoriesList)
+      for _, panel in ipairs({ "BrowseResultsFrame", "CommoditiesBuyFrame", "ItemBuyFrame", "AuctionsFrame" }) do
+        assert.is_false(ah[panel]:IsShown(), panel)
+      end
+      for _, name in ipairs({ "commoditiesSell", "itemSell", "auctionsItem", "auctionsCommodities", "categories" }) do
+        assert.is_false(lists[name]:IsShown(), name)
+      end
+      for _, name in ipairs({ "browse", "commoditiesBuy", "itemBuy", "allAuctions", "bids" }) do
+        assert.is_true(lists[name]:IsShown(), name)
+        assert.is_false(lists[name]:IsVisible(), name) -- its panel is hidden
+      end
+    end)
+
+    it("each list has a ScrollBox with rows in its scroll target and ScrollBar.Track.Thumb", function()
+      for _, name in ipairs(wow.AUCTION_HOUSE_LIST_NAMES) do
+        local list = lists[name]
+        assert.equal(list, list.ScrollBox:GetParent())
+        assert.equal(list.ScrollBox, list.ScrollBox.ScrollTarget:GetParent())
+        assert.equal(3, #list.rows)
+        for _, row in ipairs(list.rows) do assert.equal(list.ScrollBox.ScrollTarget, row:GetParent()) end
+        assert.equal(list, list.ScrollBar:GetParent())
+        assert.equal(list.ScrollBar.Track, list.ScrollBar.Track.Thumb:GetParent())
+        assert.equal("Button", list.ScrollBar.Track.Thumb.frameType)
+      end
+    end)
+
+    it("keeps a commodity buy panel from MakeCommoditiesBuyFrame", function()
+      wow.Reset()
+      ah = wow.MakeAuctionHouse()
+      local panel = wow.MakeCommoditiesBuyFrame(ah)
+      local itemList = panel.ItemList
+      lists = wow.MakeAuctionHouseLists(ah)
+      assert.equal(panel, ah.CommoditiesBuyFrame)
+      assert.equal(itemList, lists.commoditiesBuy)
+      assert.truthy(itemList.ScrollBox)
+    end)
+
+    it("SetAuctionHouseListShown shows the list and its panel, and hides only the list", function()
+      wow.SetAuctionHouseListShown(lists.bids, true)
+      assert.is_true(lists.bids:IsVisible())
+      assert.is_true(ah.AuctionsFrame:IsShown())
+      wow.SetAuctionHouseListShown(lists.bids, false)
+      assert.is_false(lists.bids:IsShown())
+      assert.is_true(ah.AuctionsFrame:IsShown())
+      wow.SetAuctionHouseListShown(lists.categories, true)
+      assert.is_true(lists.categories:IsVisible())
+    end)
+
+    it("ScrollBox maths: offset = range * percentage; SetScrollPercentage records, clamps, skips tiny steps", function()
+      local box = lists.browse.ScrollBox
+      assert.equal(0, box:GetDerivedScrollRange())
+      assert.equal(0, box:GetDerivedScrollOffset())
+      wow.SetListScroll(lists.browse, 1000, 250)
+      assert.equal(1000, box:GetDerivedScrollRange())
+      assert.equal(250, box:GetDerivedScrollOffset())
+      box:SetScrollPercentage(0.5)
+      assert.equal(500, box:GetDerivedScrollOffset())
+      box:SetScrollPercentage(1.5, true)
+      assert.equal(1000, box:GetDerivedScrollOffset())
+      box:SetScrollPercentage(-1)
+      assert.equal(0, box:GetDerivedScrollOffset())
+      box:SetScrollPercentage(0.0000001) -- within MathUtil.Epsilon: no change
+      assert.equal(0, box.percentage)
+      assert.equal(4, #box.percentageCalls)
+      assert.same({ percentage = 1.5, noInterpolation = true, inCombat = false }, box.percentageCalls[2])
+      box.offsetOverride = "odd"
+      assert.equal("odd", box:GetDerivedScrollOffset())
+      wow.SetListScroll(lists.browse, 0, 50)
+      assert.equal(0, box.percentage)
+    end)
+  end)
+
+  describe("MakeSmartNavigation", function()
+    it("is absent until made, and Reset removes it", function()
+      assert.is_nil(_G.SmartNavigation)
+      wow.MakeSmartNavigation()
+      assert.truthy(_G.SmartNavigation)
+      wow.Reset()
+      assert.is_nil(_G.SmartNavigation)
+      assert.has_error(function() wow.SetSmartNavigationButton(nil) end)
+    end)
+
+    it("GetCurrentButton and rightStickScrolling answer from the helpers; reads are logged", function()
+      local nav = wow.MakeSmartNavigation()
+      assert.is_nil(nav:GetCurrentButton())
+      assert.is_false(nav.rightStickScrolling) -- Blizzard's start value
+      local button = CreateFrame("Button")
+      wow.SetSmartNavigationButton(button)
+      wow.SetSmartNavigationScrolling(true)
+      assert.equal(button, nav:GetCurrentButton())
+      assert.equal(button, nav.currentButton)
+      assert.is_true(nav.rightStickScrolling)
+      assert.is_nil(nav.activeInfo)
+      assert.same({ "GetCurrentButton", "rightStickScrolling", "GetCurrentButton", "currentButton",
+        "rightStickScrolling", "activeInfo" }, wow.smartNavigationReads)
+      assert.has_error(function() nav.GetCurrentButton() end) -- a method, like the mixin's
+    end)
+
+    it("every other method is a recorder that raises, and every write raises", function()
+      local nav = wow.MakeSmartNavigation()
+      assert.has_error(function() nav:SelectButton(CreateFrame("Button")) end)
+      assert.has_error(function() nav:SetScrollFrameForFrame({}, {}) end)
+      assert.has_error(function() nav:SetRightStickScrollingEnabled(true) end)
+      assert.same({ "SelectButton", "SetScrollFrameForFrame", "SetRightStickScrollingEnabled" },
+        wow.smartNavigationCalls)
+      assert.has_error(function() nav.rightStickScrolling = true end)
+      assert.has_error(function() nav.x = 1 end)
+      assert.equal(2, #wow.smartNavigationWrites)
+      assert.same({ key = "rightStickScrolling", value = true }, wow.smartNavigationWrites[1])
+      assert.is_false(nav.rightStickScrolling)
+      wow.Reset()
+      assert.same({}, wow.smartNavigationReads)
+      assert.same({}, wow.smartNavigationCalls)
+      assert.same({}, wow.smartNavigationWrites)
+    end)
+  end)
+
+  describe("fidelity against Blizzard's export", function()
+    local function Read(path)
+      local f = assert(io.open(wow.BlizzardUIPath() .. "/" .. path, "r"))
+      local text = f:read("*a")
+      f:close()
+      return text
+    end
+    local function has(text, needle)
+      assert.is_truthy(text:find(needle, 1, true), "missing in export: " .. needle)
+    end
+
+    it("the AH lists sit where the fake puts them, each with a ScrollBox and a MinimalScrollBar", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local AH = "Blizzard_AuctionHouseUI/"
+      local frameXml = Read(AH .. "Shared/Blizzard_AuctionHouseFrame.xml")
+      has(frameXml, '<Frame parentKey="CategoriesList" inherits="AuctionHouseCategoriesListTemplate" hidden="true">')
+      has(frameXml,
+        '<Frame parentKey="BrowseResultsFrame" inherits="AuctionHouseBrowseResultsFrameTemplate" hidden="true">')
+      has(frameXml,
+        '<Frame parentKey="CommoditiesBuyFrame" inherits="AuctionHouseCommoditiesBuyFrameTemplate" hidden="true">')
+      has(frameXml, '<Frame parentKey="ItemBuyFrame" inherits="AuctionHouseItemBuyFrameTemplate" hidden="true">')
+      has(frameXml, '<Frame parentKey="ItemSellList" inherits="AuctionHouseItemListTemplate" hidden="true">')
+      has(frameXml,
+        '<Frame parentKey="CommoditiesSellList" inherits="AuctionHouseCommoditiesSellListTemplate" hidden="true">')
+      has(frameXml, 'parentKey="AuctionsFrame" inherits="AuctionHouseAuctionsFrameTemplate" hidden="true">')
+      has(Read(AH .. "Shared/Blizzard_AuctionHouseBrowseResultsFrame.xml"),
+        '<Frame parentKey="ItemList" inherits="AuctionHouseItemListTemplate">')
+      has(Read(AH .. "Shared/Blizzard_AuctionHouseCommoditiesBuyFrame.xml"),
+        '<Frame parentKey="ItemList" inherits="AuctionHouseCommoditiesBuyListTemplate">')
+      has(Read(AH .. "Shared/Blizzard_AuctionHouseItemBuyFrame.xml"),
+        '<Frame parentKey="ItemList" inherits="AuctionHouseItemListTemplate">')
+      local auctions = Read(AH .. "Mainline/Blizzard_AuctionHouseAuctionsFrame.xml")
+      has(auctions, '<Frame parentKey="AllAuctionsList" inherits="AuctionHouseItemListTemplate">')
+      has(auctions, '<Frame parentKey="BidsList" inherits="AuctionHouseItemListTemplate">')
+      has(auctions, '<Frame parentKey="ItemList" inherits="AuctionHouseItemListTemplate" hidden="true">')
+      has(auctions, '<Frame parentKey="CommoditiesList" inherits="AuctionHouseCommoditiesListTemplate" hidden="true">')
+      -- Every list template derives from the item list (or is the categories list); both have the parts.
+      has(Read(AH .. "Shared/Blizzard_AuctionHouseCommoditiesList.xml"),
+        'name="AuctionHouseCommoditiesListTemplate" mixin="AuctionHouseCommoditiesListMixin" '
+        .. 'inherits="AuctionHouseItemListTemplate"')
+      local listFiles = {
+        "Mainline/Blizzard_AuctionHouseItemList.xml", "Mainline/Blizzard_AuctionHouseCategoriesList.xml",
+      }
+      for _, file in ipairs(listFiles) do
+        local xml = Read(AH .. file)
+        has(xml, '<Frame parentKey="ScrollBox" inherits="WowScrollBoxList">')
+        has(xml, '<EventFrame parentKey="ScrollBar" inherits="MinimalScrollBar">')
+      end
+      local bar = Read("Blizzard_SharedXML/Shared/Scroll/MinimalScrollBar.xml")
+      has(bar, '<Frame parentKey="Track" enableMouse="true">')
+      has(bar, '<EventButton parentKey="Thumb" mixin="MinimalScrollBarThumbScriptsMixin" enableMouse="true">')
+      has(Read("Blizzard_SharedXML/Shared/Scroll/ScrollBox.xml"),
+        '<EventFrame parentKey="ScrollTarget" useParentLevel="true">')
+      has(Read("Blizzard_SharedXML/Shared/Scroll/ScrollBoxListView.lua"),
+        "self.frameFactory:Create(self:GetScrollTarget(), frameTemplateOrFrameType, self.frameFactoryResetter)")
+    end)
+
+    it("the ScrollBox maths matches ScrollBox.lua / ScrollController.lua", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local box = Read("Blizzard_SharedXML/Shared/Scroll/ScrollBox.lua")
+      has(box, "function ScrollBoxBaseMixin:SetScrollPercentage(scrollPercentage, noInterpolation)")
+      has(box, "if not ApproximatelyEqual(self:GetScrollPercentage(), scrollPercentage) then")
+      has(box, "return math.max(0, derivedExtent - visibleExtent);")
+      has(box, "return self:GetDerivedScrollRange() * self:GetScrollPercentage();")
+      local controller = Read("Blizzard_SharedXML/Shared/Scroll/ScrollController.lua")
+      has(controller, "self.scrollPercentage = Saturate(scrollPercentage);")
+      has(controller, "return self.scrollPercentage or 0;")
+      has(Read("Blizzard_SharedXMLBase/MathUtil.lua"), "Epsilon = .000001,")
+    end)
+
+    it("smart navigation: the global frame, GetCurrentButton, the scrolling flag and how Blizzard scrolls", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local D = "Blizzard_GamepadSmartNavigation/"
+      has(Read(D .. "SmartNavigation.xml"),
+        '<Frame name="SmartNavigation" parent="UIParent" hidden="true" mixin="SmartNavigationMixin">')
+      local lua = Read(D .. "SmartNavigation.lua")
+      assert.truthy(lua:find("function SmartNavigationMixin:GetCurrentButton%(%)%s*return self%.currentButton;%s*end"),
+        "GetCurrentButton only returns self.currentButton")
+      has(lua, "self.rightStickScrolling = false;")
+      has(lua, "self.rightStickScrolling = inEnable;")
+      -- The only writer of the flag is SetRightStickScrollingEnabled.
+      local _, writes = lua:gsub("self%.rightStickScrolling = ", "")
+      assert.equal(2, writes)
+      -- Blizzard scrolls a ScrollBox with one argument (no noInterpolation), clamped to 0..1.
+      has(lua, "local newOffset = (scrollOffset - (self.scrollSpeed * delta))/scrollRange;")
+      has(lua, "scrollFrame:SetScrollPercentage(newOffset);")
+    end)
+  end)
+end)

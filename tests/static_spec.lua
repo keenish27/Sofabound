@@ -69,12 +69,33 @@ local function NamesCollectionFrame(text)
   return nil
 end
 
--- Spec 020 AC15: Blizzard's smart-navigation object and stack split popup. Every identifier that
--- starts with SmartNavigation is a use unless it is in SMART_NAV_ALLOWED; StackSplitFrame and
--- OpenStackSplitFrame are whole identifiers (the frontiers keep them from matching inside longer
--- names). Blizzard file paths (a word ending .lua or .xml) are removed from comments first.
+-- Spec 020 AC15, narrowed by spec 021 (T2, user decision): Blizzard's smart-navigation object and
+-- stack split popup. Every identifier that starts with SmartNavigation is a use unless it is in
+-- SMART_NAV_ALLOWED, or it is the bare object name in SMART_NAV_FILE used as one of the two reads
+-- (SmartNavigationRead). StackSplitFrame, OpenStackSplitFrame and SetScrollFrameForFrame are whole
+-- identifiers, and so is any identifier ending in SelectButton (SelectButton, TrySelectButton: the
+-- cursor setters), banned in every file (the frontiers keep them from matching inside longer names).
+-- Blizzard file paths (a word ending .lua or .xml) are removed from comments first.
 local SMART_NAV_ALLOWED = { SmartNavigationScrollSpeed = true, SmartNavigationIgnoredTemplate = true }
-local STACK_SPLIT_NAMES = { "%f[%w_]StackSplitFrame%f[^%w_]", "%f[%w_]OpenStackSplitFrame%f[^%w_]" }
+local SMART_NAV_FILE = "StickScroll.lua"
+local STACK_SPLIT_NAMES = {
+  "%f[%w_]StackSplitFrame%f[^%w_]", "%f[%w_]OpenStackSplitFrame%f[^%w_]",
+  "%f[%w_]SetScrollFrameForFrame%f[^%w_]", "%f[%w_][%w_]*SelectButton%f[^%w_]",
+}
+
+--- True when the bare name SmartNavigation, ending just before `rest` on its line, is one of the two
+--  reads spec 021 allows: `SmartNavigation:GetCurrentButton()` (no arguments) or the field read
+--  `SmartNavigation.rightStickScrolling`. Neither may be followed by a field, method, index or call
+--  (`.`, `:`, `[`, `(`), and the rest of the line may hold no assignment `=` (comparisons `==`,
+--  `~=`, `<=`, `>=` are fine), so a write such as `SmartNavigation.rightStickScrolling = x` or
+--  `SmartNavigation.rightStickScrolling, a = x, 1` is not a read. No alias of the object is allowed.
+local function SmartNavigationRead(rest)
+  local tail = rest:match("^:GetCurrentButton%(%)(.*)$") or rest:match("^%.rightStickScrolling%f[^%w_](.*)$")
+  if not tail then return false end
+  if tail:match("^%s*[%.:%[%(]") then return false end
+  tail = tail:gsub("[=~<>]=", "")
+  return tail:find("=", 1, true) == nil
+end
 
 local function StripCommentPaths(line)
   local start = line:find("--", 1, true)
@@ -83,12 +104,17 @@ local function StripCommentPaths(line)
   return line:sub(1, start - 1) .. comment
 end
 
---- The first banned identifier `text` uses, or nil.
-local function BlizzardIdentifierUse(text)
+--- The first banned identifier `text` (the contents of `file`, optional) uses, or nil.
+local function BlizzardIdentifierUse(text, file)
   for line in (text .. "\n"):gmatch("([^\n]*)\n") do
     line = StripCommentPaths(line)
-    for name in line:gmatch("%f[%w_](SmartNavigation[%w_]*)") do
-      if not SMART_NAV_ALLOWED[name] then return name end
+    local pos = 1
+    while true do
+      local _, stop, name = line:find("%f[%w_](SmartNavigation[%w_]*)", pos)
+      if not stop then break end
+      local read = file == SMART_NAV_FILE and name == "SmartNavigation" and SmartNavigationRead(line:sub(stop + 1))
+      if not SMART_NAV_ALLOWED[name] and not read then return name end
+      pos = stop + 1
     end
     for _, pattern in ipairs(STACK_SPLIT_NAMES) do
       local found = line:match(pattern)
@@ -394,18 +420,67 @@ describe("static checks (spec 008)", function()
     assert.is_true(sawDrag, DRAG_FILE .. " is not in the TOC")
   end)
 
-  -- Spec 020 AC15 (Part A, T4): no file uses Blizzard's smart-navigation object (the global frame
-  -- `SmartNavigation`, SmartNavigation.xml), its mixin or its SmartNavigation_* functions, nor the
-  -- stack split popup (`StackSplitFrame`, `OpenStackSplitFrame`), as an identifier. Allowed: the CVar
-  -- name, the ignore template ControllerUI uses, prose such as "smart navigation", and Blizzard file
-  -- paths ending .lua / .xml in comments. Part B (T6) has its own check below.
-  it("AC15 (spec 020): no file names the smart-navigation object or the stack split popup", function()
+  -- Spec 020 AC15 (Part A, T4), narrowed by spec 021 T2 (AC10): no file uses Blizzard's
+  -- smart-navigation object (the global frame `SmartNavigation`, SmartNavigation.xml), its mixin or
+  -- its SmartNavigation_* functions, nor the stack split popup (`StackSplitFrame`,
+  -- `OpenStackSplitFrame`), nor SetScrollFrameForFrame or a *SelectButton name, as an identifier. The
+  -- one exception: StickScroll.lua may name the object for the two reads (GetCurrentButton() and the
+  -- rightStickScrolling field). Also allowed: the CVar name, the ignore template ControllerUI uses,
+  -- prose such as "smart navigation", and Blizzard file paths ending .lua / .xml in comments. Part B
+  -- (T6) has its own check below.
+  it("AC15 (spec 020/021): only StickScroll.lua names the smart-navigation object, for two reads", function()
     local all = { "Sofabound.toc" }
+    local sawReader = false
     for _, file in ipairs(files) do all[#all + 1] = file end
     for _, file in ipairs(all) do
-      local found = BlizzardIdentifierUse(Read(file))
+      if file == SMART_NAV_FILE then sawReader = true end
+      local found = BlizzardIdentifierUse(Read(file), file)
       assert.is_nil(found, file .. " uses " .. tostring(found))
     end
+    assert.is_true(sawReader, SMART_NAV_FILE .. " is not in the TOC")
+    local reader = Read(SMART_NAV_FILE)
+    assert.truthy(reader:find("SmartNavigation:GetCurrentButton()", 1, true))
+    assert.truthy(reader:find("SmartNavigation.rightStickScrolling", 1, true))
+  end)
+
+  it("the narrowed AC15 check (spec 021) allows the two reads in StickScroll.lua only", function()
+    local S = SMART_NAV_FILE
+    assert.is_nil(BlizzardIdentifierUse("  return SmartNavigation:GetCurrentButton()", S))
+    assert.is_nil(BlizzardIdentifierUse("  return SmartNavigation.rightStickScrolling == true", S))
+    assert.is_nil(BlizzardIdentifierUse("if SmartNavigation.rightStickScrolling ~= false then", S))
+    assert.is_nil(BlizzardIdentifierUse("local b = SmartNavigation:GetCurrentButton() -- a == b", S))
+    -- Calls, writes, aliases and other names stay banned, in StickScroll.lua too.
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation:SelectButton(b)", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation.x = 1", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation.rightStickScrolling = true", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation.rightStickScrolling=true", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation.rightStickScrolling, a = 1, 2", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation.rightStickScrolling.x = 1", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation.rightStickScrollingX", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation:GetCurrentButton(1)", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation:GetCurrentButton():Click()", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation:GetCurrentButton().x = 1", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation.GetCurrentButton()", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation:SetRightStickScrollingEnabled(true)", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("local nav = SmartNavigation", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("local nav = _G.SmartNavigation", S))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation[\"currentButton\"]", S))
+    assert.equal("SmartNavigation",
+      BlizzardIdentifierUse("x = SmartNavigation:GetCurrentButton() y = SmartNavigation", S))
+    assert.equal("SmartNavigationMixin", BlizzardIdentifierUse("SmartNavigationMixin.GetCurrentButton(x)", S))
+    assert.equal("SmartNavigation_MarkFrameIgnored", BlizzardIdentifierUse("SmartNavigation_MarkFrameIgnored(f)", S))
+    assert.equal("SetScrollFrameForFrame", BlizzardIdentifierUse("nav:SetScrollFrameForFrame(f, box)", S))
+    assert.equal("SelectButton", BlizzardIdentifierUse("nav:SelectButton(b)", S))
+    assert.equal("TrySelectButton", BlizzardIdentifierUse("nav:TrySelectButton(b)", S))
+    -- Any other file: even the two reads are banned, and so are the cursor and scroll setters.
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("return SmartNavigation:GetCurrentButton()", "Core.lua"))
+    assert.equal("SmartNavigation",
+      BlizzardIdentifierUse("return SmartNavigation.rightStickScrolling == true", "StickScrollWindows.lua"))
+    assert.equal("SmartNavigation", BlizzardIdentifierUse("return SmartNavigation:GetCurrentButton()"))
+    assert.equal("SetScrollFrameForFrame", BlizzardIdentifierUse("x:SetScrollFrameForFrame(f, b)", "Core.lua"))
+    assert.equal("SelectButton", BlizzardIdentifierUse("x:SelectButton(b)", "Core.lua"))
+    assert.is_nil(BlizzardIdentifierUse("local SelectButtonCount = 1", "Core.lua"))
+    assert.is_nil(BlizzardIdentifierUse("-- see Blizzard_GamepadSmartNavigation/SmartNavigation.lua", S))
   end)
 
   it("the AC15 (spec 020) identifier check flags uses and allows the listed exceptions", function()
