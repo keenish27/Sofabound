@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0 — 2026-11-30
+- Rings can now open as a **Flyout**: a small circle of icons around the action bar button you tapped, instead of the big ring in the middle of the screen. Tap the macro to open it, push the camera stick toward an icon to aim, and tap again to use it. Tap with the stick centered, or press B, to close it without using anything. While you aim, you see that entry's normal game tooltip. If the macro isn't on a controller action bar button, the flyout opens in the middle of the screen.
+- Choose the style in Options → AddOns → Sofabound with the new "Ring style" option (Ring or Flyout), which applies to all your rings. In the ring editor, the new "Style" row lets one ring use Default, Ring or Flyout instead.
+- Your rings stay as they are until you choose Flyout. LB and RB don't page while a flyout is open, and paging between rings skips rings set to Flyout.
+
 ## 0.8.4 — 2026-11-29
 - Fixed a case where a ring could close right after you opened it, even with no windows on screen. Opening a game window still closes the ring.
 
