@@ -480,9 +480,15 @@ end
 local Texture = setmetatable({}, { __index = Region })
 Texture.__index = Texture
 -- An atlas, a file and a solid colour each replace the other two, like the client.
---- Like the client's SetAtlas(atlas[, useAtlasSize]): records both.
-function Texture:SetAtlas(atlas, useAtlasSize)
+--- SetAtlas(atlas[, useAtlasSize[, filterMode[, resetTexCoords[, wrapModeHorizontal[,
+--  wrapModeVertical]]]]]) (SimpleTextureBaseAPIDocumentation.lua:368-383). Records the atlas,
+--  useAtlasSize as passed (the docs default it to false), and the wrap modes in wrapHorizontal and
+--  wrapVertical. The wrap modes have no default, so leaving them out records nil. The docs don't
+--  say whether the client then keeps the old ones, so callers must pass them every time.
+--  filterMode and resetTexCoords aren't recorded.
+function Texture:SetAtlas(atlas, useAtlasSize, _, _, wrapModeHorizontal, wrapModeVertical)
   self.atlas, self.useAtlasSize = atlas, useAtlasSize
+  self.wrapHorizontal, self.wrapVertical = wrapModeHorizontal, wrapModeVertical
   self.texture, self.colorTexture = nil, nil
 end
 --- Records the colour.
@@ -505,6 +511,9 @@ function Texture:SetTexCoord(left, right, top, bottom, ...)
   self.texCoord = { left, right, top, bottom }
 end
 function Texture:GetAtlas() return self.atlas end
+--- SetDrawLayer(layer[, sublevel]) (SimpleRegionAPIDocumentation.lua:147; sublevel defaults to 0):
+--  recorded where CreateTexture records them.
+function Texture:SetDrawLayer(layer, sublevel) self.layer, self.sublevel = layer, sublevel or 0 end
 function Texture:SetBlendMode(mode) self.blendMode = mode end
 function Texture:SetDesaturated(desaturated) self.desaturated = desaturated and true or false end
 function Texture:IsDesaturated() return self.desaturated == true end
@@ -824,6 +833,17 @@ function Cooldown:Clear()
   self.cooldownCalls[#self.cooldownCalls + 1] = { "clear" }
   self:Hide()
 end
+
+--- SetSwipeTexture(texture), SetDrawEdge(draw) and SetDrawBling(draw)
+--  (FrameAPICooldownDocumentation.lua:526, :401, :390): recorded. None is IsProtectedFunction. The
+--  docs list four colour numbers after the texture, but Blizzard's action buttons pass only the
+--  texture (Blizzard_GamepadActionBars/ActionBarButton.lua:253), and a nil texture is allowed. The
+--  colour isn't modeled. swipeCalls counts the calls, so a nil texture can be told from no call.
+function Cooldown:SetSwipeTexture(texture)
+  self.swipeTexture, self.swipeCalls = texture, (self.swipeCalls or 0) + 1
+end
+function Cooldown:SetDrawEdge(draw) self.drawEdge = draw and true or false end
+function Cooldown:SetDrawBling(draw) self.drawBling = draw and true or false end
 
 local CheckButton = setmetatable({}, { __index = Button })
 CheckButton.__index = CheckButton

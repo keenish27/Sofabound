@@ -5816,6 +5816,103 @@ describe("wow_stubs region geometry, button state and gamepad action bars (spec 
 end)
 
 -- Spec 023 T4: PlaySound and SOUNDKIT.
+describe("wow_stubs flyout widgets (spec 023 T5)", function()
+  before_each(function() wow.Reset() end)
+
+  it("SetAtlas records the wrap modes from its 5th and 6th arguments, for textures and masks", function()
+    local frame = _G.CreateFrame("Frame")
+    for _, region in ipairs({ frame:CreateTexture(), frame:CreateMaskTexture() }) do
+      region:SetAtlas("a", true, "NEAREST", false, "CLAMP", "REPEAT")
+      assert.same({ "a", true, "CLAMP", "REPEAT" },
+        { region:GetAtlas(), region.useAtlasSize, region.wrapHorizontal, region.wrapVertical })
+      region:SetAtlas("b", true, nil, nil, "REPEAT")
+      assert.equal("REPEAT", region.wrapHorizontal)
+      assert.is_nil(region.wrapVertical)
+      region:SetAtlas("c") -- left out: nothing is recorded, and useAtlasSize stays as passed
+      assert.equal("c", region:GetAtlas())
+      assert.is_nil(region.useAtlasSize)
+      assert.is_nil(region.wrapHorizontal)
+    end
+  end)
+
+  it("SetDrawLayer replaces the layer and sublevel (0 by default)", function()
+    local texture = _G.CreateFrame("Frame"):CreateTexture(nil, "ARTWORK", nil, 3)
+    texture:SetDrawLayer("BACKGROUND")
+    assert.same({ "BACKGROUND", 0 }, { texture.layer, texture.sublevel })
+    texture:SetDrawLayer("OVERLAY", 2)
+    assert.same({ "OVERLAY", 2 }, { texture.layer, texture.sublevel })
+  end)
+
+  it("a cooldown records its swipe texture (nil allowed), edge and bling, and combat doesn't block them", function()
+    local cooldown = _G.CreateFrame("Cooldown", nil, nil, "CooldownFrameTemplate")
+    cooldown.protected = true
+    wow.inCombat = true
+    cooldown:SetSwipeTexture("x")
+    assert.equal("x", cooldown.swipeTexture)
+    cooldown:SetSwipeTexture(nil)
+    assert.is_nil(cooldown.swipeTexture)
+    assert.equal(2, cooldown.swipeCalls)
+    cooldown:SetDrawEdge(false)
+    cooldown:SetDrawBling(true)
+    assert.same({ false, true }, { cooldown.drawEdge, cooldown.drawBling })
+    assert.same({}, wow.blocked)
+  end)
+
+  it("matches the export: the API docs, and the art, offsets and rotations the flyout follows", function()
+    if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+    local function ReadText(file)
+      local f = assert(io.open(wow.BlizzardUIPath() .. "/" .. file, "r"))
+      local text = f:read("*a")
+      f:close()
+      return (text:gsub("\r\n", "\n"))
+    end
+    local function Has(text, ...)
+      local at = 1
+      for _, needle in ipairs({ ... }) do -- in this order
+        local first, last = text:find(needle, at, true)
+        assert.is_truthy(first, "missing in export, or out of order: " .. needle)
+        at = last
+      end
+    end
+    local function Entry(file, name)
+      local text = ReadText("Blizzard_APIDocumentationGenerated/" .. file)
+      local first = assert(text:find('Name = "' .. name .. '",', 1, true), name)
+      return text:sub(first, text:find("\n\t\t},", first, true))
+    end
+    Has(Entry("SimpleTextureBaseAPIDocumentation.lua", "SetAtlas"), 'Name = "atlas"',
+      'Name = "useAtlasSize", Type = "bool", Nilable = false, NeverSecret = true, Default = false',
+      'Name = "filterMode", Type = "FilterMode", Nilable = true',
+      'Name = "resetTexCoords", Type = "bool", Nilable = true',
+      'Name = "wrapModeHorizontal", Type = "cstring", Nilable = true',
+      'Name = "wrapModeVertical", Type = "cstring", Nilable = true')
+    Has(Entry("SimpleRegionAPIDocumentation.lua", "SetDrawLayer"), 'Name = "layer"',
+      'Name = "sublevel", Type = "number", Nilable = false, Default = 0')
+    local cooldown = "FrameAPICooldownDocumentation.lua"
+    Has(Entry(cooldown, "SetSwipeTexture"), 'Name = "texture", Type = "FileAsset", Nilable = true')
+    for _, name in ipairs({ "SetSwipeTexture", "SetDrawEdge", "SetDrawBling" }) do
+      assert.is_nil(Entry(cooldown, name):find("IsProtectedFunction", 1, true), name)
+    end
+    local lua = ReadText("Blizzard_GamepadActionBars/FlyoutRadial.lua")
+    for _, shape in ipairs({ "circular", "square" }) do
+      for _, part in ipairs({ "base", "slot-backdrop", "slot-normal", "slot-over-border", "slot-mask" }) do
+        Has(lua, '"gamepad-flyout-' .. shape .. "-" .. part .. '"')
+      end
+    end
+    Has(lua, "CIRCLE_STYLE_PROPERTIES", "cooldownSwipeTexture =", "iconSize = 36", "offsetRadius = 60",
+      "cardinalArrowOffset = 38", "diagonalArrowOffset = 38", "SQUARE_STYLE_PROPERTIES", "iconSize = 36",
+      "offsetRadius = 60", "cardinalArrowOffset = 40", "diagonalArrowOffset = 36",
+      "SetRotation(RADIAN_QUARTER_CIRCLE - angle)", "SetRotation(RADIAN_HALF_CIRCLE - angle)")
+    local _, swipes = lua:gsub("cooldownSwipeTexture =", "")
+    assert.equal(1, swipes) -- the square set has none
+    Has(ReadText("Blizzard_GamepadActionBars/FlyoutRadial.xml"), '<Size x="200" y="200"/>',
+      'parentKey="Background"', 'parentKey="SlotBackdrop1"', 'atlas="gamepad-flyout-selection-indicator"',
+      '<Size x="21" y="35"/>', 'atlas="gamepad-largecursor"')
+    Has(ReadText("Blizzard_ActionBar/Mainline/ActionButtonTemplate.xml"),
+      'parentKey="IconMask"', 'hWrapMode="CLAMPTOBLACKADDITIVE" vWrapMode="CLAMPTOBLACKADDITIVE"',
+      'parentKey="TextOverlayContainer"', 'parentKey="Count"', 'drawBling="false" drawEdge="false"')
+  end)
+end)
+
 describe("wow_stubs sounds (spec 023 T4)", function()
   before_each(function() wow.Reset() end)
 

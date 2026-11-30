@@ -2123,6 +2123,35 @@ describe("Rings: adding mounts, pets and toys (spec 015 T3)", function()
   end)
 end)
 
+-- Spec 023 T5. A flyout's center icon uses this on every update.
+describe("Rings: a toy or pet icon is checked for a secret before it's compared (spec 023 T5)", function()
+  -- Both orders return nil, even for a secret nil, so only the source shows which check is first.
+  it("EntryIcon calls IsSecret first, and has no other nil check", function()
+    local handle = assert(io.open("Sofabound/Rings.lua", "r"))
+    local text = handle:read("*a")
+    handle:close()
+    local first = assert(text:find("local function EntryIcon(", 1, true))
+    local body = text:sub(first, (assert(text:find("\nend\n", first, true))))
+    assert.is_truthy(body:find(
+      "\n  if IsSecret(icon) or icon == nil or RingData.IsQuestionMark(icon) then\n", 1, true))
+    local _, checks = body:gsub("[=~]= nil", "")
+    assert.equal(1, checks)
+  end)
+
+  it("WantedIcon uses a plain toy icon, and the question mark for a missing or secret one", function()
+    local ns = wow.LoadAndInit()
+    local record = { id = "X", slices = { { kind = "toy", id = 54452 } } }
+    wow.toys[54452] = { name = "Toy Train Set", icon = 3003, owned = true }
+    assert.equal(3003, ns.Rings.WantedIcon(record))
+    _G.issecretvalue = function(value) return value == 3003 end
+    assert.equal(ns.RingData.QUESTION_MARK_ICON, ns.Rings.WantedIcon(record))
+    _G.issecretvalue = nil
+    wow.toys[54452].icon = nil
+    assert.equal(ns.RingData.QUESTION_MARK_ICON, ns.Rings.WantedIcon(record))
+    assert.same({}, wow.errors)
+  end)
+end)
+
 -- Ring and flyout styles (spec 023 T1): the main style, SetStyle and the page order.
 describe("Rings: styles (spec 023 T1)", function()
   local COMBAT = "Can't change rings in combat."

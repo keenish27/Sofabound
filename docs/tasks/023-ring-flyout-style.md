@@ -123,8 +123,10 @@ lines. The README waits for in-game approval.
 - For circular slots, Blizzard sets the cooldown swipe texture to
   `Interface\CharacterFrame\TempPortraitAlphaMask`. For square slots it passes nil. Do the same when
   the widget has `SetSwipeTexture`, so reopening as square clears the circular swipe.
-- A set of art is complete when it has all six of its atlases and the two shared ones (direction
-  indicator and arrow). Check both sets once in `Attach`. The order is the requested set, then
+- A set of art is complete when it has all five of its atlases (`-base`, `-slot-backdrop`,
+  `-slot-normal`, `-slot-over-border` and `-slot-mask`) and the two shared ones (direction
+  indicator and arrow). This said "six" before T5; the user confirmed the spec's five on
+  2026-11-29. Check both sets once in `Attach`. The order is the requested set, then
   circular, then flat.
 - The flat version shows a dark base, a faint box for each empty slot, a bright border around the
   selected entry, and a small marker in the aimed direction, gold for an entry and grey for an empty
@@ -683,7 +685,67 @@ listed, and report anything else that breaks.
 - Tests: the cases above. Check which frames exist before and after the combat steps, and check the
   blocked-call list.
 - Sensitive: yes (adds art to the protected ring frame that changes in combat)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-30
+  - Files: Sofabound/RingFlyout.lua (new), Sofabound/RingDisplay.lua (edit), Sofabound/Sofabound.toc
+    (edit), Sofabound/Rings.lua (edit: one line in `EntryIcon`, a scope addition: check `IsSecret`
+    before nil), tests/ring_flyout_spec.lua (new), tests/ring_display_spec.lua (edit),
+    tests/ring_spec.lua (edit), tests/rings_spec.lua (edit: tests for that line, part of the same
+    scope addition), tests/static_spec.lua (edit), tests/stubs_spec.lua (edit), tests/wow_stubs.lua
+    (edit; also an approved scope addition: the `SetAtlas` stub records its wrap modes)
+  - Review rounds: 2. Before any code, the coder found that the plan and spec disagreed on the size
+    of an art set. The user chose the spec's five per shape plus two shared, and the plan was fixed.
+    - Round 1: no blockers. Names, mount values, the spell's subtext and the center icon's lookup
+      were compared with nil before the secret check (also security L1), and no test caught a
+      missing `IsMissing`. Both fixed. The coder also fixed the same order for `IsSpellKnown` and
+      `IsSpellUsable`. Rollback order test and comment fixes added (including security L2).
+    - Round 2: approved, with optional nits (below).
+  - Coder model: opus (sensitive). The usage limit stopped it before any edits, then it continued.
+  - Security: PASS in both rounds. Round 1 had three low findings: L1 fixed, L2 now in a comment, L3
+    carried to T6. Round 2 had one low finding in older editor code (below).
+  - Tests: 144 added (127 in round 1, 17 in round 2). The only existing assertion changed was the
+    planned Ring file count (18 to 19). luacheck clean, busted 3073 passing, 0 pending
+  - Open nits:
+    - Nothing tests that `RingFlyout.UpdateSelection` skips redrawing when nothing has changed.
+      Count `arrow.SetPoint` calls over a few polls with the stick held still; expect zero.
+    - low, older code, editor only: `RingEditor.lua:466` (`info.displayName or info.name`) and
+      `RingEditorDrag.lua:406` (`info and info.icon or nil`) test values that could be secret.
+    - low: the `RingFlyout.lua` static check has the gaps its comment lists. The file uses none of
+      those forms. Check for them when reviewing any change to it.
+    - low: if a `SetStyle` step fails and undoing it fails too, both displays or neither can be left
+      shown. Opening the ring again, or choosing the recorded style, doesn't fix it. Only the art is
+      affected, never the secure pick. Both reviewers accepted this, with no repair step.
+  - Unverified: AC20, AC21 and AC25, in game. The stubs can't show taint or real secret values. Also
+    check the mask edges (`CLAMPTOBLACKADDITIVE`), the swipe's shape and color (circular, square and
+    circular again), the count's position, the indicator's width, and the flat version's look.
+  - Carry to the test plan (security review):
+    - AC20, in combat: open flyouts at several buttons and at the screen center, **moving between
+      buttons in the same fight**. Check aiming, both shapes, using an item and a spell, closing with
+      B and with a centered tap, opening one flyout over another, and Ring and Flyout rings together.
+      Cooldowns, counts and greying update while it's open. The camera stays still and doesn't jump.
+      Watch for "secret value" errors with spells while cooldowns update. Don't rely on taint.log. If
+      the move is blocked, stop and ask the user.
+    - AC25: also check Escape, item and spell tooltips, and every way of closing a flyout.
+  - Carry to T6:
+    - Place the root at the start of `OnShow(ring)` in RingFlyout.lua, before `Clear` and `Update`,
+      then call `RingFlyout.SetShape(ring, shape)`. Protect both and report any error, so `Clear` and
+      `Update` still run. Move only the root: `ClearAllPoints` and `SetPoint`, anchored to `UIParent`
+      by numbers. Don't change its parent, level or strata.
+    - `TellTooltip` calls `ns.RingFlyoutTooltip`: `SelectionChanged(root, info)`,
+      `DataUpdated(root, info)` and `Hidden(root)`. The file header says when. Treat every
+      `SelectionChanged` with info as a new selection, even with the same key. A nil `info` can also
+      mean the entry couldn't be read. `DataUpdated` comes after every display update, so T6's key
+      is what prevents rebuilds.
+    - **L3:** always tell the tooltip when the flyout hides, even if clearing the selection raises,
+      and report that error. Test it with a drawing error.
+    - `info` is shared with the display, so don't change it. Its name, display name and icon can be
+      secret (even a secret nil). Check `issecretvalue` before any nil, true/false or other
+      comparison, including when choosing `displayName` or `name`. `RingDisplay.IsSecret` is shared;
+      `IsMissing` and `ValueOr` are local.
+    - Check in the export that nothing protected is anchored or parented to the tooltip.
+    - tests/wow_stubs.lua still has room for only 2 more top-level locals. The Ring file count is
+      now 19.
 
 ## T6: Open the flyout at the tapped button and show the entry's tooltip
 - Depends on: T2, T5

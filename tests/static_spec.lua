@@ -225,10 +225,10 @@ describe("static checks (spec 008)", function()
     for _, file in ipairs(files) do
       if IsRingFile(file) then count = count + 1 end
     end
-    -- RingMath, RingBarLayout, RingFlyoutLayout, RingData, RingCommands, RingEditorState, RingDisplay, Ring,
-    -- Rings, RingBarActions, RingFlyoutButton, RingPicker, RingBarPicker, RingEditor, RingEditorAddPicker,
+    -- RingMath, RingBarLayout, RingFlyoutLayout, RingData, RingCommands, RingEditorState, RingDisplay, RingFlyout,
+    -- Ring, Rings, RingBarActions, RingFlyoutButton, RingPicker, RingBarPicker, RingEditor, RingEditorAddPicker,
     -- RingEditorPlace, RingEditorDrag, RingEditorStyle
-    assert.equal(18, count)
+    assert.equal(19, count)
   end)
 
   it("AC15: no file touches Blizzard's controller menu or binding groups", function()
@@ -956,6 +956,71 @@ local function StepperTemplateUse(text)
   return nil
 end
 
+-- Spec 023 T5: the flyout's art names and what its drawing file may use.
+local FLYOUT_FILE = "RingFlyout.lua"
+local FLYOUT_ATLASES = { "gamepad-flyout", "gamepad-largecursor" }
+
+--- The first flyout art name in `text` (the contents of `file`) outside FLYOUT_FILE's one ART table,
+--  or nil. Plain text, comments and strings included. Only the first `local ART = {...}` counts.
+local function FlyoutAtlasUse(file, text)
+  if file == FLYOUT_FILE then text = text:gsub("local ART = %b{}", "", 1) end
+  for _, name in ipairs(FLYOUT_ATLASES) do
+    if text:find(name, 1, true) then return name end
+  end
+  return nil
+end
+
+-- Whole words banned in FLYOUT_FILE's code (comments removed), in strings too: attributes and their
+-- snippets, secure handlers and state drivers, bindings, hooks, stick and key input, reparenting, and
+-- mixins. A leading or trailing [%w_]* also matches longer names, such as SetAttributeNoHandler,
+-- SecureHandlerExecute, SetOverrideBindingClick or any name ending in Mixin.
+local FLYOUT_BANNED = {
+  "%f[%w_][%w_]*Attribute[%w_]*", "%f[%w_]Secure[%w_]*", "%f[%w_]SetFrameRef%f[^%w_]",
+  "%f[%w_]Execute%f[^%w_]", "%f[%w_]WrapScript%f[^%w_]", "%f[%w_][%w_]*StateDriver[%w_]*",
+  "%f[%w_][%w_]*Binding[%w_]*", "%f[%w_]hooksecurefunc%f[^%w_]", "%f[%w_]HookScript%f[^%w_]",
+  "%f[%w_]EnableGamePad[%w_]*", "%f[%w_]EnableKeyboard%f[^%w_]", "%f[%w_]RegisterForClicks%f[^%w_]",
+  "%f[%w_]SetParent%f[^%w_]", "%f[%w_][%w_]*Mixins?%f[^%w_]", "%f[%w_]GamepadMode%f[^%w_]",
+}
+local FLYOUT_TEMPLATE = "CooldownFrameTemplate"
+
+--- The first thing in `text` (FLYOUT_FILE's contents) that spec 023 doesn't allow, or nil: a
+--  FLYOUT_BANNED word, any name containing Template except FLYOUT_TEMPLATE, a CreateFrame call that
+--  isn't one of the two allowed kinds, another use of CreateFrame (its local line is allowed), or a
+--  CreateTexture or CreateMaskTexture call with a template. It only checks text, so these get past
+--  it and need review:
+--  * A name that's built at runtime.
+--  * Code that StripComments hides: after a "--" inside a string, after a block comment on the same
+--    line, or after a carriage return in a comment.
+--  * CreateTexture or CreateMaskTexture called in another form: with a space before the parenthesis,
+--    as f.CreateTexture(f, ...) or f["CreateTexture"](...), or through pcall(f.CreateTexture, ...).
+--  * A template passed to CreateFontString, CreateLine or CreateAnimationGroup, if its name doesn't
+--    contain Template.
+--  * RegisterUnitWatch, which isn't in FLYOUT_BANNED.
+--  * For FlyoutAtlasUse above: an art name with different capitals.
+local function FlyoutFileUse(text)
+  local code = StripComments(text)
+  for _, pattern in ipairs(FLYOUT_BANNED) do
+    local found = code:match(pattern)
+    if found then return found end
+  end
+  for name in code:gmatch("%f[%w_][%w_]*Template[%w_]*") do
+    if name ~= FLYOUT_TEMPLATE then return name end
+  end
+  code = code:gsub("local CreateFrame, UIParent = CreateFrame, UIParent\n", "", 1)
+  code = code:gsub("CreateFrame(%b())", function(args)
+    if args:match('^%("Frame", nil, [%w_%.]+%)$') then return "" end
+    if args:match('^%("Cooldown", nil, [%w_%.]+, "' .. FLYOUT_TEMPLATE .. '"%)$') then return "" end
+    return nil
+  end)
+  local use = code:match("%f[%w_]CreateFrame[^\n]*")
+  if use then return use end
+  for name, args in code:gmatch("(Create%a*Texture)(%b())") do
+    local third = args:sub(2, -2):match("^[^,]*,[^,]*,%s*([^,]*)")
+    if third and third ~= "nil" then return name .. args end
+  end
+  return nil
+end
+
 -- BAR_READER is checked twice, and it must pass both:
 --  * BarReaderChange compares all its code with READER_COPY, the reviewed copy. A line added, removed,
 --    moved or changed anywhere is flagged, so no line can become part of a longer statement, and no
@@ -1312,6 +1377,79 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
       "-- Shared/SpellFlyout.lua, Blizzard_ActionBar/Shared/SpellFlyout.xml", "display.flyout.root",
       "MySpellFlyout", "FlyoutMixinX", '"gamepad-flyout-circular-base"', "-- a flyout" }) do
       assert.is_nil(FlyoutUse(good), good)
+    end
+  end)
+
+  it("the flyout's art names appear only in RingFlyout.lua's ART table (T5)", function()
+    for _, file in ipairs(AllFiles()) do
+      local found = FlyoutAtlasUse(file, Read(file))
+      assert.is_nil(found, file .. " names " .. tostring(found))
+    end
+    local art = Read(FLYOUT_FILE):match("local ART = (%b{})")
+    assert.is_truthy(art, FLYOUT_FILE .. " has no ART table")
+    -- Both shapes' five atlases and the two shared ones, and no others.
+    local names = {}
+    for name in art:gmatch('"([^"]+)"') do names[#names + 1] = name end
+    table.sort(names)
+    local expected = { "gamepad-flyout-selection-indicator", "gamepad-largecursor" }
+    for _, shape in ipairs({ "circular", "square" }) do
+      for _, part in ipairs({ "base", "slot-backdrop", "slot-normal", "slot-over-border", "slot-mask" }) do
+        expected[#expected + 1] = "gamepad-flyout-" .. shape .. "-" .. part
+      end
+    end
+    table.sort(expected)
+    assert.same(expected, names)
+  end)
+
+  it("the art name check flags other files, other tables and comments", function()
+    local art = 'local ART = {\n  a = "gamepad-flyout-x", b = { "gamepad-largecursor" },\n}\n'
+    assert.is_nil(FlyoutAtlasUse(FLYOUT_FILE, art))
+    assert.is_nil(FlyoutAtlasUse("Core.lua", "-- the flyout, RingFlyout, gamepad, a large cursor"))
+    for _, name in ipairs(FLYOUT_ATLASES) do
+      for _, bad in ipairs({ 'x:SetAtlas("' .. name .. '-y")', "-- draws " .. name,
+        "local T = { '" .. name .. "' }" }) do
+        assert.equal(name, FlyoutAtlasUse(FLYOUT_FILE, art .. bad), bad)
+        assert.equal(name, FlyoutAtlasUse("RingDisplay.lua", bad), bad)
+        assert.equal(name, FlyoutAtlasUse("Sofabound.toc", bad), bad)
+      end
+    end
+    assert.equal("gamepad-flyout", FlyoutAtlasUse("RingDisplay.lua", art))
+    assert.equal("gamepad-flyout", FlyoutAtlasUse(FLYOUT_FILE, art .. art)) -- only one ART table
+  end)
+
+  it("RingFlyout.lua uses no templates but the cooldown's, and no attributes, secure code or bindings (T5)",
+    function()
+    local text = Read(FLYOUT_FILE)
+    assert.is_nil(FlyoutFileUse(text))
+    local _, frames = StripComments(text):gsub("CreateFrame%(", "")
+    assert.equal(5, frames) -- icon, cooldown, count frame, arrow, root
+  end)
+
+  it("the RingFlyout.lua check flags what it should and allows what the file needs", function()
+    for _, bad in ipairs({ 'f:SetAttribute("a", 1)', 'f:GetAttribute("a")', "f:SetAttributeNoHandler(a)",
+      'f["SetAttribute"](f)', "SecureHandlerExecute(f, s)", "SecureHandlerWrapScript(f)", "f:SetFrameRef(a, b)",
+      "f:Execute(s)", "f:WrapScript(a)", "RegisterStateDriver(f)", "UnregisterStateDriver(f)",
+      "SetOverrideBindingClick(f)", "SetBinding(k)", "ClearOverrideBindings(f)", "hooksecurefunc(a, b)",
+      'f:HookScript("OnShow", g)', "f:EnableGamePadStick(true)", "f:EnableGamePadButton(true)",
+      "f:EnableKeyboard(true)", 'f:RegisterForClicks("AnyUp")', "f:SetParent(g)", "Mixin(f, g)",
+      "CreateFromMixins(g)", "ActionButtonMixin.OnLoad(f)", "GamepadMode.X()",
+      'CreateFrame("Frame", nil, p, "SecureFrameTemplate")', 'CreateFrame("Button", nil, p, "ActionButtonTemplate")',
+      'local t = "SmallActionButtonTemplate"', "local t = 'CooldownFrameTemplate2'", 'CreateFrame("Button", nil, p)',
+      'CreateFrame("Frame", "SofaboundX", p)', 'CreateFrame("Frame", nil, p, name)', 'CreateFrame("Frame")',
+      'CreateFrame("Cooldown", nil, p)', "local make = CreateFrame", "pcall(CreateFrame, a)",
+      'CreateFrame("Frame", nil, p, "CooldownFrameTemplate")', 'f:CreateTexture(nil, "ARTWORK", "X")',
+      'f:CreateTexture(nil, "ARTWORK", name, 1)', 'f:CreateMaskTexture(nil, "ARTWORK", "X")',
+      "local CreateFrame, UIParent = CreateFrame, UIParent\nlocal CreateFrame, UIParent = CreateFrame, UIParent\n",
+    }) do
+      assert.is_truthy(FlyoutFileUse(bad), bad)
+    end
+    for _, good in ipairs({ "-- never SetAttribute, SecureHandlerExecute, SetBinding or ActionButtonTemplate",
+      "local CreateFrame, UIParent = CreateFrame, UIParent\n", 'local f = CreateFrame("Frame", nil, ring.frame)',
+      'CreateFrame("Cooldown", nil, entry, "CooldownFrameTemplate")', 'f:CreateTexture(nil, "BACKGROUND", nil, 1)',
+      'f:CreateTexture(nil, "OVERLAY")', "f:CreateMaskTexture()", 'f:SetScript("OnShow", g)', "f:EnableMouse(false)",
+      'f:CreateFontString(nil, "OVERLAY", "NumberFontNormal")', "RingDisplay.IsSecret(icon)",
+    }) do
+      assert.is_nil(FlyoutFileUse(good), good)
     end
   end)
 

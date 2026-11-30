@@ -377,6 +377,86 @@ describe("Ring (spec 008 T5)", function()
     end)
   end)
 
+  -- The display doesn't change what a tap uses. Every tap goes through the ring's real button.
+  describe("picks in both styles (spec 023 AC9)", function()
+    local KINDS = {
+      { kind = "item", id = 111 }, { kind = "spell", id = 222 }, { kind = "mount", id = 7 },
+      { kind = "pet", id = 40 }, { kind = "toy", id = 54452 }, { kind = "item", id = 333 },
+      { kind = "spell", id = 444 }, { kind = "item", id = 555 },
+    }
+    -- What each slot's tap leaves on the button: its type, and the attribute holding the value.
+    local USED = {
+      { "item", "item", "item:111" }, { "spell", "spell", 222 }, { "spell", "spell", 23227 },
+      { nil, "pet-guid", "BattlePet-0-A" }, { "toy", "toy", 54452 }, { "item", "item", "item:333" },
+      { "spell", "spell", 444 }, { "item", "item", "item:555" },
+    }
+    local ATTRS = { "item", "spell", "toy", "macro", "macrotext", "pet-guid" }
+
+    before_each(function()
+      wow.mounts[7] = { name = "Swift Palomino", spellID = 23227, icon = 3001, isUsable = true, isCollected = true }
+      wow.petSpecies[40] = { name = "Bombay Cat", icon = 3002 }
+      wow.pets = { { guid = "BattlePet-0-A", speciesID = 40 } }
+      wow.toys[54452] = { name = "Toy Train Set", icon = 3003, owned = true }
+    end)
+
+    after_each(function()
+      assert.same({}, wow.errors)
+      assert.same({}, wow.blocked)
+    end)
+
+    -- Opens the ring, points the stick (`aim`), taps again and checks what the tap used (nil: nothing).
+    local function Use(ring, style, aim, want, label)
+      local button, display = ring.button, ring.display
+      Center()
+      Tap()
+      assert.is_true(ring:IsOpen(), label)
+      assert.equal(style == "ring", display.overlay:IsVisible(), label)
+      assert.equal(style == "flyout", display.flyout.root:IsVisible(), label)
+      aim()
+      wow.RunOnUpdate(0.1)
+      wow.secureActions, wow.petSummons = {}, {}
+      Tap()
+      want = want or {}
+      assert.equal(want[1], button:GetAttribute("type"), label)
+      for _, name in ipairs(ATTRS) do
+        local value = nil
+        if name == want[2] then value = want[3] end
+        assert.equal(value, button:GetAttribute(name), label .. " " .. name)
+      end
+      -- The stub runs item and spell actions. PostClick summons the pet, out of combat only.
+      local ran = (want[1] == "item" or want[1] == "spell") and 1 or 0
+      assert.equal(ran, #wow.secureActions, label)
+      if ran == 1 then assert.equal(want[3], wow.secureActions[1].value, label) end
+      assert.equal(want[2] == "pet-guid" and not wow.inCombat and 1 or 0, #wow.petSummons, label)
+      assert.is_false(ring:IsOpen(), label)
+      assert.is_false(PAD2Bound(), label)
+    end
+
+    for _, style in ipairs({ "ring", "flyout" }) do
+      for _, combat in ipairs({ false, true }) do
+        it(style .. ": each direction uses its entry, and nothing else is used, combat = " .. tostring(combat),
+          function()
+          local ring = NewRing("1", KINDS)
+          assert.is_true(ns.RingDisplay.SetStyle(ring, style))
+          wow.inCombat = combat
+          for slot = 1, 8 do
+            Use(ring, style, function() AimAt(slot) end, USED[slot], style .. " slot " .. slot)
+          end
+          Use(ring, style, Center, nil, style .. " centered")
+          Use(ring, style, function() Aim(0, 0.49) end, nil, style .. " dead zone")
+          Use(ring, style, function() wow.gamepadState = nil end, nil, style .. " no stick")
+          wow.inCombat = false
+          assert.is_true(ring:SetSlices({ KINDS[1], KINDS[4], KINDS[5] }))
+          wow.inCombat = combat
+          local three = { USED[1], USED[4], USED[5] }
+          for slot = 1, 8 do
+            Use(ring, style, function() AimAt(slot) end, three[slot], style .. " 3 entries, slot " .. slot)
+          end
+        end)
+      end
+    end
+  end)
+
   describe("angle wiring (AC7)", function()
     it("the snippet embeds RingMath.SnippetFragment() verbatim", function()
       assert.is_truthy(Ring.PRE_CLICK_SNIPPET:find(RingMath.SnippetFragment(), 1, true))

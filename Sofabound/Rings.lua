@@ -978,7 +978,7 @@ local function EntryIcon(slice)
   local display = ns.RingDisplay
   local info = display and display.EntryInfo(slice)
   local icon = info and info.icon
-  if icon == nil or IsSecret(icon) or RingData.IsQuestionMark(icon) then
+  if IsSecret(icon) or icon == nil or RingData.IsQuestionMark(icon) then
     return nil
   end
   return icon
