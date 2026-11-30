@@ -4,13 +4,15 @@ Sofabound makes World of Warcraft: Forever easier to play from the couch with a 
 
 It targets World of Warcraft: Forever (interface 16001).
 
-## New in 0.8.3
+## New in 0.8.4
 
-- **Right-stick scrolling in the Communities window.** In your guild and communities window, the
-  right stick now scrolls guild chat, the member list and the other lists and text, and the D-pad
-  keeps working afterwards.
-- **One switch per window.** The settings page has a "Right-stick scrolling" switch with one
-  switch under it for each window (Auction House, Communities).
+- **Ring fix.** Fixed a case where a ring could close right after you opened it, even with no
+  windows on screen.
+- **Right-stick scrolling in the Communities window** (0.8.3). In your guild and communities
+  window, the right stick now scrolls guild chat, the member list and the other lists and text,
+  and the D-pad keeps working afterwards.
+- **One switch per window** (0.8.3). The settings page has a "Right-stick scrolling" switch with
+  one switch under it for each window (Auction House, Communities).
 - **Right-stick scrolling in the Auction House** (0.8.2). The right stick scrolls the Auction
   House lists, the same way it does in Blizzard's own windows like the quest log and mail. It
   scrolls the list your cursor is in, or the main list otherwise.

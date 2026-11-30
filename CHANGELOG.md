@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.8.4 — 2026-11-29
+- Fixed a case where a ring could close right after you opened it, even with no windows on screen. Opening a game window still closes the ring.
+
 ## 0.8.3 — 2026-11-29
 - In the Communities window (your guild and communities), the right stick now scrolls the lists and text on a controller, the same way it does at the Auction House.
 - Options → AddOns → Sofabound now has a "Right-stick scrolling" switch, with one switch per window (Auction House, Communities), so you can turn it off for one window and keep it on for the other.
