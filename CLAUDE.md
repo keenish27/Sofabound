@@ -41,6 +41,9 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
   no taint. It is wrapped by `SecureHelper:WrapFunction`
   (`Blizzard_GamepadSmartNavigation/SecureHelper.lua`), which runs an insecure call securely out of
   combat and refuses it in combat ("Interface action failed").
+- `SetScrollFrameForFrame(CommunitiesFrame, <chat>.MessageFrame)` (a ScrollingMessageFrame) from
+  addon code out of combat scrolled guild chat with the right stick, D-pad in step, no taint
+  (spec 022). Registering a plain ScrollFrame (guild info text, MOTD) is still untested in game.
 - Scrolling a Blizzard ScrollBox from addon code (`SetScrollPercentage`) leaves smart navigation
   out of step: the D-pad cursor got stuck on a column header (spec 021, rev 1). Let Blizzard scroll.
 
@@ -164,7 +167,8 @@ Never build on `main`. Lowercase, hyphen-separated: `<prefix>/<short-name>`.
 - SavedVariables: `SofaboundDB` (account) / `SofaboundCharDB` (per character), defaults merged on `ADDON_LOADED`.
 - Pure logic in modules that don't call WoW APIs, so it's unit-testable.
 - Modules hook in via `ns.OnInitialize(fn)`, `ns.RegisterEvent(event, fn)`,
-  `ns.RegisterSlashCommand(name, fn, help)` and `ns.Print(msg)` (see `Sofabound/Core.lua`).
+  `ns.RegisterSlashCommand(name, fn, help)` and `ns.Print(msg)` (see `Sofabound/Core.lua`), plus
+  `ns.OnBeforeMerge(fn)`, which runs on the raw `SofaboundDB` before defaults are merged, for one-time upgrades.
 
 ## Tooling
 

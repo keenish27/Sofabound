@@ -683,27 +683,57 @@ local STICK_BANNED = {
 }
 -- Code only (comments stripped, so a header may name the rules): whole identifiers for taking stick
 -- input (EnableGamePadStick, the OnGamePadStick script), ScrollList's stick driver (NewStickDriver),
--- scrolling a ScrollBox (SetScrollPercentage, GetDerivedScrollOffset) and Blizzard's stick toggle
--- (SetRightStickScrollingEnabled). Spec 021 rev 2: Blizzard scrolls; Sofabound only registers.
+-- scrolling a ScrollBox (SetScrollPercentage, GetDerivedScrollOffset), Blizzard's stick toggle
+-- (SetRightStickScrollingEnabled), and (spec 022 T2) scrolling a ScrollFrame (SetVerticalScroll) or a
+-- ScrollingMessageFrame (ScrollByAmount, ScrollUp, ScrollDown, SetScrollOffset). Each pattern matches
+-- the whole identifier anywhere in the code (a call, a field read or a string), so "ScrollUp" doesn't
+-- match inside "ScrollUpButton" and "SetScrollOffset" doesn't match "GetScrollOffset". Spec 021 rev 2:
+-- Blizzard scrolls; Sofabound only registers.
+-- Spec 022 T3 adds: the message frame's paging (PageUp, PageDown); rawset, which would write a field
+-- past the scroll-piece write check below; and for Communities the Club, Club Finder and guild APIs
+-- (C_Club, C_ClubFinder, C_GuildInfo, GuildRoster; whole identifiers, so C_Club doesn't match inside
+-- C_ClubFinder) and the window's display-mode setter (SetDisplayMode).
 local STICK_CODE_BANNED = {
   "%f[%w_]EnableGamePadStick%f[^%w_]", "%f[%w_]OnGamePadStick%f[^%w_]", "%f[%w_]NewStickDriver%f[^%w_]",
   "%f[%w_]SetScrollPercentage%f[^%w_]", "%f[%w_]GetDerivedScrollOffset%f[^%w_]",
   "%f[%w_]SetRightStickScrollingEnabled%f[^%w_]",
+  "%f[%w_]SetVerticalScroll%f[^%w_]", "%f[%w_]ScrollByAmount%f[^%w_]", "%f[%w_]ScrollUp%f[^%w_]",
+  "%f[%w_]ScrollDown%f[^%w_]", "%f[%w_]SetScrollOffset%f[^%w_]",
+  "%f[%w_]PageUp%f[^%w_]", "%f[%w_]PageDown%f[^%w_]", "%f[%w_]rawset%f[^%w_]",
+  "%f[%w_]C_Club%f[^%w_]", "%f[%w_]C_ClubFinder%f[^%w_]", "%f[%w_]C_GuildInfo%f[^%w_]",
+  "%f[%w_]GuildRoster%f[^%w_]", "%f[%w_]SetDisplayMode%f[^%w_]",
 }
--- Names allowed after a variable holding a Blizzard scroll piece (code only): the ScrollBox `box`
--- only for GetDerivedScrollRange (the hint's one read), the bar `bar` only for .Track, the track
--- `track` only for .Thumb, and the thumb `thumb` only for its three read-only methods.
+-- Spec 022 T3 (code only): Blizzard's Communities window is never named in code except as the plain
+-- string "CommunitiesFrame" (the entry's frameName; StickScroll reads the global through
+-- _G[entry.frameName]). Matched: the string used as an index (`["CommunitiesFrame"]`, so no
+-- `_G["CommunitiesFrame"]` read, call or write), then, with every "CommunitiesFrame" string blanked,
+-- the whole identifier anywhere (a global read, `_G.CommunitiesFrame`, a call or a field write).
+local function CommunitiesFrameUse(code)
+  local indexed = code:match('"CommunitiesFrame"%s*%]')
+  if indexed then return indexed end
+  local bare = code:gsub('"CommunitiesFrame"', '""')
+  return bare:match("%f[%w_]CommunitiesFrame%f[^%w_]")
+end
+-- Names allowed after a variable holding a Blizzard scroll piece (code only; the variable name is
+-- all lower-case letters, followed by ".", ":" or "["; "[" is never allowed): the ScrollBox `box`
+-- only for GetDerivedScrollRange, the target's scroll object `scroll` (spec 022 T2) only for the
+-- three kinds' range reads and the two dispatch reads (IsObjectType, isScrollingMessageFrame), the
+-- bar `bar` only for .Track, the track `track` only for .Thumb, and the thumb `thumb` only for its
+-- three read-only methods.
 local SCROLL_PIECE_FIELDS = {
   box = { GetDerivedScrollRange = true },
+  scroll = { GetDerivedScrollRange = true, GetVerticalScrollRange = true, GetMaxScrollRange = true,
+    IsObjectType = true, isScrollingMessageFrame = true },
   bar = { Track = true },
   track = { Thumb = true },
   thumb = { IsVisible = true, GetFrameStrata = true, GetFrameLevel = true },
 }
--- Any capitalised field or method containing "Scroll" (code only) must be one of these: the one
--- ScrollBox read, the smart-navigation setter (its use is limited by the AC15 check above), the two
--- scroll fields of a list, and Sofabound's own module and function names.
+-- Any capitalised field or method containing "Scroll" (code only) must be one of these: the three
+-- range reads (one per kind), the smart-navigation setter (its use is limited by the AC15 check
+-- above), the two scroll fields of a list, and Sofabound's own module and function names.
 local SCROLL_NAMES_ALLOWED = {
-  GetDerivedScrollRange = true, SetScrollFrameForFrame = true,
+  GetDerivedScrollRange = true, GetVerticalScrollRange = true, GetMaxScrollRange = true,
+  SetScrollFrameForFrame = true,
   ScrollBox = true, ScrollBar = true, ScrollList = true, StickScroll = true, CanScroll = true,
   BlizzardScrolling = true,
 }
@@ -724,6 +754,8 @@ local function StickScrollUse(text)
     local found = code:match(pattern)
     if found then return found end
   end
+  local communities = CommunitiesFrameUse(code)
+  if communities then return communities end
   -- A list's ScrollBox / ScrollBar is reached only as list.ScrollBox / list.ScrollBar, never chained,
   -- indexed or called.
   for owner, field in code:gmatch("([%w_]+)%s*%.%s*(Scroll[BL][%w_]*)") do
@@ -734,6 +766,11 @@ local function StickScrollUse(text)
   for name, sep, field in code:gmatch("%f[%w_]([%l]+)%s*([%.:%[])%s*([%w_]*)") do
     local allowed = SCROLL_PIECE_FIELDS[name]
     if allowed and (sep == "[" or not allowed[field]) then return name .. sep .. field end
+  end
+  -- Spec 022 T2: no field of a scroll piece is written, not even an allowed one (`scroll.x = v`;
+  -- `==`, `~=`, `<=` and `>=` are comparisons and don't match).
+  for name, field in code:gmatch("%f[%w_]([%l]+)%s*%.%s*([%w_]+)%s*=%f[^=]") do
+    if SCROLL_PIECE_FIELDS[name] then return name .. "." .. field .. " =" end
   end
   for name in code:gmatch("[%.:]%s*(%u[%w_]*Scroll[%w_]*)") do
     if not SCROLL_NAMES_ALLOWED[name] then return name end
@@ -770,9 +807,29 @@ describe("stick scrolling static checks (spec 021 T3, rev 2 T6: AC7, AC9, AC10)"
     local code = StripComments(ReadStick("StickScroll.lua"))
     assert.truthy(code:find("SmartNavigation:SetScrollFrameForFrame(", 1, true))
     assert.truthy(code:find("SmartNavigation:GetActiveFrame()", 1, true))
-    assert.truthy(code:find("pcall(box.GetDerivedScrollRange, box)", 1, true))
-    assert.truthy(code:find("local box = list.ScrollBox", 1, true))
-    assert.truthy(code:find("list.ScrollBar", 1, true))
+    -- Spec 022 T2: the kind check and the three range reads on the target's scroll object, the
+    -- scroll field passed to the setter, and the AH resolver's ScrollBox target.
+    assert.truthy(code:find("scroll:IsObjectType(\"ScrollFrame\")", 1, true))
+    assert.truthy(code:find("scroll.isScrollingMessageFrame", 1, true))
+    assert.truthy(code:find("read = scroll.GetDerivedScrollRange", 1, true))
+    assert.truthy(code:find("read = scroll.GetVerticalScrollRange", 1, true))
+    assert.truthy(code:find("read = scroll.GetMaxScrollRange", 1, true))
+    assert.truthy(code:find("local scroll = target and target.scroll", 1, true))
+    assert.truthy(code:find("pcall(Register, window, scroll)", 1, true))
+    local windows = StripComments(ReadStick("StickScrollWindows.lua"))
+    assert.truthy(windows:find("scroll = list.ScrollBox, bar = list.ScrollBar, kind = \"ScrollBox\"", 1, true))
+    -- Spec 022 T3: the Communities entry (its window only as the frameName string, its other two
+    -- target kinds) and the visibility watch for windows without events.
+    assert.truthy(windows:find("frameName = \"CommunitiesFrame\",", 1, true))
+    assert.truthy(windows:find("addon = \"Blizzard_Communities\",", 1, true))
+    assert.truthy(windows:find("scroll = list, bar = list.ScrollBar, kind = \"ScrollFrame\"", 1, true))
+    assert.truthy(windows:find("scroll = list.MessageFrame, bar = list.ScrollBar, kind = \"ScrollingMessageFrame\"",
+      1, true))
+    local _, communitiesNames = windows:gsub("CommunitiesFrame", "")
+    assert.equal(1, communitiesNames)
+    assert.truthy(code:find("if rec.entry.openEvent then return end", 1, true))
+    assert.truthy(code:find("local visible = IsWindowVisible(rec)", 1, true))
+    assert.truthy(code:find("local window = _G[entry.frameName]", 1, true))
     assert.truthy(code:find("hint:SetPoint(\"CENTER\", thumb, \"CENTER\")", 1, true))
     -- The one SetPoint in the file is that one.
     local _, points = code:gsub(":SetPoint%(", "")
@@ -794,6 +851,23 @@ describe("stick scrolling static checks (spec 021 T3, rev 2 T6: AC7, AC9, AC10)"
       "pcall(box.GetDerivedScrollOffset, box)", "frame:EnableGamePadStick(true)",
       "frame:SetScript(\"OnGamePadStick\", f)", "ScrollList.NewStickDriver({})", "local d = ScrollList.NewStickDriver",
       "nav:SetRightStickScrollingEnabled(true)", "local m = \"SetScrollPercentage\"",
+      -- Spec 022 T2: no ScrollFrame or ScrollingMessageFrame scrolling, and only the allowed reads on
+      -- the scroll object.
+      "scroll:SetVerticalScroll(1)", "scroll:ScrollByAmount(1)", "frame:SetVerticalScroll(0)",
+      "pcall(smf.ScrollByAmount, smf, 1)", "x:ScrollUp()", "x:ScrollDown()", "smf:SetScrollOffset(0)",
+      "local m = \"ScrollByAmount\"", "local f = target.scroll.SetVerticalScroll",
+      "scroll:GetVerticalScroll()", "scroll:GetScrollOffset()", "scroll:SetScrollPercentage(0)",
+      "scroll.allowScroll", "scroll[name](scroll)", "scroll:Hide()", "scroll.isScrollingMessageFrame = true",
+      "thumb.IsVisible = nil", "bar.Track = {}",
+      -- Spec 022 T3: paging, rawset, the Club and guild APIs, the display-mode setter, and any use of
+      -- the Communities window other than the frameName string.
+      "smf:PageUp()", "smf:PageDown()", "local m = \"PageUp\"", "rawset(scroll, \"x\", 1)",
+      "local set = rawset",
+      "C_Club.GetClubInfo(1)", "C_ClubFinder.IsEnabled()", "local api = C_GuildInfo", "C_GuildInfo.GuildRoster()",
+      "GuildRoster()", "window:SetDisplayMode(mode)", "pcall(window.SetDisplayMode, window, m)",
+      "CommunitiesFrame:Hide()", "CommunitiesFrame.Chat = nil", "local w = _G.CommunitiesFrame",
+      "local w = CommunitiesFrame", "_G[\"CommunitiesFrame\"].MemberList = nil", "local w = _G[\"CommunitiesFrame\"]",
+      "_G[ \"CommunitiesFrame\" ]:Show()", "local n = \"CommunitiesFrame\" CommunitiesFrame.x = 1",
     }) do
       assert.is_truthy(StickScrollUse(bad), bad)
     end
@@ -813,6 +887,24 @@ describe("stick scrolling static checks (spec 021 T3, rev 2 T6: AC7, AC9, AC10)"
       "-- calls ScrollToOffset in a comment is fine (prose)",
       "-- no SetScrollPercentage, EnableGamePadStick, OnGamePadStick or NewStickDriver (header prose)",
       "-- never SetRightStickScrollingEnabled or GetDerivedScrollOffset",
+      -- Spec 022 T2: the target reads.
+      "local scroll = target and target.scroll",
+      "local isFrame = scroll:IsObjectType(\"ScrollFrame\")",
+      "local flag = scroll.isScrollingMessageFrame",
+      "if scroll.isScrollingMessageFrame == true then end", "if flag ~= scroll.isScrollingMessageFrame then end",
+      "read = scroll.GetDerivedScrollRange read = scroll.GetVerticalScrollRange read = scroll.GetMaxScrollRange",
+      "pcall(read, scroll)", "pcall(Register, window, scroll)",
+      "{ container = list, scroll = list.ScrollBox, bar = list.ScrollBar, kind = \"ScrollBox\" }",
+      "if kind == \"ScrollFrame\" then end", "local bar = target.bar",
+      "-- never SetVerticalScroll, ScrollByAmount, ScrollUp, ScrollDown or SetScrollOffset (header prose)",
+      -- Spec 022 T3: the Communities entry and resolver.
+      "frameName = \"CommunitiesFrame\",", "local window = _G[entry.frameName]",
+      "{ container = list, scroll = list, bar = list.ScrollBar, kind = \"ScrollFrame\" }",
+      "{ container = list, scroll = list.MessageFrame, bar = list.ScrollBar, kind = \"ScrollingMessageFrame\" }",
+      "{ \"GuildDetailsFrame\", \"Info\", \"MOTDScrollFrame\", kind = \"ScrollFrame\" }",
+      "{ \"Chat\", kind = \"ScrollingMessageFrame\" }", "local x = C_ClubFinderX",
+      "-- no C_Club, C_ClubFinder, C_GuildInfo, GuildRoster, SetDisplayMode, PageUp or rawset (prose)",
+      "-- reads CommunitiesFrame through _G (prose)", "local name = \"ScrollUpButton\"",
     }) do
       assert.is_nil(StickScrollUse(good), good)
     end

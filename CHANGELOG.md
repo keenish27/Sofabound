@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.3 — 2026-11-29
+- In the Communities window (your guild and communities), the right stick now scrolls the lists and text on a controller, the same way it does at the Auction House.
+- Options → AddOns → Sofabound now has a "Right-stick scrolling" switch, with one switch per window (Auction House, Communities), so you can turn it off for one window and keep it on for the other.
+
 ## 0.8.2 — 2026-11-29
 - At the Auction House, the right stick now scrolls the lists on a controller, the same way it does in Blizzard's own windows like the quest log and mail. It scrolls the list your cursor is in, or the main list otherwise, and the D-pad keeps working afterwards.
 - You can turn this off in Options → AddOns → Sofabound.

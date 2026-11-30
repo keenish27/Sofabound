@@ -5111,3 +5111,348 @@ describe("wow_stubs Auction House lists and smart navigation (spec 021 T2)", fun
     end)
   end)
 end)
+
+describe("wow_stubs scroll objects of the other two kinds and IsObjectType (spec 022 T2)", function()
+  before_each(function() wow.Reset() end)
+
+  describe("Frame:IsObjectType", function()
+    it("answers for the frame's own type and the types it derives from", function()
+      assert.is_true(CreateFrame("Frame"):IsObjectType("Frame"))
+      assert.is_false(CreateFrame("Frame"):IsObjectType("ScrollFrame"))
+      assert.is_false(CreateFrame("Frame"):IsObjectType("Button"))
+      local check = CreateFrame("CheckButton")
+      assert.is_true(check:IsObjectType("CheckButton"))
+      assert.is_true(check:IsObjectType("Button"))
+      assert.is_true(check:IsObjectType("Frame"))
+      assert.is_false(check:IsObjectType("EditBox"))
+      local sf = CreateFrame("ScrollFrame")
+      assert.is_true(sf:IsObjectType("ScrollFrame"))
+      assert.is_true(sf:IsObjectType("Frame"))
+      assert.equal("ScrollFrame", sf:GetObjectType())
+    end)
+  end)
+
+  describe("MakeScrollFrameTarget", function()
+    it("is a ScrollFrame with a MinimalScrollBar-shaped bar, range 0, and records every scroll call", function()
+      local parent = CreateFrame("Frame")
+      local sf = wow.MakeScrollFrameTarget(parent)
+      assert.equal(parent, sf:GetParent())
+      assert.is_true(sf:IsObjectType("ScrollFrame"))
+      assert.is_nil(sf.isScrollingMessageFrame)
+      assert.equal(sf, sf.ScrollBar:GetParent())
+      assert.equal("Button", sf.ScrollBar.Track.Thumb:GetObjectType())
+      assert.equal(0, sf:GetVerticalScrollRange())
+      wow.SetScrollFrameRange(sf, 50)
+      assert.equal(50, sf:GetVerticalScrollRange())
+      assert.same({}, sf.scrollCalls) -- the range read isn't recorded
+      sf:SetVerticalScroll(80)
+      assert.equal(50, sf:GetVerticalScroll()) -- clamped
+      sf:SetVerticalScroll(-1)
+      assert.equal(0, sf:GetVerticalScroll())
+      assert.same({ { "SetVerticalScroll", 80 }, { "GetVerticalScroll" }, { "SetVerticalScroll", -1 },
+        { "GetVerticalScroll" } }, sf.scrollCalls)
+      assert.is_nil(sf.ScrollByAmount) -- a ScrollFrame has no message-frame methods
+      assert.is_nil(sf.GetMaxScrollRange)
+    end)
+  end)
+
+  describe("MakeMessageFrameTarget", function()
+    it("is a Frame (not a ScrollFrame) flagged isScrollingMessageFrame, with a sibling bar", function()
+      local parent = CreateFrame("Frame")
+      local smf, bar = wow.MakeMessageFrameTarget(parent)
+      assert.equal(parent, smf:GetParent())
+      assert.equal(parent, bar:GetParent())
+      assert.is_true(smf:IsObjectType("Frame"))
+      assert.is_false(smf:IsObjectType("ScrollFrame"))
+      assert.is_true(smf.isScrollingMessageFrame)
+      assert.is_true(smf.allowScroll)
+      assert.is_nil(smf.ScrollBar)
+      assert.is_table(bar.Track.Thumb)
+      assert.is_nil(smf.SetVerticalScroll)
+      assert.is_nil(smf.GetVerticalScrollRange)
+    end)
+
+    it("models the offset methods, clamped to 0..GetMaxScrollRange, and records them", function()
+      local smf = wow.MakeMessageFrameTarget(CreateFrame("Frame"))
+      assert.equal(0, smf:GetMaxScrollRange())
+      wow.SetMessageFrameRange(smf, 5)
+      assert.equal(5, smf:GetMaxScrollRange())
+      assert.same({}, smf.scrollCalls)
+      smf:ScrollUp()
+      assert.equal(1, smf.scrollOffset)
+      smf:ScrollByAmount(10)
+      assert.equal(5, smf.scrollOffset)
+      smf:ScrollDown()
+      assert.equal(4, smf.scrollOffset)
+      smf:SetScrollOffset(-3)
+      assert.equal(0, smf:GetScrollOffset())
+      smf.allowScroll = false
+      smf:ScrollByAmount(2)
+      assert.equal(0, smf.scrollOffset) -- IsScrollAllowed
+      local methods = {}
+      for i, call in ipairs(smf.scrollCalls) do methods[i] = call[1] end
+      assert.same({ "ScrollUp", "ScrollByAmount", "ScrollByAmount", "ScrollDown", "ScrollByAmount",
+        "SetScrollOffset", "GetScrollOffset", "ScrollByAmount" }, methods)
+    end)
+  end)
+
+  describe("fidelity against Blizzard's export", function()
+    local function Read(path)
+      local f = assert(io.open(wow.BlizzardUIPath() .. "/" .. path, "r"))
+      local text = f:read("*a")
+      f:close()
+      return text
+    end
+    local function has(text, needle)
+      assert.is_truthy(text:find(needle, 1, true), "missing in export: " .. needle)
+    end
+
+    it("Blizzard's right stick dispatches ScrollFrame, then isScrollingMessageFrame, then ScrollBox", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local lua = Read("Blizzard_GamepadSmartNavigation/SmartNavigation.lua")
+      local frameAt = lua:find('if scrollFrame:IsObjectType("ScrollFrame")', 1, true)
+      local smfAt = lua:find("elseif (scrollFrame.isScrollingMessageFrame) then", 1, true)
+      local boxAt = lua:find("local scrollRange = scrollFrame:GetDerivedScrollRange();", 1, true)
+      assert.truthy(frameAt and smfAt and boxAt, "the three branches")
+      assert.is_true(frameAt < smfAt and smfAt < boxAt, "in that order")
+      has(lua, "local maxOffset = scrollFrame:GetVerticalScrollRange();")
+      has(lua, "canScroll = maxOffset > 0.01;")
+      has(lua, "local maxOffset = scrollFrame:GetMaxScrollRange();")
+      has(lua, "canScroll = maxOffset > 0;")
+      has(lua, "canScroll = scrollRange > 0.01;")
+      has(lua, "scrollFrame:SetVerticalScroll(newOffset);")
+      has(lua, "scrollFrame:ScrollByAmount(offsetStep);")
+    end)
+
+    it("ScrollingMessageFrame is an intrinsic Frame with the KeyValues and methods the fake models", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local xml = Read("Blizzard_SharedXML/ScrollingMessageFrame.xml")
+      has(xml, '<Frame name="ScrollingMessageFrame" mixin="ScrollingMessageFrameMixin"')
+      has(xml, 'intrinsic="true">')
+      has(xml, '<KeyValue key="isScrollingMessageFrame" value="true" type="boolean"/>')
+      has(xml, '<KeyValue key="allowScroll" value="true" type="boolean"/>')
+      local lua = Read("Blizzard_SharedXML/ScrollingMessageFrame.lua")
+      has(lua, "function ScrollingMessageFrameMixin:ScrollByAmount(amount)")
+      has(lua, "if self:IsScrollAllowed() then")
+      has(lua, "self:SetScrollOffset(self:GetScrollOffset() + amount);")
+      assert.truthy(lua:find("function ScrollingMessageFrameMixin:ScrollUp%(%)%s*self:ScrollByAmount%(1%);"))
+      assert.truthy(lua:find("function ScrollingMessageFrameMixin:ScrollDown%(%)%s*self:ScrollByAmount%(%-1%);"))
+      has(lua, "local newOffset = Clamp(offset, 0, self:GetMaxScrollRange());")
+      has(lua, "function ScrollingMessageFrameMixin:GetMaxScrollRange()")
+      local chat = Read("Blizzard_Communities/CommunitiesChatFrame.xml")
+      has(chat, '<ScrollingMessageFrame parentKey="MessageFrame">')
+      has(chat, '<EventFrame parentKey="ScrollBar" inherits="MinimalScrollBar" frameStrata="HIGH"/>')
+    end)
+
+    it("ScrollFrameTemplate gets .ScrollBar from ScrollFrame_OnLoad, a MinimalScrollBar", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      has(Read("Blizzard_SharedXML/SecureUIPanelTemplates.xml"),
+        '<ScrollFrame name="ScrollFrameTemplate" virtual="true">')
+      local panel = Read("Blizzard_SharedXML/SecureUIPanelTemplates.lua")
+      has(panel, "local scrollBarTemplate = self.scrollBarTemplate or SCROLL_FRAME_SCROLL_BAR_TEMPLATE;")
+      has(panel, 'self.ScrollBar = CreateFrame("EventFrame", nil, self, scrollBarTemplate);')
+      has(Read("Blizzard_SharedXML/Mainline/ScrollDefine.lua"),
+        'SCROLL_FRAME_SCROLL_BAR_TEMPLATE = "MinimalScrollBar";')
+      local bar = Read("Blizzard_SharedXML/Shared/Scroll/MinimalScrollBar.xml")
+      has(bar, '<Frame parentKey="Track" enableMouse="true">')
+      has(bar, '<EventButton parentKey="Thumb"')
+      local api = Read("Blizzard_APIDocumentationGenerated/SimpleScrollFrameAPIDocumentation.lua")
+      for _, name in ipairs({ "GetVerticalScrollRange", "GetVerticalScroll", "SetVerticalScroll" }) do
+        has(api, 'Name = "' .. name .. '",')
+      end
+      has(Read("Blizzard_APIDocumentationGenerated/SimpleFrameScriptObjectAPIDocumentation.lua"),
+        'Name = "IsObjectType",')
+    end)
+  end)
+end)
+
+describe("wow_stubs Communities window (spec 022 T3)", function()
+  before_each(function() wow.Reset() end)
+
+  local TABS = { "ChatTab", "RosterTab", "GuildBenefitsTab", "GuildInfoTab", "GuildPreferredPlaySettingsTab" }
+
+  -- The subframes the fake models (each shown or hidden by a display mode).
+  local MODELLED = { "CommunitiesList", "MemberList", "ApplicantList", "Chat", "GuildBenefitsFrame",
+    "GuildDetailsFrame", "GuildFinderFrame", "CommunityFinderFrame" }
+
+  local function AssertList(list, parent, message)
+    assert.equal(parent, list:GetParent(), message)
+    assert.is_false(list.ScrollBox:IsObjectType("ScrollFrame"), message)
+    assert.is_function(list.ScrollBox.GetDerivedScrollRange, message)
+    assert.is_table(list.ScrollBar.Track.Thumb, message)
+    assert.is_true(#list.rows > 0, message)
+    assert.equal(list.ScrollBox.ScrollTarget, list.rows[1]:GetParent(), message)
+  end
+
+  it("builds the global CommunitiesFrame, hidden, with every scroll target path", function()
+    local cf = wow.MakeCommunitiesFrame()
+    assert.equal(cf, _G.CommunitiesFrame)
+    assert.equal(UIParent, cf:GetParent())
+    assert.is_false(cf:IsShown())
+    assert.is_function(cf.FocusGamepad)
+    assert.is_function(cf.UnfocusGamepad)
+    AssertList(cf.CommunitiesList, cf, "CommunitiesList")
+    AssertList(cf.MemberList, cf, "MemberList")
+    AssertList(cf.ApplicantList, cf, "ApplicantList")
+    AssertList(cf.GuildBenefitsFrame.Perks, cf.GuildBenefitsFrame, "Perks")
+    AssertList(cf.GuildBenefitsFrame.Rewards, cf.GuildBenefitsFrame, "Rewards")
+    AssertList(cf.GuildDetailsFrame.News, cf.GuildDetailsFrame, "News")
+    local info = cf.GuildDetailsFrame.Info
+    for _, key in ipairs({ "DetailsFrame", "MOTDScrollFrame" }) do
+      local sf = info[key]
+      assert.equal(info, sf:GetParent(), key)
+      assert.is_true(sf:IsObjectType("ScrollFrame"), key)
+      assert.is_table(sf.ScrollBar.Track.Thumb, key)
+    end
+    assert.equal(info.MOTDScrollFrame, info.MOTDScrollFrame.rows[1]:GetParent())
+    local smf = cf.Chat.MessageFrame
+    assert.equal(cf.Chat, smf:GetParent())
+    assert.equal(cf.Chat, cf.Chat.ScrollBar:GetParent())
+    assert.is_true(smf.isScrollingMessageFrame)
+    assert.is_false(smf:IsObjectType("ScrollFrame"))
+    for _, key in ipairs(TABS) do
+      assert.equal("CheckButton", cf[key]:GetObjectType(), key)
+    end
+    wow.Reset()
+    assert.is_nil(_G.CommunitiesFrame)
+    assert.is_nil(_G.C_Club)
+  end)
+
+  it("starts in CHAT mode unless told otherwise; the mode helper shows only the mode's subframes", function()
+    local cf = wow.MakeCommunitiesFrame()
+    assert.equal("CHAT", cf.displayMode)
+    assert.is_true(cf.ChatTab:GetChecked())
+    for _, case in ipairs({
+      { "CHAT", { CommunitiesList = true, MemberList = true, Chat = true }, "ChatTab" },
+      { "ROSTER", { CommunitiesList = true, MemberList = true }, "RosterTab" },
+      { "GUILD_APPLICANT_LIST", { CommunitiesList = true, ApplicantList = true }, "RosterTab" },
+      { "COMMUNITY_APPLICANT_LIST", { CommunitiesList = true, ApplicantList = true }, "RosterTab" },
+      { "GUILD_BENEFITS", { CommunitiesList = true, GuildBenefitsFrame = true }, "GuildBenefitsTab" },
+      { "GUILD_INFO", { CommunitiesList = true, GuildDetailsFrame = true }, "GuildInfoTab" },
+      { "MINIMIZED", { Chat = true } },
+      { "GUILD_FINDER", { CommunitiesList = true, GuildFinderFrame = true } },
+      { "COMMUNITY_FINDER", { CommunitiesList = true, CommunityFinderFrame = true } },
+    }) do
+      wow.SetCommunitiesMode(cf, case[1])
+      for _, name in ipairs(MODELLED) do
+        assert.equal(case[2][name] == true, cf[name]:IsShown(), case[1] .. " " .. name)
+      end
+      for _, key in ipairs({ "ChatTab", "RosterTab", "GuildBenefitsTab", "GuildInfoTab" }) do
+        assert.equal(case[3] == key, cf[key]:GetChecked(), case[1] .. " " .. key)
+      end
+    end
+    assert.has_error(function() wow.SetCommunitiesMode(cf, "NOPE") end)
+    assert.equal("ROSTER", wow.MakeCommunitiesFrame("ROSTER").displayMode)
+  end)
+
+  it("watches the Club and guild APIs: every read is logged, nothing is called by the fake", function()
+    wow.MakeCommunitiesFrame()
+    assert.same({}, wow.clubAPIReads)
+    _G.C_Club.GetClubInfo(1)
+    local _ = _G.C_ClubFinder.IsEnabled
+    _G.GuildRoster()
+    assert.same({ "C_Club.GetClubInfo", "C_ClubFinder.IsEnabled", "GuildRoster()" }, wow.clubAPIReads)
+  end)
+
+  describe("fidelity against Blizzard's export", function()
+    local function Read(path)
+      local f = assert(io.open(wow.BlizzardUIPath() .. "/" .. path, "r"))
+      local text = f:read("*a")
+      f:close()
+      return text
+    end
+    local function has(text, needle)
+      assert.is_truthy(text:find(needle, 1, true), "missing in export: " .. needle)
+    end
+    local C = "Blizzard_Communities/"
+
+    it("the window and every path the fake builds exist with those parent keys and kinds", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local frame = Read(C .. "CommunitiesFrame.xml")
+      has(frame, '<Frame name="CommunitiesFrame" toplevel="true" parent="UIParent"')
+      has(frame, 'hidden="true" inherits="ButtonFrameTemplateMinimizable" mixin="CommunitiesFrameMixin">')
+      has(frame, '<Frame parentKey="Perks" inherits="CommunitiesGuildPerksFrameTemplate">')
+      has(frame, '<Frame parentKey="Rewards" inherits="CommunitiesGuildRewardsFrameTemplate">')
+      has(frame, '<Frame parentKey="Info" name="$parentInfo" inherits="CommunitiesGuildInfoFrameTemplate">')
+      has(frame, '<Frame parentKey="News" name="$parentNews" inherits="CommunitiesGuildNewsFrameTemplate">')
+      has(frame, 'parentKey="CommunitiesList" useParentLevel="true" inherits="CommunitiesListFrameTemplate">')
+      has(frame, '<Frame parentKey="MemberList" inherits="CommunitiesMemberListFrameTemplate">')
+      has(frame, '<Frame parentKey="ApplicantList" hidden="true" inherits="ClubFinderApplicantListFrameTemplate">')
+      has(frame, '<Frame parentKey="Chat" inherits="CommunitiesChatTemplate">')
+      has(frame, '<Frame parentKey="GuildBenefitsFrame" inherits="GuildBenefitsFrameTemplate">')
+      has(frame, 'parentKey="GuildDetailsFrame" name="$parentGuildDetailsFrame" '
+        .. 'inherits="GuildDetailsFrameTemplate" hidden="true">')
+      has(frame, '<Frame parentKey="GuildFinderFrame"')
+      has(frame, '<Frame parentKey="CommunityFinderFrame"')
+      for _, key in ipairs(TABS) do
+        has(frame, '<CheckButton parentKey="' .. key .. '" hidden="true" inherits="CommunitiesFrameTabTemplate"')
+      end
+      local lua = Read(C .. "CommunitiesFrame.lua")
+      has(lua, "function CommunitiesFrameMixin:FocusGamepad()")
+      has(lua, "function CommunitiesFrameMixin:UnfocusGamepad()")
+      for _, file in ipairs({ "CommunitiesList.xml", "CommunitiesMemberList.xml", "ClubFinderApplicantList.xml",
+        "GuildNews.xml", "GuildRewards.xml" }) do
+        local xml = Read(C .. file)
+        has(xml, '<Frame parentKey="ScrollBox" inherits="WowScrollBoxList">')
+        has(xml, '<EventFrame parentKey="ScrollBar" inherits="MinimalScrollBar">')
+      end
+      local perks = Read(C .. "GuildPerks.xml")
+      has(perks, '<Frame parentKey="ScrollBox" inherits="WowScrollBoxList"/>')
+      has(perks, '<EventFrame parentKey="ScrollBar" inherits="MinimalScrollBar">')
+      local info = Read(C .. "GuildInfo.xml")
+      has(info, '<ScrollFrame name="$parentMOTDScrollFrame" parentKey="MOTDScrollFrame" '
+        .. 'inherits="ScrollFrameTemplate">')
+      has(info, '<ScrollFrame parentKey="DetailsFrame" inherits="ScrollFrameTemplate">')
+      -- No Forever override replaces any of this.
+      local camelot = Read(C .. "Camelot/CommunitiesFrameOverrides.lua")
+      for _, name in ipairs({ "MemberList", "Chat", "GuildDetailsFrame", "GuildBenefitsFrame", "CommunitiesList",
+        "SetDisplayMode", "COMMUNITIES_FRAME_DISPLAY_MODES" }) do
+        assert.is_nil(camelot:find(name, 1, true), name)
+      end
+    end)
+
+    it("each display mode shows exactly the modelled subframes Blizzard's mode table names", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local lua = Read(C .. "CommunitiesFrame.lua")
+      local block = lua:match("\nCOMMUNITIES_FRAME_DISPLAY_MODES = (%b{})")
+      assert.truthy(block, "the mode table")
+      local modes, names = {}, {}
+      for mode, list in block:gmatch("([%u_]+)%s*=%s*(%b{})") do
+        local set = {}
+        for name in list:gmatch('"([%w_]+)"') do set[name] = true end
+        modes[mode] = set
+        names[#names + 1] = mode
+      end
+      table.sort(names)
+      assert.same(names, wow.COMMUNITIES_MODES)
+      -- SetDisplayMode: a subframe named in the mode is shown, one named in another mode hidden.
+      has(lua, "subframesToUpdate[subframeName] = subframesToUpdate[subframeName] or mode == displayMode;")
+      has(lua, "subframe:SetShown(shouldShow);")
+      local cf = wow.MakeCommunitiesFrame()
+      for mode, set in pairs(modes) do
+        wow.SetCommunitiesMode(cf, mode)
+        for _, name in ipairs(MODELLED) do
+          assert.equal(set[name] == true, cf[name]:IsShown(), mode .. " " .. name)
+        end
+      end
+    end)
+
+    it("Blizzard drops a panel when its frame hides (the close edge in StickScroll's header)", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local nav = Read("Blizzard_GamepadSmartNavigation/SmartNavigation.lua")
+      has(nav, 'inFrame:HookScript("OnHide", function(hiddenPanel)')
+      has(nav, "self:HandlePanelClose(hiddenPanel);")
+      assert.truthy(nav:find(
+        "function SmartNavigationMixin:HandlePanelClose%(inPanel%)%s*self:RemovePanelInfo%(inPanel%);"))
+      -- Blizzard_Communities registers no scroll frame for CommunitiesFrame itself (only its avatar
+      -- picker dialog does).
+      local count = 0
+      for _, file in ipairs({ "CommunitiesFrame.lua", "CommunitiesMemberList.lua", "CommunitiesChatFrame.lua",
+        "GuildInfo.lua", "CommunitiesList.lua", "Mainline/CommunitiesFrame_Bootstrap.lua" }) do
+        local _, n = Read(C .. file):gsub("SetScrollFrameForFrame", "")
+        count = count + n
+      end
+      assert.equal(0, count)
+    end)
+  end)
+end)

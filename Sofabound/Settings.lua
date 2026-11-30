@@ -1,7 +1,7 @@
 -- The "Sofabound" page in Blizzard's Options window, AddOns tab (spec 005), and
 -- `/sofabound settings`. Holds the bumper, buy confirmation (spec 006), Auction House quantity picker
--- (spec 020), Auction House right-stick scrolling (spec 021) and controller item ring (spec 008)
--- switches, and the "Edit rings" button that opens
+-- (spec 020), right-stick scrolling (spec 021, a master with one switch per window since spec 022) and
+-- controller item ring (spec 008) switches, and the "Edit rings" button that opens
 -- the ring editor (spec 011).
 --
 -- Rules for this file (taint in Blizzard's Options window):
@@ -20,12 +20,13 @@
 --    SOFABOUND_-prefixed variable; an explicit boolean type), and each returned setting must
 --    report the variable that was asked for. Any problem leaves the page unregistered.
 --  * RegisterAddOnCategory is called last, so the page never shows half built.
---  * Blizzard's Options code calls the "modifiable" predicate (IsMasterOn), the value-changed
---    callbacks (OnChanged, OnBuyConfirmChanged, OnQuantityPickerChanged, OnStickScrollChanged, OnRingsChanged) and the
---    "Edit rings" button's click
---    (OnEditRings: refuses in combat; with unapplied Options changes it asks the player to apply or
---    cancel them and opens nothing, since hiding would drop them; else hides the Options window and
---    calls RingEditor.Open(), which does its own off/unavailable checks). The predicate only reads.
+--  * Blizzard's Options code calls the "modifiable" predicates (IsMasterOn, IsStickMasterOn), the
+--    value-changed callbacks (OnChanged, OnBuyConfirmChanged, OnQuantityPickerChanged,
+--    OnStickScrollChanged for the stick master and every window child, OnRingsChanged) and the
+--    "Edit rings" button's click (OnEditRings: refuses in combat; with unapplied Options changes it
+--    asks the player to apply or cancel them and opens nothing, since hiding would drop them; else
+--    hides the Options window and calls RingEditor.Open(), which does its own off/unavailable
+--    checks). The predicates only read.
 --    OnChanged only calls TabSwitch.SettingsChanged(), OnBuyConfirmChanged only calls
 --    AHBuyConfirm.SettingsChanged(), OnQuantityPickerChanged only calls
 --    AHQuantityPicker.SettingsChanged(), OnStickScrollChanged only calls
@@ -38,11 +39,14 @@
 --    checkboxes still register. The "Auction House quantity picker" setting (spec 020) sits right
 --    after it, bound to SofaboundDB.ahQuantityPicker (key "enabled"), also with no parent (neither
 --    the bumper master nor the buy confirmation greys it); without the AHQuantityPicker module it's
---    left out the same way. The "Auction House right-stick scrolling" setting (spec 021) sits right
---    after that, bound to SofaboundDB.ahStickScroll (key "enabled"), also with no parent; without the
---    StickScroll module it's left out the same way. The "Controller item rings" setting (spec 008) is bound to
---    SofaboundDB.rings (key "enabled"), also with no parent; without the Rings module it's left
---    out the same way. Blizzard reads and writes these tables directly, so they're never replaced.
+--    left out the same way. The right-stick scrolling group (spec 022) sits right after that: the master
+--    "Right-stick scrolling" bound to SofaboundDB.stickScroll (key "enabled"), with no parent (the
+--    bumper master doesn't grey it), then one child per StickScroll window in registration order,
+--    named by the entry's displayName, bound to SofaboundDB.stickScroll.windows (key = window key)
+--    and greyed while the stick master is off (SetParentInitializer with IsStickMasterOn). Without
+--    the StickScroll module the group is left out the same way. The "Controller item rings" setting
+--    (spec 008) is bound to SofaboundDB.rings (key "enabled"), also with no parent; without the Rings
+--    module it's left out the same way. Blizzard reads and writes these tables directly, so they're never replaced.
 --  * The "Edit rings" button (CreateSettingsButtonInitializer, spec 011) sits right after the rings
 --    checkbox. It's added only when the Rings and RingEditor modules and that function exist, and
 --    only when it builds without raising; otherwise it's left out and the page still registers.
@@ -65,10 +69,11 @@ local QUANTITY_VARIABLE = "SOFABOUND_AHQUANTITYPICKER_ENABLED"
 local QUANTITY_NAME = "Auction House quantity picker"
 local QUANTITY_TOOLTIP =
   "While using a controller, X on a commodity's buy panel opens a number picker to set how many to buy."
-local STICK_VARIABLE = "SOFABOUND_AHSTICKSCROLL_ENABLED"
-local STICK_NAME = "Auction House right-stick scrolling"
-local STICK_TOOLTIP = "While using a controller in the Auction House, the right stick scrolls the list under "
-  .. "the cursor (or the main list)."
+local STICK_VARIABLE = "SOFABOUND_STICKSCROLL_ENABLED"
+local STICK_NAME = "Right-stick scrolling"
+local STICK_TOOLTIP = "While using a controller, the right stick scrolls the list under the cursor (or the main "
+  .. "list) in supported windows."
+local STICK_WINDOW_VARIABLE_PREFIX = "SOFABOUND_STICKSCROLL_WINDOW_"
 local RINGS_VARIABLE = "SOFABOUND_RINGS_ENABLED"
 local RINGS_NAME = "Controller item rings"
 local RINGS_TOOLTIP = "Tap an SB Ring macro on an action bar to open that ring."
@@ -89,6 +94,14 @@ local function IsMasterOn()
   return ns.TabSwitch.IsEnabled()
 end
 
+--- The "modifiable" predicate for the per-window stick scrolling checkboxes (spec 022). Blizzard
+--  calls it from its Options code: it only reads.
+local function IsStickMasterOn()
+  local db = ns.db
+  local settings = type(db) == "table" and db.stickScroll
+  return type(settings) ~= "table" or settings.enabled ~= false
+end
+
 --- Value-changed callback for the bumper settings. The value is already saved when this runs.
 local function OnChanged()
   ns.TabSwitch.SettingsChanged()
@@ -104,7 +117,7 @@ local function OnQuantityPickerChanged()
   ns.AHQuantityPicker.SettingsChanged()
 end
 
---- Value-changed callback for the Auction House right-stick scrolling setting. Already saved.
+--- Value-changed callback for the right-stick scrolling settings (master and windows). Already saved.
 local function OnStickScrollChanged()
   ns.StickScroll.SettingsChanged()
 end
@@ -189,19 +202,19 @@ local function GetQuantityPickerTable()
   return tbl
 end
 
---- True when the stick scrolling module is loaded (spec 021). Without it, its checkbox is left out
+--- True when the stick scrolling module is loaded (spec 021). Without it, its group is left out
 --  and the rest of the page still registers.
 local function HasStickScroll()
   local module = ns.StickScroll
-  return type(module) == "table" and IsFunction(module.SettingsChanged)
+  return type(module) == "table" and IsFunction(module.SettingsChanged) and IsFunction(module.GetWindows)
 end
 
---- The saved table the stick scrolling setting binds to, or nil when it isn't usable.
-local function GetStickScrollTable()
+--- The saved tables the stick scrolling group binds to (spec 022), or nil when they aren't usable.
+local function GetStickScrollTables()
   local db = ns.db
-  local tbl = type(db) == "table" and db.ahStickScroll
-  if type(tbl) ~= "table" then return nil end
-  return tbl
+  local tbl = type(db) == "table" and db.stickScroll
+  if type(tbl) ~= "table" or type(tbl.windows) ~= "table" then return nil end
+  return tbl, tbl.windows
 end
 
 --- True when the ring registry is loaded (spec 008). Without it, its checkbox is left out and the
@@ -278,9 +291,9 @@ local function Build(api)
     quantityPicker = GetQuantityPickerTable()
     if not quantityPicker then error("saved tables missing") end
   end
-  local stickScroll = nil
+  local stickScroll, stickWindows = nil, nil
   if HasStickScroll() then
-    stickScroll = GetStickScrollTable()
+    stickScroll, stickWindows = GetStickScrollTables()
     if not stickScroll then error("saved tables missing") end
   end
   local rings = nil
@@ -326,12 +339,22 @@ local function Build(api)
     if type(init) ~= "table" then error("checkbox not created") end
   end
 
-  -- Independent of the other Auction House switches and the bumper master (no parent initializer).
-  local stickSetting = nil
+  -- The stick master is independent of the other switches (no parent initializer); its window
+  -- children follow it.
+  local stickSettings = {}
   if stickScroll then
-    stickSetting = RegisterBoolean(api, cat, used, STICK_VARIABLE, "enabled", stickScroll, STICK_NAME)
-    local init = api.CreateCheckbox(cat, stickSetting, STICK_TOOLTIP)
-    if type(init) ~= "table" then error("checkbox not created") end
+    local stickMaster = RegisterBoolean(api, cat, used, STICK_VARIABLE, "enabled", stickScroll, STICK_NAME)
+    stickSettings[1] = stickMaster
+    local stickMasterInit = api.CreateCheckbox(cat, stickMaster, STICK_TOOLTIP)
+    if type(stickMasterInit) ~= "table" then error("checkbox not created") end
+    for _, window in ipairs(ns.StickScroll.GetWindows()) do
+      local setting = RegisterBoolean(api, cat, used, STICK_WINDOW_VARIABLE_PREFIX .. window.key, window.key,
+        stickWindows, window.displayName)
+      stickSettings[#stickSettings + 1] = setting
+      local init = api.CreateCheckbox(cat, setting)
+      if type(init) ~= "table" or not IsFunction(init.SetParentInitializer) then error("checkbox not created") end
+      init:SetParentInitializer(stickMasterInit, IsStickMasterOn)
+    end
   end
 
   -- Also independent of the bumper master (no parent initializer).
@@ -353,8 +376,8 @@ local function Build(api)
   if quantitySetting then
     quantitySetting:SetValueChangedCallback(OnQuantityPickerChanged)
   end
-  if stickSetting then
-    stickSetting:SetValueChangedCallback(OnStickScrollChanged)
+  for _, setting in ipairs(stickSettings) do
+    setting:SetValueChangedCallback(OnStickScrollChanged)
   end
   if ringsSetting then
     ringsSetting:SetValueChangedCallback(OnRingsChanged)

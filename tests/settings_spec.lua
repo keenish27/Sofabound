@@ -14,10 +14,12 @@ local QTY = "SOFABOUND_AHQUANTITYPICKER_ENABLED"
 local QTY_NAME = "Auction House quantity picker"
 local QTY_TOOLTIP =
   "While using a controller, X on a commodity's buy panel opens a number picker to set how many to buy."
-local STICK = "SOFABOUND_AHSTICKSCROLL_ENABLED"
-local STICK_NAME = "Auction House right-stick scrolling"
-local STICK_TOOLTIP = "While using a controller in the Auction House, the right stick scrolls the list under "
-  .. "the cursor (or the main list)."
+local STICK = "SOFABOUND_STICKSCROLL_ENABLED" -- spec 022: the master of the stick scrolling group
+local STICK_NAME = "Right-stick scrolling"
+local STICK_TOOLTIP = "While using a controller, the right stick scrolls the list under the cursor (or the main "
+  .. "list) in supported windows."
+local STICK_AH = "SOFABOUND_STICKSCROLL_WINDOW_AuctionHouse"
+local STICK_COMM = "SOFABOUND_STICKSCROLL_WINDOW_Communities" -- spec 022 T3
 local RINGS = "SOFABOUND_RINGS_ENABLED"
 local RINGS_NAME = "Controller item rings"
 local RINGS_TOOLTIP = "Tap an SB Ring macro on an action bar to open that ring."
@@ -120,19 +122,17 @@ describe("Settings page", function()
   end)
 
   describe("registration (AC1)", function()
-    it("registers one add-on category: a QoL header, seven checkboxes, the Edit rings button", function()
+    it("registers one add-on category: a QoL header, nine checkboxes, the Edit rings button", function()
       Init()
       assert.equal(1, #wow.settingsUI.categories)
       assert.equal(1, #wow.settingsUI.addOnCategories)
       local category = wow.settingsUI.addOnCategories[1]
       assert.equal("Sofabound", category:GetName())
       local inits = Layout()
-      assert.equal(9, #inits)
+      assert.equal(11, #inits)
       assert.equal("header", inits[1].kind)
       assert.equal("QoL", inits[1]:GetName())
-      assert.same({ "checkbox", "checkbox", "checkbox", "checkbox", "checkbox", "checkbox", "checkbox" },
-        { inits[2].kind, inits[3].kind, inits[4].kind, inits[5].kind, inits[6].kind, inits[7].kind,
-          inits[8].kind })
+      for i = 2, 10 do assert.equal("checkbox", inits[i].kind) end
       assert.equal("Controller bumper tab switching", inits[2]:GetName())
       assert.equal("LB/RB switch tabs in supported windows while using a controller.", inits[2]:GetTooltip())
       assert.equal("Auction House", inits[3]:GetName())
@@ -146,18 +146,22 @@ describe("Settings page", function()
       assert.equal(QTY_NAME, inits[6]:GetName()) -- spec 020 T6
       assert.equal(QTY_TOOLTIP, inits[6]:GetTooltip())
       assert.equal(Setting(QTY), inits[6]:GetSetting())
-      assert.equal(STICK_NAME, inits[7]:GetName()) -- spec 021 T4
+      assert.equal(STICK_NAME, inits[7]:GetName()) -- spec 022 T1 (spec 021 T4 before)
       assert.equal(STICK_TOOLTIP, inits[7]:GetTooltip())
       assert.equal(Setting(STICK), inits[7]:GetSetting())
-      assert.equal(RINGS_NAME, inits[8]:GetName())
-      assert.equal(RINGS_TOOLTIP, inits[8]:GetTooltip())
-      assert.equal(Setting(RINGS), inits[8]:GetSetting())
-      assert.equal("button", inits[9].kind) -- spec 011 T10
+      assert.equal("Auction House", inits[8]:GetName())
+      assert.equal(Setting(STICK_AH), inits[8]:GetSetting())
+      assert.equal("Communities", inits[9]:GetName()) -- spec 022 T3
+      assert.equal(Setting(STICK_COMM), inits[9]:GetSetting())
+      assert.equal(RINGS_NAME, inits[10]:GetName())
+      assert.equal(RINGS_TOOLTIP, inits[10]:GetTooltip())
+      assert.equal(Setting(RINGS), inits[10]:GetSetting())
+      assert.equal("button", inits[11].kind) -- spec 011 T10
     end)
 
     it("all read true on a fresh DB", function()
       Init()
-      for _, variable in ipairs({ MASTER, AH, COMM, BUY, QTY, STICK, RINGS }) do
+      for _, variable in ipairs({ MASTER, AH, COMM, BUY, QTY, STICK, STICK_AH, STICK_COMM, RINGS }) do
         assert.is_true(Setting(variable):GetValue())
         assert.equal("boolean", Setting(variable):GetVariableType())
       end
@@ -170,7 +174,7 @@ describe("Settings page", function()
         n = n + 1
         assert.truthy(variable:match("^SOFABOUND_[%w_]+$"), variable)
       end
-      assert.equal(7, n)
+      assert.equal(9, n)
     end)
 
     it("binds to the same SofaboundDB tables, never replacing them", function()
@@ -190,7 +194,7 @@ describe("Settings page", function()
     it("builds the window checkboxes from the registry, not from stale saved keys", function()
       Init({ savedVariables = { SofaboundDB = { tabSwitch = { enabled = true,
         windows = { AuctionHouse = true, Communities = true, OldWindow = false } } } } })
-      assert.equal(9, #Layout())
+      assert.equal(11, #Layout())
       assert.is_nil(Setting("SOFABOUND_TABSWITCH_WINDOW_OldWindow"))
       assert.equal(false, SofaboundDB.tabSwitch.windows.OldWindow)
     end)
@@ -546,7 +550,7 @@ describe("Settings page", function()
           return original(...)
         end
       end })
-      assert.same({ MASTER, AH, COMM, BUY, QTY, STICK, RINGS }, seen)
+      assert.same({ MASTER, AH, COMM, BUY, QTY, STICK, STICK_AH, STICK_COMM, RINGS }, seen)
       assert.equal(1, #wow.settingsUI.addOnCategories)
     end)
 
@@ -706,7 +710,7 @@ describe("Settings page", function()
       Init({ before = function(ns) ns.AHBuyConfirm = nil end })
       assert.equal(1, #wow.settingsUI.addOnCategories)
       -- incl. the quantity picker, stick scrolling and rings checkboxes and the Edit rings button
-      assert.equal(8, #Layout())
+      assert.equal(10, #Layout())
       assert.is_nil(Setting(BUY))
       assert.is_not_nil(Setting(MASTER))
       assert.is_not_nil(Setting(COMM))
@@ -872,7 +876,7 @@ describe("Settings page", function()
     it("without the AHQuantityPicker module the rest of the page still registers", function()
       Init({ before = function(ns) ns.AHQuantityPicker = nil end })
       assert.equal(1, #wow.settingsUI.addOnCategories)
-      assert.equal(8, #Layout())
+      assert.equal(10, #Layout())
       assert.is_nil(Setting(QTY))
       assert.is_not_nil(Setting(BUY))
       assert.is_not_nil(Setting(RINGS))
@@ -894,7 +898,7 @@ describe("Settings page", function()
     end)
   end)
 
-  describe("Auction House right-stick scrolling checkbox (spec 021 AC11, AC12)", function()
+  describe("right-stick scrolling group (spec 022 AC8, AC13; spec 021 AC11/AC12 before)", function()
     local function Index(variable)
       for i, init in ipairs(Layout()) do
         if init.GetSetting and init:GetSetting() and init:GetSetting():GetVariable() == variable then return i end
@@ -902,37 +906,114 @@ describe("Settings page", function()
       return nil
     end
 
-    it("sits right after the quantity picker, before rings, no parent, never greyed", function()
+    --- Registers a further StickScroll window before ADDON_LOADED (after Auction House and Communities).
+    local function FakeWindow(ns, key, displayName)
+      ns.StickScroll.RegisterWindow({ key = key, displayName = displayName, frameName = "FakeFrame" .. key,
+        focusKey = key, dbKey = "stickScroll", IsEnabled = function() return true end,
+        Lists = function() return { main = {} } end })
+    end
+
+    it("the master, then \"Auction House\", then \"Communities\", right after the quantity picker (AC8)",
+      function()
       Init()
       assert.equal(Index(QTY) + 1, Index(STICK))
-      assert.equal(Index(STICK) + 1, Index(RINGS))
+      assert.equal(Index(STICK) + 1, Index(STICK_AH))
+      assert.equal(Index(STICK_AH) + 1, Index(STICK_COMM)) -- spec 022 T3
+      assert.equal(Index(STICK_COMM) + 1, Index(RINGS))
       local init = Layout()[Index(STICK)]
       assert.equal(STICK_NAME, init:GetName())
       assert.equal(STICK_TOOLTIP, init:GetTooltip())
       assert.is_nil(init:GetParentInitializer())
+      for variable, name in pairs({ [STICK_AH] = "Auction House", [STICK_COMM] = "Communities" }) do
+        local child = Layout()[Index(variable)]
+        assert.equal(name, child:GetName())
+        assert.is_nil(child:GetTooltip())
+        assert.equal(init, child:GetParentInitializer())
+      end
+    end)
+
+    it("children follow the windows' registration order, each named by its displayName", function()
+      Init({ before = function(ns) FakeWindow(ns, "Second", "Second window") end })
+      local second = "SOFABOUND_STICKSCROLL_WINDOW_Second"
+      assert.equal(Index(STICK_COMM) + 1, Index(second))
+      assert.equal(Index(second) + 1, Index(RINGS))
+      local init = Layout()[Index(second)]
+      assert.equal("Second window", init:GetName())
+      assert.equal(Layout()[Index(STICK)], init:GetParentInitializer())
+      assert.is_true(Setting(second):GetValue()) -- no saved key: the default reads on
+    end)
+
+    it("the master is never greyed by the other switches; children follow only the stick master", function()
+      Init()
+      local master = Layout()[Index(STICK)]
+      local child, comm = Layout()[Index(STICK_AH)], Layout()[Index(STICK_COMM)]
       Setting(MASTER):SetValue(false)
       Setting(BUY):SetValue(false)
       Setting(QTY):SetValue(false)
-      assert.is_true(init:EvaluateModifyPredicates())
-    end)
-
-    it("reads true on a fresh DB, boolean, bound to the same SofaboundDB.ahStickScroll table", function()
-      local ns = Init()
-      local tbl = SofaboundDB.ahStickScroll
-      assert.equal(ns.db.ahStickScroll, tbl)
-      assert.is_true(Setting(STICK):GetValue())
-      assert.equal("boolean", Setting(STICK):GetVariableType())
+      assert.is_true(master:EvaluateModifyPredicates())
+      assert.is_true(child:EvaluateModifyPredicates())
+      assert.is_true(comm:EvaluateModifyPredicates())
+      Setting(STICK_AH):SetValue(false) -- a sibling child doesn't grey the other
+      assert.is_true(comm:EvaluateModifyPredicates())
       Setting(STICK):SetValue(false)
-      assert.equal(false, SofaboundDB.ahStickScroll.enabled)
-      assert.equal(tbl, SofaboundDB.ahStickScroll)
+      assert.is_true(master:EvaluateModifyPredicates())
+      assert.is_false(child:EvaluateModifyPredicates())
+      assert.is_false(comm:EvaluateModifyPredicates())
+      Setting(STICK):SetValue(true)
+      assert.is_true(child:EvaluateModifyPredicates())
+      assert.is_true(comm:EvaluateModifyPredicates())
     end)
 
-    it("a saved false reads false after load", function()
-      Init({ savedVariables = { SofaboundDB = { schemaVersion = 1, ahStickScroll = { enabled = false } } } })
+    it("the child predicate only reads, and reads a missing table as on", function()
+      local ns = Init()
+      local child = Layout()[Index(STICK_AH)]
+      local before = ns.db.stickScroll
+      ns.db.stickScroll = nil
+      assert.is_true(child:EvaluateModifyPredicates())
+      assert.is_nil(ns.db.stickScroll)
+      ns.db.stickScroll = before
+      assert.same({ enabled = true, windows = { AuctionHouse = true, Communities = true } }, before)
+    end)
+
+    it("all read true on a fresh DB, boolean, bound to the same stickScroll tables", function()
+      local ns = Init()
+      local tbl, windows = SofaboundDB.stickScroll, SofaboundDB.stickScroll.windows
+      assert.equal(ns.db.stickScroll, tbl)
+      for _, variable in ipairs({ STICK, STICK_AH, STICK_COMM }) do
+        assert.is_true(Setting(variable):GetValue())
+        assert.equal("boolean", Setting(variable):GetVariableType())
+      end
+      Setting(STICK):SetValue(false)
+      Setting(STICK_AH):SetValue(false)
+      Setting(STICK_COMM):SetValue(false)
+      assert.equal(false, SofaboundDB.stickScroll.enabled)
+      assert.equal(false, SofaboundDB.stickScroll.windows.AuctionHouse)
+      assert.equal(false, SofaboundDB.stickScroll.windows.Communities)
+      assert.equal(tbl, SofaboundDB.stickScroll)
+      assert.equal(windows, SofaboundDB.stickScroll.windows)
+      windows.AuctionHouse = true
+      windows.Communities = true
+      assert.is_true(Setting(STICK_AH):GetValue())
+      assert.is_true(Setting(STICK_COMM):GetValue())
+    end)
+
+    it("saved false values read false after load", function()
+      Init({ savedVariables = { SofaboundDB = { schemaVersion = 1,
+        stickScroll = { enabled = false, windows = { AuctionHouse = false, Communities = false } } } } })
       assert.is_false(Setting(STICK):GetValue())
+      assert.is_false(Setting(STICK_AH):GetValue())
+      assert.is_false(Setting(STICK_COMM):GetValue())
     end)
 
-    it("its callback calls only StickScroll.SettingsChanged", function()
+    it("an upgraded 0.8.2 DB with AH scrolling off reads master on, AH child off, Communities on", function()
+      Init({ savedVariables = { SofaboundDB = { schemaVersion = 1, ahStickScroll = { enabled = false } } } })
+      assert.is_true(Setting(STICK):GetValue())
+      assert.is_false(Setting(STICK_AH):GetValue())
+      assert.is_true(Setting(STICK_COMM):GetValue())
+      assert.is_nil(Setting("SOFABOUND_AHSTICKSCROLL_ENABLED"))
+    end)
+
+    it("each callback calls only StickScroll.SettingsChanged", function()
       local counts = { stick = 0, qty = 0, buy = 0, tab = 0, rings = 0 }
       Init({ before = function(ns)
         local function Wrap(mod, name, key)
@@ -948,9 +1029,13 @@ describe("Settings page", function()
       for key in pairs(counts) do counts[key] = 0 end
       Setting(STICK):SetValue(false)
       assert.same({ stick = 1, qty = 0, buy = 0, tab = 0, rings = 0 }, counts)
+      Setting(STICK_AH):SetValue(false)
+      assert.same({ stick = 2, qty = 0, buy = 0, tab = 0, rings = 0 }, counts)
+      Setting(STICK_COMM):SetValue(false)
+      assert.same({ stick = 3, qty = 0, buy = 0, tab = 0, rings = 0 }, counts)
       Setting(QTY):SetValue(false)
       Setting(MASTER):SetValue(false)
-      assert.equal(1, counts.stick)
+      assert.equal(3, counts.stick)
     end)
 
     it("without the StickScroll module the rest of the page still registers", function()
@@ -958,23 +1043,50 @@ describe("Settings page", function()
       assert.equal(1, #wow.settingsUI.addOnCategories)
       assert.equal(8, #Layout())
       assert.is_nil(Setting(STICK))
+      assert.is_nil(Setting(STICK_AH))
+      assert.is_nil(Setting(STICK_COMM))
       assert.is_not_nil(Setting(QTY))
       assert.is_not_nil(Setting(RINGS))
     end)
 
-    it("a saved ahStickScroll that isn't a table at registration: no page, no error, not replaced", function()
+    it("a window without a string displayName: no page, no error", function()
+      assert.has_no.errors(function()
+        Init({ before = function(ns) FakeWindow(ns, "Nameless", nil) end })
+      end)
+      assert.same({}, wow.settingsUI.addOnCategories)
+    end)
+
+    --- Loads with SofaboundDB.stickScroll broken by `breakIt(db)` right after the defaults merge.
+    local function InitWithBrokenStick(breakIt)
       local ns = wow.LoadAddon()
       wow.InstallGamepadUI()
       wow.InstallSettings()
       local merge = ns.Util.MergeDefaults
       ns.Util.MergeDefaults = function(saved, defaults)
         local result = merge(saved, defaults)
-        if defaults == ns.DB_DEFAULTS then result.ahStickScroll = "broken" end
+        if defaults == ns.DB_DEFAULTS then breakIt(result) end
         return result
       end
       assert.has_no.errors(function() wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME) end)
+      return ns
+    end
+
+    it("a saved stickScroll that isn't a table at registration: no page, no error, not replaced", function()
+      InitWithBrokenStick(function(db) db.stickScroll = "broken" end)
       assert.same({}, wow.settingsUI.addOnCategories)
-      assert.equal("broken", SofaboundDB.ahStickScroll)
+      assert.equal("broken", SofaboundDB.stickScroll)
+    end)
+
+    it("a saved stickScroll.windows that isn't a table: no page, no error, not replaced", function()
+      InitWithBrokenStick(function(db) db.stickScroll.windows = 7 end)
+      assert.same({}, wow.settingsUI.addOnCategories)
+      assert.equal(7, SofaboundDB.stickScroll.windows)
+    end)
+
+    it("a non-boolean saved window value: no page, no error", function()
+      InitWithBrokenStick(function(db) db.stickScroll.windows.AuctionHouse = "yes" end)
+      assert.same({}, wow.settingsUI.addOnCategories)
+      assert.equal("yes", SofaboundDB.stickScroll.windows.AuctionHouse)
     end)
   end)
 
@@ -1101,7 +1213,7 @@ describe("Controller item rings checkbox (spec 008 AC12)", function()
   it("without the Rings module the page still registers without the checkbox", function()
     Init({ before = function(ns) ns.Rings = nil end })
     assert.equal(1, #wow.settingsUI.addOnCategories)
-    assert.equal(7, #Layout())
+    assert.equal(9, #Layout())
     assert.is_nil(Setting(RINGS))
     assert.is_not_nil(Setting(MASTER))
     assert.is_not_nil(Setting(BUY))
@@ -1219,7 +1331,7 @@ describe("Edit rings button (spec 011 T10, AC1)", function()
   it("without CreateSettingsButtonInitializer: no button, the page still registers", function()
     EditInit({ before = function() _G.CreateSettingsButtonInitializer = nil end })
     assert.equal(1, #wow.settingsUI.addOnCategories)
-    assert.equal(8, #Layout())
+    assert.equal(10, #Layout())
     assert.is_nil(Button())
     assert.is_not_nil(Setting(RINGS))
   end)
@@ -1227,13 +1339,13 @@ describe("Edit rings button (spec 011 T10, AC1)", function()
   it("a button initializer that raises: no button, the page still registers", function()
     EditInit({ before = function() _G.CreateSettingsButtonInitializer = function() error("boom") end end })
     assert.equal(1, #wow.settingsUI.addOnCategories)
-    assert.equal(8, #Layout())
+    assert.equal(10, #Layout())
   end)
 
   it("without the ring editor module: no button, the page still registers", function()
     EditInit({ before = function(ns) ns.RingEditor = nil end })
     assert.equal(1, #wow.settingsUI.addOnCategories)
-    assert.equal(8, #Layout())
+    assert.equal(10, #Layout())
     assert.is_nil(Button())
   end)
 

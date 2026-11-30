@@ -38,19 +38,21 @@ describe("StickScroll registry and list picking (spec 021 T2)", function()
       assert.truthy(entry)
       assert.equal("AuctionHouseFrame", entry.frameName)
       assert.equal("AuctionHouse", entry.focusKey)
-      assert.equal("ahStickScroll", entry.dbKey)
+      assert.equal("stickScroll", entry.dbKey) -- spec 022 T1
+      assert.equal("Auction House", entry.displayName)
       assert.equal("Blizzard_AuctionHouseUI", entry.addon)
       assert.is_function(entry.IsEnabled)
       assert.is_function(entry.Lists)
     end)
 
-    it("a second window registers without changes to StickScroll, in registration order", function()
+    it("a further window registers without changes to StickScroll, in registration order", function()
       local fake = FakeEntry("FakeWindow")
       StickScroll.RegisterWindow(fake)
       local windows = StickScroll.GetWindows()
-      assert.equal(2, #windows)
+      assert.equal(3, #windows) -- spec 022 T3: Auction House, then Communities
       assert.equal("AuctionHouse", windows[1].key)
-      assert.equal(fake, windows[2])
+      assert.equal("Communities", windows[2].key)
+      assert.equal(fake, windows[3])
     end)
 
     it("GetWindows returns a new array each time", function()
@@ -76,19 +78,21 @@ describe("StickScroll registry and list picking (spec 021 T2)", function()
       for _, entry in ipairs(bad) do
         assert.has_error(function() StickScroll.RegisterWindow(entry) end)
       end
-      assert.equal(1, #StickScroll.GetWindows())
-      StickScroll.RegisterWindow(FakeEntry("H", { IsBlocked = function() return false end }))
       assert.equal(2, #StickScroll.GetWindows())
+      StickScroll.RegisterWindow(FakeEntry("H", { IsBlocked = function() return false end }))
+      assert.equal(3, #StickScroll.GetWindows())
     end)
   end)
 
-  describe("defaults and IsEnabled (AC11 defaults part)", function()
-    it("merges { enabled = true } for a new user and keeps an existing choice and table", function()
-      assert.same({ enabled = true }, ns.db.ahStickScroll)
-      local saved = { enabled = false }
-      ns = wow.LoadAndInit({ savedVariables = { SofaboundDB = { ahStickScroll = saved } } })
-      assert.equal(saved, ns.db.ahStickScroll)
-      assert.is_false(saved.enabled)
+  describe("defaults and IsEnabled (AC11 defaults part; spec 022 T1 settings shape)", function()
+    it("merges the stickScroll defaults for a new user and keeps an existing choice and tables", function()
+      assert.same({ enabled = true, windows = { AuctionHouse = true, Communities = true } }, ns.db.stickScroll)
+      local windows = { AuctionHouse = false }
+      local saved = { enabled = true, windows = windows }
+      ns = wow.LoadAndInit({ savedVariables = { SofaboundDB = { stickScroll = saved } } })
+      assert.equal(saved, ns.db.stickScroll)
+      assert.equal(windows, ns.db.stickScroll.windows)
+      assert.is_false(windows.AuctionHouse)
       assert.is_false(ns.StickScroll.GetWindows()[1].IsEnabled())
     end)
 
@@ -98,31 +102,47 @@ describe("StickScroll registry and list picking (spec 021 T2)", function()
       assert.is_true(entry.IsEnabled())
       ns = wow.LoadAndInit()
       entry = ns.StickScroll.GetWindows()[1]
-      ns.db.ahStickScroll.enabled = false
+      ns.db.stickScroll.windows.AuctionHouse = false
       assert.is_false(entry.IsEnabled())
-      ns.db.ahStickScroll.enabled = true
+      ns.db.stickScroll.windows.AuctionHouse = true
       assert.is_true(entry.IsEnabled())
-      ns.db.ahStickScroll = "nonsense"
+      ns.db.stickScroll.enabled = false
+      assert.is_false(entry.IsEnabled())
+      ns.db.stickScroll.enabled = true
+      ns.db.stickScroll = "nonsense"
       assert.is_true(entry.IsEnabled())
-      ns.db.ahStickScroll = nil
+      ns.db.stickScroll = nil
       assert.is_true(entry.IsEnabled())
     end)
   end)
 
   describe("the Auction House lists", function()
+    -- Spec 022 T2: each list is now a ScrollBox target built at call time.
+    local function AssertBoxTarget(list, target, message)
+      assert.equal(list, target.container, message)
+      assert.equal(list.ScrollBox, target.scroll, message)
+      assert.equal(list.ScrollBar, target.bar, message)
+      assert.equal("ScrollBox", target.kind, message)
+    end
+
     it("main lists in spec order, the categories as the extra list", function()
       local ah = wow.MakeAuctionHouse()
       local lists = wow.MakeAuctionHouseLists(ah)
       local resolved = AHEntry().Lists(ah)
-      local main = {}
-      for i, name in ipairs({ "browse", "commoditiesBuy", "itemBuy", "commoditiesSell", "itemSell",
-        "allAuctions", "auctionsItem", "auctionsCommodities", "bids" }) do
-        main[i] = lists[name]
-      end
-      assert.same(main, resolved.main)
-      for i, list in ipairs(main) do assert.equal(list, resolved.main[i]) end
+      local names = { "browse", "commoditiesBuy", "itemBuy", "commoditiesSell", "itemSell",
+        "allAuctions", "auctionsItem", "auctionsCommodities", "bids" }
+      assert.equal(#names, #resolved.main)
+      for i, name in ipairs(names) do AssertBoxTarget(lists[name], resolved.main[i], name) end
       assert.equal(1, #resolved.extra)
-      assert.equal(lists.categories, resolved.extra[1])
+      AssertBoxTarget(lists.categories, resolved.extra[1], "categories")
+    end)
+
+    it("builds new target tables on every call (spec 022 T2)", function()
+      local ah = wow.MakeAuctionHouse()
+      wow.MakeAuctionHouseLists(ah)
+      local a, b = AHEntry().Lists(ah), AHEntry().Lists(ah)
+      assert.are_not.equal(a.main[1], b.main[1])
+      assert.same(a.main[1], b.main[1])
     end)
 
     it("skips missing paths quietly (AC12)", function()
@@ -134,7 +154,7 @@ describe("StickScroll registry and list picking (spec 021 T2)", function()
       ah.CategoriesList = nil
       resolved = AHEntry().Lists(ah)
       assert.equal(5, #resolved.main)
-      assert.equal(lists.itemSell, resolved.main[5])
+      assert.equal(lists.itemSell, resolved.main[5].container)
       assert.same({}, resolved.extra)
     end)
   end)
@@ -219,6 +239,12 @@ describe("StickScroll registry and list picking (spec 021 T2)", function()
       for _, name in ipairs({ ... }) do wow.SetAuctionHouseListShown(lists[name], true) end
     end
 
+    -- PickTarget returns a scroll target (spec 022 T2); these spec 021 cases compare its container.
+    local function Picked()
+      local target = StickScroll.PickTarget(entry)
+      return target and target.container
+    end
+
     before_each(function()
       ah = wow.MakeAuctionHouse()
       lists = wow.MakeAuctionHouseLists(ah)
@@ -229,35 +255,35 @@ describe("StickScroll registry and list picking (spec 021 T2)", function()
 
     it("the cursor in the categories list picks the categories", function()
       wow.SetSmartNavigationButton(lists.categories.rows[2])
-      assert.equal(lists.categories, StickScroll.PickTarget(entry))
+      assert.equal(lists.categories, Picked())
     end)
 
     it("the cursor in the browse results picks the results", function()
       wow.SetSmartNavigationButton(lists.browse.rows[1])
-      assert.equal(lists.browse, StickScroll.PickTarget(entry))
+      assert.equal(lists.browse, Picked())
     end)
 
     it("the cursor on a list's ScrollBox or on the list frame itself picks that list", function()
       wow.SetSmartNavigationButton(lists.categories.ScrollBox)
-      assert.equal(lists.categories, StickScroll.PickTarget(entry))
+      assert.equal(lists.categories, Picked())
       wow.SetSmartNavigationButton(CreateFrame("Button", nil, lists.categories))
-      assert.equal(lists.categories, StickScroll.PickTarget(entry))
+      assert.equal(lists.categories, Picked())
     end)
 
     it("no cursor, no smart navigation, or a cursor in an unknown frame falls back to the main list", function()
-      assert.equal(lists.browse, StickScroll.PickTarget(entry))
+      assert.equal(lists.browse, Picked())
       wow.SetSmartNavigationButton(CreateFrame("Button", nil, ah))
-      assert.equal(lists.browse, StickScroll.PickTarget(entry))
+      assert.equal(lists.browse, Picked())
       wow.SetSmartNavigationButton(CreateFrame("Button"))
-      assert.equal(lists.browse, StickScroll.PickTarget(entry))
+      assert.equal(lists.browse, Picked())
       _G.SmartNavigation = nil
-      assert.equal(lists.browse, StickScroll.PickTarget(entry))
+      assert.equal(lists.browse, Picked())
     end)
 
     it("a hidden known list holding the cursor falls back to the main list", function()
       wow.SetSmartNavigationButton(lists.categories.rows[1])
       lists.categories:Hide()
-      assert.equal(lists.browse, StickScroll.PickTarget(entry))
+      assert.equal(lists.browse, Picked())
     end)
 
     it("the fallback is the first visible main list, each position in spec order", function()
@@ -265,49 +291,49 @@ describe("StickScroll registry and list picking (spec 021 T2)", function()
         local shown = {}
         for j = i, #MAIN do shown[#shown + 1] = MAIN[j] end
         ShowOnly(unpack(shown))
-        assert.equal(lists[name], StickScroll.PickTarget(entry), name)
+        assert.equal(lists[name], Picked(), name)
         ShowOnly(name)
-        assert.equal(lists[name], StickScroll.PickTarget(entry), name .. " alone")
+        assert.equal(lists[name], Picked(), name .. " alone")
       end
     end)
 
     it("the categories are never the fallback; no visible list → nil, no error (AC3)", function()
       ShowOnly("categories")
-      assert.is_nil(StickScroll.PickTarget(entry))
+      assert.is_nil(Picked())
       HideAll()
-      assert.is_nil(StickScroll.PickTarget(entry))
+      assert.is_nil(Picked())
     end)
 
     it("is nil when the Auction House is hidden or missing", function()
       ah:Hide()
-      assert.is_nil(StickScroll.PickTarget(entry))
+      assert.is_nil(Picked())
       ah:Show()
       _G.AuctionHouseFrame = nil
-      assert.is_nil(StickScroll.PickTarget(entry))
+      assert.is_nil(Picked())
     end)
 
     it("skips a list whose ScrollBox is missing or lacks GetDerivedScrollRange (AC12)", function()
       ShowOnly("browse", "itemSell")
       lists.browse.ScrollBox.GetDerivedScrollRange = nil
-      assert.equal(lists.itemSell, StickScroll.PickTarget(entry))
+      assert.equal(lists.itemSell, Picked())
       lists.itemSell.ScrollBox = nil
-      assert.is_nil(StickScroll.PickTarget(entry))
+      assert.is_nil(Picked())
     end)
 
     it("stops at the depth cap and on a parent loop or a failing GetParent", function()
       local frame = lists.categories.ScrollBox
       for _ = 1, StickScroll.MAX_PARENT_DEPTH do frame = CreateFrame("Button", nil, frame) end
       wow.SetSmartNavigationButton(frame) -- the ScrollBox is 31 steps up: past the cap
-      assert.equal(lists.browse, StickScroll.PickTarget(entry))
+      assert.equal(lists.browse, Picked())
       wow.SetSmartNavigationButton(frame:GetParent()) -- exactly at the cap
-      assert.equal(lists.categories, StickScroll.PickTarget(entry))
+      assert.equal(lists.categories, Picked())
       local loop = { GetParent = function(self) return self end }
       wow.SetSmartNavigationButton(loop)
-      assert.equal(lists.browse, StickScroll.PickTarget(entry))
+      assert.equal(lists.browse, Picked())
       wow.SetSmartNavigationButton({ GetParent = function() error("boom") end })
-      assert.equal(lists.browse, StickScroll.PickTarget(entry))
+      assert.equal(lists.browse, Picked())
       wow.SetSmartNavigationButton({ GetParent = "no" })
-      assert.equal(lists.browse, StickScroll.PickTarget(entry))
+      assert.equal(lists.browse, Picked())
     end)
 
     it("is nil for a bad entry or a Lists that errors or returns junk", function()
@@ -322,7 +348,7 @@ describe("StickScroll registry and list picking (spec 021 T2)", function()
 
     it("only ever reads GetCurrentButton from smart navigation", function()
       wow.SetSmartNavigationButton(lists.categories.rows[1])
-      StickScroll.PickTarget(entry)
+      Picked()
       assert.same({ "GetCurrentButton" }, wow.smartNavigationReads)
       assert.same({}, wow.smartNavigationCalls)
       assert.same({}, wow.smartNavigationWrites)
@@ -330,44 +356,412 @@ describe("StickScroll registry and list picking (spec 021 T2)", function()
   end)
 end)
 
-describe("StickScroll.CanScroll (spec 021 rev 2: the hint's one ScrollBox read)", function()
-  local StickScroll, list
+describe("StickScroll.CanScroll (spec 021 rev 2: the hint's one range read; spec 022 T2: per kind)", function()
+  local StickScroll, list, target
+
+  local function BoxTargetOf(l)
+    return { container = l, scroll = l.ScrollBox, bar = l.ScrollBar, kind = "ScrollBox" }
+  end
 
   before_each(function()
     StickScroll = wow.LoadAndInit().StickScroll
     list = wow.MakeAuctionHouseLists(wow.MakeAuctionHouse()).browse
+    target = BoxTargetOf(list)
   end)
 
   it("is true only for a plain range above 0.01", function()
     local secret = {}
     _G.issecretvalue = function(v) return v == secret end
     wow.SetListScroll(list, 1000, 0)
-    assert.is_true(StickScroll.CanScroll(list))
+    assert.is_true(StickScroll.CanScroll(target))
     for _, range in ipairs({ 0, 0.01, 0.005, -5, "100", 0 / 0, math.huge, secret, false }) do
       list.ScrollBox.range = range
-      assert.is_false(StickScroll.CanScroll(list), tostring(range))
+      assert.is_false(StickScroll.CanScroll(target), tostring(range))
     end
   end)
 
-  it("is false for a missing list, ScrollBox or method, or one that raises (AC12)", function()
+  it("is false for a missing target, scroll object or method, or one that raises (AC12)", function()
     assert.is_false(StickScroll.CanScroll(nil))
     assert.is_false(StickScroll.CanScroll({}))
-    assert.is_false(StickScroll.CanScroll({ ScrollBox = "box" }))
+    assert.is_false(StickScroll.CanScroll({ container = list, scroll = "box", kind = "ScrollBox" }))
+    wow.SetListScroll(list, 1000, 0)
     list.ScrollBox.GetDerivedScrollRange = function() error("boom") end
-    assert.is_false(StickScroll.CanScroll(list))
+    assert.is_false(StickScroll.CanScroll(target))
   end)
 
-  it("reads nothing on the ScrollBox but GetDerivedScrollRange, and writes nothing", function()
+  it("reads nothing on the ScrollBox but the dispatch check and GetDerivedScrollRange, and writes nothing",
+    function()
     local reads = {}
     local proxyBox = setmetatable({}, {
       __index = function(_, k)
         reads[#reads + 1] = k
         if k == "GetDerivedScrollRange" then return function() return 1000 end end
+        if k == "IsObjectType" then return function() return false end end
       end,
       __newindex = function(_, k) error("wrote box." .. k) end,
     })
-    assert.is_true(StickScroll.CanScroll({ ScrollBox = proxyBox }))
-    for _, key in ipairs(reads) do assert.equal("GetDerivedScrollRange", key) end
+    assert.is_true(StickScroll.CanScroll({ scroll = proxyBox, kind = "ScrollBox" }))
+    local allowed = { GetDerivedScrollRange = true, IsObjectType = true, isScrollingMessageFrame = true }
+    for _, key in ipairs(reads) do assert.is_true(allowed[key], key) end
+  end)
+end)
+
+---------------------------------------------------------------------------
+-- Spec 022 T2: scroll targets of three kinds (AC1 engine part, AC3, AC7 per kind, AC13 part)
+---------------------------------------------------------------------------
+describe("StickScroll scroll targets of three kinds (spec 022 T2)", function()
+  local ns, StickScroll, window, boxList, box, boxBar, sf, holder, smf, smfBar
+  local KEY = "FakeScroll"
+  local HINT_ATLAS = "gamepad-xbox1-stick-updown-flat-normal"
+  local mainOrder, extraOrder, overrides, focused
+
+  local function Poll() wow.AdvanceTime(StickScroll.POLL_INTERVAL + 0.01) end
+  local function Calls() return wow.smartNavigationScrollCalls end
+  local function ClearCalls() wow.smartNavigationScrollCalls = {} end
+  local function Hint() return StickScroll.GetHint(KEY) end
+
+  local function AssertOneCall(scroll, message)
+    assert.equal(1, #Calls(), message)
+    assert.equal(window, Calls()[1].frame, message)
+    assert.equal(scroll, Calls()[1].box, message)
+    assert.is_nil(Calls()[1].refused, message)
+    ClearCalls()
+  end
+
+  --- A WowScrollBoxList-like box (range only; SetScrollPercentage recorded) and a list holding it.
+  local function NewBoxList(parent)
+    local l = CreateFrame("Frame", nil, parent)
+    local b = CreateFrame("Frame", nil, l)
+    b.range, b.percentageCalls = 0, {}
+    function b:GetDerivedScrollRange() return self.range end
+    function b:SetScrollPercentage(p) self.percentageCalls[#self.percentageCalls + 1] = p end
+    local bar = CreateFrame("Frame", nil, l)
+    bar.Track = CreateFrame("Frame", nil, bar)
+    bar.Track.Thumb = CreateFrame("Button", nil, bar.Track)
+    return l, b, bar
+  end
+
+  --- The targets by name, built fresh on every call (as a real resolver does). `overrides[name]`
+  --  replaces fields of that target.
+  local function Build(name)
+    local t
+    if name == "box" then
+      t = { container = boxList, scroll = box, bar = boxBar, kind = "ScrollBox" }
+    elseif name == "sf" then
+      t = { container = sf, scroll = sf, bar = sf.ScrollBar, kind = "ScrollFrame" }
+    elseif name == "smf" then
+      t = { container = holder, scroll = smf, bar = smfBar, kind = "ScrollingMessageFrame" }
+    end
+    for k, v in pairs(overrides[name] or {}) do t[k] = v end
+    return t
+  end
+
+  local function BuildAll(names)
+    local out = {}
+    for i, name in ipairs(names) do out[i] = Build(name) end
+    return out
+  end
+
+  local function ShowOnly(...)
+    boxList:Hide()
+    sf:Hide()
+    holder:Hide()
+    for _, frame in ipairs({ ... }) do frame:Show() end
+  end
+
+  before_each(function()
+    mainOrder, extraOrder, overrides, focused = { "box", "sf", "smf" }, {}, {}, true
+    ns = wow.LoadAddon()
+    StickScroll = ns.StickScroll
+    wow.InstallGamepadUI()
+    wow.SetInputStyle("Gamepad")
+    wow.MakeSmartNavigation()
+    wow.knownAtlases[HINT_ATLAS] = true
+    window = CreateFrame("Frame", "FakeScrollWindow", UIParent)
+    boxList, box, boxBar = NewBoxList(window)
+    sf = wow.MakeScrollFrameTarget(window)
+    holder = CreateFrame("Frame", nil, window)
+    smf, smfBar = wow.MakeMessageFrameTarget(holder)
+    box.range = 100
+    wow.SetScrollFrameRange(sf, 100)
+    wow.SetMessageFrameRange(smf, 10)
+    wow.SetSmartNavigationPanel(window, true)
+    StickScroll.RegisterWindow({ key = KEY, frameName = "FakeScrollWindow", focusKey = KEY, dbKey = "fake",
+      IsEnabled = function() return true end,
+      Lists = function() return { main = BuildAll(mainOrder), extra = BuildAll(extraOrder) } end })
+    ShowOnly(boxList)
+    wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME) -- no addon field: set up at init
+    ns.TabSwitch.IsControllerFocused = function(key) return focused and key == KEY end
+  end)
+
+  after_each(function()
+    assert.same({}, wow.blocked)
+    assert.same({}, wow.smartNavigationCalls)
+    assert.same({}, wow.smartNavigationWrites)
+    -- Sofabound never scrolls or reads an offset on any kind (AC3).
+    assert.same({}, box.percentageCalls)
+    assert.same({}, sf.scrollCalls)
+    assert.same({}, smf.scrollCalls)
+  end)
+
+  describe("the stubs' kinds match Blizzard's dispatch (SmartNavigation.lua:490, :502)", function()
+    it("ScrollFrame, ScrollingMessageFrame and a ScrollBox frame", function()
+      assert.is_true(sf:IsObjectType("ScrollFrame"))
+      assert.is_true(sf:IsObjectType("Frame"))
+      assert.is_false(smf:IsObjectType("ScrollFrame"))
+      assert.is_true(smf.isScrollingMessageFrame)
+      assert.is_false(box:IsObjectType("ScrollFrame"))
+      assert.is_nil(box.isScrollingMessageFrame)
+    end)
+  end)
+
+  describe("the registered object per kind (AC3)", function()
+    local cases = {
+      { "ScrollBox", function() return boxList end, function() return box end },
+      { "ScrollFrame", function() return sf end, function() return sf end },
+      { "ScrollingMessageFrame", function() return holder end, function() return smf end },
+    }
+    for _, case in ipairs(cases) do
+      it(case[1] .. ": the window and its scroll object", function()
+        ClearCalls()
+        ShowOnly(case[2]())
+        Poll()
+        if case[1] == "ScrollBox" then
+          assert.same({}, Calls()) -- already registered at setup
+        else
+          AssertOneCall(case[3]())
+        end
+        local registered = StickScroll.GetRegisteredTarget(KEY)
+        assert.equal(case[3](), registered.scroll)
+        assert.equal(case[2](), registered.container)
+        assert.equal(case[1], registered.kind)
+        assert.equal(case[2](), StickScroll.GetRegisteredList(KEY))
+        assert.equal(case[3](), wow.GetSmartNavigationPanel(window).currentScrollFrame)
+      end)
+    end
+
+    it("GetRegisteredTarget returns a copy", function()
+      local a = StickScroll.GetRegisteredTarget(KEY)
+      a.scroll = "changed"
+      assert.equal(box, StickScroll.GetRegisteredTarget(KEY).scroll)
+      assert.is_nil(StickScroll.GetRegisteredTarget("Nope"))
+    end)
+
+    it("the cursor inside a target's container or on its scroll object picks it", function()
+      ShowOnly(boxList, sf, holder)
+      ClearCalls()
+      wow.SetSmartNavigationButton(CreateFrame("Button", nil, smf))
+      Poll()
+      AssertOneCall(smf)
+      wow.SetSmartNavigationButton(sf)
+      Poll()
+      AssertOneCall(sf)
+      mainOrder, extraOrder = { "box" }, { "smf" }
+      wow.SetSmartNavigationButton(CreateFrame("Button", nil, holder))
+      Poll()
+      AssertOneCall(smf)
+    end)
+  end)
+
+  describe("CanScroll per kind (AC3)", function()
+    it("ScrollBox and ScrollFrame: above 0.01; ScrollingMessageFrame: above 0", function()
+      box.range = 0.01
+      assert.is_false(StickScroll.CanScroll(Build("box")))
+      box.range = 0.02
+      assert.is_true(StickScroll.CanScroll(Build("box")))
+      wow.SetScrollFrameRange(sf, 0.01)
+      assert.is_false(StickScroll.CanScroll(Build("sf")))
+      wow.SetScrollFrameRange(sf, 0.02)
+      assert.is_true(StickScroll.CanScroll(Build("sf")))
+      wow.SetMessageFrameRange(smf, 0)
+      assert.is_false(StickScroll.CanScroll(Build("smf")))
+      wow.SetMessageFrameRange(smf, 1)
+      assert.is_true(StickScroll.CanScroll(Build("smf")))
+    end)
+
+    it("each kind uses only its own read", function()
+      sf.GetVerticalScrollRange = function() error("boom") end
+      assert.is_false(StickScroll.CanScroll(Build("sf")))
+      smf.GetMaxScrollRange = function() return "10" end
+      assert.is_false(StickScroll.CanScroll(Build("smf")))
+      box.GetDerivedScrollRange = function() return 0 / 0 end
+      assert.is_false(StickScroll.CanScroll(Build("box")))
+    end)
+  end)
+
+  describe("a declared kind that doesn't match Blizzard's dispatch is skipped (AC3, AC13)", function()
+    local mismatches = {
+      { "ScrollFrame declared ScrollBox", "sf", "ScrollBox" },
+      { "ScrollFrame declared ScrollingMessageFrame", "sf", "ScrollingMessageFrame" },
+      { "message frame declared ScrollBox", "smf", "ScrollBox" },
+      { "message frame declared ScrollFrame", "smf", "ScrollFrame" },
+      { "ScrollBox declared ScrollFrame", "box", "ScrollFrame" },
+      { "ScrollBox declared ScrollingMessageFrame", "box", "ScrollingMessageFrame" },
+      { "unknown kind", "box", "Slider" },
+      { "no kind", "box", false },
+    }
+    for _, case in ipairs(mismatches) do
+      it(case[1], function()
+        overrides[case[2]] = { kind = case[3] }
+        assert.is_false(StickScroll.CanScroll(Build(case[2])))
+        ShowOnly(boxList, sf, holder)
+        mainOrder = { case[2] }
+        ClearCalls()
+        Poll()
+        AssertOneCall(nil) -- the box registered at setup is cleared; nothing else is usable
+        assert.is_nil(StickScroll.GetRegisteredList(KEY))
+        Poll()
+        assert.same({}, Calls())
+      end)
+    end
+
+    it("a skipped target falls through to the next main target", function()
+      overrides.box = { kind = "ScrollFrame" }
+      ShowOnly(boxList, sf)
+      ClearCalls()
+      Poll()
+      AssertOneCall(sf)
+    end)
+
+    it("a truthy non-true isScrollingMessageFrame, a missing, raising or secret IsObjectType: skipped", function()
+      local secret = {}
+      _G.issecretvalue = function(v) return v == secret end
+      for _, spoil in ipairs({
+        function() box.isScrollingMessageFrame = "yes" end,
+        function() box.IsObjectType = false end, -- hides the frame method
+        function() box.IsObjectType = function() error("boom") end end,
+        function() box.IsObjectType = function() return secret end end,
+      }) do
+        local before = box.IsObjectType
+        spoil()
+        assert.is_false(StickScroll.CanScroll(Build("box")))
+        -- The fake entry is the last one registered (after Auction House and Communities).
+        local windows = StickScroll.GetWindows()
+        assert.equal(KEY, windows[#windows].key)
+        assert.is_nil(StickScroll.PickTarget(windows[#windows]))
+        box.IsObjectType, box.isScrollingMessageFrame = before, nil
+      end
+      smf.isScrollingMessageFrame = "yes"
+      assert.is_false(StickScroll.CanScroll(Build("smf")))
+      ClearCalls()
+    end)
+  end)
+
+  describe("missing pieces skip quietly (AC13)", function()
+    it("missing container, scroll object or range method: not usable", function()
+      ShowOnly(boxList, sf, holder)
+      overrides.box = { container = false }
+      overrides.sf = { scroll = false }
+      mainOrder = { "box", "sf", "smf" }
+      ClearCalls()
+      Poll()
+      AssertOneCall(smf)
+      smf.GetMaxScrollRange = nil
+      Poll()
+      AssertOneCall(nil)
+      Poll()
+      assert.same({}, Calls())
+    end)
+
+    it("a missing bar keeps the registration and hides the hint", function()
+      Poll()
+      assert.is_true(Hint():IsShown())
+      overrides.box = { bar = false }
+      ClearCalls()
+      Poll()
+      assert.same({}, Calls())
+      assert.is_false(Hint():IsShown())
+      assert.equal(boxList, StickScroll.GetRegisteredList(KEY))
+    end)
+
+    it("a raising range read: registered once, no hint, no retry storm", function()
+      wow.SetSmartNavigationActiveFrame(window) -- turns Blizzard's flag on: no re-send
+      box.GetDerivedScrollRange = function() error("boom") end
+      ClearCalls()
+      for _ = 1, 5 do Poll() end
+      assert.same({}, Calls())
+      assert.is_false(Hint():IsShown())
+      assert.equal(boxList, StickScroll.GetRegisteredList(KEY))
+    end)
+  end)
+
+  describe("same-target equality (AC1 engine part)", function()
+    it("fresh but equal targets on every poll make no further call", function()
+      ClearCalls()
+      for _ = 1, 5 do Poll() end
+      StickScroll.SettingsChanged()
+      assert.same({}, Calls())
+    end)
+
+    it("a new container with the same scroll object makes one call", function()
+      local other = CreateFrame("Frame", nil, window)
+      overrides.box = { container = other }
+      ClearCalls()
+      Poll()
+      AssertOneCall(box)
+      assert.equal(other, StickScroll.GetRegisteredList(KEY))
+      Poll()
+      assert.same({}, Calls())
+    end)
+
+    it("a new scroll object in the same container makes one call", function()
+      local _, otherBox = NewBoxList(window)
+      overrides.box = { scroll = otherBox }
+      ClearCalls()
+      Poll()
+      AssertOneCall(otherBox)
+      Poll()
+      assert.same({}, Calls())
+      assert.same({}, otherBox.percentageCalls)
+    end)
+
+    it("the re-send still runs once per poll when the window is active with the flag off", function()
+      wow.SetSmartNavigationActiveFrame(window)
+      wow.SetSmartNavigationScrolling(false)
+      ClearCalls()
+      Poll()
+      AssertOneCall(box)
+      Poll()
+      AssertOneCall(box)
+      wow.SetSmartNavigationScrolling(true)
+      Poll()
+      assert.same({}, Calls())
+    end)
+  end)
+
+  describe("the hint per kind (AC7 engine part)", function()
+    local cases = {
+      { "ScrollBox", function() return boxList end, function() return boxBar end,
+        function(r) box.range = r end, 0.01, 0.02 },
+      { "ScrollFrame", function() return sf end, function() return sf.ScrollBar end,
+        function(r) wow.SetScrollFrameRange(sf, r) end, 0.01, 0.02 },
+      { "ScrollingMessageFrame", function() return holder end, function() return smfBar end,
+        function(r) wow.SetMessageFrameRange(smf, r) end, 0, 1 },
+    }
+    for _, case in ipairs(cases) do
+      it(case[1] .. ": centred on bar.Track.Thumb; hidden at the threshold or for a hidden thumb", function()
+        ShowOnly(case[2]())
+        case[4](case[6])
+        Poll()
+        local thumb = case[3]().Track.Thumb
+        assert.is_true(Hint():IsShown())
+        assert.same({ { "CENTER", thumb, "CENTER", 0, 0 } }, Hint().points)
+        case[4](case[5])
+        Poll()
+        assert.is_false(Hint():IsShown())
+        case[4](case[6])
+        Poll()
+        assert.is_true(Hint():IsShown())
+        thumb:Hide()
+        Poll()
+        assert.is_false(Hint():IsShown())
+        thumb:Show()
+        focused = false
+        Poll()
+        assert.is_false(Hint():IsShown())
+        ClearCalls()
+      end)
+    end
   end)
 end)
 
@@ -452,7 +846,7 @@ describe("StickScroll registration (spec 021 rev 2 T6)", function()
   end
 
   local function SetEnabled(on)
-    ns.db.ahStickScroll.enabled = on
+    ns.db.stickScroll.windows.AuctionHouse = on -- spec 022 T1: the AH child
     StickScroll.SettingsChanged()
   end
 
