@@ -82,6 +82,11 @@ read_globals = {
   "EditMacro",
   "Enum",
   "EventRegistry",
+  -- GamepadMainActionBarFrame: Blizzard's gamepad action bars (Blizzard_GamepadActionBars/
+  -- MainActionBarFrame.xml:3). Only RingFlyoutButton.lua names it (spec 023), to find the tapped
+  -- button with guarded field reads and four read-only widget methods; tests/static_spec.lua bans
+  -- everything else.
+  "GamepadMainActionBarFrame",
   "GamepadMode",
   -- GetBindingAction(key, checkOverride): used by Forever-era Blizzard code but not in the
   -- generated API docs; AHBuyConfirm (spec 006) and the ring editor's key poll (spec 011) check it

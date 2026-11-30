@@ -24,6 +24,7 @@ StickScroll.lua
 StickScrollWindows.lua
 RingMath.lua
 RingBarLayout.lua
+RingFlyoutLayout.lua
 RingData.lua
 RingCommands.lua
 RingEditorState.lua
@@ -31,6 +32,7 @@ RingDisplay.lua
 Ring.lua
 Rings.lua
 RingBarActions.lua
+RingFlyoutButton.lua
 RingPicker.lua
 RingBarPicker.lua
 RingEditor.lua

@@ -384,7 +384,47 @@ listed, and report anything else that breaks.
 - Tests: the cases above. Wrap only tests that compare stubs with the export in the existing
   export check. Pure logic and stub behaviour must also run without it.
 - Sensitive: yes (reads Blizzard's protected action bar frames, including in combat)
-- Status: in_review
+- Status: done
+- Record:
+  - Completed: 2026-11-29
+  - Files: Sofabound/RingFlyoutLayout.lua (new), Sofabound/RingFlyoutButton.lua (new),
+    Sofabound/RingBarActions.lua (edit), Sofabound/Sofabound.toc (edit), .luacheckrc (edit),
+    tests/ring_flyout_layout_spec.lua (new), tests/ring_flyout_button_spec.lua (new),
+    tests/ring_bar_actions_spec.lua (edit), tests/static_spec.lua (edit), tests/wow_stubs.lua
+    (edit), tests/stubs_spec.lua (edit), tests/ring_editor_spec.lua (edit: the TOC-order assertion
+    only, a scope addition the plan missed)
+  - Review rounds: 3. The addon code never changed after round 1; all fixes were to tests.
+    - Round 1: the static check could be bypassed through `ns` and `RingFlyoutButton` (now exact
+      top-level lines, plus a runtime test). Most secret-value tests passed with the guards removed
+      (now use values that would otherwise be accepted). A flag test couldn't fail, and some comments
+      claimed too much.
+    - Round 2: code approved, with nits about carriage returns and joined lines. Security: `matches`
+      could point to a Blizzard frame that the pinned line then writes to.
+    - Round 3: all the code in the file is compared with an exact copy (`READER_COPY`), `matches` is
+      pinned, and control characters are refused. Code approved and security passed.
+  - Coder model: opus (sensitive; rounds 1-2), opus (round 3; fable unavailable). The Fable run failed
+    at once (usage credits needed) and changed nothing, checked by checksum.
+  - Security: PASS in round 3 (two medium static-check gaps fixed; none in the addon code)
+  - Tests: layout, button, `HoldsRing`, static check and stub tests added. Changed assertions: the Ring
+    file count (planned) and the TOC order (above). luacheck clean, busted 2785 passing, 0 pending
+  - Open nits (comments in tests/static_spec.lua, plus one about line endings):
+    - low: `:1056` says strings are the only way to name a frame's field, but `BarReaderUse` also
+      allows a dot and a listed name (`unit.activeBar`)
+    - `:1103-1104` says two writes to existing tables are left, but there are three (`Find`'s
+      definition too)
+    - `:1272` should mention both checks
+    - A checkout with CRLF line endings fails as "control character". Set LF for the file rather
+      than relaxing the check.
+  - Unverified: in game only (AC19, AC20, AC22, AC25): no taint from the reads, whether values are
+    secret in combat, and whether `PUSHED` is still set in the flyout's `OnShow`. The tests mark
+    ordinary values as secret, so they can't reproduce client errors.
+  - Carry to all later tasks: any code change to `RingFlyoutButton.lua` must also be made in
+    `READER_COPY` and reviewed against spec 023. If both are edited, human review is the real
+    protection.
+  - Carry to T6: `RingFlyoutButton.Find(ringID)` returns `{ x, y, scale, shape }` or nil, and can be
+    passed to `RingFlyoutLayout.Position(button, parent, flyout)` as `button`. That returns the
+    flyout's center as x, y from `UIParent`'s BOTTOMLEFT, in the flyout's units, or nil. In tests, use
+    `wow.MakeGamepadActionBar()` and `wow.GamepadActionBarProblems()`.
 
 ## T3: Add the "Ring style" dropdown to the options page
 - Depends on: T1 (and T2 finished, because both edit the stub files)

@@ -60,6 +60,10 @@
 --                             -- name lookups: wow.flyouts[id] = { name, description, numSlots, isKnown },
 --                             -- wow.outfits[id] = { name, icon }, wow.equipmentSets[id] = { name, icon };
 --                             -- wow.uiErrors holds UIErrorsFrame:AddMessage calls (always installed)
+--   wow.MakeGamepadActionBar() -- read-only fakes of Blizzard's gamepad action bars (spec 023): .buttons.Top
+--                             -- .Left[1] etc. for tests to change, wow.SetGamepadActiveBar("Left"), and
+--                             -- wow.GamepadActionBarProblems() (a list that must stay empty)
+--   frame.stubCenter = { x, y } / frame.stubRect = { left, bottom, width, height } -- GetCenter / GetRect
 --   wow.uiPanels.center = frame / wow.bagsOpen = true  -- window-open signals (GetUIPanel, IsAnyBagOpen)
 --   wow.wraps / wow.secureActions / wow.drivers -- recorded SecureHandlerWrapScript calls, item/spell
 --                             -- secure actions and registered state drivers (spec 008)
@@ -128,6 +132,8 @@ local INSTALLED = {
   "C_AuctionHouse", "AuctionHouseFrame",
   -- Blizzard's smart-navigation frame; only present after M.MakeSmartNavigation() (spec 021).
   "SmartNavigation",
+  -- Blizzard's gamepad action bars; only present after M.MakeGamepadActionBar() (spec 023).
+  "GamepadMainActionBarFrame",
   -- Club and guild API watches; only present after M.MakeCommunitiesFrame() (spec 022). The frame
   -- itself is a named frame, cleared with the others.
   "C_Club", "C_ClubFinder", "C_GuildInfo", "GuildRoster",
@@ -342,6 +348,16 @@ function Region:SetHeight(height) self.height = height end
 function Region:GetSize() return self.width, self.height end
 function Region:GetWidth() return self.width end
 function Region:GetHeight() return self.height end
+--- GetCenter() -> x, y and GetRect() -> left, bottom, width, height
+--  (SimpleScriptRegionAPIDocumentation.lua:145, :193), in the region's own units. Both are
+--  MayReturnNothing. The stub has no geometry: they return what a test puts in region.stubCenter
+--  ({ x, y }) or region.stubRect ({ left, bottom, width, height }), or nothing when that's unset.
+function Region:GetCenter()
+  if self.stubCenter then return self.stubCenter[1], self.stubCenter[2] end
+end
+function Region:GetRect()
+  if self.stubRect then return unpack(self.stubRect, 1, 4) end
+end
 
 ---------------------------------------------------------------------------
 -- Animations
@@ -720,10 +736,25 @@ function Button:Enable()
 end
 function Button:Disable()
   local changed = self.enabled
-  self.enabled = false
+  self.enabled, self.buttonState = false, nil
   if changed and self.scripts.OnDisable then self.scripts.OnDisable(self) end
 end
 function Button:IsEnabled() return self.enabled end
+--- GetButtonState() -> "NORMAL" (the default), "PUSHED" or "DISABLED" and SetButtonState(state[, lock])
+--  (SimpleButtonAPIDocumentation.lua:72, :293; the three names are the ones FlyoutRadial.lua:158-168
+--  compares). Setting NORMAL or PUSHED enables the button, which is why Blizzard checks IsEnabled
+--  first (MainActionBarFrame.lua:709, :724). It clicks nothing, and Click doesn't change it. Not
+--  modeled: `lock`, and whether it runs OnEnable/OnDisable. The docs don't mark it
+--  IsProtectedFunction, so combat doesn't block it. An unknown name raises.
+function Button:GetButtonState()
+  if not self.enabled then return "DISABLED" end
+  return self.buttonState or "NORMAL"
+end
+function Button:SetButtonState(state)
+  assert(state == "NORMAL" or state == "PUSHED" or state == "DISABLED", "SetButtonState: unknown state")
+  self.enabled = state ~= "DISABLED"
+  self.buttonState = self.enabled and state or nil
+end
 --- SetNormalTexture / SetPushedTexture / SetDisabledTexture(asset) and their getters
 --  (SimpleButtonAPIDocumentation.lua): the button makes (or reuses) its own texture for that state,
 --  filling the button, and sets the file on it. The client draws the normal one when enabled, the
@@ -2820,6 +2851,7 @@ function M.Reset()
   M.smartNavigationReads, M.smartNavigationCalls, M.smartNavigationWrites = {}, {}, {}
   M.smartNavigationScrollCalls = {}
   smartNavState = nil
+  M.gamepadBar = nil
   restrictionState, M.restrictionReads, M.restrictionRaises = nil, {}, false
   M.bags, M.macros, M.macroCalls, M.cursor = {}, { account = {}, character = {} }, {}, nil
   M.actions, M.actionCalls, M.uiErrors, M.invalidActionSlots = {}, {}, {}, {}
@@ -4111,6 +4143,164 @@ end
 function M.SetAddOnRestriction(restrictionType, active)
   assert(restrictionState, "SetAddOnRestriction: call InstallRestrictedActions first")
   restrictionState[restrictionType] = active
+end
+
+---------------------------------------------------------------------------
+-- Blizzard's gamepad action bars (spec 023 T2; opt-in through M.MakeGamepadActionBar()).
+-- Written from how Blizzard_GamepadActionBars builds them; nothing is copied:
+--   * GamepadMainActionBarFrame (also a UIParent field) and its PageUnit: MainActionBarFrame.xml:3,
+--     :12. It starts hidden (hidden="true"); the fake starts shown, as with a controller in use.
+--   * PageUnit's Top/Left/Right/BottomCenteredAnchor, each with a shown Bar, and the hidden
+--     PossessBar and StanceBar on the top anchor: ActionBarTemplates.xml:597-703. (The target bars
+--     and everything else on the frames aren't modeled.) Each Bar has Left and Right with
+--     ActionButton1 to 4 (CheckButtons): :151-298. A bar's buttons are always shown (ActionBar.lua:24-25).
+--   * activeBar is the frame of the active bar, the top one with no trigger held: PageUnit.lua:527-528,
+--     :586-594. Blizzard's GetActiveBar returns the same field.
+--   * activeButtonShape: "Square" on the left side, "Circle" on the right (ActionBarButton.lua:125-129;
+--     ActionBarStyles.lua's leftSquareRightCircle style, the only one).
+--   * action: the storage slot for page 1 (ActionBindingUtil.lua,
+--     GetGamepadStorageSlotIndexFromPageAndPageUnitSlotID), and 0 on the top bar's four reserved face
+--     buttons (ActionBarButton.lua:871-875). The stance and possess buttons' real actions aren't
+--     modeled: theirs is nil until a test sets one.
+-- Only the root frame is named. Every frame is protected, as the client's are in effect: the buttons
+-- are secure, and a frame with a protected child can't be changed in combat either.
+--
+-- Sofabound sees only a proxy of each frame. Its fields read through to the real stub frame. The four
+-- read-only widget methods work; calling any other method (widget, script, hook or mixin) is recorded
+-- and raises, in or out of combat, and so is any write (hooksecurefunc on a frame writes to it).
+-- Returns (and stores in M.gamepadBar):
+--   root, unit, bars[name], sides[name][side], buttons[name][side][1-4]: the real stub frames, for
+--     tests to change. name is Top, Left, Right, Bottom, Stance or Possess; side is Left or Right.
+--     Set button.action, :SetButtonState(), .stubCenter and .effectiveScale, and :Hide() a button or bar.
+--   proxies[frame]: the frame Sofabound sees. A test that sets a field holding a frame uses this.
+--   frame.faults[key] = fn: a proxy read of `key` returns fn() instead, so it can be nil, secret,
+--     invalid, raise, or return a method that does.
+--   reads, writes, calls: the keys Sofabound read, wrote or called.
+---------------------------------------------------------------------------
+M.GAMEPAD_BAR = {
+  order = { "Top", "Left", "Right", "Bottom" },
+  methods = { IsVisible = true, GetButtonState = true, GetCenter = true, GetEffectiveScale = true },
+  -- Some of Blizzard's mixin methods, by the frame they're on (PageUnit.lua, ActionBar.lua,
+  -- MainActionBarFrame.lua, ActionBarButton.lua).
+  mixins = {
+    root = { "PressActionButton" },
+    unit = { "GetActiveBar", "SetActiveActionBar", "GetCurrentPage", "SetCurrentPage", "OnFlyoutOpened" },
+    bar = { "GetActionButtonByIndex", "RefreshActionBarVisibility", "ShowHighlight" },
+    button = { "CalculateAction", "UpdateAction", "GetGamepadPageUnitSlotID", "SetShapeToCircle" },
+  },
+}
+
+function M.GAMEPAD_BAR.NewProxy(state, raw)
+  local proxy = {}
+  state.proxies[raw] = proxy
+  return setmetatable(proxy, {
+    __index = function(_, key)
+      state.reads[#state.reads + 1] = key
+      local fault = raw.faults[key]
+      if fault then return fault() end
+      local value = raw[key]
+      if type(value) ~= "function" then return value end
+      if M.GAMEPAD_BAR.methods[key] then
+        return function(self)
+          assert(self == proxy, key .. ": call it as a method")
+          return value(raw)
+        end
+      end
+      return function()
+        state.calls[#state.calls + 1] = key
+        error(key .. " called on a Blizzard action bar frame; Sofabound must not", 2)
+      end
+    end,
+    __newindex = function(_, key)
+      state.writes[#state.writes + 1] = key
+      error(tostring(key) .. " written on a Blizzard action bar frame; Sofabound must not", 2)
+    end,
+  })
+end
+
+--- A protected frame under `parent` (a real stub frame), its proxy stored in parent[key].
+function M.GAMEPAD_BAR.NewPart(state, kind, parent, key, frameType)
+  local raw = RawFrame(frameType or "Frame", kind == "root" and key or nil, parent)
+  raw.protected, raw.faults = true, {}
+  for _, name in ipairs(M.GAMEPAD_BAR.mixins[kind] or {}) do raw[name] = function() end end
+  parent[key] = M.GAMEPAD_BAR.NewProxy(state, raw)
+  return raw
+end
+
+--- A bar with its two groups of buttons. `firstID` is its first page-unit slot ID (1, 9, 17 or 25),
+--  or nil for a bar that isn't paged.
+function M.GAMEPAD_BAR.NewBar(state, name, anchor, key, firstID)
+  local bar = M.GAMEPAD_BAR.NewPart(state, "bar", anchor, key)
+  state.bars[name], state.sides[name], state.buttons[name] = bar, {}, {}
+  for group, sideName in ipairs({ "Left", "Right" }) do
+    local side = M.GAMEPAD_BAR.NewPart(state, "side", bar, sideName)
+    state.sides[name][sideName], state.buttons[name][sideName] = side, {}
+    for i = 1, 4 do
+      local button = M.GAMEPAD_BAR.NewPart(state, "button", side, "ActionButton" .. i, "CheckButton")
+      button.activeButtonShape = sideName == "Left" and "Square" or "Circle"
+      local id = firstID and firstID + (group - 1) * 4 + i - 1
+      if id and id >= 5 and id <= 8 then
+        button.action = 0
+      elseif id then
+        button.action = M.gamepadFirstSlot + id - 1 - (id > 8 and 4 or 0)
+      end
+      state.buttons[name][sideName][i] = button
+    end
+  end
+  return bar
+end
+
+function M.MakeGamepadActionBar()
+  local B = M.GAMEPAD_BAR
+  local state = { proxies = {}, bars = {}, sides = {}, buttons = {}, reads = {}, writes = {}, calls = {} }
+  state.root = B.NewPart(state, "root", _G.UIParent, "GamepadMainActionBarFrame")
+  _G.GamepadMainActionBarFrame = state.proxies[state.root] -- a named global, so Reset clears it
+  state.unit = B.NewPart(state, "unit", state.root, "PageUnit")
+  for index, name in ipairs(B.order) do
+    local anchor = B.NewPart(state, "anchor", state.unit, name .. "CenteredAnchor")
+    B.NewBar(state, name, anchor, "Bar", (index - 1) * 8 + 1)
+    if name == "Top" then
+      B.NewBar(state, "Possess", anchor, "PossessBar"):Hide()
+      B.NewBar(state, "Stance", anchor, "StanceBar"):Hide()
+    end
+  end
+  state.unit.activeBar = state.proxies[state.bars.Top]
+  M.gamepadBar = state
+  return state
+end
+
+--- Makes the named bar the active one (nil: no active bar).
+function M.SetGamepadActiveBar(name)
+  local state = assert(M.gamepadBar, "SetGamepadActiveBar: call MakeGamepadActionBar first")
+  state.unit.activeBar = name and assert(state.proxies[state.bars[name]]) or nil
+end
+
+--- Everything done to the fake bars that Sofabound must not do, as a list of strings: writes
+--  (including rawset), method calls, and any frame, texture or font string parented or anchored to
+--  one of them.
+function M.GamepadActionBarProblems()
+  local state = assert(M.gamepadBar, "GamepadActionBarProblems: call MakeGamepadActionBar first")
+  local problems, isBar = {}, {}
+  local function Add(text) problems[#problems + 1] = text end
+  for _, key in ipairs(state.writes) do Add("wrote " .. tostring(key)) end
+  for _, key in ipairs(state.calls) do Add("called " .. key) end
+  for _, proxy in pairs(state.proxies) do
+    isBar[proxy] = true
+    for key in next, proxy do Add("rawset " .. tostring(key)) end
+  end
+  local function Check(region)
+    if isBar[region.parent] then Add("parented to a bar frame") end
+    if isBar[region.allPoints] then Add("anchored to a bar frame") end
+    for _, point in ipairs(region.points) do
+      if isBar[point[2]] then Add("anchored to a bar frame") end
+    end
+  end
+  for _, frame in ipairs(M.frames) do
+    Check(frame)
+    for _, region in ipairs(frame.textures or {}) do Check(region) end
+    for _, region in ipairs(frame.fontStrings) do Check(region) end
+  end
+  return problems
 end
 
 --- Installs fakes of the controller icon lookup: InputIconTextureState (Normal/Disabled only),

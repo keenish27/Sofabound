@@ -225,9 +225,10 @@ describe("static checks (spec 008)", function()
     for _, file in ipairs(files) do
       if IsRingFile(file) then count = count + 1 end
     end
-    -- RingMath, RingBarLayout, RingData, RingCommands, RingEditorState, RingDisplay, Ring, Rings,
-    -- RingBarActions, RingPicker, RingBarPicker, RingEditor, RingEditorAddPicker, RingEditorPlace, RingEditorDrag
-    assert.equal(15, count)
+    -- RingMath, RingBarLayout, RingFlyoutLayout, RingData, RingCommands, RingEditorState, RingDisplay, Ring,
+    -- Rings, RingBarActions, RingFlyoutButton, RingPicker, RingBarPicker, RingEditor, RingEditorAddPicker,
+    -- RingEditorPlace, RingEditorDrag
+    assert.equal(17, count)
   end)
 
   it("AC15: no file touches Blizzard's controller menu or binding groups", function()
@@ -907,6 +908,634 @@ describe("stick scrolling static checks (spec 021 T3, rev 2 T6: AC7, AC9, AC10)"
       "-- reads CommunitiesFrame through _G (prose)", "local name = \"ScrollUpButton\"",
     }) do
       assert.is_nil(StickScrollUse(good), good)
+    end
+  end)
+end)
+
+-- Spec 023 T2 (AC17): Blizzard's gamepad action bars and flyouts.
+local BAR_FRAME = "GamepadMainActionBarFrame"
+local BAR_READER = "RingFlyoutButton.lua"
+
+--- The first name in `text` (the contents of `file`) that reaches Blizzard's gamepad action bar
+--  frame, or nil. It matches, comments included, every whole identifier that starts with BAR_FRAME
+--  (so its named children and its mixin too). BAR_READER may use the exact name only. Blizzard's file
+--  MainActionBarFrame.xml doesn't start with it, so a comment may cite it.
+local function BarFrameUse(file, text)
+  for name in text:gmatch("%f[%w_]" .. BAR_FRAME .. "[%w_]*") do
+    if file ~= BAR_READER or name ~= BAR_FRAME then return name end
+  end
+  return nil
+end
+
+--- The first Blizzard flyout name in `text`, or nil. It matches whole identifiers, comments and
+--  strings included: GamepadSpellFlyout, names starting with GamepadFlyout or SpellFlyout, and names
+--  ending with FlyoutMixin or FlyoutPopupMixin. Blizzard file paths ending .lua or .xml are removed
+--  from comments first (never from code).
+local function FlyoutUse(text)
+  for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+    for name in StripCommentPaths(line):gmatch("%f[%w_][%a_][%w_]*") do
+      if name == "GamepadSpellFlyout" or name:find("^GamepadFlyout") or name:find("^SpellFlyout")
+        or name:find("FlyoutMixin$") or name:find("FlyoutPopupMixin$") then
+        return name
+      end
+    end
+  end
+  return nil
+end
+
+-- BAR_READER is checked twice, and it must pass both:
+--  * BarReaderChange compares all its code with READER_COPY, the reviewed copy. A line added, removed,
+--    moved or changed anywhere is flagged, so no line can become part of a longer statement, and no
+--    name it uses (matches, unit, Field, ns and so on) can be redefined.
+--  * BarReaderUse looks for what spec 023 doesn't allow, so an edit made to both the file and the copy
+--    is still checked. It's a check of words and single statements, and its limits are listed there.
+-- To change the code on purpose: review it against spec 023, then change READER_COPY to match.
+
+-- BAR_READER's code as reviewed, without comments or blank lines.
+local READER_COPY = [=[
+local _, ns = ...
+local type, pcall, ipairs = type, pcall, ipairs
+local RingFlyoutButton = {}
+ns.RingFlyoutButton = RingFlyoutButton
+local ANCHORS = { "TopCenteredAnchor", "LeftCenteredAnchor", "RightCenteredAnchor", "BottomCenteredAnchor" }
+local SIDES = { "Left", "Right" }
+local BUTTONS = { "ActionButton1", "ActionButton2", "ActionButton3", "ActionButton4" }
+local function IsSecret(value)
+  local check = issecretvalue
+  return type(check) == "function" and check(value) == true
+end
+local function ReadKey(owner, key) return owner[key] end
+local function Field(owner, key)
+  if IsSecret(owner) or type(owner) ~= "table" then return nil end
+  local ok, value = pcall(ReadKey, owner, key)
+  if not ok or IsSecret(value) then return nil end
+  return value
+end
+local function Call(owner, key)
+  local method = Field(owner, key)
+  if type(method) ~= "function" then return nil end
+  local ok, first, second = pcall(method, owner)
+  if not ok or IsSecret(first) or IsSecret(second) then return nil end
+  return first, second
+end
+local function Place(button)
+  local layout = ns.RingFlyoutLayout
+  local x, y = Call(button, "GetCenter")
+  local scale = Call(button, "GetEffectiveScale")
+  if not (layout.IsNumber(x) and layout.IsNumber(y) and layout.IsPositive(scale)) then return nil end
+  local shape = Field(button, "activeButtonShape") == "Square" and "square" or "circular"
+  return { x = x, y = y, scale = scale, shape = shape }
+end
+local function Match(button, ringID, active)
+  if Call(button, "IsVisible") ~= true then return nil end
+  if not ns.RingBarActions.HoldsRing(Field(button, "action"), ringID) then return nil end
+  return { pushed = Call(button, "GetButtonState") == "PUSHED", active = active, place = Place(button) }
+end
+function RingFlyoutButton.Find(ringID)
+  local unit = Field(GamepadMainActionBarFrame, "PageUnit")
+  local activeBar = Field(unit, "activeBar")
+  local matches = {}
+  for _, anchorKey in ipairs(ANCHORS) do
+    local bar = Field(Field(unit, anchorKey), "Bar")
+    local active = bar ~= nil and bar == activeBar
+    for _, sideKey in ipairs(SIDES) do
+      local side = Field(bar, sideKey)
+      for _, buttonKey in ipairs(BUTTONS) do
+        matches[#matches + 1] = Match(Field(side, buttonKey), ringID, active)
+      end
+    end
+  end
+  local chosen = ns.RingFlyoutLayout.Choose(matches)
+  return chosen and chosen.place or nil
+end
+]=]
+
+--- `text` (BAR_READER's contents) without its comments, or nil and why its comments can't be removed
+--  safely. Lua ends a "--" comment at a carriage return but StripComments doesn't, so code could hide
+--  after one: every control character but a newline is refused (tabs too). So are block comments.
+local function ReaderCode(text)
+  if text:find("[^\n%C]") then return nil, "control character" end
+  if text:find("--[", 1, true) then return nil, "block comment" end
+  return StripComments(text)
+end
+
+--- The first difference between the code in `text` (BAR_READER's contents) and READER_COPY, with the
+--  expected and found lines, or nil. Only comments, blank lines and spaces at the end of a line may
+--  differ. Indentation and line breaks must match. It looks at this file only, not at what other files
+--  do to ns or the modules this one calls.
+local function BarReaderChange(text)
+  local code, bad = ReaderCode(text)
+  if not code then return bad end
+  local function Lines(from)
+    local lines = {}
+    for line in from:gmatch("[^\n]+") do
+      line = line:gsub(" +$", "")
+      if line ~= "" then lines[#lines + 1] = line end
+    end
+    return lines
+  end
+  local expected, found = Lines(READER_COPY), Lines(code)
+  for i = 1, math.max(#expected, #found) do
+    if expected[i] ~= found[i] then
+      return ("expected: %s\nfound: %s"):format(expected[i] or "(end of file)", found[i] or "(end of file)")
+    end
+  end
+  return nil
+end
+
+-- What BarReaderUse allows, word by word (comments don't count). Anything not listed is
+-- flagged, so every other method, mixin method (such as GetActiveBar), hook, script, anchor, parent,
+-- alpha, show, hide, attribute, state, binding or metatable call is banned without being named. A new
+-- name in that file has to be added here on purpose.
+local function WordSet(text)
+  local set = {}
+  for word in text:gmatch("%S+") do set[word] = true end
+  return set
+end
+local READER = {
+  -- String contents, the only way to name a field or method of a frame: the four allowed methods, the
+  -- fields the spec allows, Lua type names, and the shape and state values.
+  strings = WordSet([[IsVisible GetButtonState GetCenter GetEffectiveScale
+    PageUnit TopCenteredAnchor LeftCenteredAnchor RightCenteredAnchor BottomCenteredAnchor Bar Left Right
+    ActionButton1 ActionButton2 ActionButton3 ActionButton4 activeBar action activeButtonShape
+    PUSHED Square square circular function table]]),
+  -- Identifiers: keywords, the Lua and client functions it uses, Sofabound's modules and functions,
+  -- and its own names. RingFlyoutButton isn't here, so only READER_TOP_LINES can use that name.
+  -- matches isn't either, so only READER_LINES can: it can't be redefined or kept under another name.
+  names = WordSet([[local function return if then end for in do and or not nil true
+    type pcall ipairs issecretvalue GamepadMainActionBarFrame
+    ns RingFlyoutLayout RingBarActions HoldsRing Choose IsNumber IsPositive Find
+    ANCHORS SIDES BUTTONS IsSecret ReadKey Field Call Place Match _ value check owner key ok method first
+    second button layout x y scale shape ringID active pushed place unit activeBar anchorKey bar
+    sideKey side buttonKey chosen]]),
+  -- Names that may come right before a "(".
+  calls = WordSet([[type pcall ipairs check IsSecret ReadKey Field Call Place Match HoldsRing Choose
+    IsNumber IsPositive Find]]),
+  -- Keywords that may come before a "(" or a table without making it a call.
+  keywords = WordSet("return if then for in do and or not"),
+  -- Keys of the plain tables it makes.
+  keys = WordSet("x y scale shape pushed active place"),
+  -- Names that can hold a Blizzard frame, and Field, which can return one. Outside a call's
+  -- arguments, they can't be in a `return` or a table. This follows names, not values, so it misses a
+  -- frame under another name (`local x = button return x`, or `local x = Field(button, "Bar")` and
+  -- then `{ x = x }`), what a call returns, a frame passed to any listed function (HoldsRing, say),
+  -- and Field's `value`, which has to be returned. The runtime tests check that Find's result, the
+  -- module and the file's locals hold no frame.
+  frames = WordSet("owner unit bar side button activeBar Field " .. BAR_FRAME),
+}
+-- The only lines that may use "[...]" (the guarded field read and the write to the list of matches),
+-- `matches`, or the bar frame's name. Each must be there exactly once, indentation included.
+-- BarReaderUse skips these lines, and it matches only each line's text, not what's around it or what
+-- its other names mean. So it misses a line that's moved, one that's part of a longer statement
+-- (`unit.x,` above the write makes it write to unit too), and a redefined name the line uses (Field,
+-- say). BarReaderChange catches all of those.
+local READER_LINES = {
+  "local function ReadKey(owner, key) return owner[key] end",
+  "  local matches = {}",
+  "        matches[#matches + 1] = Match(Field(side, buttonKey), ringID, active)",
+  "  local chosen = ns.RingFlyoutLayout.Choose(matches)",
+  "  local unit = Field(GamepadMainActionBarFrame, \"PageUnit\")",
+}
+
+-- The only lines that may define `ns` or use the name RingFlyoutButton. Each must be there exactly
+-- once, unindented and outside every block. As with READER_LINES, BarReaderUse doesn't check that a
+-- line is a whole statement (`ns.x,` above the export makes it write to ns.x too), but BarReaderChange
+-- does. Together, the two checks leave two writes to an existing table: the export, and the one to
+-- the list of matches. Each line becomes "@" (a character the code can't hold) before the other checks,
+-- so its position can be checked. Find's line becomes "@function", so its `end` still has an opening.
+local READER_TOP_LINES = {
+  "local _, ns = ...",
+  "local RingFlyoutButton = {}",
+  "ns.RingFlyoutButton = RingFlyoutButton",
+  "function RingFlyoutButton.Find(ringID)",
+}
+
+-- Splits Lua code (no comments) into tokens: { kind = "string"/"name"/"number"/"symbol", text }. nil
+-- and the bad text for a string with "'" or an escape, a long string, or anything else unexpected.
+local function Tokens(code)
+  local list, pos = {}, 1
+  local kinds = { { "string", '^"([^"\\\n]*)"()' }, { "name", "^([%a_][%w_]*)()" }, { "number", "^(%d+)()" },
+    { "symbol", "^(%.%.%.)()" }, { "symbol", "^([=~<>]=)()" }, { "symbol", "^([@=<>#%+%-%*/%%%(%){}%[%],%.])()" } }
+  while true do
+    pos = code:find("%S", pos)
+    if not pos then return list end
+    local after
+    for _, kind in ipairs(kinds) do
+      local text, stop = code:match(kind[2], pos)
+      if text then
+        list[#list + 1], after = { kind = kind[1], text = text }, stop
+        break
+      end
+    end
+    if not after then return nil, code:sub(pos, pos + 10) end
+    pos = after
+  end
+end
+
+-- Flags a `function` that isn't `local function Name(` or Find's pinned line ("@function"):
+-- `function button.Show(` would be a write, and an anonymous function could keep a frame.
+local function ReaderFunctionUse(tokens, i)
+  local function Text(at) return tokens[at] and tokens[at].text end
+  if Text(i - 1) == "local" and Text(i + 1) ~= "(" and Text(i + 2) == "(" then return nil end
+  if Text(i - 1) == "@" then return nil end
+  return "function " .. tostring(Text(i + 1))
+end
+
+-- Flags an "=" that isn't `local a, b = ...` or an allowed key of a new table. That bans every write
+-- to a field (by any alias), a global or an existing local whose "=" isn't in a pinned line. Pinned
+-- lines are skipped, so it misses a write target added just above one. BarReaderChange catches that.
+local function ReaderAssignUse(tokens, i, inTable)
+  local function Text(at) return tokens[at] and tokens[at].text end
+  if inTable then
+    if READER.keys[Text(i - 1)] and (Text(i - 2) == "{" or Text(i - 2) == ",") then return nil end
+    return tostring(Text(i - 1)) .. " ="
+  end
+  local at = i - 1
+  while tokens[at] and tokens[at].kind == "name" and Text(at - 1) == "," do at = at - 2 end
+  if tokens[at] and tokens[at].kind == "name" and Text(at - 1) == "local" then return nil end
+  return tostring(Text(i - 1)) .. " ="
+end
+
+-- Flags a call (the token at `i` opens one when it's "(", a table or a string after a value) whose
+-- target isn't a listed name, and pcall of anything but ReadKey or method.
+local function ReaderCallUse(tokens, i)
+  local before, text = tokens[i - 1], tokens[i].text
+  if not before or before.kind == "number" then return nil end
+  local isValue = before.kind == "string" or before.text == ")" or before.text == "}"
+    or (before.kind == "name" and not READER.keywords[before.text])
+  if not isValue then return nil end
+  if before.kind ~= "name" or tokens[i].kind == "string" or text == "{" then return before.text .. " " .. text end
+  if before.text == "function" or READER.calls[before.text] then
+    local first = tokens[i + 1] and tokens[i + 1].text
+    if before.text == "pcall" and first ~= "ReadKey" and first ~= "method" then return "pcall(" .. tostring(first) end
+    return nil
+  end
+  return before.text .. "("
+end
+
+--- The first thing `text` (BAR_READER's contents) does that this check can tell spec 023 doesn't
+--  allow, or nil. It doesn't check that a pinned line is a whole statement or what its other names
+--  mean (see READER_LINES), so the file must also pass BarReaderChange. Pass `fragment` true for a
+--  piece of code, which doesn't need to hold the pinned lines (READER_LINES and READER_TOP_LINES). It
+--  flags:
+--  * a pinned line that's missing or there twice, and a READER_TOP_LINES line inside a block;
+--  * `ns`, unless a field is read from it (`ns.Name`). So it can't be redefined as a local, parameter,
+--    loop variable or function, or kept under another name. RingFlyoutButton can't be used at all;
+--  * `matches` outside READER_LINES, so it can't be redefined or kept under another name either;
+--  * control characters but newlines, block comments, and any string form but a plain "..." (so code
+--    can't be hidden, and a name can't be built or hidden);
+--  * any string or identifier that isn't listed in READER;
+--  * any symbol Tokens doesn't know (":" method calls, ".." joins and ";" included) and any "[" or
+--    "]", outside READER_LINES;
+--  * the bar frame's name outside READER_LINES, so no alias of it can be kept;
+--  * functions, assignments and calls the three helpers above don't allow;
+--  * a frame name in a `return` or a table, unless it's an argument of a call.
+local function BarReaderUse(text, fragment)
+  local code, refused = ReaderCode(text)
+  if not code then return refused end
+  code = "\n" .. code .. "\n"
+  for _, line in ipairs(READER_LINES) do
+    local at, stop = code:find("\n" .. line .. "\n", 1, true)
+    if at then
+      code = code:sub(1, at) .. code:sub(stop)
+    elseif not fragment then
+      return "missing line: " .. line
+    end
+  end
+  if code:find("@", 1, true) then return "@" end
+  for _, line in ipairs(READER_TOP_LINES) do
+    local at, stop = code:find("\n" .. line .. "\n", 1, true)
+    if at then
+      code = code:sub(1, at) .. (line:find("^function") and "@function" or "@") .. code:sub(stop)
+    elseif not fragment then
+      return "missing line: " .. line
+    end
+  end
+  local tokens, bad = Tokens(code)
+  if not tokens then return bad end
+  local open, inReturn = {}, false -- open: the "{", "call" and "(" still open
+  local depth = 0 -- how many blocks are open; a `for` is counted by its `do`
+  for i, token in ipairs(tokens) do
+    local kind, word = token.kind, token.text
+    if kind == "string" and not READER.strings[word] then return word end
+    if kind == "name" and not READER.names[word] then return word end
+    if kind == "name" and word == BAR_FRAME then return word end
+    if kind == "name" and word == "ns" and not (tokens[i + 1] and tokens[i + 1].text == ".") then return "ns" end
+    if word == "@" and (depth > 0 or #open > 0) then return "a top-level line in a block" end
+    if kind == "name" and (word == "function" or word == "if" or word == "do") then depth = depth + 1 end
+    if kind == "name" and word == "end" then depth = depth - 1 end
+    local found
+    if kind == "string" or word == "(" or word == "{" then found = ReaderCallUse(tokens, i) end
+    if kind == "symbol" and (word == "[" or word == "]") then found = word end
+    if kind == "symbol" and word == "=" then found = ReaderAssignUse(tokens, i, open[#open] == "{") end
+    if kind == "name" and word == "function" then found = ReaderFunctionUse(tokens, i) end
+    if found then return found end
+    if kind == "name" and word == "return" then inReturn = true end
+    if kind == "name" and word == "end" then inReturn = false end
+    if kind == "symbol" and word == "{" then
+      open[#open + 1] = "{"
+    elseif kind == "symbol" and word == "(" then
+      open[#open + 1] = READER.calls[tokens[i - 1] and tokens[i - 1].text] and "call" or "("
+    elseif kind == "symbol" and (word == ")" or word == "}") then
+      open[#open] = nil
+    elseif kind == "name" and READER.frames[word] then
+      local exposed = inReturn
+      for _, opener in ipairs(open) do
+        if opener == "{" then exposed = true elseif opener == "call" then exposed = false end
+      end
+      if exposed then return "exposes " .. word end
+    end
+  end
+  return nil
+end
+
+describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
+  local function AllFiles()
+    local all = { "Sofabound.toc" }
+    for _, file in ipairs(wow.TocFiles()) do all[#all + 1] = file end
+    return all
+  end
+
+  it("only RingFlyoutButton.lua names Blizzard's gamepad action bar frame, comments and TOC included", function()
+    for _, file in ipairs(AllFiles()) do
+      local found = BarFrameUse(file, Read(file))
+      assert.is_nil(found, file .. " names " .. tostring(found))
+    end
+    assert.truthy(Read(BAR_READER):find(BAR_FRAME, 1, true))
+  end)
+
+  it("the bar frame check flags the name everywhere else, and longer names there too", function()
+    for _, bad in ipairs({ "local f = " .. BAR_FRAME, "_G." .. BAR_FRAME .. ".PageUnit", "-- see " .. BAR_FRAME,
+      '_G["' .. BAR_FRAME .. '"]', "UIParent." .. BAR_FRAME .. ":Hide()" }) do
+      assert.equal(BAR_FRAME, BarFrameUse("RingFlyout.lua", bad), bad)
+      assert.equal(BAR_FRAME, BarFrameUse("Sofabound.toc", bad), bad)
+      assert.is_nil(BarFrameUse(BAR_READER, bad), bad) -- what it does there is BarReaderUse's job
+    end
+    assert.equal(BAR_FRAME .. "PageUnit", BarFrameUse("Core.lua", BAR_FRAME .. "PageUnit:Hide()"))
+    assert.equal(BAR_FRAME .. "PageUnit", BarFrameUse(BAR_READER, "Field(" .. BAR_FRAME .. "PageUnit, k)"))
+    assert.equal(BAR_FRAME .. "Mixin", BarFrameUse(BAR_READER, BAR_FRAME .. "Mixin"))
+    assert.is_nil(BarFrameUse("Core.lua", "-- Blizzard_GamepadActionBars/MainActionBarFrame.xml:3"))
+    assert.is_nil(BarFrameUse("Core.lua", "local My" .. BAR_FRAME .. " = 1"))
+  end)
+
+  it("no file names Blizzard's flyouts or their mixins", function()
+    for _, file in ipairs(AllFiles()) do
+      local found = FlyoutUse(Read(file))
+      assert.is_nil(found, file .. " names " .. tostring(found))
+    end
+  end)
+
+  it("the flyout check flags Blizzard's names and allows ours, the API lookups and cited paths", function()
+    for _, name in ipairs({ "GamepadSpellFlyout", "SpellFlyout", "SpellFlyoutPopupButtonTemplate",
+      "SpellFlyout_EscapePressed", "GamepadFlyoutTemplate", "GamepadFlyoutMixin", "GamepadSpellFlyoutMixin",
+      "FlyoutPopupMixin", "GamepadPetSpellFlyoutMixin", "EquipmentFlyoutMixin" }) do
+      for _, bad in ipairs({ name .. ":Hide()", "local f = _G." .. name, '_G["' .. name .. '"]', "-- uses " .. name,
+        "x = " .. name .. ".lua" }) do
+        assert.equal(name, FlyoutUse(bad), bad)
+      end
+    end
+    for _, good in ipairs({ "ns.RingFlyout = {}", "RingFlyoutButton.Find(id)", "ns.RingFlyoutLayout",
+      "local getInfo = GetFlyoutInfo", 'Member(C_Flyout, "GetFlyoutInfo")', "local function FlyoutName(flyoutID)",
+      "-- Shared/SpellFlyout.lua, Blizzard_ActionBar/Shared/SpellFlyout.xml", "display.flyout.root",
+      "MySpellFlyout", "FlyoutMixinX", '"gamepad-flyout-circular-base"', "-- a flyout" }) do
+      assert.is_nil(FlyoutUse(good), good)
+    end
+  end)
+
+  it("RingFlyoutButton.lua's code matches the reviewed copy", function()
+    local change = BarReaderChange(Read(BAR_READER))
+    assert.is_nil(change, BAR_READER .. " differs from READER_COPY. Review it against spec 023 first.\n"
+      .. tostring(change))
+  end)
+
+  it("the copy check flags every line removed, repeated, swapped, joined or indented", function()
+    local lines = {}
+    for line in READER_COPY:gmatch("[^\n]+") do lines[#lines + 1] = line end
+    local function With(i, ...)
+      local changed = {}
+      for at, line in ipairs(lines) do
+        for _, new in ipairs(at == i and { ... } or { line }) do changed[#changed + 1] = new end
+      end
+      return table.concat(changed, "\n")
+    end
+    assert.is_nil(BarReaderChange(table.concat(lines, "\n")))
+    for i, line in ipairs(lines) do
+      assert.is_truthy(BarReaderChange(With(i)), "removed: " .. line)
+      assert.is_truthy(BarReaderChange(With(i, line, line)), "repeated: " .. line)
+      assert.is_truthy(BarReaderChange(With(i, "x.y,", line)), "joined to the line before: " .. line)
+      assert.is_truthy(BarReaderChange(With(i, line, "and nil")), "joined to the line after: " .. line)
+      assert.is_truthy(BarReaderChange(With(i, line .. " x = nil")), "with more: " .. line)
+      assert.is_truthy(BarReaderChange(With(i, " " .. line)), "indented: " .. line)
+      assert.is_truthy(BarReaderChange(With(i, "-- " .. line)), "commented out: " .. line)
+      if lines[i + 1] and lines[i + 1] ~= line then
+        local moved = { unpack(lines) }
+        moved[i], moved[i + 1] = moved[i + 1], moved[i]
+        assert.is_truthy(BarReaderChange(table.concat(moved, "\n")), "moved down: " .. line)
+      end
+    end
+  end)
+
+  it("the copy check names the first changed line in the real file", function()
+    local text = Read(BAR_READER)
+    local write, export = READER_LINES[3], "ns.RingFlyoutButton = RingFlyoutButton"
+    local find = "function RingFlyoutButton.Find(ringID)"
+    local bar = '    local bar = Field(Field(unit, anchorKey), "Bar")'
+    local button = "      for _, buttonKey in ipairs(BUTTONS) do"
+    -- Each case: a real line, what replaces it, and the first line that differs from the copy.
+    local cases = {
+      -- matches redefined so the write goes to a Blizzard frame, or another target for that write.
+      { "  local matches = {}", "  local matches = unit", "  local matches = unit" },
+      { bar, bar .. "\n    local matches = bar", "    local matches = bar" },
+      { "  local matches = {}", '  local matches = ringID == "Square" and unit or {}',
+        '  local matches = ringID == "Square" and unit or {}' },
+      { write, "unit.x,\n" .. write, "unit.x," },
+      { write, "side.x,\n" .. write, "side.x," },
+      { button, "      for _, matches in ipairs(BUTTONS) do", "      for _, matches in ipairs(BUTTONS) do" },
+      { find, "function RingFlyoutButton.Find(ringID, matches)",
+        "function RingFlyoutButton.Find(ringID, matches)" },
+      { write, "        local function Keep(matches)\n" .. write .. "\n        end\n        Keep(side)",
+        "        local function Keep(matches)" },
+      -- The export joined to the line before or after it.
+      { export, "ns.x,\n" .. export, "ns.x," },
+      { export, "ns.RingFlyoutLayout,\n" .. export, "ns.RingFlyoutLayout," },
+      { export, export .. "\nand ns.RingFlyoutLayout", "and ns.RingFlyoutLayout" },
+      { export, export .. "\nand nil", "and nil" },
+      -- Module names kept, redefined or written.
+      { find, "ns.RingFlyoutButton = unit\n" .. find, "ns.RingFlyoutButton = unit" },
+      { find, "local ns = unit\nns.x = nil\n" .. find, "local ns = unit" },
+      { find, "local RingFlyoutButton = unit\nfunction RingFlyoutButton.Find() end\n" .. find,
+        "local RingFlyoutButton = unit" },
+    }
+    -- Every other name Find uses, redefined just before it.
+    for _, name in ipairs({ "Field", "Match", "ipairs", "ANCHORS", "SIDES", "BUTTONS", BAR_FRAME }) do
+      cases[#cases + 1] = { find, "local " .. name .. " = Place\n" .. find, "local " .. name .. " = Place" }
+    end
+    for _, case in ipairs(cases) do
+      local line, new, first = case[1], case[2], case[3]
+      local at, stop = text:find("\n" .. line .. "\n", 1, true)
+      assert.truthy(at, line)
+      local change = BarReaderChange(text:sub(1, at) .. new .. text:sub(stop))
+      assert.truthy(change, new)
+      assert.truthy((change .. "\n"):find("\nfound: " .. first .. "\n", 1, true), new .. " -> " .. change)
+    end
+    assert.equal("expected: (end of file)\nfound: x = nil", BarReaderChange(text .. "\nx = nil\n"))
+  end)
+
+  it("the copy check ignores only comments, blank lines and spaces at the end of a line", function()
+    local text = Read(BAR_READER)
+    assert.is_nil(BarReaderChange("-- note\n\n" .. text .. "  \n-- button.x = nil\n"))
+    assert.is_nil(BarReaderChange((text:gsub("\n", "  -- note\n\n"))))
+  end)
+
+  it("both checks refuse control characters and block comments, which could hide code", function()
+    local text = Read(BAR_READER)
+    local find = "function RingFlyoutButton.Find(ringID)\n"
+    local at, stop = text:find(find, 1, true)
+    assert.truthy(at)
+    for _, hidden in ipairs({ '  -- note\r if ringID == "never" then unit.x = nil end\n', "  -- note\r\n",
+      "  -- note\t\n", "  -- note\0\n" }) do
+      local bad = text:sub(1, stop) .. hidden .. text:sub(stop + 1)
+      assert.equal("control character", BarReaderChange(bad))
+      assert.equal("control character", BarReaderUse(bad))
+      assert.equal("control character", BarReaderUse(hidden, true))
+    end
+    local block = text:sub(1, at - 1) .. "--[[\n" .. text:sub(at) .. "\n--]]\n"
+    assert.equal("block comment", BarReaderChange(block))
+    assert.equal("block comment", BarReaderUse(block))
+  end)
+
+  it("RingFlyoutButton.lua only does what spec 023 allows", function()
+    local text = Read(BAR_READER)
+    local found = BarReaderUse(text)
+    assert.is_nil(found, BAR_READER .. ": " .. tostring(found))
+    for _, name in ipairs({ "IsVisible", "GetButtonState", "GetCenter", "GetEffectiveScale" }) do
+      assert.truthy(text:find('Call(button, "' .. name .. '")', 1, true), name)
+    end
+  end)
+
+  it("the RingFlyoutButton.lua check needs each special line once, unchanged and in place", function()
+    local text = Read(BAR_READER)
+    for _, line in ipairs(READER_LINES) do
+      local at, stop = text:find("\n" .. line .. "\n", 1, true)
+      assert.truthy(at, line)
+      assert.equal("missing line: " .. line, BarReaderUse(text:sub(1, at) .. text:sub(stop)))
+      assert.is_truthy(BarReaderUse(text .. "\n" .. line .. "\n"), "twice: " .. line)
+    end
+    -- A second, unindented copy of the line that reads the bar frame.
+    assert.is_truthy(BarReaderUse(text .. "\nlocal unit = Field(" .. BAR_FRAME .. ", \"PageUnit\")\n"))
+  end)
+
+  it("the check needs each top-level line once, unindented and outside every block", function()
+    local text = Read(BAR_READER)
+    for _, line in ipairs(READER_TOP_LINES) do
+      local at, stop = text:find("\n" .. line .. "\n", 1, true)
+      assert.truthy(at, line)
+      local before, after = text:sub(1, at), text:sub(stop)
+      local missing = "missing line: " .. line
+      assert.equal(missing, BarReaderUse(before .. after))
+      assert.equal(missing, BarReaderUse(before .. "  " .. line .. after), "indented: " .. line)
+      assert.equal(missing, BarReaderUse(before .. line .. " local x = nil" .. after), "with more: " .. line)
+      assert.is_truthy(BarReaderUse(text .. "\n" .. line .. "\n"), "twice: " .. line)
+      local close = line:find("^function") and "\nend" or ""
+      for _, opener in ipairs({ "if true then", "do", "for _, side in ipairs(SIDES) do",
+        "local function Match(button)" }) do
+        assert.equal("a top-level line in a block",
+          BarReaderUse(opener .. "\n" .. line .. close .. "\nend", true), opener .. ": " .. line)
+      end
+      -- In the real file: the whole rest of the file in a block.
+      assert.equal("a top-level line in a block",
+        BarReaderUse(before .. "do\n" .. line .. after .. "\nend\n"), "file block: " .. line)
+      -- A redefinition just before the line.
+      for _, define in ipairs({ "local ns = value", "local ns", "local x, ns = value, value",
+        "local function ns() end", "local RingFlyoutButton = value", "local RingFlyoutButton" }) do
+        assert.is_truthy(BarReaderUse(before .. define .. "\n" .. line .. after), define .. " before " .. line)
+      end
+    end
+    assert.is_truthy(BarReaderUse("@", true))
+    assert.is_truthy(BarReaderUse("@function end", true))
+  end)
+
+  it("flags what RingFlyoutButton.lua must not do", function()
+    local text = Read(BAR_READER)
+    for _, bad in ipairs({
+      -- Hooks, scripts, metatables, frames, and other ways to write.
+      'hooksecurefunc(button, "Click", Place)', "local check = hooksecurefunc", "button:HookScript(Place)",
+      "button:SetScript(Place)", "rawset(button, key, value)", "local check = rawset", "setmetatable(button, value)",
+      "table.insert(button, value)", "tinsert(button, value)", 'local button = CreateFrame("Frame")',
+      -- Widget, mixin and binding methods: called, aliased, passed to pcall or named in a string.
+      "button:SetPoint(value)", "button:ClearAllPoints()", "button:SetParent(nil)", "button:SetAlpha(0)",
+      "button:Show()", "button:Hide()", "button:SetAttribute(key, value)", "button:SetButtonState(value)",
+      "local bar = unit:GetActiveBar()", "local bar = unit.GetActiveBar(unit)", "pcall(unit.GetActiveBar, unit)",
+      'Call(unit, "GetActiveBar")', 'Call(button, "SetAlpha")', 'Field(button, "Click")', 'local key = "Hide"',
+      "GamepadMode.CreateBindingGroup(value)", "button:IsVisible()", "button:GetCenter()",
+      'Call(button, "GetParent")', "print(value)",
+      -- Field writes, whatever the route.
+      "button.action = nil", "button . action = nil", "button.x = nil", "local button = bar button.x = nil",
+      "button[key] = value", "owner[key] = value", "x, button.y = value, value", "button.x, y = value, value",
+      "matches[#matches] = button", "function button.x() end", "function button.Find() end", "function Place() end",
+      "local method = function() end", BAR_FRAME .. " = nil", BAR_FRAME .. ".x = nil", "value = button",
+      "chosen, value = button, nil", "ns.RingFlyoutLayout = value", "ns.x, ns.RingFlyoutButton = value, value",
+      -- Writes through the module's names, kept, redefined or renamed.
+      "local function Match(button) ns.RingFlyoutButton = button end",
+      "local function Match(ns) ns.RingFlyoutButton = nil end",
+      "local function Match(button) local ns = button ns.RingFlyoutButton = true end",
+      "local function Match(RingFlyoutButton) function RingFlyoutButton.Find() end end",
+      "local function Match(button) local RingFlyoutButton = button function RingFlyoutButton.Find() end end",
+      "  ns.RingFlyoutButton = unit", "ns.RingFlyoutButton = unit", "function RingFlyoutButton.Find() end",
+      "local ns = unit", "local ns", "local ns = ...", "local x, ns = value, value", "local ns, x = value, value",
+      "local function ns() end", "local function Match(button, ns) end", "for ns in ipairs(SIDES) do end",
+      "for _, ns in ipairs(SIDES) do end", "local value = ns", "local value = ns.RingFlyoutButton",
+      "local RingFlyoutButton = unit", "local RingFlyoutButton", "local x, RingFlyoutButton = value, value",
+      "local function RingFlyoutButton() end", "local function Match(button, RingFlyoutButton) end",
+      "for _, RingFlyoutButton in ipairs(SIDES) do end", "local value = RingFlyoutButton",
+      -- The list of matches redefined, kept, written elsewhere or used in another line.
+      "local matches = unit", "local matches = bar", 'local matches = ringID == "Square" and unit or {}',
+      "local matches", "local matches = {}", "local x, matches = value, value", "local matches, x = value, value",
+      "local function matches() end", "local function Match(matches) end", "for matches in ipairs(SIDES) do end",
+      "for _, matches in ipairs(SIDES) do end", "local value = matches", "matches = unit", "return matches",
+      "Choose(matches)", "local chosen = ns.RingFlyoutLayout.Choose(matches) local x = nil",
+      -- Frames returned, put in tables or kept.
+      "local function Match(button) return button end", "local function Match(button) return x, button end",
+      "local function Match(button) return (button) end", "local function Match(bar) return x and bar end",
+      'local function Match(unit) return Field(unit, "Bar") end', "local value = { button }",
+      "local value = { place = button }", "local value = { place = (button) }", "local value = { x, unit }",
+      'local value = { place = Field(unit, "Bar") }', "local value = { owner = x }", "local value = { [key] = x }",
+      "local button = " .. BAR_FRAME, "local value = { " .. BAR_FRAME .. " }", "return " .. BAR_FRAME,
+      "local function Match(button) return { place = { button } } end",
+      -- Calls of anything not listed, and calls without a plain "name(".
+      "method(owner)", "value(button)", "pcall(value, button)", "pcall(check, button)", "(method)(owner)",
+      'Field(button, "action")(button)', 'check "action"', "check { x }", "check{ x }", "(method) { x }",
+      'Field(button, "action")"action"',
+      -- Hidden or built names and code.
+      'Call(button, "Set" .. "Alpha")', "Call(button, 'SetAlpha')", "Call(button, [[SetAlpha]])",
+      "Call(button, [=[SetAlpha]=])", 'Call(button, "\\83etAlpha")', "--[[ x ]] button:Hide()",
+      'local value = "--" button:Hide()',
+      "local value = _G", "getfenv(value)", "loadstring(value)", "local x = value; local y = value",
+    }) do
+      assert.is_truthy(BarReaderUse(bad, true), bad)
+      assert.is_truthy(BarReaderUse(text .. "\n" .. bad .. "\n"), "in the file: " .. bad)
+    end
+  end)
+
+  it("allows guarded reads, calls through the helpers, and plain results", function()
+    for _, good in ipairs({
+      'local value = Field(button, "action")', 'local x, y = Call(button, "GetCenter")',
+      'if Call(button, "IsVisible") ~= true then return nil end',
+      "local ok, value = pcall(ReadKey, owner, key)", "local ok, first, second = pcall(method, owner)",
+      "local active = bar ~= nil and bar == activeBar", "local value = { x = x, y = y, scale = scale }",
+      "local function Match(button) return { place = Place(button), active = active } end",
+      'local function Match(button) return { pushed = Call(button, "GetButtonState") == "PUSHED" } end',
+      "local function Match(button) return Place(button) end", "if not (x and y) then return nil end",
+      "local layout = ns.RingFlyoutLayout", table.concat(READER_TOP_LINES, "\n") .. "\n  return nil\nend",
+      "local function Match(button)\n  if button then return nil end\nend\nns.RingFlyoutButton = RingFlyoutButton",
+      'local ANCHORS = { "Left", "Right" }', "for _, side in ipairs(SIDES) do Place(side) end",
+      "-- never GetActiveBar, SetPoint, hooksecurefunc or button.x = 1",
+      "local function Match(button) if button then return nil end return x end local unit = bar",
+      READER_LINES[1], READER_LINES[2], READER_LINES[3], READER_LINES[4], READER_LINES[5],
+      table.concat({ READER_LINES[2], READER_LINES[3], READER_LINES[4] }, "\n"),
+    }) do
+      local found = BarReaderUse(good, true)
+      assert.is_nil(found, good .. " -> " .. tostring(found))
     end
   end)
 end)

@@ -46,7 +46,7 @@ end
 
 -- A plain (non-secret) value of the given Lua type, else nil.
 local function Plain(value, kind)
-  if value == nil or IsSecret(value) or type(value) ~= kind then return nil end
+  if IsSecret(value) or type(value) ~= kind then return nil end
   return value
 end
 
@@ -187,6 +187,23 @@ local function ReadSlot(slot)
     read.macroName = ActionText(slot) or (read.macroIndex and MacroName(read.macroIndex)) or nil
   end
   return read
+end
+
+local function IsSlotNumber(slot)
+  slot = Plain(slot, "number")
+  return slot ~= nil and slot > 0 and slot % 1 == 0 -- infinity and NaN fail the last test
+end
+
+--- True when the storage slot `actionSlot` holds the macro of the ring `ringID`, known by its name
+--  (see ReadSlot) and compared exactly. False for another macro or action, an unreadable or secret
+--  slot or name, or a slot that isn't a plain positive integer (nothing is read then). Reads only, so
+--  it works in combat. The flyout uses it to find the tapped button (spec 023, RingFlyoutButton.lua).
+function RingBarActions.HoldsRing(actionSlot, ringID)
+  ringID = Plain(ringID, "string")
+  if not ringID or not IsSlotNumber(actionSlot) then return false end
+  local read = ReadSlot(actionSlot)
+  if not read or read.secret or read.actionType ~= "macro" then return false end
+  return RingBarActions.RingIDFromMacroName(read.macroName) == ringID
 end
 
 -- A plain non-empty string, else nil.

@@ -5456,3 +5456,269 @@ describe("wow_stubs Communities window (spec 022 T3)", function()
     end)
   end)
 end)
+
+describe("wow_stubs region geometry, button state and gamepad action bars (spec 023 T2)", function()
+  before_each(function() wow.Reset() end)
+
+  it("GetCenter and GetRect return nothing until a test sets them", function()
+    local frame = CreateFrame("Frame")
+    for _, region in ipairs({ frame, frame:CreateTexture(), frame:CreateFontString(), UIParent }) do
+      assert.equal(0, select("#", region:GetCenter()))
+      assert.equal(0, select("#", region:GetRect()))
+      region.stubCenter, region.stubRect = { 1, 2 }, { 3, 4, 5, 6 }
+      assert.same({ 1, 2 }, { region:GetCenter() })
+      assert.same({ 3, 4, 5, 6 }, { region:GetRect() })
+    end
+  end)
+
+  it("a button starts NORMAL, keeps what's set, and reads DISABLED while disabled", function()
+    local button = CreateFrame("CheckButton")
+    assert.equal("NORMAL", button:GetButtonState())
+    button:SetButtonState("PUSHED")
+    assert.equal("PUSHED", button:GetButtonState())
+    button:Click("LeftButton", true)
+    assert.equal("PUSHED", button:GetButtonState())
+    button:Disable()
+    assert.equal("DISABLED", button:GetButtonState())
+    button:Enable()
+    assert.equal("NORMAL", button:GetButtonState())
+    button:SetButtonState("DISABLED")
+    assert.is_false(button:IsEnabled())
+    button:SetButtonState("NORMAL")
+    assert.is_true(button:IsEnabled())
+    assert.has_error(function() button:SetButtonState("DOWN") end)
+    assert.is_nil(CreateFrame("Frame").GetButtonState)
+  end)
+
+  describe("MakeGamepadActionBar", function()
+    it("is absent until made, and Reset removes it", function()
+      assert.is_nil(_G.GamepadMainActionBarFrame)
+      assert.is_nil(wow.gamepadBar)
+      local bar = wow.MakeGamepadActionBar()
+      assert.equal(bar, wow.gamepadBar)
+      assert.equal(bar.proxies[bar.root], _G.GamepadMainActionBarFrame)
+      assert.equal(_G.GamepadMainActionBarFrame, UIParent.GamepadMainActionBarFrame)
+      wow.Reset()
+      assert.is_nil(_G.GamepadMainActionBarFrame)
+      assert.is_nil(wow.gamepadBar)
+      assert.is_nil(UIParent.GamepadMainActionBarFrame)
+      assert.has_error(function() wow.SetGamepadActiveBar("Top") end)
+      assert.has_error(function() wow.GamepadActionBarProblems() end)
+    end)
+
+    it("has the 32 buttons at their paths, with page 1's actions and each side's shape", function()
+      wow.MakeGamepadActionBar()
+      local unit, id = _G.GamepadMainActionBarFrame.PageUnit, 0
+      for _, name in ipairs({ "Top", "Left", "Right", "Bottom" }) do
+        for _, side in ipairs({ "Left", "Right" }) do
+          for i = 1, 4 do
+            id = id + 1
+            local button = unit[name .. "CenteredAnchor"].Bar[side]["ActionButton" .. i]
+            local action = 157 + id - 1
+            if id > 8 then action = action - 4 elseif id > 4 then action = 0 end
+            assert.equal(action, button.action)
+            assert.equal(side == "Left" and "Square" or "Circle", button.activeButtonShape)
+            assert.is_true(button:IsVisible())
+            assert.equal("NORMAL", button:GetButtonState())
+            assert.equal(1, button:GetEffectiveScale())
+            assert.equal(0, select("#", button:GetCenter()))
+            local raw = wow.gamepadBar.buttons[name][side][i]
+            assert.equal(wow.gamepadBar.proxies[raw], button)
+            assert.is_true((raw:IsProtected()))
+            assert.equal("CheckButton", raw:GetObjectType())
+          end
+        end
+      end
+      assert.equal(unit.TopCenteredAnchor.Bar, unit.activeBar)
+      assert.is_false(unit.TopCenteredAnchor.StanceBar:IsVisible())
+      assert.is_false(unit.TopCenteredAnchor.PossessBar:IsVisible())
+      assert.is_nil(unit.TopCenteredAnchor.StanceBar.Left.ActionButton1.action)
+      wow.SetGamepadActiveBar("Bottom")
+      assert.equal(unit.BottomCenteredAnchor.Bar, unit.activeBar)
+      wow.SetGamepadActiveBar(nil)
+      assert.is_nil(unit.activeBar)
+      assert.same({}, wow.GamepadActionBarProblems())
+    end)
+
+    it("shows what tests change on the real frames, logs reads, and lets a fault replace one", function()
+      local bar = wow.MakeGamepadActionBar()
+      local raw = bar.buttons.Top.Left[1]
+      local button = bar.proxies[raw]
+      raw.action, raw.stubCenter, raw.effectiveScale = 5, { 1, 2 }, 0.5
+      raw:SetButtonState("PUSHED")
+      bar.reads = {}
+      assert.equal(5, button.action)
+      assert.same({ 1, 2 }, { button:GetCenter() })
+      assert.equal(0.5, button:GetEffectiveScale())
+      assert.equal("PUSHED", button:GetButtonState())
+      assert.same({ "action", "GetCenter", "GetEffectiveScale", "GetButtonState" }, bar.reads)
+      bar.bars.Top:Hide()
+      assert.is_false(button:IsVisible())
+      assert.has_error(function() button.IsVisible() end) -- a method
+      raw.faults.action = function() error("boom") end
+      assert.has_error(function() return button.action end)
+      raw.faults.action = function() return nil end
+      assert.is_nil(button.action)
+      assert.same({}, wow.GamepadActionBarProblems())
+    end)
+
+    it("records and refuses every write, hook, script, widget and mixin call, in and out of combat", function()
+      for _, inCombat in ipairs({ false, true }) do
+        wow.Reset()
+        local bar = wow.MakeGamepadActionBar()
+        wow.inCombat = inCombat
+        local root = _G.GamepadMainActionBarFrame
+        local unit, button = root.PageUnit, bar.proxies[bar.buttons.Top.Left[1]]
+        local point = #bar.buttons.Top.Left[1].points
+        for _, fn in ipairs({
+          function() unit:GetActiveBar() end, function() root:PressActionButton(1, "LeftButton", true) end,
+          function() button:UpdateAction() end, function() button:SetAlpha(0) end, function() button:Hide() end,
+          function() button:SetPoint("CENTER") end, function() button:SetButtonState("NORMAL") end,
+          function() button:SetAttribute("x", 1) end, function() button:HookScript("OnShow", function() end) end,
+          function() button:SetScript("OnShow", nil) end, function() button:GetParent() end,
+          function() button.action = 1 end, function() unit.activeBar = nil end,
+          function() hooksecurefunc(button, "UpdateAction", function() end) end,
+        }) do
+          assert.has_error(fn)
+        end
+        assert.same({ "GetActiveBar", "PressActionButton", "UpdateAction", "SetAlpha", "Hide", "SetPoint",
+          "SetButtonState", "SetAttribute", "HookScript", "SetScript", "GetParent" }, bar.calls)
+        assert.same({ "action", "activeBar", "UpdateAction" }, bar.writes)
+        assert.equal(14, #wow.GamepadActionBarProblems())
+        assert.equal(157, button.action)
+        assert.equal(point, #bar.buttons.Top.Left[1].points)
+        assert.is_true(button:IsVisible())
+      end
+    end)
+
+    it("reports a rawset, and anything parented or anchored to a bar frame", function()
+      local function Problems(fn)
+        wow.Reset()
+        local bar = wow.MakeGamepadActionBar()
+        fn(bar.proxies[bar.buttons.Top.Left[1]], CreateFrame("Frame", nil, UIParent))
+        return wow.GamepadActionBarProblems()
+      end
+      assert.same({}, Problems(function(_, frame) frame:SetPoint("CENTER", UIParent, "BOTTOMLEFT", 1, 2) end))
+      assert.same({ "rawset x" }, Problems(function(button) rawset(button, "x", 1) end))
+      local anchored, parented = { "anchored to a bar frame" }, { "parented to a bar frame" }
+      assert.same(anchored, Problems(function(button, frame) frame:SetPoint("CENTER", button) end))
+      assert.same(anchored, Problems(function(button, frame) frame:SetAllPoints(button) end))
+      assert.same(anchored, Problems(function(button, frame) frame:CreateTexture():SetPoint("CENTER", button) end))
+      assert.same(anchored, Problems(function(button, frame) frame:CreateFontString():SetAllPoints(button) end))
+      assert.same(parented, Problems(function(button, frame) frame:SetParent(button) end))
+      assert.same(parented, Problems(function(button) CreateFrame("Frame", nil, button) end))
+    end)
+  end)
+
+  describe("the export", function()
+    local G = "Blizzard_GamepadActionBars/"
+    local function Read(file)
+      local f = assert(io.open(wow.BlizzardUIPath() .. "/" .. file, "r"))
+      local text = f:read("*a")
+      f:close()
+      return (text:gsub("\r\n", "\n"))
+    end
+    local function has(text, needle)
+      local at = text:find(needle, 1, true)
+      assert.is_truthy(at, "missing in export: " .. needle)
+      return at
+    end
+
+    it("matches the geometry and button state fakes", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local docs = "Blizzard_APIDocumentationGenerated/"
+      local function Entry(text, name)
+        local at = has(text, 'Name = "' .. name .. '",\n\t\t\tType = "Function"')
+        return text:sub(at, text:find("\n\t\t},", at, true))
+      end
+      local region = Read(docs .. "SimpleScriptRegionAPIDocumentation.lua")
+      for name, results in pairs({ GetCenter = { "x", "y" }, GetRect = { "left", "bottom", "width", "height" } }) do
+        local entry = Entry(region, name)
+        has(entry, "MayReturnNothing = true")
+        has(entry, "SecretWhenAnchoringSecret = true")
+        local at = 1
+        for _, result in ipairs(results) do
+          local found = entry:find('{ Name = "' .. result .. '", Type = "uiUnit"', at, true)
+          assert.truthy(found, name .. " " .. result)
+          at = found
+        end
+      end
+      local button = Read(docs .. "SimpleButtonAPIDocumentation.lua")
+      has(Entry(button, "GetButtonState"), 'Name = "buttonState", Type = "SimpleButtonStateToken", Nilable = false')
+      local set = Entry(button, "SetButtonState")
+      has(set, 'Name = "lock", Type = "bool", Nilable = false, Default = false')
+      assert.is_nil(set:find("IsProtectedFunction", 1, true))
+      local states = Read(G .. "Flyout" .. "Radial.lua")
+      for _, state in ipairs({ "NORMAL", "PUSHED", "DISABLED" }) do has(states, 'state == "' .. state .. '"') end
+      local frame = Read(docs .. "SimpleFrameAPIDocumentation.lua")
+      has(Entry(frame, "IsVisible"), "SecretReturnsForAspect")
+      has(Entry(frame, "GetEffectiveScale"), "SecretReturnsForAspect")
+    end)
+
+    it("matches the fake bars' frames", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local main = Read(G .. "MainActionBarFrame.xml")
+      has(main, '<Frame name="GamepadMainActionBarFrame"')
+      has(main, 'parentKey="GamepadMainActionBarFrame" parent="UIParent"')
+      has(main, 'parentKey="PageUnit" inherits="GamepadActionBarPageUnitTemplate"')
+      local xml = Read(G .. "ActionBarTemplates.xml")
+      local unit = xml:sub(has(xml, '<Frame name="GamepadActionBarPageUnitTemplate"'))
+      for _, name in ipairs({ "Top", "Left", "Right", "Bottom" }) do
+        local rest = unit:sub(has(unit, 'parentKey="' .. name .. 'CenteredAnchor"'))
+        local bar = has(rest, 'parentKey="Bar" enableMouse="true" inherits="GamepadActionBarTemplate" hidden="false"')
+        local other = rest:find('CenteredAnchor" parentKey=', 1, true)
+        assert.is_true(not other or bar < other, name .. " has its own Bar")
+      end
+      for _, key in ipairs({ "PossessBar", "StanceBar" }) do
+        local rest = unit:sub(has(unit, 'parentKey="' .. key .. '"'))
+        assert.truthy(rest:match("^[^>]*"):find('hidden="true"', 1, true), key)
+      end
+      local template = xml:sub(has(xml, '<Frame name="GamepadActionBarTemplate"'))
+      local left, right = has(template, '<Frame parentKey="Left">'), has(template, '<Frame parentKey="Right">')
+      assert.is_true(left < right)
+      for first, rest in pairs({ [1] = template:sub(left, right), [5] = template:sub(right) }) do
+        for i = 1, 4 do
+          has(rest, '<CheckButton name="$parentActionButton' .. (first + i - 1) .. '" parentKey="ActionButton' .. i
+            .. '" inherits="GamepadActionBarButtonTemplate">')
+        end
+      end
+      has(Read(G .. "ActionBarButton.xml"),
+        '<CheckButton name="GamepadActionBarButtonTemplate" inherits="ActionBarButtonTemplate"')
+    end)
+
+    it("matches the fake bars' fields and how Blizzard sets PUSHED", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local unit = Read(G .. "PageUnit.lua")
+      has(unit, "{ actionBars.topBar, actionBars.leftBar, actionBars.rightBar, actionBars.bottomBar }")
+      has(unit, "self.activeBar = barToActivate;")
+      has(unit, "return self.activeBar;")
+      has(unit, "local barToFocus = actionBars.topBar;")
+      has(unit, "actionBar:SetShown(actionBar == self.activeBar);") -- the compact layout
+      has(Read(G .. "ActionBar.lua"), "leftGroupButton:Show();")
+      local button = Read(G .. "ActionBarButton.lua")
+      has(button, 'SQUARE = "Square"')
+      has(button, 'CIRCLE = "Circle"')
+      has(button, "self.activeButtonShape = BUTTON_SHAPES.CIRCLE;")
+      has(button, "self.activeButtonShape = BUTTON_SHAPES.SQUARE;")
+      assert.truthy(button:find("IsReservedPageUnitSlotID%(self%.pageUnitSlotID%) then%s*return 0;"))
+      has(Read("Blizzard_ActionBar/Shared/ActionButton.lua"), "self.action = action;")
+      has(Read(G .. "ActionBindingUtil.lua"), "local FIRST_RESERVED_PAGE_UNIT_SLOT_INDEX = 5;")
+      has(Read(G .. "ActionBarStyles.lua"), "leftButton.ApplyExtraButtonStylesForState")
+      local main = Read(G .. "MainActionBarFrame.lua")
+      assert.truthy(main:find('SetButtonState%("PUSHED"%);%s*actionButton:Click%(button, down%);'))
+      assert.truthy(main:find('SetButtonState%("NORMAL"%);%s*end%s*currOwner:Click%(button, down%);'))
+      -- The mixin methods the fake records are real ones.
+      local files = { root = main, unit = unit, bar = Read(G .. "ActionBar.lua"),
+        button = button .. Read("Blizzard_ActionBar/Shared/ActionButton.lua") }
+      for kind, names in pairs(wow.GAMEPAD_BAR.mixins) do
+        for _, name in ipairs(names) do has(files[kind], "Mixin:" .. name .. "(") end
+      end
+      -- Blizzard's addon doesn't replace the four widget methods Sofabound calls.
+      for _, text in pairs(files) do
+        for name in pairs(wow.GAMEPAD_BAR.methods) do
+          assert.is_nil(text:find("Mixin:" .. name .. "(", 1, true), name)
+        end
+      end
+    end)
+  end)
+end)

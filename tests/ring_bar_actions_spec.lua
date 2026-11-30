@@ -55,6 +55,93 @@ describe("RingBarActions (spec 016 T2)", function()
     _G.UNKNOWN, _G.ERR_NOT_IN_COMBAT, _G.BINDING_NAME_JUMP = nil, nil, nil
   end)
 
+  describe("HoldsRing (spec 023 T2)", function()
+    local SLOT = 160
+
+    it("is true only for that ring's macro, compared exactly", function()
+      wow.actions[SLOT] = { type = "macro", id = ringIndex }
+      wow.actions[SLOT + 1] = { type = "macro", id = plainIndex }
+      wow.actions[SLOT + 2] = { type = "spell", id = ringIndex }
+      assert.is_true(A.HoldsRing(SLOT, "Food"))
+      for _, id in ipairs({ "food", "Foo", "Food1", "2", "", names.macro }) do
+        assert.is_false(A.HoldsRing(SLOT, id), id)
+      end
+      for offset = 1, 3 do assert.is_false(A.HoldsRing(SLOT + offset, "Food")) end
+    end)
+
+    it("tells ring 1 from ring 10", function()
+      for _, id in ipairs({ "1", "10" }) do CreateMacro(ns.RingData.Names(id).macro, 1, "/m", true) end
+      wow.actions[SLOT] = { type = "macro", id = GetMacroIndexByName(ns.RingData.Names("10").macro) }
+      assert.is_false(A.HoldsRing(SLOT, "1"))
+      assert.is_true(A.HoldsRing(SLOT, "10"))
+    end)
+
+    it("never takes a spell or item ID for a macro index, even with no slot text", function()
+      for _, action in ipairs({ { subType = "spell", spellID = otherIndex },
+        { subType = "item", itemID = otherIndex } }) do
+        action.type, action.id = "macro", ringIndex
+        wow.actions[SLOT] = action
+        _G.C_ActionBar.GetActionText = nil
+        assert.is_false(A.HoldsRing(SLOT, "2"))
+        assert.is_false(A.HoldsRing(SLOT, "Food"))
+        wow.InstallActionBar()
+        assert.is_true(A.HoldsRing(SLOT, "Food"))
+        assert.is_false(A.HoldsRing(SLOT, "2"))
+      end
+    end)
+
+    it("uses the slot's text first, then the macro's name when the index can be trusted", function()
+      wow.actions[SLOT] = { type = "macro", id = ringIndex }
+      _G.C_ActionBar.GetActionText = function() return otherNames.macro end
+      assert.is_true(A.HoldsRing(SLOT, "2"))
+      assert.is_false(A.HoldsRing(SLOT, "Food"))
+      _G.C_ActionBar.GetActionText = function() error("boom") end
+      assert.is_true(A.HoldsRing(SLOT, "Food"))
+      _G.GetMacroInfo = nil
+      assert.is_false(A.HoldsRing(SLOT, "Food"))
+    end)
+
+    it("a slot that isn't a plain positive integer, or a bad ring ID, is false and reads nothing", function()
+      local reads = 0
+      _G.GetActionInfo = function()
+        reads = reads + 1
+        return "macro", ringIndex
+      end
+      _G.issecretvalue = function(v) return v == 161 or v == "2" end
+      for _, slot in ipairs({ 0, -1, 1.5, 0 / 0, math.huge, -math.huge, "160", true, {}, 161 }) do
+        assert.is_false(A.HoldsRing(slot, "Food"))
+      end
+      assert.is_false(A.HoldsRing(nil, "Food"))
+      for _, id in ipairs({ 1, true, {}, "2" }) do assert.is_false(A.HoldsRing(SLOT, id)) end
+      assert.is_false(A.HoldsRing(SLOT, nil))
+      assert.equal(0, reads)
+      assert.is_true(A.HoldsRing(SLOT, "Food"))
+    end)
+
+    it("secret, missing or raising action info, or a secret name, is false", function()
+      wow.actions[SLOT] = { type = "macro", id = ringIndex }
+      local secret = setmetatable({}, {})
+      _G.issecretvalue = function(v) return v == secret or v == names.macro end
+      assert.is_false(A.HoldsRing(SLOT, "Food"))
+      _G.issecretvalue = function(v) return v == secret end
+      assert.is_true(A.HoldsRing(SLOT, "Food"))
+      for _, info in ipairs({ function() return secret end, function() return "macro", secret end,
+        function() return "macro", ringIndex, secret end, function() end, function() error("boom") end, false }) do
+        _G.GetActionInfo = info or nil
+        assert.is_false(A.HoldsRing(SLOT, "Food"))
+      end
+    end)
+
+    it("works in combat with reads only", function()
+      wow.actions[SLOT] = { type = "macro", id = ringIndex }
+      wow.inCombat = true
+      assert.is_true(A.HoldsRing(SLOT, "Food"))
+      NoActionCalls()
+      assert.same({}, wow.blocked)
+      assert.same({}, wow.macroCalls)
+    end)
+  end)
+
   describe("Available", function()
     it("is true with the action bar API", function()
       assert.is_true(A.Available())
