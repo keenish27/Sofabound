@@ -315,6 +315,41 @@ describe("Rings (spec 008 T7)", function()
       assert.same({}, wow.blocked)
     end)
 
+    -- A frame hidden with frame:Hide() instead of HideUIPanel stays in its panel area until
+    -- Blizzard repairs it (RepairUIPanelState), so an occupied area alone isn't an open window.
+    for _, key in ipairs({ "left", "center", "right", "doublewide", "fullscreen" }) do
+      it("a hidden frame left behind in the " .. key .. " panel area doesn't close the ring", function()
+        local panel = _G.CreateFrame("Frame", nil, _G.UIParent)
+        wow.uiPanels[key] = panel
+        panel:Hide()
+        Tap()
+        wow.AdvanceTime(0.5)
+        assert.is_true(ring:IsOpen())
+        panel:Show() -- the same panel really opening still counts
+        wow.AdvanceTime(0.25)
+        assert.is_false(ring:IsOpen())
+      end)
+    end
+
+    it("a stale panel area doesn't hide a real window in another area", function()
+      wow.uiPanels.left = _G.CreateFrame("Frame", nil, _G.UIParent)
+      wow.uiPanels.left:Hide()
+      wow.uiPanels.right = _G.CreateFrame("Frame", nil, _G.UIParent)
+      Tap()
+      wow.AdvanceTime(0.25)
+      assert.is_false(ring:IsOpen())
+    end)
+
+    it("a shown panel inside a hidden parent isn't on screen and doesn't close the ring", function()
+      local parent = _G.CreateFrame("Frame", nil, _G.UIParent)
+      wow.uiPanels.left = _G.CreateFrame("Frame", nil, parent)
+      parent:Hide()
+      assert.is_true(wow.uiPanels.left:IsShown())
+      Tap()
+      wow.AdvanceTime(0.5)
+      assert.is_true(ring:IsOpen())
+    end)
+
     it("a pinned chat-link tooltip (ItemRefTooltip) doesn't close the ring", function()
       local tooltip = _G.CreateFrame("Frame", "ItemRefTooltip", _G.UIParent)
       tooltip:Show()
