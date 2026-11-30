@@ -15,6 +15,19 @@ in step, drawing order of the hint, the Settings greying, a real 0.8.2 save upgr
 Taint signal for every step: no "Interface action failed", no `ADDON_ACTION_BLOCKED` popup, no Lua
 error. Keep `/console scriptErrors 1` on. If anything fails, note the step number and the exact text.
 
+## In-game result (2026-11-29): APPROVED by the user
+- Chat tab: the right stick scrolled guild chat (ScrollingMessageFrame registered from addon code)
+  and the member list, with the D-pad working as expected.
+- Roster tab: the right stick scrolled the member list, D-pad as expected.
+- Guild benefits and guild info tabs: nothing scrollable on the user's guild, so the ScrollFrame
+  targets (guild info text, MOTD) and the benefits/news lists were not exercised. MOTD stepper
+  reachability (Part D) and applicants were not checked.
+- Turning off the Communities switch, and turning off the master switch, each stopped stick
+  scrolling in the Communities window.
+- No "Interface action failed", no blocked-action message and no Lua errors.
+- Not reported: the 0.8.2 save upgrade (Part A) and the hint. The user reported overall results,
+  not each step one by one.
+
 ## Part A: Upgrade of a real 0.8.2 save (AC11). Do this first.
 
 Needs your existing 0.8.2 install and saved variables (do not install 0.8.3 yet).
