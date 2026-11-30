@@ -34,8 +34,11 @@
 --    whose actions differ (a rebuild closes an open ring); in combat it marks them for
 --    PLAYER_REGEN_ENABLED.
 --  * Window detection is read-only: it reads Blizzard's UI panel areas, the UISpecialFrames name
---    list, the bag state and the world map's shown state, each looked up at call time and skipped
---    when missing. UISpecialFrames names ending in "Tooltip" (and any GameTooltip frame) are
+--    list, the bag state and the world map's visibility, each looked up at call time and skipped
+--    when missing. Frames count only while IsVisible(). An occupied panel area isn't enough: a
+--    frame hidden directly, bypassing Blizzard's panel manager, stays in its area until Blizzard
+--    repairs it (when another panel opens, or on zoning), and would shut every ring until then.
+--    UISpecialFrames names ending in "Tooltip" (and any GameTooltip frame) are
 --    skipped: a pinned chat-link tooltip (ItemRefTooltip) stays up until dismissed and isn't a
 --    game window, so it must not close every ring. On Forever the game menu is a "center" UI panel (Blizzard's Mainline
 --    UIPanelWindows.lua), so the panel check covers it. Sofabound never adds a ring frame to
@@ -239,9 +242,9 @@ end
 ---------------------------------------------------------------------------
 -- Window detection (read-only)
 ---------------------------------------------------------------------------
-local function IsShownFrame(frame)
-  return type(frame) == "table" and type(frame.IsShown) == "function" and frame:IsShown() and true
-    or false
+local function IsVisibleFrame(frame)
+  return type(frame) == "table" and type(frame.IsVisible) == "function" and frame:IsVisible()
+    and true or false
 end
 
 local function AnyPanelOpen()
@@ -250,7 +253,7 @@ local function AnyPanelOpen()
     return false
   end
   for _, key in ipairs(Rings.PANEL_KEYS) do
-    if getPanel(key) ~= nil then
+    if IsVisibleFrame(getPanel(key)) then
       return true
     end
   end
@@ -269,7 +272,7 @@ local function AnySpecialFrameShown()
   for _, name in pairs(names) do
     if type(name) == "string" and not name:find("Tooltip$") then
       local frame = _G[name]
-      if IsShownFrame(frame) and not IsTooltip(frame) then
+      if IsVisibleFrame(frame) and not IsTooltip(frame) then
         return true
       end
     end
@@ -285,7 +288,7 @@ local function CheckWindows()
   if type(anyBag) == "function" and anyBag() then
     return true
   end
-  return IsShownFrame(WorldMapFrame)
+  return IsVisibleFrame(WorldMapFrame)
 end
 
 --- True when a game window is open (UI panel, special frame, bag or world map). Never raises.
