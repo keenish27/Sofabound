@@ -64,6 +64,9 @@
 --   wow.MakeGamepadActionBar() -- read-only fakes of Blizzard's gamepad action bars (spec 023): .buttons.Top
 --                             -- .Left[1] etc. for tests to change, wow.SetGamepadActiveBar("Left"), and
 --                             -- wow.GamepadActionBarProblems() (a list that must stay empty)
+--   wow.MakeGameTooltip()     -- fake GameTooltip and GameTooltip_SetDefaultAnchor (spec 023): .calls,
+--                             -- .text, .answers[name], .Take(owner, text), .Vanish(), and
+--                             -- wow.GameTooltipProblems() (a list that must stay empty)
 --   frame.stubCenter = { x, y } / frame.stubRect = { left, bottom, width, height } -- GetCenter / GetRect
 --   wow.uiPanels.center = frame / wow.bagsOpen = true  -- window-open signals (GetUIPanel, IsAnyBagOpen)
 --   wow.wraps / wow.secureActions / wow.drivers -- recorded SecureHandlerWrapScript calls, item/spell
@@ -137,6 +140,8 @@ local INSTALLED = {
   "SmartNavigation",
   -- Blizzard's gamepad action bars; only present after M.MakeGamepadActionBar() (spec 023).
   "GamepadMainActionBarFrame",
+  -- Blizzard's shared tooltip; only present after M.MakeGameTooltip() (spec 023 T6).
+  "GameTooltip", "GameTooltip_SetDefaultAnchor", "GameTooltipDefaultContainer",
   -- Club and guild API watches; only present after M.MakeCommunitiesFrame() (spec 022). The frame
   -- itself is a named frame, cleared with the others.
   "C_Club", "C_ClubFinder", "C_GuildInfo", "GuildRoster",
@@ -2876,7 +2881,7 @@ function M.Reset()
   M.smartNavigationReads, M.smartNavigationCalls, M.smartNavigationWrites = {}, {}, {}
   M.smartNavigationScrollCalls = {}
   smartNavState = nil
-  M.gamepadBar = nil
+  M.gamepadBar, M.gameTooltip = nil, nil
   restrictionState, M.restrictionReads, M.restrictionRaises = nil, {}, false
   M.bags, M.macros, M.macroCalls, M.cursor = {}, { account = {}, character = {} }, {}, nil
   M.actions, M.actionCalls, M.uiErrors, M.invalidActionSlots = {}, {}, {}, {}
@@ -4332,6 +4337,221 @@ function M.GamepadActionBarProblems()
     if isBar[region.allPoints] then Add("anchored to a bar frame") end
     for _, point in ipairs(region.points) do
       if isBar[point[2]] then Add("anchored to a bar frame") end
+    end
+  end
+  for _, frame in ipairs(M.frames) do
+    Check(frame)
+    for _, region in ipairs(frame.textures or {}) do Check(region) end
+    for _, region in ipairs(frame.fontStrings) do Check(region) end
+  end
+  return problems
+end
+
+---------------------------------------------------------------------------
+-- Blizzard's shared tooltip (spec 023 T6; opt-in through M.MakeGameTooltip()). Written from the
+-- export; nothing is copied:
+--   * GameTooltip is a plain, unprotected child of UIParent that starts hidden (Blizzard_GameTooltip/
+--     Mainline/GameTooltip.xml:249, Blizzard_SharedXML/SharedTooltipTemplates.xml).
+--     GameTooltipDefaultContainer is the hidden Edit Mode frame it's anchored to (GameTooltip.xml:242).
+--   * GameTooltip_SetDefaultAnchor(tooltip, parent): SetOwner(parent, "ANCHOR_NONE"), then one SetPoint
+--     to that container's corner (SharedTooltipTemplates.lua:87-114).
+--   * The five entry methods (Blizzard_SharedXMLGame/Tooltip/TooltipDataHandler.lua): when shown, they
+--     return true (:271-306). With no data, they hide the tooltip and return false (:264-269). If a
+--     callback stops one (:283-286), it returns false after clearing the old lines and doesn't hide the
+--     tooltip. On an error, ProcessInfo returns nil (:241-243). SetItemByID, SetToyByItemID and
+--     SetCompanionPet refuse secret arguments from addon code (:457-473, TooltipInfoDocumentation.lua).
+--   * SetText(text): a string, or a secret from addon code (FrameAPITooltipDocumentation.lua:120-137).
+-- The export doesn't show how the client itself behaves in these cases, so the stub assumes:
+--   * Hide clears the owner, as spec 023's plan says. QuestBlobDataProvider.lua:195 relies on it.
+--   * SetOwner hides the tooltip and clears its text and points. It doesn't change the parent.
+--   * SetText doesn't show the tooltip, and Show needs both an owner and some text. The client may
+--     allow more.
+--
+-- Sofabound sees only a proxy. It can call the methods in M.GAME_TOOLTIP. Calling any other function
+-- is recorded and raises, and so is any write (hooksecurefunc writes too).
+-- Returns (and stores in M.gameTooltip):
+--   raw: the real stub frame. proxy: what Sofabound sees.
+--   owner, text: what it has now. An entry method's text is its name and arguments, "SetItemByID 5".
+--   calls: each call Sofabound makes, oldest first, as { name, arguments... }. GetOwner isn't listed.
+--     An anchor call is { "anchor", parent }. A call that raises is listed, but a missing method isn't.
+--   answers[name]: replaces what a method or "anchor" does: "missing", "raise" (after SetOwner, for
+--     "anchor"), or a function. For an entry method, it can also be "none" (no data), "stopped" (by a
+--     callback) or "error" (nil). A function gets the call's arguments, without the tooltip, and its
+--     results are returned.
+--   before[name], after[name]: run before or after each call of a method, GetOwner or "anchor" takes
+--     effect, as other addons' hooks and callbacks can. `after` runs even if the call raises. The
+--     answer is read before `before` runs.
+--   refusesSecretText = true: SetText raises for a secret.
+--   writes, badCalls: the keys Sofabound wrote, and the other functions it called.
+--   Take(owner, text): something else takes the tooltip. Vanish(): something else hides it.
+---------------------------------------------------------------------------
+M.GAME_TOOLTIP = {
+  -- The entry methods. true: the getter accepts a secret argument from addon code.
+  entries = { SetItemByID = false, SetSpellByID = true, SetMountBySpellID = true, SetToyByItemID = false,
+    SetCompanionPet = false },
+  reads = { GetOwner = true, IsShown = true, IsVisible = true, GetObjectType = true, GetName = true },
+}
+
+function M.GAME_TOOLTIP.Clear(state)
+  state.raw:Hide()
+  state.owner, state.text = nil, nil
+end
+
+function M.GAME_TOOLTIP.SetOwner(state, owner)
+  M.GAME_TOOLTIP.Clear(state)
+  state.raw:ClearAllPoints()
+  state.owner = owner
+end
+
+function M.GAME_TOOLTIP.Show(state)
+  if state.owner ~= nil and state.text ~= nil then state.raw:Show() end
+end
+
+--- What an entry method does: `answer` is nil (shown), "none", "stopped" or "error".
+function M.GAME_TOOLTIP.Entry(state, name, answer, ...)
+  for i = 1, select("#", ...) do
+    if not M.GAME_TOOLTIP.entries[name] and _G.issecretvalue and _G.issecretvalue((select(i, ...))) then
+      error(name .. ": secret argument refused")
+    end
+  end
+  if answer == "none" then
+    M.GAME_TOOLTIP.Clear(state)
+    return false
+  end
+  state.text = nil
+  if answer == "stopped" then return false end
+  if answer == "error" then return nil end
+  local words = { name }
+  for i = 1, select("#", ...) do words[i + 1] = tostring((select(i, ...))) end
+  state.text = table.concat(words, " ")
+  M.GAME_TOOLTIP.Show(state)
+  return true
+end
+
+function M.GAME_TOOLTIP.Finish(after, ok, ...)
+  after()
+  if not ok then error((...), 0) end
+  return ...
+end
+
+--- Runs fn(...) with state.before[name] before it and state.after[name] after it.
+function M.GAME_TOOLTIP.Hooked(state, name, fn, ...)
+  local before, after = state.before[name], state.after[name]
+  if before then before() end
+  if not after then return fn(...) end
+  return M.GAME_TOOLTIP.Finish(after, pcall(fn, ...))
+end
+
+--- Records a call of `name`, then does what state.answers says, or `normal(answer, ...)`.
+function M.GAME_TOOLTIP.Run(state, name, normal, ...)
+  state.calls[#state.calls + 1] = { name, ... }
+  local answer = state.answers[name]
+  return M.GAME_TOOLTIP.Hooked(state, name, function(...)
+    if type(answer) == "function" then return answer(...) end
+    if answer == "raise" then error(name .. " raised for the test") end
+    return normal(answer, ...)
+  end, ...)
+end
+
+--- The method Sofabound gets for `key`, or nil.
+function M.GAME_TOOLTIP.Method(state, key)
+  local T = M.GAME_TOOLTIP
+  local function Method(normal)
+    return function(self, ...)
+      assert(self == state.proxy, key .. ": call it as a method")
+      return T.Run(state, key, normal, ...)
+    end
+  end
+  if T.entries[key] ~= nil then
+    return Method(function(answer, ...) return T.Entry(state, key, answer, ...) end)
+  elseif key == "SetText" then
+    return Method(function(_, text)
+      local secret = _G.issecretvalue and _G.issecretvalue(text)
+      assert(not (secret and state.refusesSecretText), "SetText: secret refused")
+      assert(secret or type(text) == "string", "SetText: text must be a string")
+      state.text = text
+    end)
+  elseif key == "Show" then
+    return Method(function() T.Show(state) end)
+  elseif key == "Hide" then
+    return Method(function() T.Clear(state) end)
+  elseif key == "GetOwner" then
+    return function(self)
+      assert(self == state.proxy, "GetOwner: call it as a method")
+      local answer = state.answers.GetOwner
+      return T.Hooked(state, key, function()
+        if type(answer) == "function" then return answer() end
+        if answer == "raise" then error("GetOwner raised for the test") end
+        return state.owner
+      end)
+    end
+  elseif T.reads[key] then
+    return function() return state.raw[key](state.raw) end
+  end
+  return nil
+end
+
+function M.MakeGameTooltip()
+  local T = M.GAME_TOOLTIP
+  local state = { calls = {}, answers = {}, before = {}, after = {}, writes = {}, badCalls = {}, proxy = {} }
+  state.raw = RawFrame("Frame", "GameTooltip", _G.UIParent)
+  state.raw.frameType, state.raw.shown, state.raw.strata = "GameTooltip", false, "TOOLTIP"
+  local container = RawFrame("Frame", "GameTooltipDefaultContainer", _G.UIParent)
+  container.shown = false
+  container:SetPoint("BOTTOMRIGHT", _G.UIParent, "BOTTOMRIGHT", -9, 85)
+  _G.GameTooltip = setmetatable(state.proxy, {
+    __index = function(_, key)
+      if state.answers[key] == "missing" then return nil end
+      local method = T.Method(state, key)
+      if method then return method end
+      if type(state.raw[key]) ~= "function" then return state.raw[key] end
+      return function()
+        state.badCalls[#state.badCalls + 1] = key
+        error(key .. " called on the shared tooltip; Sofabound must not", 2)
+      end
+    end,
+    __newindex = function(_, key)
+      state.writes[#state.writes + 1] = key
+      error(tostring(key) .. " written on the shared tooltip; Sofabound must not", 2)
+    end,
+  })
+  _G.GameTooltip_SetDefaultAnchor = function(tooltip, parent)
+    assert(tooltip == state.proxy, "GameTooltip_SetDefaultAnchor: not the GameTooltip")
+    local answer = state.answers.anchor
+    state.calls[#state.calls + 1] = { "anchor", parent }
+    return T.Hooked(state, "anchor", function()
+      if type(answer) == "function" then return answer(parent) end
+      T.SetOwner(state, parent)
+      if answer == "raise" then error("anchor raised for the test") end
+      state.raw:SetPoint((container:GetPoint(1)), container)
+    end)
+  end
+  function state.Take(owner, text)
+    T.SetOwner(state, owner)
+    state.text = text
+    T.Show(state)
+  end
+  function state.Vanish() T.Clear(state) end
+  M.gameTooltip = state
+  return state
+end
+
+--- Everything done to the fake tooltip that Sofabound must not do, as a list of strings: writes
+--  (including rawset), calls of other functions, and frames, textures or font strings parented or
+--  anchored to it.
+function M.GameTooltipProblems()
+  local state = assert(M.gameTooltip, "GameTooltipProblems: call MakeGameTooltip first")
+  local problems = {}
+  local function Add(text) problems[#problems + 1] = text end
+  for _, key in ipairs(state.writes) do Add("wrote " .. tostring(key)) end
+  for _, key in ipairs(state.badCalls) do Add("called " .. key) end
+  for key in next, state.proxy do Add("rawset " .. tostring(key)) end
+  local function IsTip(region) return region ~= nil and (region == state.proxy or region == state.raw) end
+  local function Check(region)
+    if IsTip(region.parent) then Add("parented to the tooltip") end
+    if IsTip(region.allPoints) then Add("anchored to the tooltip") end
+    for _, point in ipairs(region.points) do
+      if IsTip(point[2]) then Add("anchored to the tooltip") end
     end
   end
   for _, frame in ipairs(M.frames) do

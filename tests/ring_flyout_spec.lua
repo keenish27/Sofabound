@@ -1,5 +1,7 @@
--- RingFlyout: drawing the flyout and its selection (spec 023 T5: AC10, AC11, AC16, AC17). The
--- style switch is in ring_display_spec.lua, and the picks in both styles are in ring_spec.lua.
+-- RingFlyout: drawing the flyout and its selection (spec 023 T5: AC10, AC11, AC16, AC17), and, with
+-- real flyouts opened at real (fake) buttons, its placement, tooltip and combat tests (T6: AC12 to
+-- AC17). The style switch is in ring_display_spec.lua, the picks in both styles are in
+-- ring_spec.lua, and the tooltip's own rules are in ring_flyout_tooltip_spec.lua.
 local wow = require("tests.wow_stubs")
 
 describe("RingFlyout (spec 023 T5)", function()
@@ -172,6 +174,36 @@ describe("RingFlyout (spec 023 T5)", function()
     assert.is_false(flyout.arrow:IsShown())
   end
 
+  -- The gamepad action bars, with a 1000 x 800 UIParent and scales of 1 unless a test changes them.
+  local function MakeBars()
+    wow.InstallMacros()
+    wow.InstallActionBar()
+    _G.UIParent.stubRect = { 0, 0, 1000, 800 }
+    return wow.MakeGamepadActionBar()
+  end
+
+  -- Puts ring `id`'s macro in the slot `button` shows, with the button's center at x, y.
+  local function Hold(button, id, x, y)
+    local names = ns.RingData.Names(id)
+    if GetMacroIndexByName(names.macro) == 0 then CreateMacro(names.macro, 11, "/click " .. names.button, true) end
+    wow.actions[button.action] = { type = "macro", id = GetMacroIndexByName(names.macro) }
+    button.stubCenter = { x, y }
+  end
+
+  -- The root's only point, whole: at x, y from UIParent's bottom left, or the center of the screen.
+  local function CheckAt(flyout, x, y, label)
+    assert.equal(1, flyout.root:GetNumPoints(), label)
+    local point, relative, relativePoint, px, py = flyout.root:GetPoint(1)
+    assert.equal(_G.UIParent, relative, label)
+    assert.same({ "CENTER", "BOTTOMLEFT" }, { point, relativePoint }, label)
+    assert.is_true(near(px, x) and near(py, y), (label or "") .. " at " .. px .. ", " .. py)
+  end
+  local function CheckCentered(flyout, label)
+    assert.equal(1, flyout.root:GetNumPoints(), label)
+    assert.same({ "CENTER", _G.UIParent, "CENTER", 0, 0 }, { flyout.root:GetPoint(1) }, label)
+    assert.equal("circular", flyout.look, label)
+  end
+
   -- Every frame under `frame`, itself included.
   local function Tree(frame, list)
     list = list or {}
@@ -209,10 +241,11 @@ describe("RingFlyout (spec 023 T5)", function()
     wow.errors = {}
   end
 
-  it("loads right after RingDisplay.lua and right before Ring.lua", function()
+  it("loads after RingDisplay.lua, right after RingFlyoutTooltip.lua and right before Ring.lua", function()
     local pos = {}
     for i, file in ipairs(wow.TocFiles()) do pos[file] = i end
-    assert.equal(pos["RingDisplay.lua"] + 1, pos["RingFlyout.lua"])
+    assert.equal(pos["RingDisplay.lua"] + 1, pos["RingFlyoutTooltip.lua"])
+    assert.equal(pos["RingFlyoutTooltip.lua"] + 1, pos["RingFlyout.lua"])
     assert.equal(pos["RingFlyout.lua"] + 1, pos["Ring.lua"])
   end)
 
@@ -493,13 +526,15 @@ describe("RingFlyout (spec 023 T5)", function()
 
   describe("the selection (AC11)", function()
     for _, look in ipairs({ "circular", "square", "flat" }) do
-      for _, combat in ipairs({ false, true }) do
+      for mode = 1, 4 do
+        local combat, moved = mode % 2 == 0, mode > 2
         it(look .. ": each direction lights the entry a tap uses, or marks the empty slot, combat = "
-          .. tostring(combat), function()
+          .. tostring(combat) .. ", at a button = " .. tostring(moved), function()
           if look ~= "flat" then Know(look) end
           local ring, flyout = NewRing({})
-          RingFlyout.SetShape(ring, look)
-          assert.equal(look, flyout.look)
+          if moved then
+            Hold(MakeBars().buttons.Right[look == "circular" and "Right" or "Left"][2], "1", 400, 300)
+          end
           for _, n in ipairs({ 8, 3 }) do
             wow.inCombat = false
             assert.is_true(ring:SetSlices(Entries(n)))
@@ -508,6 +543,8 @@ describe("RingFlyout (spec 023 T5)", function()
               Center()
               Tap()
               assert.is_true(flyout.root:IsVisible())
+              if moved then CheckAt(flyout, 400, 300) else RingFlyout.SetShape(ring, look) end
+              assert.equal(look, flyout.look)
               Poll()
               CheckNothing(flyout, look .. " centered")
               AimAt(slot)
@@ -525,6 +562,7 @@ describe("RingFlyout (spec 023 T5)", function()
               CheckNothing(flyout, look .. " closed")
             end
           end
+          if moved then assert.same({}, wow.GamepadActionBarProblems()) end
         end)
       end
     end
@@ -603,6 +641,31 @@ describe("RingFlyout (spec 023 T5)", function()
       assert.equal(3, flyout.selected)
       wow.RunOnUpdate(RingDisplay.HIGHLIGHT_POLL * 0.6)
       assert.equal(2, flyout.selected)
+    end)
+
+    it("redraws nothing while the stick is held still, on an entry, an empty slot or in the dead zone", function()
+      Know("circular")
+      local _, flyout = NewRing(Entries(3))
+      Tap()
+      local points, draws = 0, 0
+      local function Count(region, name, add)
+        local real = region[name]
+        region[name] = function(...)
+          add()
+          return real(...)
+        end
+      end
+      Count(flyout.arrow, "SetPoint", function() points = points + 1 end)
+      Count(flyout.arrow, "SetShown", function() draws = draws + 1 end)
+      for _, case in ipairs({ { 2, 1 }, { 6, 0 }, { false, 0 } }) do
+        if case[1] then AimAt(case[1]) else Center() end
+        points, draws = 0, 0
+        Poll()
+        assert.same({ case[2], 1 }, { points, draws }) -- the change itself is drawn once
+        points, draws = 0, 0
+        for _ = 1, 4 do Poll() end
+        assert.same({ 0, 0 }, { points, draws })
+      end
     end)
 
     it("starts clear each time it opens, and an edit while it's open clears it", function()
@@ -759,9 +822,9 @@ describe("RingFlyout (spec 023 T5)", function()
       it("changing shape while open in combat keeps the selection (slot " .. slot .. " of 3 entries)", function()
         Know("square") -- circular is flat, so this goes from art to flat and back
         local ring, flyout = NewRing(Entries(3))
-        RingFlyout.SetShape(ring, "square")
         wow.inCombat = true
         Tap()
+        RingFlyout.SetShape(ring, "square") -- opening set the circular shape
         AimAt(slot)
         Poll()
         CheckAimed(flyout, "square", slot, slot == 2)
@@ -780,8 +843,8 @@ describe("RingFlyout (spec 023 T5)", function()
     it("changing shape while open moves the arrow from its square to its circular place", function()
       Know("circular", "square")
       local ring, flyout = NewRing(Entries(8))
-      RingFlyout.SetShape(ring, "square")
       Tap()
+      RingFlyout.SetShape(ring, "square")
       AimAt(3)
       Poll()
       CheckAimed(flyout, "square", 3, true)
@@ -833,7 +896,7 @@ describe("RingFlyout (spec 023 T5)", function()
       for _, name in ipairs({ "SetPoint", "ClearAllPoints", "SetSize", "SetParent", "SetAllPoints",
         "SetFrameLevel" }) do
         for _, frame in ipairs({ ring.frame, flyout.root, ring.display.overlay }) do
-          frame[name] = function() calls[#calls + 1] = name end
+          frame[name] = function() calls[#calls + 1] = (frame == flyout.root and "root " or "") .. name end
         end
       end
       local realCreate, newFrames = _G.CreateFrame, 0
@@ -860,7 +923,8 @@ describe("RingFlyout (spec 023 T5)", function()
       end
       assert.same({}, created)
       assert.same({}, writes)
-      assert.same({}, calls)
+      -- Only the root moves: once each time it opens.
+      assert.same({ "root ClearAllPoints", "root SetPoint", "root ClearAllPoints", "root SetPoint" }, calls)
       assert.equal(0, newFrames)
       assert.equal(frames, #wow.frames)
       assert.equal(#tree, #Tree(ring.frame))
@@ -878,7 +942,7 @@ describe("RingFlyout (spec 023 T5)", function()
     end)
   end)
 
-  describe("what the tooltip module is told (for T6)", function()
+  describe("what the tooltip module is told", function()
     local log, ring, flyout
 
     -- Each call as a line. The state when it's made is part of it, so the order is checked too.
@@ -1008,6 +1072,29 @@ describe("RingFlyout (spec 023 T5)", function()
       end
     end)
 
+    for _, part in ipairs({ "highlight", "indicator", "arrow" }) do
+      it("a drawing error (" .. part .. ") while it hides is reported, and Hidden still comes", function()
+        Know("circular")
+        Tap()
+        AimAt(2)
+        Poll()
+        Took()
+        local region = part == "highlight" and flyout.entries[2].highlight or flyout[part]
+        region.SetShown = function() error("boom") end
+        wow.PressKey("PAD2")
+        assert.equal(1, #log)
+        assert.equal(1, (log[1]:find("hidden nil selected=nil", 1, true)))
+        assert.is_false(ring:IsOpen())
+        TakeErrors(1)
+        -- Once drawing works again, the next open is clean.
+        region.SetShown = nil
+        Center()
+        Tap()
+        Poll()
+        CheckNothing(flyout, "open again")
+      end)
+    end
+
     it("an error in it is reported, and the flyout carries on", function()
       local function Boom() error("boom") end
       ns.RingFlyoutTooltip = { SelectionChanged = Boom, DataUpdated = Boom, Hidden = Boom }
@@ -1022,6 +1109,1056 @@ describe("RingFlyout (spec 023 T5)", function()
       TakeErrors(1)
       CheckNothing(flyout, "closed")
       assert.is_false(ring:IsOpen())
+    end)
+  end)
+
+  describe("where it opens (T6: AC14, AC15, AC16)", function()
+    local bar, buttons, ring, flyout
+    local NAN, INF = 0 / 0, math.huge
+
+    local function Open()
+      Center()
+      Tap()
+      assert.is_true(flyout.root:IsVisible())
+    end
+    local function Close()
+      wow.PressKey("PAD2")
+      assert.is_false(flyout.root:IsVisible())
+    end
+
+    before_each(function()
+      Know("circular", "square")
+      ring, flyout = NewRing(Entries(3))
+      bar = MakeBars()
+      buttons = bar.buttons
+      wow.chat, wow.macroCalls, wow.actionCalls = {}, {}, {}
+    end)
+
+    after_each(function()
+      assert.same({}, wow.GamepadActionBarProblems())
+      assert.same({}, wow.chat)
+      assert.same({}, wow.uiErrors)
+      assert.same({ "CENTER", _G.UIParent, "CENTER", 0, 0 }, { ring.frame:GetPoint(1) })
+      assert.equal(1, ring.frame:GetNumPoints())
+    end)
+
+    it("at every button that can hold the macro, with its shape, in and out of combat", function()
+      local opened = 0
+      for _, name in ipairs({ "Top", "Left", "Right", "Bottom" }) do
+        for side, list in pairs(buttons[name]) do
+          for i, button in ipairs(list) do
+            if button.action > 0 then
+              opened = opened + 1
+              wow.inCombat = false
+              Hold(button, "1", 300 + opened, 400 + i)
+              wow.inCombat = opened % 2 == 0
+              button:SetButtonState("PUSHED")
+              Open()
+              CheckAt(flyout, 300 + opened, 400 + i, name .. " " .. side .. i)
+              CheckArt(flyout, side == "Left" and "square" or "circular")
+              button:SetButtonState("NORMAL")
+              Close()
+              wow.actions[button.action] = nil
+            end
+          end
+        end
+      end
+      assert.equal(28, opened)
+    end)
+
+    it("with several visible buttons, at the pushed one, else one on the active bar, else the first", function()
+      Hold(buttons.Top.Left[1], "1", 200, 300)
+      Hold(buttons.Left.Right[2], "1", 250, 350)
+      Hold(buttons.Bottom.Left[3], "1", 300, 400)
+      wow.SetGamepadActiveBar("Left")
+      buttons.Bottom.Left[3]:SetButtonState("PUSHED")
+      Open()
+      CheckAt(flyout, 300, 400)
+      Close()
+      buttons.Bottom.Left[3]:SetButtonState("NORMAL")
+      Open()
+      CheckAt(flyout, 250, 350)
+      Close()
+      wow.SetGamepadActiveBar("Right")
+      Open()
+      CheckAt(flyout, 200, 300)
+    end)
+
+    it("at different button, UI and flyout scales, with a UIParent that doesn't start at 0, 0", function()
+      local button = buttons.Left.Left[1]
+      for _, case in ipairs({
+        -- button, UIParent and flyout scale, UIParent's rectangle, button's center, expected x and y
+        { 1, 1, 1, { 0, 0, 1000, 800 }, { 400, 300 }, 400, 300 },
+        { 0.5, 1, 1, { 0, 0, 1000, 800 }, { 800, 600 }, 400, 300 },
+        { 2, 1, 1, { 0, 0, 1000, 800 }, { 200, 150 }, 400, 300 },
+        { 1, 0.5, 0.5, { 0, 0, 2000, 1600 }, { 400, 300 }, 800, 600 },
+        { 1, 1, 2, { 0, 0, 1000, 800 }, { 400, 300 }, 200, 150 },
+        { 1, 1, 1, { 50, 20, 1000, 700 }, { 400, 300 }, 350, 280 },
+        { 0.8, 0.64, 1.28, { 100, 50, 1600, 1200 }, { 600, 500 }, 325, 287.5 },
+      }) do
+        button.effectiveScale, _G.UIParent.effectiveScale, flyout.root.effectiveScale = case[1], case[2], case[3]
+        _G.UIParent.stubRect = case[4]
+        Hold(button, "1", case[5][1], case[5][2])
+        Open()
+        CheckAt(flyout, case[6], case[7])
+        assert.equal("square", flyout.look)
+        Close()
+      end
+    end)
+
+    it("near each edge and corner, moves only as far as needed to stay on screen", function()
+      -- 1000 x 800, and 200 x 200 for the flyout: its center stays within 100 to 900 and 100 to 700.
+      for _, x in ipairs({ { 5, 100 }, { 99, 100 }, { 100, 100 }, { 450, 450 }, { 900, 900 }, { 901, 900 },
+        { 995, 900 } }) do
+        for _, y in ipairs({ { 5, 100 }, { 99, 100 }, { 100, 100 }, { 350, 350 }, { 700, 700 }, { 701, 700 },
+          { 795, 700 } }) do
+          Hold(buttons.Right.Right[1], "1", x[1], y[1])
+          Open()
+          CheckAt(flyout, x[2], y[2], x[1] .. ", " .. y[1])
+          Close()
+        end
+      end
+      _G.UIParent.stubRect = { 0, 0, 150, 120 } -- smaller than the flyout
+      Open()
+      CheckAt(flyout, 75, 60)
+    end)
+
+    it("the edges use the root's real size", function()
+      Hold(buttons.Right.Right[1], "1", 5, 5)
+      flyout.root.width, flyout.root.height = 300, 260
+      Open()
+      CheckAt(flyout, 150, 130)
+    end)
+
+    it("moves only the root, and its center icon, slots and arrow move with it", function()
+      local function Layout()
+        local list = {}
+        for i, frame in ipairs(Tree(flyout.root)) do
+          if i > 1 then
+            list[#list + 1] = { frame, frame.parent, frame.points, frame.allPoints, frame.frameLevel, frame.strata }
+          end
+        end
+        for _, texture in ipairs(flyout.root.textures) do list[#list + 1] = { texture, texture.points } end
+        return list
+      end
+      Open()
+      local before = Layout()
+      local parent, level, strata = flyout.root:GetParent(), flyout.root:GetFrameLevel(), flyout.root:GetFrameStrata()
+      local size = { flyout.root:GetSize() }
+      Close()
+      Hold(buttons.Top.Right[1], "1", 0, 0)
+      Hold(buttons.Left.Right[1], "1", 5, 795)
+      Open()
+      CheckAt(flyout, 100, 700)
+      local after = Layout()
+      assert.equal(#before, #after)
+      for i, row in ipairs(before) do
+        for j = 1, 6 do
+          if type(row[j]) == "table" and j > 2 then assert.same(row[j], after[i][j])
+          else assert.equal(row[j], after[i][j]) end
+        end
+      end
+      assert.same({ 0, 0 }, Offset(flyout.center, flyout))
+      for i = 1, 8 do
+        assert.same(ICONS[i], Offset(flyout.entries[i], flyout))
+        assert.same(ICONS[i], Offset(flyout.empties[i], flyout))
+      end
+      assert.equal(parent, flyout.root:GetParent())
+      assert.equal(ring.frame, parent)
+      assert.equal(level, flyout.root:GetFrameLevel())
+      assert.equal(strata, flyout.root:GetFrameStrata())
+      assert.same(size, { flyout.root:GetSize() })
+    end)
+
+    it("stays there while it's open, whatever changes, and is placed again the next time", function()
+      local button = buttons.Left.Left[1]
+      Hold(button, "1", 400, 300)
+      local finds = 0
+      local real = ns.RingFlyoutButton.Find
+      ns.RingFlyoutButton.Find = function(...)
+        finds = finds + 1
+        return real(...)
+      end
+      local moves = {}
+      for _, name in ipairs({ "ClearAllPoints", "SetPoint" }) do
+        local method = flyout.root[name]
+        flyout.root[name] = function(...)
+          moves[#moves + 1] = name
+          return method(...)
+        end
+      end
+      Open()
+      assert.equal(1, finds)
+      assert.same({ "ClearAllPoints", "SetPoint" }, moves)
+      local action = button.action
+      for _, change in ipairs({
+        function() button.stubCenter = { 600, 500 } end,
+        function() button.effectiveScale = 0.5 end,
+        function() wow.SetGamepadActiveBar("Right") end,
+        function() button.action = action + 28 end,
+        function() button:Hide() end,
+        function() bar.bars.Left:Hide() end,
+        function() _G.UIParent.stubRect, _G.UIParent.effectiveScale = { 0, 0, 500, 400 }, 2 end,
+        function() RingDisplay.Update(ring) end,
+        function() RingDisplay.Layout(ring) end,
+        function() RingDisplay.SetStyle(ring, "flyout") end,
+        function() AimAt(2) end,
+        function() AimAt(6) end,
+      }) do
+        change()
+        for _, event in ipairs({ "SPELL_UPDATE_COOLDOWN", "BAG_UPDATE_DELAYED", "ACTIONBAR_SLOT_CHANGED" }) do
+          wow.FireEvent(event)
+        end
+        wow.AdvanceTime(0.3)
+        Poll()
+        assert.is_true(flyout.root:IsVisible())
+        CheckAt(flyout, 400, 300)
+        assert.equal("square", flyout.look)
+      end
+      assert.equal(1, finds)
+      assert.equal(2, #moves)
+      Close()
+      button.action, button.effectiveScale = action, 1
+      button:Show()
+      bar.bars.Left:Show()
+      _G.UIParent.stubRect, _G.UIParent.effectiveScale = { 0, 0, 1000, 800 }, 1
+      Open()
+      CheckAt(flyout, 600, 500)
+      assert.equal(2, finds)
+      assert.equal(4, #moves)
+    end)
+
+    it("hiding and showing the whole UI while it's open places it again", function()
+      Hold(buttons.Left.Left[1], "1", 400, 300)
+      Open()
+      buttons.Left.Left[1].stubCenter = { 500, 350 }
+      _G.UIParent:Hide()
+      CheckAt(flyout, 400, 300)
+      _G.UIParent:Show()
+      CheckAt(flyout, 500, 350)
+    end)
+
+    it("a square button, then a circular one, then none: the right shape each time", function()
+      for _ = 1, 2 do
+        Hold(buttons.Left.Left[1], "1", 400, 300)
+        Open()
+        CheckArt(flyout, "square")
+        Close()
+        buttons.Left.Left[1]:Hide()
+        Hold(buttons.Right.Right[1], "1", 500, 300)
+        Open()
+        CheckArt(flyout, "circular")
+        CheckAt(flyout, 500, 300)
+        Close()
+        buttons.Left.Left[1]:Show()
+        buttons.Right.Right[1]:Hide()
+        Open()
+        CheckArt(flyout, "square")
+        Close()
+        buttons.Left.Left[1]:Hide()
+        Open()
+        CheckArt(flyout, "circular")
+        CheckCentered(flyout)
+        Close()
+        buttons.Left.Left[1]:Show()
+        buttons.Right.Right[1]:Show()
+        wow.actions[buttons.Right.Right[1].action] = nil
+      end
+    end)
+
+    it("places it once, before clearing the selection and drawing, with the ring's own ID", function()
+      local log = {}
+      local function Log(owner, name, label)
+        local real = owner[name]
+        owner[name] = function(...)
+          log[#log + 1] = label or name
+          return real(...)
+        end
+      end
+      local searched
+      local find = ns.RingFlyoutButton.Find
+      ns.RingFlyoutButton.Find = function(id, ...)
+        searched = { n = select("#", ...), id }
+        return find(id, ...)
+      end
+      Hold(buttons.Left.Left[1], "1", 400, 300)
+      Log(flyout.root, "ClearAllPoints")
+      Log(flyout.root, "SetPoint")
+      Log(RingFlyout, "SetShape")
+      Log(RingFlyout, "Clear")
+      Log(RingDisplay, "Update")
+      Open()
+      assert.same({ "ClearAllPoints", "SetPoint", "SetShape", "Clear", "Update" }, log)
+      assert.same({ n = 0, "1" }, searched)
+    end)
+
+    describe("at the center of the screen, circular, with no error or message", function()
+      local button
+
+      -- Opens it at the square button, breaks something, and opens it again. `undo` puts it back.
+      local function Check(label, break_, undo)
+        Open()
+        CheckAt(flyout, 400, 300, label)
+        assert.equal("square", flyout.look, label)
+        Close()
+        local secrets = {}
+        break_(function(value) secrets[value] = true end)
+        if next(secrets) then _G.issecretvalue = function(value) return secrets[value] == true end end
+        local opened = pcall(Tap)
+        _G.issecretvalue = function() return false end
+        assert.is_true(opened, label)
+        assert.is_true(flyout.root:IsVisible(), label)
+        CheckCentered(flyout, label)
+        assert.same({}, wow.errors, label)
+        -- It still works.
+        assert.equal(7001, flyout.entries[1].icon:GetTexture(), label)
+        undo()
+        AimAt(2)
+        Poll()
+        assert.equal(2, flyout.selected, label)
+        Close()
+      end
+
+      -- The same for a value of owner[key].
+      local function CheckField(label, owner, key, values)
+        local real = rawget(owner, key)
+        for i = 1, values.n or #values do
+          Check(label .. " " .. i, function() owner[key] = values[i] end, function() owner[key] = real end)
+        end
+      end
+
+      before_each(function()
+        button = buttons.Left.Left[1]
+        Hold(button, "1", 400, 300)
+        wow.macroCalls, wow.actionCalls = {}, {}
+      end)
+
+      it("no macro, another ring's macro, or a hidden button, side, bar or frame", function()
+        local slot = wow.actions[button.action]
+        Check("no macro", function() wow.actions[button.action] = nil end,
+          function() wow.actions[button.action] = slot end)
+        Check("another ring", function() Hold(button, "10", 400, 300) end,
+          function() wow.actions[button.action] = slot end)
+        for _, frame in ipairs({ button, bar.sides.Left.Left, bar.bars.Left, bar.unit, bar.root }) do
+          Check("hidden", function() frame:Hide() end, function() frame:Show() end)
+        end
+      end)
+
+      it("missing bars, frames, fields or methods, and ones that raise, are invalid or are secret", function()
+        local frame = _G.GamepadMainActionBarFrame
+        for _, value in ipairs({ 5, false }) do
+          Check("bar frame", function() _G.GamepadMainActionBarFrame = value or nil end,
+            function() _G.GamepadMainActionBarFrame = frame end)
+        end
+        button.effectiveScale = 0.875
+        button.stubCenter = { 400 / 0.875, 300 / 0.875 }
+        for _, case in ipairs({ { bar.unit, "LeftCenteredAnchor" }, { bar.bars.Left, "Left" },
+          { bar.bars.Left.parent, "Bar" }, { bar.sides.Left.Left, "ActionButton1" }, { bar.root, "PageUnit" },
+          { button, "action" }, { button, "IsVisible" }, { button, "GetCenter" }, { button, "GetEffectiveScale" },
+        }) do
+          local owner, key = case[1], case[2]
+          local function Restore() owner.faults[key] = nil end
+          for _, fault in ipairs({ function() return nil end, function() return "x" end,
+            function() error("boom") end, function() return function() error("boom") end end,
+            function() return function() end end }) do
+            Check(key, function() owner.faults[key] = fault end, Restore)
+          end
+        end
+        Check("visible", function(Secret) Secret(true) end, function() end)
+        Check("action secret", function(Secret) Secret(button.action) end, function() end)
+        Check("center x", function(Secret) Secret(400 / 0.875) end, function() end)
+        Check("center y", function(Secret) Secret(300 / 0.875) end, function() end)
+        Check("scale", function(Secret) Secret(0.875) end, function() end)
+        for _, center in ipairs({ { NAN, 300 }, { 400, INF }, { "x", 300 }, { 400 } }) do
+          local good = button.stubCenter
+          Check("center", function() button.stubCenter = center end, function() button.stubCenter = good end)
+        end
+      end)
+
+      it("missing action APIs, or ones that raise", function()
+        -- The macro's name comes from C_ActionBar, and from GetMacroInfo only without it.
+        local getAction, actionBar, macroInfo = _G.GetActionInfo, _G.C_ActionBar, _G.GetMacroInfo
+        local function Restore() _G.GetActionInfo, _G.C_ActionBar, _G.GetMacroInfo = getAction, actionBar, macroInfo end
+        for _, value in ipairs({ false, function() error("boom") end }) do
+          value = value or nil
+          Check("GetActionInfo", function() _G.GetActionInfo = value end, Restore)
+          Check("no name", function() _G.C_ActionBar, _G.GetMacroInfo = nil, value end, Restore)
+        end
+        Check("GetActionText", function()
+          _G.C_ActionBar, _G.GetMacroInfo = { GetActionText = function() error("boom") end }, nil
+        end, Restore)
+      end)
+
+      it("a search that raises or returns something else", function()
+        CheckField("Find", ns.RingFlyoutButton, "Find", { n = 8,
+          function() error("boom") end, function() error({}) end, function() return nil end,
+          function() return 5 end, function() return true end, function() return {} end,
+          function() return { x = 400, y = 300, scale = 0, shape = "square" } end,
+          function() return { x = 400, y = NAN, scale = 1, shape = "square" } end,
+        })
+        CheckField("no Find", ns.RingFlyoutButton, "Find", { n = 1 })
+      end)
+
+      it("a missing module, or position math that raises or gives nothing", function()
+        CheckField("button module", ns, "RingFlyoutButton", { n = 2, nil, 5 })
+        CheckField("layout module", ns, "RingFlyoutLayout", { n = 2, nil, 5 })
+        CheckField("position", ns.RingFlyoutLayout, "Position", { n = 3, nil,
+          function() error("boom") end, function() return nil end })
+      end)
+
+      it("readings of UIParent and the root that are missing, invalid or raise", function()
+        local function Returns(...)
+          local values, n = { ... }, select("#", ...)
+          return function() return unpack(values, 1, n) end
+        end
+        local function Boom() error("boom") end
+        CheckField("GetRect", _G.UIParent, "GetRect", { n = 9, false, Boom, Returns(), Returns(0, 0, 1000),
+          Returns(NAN, 0, 1000, 800), Returns(0, "x", 1000, 800), Returns(0, 0, 0, 800), Returns(0, 0, 1000, INF),
+          Returns(nil, 0, 1000, 800) })
+        for _, frame in ipairs({ _G.UIParent, flyout.root }) do
+          CheckField("scale", frame, "GetEffectiveScale", { n = 7, false, Boom, Returns(), Returns(0), Returns(-1),
+            Returns(NAN), Returns("1") })
+        end
+        CheckField("GetSize", flyout.root, "GetSize", { n = 7, false, Boom, Returns(), Returns(200), Returns(0, 200),
+          Returns(200, INF), Returns(nil, 200) })
+      end)
+
+      it("each reading of UIParent and the root that's secret, even a good one", function()
+        local rect = { 1, 2, 998, 797 } -- each different, so each can be secret on its own
+        _G.UIParent.stubRect = rect
+        _G.UIParent.effectiveScale, flyout.root.effectiveScale = 1.25, 1.25
+        flyout.root.width, flyout.root.height = 201, 202
+        button.effectiveScale = 0.5
+        button.stubCenter = { 401 * 1.25 / 0.5, 302 * 1.25 / 0.5 }
+        for _, value in ipairs({ 1, 2, 998, 797, 201, 202, 1.25 }) do
+          Check("secret " .. value, function(Secret) Secret(value) end, function() end)
+        end
+        -- One scale at a time.
+        _G.UIParent.effectiveScale = 1.5
+        button.stubCenter = { (400 * 1.25 + 1 * 1.5) / 0.5, (300 * 1.25 + 2 * 1.5) / 0.5 }
+        for _, value in ipairs({ 1.25, 1.5 }) do
+          Check("secret scale " .. value, function(Secret) Secret(value) end, function() end)
+        end
+      end)
+    end)
+
+    describe("an error in our own drawing is reported, and the flyout still works at the center", function()
+      local button
+
+      before_each(function()
+        button = buttons.Left.Left[1]
+        Hold(button, "1", 400, 300)
+      end)
+
+      local function CheckWorks()
+        assert.is_true(flyout.root:IsVisible())
+        assert.equal(7001, flyout.entries[1].icon:GetTexture())
+        AimAt(2)
+        Poll()
+        assert.equal(2, flyout.selected)
+        wow.secureActions = {}
+        Tap()
+        assert.equal("item:1002", wow.secureActions[1].value)
+        assert.is_false(flyout.root:IsVisible())
+      end
+
+      it("moving to the button raises: reported once, centered and circular", function()
+        for _, failing in ipairs({ "SetPoint", "ClearAllPoints" }) do
+          Open()
+          assert.equal("square", flyout.look)
+          Close()
+          local real, calls = flyout.root[failing], 0
+          flyout.root[failing] = function(...)
+            calls = calls + 1
+            if calls == 1 then error("boom") end
+            return real(...)
+          end
+          Center()
+          Tap()
+          TakeErrors(1)
+          CheckCentered(flyout)
+          CheckWorks()
+          flyout.root[failing] = nil
+        end
+      end)
+
+      it("the button's shape raises: reported once, centered and circular", function()
+        local real = RingFlyout.SetShape
+        RingFlyout.SetShape = function(target, shape)
+          if shape == "square" then error("boom") end
+          return real(target, shape)
+        end
+        Open()
+        TakeErrors(1)
+        CheckCentered(flyout)
+        CheckWorks()
+        -- A real failure partway through, too.
+        RingFlyout.SetShape = real
+        flyout.center.mask.SetAtlas = function(self, atlas, ...)
+          if atlas:find("square", 1, true) then error("boom") end
+          getmetatable(self).__index.SetAtlas(self, atlas, ...)
+        end
+        Open()
+        TakeErrors(1)
+        CheckCentered(flyout)
+        CheckArt(flyout, "circular")
+        CheckWorks()
+      end)
+
+      it("every shape raises: centered, and both errors are reported", function()
+        RingFlyout.SetShape = function() error("boom") end
+        Open()
+        TakeErrors(2)
+        CheckCentered(flyout)
+        CheckWorks()
+      end)
+
+      it("every move raises: both errors are reported, and it's still circular", function()
+        Open()
+        Close()
+        flyout.root.SetPoint = function() error("boom") end
+        Open()
+        TakeErrors(2)
+        assert.equal("circular", flyout.look)
+        CheckWorks()
+      end)
+
+      it("with no button, centering or the circular shape raises: reported once each, and the other is done",
+        function()
+        Open()
+        assert.equal("square", flyout.look)
+        Close()
+        button:Hide()
+        flyout.root.SetPoint = function() error("boom") end
+        Open()
+        TakeErrors(1)
+        assert.equal("circular", flyout.look)
+        CheckWorks()
+        flyout.root.SetPoint = nil
+        RingFlyout.SetShape = function() error("boom") end
+        Open()
+        TakeErrors(1)
+        CheckCentered(flyout)
+        CheckWorks()
+      end)
+    end)
+  end)
+
+  describe("the tooltip, with real flyouts (T6: AC12, AC13)", function()
+    local Rings, tip, ring, root
+
+    local function SetUp(rings, mainStyle)
+      ns = wow.LoadAndInit({ savedVariables = {
+        SofaboundDB = { rings = { enabled = true, style = mainStyle or "ring" } },
+        SofaboundCharDB = { rings = { list = rings } },
+      }, beforeLoad = function()
+        Know("circular", "square")
+        wow.items[BREAD] = { name = "Bread", icon = 1001, count = 5 }
+        wow.items[WATER] = { name = "Water", icon = 1004, count = 1 }
+        wow.spells[HEAL] = { name = "Heal", icon = 2002, known = true, usable = true }
+        wow.mounts[MOUNT] = { name = "Swift Palomino", spellID = 23227, icon = 3001, isUsable = true,
+          isCollected = true }
+        wow.petSpecies[PET] = { name = "Bombay Cat", icon = 3002 }
+        wow.pets = { { guid = "BattlePet-0-A", speciesID = PET } }
+        wow.toys[TOY] = { name = "Toy Train Set", icon = 3003, owned = true }
+      end })
+      Ring, RingDisplay, RingFlyout, Rings = ns.Ring, ns.RingDisplay, ns.RingFlyout, ns.Rings
+      MakeBars()
+      tip = wow.MakeGameTooltip()
+      ring = Rings.Get("1")
+      root = ring.display.flyout.root
+      Center()
+    end
+
+    local function FiveEntries()
+      return { { kind = "item", id = BREAD }, { kind = "spell", id = HEAL }, { kind = "mount", id = MOUNT },
+        { kind = "pet", id = PET }, { kind = "toy", id = TOY } }
+    end
+    local function TwoRings()
+      return { { id = "1", style = "flyout", slices = FiveEntries() },
+        { id = "2", style = "flyout", slices = { { kind = "item", id = WATER } } },
+        { id = "3", slices = FiveEntries() } }
+    end
+
+    local function TakeCalls()
+      local calls = tip.calls
+      tip.calls = {}
+      return calls
+    end
+    local function Aim(slot)
+      if slot then AimAt(slot) else Center() end
+      Poll()
+    end
+    local function OpenAt(slot)
+      Center()
+      assert.is_true(Tap())
+      assert.is_true(ring:IsOpen())
+      Aim(slot)
+    end
+    local function CheckShown(text, label)
+      assert.is_true(tip.raw:IsVisible(), label)
+      assert.equal(root, tip.owner, label)
+      assert.equal(text, tip.text, label)
+    end
+    local function CheckHidden(label)
+      assert.is_false(tip.raw:IsVisible(), label)
+      assert.is_nil(tip.owner, label)
+    end
+
+    after_each(function()
+      assert.same({}, wow.GameTooltipProblems())
+      assert.same({}, wow.GamepadActionBarProblems())
+    end)
+
+    for _, combat in ipairs({ false, true }) do
+      it("each entry type's call, hidden by an empty slot, the dead zone or a lost stick, combat = "
+        .. tostring(combat), function()
+        SetUp(TwoRings())
+        wow.inCombat = combat
+        OpenAt(nil)
+        assert.same({}, TakeCalls())
+        local pad = _G.C_GamePad
+        local losses = { function() Aim(7) end, function() Aim(nil) end, function()
+          _G.C_GamePad = nil
+          Poll()
+          _G.C_GamePad = pad
+        end, function()
+          wow.gamepadState = nil
+          Poll()
+        end }
+        for _, lose in ipairs(losses) do
+          for slot, call in ipairs({ { "SetItemByID", BREAD }, { "SetSpellByID", HEAL, false, true },
+            { "SetMountBySpellID", 23227 }, { "SetCompanionPet", "BattlePet-0-A" },
+            { "SetToyByItemID", TOY } }) do
+            Aim(slot)
+            assert.same({ { "anchor", root }, call }, TakeCalls())
+            assert.is_true(tip.raw:IsVisible())
+            lose()
+            assert.same({ { "Hide" } }, TakeCalls())
+            CheckHidden()
+          end
+        end
+      end)
+    end
+
+    it("stick checks and unrelated updates rebuild nothing, and each piece of loaded data rebuilds it once",
+      function()
+      SetUp(TwoRings())
+      wow.items[BREAD].cached = false
+      wow.mounts[MOUNT], wow.pets = nil, {}
+      OpenAt(nil)
+      wow.inCombat = true
+      local function Quiet(label)
+        for count = 1, 3 do
+          Poll()
+          wow.items[BREAD].count = count
+          wow.spells[HEAL].cooldown = { startTime = count, duration = 8, isEnabled = true, isActive = true,
+            modRate = 1, isOnGCD = false }
+          for _, event in ipairs({ "SPELL_UPDATE_COOLDOWN", "BAG_UPDATE_COOLDOWN", "BAG_UPDATE_DELAYED",
+            "SPELL_TEXT_UPDATE", "GET_ITEM_INFO_RECEIVED", "NEW_MOUNT_ADDED", "PET_JOURNAL_LIST_UPDATE" }) do
+            wow.FireEvent(event)
+          end
+          wow.AdvanceTime(0.1)
+        end
+        assert.same({}, TakeCalls(), label)
+      end
+      for _, case in ipairs({
+        { 1, function() wow.items[BREAD].cached = true end, "GET_ITEM_INFO_RECEIVED", { "SetItemByID", BREAD } },
+        { 2, function() wow.spells[HEAL].subtext = "Rank 2" end, "SPELL_TEXT_UPDATE",
+          { "SetSpellByID", HEAL, false, true } },
+        { 3, function() wow.mounts[MOUNT] = { name = "Swift Palomino", spellID = 23227, icon = 3001 } end,
+          "NEW_MOUNT_ADDED", { "SetMountBySpellID", 23227 } },
+        { 4, function() wow.pets = { { guid = "BattlePet-0-A", speciesID = PET } } end, "PET_JOURNAL_LIST_UPDATE",
+          { "SetCompanionPet", "BattlePet-0-A" } },
+      }) do
+        Aim(case[1])
+        TakeCalls()
+        Quiet("before " .. case[3])
+        case[2]()
+        wow.FireEvent(case[3])
+        assert.same({ { "anchor", root }, case[4] }, TakeCalls())
+        Quiet("after " .. case[3])
+      end
+    end)
+
+    it("shows the name until a mount's spell or a pet's GUID is known", function()
+      SetUp(TwoRings())
+      wow.mounts[MOUNT].spellID, wow.pets = nil, {}
+      wow.FireEvent("PET_JOURNAL_LIST_UPDATE")
+      OpenAt(3)
+      CheckShown("Swift Palomino")
+      Aim(4)
+      CheckShown("Bombay Cat")
+      for _, call in ipairs(TakeCalls()) do
+        assert.is_nil(wow.GAME_TOOLTIP.entries[call[1]])
+      end
+    end)
+
+    it("two slots with the same entry: moving between them is a new selection", function()
+      SetUp({ { id = "1", style = "flyout", slices = { { kind = "item", id = BREAD } } } })
+      ring.button:SetAttribute("slice-count", 2)
+      for _, name in ipairs({ "kind", "id" }) do
+        ring.button:SetAttribute("slice-2-" .. name, ring.button:GetAttribute("slice-1-" .. name))
+      end
+      assert.is_true(RingDisplay.Layout(ring))
+      RingDisplay.Update(ring)
+      OpenAt(1)
+      tip.Take({}, "Other")
+      TakeCalls()
+      Aim(2)
+      assert.same({ { "anchor", root }, { "SetItemByID", BREAD } }, TakeCalls())
+      CheckShown("SetItemByID " .. BREAD)
+    end)
+
+    it("a secret name is shown, and nothing raises", function()
+      SetUp(TwoRings())
+      _G.issecretvalue = function(value) return value == "Heal" end
+      tip.answers.SetSpellByID = "none"
+      OpenAt(2)
+      CheckShown("Heal")
+      Aim(nil)
+      CheckHidden()
+      tip.refusesSecretText = true
+      Aim(2)
+      CheckHidden()
+    end)
+
+    it("an entry that can't be read has no tooltip, and hides ours", function()
+      SetUp(TwoRings())
+      OpenAt(1)
+      CheckShown("SetItemByID " .. BREAD)
+      ring.display.entries[1] = {}
+      RingDisplay.Update(ring)
+      CheckHidden()
+      Aim(2)
+      CheckShown("SetSpellByID " .. HEAL .. " false true")
+      ring.display.infos[1] = nil
+      Aim(1)
+      CheckHidden()
+    end)
+
+    -- Every way of closing it. Each runs out of combat, and those with `combat` also run in combat.
+    local CLOSES = {
+      { "using an entry", function()
+        wow.secureActions = {}
+        Tap()
+        assert.equal("item:" .. BREAD, wow.secureActions[1].value)
+      end, combat = true },
+      { "a tap on an empty slot", function()
+        AimAt(7)
+        Tap()
+      end, combat = true },
+      { "a tap with the stick centered", function()
+        Center()
+        Tap()
+      end, combat = true },
+      { "B", function() wow.PressKey("PAD2") end, combat = true },
+      { "a window", function()
+        wow.uiPanels.center = _G.CreateFrame("Frame", nil, _G.UIParent)
+        wow.AdvanceTime(0.5)
+      end },
+      { "a bag", function()
+        wow.bagsOpen = true
+        wow.AdvanceTime(0.5)
+      end },
+      { "a cinematic", function() wow.FireEvent("CINEMATIC_START") end },
+      { "a movie", function() wow.FireEvent("PLAY_MOVIE") end },
+      { "death", function() wow.SetMacroConditions({ dead = true }) end, combat = true },
+      { "a vehicle", function() wow.SetMacroConditions({ vehicleui = true }) end, combat = true },
+      { "a pet battle", function() wow.SetMacroConditions({ petbattle = true }) end, combat = true },
+      { "rings turned off", function()
+        _G.SofaboundDB.rings.enabled = false
+        Rings.SettingsChanged()
+      end },
+      { "a change of the ring's style", function() assert.is_true((Rings.SetStyle(ring, "ring"))) end },
+      { "a change of the main style", function()
+        _G.SofaboundDB.rings.style = "flyout"
+        Rings.StyleChanged()
+      end },
+      { "opening another flyout", function()
+        Center()
+        Tap("2")
+        assert.is_true(Rings.Get("2"):IsOpen())
+      end, combat = true },
+      { "opening a Ring-style ring", function()
+        Center()
+        Tap("3")
+        assert.is_true(Rings.Get("3"):IsOpen())
+      end, combat = true },
+      { "adding an entry", function() assert.is_true((Rings.AddEntry(ring, "item", WATER))) end },
+      { "removing an entry", function() assert.is_true((Rings.RemoveSlot(ring, 1))) end },
+      { "clearing it", function() assert.is_true((Rings.ClearRing(ring))) end },
+      { "renaming it", function() assert.is_true((Rings.Rename("1", "Food"))) end },
+      { "deleting it", function() assert.is_true((Rings.Delete("1"))) end },
+      { "a hidden UI", function() _G.UIParent:Hide() end, combat = true, stays = true },
+    }
+    for _, case in ipairs(CLOSES) do
+      for _, combat in ipairs(case.combat and { false, true } or { false }) do
+        for _, owned in ipairs({ true, false }) do
+          it(case[1] .. (owned and " hides it" or " leaves it when something else has it")
+            .. ", combat = " .. tostring(combat), function()
+            SetUp(TwoRings())
+            wow.inCombat = combat
+            OpenAt(1)
+            CheckShown("SetItemByID " .. BREAD)
+            local other = {}
+            if not owned then tip.Take(other, "Other") end
+            TakeCalls()
+            case[2]()
+            assert.is_false(root:IsVisible())
+            if not case.stays then assert.is_false(ring:IsOpen()) end
+            if owned then
+              assert.same({ { "Hide" } }, TakeCalls())
+              CheckHidden()
+            else
+              assert.same({}, TakeCalls())
+              assert.equal(other, tip.owner)
+              assert.equal("Other", tip.text)
+              assert.equal(not case.stays, tip.raw:IsVisible()) -- its parent, UIParent, is hidden too
+            end
+            -- Later updates and checks don't bring it back.
+            Center()
+            Poll()
+            wow.FireEvent("BAG_UPDATE_DELAYED")
+            assert.same({}, TakeCalls())
+          end)
+        end
+      end
+    end
+
+    it("closes marked in combat hide it once combat ends and the ring closes", function()
+      for _, change in ipairs({
+        function() wow.FireEvent("CINEMATIC_START") end,
+        function()
+          _G.SofaboundDB.rings.enabled = false
+          Rings.SettingsChanged()
+        end,
+        function()
+          _G.SofaboundDB.rings.style = "flyout"
+          Rings.StyleChanged()
+        end,
+      }) do
+        SetUp(TwoRings())
+        wow.inCombat = true
+        OpenAt(1)
+        change()
+        wow.inCombat = false
+        wow.FireEvent("PLAYER_REGEN_ENABLED")
+        assert.is_false(ring:IsOpen())
+        CheckHidden()
+      end
+    end)
+
+    it("something else taking or hiding it: updates don't take it back, but a new selection does", function()
+      SetUp(TwoRings())
+      for _, lose in ipairs({ function() tip.Take({}, "Other") end, function() tip.Vanish() end }) do
+        OpenAt(1)
+        lose()
+        TakeCalls()
+        wow.items[BREAD].name = wow.items[BREAD].name .. "!"
+        wow.FireEvent("GET_ITEM_INFO_RECEIVED")
+        Poll()
+        assert.same({}, TakeCalls())
+        Aim(2)
+        CheckShown("SetSpellByID " .. HEAL .. " false true")
+        wow.PressKey("PAD2")
+      end
+    end)
+
+    it("an error while drawing the closed flyout still hides it, and is reported", function()
+      SetUp(TwoRings())
+      OpenAt(1)
+      ring.display.flyout.indicator.SetShown = function() error("boom") end
+      wow.PressKey("PAD2")
+      assert.is_false(ring:IsOpen())
+      CheckHidden()
+      TakeErrors(1)
+    end)
+
+    it("showing it isn't an open window, so the flyout stays open", function()
+      SetUp(TwoRings())
+      _G.SofaboundTestTip = _G.GameTooltip -- and a name that doesn't end in Tooltip
+      table.insert(_G.UISpecialFrames, "GameTooltip")
+      table.insert(_G.UISpecialFrames, "SofaboundTestTip")
+      OpenAt(1)
+      CheckShown("SetItemByID " .. BREAD)
+      local open = Rings.IsWindowOpen()
+      wow.AdvanceTime(0.5)
+      wow.AdvanceTime(0.5)
+      local stillOpen = ring:IsOpen()
+      -- The check does run, and it would see a real window with that name.
+      _G.SofaboundTestTip = _G.CreateFrame("Frame", nil, _G.UIParent)
+      wow.AdvanceTime(0.5)
+      local closed = not ring:IsOpen()
+      _G.SofaboundTestTip = nil
+      assert.is_false(open)
+      assert.is_true(stillOpen)
+      assert.is_true(closed)
+    end)
+
+    it("Ring style never uses it", function()
+      SetUp({ { id = "1", slices = FiveEntries() } })
+      tip.Take(nil, "Other")
+      local reads = 0
+      tip.answers.GetOwner = function() reads = reads + 1 end
+      OpenAt(1)
+      assert.equal(1, ring.display.selected)
+      for _, slot in ipairs({ 2, 7, 3 }) do
+        Aim(slot)
+        wow.FireEvent("BAG_UPDATE_DELAYED")
+      end
+      wow.PressKey("PAD2")
+      OpenAt(1)
+      Tap()
+      assert.same({}, tip.calls)
+      assert.equal(0, reads)
+    end)
+
+    it("a missing GameTooltip or anchor function doesn't affect the flyout", function()
+      for _, name in ipairs({ "GameTooltip", "GameTooltip_SetDefaultAnchor" }) do
+        SetUp(TwoRings())
+        _G[name] = nil
+        OpenAt(1)
+        assert.equal(1, ring.display.flyout.selected)
+        wow.FireEvent("BAG_UPDATE_DELAYED")
+        Aim(2)
+        assert.same({ 2 }, Highlighted(ring.display.flyout))
+        wow.PressKey("PAD2")
+        assert.is_false(ring:IsOpen())
+        assert.same({}, tip.calls)
+      end
+    end)
+
+    it("a whole fight (AC17): only unprotected art changes, and nothing is created or blocked", function()
+      SetUp(TwoRings())
+      local buttons = wow.gamepadBar.buttons
+      Hold(buttons.Left.Left[1], "1", 400, 300)
+      Hold(buttons.Right.Right[2], "2", 5, 795)
+      Hold(buttons.Top.Left[2], "3", 600, 500)
+      wow.macroCalls, wow.actionCalls = {}, {}
+      local two, three = Rings.Get("2"), Rings.Get("3")
+      local flyout1, flyout2 = ring.display.flyout, two.display.flyout
+
+      local function Count()
+        local frames, textures, texts, masks = #wow.frames, 0, 0, 0
+        for _, frame in ipairs(wow.frames) do
+          texts = texts + #frame.fontStrings
+          for _, texture in ipairs(frame.textures or {}) do
+            textures = textures + 1
+            if texture.objectType == "MaskTexture" then masks = masks + 1 end
+          end
+        end
+        return { frames, textures, texts, masks }
+      end
+      -- Every protected frame's points, size, parent, level, strata and alpha. Changes to its
+      -- attributes, scripts and shown state are watched below instead.
+      local function Protected()
+        local list = {}
+        for _, frame in ipairs(wow.frames) do
+          if frame:IsProtected() then
+            local points = {}
+            for i, point in ipairs(frame.points) do
+              points[i] = { point[1], tostring(point[2]), point[3], point[4], point[5] }
+            end
+            list[#list + 1] = { tostring(frame), points, frame.width or 0, frame.height or 0,
+              tostring(frame.parent), frame.frameLevel, frame.strata, frame.alpha }
+          end
+        end
+        return list
+      end
+      -- The listed changes to protected frames, and to the flyout roots.
+      local moved, protectedCalls = {}, {}
+      for _, frame in ipairs(wow.frames) do
+        for _, name in ipairs({ "SetPoint", "ClearAllPoints", "SetAllPoints", "SetParent", "SetSize",
+          "SetFrameLevel", "SetFrameStrata", "SetAlpha", "SetScript", "EnableMouse", "SetClampedToScreen",
+          "SetID", "RegisterEvent" }) do
+          local real = frame[name]
+          frame[name] = function(self, ...)
+            if self:IsProtected() then protectedCalls[#protectedCalls + 1] = name end
+            if self == flyout1.root or self == flyout2.root or self == three.display.flyout.root then
+              moved[#moved + 1] = name
+            end
+            return real(self, ...)
+          end
+        end
+      end
+      -- Attribute writes on unprotected frames are ours. On protected ones, the stub allows only
+      -- secure code to write in combat, and puts any others in wow.blocked.
+      local writes = {}
+      for _, frame in ipairs(wow.frames) do
+        if not frame:IsProtected() then
+          frame.SetAttribute = function(_, name) writes[#writes + 1] = tostring(name) end
+        end
+      end
+
+      wow.inCombat = true
+      local counts, protected = Count(), Protected()
+      assert.is_true(#protected > 5)
+
+      -- Flyout 1 at its button.
+      OpenAt(1)
+      CheckAt(flyout1, 400, 300)
+      CheckArt(flyout1, "square")
+      CheckShown("SetItemByID " .. BREAD)
+      wow.items[BREAD].count = 1
+      wow.FireEvent("BAG_UPDATE_DELAYED")
+      wow.FireEvent("SPELL_UPDATE_COOLDOWN")
+      Aim(7)
+      Aim(4)
+      CheckShown("SetCompanionPet BattlePet-0-A")
+      -- Flyout 2 over it, at its own button near a corner.
+      Center()
+      Tap("2")
+      CheckHidden()
+      assert.is_false(flyout1.root:IsVisible())
+      CheckAt(flyout2, 100, 700)
+      CheckArt(flyout2, "circular")
+      Aim(1)
+      assert.equal(flyout2.root, tip.owner)
+      assert.equal("SetItemByID " .. WATER, tip.text)
+      -- Ring 3, which is Ring style: no tooltip, and its flyout isn't placed or shown.
+      Center()
+      Tap("3")
+      CheckHidden()
+      assert.is_true(three.display.overlay:IsVisible())
+      TakeCalls()
+      Aim(1)
+      assert.same({}, TakeCalls())
+      -- Flyout 1 again, at the same button (moved), then use an entry.
+      Center()
+      buttons.Left.Left[1].stubCenter = { 450, 350 }
+      OpenAt(2)
+      assert.is_false(three.display.overlay:IsVisible())
+      CheckAt(flyout1, 450, 350)
+      CheckShown("SetSpellByID " .. HEAL .. " false true")
+      wow.secureActions = {}
+      Tap()
+      assert.equal("spell", wow.secureActions[1].type)
+      CheckHidden()
+      -- And at the center of the screen, closed with B.
+      buttons.Left.Left[1].shown = false -- Blizzard's secure code hides it
+      OpenAt(1)
+      CheckCentered(flyout1)
+      wow.PressKey("PAD2")
+      CheckHidden()
+      assert.is_false(ring:IsOpen() or two:IsOpen() or three:IsOpen())
+
+      assert.same(counts, Count())
+      assert.same(protected, Protected())
+      assert.same({}, protectedCalls)
+      assert.same({}, writes)
+      assert.same({}, wow.blocked)
+      local expected = {}
+      for i = 1, 4 do expected[2 * i - 1], expected[2 * i] = "ClearAllPoints", "SetPoint" end
+      assert.same(expected, moved) -- three opens of flyout 1 and one of flyout 2
+      for _, each in ipairs({ ring, two, three }) do
+        assert.same({ "CENTER", _G.UIParent, "CENTER", 0, 0 }, { each.frame:GetPoint(1) })
+        assert.is_true((each.frame:IsProtected()))
+      end
+      for _, frame in ipairs(Tree(root)) do assert.is_false((frame:IsProtected())) end
+      assert.same({}, wow.macroCalls)
+      assert.same({}, wow.actionCalls)
+      assert.same({}, wow.chat)
     end)
   end)
 

@@ -5973,3 +5973,255 @@ describe("wow_stubs sounds (spec 023 T4)", function()
     end)
   end)
 end)
+
+describe("wow_stubs GameTooltip (spec 023 T6)", function()
+  before_each(function() wow.Reset() end)
+
+  -- A new tooltip, anchored for `owner`.
+  local function Anchored(owner)
+    local tip = wow.MakeGameTooltip()
+    GameTooltip_SetDefaultAnchor(GameTooltip, owner)
+    return tip
+  end
+
+  it("is absent until made, and Reset removes it", function()
+    local names = { "GameTooltip", "GameTooltip_SetDefaultAnchor", "GameTooltipDefaultContainer" }
+    for _, name in ipairs(names) do assert.is_nil(_G[name]) end
+    assert.has_error(function() wow.GameTooltipProblems() end)
+    local tip = wow.MakeGameTooltip()
+    assert.equal(tip, wow.gameTooltip)
+    assert.equal(tip.proxy, GameTooltip)
+    wow.Reset()
+    for _, name in ipairs(names) do assert.is_nil(_G[name]) end
+    assert.is_nil(wow.gameTooltip)
+  end)
+
+  it("starts hidden, unprotected and without an owner, and reads like a GameTooltip", function()
+    local tip = wow.MakeGameTooltip()
+    assert.is_nil(GameTooltip:GetOwner())
+    assert.is_false(GameTooltip:IsShown())
+    assert.is_false(GameTooltip:IsVisible())
+    assert.equal("GameTooltip", GameTooltip:GetObjectType())
+    assert.equal("GameTooltip", GameTooltip:GetName())
+    assert.equal(UIParent, tip.raw:GetParent())
+    assert.is_false((tip.raw:IsProtected()))
+    assert.same({}, tip.calls)
+    assert.same({}, wow.GameTooltipProblems())
+  end)
+
+  it("the default anchor hides it, clears it, sets the owner and one point, and keeps the parent", function()
+    local owner = CreateFrame("Frame")
+    local tip = wow.MakeGameTooltip()
+    tip.Take({}, "Other")
+    tip.raw:SetPoint("TOP", UIParent)
+    assert.is_true(GameTooltip:IsShown())
+    GameTooltip_SetDefaultAnchor(GameTooltip, owner)
+    assert.equal(owner, GameTooltip:GetOwner())
+    assert.is_false(GameTooltip:IsShown())
+    assert.is_nil(tip.text)
+    assert.equal(1, tip.raw:GetNumPoints())
+    local point, relative = tip.raw:GetPoint(1)
+    assert.same({ "BOTTOMRIGHT", "GameTooltipDefaultContainer" }, { point, relative:GetName() })
+    assert.equal(UIParent, tip.raw:GetParent())
+    assert.same({ { "anchor", owner } }, tip.calls)
+    assert.has_error(function() GameTooltip_SetDefaultAnchor({}, owner) end)
+  end)
+
+  it("SetText needs text, Show needs an owner and text, and Hide clears the owner", function()
+    local owner = CreateFrame("Frame")
+    local tip = wow.MakeGameTooltip()
+    GameTooltip:SetText("A")
+    GameTooltip:Show()
+    assert.is_false(GameTooltip:IsShown()) -- no owner
+    GameTooltip_SetDefaultAnchor(GameTooltip, owner)
+    GameTooltip:Show()
+    assert.is_false(GameTooltip:IsShown()) -- no text
+    GameTooltip:SetText("A")
+    assert.is_false(GameTooltip:IsShown()) -- not shown yet
+    GameTooltip:Show()
+    assert.is_true(GameTooltip:IsShown())
+    assert.equal("A", tip.text)
+    GameTooltip:Hide()
+    assert.is_false(GameTooltip:IsShown())
+    assert.is_nil(GameTooltip:GetOwner())
+    assert.has_error(function() GameTooltip:SetText(nil) end)
+    assert.has_error(function() GameTooltip.Show() end) -- a method
+  end)
+
+  it("each entry method shows and returns true, or does what its answer says", function()
+    for _, name in ipairs({ "SetItemByID", "SetSpellByID", "SetMountBySpellID", "SetToyByItemID",
+      "SetCompanionPet" }) do
+      local owner = {}
+      local tip = Anchored(owner)
+      local function Call() return GameTooltip[name](GameTooltip, 5, false) end
+      assert.is_true(Call())
+      assert.is_true(GameTooltip:IsShown())
+      assert.equal(name .. " 5 false", tip.text)
+      assert.same({ name, 5, false }, tip.calls[#tip.calls])
+      tip.answers[name] = "stopped"
+      assert.is_false(Call())
+      assert.equal(owner, GameTooltip:GetOwner())
+      assert.is_true(GameTooltip:IsShown())
+      assert.is_nil(tip.text)
+      tip.answers[name] = "error"
+      assert.is_nil(Call())
+      assert.equal(owner, GameTooltip:GetOwner())
+      tip.answers[name] = "raise"
+      assert.has_error(Call)
+      tip.answers[name] = function(...) return select("#", ...), ... end
+      assert.same({ 2, 5, false }, { Call() })
+      tip.answers[name] = "none"
+      assert.is_false(Call())
+      assert.is_false(GameTooltip:IsShown())
+      assert.is_nil(GameTooltip:GetOwner())
+      tip.answers[name] = "missing"
+      assert.is_nil(GameTooltip[name])
+      assert.same({}, wow.GameTooltipProblems())
+      wow.Reset()
+    end
+  end)
+
+  it("secrets: spells, mounts and SetText take them, and items, toys and pets refuse them", function()
+    local tip = Anchored({})
+    _G.issecretvalue = function(value) return value == 5 end
+    assert.is_true(GameTooltip:SetSpellByID(5, false, true))
+    assert.is_true(GameTooltip:SetMountBySpellID(5))
+    assert.has_error(function() GameTooltip:SetItemByID(5) end)
+    assert.has_error(function() GameTooltip:SetToyByItemID(5) end)
+    assert.has_error(function() GameTooltip:SetCompanionPet(5) end)
+    GameTooltip:SetText(5)
+    assert.equal(5, tip.text)
+    tip.refusesSecretText = true
+    assert.has_error(function() GameTooltip:SetText(5) end)
+    GameTooltip:SetText("plain")
+    assert.equal("plain", tip.text)
+  end)
+
+  it("GetOwner, SetText, Show, Hide and the anchor can be changed, and other code can take or hide it", function()
+    local owner, other = {}, {}
+    local tip = Anchored(owner)
+    tip.answers.GetOwner = function() return other end
+    assert.equal(other, GameTooltip:GetOwner())
+    for _, name in ipairs({ "GetOwner", "SetText", "Show", "Hide" }) do
+      tip.answers[name] = "raise"
+      assert.has_error(function() return GameTooltip[name](GameTooltip, "x") end)
+      tip.answers[name] = "missing"
+      assert.is_nil(GameTooltip[name])
+      tip.answers[name] = nil
+    end
+    tip.Take(other, "Other")
+    assert.same({ other, "Other", true }, { GameTooltip:GetOwner(), tip.text, GameTooltip:IsShown() })
+    tip.Vanish()
+    assert.is_nil(GameTooltip:GetOwner())
+    assert.is_false(GameTooltip:IsShown())
+    tip.answers.anchor = "raise"
+    assert.has_error(function() GameTooltip_SetDefaultAnchor(GameTooltip, owner) end)
+    assert.equal(owner, GameTooltip:GetOwner())
+    tip.answers.anchor = function() end
+    tip.Vanish()
+    GameTooltip_SetDefaultAnchor(GameTooltip, owner)
+    assert.is_nil(GameTooltip:GetOwner())
+  end)
+
+  it("runs before and after around each call, GetOwner and the anchor, even when the call raises", function()
+    local owner = {}
+    local tip = wow.MakeGameTooltip()
+    local log = {}
+    for _, name in ipairs({ "anchor", "SetItemByID", "GetOwner", "Hide" }) do
+      tip.before[name] = function()
+        log[#log + 1] = "before " .. name .. " " .. tostring(tip.owner == owner) .. " " .. tostring(tip.text)
+        tip.answers = {} -- too late for this call
+      end
+      tip.after[name] = function()
+        log[#log + 1] = "after " .. name .. " " .. tostring(tip.owner == owner) .. " " .. tostring(tip.text)
+      end
+    end
+    GameTooltip_SetDefaultAnchor(GameTooltip, owner)
+    assert.is_true(GameTooltip:SetItemByID(5))
+    assert.equal(owner, GameTooltip:GetOwner())
+    GameTooltip:Hide()
+    assert.same({ "before anchor false nil", "after anchor true nil", "before SetItemByID true nil",
+      "after SetItemByID true SetItemByID 5", "before GetOwner true SetItemByID 5",
+      "after GetOwner true SetItemByID 5", "before Hide true SetItemByID 5", "after Hide false nil" }, log)
+    log, tip.answers.SetItemByID = {}, "raise"
+    assert.has_error(function() GameTooltip:SetItemByID(5) end)
+    assert.same({ "before SetItemByID false nil", "after SetItemByID false nil" }, log)
+    assert.is_true(GameTooltip:SetItemByID(5))
+  end)
+
+  it("records and refuses writes, hooks, scripts and other functions, and reports anchors and rawset", function()
+    local tip = wow.MakeGameTooltip()
+    for _, fn in ipairs({
+      function() GameTooltip.UpdateTooltip = 1 end, function() hooksecurefunc(GameTooltip, "Show", print) end,
+      function() GameTooltip:HookScript("OnHide", print) end, function() GameTooltip:SetScript("OnHide", nil) end,
+      function() GameTooltip:SetParent(nil) end, function() GameTooltip:SetPoint("TOP") end,
+    }) do
+      assert.has_error(fn)
+    end
+    assert.same({ "wrote UpdateTooltip", "wrote Show", "called HookScript", "called SetScript", "called SetParent",
+      "called SetPoint" }, wow.GameTooltipProblems())
+    tip.writes, tip.badCalls = {}, {}
+    rawset(GameTooltip, "x", 1)
+    CreateFrame("Frame", nil, GameTooltip)
+    CreateFrame("Frame"):SetPoint("TOP", GameTooltip)
+    CreateFrame("Frame"):CreateTexture():SetAllPoints(tip.raw)
+    assert.same({ "rawset x", "parented to the tooltip", "anchored to the tooltip", "anchored to the tooltip" },
+      wow.GameTooltipProblems())
+  end)
+
+  it("matches the export", function()
+    if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+    local function Read(file)
+      local f = assert(io.open(wow.BlizzardUIPath() .. "/" .. file, "r"))
+      local text = f:read("*a")
+      f:close()
+      return (text:gsub("\r\n", "\n"))
+    end
+    local function has(text, needle, from)
+      local at = text:find(needle, from or 1, true)
+      assert.is_truthy(at, "missing in export: " .. needle)
+      return at
+    end
+    local function Body(text, header)
+      local at = has(text, header)
+      return text:sub(at, has(text, "\nend\n", at))
+    end
+    local xml = Read("Blizzard_GameTooltip/Mainline/GameTooltip.xml")
+    has(xml, '<GameTooltip name="GameTooltip" inherits="GameTooltipTemplate" parent="UIParent">')
+    assert.truthy(xml:find('<Frame name="GameTooltipDefaultContainer"[^>]*parent="UIParent" hidden="true">'))
+    assert.is_nil(xml:find('protected="true"', 1, true))
+    has(Read("Blizzard_GameTooltip/Blizzard_GameTooltip.toc"), "[Family]\\GameTooltip.xml")
+    local anchor = Body(Read("Blizzard_SharedXML/SharedTooltipTemplates.lua"),
+      "function GameTooltip_SetDefaultAnchor(tooltip, parent)")
+    local owner = has(anchor, 'tooltip:SetOwner(parent, "ANCHOR_NONE");')
+    assert.is_true(owner < has(anchor, "tooltip:SetPoint(point, GameTooltipDefaultContainer);"))
+
+    local handler = Read("Blizzard_SharedXMLGame/Tooltip/TooltipDataHandler.lua")
+    has(Body(handler, "function TooltipDataHandlerMixin:ProcessInfo(info)"),
+      "return securecallfunction(self.InternalProcessInfo, self, info);") -- nil on an error
+    local process = Body(handler, "function TooltipDataHandlerMixin:InternalProcessInfo(info)")
+    local at = has(process, "if not tooltipData then")
+    at = has(process, "self:Hide();", at)
+    at = has(process, "return false;", at)
+    at = has(process, "self:ClearLines();", at)
+    at = has(process, "if ProcessTooltipPreCalls(tooltipType, self, tooltipData) then\n\t\treturn false;", at)
+    at = has(process, "self:Show();", at)
+    has(process, "return true;", at)
+    local getters = { SetItemByID = "GetItemByID", SetSpellByID = "GetSpellByID",
+      SetMountBySpellID = "GetMountBySpellID", SetToyByItemID = "GetToyByItemID",
+      SetCompanionPet = "GetCompanionPet" }
+    local docs = Read("Blizzard_APIDocumentationGenerated/TooltipInfoDocumentation.lua")
+    for name, takesSecrets in pairs(wow.GAME_TOOLTIP.entries) do
+      has(handler, "\t\t" .. name .. ' = "' .. getters[name] .. '",')
+      local start = has(docs, 'Name = "' .. getters[name] .. '",')
+      local entry = docs:sub(start, has(docs, "\n\t\t},", start))
+      has(entry, "MayReturnNothing = true")
+      has(entry, 'SecretArguments = "' .. (takesSecrets and "AllowedWhenTainted" or "AllowedWhenUntainted") .. '"')
+    end
+    local tooltip = Read("Blizzard_APIDocumentationGenerated/FrameAPITooltipDocumentation.lua")
+    local setText = tooltip:sub(has(tooltip, 'Name = "SetText",'))
+    assert.is_true(has(setText, 'SecretArguments = "AllowedWhenTainted"')
+      < has(setText, '{ Name = "text", Type = "cstring", Nilable = false, ConditionalSecret = true }'))
+    has(Read("Blizzard_ActionBar/Shared/ActionButton.lua"), "if ( GameTooltip:GetOwner() == self ) then")
+  end)
+end)

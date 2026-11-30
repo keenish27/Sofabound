@@ -29,6 +29,7 @@ RingData.lua
 RingCommands.lua
 RingEditorState.lua
 RingDisplay.lua
+RingFlyoutTooltip.lua
 RingFlyout.lua
 Ring.lua
 Rings.lua

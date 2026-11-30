@@ -225,10 +225,10 @@ describe("static checks (spec 008)", function()
     for _, file in ipairs(files) do
       if IsRingFile(file) then count = count + 1 end
     end
-    -- RingMath, RingBarLayout, RingFlyoutLayout, RingData, RingCommands, RingEditorState, RingDisplay, RingFlyout,
-    -- Ring, Rings, RingBarActions, RingFlyoutButton, RingPicker, RingBarPicker, RingEditor, RingEditorAddPicker,
-    -- RingEditorPlace, RingEditorDrag, RingEditorStyle
-    assert.equal(19, count)
+    -- RingMath, RingBarLayout, RingFlyoutLayout, RingData, RingCommands, RingEditorState, RingDisplay,
+    -- RingFlyoutTooltip, RingFlyout, Ring, Rings, RingBarActions, RingFlyoutButton, RingPicker, RingBarPicker,
+    -- RingEditor, RingEditorAddPicker, RingEditorPlace, RingEditorDrag, RingEditorStyle
+    assert.equal(20, count)
   end)
 
   it("AC15: no file touches Blizzard's controller menu or binding groups", function()
@@ -1021,6 +1021,132 @@ local function FlyoutFileUse(text)
   return nil
 end
 
+-- Spec 023 T6: how FLYOUT_FILE places its root. Its only UIParent lines in code, each used once.
+local ROOT_LINES = {
+  "local CreateFrame, UIParent = CreateFrame, UIParent",
+  '  local left, bottom, width, height = PlainValues(UIParent:GetRect())',
+  "  local parentScale = PlainValues(UIParent:GetEffectiveScale())",
+  '  root:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x, y)',
+}
+-- Used twice: when the root is built, and to center it.
+local ROOT_CENTER = '  root:SetPoint("CENTER", UIParent, "CENTER", 0, 0)'
+local ROOT_METHODS = { Hide = true, EnableMouse = true, SetSize = true, SetPoint = true, ClearAllPoints = true,
+  CreateTexture = true, SetScript = true, IsVisible = true, GetSize = true, GetEffectiveScale = true }
+
+--- The first thing in `text` (FLYOUT_FILE's contents) that could anchor or move its root in a way spec
+--  023 doesn't allow, or nil: a ROOT_LINES line missing or used twice, ROOT_CENTER not used exactly
+--  twice, another use of UIParent, a root:SetPoint that isn't one of those lines, a method of `root`
+--  that isn't in ROOT_METHODS, or any other . or [ use of it, including a root in parentheses (whatever
+--  follows them). Names starting with SetClamp, SetMovable,
+--  StartMoving, SetScale, SetFrameStrata, SetToplevel, SetIgnoreParent or SetUserPlaced are banned
+--  everywhere. So are the ring frame's methods and anchoring to it. It only checks text, so a root or
+--  ring frame under another name, names built at runtime, and code StripComments hides get past it.
+local function FlyoutRootUse(text)
+  local code = "\n" .. StripComments(text) .. "\n"
+  code = code:gsub("[ \t]+\n", "\n")
+  local function Remove(line, times)
+    for _ = 1, times do
+      local at, stop = code:find("\n" .. line .. "\n", 1, true)
+      if not at then return line end
+      code = code:sub(1, at) .. code:sub(stop)
+    end
+    return nil
+  end
+  for _, line in ipairs(ROOT_LINES) do
+    if Remove(line, 1) then return "missing: " .. line end
+  end
+  if Remove(ROOT_CENTER, 2) then return "missing: " .. ROOT_CENTER end
+  local use = code:match("[^\n]*%f[%w_]UIParent%f[^%w_][^\n]*")
+    or code:match("[^\n]*%f[%w_]root%s*[:%.]%s*SetPoint[^\n]*")
+    or code:match("%f[%w_]root%s*%.[^\n]*") or code:match("%f[%w_]root%s*%[[^\n]*")
+    or code:match("%f[%w_]root[%s%)]*%)%s*[:%.%[][^\n]*")
+  if use then return use end
+  for name in code:gmatch("%f[%w_]root%s*:%s*([%w_]+)") do
+    if not ROOT_METHODS[name] then return "root:" .. name end
+  end
+  for _, name in ipairs({ "SetClamp", "SetMovable", "StartMoving", "SetScale", "SetFrameStrata", "SetToplevel",
+    "SetIgnoreParent", "SetUserPlaced" }) do
+    if code:find("%f[%w_]" .. name) then return name end
+  end
+  return code:match("ring%.frame%s*[%.:%[][^\n]*") or code:match("SetPoint%([^\n]*ring%.frame[^\n]*")
+    or code:match("SetAllPoints%([^\n]*ring%.frame[^\n]*")
+end
+
+-- Spec 023 T6: the shared tooltip.
+local TOOLTIP = "GameTooltip"
+local TOOLTIP_FILE = "RingFlyoutTooltip.lua"
+local TOOLTIP_ANCHOR = "GameTooltip_SetDefaultAnchor"
+-- Rings.lua's check of a frame's type, which only compares a string.
+local TOOLTIP_TYPE_CHECK = 'frame:GetObjectType() == "GameTooltip"'
+
+--- The first name in `file`'s code (comments removed) that reaches the shared tooltip, or nil: any
+--  whole identifier that starts with TOOLTIP, in strings too. TOOLTIP_FILE may use TOOLTIP and
+--  TOOLTIP_ANCHOR (TooltipFileUse checks how). Rings.lua may use TOOLTIP_TYPE_CHECK, once. It only
+--  checks text, so a name built at runtime (_G["Game" .. "Tooltip"]) and code StripComments hides get
+--  past it and need review.
+local function TooltipUse(file, text)
+  local code = StripComments(text)
+  if file == "Rings.lua" then
+    local at, stop = code:find(TOOLTIP_TYPE_CHECK, 1, true)
+    if at then code = code:sub(1, at - 1) .. code:sub(stop + 1) end
+  end
+  for name in code:gmatch("%f[%w_]" .. TOOLTIP .. "[%w_]*") do
+    if file ~= TOOLTIP_FILE or (name ~= TOOLTIP and name ~= TOOLTIP_ANCHOR) then return name end
+  end
+  return nil
+end
+
+-- Every string TOOLTIP_FILE may use, which limits the tooltip methods it can name.
+local TOOLTIP_STRINGS = { GetOwner = true, SetText = true, Show = true, Hide = true, SetItemByID = true,
+  SetSpellByID = true, SetMountBySpellID = true, SetToyByItemID = true, SetCompanionPet = true,
+  table = true, string = true, [""] = true }
+-- The only lines that may name the tooltip, each used once.
+local TOOLTIP_LINES = { "  return GameTooltip[name](GameTooltip, ...)",
+  "  GameTooltip_SetDefaultAnchor(GameTooltip, root)" }
+local TOOLTIP_BANNED = { "hooksecurefunc", "HookScript", "SetScript", "GetScript", "rawset", "setmetatable",
+  "getmetatable", "CreateFrame", "TooltipDataProcessor", "UberTooltips", "GetCVar", "_G", "getfenv", "setfenv",
+  "loadstring", "RunScript", "tinsert", "wipe" }
+
+--- The first thing in `text` (TOOLTIP_FILE's contents) that spec 023 doesn't allow, or nil: a
+--  TOOLTIP_BANNED word, a TOOLTIP_LINES line missing or used twice, another use of the tooltip, a
+--  string that isn't in TOOLTIP_STRINGS or is joined or written another way, a method call with a
+--  colon, or a write to any field except adding the module to ns and defining its functions. Control
+--  characters and block comments, which could hide code, are refused. It only checks text, so these
+--  get past it and need review: a table changed by a function that isn't in TOOLTIP_BANNED, and a
+--  method name built at runtime (string.char(...) passed to CallTooltip).
+local function TooltipFileUse(text)
+  if text:find("[%z\1-\9\11-\31\127]") then return "control character" end
+  if text:find("%-%-%[=*%[") then return "block comment" end
+  local code = "\n" .. StripComments(text) .. "\n"
+  for _, word in ipairs(TOOLTIP_BANNED) do
+    if code:find("%f[%w_]" .. word .. "%f[^%w_]") then return word end
+  end
+  for _, line in ipairs(TOOLTIP_LINES) do
+    local at, stop = code:find("\n" .. line .. "\n", 1, true)
+    if not at then return "missing: " .. line end
+    code = code:sub(1, at) .. code:sub(stop)
+  end
+  local use = code:match("%f[%w_]" .. TOOLTIP .. "[^\n]*")
+  if use then return use end
+  if code:find("'", 1, true) or code:find("\\", 1, true) or code:find("%[=*%[") then return "another kind of string" end
+  for value in code:gmatch('"([^"\n]*)"') do
+    if not TOOLTIP_STRINGS[value] then return value end
+  end
+  code = code:gsub("%.%.%.", "args")
+  if code:find("..", 1, true) then return "joined strings" end
+  code = code:gsub('"[^"\n]*"', '""')
+  local call = code:match("[%w_%)%]]%s*:%s*[%a_][^\n]*")
+  if call then return call end
+  code = code:gsub("\nns%.RingFlyoutTooltip = RingFlyoutTooltip\n", "\n", 1)
+  code = code:gsub("\nfunction RingFlyoutTooltip%.%a+%(root,? ?%a*%)\n", "\n")
+  -- Assignments to several targets: on one line, or on any number of lines with the spaces and
+  -- newlines around each comma removed first.
+  local joined = code:gsub("%s*,%s*", ",")
+  return code:match("%.%s*[%w_]+%s*=%f[^=][^\n]*") or code:match("%]%s*=%f[^=][^\n]*")
+    or code:match("[%.%]][ %w_]*,[^\n{}()]*=%f[^=][^\n]*")
+    or joined:match("[%.%]]%s*[%w_]*,[%w_%.%[%],]*%s*=%f[^=][^\n]*") or code:match("function%s+[%w_]+%s*[%.:][^\n]*")
+end
+
 -- BAR_READER is checked twice, and it must pass both:
 --  * BarReaderChange compares all its code with READER_COPY, the reviewed copy. A line added, removed,
 --    moved or changed anywhere is flagged, so no line can become part of a longer statement, and no
@@ -1450,6 +1576,119 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
       'f:CreateFontString(nil, "OVERLAY", "NumberFontNormal")', "RingDisplay.IsSecret(icon)",
     }) do
       assert.is_nil(FlyoutFileUse(good), good)
+    end
+  end)
+
+  it("RingFlyout.lua anchors its root only to UIParent, and changes nothing else about where it is (T6)", function()
+    local found = FlyoutRootUse(Read(FLYOUT_FILE))
+    assert.is_nil(found, FLYOUT_FILE .. ": " .. tostring(found))
+  end)
+
+  it("the root check needs each line unchanged, and flags other anchors, moves and changes", function()
+    local text = Read(FLYOUT_FILE)
+    local lines = { ROOT_CENTER }
+    for _, line in ipairs(ROOT_LINES) do lines[#lines + 1] = line end
+    for _, line in ipairs(lines) do
+      local at, stop = text:find("\n" .. line .. "\n", 1, true)
+      assert.truthy(at, line)
+      assert.equal("missing: " .. line, FlyoutRootUse(text:sub(1, at) .. text:sub(stop)))
+      assert.is_truthy(FlyoutRootUse(text .. "\n" .. line .. "\n"), "another: " .. line)
+    end
+    for _, bad in ipairs({ 'root:SetPoint("CENTER", button, "CENTER", 0, 0)', 'root:SetPoint("CENTER")',
+      "flyout.root:SetPoint(a)", "root.SetPoint(root, a)", "pcall(root.SetPoint, root, a)", "root : SetPoint(a)",
+      '(root):SetPoint("CENTER", button)', '(flyout.root):SetPoint("CENTER", button)', "(root).SetPoint(root, a)",
+      '(root)["SetPoint"](root, a)', "((root)):SetPoint(a)", "( root ) : SetPoint(a)", "(root)\n:SetPoint(a)",
+      "(root):SetAlpha(0)",
+      "root:SetAllPoints(button)", "flyout.root:SetAllPoints()", 'root["SetPoint"](root, a)', "root:SetParent(a)",
+      "root:SetAlpha(0)", "root:AdjustPointsOffset(1, 1)", "root:SetFrameLevel(1)", "f:SetFrameStrata(a)",
+      "f:SetScale(1)", "f:SetClampedToScreen(true)", "f:SetClampRectInsets(1)", "f:SetMovable(true)",
+      "f:StartMoving()", "f:SetToplevel(true)", "f:SetIgnoreParentScale(true)", "f:SetUserPlaced(true)",
+      "local parent = UIParent", 'entry:SetPoint("CENTER", UIParent)', "UIParent:SetScale(1)",
+      "ring.frame:SetPoint(a)", "ring.frame:ClearAllPoints()", "ring.frame.SetPoint(a)", "ring.frame[a] = 1",
+      'f:SetPoint("CENTER", ring.frame, "CENTER")', "f:SetAllPoints(ring.frame)",
+    }) do
+      assert.is_truthy(FlyoutRootUse(text .. "\n" .. bad .. "\n"), bad)
+    end
+    for _, good in ipairs({ "-- root:SetAlpha(0) or UIParent", 'entry:SetPoint("CENTER", root, "CENTER", x, y)',
+      "root:ClearAllPoints()", "flyout.root:IsVisible()", 'CreateFrame("Frame", nil, ring.frame)',
+      "local root = ring.display.flyout.root", "arrow:SetFrameLevel(1)",
+    }) do
+      local found = FlyoutRootUse(text .. "\n" .. good .. "\n")
+      assert.is_nil(found, good .. " -> " .. tostring(found))
+    end
+  end)
+
+  it("only RingFlyoutTooltip.lua uses the shared tooltip, apart from Rings.lua's one type check (T6)", function()
+    for _, file in ipairs(AllFiles()) do
+      local found = TooltipUse(file, Read(file))
+      assert.is_nil(found, file .. " uses " .. tostring(found))
+    end
+    assert.truthy(Read("Rings.lua"):find(TOOLTIP_TYPE_CHECK, 1, true))
+    local _, uses = StripComments(Read(TOOLTIP_FILE)):gsub("%f[%w_]GameTooltip%f[^%w_]", "")
+    assert.equal(3, uses)
+  end)
+
+  it("the tooltip check flags any use elsewhere, and other names there too", function()
+    for _, bad in ipairs({ "GameTooltip:Hide()", "local t = GameTooltip", "_G.GameTooltip", '_G["GameTooltip"]',
+      "x = _G['GameTooltip']", TOOLTIP_ANCHOR .. "(t, f)", "GameTooltip_Hide()", "GameTooltipTextLeft1:Hide()",
+      'frame:GetObjectType() ~= "GameTooltip"' }) do
+      for _, file in ipairs({ "RingFlyout.lua", "Core.lua", "Rings.lua" }) do
+        assert.is_truthy(TooltipUse(file, bad), file .. ": " .. bad)
+        assert.is_truthy(TooltipUse(file, TOOLTIP_TYPE_CHECK .. "\n" .. bad), file .. ": " .. bad)
+      end
+    end
+    assert.is_nil(TooltipUse("Rings.lua", TOOLTIP_TYPE_CHECK))
+    assert.equal(TOOLTIP, TooltipUse("Rings.lua", TOOLTIP_TYPE_CHECK .. "\n" .. TOOLTIP_TYPE_CHECK))
+    assert.equal(TOOLTIP, TooltipUse("Core.lua", TOOLTIP_TYPE_CHECK))
+    assert.equal("GameTooltip_Hide", TooltipUse(TOOLTIP_FILE, "GameTooltip_Hide()"))
+    assert.equal("GameTooltipTextLeft1", TooltipUse(TOOLTIP_FILE, "GameTooltipTextLeft1:Hide()"))
+    assert.is_nil(TooltipUse(TOOLTIP_FILE, "GameTooltip[name](GameTooltip) " .. TOOLTIP_ANCHOR .. "(a, b)"))
+    for _, good in ipairs({ "-- GameTooltip:Hide()", "ns.RingFlyoutTooltip", "ItemRefTooltip", 'name:find("Tooltip$")',
+      "MyGameTooltip" }) do
+      assert.is_nil(TooltipUse("Core.lua", good), good)
+    end
+  end)
+
+  it("RingFlyoutTooltip.lua only makes the allowed calls, and never hooks, scripts or writes (T6)", function()
+    local found = TooltipFileUse(Read(TOOLTIP_FILE))
+    assert.is_nil(found, TOOLTIP_FILE .. ": " .. tostring(found))
+  end)
+
+  it("the RingFlyoutTooltip.lua check flags what it should and allows what the file needs", function()
+    local text = Read(TOOLTIP_FILE)
+    for _, line in ipairs(TOOLTIP_LINES) do
+      local at, stop = text:find("\n" .. line .. "\n", 1, true)
+      assert.truthy(at, line)
+      assert.equal("missing: " .. line, TooltipFileUse(text:sub(1, at) .. text:sub(stop)))
+      assert.is_truthy(TooltipFileUse(text .. "\n" .. line .. "\n"), "another: " .. line)
+    end
+    for _, bad in ipairs({
+      'hooksecurefunc(GameTooltip, "Show", f)', "local hook = hooksecurefunc", "tip:HookScript(a, b)",
+      'tip:SetScript("OnHide", f)', "pcall(tip.SetScript, tip)", 'pcall(CallTooltip, "SetScript")',
+      'pcall(CallTooltip, "HookScript")', 'pcall(CallTooltip, "SetOwner", root)', 'pcall(CallTooltip, "SetPoint")',
+      'pcall(CallTooltip, "ClearLines")', 'pcall(CallTooltip, "FadeOut")', 'pcall(CallTooltip, "SetParent")',
+      "rawset(tip, a, b)", "setmetatable(tip, a)", "getmetatable(tip)", "local t = GameTooltip",
+      "GameTooltip.x = 1", "GameTooltip = nil", "GameTooltip[name] = f", "GameTooltip:Hide()",
+      "GameTooltip_SetDefaultAnchor = f", "function GameTooltip.Show() end", "function GameTooltip:Show() end",
+      "tip.x = 1", "tip . x = 1", "tip[x] = 1", "tip[x], y = 1, 2", "tip.x, y = 1, 2",
+      "tip.x,\ny = 1, 2", "tip.x\n, y = 1, 2", "tip[x],\ny = 1, 2", "tip.x, y,\nz\n= 1, 2, 3",
+      "y,\ntip.x = 1, 2", "y, tip.x = 1, 2",
+      "info.name = nil", "root.UpdateTooltip = f", "ns.Other = f", "function tip.x() end", "function tip:x() end",
+      "function tip . x() end", "function ns.RingFlyout.Update() end",
+      'CreateFrame("Frame")', "TooltipDataProcessor.AddTooltipPostCall(a, b)", 'GetCVar("UberTooltips")',
+      "local t = _G[a]", "getfenv()", "setfenv(f, t)", 'loadstring("x")', "tinsert(tip, a)", "wipe(info)",
+      "root:Hide()", "info:x()", "(root):Hide()", "root : Hide()",
+      "pcall(CallTooltip, 'SetScript')", "pcall(CallTooltip, [[SetScript]])", 'pcall(CallTooltip, "Set" .. "Text")',
+      'pcall(CallTooltip, "\\83etScript")', 'local x = a .. "Hide"', "--[[ x ]] root.x = 1", "-- x\r root.x = 1",
+    }) do
+      assert.is_truthy(TooltipFileUse(text .. "\n" .. bad .. "\n"), bad)
+    end
+    for _, good in ipairs({ "-- never GameTooltip.x = 1, hooksecurefunc or SetScript", "local x = info.name",
+      'pcall(CallTooltip, "Hide")', "if a.x == b.x or a[1] ~= b[1] then return end", "local a, b = info.x, info.y",
+      "local t = { x = 1 }", "shownRoot, shownKey = nil, nil",
+    }) do
+      local found = TooltipFileUse(text .. "\n" .. good .. "\n")
+      assert.is_nil(found, good .. " -> " .. tostring(found))
     end
   end)
 

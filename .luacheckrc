@@ -88,6 +88,12 @@ read_globals = {
   -- everything else.
   "GamepadMainActionBarFrame",
   "GamepadMode",
+  -- GameTooltip (Blizzard_GameTooltip/Mainline/GameTooltip.xml:249) and GameTooltip_SetDefaultAnchor
+  -- (Blizzard_SharedXML/SharedTooltipTemplates.lua:87): the selected flyout entry's tooltip (spec 023).
+  -- Only RingFlyoutTooltip.lua names them. It calls only the tooltip's public methods, under pcall
+  -- (tests/static_spec.lua).
+  "GameTooltip",
+  "GameTooltip_SetDefaultAnchor",
   -- GetBindingAction(key, checkOverride): used by Forever-era Blizzard code but not in the
   -- generated API docs; AHBuyConfirm (spec 006) and the ring editor's key poll (spec 011) check it
   -- is a function before calling it.

@@ -7,6 +7,9 @@
 --  * Every frame is a plain, unprotected, unnamed child of the ring's protected frame, with the
 --    mouse off and no click scripts. The root is anchored to UIParent, and only its own children
 --    are anchored or parented to it. Nothing here touches the ring frame after creating the root.
+--  * Only Place moves anything in combat, and only the root: ClearAllPoints, then one SetPoint to
+--    UIParent using numbers. The root's parent, level, strata and scale never change, and its
+--    children move with it.
 --  * Attach creates every frame, texture, mask, font string and cooldown, out of combat. Layout
 --    (called only by RingDisplay.Layout) also runs out of combat only. SetShape, Update,
 --    UpdateSelection and Clear run any time. They change only what's already built, so they work
@@ -16,8 +19,21 @@
 --  * Entry data, drawing rules, the aimed slot and the stick timer are RingDisplay's, so both
 --    displays follow the same rules. `aimed` (the slot, empty ones included) is kept apart from
 --    `selected` (the entry there, or nil), because the direction indicator needs both.
---  * Secret values are only ever passed to widgets. The center icon is checked with issecretvalue
---    before it's tested.
+--  * Secret values are only ever passed to widgets. The center icon and the readings used to place
+--    the flyout are checked with issecretvalue before they're tested or used.
+--
+-- Placement (T6): the root's OnShow calls Place once, before anything is drawn. Nothing else moves the
+-- root, so it stays put until the flyout opens again. (Hiding and showing the whole UI while it's open
+-- also fires OnShow.) RingFlyoutButton.Find gives the tapped button, as plain values and never a
+-- frame. RingFlyoutLayout.Position turns that into a place on screen, and SetShape matches the
+-- button's shape. If either case below happens, the flyout opens at the center of the screen with
+-- circular art. Clear and Update always run afterwards.
+--  * FindPlace finds no place: there's no button, a module is missing, the root's or UIParent's scale,
+--    size or rectangle is missing, invalid or secret, or any of this raises. Nothing is reported, even
+--    for an error, because the spec says not finding a button isn't an error. FindPlace only reads.
+--  * Moving the root or SetShape raises. That's a bug in our own drawing, so it goes to the error
+--    handler. Centering and circular art are then tried separately, so one can work if the other
+--    fails. Their errors are reported too.
 --
 -- Art: Attach checks each shape's five atlases and the two shared ones once. SetShape uses the
 -- shape it's given, else circular, else a flat version made of color textures with no masks. The
@@ -32,9 +48,9 @@
 --    selected. Moving between empty slots and the dead zone isn't a change.
 --  * DataUpdated(root, info): after each Update while the flyout is visible with an entry selected.
 --  * Hidden(root): once per OnHide, whatever closed the flyout, after the selection is cleared.
---    That clear sends no SelectionChanged.
+--    That clear sends no SelectionChanged. If it raises, the error is reported and Hidden still comes.
 --  Opening makes none of these calls until the first stick read selects an entry. SetShape never
---  makes any. The root is the tooltip's owner, and T6 places it at the start of OnShow.
+--  makes any. The root is the tooltip's owner.
 --
 -- Where the look comes from (Blizzard UI export; read, not copied). Blizzard_GamepadActionBars
 -- holds Blizzard's controller flyout: sizes, offsets, layers, rotations and atlas names. Its icons
@@ -43,11 +59,26 @@
 -- no cooldown edge or bling (:111). Small buttons move the count and cooldown
 -- (Blizzard_ActionBar/Shared/ActionButton.lua:1743, :1765-1767).
 --
--- To check in game (AC21): the art and sizes beside Blizzard's flyout, and in both shapes: the
--- mask edges (how CLAMPTOBLACKADDITIVE looks), the swipe's shape and color, and the count.
+-- To check in game (RingFlyoutTooltip.lua lists the tooltip checks):
+--  * AC19: with the macro on a D-pad slot and then a face button slot of each of the four bars, the
+--    flyout opens centered on the tapped button with its shape, and stays there when the trigger is
+--    released. Also check another page, other bar and UI scales, the compact layout and a bar near
+--    each screen edge.
+--  * AC20, in combat: open flyouts at different buttons in the same fight, at the center of the screen
+--    and one over another. If moving the root is blocked, stop and ask the user. Don't change the
+--    secure code or the position. Aiming, using and B work, the camera stays still and doesn't
+--    jump, and there are no Lua errors or blocked-action messages.
+--  * AC21: the art and sizes beside Blizzard's flyout. In both shapes, also check the mask edges (how
+--    CLAMPTOBLACKADDITIVE looks), the swipe's shape and color, and the count.
+--  * AC22: with the macro on two visible slots, the tapped one is used (ActionButtonUseKeyDown = 1).
+--    On a keyboard or hidden bar, the flyout opens at the center of the screen.
+--  * AC23: both style choices (options page and ring editor) take effect and survive /reload.
+--  * AC24: LB and RB do nothing in a flyout, and paging between Ring-style rings skips flyouts. A
+--    change to the main style in combat takes effect afterwards.
+--  * AC25: afterwards, Blizzard's bars (paging, trigger bars, Edit Mode), flyouts and Escape still work.
 local _, ns = ...
 
-local type, ipairs, xpcall = type, ipairs, xpcall
+local type, ipairs, pcall, xpcall = type, ipairs, pcall, xpcall
 local math_floor, math_pi = math.floor, math.pi
 local CreateFrame, UIParent = CreateFrame, UIParent
 
@@ -443,15 +474,68 @@ function RingFlyout.Update(ring)
   end
 end
 
--- T6 places the root (and calls SetShape) at the start of this, before anything is drawn.
+---------------------------------------------------------------------------
+-- Placement (see the header)
+---------------------------------------------------------------------------
+-- Up to four values, or nothing if any of them is secret.
+local function PlainValues(a, b, c, d)
+  local IsSecret = RingDisplay.IsSecret
+  if IsSecret(a) or IsSecret(b) or IsSecret(c) or IsSecret(d) then
+    return nil
+  end
+  return a, b, c, d
+end
+
+-- The tapped button's place: the root's center as x, y from UIParent's bottom left, and the button's
+-- shape. x is nil when there's no place. Bad data can make this raise, so it's called under pcall.
+local function FindPlace(ring, root)
+  local button = ns.RingFlyoutButton.Find(ring.id)
+  local left, bottom, width, height = PlainValues(UIParent:GetRect())
+  local parentScale = PlainValues(UIParent:GetEffectiveScale())
+  local rootWidth, rootHeight = PlainValues(root:GetSize())
+  local rootScale = PlainValues(root:GetEffectiveScale())
+  local x, y = ns.RingFlyoutLayout.Position(button,
+    { left = left, bottom = bottom, width = width, height = height, scale = parentScale },
+    { width = rootWidth, height = rootHeight, scale = rootScale })
+  return x, y, x and button.shape
+end
+
+local function MoveTo(root, x, y)
+  root:ClearAllPoints()
+  root:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x, y)
+end
+
+local function MoveToCenter(root)
+  root:ClearAllPoints()
+  root:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+end
+
+local function OpenAt(ring, root, x, y, shape)
+  MoveTo(root, x, y)
+  RingFlyout.SetShape(ring, shape)
+end
+
+-- Puts the root at the tapped button, or at the center of the screen. Never raises.
+local function Place(ring)
+  local root, report = ring.display.flyout.root, RingDisplay.ReportError
+  local found, x, y, shape = pcall(FindPlace, ring, root)
+  if found and x and xpcall(OpenAt, report, ring, root, x, y, shape) then
+    return
+  end
+  xpcall(MoveToCenter, report, root)
+  xpcall(RingFlyout.SetShape, report, ring, "circular")
+end
+
 local function OnShow(ring)
+  Place(ring)
   ring.display.flyout.sincePoll = RingDisplay.HIGHLIGHT_POLL -- read the stick on the first frame
   RingFlyout.Clear(ring)
   RingDisplay.Update(ring)
 end
 
+-- An error in the drawing can't stop the tooltip from being told.
 local function OnHide(flyout)
-  Select(flyout, nil, nil)
+  xpcall(Select, RingDisplay.ReportError, flyout, nil, nil)
   TellTooltip("Hidden", flyout.root)
 end
 

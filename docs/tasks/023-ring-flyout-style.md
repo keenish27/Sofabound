@@ -829,7 +829,69 @@ listed, and report anything else that breaks.
   combat tests in `tests/ring_flyout_spec.lua`.
 - Sensitive: yes (moves art on a protected frame in combat, uses Blizzard bar data, and drives the
   shared `GameTooltip`)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-30
+  - Files: Sofabound/RingFlyoutTooltip.lua (new), Sofabound/RingFlyout.lua (edit),
+    Sofabound/Sofabound.toc (edit), .luacheckrc (edit), tests/ring_flyout_tooltip_spec.lua (new),
+    tests/ring_flyout_spec.lua (edit), tests/wow_stubs.lua (edit), tests/stubs_spec.lua (edit),
+    tests/static_spec.lua (edit)
+  - Review rounds: 3
+    - Round 1: code approved, with nits. Security found a medium problem (M1): other code can run
+      during a tooltip call, so the flyout could take back another owner's tooltip or leave its own
+      up after closing. Now each selection has a token, ownership is rechecked after calls, and calls
+      made during a call wait until it ends (at most five rounds). Also fixed: a stale tooltip after
+      an unreadable owner, two static-check gaps, and a test comment.
+    - Round 2: code approved and security passed. Both found that a selection left waiting could
+      later take back the tooltip (AC13), and recommended one line (`handled = selected`). It was
+      added, with tests, stricter case counts and corrected comments.
+    - Round 3: only those changes were checked. Code approved and security passed. It isn't counted
+      as a failed round, because round 2 had no blocking findings. The same Opus coder made the fix.
+  - Coder model: opus (sensitive) in every round. Usage limits stopped the round 3 fix twice, and the
+    same coder continued each time.
+  - Security: FAIL in round 1 (M1), then PASS in rounds 2 and 3. The low findings were fixed or
+    accepted (below). No taint, protected-frame or secret-value problem found across T1-T6.
+  - Tests: 210 added (160, then 38, then 12). Changed assertions: the planned Ring file count (19 to
+    20) and, in ring_flyout_spec.lua, the load order and the T5 combat test (two root moves per
+    open). Three groups there now set the shape after opening. luacheck clean, busted 3283 passing,
+    0 pending
+  - Open nits:
+    - RingFlyoutTooltip.lua:43 and :100 (comments): if a selection is made inside a final Hide that
+      works, nothing is shown, not old content, and only the next new selection draws. Suggested
+      wording: "Otherwise it waits for the next new selection. Until it's drawn, old content can
+      stay up, or nothing may be shown."
+    - low, accepted: `anchoredRoot` can lose track of the real owner if an owner read fails once and
+      the anchor call fails, which can leave a tooltip up (listed in the header). Its other limits
+      are accepted too.
+    - low: the static checks read text, so they miss some forms (listed in their comments). One isn't
+      listed: `FlyoutRootUse` allows `MoveTo(ring.frame, 1, 2)`. The code uses none of them.
+    - low, unconfirmed: Blizzard's narration may raise an error on a secret name (check in game).
+  - Unverified: AC19-AC25, in game. The stubs can't show taint, real secret values or how the client
+    runs tooltip hooks. AC20's move in combat decides whether the design works. **If it's blocked,
+    stop and ask the user. Don't change the secure code or the position.**
+  - Carry to the test plan (as well as the notes in the T3 and T5 Records and the steps in the file
+    headers). Don't rely on taint.log. Watch throughout for Lua errors (including "secret value"),
+    "Interface action failed", `ADDON_ACTION_BLOCKED` and leftover tooltips.
+    - AC20, in one fight without `/reload`: open flyouts at several buttons of both shapes, near a
+      screen edge and at the center, moving between them. Reopen after a button moves. Open one over
+      another, and switch both ways between Flyout and Ring style. Aim at every entry type, an empty
+      slot and the dead zone, including during cooldown and count updates. Use an item and a spell;
+      each tap uses the highlighted entry. Close with B, a centered tap and an empty-slot tap. The
+      camera stays still and doesn't jump. Disconnect the controller while a tooltip is up.
+    - AC20/AC25, in and out of combat: move quickly between entries, close and reopen, and switch
+      quickly between two flyouts. Only the current entry's tooltip shows, and none is left behind.
+    - AC21: compare the art, size and tooltip position with Blizzard's flyout, with `UberTooltips` on
+      and off, and after moving the HUD tooltip in Edit Mode. Check all five entry types, including
+      uncached data, a caged pet if available and a ranked spell. No pet tooltip is left behind.
+      Turn on always-compare items. Check mount use, or note it as deferred.
+    - Narration: turn it on and check item and spell tooltips, in and out of combat, and a secret
+      name if one can be produced (otherwise note it as untested).
+    - AC25, after AC20 and AC21 and before `/reload`, in and out of combat: check world, unit, bag,
+      item, spell and action button tooltips, and map unit pins while a flyout is open. Let something
+      else take the tooltip. Bag and cooldown updates and closing the flyout leave it alone, and a
+      new selection may take it. Try a tooltip addon if available. Close the flyout in every way in
+      AC13, and hide and show the whole UI. Check Blizzard's flyouts, paging, trigger bars, Edit Mode
+      and Escape, then fight again. A tooltip left up in normal play fails the release.
 
 ## Acceptance criteria map
 - AC1: T1 (data, cleanup), T3 (the page registers after cleanup)
