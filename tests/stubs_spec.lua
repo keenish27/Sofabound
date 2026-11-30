@@ -1334,6 +1334,57 @@ describe("wow_stubs Settings", function()
       assert.has_error(function() S.CreateCheckbox(cat, str, "tip") end)
     end)
 
+    it("settings report their default, not the saved value", function()
+      local cat = S.RegisterVerticalLayoutCategory("C")
+      local tbl = { s = "saved" }
+      local setting = S.RegisterAddOnSetting(cat, "VS", "s", tbl, S.VarType.String, "Str", "first")
+      assert.equal("saved", setting:GetValue())
+      assert.equal("first", setting:GetDefaultValue())
+    end)
+
+    it("text containers: Add returns a radio option, GetData the container's own list, in order", function()
+      local container, other = S.CreateControlTextContainer(), S.CreateControlTextContainer()
+      local first = container:Add("a", "Label A")
+      local second = container:Add("b", "Label B", "Tip")
+      local data = container:GetData()
+      assert.equal(data, container:GetData())
+      assert.equal(2, #data)
+      assert.equal(first, data[1])
+      assert.equal(second, data[2])
+      assert.same({ value = "a", text = "Label A", label = "Label A", controlType = S.ControlType.Radio }, first)
+      assert.same({ value = "b", text = "Label B", label = "Label B", tooltip = "Tip",
+        controlType = S.ControlType.Radio }, second)
+      assert.same({ Radio = 1, Checkbox = 2 }, S.ControlType)
+      assert.same({}, other:GetData())
+    end)
+
+    it("CreateDropdown adds its initializer, keeps the options uncalled and rejects nil options", function()
+      local cat, layout = S.RegisterVerticalLayoutCategory("C")
+      local setting = S.RegisterAddOnSetting(cat, "VS", "s", {}, S.VarType.String, "Str", "x")
+      local calls = 0
+      local function Options() calls = calls + 1 return {} end
+      assert.has_error(function() S.CreateDropdown(cat, setting, nil, "tip") end)
+      assert.same({}, layout.initializers)
+      local init = S.CreateDropdown(cat, setting, Options, "tip")
+      assert.equal(1, #layout.initializers)
+      assert.equal(init, layout.initializers[1])
+      assert.equal("dropdown", init.kind)
+      assert.equal("Str", init:GetName())
+      assert.equal("tip", init:GetTooltip())
+      assert.equal(setting, init:GetSetting())
+      assert.equal(Options, init:GetOptions())
+      assert.equal(0, calls)
+      assert.is_nil(init:GetParentInitializer())
+      assert.is_true(init:EvaluateModifyPredicates())
+    end)
+
+    it("a checkbox's options are an empty table; a header has none", function()
+      local cat = S.RegisterVerticalLayoutCategory("C")
+      local bool = S.RegisterAddOnSetting(cat, "VB", "b", {}, "boolean", "Bool", true)
+      assert.same({}, S.CreateCheckbox(cat, bool):GetOptions())
+      assert.is_nil(_G.CreateSettingsListSectionHeaderInitializer("Head"):GetOptions())
+    end)
+
     it("evaluates parent predicates and rejects bad parents", function()
       local cat = S.RegisterVerticalLayoutCategory("C")
       local tbl = { p = true }
@@ -1394,6 +1445,47 @@ describe("wow_stubs Settings", function()
       has(controls, "CreateSettingsListSectionHeaderInitializer(name, tooltip, newTagID)")
       has(controls, "SettingsElementHierarchyMixin:SetParentInitializer(parentInitializer, modifyPredicate)")
       has(setting, "SettingMixin:SetValueChangedCallback(callback)")
+      -- Dropdowns and their options (spec 023).
+      has(settings, "Settings.CreateDropdown(category, setting, options, tooltip)")
+      has(settings, "Settings.CreateDropdownInitializer(setting, options, tooltip)")
+      has(settings, "Settings.CreateControlTextContainer()")
+      has(settings, "SettingsControlTextContainerMixin:Add(value, label, tooltip)")
+      has(settings, "SettingsControlTextContainerMixin:GetData()")
+      has(controls, "SettingsListElementInitializer:GetSetting()")
+      has(controls, "SettingsListElementInitializer:GetOptions()")
+      has(setting, "SettingMixin:GetDefaultValue()")
+    end)
+
+    it("dropdown bodies: nil options refused, the row added last, radio options, our list not copied", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local settings = Lines("Blizzard_Settings.lua"):gsub("\r", "")
+      local controls = Lines("Blizzard_SettingControls.lua"):gsub("\r", "")
+      local function Body(text, signature)
+        local from, to = text:find("function " .. signature .. "\n", 1, true)
+        assert.is_number(from, "missing in export: " .. signature)
+        return text:sub(to + 1, assert(text:find("\nend", to, true)))
+      end
+      local function Order(body, ...)
+        local at = 1
+        for _, needle in ipairs({ ... }) do
+          local _, to = body:find(needle, at, true)
+          assert.is_number(to, "missing or out of order: " .. needle)
+          at = to + 1
+        end
+      end
+      local build = Body(settings, "Settings.CreateDropdownInitializer(setting, options, tooltip)")
+      Order(build, "assert(options ~= nil)", "SettingsDropdownControlTemplate")
+      assert.is_nil(build:find("GetVariableType", 1, true)) -- no type check, unlike the checkbox's
+      local create = Body(settings, "Settings.CreateDropdown(category, setting, options, tooltip)")
+      Order(create, "CreateDropdownInitializer", "AddInitializerToLayout", "return initializer")
+      Order(Body(settings, "SettingsControlTextContainerMixin:Add(value, label, tooltip)"),
+        "Settings.ControlType.Radio", "table.insert(self.data, data)", "return data")
+      Order(Body(settings, "SettingsControlTextContainerMixin:GetData()"), "return self.data")
+      Order(settings, 'Settings.ControlType = EnumUtil.MakeEnum("Radio", "Checkbox")')
+      Order(Body(settings, "Settings.CreateDropdownOptionInserter(setting, optionsFunc, initializer)"),
+        "ipairs(optionsFunc())", "Settings.ControlType.Radio", "setting:SetValue(optionData.value)")
+      Order(Body(controls, "SettingsListElementInitializer:GetSetting()"), "return self.data.setting")
+      Order(Body(controls, "SettingsListElementInitializer:GetOptions()"), "return self.data.options")
     end)
   end)
 end)

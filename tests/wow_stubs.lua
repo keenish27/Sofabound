@@ -10,7 +10,8 @@
 --   wow.InstallGamepadUI()    -- controller UI fakes + Blizzard's real TabIndicators.lua,
 --                             -- loaded at test time from the local UI export (see
 --                             -- M.BlizzardUIPath); returns false if the export is missing
---   wow.InstallSettings()     -- fake Blizzard Settings API; assertions via wow.settingsUI
+--   wow.InstallSettings()     -- fake Blizzard Settings API (incl. dropdowns); assertions via
+--                             -- wow.settingsUI
 --                             -- (also CreateSettingsButtonInitializer and a hidden SettingsPanel frame)
 --   wow.HasBlizzardUI()       -- tests needing the real component call pending() when false
 --   wow.PressBumper("RIGHT")  -- a bumper press through Sofabound's override binding
@@ -4352,12 +4353,15 @@ end
 -- Settings API (only after M.InstallSettings())
 ---------------------------------------------------------------------------
 
-local function NewInitializer(kind, name, tooltip, setting)
+-- `options` is a dropdown's options callback or table; a checkbox without options has {}
+-- (Blizzard_Settings.lua:331-340), and controls that aren't settings have none.
+local function NewInitializer(kind, name, tooltip, setting, options)
   local init = { kind = kind }
   local predicates = {}
   function init.GetName() return name end
   function init.GetTooltip() return tooltip end
   function init.GetSetting() return setting end
+  function init.GetOptions() return options end -- Blizzard_SettingControls.lua:263-265
   function init:GetParentInitializer() return self.parent end
   function init.AddModifyPredicate(_, fn)
     assert(type(fn) == "function", "AddModifyPredicate: predicate must be a function")
@@ -4394,6 +4398,7 @@ local function RegisterAddOnSetting(category, variable, variableKey, variableTbl
   function setting.GetVariableType() return variableType end
   function setting.GetName() return name end
   function setting.GetValue() return variableTbl[variableKey] end
+  function setting.GetDefaultValue() return defaultValue end -- Blizzard_Setting.lua:249-251
   function setting.SetValueChangedCallback(_, fn)
     assert(type(fn) == "function", "SetValueChangedCallback: callback must be a function")
     callbacks[#callbacks + 1] = fn
@@ -4408,15 +4413,16 @@ local function RegisterAddOnSetting(category, variable, variableKey, variableTbl
 end
 
 --- Installs a fake of Blizzard's Settings API (category/layout, add-on settings, checkbox,
---  section header, parent initializers, OpenToCategory). Faithful where the client is strict:
---  RegisterAddOnSetting rejects function arguments, a non-table variableTbl and duplicate
---  variables, and writes the default only into a nil slot. Not installed by Reset, so the
---  default is "the Settings API is missing". Assertions go through M.settingsUI.
+--  dropdown and its text container, section header, parent initializers, OpenToCategory).
+--  Faithful where the client is strict: RegisterAddOnSetting rejects function arguments, a
+--  non-table variableTbl and duplicate variables, and writes the default only into a nil slot.
+--  Not installed by Reset, so the default is "the Settings API is missing". Assertions go through M.settingsUI.
 function M.InstallSettings()
   local nextId = 0
   _G.Settings = {
     VarType = { Boolean = "boolean", String = "string", Number = "number" },
     Default = { True = true, False = false },
+    ControlType = { Radio = 1, Checkbox = 2 },
     RegisterVerticalLayoutCategory = function(name)
       nextId = nextId + 1
       local id = nextId
@@ -4435,9 +4441,32 @@ function M.InstallSettings()
     RegisterAddOnSetting = RegisterAddOnSetting,
     CreateCheckbox = function(category, setting, tooltip)
       assert(setting:GetVariableType() == "boolean", "CreateCheckbox: setting must be boolean")
-      local init = NewInitializer("checkbox", setting:GetName(), tooltip, setting)
+      local init = NewInitializer("checkbox", setting:GetName(), tooltip, setting, {})
       category.layout:AddInitializer(init)
       return init
+    end,
+    -- Blizzard_Settings.lua:374-377 and :410-414: options can't be nil, any setting type is
+    -- accepted, and the callback isn't called here. Adding to the layout is the last step.
+    CreateDropdown = function(category, setting, options, tooltip)
+      assert(options ~= nil, "CreateDropdown: options must not be nil")
+      local init = NewInitializer("dropdown", setting:GetName(), tooltip, setting, options)
+      category.layout:AddInitializer(init)
+      return init
+    end,
+    -- A dropdown's option list (Blizzard_Settings.lua:235-265). Add returns the new option, and
+    -- GetData returns the container's own list, not a copy. Radio is ControlType's first value
+    -- (:27; EnumUtil.MakeEnum numbers from 1, EnumUtil.lua:4-6). AddCheckbox isn't faked.
+    CreateControlTextContainer = function()
+      local data = {}
+      local container = {}
+      function container.Add(_, value, label, tooltip)
+        local option = { text = label, label = label, tooltip = tooltip, value = value,
+          controlType = _G.Settings.ControlType.Radio }
+        data[#data + 1] = option
+        return option
+      end
+      function container.GetData() return data end
+      return container
     end,
     GetSetting = function(variable) return M.settingsUI.settings[variable] end,
     OpenToCategory = function(id, scrollTo)

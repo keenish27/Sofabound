@@ -470,7 +470,45 @@ listed, and report anything else that breaks.
     and closing Options with Escape, with no blocked-action messages.
 - Tests: the cases above, plus tests for the new stubs.
 - Sensitive: yes (changes Blizzard's Options UI, and the setting is saved and can change in combat)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-29
+  - Files: Sofabound/Settings.lua (edit), tests/settings_spec.lua (edit), tests/wow_stubs.lua (edit),
+    tests/stubs_spec.lua (edit)
+  - Review rounds: 2
+    - Round 1: the addon code was approved. The new row hid a missing returned-setting check on the
+      boolean settings, and the missing-callback test couldn't fail for its stated reason. Both
+      tests now count calls outside `pcall`.
+    - Round 2: approved, no findings. Only tests/settings_spec.lua changed (checked by checksum), so
+      the security pass still applies.
+  - Coder model: opus (sensitive)
+  - Security: PASS in round 1 (one low, unconfirmed in-game risk, below; no code change needed)
+  - Tests: 55 added (50 settings, 5 stubs). Settings row, variable and argument assertions updated
+    for the new row. luacheck clean, busted 2840 passing, 0 pending
+  - Open nits: none
+  - Decision: if `CreateDropdown` raises, only the row is left out, and the registered setting keeps
+    its callback. If it returns the wrong thing, the page isn't registered. Both reviewers
+    accepted this.
+  - Unverified: AC23 and AC24, in game. **Release gate (low, unconfirmed):** opening the dropdown list
+    in gamepad mode (A, Y or the mouse) may taint Blizzard's frame-focus state
+    (`FrameControlsManager.lua` `SuspendFrame` / `UnsuspendFrame`, reached through
+    `MenuProxy.OnShow`). D-pad left/right doesn't use that path. Taint comes from reading the
+    export only, so the stubs can't show it. An empty or missing taint.log proves nothing.
+  - Carry to the test plan (AC23, AC24). Don't release until these pass:
+    1. Out of combat in gamepad mode, open the list with A, close it with B, reopen it and pick an
+       option. Repeat with Y and with the mouse. Focus returns to the row, and D-pad left/right
+       still works.
+    2. Without `/reload`, close Options with Escape. Then open a Blizzard confirmation popup (and
+       cancel it), the gamepad radial menu, the bags and character window (including a context
+       menu), and a Blizzard Options dropdown.
+    3. Still without `/reload`, enter combat and use the action bars, bar paging, the radial menu
+       and Escape.
+    4. If Options opens in combat, test the steppers and the list separately there. Record any
+       "Interface action failed" message.
+    5. `/reload`, then repeat steps 2 and 3 using only the steppers, to tell whether opening the
+       list is the cause.
+    If opening the list causes a blocked action or breaks focus, stop and ask the user whether to
+    keep this control. Don't work around it in Blizzard's code.
 
 ## T4: Add the "Style" row to the ring editor
 - Depends on: T1 (and T3 finished, because both edit the stub files)

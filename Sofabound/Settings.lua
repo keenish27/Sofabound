@@ -1,8 +1,8 @@
 -- The "Sofabound" page in Blizzard's Options window, AddOns tab (spec 005), and
 -- `/sofabound settings`. Holds the bumper, buy confirmation (spec 006), Auction House quantity picker
 -- (spec 020), right-stick scrolling (spec 021, a master with one switch per window since spec 022) and
--- controller item ring (spec 008) switches, and the "Edit rings" button that opens
--- the ring editor (spec 011).
+-- controller item ring (spec 008) switches, the "Ring style" dropdown (spec 023), and the "Edit rings"
+-- button that opens the ring editor (spec 011).
 --
 -- Rules for this file (taint in Blizzard's Options window):
 --  * Uses only Blizzard's public Settings API. Registers only Sofabound's own category and
@@ -17,21 +17,27 @@
 --  * RegisterAddOnSetting runs inside a secure attribute handler in the client, and a failed call
 --    may hand back the previous call's result instead of raising, so pcall alone isn't enough.
 --    Every argument is checked first (no function values; a table to bind to; a unique,
---    SOFABOUND_-prefixed variable; an explicit boolean type), and each returned setting must
---    report the variable that was asked for. Any problem leaves the page unregistered.
+--    SOFABOUND_-prefixed variable; an explicit boolean type, or string for the ring style), and
+--    each returned setting must report the variable that was asked for. Any problem leaves the
+--    page unregistered. The exceptions, which leave out only their own row, are listed below for
+--    "Ring style" and "Edit rings".
 --  * RegisterAddOnCategory is called last, so the page never shows half built.
 --  * Blizzard's Options code calls the "modifiable" predicates (IsMasterOn, IsStickMasterOn), the
 --    value-changed callbacks (OnChanged, OnBuyConfirmChanged, OnQuantityPickerChanged,
---    OnStickScrollChanged for the stick master and every window child, OnRingsChanged) and the
---    "Edit rings" button's click (OnEditRings: refuses in combat; with unapplied Options changes it
---    asks the player to apply or cancel them and opens nothing, since hiding would drop them; else
---    hides the Options window and calls RingEditor.Open(), which does its own off/unavailable
---    checks). The predicates only read.
+--    OnStickScrollChanged for the stick master and every window child, OnRingsChanged,
+--    OnStyleChanged) and the "Edit rings" button's click (OnEditRings: refuses in combat; with
+--    unapplied Options changes it asks the player to apply or cancel them and opens nothing, since
+--    hiding would drop them; else hides the Options window and calls RingEditor.Open(), which does
+--    its own off/unavailable checks). The predicates only read.
 --    OnChanged only calls TabSwitch.SettingsChanged(), OnBuyConfirmChanged only calls
 --    AHBuyConfirm.SettingsChanged(), OnQuantityPickerChanged only calls
 --    AHQuantityPicker.SettingsChanged(), OnStickScrollChanged only calls
---    StickScroll.SettingsChanged() and OnRingsChanged only calls Rings.SettingsChanged(); all
---    handle combat (they apply nothing protected in combat and PLAYER_REGEN_ENABLED catches up).
+--    StickScroll.SettingsChanged(), OnRingsChanged only calls Rings.SettingsChanged() and
+--    OnStyleChanged only calls Rings.StyleChanged(); all handle combat (they apply nothing
+--    protected in combat and PLAYER_REGEN_ENABLED catches up). Blizzard also runs a setting's
+--    callback when the same value is picked again.
+--  * Blizzard's dropdown row also calls GetStyleOptions, whenever it builds its menu (such as when
+--    the row is set up and after each change) or its tooltip. It only builds a new list.
 --  * The bumper settings are bound to SofaboundDB.tabSwitch (key "enabled") and its windows table
 --    (one key per window). The "Auction House buy confirmation" setting (spec 006) is bound to
 --    SofaboundDB.ahBuyConfirm (key "enabled"); it has no parent, so the bumper master doesn't
@@ -47,8 +53,16 @@
 --    the StickScroll module the group is left out the same way. The "Controller item rings" setting
 --    (spec 008) is bound to SofaboundDB.rings (key "enabled"), also with no parent; without the Rings
 --    module it's left out the same way. Blizzard reads and writes these tables directly, so they're never replaced.
---  * The "Edit rings" button (CreateSettingsButtonInitializer, spec 011) sits right after the rings
---    checkbox. It's added only when the Rings and RingEditor modules and that function exist, and
+--  * The "Ring style" dropdown (spec 023) sits right after the rings checkbox, bound to the same
+--    SofaboundDB.rings table (key "style", "ring" or "flyout"; RingData cleans a bad value before
+--    this file runs). It has no parent, so turning rings off doesn't grey it. CanAddStyle checks
+--    its APIs, builds the options once and checks Rings.StyleChanged before the setting is
+--    registered; if any of that fails, only this row is left out. The row is also left out if
+--    CreateDropdown raises: adding the row to the layout is its last step, so the layout is
+--    unchanged. If it returns the wrong control, it may already have added that to the layout, so
+--    the page isn't registered.
+--  * The "Edit rings" button (CreateSettingsButtonInitializer, spec 011) sits right after those ring
+--    rows. It's added only when the Rings and RingEditor modules and that function exist, and
 --    only when it builds without raising; otherwise it's left out and the page still registers.
 --    addSearchTags is passed as an explicit false (Blizzard asserts it's non-nil).
 local _, ns = ...
@@ -77,12 +91,18 @@ local STICK_WINDOW_VARIABLE_PREFIX = "SOFABOUND_STICKSCROLL_WINDOW_"
 local RINGS_VARIABLE = "SOFABOUND_RINGS_ENABLED"
 local RINGS_NAME = "Controller item rings"
 local RINGS_TOOLTIP = "Tap an SB Ring macro on an action bar to open that ring."
+local STYLE_VARIABLE = "SOFABOUND_RINGS_STYLE"
+local STYLE_NAME = "Ring style"
+local STYLE_TOOLTIP = "How rings open unless a ring has its own style. Ring: a large ring in the middle of "
+  .. "the screen. Flyout: icons around the ring's action bar button."
+local STYLE_ORDER = { "ring", "flyout" } -- the dropdown's options, in order
 local EDIT_RINGS_NAME = "Ring editor"
 local EDIT_RINGS_BUTTON = "Edit rings"
 local UNAPPLIED_TEXT = "Apply or cancel your Options changes first."
 local EDIT_RINGS_TOOLTIP = "Open the ring editor: add rings, fill their slots and place them on your action bars."
 local VARIABLE_PATTERN = "^SOFABOUND_[%w_]+$"
 local BOOLEAN = "boolean"
+local STRING = "string"
 local DEFAULT_ON = true -- Settings.Default.True
 
 local category = nil   -- set only once the page is fully registered
@@ -125,6 +145,21 @@ end
 --- Value-changed callback for the controller item rings setting. The value is already saved.
 local function OnRingsChanged()
   ns.Rings.SettingsChanged()
+end
+
+--- Value-changed callback for the "Ring style" setting. The value is already saved.
+local function OnStyleChanged()
+  ns.Rings.StyleChanged()
+end
+
+--- The "Ring style" dropdown's options callback. Blizzard calls it from its Options code: it only
+--  builds and returns a new list.
+local function GetStyleOptions()
+  local container = Settings.CreateControlTextContainer()
+  for _, style in ipairs(STYLE_ORDER) do
+    container:Add(style, ns.RingData.STYLE_NAMES[style])
+  end
+  return container:GetData()
 end
 
 --- Click handler of the "Edit rings" button (Blizzard calls it from its Options window).
@@ -249,22 +284,70 @@ local function GetRingsTable()
   return tbl
 end
 
---- Registers one boolean add-on setting after checking every argument; raises on any problem
---  (the caller's pcall turns that into "no page").
-local function RegisterBoolean(api, cat, used, variable, key, tbl, name)
+--- Raises unless a setting's arguments are usable and its variable is new.
+local function CheckArguments(used, variable, key, tbl, name)
   if type(variable) ~= "string" or not variable:match(VARIABLE_PATTERN) or used[variable] then
     error("bad or duplicate variable")
   end
   if type(key) ~= "string" or type(tbl) ~= "table" or type(name) ~= "string" or name == "" then
     error("bad setting arguments")
   end
+end
+
+--- Raises unless `setting` is the one just asked for (see the header).
+local function CheckSetting(setting, variable)
+  if type(setting) ~= "table" or not IsFunction(setting.GetVariable) or setting:GetVariable() ~= variable
+    or not IsFunction(setting.SetValueChangedCallback) then
+    error("setting not registered")
+  end
+end
+
+--- Registers one boolean add-on setting after checking every argument; raises on any problem
+--  (the caller's pcall turns that into "no page").
+local function RegisterBoolean(api, cat, used, variable, key, tbl, name)
+  CheckArguments(used, variable, key, tbl, name)
   local current = tbl[key]
   if current ~= nil and type(current) ~= BOOLEAN then error("saved value isn't a boolean") end
   used[variable] = true
   local setting = api.RegisterAddOnSetting(cat, variable, key, tbl, api.VarType.Boolean, name, DEFAULT_ON)
-  if type(setting) ~= "table" or not IsFunction(setting.GetVariable) or setting:GetVariable() ~= variable
-    or not IsFunction(setting.SetValueChangedCallback) then
-    error("setting not registered")
+  CheckSetting(setting, variable)
+  return setting
+end
+
+--- True when `options` is what GetStyleOptions should build.
+local function IsStyleOptions(options)
+  if type(options) ~= "table" or #options ~= #STYLE_ORDER then return false end
+  for i, style in ipairs(STYLE_ORDER) do
+    local option = options[i]
+    if type(option) ~= "table" or option.value ~= style or type(option.label) ~= "string" then return false end
+  end
+  return true
+end
+
+--- True when the "Ring style" dropdown can be added. Runs before its setting is registered, so
+--  a false leaves out only that row (spec 023). Needs the Rings module (HasRings).
+local function CanAddStyle(api)
+  if not (IsFunction(ns.Rings.StyleChanged) and IsFunction(api.CreateDropdown)
+    and IsFunction(api.CreateControlTextContainer) and api.VarType.String == STRING) then
+    return false
+  end
+  local ok, options = pcall(GetStyleOptions)
+  return ok and IsStyleOptions(options)
+end
+
+--- Registers the "Ring style" setting, bound to `rings`, and adds its dropdown. Returns the
+--  setting. If CreateDropdown raises, only the row is left out, and the setting keeps its callback
+--  (Blizzard's "Defaults" can still change it). Any other problem raises (no page).
+local function AddStyle(api, cat, used, rings)
+  CheckArguments(used, STYLE_VARIABLE, "style", rings, STYLE_NAME)
+  if not ns.RingData.IsValidStyle(rings.style) then error("saved value isn't a ring style") end
+  used[STYLE_VARIABLE] = true
+  local setting = api.RegisterAddOnSetting(cat, STYLE_VARIABLE, "style", rings, api.VarType.String, STYLE_NAME,
+    ns.RingData.DEFAULT_STYLE)
+  CheckSetting(setting, STYLE_VARIABLE)
+  local ok, init = pcall(api.CreateDropdown, cat, setting, GetStyleOptions, STYLE_TOOLTIP)
+  if ok and (type(init) ~= "table" or not IsFunction(init.GetSetting) or init:GetSetting() ~= setting) then
+    error("dropdown not created")
   end
   return setting
 end
@@ -357,12 +440,14 @@ local function Build(api)
     end
   end
 
-  -- Also independent of the bumper master (no parent initializer).
-  local ringsSetting = nil
+  -- Both ring settings are also independent of the bumper master, and "Ring style" of the rings
+  -- checkbox (no parent initializers).
+  local ringsSetting, styleSetting = nil, nil
   if rings then
     ringsSetting = RegisterBoolean(api, cat, used, RINGS_VARIABLE, "enabled", rings, RINGS_NAME)
     local init = api.CreateCheckbox(cat, ringsSetting, RINGS_TOOLTIP)
     if type(init) ~= "table" then error("checkbox not created") end
+    if CanAddStyle(api) then styleSetting = AddStyle(api, cat, used, rings) end
     if HasEditRings() then AddEditRingsButton(layout) end
   end
 
@@ -381,6 +466,9 @@ local function Build(api)
   end
   if ringsSetting then
     ringsSetting:SetValueChangedCallback(OnRingsChanged)
+  end
+  if styleSetting then
+    styleSetting:SetValueChangedCallback(OnStyleChanged)
   end
   api.RegisterAddOnCategory(cat)
   return cat

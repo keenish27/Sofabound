@@ -23,6 +23,7 @@ local STICK_COMM = "SOFABOUND_STICKSCROLL_WINDOW_Communities" -- spec 022 T3
 local RINGS = "SOFABOUND_RINGS_ENABLED"
 local RINGS_NAME = "Controller item rings"
 local RINGS_TOOLTIP = "Tap an SB Ring macro on an action bar to open that ring."
+local STYLE = "SOFABOUND_RINGS_STYLE" -- spec 023 T3
 local COMBAT_MESSAGE = "Settings can be opened after combat."
 local MISSING_MESSAGE = "The settings page isn't available on this client."
 
@@ -122,14 +123,14 @@ describe("Settings page", function()
   end)
 
   describe("registration (AC1)", function()
-    it("registers one add-on category: a QoL header, nine checkboxes, the Edit rings button", function()
+    it("registers one add-on category: a QoL header, nine checkboxes, Ring style, the Edit rings button", function()
       Init()
       assert.equal(1, #wow.settingsUI.categories)
       assert.equal(1, #wow.settingsUI.addOnCategories)
       local category = wow.settingsUI.addOnCategories[1]
       assert.equal("Sofabound", category:GetName())
       local inits = Layout()
-      assert.equal(11, #inits)
+      assert.equal(12, #inits)
       assert.equal("header", inits[1].kind)
       assert.equal("QoL", inits[1]:GetName())
       for i = 2, 10 do assert.equal("checkbox", inits[i].kind) end
@@ -156,7 +157,9 @@ describe("Settings page", function()
       assert.equal(RINGS_NAME, inits[10]:GetName())
       assert.equal(RINGS_TOOLTIP, inits[10]:GetTooltip())
       assert.equal(Setting(RINGS), inits[10]:GetSetting())
-      assert.equal("button", inits[11].kind) -- spec 011 T10
+      assert.equal("dropdown", inits[11].kind) -- spec 023 T3
+      assert.equal(Setting(STYLE), inits[11]:GetSetting())
+      assert.equal("button", inits[12].kind) -- spec 011 T10
     end)
 
     it("all read true on a fresh DB", function()
@@ -174,7 +177,7 @@ describe("Settings page", function()
         n = n + 1
         assert.truthy(variable:match("^SOFABOUND_[%w_]+$"), variable)
       end
-      assert.equal(9, n)
+      assert.equal(10, n)
     end)
 
     it("binds to the same SofaboundDB tables, never replacing them", function()
@@ -194,7 +197,7 @@ describe("Settings page", function()
     it("builds the window checkboxes from the registry, not from stale saved keys", function()
       Init({ savedVariables = { SofaboundDB = { tabSwitch = { enabled = true,
         windows = { AuctionHouse = true, Communities = true, OldWindow = false } } } } })
-      assert.equal(11, #Layout())
+      assert.equal(12, #Layout())
       assert.is_nil(Setting("SOFABOUND_TABSWITCH_WINDOW_OldWindow"))
       assert.equal(false, SofaboundDB.tabSwitch.windows.OldWindow)
     end)
@@ -511,15 +514,19 @@ describe("Settings page", function()
     end)
 
     it("RegisterAddOnSetting handing back the previous call's setting: no page", function()
+      local calls = 0
       Init({ before = function()
         local original, last = _G.Settings.RegisterAddOnSetting, nil
         _G.Settings.RegisterAddOnSetting = function(...)
+          calls = calls + 1
           if last then return last end -- the client's stale secure-attribute result
           last = original(...)
           return last
         end
       end })
       AssertNoPage()
+      -- Stopped at the first stale result, so the boolean check caught it, not the style's.
+      assert.equal(2, calls)
     end)
 
     it("RegisterAddOnSetting returning nil: no page", function()
@@ -536,21 +543,23 @@ describe("Settings page", function()
       assert.same({}, wow.settingsUI.settings)
     end)
 
-    it("passes no function values and an explicit boolean type to RegisterAddOnSetting", function()
-      local seen = {}
+    it("passes no function values and an explicit type to RegisterAddOnSetting (string only for the style)",
+      function()
+      local seen, types, defaults = {}, {}, {}
       Init({ before = function()
         local original = _G.Settings.RegisterAddOnSetting
         _G.Settings.RegisterAddOnSetting = function(...)
           local args = { ... }
           for i = 1, 7 do assert.not_equal("function", type(args[i])) end
           assert.equal("table", type(args[4]))
-          assert.equal("boolean", args[5])
-          assert.is_true(args[7])
-          seen[#seen + 1] = args[2]
+          seen[#seen + 1], types[#types + 1], defaults[#defaults + 1] = args[2], args[5], args[7]
           return original(...)
         end
       end })
-      assert.same({ MASTER, AH, COMM, BUY, QTY, STICK, STICK_AH, STICK_COMM, RINGS }, seen)
+      assert.same({ MASTER, AH, COMM, BUY, QTY, STICK, STICK_AH, STICK_COMM, RINGS, STYLE }, seen)
+      assert.same({ "boolean", "boolean", "boolean", "boolean", "boolean", "boolean", "boolean", "boolean",
+        "boolean", "string" }, types)
+      assert.same({ true, true, true, true, true, true, true, true, true, "ring" }, defaults)
       assert.equal(1, #wow.settingsUI.addOnCategories)
     end)
 
@@ -709,8 +718,9 @@ describe("Settings page", function()
     it("without the AHBuyConfirm module the bumper checkboxes still register", function()
       Init({ before = function(ns) ns.AHBuyConfirm = nil end })
       assert.equal(1, #wow.settingsUI.addOnCategories)
-      -- incl. the quantity picker, stick scrolling and rings checkboxes and the Edit rings button
-      assert.equal(10, #Layout())
+      -- incl. the quantity picker, stick scrolling and rings checkboxes, Ring style and the Edit
+      -- rings button
+      assert.equal(11, #Layout())
       assert.is_nil(Setting(BUY))
       assert.is_not_nil(Setting(MASTER))
       assert.is_not_nil(Setting(COMM))
@@ -876,7 +886,7 @@ describe("Settings page", function()
     it("without the AHQuantityPicker module the rest of the page still registers", function()
       Init({ before = function(ns) ns.AHQuantityPicker = nil end })
       assert.equal(1, #wow.settingsUI.addOnCategories)
-      assert.equal(10, #Layout())
+      assert.equal(11, #Layout())
       assert.is_nil(Setting(QTY))
       assert.is_not_nil(Setting(BUY))
       assert.is_not_nil(Setting(RINGS))
@@ -1041,7 +1051,7 @@ describe("Settings page", function()
     it("without the StickScroll module the rest of the page still registers", function()
       Init({ before = function(ns) ns.StickScroll = nil end })
       assert.equal(1, #wow.settingsUI.addOnCategories)
-      assert.equal(8, #Layout())
+      assert.equal(9, #Layout())
       assert.is_nil(Setting(STICK))
       assert.is_nil(Setting(STICK_AH))
       assert.is_nil(Setting(STICK_COMM))
@@ -1124,7 +1134,7 @@ describe("Controller item rings checkbox (spec 008 AC12)", function()
 
   local function Tap() wow.RunClickCommand("SofaboundRing1") end
 
-  it("registers after the other checkboxes (then Edit rings): variable, texts, default, no parent", function()
+  it("registers after the other checkboxes (before Ring style): variable, texts, default, no parent", function()
     local parentCalls = 0
     RingInit({ before = function()
       local original = _G.Settings.CreateCheckbox
@@ -1138,7 +1148,8 @@ describe("Controller item rings checkbox (spec 008 AC12)", function()
       end
     end })
     local inits = Layout()
-    local init = inits[#inits - 1]
+    local init = inits[#inits - 2]
+    assert.equal("dropdown", inits[#inits - 1].kind) -- spec 023 T3
     assert.equal("button", inits[#inits].kind)
     assert.equal("Controller item rings", init:GetName())
     assert.equal("Tap an SB Ring macro on an action bar to open that ring.", init:GetTooltip())
@@ -1251,12 +1262,13 @@ describe("Edit rings button (spec 011 T10, AC1)", function()
     end
   end
 
-  it("sits right after the rings checkbox with its texts, no search tags and a plain function click", function()
+  it("sits right after Ring style with its texts, no search tags and a plain function click", function()
     EditInit()
     local inits = Layout()
     local button = inits[#inits]
     assert.equal("button", button.kind)
-    assert.equal(RINGS_NAME, inits[#inits - 1]:GetName())
+    assert.equal(Setting(STYLE), inits[#inits - 1]:GetSetting()) -- spec 023 T3
+    assert.equal(RINGS_NAME, inits[#inits - 2]:GetName())
     assert.equal("Ring editor", button:GetName())
     assert.equal("Edit rings", button.data.buttonText)
     assert.equal("function", type(button.data.buttonClick))
@@ -1331,7 +1343,7 @@ describe("Edit rings button (spec 011 T10, AC1)", function()
   it("without CreateSettingsButtonInitializer: no button, the page still registers", function()
     EditInit({ before = function() _G.CreateSettingsButtonInitializer = nil end })
     assert.equal(1, #wow.settingsUI.addOnCategories)
-    assert.equal(10, #Layout())
+    assert.equal(11, #Layout())
     assert.is_nil(Button())
     assert.is_not_nil(Setting(RINGS))
   end)
@@ -1339,13 +1351,13 @@ describe("Edit rings button (spec 011 T10, AC1)", function()
   it("a button initializer that raises: no button, the page still registers", function()
     EditInit({ before = function() _G.CreateSettingsButtonInitializer = function() error("boom") end end })
     assert.equal(1, #wow.settingsUI.addOnCategories)
-    assert.equal(10, #Layout())
+    assert.equal(11, #Layout())
   end)
 
   it("without the ring editor module: no button, the page still registers", function()
     EditInit({ before = function(ns) ns.RingEditor = nil end })
     assert.equal(1, #wow.settingsUI.addOnCategories)
-    assert.equal(10, #Layout())
+    assert.equal(11, #Layout())
     assert.is_nil(Button())
   end)
 
@@ -1360,5 +1372,532 @@ describe("Edit rings button (spec 011 T10, AC1)", function()
     end })
     assert.equal(false, seen[5])
     assert.is_true(seen.n >= 5)
+  end)
+end)
+
+describe("Ring style dropdown (spec 023 T3)", function()
+  local NAME = "Ring style"
+  local TOOLTIP = "How rings open unless a ring has its own style. Ring: a large ring in the middle of the "
+    .. "screen. Flyout: icons around the ring's action bar button."
+  local ns, log
+
+  -- Also run before each load, because loading clears the stub's lists.
+  local function CheckClean()
+    assert.same({}, wow.errors)
+    assert.same({}, wow.blocked)
+  end
+
+  -- "A" is on Default; "B" and "C" have their own styles.
+  local function Rings()
+    local function Slices() return { { kind = "item", id = 111 }, { kind = "spell", id = 222 } } end
+    return { { id = "A", slices = Slices() }, { id = "B", slices = Slices(), style = "ring" },
+      { id = "C", slices = Slices(), style = "flyout" } }
+  end
+
+  --- Loads with the rings above and `rings` as SofaboundDB.rings. `before(ns)` runs before
+  --  ADDON_LOADED.
+  local function Load(rings, before)
+    CheckClean()
+    ns = Init({ savedVariables = { SofaboundDB = { rings = rings }, SofaboundCharDB = { rings = { list = Rings() } } },
+      before = before })
+    wow.SetStick(2, 0, 0)
+    return ns
+  end
+
+  local function Row()
+    for i, init in ipairs(Layout()) do
+      if init:GetSetting() == Setting(STYLE) and init:GetSetting() then return init, i end
+    end
+  end
+
+  --- What Blizzard's dropdown does when the option labelled `label` is picked.
+  local function Pick(label)
+    for _, option in ipairs(Row():GetOptions()()) do
+      if option.label == label then return Row():GetSetting():SetValue(option.value) end
+    end
+    error("no option " .. label)
+  end
+
+  local function InUse()
+    local out = {}
+    for i, ring in ipairs(ns.Rings.All()) do out[i] = ring.id .. ":" .. tostring(ring.style) end
+    return table.concat(out, " ")
+  end
+
+  --- Logs the closes and page-order writes from here on. The real functions still run.
+  local function Spy()
+    log = {}
+    local closeAll, setPageOrder = ns.Ring.CloseAll, ns.Ring.SetPageOrder
+    ns.Ring.CloseAll = function()
+      log[#log + 1] = "close"
+      return closeAll()
+    end
+    ns.Ring.SetPageOrder = function(list)
+      local ids = {}
+      for i, ring in ipairs(list) do ids[i] = ring.id end
+      log[#log + 1] = "order " .. table.concat(ids, ",") .. (wow.inCombat and " IN COMBAT" or "")
+      return setPageOrder(list)
+    end
+  end
+
+  local function EnterCombat()
+    wow.FireEvent("PLAYER_REGEN_DISABLED")
+    wow.inCombat = true
+  end
+
+  local function LeaveCombat()
+    wow.inCombat = false
+    wow.FireEvent("PLAYER_REGEN_ENABLED")
+  end
+
+  --- Checks that the whole page is there with only the style row left out.
+  local function AssertOnlyStyleRowMissing()
+    assert.equal(1, #wow.settingsUI.addOnCategories)
+    local inits = Layout()
+    assert.equal(11, #inits)
+    for i = 2, 10 do assert.equal("checkbox", inits[i].kind) end
+    assert.equal(Setting(RINGS), inits[10]:GetSetting())
+    assert.equal("button", inits[11].kind)
+    Setting(RINGS):SetValue(false)
+    assert.is_false(ns.Rings.IsEnabled()) -- the rest of the page still has its callbacks
+  end
+
+  local function AssertNoPage()
+    assert.same({}, wow.settingsUI.addOnCategories)
+  end
+
+  before_each(function() wow.Reset() end)
+
+  after_each(CheckClean)
+
+  describe("registration (AC3)", function()
+    it("between the rings checkbox and the Edit rings button: name, variable, tooltip, type and default", function()
+      Load()
+      local row, index = Row()
+      assert.equal("dropdown", row.kind)
+      assert.equal(Setting(RINGS), Layout()[index - 1]:GetSetting())
+      assert.equal("button", Layout()[index + 1].kind)
+      assert.equal("Ring editor", Layout()[index + 1]:GetName())
+      assert.equal(NAME, row:GetName())
+      assert.equal(TOOLTIP, row:GetTooltip())
+      assert.equal(STYLE, row:GetSetting():GetVariable())
+      assert.equal("string", row:GetSetting():GetVariableType())
+      assert.equal("ring", row:GetSetting():GetDefaultValue())
+      assert.equal("ring", row:GetSetting():GetValue())
+    end)
+
+    it("the options callback builds a new list each time: Ring then Flyout, as radio options", function()
+      local containers = 0
+      Load(nil, function()
+        local create = _G.Settings.CreateControlTextContainer
+        _G.Settings.CreateControlTextContainer = function()
+          containers = containers + 1
+          return create()
+        end
+      end)
+      local options = Row():GetOptions()
+      assert.equal("function", type(options))
+      local before, first, second = containers, options(), options()
+      assert.equal(before + 2, containers)
+      assert.are_not.equal(first, second)
+      for _, data in ipairs({ first, second }) do
+        assert.equal(2, #data)
+        for i, want in ipairs({ { "ring", "Ring" }, { "flyout", "Flyout" } }) do
+          assert.same({ value = want[1], text = want[2], label = want[2],
+            controlType = _G.Settings.ControlType.Radio }, data[i])
+        end
+      end
+    end)
+
+    it("the options callback changes nothing and prints nothing, also in combat", function()
+      Load({ enabled = true, style = "flyout" })
+      Spy()
+      local options, chat, overrides = Row():GetOptions(), #wow.chat, #wow.overrideCalls
+      options()
+      EnterCombat()
+      options()
+      LeaveCombat()
+      assert.same({}, log)
+      assert.same({ enabled = true, style = "flyout" }, SofaboundDB.rings)
+      assert.equal(chat, #wow.chat)
+      assert.equal(overrides, #wow.overrideCalls)
+    end)
+
+    it("has no parent or predicate, and turning rings or the bumper master off doesn't grey it", function()
+      local parents, predicates = 0, 0
+      Load(nil, function()
+        local create = _G.Settings.CreateDropdown
+        _G.Settings.CreateDropdown = function(...)
+          local init = create(...)
+          local setParent, addPredicate = init.SetParentInitializer, init.AddModifyPredicate
+          init.SetParentInitializer = function(...) parents = parents + 1 return setParent(...) end
+          init.AddModifyPredicate = function(...) predicates = predicates + 1 return addPredicate(...) end
+          return init
+        end
+      end)
+      assert.is_nil(Row():GetParentInitializer())
+      assert.equal(0, parents)
+      assert.equal(0, predicates)
+      Setting(RINGS):SetValue(false)
+      Setting(MASTER):SetValue(false)
+      assert.is_true(Row():EvaluateModifyPredicates())
+    end)
+
+    it("is bound to the SofaboundDB.rings table, which is never replaced", function()
+      local rings = { enabled = true, style = "flyout" }
+      Load(rings)
+      assert.equal(rings, SofaboundDB.rings)
+      assert.equal("flyout", Setting(STYLE):GetValue())
+      Pick("Ring")
+      assert.equal("ring", rings.style)
+      Pick("Flyout")
+      assert.equal("flyout", rings.style)
+      assert.equal("string", type(rings.style))
+      assert.equal(rings, SofaboundDB.rings)
+      assert.equal(rings, ns.db.rings)
+      assert.is_true(rings.enabled)
+    end)
+
+    it("a saved choice survives a reload", function()
+      Load()
+      Pick("Flyout")
+      local saved = SofaboundDB.rings
+      Load(saved)
+      assert.equal("flyout", Setting(STYLE):GetValue())
+      assert.equal("A:flyout B:ring C:flyout", InUse())
+    end)
+
+    it("CreateDropdown gets the category, the setting, the options callback and the tooltip", function()
+      local seen
+      Load(nil, function()
+        local create = _G.Settings.CreateDropdown
+        _G.Settings.CreateDropdown = function(...)
+          seen = { n = select("#", ...), ... }
+          return create(...)
+        end
+      end)
+      assert.equal(4, seen.n)
+      assert.equal(wow.settingsUI.addOnCategories[1], seen[1])
+      assert.equal(Setting(STYLE), seen[2])
+      assert.equal(Row():GetOptions(), seen[3])
+      assert.equal(TOOLTIP, seen[4])
+    end)
+
+    it("changing it calls only Rings.StyleChanged, once, with the value already saved", function()
+      local calls = {}
+      Load(nil, function(loaded)
+        local function Wrap(name, key)
+          local module = loaded[name]
+          local original = module[key]
+          module[key] = function(...)
+            calls[#calls + 1] = name .. "." .. key .. " " .. SofaboundDB.rings.style .. " " .. select("#", ...)
+            return original(...)
+          end
+        end
+        Wrap("Rings", "StyleChanged")
+        for _, name in ipairs({ "Rings", "TabSwitch", "AHBuyConfirm", "AHQuantityPicker", "StickScroll" }) do
+          Wrap(name, "SettingsChanged")
+        end
+      end)
+      calls = {}
+      Pick("Flyout")
+      assert.same({ "Rings.StyleChanged flyout 0" }, calls)
+      calls = {}
+      Setting(RINGS):SetValue(false)
+      assert.same({ "Rings.SettingsChanged flyout 0" }, calls)
+    end)
+
+    it("the callbacks are set after the dropdown is added, and the category is registered last", function()
+      local order = {}
+      Load(nil, function()
+        local api = _G.Settings
+        local register, dropdown, category = api.RegisterAddOnSetting, api.CreateDropdown, api.RegisterAddOnCategory
+        api.RegisterAddOnSetting = function(...)
+          local setting = register(...)
+          local setCallback = setting.SetValueChangedCallback
+          setting.SetValueChangedCallback = function(...)
+            order[#order + 1] = "callback " .. setting:GetVariable()
+            return setCallback(...)
+          end
+          return setting
+        end
+        api.CreateDropdown = function(...)
+          order[#order + 1] = "dropdown"
+          return dropdown(...)
+        end
+        api.RegisterAddOnCategory = function(...)
+          order[#order + 1] = "category"
+          return category(...)
+        end
+      end)
+      assert.equal("dropdown", order[1])
+      assert.equal("category", order[#order])
+      local callbacks = 0
+      for i = 2, #order - 1 do
+        assert.is_truthy(order[i]:find("^callback "), order[i])
+        if order[i] == "callback " .. STYLE then callbacks = callbacks + 1 end
+      end
+      assert.equal(1, callbacks)
+    end)
+  end)
+
+  describe("saved values (AC1)", function()
+    for label, bad in pairs({ ["an unknown string"] = "wheel", ["\"default\""] = "default", ["an empty string"] = "",
+      ["a number"] = 1, ["a boolean"] = true, ["false"] = false, ["a table"] = { "flyout" } }) do
+      it("a saved style that is " .. label .. " is fixed first, and the whole page registers", function()
+        local seen
+        local rings = { enabled = false, style = bad }
+        Load(rings, function()
+          local register = _G.Settings.RegisterAddOnSetting
+          _G.Settings.RegisterAddOnSetting = function(...)
+            if select(2, ...) == STYLE then seen = rings.style end
+            return register(...)
+          end
+        end)
+        assert.equal("ring", seen)
+        assert.equal(1, #wow.settingsUI.addOnCategories)
+        assert.equal(12, #Layout())
+        assert.equal("ring", Setting(STYLE):GetValue())
+        assert.equal(rings, SofaboundDB.rings)
+        assert.same({ enabled = false, style = "ring" }, rings)
+      end)
+    end
+
+    it("a bad or missing value the cleanup missed: no page, no error, nothing written", function()
+      for _, bad in ipairs({ "wheel", 1, true, false, "missing" }) do
+        local value = bad
+        if bad == "missing" then value = nil end
+        Load({ enabled = true, style = "ring" }, function(loaded)
+          loaded.RingData.NormalizeAccount = function(rings) rings.style = value end
+        end)
+        AssertNoPage()
+        assert.is_nil(Setting(STYLE))
+        assert.equal(value, SofaboundDB.rings.style)
+      end
+    end)
+  end)
+
+  describe("only the row is left out (AC3)", function()
+    local function Container(fields)
+      return function()
+        local container = { Add = function() end, GetData = function() return {} end }
+        for key, value in pairs(fields) do container[key] = value end
+        return container
+      end
+    end
+
+    local function Boom() error("boom") end
+
+    -- A container whose GetData returns `data`.
+    local function Data(data)
+      return function()
+        _G.Settings.CreateControlTextContainer = Container({ GetData = function() return data end })
+      end
+    end
+
+    local RING, FLYOUT = { value = "ring", label = "Ring" }, { value = "flyout", label = "Flyout" }
+
+    -- Each of these fails a check that runs before the setting is registered.
+    local CASES = {
+      ["CreateDropdown is missing"] = function() _G.Settings.CreateDropdown = nil end,
+      ["CreateDropdown isn't a function"] = function() _G.Settings.CreateDropdown = {} end,
+      ["CreateControlTextContainer is missing"] = function() _G.Settings.CreateControlTextContainer = nil end,
+      ["CreateControlTextContainer raises"] = function() _G.Settings.CreateControlTextContainer = Boom end,
+      ["CreateControlTextContainer returns nil"] = function()
+        _G.Settings.CreateControlTextContainer = function() return nil end
+      end,
+      ["the container's Add is missing"] = function()
+        _G.Settings.CreateControlTextContainer = function() return { GetData = function() return {} end } end
+      end,
+      ["Add raises"] = function() _G.Settings.CreateControlTextContainer = Container({ Add = Boom }) end,
+      ["GetData is missing"] = function()
+        _G.Settings.CreateControlTextContainer = function() return { Add = function() end } end
+      end,
+      ["GetData raises"] = function() _G.Settings.CreateControlTextContainer = Container({ GetData = Boom }) end,
+      ["GetData returns nil"] = Data(nil),
+      ["GetData returns text"] = Data("xx"),
+      ["GetData returns no options"] = Data({}),
+      ["GetData returns one option"] = Data({ RING }),
+      ["GetData returns an extra option"] = Data({ RING, FLYOUT, RING }),
+      ["GetData returns the options in the wrong order"] = Data({ FLYOUT, RING }),
+      ["GetData returns an option that isn't a table"] = Data({ RING, "flyout" }),
+      ["GetData returns an option without a label"] = Data({ RING, { value = "flyout" } }),
+      ["VarType.String is missing"] = function() _G.Settings.VarType.String = nil end,
+      ["VarType.String is different"] = function() _G.Settings.VarType.String = "text" end,
+      ["Rings.StyleChanged is missing"] = function(loaded) loaded.Rings.StyleChanged = nil end,
+    }
+
+    for label, breakIt in pairs(CASES) do
+      it("when " .. label .. ": the setting isn't registered, and its saved value is kept", function()
+        Load({ enabled = true, style = "flyout" }, breakIt)
+        assert.is_nil(Setting(STYLE))
+        AssertOnlyStyleRowMissing()
+        assert.equal("flyout", SofaboundDB.rings.style)
+      end)
+    end
+
+    it("when CreateDropdown raises: the registered setting keeps its callback", function()
+      Load(nil, function() _G.Settings.CreateDropdown = Boom end)
+      assert.equal("A:ring B:ring C:flyout", InUse())
+      Setting(STYLE):SetValue("flyout")
+      assert.equal("A:flyout B:ring C:flyout", InUse())
+      AssertOnlyStyleRowMissing()
+    end)
+
+    it("without the Rings module there's no style setting either", function()
+      Load(nil, function(loaded) loaded.Rings = nil end)
+      assert.equal(1, #wow.settingsUI.addOnCategories)
+      assert.is_nil(Setting(RINGS))
+      assert.is_nil(Setting(STYLE))
+    end)
+
+    it("without the ring editor the row stays, last on the page", function()
+      Load(nil, function(loaded) loaded.RingEditor = nil end)
+      local _, index = Row()
+      assert.equal(#Layout(), index)
+    end)
+  end)
+
+  describe("failed checks on the setting or the dropdown: no page, no error, no callbacks", function()
+    --- Loads with RegisterAddOnSetting returning `result(real)` for the style setting only. `real`
+    --  registers and returns the real setting. The setting must be refused before the dropdown is
+    --  added (and so before any callback is set).
+    local function LoadWithSetting(result)
+      local styleCalls, dropdowns = 0, 0
+      Load(nil, function(loaded)
+        local createDropdown = _G.Settings.CreateDropdown
+        _G.Settings.CreateDropdown = function(...)
+          dropdowns = dropdowns + 1
+          return createDropdown(...)
+        end
+        local register, last = _G.Settings.RegisterAddOnSetting, nil
+        _G.Settings.RegisterAddOnSetting = function(...)
+          if select(2, ...) == STYLE then
+            local args = { ... }
+            return result(function() return register(unpack(args, 1, 7)) end, last)
+          end
+          last = register(...)
+          return last
+        end
+        loaded.Rings.StyleChanged = function() styleCalls = styleCalls + 1 end
+      end)
+      AssertNoPage()
+      assert.equal(0, dropdowns)
+      if Setting(STYLE) then Setting(STYLE):SetValue("flyout") end
+      assert.equal(0, styleCalls)
+    end
+
+    it("RegisterAddOnSetting raises", function()
+      LoadWithSetting(function() error("boom") end)
+    end)
+
+    it("RegisterAddOnSetting returns nil", function()
+      LoadWithSetting(function() return nil end)
+    end)
+
+    it("RegisterAddOnSetting returns the previous call's setting", function()
+      LoadWithSetting(function(_, last)
+        return assert(last)
+      end)
+    end)
+
+    it("the returned setting has no SetValueChangedCallback", function()
+      LoadWithSetting(function(real)
+        local setting = real()
+        setting.SetValueChangedCallback = nil
+        return setting
+      end)
+    end)
+
+    --- Loads with CreateDropdown replaced by `create(original, ...)`.
+    local function LoadWithDropdown(create)
+      local styleCalls, created = 0, 0
+      Load(nil, function(loaded)
+        local original = _G.Settings.CreateDropdown
+        _G.Settings.CreateDropdown = function(...)
+          created = created + 1
+          return create(original, ...)
+        end
+        loaded.Rings.StyleChanged = function() styleCalls = styleCalls + 1 end
+      end)
+      assert.equal(1, created)
+      AssertNoPage()
+      Setting(STYLE):SetValue("flyout")
+      assert.equal(0, styleCalls)
+    end
+
+    it("CreateDropdown returns nil", function()
+      LoadWithDropdown(function() return nil end)
+    end)
+
+    it("CreateDropdown returns the previous call's result (the new setting) and adds it to the layout", function()
+      LoadWithDropdown(function(_, category, setting)
+        category.layout:AddInitializer(setting)
+        return setting
+      end)
+    end)
+
+    it("CreateDropdown returns another setting's control", function()
+      LoadWithDropdown(function(_, category)
+        return category.layout.initializers[2]
+      end)
+    end)
+  end)
+
+  describe("changing it (AC7)", function()
+    local function Open(id) wow.RunClickCommand("SofaboundRing" .. id) end
+
+    it("out of combat: one close, then only Default rings and the page order change", function()
+      Load()
+      Open("B")
+      local ring = ns.Rings.Get("B")
+      assert.is_true(ring:IsOpen())
+      Spy()
+      Pick("Flyout")
+      assert.same({ "close", "order B" }, log)
+      assert.is_false(ring:IsOpen())
+      assert.equal("A:flyout B:ring C:flyout", InUse())
+      Pick("Flyout") -- Blizzard runs the callback again for the same value
+      assert.same({ "close", "order B" }, log)
+    end)
+
+    it("in combat: each change is saved, and only the last is applied, once, after combat", function()
+      Load()
+      Open("A")
+      local ring = ns.Rings.Get("A")
+      Spy()
+      EnterCombat()
+      for _, pick in ipairs({ { "Flyout", "flyout" }, { "Ring", "ring" }, { "Flyout", "flyout" } }) do
+        Pick(pick[1])
+        assert.equal(pick[2], SofaboundDB.rings.style)
+        assert.same({}, log)
+        assert.equal("A:ring B:ring C:flyout", InUse())
+        assert.equal("ring", ns.Rings.MainStyle())
+        assert.is_true(ring:IsOpen())
+      end
+      LeaveCombat()
+      assert.same({ "close", "order B" }, log)
+      assert.is_false(ring:IsOpen())
+      assert.equal("A:flyout B:ring C:flyout", InUse())
+      assert.equal("flyout", ns.Rings.MainStyle())
+      EnterCombat()
+      LeaveCombat()
+      assert.same({ "close", "order B" }, log)
+    end)
+
+    it("in combat: changing it back closes and rewrites nothing, then or after combat", function()
+      Load({ enabled = true, style = "flyout" })
+      Open("A")
+      local ring = ns.Rings.Get("A")
+      Spy()
+      EnterCombat()
+      Pick("Ring")
+      Pick("Flyout")
+      LeaveCombat()
+      assert.same({}, log)
+      assert.is_true(ring:IsOpen())
+      assert.equal("flyout", SofaboundDB.rings.style)
+      assert.equal("A:flyout B:ring C:flyout", InUse())
+    end)
   end)
 end)
