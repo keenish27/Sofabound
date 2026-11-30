@@ -1,6 +1,6 @@
 # 023: Flyout style for rings
 
-Status: Approved
+Status: Built
 Client: WoW Forever, Interface 16001
 Version bump: minor (0.8.4 → 0.9.0)
 
