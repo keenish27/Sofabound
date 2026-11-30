@@ -1,0 +1,665 @@
+# Tasks for 023: Flyout style for rings
+Spec: docs/specs/023-ring-flyout-style.md
+
+Six tasks. **T1 and T2 can run in parallel**, because they share no files and neither depends on
+the other. After both, run T3 → T4 → T5 → T6 in order. T3 to T5 don't depend on each other's
+behaviour, but they share files (table below).
+
+- T1: Style data, effective style, `Rings.SetStyle`, the main-setting switch and the page order.
+  Sensitive: yes.
+- T2: Find the tapped button and work out the position (pure logic, Blizzard bar reads, static
+  checks). Sensitive: yes.
+- T3: "Ring style" dropdown on the options page. Sensitive: yes.
+- T4: "Style" row in the ring editor (focus and drawing). Sensitive: no.
+- T5: Draw the flyout and switch each ring between the two displays. Sensitive: yes.
+- T6: Open the flyout at the tapped button and show the tooltip, with combat tests. Sensitive: yes.
+
+| Shared file | Tasks |
+|---|---|
+| Sofabound/Sofabound.toc | T2, T4, T5, T6 |
+| .luacheckrc | T2, T4, T6 |
+| tests/wow_stubs.lua, tests/stubs_spec.lua | T2, T3, T4, T5, T6 |
+| tests/static_spec.lua | T2, T4, T5, T6 |
+| Sofabound/RingFlyout.lua, tests/ring_flyout_spec.lua | T5, T6 |
+| Sofabound/Rings.lua, Sofabound/RingData.lua, tests/rings_spec.lua | T1 only |
+
+Release: `/build-ticket`'s release step sets the version (0.8.4 → 0.9.0) and adds the CHANGELOG
+entry, including AC18's version check. No task covers them, so the TOC edits below only add file
+lines. The README waits for in-game approval.
+
+## Design decisions (planner; the coder re-checks against the export)
+
+### Secure code and the two displays
+- **No task edits `Sofabound/Ring.lua`.** `Ring.New` already calls `RingDisplay.Attach`, and
+  `SetSlices` calls `Layout` and `Update`, so the flyout plugs in through `RingDisplay`. If a coder
+  finds that `Ring.lua` must change, stop and report it.
+- T1 adds a test that pins a fingerprint (length plus a simple checksum) of every `Ring.*_SNIPPET`,
+  taken from the unchanged code. This covers the "unchanged" part of AC9 for every later task.
+- Each ring frame gets **two plain child frames**: today's overlay (`display.overlay`) and the
+  flyout root (`display.flyout.root`). Both are made in `Attach`, whatever the ring's style, along
+  with every texture, mask, font string and cooldown.
+- `RingDisplay.SetStyle(ring, style)` shows one child and hides the other, out of combat only. The
+  secure code still shows and hides only the parent, so only the chosen child gets
+  `OnShow`/`OnHide`/`OnUpdate`. A hidden child must not read the stick or do any work.
+- `ring.style` is the style **in use** (`"ring"` or `"flyout"`). Only Rings.lua sets it.
+  `record.style` is the saved choice. The display and the page order use `ring.style`.
+- The root's parent is the protected ring frame, but it is anchored to `UIParent`. No frame is
+  anchored or parented to the root except its own unprotected children.
+
+### Main setting and page order (T1)
+- Rings.lua keeps a file-local `mainStyle`, the main style **in use**. It can differ from the saved
+  value only while a change made in combat is waiting. `Rings.MainStyle()` returns it, and the
+  editor uses it for the `Default (...)` text.
+- `Init` reads the saved value, so a login in combat gets the latest one when `Init` runs.
+- `Rings.StyleChanged()` is the Settings callback:
+  - Do nothing until rings are ready.
+  - In combat, only set `pendingStyle`.
+  - Out of combat, clear `pendingStyle`. If the saved value equals `mainStyle`, stop.
+  - Otherwise call `CloseAll()`, set `mainStyle`, apply the style to every ring with no
+    `record.style`, rewrite the page order once, then call `ns.RingEditor.Refresh()` if it exists
+    (looked up at call time).
+  - This is not a ring edit, so it doesn't notify `Rings.OnChange`.
+- `PLAYER_REGEN_ENABLED` runs this after the pending close and the on/off setting, and before the
+  pending rebuilds.
+- A local `ApplyStyle(ring)` sets `ring.style`, then calls `RingDisplay.SetStyle` if it exists.
+  - **Every path that gives a ring a record calls it before the page order is written:**
+    `CreateRing` and `MoveToID` (the new ring and the "put it back" branch).
+  - `Ring.New` can return a retired ring whose old display is still set to Flyout, so never rely on
+    the previous value. The same goes for a hidden ring that `ShowVisible` creates.
+- One local function replaces every `ns.Ring.SetPageOrder(Rings.All())` call. It passes only rings
+  whose `ring.style` is `"ring"`, in list order. `Ring.lua` still drops empty and retired rings. It
+  also keeps the list it was given and rewrites from it in `SetSlices`, so passing `{}` (all
+  flyouts) is correct and must not be skipped.
+- `Rings.All()` still returns every ring.
+
+### Finding the button (T2)
+- The frames in the export match the spec: `MainActionBarFrame.xml:3,12` (the frame and `PageUnit`),
+  `ActionBarTemplates.xml:600-693` (the four anchors, each with a `Bar`) and `:158-298` (`Left` and
+  `Right`, each with `ActionButton1` to `4`). `PageUnit.lua:528` sets `activeBar`.
+  `MainActionBarFrame.lua:717-718` sets `PUSHED` before the click.
+- The reserved face buttons on the top bar have action 0 (`ActionBarButton.lua`, `CalculateAction`).
+  Reject any `action` that isn't a plain positive integer before reading it.
+- **Only `RingFlyoutButton.lua` names `GamepadMainActionBarFrame`, and it never returns a Blizzard
+  frame.** It returns plain values only: `{ x, y, scale, shape }`, or nil. Other files never get a
+  Blizzard frame to anchor, move or change.
+- Guard the read of every field and method, and call methods under `pcall`. Check each value with
+  `issecretvalue` **before** comparing it, testing its truth or using its type. A secret or invalid
+  action, or one that can't be read, skips only that button.
+  - If `GetButtonState` is secret or invalid, the button counts as not pushed.
+  - If `activeBar` is missing, skip that rule.
+  - If the chosen button's center or scale can't be used, return nil (screen center). Don't try the
+    next button.
+- `RingBarActions.HoldsRing(actionSlot, ringID)` is the one set of matching rules. It uses the
+  existing `ReadSlot` and `RingIDFromMacroName`, and compares the ring ID exactly. It never treats
+  `GetActionInfo`'s ID as a macro index unless `ReadSlot` already trusts it. The name comes first
+  from `C_ActionBar.GetActionText`, as today. `RingBarActions.lua` loads after `Ring.lua`, so it is
+  looked up at call time.
+- Blizzard passes the button's raw `GetCenter()` values to `SetPoint`. We follow the spec and
+  convert the scale instead:
+  - In the pure module, convert the button's center and `UIParent`'s rectangle to the flyout's
+    units, then subtract `UIParent`'s left and bottom.
+  - The "screen" is `UIParent`'s rectangle, read with a guarded `UIParent:GetRect()`. Its top can be
+    lowered for a notch (`UIParentUtil.lua:17`), so don't assume its height is the screen height.
+  - If the rectangle can't be used, open at the screen center. `UIParent` isn't an action bar frame,
+    so the spec's list of allowed bar reads doesn't limit this.
+  - If the flyout is bigger than the screen on one axis, center it on that axis.
+- Position and shape are worked out in the root's `OnShow`, with no state kept between openings.
+  Hiding and showing the whole UI while a flyout is open also fires `OnShow`, so it places the
+  flyout again. This is accepted, because it avoids reusing an old position if the ring was closed
+  and reopened while the UI was hidden.
+
+### Flyout art (T5)
+- Blizzard's draw order: background, then empty slots, then the direction indicator (`BACKGROUND`
+  sublevels 0, 1 and 2), then the entries and the center icon, with the arrow on top. The indicator
+  must sit under the center icon, so the icons are on child frames and the arrow is on its own
+  higher frame.
+- Blizzard's rotations, with the slot's clockwise angle `a` from the top: `pi/2 - a` for the arrow
+  and `pi - a` for the indicator. The indicator is 36 px wide and sits at the flyout's center. Use
+  natural atlas sizes for the base, backdrops, frames, highlights and masks. Start the center icon
+  at 36 px with the same frame and mask as an entry.
+- Every child that needs its own mask gets one at creation: `CreateMaskTexture` plus
+  `AddMaskTexture`, centered on the icon. Changing shape only changes existing atlases, swipe
+  textures and points. It never creates anything, so it works in combat.
+- For circular slots, Blizzard sets the cooldown swipe texture to
+  `Interface\CharacterFrame\TempPortraitAlphaMask`. For square slots it passes nil. Do the same when
+  the widget has `SetSwipeTexture`, so reopening as square clears the circular swipe.
+- A set of art is complete when it has all six of its atlases and the two shared ones (direction
+  indicator and arrow). Check both sets once in `Attach`. The order is the requested set, then
+  circular, then flat.
+- The flat version shows a dark base, a faint box for each empty slot, a bright border around the
+  selected entry, and a small marker in the aimed direction, gold for an entry and grey for an empty
+  slot. It uses color textures only, with no masks (masks left over from the art version are removed
+  or never added).
+- The file header cites `Blizzard_GamepadActionBars` and "Blizzard's controller flyout". **It can't
+  name that source file**: `tests/static_spec.lua` bans "radial" and "wheel" in every `Ring*.lua`
+  file, comments included.
+
+### Selection and tooltip (T5, T6)
+- The flyout uses the same poll interval, `RingDisplay.ReadStick()` and
+  `RingMath.PickSlice(x, y, RingMath.DEAD_ZONE)` as the ring. It keeps the **aimed slot** (1 to 8,
+  or nil) separate from the **selected entry** (nil for an empty slot), because the indicator needs
+  both. The entries still come from the button attributes that a tap uses (`display.entries`).
+- `GameTooltip` belongs to the flyout while `GameTooltip:GetOwner()` is this flyout's root, as
+  Blizzard checks it in `ActionButton.lua:655`. Read the owner under `pcall`. If it is secret or
+  can't be read, it isn't ours.
+- To show the tooltip: call `GameTooltip_SetDefaultAnchor(GameTooltip, root)`, then the entry's
+  method. Success means the method returned **true**. `TooltipDataHandler.lua:241-307` returns false
+  when there is no data and can return nil on an error. With no data, it also **hides the tooltip,
+  which clears its owner**. So the name fallback sets the anchor again before `SetText` and `Show`.
+- `SetText` accepts secret values from addon code (`SecretArguments = "AllowedWhenTainted"` in
+  `FrameAPITooltipDocumentation.lua:120-127`). Pass a secret name as the only argument, under
+  `pcall`. If it fails, hide the tooltip, but only if it's still ours. For a plain name, use
+  `displayName` (with the spell's rank) if there is one, otherwise `name`.
+- **Don't rebuild the tooltip on every display update**, because cooldown and bag events fire often.
+  Keep a key of the selected entry's kind, ID, name, display name, mount spell ID and pet GUID. Turn
+  every secret value into one fixed marker before comparing. Rebuild only when the selection or this
+  key changes. Rebuild for a key change only if the tooltip is still ours. A new selection may take
+  the tooltip again.
+
+### Editor (T4)
+- New file `RingEditorStyle.lua` (module `ns.RingEditorStyle`), listed in the TOC right after
+  `RingEditorDrag.lua`. It uses `ns.RingEditorInternal` like the other editor files.
+  `tests/ring_editor_split_spec.lua` pins the `ns.RingEditor` keys and frame names, so add no
+  `ns.RingEditor` fields and no named frames.
+- RingEditor.lua must add **no new top-level locals**, if possible. It is close to the spec 017
+  chunk guard, which needs 20 spare. Put the headroom in the Record.
+- **The window doesn't need to grow.** The eight ring tabs already set the 352 px height, and there
+  are 66 px free under the panel buttons. Put a 26 px Style row where the buttons are now (y -260)
+  and move the buttons down 36 px, to y -296 through -322. They stay above the bottom of the tab
+  inset (-336).
+  - The picker, Back button, confirm panel and footer positions, and the 352 and 388 window heights
+    pinned in `tests/ring_editor_drag_spec.lua:1150`, stay as they are.
+  - The drop area ends at about y -252, so it doesn't overlap the row.
+  - The pickers, confirm panel and rename box already call `HideRightPanel`. Hide the row there.
+- `RingEditorState` gets the area `"style"` and a field `styleColumn` (1 to 4, starting at 1).
+  - Entering from slot `s` sets it to `s - 4`. Entering from button `b` sets it to `b`.
+  - From the row, Down focuses button `styleColumn` and Up focuses slot `4 + styleColumn`. Both
+    directions then match the spec, and turning back returns to where the player came from.
+  - A mouse click on an arrow takes the column from the current focus: the slot's column, the
+    button's number, or the stored value for anything else.
+- Left and Right always return `{ name = "stepStyle", step = -1 or 1 }`. `ACTIONS.stepStyle` uses
+  `RingData.StepStyle`. At an end, nothing is saved and no sound plays.
+- The footer shows no A or X on the row (nil entries, as X is already missing from the tabs and the
+  panel buttons), B = "Back", and the usual Y, LB and RB. `SetFooterPrompts` already accepts a nil
+  first entry.
+- Arrow clicks follow the editor's existing mouse rule. In browse mode, the click focuses the row
+  and then steps. During a controller move, a click that isn't on a slot cancels the move first.
+  They do nothing in other modes, while renaming, while hidden or in combat. The row is never a drop
+  target. Clicking it with something on the cursor is a normal click, as on the panel buttons.
+- "Default" comes from `ns.RingBarLayout.Text(_G, "DEFAULT", "Default")`. The export uses `DEFAULT`
+  as an option label (`Blizzard_SettingsDefinitions_Frame/Mounts.lua:41`).
+- Blizzard's `DropdownWithSteppersTemplate` (`SharedUIPanelTemplates.xml:1519-1543`) is the model
+  for the look. Copy its look only. Inherit none of its templates, including the stepper button
+  template and its parent.
+
+### Notes from earlier tasks that still apply
+- `tests/wow_stubs.lua` is close to Lua's 200-local limit (022 T3). Put each group of stub data in
+  one local table or on `M`. Every stub cites the export file and line. Stubs for Blizzard frames
+  are opt-in, and `wow.Reset()` clears them.
+- Use `NewArt`, `SetArt` and `NewFocus` for editor art, and list atlas names with their export
+  source in one constants block (013). RingEditor files must not name `HideUIPanel`, `ShowUIPanel`
+  or `UIPanelWindows`.
+- `EntryInfo.displayName` includes the spell's rank, and `name` doesn't (014). Don't use a macro
+  slot's `actionID` to tell which macro it is (016).
+- Use a truthiness test only on a value already known not to be secret (016 T4's open nit about
+  `info.icon or ...`). `EntryInfo` already handles missing icons.
+- 010's nit about duplicated placement code isn't part of this spec. Don't refactor the ring art.
+- `gamepad-actionbar...` atlas names may appear only in `RingBarPicker.lua` (static check).
+  `gamepad-flyout...` and `gamepad-largecursor` don't match that check.
+
+### Existing assertions that will change
+The spec requires these changes. Each Record lists the ones its task made. Change only the parts
+listed, and report anything else that breaks.
+- T1: the full saved-data check in `tests/tab_switch_spec.lua:1118` (adds `style = "ring"`), any
+  check of the exact `rings` defaults in `tests/ring_data_spec.lua`, and any check in
+  `tests/rings_spec.lua` that expects `SetPageOrder` to be passed exactly `Rings.All()`.
+- T2, T4, T5 and T6: the Ring file count and its comment in `tests/static_spec.lua:228-230`
+  (15 → 17 → 18 → 19 → 20).
+- T3: positions and counts in `tests/settings_spec.lua` that include the new row.
+- T4: the order check at `tests/ring_editor_spec.lua:121-123` (`RingEditorStyle.lua` goes between
+  `RingEditorDrag.lua` and `Settings.lua`), and the slots ↔ buttons D-pad steps in
+  `tests/ring_editor_state_spec.lua` and `tests/ring_editor_spec.lua` (they now pass through Style).
+- T5: no Ring-style assertion in `tests/ring_display_spec.lua` changes. Only helpers that find the
+  overlay by child position may change.
+
+## T1: Add ring styles to the saved data, the Rings API and the page order
+- Depends on: none (can run in parallel with T2)
+- Files: Sofabound/RingData.lua (edit), Sofabound/Rings.lua (edit), tests/ring_data_spec.lua (edit),
+  tests/rings_spec.lua (edit), tests/ring_spec.lua (edit: snippet fingerprints and paging cases
+  only), tests/tab_switch_spec.lua (edit: the saved-data check)
+- Do:
+  1. First, add the snippet fingerprint test in `tests/ring_spec.lua` from the unchanged code
+     (Design decisions). It covers `HIDE`, `CLOSE_ALL`, `CLOSE`, `STATE`, `PRE_CLICK`, `CLOSE_CLICK`
+     and `PAGE`.
+  2. RingData, with no WoW API calls:
+     - Set the account default to `rings = { enabled = true, style = "ring" }`.
+     - Add a cleanup for the account value: anything other than `"ring"` or `"flyout"` becomes
+       `"ring"`. It keeps the same table. Run it in RingData's `OnInitialize`, before `Settings.lua`
+       registers the page, and on its own, so it doesn't depend on `ns.charDB`.
+     - Make `Normalize` remove a bad `style` from usable records only (including `"default"` and
+       values of another type). Records with a bad or duplicate ID aren't touched.
+     - Add helpers: a style validity check, `EffectiveStyle(own, main)`, and
+       `StepStyle(own, step)`. Stepping goes nil (Default), `"ring"`, `"flyout"`. `StepStyle` must
+       return whether it moved **separately** from the new value, because nil is a valid value.
+       Give T4 a way to tell whether the previous or next step is available. Bad input never
+       raises: a bad style counts as Default, and a bad step doesn't move.
+     - Update the header.
+  3. Rings: add `mainStyle`, `pendingStyle`, `Rings.MainStyle()`, `Rings.StyleChanged()`,
+     `ApplyStyle` and the page-order function exactly as in Design decisions. Replace every
+     `SetPageOrder(Rings.All())` call. Update `TurnOff` and `OnRegenEnabled`.
+  4. Add `Rings.SetStyle(ring, style)` to the edit API. It returns `ok, message` like the others.
+     - Use `RingRefusal` first. In combat, return exactly `false, Rings.COMBAT_TEXT`.
+     - Reject any value that isn't nil, `"ring"` or `"flyout"`, with a message. Change nothing.
+     - If the value is already saved, return true with no save, close or notification.
+     - Otherwise, if the **effective** style changes, call `CloseAll()` first, whichever ring is
+       open. Then save it (nil clears the field), apply it, rewrite the page order and notify
+       `OnChange` once.
+     - Don't rebuild the slices or touch the macro.
+  5. Update the Rings header: the API list, the page order rule, and the in-combat rule.
+- Acceptance:
+  - AC1: with no saved styles, the main style is Ring and rings have no `style`. Other saved fields
+    don't change. Bad account and character values are cleaned up as above, and a bad account value
+    is fixed before `Settings.lua`'s `OnInitialize` runs. Loading twice gives the same result. Unit
+    tests.
+  - AC2: a test of all six main × ring style mixes. Stepping works both ways and stops at each end,
+    and returning to Default saves nil (the field is gone).
+  - AC6: valid, invalid, unchanged and combat cases for `SetStyle`, including one notification and a
+    retired or unknown ring. Rename, add, remove, move, swap and clear keep the style. A deleted
+    `"flyout"` ring whose ID and frames are reused starts on Default with `ring.style` reset. Also
+    test a failed rename (the old ring's style comes back) and a hidden ring that appears after a
+    delete.
+  - AC7: out of combat, a main change closes the ring **before** styles or the page order change,
+    then updates only rings on Default. In combat, the saved value changes but nothing in use does
+    (styles, page order, open ring). When combat ends, the latest value is applied once, after one
+    close. Changing it and changing it back in combat closes nothing. Rings with their own style
+    never change. Also test login in combat, rings turned off, and rings unavailable.
+  - AC8: the page order has only usable Ring-style rings, in list order, after every edit and style
+    change. With Ring/Flyout/Ring rings, the real page buttons in the stub skip the middle ring.
+    With an open flyout, LB and RB stay bound to the page buttons and change nothing. When every
+    ring is a flyout, `page-count` is 0.
+  - AC9 (part): the fingerprints match, and `git diff main -- Sofabound/Ring.lua` is empty.
+  - AC18 (part): luacheck is clean. busted with the export has 0 failures and 0 pending.
+- Tests: the cases above. Track the order of the close, `ApplyStyle` and page-order calls in the
+  combat and main-change tests, rather than checking only the end result.
+- Sensitive: yes (SavedVariables cleanup, combat lockdown, and the page order written to secure
+  header attributes)
+- Status: todo
+
+## T2: Find the tapped action bar button and work out the flyout position
+- Depends on: none (can run in parallel with T1)
+- Files: Sofabound/RingFlyoutLayout.lua (new), Sofabound/RingFlyoutButton.lua (new),
+  Sofabound/RingBarActions.lua (edit: `HoldsRing`, plus the comment in item 4 if needed),
+  Sofabound/Sofabound.toc (edit: `RingFlyoutLayout.lua` after `RingBarLayout.lua`, and
+  `RingFlyoutButton.lua` after `RingBarActions.lua`), .luacheckrc (edit:
+  `GamepadMainActionBarFrame`), tests/wow_stubs.lua (edit), tests/stubs_spec.lua (edit),
+  tests/ring_flyout_layout_spec.lua (new), tests/ring_flyout_button_spec.lua (new),
+  tests/ring_bar_actions_spec.lua (edit), tests/static_spec.lua (edit)
+- Do:
+  1. `RingFlyoutLayout.lua` (`ns.RingFlyoutLayout`) is pure, with no WoW API calls or frames:
+     - Choose from a list of matches in bar and button order, each with `pushed` and `active`
+       flags. Keep the pushed ones if any, then those on the active bar if any, then take the
+       first. An earlier rule narrows the list for the next one.
+     - Convert the center from the button's scale to the flyout's, relative to `UIParent`'s bottom
+       left, and keep the flyout (width and height passed in) inside `UIParent`'s rectangle.
+       Scales must be positive, and every number must be real and finite (not NaN or infinity).
+       Anything else returns nil. Callers pass only values that aren't secret.
+  2. `RingBarActions.HoldsRing(actionSlot, ringID)` as in Design decisions. Share the existing
+     helpers rather than copying them. It must not change what `SlotInfo`, `Place` or `Remove` do.
+  3. `RingFlyoutButton.lua` (`ns.RingFlyoutButton`): `Find(ringID)` returns
+     `{ x, y, scale, shape }` or nil, where `shape` is `"square"` or `"circular"`.
+     - It checks the 32 buttons in the order Top, Left, Right, Bottom, then Left 1 to 4, then Right
+       1 to 4, and uses the layout module to choose. A missing bar, side or button doesn't stop the
+       search.
+     - `activeButtonShape == "Square"` (not secret) means square. Anything else is circular.
+     - It only reads the fields and calls the four methods the spec allows (`IsVisible`,
+       `GetButtonState`, `GetCenter`, `GetEffectiveScale`). It creates no frames, sets no scripts
+       and prints nothing. It returns new plain tables and never stores a Blizzard frame.
+     - The header lists the rules, the export sources, and the bars it doesn't search.
+  4. Static checks, each with tests of allowed and banned code:
+     - `GamepadMainActionBarFrame` (whole name, comments included) may appear only in
+       `RingFlyoutButton.lua`. Check every TOC file and the TOC itself.
+     - In that file's code, ban hooks, script changes, `rawset`, `setmetatable`, frame creation,
+       anchoring, parent, alpha, show, hide, attribute and state changes, and binding groups. Allow
+       **only** the four methods above on frames. Ban writes to frame fields by any route,
+       including aliases and `[...]`. Guard the mixin methods, including `GetActiveBar`. Ban
+       returning or storing a frame where a text check can do so, and test the rest at runtime.
+     - In every TOC file, ban the whole names `GamepadSpellFlyout` and `SpellFlyout`, and names that
+       start with `GamepadFlyout` or `SpellFlyout` or end with `FlyoutMixin` or `FlyoutPopupMixin`.
+       Our own `RingFlyout...` names and the existing `GetFlyoutInfo` / `C_Flyout` lookups must
+       still pass. `RingBarActions.lua:220` cites `Shared/SpellFlyout.lua` in a comment. Reuse the
+       existing `StripCommentPaths` helper for such file paths, or reword that comment. Don't allow
+       the name in code.
+     - Change the Ring file count from 15 to 17. Say in comments what each check matches.
+  5. Stubs, checked against the export:
+     - Add `GetCenter` and `GetRect` to frames. Tests set their values, and they return nothing when
+       unset. Add `GetButtonState` / `SetButtonState` to buttons, starting at `"NORMAL"`. Check what
+       is already there first.
+     - Add an opt-in `wow.MakeGamepadActionBar()` with the exact frame paths, `activeBar`,
+       `activeButtonShape` and `action`. The four reserved top-bar buttons have action 0. Its frames
+       are protected, and it records every write, hook and mixin call, so tests can check there were
+       none.
+- Acceptance:
+  - AC14 (finding part): tests for no match, one match and several. Cover pushed, active and bar
+    order, a tie at each step, and pushed on a bar that isn't active. Hidden buttons, hidden bars
+    and another ring's macro never match (including ring `1` against ring `10`). Cover a macro whose
+    `GetActionInfo` ID is a spell or item ID, action 0, and each field or API missing, invalid,
+    secret or raising. The result is nil or the right button, with no error and nothing printed.
+  - AC15 (math part): tests at several button scales, flyout scales and `UIParent` scales,
+    including a `UIParent` with a lowered top and one that doesn't start at 0, 0. Every edge and
+    corner moves only as far as needed, and a point already inside doesn't move. A flyout bigger
+    than the screen is centered.
+  - AC16 (shape part): `Square` gives square. Circle, missing, invalid or secret gives circular.
+  - AC17 (static and read-only parts): the static checks pass, with their tests. In simulated
+    combat, `Find` makes no writes, hooks, mixin calls or blocked calls. Its result contains no
+    frames.
+  - AC18 (part): luacheck is clean. busted with the export has 0 failures and 0 pending. Existing
+    `RingBarActions` assertions don't change.
+- Tests: the cases above. Wrap only tests that compare stubs with the export in the existing
+  export check. Pure logic and stub behaviour must also run without it.
+- Sensitive: yes (reads Blizzard's protected action bar frames, including in combat)
+- Status: todo
+
+## T3: Add the "Ring style" dropdown to the options page
+- Depends on: T1 (and T2 finished, because both edit the stub files)
+- Files: Sofabound/Settings.lua (edit), tests/settings_spec.lua (edit), tests/wow_stubs.lua (edit:
+  opt-in dropdown and text container APIs), tests/stubs_spec.lua (edit)
+- Do:
+  1. Add a "Ring style" string setting with the variable `SOFABOUND_RINGS_STYLE`. It is bound to the
+     existing `SofaboundDB.rings` table (key `style`), with the default `"ring"`. Use the spec's
+     exact name, options and tooltip.
+  2. Put it right after the rings checkbox and before the "Edit rings" button row, with no parent
+     control.
+     - Keep `RegisterBoolean` as it is. Share its argument and returned-setting checks if that's
+       clearer, but keep them as strict. Also check that the saved value is `"ring"` or `"flyout"`
+       and that `Settings.VarType.String == "string"`.
+     - The options callback builds a new container with `Settings.CreateControlTextContainer()`,
+       adds Ring then Flyout, and returns `GetData()`. Never pass a function to
+       `RegisterAddOnSetting`.
+  3. **Check the dropdown APIs before registering the setting.** `CreateDropdown`,
+     `CreateControlTextContainer` and `VarType.String` must exist, and building the options once
+     must work. If not, leave out only this row: the checkbox, the "Edit rings" button and the rest
+     of the page stay. Also leave it out if `Rings.StyleChanged` is missing.
+     - If a check on the registered setting or on the returned dropdown control fails, the page
+       isn't registered. That is the file's existing rule.
+  4. Set the callback with the others, after everything is registered. It only calls
+     `ns.Rings.StyleChanged()`. Keep `RegisterAddOnCategory` last. Update the header.
+  5. Stubs, checked against `Blizzard_Settings.lua:174,261,374-414` and
+     `SettingsControlTextContainerMixin`: add `CreateDropdown(category, setting, options, tooltip)`
+     and `CreateControlTextContainer()` with `Add(value, label)` and `GetData()`. The category's
+     layout gets the dropdown. Tests can remove each API.
+- Acceptance:
+  - AC3: tests check the name, variable, order, option order and values, tooltip, default, string
+    type, the same `rings` table, and no parent. Changing the value saves the string and calls only
+    `Rings.StyleChanged`. Turning rings off doesn't grey the row. With each API missing or failing
+    in turn, only this row is left out.
+  - AC1 (Settings part): with a bad saved style (wrong type or unknown string), the value is cleaned
+    up first and the whole page registers.
+  - AC7 (Settings part): through the real setting, changing it in combat, changing it again and
+    ending combat applies only the last value. Changing it back closes nothing.
+  - Failed argument or returned-setting checks still leave the page unregistered without an error.
+    All existing Settings tests pass with only the listed changes.
+  - AC18 (part): luacheck is clean. busted with the export has 0 failures and 0 pending.
+  - AC23 (manual): D-pad left and right on the row, opening its list with A, the mouse, `/reload`,
+    and closing Options with Escape, with no blocked-action messages.
+- Tests: the cases above, plus tests for the new stubs.
+- Sensitive: yes (changes Blizzard's Options UI, and the setting is saved and can change in combat)
+- Status: todo
+
+## T4: Add the "Style" row to the ring editor
+- Depends on: T1 (and T3 finished, because both edit the stub files)
+- Files: Sofabound/RingEditorState.lua (edit), Sofabound/RingEditorStyle.lua (new),
+  Sofabound/RingEditor.lua (edit: short calls to the new file, layout, header),
+  Sofabound/Sofabound.toc (edit), .luacheckrc (edit: `PlaySound`, `SOUNDKIT`, if missing),
+  tests/ring_editor_state_spec.lua (edit), tests/ring_editor_spec.lua (edit: D-pad steps and TOC
+  order), tests/ring_editor_style_spec.lua (new), tests/ring_editor_drag_spec.lua (edit: add Style
+  row cases only), tests/wow_stubs.lua (edit), tests/stubs_spec.lua (edit),
+  tests/static_spec.lua (edit: Ring file count 17 → 18 and the template check)
+- Do:
+  1. Add the `"style"` area, `styleColumn` and the prompts to RingEditorState, as in Design
+     decisions.
+     - Left and Right never leave the row. B returns to the selected ring's tab. A and X do nothing.
+       Y opens the slot picker and returns to Style afterwards. LB and RB change the ring and keep
+       the focus on Style.
+     - With no ring selected, focus goes to the tabs, through the existing `Clamp`.
+     - Move mode keeps its existing two-row grid and can't reach the row.
+     - Add a function for mouse focus that sets `styleColumn`. Update the header.
+  2. Build the row in RingEditorStyle: the "Style" label, the back arrow, the value box and the next
+     arrow. They are plain, unnamed Sofabound frames made when the window is created.
+     - Use the atlases from the spec, with their disabled versions, and `search-highlight` for
+       focus, as on the other row-shaped controls. A disabled arrow looks disabled and gets no
+       click.
+     - The value box is wide enough for `Default (Flyout)` in the font used, so nothing is cut off
+       (check the width). It never takes mouse clicks and has no pop-up list.
+     - Check each atlas. If one is missing, use the flat version for the whole row: a flat box and
+       `<` and `>` arrows, with clear disabled and focused looks. Never raise an error.
+     - Use Default / Ring / Flyout for the options and `Default (Ring)` or `Default (Flyout)` for
+       the current default value (`Rings.MainStyle()`).
+  3. Add `stepStyle` to `Internal.ACTIONS`. It calls `RingData.StepStyle`, then `Rings.SetStyle` for
+     the selected ring. A refused change prints its message. After a successful change, it plays
+     `SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON` with `PlaySound`. Look up both at call time and guard
+     the call.
+  4. Wire it into RingEditor: create the row, draw it in the normal ring view, hide it in
+     `HideRightPanel`, route mouse clicks, and add it to `GetWidgets()`. Move the panel buttons down
+     and leave the other layout values alone. A main-style change already calls
+     `RingEditor.Refresh()`. Update the headers of the editor files that list who uses
+     `ns.RingEditorInternal`.
+  5. Add a static check (with tests) that no editor file names `DropdownWithSteppers`,
+     `SteppersIncrement`, `SteppersDecrement`, `WowStyle1Dropdown` or `WowStyle2`. Comments may
+     describe the rule without using the names.
+  6. Stubs: `PlaySound` and `SOUNDKIT`, recording the sounds played. Check against the export and
+     reset them between tests.
+- Acceptance:
+  - AC4: tests run every bottom-row slot and every panel button, in both directions and turning
+    back on the row. Left and Right at both ends never leave the row. A and X return no action.
+    Tests also cover B, Y (and back), LB and RB, no rings, a deleted ring, and move mode. The real
+    keys in the editor give the same results.
+  - AC5: arrow clicks focus the row and step the value. The end arrow looks disabled and does
+    nothing. The Default text follows the main setting while the editor is open, including after
+    switching rings. The row is hidden and can't be clicked in both pickers, the replace
+    confirmation, the Clear and Delete confirmations, and the rename box. It is also hidden with no
+    rings, and shown again after each of these closes.
+  - AC6 (editor part): each step calls `Rings.SetStyle` once with the right value (nil for Default),
+    saves it at once, and plays one sound. A refused step or a step past an end plays none. A
+    missing sound API raises nothing. A direct arrow click in combat does nothing.
+  - AC16 (editor part): with each atlas missing in turn, and with all of them missing, the flat row
+    works, shows its disabled and focused states, and raises nothing.
+  - Other: no new bindings, named frames or `ns.RingEditor` keys. A slice dropped on the row changes
+    nothing. The row doesn't overlap the drop area. Picker, Back, confirm panel, footer and
+    window-size checks pass unchanged, and so does the chunk guard.
+  - AC18 (part): luacheck is clean. busted with the export has 0 failures and 0 pending.
+  - AC23 (manual): the look of the arrows and box, text that isn't cut off, the D-pad steps, the
+    mouse, and `/reload`.
+- Tests: the cases above. Put drawing and mouse tests in the new test file.
+- Sensitive: no (uses Sofabound's own unprotected frames and existing bindings, and the Rings edit
+  API checks for combat)
+- Status: todo
+
+## T5: Draw the flyout and switch rings between the two displays
+- Depends on: T1 (and T4 finished, because both edit the TOC, stub and static files)
+- Files: Sofabound/RingFlyout.lua (new), Sofabound/RingDisplay.lua (edit: shared drawing code and
+  the style switch), Sofabound/Sofabound.toc (edit: `RingFlyout.lua` after `RingDisplay.lua`, before
+  `Ring.lua`), tests/ring_flyout_spec.lua (new), tests/ring_display_spec.lua (edit: style-switch
+  cases), tests/ring_spec.lua (edit: pick cases for both styles), tests/wow_stubs.lua (edit: only
+  missing widget methods, such as `Cooldown:SetSwipeTexture`), tests/stubs_spec.lua (edit, only if
+  stubs change), tests/static_spec.lua (edit)
+- Do:
+  1. RingFlyout (`ns.RingFlyout`): build the whole flyout in `Attach`, whatever the style.
+     - The root is a plain 200×200 child of the ring frame with the mouse off. Anchor it to the
+       center of `UIParent` for now. T6 places it at the button.
+     - Add a background, eight empty-slot textures and eight entries (icon, mask, frame, highlight,
+       cooldown and count), all at fixed positions. Also add a center icon, the direction indicator
+       and the arrow, on top. No labels or title.
+     - Use the art, fallback, sizes and layers from Design decisions. Keep all flyout atlas names in
+       one `ART` table. `SetShape(ring, shape)` picks the art set and changes the existing widgets
+       only, so it is safe in combat.
+  2. In RingDisplay, share the data and drawing code for counts, cooldowns, greying and icons, so
+     both styles use the same rules. Don't copy the code.
+     - `Attach` also builds the flyout. `Layout` updates the entries in both displays, out of combat
+       only. `Update` reads the entry data once and draws the display in use, plus the center icon
+       for a flyout.
+     - The center icon is `Rings.WantedIcon(ring.record)`, looked up at call time. It never reads or
+       changes the macro. If it isn't available, show the question mark.
+     - A secret count is passed to the font string but never compared, as today. Entry changes,
+       ring reuse and renames must also update the flyout, even while it isn't in use.
+     - `SetStyle` shows the right child, out of combat only. It clears the old selection, so nothing
+       carries over when a retired ring is reused. If the flyout can't be built or its module is
+       missing, a Flyout ring uses the Ring display and still opens.
+     - Ring style keeps its current frames, art, labels, title and timing. Update its header.
+  3. Add the selection. On show, clear it, draw the latest data, and check the stick on the first
+     update. Then check at `RingDisplay.HIGHLIGHT_POLL`:
+     - entry: its highlight, the arrow (at the spec's offset for its shape and direction) and the
+       colored indicator;
+     - empty slot: the greyed indicator only;
+     - centered or no readable stick: none.
+
+     Clear all of these on hide. Keep a place for T6's tooltip to be told when the selection
+     changes, the data updates or the flyout hides. It must do nothing if the tooltip module is
+     missing.
+  4. Static checks, with tests: `gamepad-flyout` and `gamepad-largecursor` names appear only in
+     RingFlyout's `ART` table. `RingFlyout.lua` inherits no action button, flyout or gamepad
+     template or mixin (`CooldownFrameTemplate` is the only template it uses). It never sets
+     attributes or makes secure-handler or binding calls. Change the Ring file count from 18 to 19.
+- Acceptance:
+  - AC9: in both styles, each of the eight directions uses the same entry. A centered stick, a
+    missing stick and an empty slot use nothing. Each test opens and taps through the real ring
+    button in the stub, in and out of combat. Include item, spell, mount, toy and pet entries. The
+    snippet fingerprints pass and `git diff main -- Sofabound/Ring.lua` is empty.
+  - AC10: the flyout shows the right icons, counts (including secret), cooldowns, greyed entries,
+    empty slots (0, 1 and 8 entries) and center icon (by slot 1, and the question mark fallback).
+    It has no labels or title. Open flyouts redraw after the existing update events. All Ring-style
+    look tests pass unchanged. Switching each way, including through `Rings.SetStyle` and the main
+    setting, shows only one display. Only the one in use reads the stick.
+  - AC11: every direction, an empty slot, the dead zone, and a controller that disconnects. Each
+    direction checks the highlight, arrow position and rotation, and indicator rotation and color,
+    for both shapes. For every entry direction, the highlighted entry matches the one the ring
+    button uses.
+  - AC16 (flyout part): square and circular art, square → circular, and circular → flat, with each
+    atlas missing in turn. Switching shapes back and forth leaves no wrong atlas, mask or cooldown
+    swipe behind. In flat art, the entries, selection and empty slots look different. The ring
+    always opens, with no errors. Test a missing `RingFlyout` module too.
+  - AC17 (part): in simulated combat, showing, updating, aiming, changing shape and hiding create no
+    frames or textures, set no attributes and cause no blocked calls.
+  - AC18 (part): luacheck is clean. busted with the export has 0 failures and 0 pending.
+  - AC21 (manual): the art and size beside a real Blizzard flyout, if the character has one.
+- Tests: the cases above. Check which frames exist before and after the combat steps, and check the
+  blocked-call list.
+- Sensitive: yes (adds art to the protected ring frame that changes in combat)
+- Status: todo
+
+## T6: Open the flyout at the tapped button and show the entry's tooltip
+- Depends on: T2, T5
+- Files: Sofabound/RingFlyout.lua (edit: placement, tooltip calls and header),
+  Sofabound/RingFlyoutTooltip.lua (new), Sofabound/Sofabound.toc (edit: `RingFlyoutTooltip.lua`
+  before `RingFlyout.lua`), .luacheckrc (edit: `GameTooltip`, `GameTooltip_SetDefaultAnchor`),
+  tests/ring_flyout_spec.lua (edit), tests/ring_flyout_tooltip_spec.lua (new),
+  tests/wow_stubs.lua (edit: opt-in `GameTooltip`), tests/stubs_spec.lua (edit),
+  tests/static_spec.lua (edit)
+- Do:
+  1. In the root's `OnShow`, before drawing, call `RingFlyoutButton.Find(ring.id)` (looked up at
+     call time, under `pcall`). Use the layout module to convert the result and keep it on screen,
+     with guarded readings of the root's scale and size and of `UIParent`'s scale and `GetRect()`.
+     - Set the matching shape and anchor **only the root**: its `CENTER` to `UIParent`'s
+       `BOTTOMLEFT`. Don't move its children separately.
+     - For any failure, use the center of the screen **and the circular shape**, even if the search
+       found a square button. Print nothing.
+     - Place it once per `OnShow`, never from `OnUpdate`, events or selection changes. Never anchor
+       it to a Blizzard frame or move the ring frame.
+  2. RingFlyoutTooltip (`ns.RingFlyoutTooltip`) shows, updates and hides the tooltip with the
+     ownership, fallback and key rules in Design decisions. Use the spec's calls exactly, including
+     `SetSpellByID(id, false, true)`. Don't read or change the `UberTooltips` setting.
+     - The mount call uses `info.spellID` (not the mount ID), the pet call `info.guid` and the toy
+       call its item ID. If an ID or GUID is missing, skip the call and show the name.
+     - Look up `GameTooltip`, the anchor function and every method at call time, and guard them. A
+       missing method or API, a raise, or any result other than true uses the fallback. If that
+       fails too, no tooltip of ours is left on screen.
+     - Use only public tooltip methods. Don't hook it, set scripts on it, replace methods or write
+       fields on it.
+  3. Connect it: a selected entry shows its tooltip, an empty slot or no selection hides it, and
+     display updates check the key. The root's `OnHide` hides it, whatever closed the flyout, and
+     only while it's still ours. Clear our record of the tooltip even if it isn't ours. Ring style
+     never uses the tooltip.
+  4. Add a stub `GameTooltip` that follows the export: `SetOwner`, `GetOwner`, `SetText`, `Show`,
+     `Hide` (which clears the owner) and the five entry methods. Each can succeed, return false
+     (which hides it, as on the client), return nil, raise or be missing. `SetText` can accept or
+     refuse a secret. Add `GameTooltip_SetDefaultAnchor`. Record the calls, and make them watch for
+     hooks, script changes and field writes by addon code. Check them against the export.
+  5. Static checks, with tests: `GameTooltip` in code appears only in `RingFlyoutTooltip.lua`,
+     except for the existing type check in `Rings.lua`. Hooks, `SetScript`, `rawset` and writes to
+     tooltip fields are banned in that file. `RingFlyout.lua` anchors the root only to `UIParent`.
+     Change the Ring file count from 19 to 20.
+  6. In the headers, list the manual checks for AC19 to AC25. If moving the root is blocked in game
+     (AC20), stop and ask the user. Don't change the secure code or the position.
+- Acceptance:
+  - AC12: each entry type makes its exact call with the right ID, whatever `UberTooltips` is set to.
+    For each type, the name shows when the method is missing, raises or returns false or nil, and
+    when the mount or pet ID isn't known. After a failed call hides the tooltip, the name is shown
+    with the anchor set again. Plain and secret names work, with the secret one both accepted and
+    refused, and nothing raises. Repeated stick checks and unrelated cooldown or bag events rebuild
+    nothing. Loaded item names, spell ranks, mount IDs and pet GUIDs rebuild it once each.
+  - AC13: the tooltip hides when aiming at an empty slot or the dead zone, when the stick is lost,
+    and for every way of closing: use, B, a window, a cinematic, death or another block, rings
+    turned off, a style change, opening another ring, an edit, a rename and a delete. If something
+    else takes or hides the tooltip, data updates don't take it back, and closing doesn't hide it.
+    A new selection can take it. If the owner is missing, secret or can't be read, the tooltip isn't
+    touched. With the tooltip shown, `Rings.IsWindowOpen()` is false, and the flyout stays open
+    through a window check. Ring style makes no tooltip calls.
+  - AC14: through a real open, each fallback opens the flyout at the screen center with circular
+    art, with no error or message. That covers each T2 failure, a raising search, and an unusable
+    root or `UIParent` reading. A hidden button or another ring's macro doesn't move the flyout.
+  - AC15: through a real open at different button and UI scales, and at every edge and corner. The
+    center icon and the slots move together. While the flyout is open, moving, hiding or scaling the
+    button, and changing pages or the active bar, doesn't move the flyout. The next opening uses the
+    new position.
+  - AC16 (shape part): opening at a square button, then a circular one, then the screen center sets
+    the right shape each time.
+  - AC17: in simulated combat, open at a button, aim, update, close, and open another ring, for
+    flyout → flyout and between styles. Count the frames, textures and masks before and after, and
+    check the blocked calls, attributes and points. Only unprotected art moves or changes. The
+    protected ring frame's point doesn't change, and insecure code creates nothing, writes no
+    attributes and makes no protected calls. The action bar stub records no writes, hooks or mixin
+    calls. All static checks pass.
+  - AC9 and AC11 (regression): the T5 pick and highlight tests also pass with a moved flyout. The
+    snippet fingerprints pass and `git diff main -- Sofabound/Ring.lua` is empty.
+  - AC18: luacheck is clean. busted with the export has 0 failures and **0 pending**. The release
+    step then sets the TOC version to 0.9.0.
+  - AC19 to AC22, AC24 and AC25 (manual): for the test plan. They cover every bar position, scale
+    and shape, combat, tooltips, duplicate macros, paging, and Blizzard's UI afterwards.
+- Tests: the cases above. Put the tooltip rules in the new test file. Put real-open, placement and
+  combat tests in `tests/ring_flyout_spec.lua`.
+- Sensitive: yes (moves art on a protected frame in combat, uses Blizzard bar data, and drives the
+  shared `GameTooltip`)
+- Status: todo
+
+## Acceptance criteria map
+- AC1: T1 (data, cleanup), T3 (the page registers after cleanup)
+- AC2: T1
+- AC3: T3
+- AC4: T4
+- AC5: T4
+- AC6: T1 (API), T4 (editor steps)
+- AC7: T1 (behaviour), T3 (through the real setting)
+- AC8: T1
+- AC9: T1 (snippet fingerprints), T5 (picks in both styles), T6 (regression)
+- AC10: T5
+- AC11: T5, T6 (regression)
+- AC12: T6
+- AC13: T6
+- AC14: T2 (finding), T6 (opening)
+- AC15: T2 (math), T6 (opening)
+- AC16: T2 (shape), T4 (editor fallback), T5 (flyout art and fallback), T6 (shape when opening)
+- AC17: T2 (reads, static checks), T5 (drawing in combat), T6 (full combat tests)
+- AC18: every task (luacheck, and busted with 0 pending), plus `/build-ticket`'s release step
+  (0.9.0)
+- AC19 to AC25: manual only. They go in the test plan and depend on these tasks: AC19 (T2, T5, T6),
+  AC20 (T5, T6), AC21 (T5, T6), AC22 (T2, T6), AC23 (T3, T4), AC24 (T1, T3, T5) and AC25 (T2, T6).
+
+## Gaps
+None. Every automated criterion (AC1 to AC18) maps to a task, with AC18's version check in the
+release step. AC19 to AC25 can only be tested in game. AC20's check that moving the art in combat
+isn't blocked, and AC21's mount, toy and pet tooltip checks, are already noted in the spec.
+
+## Questions for the user
+None. No conflict with the code or the export needs a user decision. The planner's choices where
+the spec leaves room are listed under Design decisions. The main ones: the editor window doesn't
+grow, the "screen" is `UIParent`'s rectangle, and hiding then showing the whole UI while a flyout
+is open places the flyout again.
