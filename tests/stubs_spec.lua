@@ -5814,3 +5814,65 @@ describe("wow_stubs region geometry, button state and gamepad action bars (spec 
     end)
   end)
 end)
+
+-- Spec 023 T4: PlaySound and SOUNDKIT.
+describe("wow_stubs sounds (spec 023 T4)", function()
+  before_each(function() wow.Reset() end)
+
+  it("SOUNDKIT has the stepper sound, and PlaySound records each call and returns success, handle", function()
+    assert.equal(856, SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+    assert.same({}, wow.sounds)
+    local ok, handle = PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+    assert.is_true(ok)
+    assert.equal(1, handle)
+    wow.inCombat = true
+    PlaySound(5)
+    assert.same({ { id = 856, inCombat = false }, { id = 5, inCombat = true } }, wow.sounds)
+  end)
+
+  it("PlaySound raises for a sound kit ID that isn't a number, like the client", function()
+    assert.has_error(function() PlaySound() end)
+    assert.has_error(function() PlaySound("856") end)
+    assert.same({}, wow.sounds)
+  end)
+
+  it("Reset clears the recorded sounds and puts the globals back", function()
+    PlaySound(1)
+    PlaySound = nil
+    wow.Reset()
+    assert.same({}, wow.sounds)
+    assert.is_function(PlaySound)
+    assert.is_table(SOUNDKIT)
+  end)
+
+  describe("fidelity against Blizzard's export", function()
+    local function Read(file)
+      local f = assert(io.open(wow.BlizzardUIPath() .. "/" .. file, "r"))
+      local text = f:read("*a")
+      f:close()
+      return (text:gsub("\r\n", "\n"))
+    end
+    local function has(text, needle)
+      assert.is_truthy(text:find(needle, 1, true), "missing in export: " .. needle)
+    end
+
+    it("matches the sound kit table, PlaySound's arguments and the stepper's use of the sound", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local kit = Read("Blizzard_SharedXML/Mainline/SoundKitConstants.lua")
+      has(kit, "SOUNDKIT = {")
+      has(kit, "IG_MAINMENU_OPTION_CHECKBOX_ON = 856,")
+      -- Forever loads the "Family" (Mainline) folder of Blizzard_SharedXML.
+      has(Read("Blizzard_SharedXML/Blizzard_SharedXML.toc"), "[Family]\\SoundKitConstants.lua")
+      local docs = Read("Blizzard_APIDocumentationGenerated/SoundDocumentation.lua")
+      local at = docs:find('Name = "PlaySound",', 1, true)
+      assert.is_truthy(at)
+      local entry = docs:sub(at, docs:find("\n\t\t},", at, true))
+      has(entry, '{ Name = "soundKitID", Type = "number", Nilable = false },')
+      has(entry, '{ Name = "success", Type = "bool", Nilable = false },')
+      has(entry, '{ Name = "soundHandle", Type = "SoundHandle", Nilable = false },')
+      local steppers = Read("Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.lua")
+      has(steppers, "function DropdownWithSteppersMixin:OnIncrementClicked(button, buttonName, down)\n"
+        .. "\tself:Increment();\n\n\tPlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON);")
+    end)
+  end)
+end)

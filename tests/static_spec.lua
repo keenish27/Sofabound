@@ -227,8 +227,8 @@ describe("static checks (spec 008)", function()
     end
     -- RingMath, RingBarLayout, RingFlyoutLayout, RingData, RingCommands, RingEditorState, RingDisplay, Ring,
     -- Rings, RingBarActions, RingFlyoutButton, RingPicker, RingBarPicker, RingEditor, RingEditorAddPicker,
-    -- RingEditorPlace, RingEditorDrag
-    assert.equal(17, count)
+    -- RingEditorPlace, RingEditorDrag, RingEditorStyle
+    assert.equal(18, count)
   end)
 
   it("AC15: no file touches Blizzard's controller menu or binding groups", function()
@@ -943,6 +943,19 @@ local function FlyoutUse(text)
   return nil
 end
 
+--- The first of Blizzard's stepper and dropdown templates named in `text`, or nil (spec 023 T4). The ring
+--  editor draws its own Style row, because the stepper template's OnLoad calls smart navigation setters.
+--  Plain text: a name in code, a string or a comment all count, so a comment describes the rule
+--  without naming them. Only these names: our own "Style" names and the word "stepper" are fine.
+local STEPPER_NAMES = { "DropdownWithSteppers", "SteppersIncrement", "SteppersDecrement", "WowStyle1Dropdown",
+  "WowStyle2" }
+local function StepperTemplateUse(text)
+  for _, name in ipairs(STEPPER_NAMES) do
+    if text:find(name, 1, true) then return name end
+  end
+  return nil
+end
+
 -- BAR_READER is checked twice, and it must pass both:
 --  * BarReaderChange compares all its code with READER_COPY, the reviewed copy. A line added, removed,
 --    moved or changed anywhere is flagged, so no line can become part of a longer statement, and no
@@ -1299,6 +1312,36 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
       "-- Shared/SpellFlyout.lua, Blizzard_ActionBar/Shared/SpellFlyout.xml", "display.flyout.root",
       "MySpellFlyout", "FlyoutMixinX", '"gamepad-flyout-circular-base"', "-- a flyout" }) do
       assert.is_nil(FlyoutUse(good), good)
+    end
+  end)
+
+  it("no ring editor file names Blizzard's stepper or dropdown templates", function()
+    local checked = 0
+    for _, file in ipairs(AllFiles()) do
+      if file:find("^RingEditor") then
+        checked = checked + 1
+        local found = StepperTemplateUse(Read(file))
+        assert.is_nil(found, file .. " names " .. tostring(found))
+      end
+    end
+    assert.equal(6, checked) -- RingEditor, State, AddPicker, Place, Drag, Style
+  end)
+
+  it("the stepper check flags each Blizzard name anywhere and allows our names and plain words", function()
+    for _, name in ipairs({ "DropdownWithSteppersTemplate", "DropdownWithSteppersLargeTemplate",
+      "DropdownWithSteppersMixin", "SteppersIncrementButtonTemplate", "SteppersDecrementButtonTemplate",
+      "WowStyle1DropdownTemplate", "WowStyle2DropdownTemplate", "WowStyle2IconButtonTemplate" }) do
+      for _, bad in ipairs({ 'CreateFrame("Frame", nil, p, "' .. name .. '")', "-- copies " .. name,
+        "local t = { " .. name .. " = 1 }", "x = _G." .. name, "[[" .. name .. "]]" }) do
+        local found = StepperTemplateUse(bad)
+        assert.is_truthy(found, bad)
+        assert.is_truthy(bad:find(found, 1, true), bad)
+      end
+    end
+    for _, good in ipairs({ "ns.RingEditorStyle = {}", "-- the stepper's look only, no template",
+      "local STEP_SOUND = 1", "WowStyle1IconButton", "Dropdown", "Steppers", "Stepper", "-- a dropdown-like box",
+      'button:SetScript("OnClick", f)' }) do
+      assert.is_nil(StepperTemplateUse(good), good)
     end
   end)
 

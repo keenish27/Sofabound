@@ -121,6 +121,8 @@ local INSTALLED = {
   "GetUIPanel", "UISpecialFrames", "IsAnyBagOpen",
   -- CVar reads driven by M.cvars / M.cvarDefaults (spec 020 T4; always installed, empty by default).
   "GetCVar", "GetCVarDefault", "GetCVarNumberOrDefault",
+  -- Sounds (spec 023 T4; always installed; every PlaySound is recorded in M.sounds).
+  "PlaySound", "SOUNDKIT",
   "InputIconTextureSetUtility", "InputIconTextureState", "InputDeviceIconVariant",
   "GAMEPAD_STICK_RIGHT_VERTICAL",
   -- Settings API; only present after M.InstallSettings() (spec 011 adds the button initializer and
@@ -212,6 +214,7 @@ M.cursor = nil
 -- (name -> true) and the frames the pointer is over (IsMouseOver; set with M.SetMouseOver).
 M.cursorX, M.cursorY, M.mouseDown, M.mouseOver = 0, 0, {}, {}
 M.cvars, M.cvarDefaults = {}, {} -- CVar values / defaults by name, strings (see InstallCVars)
+M.sounds = {} -- every PlaySound call: { id, inCombat } (spec 023 T4, see the install in Reset)
 -- The fake SmartNavigation's log (spec 021; see M.MakeSmartNavigation): every key read (in order),
 -- every call to a method other than GetCurrentButton / GetActiveFrame / SetScrollFrameForFrame, and
 -- every write. Those calls and writes also raise. SetScrollFrameForFrame calls go to
@@ -2849,6 +2852,7 @@ function M.Reset()
   M.professions, M.professionInfo, M.collectionWrites, M.petSummons = {}, {}, {}, {}
   M.cursorX, M.cursorY, M.mouseDown, M.mouseOver = 0, 0, {}, {}
   M.cvars, M.cvarDefaults = {}, {}
+  M.sounds = {}
   M.smartNavigationReads, M.smartNavigationCalls, M.smartNavigationWrites = {}, {}, {}
   M.smartNavigationScrollCalls = {}
   smartNavState = nil
@@ -2948,6 +2952,20 @@ function M.Reset()
   _G.GetCursorInfo = GetCursorInfo
   _G.GetCursorPosition = function() return M.cursorX, M.cursorY end
   InstallCVars()
+  -- Sounds (spec 023 T4). SOUNDKIT: Blizzard_SharedXML/Mainline/SoundKitConstants.lua:2 is the table
+  -- (Forever loads the "Family" folder, Blizzard_SharedXML.toc:163), and :48 gives
+  -- IG_MAINMENU_OPTION_CHECKBOX_ON = 856. PlaySound follows SoundDocumentation.lua:52-73: soundKitID
+  -- is a required number (anything else raises), then uiSoundSubType, forceNoDuplicates and
+  -- runFinishCallback, and the optional overridePriority and volumeOverride (none modeled). The real
+  -- one is MayReturnNothing (it can return nothing); the stub returns success and a handle, which
+  -- nothing in Sofabound reads. Every call is recorded
+  -- as { id, inCombat } in M.sounds, so tests can count the sounds a click played.
+  _G.SOUNDKIT = { IG_MAINMENU_OPTION_CHECKBOX_ON = 856 }
+  _G.PlaySound = function(soundKitID)
+    assert(type(soundKitID) == "number", "PlaySound: soundKitID must be a number")
+    M.sounds[#M.sounds + 1] = { id = soundKitID, inCombat = M.inCombat }
+    return true, #M.sounds
+  end
   _G.IsMouseButtonDown = function(button)
     if button == nil then return next(M.mouseDown) ~= nil end
     return M.mouseDown[button] == true

@@ -133,6 +133,9 @@ read_globals = {
   "NUM_BAG_SLOTS",
   "OKAY", -- footer label fallback (spec 007, see AUCTION_HOUSE_DIALOG_BUY_NOW)
   "PickupMacro",
+  -- PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON): the ring editor's Style row stepper sound (spec
+  -- 023, RingEditorStyle.lua only). Both are read at call time and checked to exist.
+  "PlaySound",
   -- PlayerHasToy(itemID): Blizzard_Collections/Classic/Blizzard_ToyBox.lua (spec 015), read at call time.
   "PlayerHasToy",
   -- RegisterStateDriver: closes rings on death/vehicle/pet battle from secure code (spec 008).
@@ -143,6 +146,7 @@ read_globals = {
   "SecureHandlerWrapScript",
   "SetOverrideBindingClick",
   "Settings",
+  "SOUNDKIT",
   -- SmartNavigation: Blizzard's controller cursor frame (Blizzard_GamepadSmartNavigation/
   -- SmartNavigation.xml:59). Only in StickScroll.lua (spec 021), for four uses: the reads
   -- GetCurrentButton() (SmartNavigation.lua:1825) and GetActiveFrame() (:1874-1878) under pcall and

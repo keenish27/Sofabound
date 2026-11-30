@@ -39,4 +39,5 @@ RingEditor.lua
 RingEditorAddPicker.lua
 RingEditorPlace.lua
 RingEditorDrag.lua
+RingEditorStyle.lua
 Settings.lua

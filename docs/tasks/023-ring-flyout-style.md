@@ -577,7 +577,41 @@ listed, and report anything else that breaks.
 - Tests: the cases above. Put drawing and mouse tests in the new test file.
 - Sensitive: no (uses Sofabound's own unprotected frames and existing bindings, and the Rings edit
   API checks for combat)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-29
+  - Files: Sofabound/RingEditorStyle.lua (new), Sofabound/RingEditorState.lua (edit),
+    Sofabound/RingEditor.lua (edit), Sofabound/Sofabound.toc (edit), .luacheckrc (edit),
+    Sofabound/RingEditorAddPicker.lua and Sofabound/RingEditorPlace.lua (edit: header comments only,
+    as Do item 4 asks), tests/ring_editor_style_spec.lua (new), tests/ring_editor_state_spec.lua
+    (edit), tests/ring_editor_spec.lua (edit), tests/ring_editor_drag_spec.lua (edit),
+    tests/static_spec.lua (edit), tests/wow_stubs.lua (edit), tests/stubs_spec.lua (edit)
+  - Review rounds: 2
+    - Round 1: the arrows didn't have Blizzard's hover and pressed looks, which the spec's Art table
+      asks for. The value box was narrower than Blizzard's, so translated text could be cut off. The
+      extra Down meant the full-session binding test no longer opened the Delete confirmation but
+      still passed. Four nits. All fixed.
+    - Round 2: approved, with three optional nits (below).
+  - Coder model: sonnet
+  - Security: not needed (`Sensitive: no`; the code reviewer found nothing that needs a review)
+  - Tests: style row, state, drag, static check and stub tests added. The planned assertions were
+    updated (TOC order, the extra Down, the focus state's shape, the Ring file count).
+    The full-session test now checks the Delete confirmation. luacheck clean, busted 2929 passing,
+    0 pending
+  - Open nits:
+    - tests/ring_editor_style_spec.lua, "hiding the row clears the state even if the client never
+      runs the arrows' OnHide": only the next arrow is checked. Check the back arrow too.
+    - RingEditorStyle.lua:34-36: wrong `ButtonStateBehavior.lua` references. The offset code is at
+      59-92 (it also clears offsets on disable, `:110`), and the enabled checks are at 41-92.
+    - RingEditorStyle.lua:78-79: the comment says translated text isn't cut off, but that's
+      unconfirmed.
+    - Existing, not from T4: tests/ring_editor_spec.lua:2823 (2817 before T4; check the current line)
+      presses `PADUUP`, which isn't a real key.
+  - Unverified: AC23, in game: the arrows' hover and pressed looks (including dragging off while
+    pressed, and a click that reaches an end), the text fit (in another language if possible), the
+    D-pad steps and `/reload`
+  - Carry to T5/T6: tests/wow_stubs.lua has room for only 2 more top-level locals, so put new stub
+    data on `M` or in existing tables. The Ring file count is now 18.
 
 ## T5: Draw the flyout and switch rings between the two displays
 - Depends on: T1 (and T4 finished, because both edit the TOC, stub and static files)
