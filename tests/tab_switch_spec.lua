@@ -1115,7 +1115,8 @@ describe("TabSwitch", function()
           ahBuyConfirm = { enabled = true },
           ahQuantityPicker = { enabled = true },
           stickScroll = { enabled = true, windows = { AuctionHouse = true, Communities = true } },
-          rings = { enabled = true } }, saved) -- spec 006 T4, spec 008 T2, spec 020 T1 and spec 022 T1 defaults
+          -- Defaults from spec 006 T4, spec 008 T2, spec 020 T1, spec 022 T1 and spec 023 T1.
+          rings = { enabled = true, style = "ring" } }, saved)
       end)
 
       it("saved false values survive a reload, and the saved tables are kept (not replaced)", function()

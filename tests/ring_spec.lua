@@ -342,6 +342,41 @@ describe("Ring (spec 008 T5)", function()
     end
   end)
 
+  describe("snippet fingerprints (spec 023 AC9)", function()
+    -- Length and rolling checksum of each snippet, taken before spec 023's changes. A mismatch
+    -- means the secure code changed, which spec 023 doesn't allow.
+    local FINGERPRINTS = {
+      HIDE_SNIPPET = { 280, 682066349 },
+      CLOSE_ALL_SNIPPET = { 220, 844903271 },
+      CLOSE_SNIPPET = { 267, 969364390 },
+      STATE_SNIPPET = { 70, 810292874 },
+      PRE_CLICK_SNIPPET = { 2414, 279778884 },
+      CLOSE_CLICK_SNIPPET = { 80, 60310876 },
+      PAGE_SNIPPET = { 1167, 472288506 },
+    }
+
+    local function Fingerprint(text)
+      local sum = 0
+      for i = 1, #text do sum = (sum * 31 + text:byte(i)) % 1000000007 end
+      return { #text, sum }
+    end
+
+    it("every Ring.*_SNIPPET is unchanged, and none was added or removed", function()
+      local found = {}
+      for key, text in pairs(Ring) do
+        if type(key) == "string" and key:find("_SNIPPET$") then found[key] = Fingerprint(text) end
+      end
+      assert.same(FINGERPRINTS, found)
+    end)
+
+    it("the checksum notices a one-character change of the same length", function()
+      local text = Ring.PAGE_SNIPPET
+      local changed = text:gsub("total = 0", "total = 1", 1):gsub("i = pos", "i = poz", 1)
+      assert.equal(#text, #changed)
+      assert.are_not.same(Fingerprint(text), Fingerprint(changed))
+    end)
+  end)
+
   describe("angle wiring (AC7)", function()
     it("the snippet embeds RingMath.SnippetFragment() verbatim", function()
       assert.is_truthy(Ring.PRE_CLICK_SNIPPET:find(RingMath.SnippetFragment(), 1, true))
@@ -1464,6 +1499,20 @@ describe("Ring (spec 008 T5)", function()
       assert.equal(1, header:GetAttribute("page-count"))
       assert.equal(b.index, header:GetAttribute("page-1"))
       assert.is_nil(header:GetAttribute("page-2"))
+    end)
+
+    it("an empty list clears the order and is the list SetSlices rewrites from (spec 023)", function()
+      local a = NewRing("A", Entries(2))
+      local b = NewRing("B", Entries(2))
+      assert.is_true(Ring.SetPageOrder({ a, b }))
+      assert.is_true(Ring.SetPageOrder({}))
+      local header = Ring.GetHeader()
+      for _ = 1, 2 do
+        assert.equal(0, header:GetAttribute("page-count"))
+        assert.is_nil(header:GetAttribute("page-1"))
+        assert.is_nil(header:GetAttribute("page-2"))
+        assert.is_true(a:SetSlices(Entries(3)))
+      end
     end)
 
     it("skips duplicates and things that aren't rings", function()

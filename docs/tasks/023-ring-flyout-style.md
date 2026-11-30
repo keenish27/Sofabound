@@ -283,7 +283,34 @@ listed, and report anything else that breaks.
   combat and main-change tests, rather than checking only the end result.
 - Sensitive: yes (SavedVariables cleanup, combat lockdown, and the page order written to secure
   header attributes)
-- Status: todo
+- Status: done
+- Record:
+  - Completed: 2026-11-29
+  - Files: Sofabound/RingData.lua (edit), Sofabound/Rings.lua (edit), tests/ring_data_spec.lua
+    (edit), tests/rings_spec.lua (edit), tests/ring_spec.lua (edit), tests/tab_switch_spec.lua (edit)
+  - Review rounds: 2
+    - Round 1: plain `pcall` hid errors from `RingDisplay.SetStyle` and `RingEditor.Refresh` (now
+      `xpcall` with the error handler). The "never in combat" spy's assertions were swallowed, so it
+      couldn't fail (it now logs first and is checked in `after_each`). The rename test didn't
+      check style before slices (it now does). Long comment lines rewrapped.
+    - Round 2: approved, no findings.
+  - Coder model: opus (sensitive)
+  - Security: PASS in both rounds (round 1 had two low notes, below; round 2 had no new findings)
+  - Tests: 51 added (snippet fingerprints, style data and stepping, main-style changes, page order,
+    `SetStyle`), 1 planned assertion updated; luacheck clean, busted 2699 passing, 0 pending
+    (T1 alone on HEAD; 2772 with T2's uncommitted work)
+  - Open nits: low: the fingerprints pin the snippet constants, not the code that is installed. Keep
+    checking that `git diff main -- Sofabound/Ring.lua` is empty for T2-T6.
+  - Unverified: AC24's paging and in-combat setting change, in game only. The tests use a spy for
+    `RingDisplay.SetStyle`, which T5 adds.
+  - Carry to T3/T4: `RingData.StepStyle(own, step)` returns `moved, style` (steps of -1 or 1 only).
+    `RingData.CanStepStyle`, `IsValidStyle`, `EffectiveStyle`, `DEFAULT_STYLE` and `STYLE_NAMES`
+    are available, as are `Rings.MainStyle()`, `Rings.StyleChanged()` and `Rings.SetStyle`.
+  - Carry to T5: `ApplyStyle` sets `ring.style`, then calls `RingDisplay.SetStyle(ring, style)`
+    under `xpcall`. It can repeat the same style, even while the ring is open, which must not
+    disturb the display or selection. `SetStyle` should only switch frames built earlier, so a
+    failure can't leave the display half switched. Choosing the saved style again doesn't retry.
+    Test it directly.
 
 ## T2: Find the tapped action bar button and work out the flyout position
 - Depends on: none (can run in parallel with T1)
@@ -357,7 +384,7 @@ listed, and report anything else that breaks.
 - Tests: the cases above. Wrap only tests that compare stubs with the export in the existing
   export check. Pure logic and stub behaviour must also run without it.
 - Sensitive: yes (reads Blizzard's protected action bar frames, including in combat)
-- Status: todo
+- Status: in_review
 
 ## T3: Add the "Ring style" dropdown to the options page
 - Depends on: T1 (and T2 finished, because both edit the stub files)

@@ -554,6 +554,158 @@ describe("RingData", function()
     end)
   end)
 
+  describe("styles (spec 023 AC1, AC2)", function()
+    -- Values that aren't a style (nil is tested on its own).
+    local BAD = { "default", "Ring", "FLYOUT", "", "ring ", 1, 0, true, false, {}, function() end }
+
+    it("only ring and flyout are valid", function()
+      assert.is_true(RD.IsValidStyle("ring"))
+      assert.is_true(RD.IsValidStyle("flyout"))
+      assert.is_false(RD.IsValidStyle(nil))
+      for _, bad in ipairs(BAD) do assert.is_false(RD.IsValidStyle(bad), tostring(bad)) end
+    end)
+
+    it("EffectiveStyle gives the right style for all six mixes", function()
+      assert.equal("ring", RD.EffectiveStyle(nil, "ring"))
+      assert.equal("ring", RD.EffectiveStyle("ring", "ring"))
+      assert.equal("flyout", RD.EffectiveStyle("flyout", "ring"))
+      assert.equal("flyout", RD.EffectiveStyle(nil, "flyout"))
+      assert.equal("ring", RD.EffectiveStyle("ring", "flyout"))
+      assert.equal("flyout", RD.EffectiveStyle("flyout", "flyout"))
+    end)
+
+    it("EffectiveStyle treats bad values as missing", function()
+      assert.equal("ring", RD.EffectiveStyle())
+      for _, bad in ipairs(BAD) do
+        assert.equal("flyout", RD.EffectiveStyle(bad, "flyout"))
+        assert.equal("flyout", RD.EffectiveStyle("flyout", bad))
+        assert.equal("ring", RD.EffectiveStyle(nil, bad))
+        assert.equal("ring", RD.EffectiveStyle(bad, bad))
+      end
+    end)
+
+    -- select("#") proves the value comes back separately, even when it's nil.
+    local function Step(own, step)
+      assert.equal(2, select("#", RD.StepStyle(own, step)))
+      local moved, style = RD.StepStyle(own, step)
+      assert.equal(moved, RD.CanStepStyle(own, step))
+      return { moved, style }
+    end
+
+    it("StepStyle goes Default, ring, flyout and back, with no wrap", function()
+      assert.same({ true, "ring" }, Step(nil, 1))
+      assert.same({ true, "flyout" }, Step("ring", 1))
+      assert.same({ false, "flyout" }, Step("flyout", 1))
+      assert.same({ true, "ring" }, Step("flyout", -1))
+      assert.same({ true, nil }, Step("ring", -1))
+      assert.same({ false, nil }, Step(nil, -1))
+    end)
+
+    it("StepStyle: a bad style counts as Default and a bad step doesn't move", function()
+      for _, bad in ipairs(BAD) do
+        assert.same({ true, "ring" }, Step(bad, 1))
+        assert.same({ false, nil }, Step(bad, -1))
+      end
+      for _, step in ipairs({ 0, 2, -2, 0.5, 0 / 0, math.huge, "1", true, {} }) do
+        assert.same({ false, "ring" }, Step("ring", step))
+      end
+      assert.same({ false, "ring" }, Step("ring", nil))
+    end)
+
+    it("NormalizeAccount fixes only a bad style, in the same table", function()
+      for _, style in ipairs({ "ring", "flyout" }) do
+        local rings = { enabled = false, style = style, other = 5 }
+        assert.equal(rings, RD.NormalizeAccount(rings))
+        assert.same({ enabled = false, style = style, other = 5 }, rings)
+      end
+      for _, bad in ipairs(BAD) do
+        local rings = { enabled = false, style = bad, other = 5 }
+        assert.equal(rings, RD.NormalizeAccount(rings))
+        assert.same({ enabled = false, style = "ring", other = 5 }, rings)
+      end
+      assert.same({ style = "ring" }, RD.NormalizeAccount({}))
+    end)
+
+    it("NormalizeAccount never raises on garbage", function()
+      for _, junk in ipairs({ 5, "x", true, false }) do
+        assert.has_no.errors(function() RD.NormalizeAccount(junk) end)
+      end
+      assert.has_no.errors(function() RD.NormalizeAccount(nil) end)
+    end)
+
+    it("Normalize keeps good styles, removes bad ones and leaves other fields alone", function()
+      local rings = { list = {
+        { id = "A", slices = {}, style = "ring" }, { id = "B", slices = {}, style = "flyout" },
+        { id = "C", slices = {} },
+      } }
+      RD.Normalize(rings)
+      RD.Normalize(rings)
+      assert.same({ list = {
+        { id = "A", slices = {}, style = "ring" }, { id = "B", slices = {}, style = "flyout" },
+        { id = "C", slices = {} },
+      } }, rings)
+      for _, bad in ipairs(BAD) do
+        local record = { id = "1", slices = { { kind = "item", id = 5 } }, macroIcon = 7, extra = "x", style = bad }
+        RD.Normalize({ list = { record } })
+        assert.same({ id = "1", slices = { { kind = "item", id = 5 } }, macroIcon = 7, extra = "x" }, record)
+      end
+    end)
+
+    it("Normalize cleans hidden records but not those with a bad or duplicate ID", function()
+      local list = {}
+      for i = 1, 9 do list[i] = { id = "R" .. i, slices = {}, style = "default" } end
+      list[10] = { id = "r1", slices = {}, style = "default" }
+      list[11] = { id = "Bad!", slices = {}, style = 5 }
+      RD.Normalize({ list = list })
+      for i = 1, 9 do assert.is_nil(list[i].style) end
+      assert.equal("default", list[10].style)
+      assert.equal(5, list[11].style)
+    end)
+
+    it("on load: the main style defaults to ring, and a good saved one is kept", function()
+      wow.LoadAndInit()
+      assert.same({ enabled = true, style = "ring" }, SofaboundDB.rings)
+      local saved = { enabled = false, style = "flyout" }
+      wow.LoadAndInit({ savedVariables = { SofaboundDB = { rings = saved } } })
+      assert.equal(saved, SofaboundDB.rings)
+      assert.same({ enabled = false, style = "flyout" }, saved)
+    end)
+
+    it("on load: an upgrade adds only the account style", function()
+      local char = { rings = { list = { { id = "1", slices = { { kind = "item", id = 5 } }, macroIcon = 9 } } } }
+      wow.LoadAndInit({ savedVariables = { SofaboundDB = { rings = { enabled = false } }, SofaboundCharDB = char } })
+      assert.same({ enabled = false, style = "ring" }, SofaboundDB.rings)
+      assert.same({ rings = { list = { { id = "1", slices = { { kind = "item", id = 5 } }, macroIcon = 9 } } } },
+        SofaboundCharDB)
+    end)
+
+    it("on load: a bad account style is fixed, in the same table, before the settings page registers", function()
+      for _, bad in ipairs(BAD) do
+        local saved, seen = { enabled = false, style = bad }, nil
+        local loaded = wow.LoadAddon({ savedVariables = { SofaboundDB = { rings = saved } } })
+        wow.InstallSettings()
+        local register = _G.Settings.RegisterVerticalLayoutCategory
+        _G.Settings.RegisterVerticalLayoutCategory = function(...)
+          seen = loaded.db.rings.style
+          return register(...)
+        end
+        wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+        assert.equal("ring", seen)
+        assert.equal(saved, SofaboundDB.rings)
+        assert.same({ enabled = false, style = "ring" }, saved)
+        assert.equal(1, #wow.settingsUI.addOnCategories)
+      end
+    end)
+
+    it("on load: the account style is fixed even when cleaning the character data raises", function()
+      local loaded = wow.LoadAddon({ savedVariables = { SofaboundDB = { rings = { style = "junk" } } } })
+      loaded.RingData.Normalize = function() error("boom") end
+      -- FireEvent raises reported errors again once every callback has run.
+      assert.has_error(function() wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME) end)
+      assert.equal("ring", SofaboundDB.rings.style)
+    end)
+  end)
+
   describe("saved data on load", function()
     it("gives defaults and no ring (spec 011 AC3)", function()
       wow.LoadAndInit()

@@ -6,6 +6,10 @@
 -- integer ID; anything else is dropped on load.
 -- Macro-icon rules (spec 009): what counts as a valid saved `macroIcon`, what counts as the
 -- question mark, and whether a macro's current icon is Sofabound's to change.
+-- Styles (spec 023): a ring opens as "ring" or "flyout". The account's main style
+-- (SofaboundDB.rings.style) is always one of them: a bad value becomes "ring" before Settings.lua
+-- registers its page. A saved ring's own `style` is optional: no value means Default (the main
+-- style). "default" is never saved, and a bad value is removed on load.
 local _, ns = ...
 
 local type, ipairs, pairs, error, tonumber = type, ipairs, pairs, error, tonumber
@@ -28,10 +32,10 @@ RingData.RESERVED = {
   new = true, delete = true, rename = true, move = true,
 }
 
--- Account: one switch for all rings. Character: the ring list, empty by default (spec 011: a new
--- character has no rings; merging defaults can never overwrite fields of a saved record). A
--- v0.6.x character's saved ring 1 is an ordinary saved record and stays.
-ns.DB_DEFAULTS.rings = { enabled = true }
+-- Account: one switch and one main style for all rings. Character: the ring list, empty by default
+-- (spec 011: a new character has no rings; merging defaults can never overwrite fields of a saved
+-- record). A v0.6.x character's saved ring 1 is an ordinary saved record and stays.
+ns.DB_DEFAULTS.rings = { enabled = true, style = "ring" }
 ns.CHAR_DB_DEFAULTS.rings = { list = {} }
 
 ---------------------------------------------------------------------------
@@ -220,6 +224,65 @@ function RingData.IsSofaboundIcon(current, saved)
   return current ~= nil and current == saved and RingData.IsValidMacroIcon(saved)
 end
 
+---------------------------------------------------------------------------
+-- Styles (spec 023)
+---------------------------------------------------------------------------
+RingData.DEFAULT_STYLE = "ring" -- the main style when none (or a bad one) is saved
+RingData.STYLE_NAMES = { ring = "Ring", flyout = "Flyout" }
+
+-- A ring's own choices in stepping order; false stands for Default (saved as no value).
+local STYLE_STEPS = { false, "ring", "flyout" }
+
+--- True for a style that may be saved ("ring" or "flyout"). Default is no value, so nil is false.
+function RingData.IsValidStyle(style)
+  return style == "ring" or style == "flyout"
+end
+
+--- The style a ring opens in: its own style, else the main style, else "ring". Bad values count
+-- as missing.
+function RingData.EffectiveStyle(own, main)
+  if RingData.IsValidStyle(own) then
+    return own
+  elseif RingData.IsValidStyle(main) then
+    return main
+  end
+  return RingData.DEFAULT_STYLE
+end
+
+--- Steps a ring's own style by -1 or 1 through Default (nil), "ring", "flyout", with no wrap.
+-- Returns `moved, style`. They're separate because nil (Default) is a valid style. At an end or
+-- for a bad step: false and the current style. A bad `own` counts as Default.
+function RingData.StepStyle(own, step)
+  local current = RingData.IsValidStyle(own) and own or nil
+  if step ~= 1 and step ~= -1 then
+    return false, current
+  end
+  for i, style in ipairs(STYLE_STEPS) do
+    if style == (current or false) then
+      local target = STYLE_STEPS[i + step]
+      if target == nil then
+        return false, current
+      end
+      return true, target or nil
+    end
+  end
+  return false, current
+end
+
+--- True when StepStyle(own, step) would move (for the editor's back and next arrows).
+function RingData.CanStepStyle(own, step)
+  return (RingData.StepStyle(own, step))
+end
+
+--- Cleans the account ring settings (SofaboundDB.rings) in place: a bad or missing main style
+-- becomes "ring". Every other field is left alone. Never raises on garbage.
+function RingData.NormalizeAccount(rings)
+  if type(rings) == "table" and not RingData.IsValidStyle(rings.style) then
+    rings.style = RingData.DEFAULT_STYLE
+  end
+  return rings
+end
+
 --- Cleans saved ring data in place. Returns `rings` and the list of usable records in order.
 -- Records with a bad or duplicate ID are left untouched in the saved list but not returned.
 -- Adds no ring (spec 011: no default ring). Never raises on garbage.
@@ -239,6 +302,9 @@ function RingData.Normalize(rings)
         CleanSlices(record)
         if record.macroIcon ~= nil and not RingData.IsValidMacroIcon(record.macroIcon) then
           record.macroIcon = nil
+        end
+        if record.style ~= nil and not RingData.IsValidStyle(record.style) then
+          record.style = nil
         end
         usable[#usable + 1] = record
       end
@@ -400,7 +466,14 @@ function RingData.RankNumber(subtext)
   return rank and tonumber(string_match(rank, "%d+")) or nil
 end
 
--- Rings are cleaned once SavedVariables have merged.
+-- Saved data is cleaned once SavedVariables have merged, before Settings.lua's OnInitialize. The
+-- account style has its own callback, so it doesn't depend on the character data.
+ns.OnInitialize(function()
+  if ns.db then
+    RingData.NormalizeAccount(ns.db.rings)
+  end
+end)
+
 ns.OnInitialize(function()
   if ns.charDB then
     RingData.Normalize(ns.charDB.rings)
