@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.0 — 2026-11-30
+## 0.9.0 — 2026-12-01
 - Rings can now open as a **Flyout**: a small circle of icons around the action bar button you tapped, instead of the big ring in the middle of the screen. Tap the macro to open it, push the camera stick toward an icon to aim, and tap again to use it. Tap with the stick centered, or press B, to close it without using anything. While you aim, you see that entry's normal game tooltip. If the macro isn't on a controller action bar button, the flyout opens in the middle of the screen.
 - Choose the style in Options → AddOns → Sofabound with the new "Open rings as flyouts by default" checkbox. In the ring editor, the new "Style" row lets one ring use Default, Ring or Flyout instead. Change it with D-pad Left and Right or the on-screen arrows, or press A or click the box to choose from a list. The list looks like the ones in Blizzard's settings.
 - Your rings stay as they are until you choose Flyout. LB and RB don't page while a flyout is open, and paging between rings skips rings set to Flyout.
