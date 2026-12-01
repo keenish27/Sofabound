@@ -8,8 +8,9 @@
 --    fields named below and calls only the widget methods IsVisible, GetButtonState, GetCenter and
 --    GetEffectiveScale. It never calls another method, including Blizzard's mixin methods (such as
 --    GetActiveBar), and never writes to, hooks, anchors to or moves anything.
---  * It is the only Sofabound file that names GamepadMainActionBarFrame, and no Blizzard frame
---    leaves it or is kept: Find returns a new table of plain values, or nil.
+--  * Only this file and RingBarWatch.lua (which wraps the buttons' clicks and has its own rules) name
+--    GamepadMainActionBarFrame. No Blizzard frame leaves this file or is kept: Find returns a new
+--    table of plain values, or nil.
 --  * It creates no frames, sets no scripts and prints nothing.
 --  * Every field is read and every method is called under pcall, and every value is checked with
 --    issecretvalue before it is compared, tested or used. A secret value counts as missing.

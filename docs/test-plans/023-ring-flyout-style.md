@@ -5,10 +5,11 @@ Tasks: docs/tasks/023-ring-flyout-style.md
 Branch: spec/023-ring-flyout-style
 Client: WoW Forever, Interface 16001. Release under test: v0.9.0
 
-Automated checks already passed: luacheck 0 warnings / 0 errors (72 files); busted 3283 successes /
+Automated checks already passed: luacheck 0 warnings / 0 errors (78 files); busted 3997 successes /
 0 failures / 0 errors / 0 pending with the Blizzard export; TOC `## Version: 0.9.0` equals the newest
-CHANGELOG heading; Interface 16001; every `.lua` file is in the TOC (20 Ring files); `Ring.lua` is
-unchanged from main (the secure code did not change). The stubs can't model the real client. This
+CHANGELOG heading; Interface 16001; every `.lua` file is in the TOC (22 Ring files);
+`Ring.lua`'s existing snippets are unchanged from main, except `PRE_CLICK_SNIPPET`, which binds B only
+when the action bar buttons aren't watched and numbers each session. Two bar snippets are new. The stubs can't model the real client. This
 run checks what they can't: taint, real secret values, whether moving the flyout in combat is
 blocked, the real art, the mount, toy and pet tooltip calls, and how the shared `GameTooltip` behaves.
 
@@ -35,13 +36,20 @@ blocked, the real art, the mount, toy and pet tooltip calls, and how the shared 
 
 ### Order, and where `/reload` is allowed
 1. Setup (S1-S6). A `/reload` is fine here.
-2. **Gate A** (in combat, one fight). **No `/reload`** from A1 until the end of Gate C.
-3. **AC21 tooltip checks (Part 2)**. They come before Gate C, so the entry-type, `UberTooltips`,
+2. **Part 0, action bar safety**, first and before any other combat test. A `/reload` is fine here, but
+   do one right before Gate A.
+3. **Gate A** (in combat, one fight). **No `/reload`** from A1 until the end of Gate C.
+4. **AC21 tooltip checks (Part 2)**. They come before Gate C, so the entry-type, `UberTooltips`,
    comparison-tooltip and moved-HUD-tooltip checks happen before the AC25 checks. No `/reload`.
-4. **Gate C** (tooltips never stay). Must run after Gate A and Part 2, **before any `/reload`**.
-5. **`/reload` once**, then **Gate B** (the dropdown list). Gate B itself has no `/reload` between
-   B1 and B9; B10 is the only one.
-6. Parts 5-7 (the rest). `/reload` is allowed from here on.
+5. **Gate C** (tooltips never stay). Must run after Gate A and Part 2, **before any `/reload`**.
+6. **`/reload` once**, then **Gate B** (the checkbox). Gate B itself has no `/reload` between B1
+   and B11; B12 is the only one.
+7. Parts 5-7 (the rest). `/reload` is allowed from here on.
+
+**Safety comes first: Part 0's stop and recovery steps apply in every part and override every
+no-`/reload` rule.** Get safe and write down what happened, then `/reload` if you need to. Mark that
+gate or step as failed and stop. Once there's a fix, repeat Part 0, then start any affected
+no-`/reload` sequence again from its beginning. For Gate A, Part 2 and Gate C, that's A1.
 
 ---
 
@@ -49,7 +57,8 @@ blocked, the real art, the mount, toy and pet tooltip calls, and how the shared 
 
 ### S1. Install (only when you are ready to test)
 Follow CLAUDE.md "Installing": delete the installed `Sofabound/` folder (and any older copy under a
-former folder name), then copy the repo's `Sofabound/` folder in. Copy nothing else. Log in.
+former folder name), then copy the repo's `Sofabound/` folder in. Copy nothing else. **Quit WoW completely and start it again**, because
+this build adds new files. Then log in.
 Expected: `/sofa version` shows v0.9.0, no Lua error on login.
 
 ### S2. Record the client
@@ -61,8 +70,8 @@ Expected: `/sofa version` shows v0.9.0, no Lua error on login.
 ### S3. Rings, entries and styles
 Open the editor with `/sofa rings` (confirmed in `RingEditor.lua`). Add entries with the editor's
 Add picker or `/sofa ring help` commands (`/sofa ring <id> add ...`, confirmed in `RingCommands.lua`).
-IDs are letters and digits, no spaces. Leave the main "Ring style" option on **Ring** (its default).
-Do **not** use the "Ring style" dropdown list to set styles (that is Gate B's risk).
+IDs are letters and digits, no spaces. Leave "Open rings as flyouts by default" **off** (its default).
+Do **not** use that checkbox before Gate B, except where a step says to.
 
 | Ring | Own style (set it now) | Entries |
 |---|---|---|
@@ -139,6 +148,46 @@ purpose.
 
 ---
 
+## Part 0: Action bar safety (AC31). Do this first
+
+Sofabound now watches the 32 buttons on Blizzard's four gamepad bars. A problem could stop those
+buttons from working, **even with no ring open and in combat**. Use a training dummy or an easy enemy,
+and know how to move and fight with the keyboard and mouse. Quit WoW completely and start it again
+after installing, unless you already have. Then run this so that Lua errors are shown:
+
+```text
+/console scriptErrors 1
+```
+
+**Before Z1,** put a skill on the LT bar's B button that you can use now, in and out of combat. It
+can't be a ring's macro, and ideally it shouldn't need a target. Move any ring macro that's on that
+button.
+
+**Stop right away** if a press or release unexpectedly does nothing even once, a button stays stuck, or
+you see a blocked-action message, popup or Lua error. A skill can also fail for normal reasons, such as
+a cooldown, range, resources or having no target. **If you can't tell why it failed, stop.** **Don't keep testing in combat.** A press can fail with no
+message. Then:
+1. Get safe. Use the keyboard or mouse if they work. Mouse clicks on these 32 buttons may fail too.
+2. Write down what you pressed, the exact message or error (or "none"), whether you were in combat,
+   and which addons are on.
+3. `/reload` when it's safe.
+4. If it happens again, turn "Controller item rings" off **and then `/reload`**. Turning it off without
+   a `/reload` isn't enough. You can also disable Sofabound and `/reload`.
+5. If it still happens, check your other addons. Report it, and don't release this version.
+
+| Step | Do | Expected | Result |
+|---|---|---|---|
+| Z1 | Have rings on and at least one ring. Close every ring. **Out of combat,** use skills on all four bars (no trigger, LT, RT, LT+RT). Jump, tap Interact, hold Interact for over 0.5 s, press Inspect, and press B with a target. Change bar pages and use a Blizzard flyout. Hold and release jump, and a press-and-hold or channelled skill if you have one. Click one of these buttons with the mouse. | Everything works on the first press and stops when you let go. B clears your target. Nothing sticks. No message. Mark anything you can't do **U**. | |
+| Z2 | Only if Z1 passed: do it again **in a safe fight**, but skip anything you can't do in combat. Then leave combat and use each bar again. | Same as Z1. | |
+| Z3 | **Is the watch on?** In a safe fight, open a ring and **press and hold jump**. Don't use a close out of combat as proof: the release check can also close a ring then. | You jump, and the ring closes **while jump is still held**. If it stays open, the Jump button isn't watched. **Stop and report it.** Don't mark any steps that need the watch as **P**. | |
+| Z4 | In a safe fight, target something. Make sure you aren't casting or choosing a spell's target. Open a ring, center the stick and press B without a trigger. **Target something again** (an enemy, if the LT+B skill needs one). Check that the LT+B skill is ready, in range and that you have enough resources. Reopen the ring, hold LT and press B. | B closes it **and** clears your target. LT+B uses its skill on the **first** press and closes it. If B only closes it and the first LT+B is lost, the watch is off. **Stop and report it.** Z3 and Z4 don't show that all 32 buttons are watched: M2 checks the others. | |
+| Z5 | With a ring open, in combat and out, hold a skill button (press-and-hold if you can), then let go. Compare it with holding and letting go of the same button with no ring open. | The ring closes as you press, and the skill starts on the first press. While held and when you let go, it works the same as with no ring open, including repeated casts if Press and Hold Casting is on. Nothing sticks. | |
+
+**Pass rule for Part 0.** Z1 to Z5 must be **P**, apart from actions marked **U** because you couldn't do
+them. If not, **stop**: don't go on to Gate A or the rest of the plan.
+
+---
+
 ## Part 1: Gate A (AC20): moving the flyout in combat
 
 This decides whether the design works. The flyout art is an unprotected child that insecure code moves
@@ -164,7 +213,7 @@ styles" here means opening a Flyout ring, then a Ring-style ring, then a Flyout 
 | A12 | Open ring A's flyout, then tap ring C's macro (Ring style), then ring A again, then ring D (Ring style). | A Ring-style ring opens as the big ring in the middle with labels, ring name, art and **no tooltip**, as it always did. The flyout opens again at its button. Switching both ways works. | |
 | A13 | Hold a trigger so a trigger bar's buttons are expanded, open ring A's flyout from a button on it, close it, release the trigger (the buttons shrink), and open it again. | The new open is centered on the button where it is now. If the macro isn't on a trigger bar, mark **D**: reopening after a button moves can't be done in combat (Edit Mode is blocked), so it is checked out of combat in D5 and D6. | |
 | A14 | Open a flyout, then release the trigger it was opened from. | The flyout stays where it opened. | |
-| A15 | Close flyouts three ways: B; a tap with the stick centered; a tap on an empty slot. Then open ring F (empty) and tap its macro. | Each closes it with nothing used, no tooltip left, no camera jump. Ring F prints its message in combat instead of opening the editor. | |
+| A15 | Close flyouts three ways: B (it also does its normal action, such as clearing your target); a tap with the stick centered; a tap on an empty slot. Then open ring F (empty) and tap its macro. | Each closes it with nothing used, no tooltip left, no camera jump. Ring F prints its message in combat instead of opening the editor. | |
 | A16 | Open ring A's flyout and use a potion or let a cooldown or count change meanwhile. Watch the icons. | Icons, counts, the cooldown swipe and greying update while it is open. No "secret value" error with spells. | |
 | A17 | Open a flyout at a button near a screen edge or corner. | It moves only as far as needed to stay on screen. | |
 | A18 | With a flyout open and an entry aimed, disconnect the controller (or turn it off) if safe, then reconnect. | Selection and tooltip clear. No error. If you can't, mark **U**. | |
@@ -224,7 +273,7 @@ done in combat and out of combat (record which). Rows C2g onward are marked.
 | C2i | Get on a vehicle (U if none available) | Closed, tooltip gone | |
 | C2j | Start a pet battle (U if none available) | Closed, tooltip gone | |
 | C2k | Out of combat: turn "Controller item rings" off from Options (mouse) while a flyout is open. If opening Options closes the flyout first, mark **U** and note "covered by automated tests only" | Closed, tooltip gone. Turn it back on. | |
-| C2l | Out of combat: change the main "Ring style" with D-pad left/right on the stepper (not the list) while a flyout is open (a flyout and the Options window can't both be open if opening Options closes it: then mark **U** and note "covered by automated tests only") | Closed, tooltip gone | |
+| C2l | Out of combat: change "Open rings as flyouts by default" with A while a flyout is open (a flyout and the Options window can't both be open if opening Options closes it: then mark **U** and note "covered by automated tests only") | Closed, tooltip gone | |
 | C2m | Out of combat: change the ring's own style in the editor with a flyout open (same note: if the flyout can't be open with the editor, mark **U**) | Closed, tooltip gone | |
 | C2n | Out of combat, open ring B's flyout, then type `/sofa ring B remove 1` in chat (an edit) | Closed, tooltip gone. Put the entry back after. | |
 | C2o | Out of combat: make a spare ring (`/sofa ring new`), add an item, set its Style to Flyout in the editor, and put its macro on a free slot. Open **that ring's** flyout and aim at the item, then type `/sofa ring <its ID> rename Spare` | Closed, tooltip gone | |
@@ -268,36 +317,44 @@ verified**. Any tooltip left on screen in normal play, in any row, fails the gat
 
 ---
 
-## Part 4: Gate B (T3, AC23, AC24): the "Ring style" dropdown list
+## Part 4: Gate B (AC23, AC24): the "Open rings as flyouts by default" checkbox
 
-Do a `/reload` **once, right before B1** (a clean baseline). Then do B1 to B9 **in order, with no
-`/reload`**. Risk: opening the dropdown's list (A, Y or the mouse) may taint Blizzard's frame-focus
-code (`FrameControlsManager.lua` `SuspendFrame` / `UnsuspendFrame`, reached through
-`MenuProxy.OnShow`). D-pad left/right does not use that path. If opening the list causes a blocked
-action or breaks focus, **stop and report it.** The developer decides whether to keep the control.
-Don't work around it.
+**This replaces the first Gate B, which failed on 2026-11-30.** The "Ring style" dropdown gave a
+failed-action message when A opened its list, then a blocked-action popup on B. The checkbox has no
+list, but it uses a new kind of setting for this page, so it needs its own check. If any step shows
+a blocked action or breaks focus, **stop and report it.**
+
+`/reload` **once, right before B1**. Then do B1 to B11 **in order, with no `/reload`**. Don't press
+"Edit rings" during Gate B: it closes Options from Sofabound's code, which could cause a problem of
+its own. WoW reuses its checkbox frames, so B4 to B6 check Blizzard's own controls after ours.
 
 | Step | Do | Expected | Result |
 |---|---|---|---|
-| B1 | Out of combat, controller active, open Options > AddOns > Sofabound (`/sofa settings`, confirmed). Find "Ring style" (after "Controller item rings", before the "Edit rings" row). | A Blizzard dropdown with left/right steppers, showing Ring on a fresh profile. Hover: the tooltip reads "How rings open unless a ring has its own style. Ring: a large ring in the middle of the screen. Flyout: icons around the ring's action bar button." It stays enabled when "Controller item rings" is off. | |
-| B2 | Press A to open the list. Close it with B. Reopen with A, pick an option. | Opens and closes. Focus returns to the row. D-pad left/right still changes the value. No error or blocked message. | |
-| B3 | Repeat B2 using **Y**. | Same. | |
-| B4 | Repeat B2 using the **mouse** (click the box, click away, click again and pick). | Same. | |
-| B5 | **Without `/reload`**, close Options with Escape. | Closes. No blocked message. | |
-| B6 | Still without `/reload`, open a Blizzard confirmation popup (a delete-item prompt with a junk item, or logout) and cancel it. | Opens, cancels, no blocked message. | |
-| B7 | Still without `/reload`, open the gamepad radial menu, then the bags and the character window (including a context menu in the bags), then a dropdown on another Blizzard Options page. | Each works with the controller. Focus is normal. No "Interface action failed". | |
-| B8 | Still without `/reload`, enter combat. Use the action bars, bar paging, the radial menu and Escape. | All work. No blocked message. | |
-| B9 | If Options can be opened in combat, open it there. Test the **steppers** (D-pad left/right) and then the **list**, separately. Record any "Interface action failed". | No error either way. Otherwise **U**. | |
-| B10 | `/reload`. Repeat B5-B8 using only the **steppers** (never open the list). | Compare with B5-B8. If B5-B8 failed and this passes, opening the list is the cause. Write that down. | |
+| B1 | Out of combat with the controller active, open Options > AddOns > Sofabound (`/sofa settings`). Find "Open rings as flyouts by default". | A checkbox after "Controller item rings" and before the "Edit rings" row. It's off on a fresh profile. There's no dropdown or arrows. Its tooltip says each ring's Style setting can override it. It stays enabled when "Controller item rings" is off (turn that back on afterwards). | |
+| B2 | Press A on it several times, leaving it on. Move to another row and back. | It switches each time and no list opens. Focus stays normal. No error or blocked message. | |
+| B3 | Press Y, then D-pad left and right on it. Click it with the mouse, twice. | No list opens. The mouse switches it each time. Focus stays normal. No error or blocked message. | |
+| B4 | **Without closing Options**, open a Blizzard Options page with several checkboxes and scroll through it. Switch a harmless checkbox with A and back, then with the mouse and back. Return to the Sofabound page and switch ours twice. | All of them work. Focus stays normal. No error or blocked message. | |
+| B5 | Still without closing Options, go to a **Blizzard dropdown**. Open it with A and close it with B. Open it again and pick another value, then put the old one back. Close Options with **B**. | It all works and Options closes normally. No failed-action message or popup. | |
+| B6 | Reopen Options and switch our checkbox twice. Repeat B4 and B5, but close Options with **Escape**. | Same as B4 and B5. | |
+| B7 | Optional: this resets **every** setting on the Sofabound page, so note them first. With our checkbox on, choose "Defaults", then **Current Settings** (never All Settings). Repeat B5 twice, closing Options once with B and once with Escape. Put your settings back. | Our checkbox turns off. The rest works as in B5. If skipped, **U**, and say "Defaults" is unverified. | |
+| B8 | Open a Blizzard confirmation popup (deleting a junk item, or logout) and cancel it. | It opens and cancels. No blocked message. | |
+| B9 | Open the gamepad radial menu, the bags and the character window (including a context menu in the bags). | Each works with the controller. Focus is normal. No failed-action message or popup. | |
+| B10 | Enter combat. Use the action bars, bar paging, the radial menu and Escape. | All work. No blocked message. | |
+| B11 | If Options can be opened in combat, note any message after **each** of these: (a) opening the Sofabound page, (b) switching "Controller item rings" off and on, (c) switching our checkbox. Then leave combat. | No message at any point. Rings on Default change style only after combat. Any message fails the gate, but (a) or (b) means the older checkboxes cause it too. If Options can't be opened, **U**. | |
+| B12 | `/reload`, then look at our checkbox. Finish with it **off** (Parts 5 to 7 expect that). | Your choice survived the `/reload`. | |
 
-**Pass rule for Gate B.** B1-B8 and B10 must be **P**. B9 may be U (then say so). Any blocked action
-or broken focus fails the gate and you stop.
+**Pass rule for Gate B.** B1 to B6, B8 to B10 and B12 must be **P**. B7 and B11 may be U (then say so).
+Any blocked action or broken focus fails the gate and you stop.
+
+**If a step fails,** write down the step and message, and stop. If the developer asks, `/reload` and
+repeat the step using only "Controller item rings" instead of our checkbox. If that fails too, the new
+kind of setting isn't the only cause. The gate still fails either way.
 
 ---
 
 ## Part 5: Out of combat
 
-Rings as in S3. Main "Ring style" is Ring unless a step says otherwise.
+Rings as in S3. "Open rings as flyouts by default" is off unless a step says otherwise.
 
 ### AC19: Where the flyout opens
 Use the 7 testable slots (S4). The Top face side is reserved and can't be tested. The face-button
@@ -342,19 +399,115 @@ Check both shapes using a D-pad slot (square) and a face slot (circular). Note t
 
 ---
 
-## Part 6: Options page and the editor (AC23)
+### Walking while the camera stays still (AC29)
+**Before W1, quit WoW completely and start it again.** This build adds new files, and `/reload` may
+not load them.
 
-Options page "Ring style" (use the steppers for these, not the list; the list is Gate B). After
-each change `/reload` and check it stayed.
+Do W1 to W4, W6 and W8 to W13 with a flyout (ring A), then again with a Ring-style ring (ring C).
+W5 is for ring C only. Stop at any blocked
+action, popup or Lua error, or if the sticks or buttons stop working. Reload, then report it.
 
 | Step | Do | Expected | Result |
 |---|---|---|---|
-| I1 | On the options page, D-pad left/right on "Ring style". | Steps Ring and Flyout. Looks like Blizzard's steppers. | |
-| I2 | Set it to Flyout. Tap ring E (Default). | A flyout. Rings with their own style (A, C) are unchanged. | |
-| I3 | Set it back to Ring. Tap ring E. | The big ring. | |
-| I4 | `/reload` with it on Flyout, then again with Ring. | The choice survives each `/reload`. | |
+| W1 | `/reload`. Before opening a ring, try both sticks. Switch to the mouse and keyboard and back to the controller, then try both sticks again. | You can walk and the camera turns normally, before and after switching. No message. | |
+| W2 | Out of combat, open it. Push the left stick, then the right stick, then both. | You can walk, the aim follows the right stick, the camera doesn't move, and both work together. | |
+| W3 | Open it, hold the right stick, and close it with each of these in turn: the second tap, B and jump. | The camera stays still until you center the stick or about 0.5 s pass, then turns normally. You can walk the whole time. | |
+| W4 | In combat, repeat W2 and W3. Then open it and use an ability, with and without a trigger held, reopening it each time. | Same as before. Jump and both abilities work on the first press and close it. | |
+| W5 | Ring C only: open it, hold the right stick, page with LB/RB, then close it. Do this in and out of combat. | The camera stays still while paging. After closing, it turns normally as in W3. | |
+| W6 | Open it out of combat, enter combat, then close it. Reopen it in combat, let combat end, then close it. | You can walk and the camera stays still each time it's open. After it closes, the camera turns normally. | |
+| W7 | Close every ring. Switch between the controller and the mouse and keyboard. Use the ping wheel if you can open it (otherwise **U**), a Blizzard flyout, the action bars in and out of combat, Options and Escape. | All work normally. No message. | |
+| W8 | Open it and push the right stick gently in every direction, less than halfway. Walk at the same time. | The camera stays still and you can walk. | |
+| W9 | Hold the right stick so the camera turns, then open it while still holding the stick. Then close it while walking. Repeat in combat. | The camera stops turning when it opens, without drifting. You can keep walking. After closing, it turns normally as in W3. | |
+| W10 | Open it and hold both triggers (Blizzard's right-stick zoom) while aiming. Then start zooming with both triggers, open it if you can, center the stick, close it and release the triggers. Repeat in combat. | The triggers don't close it. Afterwards, zooming doesn't continue or start again by itself, no camera push is ignored, and both triggers zoom normally. **Record** any zooming while you aim. | |
+| W11 | Open a Blizzard scroll window, flyout or ping wheel while it's open, or during the short hold after it closes. Try in combat too. Anything that can't be open at the same time is **U**. | **Record** what the right stick controls. Afterwards the camera, scrolling, Blizzard's flyout and wheel, and Escape all work. | |
+| W12 | Open it and hide the UI (Alt-Z). Push both sticks, then press and release A. Wait a second, try both sticks, then show the UI. Reopen it, hide the UI again, push the right stick and press B. Wait a second and try both sticks, then show the UI and try both again. Repeat the B part with a second tap instead of B. Do all of this in and out of combat. | You can walk the whole time. While it's open, the camera stays still. A, B and the second tap each close it. A and B also do their normal action, and the second tap uses its entry if you're aiming at one. After closing, the camera turns normally once the hold ends, with the UI hidden and after it's shown. If A, B or the second tap doesn't close it or work normally, report that, and don't assume which part is wrong. | |
+| W13 | Hide the UI, open it and push both sticks. Show the UI and push both again, then close it. Repeat, but close it before showing the UI. Do both in and out of combat. | You can walk the whole time. The camera might move until you show the UI, then stays still while it's open. After it closes, the camera turns normally once the hold ends, also with the UI hidden. | |
+
+**If you can walk in W2 but the camera moves,** AC29 fails. Find out which of these is the cause: our
+frame was refused, or it was made but its handler doesn't hold the camera. Both look the same in
+game. Stay out of combat with every ring and window closed. Run the commands **in order**, and record
+everything they print. None of them have been run in game yet, so if one gives an error, its result is
+unknown. It isn't a pass.
+
+1. **Look for our frame.** This only reads frames. Blizzard's exported code doesn't use
+   `EnumerateFrames()`, so it may not exist.
+```text
+/run local f=EnumerateFrames() while f do if not f:IsForbidden()and rawget(f,"ProcessGamepadStickInput")then print(f.cooldownInfo~=nil,f.wedgeAngleOffsetInitial,f:IsShown(),f:IsGamePadStickEnabled(),f:IsGamePadButtonEnabled())end f=EnumerateFrames(f)end
+```
+   - `true nil false false false`: our frame was made and set up, there's no sign that Blizzard's
+     `OnLoad` ran, and the frame is off while rings are closed. This is the expected line.
+   - A number as the second value (about 1.57): Blizzard's `OnLoad` ran. **Stop here**, `/reload` and
+     report it.
+   - `false nil` at the start: a frame was made but its setup didn't finish.
+   - No line: our frame probably wasn't made. Several lines: another addon may use this template.
+2. **Check that both templates exist.** If either prints nothing or `nil`, our code refuses to make
+   the frame.
+```text
+/dump C_XMLUtil.GetTemplateInfo("SofaboundCameraHoldTemplate")
+```
+```text
+/dump C_XMLUtil.GetTemplateInfo("RadialWheelFrameTemplate")
+```
+3. **Make a separate test frame.** It should print `nil false function table table`. If the first
+   value is a number, **stop**, `/reload` and report it. If another value differs, our code refuses
+   the frame, so go to step 6.
+```text
+/run local f=CreateFrame("Frame",nil,nil,"SofaboundCameraHoldTemplate") f:EnableGamePadButton(false) f:EnableGamePadStick(false) f:Hide() TH=f print(f.wedgeAngleOffsetInitial,(f:IsProtected()),type(f.IsOnCooldown),type(f.CancelButton),type(f.Pointer))
+```
+4. **Check its parts.** This should print `function`, `function`, `table`, `function`. If not, our code
+   refuses the frame, so go to step 6.
+```text
+/dump type(Square), type(TH.CancelButton.SetSelected), type(TH.CancelButton.SelectedTexture), type(TH.Pointer.Hide)
+```
+5. **Turn it on,** then try the left stick, the right stick and both. Then turn it off. If it doesn't
+   hold the camera, the template doesn't work this way. If it does, the cause is in our other setup
+   steps or in when the hold is turned on.
+```text
+/run TH.cooldownInfo={endTimeMs=math.huge} TH:Show() TH:EnableGamePadStick(true) print("test frame on")
+```
+```text
+/run TH:EnableGamePadStick(false) TH:Hide() print("test frame off")
+```
+6. `/reload` to remove the test frame.
+
+### Closing when you do something else (AC27, AC31)
+**Part 0 must have passed on this build, and its stop and recovery steps apply here too.** Do M1 to M13
+with a flyout (ring A), then again with a Ring-style ring (ring C). M14 to M17 only need to be done
+once. Out of combat unless a step says otherwise.
+
+| Step | Do | Expected | Result |
+|---|---|---|---|
+| M1 | Open it, then press jump. | You jump, and it closes as you press. | |
+| M2 | Open it, then use an ability on A, B, X, Y and each D-pad direction that has one, reopening it each time. Use buttons that don't open a ring. Do this on all four bars: no trigger, LT, RT and LT+RT. **Include LT+B.** Repeat in combat. | Each ability works on the **first** press, and it closes as you press. | |
+| M3 | Open it and hold then release LT, RT, LB, RB and each stick click, one at a time. | None of them close it. LB/RB page between Ring-style rings as before. | |
+| M4 | Open it and keep holding its button for 2 seconds, then let go. Aim and tap again. Repeat with its macro on a trigger bar, releasing and pressing the trigger again between taps. | It stays open until the second tap, which uses the entry. | |
+| M5 | Open it and open a Blizzard flyout, if the character has one. Reopen it, then tap another ring's macro. | The Blizzard flyout opens and stays open, and ours closes. The other ring opens and stays open. | |
+| M6 | Open it in combat and press jump. Reopen it and use an ability. Reopen it and let combat end without pressing anything. Then use an ability. | Each press works the first time and closes it. It stays open as combat ends, and the next ability closes it. If you can get a temporary bar (such as targeting) in combat: presses there work but leave it open (otherwise **U**). | |
+| M7 | Run `/console ActionButtonUseKeyDown 0`, then repeat M1, M2, M4 and M5. Put it back with `/console ActionButtonUseKeyDown 1`. | Same results. | |
+| M8 | Target something, open it and press B without a trigger. Target something again, reopen it and hold then release LT. Then hold LT and press B. Do all of this in and out of combat. | B closes it **and** does its normal action (such as clearing your target). LT on its own doesn't close it. LT+B uses its skill on the first press and closes it. | |
+| M9 | Repeat M4 (including its M7 version) at a low frame rate and then a high one, such as by changing the maximum frame rate in Options. | The second tap uses its entry **once** each time, and it doesn't reopen. Letting go of its opening button doesn't close it. | |
+| M10 | Without `/reload`, close it out of combat with another button (M1). Then enter combat, open it and use an entry. Try the action bars, bar paging, a Blizzard flyout and Escape, in and out of combat. | The entry works once. Everything else works normally. No blocked-action message. | |
+| M11 | Open it, press and hold an ability button as combat starts, then let go. Reopen it in combat, press and hold an ability button as combat ends, then let go. Then hold an ability button, open it, and let go of that button. Try this in and out of combat. Close it afterwards. | A press made while it's open closes it and works once. If the button was already held when it opened, it stays open, also when you let go. Letting go never closes or opens a ring, then or later. | |
+| M12 | Out of combat, open it and hold LB. Press A or X, let go, then let go of LB. Repeat with RB. Repeat in combat. | Ring A: LB/RB do nothing while held. Ring C: LB/RB page once when pressed, if there's another Ring-style ring that way (RB goes to ring D). The ring that's showing closes as you press A or X, and the button does its normal action. Nothing sticks or triggers by itself, and LB and RB both work normally afterwards. | |
+| M13 | With the macro on the LT bar, then on LT+RT: open it, let go of the triggers, hold them again, aim and tap. Also do it with the stick centered, and open ring B from ring A. In and out of combat. | The second tap uses its entry **once** and it doesn't reopen. The centered tap only closes it. Opening ring B leaves ring B open. | |
+| M14 | With **no ring open**, use all four bars, jump, interact and B. Change bar pages and use a Blizzard flyout. Do this in and out of combat. | Everything works on the first press. No message. | |
+| M15 | Out of combat: open and close Edit Mode, move and put back an ability with Blizzard's action bar editing, place and remove a ring's macro with Sofabound's editor, switch between the controller and the mouse and keyboard, and open a Blizzard popup. Then repeat M14. | Everything works. No failed or blocked-action message. | |
+| M16 | `/reload` in combat. Once combat ends, repeat Z3, Z4, M2 and M8. Then play normally for at least 15 minutes with your usual addons, in and out of combat, and repeat M14. | Same results, with no lost presses or messages. | |
+| M17 | **Last:** turn "Controller item rings" off and use each bar. Then `/reload` and repeat M14. Turn rings back on, then repeat Z3 and Z4. | The bars work with rings off, before and after the `/reload`. The watch is on again afterwards. | |
+
+## Part 6: Options page and the editor (AC23)
+
+Options page checkbox, "Open rings as flyouts by default". After each change, `/reload` and
+check it stayed.
+
+| Step | Do | Expected | Result |
+|---|---|---|---|
+| I1 | On the options page, press A on the checkbox twice. | It turns on, then off. No list opens. It looks like the page's other checkboxes. | |
+| I2 | Turn it on. Tap ring E (Default). | A flyout. Rings with their own style (A, C) are unchanged. | |
+| I3 | Turn it off. Tap ring E. | The big ring. | |
+| I4 | `/reload` with it on, then again with it off. | The choice survives each `/reload`. | |
 | I5 | After changing it, use the options window, Escape and the action bars. | No blocked-action messages. | |
-| I6 | Turn "Controller item rings" off. | "Ring style" stays enabled. Turn it on again. | |
+| I6 | Turn "Controller item rings" off. | The flyout checkbox stays enabled. Turn "Controller item rings" on again. | |
 | I7 | Open a ring, change the setting some way that leaves it open (if possible). | An open ring or flyout closes. Rings on Default change style. If not possible, **U**. | |
 
 Editor "Style" row (`/sofa rings`).
@@ -397,7 +550,7 @@ In combat (only if Options can be opened in combat; otherwise mark **U**):
 
 | Step | Do | Expected | Result |
 |---|---|---|---|
-| K6 | In combat, change the main "Ring style" with the stepper. Open a ring. | Open rings and paging keep their current styles until combat ends. No error. | |
+| K6 | If Options can be opened in combat, switch "Open rings as flyouts by default". Otherwise **U**. Open a ring. | Open rings and paging keep their current styles until combat ends. No error. | |
 | K7 | End the fight. | Any open ring or flyout closes. Rings on Default now use the new style, and paging reflects it. | |
 | K8 | In combat, change the setting and change it back before the fight ends. | Nothing closes and nothing changes afterwards. | |
 
@@ -405,7 +558,7 @@ Regression check. Do this **last**, because L1 changes every ring to Ring style.
 
 | Step | Do | Expected | Result |
 |---|---|---|---|
-| L1 | Set every ring and the main option to Ring. Open each. | They look and work exactly as in 0.8.4: art, labels, ring name, aiming, tap-aim-tap, B, no tooltip. | |
+| L1 | Set every ring and the main option to Ring. Open each. | They look as in 0.8.4, with the same art, labels, ring name, aiming and tap-aim-tap, and no tooltip. Walking follows AC29, and closing follows AC27 and AC31: B also does its normal action, and other action bar presses close the ring. | |
 | L2 | Open the Sofabound options page. | All other options work as before (checkboxes, "Edit rings", stick scrolling group). | |
 | L3 | Walk the editor's other features: add, remove, move, swap, clear, rename, the pickers, the slot picker, drag and drop. | All work as before. | |
 | L4 | Check tab cycling and the AH buy confirmation. | As before. | |
@@ -418,17 +571,25 @@ Regression check. Do this **last**, because L1 changes every ring to Ring style.
 
 | Area | AC | Result (P/F/D/U) | Notes |
 |---|---|---|---|
-| Gate A: combat move (Part 1) | AC20 | | |
-| Tooltips by type (Part 2, G1-G11) | AC21 | | |
-| Mount use (G9) | AC21 | | |
-| Gate C: tooltips stay away (Part 3) | AC25, AC13 | | |
-| Gate B: dropdown list (Part 4) | AC23, AC24 | | |
-| Position (D1-D8) | AC19 | | |
-| Several slots / keyboard bar (E1-E4) | AC22 | | |
-| Art (F1-F12) | AC21 | | |
-| Options and editor (I, J) | AC23 | | |
-| Paging (K) | AC24 | | |
-| Regression (L) | AC25 | | |
+| Gate A: combat move (Part 1) | AC20 | P, not fully verified | User's report, 2026-11-30: "i believe these worked as expected too". No results for each step. A9, A13 and A18 weren't confirmed individually, so they count as U. |
+| Tooltips by type (Part 2, G1-G11) | AC21 | Accepted by the user | Not fully verified; see the note below. |
+| Mount use (G9) | AC21 | Accepted by the user | Not fully verified; see the note below. |
+| Gate C: tooltips stay away (Part 3) | AC25, AC13 | Accepted by the user | Not fully verified; see the note below. |
+| Walking while the camera stays still (Part 5) | AC29 | Accepted by the user | Not fully verified; see the note below. |
+| Action bar safety (Part 0) | AC31 | P | User's decision, 2026-11-30: Z1 to Z5 tested "to the best of my abilities". No results for each step, and no skipped actions listed. Covers Part 0 only, not the rest of AC31. |
+| Closing on another button (Part 5) | AC27, AC31 | Accepted by the user | Not fully verified; see the note below. |
+| Gate B: checkbox (Part 4) | AC23, AC24 | Accepted by the user | Not fully verified; see the note below. |
+| Position (D1-D8) | AC19 | Accepted by the user | Not fully verified; see the note below. |
+| Several slots / keyboard bar (E1-E4) | AC22 | Accepted by the user | Not fully verified; see the note below. |
+| Art (F1-F12) | AC21 | Accepted by the user | Not fully verified; see the note below. |
+| Options and editor (I, J) | AC23 | Accepted by the user | Not fully verified; see the note below. |
+| Paging (K) | AC24 | Accepted by the user | Not fully verified; see the note below. |
+| Regression (L) | AC25 | Accepted by the user | Not fully verified; see the note below. |
+
+**Release decision (user, 2026-11-30):** the user believes everything works as they expected in their
+tests, accepts the remaining areas "for now", and is satisfied with this release. They'll report any
+issue they find later. "Accepted by the user" isn't a P: which of those steps were run wasn't
+reported, so any step without its own result counts as U.
 
 Record every deferred or untested item by name (for example: "mount use: deferred, can't ride",
 "narration: untested, none available").

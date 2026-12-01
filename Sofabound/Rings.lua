@@ -69,6 +69,26 @@
 --    011), so a ring opened while the editor is up closes at the next window check.
 --  * The window check runs on an unprotected child of each ring frame, so its OnUpdate runs only
 --    while that ring is open.
+--  * Closing on another button (spec 023): the same child also runs the press check, every frame. Its
+--    OnShow takes the starting readings, so every opening and page starts over, and its OnHide stops
+--    the check. RingPress.lua decides which presses count and when to close. The check only reads
+--    IsKeyDown, for RingPress.KEYS, and closes with Ring.CloseAll. In combat it doesn't read keys,
+--    which drops any press it was following, and it never sets pendingClose. PLAYER_REGEN_ENABLED
+--    takes new starting readings. An error is reported, and the check stops until the ring is next
+--    shown. It must never use gamepad button handlers: in game, they blocked jump and abilities.
+--  * Watching the action bar buttons (spec 023; Ring.lua's header): WatchBars wraps Blizzard's gamepad
+--    bar buttons once rings are in use: set up, turned on, and with at least one ring. It's tried after
+--    Blizzard's setup, when a ring is created, when rings are turned on and when combat ends, and never
+--    in combat. Turning rings off later leaves the wraps in place. They do nothing, because no ring
+--    can open.
+--    Blizzard sets the Jump, Interact, Inspect and Back clicks once (Blizzard_GamepadActionBars/
+--    MainActionBarFrame.lua:174, :652-670). That happens when its file loads, or in its
+--    VARIABLES_LOADED handler (EventUtil.lua:44-65, EventImplementation.lua:910-932). A wrap made
+--    earlier would be replaced. PLAYER_LOGIN and PLAYER_ENTERING_WORLD can come before that event, and
+--    our own handler for it could run before Blizzard's. So this waits for the next frame, after every
+--    handler for that event has run. SETTINGS_LOADED works too, in case that event fired before
+--    this file loaded: it needs both VARIABLES_LOADED and PLAYER_ENTERING_WORLD
+--    (Blizzard_SettingsRegistrar.lua:11-22).
 --  * If any API the secure core needs is missing, rings turn off with one chat message and
 --    nothing else here runs. A missing macro API doesn't count (only `/sofa ring macro` needs it).
 --  * `/sofa ring` (the bottom of this file): `list` works any time; edits and `macro` are refused
@@ -98,11 +118,11 @@ local table_remove = table.remove
 local math_min = math.min
 local CreateFrame, InCombatLockdown = CreateFrame, InCombatLockdown
 local _G = _G
--- GetUIPanel, UISpecialFrames, IsAnyBagOpen, WorldMapFrame, C_GamePad, the SecureHandler /
+-- GetUIPanel, UISpecialFrames, IsAnyBagOpen, WorldMapFrame, IsKeyDown, C_Timer, C_GamePad, the SecureHandler /
 -- state driver globals, the macro API, C_Macro, C_Container, C_Item, C_Spell and C_SpellBook are
 -- read at call time: any of them may be missing.
 
-local RingData = ns.RingData
+local RingData, RingPress = ns.RingData, ns.RingPress
 
 local Rings = {}
 ns.Rings = Rings
@@ -116,6 +136,7 @@ local status = nil   -- nil (not yet), "pending" (init waits for combat to end),
 local registry = {}  -- RingData.Key(id) -> ring
 local ordered = {}   -- rings in creation order (init creates them in saved-list order)
 local pendingClose, pendingSettings, pendingStyle = false, false, false
+local barsReady = false -- true once Blizzard has set up its bar buttons (see the header)
 local mainStyle = RingData.DEFAULT_STYLE -- the main style in use (see the header)
 local pendingRebuild = {} -- key -> true
 local changeListeners = {} -- functions called with the ring after every successful edit
@@ -199,19 +220,95 @@ local function RewritePageOrder()
   ns.Ring.SetPageOrder(list)
 end
 
--- The window-check child of a ring frame. Made once per ring instance: Ring.New may hand back a
--- retired instance (spec 011 reuse) that already has one.
+local function IsSecret(value)
+  local check = issecretvalue
+  return type(check) == "function" and check(value) == true
+end
+
+---------------------------------------------------------------------------
+-- Closing on another button (spec 023; see the header)
+---------------------------------------------------------------------------
+-- RingPress's reader: true (down), false (up), or nil when the key can't be used. Always nil in
+-- combat, without reading the key.
+local function ReadKey(key)
+  local isKeyDown = IsKeyDown
+  if InCombatLockdown() or type(isKeyDown) ~= "function" then
+    return nil
+  end
+  local ok, down = pcall(isKeyDown, key)
+  if not ok or IsSecret(down) or type(down) ~= "boolean" then
+    return nil
+  end
+  return down
+end
+
+-- True when another ring is shown. Paging shows the new ring before it hides the old one, but opening
+-- a ring hides the others first (Ring.lua).
+local function AnotherRingShown(watcher)
+  for _, ring in ipairs(ordered) do
+    if ring.watcher ~= watcher and ring:IsOpen() then
+      return true
+    end
+  end
+  return false
+end
+
+local function StartPresses(watcher)
+  RingPress.Start(watcher.press, ReadKey, not AnotherRingShown(watcher))
+end
+
+-- New starting readings when combat ends, in case combat started and ended between two checks.
+local function RestartPresses(watcher)
+  RingPress.Start(watcher.press, ReadKey, watcher.press.opening)
+end
+
+-- Stops checking before it closes, so a session is closed at most once. Ring.CloseAll does nothing
+-- in combat. CloseAll below isn't used, because in combat it would set pendingClose.
+local function CheckPresses(watcher)
+  if RingPress.Step(watcher.press, ReadKey) then
+    watcher.checkPresses = false
+    ns.Ring.CloseAll()
+  end
+end
+
+-- Runs one of the three functions above while the press check is on. An error turns the check off
+-- until the ring is next shown, so it can't repeat every frame or stop the window check.
+local function RunPresses(fn, watcher)
+  if watcher.checkPresses and not xpcall(fn, ReportError, watcher) then
+    watcher.checkPresses = false
+  end
+end
+
+-- The child of a ring frame that checks windows and button presses. Made once per ring instance:
+-- Ring.New may hand back a retired instance (spec 011 reuse) that already has one.
 local function EnsureWatcher(ring)
   if ring.watcher then
     return
   end
   local watcher = CreateFrame("Frame", nil, ring.frame)
   watcher:EnableMouse(false)
-  watcher.since = 0
-  watcher:SetScript("OnShow", function(self) self.since = 0 end)
-  watcher:SetScript("OnHide", function() Rings.OnRingHidden() end)
-  watcher:SetScript("OnUpdate", function(self, elapsed) Rings.OnWatch(self, elapsed) end)
+  watcher.since, watcher.press, watcher.checkPresses = 0, {}, false
+  watcher:SetScript("OnShow", function(self)
+    self.since, self.checkPresses = 0, true
+    RunPresses(StartPresses, self)
+  end)
+  watcher:SetScript("OnHide", function(self)
+    self.checkPresses = false
+    Rings.OnRingHidden()
+  end)
+  watcher:SetScript("OnUpdate", function(self, elapsed)
+    Rings.OnWatch(self, elapsed)
+    RunPresses(CheckPresses, self) -- does nothing if the window check just closed the ring
+  end)
   ring.watcher = watcher
+end
+
+-- Watches Blizzard's bar buttons once its setup is done and rings are in use (see the header). Safe to
+-- call at any time. Ring.WatchBars does nothing in combat, and never wraps a button twice.
+local function WatchBars()
+  if barsReady and status == "ready" and #ordered > 0 and Rings.IsEnabled() then
+    ns.Ring.WatchBars()
+  end
 end
 
 --- Creates a ring from a usable saved record, applies its slices and rewrites the page order
@@ -236,6 +333,7 @@ function Rings.CreateRing(record)
   EnsureWatcher(ring)
   -- Also on reuse: a reused instance keeps its old page place until the order is rewritten.
   RewritePageOrder()
+  WatchBars()
   return ring
 end
 
@@ -295,7 +393,9 @@ function Rings.SettingsChanged()
   pendingSettings = false
   local enabled = Rings.IsEnabled()
   ns.Ring.SetEnabled(enabled)
-  if not enabled then
+  if enabled then
+    WatchBars()
+  else
     CloseAll()
     -- The ring editor (spec 011), looked up at call time, closes too.
     local editor = ns.RingEditor
@@ -314,8 +414,9 @@ local function RefreshEditor()
   end
 end
 
---- Applies the saved main style (the "Ring style" setting's callback; see the header). In combat
--- it's marked pending for PLAYER_REGEN_ENABLED. Rings with their own style don't change.
+--- Applies the saved main style (the "Open rings as flyouts by default" setting's callback; see the
+-- header). In combat it's marked pending for PLAYER_REGEN_ENABLED. Rings with their own style don't
+-- change.
 function Rings.StyleChanged()
   if status ~= "ready" then
     return
@@ -501,6 +602,11 @@ local function OnRegenEnabled()
   if status ~= "ready" then
     return
   end
+  for _, ring in ipairs(ordered) do
+    if ring.watcher then
+      RunPresses(RestartPresses, ring.watcher)
+    end
+  end
   if pendingClose then
     CloseAll()
   end
@@ -512,6 +618,19 @@ local function OnRegenEnabled()
   end
   RunPendingRebuilds()
   ns.Ring.RefreshStickIndex()
+  WatchBars()
+end
+
+-- VARIABLES_LOADED or SETTINGS_LOADED: the bar buttons are ready on the next frame (see the header).
+-- Without C_Timer, they're never watched.
+local function OnBlizzardLoaded()
+  local after = C_Timer and C_Timer.After
+  if not barsReady and after then
+    after(0, function()
+      barsReady = true
+      WatchBars()
+    end)
+  end
 end
 
 local function OnCinematic()
@@ -576,6 +695,8 @@ ns.RegisterEvent("CINEMATIC_START", OnCinematic)
 ns.RegisterEvent("PLAY_MOVIE", OnCinematic)
 ns.RegisterEvent("GAME_PAD_ACTIVE_CHANGED", OnGamePadChanged)
 ns.RegisterEvent("GAME_PAD_CONNECTED", OnGamePadChanged)
+pcall(ns.RegisterEvent, "VARIABLES_LOADED", OnBlizzardLoaded)
+pcall(ns.RegisterEvent, "SETTINGS_LOADED", OnBlizzardLoaded)
 for _, event in ipairs({ "BAG_UPDATE_DELAYED", "SPELL_UPDATE_COOLDOWN", "BAG_UPDATE_COOLDOWN",
   "SPELLS_CHANGED", "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT" }) do
   ns.RegisterEvent(event, UpdateOpenRings)
@@ -630,11 +751,6 @@ local function CallAPI(space, name, ...)
     return nil
   end
   return PassResults(pcall(fn, ...))
-end
-
-local function IsSecret(value)
-  local check = issecretvalue
-  return type(check) == "function" and check(value) == true
 end
 
 local function IsPlainString(value)

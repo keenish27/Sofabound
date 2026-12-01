@@ -4,22 +4,18 @@ Sofabound makes World of Warcraft: Forever easier to play from the couch with a 
 
 It targets World of Warcraft: Forever (interface 16001).
 
-## New in 0.8.4
+## New in 0.9.0
 
-- **Ring fix.** Fixed a case where a ring could close right after you opened it, even with no
-  windows on screen.
-- **Right-stick scrolling in the Communities window** (0.8.3). In your guild and communities
-  window, the right stick now scrolls guild chat, the member list and the other lists and text,
-  and the D-pad keeps working afterwards.
-- **One switch per window** (0.8.3). The settings page has a "Right-stick scrolling" switch with
-  one switch under it for each window (Auction House, Communities).
-- **Right-stick scrolling in the Auction House** (0.8.2). The right stick scrolls the Auction
-  House lists, the same way it does in Blizzard's own windows like the quest log and mail. It
-  scrolls the list your cursor is in, or the main list otherwise.
-- **Auction House quantity picker** (0.8.1). When buying a commodity, press X to pick the amount
-  with the D-pad, LB and RB, then press A to set it.
-- **Scroll bar in the ring editor's Add slice picker** (0.8.1). Scroll with the right stick, the
-  mouse wheel or the bar.
+- **Flyouts.** Rings can now open as a small circle of icons around the action bar button you
+  tapped. While you aim, you see the entry's normal game tooltip.
+- **Choose your style.** Turn on "Open rings as flyouts by default" in the settings, or use the
+  ring editor's "Style" row to choose a style for one ring. Your rings stay as they are until you
+  choose Flyout.
+- **Walk while you aim.** The left stick moves your character while a ring or flyout is open, and
+  the camera stays still while you aim with the right stick.
+- **Rings close when you do something else.** Pressing a button on your main controller action
+  bars, such as to jump or use an ability, closes the ring. The button normally still does its
+  usual action. LT and RT on their own don't close rings.
 
 ## What it does
 
@@ -33,10 +29,13 @@ It targets World of Warcraft: Forever (interface 16001).
 - **Right-stick scrolling.** In the Auction House and Communities windows, the right stick scrolls
   the list or text your cursor is in, or the main one otherwise. You can turn it off for all
   windows or for each window in the settings.
-- **Controller item rings.** A ring is a radial menu, shaped like Blizzard's Start-button menu,
-  with 8 slices. Each slice can hold an item, spell, mount, battle pet, toy or profession. Tap a
-  ring's action bar button to open it, aim with the right stick, then tap the button again to use
-  that slice. B closes the ring, and LB and RB show your other rings while it's open.
+- **Controller item rings.** A ring has 8 slices. Each can hold an item, spell, mount, battle pet,
+  toy or profession. Open it as a radial menu shaped like Blizzard's Start-button menu, or as a
+  flyout around the button you tapped. If the ring's macro isn't on a controller action bar
+  button, the flyout opens in the middle of the screen. Tap the ring's action bar button to open
+  it, aim with the right stick, then tap again to use that slice. B normally closes the ring and
+  also does its usual action. In the radial menu, LB and RB show your other rings, but skip
+  flyouts. They don't page in a flyout.
 - **Ring editor.** Keep up to 8 rings and build them with the controller or the mouse. You can
   also drag items, spells and collections straight onto a slice, and place a ring's macro on an
   action bar from the editor.
@@ -70,6 +69,22 @@ The settings are also under Options, AddOns, Sofabound.
   named `SB Ring` followed by the ring's ID.
 - Rings are per character. Settings are shared by your account.
 - You can use rings in combat. The ring editor and ring changes work out of combat only.
+
+## Troubleshooting
+
+**Controller action bar buttons stop working (rare).** To close rings when you press another
+button, Sofabound watches the 32 buttons on Blizzard's four controller action bars. In rare cases,
+this could stop those buttons from working, including Jump, Interact and Back, until you
+`/reload`. This can happen in combat or with no ring open, and you might not see an error. An
+action could also keep going, or a button could look stuck. It's very unlikely with Blizzard's UI
+alone. It's more likely with addons that change these bars or click their buttons from code.
+
+1. Get somewhere safe. Use the keyboard or mouse if they work, but clicking these buttons with the
+   mouse may not work either.
+2. Type `/reload` when it's safe.
+3. If it happens again, turn off "Controller item rings" in the settings **and then `/reload`**.
+   Turning it off without a `/reload` isn't enough. You can also disable Sofabound and `/reload`.
+4. If it still happens, check your other addons.
 
 ## License
 

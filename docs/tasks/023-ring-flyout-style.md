@@ -9,7 +9,8 @@ behaviour, but they share files (table below).
   Sensitive: yes.
 - T2: Find the tapped button and work out the position (pure logic, Blizzard bar reads, static
   checks). Sensitive: yes.
-- T3: "Ring style" dropdown on the options page. Sensitive: yes.
+- T3: "Ring style" dropdown on the options page (replaced by a checkbox, see the post-build
+  fixes). Sensitive: yes.
 - T4: "Style" row in the ring editor (focus and drawing). Sensitive: no.
 - T5: Draw the flyout and switch each ring between the two displays. Sensitive: yes.
 - T6: Open the flyout at the tapped button and show the tooltip, with combat tests. Sensitive: yes.
@@ -429,6 +430,8 @@ listed, and report anything else that breaks.
     `wow.MakeGamepadActionBar()` and `wow.GamepadActionBarProblems()`.
 
 ## T3: Add the "Ring style" dropdown to the options page
+> Replaced on 2026-11-30: see "Post-build fixes" at the end. The rest of T3 is kept as a record
+> of what was first built.
 - Depends on: T1 (and T2 finished, because both edit the stub files)
 - Files: Sofabound/Settings.lua (edit), tests/settings_spec.lua (edit), tests/wow_stubs.lua (edit:
   opt-in dropdown and text container APIs), tests/stubs_spec.lua (edit)
@@ -926,3 +929,310 @@ None. No conflict with the code or the export needs a user decision. The planner
 the spec leaves room are listed under Design decisions. The main ones: the editor window doesn't
 grow, the "screen" is `UIParent`'s rectangle, and hiding then showing the whole UI while a flyout
 is open places the flyout again.
+
+## Post-build fixes (found in the in-game test, 2026-11-30)
+### Issue 3: opening the "Ring style" list caused blocked-action messages (Gate B failed)
+- Seen: D-pad left/right worked. A opened the list with a failed-action message. B then showed the
+  popup offering to disable the addon.
+- Likely cause (from the export, exact blocked call not confirmed): our options data taints the
+  dropdown's menu data. Opening the list runs `FrameControlsManager.lua`'s `MenuProxy.OnShow`
+  handler (`SuspendFrame`) with that taint, and closing it runs `UnsuspendFrame`. The steppers use
+  the same dropdown.
+- Fix (user decision): a checkbox, "Open rings as flyouts by default". The saved string, the editor's
+  Style row and `Rings.StyleChanged` don't change. Needs Gate B again.
+- Record:
+  - Completed: 2026-11-30 (not committed yet)
+  - Files: Sofabound/Settings.lua (edit), Sofabound/Rings.lua (comment only),
+    tests/settings_spec.lua (edit), tests/static_spec.lua (edit), tests/stubs_spec.lua (edit),
+    tests/wow_stubs.lua (edit), CHANGELOG.md and this spec's docs (edit)
+  - Review rounds: 1 (code review APPROVE, with 2 nits)
+  - Coder model: opus (sensitive)
+  - Security: PASS (1 low finding, below)
+  - Tests: luacheck clean, busted 3285 passing, 0 pending. The coder's 35 mutants were all caught.
+    The reviewer ran 21: 20 were caught, and the other doesn't change behavior. Two regression
+    checks stop the page building a Settings dropdown. The stubs can't show taint.
+  - Decision: if a check before registering the checkbox's setting fails, only its row is left out.
+    Any later problem means no page, because without its row "Defaults" could still change the
+    setting.
+  - Open nits: none. Both nits and the low finding (five Gate B gaps) were fixed afterwards at the
+    user's request. They only change the tests and the test plan: the stale `RegisterProxySetting`
+    test now returns the rings checkbox's row, as the client would, and Gate B was rewritten.
+  - Unverified: AC23, AC24 and Gate B, in game. The exact blocked call is still not confirmed.
+
+### Issue 1: the left stick doesn't move the character while a ring or flyout is open (open)
+- No code changed yet. Found with plain test frames, out of combat (2026-11-30): listening with
+  `EnableGamePadStick(true)` and no handler blocks nothing. Adding an `OnGamePadStick` handler blocks
+  both sticks, even when it only returns `true`. `SetPropagateKeyboardInput(true)` doesn't help. This
+  differs from spec 008's result on 2026-11-27, and the reason isn't known.
+- Tried without a handler: setting `GamePadCameraYawSpeed` and `GamePadCameraPitchSpeed` to 0, and
+  `SetGamePadCursorControl(true)`. The camera still moved both times.
+- Not tested: whether the "Add slice" picker's stick handler (`ScrollList.lua`) has the same problem.
+- Blizzard's own flyout lets you walk while its right stick aims and the camera stays still (seen in
+  game). Its handler is Blizzard's code and ours isn't, so the client may treat them differently.
+  This isn't confirmed.
+- More in-game tests (2026-11-30, out of combat):
+  - Addon handlers that return nothing or `false` also block both sticks.
+  - Override bindings on the right stick's four directions did nothing: no jump, and the camera moved.
+  - **A frame made from Blizzard's `RadialWheelFrameTemplate` (`Blizzard_SharedXML/
+    Blizzard_RadialWheel.xml`), with its own stick handler, works:** you can walk and the camera stays
+    still. So the client seems to respect the template's handler but not an addon's.
+- Fix (user decision, 2026-11-30; not built yet): one shared, unprotected frame from that template would hold the
+  camera while a ring is open and just after it closes. The ring's own stick handler would go, and the
+  secure code wouldn't change.
+  - The handler (`ProcessGamepadStickInput`) lets "Left" and "Movement" through before it reads the
+    frame. A `cooldownInfo` that never ends should skip its wedge code.
+  - The template's `OnLoad` adds the frame to `InputUtil`'s list for input device changes (it's run
+    through `secureexecuterange`). Replacing `OnLoad` in an addon XML template should avoid that. This
+    isn't tested.
+  - The template's button handler must stay off (`EnableGamePadButton(false)`).
+  - Specs 008 and 023 now allow this one use (AC28, AC29). A static check will allow the template in
+    only one file.
+- Test N (2026-11-30, in combat, with the template's `OnLoad` still running): a frame made out of
+  combat was turned on and off twice. You could walk while the camera stayed still, jump and
+  abilities worked, the camera moved again after each turn-off, and there were no messages or errors.
+- Record:
+  - Completed: 2026-11-30 (not committed yet)
+  - Files: Sofabound/CameraHold.lua (new), Sofabound/CameraHold.xml (new), Sofabound/Ring.lua (edit, no
+    secure code changes), Sofabound/Sofabound.toc (edit), .luacheckrc (edit),
+    tests/camera_hold_spec.lua (new), tests/wow_stubs.lua (edit), tests/static_spec.lua (edit),
+    tests/ring_spec.lua (edit), tests/scroll_list_spec.lua (edit), and the docs for specs 008 and 023
+  - Review rounds: 1 (code review APPROVE, with 2 should-fix items and 3 nits; no code bugs)
+  - Coder model: opus (sensitive)
+  - Security: PASS (1 low finding)
+  - Tests: 136 added in all, luacheck clean, busted 3575 passing, 0 pending. The coder checked 77
+    mutants, including the old Ring.lua. After some test improvements, all were caught except one that
+    changes nothing. The reviewer's 33 were all caught. The 4 regression tests fail with the old
+    Ring.lua. The 12 snippet blocks match HEAD.
+  - Should-fix, done: when the camera isn't held in game, the test plan couldn't tell a refused frame
+    from a handler that doesn't work. Added checks for this after W7, and a full restart before W1.
+  - Should-fix, done (user decision, 2026-11-30: allow both cases, with no code change): AC28 said
+    "exactly while a ring is open", but a ring opened while
+    the UI is hidden (Alt-Z) usually isn't held until the UI is shown. With a ring open, the camera
+    stays held while the UI is hidden. Both are now in the spec. Closing on another button didn't run then,
+    but B and a second tap still closed the ring (the watching fix below changes this). Neither effect should leave the camera stuck
+    after the ring closes. Changing them would need an always-running check or secure code changes.
+  - Low, fixed in the cleanup below: the static checks didn't stop another file using
+    `SofaboundCameraHoldTemplate`.
+  - Nits fixed in the cleanup below: ScrollList.lua mentioned the removed `Ring.CONSUMED_STICKS`, and
+    comments applied the plain-frame results to protected ring frames.
+  - Nit, fixed (user approved, 2026-11-30): CHANGELOG.md now mentions this fix.
+  - CLAUDE.md: the outdated "Camera stick (AC17, spec 008)" note was replaced with the in-game results.
+  - Unverified: AC29, in game. The main risks are whether the client still treats the handler as
+    Blizzard's through our template, whether Blizzard's `OnLoad` is really skipped, taint, and whether
+    a protected ring frame with no handler lets the left stick through.
+  - Extra in-game checks (added to the test plan as W8 to W13): pushing the right stick less than halfway;
+    opening a ring with the right stick already pushed; closing one while walking; both triggers
+    (Blizzard's zoom) while a ring is open; a Blizzard scroll window, flyout or ping wheel open at the
+    same time; hiding the UI while a ring is open, and opening one while it's hidden.
+
+### Issue 2: rings and flyouts stay open when another action is used (in progress)
+- Blizzard's flyout closes on the frame after any controller button press, and the press still does
+  its normal action. Our rings had no check like this.
+- A listener is ruled out (in game, 2026-11-30, out of combat): a plain frame with
+  `EnableGamePadButton(true)` and an `OnGamePadButtonDown` handler that returned `true` counted 23
+  presses, but jump and abilities didn't work. Never use one for this.
+- What works (in game, 2026-11-30, out of combat): checking `IsKeyDown` in `OnUpdate`, with no
+  handler. It noticed A, B, X, Y and all four D-pad directions, also with LT held, and every button
+  still worked. Blizzard's `ClassActionFlyout.lua` does the same.
+- Fix (user decision): see the spec's "Doing something else, out of combat" (AC26, AC27). In combat,
+  closing works as before. Closing there would need new secure code, so it isn't part of this fix.
+- Decision (user, 2026-11-30): when a ring opens, a button that's up in OnShow but down at the first
+  check counts as held. Otherwise, if the opening press can't be read yet in OnShow, releasing it could
+  close the ring. If in-game tests show the press can be read in OnShow, this can be removed. A press
+  that shows up even later isn't covered (check M4).
+- Record:
+  - Completed: 2026-11-30 (not committed yet)
+  - Files: Sofabound/RingPress.lua (new), Sofabound/Rings.lua (edit), Sofabound/Sofabound.toc (edit),
+    .luacheckrc (edit), tests/ring_press_spec.lua (new), tests/wow_stubs.lua (edit),
+    tests/stubs_spec.lua (edit), tests/static_spec.lua (edit), CHANGELOG.md and this spec's docs (edit)
+  - Review rounds: 1 (code review APPROVE, with 2 nits)
+  - Coder model: opus (sensitive)
+  - Security: PASS (no findings)
+  - Tests: 154 added, luacheck clean, busted 3439 passing, 0 pending. All of the coder's 41 mutants
+    were caught (3 of them after adding tests), and so were the reviewer's 23. Ring.lua didn't change.
+  - Open nits: none. These three were fixed in the cleanup below:
+    - The stub action button's comment in ring_press_spec.lua says it follows
+      `ActionButtonUseKeyDown`. Blizzard's standard gamepad buttons set `useOnKeyDown = true`, so
+      turning that CVar off doesn't make them click on the release (`ActionBarButton.lua:1059`). M7
+      is still worth running, but doesn't test a release click on those buttons.
+    - No test for `Ring.CloseAll` raising an error during the press check. The reviewer's own test of
+      it passed.
+    - The new check in static_spec.lua sits between a "Spec 019" comment and the test it describes.
+  - Unverified: AC27, in game, mainly the order of input and OnUpdate. If the click comes more than
+    one check after the release is seen, or another button is released just before the second tap,
+    the ring can close first and the second tap reopens it. A very short tap between two checks can be
+    missed.
+  - Extra in-game checks (added to the test plan as M9 to M12): the second tap at low and high frame rates;
+    a press close, then combat without `/reload`; presses held as combat starts and ends; letting go
+    of A or X to close while LB or RB is held.
+
+### Cleanup after the reviews (user request, 2026-11-30)
+- The nits and the low finding marked above as fixed in the cleanup, the extra in-game checks (W8 to
+  W13 and M9 to M12), and the CLAUDE.md notes. Only comments changed in the addon code: the `luajit -bsd`
+  output of all 35 Lua files matches a copy from before the cleanup, as do the XML and TOC.
+- Record:
+  - Completed: 2026-11-30 (not committed yet)
+  - Files: Sofabound/Ring.lua, CameraHold.lua and ScrollList.lua (comments only), tests/static_spec.lua,
+    tests/ring_press_spec.lua, CLAUDE.md and this spec's docs
+  - Coder model: opus
+  - Code review: 2 rounds. Round 1: APPROVE, with 3 should-fix items and 4 nits. Round 2: APPROVE, with
+    nothing new. The should-fix items were fixed: comments
+    that said more than the tests showed, the test plan's outdated summary, and what LB/RB do in M12.
+  - Security: PASS (2 low findings)
+  - Tests: 4 added, luacheck clean, busted 3579 passing, 0 pending
+  - Open low (listed only):
+    - The template name check can miss a name later on a line with `--` in a string or an inline block
+      comment. Counting the name in the raw text would fix it.
+    - CLAUDE.md doesn't say never to add another stick handler, never to set, hook, wrap or replace the
+      template's, or to keep its button input off.
+  - Open nits (listed only):
+    - The template name check's comment doesn't mention that same gap.
+    - The template name check counts TOC comments (`#`), which isn't noted.
+    - Ring C is only on slot #5 (a trigger bar), which makes M4 and W9 awkward. The reviewer suggests
+      moving ring A's macro off slot #1 and using that slot for ring C's run.
+  - The nit about finished items still listed as open was fixed in these records.
+
+### Second in-game test (2026-11-30, partial)
+- Reported working: flyouts in and out of combat. With a flyout open, the left stick moved the
+  character and the right stick aimed with the camera locked. The "Open rings as flyouts by default"
+  checkbox worked and was respected. All rings and flyouts respected Alt-Z. Gates A to C and the
+  full W and M steps haven't been reported.
+- **Open: the first press of a skill that isn't in the ring can be lost.** The ring closes, and the skill
+  needs a second press. Which buttons do this isn't known yet. No code changed.
+  - Likely cause, not confirmed: abilities on B, such as LT+B. While a ring is open, the secure code
+    overrides PAD2 with the ring's close button, so the action bar doesn't get that press. From the
+    export, the triggers only choose the active bar, so LT+B still sends PAD2
+    (`Blizzard_GamepadActionBars/PageUnit.lua:546-548`). M8 covers this.
+  - The release check is unlikely to be the cause. It only reads `IsKeyDown`, and Blizzard's standard
+    gamepad buttons act on the press (`ActionBarButton.lua:1059`).
+  - The client log had no Lua errors so far.
+  - Confirmed (2026-11-30, in game): only LT+B needs two presses. LT+A works the first time. So the PAD2
+    override is the cause, not the release check.
+  - Blizzard's behavior (user, in game): with a flyout opened by RT+LT+D-pad up, pressing LT closes it,
+    and pressing B while still holding LT uses the skill. Every press closes it, and each button still
+    does its normal job. The user wants rings to match this as closely as possible.
+  - Out of combat, proposed and not approved or built: close on the press, and include the triggers.
+    Pressing LT would then close the ring and free B before B is pressed, with no secure code change.
+    For a ring on a trigger bar, letting go of a trigger and pressing it again before the second tap
+    would close the ring. That changes AC26, AC27 and M4, so it needs the user's decision.
+  - Test P (2026-11-30, in game): `SecureHandlerWrapScript` watched the LT bar's B button. LT+B worked
+    the first time and printed "seen true" then "seen false", in and out of combat. LT+A, jump,
+    attacking and using an item also worked. Bar paging, Escape, any messages, and the bars after the
+    final `/reload` weren't reported. Only that one button was wrapped, so this doesn't rule out taint.
+  - Fix (user decision, 2026-11-30; built, in review; replaces the trigger idea above): wrap the OnClick of
+    the 32 buttons on the four gamepad bars.
+    - On a press, the pre-body remembers the session's opener. The post-body closes the session only
+      if the same opener is still open after the click. A second tap has already closed it by then,
+      and opening another ring changes the opener, so neither is affected.
+    - PAD2 is no longer overridden, so B does its normal job, in and out of combat. Presses on these
+      bars close the ring, including B without a trigger (the Back button). If the buttons can't be
+      wrapped, keep the PAD2 override as it is today.
+    - Triggers don't close rings, so they can be let go and pressed again before the second tap. LB/RB
+      don't change. Override bars (targeting, possess and so on) aren't wrapped. In combat, presses on
+      those won't close a ring.
+    - Jump, Interact, Inspect and Back get their own clicks after variables load (`MainActionBarFrame.lua:443,
+      485, 572`), so wrapping has to come after that or it would be replaced.
+    - It needs secure code changes, an exception to the rule against hooking Blizzard's bars, spec
+      changes, and code and security reviews.
+  - Test Q (2026-11-30, in game): all 32 buttons were wrapped with a snippet that did nothing, and
+    the user reported that everything worked as expected. It didn't test closing a ring or B.
+  - From the export, `MainActionBarFrame.lua:174` sets up Jump, Back and Inspect once, when variables
+    have loaded. Nothing there repeats it when the input device changes.
+  - Changed from that plan (user decisions, 2026-11-30):
+    - It compares a `session` number, not just the opener. The open snippet adds 1 to it each time a
+      ring opens. One macro click can close and reopen the same ring, so the opener alone isn't enough.
+    - Four read-only widget methods check that each button can be wrapped and that the wrap worked.
+      Errors inside `SecureHandlerWrapScript`'s attribute handler don't reach our `pcall`.
+  - Decisions (user, 2026-11-30): the user **accepted the action bar risk** in the spec's watching
+    rules. With the UI hidden, A, B and a second tap all close a ring.
+  - Security review, round 1: **FAIL**, with no addon code changes needed. Medium, fixed in rounds 2 and 3: M-1
+    (tests don't limit where the new snippets, `bars-watched`, `RingBarWatch` and the wrap call can be
+    used, and don't notice snippets swapped after loading) and M-2 (the plan didn't check the
+    riskiest parts first or say how to recover; now Part 0, M16 and M17). Low (listed only): L-1, an
+    insecure click on a watched button can be lost (the accepted risk); L-2, forbidden frames could
+    disable watched buttons (no fix needed); L-3, another addon can remove a wrap, so that button no
+    longer closes rings in combat. The optional test that clicks a button from insecure code on
+    purpose isn't in the plan.
+  - M-1, fixed with tests only: static checks allow the new snippets, `bars-watched`, `session`,
+    `RingBarWatch`, `WatchBars` and the wrap only on their reviewed lines, and limit aliases and
+    disguised names. Tests compare all 32 wraps with a reviewed copy and check every snippet after
+    loading, login and wrapping. 13 tests added: luacheck clean, busted 3990 passing, 0 pending. All
+    the security reviewer's **round 1** mutants are caught. One extra mutant (an unused function that builds the name with
+    `:lower()`) survives, because a text check can't reliably stop that. Optional and not done:
+    `Ring.WatchBars` could require `Wrap(...) == true`. `Wrap` only returns true or false today.
+    The security reviewer says that isn't worth changing now.
+  - Round 2 reviews (no addon code changes needed):
+    - **Security: FAIL.** M-2 is fixed apart from R2-2 and R2-3 below, and the accepted-risk text is
+      accurate. Medium, fixed with tests only: R2-1, where wrap calls hidden after `--`, the
+      file-level `...`, and changes through `GetHeader` or `_ring-closeall` get past the new checks.
+    - **Code: REQUEST CHANGES.** All 6 round 1 items are fixed. New should-fix items: Z4 and the stop
+      rule could make a normal skill failure look like a lost press (also R2-3); Z5 expected a held
+      skill to work once; failures of the new static checks don't name their rule, and the `= ...` rule also
+      flagged a function's own arguments (both fixed with R2-1; `VarargUse` replaced that rule). Z4, Z5 and the stop rule are fixed.
+    - R2-1, fixed with tests only: the wrap checks read strings and comments correctly and cover every
+      addon file. Lua's compiler finds any use of a file's own `...` after its first line. `GetHeader`,
+      `_ring-*`, `opener-index` and other ways to reach the header are allowed only on their reviewed
+      lines, and a runtime test looks for the header in what other files can reach. Each failure names
+      its rule. 7 tests added: luacheck clean, busted 3997 passing, 0 pending. Every R2-1 mutant fails
+      its intended check, and no round 1 mutant that was caught before now gets through. Disguised or
+      indirect code can still get past, as the comment in static_spec.lua explains, and needs a
+      human review.
+    - R2-2 (low) is fixed too, because it completes M-2: recovery overrides every no-`/reload` rule.
+    - Listed only: R2-4 (low; the spec says the pre-body "always" lets Blizzard's click run, which the
+      accepted risk contradicts; also a code review nit); R2-5 (low; before release, make the
+      changelog line less absolute, and add the risk and recovery steps to the README and the
+      CurseForge text, with the user choosing the wording); and a nit that some of these notes leave
+      out Interact or its line numbers (`MainActionBarFrame.lua:520-522`).
+  - Round 3 reviews (final): **code APPROVE, security PASS** (ready for the in-game test, Part 0 first,
+    but not for release). Nothing new at medium or above, or should-fix. All 32 runs of the security
+    reviewer's earlier mutants fail their intended check. Its remaining survivors are hidden or
+    indirect code, which the test comments describe, or do nothing on their own. Text checks can't
+    stop all of that, so it needs a human review.
+  - Record:
+    - Completed: 2026-11-30. Not committed. Installed on 2026-11-30 and matches the repo's addon
+      folder. Part 0 is recorded below.
+    - Files: Sofabound/RingBarWatch.lua (new), Ring.lua, Rings.lua, RingPress.lua,
+      RingFlyoutButton.lua (comments) and Sofabound.toc; .luacheckrc (comment);
+      tests/ring_bar_watch_spec.lua (new), wow_stubs.lua, and the stubs, static, ring, rings,
+      ring_press and camera_hold specs; CHANGELOG.md and the docs for specs 008 and 023
+    - Coder model: opus (sensitive). The test fixes used a second opus coder.
+    - Review rounds: 3. No addon code changed after round 1.
+    - Tests: luacheck clean (78 files), busted 3997 passing, 0 pending (418 more than before this
+      fix). Mutants of the addon code: 71 of the coder's 80 were caught, and the coder says the rest
+      don't change behavior. The code reviewer's 20 were all caught. The tests can't show taint.
+    - Open low: the accepted action bar risk (L-1), L-2 and L-3. R2-4 and R2-5 are
+      fixed (see "Release wording" below), except the CurseForge text, which the user updates by hand.
+    - Open nits:
+      - Spec item 7's "on that same press" doesn't fit Inspect and Interact.
+      - "Session" in the once-per-button rule could mean an open ring.
+      - ring_bar_watch_spec.lua is slow and long.
+      - Some notes leave out Interact or its line numbers (`MainActionBarFrame.lua:520-522`).
+      - `VarargUse`'s help text could say that the file must also compile.
+    - Unverified: AC30's in-game parts, and AC31 apart from Part 0 (recorded below). Don't release if even one press is
+      unexpectedly lost in normal play.
+- **Part 0 (2026-11-30): the user counts Z1 to Z5 as passed.** They tested them to the best of their
+  abilities and will report any issue they find later. They gave no results for each step and didn't
+  list any skipped actions. They said both sticks worked as expected, abilities worked, and
+  abilities, jumping, face buttons and the D-pad closed rings and flyouts. They reported no problems.
+  This doesn't cover the rest of AC31, or AC29 (W1 to W13). The release rule still applies.
+- **Gate A (2026-11-30): reported as passed, but not fully verified.** The user believes A1 to A18
+  worked as expected and will report any issue they find later. They gave no results for each step.
+  A9 (keyboard bar), A13 (reopening after the button moves) and A18 (controller disconnect) weren't
+  confirmed individually, so they count as untested.
+- **Release decision (user, 2026-11-30):** the user believes everything works as they expected in their
+  tests, accepts the rest of the plan "for now", and is satisfied with 0.9.0. They'll report any issue
+  they find later. They reported no problems, but didn't say which of the remaining steps they ran
+  (Part 2, Gates B and C, and Parts 5 to 7, including W1 to W13 and M1 to M17). Those are accepted by
+  the user, not fully verified. The rule about lost presses still applies.
+- **Release wording (user approved, 2026-11-30):** R2-4 (the spec's pre-body rule) and R2-5 (the
+  changelog, plus the risk and recovery steps in the README) are fixed. The README has a "New in
+  0.9.0" section and an updated rings description, including B. The user also approved adding the
+  walking fix to the changelog, although AC29 is accepted by the user, not fully verified. Still to
+  do by hand: the user updates the CurseForge description with or before the release.
+- **LT and RT (user decision, 2026-11-30):** pressing LT or RT doesn't close rings, and the user chose to
+  keep it that way (spec item 7). No code or spec change.
+- **For later (user, 2026-11-30):** after combat ends, there's a delay before a flyout can be opened.
+  The user saw this with rings in an older version too. Not looked into. It happened during test Q,
+  but is probably unrelated to it.
+- The ring editor's Style row has no list and A does nothing, as the spec says. The user reported that
+  A opens no list there.

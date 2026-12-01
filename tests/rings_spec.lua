@@ -71,10 +71,11 @@ describe("Rings (spec 008 T7)", function()
     Rings = ns.Rings
   end)
 
-  it("loads in TOC order after Ring.lua and before Settings.lua", function()
+  it("loads in TOC order after Ring.lua and RingBarWatch.lua, and before Settings.lua", function()
     local pos = {}
     for i, f in ipairs(wow.TocFiles()) do pos[f] = i end
-    assert.equal(pos["Ring.lua"] + 1, pos["Rings.lua"])
+    assert.equal(pos["Ring.lua"] + 1, pos["RingBarWatch.lua"])
+    assert.equal(pos["RingBarWatch.lua"] + 1, pos["Rings.lua"])
     assert.is_true(pos["Rings.lua"] < pos["Settings.lua"])
   end)
 

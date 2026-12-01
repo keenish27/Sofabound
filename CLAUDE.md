@@ -29,9 +29,26 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
   `SetBindingClick(true, "PAD2", …)` overrides Blizzard's gamepad B while set (spec 008).
 - A macro `/click` on Blizzard's gamepad action bar fires once per tap with
   `ActionButtonUseKeyDown` = 1 (spec 008; the CVar off is untested).
-- Camera stick (AC17, spec 008): `EnableGamePadStick(true)` alone does **not** stop the camera.
-  An `OnGamePadStick` handler returning `false` for the `"Camera"` stick does, both on a
-  protected frame shown by secure code and on an unprotected addon frame shown in combat. No taint.
+- Gamepad sticks (2026-11-30, spec 023; replaces spec 008's AC17 result). Plain frames, out of
+  combat unless it says otherwise:
+  - `EnableGamePadStick(true)` with no handler blocks neither stick.
+  - **Any** `OnGamePadStick` handler set by addon code blocks **both** sticks, whatever it returns
+    (`true`, `false` or nothing), so you can't walk. `SetPropagateKeyboardInput(true)` doesn't help.
+    Spec 008's test on 2026-11-27 held only the camera. Why that changed isn't known.
+  - A frame made from Blizzard's `RadialWheelFrameTemplate`, with its own stick handler, blocks only
+    the camera, in and out of combat. These tests ran the template's `OnLoad`, which adds the frame
+    to `InputUtil`'s list. The addon skips that `OnLoad` (`CameraHold.xml`), which is untested in
+    game. Only use the template through `CameraHold`, and only for spec 023's camera hold.
+  - These don't hold the camera: camera speed CVars set to 0, `SetGamePadCursorControl(true)`, and
+    override bindings on `PADRSTICKUP/DOWN/LEFT/RIGHT`.
+- Gamepad buttons (2026-11-30, spec 023, out of combat): an addon `OnGamePadButtonDown` handler
+  blocked jump and abilities even when it returned `true`, so never use one. Checking
+  `IsKeyDown("PAD1")` and so on from `OnUpdate` noticed A, B, X, Y and the D-pad, also with LT held,
+  and every button still worked.
+- A Settings dropdown (`Settings.CreateDropdown`) on our options page: opening its list with A gave a
+  failed-action message, and B then gave the blocked-action popup (2026-11-30, spec 023). Taint is
+  likely, but the exact blocked call isn't confirmed. Don't use one there. Its arrows use the same
+  dropdown.
 - Calling `GamepadActionBarEditFrame:BindMacro` from addon code **taints** Blizzard's gamepad
   action bar edit frame (spec 011, AC15): placing worked, but Escape afterwards gave "blocked
   from an action only available to the Blizzard UI". Never call, hook or name that frame.

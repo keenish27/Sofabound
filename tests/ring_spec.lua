@@ -343,14 +343,17 @@ describe("Ring (spec 008 T5)", function()
   end)
 
   describe("snippet fingerprints (spec 023 AC9)", function()
-    -- Length and rolling checksum of each snippet, taken before spec 023's changes. A mismatch
-    -- means the secure code changed, which spec 023 doesn't allow.
+    -- Length and rolling checksum of each snippet. A mismatch means the secure code changed. Spec 023
+    -- item 7 added the two BAR snippets and changed PRE_CLICK_SNIPPET, which no longer always binds B
+    -- and now numbers each session. The others are as they were before spec 023.
     local FINGERPRINTS = {
       HIDE_SNIPPET = { 280, 682066349 },
       CLOSE_ALL_SNIPPET = { 220, 844903271 },
       CLOSE_SNIPPET = { 267, 969364390 },
       STATE_SNIPPET = { 70, 810292874 },
-      PRE_CLICK_SNIPPET = { 2414, 279778884 },
+      PRE_CLICK_SNIPPET = { 2555, 917299575 },
+      BAR_PRE_SNIPPET = { 158, 633202665 },
+      BAR_POST_SNIPPET = { 131, 621954591 },
       CLOSE_CLICK_SNIPPET = { 80, 60310876 },
       PAGE_SNIPPET = { 1167, 472288506 },
     }
@@ -361,12 +364,157 @@ describe("Ring (spec 008 T5)", function()
       return { #text, sum }
     end
 
-    it("every Ring.*_SNIPPET is unchanged, and none was added or removed", function()
+    it("every Ring.*_SNIPPET is as reviewed, and none was added or removed", function()
       local found = {}
       for key, text in pairs(Ring) do
         if type(key) == "string" and key:find("_SNIPPET$") then found[key] = Fingerprint(text) end
       end
       assert.same(FINGERPRINTS, found)
+    end)
+
+    it("PRE_CLICK_SNIPPET only changed in how it binds B and by numbering the session", function()
+      local text = Ring.PRE_CLICK_SNIPPET
+      local function Replace(new, old)
+        local at, stop = text:find(new, 1, true)
+        assert.is_truthy(at, new)
+        text = text:sub(1, at - 1) .. old .. text:sub(stop + 1)
+      end
+      local bind = 'owner:SetBindingClick(true, "PAD2", self:GetFrameRef("ring-close"))\n'
+      Replace('  if not owner:GetAttribute("bars-watched") then\n    ' .. bind .. "  end\n", "  " .. bind)
+      Replace('  owner:SetAttribute("session", (tonumber(owner:GetAttribute("session")) or 0) + 1)\n', "")
+      assert.same({ 2414, 279778884 }, Fingerprint(text)) -- before item 7
+    end)
+
+    -- Loads the addon as at a login, next to Blizzard's bars, and calls `check` after each step until
+    -- the buttons are wrapped. The order is the client's: files, ADDON_LOADED, the login events, then
+    -- the next frame, which wraps the buttons. `events` are the login events and the events fired with
+    -- them. After each one, `frame` also runs a frame.
+    local function LogIn(events, frame, check)
+      local bar
+      ns = wow.LoadAddon({
+        savedVariables = { SofaboundCharDB = { rings = { list = { { id = "1", slices = THREE } } } } },
+        beforeLoad = function()
+          bar = wow.MakeGamepadActionBar()
+          wow.AddGamepadClicks() -- Blizzard's handlers come before ours
+        end,
+      })
+      Ring = ns.Ring
+      check("files", bar)
+      wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+      check("ADDON_LOADED", bar)
+      for _, event in ipairs(events) do
+        if event == "PLAYER_ENTERING_WORLD" then
+          wow.FireEvent(event, true, false)
+        else
+          wow.FireEvent(event)
+        end
+        if frame then wow.AdvanceTime(0) end
+        check(event, bar)
+      end
+      wow.AdvanceTime(0)
+      check("next frame", bar)
+      return bar
+    end
+
+    -- Every snippet in use: the header's own "_" attributes, and each wrap, by what it's on.
+    local function Installed(bar)
+      local header, attributes, wraps = Ring.GetHeader(), {}, {}
+      for name, value in pairs(header.attributes) do
+        if name:find("^_") then attributes[name] = Fingerprint(value) end
+      end
+      for _, wrap in ipairs(wow.wraps) do
+        local on = bar.proxies[wrap.frame] and "bar button" or wrap.frame:GetName()
+        assert.same({ "OnClick", header }, { wrap.script, wrap.header })
+        local bodies = { Fingerprint(wrap.pre), wrap.post and Fingerprint(wrap.post) or "none" }
+        wraps[on] = wraps[on] or { count = 0, bodies = bodies }
+        wraps[on].count = wraps[on].count + 1
+        assert.same(wraps[on].bodies, bodies)
+      end
+      return attributes, wraps
+    end
+
+    local ATTRIBUTES = {
+      ["_ring-hide"] = FINGERPRINTS.HIDE_SNIPPET,
+      ["_ring-close"] = FINGERPRINTS.CLOSE_SNIPPET,
+      ["_ring-closeall"] = FINGERPRINTS.CLOSE_ALL_SNIPPET,
+      ["_onstate-ringblock"] = FINGERPRINTS.STATE_SNIPPET,
+    }
+    local function Wraps(barButtons)
+      local page = { count = 1, bodies = { FINGERPRINTS.PAGE_SNIPPET, "none" } }
+      return {
+        SofaboundRing_PagePrev = page,
+        SofaboundRing_PageNext = page,
+        SofaboundRing1 = { count = 1, bodies = { FINGERPRINTS.PRE_CLICK_SNIPPET, "none" } },
+        SofaboundRing1_Close = { count = 1, bodies = { FINGERPRINTS.CLOSE_CLICK_SNIPPET, "none" } },
+        ["bar button"] = barButtons and { count = 32,
+          bodies = { FINGERPRINTS.BAR_PRE_SNIPPET, FINGERPRINTS.BAR_POST_SNIPPET } } or nil,
+      }
+    end
+    local function Snippets()
+      local found = {}
+      for key, text in pairs(Ring) do
+        if type(key) == "string" and key:find("_SNIPPET$") then found[key] = Fingerprint(text) end
+      end
+      return found
+    end
+
+    it("they're all still as reviewed after ADDON_LOADED, at login and once the buttons are wrapped (AC30)", function()
+      for _, frame in ipairs({ false, true }) do
+        for _, events in ipairs({
+          { "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "VARIABLES_LOADED", "SETTINGS_LOADED" },
+          { "VARIABLES_LOADED", "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "SETTINGS_LOADED" },
+        }) do
+          local watched
+          local function Check(step, bar)
+            assert.same(FINGERPRINTS, Snippets(), step)
+            if step == "files" then return assert.same({}, wow.wraps) end
+            local attributes, wraps = Installed(bar)
+            assert.same(ATTRIBUTES, attributes, step)
+            watched = Ring.GetHeader():GetAttribute("bars-watched") == true
+            assert.same(Wraps(watched), wraps, step)
+          end
+          local bar = LogIn(events, frame, Check)
+          assert.is_true(watched)
+          -- Nor does anything change them a little later, when combat starts and ends, or for a ring.
+          for _ = 1, 3 do wow.AdvanceTime(5) end
+          Check("later", bar)
+          wow.FireEvent("PLAYER_REGEN_DISABLED")
+          wow.FireEvent("PLAYER_REGEN_ENABLED")
+          wow.AdvanceTime(0)
+          Tap()
+          Check("ring opened", bar)
+          Tap()
+          Check("ring closed", bar)
+          assert.same({}, wow.errors)
+          assert.same({}, wow.blocked)
+        end
+      end
+    end)
+
+    -- A change made by any other event before the wrapping.
+    it("no event that any file listens for changes them before the buttons are wrapped (AC30)", function()
+      local LOGIN = { VARIABLES_LOADED = true, SETTINGS_LOADED = true, PLAYER_LOGIN = true,
+        PLAYER_ENTERING_WORLD = true, ADDON_LOADED = true }
+      wow.LoadAndInit()
+      local seen, events = {}, {}
+      for _, frame in ipairs(wow.frames) do
+        for event in pairs(frame.events) do
+          if not LOGIN[event] and not seen[event] then
+            seen[event] = true
+            events[#events + 1] = event
+          end
+        end
+      end
+      table.sort(events)
+      assert.is_true(#events > 5)
+      for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "VARIABLES_LOADED" }) do
+        events[#events + 1] = event
+      end
+      local bar = LogIn(events, false, function(step) assert.same(FINGERPRINTS, Snippets(), step) end)
+      local attributes, wraps = Installed(bar)
+      assert.same(ATTRIBUTES, attributes)
+      assert.same(Wraps(true), wraps)
+      assert.same({}, wow.errors)
     end)
 
     it("the checksum notices a one-character change of the same length", function()
@@ -1144,60 +1292,52 @@ describe("Ring (spec 008 T5)", function()
   end)
 
   describe("camera stick while open (AC17)", function()
-    it("sets the ring frame's OnGamePadStick once, at creation", function()
+    -- The rules for each stick are in wow.SticksReachGame; tests/camera_hold_spec.lua has the rest.
+    it("no ring frame has a stick handler, and only the camera hold frame has Blizzard's", function()
       local ring = NewRing("1", THREE)
-      assert.equal(Ring.OnGamePadStick, ring.frame:GetScript("OnGamePadStick"))
       Tap()
       Tap()
       ring:SetSlices(THREE)
-      assert.equal(Ring.OnGamePadStick, ring.frame:GetScript("OnGamePadStick"))
-      -- only the ring frame and the shared camera-hold frame have one
-      local count = 0
+      assert.is_nil(ring.frame:GetScript("OnGamePadStick"))
+      local with = {}
       for _, frame in ipairs(wow.frames) do
-        if frame.scripts.OnGamePadStick then count = count + 1 end
+        if frame.scripts.OnGamePadStick then with[#with + 1] = frame end
       end
-      assert.equal(2, count)
-      assert.equal(Ring.OnGamePadStick, Ring.GetCameraHoldFrame():GetScript("OnGamePadStick"))
+      local hold = Ring.GetCameraHoldFrame()
+      assert.equal(1, #with)
+      assert.equal(hold, with[1])
+      assert.equal(hold.blizzardStickHandler, hold.scripts.OnGamePadStick)
     end)
 
-    it("consumes the camera stick and passes the movement stick while open", function()
+    it("keeps the camera and passes movement while open", function()
       NewRing("1", THREE)
       Tap()
+      assert.same({ true, false }, { wow.SticksReachGame(0.5, 0.5) })
       assert.is_false(wow.FireGamePadStick("Camera", 0.5, 0.5))
       assert.is_false(wow.FireGamePadStick("Right", 0.5, 0.5))
       assert.is_true(wow.FireGamePadStick("Movement", 0.5, 0.5))
       assert.is_true(wow.FireGamePadStick("Left", 0.5, 0.5))
     end)
 
-    it("passes unknown stick names", function()
-      NewRing("1", THREE)
-      Tap()
-      assert.is_true(wow.FireGamePadStick("Cursor", 1, 0))
-      assert.is_true(wow.FireGamePadStick("", 1, 0))
-      assert.is_true(Ring.OnGamePadStick(nil, nil, 0, 0))
-      assert.is_true(Ring.OnGamePadStick(nil, 5, 0, 0))
-    end)
-
     it("leaves the camera alone once closed, and works in combat with nothing blocked", function()
       local ring = NewRing("1", THREE)
-      assert.is_true(wow.FireGamePadStick("Camera", 1, 0)) -- closed: stick input not enabled
+      assert.same({ true, true }, { wow.SticksReachGame() }) -- closed: stick input not enabled
       wow.inCombat = true
       Tap()
-      assert.is_false(wow.FireGamePadStick("Camera", 1, 0))
+      assert.same({ true, false }, { wow.SticksReachGame() })
       Center()
       Tap()
       assert.is_false(ring:IsOpen())
-      assert.is_true(wow.FireGamePadStick("Camera", 1, 0))
+      assert.same({ true, true }, { wow.SticksReachGame() })
       assert.same({}, wow.blocked)
     end)
 
-    it("the handler only returns a value: no attributes or shown state change", function()
+    it("stick input changes no attributes or shown state", function()
       local ring = NewRing("1", THREE)
       Tap()
       local before = {}
       for k, v in pairs(ring.button.attributes) do before[k] = v end
-      wow.FireGamePadStick("Camera", 1, 0)
-      wow.FireGamePadStick("Movement", 1, 0)
+      wow.SticksReachGame()
       assert.same(before, ring.button.attributes)
       assert.is_true(ring:IsOpen())
       assert.same({}, wow.secureActions)
@@ -1229,7 +1369,7 @@ describe("Ring (spec 008 T5)", function()
     it("starts when a second tap uses a slice with the stick still pushed", function()
       local ring = NewRing("1", THREE)
       Tap()
-      assert.is_false(Held())
+      assert.is_true(Held()) -- an open ring holds the camera too
       AimAt(2)
       Tap()
       assert.equal(222, wow.secureActions[1].value)
@@ -1277,14 +1417,15 @@ describe("Ring (spec 008 T5)", function()
       Tap()
       wow.RunOnUpdate(Ring.CAMERA_HOLD_MAX * 0.8)
       Tap()
-      assert.is_false(Held()) -- opening ends it
+      wow.RunOnUpdate(Ring.CAMERA_HOLD_MAX) -- an open ring holds the camera, with no cap
+      assert.is_true(Held())
       Tap()
       assert.is_true(Held())
       wow.RunOnUpdate(Ring.CAMERA_HOLD_MAX * 0.8)
       assert.is_true(Held())
     end)
 
-    it("ends when a ring opens again (the open ring holds the camera itself)", function()
+    it("a ring that opens during the hold takes it over, with no cap", function()
       local ring = NewRing("1", THREE)
       Tap()
       AimAt(1)
@@ -1292,18 +1433,20 @@ describe("Ring (spec 008 T5)", function()
       assert.is_true(Held())
       Tap()
       assert.is_true(ring:IsOpen())
-      assert.is_false(Held())
-      assert.is_false(wow.FireGamePadStick("Camera", 1, 0)) -- the ring frame's own handler
+      wow.RunOnUpdate(Ring.CAMERA_HOLD_MAX * 2)
+      assert.is_true(Held())
+      assert.same({ true, false }, { wow.SticksReachGame() })
     end)
 
-    it("switching rings ends the hold the closed one started", function()
+    it("switching rings replaces the closed ring's hold with the open ring's", function()
       NewRing("1", THREE)
       local food = NewRing("Food", THREE)
       Tap("SofaboundRing1")
       AimAt(1)
       Tap("SofaboundRingFood")
       assert.is_true(food:IsOpen())
-      assert.is_false(Held())
+      wow.RunOnUpdate(Ring.CAMERA_HOLD_MAX * 2)
+      assert.is_true(Held())
     end)
 
     it("starts on B, Close, CloseAll and the state driver too", function()
@@ -1728,16 +1871,19 @@ describe("Ring (spec 008 T5)", function()
       assert.equal(102, wow.secureActions[1].value)
     end)
 
-    it("a flip with the stick pushed starts no camera hold", function()
+    it("a flip with the stick pushed keeps the camera held and starts no hold after closing", function()
       AimAt(2)
       Tap("SofaboundRingA")
-      RB()
-      assert.is_false(Ring.IsCameraHeld())
-      LB()
-      assert.is_false(Ring.IsCameraHeld())
-      assert.is_false(wow.FireGamePadStick("Camera", 1, 0)) -- the shown frame holds it
+      for _, Page in ipairs({ RB, LB }) do
+        Page()
+        assert.is_true(Ring.IsCameraHeld())
+        wow.RunOnUpdate(Ring.CAMERA_HOLD_MAX * 2) -- past the limit of a hold after closing
+        assert.same({ true, false }, { wow.SticksReachGame() })
+      end
       wow.PressKey("PAD2")
-      assert.is_true(Ring.IsCameraHeld()) -- a real close still does
+      assert.is_true(Ring.IsCameraHeld()) -- a real close starts one
+      wow.RunOnUpdate(Ring.CAMERA_HOLD_MAX)
+      assert.is_false(Ring.IsCameraHeld())
     end)
 
     it("the shown ring's display redraws on a flip", function()

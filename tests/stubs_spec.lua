@@ -1342,47 +1342,124 @@ describe("wow_stubs Settings", function()
       assert.equal("first", setting:GetDefaultValue())
     end)
 
-    it("text containers: Add returns a radio option, GetData the container's own list, in order", function()
-      local container, other = S.CreateControlTextContainer(), S.CreateControlTextContainer()
-      local first = container:Add("a", "Label A")
-      local second = container:Add("b", "Label B", "Tip")
-      local data = container:GetData()
-      assert.equal(data, container:GetData())
-      assert.equal(2, #data)
-      assert.equal(first, data[1])
-      assert.equal(second, data[2])
-      assert.same({ value = "a", text = "Label A", label = "Label A", controlType = S.ControlType.Radio }, first)
-      assert.same({ value = "b", text = "Label B", label = "Label B", tooltip = "Tip",
-        controlType = S.ControlType.Radio }, second)
-      assert.same({ Radio = 1, Checkbox = 2 }, S.ControlType)
-      assert.same({}, other:GetData())
-    end)
+    local function Proxy(cat, get, set)
+      return S.RegisterProxySetting(cat, "VP", "boolean", "Proxy", false, get, set)
+    end
 
-    it("CreateDropdown adds its initializer, keeps the options uncalled and rejects nil options", function()
-      local cat, layout = S.RegisterVerticalLayoutCategory("C")
-      local setting = S.RegisterAddOnSetting(cat, "VS", "s", {}, S.VarType.String, "Str", "x")
-      local calls = 0
-      local function Options() calls = calls + 1 return {} end
-      assert.has_error(function() S.CreateDropdown(cat, setting, nil, "tip") end)
-      assert.same({}, layout.initializers)
-      local init = S.CreateDropdown(cat, setting, Options, "tip")
-      assert.equal(1, #layout.initializers)
-      assert.equal(init, layout.initializers[1])
-      assert.equal("dropdown", init.kind)
-      assert.equal("Str", init:GetName())
-      assert.equal("tip", init:GetTooltip())
-      assert.equal(setting, init:GetSetting())
-      assert.equal(Options, init:GetOptions())
-      assert.equal(0, calls)
-      assert.is_nil(init:GetParentInitializer())
-      assert.is_true(init:EvaluateModifyPredicates())
-    end)
-
-    it("a checkbox's options are an empty table; a header has none", function()
+    it("RegisterProxySetting: registering calls neither function, and bad or repeated arguments raise", function()
       local cat = S.RegisterVerticalLayoutCategory("C")
-      local bool = S.RegisterAddOnSetting(cat, "VB", "b", {}, "boolean", "Bool", true)
-      assert.same({}, S.CreateCheckbox(cat, bool):GetOptions())
-      assert.is_nil(_G.CreateSettingsListSectionHeaderInitializer("Head"):GetOptions())
+      local calls = 0
+      local function F() calls = calls + 1 return true end
+      local setting = Proxy(cat, F, F)
+      assert.equal(0, calls)
+      assert.equal(setting, S.GetSetting("VP"))
+      assert.equal("VP", setting:GetVariable())
+      assert.equal("boolean", setting:GetVariableType())
+      assert.equal("Proxy", setting:GetName())
+      assert.is_false(setting:GetDefaultValue())
+      assert.equal(0, calls)
+      assert.is_true(setting:GetValue())
+      assert.equal(1, calls)
+      local init = S.CreateCheckbox(cat, setting, "tip")
+      assert.equal(setting, init:GetSetting())
+      assert.has_error(function() Proxy(cat, F, F) end) -- already registered
+      assert.has_error(function() S.RegisterProxySetting(nil, "V1", "boolean", "N", false, F, F) end)
+      assert.has_error(function() S.RegisterProxySetting(cat, nil, "boolean", "N", false, F, F) end)
+      assert.has_error(function() S.RegisterProxySetting(cat, "V1", nil, "N", false, F, F) end)
+      assert.has_error(function() S.RegisterProxySetting(cat, "V1", "boolean", nil, false, F, F) end)
+      assert.has_error(function() S.RegisterProxySetting(cat, "V1", "boolean", "N", "ring", F, F) end)
+      assert.is_nil(S.GetSetting("V1"))
+    end)
+
+    it("a proxy's SetValue: reads, sets only a different value of the right type, then always calls back", function()
+      local log, value = {}, false
+      local setting = Proxy(S.RegisterVerticalLayoutCategory("C"), function()
+        log[#log + 1] = "get"
+        return value
+      end, function(...)
+        log[#log + 1] = "set " .. tostring((...)) .. " " .. select("#", ...)
+        value = (...)
+      end)
+      for i = 1, 2 do
+        setting:SetValueChangedCallback(function(from, new)
+          log[#log + 1] = "callback " .. i .. " " .. tostring(from == setting) .. " " .. tostring(new)
+        end)
+      end
+      setting:SetValue(true)
+      assert.same({ "get", "set true 1", "callback 1 true true", "callback 2 true true" }, log)
+      log = {}
+      setting:SetValue(true)
+      assert.same({ "get", "callback 1 true true", "callback 2 true true" }, log)
+      log = {}
+      assert.has_error(function() setting:SetValue("x") end)
+      assert.same({ "get" }, log)
+      assert.is_true(value)
+      value = "x" -- the same value isn't type-checked
+      setting:SetValue("x")
+      assert.has_error(function() setting:SetValueChangedCallback("x") end)
+    end)
+
+    it("a proxy's SetValueToDefault sets the default the same way, and does nothing without one", function()
+      local log, value = {}, true
+      local function Set(new) log[#log + 1], value = "set " .. tostring(new), new end
+      local cat = S.RegisterVerticalLayoutCategory("C")
+      local setting = Proxy(cat, function() return value end, Set)
+      setting:SetValueChangedCallback(function(_, new) log[#log + 1] = "callback " .. tostring(new) end)
+      assert.is_true(setting:SetValueToDefault())
+      assert.is_true(setting:SetValueToDefault())
+      assert.same({ "set false", "callback false", "callback false" }, log)
+      value, log = true, {}
+      local none = S.RegisterProxySetting(cat, "VN", "boolean", "None", nil, function() return value end, Set)
+      none:SetValueChangedCallback(function() log[#log + 1] = "callback" end)
+      assert.is_false(none:SetValueToDefault())
+      assert.is_true(value)
+      assert.same({}, log)
+    end)
+
+    it("a proxy is locked while its setter runs, but not while its callbacks run", function()
+      local value, sets, setting = false, {}, nil
+      setting = Proxy(S.RegisterVerticalLayoutCategory("C"), function() return value end, function(new)
+        sets[#sets + 1] = new
+        value = new
+        if #sets == 1 then setting:SetValue(false) end -- locked: ignored
+      end)
+      local calls = 0
+      setting:SetValueChangedCallback(function()
+        calls = calls + 1
+        if calls == 1 then setting:SetValue(false) end
+      end)
+      setting:SetValue(true)
+      assert.same({ true, false }, sets)
+      assert.equal(2, calls)
+      assert.is_false(value)
+    end)
+
+    it("errors in a proxy's functions and callbacks are reported, not raised, and don't leave it locked", function()
+      local boom, calls = true, 0
+      local function Boom(...)
+        if boom then error("boom") end
+        return ...
+      end
+      local setting = Proxy(S.RegisterVerticalLayoutCategory("C"), Boom, Boom)
+      setting:SetValueChangedCallback(function() error("callback boom") end)
+      setting:SetValueChangedCallback(function() calls = calls + 1 end)
+      assert.is_nil(setting:GetValue())
+      assert.equal(1, #wow.errors)
+      setting:SetValue(true) -- the getter, the setter and the first callback
+      assert.equal(4, #wow.errors)
+      assert.equal(1, calls)
+      boom = false
+      setting:SetValue(true)
+      assert.equal(2, calls)
+      assert.equal(5, #wow.errors)
+    end)
+
+    it("a test can remove RegisterProxySetting, and the next install brings it back", function()
+      S.RegisterProxySetting = nil
+      assert.is_nil(_G.Settings.RegisterProxySetting)
+      wow.Reset()
+      wow.InstallSettings()
+      assert.equal("function", type(_G.Settings.RegisterProxySetting))
     end)
 
     it("evaluates parent predicates and rejects bad parents", function()
@@ -1445,20 +1522,20 @@ describe("wow_stubs Settings", function()
       has(controls, "CreateSettingsListSectionHeaderInitializer(name, tooltip, newTagID)")
       has(controls, "SettingsElementHierarchyMixin:SetParentInitializer(parentInitializer, modifyPredicate)")
       has(setting, "SettingMixin:SetValueChangedCallback(callback)")
-      -- Dropdowns and their options (spec 023).
-      has(settings, "Settings.CreateDropdown(category, setting, options, tooltip)")
-      has(settings, "Settings.CreateDropdownInitializer(setting, options, tooltip)")
-      has(settings, "Settings.CreateControlTextContainer()")
-      has(settings, "SettingsControlTextContainerMixin:Add(value, label, tooltip)")
-      has(settings, "SettingsControlTextContainerMixin:GetData()")
+      -- Proxy settings (spec 023).
+      has(settings, "Settings.RegisterProxySetting(categoryTbl, variable, variableType, name, defaultValue, "
+        .. "getValue, setValue)")
+      has(setting, "SettingMixin:SetValue(value, immediate)")
+      has(setting, "SettingMixin:SetValueToDefault()")
       has(controls, "SettingsListElementInitializer:GetSetting()")
-      has(controls, "SettingsListElementInitializer:GetOptions()")
       has(setting, "SettingMixin:GetDefaultValue()")
     end)
 
-    it("dropdown bodies: nil options refused, the row added last, radio options, our list not copied", function()
+    it("proxy bodies: argument order, nothing called at once, set before callbacks, stale results", function()
       if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
       local settings = Lines("Blizzard_Settings.lua"):gsub("\r", "")
+      local setting = Lines("Blizzard_Setting.lua"):gsub("\r", "")
+      local inbound = Lines("Blizzard_SettingsInbound.lua"):gsub("\r", "")
       local controls = Lines("Blizzard_SettingControls.lua"):gsub("\r", "")
       local function Body(text, signature)
         local from, to = text:find("function " .. signature .. "\n", 1, true)
@@ -1473,19 +1550,41 @@ describe("wow_stubs Settings", function()
           at = to + 1
         end
       end
-      local build = Body(settings, "Settings.CreateDropdownInitializer(setting, options, tooltip)")
-      Order(build, "assert(options ~= nil)", "SettingsDropdownControlTemplate")
-      assert.is_nil(build:find("GetVariableType", 1, true)) -- no type check, unlike the checkbox's
-      local create = Body(settings, "Settings.CreateDropdown(category, setting, options, tooltip)")
-      Order(create, "CreateDropdownInitializer", "AddInitializerToLayout", "return initializer")
-      Order(Body(settings, "SettingsControlTextContainerMixin:Add(value, label, tooltip)"),
-        "Settings.ControlType.Radio", "table.insert(self.data, data)", "return data")
-      Order(Body(settings, "SettingsControlTextContainerMixin:GetData()"), "return self.data")
-      Order(settings, 'Settings.ControlType = EnumUtil.MakeEnum("Radio", "Checkbox")')
-      Order(Body(settings, "Settings.CreateDropdownOptionInserter(setting, optionsFunc, initializer)"),
-        "ipairs(optionsFunc())", "Settings.ControlType.Radio", "setting:SetValue(optionData.value)")
+      Order(Body(settings, "Settings.RegisterProxySetting(categoryTbl, variable, variableType, name, defaultValue, "
+        .. "getValue, setValue)"),
+        "CreateProxySetting(categoryTbl, name, variable, variableType, defaultValue, getValue, setValue)")
+      Order(Body(inbound, "SettingsInbound.CreateProxySetting(categoryTbl, nameValue, variable, variableType, "
+        .. "defaultValue, getValue, setValue)"),
+        "SecureWrapFunctionArgs(nameValue, variable, variableType, defaultValue, getValue, setValue)",
+        "AttributeDelegate:SetAttribute", "return AttributeDelegate:GetSecureAttributeResults()")
+      Order(inbound, "name == SettingsInbound.CreateProxySettingAttribute", " = UnpackArgs(value)",
+        "PrivateProxySettingMixin, settingName, variable, variableType, defaultValue, getValue, setValue)",
+        "SettingsPanel:RegisterSetting(categoryTbl, setting)", "SetSecureAttributeResults(setting)")
+      -- The stored result isn't cleared when it's read, so a failed call returns the previous one.
+      local results = Body(inbound, "AttributeDelegate:GetSecureAttributeResults()")
+      Order(results, "return unpack(self.secureAttributeResults)")
+      assert.is_nil(results:find("=", 1, true))
+      -- Init keeps the functions without calling them.
+      local from = assert(setting:find("function ProxySettingMixin:Init(", 1, true))
+      local init = setting:sub(from, assert(setting:find("\nend", from, true)))
+      Order(init, "self.getValue = getValue;", "self.setValue = setValue;",
+        "securecallfunction(SecureGetValueDerived, self)", "securecallfunction(SecureSetValueDerived, self, value)")
+      assert.is_nil(init:find("getValue(", 1, true))
+      assert.is_nil(init:find("setValue(", 1, true))
+      Order(Body(setting, "SettingMixin:SetValue(value, immediate)"), "self:IsLocked()", "return",
+        "self:ApplyValue(value)")
+      Order(Body(setting, "SettingMixin:ApplyValue(value)"), "self:GetValueDerived()", "currentValue ~= value",
+        "ErrorIfInvalidVariableType", "SetLocked(true)", "self:SetValueDerived(value)", "SetLocked(false)",
+        "\n\tend\n", "self:TriggerValueChanged(value)")
+      Order(Body(setting, "SettingMixin:SetValueToDefault()"), "defaultValue == nil", "return false",
+        "self:ApplyValue(defaultValue)", "return true")
+      Order(Body(settings, "Settings.CreateCheckboxInitializer(setting, options, tooltip)"),
+        'assert(setting:GetVariableType() == "boolean")')
+      Order(Body(settings, "Settings.CreateCheckboxWithOptions(category, setting, options, tooltip)"),
+        "CreateCheckboxInitializer", "AddInitializerToLayout", "return initializer")
+      Order(Body(controls, "SettingsCheckboxControlMixin:OnCheckboxValueChanged(value)"),
+        "self:GetSetting():SetValue(value)")
       Order(Body(controls, "SettingsListElementInitializer:GetSetting()"), "return self.data.setting")
-      Order(Body(controls, "SettingsListElementInitializer:GetOptions()"), "return self.data.options")
     end)
   end)
 end)
@@ -5683,6 +5782,27 @@ describe("wow_stubs region geometry, button state and gamepad action bars (spec 
       end
     end)
 
+    it("allows only four widget methods through another frame, and logs them", function()
+      local bar = wow.MakeGamepadActionBar()
+      local raw, other = bar.buttons.Top.Left[1], CreateFrame("Frame")
+      local button = bar.proxies[raw]
+      local click = function() end
+      raw.scripts.OnClick = click
+      assert.equal(click, other.GetScript(button, "OnClick"))
+      assert.same({ true, true }, { other.IsProtected(button) })
+      assert.is_false(other.HasAccessConstraints(button))
+      assert.is_false(other.HasAnyForbiddenAspects(button))
+      assert.equal(4, #bar.widgetCalls)
+      raw.widgetFaults = { GetScript = function() return "fault" end }
+      assert.equal("fault", other.GetScript(button, "OnClick"))
+      assert.same({}, wow.GamepadActionBarProblems())
+      assert.has_error(function() other.SetScript(button, "OnClick", nil) end)
+      assert.has_error(function() other.HookScript(button, "OnClick", click) end)
+      assert.has_error(function() other.SetAttribute(button, "x", 1) end)
+      assert.equal(3, #wow.GamepadActionBarProblems())
+      assert.equal(click, raw.scripts.OnClick)
+    end)
+
     it("reports a rawset, and anything parented or anchored to a bar frame", function()
       local function Problems(fn)
         wow.Reset()
@@ -5910,6 +6030,48 @@ describe("wow_stubs flyout widgets (spec 023 T5)", function()
     Has(ReadText("Blizzard_ActionBar/Mainline/ActionButtonTemplate.xml"),
       'parentKey="IconMask"', 'hWrapMode="CLAMPTOBLACKADDITIVE" vWrapMode="CLAMPTOBLACKADDITIVE"',
       'parentKey="TextOverlayContainer"', 'parentKey="Count"', 'drawBling="false" drawEdge="false"')
+  end)
+end)
+
+describe("wow_stubs IsKeyDown (spec 023)", function()
+  before_each(function() wow.Reset() end)
+
+  it("reports the keys SetKeyDown set, records every call and is reset", function()
+    assert.is_false(IsKeyDown("PAD1"))
+    wow.SetKeyDown("PAD1", true)
+    wow.inCombat = true
+    assert.is_true(IsKeyDown("PAD1", true))
+    assert.is_false(IsKeyDown("PAD3"))
+    wow.SetKeyDown("PAD1", false)
+    assert.is_false(IsKeyDown("PAD1"))
+    assert.same({
+      { key = "PAD1", excludeBindingState = false, inCombat = false },
+      { key = "PAD1", excludeBindingState = true, inCombat = true },
+      { key = "PAD3", excludeBindingState = false, inCombat = true },
+      { key = "PAD1", excludeBindingState = false, inCombat = true },
+    }, wow.keyReads)
+    wow.SetKeyDown("PAD1", true)
+    wow.Reset()
+    assert.same({}, wow.keyReads)
+    assert.is_false(IsKeyDown("PAD1"))
+  end)
+
+  it("needs a key name, and takes only a boolean or nothing as its second argument", function()
+    assert.has_error(function() IsKeyDown() end)
+    assert.has_error(function() IsKeyDown(1) end)
+    assert.has_error(function() IsKeyDown("PAD1", 1) end)
+    assert.is_false(IsKeyDown("PAD1", nil))
+  end)
+
+  it("SetKeyDown sends no click", function()
+    local button = CreateFrame("Button", "TestBoundButton", UIParent)
+    local clicks = 0
+    button:RegisterForClicks("AnyDown", "AnyUp")
+    button:SetScript("OnClick", function() clicks = clicks + 1 end)
+    SetOverrideBindingClick(button, true, "PAD1", "TestBoundButton")
+    wow.SetKeyDown("PAD1", true)
+    wow.SetKeyDown("PAD1", false)
+    assert.equal(0, clicks)
   end)
 end)
 

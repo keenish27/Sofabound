@@ -788,8 +788,8 @@ describe("ScrollList right stick (spec 020 T4)", function()
       assert.is_true(handler(owner, nil, 0, 0))
     end)
 
-    it("uses the same consumed set as the rings (spec 008 AC17)", function()
-      assert.same(ns.Ring.CONSUMED_STICKS, S.CONSUMED_STICKS)
+    it("consumes exactly the camera stick and the raw right stick (spec 008 AC17)", function()
+      assert.same({ Camera = true, Right = true }, S.CONSUMED_STICKS)
     end)
 
     it("keeps the camera from the game even when the list can't scroll", function()

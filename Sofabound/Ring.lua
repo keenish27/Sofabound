@@ -1,7 +1,8 @@
 -- One controller item ring (spec 008): a hidden secure button that a macro clicks
--- (`/click SofaboundRing<ID>`), a protected ring frame, and a close button bound to B while
--- the ring is open. Tap once to open, aim with the right stick, tap again to use the slice the
--- stick points at (or close with the stick centered). Every ring is an instance made by
+-- (`/click SofaboundRing<ID>`), a protected ring frame, and a close button. B is bound to the close
+-- button while the ring is open, unless the action bar buttons are watched (see below). Tap once to
+-- open, aim with the right stick, tap again to use the slice the stick points at (or close with the
+-- stick centered). Every ring is an instance made by
 -- Ring.New(record); there is no module-level "the ring".
 --
 -- Paging (spec 011): while a ring is open, LB/RB show the previous/next ring of the page order
@@ -12,8 +13,17 @@
 --    as always, but takes slice-count and the slice action from the SHOWN ring's button and
 --    copies them into the clicked (opener's) button. Tapping any other ring's button, the
 --    paged-to ring's included, closes the session and opens that ring fresh.
+-- `session` is a number that goes up each time a ring opens. Paging and closing don't change it.
 -- The page order is header attributes `page-count` and `page-<i>` (a ring's registration index),
 -- written by insecure code out of combat (Ring.SetPageOrder, refreshed by SetSlices and Retire).
+--
+-- Watching the action bar buttons (spec 023): RingBarWatch.lua wraps Blizzard's 32 gamepad bar
+-- buttons with BAR_PRE_SNIPPET and BAR_POST_SNIPPET. After a press has run Blizzard's click, they end
+-- the session that was open before it, if it's still open. The header's `bars-watched` attribute
+-- turns them on, and the open snippet then doesn't bind B. It's set once all 32 wraps are confirmed,
+-- and never cleared. Until then, those two snippets do nothing and B closes the ring through the
+-- close button. If it's set while a ring is open, B stays bound to the close button until that
+-- session ends.
 --
 -- Retire and reuse (spec 011): ring:Retire() closes the ring, clears its slices and sets the
 -- `retired` attribute on its button (the open snippet refuses it and paging skips it). The
@@ -33,7 +43,8 @@
 --    frame and the header stay unnamed.
 --  * In combat only the restricted environment changes anything: the snippets below set `open`,
 --    `type`, `item`, `spell`, `toy`, `pet-guid` (and clear `macro` and `macrotext`),
---    `opener-index` and `shown-index`, show/hide ring frames, and bind or unbind B, LB and RB.
+--    `opener-index`, `shown-index` and `session`, show/hide ring frames, and bind or unbind B, LB
+--    and RB.
 --    Insecure code sets attributes and framerefs only out of combat; every insecure API returns
 --    false (or nil) in combat and changes nothing.
 --  * Pets (spec 015 T6): the game doesn't run a secure button's macro text when a macro pressed the
@@ -43,11 +54,12 @@
 --    C_PetJournal.SummonPetByGUID on that up click, out of combat only. That is the only
 --    collections call in this file and the only one in the addon that changes anything. PostClick
 --    never writes attributes.
---  * One binding owner per session: the header. The open snippet binds PAD2 (the opener's close
---    button), PADLSHOULDER and PADRSHOULDER (the page buttons) on the header, which is never
---    hidden, so paging (which hides one ring frame and shows another) never touches them. The
---    close-all snippet clears them, and every close path ends in it: use, B, a centered tap, the
---    state driver, CloseAll, SetSlices or Retire on a ring in the session, and opening a ring.
+--  * One binding owner per session: the header. The open snippet binds PADLSHOULDER and
+--    PADRSHOULDER (the page buttons) and, unless `bars-watched` is set, PAD2 (the opener's close
+--    button) on the header, which is never hidden, so paging (which hides one ring frame and shows
+--    another) never touches them. The close-all snippet clears them, and every close path ends in
+--    it: use, the close button, a centered tap, a watched press, the state driver, CloseAll,
+--    SetSlices or Retire on a ring in the session, and opening a ring.
 --  * Insecure code never shows a ring frame. It hides one only by running the close snippets
 --    through SecureHandlerExecute, out of combat.
 --  * One shared header (SecureHandlerStateTemplate) holds every ring's frameref, the
@@ -57,7 +69,13 @@
 --  * Nothing touches Blizzard's gamepad-mode binding groups, its binding manager or its
 --    Start-button menu (their names are kept out of this file for the static checks), and no
 --    Blizzard templates other than the secure ones (SecureActionButtonTemplate,
---    SecureFrameTemplate, SecureHandlerStateTemplate).
+--    SecureFrameTemplate, SecureHandlerStateTemplate). CameraHold.lua makes the camera hold frame.
+--  * No frame here has a stick handler. In game, on plain frames out of combat, any addon handler
+--    blocked both sticks, and stick input with no handler blocked nothing (spec 023). A protected
+--    ring frame with no handler (the snippets still call EnableGamePadStick on it) still needs its
+--    in-game check (AC29). While a ring is open, and
+--    just after it closes, CameraHold's frame holds the camera instead. Insecure OnShow and OnHide
+--    scripts on the ring frames turn it on and start the hold after closing.
 --  * The ring frame's slices, highlight, title and text are plain unprotected children made by
 --    RingDisplay.Attach (optional: checked at call time). They redraw themselves when the secure
 --    code shows the frame, and never set attributes.
@@ -79,7 +97,7 @@ local _G = _G
 -- SecureHandler*, RegisterStateDriver and C_GamePad are read at call time (T7's Rings.lua will
 -- check they exist before creating any ring).
 
-local RingMath, RingData = ns.RingMath, ns.RingData
+local RingMath, RingData, CameraHold = ns.RingMath, ns.RingData, ns.CameraHold
 
 local Ring = {}
 ns.Ring = Ring
@@ -89,11 +107,6 @@ Ring.MAX_STICKS = 8           -- how far the stick-name lookup looks without a s
 Ring.FRAME_SIZE = 320
 Ring.STATE_DRIVER = "[dead][vehicleui][petbattle] block; open"
 Ring.CAMERA_STICK_NAME = "Camera" -- the stick config name the camera follows
--- Stick names the open ring keeps from the game. OnGamePadStick gets config names, not indexes:
--- "Camera" is the mapped right stick (InputAxisBinding.lua); "Right" is the raw right stick, which
--- Blizzard's own stick-aimed selector in Blizzard_SharedXML also keeps (it passes only "Left" and
--- "Movement").
-Ring.CONSUMED_STICKS = { [Ring.CAMERA_STICK_NAME] = true, Right = true }
 Ring.CAMERA_HOLD_MAX = 0.5 -- seconds the camera stays held after a ring closes, at most
 
 Ring.PAGE_PREV_NAME = "SofaboundRing_PagePrev"
@@ -117,7 +130,7 @@ end
 ring:SetAttribute("open", false)
 ]]
 
--- Header attribute: ends the session. Hides every ring, clears B/LB/RB (owned by the header) and
+-- Header attribute: ends the session. Hides every ring, clears every binding the header owns and
 -- forgets the opener and shown rings.
 Ring.CLOSE_ALL_SNIPPET = [[
 local total = tonumber(self:GetAttribute("ring-count")) or 0
@@ -152,7 +165,8 @@ end
 
 -- Ring button pre-click (self = ring button, owner = header). Down clicks are ignored, so one tap
 -- toggles once. Closed: open (or refuse) and cancel the click. Opening ends any session, shows
--- this ring, makes it the opener and the shown ring, and binds B/LB/RB on the header. Open (the
+-- this ring, makes it the opener and the shown ring, starts a new `session` number, and binds LB/RB
+-- on the header, and B too unless the action bar buttons are watched. Open (the
 -- opener's second tap): pick the slot (1..8) from the stick, copy the SHOWN ring's action for it
 -- into this button (or clear type), close the session, and let the click run. A slot past the
 -- shown ring's slice-count is empty and takes the dead-zone path: type cleared, ring closed (spec
@@ -177,11 +191,14 @@ if not self:GetAttribute("open") then
   local frame = self:GetFrameRef("ring-frame")
   frame:Show()
   frame:EnableGamePadStick(true)
-  owner:SetBindingClick(true, "PAD2", self:GetFrameRef("ring-close"))
+  if not owner:GetAttribute("bars-watched") then
+    owner:SetBindingClick(true, "PAD2", self:GetFrameRef("ring-close"))
+  end
   owner:SetBindingClick(true, "PADLSHOULDER", "]] .. Ring.PAGE_PREV_NAME .. [[")
   owner:SetBindingClick(true, "PADRSHOULDER", "]] .. Ring.PAGE_NEXT_NAME .. [[")
   owner:SetAttribute("opener-index", index)
   owner:SetAttribute("shown-index", index)
+  owner:SetAttribute("session", (tonumber(owner:GetAttribute("session")) or 0) + 1)
   self:SetAttribute("open", true)
   return false
 end
@@ -236,7 +253,7 @@ return false
 -- button). Finds the shown ring in the page order and steps to the next usable ring that way (not
 -- retired, slice-count at least 1), with no wrap. At an end, with no session, or when the shown
 -- ring isn't in the order, nothing changes. The target frame is shown before the old one is
--- hidden, so the old frame's OnHide sees a ring still shown and starts no camera hold. The
+-- hidden, so the old frame's OnHide sees a ring still shown and the camera stays held. The
 -- bindings stay on the header; the opener's button stays open. Always cancels the click.
 Ring.PAGE_SNIPPET = [[
 local step = tonumber(self:GetAttribute("page-step")) or 0
@@ -272,6 +289,26 @@ if oldFrame then
   oldFrame:EnableGamePadStick(false)
 end
 return false
+]]
+
+-- The two snippets RingBarWatch.lua wraps around Blizzard's bar buttons (self = Blizzard's button,
+-- which they never use; owner = header). The pre-body runs on every press and release, with or without
+-- a ring open. It never cancels the click or changes its button: its first result is always nil or
+-- missing. Only a press during a session passes a message, the session number. The client runs the
+-- post-body only when there's a message, after Blizzard's click has returned.
+Ring.BAR_PRE_SNIPPET = [[
+if down ~= true or not owner:GetAttribute("bars-watched") or not owner:GetAttribute("opener-index") then return end
+return nil, owner:GetAttribute("session")
+]]
+
+-- Ends the session if the one that was open before the click still is. A second tap has already
+-- closed it, and opening a ring has started a new one. The opener alone can't tell them apart: one
+-- click can close a ring and reopen it (a macro with two /click lines). The number stays after a
+-- close, so `opener-index` has to say that a session is open.
+Ring.BAR_POST_SNIPPET = [[
+if owner:GetAttribute("opener-index") and owner:GetAttribute("session") == message then
+  owner:RunAttribute("_ring-closeall")
+end
 ]]
 
 ---------------------------------------------------------------------------
@@ -332,6 +369,20 @@ end
 --- The shared header frame, or nil before the first ring (read only; for tests and display).
 function Ring.GetHeader()
   return header
+end
+
+--- Wraps Blizzard's gamepad bar buttons (RingBarWatch.Wrap, looked up at call time) and, if all 32 are
+-- confirmed, sets `bars-watched`. Out of combat only. Returns true once it's set. Otherwise it returns
+-- false, and B keeps closing rings. Rings.lua decides when to call it.
+function Ring.WatchBars()
+  if not header or InCombatLockdown() then
+    return false
+  end
+  local watch = ns.RingBarWatch
+  if not header:GetAttribute("bars-watched") and type(watch) == "table" and watch.Wrap(header) then
+    header:SetAttribute("bars-watched", true)
+  end
+  return header:GetAttribute("bars-watched") == true
 end
 
 --- The stick index the snippet reads (the header's `stick-index`), for the insecure highlight.
@@ -588,37 +639,25 @@ function Ring.IsRetired(ring)
   return type(ring) == "table" and ring.retired == true
 end
 
---- Insecure OnGamePadStick on the ring frame. The frame only gets stick input while the open
--- snippet has called EnableGamePadStick(true), i.e. while the ring is open. Returning false keeps
--- the camera stick from turning the camera; true passes every other stick (movement) to the game,
--- the same convention as Blizzard's soft cursor (SoftCursor.lua). It only returns a value: no
--- attributes, no show/hide, no protected calls, so it works the same in combat.
--- Taint: the script is set once by insecure code at creation, out of combat (Ring.New refuses in
--- combat). The frame has no secure handler on this script, so nothing secure is replaced; the
--- ring button's insecure PostClick follows the same pattern. Blizzard's own OnGamePadStick frames
--- (the Blizzard_SharedXML selector, soft cursor, color picker) aren't protected, so the export can't confirm that the
--- client honors this return value on a protected frame; that needs an in-game check.
-function Ring.OnGamePadStick(_, stick)
-  if Ring.CONSUMED_STICKS[stick] then
-    return false
-  end
-  return true
-end
-
 ---------------------------------------------------------------------------
--- Camera hold after a close (insecure; safe in combat)
+-- Camera hold (insecure; safe in combat)
 ---------------------------------------------------------------------------
--- When a ring closes the player's stick is usually still pushed, and the camera would jump. One
--- shared, unnamed, unprotected frame keeps the camera stick (same Ring.OnGamePadStick rule; the
--- movement stick passes) until the stick is back inside RingMath.DEAD_ZONE, CAMERA_HOLD_MAX
--- seconds pass, or a ring opens again. It has no parent, so hiding the UI doesn't hide it. It only
--- shows/hides itself, toggles its own stick input and returns values: no attributes, no protected
--- frames, no bindings. Show, Hide and EnableGamePadStick are protected only on protected frames
--- (the client's API docs flag all three the same way), so this works in combat.
-local holdFrame
-local holdElapsed = 0
+-- CameraHold's frame holds the camera while any ring frame is shown, also while paging (which shows
+-- the new frame before hiding the old one). When a ring closes, the player's stick is usually still
+-- pushed and the camera would jump, so it stays held until the stick is inside RingMath.DEAD_ZONE or
+-- CAMERA_HOLD_MAX seconds pass. If a ring opens first, that one holds it.
+--
+-- Safeguard: OnHide doesn't run for a ring that closes while the UI is hidden. So while the camera is
+-- held, OnHoldUpdate checks every frame whether a ring is still shown. If none is, the same limits
+-- end the hold. Any error ends it too. "Shown" means IsShown, so hiding the UI with a ring open
+-- doesn't end the hold. OnShow doesn't run for a ring opened while the UI is hidden, so that ring
+-- holds the camera only once the UI is shown again (or if the camera was already held).
+--
+-- The OnShow and OnHide scripts can run inside the secure snippets. They only read and use CameraHold:
+-- no attributes, bindings, protected frames or protected calls.
+local holdElapsed = 0 -- seconds since a ring was last shown, while the camera is held
 
-local function StickCentered()
+local function ReadStickCentered()
   local display = ns.RingDisplay
   local x, y
   if display and display.ReadStick then
@@ -630,53 +669,78 @@ local function StickCentered()
   return x * x + y * y < RingMath.DEAD_ZONE * RingMath.DEAD_ZONE
 end
 
---- Ends the camera hold (no-op when none is running).
-function Ring.EndCameraHold()
-  if holdFrame and holdFrame:IsShown() then
-    holdFrame:EnableGamePadStick(false)
-    holdFrame:Hide()
-  end
+-- Never raises. An error counts as centered, so the camera isn't held.
+local function StickCentered()
+  local ok, centered = pcall(ReadStickCentered)
+  return not ok or centered
 end
 
-local function OnHoldUpdate(_, elapsed)
+local function AnyRingShown()
+  for _, ring in ipairs(instances) do
+    if ring.frame:IsShown() then
+      return true
+    end
+  end
+  return false
+end
+
+--- Lets the camera move again (no-op when it isn't held).
+function Ring.EndCameraHold()
+  CameraHold.TurnOff()
+end
+
+local function ShouldKeepHolding(elapsed)
+  if AnyRingShown() then
+    holdElapsed = 0
+    return true
+  end
   holdElapsed = holdElapsed + (tonumber(elapsed) or 0)
-  if holdElapsed >= Ring.CAMERA_HOLD_MAX or StickCentered() then
+  return holdElapsed < Ring.CAMERA_HOLD_MAX and not StickCentered()
+end
+
+-- OnUpdate of the hold frame, so it runs whenever the camera is held.
+local function OnHoldUpdate(_, elapsed)
+  local ok, keep = pcall(ShouldKeepHolding, elapsed)
+  if not (ok and keep) then
     Ring.EndCameraHold()
   end
 end
 
-local function EnsureHoldFrame()
-  if not holdFrame then
-    local frame = CreateFrame("Frame")
-    frame:Hide()
-    frame:SetScript("OnGamePadStick", Ring.OnGamePadStick)
-    frame:SetScript("OnUpdate", OnHoldUpdate)
-    holdFrame = frame
-  end
-  return holdFrame
-end
-
---- Starts (or restarts) the camera hold, unless the stick is already centered.
+--- Starts (or restarts) the hold after a ring closes. If the stick is centered, ends the hold instead.
+-- Returns whether the camera is held.
 function Ring.StartCameraHold()
   if StickCentered() then
     Ring.EndCameraHold()
     return false
   end
-  local frame = EnsureHoldFrame()
   holdElapsed = 0
-  frame:Show()
-  frame:EnableGamePadStick(true)
-  return true
+  return CameraHold.TurnOn()
 end
 
---- The shared camera-hold frame, or nil before the first ring (read only; for tests).
+--- The shared camera hold frame, or nil before the first ring or if it couldn't be made (read only;
+-- for tests).
 function Ring.GetCameraHoldFrame()
-  return holdFrame
+  return CameraHold.GetFrame()
 end
 
---- True while the camera hold runs (read only; for tests).
+--- True while the camera is held: while a ring is open, or just after it closes (read only; for tests).
 function Ring.IsCameraHeld()
-  return holdFrame ~= nil and holdFrame:IsShown() and true or false
+  return CameraHold.IsOn()
+end
+
+-- Insecure OnShow of a ring frame: holds the camera. Also runs when the UI is shown again.
+local function OnRingFrameShown()
+  holdElapsed = 0
+  CameraHold.TurnOn()
+end
+
+-- Insecure OnHide of a ring frame: starts the hold after closing, unless a ring frame is still shown
+-- (paging, or the whole UI was hidden).
+local function OnRingFrameHidden()
+  local ok, shown = pcall(AnyRingShown)
+  if not (ok and shown) then
+    Ring.StartCameraHold()
+  end
 end
 
 Ring.EMPTY_TEXT = "%s is empty. Add items with /sofa rings."
@@ -736,18 +800,6 @@ local function OnPostClick(ring, _, down)
   end
 end
 
---- Insecure OnHide of a ring frame: starts the camera hold, unless another ring frame is shown
--- (a page flip shows the target before hiding the old frame, and the open ring holds the camera
--- itself). Set once at creation, out of combat; safe in combat.
-local function OnRingFrameHidden()
-  for _, ring in ipairs(instances) do
-    if ring.frame:IsShown() then
-      return
-    end
-  end
-  Ring.StartCameraHold()
-end
-
 local function Register(ring)
   local button, close, frame = ring.button, ring.closeButton, ring.frame
   SecureHandlerSetFrameRef(button, "ring-frame", frame)
@@ -795,10 +847,9 @@ local function NewFrame()
   frame:SetFrameStrata("DIALOG")
   frame:EnableMouse(false)
   frame:Hide()
-  frame:SetScript("OnGamePadStick", Ring.OnGamePadStick)
   -- Insecure show/hide watchers (set once, out of combat), like RingDisplay's overlay OnShow: the
-  -- secure snippets show and hide the frame; these only start or end the camera hold.
-  frame:SetScript("OnShow", Ring.EndCameraHold)
+  -- secure snippets show and hide the frame; these only run the camera hold.
+  frame:SetScript("OnShow", OnRingFrameShown)
   frame:SetScript("OnHide", OnRingFrameHidden)
   return frame
 end
@@ -823,7 +874,7 @@ function Ring.New(record)
     return nil
   end
   EnsureHeader()
-  EnsureHoldFrame()
+  CameraHold.Create(OnHoldUpdate) -- optional: rings work without it
   local ring = setmetatable({
     id = record.id, key = RingData.Key(record.id), names = names, record = record,
   }, RingMeta)
