@@ -16,6 +16,9 @@ It targets World of Warcraft: Forever (interface 16001).
 - **Rings close when you do something else.** Pressing a button on your main controller action
   bars, such as to jump or use an ability, closes the ring. The button normally still does its
   usual action. LT and RT on their own don't close rings.
+- **Mounts.** Fixed some mounts not being summoned from a ring. Pick the mount you're riding to
+  dismount, even in combat. In an open ring or flyout, it shows the same glowing icon as on your
+  action bar.
 
 ## What it does
 
@@ -85,6 +88,11 @@ alone. It's more likely with addons that change these bars or click their button
 3. If it happens again, turn off "Controller item rings" in the settings **and then `/reload`**.
    Turning it off without a `/reload` isn't enough. You can also disable Sofabound and `/reload`.
 4. If it still happens, check your other addons.
+
+**"Interface action failed because of an AddOn" in combat.** You may see this message when you open
+Sofabound's settings page in combat. It comes from Blizzard's code that sets up controller
+navigation for the page, and it can appear even if you haven't used a ring. Moving around the page
+with the controller might not work properly in combat, so change your settings after the fight.
 
 ## License
 

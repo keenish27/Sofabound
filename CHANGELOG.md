@@ -6,6 +6,8 @@
 - Your rings stay as they are until you choose Flyout. LB and RB don't page while a flyout is open, and paging between rings skips rings set to Flyout.
 - Rings and flyouts now close when you press a button on your main controller action bars, such as to jump or use an ability, in and out of combat. The button normally still does its usual action on the first press, including skills on B, which used to need a second press. B on its own normally still closes a ring, and now also does its usual action, such as clearing your target. LT and RT on their own don't close rings.
 - You can now walk with the left stick while a ring or flyout is open. The camera stays still while you aim with the right stick.
+- Fixed some mounts not being summoned from a ring. Pick the mount you're riding to dismount, even in combat. In an open ring or flyout, it now shows the same glowing icon as on your action bar and isn't grayed out, even in combat.
+- Known issue: opening Sofabound's settings page in combat can show "Interface action failed because of an AddOn", even if you haven't used a ring. Change your settings after the fight. See Troubleshooting in the README.
 - Known issue: in rare cases, your controller action bar buttons could stop working until you `/reload`, even in combat or with no ring open. See Troubleshooting in the README or on the CurseForge page.
 
 ## 0.8.4 — 2026-11-29
