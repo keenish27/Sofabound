@@ -67,15 +67,57 @@ in combat, so the flyout keeps the ring's **tap, aim, tap**.
   - **Left/Right change the value**, stepping through the three values with **no wrap**, as
     Blizzard's steppers do. They never move focus from this row, not even at the first or last
     value.
-- **Other keys on the row:** A and X do nothing. B returns to the tabs. Y and LB/RB work as they do
+- **Other keys on the row:** A opens the list (below). X does nothing. B returns to the tabs. Y and LB/RB work as they do
   elsewhere in browse mode. Prompts for keys that do nothing here follow the editor's existing
   footer rules. There is no extra left/right prompt (Blizzard's settings steppers don't show one).
 - **Moving a slice:** the row isn't a target in move mode, whether with the D-pad or a mouse drag.
 - **Mouse:** clicking an arrow steps the value and focuses the row. The arrow that can't go further
-  looks disabled and does nothing. The value box has no pop-up list.
+  looks disabled and does nothing. Clicking the value box focuses the row and opens the list.
 - Each change is saved at once and applied to that ring. A successful step plays Blizzard's stepper
   sound (`SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON`), if it exists.
 - The editor only works out of combat, so this does too.
+- **The list (changed after release, 2026-12-01, user decision;** before this, the value box had no
+  list and A did nothing**):**
+  - **Opening:** it only opens in browse mode. It shows Default, Ring and Flyout, with the current
+    value marked and highlighted. Default shows the style it resolves to, as the box does. If the
+    main setting changes while the list is open, the list either updates that text or closes.
+  - **D-pad:** Up/Down move the highlight with no wrap. Left/Right do nothing while the list is open,
+    as in Blizzard's popup: the value and the highlight don't change.
+  - **Choosing:** A or a click picks a value, closes the list and keeps focus on the row. A new value
+    is saved once and plays the stepper sound once. Picking the current value only closes the list.
+    If the save is refused, its message is printed and no sound plays.
+  - **Canceling:** B or a click on the value box closes the list. Clicking another editor tab, slot or
+    panel button closes it and does nothing else. Focus stays on the row. Clicks on empty space or
+    outside the editor leave it open. Don't add a full-screen frame to catch clicks.
+  - **Arrow clicks:** with the list open, clicking an arrow that can step closes the list and steps once,
+    with one save and one sound. A disabled arrow only closes it. Both match Blizzard and keep
+    focus on the row.
+  - **Other keys:** X, Y, LB and RB do nothing. Escape closes the whole editor.
+  - **Closing without choosing:** closing the editor, entering combat, changing the selected ring, or
+    the ring being edited elsewhere, deleted or retired. The list is never open when the editor opens.
+  - Slices can't be dragged while it's open, and nothing can be dropped on the editor. Pickers, the
+    confirm panel and the rename box never overlap it.
+  - It opens below the box, or above it if it would go past the bottom of the editor window. It draws
+    above the controls it covers, and nothing can be clicked through it.
+  - **Footer:** "A Select" on the row, and "A Select" and "B Cancel" in the list. Use Blizzard's
+    strings where the editor already does. There is still no left/right prompt.
+
+### The shared choice box
+The Style row uses a shared control, so other Sofabound windows can use it later (2026-12-01).
+- `ChoiceBox.lua` has the box, its two arrows and its pop-up list. Like `ScrollList`, it keeps pure
+  logic (the choices, value, highlight, and stepping without wrapping) apart from the frames.
+- Each window creates its own. They share no state.
+- The window passes in the choices, the current value and a function that's called when the player
+  asks for a new value. The window saves the value, then updates the control, so a refused
+  save never shows the wrong value. The window also plays the sound.
+- The control never saves anything and knows nothing about rings. It has no key bindings and no
+  key, gamepad or stick handlers. **The window** handles its own keys, focus, footer, modes and
+  combat, and tells the control when to open, close or move the highlight. It also decides what
+  happens when its other controls are clicked while the list is open.
+- It has only what the Style row needs: a short list of text choices, one value, and no scrolling,
+  search, icons or submenus. Add more when another window needs it.
+- It isn't for Blizzard's options page or other Blizzard windows. Using it there needs an in-game
+  test first. It also isn't for use in combat.
 
 ### Using a flyout
 Except for the differences in this section, a flyout behaves exactly like a ring.
@@ -173,7 +215,8 @@ considerations".)
 | Direction indicator | `gamepad-flyout-selection-indicator` |
 | Selection arrow | `gamepad-largecursor` (21×35) |
 | Editor arrows | `common-dropdown-icon-back` / `-next`, plus their `-disabled` versions |
-| Editor value box | `common-dropdown-c-button` and its state versions |
+| Editor value box | `common-dropdown-c-button` and its state versions, including hovered and pressed |
+| Editor list | `common-dropdown-c-bg`. The current value uses `common-dropdown-tickradial` with `common-dropdown-icon-radialtick-yellow`. The highlight is the editor's row focus art. If any art is missing, a flat version is used, never an error. Text must not be clipped. |
 
 - Start from Blizzard's sizes: a 200×200 flyout, 36 px icons, and icon centers 60 px from the
   middle. The arrow offset is 38 px for a circular flyout. For a square one, it is 40 px on the
@@ -378,7 +421,10 @@ possess and target bars) aren't searched.
 - **Editor:** draw the Style row with Sofabound's own frames. Don't inherit
   `DropdownWithSteppersTemplate`, a dropdown template or a stepper button template: the first one's
   `OnLoad` calls `SmartNavigation_*` setters, which Sofabound's smart-navigation rules don't allow
-  here. The row uses the editor's existing D-pad bindings, with no new ones.
+  here. Don't use `Blizzard_Menu` (`MenuUtil`, `Menu`) either. All of the row's frames, including the
+  list, are plain, unnamed and unprotected, and are created once, out of combat, with the window. The
+  row and list use the editor's existing key bindings, with no new ones, and no new key, gamepad or
+  stick handlers.
 - **Changing the main setting:**
   - **Out of combat:** close any open ring or flyout, then update every ring on Default and the
     page order.
@@ -435,11 +481,14 @@ None.
   If the proxy setting API is missing, the rest of the page still registers. The page builds no
   dropdown.
 - [ ] AC4: The editor's D-pad moves slots → Style → panel buttons and back as described. On the
-  Style row, Left/Right change only the value (with no wrap), A and X do nothing, and B returns to
-  the tabs. Move mode can't reach the row.
+  Style row, Left/Right change only the value (with no wrap), A opens the list, X does nothing, and
+  B returns to the tabs. In the list, Up/Down, Left/Right, A, B and the other keys work as described.
+  Move mode can't reach the row.
 - [ ] AC5: Clicking the editor's arrows changes the style. Arrows at the ends are disabled, Default
   shows the main style and updates with it, and the row is hidden and unclickable under the
-  pickers, confirm panel and rename box.
+  pickers, confirm panel and rename box. Mouse clicks work as described with the list open. It
+  closes in every listed case. A new value saves once and plays one sound. Picking the current value
+  does neither.
 - [ ] AC6: `Rings.SetStyle` saves valid values, rejects invalid ones and notifies listeners once. In
   combat it returns the combat message and changes nothing. Rename and entry edits keep the style,
   and a ring that reuses a deleted ID starts on Default.
@@ -501,6 +550,9 @@ None.
   first, and opening another ring leaves the new ring open, with `ActionButtonUseKeyDown` on and off.
   If `IsKeyDown` is missing, raises or returns a secret value, nothing closes and there's no error.
   Static tests ban gamepad button handlers.
+- [ ] AC32: `ChoiceBox.lua` works with choices that have nothing to do with rings, and two controls
+  share no state. A refused choice leaves the value unchanged. It uses no ring code, key bindings,
+  secure code, key, gamepad or stick handlers, smart navigation, or Blizzard menu code or templates.
 
 ### In-game tests
 - [ ] AC19: Out of combat, with the macro in turn on a D-pad slot and a face button slot, and on
@@ -520,8 +572,9 @@ None.
   at the center of the screen if the macro can be triggered there.
 - [ ] AC23: A turns "Open rings as flyouts by default" on and off on the options page, with no list
   and no blocked-action messages. D-pad left/right changes "Style" in the editor, which looks like
-  Blizzard's steppers. Both choices survive `/reload`. The default and a ring's own style each take
-  effect. After changing them, the options window, Escape and the action bars work with no
+  Blizzard's steppers. A or a click on the box opens its list. A value can be chosen with the D-pad and
+  A or with the mouse, and B cancels. The "no list" above is only about the options page. Both choices
+  survive `/reload`. The default and a ring's own style each take effect. After changing them, the options window, Escape and the action bars work with no
   blocked-action messages.
 - [ ] AC24: LB/RB do nothing in a flyout, including their normal game actions. They skip flyouts
   when paging between Ring-style rings, which otherwise look and work as before. Changing the main

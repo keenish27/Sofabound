@@ -606,5 +606,6 @@ this was recorded. Combat, `/reload` and error messages weren't reported.
 | J6 | A on the Style control doesn't open a list. The other keys weren't reported. | U (A matches the spec, but the user wants a change: F1) |
 | J8 | Clicking the Style control doesn't open a list. The arrow clicks weren't reported. | U (no list matches the spec, but the user wants a change: F1) |
 
-The user chose to add Sofabound's own pop-up list. The spec change is waiting for approval in
-`docs/tasks/023-ring-flyout-style/F1.md`. Until it's approved, the J steps describe v0.9.0.
+The user chose to add Sofabound's own pop-up list, approved how it works, and asked about reusing it
+(2026-12-01). It's planned as F1 (shared control) and F2 (popup) in
+`docs/tasks/023-ring-flyout-style/`. The J steps describe v0.9.0 until F2 updates them.
