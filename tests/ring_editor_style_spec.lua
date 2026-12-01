@@ -180,11 +180,11 @@ describe("RingEditorStyle (spec 023 T4)", function()
       assert.is_nil(row.box.scripts.OnClick)
       assert.is_nil(row.box.scripts.OnMouseUp)
       -- A conservative 8 pixels per character for "Default (Flyout)" in the gold font.
-      assert.is_true(ns.RingEditorStyle.TEXT_WIDTH >= 8 * #"Default (Flyout)")
-      assert.equal(220, ns.RingEditorStyle.BOX_W) -- Blizzard's settings dropdown width
+      assert.is_true(ns.ChoiceBox.TEXT_WIDTH >= 8 * #"Default (Flyout)")
+      assert.equal(220, ns.ChoiceBox.BOX_W) -- Blizzard's settings dropdown width
       assert.equal(220, row.box:GetWidth())
-      assert.equal(194, ns.RingEditorStyle.TEXT_WIDTH)
-      assert.equal(ns.RingEditorStyle.TEXT_WIDTH, row.box.text:GetWidth())
+      assert.equal(194, ns.ChoiceBox.TEXT_WIDTH)
+      assert.equal(ns.ChoiceBox.TEXT_WIDTH, row.box.text:GetWidth())
       assert.equal(1, row.box.text.maxLines)
       -- Left to right: back arrow, box, next arrow. The next arrow is at the row's right edge, then a
       -- gap of 4, the box, a gap of 5 and the back arrow (Blizzard's stepper offsets), so none overlap.
@@ -216,6 +216,81 @@ describe("RingEditorStyle (spec 023 T4)", function()
         assert.is_nil(part.template)
         assert.is_nil(part.templates)
       end
+    end)
+  end)
+
+  describe("the shared control (F1)", function()
+    local function Control() return Row().control end
+    local function Values()
+      local out = {}
+      for i, choice in ipairs(Control().choices) do out[i] = { choice.value, choice.text } end
+      return out
+    end
+
+    it("has the three styles in stepping order, with Default under a made-up value", function()
+      Init({ main = "flyout" })
+      assert.same({ { "default", "Default (Flyout)" }, { "ring", "Ring" }, { "flyout", "Flyout" } }, Values())
+      assert.is_false(ns.RingData.IsValidStyle("default"))
+      ToRow()
+      Press("PADDRIGHT")
+      assert.equal("ring", Control().value)
+      Press("PADDLEFT")
+      assert.equal("default", Control().value)
+      assert.is_nil(Saved(1).style) -- the made-up value isn't saved
+      assert.same({ "ring", "default" }, Styles()) -- Styles() shows a nil style as "default"
+      assert.is_nil(calls[2].style)
+    end)
+
+    it("follows the main setting and a saved style that's bad", function()
+      Init()
+      SofaboundDB.rings.style = "flyout"
+      ns.Rings.StyleChanged()
+      assert.same({ "default", "Default (Flyout)" }, Values()[1])
+      Saved(1).style = "bogus"
+      Editor.Refresh()
+      assert.equal("default", Control().value)
+      assert.equal("Default (Flyout)", Text())
+      assert.is_false(Row().back:IsEnabled())
+    end)
+
+    it("a refused click leaves the shown value and the arrows as they were", function()
+      Init({ list = { { id = "1", slices = {}, style = "ring" } } })
+      ns.Rings.SetStyle = function() return false, "Refused for the test." end
+      Row().next:Click()
+      assert.same({ "Refused for the test." }, Chat())
+      assert.equal("Ring", Text())
+      assert.equal("ring", Control().value)
+      assert.is_true(Row().next:IsEnabled())
+      assert.same({}, wow.sounds)
+    end)
+
+    it("has a mouse-less box, no arrow covers, and a list that keys and clicks never open", function()
+      Init()
+      assert.equal("Frame", Row().box.frameType)
+      assert.is_nil(Row().back.cover)
+      assert.is_nil(Row().next.cover)
+      local function Closed() return not Control():IsOpen() and not Control().list:IsShown() end
+      assert.is_true(Closed())
+      assert.is_false(wow.MouseDown(Row().box))
+      Row().next:Click()
+      assert.is_true(Closed())
+      assert.equal("style", State().area)
+      for _, key in ipairs({ "PAD1", "PAD3", "PADDRIGHT", "PADDLEFT" }) do
+        Press(key)
+        assert.is_true(Closed(), key)
+      end
+    end)
+
+    it("its list is above the slots, panel buttons, focus glow and everything on them", function()
+      Init()
+      local level = Control().list:GetFrameLevel()
+      local function Below(frame, label)
+        assert.is_true(frame:GetFrameLevel() < level, label)
+        for _, child in ipairs({ frame:GetChildren() }) do Below(child, label) end
+      end
+      for i, slot in ipairs(W().slots) do Below(slot, "slot " .. i) end
+      for i, button in ipairs(W().buttons) do Below(button, "button " .. i) end
+      for _, part in ipairs({ Row().glow, Row().box, Row().back, Row().next }) do Below(part, "row") end
     end)
   end)
 
@@ -754,7 +829,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
       end
 
       it("ArrowBackground picks disabled, pressed+hover, hover, pressed, normal in Blizzard's order", function()
-        local B = wow.LoadAddon().RingEditorStyle
+        local B = wow.LoadAddon().ChoiceBox
         assert.equal(C .. "-disabled", B.ArrowBackground(false, true, true))
         assert.equal(C .. "-pressedhover-2", B.ArrowBackground(true, true, true))
         assert.equal(C .. "-hover-2", B.ArrowBackground(true, true, nil))

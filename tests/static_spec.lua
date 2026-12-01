@@ -3415,6 +3415,117 @@ end)
 -- Spec 019 AC2/AC3/AC1: the rename is complete. Needles are built by concatenation so this file
 -- doesn't contain the old name itself. tests/ is listed with io.popen (as core_spec does for
 -- Sofabound/), so a new test file is covered without editing a list.
+-- Spec 023 AC32: what the shared choice box may use. It's plain frames and mouse scripts only.
+local CHOICE_FILE = "ChoiceBox.lua"
+-- Words banned in its code, strings included. A leading or trailing [%w_]* also matches longer names.
+local CHOICE_BANNED = {
+  -- Ring code and saved data.
+  "%f[%w_]Rings?[%w_]*", "%f[%w_]Sofabound[%w_]*DB%f[^%w_]",
+  -- Bindings, and key, gamepad and stick input.
+  "%f[%w_][%w_]*Binding[%w_]*", "%f[%w_]EnableKeyboard%f[^%w_]", "%f[%w_]IsKeyDown%f[^%w_]",
+  "%f[%w_][%w_]*GamePad[%w_]*", "%f[%w_][%w_]*Gamepad[%w_]*", "%f[%w_][%w_]*Propagate[%w_]*",
+  -- Secure code and hooks.
+  "%f[%w_][%w_]*Secure[%w_]*", "%f[%w_][%w_]*Attribute[%w_]*", "%f[%w_][%w_]*StateDriver[%w_]*",
+  "%f[%w_]SetFrameRef%f[^%w_]", "%f[%w_]WrapScript%f[^%w_]", "%f[%w_]hooksecurefunc%f[^%w_]",
+  "%f[%w_]HookScript%f[^%w_]",
+  -- Smart navigation, templates, mixins, and Blizzard's menus, dropdowns and steppers. The art names
+  -- have a small "dropdown", so they don't match.
+  "%f[%w_]SmartNav[%w_]*", "%f[%w_][%w_]*Template[%w_]*", "%f[%w_][%w_]*Mixin[%w_]*",
+  "%f[%w_][%w_]*Menu[%w_]*", "%f[%w_][%w_]*Dropdown[%w_]*", "%f[%w_][%w_]*Stepper[%w_]*",
+  -- Events, drags, sound, catching clicks elsewhere, and looking up other globals.
+  "%f[%w_][%w_]*Register[%w_]*", "%f[%w_]GLOBAL_[%w_]*", "%f[%w_][%w_]*Drag[%w_]*",
+  "%f[%w_]PlaySound[%w_]*", "%f[%w_]SOUNDKIT%f[^%w_]", "%f[%w_]UIParent%f[^%w_]", "%f[%w_]WorldFrame%f[^%w_]",
+  "%f[%w_]_G%f[^%w_]",
+}
+local CHOICE_SCRIPTS = { OnClick = true, OnEnter = true, OnLeave = true, OnMouseDown = true, OnMouseUp = true,
+  OnHide = true }
+
+--- The first thing in `text` (CHOICE_FILE's contents) that AC32 doesn't allow, or nil: a CHOICE_BANNED
+--  word, anything from ns but ChoiceBox and ControllerUI, any use of ControllerUI but HasAtlas (its
+--  others make secure buttons and key prompts), a script that isn't in CHOICE_SCRIPTS, or a frame with
+--  a name or a fourth argument. Comments don't count, except that they can't name a Blizzard stepper
+--  or dropdown template, like the ring editor's. It only checks text, so names built at runtime get
+--  past it.
+local function ChoiceBoxUse(text)
+  local code = ReadCode(CHOICE_FILE, text)
+  for _, pattern in ipairs(CHOICE_BANNED) do
+    local found = code:match(pattern)
+    if found then return found end
+  end
+  for name in code:gmatch("%f[%w_]ns%s*%.%s*([%w_]+)") do
+    if name ~= "ChoiceBox" and name ~= "ControllerUI" then return "ns." .. name end
+  end
+  for name in code:gmatch("%f[%w_]ControllerUI%s*[%.:]%s*([%w_]+)") do
+    if name ~= "HasAtlas" then return "ControllerUI." .. name end
+  end
+  for args in code:gmatch("%f[%w_]SetScript%f[^%w_]([^\n]*)") do
+    local script = args:match('^%("(%w+)",')
+    if not script or not CHOICE_SCRIPTS[script] then return "SetScript" .. args end
+  end
+  code = code:gsub("\nlocal CreateFrame = CreateFrame\n", "\n", 1)
+  code = code:gsub("CreateFrame%(([^\n]-)%)", function(args)
+    return args:match('^["%w]+, nil, [%w_%.]+$') and "" or nil
+  end)
+  return code:match("%f[%w_]CreateFrame[^\n]*") or StepperTemplateUse(text)
+end
+
+describe("choice box static checks (spec 023 AC32)", function()
+  it("ChoiceBox.lua only uses what it may", function()
+    local text = Read(CHOICE_FILE)
+    assert.is_nil(ChoiceBoxUse(text))
+    -- Not vacuous: the check sees its frames and scripts.
+    local code = ReadCode(CHOICE_FILE, text)
+    assert.equal(5, select(2, code:gsub("CreateFrame%(", ""))) -- box, cover, arrow, list row, list
+    assert.is_true(select(2, code:gsub("SetScript%(", "")) >= 9)
+    assert.is_truthy(code:find("ControllerUI.HasAtlas(", 1, true))
+  end)
+
+  it("the check flags what it should, also added to the real file", function()
+    local real = Read(CHOICE_FILE)
+    for _, bad in ipairs({
+      "ns.RingData.StepStyle(a)", "local Rings = x", "RingEditor.Refresh()", "ns.Util.x()", "ns.Print(a)",
+      "SofaboundDB.x = 1", "SofaboundCharDB.x = 1",
+      'SetOverrideBindingClick(f, true, "PAD1", "X")', "SetBinding(k)", "ClearOverrideBindings(f)",
+      "f:EnableKeyboard(true)", "f:EnableGamePadStick(true)", "f:EnableGamePadButton(true)", "IsKeyDown(k)",
+      "f:SetPropagateKeyboardInput(true)", "f:SetPropagateMouseClicks(true)", "GamepadMode.X()",
+      'f:SetScript("OnKeyDown", g)', 'f:SetScript("OnKeyUp", g)', 'f:SetScript("OnChar", g)',
+      'f:SetScript("OnGamePadButtonDown", g)', 'f:SetScript("OnGamePadStick", g)', 'f:SetScript("OnEvent", g)',
+      'f:SetScript("OnUpdate", g)', 'f:SetScript("OnMouseWheel", g)', 'f:SetScript("OnReceiveDrag", g)',
+      'f:SetScript("On" .. "KeyDown", g)', "f:SetScript(name, g)", "pcall(f.SetScript, f, name, g)",
+      'f:SetAttribute("type", "macro")', "SecureHandlerExecute(f, s)", "RegisterStateDriver(f)",
+      "hooksecurefunc(a, b)", 'f:HookScript("OnShow", g)', "f:WrapScript(a)",
+      "ControllerUI.NewSecureClickButton(n)", "ControllerUI.NewFooter(n)", "ns.ControllerUI.TryCreateFrame(a)",
+      "SmartNavigation:SelectButton(b)", "SmartNavigation_MarkFrameIgnored(f)",
+      "MenuUtil.CreateContextMenu(f, g)", "Menu.GetManager()", "local m = MenuStyle2Mixin",
+      "Settings.CreateDropdown(a)", 'local t = "DropdownButton"', "WowStyle2DropdownMixin.OnLoad(f)",
+      "Mixin(f, g)", "CreateFromMixins(g)",
+      'CreateFrame("Button", nil, p, "UIPanelButtonTemplate")', 'CreateFrame("Button", nil, p, x)',
+      'CreateFrame("Frame", "SofaboundX", p)', 'CreateFrame("Frame", name, p)', 'CreateFrame("Frame")',
+      "local make = CreateFrame", "pcall(CreateFrame, a)",
+      'f:RegisterEvent("X")', 'local e = "GLOBAL_MOUSE_DOWN"', 'f:RegisterForDrag("LeftButton")',
+      "f:SetAllPoints(UIParent)", "PlaySound(1)", "local s = SOUNDKIT", 'local x = _G["Menu"]',
+      "-- like WowStyle2DropdownTemplate",
+    }) do
+      assert.is_truthy(ChoiceBoxUse(bad), bad)
+      assert.is_truthy(ChoiceBoxUse(real .. "\n" .. bad .. "\n"), bad)
+    end
+  end)
+
+  it("the check allows comments and what the control needs", function()
+    for _, good in ipairs({
+      "-- no RingData, SetBinding, SecureHandlerExecute, OnKeyDown, SmartNavigation, MenuUtil or OnEvent",
+      "local _, ns = ...", "ns.ChoiceBox = ChoiceBox", "local ControllerUI = ns.ControllerUI",
+      "ControllerUI.HasAtlas(atlas)", "\nlocal CreateFrame = CreateFrame\n",
+      'local f = CreateFrame("Frame", nil, control.parent)', 'CreateFrame("Button", nil, list)',
+      "CreateFrame(frameType, nil, control.parent)", 'f:SetScript("OnClick", function() onClick() end)',
+      'f:SetScript("OnHide", g)', 'f:SetScript("OnMouseDown", g)', "f:EnableMouse(true)", "f:GetRect()",
+      'local a = "common-dropdown-tickradial"', "f:SetFrameLevel(3)", "local String, during, spring = 1, 2, 3",
+    }) do
+      assert.is_nil(ChoiceBoxUse(good), good)
+    end
+  end)
+end)
+
 describe("rename to Sofabound (spec 019)", function()
   local OLD = "Couch" .. "craft"
 

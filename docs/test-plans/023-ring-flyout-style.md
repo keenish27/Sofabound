@@ -609,3 +609,24 @@ this was recorded. Combat, `/reload` and error messages weren't reported.
 The user chose to add Sofabound's own pop-up list, approved how it works, and asked about reusing it
 (2026-12-01). It's planned as F1 (shared control) and F2 (popup) in
 `docs/tasks/023-ring-flyout-style/`. The J steps describe v0.9.0 until F2 updates them.
+
+### 2026-12-01: F1 fixed, not yet confirmed in game
+F1 moved the Style row's box and arrows into a shared control. The row should look and work exactly as it
+did in v0.9.0, and the list doesn't open yet. The steps below haven't been tested since F1. If they passed
+before, they need testing again. Use the J steps' expected results (as in v0.9.0) if testing F1 alone. **If
+F2 is installed too, use the J steps as F2 updates them.**
+
+| Step | What to retest | Result |
+|---|---|---|
+| J1 | Same position and look, and the text isn't clipped. Also check J2 (no ring selected). | U |
+| J3, J4 | D-pad movement to and from the row, and its focus glow. | U |
+| J5 | Left/Right change the value, stop at both ends, keep focus and play the sound. | U |
+| J6 | A, X, B, Y, LB and RB, and the footer prompts. | U |
+| J7 | Move mode and a mouse drag can't reach the row. | U |
+| J8 | Clicks on the arrows, including disabled ones. F1 alone: clicking the box does nothing, focus included. | U |
+| J9 | Arrow hover, press and drag-off looks. Also close the editor or open a picker while an arrow is held. | U |
+| J10, J11 | Default's text follows the main setting, and each change is saved for that ring only. | U |
+| J12 | A picker, the confirm panel and the rename box each hide the row. | U |
+| J13 | The ring's style survives `/reload`. | U |
+| J15 | The text fits in another language, if you can test one. | U |
+| J16 | Escape and the action bars work, with no blocked-action messages or Lua errors. `/reload` before this step. | U |
