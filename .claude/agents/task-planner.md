@@ -12,28 +12,56 @@ A path to an approved spec in `docs/specs/`. Read it, `CLAUDE.md`, and the exist
 under `Sofabound/` and `tests/` so tasks fit what already exists.
 
 ## Output
-Write `docs/tasks/NNN-short-slug.md` (same NNN as the spec):
+Agents should only need to load their own task, so use **separate files**, with the same NNN and
+slug as the spec:
+- `docs/tasks/NNN-slug.md`: a short index. This is the **only** place task statuses are kept.
+- `docs/tasks/NNN-slug/T1.md`, `T2.md` and so on: one file per task.
+
+`/build-ticket` adds a record next to each one (e.g. `T1-record.md`), so don't write records.
+
+The index:
 
 ```markdown
 # Tasks for NNN: <Title>
-Spec: docs/specs/NNN-short-slug.md
+Spec: docs/specs/NNN-slug.md
 
-## T1: <imperative title>
+| Task | Title | Depends on | Sensitive | Status |
+|---|---|---|---|---|
+| T1 | <imperative title> | none | yes | todo |
+
+## Shared decisions
+<only what several tasks need, with a heading for each topic>
+## Acceptance criteria map
+## Gaps
+## Questions for the user
+```
+
+Each task file:
+```markdown
+# NNN T1: <imperative title>
 - Depends on: none | T#
+- Spec: <the sections and ACs this task needs, by name>
+- Read first: <files, with the functions or sections to read, not whole large files; the index's
+  Shared decisions by heading; Blizzard export files with the parts that matter>
+- Reading size: <rough total in tokens, at about 12 per line>
 - Files: Sofabound/Foo.lua (new), Sofabound/Sofabound.toc (edit)
 - Do: <concrete description of the change>
 - Acceptance: <which spec ACs this satisfies, and how to verify>
 - Tests: <unit tests the coder should add in tests/>
 - Sensitive: no | yes (<which: secure frames, combat lockdown, SavedVariables migration, addon messaging, import strings>)
-- Status: todo
 ```
 
-Don't add a `Record:` — `/build-ticket` appends one when each task completes.
-
 ## Rules
-- Each task should be completable in one focused coding pass (roughly < 200 lines changed).
+- Each task should be completable in one focused coding pass (roughly < 200 lines of addon code
+  changed, plus its tests).
+- **Size tasks by how much an agent has to load, too.** Aim to keep the coder under about **200k
+  tokens** in total, including code, edits, test output and fixes. As a guide, split a task if its
+  reading size is over about 60k tokens (around 5,000 lines), or if it combines work that could be
+  coded and reviewed separately, such as new art and a new secure flow. If a task can't be split
+  safely, keep it together and say why in its file. Never leave out reading an agent needs to make
+  it look smaller.
 - Order tasks so each leaves the addon loadable (TOC + files consistent).
-- Mark tasks that touch different files and have no dependency as parallelizable.
+- Tasks are built one at a time, in order.
 - Set `Sensitive: yes` on any task that touches secure frames, combat lockdown,
   SavedVariables migration, addon messaging, or import/export strings. Those tasks are
   coded on a stronger model and the reviewers look harder at them.
@@ -41,8 +69,11 @@ Don't add a `Record:` — `/build-ticket` appends one when each task completes.
     tasks get only a code review. Also mark `yes` any task that changes shipped code
     (`Sofabound/`) hooking, binding to or clicking Blizzard frames, or changes how
     Blizzard UI is driven. Mark `no` for test-only, tooling, docs and pure-text changes.
-- Prefer fewer, fuller tasks over many small ones: every task pays a fixed review cost.
+- Within those limits, prefer fewer, fuller tasks: every task pays a fixed review cost.
   Don't split out a task that only moves or renames code unless it really reduces risk.
+- **Unproven client behavior:** check the spec's section (see CLAUDE.md). If a row isn't settled,
+  or the design needs untested behavior that isn't listed, put it under "## Gaps" with the smallest
+  in-game test for it, and stop. Don't plan work that depends on it.
 - Every spec acceptance criterion must map to at least one task. List any that don't
   under "## Gaps" and stop; do not invent requirements. Spec ambiguities go under
   "## Questions for the user".

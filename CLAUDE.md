@@ -90,6 +90,27 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
 - Scrolling a Blizzard ScrollBox from addon code (`SetScrollPercentage`) leaves smart navigation
   out of step: the D-pad cursor got stuck on a column header (spec 021, rev 1). Let Blizzard scroll.
 
+## Unproven client behavior
+
+The stubs can't show how the real client behaves. In spec 023, two of the problems found in the
+in-game test came from client behavior nobody had tested before the build: a Settings dropdown
+caused blocked-action messages, and the stick handler stopped the player walking. So
+**test risky behavior in game before building anything that depends on it.**
+
+- **What counts:** anything the design needs that isn't under "Confirmed in game", especially taint,
+  controller input, secure frames and snippets, combat limits, and using Blizzard templates,
+  settings controls or helpers in a new way. Reading the Blizzard export or passing unit tests
+  doesn't prove it. Check that the confirmed case really matches: the same API, kind of frame, and
+  combat state. Ordinary API use that's already confirmed doesn't need a test.
+- **How to test:** make the smallest throwaway test: a chat command, or a small `SofaboundProbe`
+  addon outside the repo. Write down the steps, what would count as a pass or fail, and how to remove
+  it. Install it only when the user asks. Never commit it or put it in `Sofabound/`. Offer to
+  remove it once the result is recorded.
+- **Result:** record it in the spec, and add facts other specs will need to "Confirmed in game".
+  If it fails, change the design. Only the user can accept an untested risk: record it with the date.
+- **Found during a build or fix:** stop anything that depends on it and write the test. Other work
+  can continue. Don't leave it for the final in-game test.
+
 ## Sensitive info
 
 The repo goes to GitHub. Never commit anything that identifies the user or grants access:
@@ -139,33 +160,58 @@ Sofabound/            addon folder (copied into Interface/AddOns/)
   *.lua
 tests/                 busted unit tests; wow_stubs.lua fakes the WoW API
 docs/specs/            NNN-slug.md   requirements (from /spec)
-docs/tasks/            NNN-slug.md   task breakdown (from task-planner)
-docs/test-plans/       NNN-slug.md   manual in-game checklists (from addon-tester)
+docs/tasks/            NNN-slug.md   task index and statuses (from task-planner)
+                       NNN-slug/     one file per task or fix, plus its record
+                       (specs up to 023 have one file for everything: leave them as they are)
+docs/test-plans/       NNN-slug.md   manual in-game checklists and results
+.claude/workflow/      rules shared by the skills: review loop, sessions and handoffs
+.claude/scripts/       check.sh (lint + tests), snapshot.sh (ID for the current files)
+.run-state/            where the current run is up to (gitignored, stays on this computer)
 ```
 
 ## Pipeline
 
 The main session orchestrates; subagents can't call each other or talk to the user.
-`/spec` covers step 1; `/build-ticket NNN` runs steps 2–4 automatically.
+`/spec` covers step 1, `/build-ticket NNN` runs steps 2–4, and `/fix-results NNN <results>` fixes
+what the in-game test finds. The last two use new sessions automatically and run unattended where they can
+(add `attended` to turn that off). The details are in `.claude/workflow/review-rules.md` and
+`.claude/workflow/sessions.md`. Read those only when running a skill that uses them.
 
 **Cost rules:**
-- Start a **new Claude session for each spec**. All state lives in files.
-- Use **fresh reviewer agents per task**; reuse a reviewer only for re-review rounds of the
-  same task.
-- **Security review only on `Sensitive: yes` tasks**. Everything gets a code review.
+- **Test risky client behavior first** (see "Unproven client behavior").
+- Start a **new Claude session for each spec**, and for each in-game issue or group of closely
+  related ones. All state lives in files. During builds, also switch between tasks once a session is
+  above about 150k tokens.
+- **Don't return to a large session after a long break** (about an hour): its whole context gets
+  cached again. Save the next step before a known wait, then continue in a new session.
+- Use **new agents for each task**. Within a task, resume one only if it stopped less than 5 minutes
+  ago or is known to be under about 80k tokens. Otherwise use a new agent of the same type, on the
+  model that round calls for.
+- **Limit test-only rounds:** once the addon code is approved, one fix pass and one targeted check.
+  Continue only for a realistic bug or a specific safety rule the tests miss. **Any change under
+  `Sofabound/` gets a full re-review**, except the release step's version edit.
+- **Size tasks by how much agents must load**, aiming for under about 200k tokens each. Start agents
+  with the sections they need, but let them read more.
+- Run the full checks with `.claude/scripts/check.sh`: a short summary when everything passes, and
+  the full log when it doesn't.
+- Save cost with less repeated work, **not weaker models or reviews**.
+- **Security review on `Sensitive: yes` tasks, and whenever something security-relevant is found.**
+  Everything gets a code review.
 - Coders check test stubs against the Blizzard export before handing in.
 
-1. **/spec** (skill, main session) — interviews the user, writes `docs/specs/NNN-*.md`.
-2. **task-planner** — spec → `docs/tasks/NNN-*.md` with ordered tasks.
-3. For each task, in dependency order:
+1. **/spec** (skill, main session) — interviews the user, writes `docs/specs/NNN-*.md`, and has
+   risky client behavior tested before approval.
+2. **task-planner** — spec → a task index and one file per task.
+3. For each task, one at a time in dependency order:
    1. **lua-coder** — implements the task + unit tests.
-   2. **code-reviewer** (always) and **security-reviewer** (only for `Sensitive: yes`
-      tasks): run in parallel, read-only, fresh agents per task.
-   3. If either requests changes → back to **lua-coder** with the findings. Max 3 loops,
-      then stop and ask the user.
+   2. **code-reviewer** (always) and **security-reviewer** (`Sensitive: yes` tasks, or if
+      something security-relevant is found): run in parallel, read-only, new agents per task.
+   3. If either requests changes → back to **lua-coder** with the findings. At most 3 review rounds
+      in total, then the task is blocked and needs the user.
 4. **addon-tester** — verifies the whole spec's acceptance criteria, writes the manual
    in-game test plan.
-5. User runs the manual test plan in game and reports back.
+5. User runs the manual test plan in game and reports **all the results together** with
+   `/fix-results NNN <results>`, in a new session. Each issue or related group gets its own session.
 
 ## Branches
 
@@ -178,17 +224,24 @@ Never build on `main`. Lowercase, hyphen-separated: `<prefix>/<short-name>`.
 | `fix/` | a bug fix too small for a spec | `fix/slash-help-sorting` |
 | `docs/` | documentation only | `docs/install-guide` |
 | `refactor/` | restructuring with no behavior change | `refactor/event-dispatch` |
+| `wip/` | unfinished work a run set aside; never merged as is | `wip/024-t3` |
 
 ## Commits
 
-- Commit or push only when the user asks, **except**: `/build-ticket` may commit to its own
-  `spec/NNN-*` branch at the points its skill defines (task plan, each task that passes
-  review, final verification). Never commit to `main`; never push.
-- Spec-branch commit messages start with `[NNN]` or `[NNN Tn]`, e.g.
+- Commit or push only when the user asks, **except** at the points their skills define:
+  - `/build-ticket` may commit to its own `spec/NNN-*` branch (task plan, each task that passes
+    review, statuses, release, final verification).
+  - `/fix-results` may commit in-game results, statuses, and each fix that passes review and all checks,
+    to its `spec/NNN-*` or `fix/NNN-*` branch.
+  - Either may commit a stopped item's unfinished changes to a new `wip/NNN-*` branch.
+  - Neither ever commits to `main`, pushes, merges, or discards or stashes changes. They install the
+    addon only when the user asks.
+- Commit messages on those branches start with `[NNN]`, `[NNN Tn]` or `[NNN Fn]`, e.g.
   `[001 T2] Show welcome text on initial login`. Find a task's commit with
   `git log --grep '\[001 T2\]'`.
-- Each completed task gets a **Record** in its tasks file (date, files, review rounds and
-  findings, security result, tests, open nits), committed together with the task's code.
+- Each completed task or fix gets a short **record** in its own file, e.g.
+  `docs/tasks/024-slug/T2-record.md`, committed together with its code. The format is in
+  `.claude/workflow/review-rules.md`.
 
 ## Conventions
 
@@ -219,7 +272,9 @@ Installed in `~/.luarocks/bin` (not on PATH — use the full path), running on L
 (Lua 5.1-compatible; Homebrew no longer ships plain 5.1). Run from the repo root:
 
 - Lint: `~/.luarocks/bin/luacheck Sofabound tests`
-- Tests: `~/.luarocks/bin/busted`
+- Tests: `~/.luarocks/bin/busted` (add a file, e.g. `tests/ring_spec.lua`, to run only that one)
+- **Both, before finishing anything:** `.claude/scripts/check.sh` (about 80 seconds). Exit 0 means
+  verified, 1 means something failed, and 2 means everything passed but some tests are pending.
 
 `.luacheckrc` whitelists the WoW globals the addon may read. A new API must be added
 there deliberately; an unknown global is a lint error (catches typos and removed APIs).

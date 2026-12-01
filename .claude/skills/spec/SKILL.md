@@ -25,6 +25,9 @@ Checklist of things to pin down:
 - **Feasibility**: check the idea against the API notes in CLAUDE.md (e.g. features needing
   the combat log or math on secret unit values may not be possible on WoW Forever) and
   raise it with the user early.
+- **Unproven client behavior**: follow that section of CLAUDE.md. List everything the design needs
+  that isn't confirmed, especially taint, controller input, secure frames and Blizzard templates or
+  helpers. Include fallback designs that need different behavior.
 - **Trigger**: how the feature is reached — slash command, keybind, minimap button,
   game event, UI frame, addon message.
 - **Behavior**: step-by-step what happens, including what the player sees.
@@ -60,6 +63,11 @@ Version bump: minor | patch | none (X.Y.Z → X.Y.Z)
 ## Data & SavedVariables
 ## Events / APIs involved
 ## Combat & taint considerations
+## Unproven client behavior
+| Behavior the design needs | Why it's uncertain | Smallest in-game test (pass/fail) | Result |
+|---|---|---|---|
+<Result: untested | passed (date, what was seen) | failed (date, what changed) | risk accepted by
+the user (date). If there's nothing to list, write "None" and what the design relies on instead.>
 ## Addon communication
 ## Edge cases
 ## Out of scope
@@ -71,7 +79,18 @@ Version bump: minor | patch | none (X.Y.Z → X.Y.Z)
 Every acceptance criterion must be checkable by the tester agent (via unit tests against
 WoW API stubs, or as a written in-game manual check).
 
-## 4. Confirm
+## 4. Test the risks first
 
-Show the user a short summary and ask whether to mark it Approved. Once approved, suggest
-running the `task-planner` agent on it.
+Do this **before approval and planning**, while a change of design is still cheap. For each
+`untested` row, follow "Unproven client behavior" in CLAUDE.md. Give the user all the tests as one
+short checklist. Keep the spec as Draft until every row has been tested or its risk accepted. If one
+fails, change the design with the user, and test anything new it depends on.
+
+If the user will test later, save the spec, the tests and the next step, then suggest continuing in a
+new session, so this one isn't re-cached.
+
+## 5. Confirm
+
+Show the user a short summary and ask whether to mark it Approved. Never approve it while a row
+is `untested` or `failed` with the design unchanged. Once approved, suggest running
+`/build-ticket NNN` in a **new** session.
