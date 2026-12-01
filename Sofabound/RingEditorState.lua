@@ -4,8 +4,8 @@
 -- State fields: area ("tabs"|"slots"|"style"|"buttons"), tab (focused tab index), selected
 -- (selected ring index or nil), slot (focused slot 1..8; the move target in move mode), button (1..4),
 -- styleColumn (1..4, spec 023),
--- mode ("browse"|"move"|"picker"|"confirm"), held (slot being moved), pickerTab
--- ("items"|"spells"|"professions"|"mounts"|"pets"|"toys"), row (focused picker row).
+-- mode ("browse"|"move"|"picker"|"confirm"|"styleList", and the slot picker's two), held (slot being
+-- moved), pickerTab ("items"|"spells"|"professions"|"mounts"|"pets"|"toys"), row (focused picker row).
 -- Slot picker (spec 016): mode "place" (the gamepad bar grid) and "placeConfirm" (Replace X with
 -- Ring N?, kept apart from "confirm" so B goes back to the picker). Fields placePage (1..3),
 -- placeSlot (page-unit ID 1..32) and placeReturn ({ area, tab, slot, button } where Y was pressed,
@@ -21,13 +21,19 @@
 -- with styleColumn = b. From the row, Down focuses button styleColumn and Up focuses slot
 -- 4 + styleColumn, so the two ways in and out match and turning back returns to where the player
 -- came from. Left and Right always return `{ name = "stepStyle", step = -1 or 1 }` and never leave
--- the row (the frame decides whether the step can move and saves it). A and X do nothing, B goes
--- back to the tabs, Y and LB/RB work as in the rest of browse. Move mode keeps its own two-row grid
--- and can't reach the row. FocusStyle is the mouse's way in.
+-- the row (the frame decides whether the step can move and saves it). A returns openStyleList, X does
+-- nothing, B goes back to the tabs, Y and LB/RB work as in the rest of browse. Move mode keeps its
+-- own two-row grid and can't reach the row. FocusStyle is the mouse's way in.
+--
+-- Mode "styleList" is the row's open list. The area stays "style". Up and Down return
+-- `{ name = "moveStyleHighlight", step = -1 or 1 }`, A chooseStyle and B closeStyleList. Every other
+-- key does nothing. The highlight is the list's own. Only the frame changes to and from this mode,
+-- together with opening and closing the list (which can refuse to open), so the two always match.
 --
 -- Handle(state, key, ctx) mutates the focus and returns an action table `{ name, ... }` or nil.
 -- Modes are changed here too: openPicker -> picker, pickUp -> move, pressButton clear/delete ->
--- confirm; every other mode action returns to browse. The frame can override with SetMode.
+-- confirm; every other mode action returns to browse, except the list's (see above). The frame can
+-- override with SetMode.
 --
 -- Prompts(state, ctx) returns an array of six entries for A, B, X, Y, LB, RB. An entry is
 -- `{ key, label, enabled }`, or nil when the key means nothing in that mode (so iterate 1..6,
@@ -230,10 +236,24 @@ local function StyleKey(state, key)
     return { name = "stepStyle", step = -1 }
   elseif key == "RIGHT" then
     return { name = "stepStyle", step = 1 }
+  elseif key == "A" then
+    return { name = "openStyleList" }
   end
 end
 
---- Mouse focus on the Style row (a click on one of its arrows). The column comes from where the
+local function StyleListKey(_, key)
+  if key == "UP" then
+    return { name = "moveStyleHighlight", step = -1 }
+  elseif key == "DOWN" then
+    return { name = "moveStyleHighlight", step = 1 }
+  elseif key == "A" then
+    return { name = "chooseStyle" }
+  elseif key == "B" then
+    return { name = "closeStyleList" }
+  end
+end
+
+--- Mouse focus on the Style row (a click on its box or one of its arrows). The column comes from where the
 -- focus is now: the slot's column, the button's number, or the stored column from anything else.
 function RingEditorState.FocusStyle(state)
   if type(state) ~= "table" then return end
@@ -465,7 +485,7 @@ end
 
 local MODES = {
   browse = BrowseKey, move = MoveKey, picker = PickerKey, confirm = ConfirmKey,
-  place = PlaceKey, placeConfirm = PlaceConfirmKey,
+  place = PlaceKey, placeConfirm = PlaceConfirmKey, styleList = StyleListKey,
 }
 
 function RingEditorState.Handle(state, key, ctx)
@@ -497,6 +517,7 @@ local function BrowsePrompts(state, c, out)
     out[3] = Item("X", "Remove", filled)
     out[4] = Item("Y", "Place", state.selected ~= nil)
   elseif state.area == "style" then
+    out[1] = Item("A", "Select", true)
     out[4] = Item("Y", "Place", state.selected ~= nil)
   else
     out[1] = Item("A", "Press", not (BUTTONS[state.button] == "clear" and c.filled == 0))
@@ -529,6 +550,11 @@ local function ConfirmPrompts(_, _, out)
   out[2] = Item("B", "Cancel", true)
 end
 
+local function StyleListPrompts(_, _, out)
+  out[1] = Item("A", "Select", true)
+  out[2] = Item("B", "Cancel", true)
+end
+
 local function PlacePrompts(state, c, out)
   local slotState = SlotState(state, c)
   local page = state.placePage or 1
@@ -541,7 +567,7 @@ end
 
 local PROMPTS = {
   browse = BrowsePrompts, move = MovePrompts, picker = PickerPrompts, confirm = ConfirmPrompts,
-  place = PlacePrompts, placeConfirm = ConfirmPrompts,
+  place = PlacePrompts, placeConfirm = ConfirmPrompts, styleList = StyleListPrompts,
 }
 
 function RingEditorState.Prompts(state, ctx)

@@ -3412,9 +3412,6 @@ describe("camera hold static checks (spec 023 AC28)", function()
   end)
 end)
 
--- Spec 019 AC2/AC3/AC1: the rename is complete. Needles are built by concatenation so this file
--- doesn't contain the old name itself. tests/ is listed with io.popen (as core_spec does for
--- Sofabound/), so a new test file is covered without editing a list.
 -- Spec 023 AC32: what the shared choice box may use. It's plain frames and mouse scripts only.
 local CHOICE_FILE = "ChoiceBox.lua"
 -- Words banned in its code, strings included. A leading or trailing [%w_]* also matches longer names.
@@ -3432,8 +3429,11 @@ local CHOICE_BANNED = {
   -- have a small "dropdown", so they don't match.
   "%f[%w_]SmartNav[%w_]*", "%f[%w_][%w_]*Template[%w_]*", "%f[%w_][%w_]*Mixin[%w_]*",
   "%f[%w_][%w_]*Menu[%w_]*", "%f[%w_][%w_]*Dropdown[%w_]*", "%f[%w_][%w_]*Stepper[%w_]*",
-  -- Events, drags, sound, catching clicks elsewhere, and looking up other globals.
+  -- Events, drags, letting clicks through, running text as code, sound, catching clicks elsewhere, and
+  -- looking up other globals.
   "%f[%w_][%w_]*Register[%w_]*", "%f[%w_]GLOBAL_[%w_]*", "%f[%w_][%w_]*Drag[%w_]*",
+  "%f[%w_][%w_]*PassThrough[%w_]*", "%f[%w_]loadstring%f[^%w_]",
+  "%f[%w_]RunScript%f[^%w_]",
   "%f[%w_]PlaySound[%w_]*", "%f[%w_]SOUNDKIT%f[^%w_]", "%f[%w_]UIParent%f[^%w_]", "%f[%w_]WorldFrame%f[^%w_]",
   "%f[%w_]_G%f[^%w_]",
 }
@@ -3442,10 +3442,10 @@ local CHOICE_SCRIPTS = { OnClick = true, OnEnter = true, OnLeave = true, OnMouse
 
 --- The first thing in `text` (CHOICE_FILE's contents) that AC32 doesn't allow, or nil: a CHOICE_BANNED
 --  word, anything from ns but ChoiceBox and ControllerUI, any use of ControllerUI but HasAtlas (its
---  others make secure buttons and key prompts), a script that isn't in CHOICE_SCRIPTS, or a frame with
---  a name or a fourth argument. Comments don't count, except that they can't name a Blizzard stepper
---  or dropdown template, like the ring editor's. It only checks text, so names built at runtime get
---  past it.
+--  others make secure buttons and key prompts), a script that isn't in CHOICE_SCRIPTS, a texture, font
+--  string or animation group whose name isn't nil, or a frame with a name or a fourth argument.
+--  Comments don't count, except that they can't name a Blizzard stepper or dropdown template, like
+--  the ring editor's. It only checks text, so names built at runtime get past it.
 local function ChoiceBoxUse(text)
   local code = ReadCode(CHOICE_FILE, text)
   for _, pattern in ipairs(CHOICE_BANNED) do
@@ -3461,6 +3461,10 @@ local function ChoiceBoxUse(text)
   for args in code:gmatch("%f[%w_]SetScript%f[^%w_]([^\n]*)") do
     local script = args:match('^%("(%w+)",')
     if not script or not CHOICE_SCRIPTS[script] then return "SetScript" .. args end
+  end
+  -- CreateTexture(), CreateFontString() and the like take the name first.
+  for maker, args in code:gmatch("[%.:]%s*(Create[%w_]+)([^\n]*)") do
+    if not args:find("^%(nil[,%)]") and not args:find("^%(%)") then return maker .. args end
   end
   code = code:gsub("\nlocal CreateFrame = CreateFrame\n", "\n", 1)
   code = code:gsub("CreateFrame%(([^\n]-)%)", function(args)
@@ -3503,6 +3507,9 @@ describe("choice box static checks (spec 023 AC32)", function()
       'CreateFrame("Frame", "SofaboundX", p)', 'CreateFrame("Frame", name, p)', 'CreateFrame("Frame")',
       "local make = CreateFrame", "pcall(CreateFrame, a)",
       'f:RegisterEvent("X")', 'local e = "GLOBAL_MOUSE_DOWN"', 'f:RegisterForDrag("LeftButton")',
+      'f:SetPassThroughButtons("LeftButton")', 'loadstring("x = 1")()', "local run = loadstring", "RunScript(s)",
+      'f:CreateTexture("SofaboundX", "ARTWORK")', 'f:CreateFontString("SofaboundX")', "f:CreateTexture(name)",
+      'f:CreateMaskTexture("X")', 'f:CreateAnimationGroup("X")', "f.CreateTexture(f, name)",
       "f:SetAllPoints(UIParent)", "PlaySound(1)", "local s = SOUNDKIT", 'local x = _G["Menu"]',
       "-- like WowStyle2DropdownTemplate",
     }) do
@@ -3519,6 +3526,9 @@ describe("choice box static checks (spec 023 AC32)", function()
       'local f = CreateFrame("Frame", nil, control.parent)', 'CreateFrame("Button", nil, list)',
       "CreateFrame(frameType, nil, control.parent)", 'f:SetScript("OnClick", function() onClick() end)',
       'f:SetScript("OnHide", g)', 'f:SetScript("OnMouseDown", g)', "f:EnableMouse(true)", "f:GetRect()",
+      'f:CreateTexture(nil, "ARTWORK", nil, 1)', "f:CreateTexture()",
+      'f:CreateFontString(nil, "OVERLAY", "GameFontNormal")',
+      "issecretvalue(x)",
       'local a = "common-dropdown-tickradial"', "f:SetFrameLevel(3)", "local String, during, spring = 1, 2, 3",
     }) do
       assert.is_nil(ChoiceBoxUse(good), good)
@@ -3526,6 +3536,9 @@ describe("choice box static checks (spec 023 AC32)", function()
   end)
 end)
 
+-- Spec 019 AC2/AC3/AC1: the rename is complete. Needles are built by concatenation so this file
+-- doesn't contain the old name itself. tests/ is listed with io.popen (as core_spec does for
+-- Sofabound/), so a new test file is covered without editing a list.
 describe("rename to Sofabound (spec 019)", function()
   local OLD = "Couch" .. "craft"
 

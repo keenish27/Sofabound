@@ -9,6 +9,7 @@ local BOX_ATLASES = {
   "common-dropdown-icon-next", "common-dropdown-icon-next-disabled",
   C, C .. "-disabled", C .. "-hover-2", C .. "-pressed-2", C .. "-pressedhover-2",
 }
+local BOX_STATE_ATLASES = { C .. "-hover-1", C .. "-pressed-1", C .. "-pressedhover-1", C .. "-open" }
 local LIST_ATLASES = { "common-dropdown-c-bg", "common-dropdown-tickradial",
   "common-dropdown-icon-radialtick-yellow" }
 local HIGHLIGHT = "search-highlight"
@@ -87,7 +88,7 @@ describe("ChoiceBox widget", function()
     ns = wow.LoadAndInit()
     local gone = {}
     for _, atlas in ipairs(missing or {}) do gone[atlas] = true end
-    for _, list in ipairs({ BOX_ATLASES, LIST_ATLASES, { HIGHLIGHT } }) do
+    for _, list in ipairs({ BOX_ATLASES, BOX_STATE_ATLASES, LIST_ATLASES, { HIGHLIGHT } }) do
       for _, atlas in ipairs(list) do wow.knownAtlases[atlas] = (not gone[atlas]) or nil end
     end
     window = CreateFrame("Frame", nil, UIParent)
@@ -211,6 +212,21 @@ describe("ChoiceBox widget", function()
       assert.same({ true, true }, { Arrows(control) })
     end)
 
+    it("an arrow can step to false, and a row can choose it", function()
+      local control = New({ value = true,
+        choices = { { value = false, text = "Off" }, { value = true, text = "On" } } })
+      assert.same({ true, false }, { Arrows(control) })
+      control.back:Click()
+      assert.same({ { "onStep", -1, false } }, calls)
+      control:SetValue(false)
+      assert.equal("Off", Text(control))
+      assert.same({ false, true }, { Arrows(control) })
+      control:Open()
+      assert.is_false(control:GetHighlighted())
+      control.list.rows[1]:Click()
+      assert.same({ "onChoose", false }, calls[2])
+    end)
+
     it("a refused row click changes nothing, and doesn't close the list by itself", function()
       local control = New()
       control:Open()
@@ -258,6 +274,7 @@ describe("ChoiceBox widget", function()
       control:Open()
       control:MoveHighlight(1)
       choices[3].text = "Plum (sour)"
+      control:SetValue("pear") -- a redraw
       assert.equal("Plum", control.list.rows[3].text:GetText()) -- it has its own copy
       assert.is_true(control:SetChoices(choices))
       assert.equal("Plum (sour)", control.list.rows[3].text:GetText())
@@ -431,6 +448,62 @@ describe("ChoiceBox widget", function()
       assert.same({ "TOPLEFT", other.box, "BOTTOMLEFT", 0, 0 }, Place(other))
     end)
 
+    it("stays closed if placing it raises, and opens once it can be placed", function()
+      local control = New({ value = "apple" })
+      for _, frame in ipairs({ control.box, window }) do
+        frame.GetRect = function() error("no position") end
+        local ok = pcall(control.Open, control)
+        assert.is_false(ok)
+        assert.is_false(control:IsOpen())
+        assert.is_false(control.list:IsShown())
+        assert.is_nil(control:GetHighlighted())
+        assert.is_false(control:MoveHighlight(1))
+        assert.same({}, Rows(control, "highlight"))
+        assert.is_false(control.back.cover:IsShown())
+        frame.GetRect = nil
+      end
+      assert.is_true(control:Open())
+      assert.is_true(control.list:IsVisible())
+      assert.equal("apple", control:GetHighlighted())
+    end)
+
+    it("treats a secret position as unknown, without using it, and works without issecretvalue", function()
+      -- Comparing or doing math on this table raises, as it would on a secret.
+      local secret = setmetatable({}, {
+        __lt = function() error("compared a secret") end, __le = function() error("compared a secret") end,
+        __sub = function() error("did math on a secret") end, __eq = function() error("compared a secret") end,
+      })
+      local checked = 0
+      _G.issecretvalue = function(value)
+        if rawequal(value, secret) then
+          checked = checked + 1
+          return true
+        end
+        return false
+      end
+      local control = New()
+      -- Opens above when both positions are known, so "below" shows the secret was ignored. The
+      -- number is a secret too in the second pair, so a type check can't be what ignores it.
+      local function Try(boxBottom, windowBottom)
+        control.box.stubRect = { 0, boxBottom, 220, 26 }
+        window.stubRect = { 0, windowBottom, 600, 352 }
+        assert.is_true(control:Open())
+        local point = Place(control)[1]
+        control:Close()
+        return point
+      end
+      assert.equal("BOTTOMLEFT", Try(110, 100))
+      assert.equal("TOPLEFT", Try(secret, 100))
+      assert.equal("TOPLEFT", Try(110, secret))
+      assert.equal(2, checked)
+      _G.issecretvalue = function(value) return value == 110 end
+      assert.equal("TOPLEFT", Try(110, 100))
+      _G.issecretvalue = function(value) return value == 100 end
+      assert.equal("TOPLEFT", Try(110, 100))
+      _G.issecretvalue = nil
+      assert.equal("BOTTOMLEFT", Try(110, 100))
+    end)
+
     it("takes the mouse over its whole area, and isn't a drop target", function()
       local control = New()
       local list = control.list
@@ -494,7 +567,42 @@ describe("ChoiceBox widget", function()
       assert.equal("Frame", plain.box.frameType)
       assert.is_false(plain.box:IsMouseEnabled())
       assert.same({}, plain.box.scripts)
+      assert.is_false(plain.boxStates)
     end)
+
+    it("a box that takes clicks shows Blizzard's hover, press and open looks, and its text moves with a press",
+      function()
+        local control = New()
+        local box = control.box
+        local function Look()
+          local _, _, _, x, y = box.text:GetPoint(1)
+          assert.equal(1, box.text:GetNumPoints())
+          return { box.bg:GetAtlas(), x, y }
+        end
+        assert.is_true(control.boxStates)
+        for _, step in ipairs({
+          { "OnEnter", "-hover-1", 0, 0 }, { "OnMouseDown", "-pressedhover-1", 2, -1 },
+          { "OnLeave", "-pressed-1", 2, -1 }, { "OnMouseUp", "", 0, 0 },
+        }) do
+          Fire(box, step[1])
+          assert.same({ C .. step[2], step[3], step[4] }, Look(), step[1])
+          control:SetValue("pear") -- a redraw keeps it
+          assert.same({ C .. step[2], step[3], step[4] }, Look(), step[1])
+        end
+        control:Open()
+        assert.same({ C .. "-open", 0, 0 }, Look())
+        Fire(box, "OnEnter") -- hover wins over open
+        assert.same({ C .. "-hover-1", 0, 0 }, Look())
+        Fire(box, "OnLeave")
+        control:Close()
+        assert.same({ C, 0, 0 }, Look())
+        for _, clear in ipairs({ function() Fire(box, "OnHide") end, function() control:Reset() end }) do
+          Fire(box, "OnEnter")
+          Fire(box, "OnMouseDown")
+          clear()
+          assert.same({ C, 0, 0 }, Look())
+        end
+      end)
 
     it("with the list closed, a disabled arrow does nothing and has no cover over it", function()
       local control = New({ value = "apple" })
@@ -666,6 +774,25 @@ describe("ChoiceBox widget", function()
       end)
     end
 
+    for _, atlas in ipairs(BOX_STATE_ATLASES) do
+      it("with " .. atlas .. " missing, nothing is flat and the box always looks normal", function()
+        Load({ atlas })
+        local control = New()
+        assert.is_false(control.boxStates)
+        CheckBox(control, false)
+        CheckList(control, false)
+        control:Open()
+        assert.equal(C, control.box.bg:GetAtlas())
+        assert.is_nil(control.box.scripts.OnEnter)
+        assert.is_nil(control.box.scripts.OnMouseDown)
+        control:Reset()
+        control.box:Click()
+        assert.same({ { "onBoxClick" } }, calls)
+        Fire(control.next, "OnEnter") -- the arrows keep theirs
+        assert.equal(C .. "-hover-2", control.next.bg:GetAtlas())
+      end)
+    end
+
     for _, atlas in ipairs(LIST_ATLASES) do
       it("with " .. atlas .. " missing, only the list is flat", function()
         Load({ atlas })
@@ -700,7 +827,7 @@ describe("ChoiceBox widget", function()
     end)
   end)
 
-  it("the list's art, sizes and offsets match the export", function()
+  it("the box's states and the list's art, sizes and offsets match the export", function()
     if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
     local function has(path, needle)
       local file = assert(io.open(wow.BlizzardUIPath() .. "/Blizzard_Menu/" .. path, "r"))
@@ -708,6 +835,12 @@ describe("ChoiceBox widget", function()
       file:close()
       assert.is_truthy(text:find(needle, 1, true), path .. " doesn't have: " .. needle)
     end
+    has("MenuTemplates.lua", "function WowStyle2DropdownMixin:GetBackgroundAtlas()\n\tif self:IsEnabled() then\n"
+      .. '\t\tif self:IsDownOver() then\n\t\t\treturn "' .. C .. '-pressedhover-1";\n'
+      .. '\t\telseif self:IsOver() then\n\t\t\treturn "' .. C .. '-hover-1";\n'
+      .. '\t\telseif self:IsDown() then\n\t\t\treturn "' .. C .. '-pressed-1";\n'
+      .. '\t\telseif self:IsMenuOpen() then\n\t\t\treturn "' .. C .. '-open";')
+    has("MenuTemplates.lua", "local x, y = 2, -1;\n\tself:SetDisplacedRegions(x, y, self.Text);")
     has("MenuTemplates.lua", 'background:SetAtlas("common-dropdown-c-bg");\n'
       .. '\tbackground:SetPoint("TOPLEFT", -17, 12);\n\tbackground:SetPoint("BOTTOMRIGHT", 17, -22);')
     has("MenuTemplates.lua", "left = 3,\n\t\ttop = 6,\n\t\tright = 3,\n\t\tbottom = 7,")

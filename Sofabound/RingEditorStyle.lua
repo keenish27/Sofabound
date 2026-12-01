@@ -1,21 +1,32 @@
 -- The ring editor's Style row (spec 023): a per-ring choice of Default, Ring or Flyout, drawn between
 -- the 8-slot grid and the panel buttons while a ring is selected. Left: a "Style" label. Right: a
 -- back arrow, the value in a box, and a next arrow, which are the shared control (ChoiceBox.lua). The
--- focus model (area "style", styleColumn) is in RingEditorState.lua. This file makes the row, its
--- label, focus glow and control, gives the control its text and value, and runs the stepStyle action.
+-- focus model (area "style", styleColumn) and the open list's keys (mode "styleList") are in
+-- RingEditorState.lua. This file makes the row, its label, focus glow and control, gives the control
+-- its text and value, and runs the stepStyle action, the list's actions and the row's clicks.
 -- It shares the editor's internals through ns.RingEditorInternal (made by RingEditor.lua, which loads
 -- first) and reads changing values through its accessors at call time.
 --
 -- Rules:
 --  * Plain, unnamed, unprotected Sofabound frames made once, with the window (out of combat). No
 --    Blizzard template is inherited, and no smart navigation, binding group or binding is used: the
---    row uses the editor's existing D-pad keys. (Blizzard's stepper template calls smart
+--    row and list use the editor's existing keys. (Blizzard's stepper template calls smart
 --    navigation setters in its OnLoad, which Sofabound's rules don't allow here, so only its look is
 --    copied.)
---  * Only the two arrows click. The value box takes no mouse clicks, because the row gives the control
---    no onBoxClick. The editor never opens the control's list.
---  * Left and Right (or a click on an arrow) step Default -> Ring -> Flyout with no wrap through
---    RingData.StepStyle and save through Rings.SetStyle for the selected ring. A step that can't
+--  * The list (changed after release): A on the row, or a click on the box, opens it. The editor is in
+--    mode "styleList" while it's open, entered only once the control says it opened. Internal.ToBrowse
+--    leaves the mode and closes the list together, and RingEditor.lua's MatchStyleList fixes any
+--    mismatch. The ring it's for is saved with SetModeTarget.
+--  * Choosing (A, or a click on a list row) reads the value, closes the list and only then saves, so the
+--    save's own change notice isn't taken for an edit elsewhere. The current value isn't saved and
+--    plays nothing. Focus stays on the row.
+--  * With the list open, every editor click comes to ListClick. A click on an arrow that can step
+--    closes the list and steps once. Any other click only closes it, except that a click on a list row
+--    does nothing with something on the game cursor. It drops nothing, even if the same mouse
+--    release also sends a drop. A click that may be the release of a slice drag is ignored. See
+--    RingEditorDrag.lua.
+--  * With the list closed, Left and Right (or a click on an arrow) step Default -> Ring -> Flyout
+--    with no wrap through RingData.StepStyle and save through Rings.SetStyle for the selected ring. A step that can't
 --    move, or a refused one (combat, retired ring), saves nothing and plays no sound. A refusal
 --    prints its message. A successful step plays Blizzard's stepper sound if the game has it. The
 --    control only shows the saved style: Draw sets it every time.
@@ -117,6 +128,9 @@ function RingEditorStyle.Create()
     choices = Choices(MainStyle()), value = DEFAULT_VALUE, bounds = frame,
     highlightAtlas = ns.RingEditor.FOCUS_ROW_ATLAS,
     onStep = function(step) Internal.OnMouseClick("style", step) end,
+    onBoxClick = function() Internal.OnMouseClick("styleBox") end,
+    onChoose = function(value) Internal.OnMouseClick("styleChoice", value) end,
+    onBlockedStep = function(step) Internal.OnMouseClick("styleBlocked", step) end,
   })
   row.control = control
   row.back, row.box, row.next, row.flat = control.back, control.box, control.next, control.flat
@@ -131,21 +145,32 @@ function RingEditorStyle.Create()
   return row
 end
 
---- Draws the row for `ring` (the selected ring): its style in the control, and the focus.
+--- The ring's own style, or nil for Default (also when the saved one is bad).
+local function OwnStyle(ring)
+  local own = ring.record.style
+  return RingData.IsValidStyle(own) and own or nil
+end
+
+--- Gives the control the choices' text and the ring's saved style. Doesn't open or close the list.
+local function SetControl(ring)
+  row.control:SetChoices(Choices(MainStyle()))
+  row.control:SetValue(OwnStyle(ring) or DEFAULT_VALUE)
+end
+
+--- Draws the row for `ring` (the selected ring): its style in the control, and the focus, which
+-- stays on the row while its list is open.
 function RingEditorStyle.Draw(ring)
   if not row then return end
-  local own = ring.record.style
-  row.control:SetChoices(Choices(MainStyle()))
-  row.control:SetValue(RingData.IsValidStyle(own) and own or DEFAULT_VALUE)
+  SetControl(ring)
   local state = Internal.State()
-  row.glow.focus:SetShown(state.mode == "browse" and state.area == "style")
+  row.glow.focus:SetShown((state.mode == "browse" or state.mode == "styleList") and state.area == "style")
   row:Show()
 end
 
 function RingEditorStyle.Hide()
   if not row then return end
   row:Hide()
-  -- Whether or not the client runs the arrows' OnHide, nothing stays hovered or held.
+  -- Whether or not the client runs any OnHide, nothing stays open, hovered or held.
   row.control:Reset()
 end
 
@@ -153,20 +178,66 @@ end
 function RingEditorStyle.Row() return row end
 
 ---------------------------------------------------------------------------------------------------
+-- The list and the editor's mode (RingEditor.lua's ToBrowse and MatchStyleList call these)
+---------------------------------------------------------------------------------------------------
+--- Closes the list. Doesn't change the mode. Safe at any time.
+function Internal.CloseStyleList()
+  if row then row.control:Close() end
+end
+
+function Internal.IsStyleListOpen()
+  return row ~= nil and row.control:IsOpen()
+end
+
+---------------------------------------------------------------------------------------------------
 -- Actions and mouse
 ---------------------------------------------------------------------------------------------------
---- stepStyle (Left/Right on the row, or an arrow click): one step for the selected ring.
-function Internal.ACTIONS.stepStyle(action, rings)
-  local ring = Internal.SelectedRing(rings)
-  if not ring or type(action) ~= "table" then return end
-  local moved, style = RingData.StepStyle(ring.record.style, action.step)
-  if not moved then return end
+--- Saves `style` (nil: Default) for `ring`: the sound if it's saved, else the refusal's message.
+local function Save(ring, style)
   local ok, message = Internal.Rings().SetStyle(ring, style)
   if not ok then
     Internal.Print(message)
     return
   end
   PlayStepSound()
+end
+
+--- stepStyle (Left/Right on the row, or an arrow click): one step for the selected ring.
+function Internal.ACTIONS.stepStyle(action, rings)
+  local ring = Internal.SelectedRing(rings)
+  if not ring or type(action) ~= "table" then return end
+  local moved, style = RingData.StepStyle(ring.record.style, action.step)
+  if moved then Save(ring, style) end
+end
+
+--- openStyleList (A on the row, or a click on the box): opens the list on the ring's saved style. If
+-- the control refuses, the mode stays browse.
+function Internal.ACTIONS.openStyleList(_, rings)
+  local ring = Internal.SelectedRing(rings)
+  if not row or not ring then return end
+  SetControl(ring)
+  if not row.control:Open() then return end
+  ns.RingEditorState.SetMode(Internal.State(), "styleList")
+  Internal.SetModeTarget(ring)
+  ns.RingEditorDrag.ForgetLostRelease()
+end
+
+function Internal.ACTIONS.moveStyleHighlight(action)
+  row.control:MoveHighlight(action.step)
+end
+
+--- closeStyleList (B in the list): no change.
+function Internal.ACTIONS.closeStyleList() Internal.ToBrowse() end
+
+--- chooseStyle: picks the clicked row's value (action.value), or the highlighted one (A).
+function Internal.ACTIONS.chooseStyle(action, rings)
+  local value = action.value or row.control:GetHighlighted()
+  local ring = Internal.SelectedRing(rings)
+  Internal.ToBrowse() -- before saving: see the rules above
+  if not ring or value == nil then return end
+  local style = value
+  if style == DEFAULT_VALUE then style = nil end
+  if style ~= OwnStyle(ring) then Save(ring, style) end
 end
 
 --- A click on an arrow (RingEditor.lua's OnMouseClick has already checked the window, combat, the
@@ -178,4 +249,31 @@ function RingEditorStyle.Click(step)
   if not ring or not RingData.CanStepStyle(ring.record.style, step) then return end
   ns.RingEditorState.FocusStyle(state)
   ns.RingEditor.Handle(step < 0 and "LEFT" or "RIGHT")
+end
+
+--- A click on the value box with the list closed (after the same checks): the row takes the focus and
+-- its list opens, as A would.
+function RingEditorStyle.BoxClick()
+  if not Internal.SelectedRing(Internal.LiveRings()) then return end
+  ns.RingEditorState.FocusStyle(Internal.State())
+  ns.RingEditor.Handle("A")
+end
+
+--- A click anywhere in the editor with the list open (after the same checks, see the rules above).
+-- `area` and `index` are OnMouseClick's.
+function RingEditorStyle.ListClick(area, index)
+  local drag = ns.RingEditorDrag
+  if drag.TakeDragRelease() or (area == "styleChoice" and drag.HasCursor()) then return end
+  drag.BlockRelease()
+  local rings = Internal.LiveRings()
+  Internal.Sync(rings)
+  if Internal.State().mode == "styleList" then -- else the ring had changed, and that closed it
+    if area == "styleChoice" then
+      Internal.RunAction({ name = "chooseStyle", value = index }, rings)
+    else
+      Internal.ToBrowse()
+      if area == "style" then RingEditorStyle.Click(index) end
+    end
+  end
+  ns.RingEditor.Refresh()
 end

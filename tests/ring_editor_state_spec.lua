@@ -1001,11 +1001,11 @@ describe("RingEditorState", function()
       end
     end)
 
-    it("A and X do nothing; B goes back to the selected ring's tab; Y places", function()
+    it("A asks for the list and changes nothing itself; X does nothing; B goes back to the tab; Y places", function()
       onRow(3)
       st.tab = 2
       local before = { st.area, st.tab, st.slot, st.button, st.styleColumn, st.mode, st.selected }
-      assert.is_nil(press("A"))
+      assert.same({ name = "openStyleList" }, press("A"))
       assert.is_nil(press("X"))
       assert.same(before, { st.area, st.tab, st.slot, st.button, st.styleColumn, st.mode, st.selected })
       assert.same({ name = "place", ringIndex = 1 }, press("Y"))
@@ -1080,10 +1080,41 @@ describe("RingEditorState", function()
       assert.has_no.errors(function() S.FocusStyle(nil) end)
     end)
 
-    it("prompts: no A or X, B Back, Y Place, LB and RB by position", function()
+    it("the open list's keys return its actions and change nothing; the other keys do nothing", function()
+      onRow(3)
+      S.SetMode(st, "styleList")
+      local function All()
+        return { st.area, st.tab, st.slot, st.button, st.styleColumn, st.mode, st.selected }
+      end
+      local before = All()
+      assert.same({ name = "moveStyleHighlight", step = -1 }, press("UP"))
+      assert.same({ name = "moveStyleHighlight", step = 1 }, press("DOWN"))
+      assert.same({ name = "chooseStyle" }, press("A"))
+      assert.same({ name = "closeStyleList" }, press("B"))
+      for _, key in ipairs({ "LEFT", "RIGHT", "X", "Y", "LB", "RB" }) do assert.is_nil(press(key), key) end
+      assert.same(before, All())
+    end)
+
+    it("the open list's prompts are only A Select and B Cancel", function()
+      onRow(1)
+      S.SetMode(st, "styleList")
+      assert.same({ { key = "A", label = "Select", enabled = true }, { key = "B", label = "Cancel", enabled = true } },
+        S.Prompts(st, ctx()))
+    end)
+
+    it("Clamp keeps the open list's mode with a ring selected, and leaves it with none", function()
+      onRow(1)
+      S.SetMode(st, "styleList")
+      S.Clamp(st, ctx({ ringCount = 1, filled = 0 }))
+      assert.same({ "style", "styleList" }, { st.area, st.mode })
+      S.Clamp(st, ctx({ ringCount = 0, filled = 0 }))
+      assert.same({ "tabs", "browse" }, { st.area, st.mode })
+    end)
+
+    it("prompts: A Select, no X, B Back, Y Place, LB and RB by position", function()
       onRow(1)
       local p = S.Prompts(st, ctx())
-      assert.is_nil(p[1])
+      assert.same({ key = "A", label = "Select", enabled = true }, p[1])
       assert.is_nil(p[3])
       assert.same({ key = "B", label = "Back", enabled = true }, p[2])
       assert.same({ key = "Y", label = "Place", enabled = true }, p[4])

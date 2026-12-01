@@ -31,7 +31,8 @@
 -- catches clicks outside it. It opens below the box, or above it if it would go past the bottom of the
 -- window's `bounds` frame. GetRect gives a position in the frame's own scale, so `bounds` must have
 -- the same scale as the control (normally it's the window the control is in). If either position isn't
--- known yet, the list opens below.
+-- known yet or is a secret value, the list opens below. The list is placed before it counts as open,
+-- so an error while placing it leaves it closed.
 --
 -- Art (Blizzard UI export, BlizzardInterfaceCode/Interface/AddOns/):
 --   * Arrow atlases "common-dropdown-icon-back" / "-next" and their "-disabled" versions:
@@ -45,7 +46,11 @@
 --     its icon moves 2 right and 1 down while held (MenuTemplates.lua:1215-1216; the mixin's own
 --     ButtonStateBehavior.lua:41-60 only adds offsets, Sofabound sets the position outright). A
 --     disabled arrow has neither state (ButtonStateBehavior.lua:30-47 act only when enabled). The
---     box always looks normal. The mouse scripts are Sofabound's own.
+--     mouse scripts are Sofabound's own.
+--   * Box states, only for a box that takes clicks: "common-dropdown-c-button-pressedhover-1",
+--     "-hover-1" and "-pressed-1" in the same order, then "-open" while the list is open
+--     (MenuTemplates.lua:1077-1093). Its text moves like an arrow's icon (MenuTemplates.lua:1068-1069).
+--     Blizzard's small arrow under a hovered box isn't copied, because the list can open above.
 --   * List background "common-dropdown-c-bg", reaching 17 past the sides, 12 past the top and 22 past
 --     the bottom. Inside, the rows start 3 from the sides, 6 from the top and 7 from the bottom
 --     (MenuTemplates.lua:1188-1209). It touches the box, with their left edges lined up
@@ -60,13 +65,15 @@
 --     mouse-over look is a faint white HIGHLIGHT texture, and it doesn't move the highlight.
 --   * Every atlas is checked with ControllerUI.HasAtlas when the control is made. If one of the nine
 --     box and arrow atlases is missing, the box and both arrows are flat: dark boxes, with "<" and ">"
---     text that is dimmed on the arrow that can't step. If one of the three list atlases is missing,
---     only the list is flat: a dark box, with a small square in each row that is gold for the current
---     value and grey for the others. Never an error.
+--     text that is dimmed on the arrow that can't step. If only one of the four box state atlases is
+--     missing, the box always looks normal and nothing is flat. If one of the three list atlases is
+--     missing, only the list is flat: a dark box, with a small square in each row that is gold for the
+--     current value and grey for the others. Never an error.
 local _, ns = ...
 
 local ipairs, setmetatable, type = ipairs, setmetatable, type
 local CreateFrame = CreateFrame
+-- issecretvalue is read at call time.
 
 local ControllerUI = ns.ControllerUI
 
@@ -80,15 +87,23 @@ local BOX_ATLAS, BOX_DISABLED_ATLAS = "common-dropdown-c-button", "common-dropdo
 local HOVER_ATLAS = "common-dropdown-c-button-hover-2"
 local PRESSED_ATLAS = "common-dropdown-c-button-pressed-2"
 local PRESSED_HOVER_ATLAS = "common-dropdown-c-button-pressedhover-2"
+-- The same for a clickable box, and its look while the list is open.
+local BOX_HOVER_ATLAS = "common-dropdown-c-button-hover-1"
+local BOX_PRESSED_ATLAS = "common-dropdown-c-button-pressed-1"
+local BOX_PRESSED_HOVER_ATLAS = "common-dropdown-c-button-pressedhover-1"
+local BOX_OPEN_ATLAS = "common-dropdown-c-button-open"
 local LIST_ATLAS = "common-dropdown-c-bg"
 local MARK_ATLAS, TICK_ATLAS = "common-dropdown-tickradial", "common-dropdown-icon-radialtick-yellow"
 ChoiceBox.BOX_ATLASES = {
   ARROW_BACK, ARROW_BACK_DISABLED, ARROW_NEXT, ARROW_NEXT_DISABLED, BOX_ATLAS, BOX_DISABLED_ATLAS,
   HOVER_ATLAS, PRESSED_ATLAS, PRESSED_HOVER_ATLAS,
 }
+ChoiceBox.BOX_STATE_ATLASES = {
+  BOX_HOVER_ATLAS, BOX_PRESSED_ATLAS, BOX_PRESSED_HOVER_ATLAS, BOX_OPEN_ATLAS,
+}
 ChoiceBox.LIST_ATLASES = { LIST_ATLAS, MARK_ATLAS, TICK_ATLAS }
 
--- While held down, an arrow's icon sits this far right and down from the center.
+-- While held down, an arrow's icon or a clickable box's text sits this far right and down from the center.
 local PRESS_X, PRESS_Y = 2, -1
 
 -- Layout (pixels). The box is as wide as Blizzard's settings dropdown (220, Blizzard_Settings_Shared/
@@ -176,6 +191,14 @@ function ChoiceBox.ArrowBackground(enabled, over, down)
   return BOX_ATLAS
 end
 
+--- The background atlas of a clickable box: pressed and hovered, hovered, pressed, list open, or normal.
+function ChoiceBox.BoxBackground(over, down, open)
+  if down and over then return BOX_PRESSED_HOVER_ATLAS end
+  if over then return BOX_HOVER_ATLAS end
+  if down then return BOX_PRESSED_ATLAS end
+  return open and BOX_OPEN_ATLAS or BOX_ATLAS
+end
+
 local function CopyChoices(choices)
   local copy = {}
   for i, choice in ipairs(choices) do copy[i] = { value = choice.value, text = choice.text } end
@@ -219,10 +242,20 @@ local function ApplyArrow(control, button)
   end
 end
 
---- Forgets hover and press and redraws (the arrow is hidden, or the mouse left in a way we can't see).
-local function ClearArrow(control, button)
+--- Draws a box with states (see the top of this file) from its hover, its press and the list. Does
+--  nothing for any other box.
+local function ApplyBox(control, box)
+  if not control.boxStates then return end
+  box.bg:SetAtlas(ChoiceBox.BoxBackground(box.over, box.down, control.open))
+  box.text:ClearAllPoints()
+  box.text:SetPoint("CENTER", box, "CENTER", box.down and PRESS_X or 0, box.down and PRESS_Y or 0)
+end
+
+--- Forgets hover and press and redraws with `apply` (ApplyArrow or ApplyBox). For when the arrow or
+--  box is hidden, or the mouse left in a way we can't see.
+local function ClearLook(control, button, apply)
   button.over, button.down = nil, nil
-  ApplyArrow(control, button)
+  apply(control, button)
 end
 
 --- Enables the arrow only if it can step, and redraws it. A hovered or held arrow keeps that look.
@@ -238,6 +271,7 @@ end
 local function Draw(control)
   local current = ChoiceBox.IndexOf(control.choices, control.value)
   control.box.text:SetText(current and control.choices[current].text or "")
+  ApplyBox(control, control.box)
   DrawArrow(control, control.back)
   DrawArrow(control, control.next)
   for i, row in ipairs(control.list.rows) do
@@ -250,6 +284,22 @@ end
 ---------------------------------------------------------------------------
 -- Frames (made by New)
 ---------------------------------------------------------------------------
+--- Our own hover and press looks, redrawn with `apply` (Blizzard's mixin isn't used).
+local function AddMouseLook(control, button, apply)
+  local function MouseEvent(field, value)
+    return function()
+      if not button:IsEnabled() then return end
+      button[field] = value
+      apply(control, button)
+    end
+  end
+  button:SetScript("OnEnter", MouseEvent("over", true))
+  button:SetScript("OnLeave", MouseEvent("over", nil))
+  button:SetScript("OnMouseDown", MouseEvent("down", true))
+  button:SetScript("OnMouseUp", MouseEvent("down", nil))
+  button:SetScript("OnHide", function() ClearLook(control, button, apply) end)
+end
+
 local function NewBox(control)
   local onClick = control.onBoxClick
   local frameType = onClick and "Button" or "Frame"
@@ -271,6 +321,7 @@ local function NewBox(control)
   box.text:SetWidth(ChoiceBox.TEXT_WIDTH)
   box.text:SetMaxLines(1)
   box.text:SetJustifyH("CENTER")
+  if control.boxStates then AddMouseLook(control, box, ApplyBox) end
   return box
 end
 
@@ -303,23 +354,11 @@ local function NewArrow(control, step)
     button.icon = button:CreateTexture(nil, "OVERLAY")
     button.icon:SetPoint("CENTER", button, "CENTER", 0, 0)
   end
-  local function MouseEvent(field, value)
-    return function()
-      if not button:IsEnabled() then return end
-      button[field] = value
-      ApplyArrow(control, button)
-    end
-  end
   button:SetScript("OnClick", function()
     local value = ChoiceBox.StepValue(control.choices, control.value, step)
     if value ~= nil and control.onStep then control.onStep(step, value) end
   end)
-  -- Our own hover and press looks (Blizzard's mixin isn't used), as its stepper arrows have.
-  button:SetScript("OnEnter", MouseEvent("over", true))
-  button:SetScript("OnLeave", MouseEvent("over", nil))
-  button:SetScript("OnMouseDown", MouseEvent("down", true))
-  button:SetScript("OnMouseUp", MouseEvent("down", nil))
-  button:SetScript("OnHide", function() ClearArrow(control, button) end)
+  AddMouseLook(control, button, ApplyArrow)
   if control.onBlockedStep then button.cover = NewCover(control, button) end
   return button
 end
@@ -393,12 +432,18 @@ local function NewList(control)
   return list
 end
 
+--- The frame's bottom edge, or nil if it's not known or is a secret value.
+local function BottomOf(frame)
+  local _, bottom = frame:GetRect()
+  local isSecret = issecretvalue
+  if type(isSecret) == "function" and isSecret(bottom) then return nil end
+  return bottom
+end
+
 --- Puts the list under or over the box, from where the box and the bounds are now.
 local function PlaceList(control)
   local list, box, bounds = control.list, control.box, control.bounds
-  local _, boxBottom = box:GetRect()
-  local boundsBottom
-  if bounds then _, boundsBottom = bounds:GetRect() end
+  local boxBottom, boundsBottom = BottomOf(box), bounds and BottomOf(bounds)
   list:ClearAllPoints()
   if ChoiceBox.ListSide(boxBottom, boundsBottom, ChoiceBox.ListHeight(#control.choices)) == "above" then
     list:SetPoint("BOTTOMLEFT", box, "TOPLEFT", 0, 0)
@@ -420,7 +465,7 @@ end
 --    onBoxClick()          the box was clicked. Optional: without it, the box takes no mouse.
 --    onBlockedStep(step)   a disabled arrow was clicked while the list was open. Optional.
 --  For drawing around it and for tests, the control has .box, .back, .next, .list, .flat (box and
---  arrows) and .listFlat. Only its methods may change them.
+--  arrows), .boxStates and .listFlat. Only its methods may change them.
 function ChoiceBox.New(parent, opts)
   local control = setmetatable({
     parent = parent, choices = CopyChoices(opts.choices), value = opts.value, bounds = opts.bounds,
@@ -428,6 +473,8 @@ function ChoiceBox.New(parent, opts)
     onBoxClick = opts.onBoxClick, onBlockedStep = opts.onBlockedStep, open = false,
     flat = not AllKnown(ChoiceBox.BOX_ATLASES), listFlat = not AllKnown(ChoiceBox.LIST_ATLASES),
   }, Control)
+  -- Checked apart from the others, so a missing state never makes the box and arrows flat.
+  control.boxStates = control.onBoxClick ~= nil and not control.flat and AllKnown(ChoiceBox.BOX_STATE_ATLASES)
   control.next = NewArrow(control, 1)
   control.next:SetPoint("RIGHT", parent, "RIGHT", 0, 0)
   control.box = NewBox(control)
@@ -469,9 +516,9 @@ end
 function Control:Open()
   if self.open then return true end
   if #self.choices == 0 or not self.parent:IsVisible() then return false end
+  PlaceList(self) -- first: an error here must not leave a hidden list that counts as open
   self.open = true
   self.highlight = ChoiceBox.StartHighlight(self.choices, self.value)
-  PlaceList(self)
   Draw(self)
   self.list:Show()
   return true
@@ -502,10 +549,11 @@ function Control:GetHighlighted()
   return self.choices[self.highlight].value
 end
 
---- For when the window hides the control: closes the list and forgets the arrows' hover and press,
---  whether or not the client runs the frames' OnHide. The value and choices stay.
+--- For when the window hides the control: closes the list and forgets the box's and arrows' hover and
+--  press, whether or not the client runs the frames' OnHide. The value and choices stay.
 function Control:Reset()
   self:Close()
-  ClearArrow(self, self.back)
-  ClearArrow(self, self.next)
+  ClearLook(self, self.back, ApplyArrow)
+  ClearLook(self, self.next, ApplyArrow)
+  ClearLook(self, self.box, ApplyBox)
 end
