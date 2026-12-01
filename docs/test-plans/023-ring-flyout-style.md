@@ -728,3 +728,9 @@ tries, and before retrying anything that showed a message. Do everything except 
 outline looks at its smaller scale, how smooth the movement is, and whether clicks get through the new art. The
 unit tests don't cover these. If the arrow's size or fit is wrong, also report what
 `/dump C_Texture.GetAtlasInfo("gamepad-largecursor-white")` prints.
+
+### 2026-12-01: in-game results for F3
+The installed build matched `576c564` when it was installed (the version still says 0.9.0). The user said
+things looked good in their tests and **approved** F3, so it's confirmed. They saw the arrow, no
+radio buttons and no blue highlight. They reported no problems and didn't give results for each step, so the steps in the
+F3 table stay U, including the safety checks. J5 to J29 passed as a group before F3, at `1e2d11d`.
