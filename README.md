@@ -9,8 +9,9 @@ It targets World of Warcraft: Forever (interface 16001).
 - **Flyouts.** Rings can now open as a small circle of icons around the action bar button you
   tapped. While you aim, you see the entry's normal game tooltip.
 - **Choose your style.** Turn on "Open rings as flyouts by default" in the settings, or use the
-  ring editor's "Style" row to choose a style for one ring. Your rings stay as they are until you
-  choose Flyout.
+  ring editor's "Style" row to choose a style for one ring. On that row, use D-pad Left and Right
+  or the on-screen arrows, or press A or click the box to choose from a list that looks like the
+  ones in Blizzard's settings. Your rings stay as they are until you choose Flyout.
 - **Walk while you aim.** The left stick moves your character while a ring or flyout is open, and
   the camera stays still while you aim with the right stick.
 - **Rings close when you do something else.** Pressing a button on your main controller action
@@ -68,6 +69,8 @@ The settings are also under Options, AddOns, Sofabound.
 
 - Open the ring editor with `/sofa rings`. Use LB and RB to page between your rings. In the Add
   slice picker, scroll the list with the right stick.
+- On the editor's "Style" row, press Left or Right to change the ring's style, or A to choose it
+  from a list. B closes the list without changing the style.
 - In the editor, choose "Place on action bar" to put a ring's macro on a slot. A ring's macro is
   named `SB Ring` followed by the ring's ID.
 - Rings are per character. Settings are shared by your account.

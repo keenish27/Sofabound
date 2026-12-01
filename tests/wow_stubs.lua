@@ -97,6 +97,8 @@ local INSTALLED = {
   -- Error handler Core's event dispatch reports listener errors to (always installed).
   "geterrorhandler",
   "NORMAL_FONT_COLOR", "DISABLED_FONT_COLOR",
+  -- Never installed, because their values aren't in the export. Tests set them, and Reset clears them.
+  "HIGHLIGHT_FONT_COLOR", "VERY_LIGHT_GRAY_COLOR", "GAMEPAD_SMARTNAV_CURSOR_COLOR",
   "issecretvalue", "GetTime", "GetBuildInfo", "UnitName", "hooksecurefunc",
   "wipe", "strsplit", "strtrim", "tinsert", "tremove", "C_Timer", "C_AddOns", "UIParent",
   -- Atlas lookup and the Buy dialog button-text globals (spec 007).
@@ -407,6 +409,18 @@ function Animation:SetStartDelay(seconds) self.startDelay = seconds end
 function Animation:GetStartDelay() return self.startDelay end
 function Animation:SetOrder(order) self.order = order end
 function Animation:GetOrder() return self.order end
+--- SetSmoothing (SimpleAnimAPIDocumentation.lua:386), recorded. Its values are strings: Blizzard's Lua
+--  passes "IN" (Blizzard_HelpPlate.lua:57), and its XML also uses "IN_OUT" (SmartNavigation.xml:21).
+function Animation:SetSmoothing(smoothing) self.smoothing = smoothing end
+function Animation:GetSmoothing() return self.smoothing end
+--- SetOffset(offsetX, offsetY) (SimpleAnimTranslationAPIDocumentation.lua:24): recorded, but nothing
+--  moves here. Only a Translation has it on the client, so the others raise.
+function Animation:SetOffset(x, y)
+  assert(self.animType == "Translation", "SetOffset: only a Translation has it")
+  assert(type(x) == "number" and type(y) == "number", "SetOffset: needs two numbers")
+  self.offset = { x, y }
+end
+function Animation:GetOffset() return unpack(self.offset or { 0, 0 }) end
 function Animation:GetParent() return self.group end
 function Animation:GetObjectType() return self.animType end
 
@@ -436,6 +450,16 @@ function AnimationGroup:Stop()
 end
 
 function AnimationGroup:IsPlaying() return self.playing end
+--- SetLooping(loopType) and GetLooping (SimpleAnimGroupAPIDocumentation.lua:316, :103): "NONE" (the
+--  default here), "REPEAT" or "BOUNCE". A looping group plays until Stop, so AdvanceTime and
+--  FinishAnimations skip it, and OnLoop isn't modeled. What the client does with a playing group when
+--  its frame is hidden isn't in the export. Here it keeps playing, so a test can tell whether
+--  Sofabound stopped it.
+function AnimationGroup:SetLooping(loopType)
+  assert(loopType == "NONE" or loopType == "REPEAT" or loopType == "BOUNCE", "SetLooping: unknown type")
+  self.looping = loopType
+end
+function AnimationGroup:GetLooping() return self.looping or "NONE" end
 function AnimationGroup:SetScript(name, fn) self.scripts[name] = fn end
 function AnimationGroup:GetScript(name) return self.scripts[name] end
 function AnimationGroup:SetToFinalAlpha(keep) self.toFinalAlpha = keep and true or false end
@@ -489,13 +513,13 @@ local function FinishGroup(group)
   if onFinished then onFinished(group, false) end
 end
 
---- Test helper: completes every playing animation group right away, as if its
+--- Test helper: completes every playing animation group that doesn't loop right away, as if its
 --  full duration had elapsed, and fires OnFinished(group, false) on each.
 --  wow.AdvanceTime also finishes groups once their duration has elapsed.
 function M.FinishAnimations()
   local playing = {}
   for _, group in ipairs(M.animationGroups) do
-    if group.playing then playing[#playing + 1] = group end
+    if group.playing and group:GetLooping() == "NONE" then playing[#playing + 1] = group end
   end
   for _, group in ipairs(playing) do
     if group.playing then FinishGroup(group) end
@@ -550,6 +574,14 @@ function Texture:GetVertexColor() return unpack(self.vertexColor or { 1, 1, 1, 1
 --- Like the client's SetRotation(radians): counter-clockwise radians.
 function Texture:SetRotation(radians) self.rotation = radians end
 function Texture:GetRotation() return self.rotation or 0 end
+--- SetScale(scale) and GetScale (SimpleRegionAPIDocumentation.lua:179, :52): recorded only. The client
+--  also scales the texture's size and anchor offsets. Blizzard scales textures from Lua too
+--  (POIButton.lua:22).
+function Texture:SetScale(scale)
+  assert(type(scale) == "number" and scale > 0, "SetScale: scale must be above 0")
+  self.scale = scale
+end
+function Texture:GetScale() return self.scale or 1 end
 function Texture.GetObjectType() return "Texture" end
 --- Like the client's AddMaskTexture(mask) / RemoveMaskTexture(mask): a mask must be a MaskTexture
 --  (raises otherwise); the list is kept in `masks`.
@@ -2170,7 +2202,7 @@ end
 local function FindDueGroup(limit)
   local best, bestEnd
   for _, group in ipairs(M.animationGroups) do
-    if group.playing then
+    if group.playing and group:GetLooping() == "NONE" then
       local endTime = GroupEndTime(group)
       if endTime <= limit and (bestEnd == nil or endTime < bestEnd) then
         best, bestEnd = group, endTime

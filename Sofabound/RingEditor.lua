@@ -19,8 +19,11 @@
 --
 -- The Style row (spec 023: Default, Ring or Flyout for the selected ring) lives in
 -- RingEditorStyle.lua. It sits between the slot grid and the panel buttons (the buttons are 36 pixels
--- lower than before), is hidden by HideRightPanel like the grid, and takes mouse clicks on its two
--- arrows through OnMouseClick("style", step).
+-- lower than before), is hidden by HideRightPanel like the grid, and sends its mouse clicks through
+-- OnMouseClick: "style" (an arrow, with the step) and "styleBox", and "styleChoice" (a list row, with
+-- its value) and "styleBlocked" (a disabled arrow), which only come while its list is open. Mode
+-- "styleList" means the list is open. ToBrowse and MatchStyleList keep the two in step. SetModeTarget
+-- holds its ring, so the list closes when that ring changes, as a picker does.
 -- The Add slice picker (spec 011 T8, spec 015) lives in RingEditorAddPicker.lua.
 -- The Place on action bar slot picker (spec 016) lives in RingEditorPlace.lua.
 -- Both are drawn over the slot grid and load right after this file. While either is open the window
@@ -82,7 +85,7 @@
 --  * The editor works out of combat only. Open refuses in combat; PLAYER_REGEN_DISABLED hides the
 --    window at once (an unprotected frame; the handler runs before lockdown starts, so the clear is
 --    still allowed). If lockdown has already started, the clear waits for PLAYER_REGEN_ENABLED and
---    the bound buttons do nothing meanwhile. Every close drops move/picker/confirm/place state; edits
+--    the bound buttons do nothing meanwhile. Every close drops move/picker/confirm/place/list state; edits
 --    only happen in a completed action, so nothing half-done is saved.
 --  * Escape: the window's name is added once to UISpecialFrames, so Blizzard's Escape handling
 --    hides it. That's fine for an unprotected frame (the protected ring frames are never added).
@@ -245,7 +248,7 @@ local tabs, slots, panelButtons = {}, {}, {}
 local bound = false          -- the keys are bound on `owner`
 local unbindPending = false  -- the window hid in lockdown; clear the keys at PLAYER_REGEN_ENABLED
 local selectedRecord = nil   -- the saved record of the selected ring (survives a rename)
-local modeRecord, modeKey = nil, nil -- the ring a move/picker/confirm is for (record and key)
+local modeRecord, modeKey = nil, nil -- the ring a move/picker/confirm/Style list is for (record and key)
 local confirmKind = nil      -- "clear" or "delete" while the confirm panel is open
 local renaming = false       -- the rename box is open
 local renameRecord, renameKey = nil, nil -- the ring it is for
@@ -319,6 +322,7 @@ local function ToBrowse()
   end
   SetModeTarget(nil)
   confirmKind = nil
+  Internal.CloseStyleList()
   Internal.ResetPlace()
   Internal.ResetAddPicker()
 end
@@ -500,13 +504,17 @@ local function DrawButtons(ring)
     button:SetEnabled(enabled)
     if not button.templated then button.label:SetAlpha(enabled and 1 or 0.4) end
     button:Show()
+    if button.cover then button.cover:SetShown(state.mode == "styleList" and not enabled) end
   end
 end
 
 local function HideRightPanel()
   ns.RingEditorDrag.ShowDropArea(false)
   for _, slot in ipairs(slots) do slot:Hide() end
-  for _, button in ipairs(panelButtons) do button:Hide() end
+  for _, button in ipairs(panelButtons) do
+    button:Hide()
+    if button.cover then button.cover:Hide() end
+  end
   ns.RingEditorStyle.Hide()
 end
 
@@ -617,8 +625,18 @@ end
 ---------------------------------------------------------------------------
 -- Keeping the state valid after a change (slash edits, deletes, renames)
 ---------------------------------------------------------------------------
+--- If only one of mode "styleList" and the Style row's list is on (the list closes itself when it's
+-- hidden), closes it too, so the keys never go to a hidden list.
+local function MatchStyleList()
+  if state.mode ~= "styleList" then
+    Internal.CloseStyleList()
+  elseif not Internal.IsStyleListOpen() then
+    ToBrowse()
+  end
+end
+
 --- Follows the selected record to its new index (a rename keeps the record), clamps the focus,
--- and drops a move/picker/confirm whose ring changed, went away or (picker) filled up.
+-- and drops a move/picker/confirm/Style list whose ring changed, went away or (picker) filled up.
 local function Sync(rings)
   local index = IndexOfRecord(rings, selectedRecord)
   if index and index ~= state.selected then
@@ -627,6 +645,7 @@ local function Sync(rings)
     state.selected = index
   end
   RingEditorState.Clamp(state, Context(rings))
+  MatchStyleList()
   local ring = SelectedRing(rings)
   selectedRecord = ring and ring.record or nil
   if renaming and (not ring or ring.record ~= renameRecord or ring.key ~= renameKey) then
@@ -830,10 +849,16 @@ end
 --- A mouse click on a tab, slot or panel button: focus it and act like A. During a move, a slot
 -- click drops there and any other click cancels the move first. In browse, a slot or tab click
 -- with something on the game cursor is a drop (spec 018, RingEditorDrag.lua), never "select / open
--- the Add picker".
+-- the Add picker". With the Style row's list open, every click goes to RingEditorStyle.ListClick
+-- first, so none is a drop.
 local function OnMouseClick(area, index)
   if not frame or not frame:IsShown() or InCombatLockdown() or renaming then return end
-  if state.mode == "browse" and area ~= "buttons" and area ~= "style"
+  if state.mode == "styleList" then
+    ns.RingEditorStyle.ListClick(area, index)
+    return
+  end
+  if area == "styleChoice" or area == "styleBlocked" then return end -- only with the list open
+  if state.mode == "browse" and (area == "slots" or area == "tabs")
       and ns.RingEditorDrag.Drop(area, index) then return end
   if state.mode == "move" then
     if area == "slots" then
@@ -847,6 +872,9 @@ local function OnMouseClick(area, index)
   end
   if area == "style" then
     ns.RingEditorStyle.Click(index) -- index is the step (-1 or 1)
+    return
+  elseif area == "styleBox" then
+    ns.RingEditorStyle.BoxClick()
     return
   end
   if area == "tabs" and index > RingEditorState.TabCount(Context(LiveRings())) then return end
@@ -1057,6 +1085,19 @@ local function NewPanelButton(i, name)
   panelButtonX = panelButtonX + width + BUTTON_GAP
   button.buttonName = name
   button:SetScript("OnClick", function() OnMouseClick("buttons", i) end)
+  if name == "clear" then
+    -- Clear is disabled on an empty ring, and a disabled button gets no click. So with the Style
+    -- row's list open, this invisible button over it takes the click that closes the list.
+    local cover = CreateFrame("Button", nil, frame)
+    cover:SetAllPoints(button)
+    cover:SetFrameLevel(button:GetFrameLevel() + 1)
+    cover:EnableMouse(true)
+    cover:SetScript("OnClick", function()
+      if state.mode == "styleList" then OnMouseClick("buttons", i) end
+    end)
+    cover:Hide()
+    button.cover = cover
+  end
   return button
 end
 
@@ -1370,7 +1411,7 @@ function RingEditor.Open(id)
   return true
 end
 
---- Hides the editor (its OnHide clears the bindings and drops any move/picker/confirm).
+--- Hides the editor (its OnHide clears the bindings and drops any move/picker/confirm/Style list).
 function RingEditor.Close()
   if frame and frame:IsShown() then frame:Hide() end
 end

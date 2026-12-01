@@ -35,6 +35,11 @@
 --     target within the same frame (same GetTime value; GetTime is fixed for the whole frame) is
 --     swallowed: a refused drop prints once, and the click after an accepted drop (cursor now
 --     empty) doesn't go on to open the Add picker. To check in game.
+--   * The Style row's open list (spec 023) isn't browse mode, so drops and drag starts do nothing
+--     then. A click that closes the list calls BlockRelease, so if the same release (same GetTime
+--     value) also sends a drop after it, nothing is dropped. The editor also ignores a click there
+--     while TakeDragRelease says it may be the release of a slice drag (pressing A on the row can
+--     cancel a drag and open the list while the mouse button is still held).
 --
 -- Slice drags (T3). A left-drag on a filled slot of the selected ring (OnDragStart; only when drags
 -- may run and the game cursor is empty) starts a slice drag. The slice stays off the game cursor
@@ -94,6 +99,7 @@ RingEditorDrag.CANT_HOLD_TEXT = "Rings can't hold that."
 local dropArea = nil                -- the frame behind the slots (made on the editor's first open)
 local lastDropTime, lastDropTarget = nil, nil -- the last drop, for the one-drop-per-release guard
 local lastDragEnd = nil             -- GetTime() of the last slice drag's end (T3)
+local blockedRelease = nil          -- GetTime() of a click that closed the Style list (BlockRelease)
 
 --- Maps a GetCursorInfo() result to a slice (RingData.KINDS): returns `kind, id`, or nil when a ring
 --  can't hold it. Pure: `lookups` supplies hasToy(itemID) and petSpecies(petGUID), which the caller
@@ -155,6 +161,9 @@ local function ReadCursor()
   return cursorType, Known(a), b, Known(c)
 end
 
+--- Whether something is on the game cursor (false if it can't be read).
+function RingEditorDrag.HasCursor() return ReadCursor() ~= nil end
+
 --- GetTime(), or nil without it.
 local function Now()
   local getTime = GetTime
@@ -176,6 +185,9 @@ local function CanDrag()
   return state ~= nil and state.mode == "browse"
 end
 RingEditorDrag.CanDrag = CanDrag
+
+--- Makes the rest of this mouse release drop nothing (a click on it closed the Style list).
+function RingEditorDrag.BlockRelease() blockedRelease = Now() end
 
 ---------------------------------------------------------------------------
 -- Drops from the game (T2)
@@ -218,10 +230,12 @@ local function AddFromCursor(ring, cursorType, a, b, c)
 end
 
 --- A drop on a slot (`area` "slots", `index` its number), a ring tab ("tabs", its index) or the
--- slot area ("area"). Returns true when it was a drop (handled, refused or ignored on "Add ring"),
--- so a click stops there; false when nothing was on the cursor or drops can't run now.
+-- slot area ("area"). Returns true when it was a drop (handled, refused, or ignored on "Add ring"
+-- or on a release that BlockRelease covers), so a click stops there; false when nothing was on the
+-- cursor or drops can't run now.
 function RingEditorDrag.Drop(area, index)
   if not CanDrag() then return false end
+  if blockedRelease ~= nil and blockedRelease == Now() then return true end
   local target = area .. ":" .. tostring(index)
   local cursorType, a, b, c = ReadCursor()
   if cursorType == nil then
@@ -329,6 +343,25 @@ local function ButtonDown(button, unknown)
 end
 
 local function RightDown() return ButtonDown("RightButton", false) end
+
+--- For a click with the Style list open: whether it may be the release of a slice drag, which is one
+-- that was cancelled and hasn't been released yet, or one that ended in this frame (the click can
+-- come before or after OnDragStop). A cancelled drag's release is over after this, so it never
+-- costs more than one click.
+function RingEditorDrag.TakeDragRelease()
+  if releasePending then
+    releasePending, lastDragEnd = false, Now()
+    return true
+  end
+  return lastDragEnd ~= nil and lastDragEnd == Now()
+end
+
+--- Stops waiting for a cancelled drag's release if the left button is already up (its OnDragStop
+-- never came, for example because the slot was hidden). Called when the Style list opens, so its
+-- clicks aren't ignored for a release that's over.
+function RingEditorDrag.ForgetLostRelease()
+  if not ButtonDown("LeftButton", true) then releasePending = false end
+end
 
 --- Moves the pointer icon to the mouse pointer (GetCursorPosition is in screen pixels; dividing by
 -- UIParent's effective scale gives UI units).

@@ -1,56 +1,60 @@
 -- The ring editor's Style row (spec 023): a per-ring choice of Default, Ring or Flyout, drawn between
 -- the 8-slot grid and the panel buttons while a ring is selected. Left: a "Style" label. Right: a
--- back arrow, the value in a box, and a next arrow, in the look of Blizzard's stepper control. The
--- focus model (area "style", styleColumn) is in RingEditorState.lua; this file draws it, makes the
--- row, and runs the stepStyle action. It shares the editor's internals through ns.RingEditorInternal
--- (made by RingEditor.lua, which loads first) and reads changing values through its accessors at
--- call time.
+-- back arrow, the value in a box, and a next arrow, which are the shared control (ChoiceBox.lua). The
+-- focus model (area "style", styleColumn) and the open list's keys (mode "styleList") are in
+-- RingEditorState.lua. This file makes the row, its label, pointer and control, gives the control
+-- its text and value, and runs the stepStyle action, the list's actions and the row's clicks.
+-- It shares the editor's internals through ns.RingEditorInternal (made by RingEditor.lua, which loads
+-- first) and reads changing values through its accessors at call time.
 --
 -- Rules:
 --  * Plain, unnamed, unprotected Sofabound frames made once, with the window (out of combat). No
 --    Blizzard template is inherited, and no smart navigation, binding group or binding is used: the
---    row uses the editor's existing D-pad keys. (Blizzard's stepper template calls smart
+--    row and list use the editor's existing keys. (Blizzard's stepper template calls smart
 --    navigation setters in its OnLoad, which Sofabound's rules don't allow here, so only its look is
---    copied: SharedUIPanelTemplates.xml:1519-1543, the stepper arrows and their atlases.)
---  * The value box never takes mouse clicks and has no pop-up list. Only the two arrows click.
---  * Left and Right (or a click on an arrow) step Default -> Ring -> Flyout with no wrap through
---    RingData.StepStyle and save through Rings.SetStyle for the selected ring. A step that can't
+--    copied.)
+--  * The list (changed after release): A on the row, or a click on the box, opens it. The editor is in
+--    mode "styleList" while it's open, entered only once the control says it opened. Internal.ToBrowse
+--    leaves the mode and closes the list together, and RingEditor.lua's MatchStyleList fixes any
+--    mismatch. The ring it's for is saved with SetModeTarget.
+--  * Choosing (A, or a click on a list row) reads the value, closes the list and only then saves, so the
+--    save's own change notice isn't taken for an edit elsewhere. The current value isn't saved and
+--    plays nothing. Focus stays on the row.
+--  * With the list open, every editor click comes to ListClick. A click on an arrow that can step
+--    closes the list and steps once. Any other click only closes it, except that a click on a list row
+--    does nothing with something on the game cursor. It drops nothing, even if the same mouse
+--    release also sends a drop. A click that may be the release of a slice drag is ignored. See
+--    RingEditorDrag.lua.
+--  * With the list closed, Left and Right (or a click on an arrow) step Default -> Ring -> Flyout
+--    with no wrap through RingData.StepStyle and save through Rings.SetStyle for the selected ring. A step that can't
 --    move, or a refused one (combat, retired ring), saves nothing and plays no sound. A refusal
---    prints its message. A successful step plays Blizzard's stepper sound if the game has it.
+--    prints its message. A successful step plays Blizzard's stepper sound if the game has it. The
+--    control only shows the saved style: Draw sets it every time.
+--  * A ring on Default has no saved style (nil), and the control's values are never nil. So Default is
+--    DEFAULT_VALUE in the control. It must never reach RingData or Rings, which use nil.
 --  * Default shows the style it resolves to, "Default (Ring)" or "Default (Flyout)", read from
 --    Rings.MainStyle() at every draw, so it follows the options page while the editor is open.
 --  * The row is hidden by HideRightPanel (pickers, confirm panel, rename box) and is never a drop
 --    target: it has no drag scripts, and a slice dropped on it changes nothing.
 --
--- Art (Blizzard UI export, BlizzardInterfaceCode/Interface/AddOns/):
---  * Arrow atlases "common-dropdown-icon-back" / "-next" and their "-disabled" versions:
---    Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml:1519-1531.
---  * Arrow and box backgrounds "common-dropdown-c-button" and "-disabled": Blizzard_Menu/
---    MenuTemplates.lua:1228 and :1232 (the arrow button's states), MenuTemplates.xml:20 (the
---    dropdown's Background, which overhangs the control by 7 pixels on each side). An arrow button is
---    26 x 25 (MenuTemplates.xml:57), the box's text is the normal gold font (MenuTemplates.xml:33).
---  * Arrow states: an enabled arrow's background is "common-dropdown-c-button-hover-2" while the mouse
---    is over it, "-pressed-2" while held, and "-pressedhover-2" for both (MenuTemplates.lua:1222-1232);
---    its icon moves 2 right and 1 down while held (MenuTemplates.lua:1215-1216; the mixin's own
---    ButtonStateBehavior.lua:41-60 only adds offsets, Sofabound sets the position outright). A
---    disabled arrow has neither state (ButtonStateBehavior.lua:30-47 act only when enabled). The
---    value box takes no mouse, so it stays normal. The mouse scripts are Sofabound's own.
---  * Focus: the gold search-result highlight the other row-shaped controls use.
---  * If any one of the nine atlases is missing on this client, the whole row is the flat version: a
---    dark box, "<" and ">" text arrows, the arrow that can't step dimmed. Never an error.
+-- Art and sound (Blizzard UI export, BlizzardInterfaceCode/Interface/AddOns/):
+--  * The box and arrows: see ChoiceBox.lua, which lists the atlases, sizes and flat version.
+--  * Focus: ChoiceBox's pointer (Blizzard's selection arrow), just left of the back arrow and pointing
+--    at the value box. Blizzard's Settings rows have theirs at the row's far left, where our label
+--    is. Only this row has it. The editor's other controls keep their highlights.
 --  * The sound is SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON, the one the stepper plays on a click
 --    (SharedUIPanelTemplates.lua:1395-1404; value in Blizzard_SharedXML/Mainline/SoundKitConstants.lua).
 --    "Default" is Blizzard's DEFAULT string (used as an option label in Blizzard_SettingsDefinitions_
 --    Frame/Mounts.lua:41), with "Default" as the fallback.
 local _, ns = ...
 
-local type, pcall, ipairs = type, pcall, ipairs
+local type, pcall = type, pcall
 local CreateFrame = CreateFrame
 -- PlaySound and SOUNDKIT are read at call time.
 
 local Internal = ns.RingEditorInternal
 local RingData = ns.RingData
-local ControllerUI = ns.ControllerUI
+local ChoiceBox = ns.ChoiceBox
 
 local RingEditorStyle = {}
 ns.RingEditorStyle = RingEditorStyle
@@ -58,38 +62,19 @@ ns.RingEditorStyle = RingEditorStyle
 RingEditorStyle.LABEL = "Style"
 RingEditorStyle.SOUND_NAME = "IG_MAINMENU_OPTION_CHECKBOX_ON"
 
-local ARROW_BACK, ARROW_BACK_DISABLED = "common-dropdown-icon-back", "common-dropdown-icon-back-disabled"
-local ARROW_NEXT, ARROW_NEXT_DISABLED = "common-dropdown-icon-next", "common-dropdown-icon-next-disabled"
-local BOX_ATLAS, BOX_DISABLED_ATLAS = "common-dropdown-c-button", "common-dropdown-c-button-disabled"
--- An enabled arrow's background while the mouse is over it, held down on it, or both.
-local HOVER_ATLAS = "common-dropdown-c-button-hover-2"
-local PRESSED_ATLAS = "common-dropdown-c-button-pressed-2"
-local PRESSED_HOVER_ATLAS = "common-dropdown-c-button-pressedhover-2"
-RingEditorStyle.ATLASES = {
-  ARROW_BACK, ARROW_BACK_DISABLED, ARROW_NEXT, ARROW_NEXT_DISABLED, BOX_ATLAS, BOX_DISABLED_ATLAS,
-  HOVER_ATLAS, PRESSED_ATLAS, PRESSED_HOVER_ATLAS,
-}
--- While held down, the arrow's icon sits this far right and down from the center.
-local PRESS_X, PRESS_Y = 2, -1
+-- What Default is called in the control (see the rules above). No style has this name.
+local DEFAULT_VALUE = "default"
 
 -- Layout (pixels). The row sits where the panel buttons were (RingEditor.lua moves them down by the
--- row's height plus 10). It is as wide as the slot grid. The box is as wide as Blizzard's settings
--- dropdown (220, Blizzard_Settings_Shared/Blizzard_SettingControls.lua:839), with its stepper gaps: 4 to
--- the next arrow and 5 to the back arrow (SharedUIPanelTemplates.lua:1367, :1371). That leaves 194 pixels
--- for the text, so a translated "Default" doesn't get cut off.
-local ROW_H = 26
-local ARROW_W, ARROW_H = 26, 25
-local NEXT_GAP, BACK_GAP = 4, 5
-local BOX_W = 220
-local TEXT_PAD = 13
+-- row's height plus 10). It is as wide as the slot grid, and as tall as the control, which is at its
+-- right edge.
+local ROW_H = ChoiceBox.BOX_H
 local ROW_PAD = 8
-RingEditorStyle.ROW_H, RingEditorStyle.BOX_W, RingEditorStyle.ARROW_W = ROW_H, BOX_W, ARROW_W
-RingEditorStyle.TEXT_WIDTH = BOX_W - 2 * TEXT_PAD
+-- From the pointer's art to the back arrow. The pointer moves 4 toward it, so it never reaches the arrow
+-- or its cover. The rest of the space is for the art, whose size isn't in the export, and the label.
+local POINTER_GAP = 5
 
-local FLAT_BOX_COLOR = { 0, 0, 0, 0.5 }
-local DISABLED_ALPHA = 0.4
-
-local row = nil -- the row frame (made with the window)
+local row = nil -- the row frame (made with the window); row.control is its ChoiceBox
 
 ---------------------------------------------------------------------------------------------------
 -- Pure text
@@ -119,112 +104,19 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Drawing
 ---------------------------------------------------------------------------------------------------
-local function AllAtlases()
-  for _, atlas in ipairs(RingEditorStyle.ATLASES) do
-    if not ControllerUI.HasAtlas(atlas) then return false end
+--- The control's choices, in stepping order, with their text for the main style `main`.
+local function Choices(main)
+  local choices, own, moved = {}, nil, true
+  while moved do
+    choices[#choices + 1] = { value = own or DEFAULT_VALUE, text = RingEditorStyle.ValueText(own, main, DefaultWord()) }
+    moved, own = RingData.StepStyle(own, 1)
   end
-  return true
+  return choices
 end
 
---- The background atlas of an arrow: disabled, else pressed and hovered, hovered, pressed, or normal.
--- The one place that chooses it (the mouse scripts and Draw both go through ApplyArrow).
-function RingEditorStyle.ArrowBackground(enabled, over, down)
-  if not enabled then return BOX_DISABLED_ATLAS end
-  if down and over then return PRESSED_HOVER_ATLAS end
-  if over then return HOVER_ATLAS end
-  if down then return PRESSED_ATLAS end
-  return BOX_ATLAS
-end
-
---- Draws an arrow from its enabled, hovered and held state. A disabled arrow has neither: both are
--- cleared first, so a step that ends mid-press leaves nothing behind. The icon's position is set
--- outright (never moved by an offset), so it can't drift.
-local function ApplyArrow(button)
-  local enabled = button:IsEnabled() and true or false
-  if not enabled then button.over, button.down = nil, nil end
-  if row.flat then
-    button.label:SetAlpha(enabled and 1 or DISABLED_ALPHA)
-    return
-  end
-  button.bg:SetAtlas(RingEditorStyle.ArrowBackground(enabled, button.over, button.down), true)
-  button.icon:SetAtlas(enabled and button.normalAtlas or button.disabledAtlas, true)
-  button.icon:ClearAllPoints()
-  if button.down then
-    button.icon:SetPoint("CENTER", button, "CENTER", PRESS_X, PRESS_Y)
-  else
-    button.icon:SetPoint("CENTER", button, "CENTER", 0, 0)
-  end
-end
-
---- Forgets hover and press and redraws (the arrow is hidden, or the mouse left in a way we can't see).
-local function ClearArrow(button)
-  button.over, button.down = nil, nil
-  ApplyArrow(button)
-end
-
---- Shows an arrow as enabled or disabled: Blizzard's looks, or the flat dimmed text. A disabled
--- button gets no click. A hovered or held arrow keeps that look through a redraw.
-local function SetArrow(button, enabled)
-  button:SetEnabled(enabled)
-  ApplyArrow(button)
-end
-
-local function ArrowEvent(field, value)
-  return function(button)
-    if not button:IsEnabled() then return end
-    button[field] = value
-    ApplyArrow(button)
-  end
-end
-
-local function NewBox()
-  local box = CreateFrame("Frame", nil, row)
-  box:SetSize(BOX_W, ROW_H)
-  box:EnableMouse(false)
-  box.bg = box:CreateTexture(nil, "BACKGROUND")
-  if row.flat then
-    box.bg:SetAllPoints()
-    Internal.SetColor(box.bg, FLAT_BOX_COLOR)
-  else
-    box.bg:SetAtlas(BOX_ATLAS)
-    box.bg:SetPoint("TOPLEFT", box, "TOPLEFT", -7, 7)
-    box.bg:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", 7, -7)
-  end
-  box.text = box:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  box.text:SetPoint("CENTER", box, "CENTER", 0, 0)
-  box.text:SetWidth(RingEditorStyle.TEXT_WIDTH)
-  box.text:SetMaxLines(1)
-  box.text:SetJustifyH("CENTER")
-  return box
-end
-
-local function NewArrow(step)
-  local button = CreateFrame("Button", nil, row)
-  button:SetSize(ARROW_W, ARROW_H)
-  button.step = step
-  if row.flat then
-    button.label = button:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    button.label:SetPoint("CENTER", button, "CENTER", 0, 0)
-    button.label:SetText(step < 0 and "<" or ">")
-    button.bg = button:CreateTexture(nil, "BACKGROUND")
-    button.bg:SetAllPoints()
-    Internal.SetColor(button.bg, FLAT_BOX_COLOR)
-  else
-    button.normalAtlas = step < 0 and ARROW_BACK or ARROW_NEXT
-    button.disabledAtlas = step < 0 and ARROW_BACK_DISABLED or ARROW_NEXT_DISABLED
-    button.bg = button:CreateTexture(nil, "BACKGROUND")
-    button.bg:SetPoint("CENTER", button, "CENTER", 0, 0)
-    button.icon = button:CreateTexture(nil, "OVERLAY")
-    button.icon:SetPoint("CENTER", button, "CENTER", 0, 0)
-  end
-  button:SetScript("OnClick", function() Internal.OnMouseClick("style", step) end)
-  -- Our own hover and press looks (Blizzard's mixin isn't used), as its stepper arrows have.
-  button:SetScript("OnEnter", ArrowEvent("over", true))
-  button:SetScript("OnLeave", ArrowEvent("over", nil))
-  button:SetScript("OnMouseDown", ArrowEvent("down", true))
-  button:SetScript("OnMouseUp", ArrowEvent("down", nil))
-  button:SetScript("OnHide", ClearArrow)
-  return button
+local function MainStyle()
+  local rings = Internal.Rings()
+  return rings and rings.MainStyle() or nil
 end
 
 --- Makes the row (once, with the window; the window is made out of combat). Unnamed frames only.
@@ -232,69 +124,131 @@ function RingEditorStyle.Create()
   local frame = Internal.Frame()
   if row or not frame then return row end
   row = CreateFrame("Frame", nil, frame)
-  row.flat = not AllAtlases()
   row:SetSize(Internal.GRID_WIDTH, ROW_H)
   row:SetPoint("TOPLEFT", frame, "TOPLEFT", Internal.GRID_X, Internal.STYLE_ROW_Y)
   row.label = row:CreateFontString(nil, "ARTWORK", "GameFontNormal")
   row.label:SetPoint("LEFT", row, "LEFT", ROW_PAD, 0)
   row.label:SetText(RingEditorStyle.LABEL)
-  row.next = NewArrow(1)
-  row.next:SetPoint("RIGHT", row, "RIGHT", 0, 0)
-  row.box = NewBox()
-  row.box:SetPoint("RIGHT", row.next, "LEFT", -NEXT_GAP, 0)
-  row.back = NewArrow(-1)
-  row.back:SetPoint("RIGHT", row.box, "LEFT", -BACK_GAP, 0)
-  -- The focus glow is on its own frame above the arrows and the box (a parent's own textures draw
-  -- below its child frames). It takes no mouse.
-  row.glow = CreateFrame("Frame", nil, row)
-  row.glow:SetAllPoints()
-  row.glow:SetFrameLevel(row:GetFrameLevel() + 3)
-  row.glow:EnableMouse(false)
-  Internal.NewFocus(row.glow, ns.RingEditor.FOCUS_ROW_ATLAS)
+  local control = ChoiceBox.New(row, {
+    choices = Choices(MainStyle()), value = DEFAULT_VALUE, bounds = frame,
+    onStep = function(step) Internal.OnMouseClick("style", step) end,
+    onBoxClick = function() Internal.OnMouseClick("styleBox") end,
+    onChoose = function(value) Internal.OnMouseClick("styleChoice", value) end,
+    onBlockedStep = function(step) Internal.OnMouseClick("styleBlocked", step) end,
+  })
+  row.control = control
+  row.back, row.box, row.next, row.flat = control.back, control.box, control.next, control.flat
+  -- Above the box, the arrows and their covers, and below the open list. It takes no mouse.
+  row.pointer = ChoiceBox.NewPointer(row, "RIGHT")
+  row.pointer:SetPoint("RIGHT", control.back, "LEFT", -POINTER_GAP, 0)
+  row.pointer:SetFrameLevel(row:GetFrameLevel() + 3)
   row:Hide()
   return row
 end
 
---- Draws the row for `ring` (the selected ring): value text, the two arrows' states and the focus.
+--- The ring's own style, or nil for Default (also when the saved one is bad).
+local function OwnStyle(ring)
+  local own = ring.record.style
+  return RingData.IsValidStyle(own) and own or nil
+end
+
+--- Gives the control the choices' text and the ring's saved style. Doesn't open or close the list.
+local function SetControl(ring)
+  row.control:SetChoices(Choices(MainStyle()))
+  row.control:SetValue(OwnStyle(ring) or DEFAULT_VALUE)
+end
+
+--- Shows the pointer in browse mode with the focus on the row, and never while the list is open.
+local function DrawPointer()
+  local state = Internal.State()
+  ChoiceBox.ShowPointer(row.pointer,
+    state.mode == "browse" and state.area == "style" and not row.control:IsOpen())
+end
+
+--- Draws the row for `ring` (the selected ring): its style in the control, and the pointer.
 function RingEditorStyle.Draw(ring)
   if not row then return end
-  local own = ring.record.style
-  local rings = Internal.Rings()
-  local main = rings and rings.MainStyle() or nil
-  row.box.text:SetText(RingEditorStyle.ValueText(own, main, DefaultWord()))
-  SetArrow(row.back, RingData.CanStepStyle(own, -1))
-  SetArrow(row.next, RingData.CanStepStyle(own, 1))
-  local state = Internal.State()
-  row.glow.focus:SetShown(state.mode == "browse" and state.area == "style")
+  SetControl(ring)
   row:Show()
+  DrawPointer()
 end
 
 function RingEditorStyle.Hide()
   if not row then return end
   row:Hide()
-  -- Whether or not the client runs the arrows' OnHide, nothing stays hovered or held.
-  ClearArrow(row.back)
-  ClearArrow(row.next)
+  -- Whether or not the client runs any OnHide, nothing stays open, hovered, held or moving.
+  row.control:Reset()
+  ChoiceBox.ShowPointer(row.pointer, false)
 end
 
 --- The row frame (tests), or nil before the editor's first open.
 function RingEditorStyle.Row() return row end
 
 ---------------------------------------------------------------------------------------------------
+-- The list and the editor's mode (RingEditor.lua's ToBrowse and MatchStyleList call these)
+---------------------------------------------------------------------------------------------------
+--- Closes the list and redraws the pointer. Doesn't change the mode. Safe at any time. Hiding the
+-- editor also comes here, which stops the pointer even if the client never runs its OnHide.
+function Internal.CloseStyleList()
+  if not row then return end
+  row.control:Close()
+  DrawPointer()
+end
+
+function Internal.IsStyleListOpen()
+  return row ~= nil and row.control:IsOpen()
+end
+
+---------------------------------------------------------------------------------------------------
 -- Actions and mouse
 ---------------------------------------------------------------------------------------------------
---- stepStyle (Left/Right on the row, or an arrow click): one step for the selected ring.
-function Internal.ACTIONS.stepStyle(action, rings)
-  local ring = Internal.SelectedRing(rings)
-  if not ring or type(action) ~= "table" then return end
-  local moved, style = RingData.StepStyle(ring.record.style, action.step)
-  if not moved then return end
+--- Saves `style` (nil: Default) for `ring`: the sound if it's saved, else the refusal's message.
+local function Save(ring, style)
   local ok, message = Internal.Rings().SetStyle(ring, style)
   if not ok then
     Internal.Print(message)
     return
   end
   PlayStepSound()
+end
+
+--- stepStyle (Left/Right on the row, or an arrow click): one step for the selected ring.
+function Internal.ACTIONS.stepStyle(action, rings)
+  local ring = Internal.SelectedRing(rings)
+  if not ring or type(action) ~= "table" then return end
+  local moved, style = RingData.StepStyle(ring.record.style, action.step)
+  if moved then Save(ring, style) end
+end
+
+--- openStyleList (A on the row, or a click on the box): opens the list on the ring's saved style. If
+-- the control refuses, the mode stays browse.
+function Internal.ACTIONS.openStyleList(_, rings)
+  local ring = Internal.SelectedRing(rings)
+  if not row or not ring then return end
+  SetControl(ring)
+  if not row.control:Open() then return end
+  ns.RingEditorState.SetMode(Internal.State(), "styleList")
+  Internal.SetModeTarget(ring)
+  DrawPointer()
+  ns.RingEditorDrag.ForgetLostRelease()
+end
+
+function Internal.ACTIONS.moveStyleHighlight(action)
+  row.control:MoveHighlight(action.step)
+end
+
+--- closeStyleList (B in the list): no change.
+function Internal.ACTIONS.closeStyleList() Internal.ToBrowse() end
+
+--- chooseStyle: picks the clicked row's value (action.value), or the highlighted one (A).
+function Internal.ACTIONS.chooseStyle(action, rings)
+  local value = action.value or row.control:GetHighlighted()
+  local ring = Internal.SelectedRing(rings)
+  Internal.ToBrowse() -- before saving: see the rules above
+  if not ring or value == nil then return end
+  local style = value
+  if style == DEFAULT_VALUE then style = nil end
+  if style ~= OwnStyle(ring) then Save(ring, style) end
 end
 
 --- A click on an arrow (RingEditor.lua's OnMouseClick has already checked the window, combat, the
@@ -306,4 +260,31 @@ function RingEditorStyle.Click(step)
   if not ring or not RingData.CanStepStyle(ring.record.style, step) then return end
   ns.RingEditorState.FocusStyle(state)
   ns.RingEditor.Handle(step < 0 and "LEFT" or "RIGHT")
+end
+
+--- A click on the value box with the list closed (after the same checks): the row takes the focus and
+-- its list opens, as A would.
+function RingEditorStyle.BoxClick()
+  if not Internal.SelectedRing(Internal.LiveRings()) then return end
+  ns.RingEditorState.FocusStyle(Internal.State())
+  ns.RingEditor.Handle("A")
+end
+
+--- A click anywhere in the editor with the list open (after the same checks, see the rules above).
+-- `area` and `index` are OnMouseClick's.
+function RingEditorStyle.ListClick(area, index)
+  local drag = ns.RingEditorDrag
+  if drag.TakeDragRelease() or (area == "styleChoice" and drag.HasCursor()) then return end
+  drag.BlockRelease()
+  local rings = Internal.LiveRings()
+  Internal.Sync(rings)
+  if Internal.State().mode == "styleList" then -- else the ring had changed, and that closed it
+    if area == "styleChoice" then
+      Internal.RunAction({ name = "chooseStyle", value = index }, rings)
+    else
+      Internal.ToBrowse()
+      if area == "style" then RingEditorStyle.Click(index) end
+    end
+  end
+  ns.RingEditor.Refresh()
 end

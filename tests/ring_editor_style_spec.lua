@@ -13,7 +13,32 @@ local ATLASES = {
   "common-dropdown-c-button-hover-2", "common-dropdown-c-button-pressed-2",
   "common-dropdown-c-button-pressedhover-2",
 }
-local FOCUS_ATLAS = "search-highlight"
+-- The clickable box's states, and the list. Always known here.
+local OTHER_ATLASES = {
+  "common-dropdown-c-button-hover-1", "common-dropdown-c-button-pressed-1",
+  "common-dropdown-c-button-pressedhover-1", "common-dropdown-c-button-open",
+  "common-dropdown-c-bg", "common-dropdown-customize-mouseover", "gamepad-menuproxy-focus-prototype",
+  "gamepad-largecursor-white", "gamepad-largecursor",
+}
+local FOCUS_ATLAS = "search-highlight" -- the editor's other controls
+
+-- The stubs have no geometry, so this works out a region's place the way the client does, from its real
+-- size and its one anchor, up to a 1024 x 768 screen. Nothing about the answer is set in a test.
+local POINTS = {
+  TOPLEFT = { 0, 1 }, TOP = { 0.5, 1 }, TOPRIGHT = { 1, 1 }, LEFT = { 0, 0.5 }, CENTER = { 0.5, 0.5 },
+  RIGHT = { 1, 0.5 }, BOTTOMLEFT = { 0, 0 }, BOTTOM = { 0.5, 0 }, BOTTOMRIGHT = { 1, 0 },
+}
+local function Rect(frame)
+  if frame == UIParent then return 0, 0, 1024, 768 end
+  assert.equal(1, frame:GetNumPoints())
+  assert.is_nil(frame.allPoints)
+  assert.equal(1, frame:GetEffectiveScale())
+  local point, relative, relativePoint, x, y = frame:GetPoint(1)
+  local left, bottom, width, height = Rect(relative)
+  local from, to = POINTS[relativePoint], POINTS[point]
+  local w, h = frame:GetSize()
+  return left + from[1] * width + x - to[1] * w, bottom + from[2] * height + y - to[2] * h, w, h
+end
 
 local function Copy(value)
   if type(value) ~= "table" then return value end
@@ -27,8 +52,8 @@ describe("RingEditorStyle (spec 023 T4)", function()
 
   -- Rings "1" (two slices) and "2" (empty) unless opts.list; opts.main is the saved main style;
   -- opts.missing lists atlases to leave unknown (true: all nine); opts.noOpen skips Editor.Open;
-  -- opts.focusMissing leaves the focus atlas unknown; opts.bar installs the macro and action bar fakes
-  -- (the slot picker).
+  -- opts.noOtherArt leaves the box's states, the list's art and the pointer's art unknown; opts.bar
+  -- installs the macro and action bar fakes (the slot picker).
   local function Init(opts)
     opts = opts or {}
     local list = opts.list or {
@@ -55,7 +80,9 @@ describe("RingEditorStyle (spec 023 T4)", function()
       for _, atlas in ipairs(opts.missing) do missing[atlas] = true end
     end
     for _, atlas in ipairs(ATLASES) do wow.knownAtlases[atlas] = (not missing[atlas]) or nil end
-    wow.knownAtlases[FOCUS_ATLAS] = (not opts.focusMissing) or nil
+    for _, atlas in ipairs(OTHER_ATLASES) do wow.knownAtlases[atlas] = (not opts.noOtherArt) or nil end
+    wow.knownAtlases[FOCUS_ATLAS] = true
+    _G.GAMEPAD_SMARTNAV_CURSOR_COLOR = { GetRGB = function() return 0.2, 0.4, 0.6 end } -- made up
     Editor = ns.RingEditor
     -- Count and pass through every Rings.SetStyle call: its arguments, how many, and the combat flag.
     calls = {}
@@ -79,6 +106,13 @@ describe("RingEditorStyle (spec 023 T4)", function()
   end
   local function Text() return Row().box.text:GetText() end
   local function Shown(region) return region:IsVisible() and true or false end
+  -- Whether the row's pointer is visible. It must be moving exactly when it is.
+  local function Pointing()
+    local pointer = Row().pointer
+    local visible = Shown(pointer)
+    assert.equal(visible, pointer.move:IsPlaying())
+    return visible
+  end
   local function Chat()
     local out = {}
     for n, line in ipairs(wow.chat) do out[n] = (line:gsub("^.-|r: ", "")) end
@@ -128,10 +162,21 @@ describe("RingEditorStyle (spec 023 T4)", function()
       assert.is_true(#wow.frames > before)
       local row = Row()
       assert.is_table(row)
-      for _, part in ipairs({ row, row.back, row.next, row.box, row.glow }) do
-        assert.is_nil(part.name)
-        assert.is_false(part.protected == true)
+      local clearCover = W().buttons[1].cover
+      local parts = { row, row.back, row.next, row.box, row.pointer, row.back.cover, row.next.cover,
+        row.control.list, row.control.list.outline, row.control.list.pointer, clearCover }
+      for _, listRow in ipairs(row.control.list.rows) do parts[#parts + 1] = listRow end
+      assert.equal(14, #parts)
+      for _, part in ipairs(parts) do
+        assert.is_nil(part:GetName())
+        assert.is_false(part:IsProtected())
+        assert.is_nil(part.template)
+        assert.same({}, part.attributes)
+        assert.same({}, part.events)
       end
+      local made = #wow.frames
+      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PAD1", "PADDDOWN", "PAD1")
+      assert.equal("ring", Saved(1).style)
       assert.equal(Editor.GetFrame(), row:GetParent())
       for _, part in ipairs({ row.back, row.next }) do
         assert.is_nil(part.secureAttributes)
@@ -140,6 +185,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
       Editor.Close()
       assert.is_true(Editor.Open())
       assert.equal(row, Row()) -- not made again
+      assert.equal(made, #wow.frames) -- nor does using the list make any
     end)
 
     it("sits at y -260 where the buttons were, and the buttons are 36 lower, inside the window", function()
@@ -171,20 +217,19 @@ describe("RingEditorStyle (spec 023 T4)", function()
         "the buttons start below the row")
     end)
 
-    it("has the label, a mouse-less value box wide enough for the longest text, and two arrows", function()
+    it("has the label, a clickable value box wide enough for the longest text, and two arrows", function()
       Init()
       local row = Row()
       assert.equal("Style", row.label:GetText())
-      assert.is_false(row.box:IsMouseEnabled())
-      assert.is_false(row.glow:IsMouseEnabled())
-      assert.is_nil(row.box.scripts.OnClick)
-      assert.is_nil(row.box.scripts.OnMouseUp)
+      assert.is_true(row.box:IsMouseEnabled())
+      assert.equal("Button", row.box.frameType)
+      assert.is_false(row.pointer:IsMouseEnabled())
       -- A conservative 8 pixels per character for "Default (Flyout)" in the gold font.
-      assert.is_true(ns.RingEditorStyle.TEXT_WIDTH >= 8 * #"Default (Flyout)")
-      assert.equal(220, ns.RingEditorStyle.BOX_W) -- Blizzard's settings dropdown width
+      assert.is_true(ns.ChoiceBox.TEXT_WIDTH >= 8 * #"Default (Flyout)")
+      assert.equal(220, ns.ChoiceBox.BOX_W) -- Blizzard's settings dropdown width
       assert.equal(220, row.box:GetWidth())
-      assert.equal(194, ns.RingEditorStyle.TEXT_WIDTH)
-      assert.equal(ns.RingEditorStyle.TEXT_WIDTH, row.box.text:GetWidth())
+      assert.equal(194, ns.ChoiceBox.TEXT_WIDTH)
+      assert.equal(ns.ChoiceBox.TEXT_WIDTH, row.box.text:GetWidth())
       assert.equal(1, row.box.text.maxLines)
       -- Left to right: back arrow, box, next arrow. The next arrow is at the row's right edge, then a
       -- gap of 4, the box, a gap of 5 and the back arrow (Blizzard's stepper offsets), so none overlap.
@@ -216,6 +261,64 @@ describe("RingEditorStyle (spec 023 T4)", function()
         assert.is_nil(part.template)
         assert.is_nil(part.templates)
       end
+    end)
+  end)
+
+  describe("the shared control (F1)", function()
+    local function Control() return Row().control end
+    local function Values()
+      local out = {}
+      for i, choice in ipairs(Control().choices) do out[i] = { choice.value, choice.text } end
+      return out
+    end
+
+    it("has the three styles in stepping order, with Default under a made-up value", function()
+      Init({ main = "flyout" })
+      assert.same({ { "default", "Default (Flyout)" }, { "ring", "Ring" }, { "flyout", "Flyout" } }, Values())
+      assert.is_false(ns.RingData.IsValidStyle("default"))
+      ToRow()
+      Press("PADDRIGHT")
+      assert.equal("ring", Control().value)
+      Press("PADDLEFT")
+      assert.equal("default", Control().value)
+      assert.is_nil(Saved(1).style) -- the made-up value isn't saved
+      assert.same({ "ring", "default" }, Styles()) -- Styles() shows a nil style as "default"
+      assert.is_nil(calls[2].style)
+    end)
+
+    it("follows the main setting and a saved style that's bad", function()
+      Init()
+      SofaboundDB.rings.style = "flyout"
+      ns.Rings.StyleChanged()
+      assert.same({ "default", "Default (Flyout)" }, Values()[1])
+      Saved(1).style = "bogus"
+      Editor.Refresh()
+      assert.equal("default", Control().value)
+      assert.equal("Default (Flyout)", Text())
+      assert.is_false(Row().back:IsEnabled())
+    end)
+
+    it("a refused click leaves the shown value and the arrows as they were", function()
+      Init({ list = { { id = "1", slices = {}, style = "ring" } } })
+      ns.Rings.SetStyle = function() return false, "Refused for the test." end
+      Row().next:Click()
+      assert.same({ "Refused for the test." }, Chat())
+      assert.equal("Ring", Text())
+      assert.equal("ring", Control().value)
+      assert.is_true(Row().next:IsEnabled())
+      assert.same({}, wow.sounds)
+    end)
+
+    it("its list is above the slots, panel buttons, the row's pointer and everything on them", function()
+      Init()
+      local level = Control().list:GetFrameLevel()
+      local function Below(frame, label)
+        assert.is_true(frame:GetFrameLevel() < level, label)
+        for _, child in ipairs({ frame:GetChildren() }) do Below(child, label) end
+      end
+      for i, slot in ipairs(W().slots) do Below(slot, "slot " .. i) end
+      for i, button in ipairs(W().buttons) do Below(button, "button " .. i) end
+      for _, part in ipairs({ Row().pointer, Row().box, Row().back, Row().next }) do Below(part, "row") end
     end)
   end)
 
@@ -461,11 +564,11 @@ describe("RingEditorStyle (spec 023 T4)", function()
       end
     end)
 
-    it("A and X on the row do nothing at all", function()
+    it("X on the row does nothing at all", function()
       Init()
       ToRow()
       local before = Snap()
-      Press("PAD1", "PAD3")
+      Press("PAD3")
       assert.same(before, Snap())
     end)
   end)
@@ -479,12 +582,12 @@ describe("RingEditorStyle (spec 023 T4)", function()
         Press("PADDDOWN")
         assert.equal("style", State().area, slot)
         assert.equal(slot - 4, State().styleColumn, slot)
-        assert.is_true(Row().glow.focus:IsShown(), slot)
+        assert.is_true(Pointing(), slot)
         for _, button in ipairs(W().buttons) do assert.is_false(button.focus:IsShown(), slot) end
         Press("PADDDOWN")
         assert.equal("buttons", State().area, slot)
         assert.equal(slot - 4, State().button, slot)
-        assert.is_false(Row().glow.focus:IsShown(), slot)
+        assert.is_false(Pointing(), slot)
         assert.is_true(W().buttons[slot - 4].focus:IsShown(), slot)
       end
     end)
@@ -497,7 +600,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
         Press("PADDUP")
         assert.equal("style", State().area, button)
         assert.equal(button, State().styleColumn, button)
-        assert.is_true(Row().glow.focus:IsShown(), button)
+        assert.is_true(Pointing(), button)
         Press("PADDUP")
         assert.equal("slots", State().area, button)
         assert.equal(4 + button, State().slot, button)
@@ -552,7 +655,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
       assert.equal("style", State().area)
       assert.equal(column, State().styleColumn)
       assert.is_true(Shown(Row()))
-      assert.is_true(Row().glow.focus:IsShown())
+      assert.is_true(Pointing())
       Press("PADLSHOULDER")
       assert.equal("style", State().area)
       assert.equal(1, State().selected)
@@ -581,19 +684,28 @@ describe("RingEditorStyle (spec 023 T4)", function()
       assert.equal("slots", State().area)
       Press("PADDLEFT", "PADDRIGHT", "PADDRIGHT")
       assert.equal("slots", State().area)
-      assert.is_false(Row().glow.focus:IsShown())
+      assert.is_false(Pointing())
       assert.same({}, calls)
     end)
 
-    it("the footer on the row shows B Back, Y, LB and RB, and no A or X", function()
-      Init()
-      ToRow()
-      local shown = {}
-      for i, prompt in ipairs(W().footer.prompts) do
-        if prompt.icon:IsShown() then shown[i] = prompt.text:GetText() end
-      end
-      assert.same({ [2] = "Back", [4] = "Place", [5] = "Previous", [6] = "Next" }, shown)
-    end)
+    it("the footer shows A Select on the row (no X), only A Select and B Cancel in the list, then the row's again",
+      function()
+        Init()
+        ToRow()
+        local function Footer()
+          local shown = {}
+          for i, prompt in ipairs(W().footer.prompts) do
+            if prompt.icon:IsShown() then shown[i] = prompt.text:GetText() end
+          end
+          return shown
+        end
+        local onRow = { [1] = "Select", [2] = "Back", [4] = "Place", [5] = "Previous", [6] = "Next" }
+        assert.same(onRow, Footer())
+        Press("PAD1")
+        assert.same({ "Select", "Cancel" }, Footer())
+        Press("PAD2")
+        assert.same(onRow, Footer())
+      end)
   end)
 
   describe("the mouse (AC5)", function()
@@ -703,7 +815,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
 
     it("is never a drop target: nothing happens to a slice dropped on it or a cursor item dropped on it", function()
       Init()
-      for _, part in ipairs({ Row(), Row().box, Row().glow, Row().back, Row().next }) do
+      for _, part in ipairs({ Row(), Row().box, Row().pointer, Row().back, Row().next }) do
         assert.is_nil(part.scripts.OnReceiveDrag)
         assert.is_nil(part.scripts.OnDragStart)
       end
@@ -742,7 +854,61 @@ describe("RingEditorStyle (spec 023 T4)", function()
       Row().next:Click()
       assert.equal("common-dropdown-icon-next-disabled", row.next.icon:GetAtlas())
       assert.equal("common-dropdown-c-button-disabled", row.next.bg:GetAtlas())
-      assert.equal(FOCUS_ATLAS, row.glow.focus:GetAtlas())
+    end)
+
+    it("the row has a pointer and no highlight, and the editor's other controls keep theirs", function()
+      Init()
+      local row = Row()
+      assert.equal("gamepad-largecursor-white", row.pointer.art:GetAtlas())
+      assert.same({ 0.2, 0.4, 0.6, 1 }, { row.pointer.art:GetVertexColor() })
+      assert.is_nil(row.focus)
+      for _, frame in ipairs({ row, row:GetChildren() }) do
+        assert.is_nil(frame.focus)
+        for _, texture in ipairs(frame.textures or {}) do assert.is_not.equal(FOCUS_ATLAS, texture:GetAtlas()) end
+      end
+      assert.equal(FOCUS_ATLAS, W().tabs[1].focus:GetAtlas())
+      assert.is_true(W().tabs[1].focus:IsShown())
+      for _, slot in ipairs(W().slots) do assert.is_table(slot.focus) end
+      for _, button in ipairs(W().buttons) do assert.is_table(button.focus) end
+    end)
+
+    it("the pointer is between the label and the back arrow, and never reaches the back arrow", function()
+      Init()
+      local row, pointer = Row(), Row().pointer
+      -- Its art's right edge is the frame's, whatever the art's size. That size isn't in the export, so
+      -- this doesn't show that the art fits. It's checked in game.
+      assert.same({ "RIGHT", pointer, "RIGHT", 0, 0 }, { pointer.art:GetPoint(1) })
+      local left, bottom, width, height = Rect(pointer)
+      local right = left + width
+      local farthest, x = 0, 0
+      for _, step in ipairs({ pointer.move:GetAnimations() }) do
+        local dx, dy = step:GetOffset()
+        x, farthest = x + dx, math.max(farthest, x + dx)
+        assert.equal(0, dy)
+      end
+      assert.equal(0, x) -- back where it started
+      assert.equal(4, farthest)
+      local backLeft = Rect(row.back)
+      assert.equal(5, backLeft - right)
+      assert.is_true(right + farthest < backLeft)
+      assert.equal(row.back, row.back.cover.allPoints) -- so it doesn't reach the cover either
+      local _, rowBottom, _, rowHeight = Rect(row)
+      assert.equal(rowBottom + rowHeight / 2, bottom + height / 2)
+      -- With the label as wide as the stubs' 6 pixels per character makes it, there are 52 pixels left.
+      local _, labelRow, _, labelX = row.label:GetPoint(1)
+      assert.equal(row, labelRow)
+      assert.equal(52, right - (Rect(row) + labelX + row.label:GetStringWidth()))
+    end)
+
+    it("without the pointer's art, it's gold text at the same place, and it still moves", function()
+      Init({ noOtherArt = true })
+      local pointer = Row().pointer
+      assert.equal(">", pointer.art:GetText())
+      assert.same({ 1, 0.82, 0 }, { pointer.art:GetTextColor() })
+      assert.same({ "RIGHT", pointer, "RIGHT", 0, 0 }, { pointer.art:GetPoint(1) })
+      assert.same({ "RIGHT", Row().back, "LEFT", -5, 0 }, { pointer:GetPoint(1) })
+      ToRow()
+      assert.is_true(Pointing())
     end)
 
     describe("arrow hover and press states", function()
@@ -754,7 +920,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
       end
 
       it("ArrowBackground picks disabled, pressed+hover, hover, pressed, normal in Blizzard's order", function()
-        local B = wow.LoadAddon().RingEditorStyle
+        local B = wow.LoadAddon().ChoiceBox
         assert.equal(C .. "-disabled", B.ArrowBackground(false, true, true))
         assert.equal(C .. "-pressedhover-2", B.ArrowBackground(true, true, true))
         assert.equal(C .. "-hover-2", B.ArrowBackground(true, true, nil))
@@ -882,11 +1048,21 @@ describe("RingEditorStyle (spec 023 T4)", function()
         assert.same({ C, { 0, 0 } }, { Look(next) })
       end)
 
-      it("the value box never shows a hover or press look", function()
+      it("the value box has its own hover, press and open looks, which closing the editor clears", function()
         Init()
-        assert.equal(C, Row().box.bg:GetAtlas())
-        assert.is_nil(Row().box.scripts.OnEnter)
-        assert.is_nil(Row().box.scripts.OnMouseDown)
+        local box = Row().box
+        assert.equal(C, box.bg:GetAtlas())
+        Fire(box, "OnEnter")
+        Fire(box, "OnMouseDown")
+        assert.equal(C .. "-pressedhover-1", box.bg:GetAtlas())
+        Fire(box, "OnMouseUp")
+        box:Click()
+        assert.equal(C .. "-hover-1", box.bg:GetAtlas())
+        Fire(box, "OnLeave")
+        assert.equal(C .. "-open", box.bg:GetAtlas())
+        Fire(box, "OnEnter")
+        Editor.Close()
+        assert.equal(C, box.bg:GetAtlas())
       end)
 
       it("the flat arrows keep working through hover and press scripts", function()
@@ -902,17 +1078,105 @@ describe("RingEditorStyle (spec 023 T4)", function()
       end)
     end)
 
-    it("the focus glow shows only on the row while it is focused in browse mode, and sits above the arrows", function()
+    it("the pointer shows only on the row in browse mode, above the box, arrows and covers", function()
       Init()
-      assert.is_false(Row().glow.focus:IsShown())
+      assert.is_false(Pointing())
       ToRow()
-      assert.is_true(Row().glow.focus:IsShown())
-      assert.is_true(Row().glow:GetFrameLevel() > Row().back:GetFrameLevel())
-      assert.is_true(Row().glow:GetFrameLevel() > Row().box:GetFrameLevel())
+      assert.is_true(Pointing())
+      local row = Row()
+      for _, part in ipairs({ row.box, row.back, row.next, row.back.cover, row.next.cover }) do
+        assert.is_true(row.pointer:GetFrameLevel() > part:GetFrameLevel())
+      end
+      assert.is_true(row.pointer:GetFrameLevel() < row.control.list:GetFrameLevel())
       Press("PADDDOWN")
-      assert.is_false(Row().glow.focus:IsShown())
-      Press("PADDUP", "PADDUP")
-      assert.is_false(Row().glow.focus:IsShown())
+      assert.is_false(Pointing())
+      Press("PADDUP")
+      assert.is_true(Pointing())
+      Press("PADDUP")
+      assert.is_false(Pointing())
+    end)
+
+    it("a redraw doesn't restart the pointer's movement", function()
+      Init()
+      ToRow()
+      local plays, stops = 0, 0
+      Row().pointer.move:SetScript("OnPlay", function() plays = plays + 1 end)
+      Row().pointer.move:SetScript("OnStop", function() stops = stops + 1 end)
+      Editor.Refresh()
+      Press("PADDRIGHT")
+      wow.FireEvent("BAG_UPDATE_DELAYED")
+      wow.AdvanceTime(0.1)
+      assert.is_true(Pointing())
+      assert.same({ 0, 0 }, { plays, stops })
+    end)
+
+    it("the pointer hides when the list opens, at once, and is back when it closes", function()
+      Init()
+      ToRow()
+      local Internal = ns.RingEditorInternal
+      for _ = 1, 2 do
+        Internal.RunAction({ name = "openStyleList" }, Internal.LiveRings()) -- with no redraw
+        assert.is_true(Row().control:IsOpen())
+        assert.is_false(Pointing())
+        Editor.Refresh()
+        assert.is_false(Pointing())
+        Internal.ToBrowse()
+        assert.is_false(Row().control:IsOpen())
+        assert.is_true(Pointing())
+      end
+      -- Also if only the mode says it's closed.
+      Press("PAD1")
+      ns.RingEditorState.SetMode(State(), "browse")
+      local ring = Internal.SelectedRing(Internal.LiveRings())
+      ns.RingEditorStyle.Draw(ring)
+      assert.is_true(Row().control:IsOpen())
+      assert.is_false(Pointing())
+    end)
+
+    it("the pointer stops when the row or the editor is hidden, even if the client never runs its OnHide",
+      function()
+        local HIDES = {
+          ["the row"] = function() ns.RingEditorStyle.Hide() end,
+          ["a picker"] = function() Press("PAD4") end,
+          ["the editor"] = function() Editor.Close() end,
+          ["the whole UI"] = function() UIParent:Hide() end,
+          combat = function() wow.FireEvent("PLAYER_REGEN_DISABLED") end,
+        }
+        for label, Hide in pairs(HIDES) do
+          for _, runs in ipairs({ true, false }) do
+            Init({ bar = true })
+            ToRow()
+            assert.is_true(Pointing())
+            if not runs then Row().pointer.scripts.OnHide = nil end
+            Hide()
+            assert.is_false(Shown(Row().pointer), label)
+            assert.is_false(Row().pointer.move:IsPlaying(), label)
+          end
+        end
+      end)
+
+    it("the pointer is back, and moving, when the whole UI is shown again, with the list open or not", function()
+      for _, open in ipairs({ false, true }) do
+        Init()
+        ToRow()
+        if open then Press("PAD1") end
+        UIParent:Hide()
+        assert.is_false(Pointing())
+        UIParent:Show() -- with no redraw
+        assert.equal("style", State().area)
+        assert.is_true(Pointing())
+        assert.is_false(Row().control:IsOpen())
+      end
+    end)
+
+    it("reopening the editor starts with no pointer, and the row gets it again", function()
+      Init()
+      ToRow()
+      Editor.Close()
+      assert.is_true(Editor.Open())
+      assert.is_false(Pointing())
+      ToRow()
+      assert.is_true(Pointing())
     end)
 
     for index = 1, #ATLASES + 1 do
@@ -933,7 +1197,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
         assert.equal(0.4, row.back.label:GetAlpha())
         assert.equal(1, row.next.label:GetAlpha())
         ToRow()
-        assert.is_true(row.glow.focus:IsShown())
+        assert.is_true(Pointing())
         Press("PADDRIGHT")
         assert.equal("Ring", Text())
         assert.equal(1, row.back.label:GetAlpha())
@@ -948,14 +1212,6 @@ describe("RingEditorStyle (spec 023 T4)", function()
       end)
     end
 
-    it("with the focus atlas unknown the glow is the flat gold", function()
-      Init({ focusMissing = true })
-      assert.is_nil(Row().glow.focus:GetAtlas())
-      assert.same({ 1, 0.82, 0, 0.35 }, Row().glow.focus.colorTexture)
-      ToRow()
-      assert.is_true(Row().glow.focus:IsShown())
-    end)
-
     it("with C_Texture missing the row is flat and nothing raises", function()
       Init({ noOpen = true })
       _G.C_Texture = nil
@@ -964,6 +1220,861 @@ describe("RingEditorStyle (spec 023 T4)", function()
       ToRow()
       Press("PADDRIGHT")
       assert.equal("ring", Saved(1).style)
+    end)
+  end)
+
+  -- The list in the editor (F2). "Closed" always means the mode and the control are both closed.
+  describe("the list (F2)", function()
+    local function Control() return Row().control end
+    local function List() return Control().list end
+    local function Highlight() return Control():GetHighlighted() end
+    local function NextFrame() wow.AdvanceTime(0.02) end -- a later mouse release
+
+    local function CheckOpen(label)
+      assert.equal("styleList", State().mode, label)
+      assert.is_true(Control():IsOpen(), label)
+      assert.is_true(List():IsVisible(), label)
+      assert.equal("style", State().area, label)
+      assert.is_false(Row().pointer:IsShown(), label)
+      assert.is_false(Pointing(), label)
+      assert.is_true(List().pointer:IsVisible(), label)
+      assert.is_true(List().pointer.move:IsPlaying(), label)
+    end
+
+    local function CheckClosed(label)
+      assert.equal("browse", State().mode, label)
+      assert.is_false(Control():IsOpen(), label)
+      assert.is_false(List():IsShown(), label)
+      assert.is_false(List().pointer:IsShown(), label)
+      assert.is_false(List().pointer.move:IsPlaying(), label)
+      assert.is_nil((ns.RingEditorInternal.ModeTarget()), label)
+    end
+
+    -- Closed, with the focus on the row and the keys back to normal: Right steps (and back).
+    local function CheckBackOnRow(label)
+      CheckClosed(label)
+      assert.equal("style", State().area, label)
+      assert.is_true(Pointing(), label)
+      local value = Control().value
+      local there, back = "PADDRIGHT", "PADDLEFT"
+      if value == "flyout" then there, back = back, there end
+      Press(there)
+      assert.is_not.equal(value, Control().value, label)
+      Press(back)
+      assert.equal(value, Control().value, label)
+    end
+
+    -- Opens the list on ring 1 with A, then clears what was recorded. The next click is a new one.
+    local function Open(opts)
+      Init(opts)
+      ToRow()
+      Press("PAD1")
+      CheckOpen()
+      NextFrame()
+    end
+
+    local function Own(style, slices)
+      return { list = { { id = "1", slices = slices or {}, style = style }, { id = "2", slices = {} } } }
+    end
+
+    describe("keys", function()
+      it("A opens it on the current value, gold and highlighted, with all three texts", function()
+        for _, case in ipairs({ { nil, "default" }, { "ring", "ring" }, { "flyout", "flyout" } }) do
+          Open(Own(case[1]))
+          assert.equal(case[2], Highlight())
+          local texts = {}
+          for i, row in ipairs(List().rows) do
+            texts[i] = row.text:GetText()
+            local current = Control().choices[i].value == case[2]
+            local expected = current and { 1, 0.82, 0 } or { 0.9, 0.9, 0.9 }
+            assert.same(expected, { row.text:GetTextColor() })
+            assert.equal(current, row.band:IsShown())
+            if current then assert.equal(row, (select(2, List().pointer:GetPoint(1)))) end
+          end
+          assert.same({ "Default (Ring)", "Ring", "Flyout" }, texts)
+          assert.same({}, calls)
+        end
+      end)
+
+      it("shows the saved style, even if it changed with no redraw", function()
+        Init()
+        ToRow()
+        Saved(1).style = "flyout"
+        Press("PAD1")
+        assert.equal("flyout", Highlight())
+      end)
+
+      it("Up and Down move the highlight with no wrap, and nothing else changes", function()
+        Open(Own("ring"))
+        local before = Snap()
+        for _, step in ipairs({ { "PADDUP", "default" }, { "PADDUP", "default" }, { "PADDDOWN", "ring" },
+          { "PADDDOWN", "flyout" }, { "PADDDOWN", "flyout" } }) do
+          Press(step[1])
+          assert.equal(step[2], Highlight())
+          assert.same(before, Snap())
+          CheckOpen()
+        end
+      end)
+
+      it("Left, Right, X, Y, LB and RB do nothing", function()
+        Open({ bar = true })
+        Press("PADDDOWN")
+        local before = Snap()
+        for _, key in ipairs({ "PADDLEFT", "PADDRIGHT", "PAD3", "PAD4", "PADLSHOULDER", "PADRSHOULDER" }) do
+          Press(key)
+          assert.same(before, Snap(), key)
+          assert.equal("ring", Highlight(), key)
+          CheckOpen(key)
+        end
+      end)
+
+      it("B closes it with no change, and B again goes to the tabs", function()
+        Open()
+        Press("PADDDOWN")
+        local before = Snap()
+        Press("PAD2")
+        before.mode = "browse"
+        assert.same(before, Snap())
+        CheckBackOnRow()
+        Press("PAD2")
+        assert.equal("tabs", State().area)
+        assert.is_true(Editor.IsShown())
+      end)
+
+      it("A B or Y pressed before the list opened acts on the list when released", function()
+        for key, open in pairs({ PAD2 = false, PAD4 = true }) do
+          Init()
+          ToRow()
+          local button = _G["SofaboundRing_Editor_" .. (key == "PAD2" and "B" or "Y")]
+          button:Click("LeftButton", true)
+          Press("PAD1")
+          CheckOpen()
+          button:Click("LeftButton", false)
+          if open then CheckOpen() else CheckBackOnRow() end
+        end
+      end)
+    end)
+
+    describe("choosing", function()
+      -- Picks `value` with A or with a click on its row.
+      local HOW = {
+        key = function(value)
+          for _ = 1, 3 do Press("PADDUP") end
+          while Highlight() ~= value do Press("PADDDOWN") end
+          Press("PAD1")
+        end,
+        click = function(value) List().rows[ns.ChoiceBox.IndexOf(Control().choices, value)]:Click() end,
+      }
+
+      for name, Pick in pairs(HOW) do
+        it("with a " .. name .. ": a new value is saved once, with one sound, and closes it", function()
+          for _, case in ipairs({ { nil, "flyout" }, { "flyout", "ring" }, { "ring", "default" } }) do
+            Open(Own(case[1]))
+            local told = {}
+            ns.Rings.OnChange(function() told[#told + 1] = { State().mode, Control():IsOpen() } end)
+            Pick(case[2])
+            local style = case[2]
+            if style == "default" then style = nil end
+            assert.equal(style, Saved(1).style)
+            assert.equal(1, #calls)
+            assert.equal(style, calls[1].style)
+            assert.same({ "1", 2 }, { calls[1].id, calls[1].n })
+            assert.same({ STEP_SOUND }, SoundIDs())
+            assert.same({ { "browse", false } }, told) -- it had closed before the save
+            assert.same({}, Chat())
+            assert.equal(case[2], Control().value)
+            CheckBackOnRow()
+          end
+        end)
+
+        it("with a " .. name .. ": the current value only closes it", function()
+          for _, style in ipairs({ "ring", "flyout", "default", "bogus" }) do
+            local own = style ~= "default" and style or nil
+            Open(Own(own))
+            if style == "bogus" then -- a bad value that got in after loading: it counts as Default
+              Saved(1).style = own
+            end
+            Pick((style == "bogus" or not own) and "default" or own)
+            assert.equal(own, Saved(1).style)
+            assert.same({}, calls)
+            assert.same({}, wow.sounds)
+            assert.same({}, Chat())
+            CheckBackOnRow()
+          end
+        end)
+
+        it("with a " .. name .. ": a refused save prints its message, plays nothing and closes it", function()
+          Open(Own("ring"))
+          local real = ns.Rings.SetStyle
+          ns.Rings.SetStyle = function() return false, "Refused for the test." end
+          Pick("flyout")
+          ns.Rings.SetStyle = real
+          assert.same({ "Refused for the test." }, Chat())
+          assert.same({}, wow.sounds)
+          assert.equal("ring", Saved(1).style)
+          assert.equal("Ring", Text())
+          CheckBackOnRow()
+        end)
+      end
+
+      it("a row click chooses that row, not the highlighted one", function()
+        Open()
+        Press("PADDDOWN")
+        List().rows[3]:Click()
+        assert.equal("flyout", Saved(1).style)
+        assert.same({ "flyout" }, Styles())
+      end)
+
+      it("with something on the cursor, a row click does nothing at all, and A still chooses", function()
+        Open()
+        wow.SetCursor("item", 333)
+        Press("PADDDOWN")
+        local before = Snap()
+        for _, row in ipairs(List().rows) do
+          row:Click()
+          assert.is_false(wow.ReceiveDrag(row))
+          assert.same(before, Snap())
+          assert.equal("ring", Highlight())
+          CheckOpen()
+        end
+        assert.same({}, wow.actionCalls)
+        Press("PAD1")
+        assert.equal("ring", Saved(1).style)
+        assert.same(before.cursor, wow.cursor)
+        CheckBackOnRow()
+      end)
+    end)
+
+    describe("mouse", function()
+      it("a click on the box opens it and focuses the row; another click closes it", function()
+        Init()
+        State().area, State().slot = "slots", 7
+        Row().box:Click()
+        CheckOpen()
+        assert.equal(3, State().styleColumn)
+        local before = Snap()
+        NextFrame()
+        Row().box:Click()
+        before.mode = "browse"
+        assert.same(before, Snap())
+        CheckBackOnRow()
+      end)
+
+      it("a box click cancels a move first", function()
+        Init()
+        Press("PADDRIGHT", "PAD1")
+        assert.equal("move", State().mode)
+        local slices = Copy(Saved(1).slices)
+        Row().box:Click()
+        CheckOpen()
+        assert.is_nil(State().held)
+        assert.is_false(W().slots[1].held:IsShown())
+        assert.same(slices, Saved(1).slices)
+      end)
+
+      it("a box click opens it with something on the cursor, which stays there", function()
+        Init()
+        wow.SetCursor("item", 333)
+        local cursor = Copy(wow.cursor)
+        Row().box:Click()
+        CheckOpen()
+        NextFrame()
+        Row().box:Click()
+        CheckBackOnRow()
+        assert.same(cursor, wow.cursor)
+        assert.same({}, wow.actionCalls)
+      end)
+
+      it("a box click does nothing while renaming, in combat, in a picker or with the editor closed", function()
+        Init()
+        local function Nothing(label)
+          local before = Snap()
+          Row().box:Click()
+          assert.same(before, Snap(), label)
+          assert.is_false(Control():IsOpen(), label)
+        end
+        State().area, State().button = "buttons", 3
+        Editor.Handle("A")
+        assert.is_true(Editor.IsRenaming())
+        Nothing("renaming")
+        Press("PAD2")
+        State().area, State().slot = "slots", 3
+        Press("PAD1")
+        assert.equal("picker", State().mode)
+        Nothing("picker")
+        Press("PAD2")
+        wow.inCombat = true
+        Nothing("combat")
+        wow.inCombat = false
+        Editor.Close()
+        Nothing("closed")
+      end)
+
+      it("an arrow that can step closes it and steps once, whatever is highlighted", function()
+        for arrow, want in pairs({ next = "flyout", back = "default" }) do
+          Open(Own("ring"))
+          Press("PADDUP")
+          Row()[arrow]:Click()
+          assert.same({ want }, Styles())
+          assert.same({ STEP_SOUND }, SoundIDs())
+          CheckBackOnRow(arrow)
+        end
+      end)
+
+      it("a disabled arrow only closes it, and does nothing with the list closed", function()
+        for arrow, style in pairs({ back = "default", next = "flyout" }) do
+          Open(Own(style ~= "default" and style or nil))
+          local button = Row()[arrow]
+          assert.is_false(button:IsEnabled())
+          button:Click() -- the client sends it nothing
+          CheckOpen(arrow)
+          assert.is_true(button.cover:IsVisible())
+          button.cover:Click()
+          assert.same({}, calls)
+          assert.same({}, wow.sounds)
+          assert.is_false(button.cover:IsShown())
+          local before = Snap()
+          button.cover.scripts.OnClick(button.cover) -- a late click
+          assert.same(before, Snap())
+          CheckBackOnRow(arrow)
+        end
+      end)
+
+      it("a click on any tab, slot or panel button only closes it", function()
+        local targets = {}
+        for i = 1, 3 do targets["tab " .. i] = function() return W().tabs[i] end end -- 3 is Add ring
+        for n = 1, 8 do targets["slot " .. n] = function() return W().slots[n] end end
+        for i = 1, 4 do targets["button " .. i] = function() return W().buttons[i] end end
+        for label, Target in pairs(targets) do
+          for _, item in ipairs({ false, true }) do
+            Open({ bar = true })
+            if item then wow.SetCursor("item", 333) end
+            local before = Snap()
+            assert.is_true(Target():IsVisible(), label)
+            Target():Click()
+            before.mode = "browse"
+            assert.same(before, Snap(), label)
+            assert.is_false(Editor.IsRenaming(), label)
+            assert.equal(2, #SofaboundCharDB.rings.list, label)
+            CheckBackOnRow(label)
+          end
+        end
+      end)
+
+      it("a click on the last tab closes it with one ring and with the most rings", function()
+        for _, count in ipairs({ 1, 8 }) do
+          local list = {}
+          for i = 1, count do list[i] = { id = tostring(i), slices = {} } end
+          Open({ list = list })
+          local last = W().tabs[count < 8 and count + 1 or count]
+          assert.is_true(last:IsVisible())
+          assert.is_false(W().tabs[count + 2 > 9 and 9 or count + 2]:IsVisible())
+          last:Click()
+          assert.equal(count, #SofaboundCharDB.rings.list)
+          assert.equal(1, State().selected)
+          CheckBackOnRow(count)
+        end
+      end)
+
+      it("the disabled Clear button closes it too, through a cover that's only there with the list open", function()
+        Open(Own(nil)) -- ring 1 is empty
+        local clear = W().buttons[1]
+        assert.is_false(clear:IsEnabled())
+        clear:Click() -- the client sends it nothing
+        CheckOpen()
+        assert.equal(clear, clear.cover.allPoints)
+        assert.is_true(clear.cover:GetFrameLevel() > clear:GetFrameLevel())
+        assert.is_true(clear.cover:GetFrameLevel() < List():GetFrameLevel())
+        assert.is_true(clear.cover:IsVisible())
+        clear.cover:Click()
+        assert.is_false(clear.cover:IsShown())
+        CheckBackOnRow()
+        -- Closing the editor doesn't redraw it, so a click on the cover itself does nothing then.
+        Press("PAD1")
+        Editor.Close()
+        assert.is_true(Editor.Open())
+        assert.is_false(clear.cover:IsShown())
+        local before = Snap()
+        clear.cover.scripts.OnClick(clear.cover)
+        assert.same(before, Snap())
+        -- It's enabled with a slice in the ring, so there's no cover.
+        Open()
+        assert.is_true(W().buttons[1]:IsEnabled())
+        assert.is_false(W().buttons[1].cover:IsShown())
+      end)
+
+      it("a click on the drop area or the list's own background leaves it open", function()
+        Open()
+        local before = Snap()
+        wow.MouseDown(ns.RingEditorDrag.DropArea())
+        assert.is_true(wow.MouseUp(ns.RingEditorDrag.DropArea()))
+        assert.is_nil(List().scripts.OnClick)
+        assert.is_false(wow.MouseUp(List()))
+        assert.same(before, Snap())
+        CheckOpen()
+      end)
+
+      it("a row's or a cover's click means nothing to the editor with the list closed", function()
+        Init()
+        local before = Snap()
+        ns.RingEditorInternal.OnMouseClick("styleChoice", "flyout")
+        ns.RingEditorInternal.OnMouseClick("styleBlocked", 1)
+        assert.same(before, Snap())
+        Press("PADDRIGHT", "PAD1")
+        before = Snap()
+        ns.RingEditorInternal.OnMouseClick("styleChoice", "flyout")
+        ns.RingEditorInternal.OnMouseClick("styleBlocked", 1)
+        assert.same(before, Snap()) -- the move goes on
+      end)
+
+      it("no click does anything in combat before the editor closes", function()
+        Open()
+        wow.inCombat = true
+        local before = Snap()
+        for _, target in ipairs({ List().rows[3], Row().box, Row().next, Row().back.cover, W().tabs[2],
+          W().slots[1], W().buttons[2] }) do
+          target:Click()
+          assert.same(before, Snap())
+        end
+        Press("PAD1", "PAD2", "PADDDOWN")
+        assert.same(before, Snap())
+        assert.equal("default", Highlight())
+      end)
+    end)
+
+    describe("drags and drops", function()
+      it("nothing can be dragged or dropped, and the cursor stays as it is", function()
+        Open({ bar = true })
+        local before, macros = Snap(), Copy(wow.macros)
+        wow.SetMouseButtonDown("LeftButton", true)
+        wow.DragStart(W().slots[1])
+        wow.DragStart(W().tabs[1])
+        wow.DragStop(W().slots[1])
+        wow.DragStop(W().tabs[1])
+        wow.SetMouseButtonDown("LeftButton", false)
+        assert.is_false(ns.RingEditorDrag.IsDraggingSlice())
+        assert.same(before, Snap())
+        assert.same(macros, wow.macros)
+        wow.SetCursor("item", 333)
+        before = Snap()
+        for _, target in ipairs({ W().slots[1], W().slots[8], W().tabs[1], W().tabs[2], W().tabs[3],
+          ns.RingEditorDrag.DropArea() }) do
+          assert.is_true(wow.ReceiveDrag(target))
+          assert.same(before, Snap())
+        end
+        wow.MouseUp(ns.RingEditorDrag.DropArea())
+        assert.same(before, Snap())
+        CheckOpen()
+      end)
+
+      -- One release can send a click and a drop, in either order, and the drop area can get one too.
+      local TARGETS = {
+        ["a filled slot"] = function() return W().slots[1] end,
+        ["an empty slot"] = function() return W().slots[5] end,
+        ["the ring's tab"] = function() return W().tabs[1] end,
+        ["another tab"] = function() return W().tabs[2] end,
+        ["Add ring"] = function() return W().tabs[3] end,
+      }
+      for label, Target in pairs(TARGETS) do
+        for _, order in ipairs({ "click first", "drop first" }) do
+          it(label .. ", " .. order .. ": the release closes the list and drops nothing", function()
+            Open()
+            wow.SetCursor("item", 333)
+            local before = Snap()
+            before.mode = "browse"
+            if order == "click first" then
+              Target():Click()
+              wow.ReceiveDrag(Target())
+            else
+              wow.ReceiveDrag(Target())
+              CheckOpen()
+              Target():Click()
+            end
+            wow.ReceiveDrag(ns.RingEditorDrag.DropArea())
+            wow.MouseUp(ns.RingEditorDrag.DropArea())
+            assert.same(before, Snap())
+            CheckClosed()
+            -- The next release is a normal drop.
+            NextFrame()
+            wow.ReceiveDrag(W().slots[5])
+            assert.equal(333, Saved(1).slices[3].id)
+            assert.is_nil(wow.cursor)
+          end)
+        end
+      end
+
+      it("the drop area, in both orders: the list stays open and nothing is dropped", function()
+        Open()
+        wow.SetCursor("item", 333)
+        local area, before = ns.RingEditorDrag.DropArea(), Snap()
+        wow.MouseUp(area)
+        wow.ReceiveDrag(area)
+        NextFrame()
+        wow.ReceiveDrag(area)
+        wow.MouseUp(area)
+        assert.same(before, Snap())
+        CheckOpen()
+      end)
+
+      it("a click that closes it doesn't let its release drop from the box, an arrow or a panel button", function()
+        for _, part in ipairs({ "box", "cover", "button" }) do
+          Open()
+          wow.SetCursor("item", 333)
+          local before = Snap()
+          before.mode = "browse"
+          local target = ({ box = Row().box, cover = Row().back.cover, button = W().buttons[2] })[part]
+          target:Click()
+          wow.ReceiveDrag(W().slots[5])
+          wow.ReceiveDrag(ns.RingEditorDrag.DropArea())
+          assert.same(before, Snap(), part)
+          CheckClosed(part)
+        end
+      end)
+
+      -- Drags slice 1 with the focus on the row, and presses A, which cancels the drag and opens the list.
+      local function OpenMidDrag()
+        Init()
+        ToRow()
+        wow.SetMouseButtonDown("LeftButton", true)
+        assert.is_true(wow.DragStart(W().slots[1]))
+        assert.is_true(ns.RingEditorDrag.IsDraggingSlice())
+        Press("PAD1")
+        assert.is_false(ns.RingEditorDrag.IsDraggingSlice())
+        CheckOpen()
+        assert.is_false(W().slots[1].held:IsShown())
+        wow.AdvanceTime(1)
+      end
+
+      for _, order in ipairs({ "click first", "OnDragStop first" }) do
+        it("a slice drag that A canceled, " .. order .. ": its release leaves the list open", function()
+          for _, over in ipairs({ 1, 2, 5 }) do
+            OpenMidDrag()
+            local before = Snap()
+            wow.SetMouseButtonDown("LeftButton", false)
+            wow.SetMouseOver(W().slots[over], Editor.GetFrame())
+            if order == "click first" then
+              W().slots[over]:Click()
+              CheckOpen(over)
+              wow.DragStop(W().slots[1])
+            else
+              wow.DragStop(W().slots[1])
+              W().slots[over]:Click()
+            end
+            assert.same(before, Snap(), over)
+            CheckOpen(over)
+            -- The next click closes it.
+            NextFrame()
+            W().slots[over]:Click()
+            before.mode = "browse"
+            assert.same(before, Snap(), over)
+            CheckBackOnRow(over)
+          end
+        end)
+      end
+
+      it("that release drops nothing outside the window, and the next click closes the list", function()
+        OpenMidDrag()
+        local before = Snap()
+        wow.SetMouseButtonDown("LeftButton", false)
+        wow.SetMouseOver()
+        wow.DragStop(W().slots[1]) -- with no click
+        assert.same(before, Snap())
+        CheckOpen()
+        NextFrame()
+        W().slots[1]:Click()
+        CheckBackOnRow()
+      end)
+
+      it("a lost OnDragStop costs no click if the button was up when the list opened, else at most one", function()
+        Init()
+        ToRow()
+        wow.SetMouseButtonDown("LeftButton", true)
+        assert.is_true(wow.DragStart(W().slots[1]))
+        Editor.Close() -- cancels the drag, and no OnDragStop comes
+        wow.SetMouseButtonDown("LeftButton", false)
+        assert.is_true(Editor.Open())
+        ToRow()
+        Press("PAD1")
+        NextFrame()
+        W().slots[1]:Click()
+        CheckBackOnRow()
+
+        OpenMidDrag()
+        wow.SetMouseButtonDown("LeftButton", false)
+        W().tabs[2]:Click()
+        CheckOpen()
+        NextFrame()
+        W().tabs[2]:Click()
+        CheckBackOnRow()
+      end)
+
+      it("without GetTime, the canceled drag's click still leaves it open", function()
+        OpenMidDrag()
+        local realTime = GetTime
+        _G.GetTime = nil
+        W().slots[1]:Click()
+        CheckOpen()
+        W().slots[1]:Click()
+        _G.GetTime = realTime
+        CheckClosed()
+      end)
+    end)
+
+    describe("closing without choosing", function()
+      -- Each closes the editor.
+      local CLOSES = {
+        Close = function() Editor.Close() end,
+        ["the close button"] = function() Editor.GetFrame().closeButton:Click() end,
+        Escape = function()
+          -- Blizzard's Escape hides each shown frame named in UISpecialFrames.
+          for _, name in ipairs(UISpecialFrames) do
+            if _G[name] and _G[name]:IsShown() then _G[name]:Hide() end
+          end
+        end,
+        combat = function()
+          wow.FireEvent("PLAYER_REGEN_DISABLED")
+          wow.inCombat = true
+        end,
+        ["combat, already locked"] = function()
+          wow.inCombat = true
+          wow.FireEvent("PLAYER_REGEN_DISABLED")
+        end,
+        ["a loading screen"] = function() wow.FireEvent("LOADING_SCREEN_ENABLED") end,
+      }
+      for label, Close in pairs(CLOSES) do
+        for _, hides in ipairs({ true, false }) do
+          it(label .. (hides and "" or ", with no OnHide for the list"), function()
+            Open()
+            Press("PADDDOWN")
+            if not hides then List().scripts.OnHide = nil end
+            local saved = Copy(SofaboundCharDB)
+            Close()
+            assert.is_false(Editor.IsShown())
+            CheckClosed()
+            if wow.inCombat then
+              wow.inCombat = false
+              wow.FireEvent("PLAYER_REGEN_ENABLED")
+            end
+            assert.is_true(Editor.Open())
+            CheckClosed()
+            assert.equal("tabs", State().area)
+            assert.is_false(List():IsVisible())
+            Press("PADDRIGHT")
+            assert.equal("slots", State().area)
+            assert.same(saved, SofaboundCharDB)
+            assert.same({}, calls)
+            assert.same({}, wow.sounds)
+          end)
+        end
+      end
+
+      it("hiding the whole UI closes it, and the keys are normal when it's back", function()
+        Open()
+        UIParent:Hide()
+        CheckClosed()
+        UIParent:Show()
+        Editor.Refresh()
+        CheckBackOnRow()
+      end)
+
+      it("RingEditor.Open while it's open closes it and starts on the ring's tab", function()
+        for _, id in ipairs({ "1", "2", "none" }) do
+          Open()
+          assert.is_true(Editor.Open(id))
+          CheckClosed(id)
+          assert.equal("tabs", State().area)
+          assert.equal(id == "2" and 2 or 1, State().selected)
+          Press("PADDRIGHT")
+          assert.equal("slots", State().area)
+          assert.same({}, calls)
+        end
+      end)
+
+      it("a change to its ring elsewhere closes it and keeps the focus on the row", function()
+        local CHANGES = {
+          style = function(ring) return ns.Rings.SetStyle(ring, "flyout") end,
+          slice = function(ring) return ns.Rings.AddEntry(ring, "item", 333) end,
+          remove = function(ring) return ns.Rings.RemoveSlot(ring, 1) end,
+          clear = function(ring) return ns.Rings.ClearRing(ring) end,
+          rename = function() return ns.Rings.Rename("1", "Renamed") end,
+        }
+        for label, Change in pairs(CHANGES) do
+          Open()
+          assert.is_true((Change(ns.Rings.Get("1"))), label)
+          assert.same({}, wow.sounds, label)
+          CheckBackOnRow(label)
+        end
+      end)
+
+      it("deleting its ring closes it and selects the next, or none", function()
+        Open()
+        assert.is_true((ns.Rings.Delete("1")))
+        assert.equal("2", SofaboundCharDB.rings.list[1].id)
+        CheckBackOnRow()
+        Press("PAD1")
+        CheckOpen()
+        assert.is_true((ns.Rings.Delete("2")))
+        CheckClosed()
+        assert.equal("tabs", State().area)
+        assert.is_false(Shown(Row()))
+        Press("PAD1") -- the only tab is Add ring
+        assert.equal(1, #SofaboundCharDB.rings.list)
+      end)
+
+      it("a retired, renamed or deleted ring found only by a redraw, a key or a click closes it too", function()
+        local CHANGES = {
+          retired = function()
+            local isRetired, ring = ns.Ring.IsRetired, ns.Rings.Get("1")
+            ns.Ring.IsRetired = function(other) return other == ring or isRetired(other) end
+          end,
+          key = function() ns.Rings.Get("1").key = "other" end,
+        }
+        local FINDS = {
+          redraw = function() Editor.Refresh() end,
+          key = function() Press("PADDLEFT") end,
+          row = function() List().rows[3]:Click() end,
+          arrow = function() Row().next:Click() end,
+          tab = function() W().tabs[2]:Click() end,
+        }
+        for change, Change in pairs(CHANGES) do
+          for find, Find in pairs(FINDS) do
+            Open()
+            Change()
+            Find()
+            assert.same({}, calls, change .. " " .. find)
+            assert.same({}, wow.sounds, change .. " " .. find)
+            CheckClosed(change .. " " .. find)
+            assert.equal("style", State().area)
+          end
+        end
+      end)
+
+      it("another ring's change leaves it open, also when its own ring moves up", function()
+        Init()
+        Press("PADRSHOULDER")
+        ToRow()
+        Press("PAD1", "PADDDOWN")
+        assert.is_true((ns.Rings.SetStyle(ns.Rings.Get("1"), "flyout")))
+        CheckOpen()
+        assert.equal("ring", Highlight())
+        calls = {}
+        Press("PAD1")
+        assert.equal("2", calls[1].id)
+        assert.equal("ring", Saved(2).style)
+      end)
+
+      it("if only one of the mode and the list closes, the next redraw or key closes the other", function()
+        for _, find in ipairs({ "redraw", "key" }) do
+          local function Find()
+            if find == "redraw" then Editor.Refresh() end
+          end
+          Open()
+          Control():Close()
+          assert.equal("styleList", State().mode)
+          Find()
+          Press("PADDRIGHT") -- works as usual at once
+          assert.equal("ring", Saved(1).style, find)
+          CheckBackOnRow(find)
+
+          Open()
+          ns.RingEditorState.SetMode(State(), "browse")
+          assert.is_true(Control():IsOpen())
+          Find()
+          Press("PADDRIGHT")
+          assert.equal("ring", Saved(1).style, find)
+          CheckBackOnRow(find)
+        end
+      end)
+
+      it("a refused open never enters the list's mode, even before the next redraw", function()
+        Init()
+        ToRow()
+        Control().Open = function() return false end
+        local Internal = ns.RingEditorInternal
+        Internal.RunAction({ name = "openStyleList" }, Internal.LiveRings())
+        CheckClosed()
+      end)
+
+      it("if the list can't open, the mode stays browse and the keys work", function()
+        for _, how in ipairs({ "key", "click" }) do
+          for _, raises in ipairs({ false, true }) do
+            Init()
+            ToRow()
+            if raises then
+              Row().box.GetRect = function() error("no position") end
+            else
+              Control().Open = function() return false end
+            end
+            local function Ask()
+              if how == "key" then Press("PAD1") else Row().box:Click() end
+            end
+            assert.equal(not raises, (pcall(Ask)))
+            CheckClosed(how)
+            CheckBackOnRow(how)
+            Control().Open, Row().box.GetRect = nil, nil
+            Press("PAD1")
+            CheckOpen(how)
+          end
+        end
+      end)
+    end)
+
+    it("the main setting changing while it's open updates Default's text and keeps the highlight", function()
+      Open()
+      Press("PADDDOWN")
+      SofaboundDB.rings.style = "flyout"
+      ns.Rings.StyleChanged()
+      CheckOpen()
+      assert.equal("Default (Flyout)", List().rows[1].text:GetText())
+      assert.equal("Default (Flyout)", Text())
+      assert.equal("ring", Highlight())
+      assert.is_true(List().rows[2].band:IsShown())
+      assert.same({}, calls)
+      Press("PAD1")
+      assert.equal("ring", Saved(1).style)
+      CheckBackOnRow()
+    end)
+
+    it("an item or spell update redraws it and leaves it open", function()
+      Open()
+      Press("PADDDOWN")
+      wow.FireEvent("BAG_UPDATE_DELAYED")
+      wow.AdvanceTime(0.1)
+      CheckOpen()
+      assert.equal("ring", Highlight())
+    end)
+
+    it("opens above the box in the editor's real layout, inside the window", function()
+      Init()
+      local window, box, list = Editor.GetFrame(), Row().box, List()
+      box.GetRect, window.GetRect = Rect, Rect
+      ToRow()
+      Press("PAD1")
+      CheckOpen()
+      local windowLeft, windowBottom, windowWidth, windowHeight = Rect(window)
+      local boxLeft, boxBottom, _, boxHeight = Rect(box)
+      local left, bottom, width, height = Rect(list)
+      assert.is_true(boxBottom - height < windowBottom, "below the box, it would go past the window")
+      assert.same({ boxLeft, boxBottom + boxHeight }, { left, bottom }) -- above, touching the box
+      assert.is_true(bottom + height <= windowBottom + windowHeight)
+      assert.is_true(left >= windowLeft and left + width <= windowLeft + windowWidth)
+    end)
+
+    it("works with all its art missing", function()
+      Init({ missing = true, noOtherArt = true })
+      ToRow()
+      Press("PAD1", "PADDDOWN")
+      CheckOpen()
+      assert.is_nil(List().bg:GetAtlas())
+      assert.equal(4, #List().outline.edges)
+      assert.equal(">", List().pointer.art:GetText())
+      Press("PAD1")
+      assert.equal("ring", Saved(1).style)
+      Row().box:Click()
+      List().rows[3]:Click()
+      assert.equal("flyout", Saved(1).style)
+      assert.equal(2, #wow.sounds)
+      CheckBackOnRow()
     end)
   end)
 

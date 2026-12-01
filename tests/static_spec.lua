@@ -1272,11 +1272,23 @@ end
 -- Spec 023 T5: the flyout's art names and what its drawing file may use.
 local FLYOUT_FILE = "RingFlyout.lua"
 local FLYOUT_ATLASES = { "gamepad-flyout", "gamepad-largecursor" }
+-- The choice box's pointer uses the cursor's art (F3). These are its only lines that name it, once each.
+local POINTER_FILE = "ChoiceBox.lua"
+local POINTER_ART_LINES = {
+  'local POINTER_ATLAS = "gamepad-largecursor-white"', 'local POINTER_GOLD_ATLAS = "gamepad-largecursor"',
+}
 
---- The first flyout art name in `text` (the contents of `file`) outside FLYOUT_FILE's one ART table,
---  or nil. Plain text, comments and strings included. Only the first `local ART = {...}` counts.
+--- The first flyout art name in `text` (the contents of `file`) outside FLYOUT_FILE's one ART table and
+--  POINTER_FILE's POINTER_ART_LINES, or nil. Plain text, comments and strings included. Only the first
+--  `local ART = {...}` counts.
 local function FlyoutAtlasUse(file, text)
   if file == FLYOUT_FILE then text = text:gsub("local ART = %b{}", "", 1) end
+  if file == POINTER_FILE then
+    for _, line in ipairs(POINTER_ART_LINES) do
+      local at, stop = ("\n" .. text):find("\n" .. line .. "\n", 1, true)
+      if at then text = text:sub(1, at - 1) .. text:sub(stop) end
+    end
+  end
   for _, name in ipairs(FLYOUT_ATLASES) do
     if text:find(name, 1, true) then return name end
   end
@@ -2172,7 +2184,8 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
     end
   end)
 
-  it("the flyout's art names appear only in RingFlyout.lua's ART table (T5)", function()
+  it("the flyout's art names are only in RingFlyout.lua's ART table and the choice box's pointer lines (T5, F3)",
+    function()
     for _, file in ipairs(AllFiles()) do
       local found = FlyoutAtlasUse(file, Read(file))
       assert.is_nil(found, file .. " names " .. tostring(found))
@@ -2207,6 +2220,27 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
     end
     assert.equal("gamepad-flyout", FlyoutAtlasUse("RingDisplay.lua", art))
     assert.equal("gamepad-flyout", FlyoutAtlasUse(FLYOUT_FILE, art .. art)) -- only one ART table
+  end)
+
+  it("the choice box may name the cursor's art only in its pointer lines, once each (F3)", function()
+    local lines = table.concat(POINTER_ART_LINES, "\n") .. "\n"
+    local real = Read(POINTER_FILE)
+    assert.is_truthy(real:find("\n" .. lines, 1, true))
+    for _, text in ipairs({ lines, "local a = 1\n" .. lines .. "local b = 2\n" }) do
+      assert.is_nil(FlyoutAtlasUse(POINTER_FILE, text))
+      assert.equal("gamepad-largecursor", FlyoutAtlasUse("RingEditorStyle.lua", text))
+      assert.equal("gamepad-largecursor", FlyoutAtlasUse(FLYOUT_FILE, text))
+    end
+    for _, text in ipairs({ lines, real }) do
+      for _, bad in ipairs({ POINTER_ART_LINES[1], POINTER_ART_LINES[2], "-- " .. POINTER_ART_LINES[1],
+        'art:SetAtlas("gamepad-largecursor")', 'local OTHER = "gamepad-largecursor-white"',
+        "-- gamepad-largecursor" }) do
+        assert.equal("gamepad-largecursor", FlyoutAtlasUse(POINTER_FILE, text .. bad .. "\n"), bad)
+      end
+      assert.equal("gamepad-flyout", FlyoutAtlasUse(POINTER_FILE, text .. 'x("gamepad-flyout-square-base")\n'))
+    end
+    assert.equal("gamepad-largecursor",
+      FlyoutAtlasUse(POINTER_FILE, '  local POINTER_ATLAS = "gamepad-largecursor-white"\n'))
   end)
 
   it("RingFlyout.lua uses no templates but the cooldown's, and no attributes, secure code or bindings (T5)",
@@ -3409,6 +3443,179 @@ describe("camera hold static checks (spec 023 AC28)", function()
     assert.is_true(StickHandlerUse(HOLD_XML, '<OnGamePadStick method="Mine"/>'))
     assert.is_false(StickHandlerUse(HOLD_XML, "<!-- OnGamePadStick -->"))
     assert.is_false(StickHandlerUse("Ring.lua", "f:EnableGamePadStick(true) -- no OnGamePadStick"))
+  end)
+end)
+
+-- Spec 023 AC32: what the shared choice box may use. It's plain frames, with mouse scripts and the
+-- pointer's two scripts only.
+local CHOICE_FILE = "ChoiceBox.lua"
+-- Words banned in its code, strings included. A leading or trailing [%w_]* also matches longer names.
+local CHOICE_BANNED = {
+  -- Ring code and saved data.
+  "%f[%w_]Rings?[%w_]*", "%f[%w_]Sofabound[%w_]*DB%f[^%w_]",
+  -- Bindings, and key, gamepad and stick input.
+  "%f[%w_][%w_]*Binding[%w_]*", "%f[%w_]EnableKeyboard%f[^%w_]", "%f[%w_]IsKeyDown%f[^%w_]",
+  "%f[%w_][%w_]*GamePad[%w_]*", "%f[%w_][%w_]*Gamepad[%w_]*", "%f[%w_][%w_]*Propagate[%w_]*",
+  -- Secure code and hooks.
+  "%f[%w_][%w_]*Secure[%w_]*", "%f[%w_][%w_]*Attribute[%w_]*", "%f[%w_][%w_]*StateDriver[%w_]*",
+  "%f[%w_]SetFrameRef%f[^%w_]", "%f[%w_]WrapScript%f[^%w_]", "%f[%w_]hooksecurefunc%f[^%w_]",
+  "%f[%w_]HookScript%f[^%w_]",
+  -- Smart navigation, templates, mixins, and Blizzard's menus, dropdowns and steppers. The art names
+  -- have a small "dropdown", so they don't match.
+  "%f[%w_]SmartNav[%w_]*", "%f[%w_][%w_]*Template[%w_]*", "%f[%w_][%w_]*Mixin[%w_]*",
+  "%f[%w_][%w_]*Menu[%w_]*", "%f[%w_][%w_]*Dropdown[%w_]*", "%f[%w_][%w_]*Stepper[%w_]*",
+  -- Events, drags, letting clicks through, running text as code, sound, catching clicks elsewhere, and
+  -- looking up other globals.
+  "%f[%w_][%w_]*Register[%w_]*", "%f[%w_]GLOBAL_[%w_]*", "%f[%w_][%w_]*Drag[%w_]*",
+  "%f[%w_][%w_]*PassThrough[%w_]*", "%f[%w_]loadstring%f[^%w_]",
+  "%f[%w_]RunScript%f[^%w_]",
+  "%f[%w_]PlaySound[%w_]*", "%f[%w_]SOUNDKIT%f[^%w_]", "%f[%w_]UIParent%f[^%w_]", "%f[%w_]WorldFrame%f[^%w_]",
+  "%f[%w_]_G%f[^%w_]",
+  -- Settings (CVars), Blizzard's cursor, glow and callbacks, and its controller globals. What CHOICE_LINES
+  -- allows is taken out first.
+  "%f[%w_][%w_]*CVar[%w_]*", "%f[%w_][%w_]*Callback[%w_]*", "%f[%w_][%w_]*Glow[%w_]*",
+  "%f[%w_]ConsoleExec%f[^%w_]", "%f[%w_]GAMEPAD_[%w_]*", "%f[%w_]OnShow%f[^%w_]",
+}
+-- The lines that may break a rule below, once each (F3): the guarded reader, the two settings it reads,
+-- and the pointer's tint, OnShow and movement (CreateAnimation takes the type first, not a name).
+local CHOICE_LINES = {
+  '  if type(GetCVar) ~= "function" then return nil end',
+  "  local ok, value = pcall(GetCVar, name)",
+  '  local r, g, b = ChoiceBox.OutlineColor(ReadSetting("GamepadFocusStateColor"))',
+  '  outline:SetAlpha(ChoiceBox.OutlineOpacity(ReadSetting("GamepadFocusStateOpacity")))',
+  "  local r, g, b = ReadColor(GAMEPAD_SMARTNAV_CURSOR_COLOR)",
+  '  pointer:SetScript("OnShow", StartMove)',
+  '  local step = group:CreateAnimation("Translation")',
+}
+-- Its only other use of ReadSetting, so it can't be given another name or stored under one.
+local READ_SETTING = "local function ReadSetting(name)"
+local CHOICE_SCRIPTS = { OnClick = true, OnEnter = true, OnLeave = true, OnMouseDown = true, OnMouseUp = true,
+  OnHide = true }
+
+--- The first thing in `text` (CHOICE_FILE's contents) that AC32 doesn't allow, or nil. Each
+--  CHOICE_LINES line is allowed once. Otherwise, it's a use of ReadSetting, a CHOICE_BANNED word,
+--  anything from ns but ChoiceBox and ControllerUI, any use of ControllerUI but HasAtlas (its
+--  others make secure buttons and key prompts), a script that isn't in CHOICE_SCRIPTS, a texture, font
+--  string or animation group whose name isn't nil, or a frame with a name or a fourth argument.
+--  Comments don't count, except that they can't name a Blizzard stepper or dropdown template, like
+--  the ring editor's. It only checks text, so names built at runtime get past it.
+local function ChoiceBoxUse(text)
+  local code = ReadCode(CHOICE_FILE, text)
+  for _, line in ipairs(CHOICE_LINES) do code = TakeLines(code, { line }) or code end
+  code = TakeLines(code, { READ_SETTING }) or code
+  if code:find("%f[%w_]ReadSetting%f[^%w_]") then return "ReadSetting" end
+  for _, pattern in ipairs(CHOICE_BANNED) do
+    local found = code:match(pattern)
+    if found then return found end
+  end
+  for name in code:gmatch("%f[%w_]ns%s*%.%s*([%w_]+)") do
+    if name ~= "ChoiceBox" and name ~= "ControllerUI" then return "ns." .. name end
+  end
+  for name in code:gmatch("%f[%w_]ControllerUI%s*[%.:]%s*([%w_]+)") do
+    if name ~= "HasAtlas" then return "ControllerUI." .. name end
+  end
+  for args in code:gmatch("%f[%w_]SetScript%f[^%w_]([^\n]*)") do
+    local script = args:match('^%("(%w+)",')
+    if not script or not CHOICE_SCRIPTS[script] then return "SetScript" .. args end
+  end
+  -- CreateTexture(), CreateFontString() and the like take the name first.
+  for maker, args in code:gmatch("[%.:]%s*(Create[%w_]+)([^\n]*)") do
+    if not args:find("^%(nil[,%)]") and not args:find("^%(%)") then return maker .. args end
+  end
+  code = code:gsub("\nlocal CreateFrame = CreateFrame\n", "\n", 1)
+  code = code:gsub("CreateFrame%(([^\n]-)%)", function(args)
+    return args:match('^["%w]+, nil, [%w_%.]+$') and "" or nil
+  end)
+  return code:match("%f[%w_]CreateFrame[^\n]*") or StepperTemplateUse(text)
+end
+
+describe("choice box static checks (spec 023 AC32)", function()
+  it("ChoiceBox.lua only uses what it may", function()
+    local text = Read(CHOICE_FILE)
+    assert.is_nil(ChoiceBoxUse(text))
+    -- Not vacuous: the check sees its frames and scripts.
+    local code = ReadCode(CHOICE_FILE, text)
+    -- Box, cover, arrow, list row, list, outline and pointer.
+    assert.equal(7, select(2, code:gsub("CreateFrame%(", "")))
+    assert.is_truthy(TakeLines(code, CHOICE_LINES))
+    assert.is_truthy(TakeLines(code, { READ_SETTING }))
+    assert.is_true(select(2, code:gsub("SetScript%(", "")) >= 9)
+    assert.is_truthy(code:find("ControllerUI.HasAtlas(", 1, true))
+  end)
+
+  it("the check flags what it should, also added to the real file", function()
+    local real = Read(CHOICE_FILE)
+    for _, bad in ipairs({
+      "ns.RingData.StepStyle(a)", "local Rings = x", "RingEditor.Refresh()", "ns.Util.x()", "ns.Print(a)",
+      "SofaboundDB.x = 1", "SofaboundCharDB.x = 1",
+      'SetOverrideBindingClick(f, true, "PAD1", "X")', "SetBinding(k)", "ClearOverrideBindings(f)",
+      "f:EnableKeyboard(true)", "f:EnableGamePadStick(true)", "f:EnableGamePadButton(true)", "IsKeyDown(k)",
+      "f:SetPropagateKeyboardInput(true)", "f:SetPropagateMouseClicks(true)", "GamepadMode.X()",
+      'f:SetScript("OnKeyDown", g)', 'f:SetScript("OnKeyUp", g)', 'f:SetScript("OnChar", g)',
+      'f:SetScript("OnGamePadButtonDown", g)', 'f:SetScript("OnGamePadStick", g)', 'f:SetScript("OnEvent", g)',
+      'f:SetScript("OnUpdate", g)', 'f:SetScript("OnMouseWheel", g)', 'f:SetScript("OnReceiveDrag", g)',
+      'f:SetScript("On" .. "KeyDown", g)', "f:SetScript(name, g)", "pcall(f.SetScript, f, name, g)",
+      'f:SetAttribute("type", "macro")', "SecureHandlerExecute(f, s)", "RegisterStateDriver(f)",
+      "hooksecurefunc(a, b)", 'f:HookScript("OnShow", g)', "f:WrapScript(a)",
+      "ControllerUI.NewSecureClickButton(n)", "ControllerUI.NewFooter(n)", "ns.ControllerUI.TryCreateFrame(a)",
+      "SmartNavigation:SelectButton(b)", "SmartNavigation_MarkFrameIgnored(f)",
+      "MenuUtil.CreateContextMenu(f, g)", "Menu.GetManager()", "local m = MenuStyle2Mixin",
+      "Settings.CreateDropdown(a)", 'local t = "DropdownButton"', "WowStyle2DropdownMixin.OnLoad(f)",
+      "Mixin(f, g)", "CreateFromMixins(g)",
+      'CreateFrame("Button", nil, p, "UIPanelButtonTemplate")', 'CreateFrame("Button", nil, p, x)',
+      'CreateFrame("Frame", "SofaboundX", p)', 'CreateFrame("Frame", name, p)', 'CreateFrame("Frame")',
+      "local make = CreateFrame", "pcall(CreateFrame, a)",
+      'f:RegisterEvent("X")', 'local e = "GLOBAL_MOUSE_DOWN"', 'f:RegisterForDrag("LeftButton")',
+      'f:SetPassThroughButtons("LeftButton")', 'loadstring("x = 1")()', "local run = loadstring", "RunScript(s)",
+      'f:CreateTexture("SofaboundX", "ARTWORK")', 'f:CreateFontString("SofaboundX")', "f:CreateTexture(name)",
+      'f:CreateMaskTexture("X")', 'f:CreateAnimationGroup("X")', "f.CreateTexture(f, name)",
+      "f:SetAllPoints(UIParent)", "PlaySound(1)", "local s = SOUNDKIT", 'local x = _G["Menu"]',
+      "-- like WowStyle2DropdownTemplate",
+      -- F3: changing or watching settings, reading others or elsewhere, and Blizzard's cursor and glow.
+      'SetCVar("GamepadFocusStateColor", 1)', "SetCVar(name, 1)", 'C_CVar.SetCVar("x", 1)', "C_CVar.GetCVar(name)",
+      'ConsoleExec("x 1")', 'local n = "GamepadFocusStateColor"', 'GetCVar("GamepadFocusStateOpacity")',
+      "local read = GetCVar", "GetCVarBool(name)", 'ReadSetting("GamepadFocusStateOpacity")',
+      'ReadSetting("autoLootDefault")', "ReadSetting(name)", "local read = ReadSetting",
+      'ReadSetting("GamepadFocus" .. "StateColor")',
+      "CVarCallbackRegistry:RegisterCallback(a, b, c)", "f.callbacks = OnCVarCallback",
+      "FrameGlowMixin.OnLoad(f)", 'local t = "FrameGlowTemplate"', "list.FrameGlow:Show()",
+      'CreateFrame("Frame", nil, list, "SmartNavigationPointerTemplate")', "SmartNavigation.Pointer.Icon:Hide()",
+      "GAMEPAD_SMARTNAV_CURSOR_COLOR:SetRGB(1, 1, 1)", "GAMEPAD_SMARTNAV_CURSOR_COLOR.r = 1",
+      "GAMEPAD_SMARTNAV_CURSOR_COLOR = {}", "local c = GAMEPAD_SMARTNAV_TARGETING_CURSOR_COLOR",
+      'box:SetScript("OnShow", g)', 'pointer:SetScript("OnShow", function() end)',
+      'pointer:SetScript("OnUpdate", StartMove)', 'pointer.move:SetScript("OnUpdate", g)',
+      'pointer.move:SetScript("OnLoop", g)', 'group:CreateAnimation("Scale")',
+      'f:CreateAnimationGroup(nil, "FrameGlowTemplate")',
+    }) do
+      assert.is_truthy(ChoiceBoxUse(bad), bad)
+      assert.is_truthy(ChoiceBoxUse(real .. "\n" .. bad .. "\n"), bad)
+    end
+    for _, line in ipairs(CHOICE_LINES) do -- each only once, and only on its own line
+      assert.is_truthy(ChoiceBoxUse(real .. "\n" .. line .. "\n"), line)
+      assert.is_truthy(ChoiceBoxUse("if x then " .. line .. " end"), line)
+    end
+    assert.is_truthy(ChoiceBoxUse(real .. "\n" .. READ_SETTING .. "\n"))
+  end)
+
+  it("the check allows comments and what the control needs", function()
+    for _, line in ipairs(CHOICE_LINES) do assert.is_nil(ChoiceBoxUse(line), line) end
+    for _, good in ipairs({
+      "-- no RingData, SetBinding, SecureHandlerExecute, OnKeyDown, SmartNavigation, MenuUtil or OnEvent",
+      "local _, ns = ...", "ns.ChoiceBox = ChoiceBox", "local ControllerUI = ns.ControllerUI",
+      "ControllerUI.HasAtlas(atlas)", "\nlocal CreateFrame = CreateFrame\n",
+      'local f = CreateFrame("Frame", nil, control.parent)', 'CreateFrame("Button", nil, list)',
+      "CreateFrame(frameType, nil, control.parent)", 'f:SetScript("OnClick", function() onClick() end)',
+      'f:SetScript("OnHide", g)', 'f:SetScript("OnMouseDown", g)', "f:EnableMouse(true)", "f:GetRect()",
+      'f:CreateTexture(nil, "ARTWORK", nil, 1)', "f:CreateTexture()",
+      'f:CreateFontString(nil, "OVERLAY", "GameFontNormal")',
+      "issecretvalue(x)",
+      'local a = "gamepad-menuproxy-focus-prototype"', "f:SetFrameLevel(3)", "f:CreateAnimationGroup()",
+      "ReadColor(NORMAL_FONT_COLOR)",
+      "-- GetCVar, CVarCallbackRegistry, FrameGlow, OnShow, GAMEPAD_SMARTNAV_CURSOR_COLOR, ReadSetting",
+      "local String, during, spring = 1, 2, 3",
+    }) do
+      assert.is_nil(ChoiceBoxUse(good), good)
+    end
   end)
 end)
 
