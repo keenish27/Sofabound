@@ -3,9 +3,16 @@ Spec: docs/specs/024-ring-editor-focus-arrow.md
 
 | Task | Title | Depends on | Sensitive | Status |
 |---|---|---|---|---|
-| T1 | Hide the Style row and list's controller art with Gamepad UI off, and share the gray band | none | yes | todo |
+| T1 | Hide the Style row and list's controller art with Gamepad UI off, and share the gray band | none | yes | needs-user |
 | T2 | Add the focus arrow and gray band to the ring rows and Add slice rows | T1 | yes | todo |
 | T3 | Add the slot and red button looks, remove the old focus art, and update the README | T2 | yes | todo |
+
+**T1 is `needs-user` (2026-12-01).** After review round 1, the code reviewer approved it. The security
+reviewer passed the addon code, but has one open `risk` (R-1): showing and hiding a `HIGHLIGHT`-layer
+texture with `SetShown`, which T1 does on the Style list's rows, hasn't been tested in game. It only
+affects looks (AC5, AC17). It needs an in-game test, or the user has to accept the risk. If it passes or
+is accepted, with no change under `Sofabound/`, T1 doesn't need another security review. There's no
+`wip/` branch: no other task can continue, so T1's reviewed changes are uncommitted on this branch.
 
 All three change frames in a controller window that has to close cleanly for combat, so all are
 `Sensitive: yes`, like spec 023 F3. After T1 and after T2, the editor loads and works, with the old
