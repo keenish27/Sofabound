@@ -149,6 +149,8 @@ read_globals = {
   -- PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON): the ring editor's Style row stepper sound (spec
   -- 023, RingEditorStyle.lua only). Both are read at call time and checked to exist.
   "PlaySound",
+  -- Dismount(): PlayerScriptDocumentation.lua, what /dismount calls. Only in Ring.lua, read at call time.
+  "Dismount",
   -- PlayerHasToy(itemID): Blizzard_Collections/Classic/Blizzard_ToyBox.lua (spec 015), read at call time.
   "PlayerHasToy",
   -- RegisterStateDriver: closes rings on death/vehicle/pet battle from secure code (spec 008).

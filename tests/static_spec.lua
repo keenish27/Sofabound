@@ -45,16 +45,21 @@ end
 
 -- Spec 015 AC5: collections are read only. No file may call a collections setter (directly or
 -- through a "C_...", "Set..." name pair such as CallAPI("C_ToyBox", "SetFilterString")), refilter
--- the Toy Box, summon by mount ID, load Blizzard_Collections, or name its frames. The one state-
--- changing call allowed is C_PetJournal.SummonPetByGUID, and only in Ring.lua (spec 015 T6).
+-- the Toy Box, load Blizzard_Collections, or name its frames. Only two state-changing calls are
+-- allowed, each looked up once and only in Ring.lua: C_PetJournal.SummonPetByGUID (spec 015 T6) and
+-- C_MountJournal.SummonByID (user decision, 2026-11-30). Every name that starts with Dismiss is banned
+-- in every file (C_PetJournal.DismissSummonedPet too), so it's caught however it's called
+-- (journal.Dismiss, CallAPI("C_MountJournal", "Dismiss")). Dismount has its own check.
 local COLLECTION_WRITES = {
   "C_ToyBox%.Set", "C_ToyBoxInfo%.Set", "C_PetJournal%.Set", "C_MountJournal%.Set",
   "\"C_ToyBox\"%s*,%s*\"Set", "\"C_ToyBoxInfo\"%s*,%s*\"Set", "\"C_PetJournal\"%s*,%s*\"Set",
-  "\"C_MountJournal\"%s*,%s*\"Set", "ForceToyRefilter", "SummonByID", "SummonRandomPet",
-  "PickupPet", "PickupToyBoxItem", "ClearFanfare", "C_PetJournal%.Dismiss", "C_MountJournal%.Dismiss",
+  "\"C_MountJournal\"%s*,%s*\"Set", "ForceToyRefilter", "SummonRandomPet",
+  "PickupPet", "PickupToyBoxItem", "ClearFanfare", "%f[%w_]Dismiss",
 }
 local PET_SUMMON = "SummonPetByGUID"
 local PET_SUMMON_FILE = "Ring.lua"
+local MOUNT_SUMMON = "SummonByID"
+local MOUNT_SUMMON_FILE = "Ring.lua"
 -- Frame globals, not the C_ namespaces: the frontier rejects a "_" or letter before the name, so
 -- "C_ToyBox" doesn't match while "ToyBox:Show()" or "_G.ToyBox" does.
 local COLLECTION_FRAMES = {
@@ -342,7 +347,7 @@ describe("static checks (spec 008)", function()
     assert.is_nil(Read("RingEditor.lua"):find("UIPanelWindows", 1, true))
   end)
 
-  it("AC5 (spec 015): no collections setter, refilter, mount summon or Blizzard_Collections load", function()
+  it("AC5 (spec 015): no collections setter, refilter or Blizzard_Collections load", function()
     for _, file in ipairs(files) do
       local text = Read(file)
       for _, pattern in ipairs(COLLECTION_WRITES) do
@@ -370,6 +375,121 @@ describe("static checks (spec 008)", function()
     assert.is_true(seen, "Ring.lua is in the TOC")
   end)
 
+  -- The whole function, so an extra call, a changed argument or a moved or missing check fails.
+  local MOUNT_SUMMON_BODY = [[
+function Ring.SummonPickedMount(button, down)
+  if down or InCombatLockdown() then
+    return false
+  end
+  local mountID = button:GetAttribute("mount-id")
+  if not IsPositiveInteger(mountID) then
+    return false
+  end
+  local journal = _G.C_MountJournal
+  local summon = type(journal) == "table" and journal.SummonByID
+  if type(summon) ~= "function" then
+    return false
+  end
+  pcall(summon, mountID)
+  return true
+end
+]]
+
+  it("SummonByID is used once, in Ring.lua's SummonPickedMount, which only OnPostClick calls", function()
+    local seen = false
+    for _, file in ipairs(files) do
+      local text = Read(file)
+      local code = text:gsub("%-%-[^\n]*", "")
+      local _, named = code:gsub("SummonPickedMount", "")
+      if file == MOUNT_SUMMON_FILE then
+        seen = true
+        assert.equal(1, select(2, code:gsub(MOUNT_SUMMON, "")))
+        assert.equal(MOUNT_SUMMON_BODY, FunctionBody(text, "function Ring.SummonPickedMount(button, down)"))
+        assert.equal(2, named, "its definition and one call")
+        local click = FunctionBody(text, "local function OnPostClick(ring, _, down)")
+        assert.is_truthy(click and click:find("Ring.SummonPickedMount(button, down)", 1, true))
+      else
+        assert.is_nil(text:find(MOUNT_SUMMON, 1, true), file .. " names " .. MOUNT_SUMMON)
+        assert.equal(0, named, file .. " names SummonPickedMount")
+      end
+    end
+    assert.is_true(seen, "Ring.lua is in the TOC")
+  end)
+
+  local DISMOUNT_BODY = [[
+function Ring.DismountPickedMount(button, down)
+  if down or not InCombatLockdown() then
+    return false
+  end
+  local mountID = button:GetAttribute("mount-id")
+  if not IsPositiveInteger(mountID) or not IsActiveMount(mountID) then
+    return false
+  end
+  local dismount = _G.Dismount
+  if type(dismount) ~= "function" then
+    return false
+  end
+  pcall(dismount)
+  return true
+end
+]]
+
+  it("Dismount() is used once, in Ring.lua's DismountPickedMount, which only OnPostClick calls", function()
+    local seen = false
+    for _, file in ipairs(files) do
+      local text = Read(file)
+      local code = text:gsub("%-%-[^\n]*", "")
+      local _, uses = code:gsub("%f[%w_]Dismount%f[^%w_]", "")
+      local _, named = code:gsub("DismountPickedMount", "")
+      if file == MOUNT_SUMMON_FILE then
+        seen = true
+        assert.equal(1, uses)
+        assert.equal(2, named, "its definition and one call")
+        assert.equal(DISMOUNT_BODY, FunctionBody(text, "function Ring.DismountPickedMount(button, down)"))
+        local click = FunctionBody(text, "local function OnPostClick(ring, _, down)")
+        assert.is_truthy(click and click:find("Ring.DismountPickedMount(button, down)", 1, true))
+      else
+        assert.equal(0, uses, file .. " names Dismount")
+        assert.equal(0, named, file .. " names DismountPickedMount")
+      end
+    end
+    assert.is_true(seen, "Ring.lua is in the TOC")
+  end)
+
+  -- The flyout's center icon, the editor, the picker and the macro icon keep the mount's own icon.
+  it("only RingDisplay.lua's ShowIcon uses the active mount icon", function()
+    for _, file in ipairs(files) do
+      local text = Read(file)
+      local code = text:gsub("%-%-[^\n]*", "")
+      local _, named = code:gsub("ACTIVE_MOUNT_ICON", "")
+      local _, path = code:gsub("WispSplode", "")
+      if file == "RingDisplay.lua" then
+        assert.same({ 2, 1 }, { named, path }, "its definition and ShowIcon")
+        local body = FunctionBody(text, "local function ShowIcon(slice, info)")
+        assert.is_truthy(body and body:find("slice.icon:SetTexture(RingDisplay.ACTIVE_MOUNT_ICON)", 1, true))
+      else
+        assert.same({ 0, 0 }, { named, path }, file)
+      end
+    end
+  end)
+
+  it("Ring.lua uses its two journal locals only for the two allowed summons", function()
+    local code = Read(MOUNT_SUMMON_FILE):gsub("%-%-[^\n]*", "")
+    local uses = {}
+    for line in code:gmatch("[^\n]+") do
+      if line:find("%f[%w_]journal%f[^%w_]") or line:find("C_MountJournal", 1, true)
+          or line:find("C_PetJournal", 1, true) then
+        uses[#uses + 1] = line:match("^%s*(.-)%s*$")
+      end
+    end
+    assert.same({
+      "local journal = _G.C_PetJournal",
+      'local summon = type(journal) == "table" and journal.SummonPetByGUID',
+      "local journal = _G.C_MountJournal",
+      'local summon = type(journal) == "table" and journal.SummonByID',
+    }, uses)
+  end)
+
   it("AC5 (spec 015): no file names a Blizzard_Collections frame", function()
     for _, file in ipairs(files) do
       local found = NamesCollectionFrame(Read(file))
@@ -392,10 +512,15 @@ describe("static checks (spec 008)", function()
     assert.is_true(Writes("C_ToyBox.SetFilterString('')"))
     assert.is_true(Writes('CallAPI("C_ToyBox", "SetCollectedShown", true)'))
     assert.is_true(Writes("C_ToyBoxInfo.SetDefaultFilters()"))
-    assert.is_true(Writes("C_MountJournal.SummonByID(0)"))
+    assert.is_true(Writes("C_MountJournal.Dismiss()"))
+    assert.is_true(Writes("pcall(journal.Dismiss)"))
+    assert.is_true(Writes("C_PetJournal.DismissSummonedPet(guid)"))
+    assert.is_false(Writes("pcall(dismount) _G.Dismount")) -- checked by its own test
+    assert.is_true(Writes('CallAPI("C_MountJournal", "Dismiss")'))
     assert.is_true(Writes("C_PetJournal.SummonRandomPet(true)"))
     assert.is_true(Writes("C_PetJournal.PickupPet(guid)"))
     assert.is_false(Writes("C_PetJournal.SummonPetByGUID(guid)")) -- checked by its own test
+    assert.is_false(Writes("C_MountJournal.SummonByID(mountID)")) -- checked by its own test
     assert.is_false(Writes('CallAPI("C_ToyBox", "GetToyInfo", 1) C_PetJournal.GetOwnedPetIDs()'))
   end)
 

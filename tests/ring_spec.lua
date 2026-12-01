@@ -345,13 +345,14 @@ describe("Ring (spec 008 T5)", function()
   describe("snippet fingerprints (spec 023 AC9)", function()
     -- Length and rolling checksum of each snippet. A mismatch means the secure code changed. Spec 023
     -- item 7 added the two BAR snippets and changed PRE_CLICK_SNIPPET, which no longer always binds B
-    -- and now numbers each session. The others are as they were before spec 023.
+    -- and now numbers each session. The mount summon fix (2026-11-30) added `mount-id` to
+    -- PRE_CLICK_SNIPPET. The others are as they were before spec 023.
     local FINGERPRINTS = {
       HIDE_SNIPPET = { 280, 682066349 },
       CLOSE_ALL_SNIPPET = { 220, 844903271 },
       CLOSE_SNIPPET = { 267, 969364390 },
       STATE_SNIPPET = { 70, 810292874 },
-      PRE_CLICK_SNIPPET = { 2555, 917299575 },
+      PRE_CLICK_SNIPPET = { 2727, 197118771 },
       BAR_PRE_SNIPPET = { 158, 633202665 },
       BAR_POST_SNIPPET = { 131, 621954591 },
       CLOSE_CLICK_SNIPPET = { 80, 60310876 },
@@ -372,13 +373,20 @@ describe("Ring (spec 008 T5)", function()
       assert.same(FINGERPRINTS, found)
     end)
 
-    it("PRE_CLICK_SNIPPET only changed in how it binds B and by numbering the session", function()
+    it("PRE_CLICK_SNIPPET only changed in mounts, how it binds B and numbering the session", function()
       local text = Ring.PRE_CLICK_SNIPPET
       local function Replace(new, old)
         local at, stop = text:find(new, 1, true)
         assert.is_truthy(at, new)
         text = text:sub(1, at - 1) .. old .. text:sub(stop + 1)
       end
+      -- The mount summon fix: both paths clear `mount-id`, and a mount slice sets it.
+      local clear = 'self:SetAttribute("mount-id", nil)\n'
+      Replace("  " .. clear, "")
+      Replace(clear, "")
+      Replace('elseif kind == "mount" then\n  self:SetAttribute("type", nil)\n'
+        .. '  self:SetAttribute("mount-id", value)\n', "")
+      assert.same({ 2555, 917299575 }, Fingerprint(text)) -- before the mount summon fix
       local bind = 'owner:SetBindingClick(true, "PAD2", self:GetFrameRef("ring-close"))\n'
       Replace('  if not owner:GetAttribute("bars-watched") then\n    ' .. bind .. "  end\n", "  " .. bind)
       Replace('  owner:SetAttribute("session", (tonumber(owner:GetAttribute("session")) or 0) + 1)\n', "")
@@ -534,11 +542,11 @@ describe("Ring (spec 008 T5)", function()
     }
     -- What each slot's tap leaves on the button: its type, and the attribute holding the value.
     local USED = {
-      { "item", "item", "item:111" }, { "spell", "spell", 222 }, { "spell", "spell", 23227 },
+      { "item", "item", "item:111" }, { "spell", "spell", 222 }, { nil, "mount-id", 7 },
       { nil, "pet-guid", "BattlePet-0-A" }, { "toy", "toy", 54452 }, { "item", "item", "item:333" },
       { "spell", "spell", 444 }, { "item", "item", "item:555" },
     }
-    local ATTRS = { "item", "spell", "toy", "macro", "macrotext", "pet-guid" }
+    local ATTRS = { "item", "spell", "toy", "macro", "macrotext", "pet-guid", "mount-id" }
 
     before_each(function()
       wow.mounts[7] = { name = "Swift Palomino", spellID = 23227, icon = 3001, isUsable = true, isCollected = true }
@@ -562,7 +570,7 @@ describe("Ring (spec 008 T5)", function()
       assert.equal(style == "flyout", display.flyout.root:IsVisible(), label)
       aim()
       wow.RunOnUpdate(0.1)
-      wow.secureActions, wow.petSummons = {}, {}
+      wow.secureActions, wow.petSummons, wow.mountSummons = {}, {}, {}
       Tap()
       want = want or {}
       assert.equal(want[1], button:GetAttribute("type"), label)
@@ -571,11 +579,12 @@ describe("Ring (spec 008 T5)", function()
         if name == want[2] then value = want[3] end
         assert.equal(value, button:GetAttribute(name), label .. " " .. name)
       end
-      -- The stub runs item and spell actions. PostClick summons the pet, out of combat only.
+      -- The stub runs item and spell actions. PostClick summons pets and mounts, out of combat only.
       local ran = (want[1] == "item" or want[1] == "spell") and 1 or 0
       assert.equal(ran, #wow.secureActions, label)
       if ran == 1 then assert.equal(want[3], wow.secureActions[1].value, label) end
       assert.equal(want[2] == "pet-guid" and not wow.inCombat and 1 or 0, #wow.petSummons, label)
+      assert.equal(want[2] == "mount-id" and not wow.inCombat and 1 or 0, #wow.mountSummons, label)
       assert.is_false(ring:IsOpen(), label)
       assert.is_false(PAD2Bound(), label)
     end
@@ -707,7 +716,7 @@ describe("Ring (spec 008 T5)", function()
 
   describe("collection slices (spec 015 T2, AC8)", function()
     local MOUNT, PET, TOY = 7, 40, 54452
-    local ACTION_ATTRS = { "item", "spell", "toy", "macro", "macrotext", "pet-guid" }
+    local ACTION_ATTRS = { "item", "spell", "toy", "macro", "macrotext", "pet-guid", "mount-id" }
 
     before_each(function()
       wow.mounts[MOUNT] = { name = "Swift Palomino", spellID = 23227, icon = 3001, isUsable = true,
@@ -729,7 +738,7 @@ describe("Ring (spec 008 T5)", function()
     it("SliceAction maps each kind to its secure type and value", function()
       assert.same({ "item", "item:5" }, { Ring.SliceAction({ kind = "item", id = 5 }) })
       assert.same({ "spell", 6 }, { Ring.SliceAction({ kind = "spell", id = 6 }) })
-      assert.same({ "spell", 23227 }, { Ring.SliceAction({ kind = "mount", id = MOUNT }) })
+      assert.same({ "mount", MOUNT }, { Ring.SliceAction({ kind = "mount", id = MOUNT }) })
       assert.same({ "toy", TOY }, { Ring.SliceAction({ kind = "toy", id = TOY }) })
       assert.same({ "pet", "BattlePet-0-B" }, { Ring.SliceAction({ kind = "pet", id = PET }) })
       for _, bad in ipairs({ { kind = "macro", id = 1 }, { kind = "pet", id = 0 }, { kind = "toy", id = "5" },
@@ -746,7 +755,7 @@ describe("Ring (spec 008 T5)", function()
       })
       local b = ring.button
       assert.equal(5, b:GetAttribute("slice-count"))
-      assert.same({ "spell", 23227, "mount", MOUNT }, Slot(b, 1))
+      assert.same({ "mount", MOUNT, "mount", MOUNT }, Slot(b, 1))
       assert.same({ "toy", TOY, "toy", TOY }, Slot(b, 2))
       assert.same({ "pet", "BattlePet-0-B", "pet", PET }, Slot(b, 3))
       assert.same({ "item", "item:111", "item", 111 }, Slot(b, 4))
@@ -760,7 +769,7 @@ describe("Ring (spec 008 T5)", function()
       assert.equal("BattlePet-0-A", ring.button:GetAttribute("slice-1-value"))
     end)
 
-    it("an unresolved pet or mount keeps its slot with no value: item, pet (unowned), spell", function()
+    it("an unowned pet keeps its slot with no value; an uncached mount keeps its ID", function()
       local ring = NewRing("1", {
         { kind = "item", id = 111 }, { kind = "pet", id = 41 }, { kind = "spell", id = 222 },
       })
@@ -770,15 +779,15 @@ describe("Ring (spec 008 T5)", function()
       assert.same({ "spell", 222, "spell", 222 }, Slot(b, 3))
       wow.mounts[MOUNT].cached = false
       ring:SetSlices({ { kind = "mount", id = MOUNT }, { kind = "toy", id = TOY } })
-      assert.same({ "spell", nil, "mount", MOUNT }, Slot(b, 1))
+      assert.same({ "mount", MOUNT, "mount", MOUNT }, Slot(b, 1))
       assert.same({ "toy", TOY, "toy", TOY }, Slot(b, 2))
     end)
 
-    it("without RingDisplay a mount or pet still takes its slot, with no value", function()
+    it("without RingDisplay a mount keeps its ID, and a pet takes its slot with no value", function()
       ns.RingDisplay = nil
       local ring = NewRing("1", { { kind = "mount", id = MOUNT }, { kind = "pet", id = PET } })
       assert.equal(2, ring.button:GetAttribute("slice-count"))
-      assert.same({ "spell", nil, "mount", MOUNT }, Slot(ring.button, 1))
+      assert.same({ "mount", MOUNT, "mount", MOUNT }, Slot(ring.button, 1))
       assert.same({ "pet", nil, "pet", PET }, Slot(ring.button, 2))
     end)
 
@@ -808,7 +817,7 @@ describe("Ring (spec 008 T5)", function()
         })
         local b = ring.button
         local expected = {
-          { "item", "item", "item:111" }, { "spell", "spell", 23227 }, { "toy", "toy", TOY },
+          { "item", "item", "item:111" }, { nil, "mount-id", MOUNT }, { "toy", "toy", TOY },
           { nil, "pet-guid", "BattlePet-0-B" }, { nil, nil, nil },
           { "spell", "spell", 222 },
         }
@@ -831,14 +840,15 @@ describe("Ring (spec 008 T5)", function()
           end
           assert.is_false(ring:IsOpen())
         end
-        -- The stub's secure actions fire for item/spell only: item, the mount's spell, the spell.
+        -- The stub's secure actions fire for item/spell only; a mount never casts.
         local used = {}
         for i, action in ipairs(wow.secureActions) do used[i] = { action.type, action.value } end
-        assert.same({ { "item", "item:111" }, { "spell", 23227 }, { "spell", 222 } }, used)
+        assert.same({ { "item", "item:111" }, { "spell", 222 } }, used)
         -- The owned pet is summoned by PostClick out of combat only; the unowned one never.
         local summoned = {}
         for i, call in ipairs(wow.petSummons) do summoned[i] = call.guid end
         assert.same(combat and {} or { "BattlePet-0-B" }, summoned)
+        assert.same(combat and {} or { { mountID = MOUNT, inCombat = false, secure = false } }, wow.mountSummons)
         assert.same({}, wow.blocked)
         assert.same({}, wow.collectionWrites)
       end)
@@ -854,7 +864,7 @@ describe("Ring (spec 008 T5)", function()
       for _, name in ipairs(ACTION_ATTRS) do assert.is_nil(ring.button:GetAttribute(name), name) end
     end)
 
-    it("the snippet clears every action attribute, pet-guid included", function()
+    it("the snippet clears every action attribute, pet-guid and mount-id included", function()
       local text = Ring.PRE_CLICK_SNIPPET
       for _, name in ipairs(ACTION_ATTRS) do
         assert.is_truthy(text:find('self:SetAttribute("' .. name .. '", nil)', 1, true), name)
@@ -1042,6 +1052,239 @@ describe("Ring (spec 008 T5)", function()
       Tap("SofaboundRingA")
       assert.same({ "BattlePet-0-B" }, Summoned())
       assert.is_nil(c.button:GetAttribute("pet-guid"))
+    end)
+
+    -- Mounts are summoned by the same PostClick, through C_MountJournal.SummonByID, never by a cast.
+    local function Mounted()
+      local list = {}
+      for i, call in ipairs(wow.mountSummons) do list[i] = call.mountID end
+      return list
+    end
+
+    it("mount: summons once on the picking up click with no cast, and again on the next pick", function()
+      local ring = NewRing("1", { { kind = "mount", id = MOUNT } })
+      local b = ring.button
+      Tap()
+      assert.same({}, Mounted())
+      b:SetAttribute("type", "spell")
+      AimAt(1)
+      Tap()
+      assert.is_nil(b:GetAttribute("type"))
+      assert.equal(MOUNT, b:GetAttribute("mount-id"))
+      assert.same({ { mountID = MOUNT, inCombat = false, secure = false } }, wow.mountSummons)
+      Tap() -- opens again: clears mount-id and summons nothing
+      assert.is_nil(b:GetAttribute("mount-id"))
+      assert.same({ MOUNT }, Mounted())
+      AimAt(1)
+      Tap() -- the same call while mounted; whether it dismounts is checked in game
+      assert.same({ MOUNT, MOUNT }, Mounted())
+      assert.same({}, wow.secureActions)
+      assert.same({}, Summoned())
+      assert.same({}, wow.blocked)
+      assert.same({}, wow.collectionWrites)
+    end)
+
+    it("mount: a refused open tap (disabled, retired, empty or blocked) clears mount-id, no summon", function()
+      local ring = NewRing("1", { { kind = "mount", id = MOUNT } })
+      local b = ring.button
+      for i, setup in ipairs({
+        function() Ring.SetEnabled(false) end,
+        function() b:SetAttribute("retired", true) end,
+        function() b:SetAttribute("slice-count", 0) end,
+        function() wow.SetMacroConditions({ dead = true }) end,
+      }) do
+        Ring.SetEnabled(true)
+        b:SetAttribute("retired", nil)
+        b:SetAttribute("slice-count", 1)
+        setup()
+        b:SetAttribute("mount-id", MOUNT)
+        Tap()
+        assert.is_false(ring:IsOpen(), "case " .. i)
+        assert.is_nil(b:GetAttribute("mount-id"), "case " .. i)
+      end
+      assert.same({}, Mounted())
+    end)
+
+    it("mount: a down click never summons", function()
+      local ring = NewRing("1", { { kind = "mount", id = MOUNT } })
+      ring.button:SetAttribute("mount-id", MOUNT)
+      assert.is_true(wow.RunClickCommand("SofaboundRing1 LeftButton true"))
+      assert.is_false(Ring.SummonPickedMount(ring.button, true))
+      assert.same({}, Mounted())
+    end)
+
+    it("mount: a pick in combat summons nothing, and leaving combat doesn't summon it later", function()
+      local ring = NewRing("1", { { kind = "mount", id = MOUNT } })
+      Tap()
+      wow.inCombat = true
+      AimAt(1)
+      Tap()
+      assert.equal(MOUNT, ring.button:GetAttribute("mount-id"))
+      assert.is_false(Ring.SummonPickedMount(ring.button, false))
+      wow.inCombat = false
+      wow.FireEvent("PLAYER_REGEN_ENABLED")
+      assert.same({}, Mounted())
+      Tap()
+      assert.is_nil(ring.button:GetAttribute("mount-id"))
+      assert.same({}, Mounted())
+      assert.same({}, wow.secureActions)
+      assert.same({}, wow.blocked)
+    end)
+
+    it("mount: a later pet, spell, dead-zone or empty pick never summons the last mount", function()
+      NewRing("1", { { kind = "mount", id = MOUNT }, { kind = "pet", id = PET }, { kind = "spell", id = 222 } })
+      PickSlot(1)
+      PickSlot(2)
+      PickSlot(3)
+      Tap()
+      Center()
+      Tap()
+      PickSlot(5) -- past slice-count
+      assert.same({ MOUNT }, Mounted())
+      assert.same({ "BattlePet-0-B" }, Summoned())
+      assert.equal(1, #wow.secureActions)
+      assert.equal(222, wow.secureActions[1].value)
+    end)
+
+    it("mount: a bad ID is never passed to the API, 0 (a random favorite) included", function()
+      local b = NewRing("1", {}).button
+      for _, id in ipairs({ 0, -1, 1.5, "7", "", true, 0 / 0, math.huge, 2 ^ 31, 2 ^ 32 }) do
+        b:SetAttribute("mount-id", id)
+        assert.is_false(Ring.SummonPickedMount(b, false), tostring(id))
+      end
+      b:SetAttribute("mount-id", nil)
+      assert.is_false(Ring.SummonPickedMount(b, false))
+      assert.same({}, Mounted())
+      assert.same({}, wow.collectionWrites)
+      b:SetAttribute("mount-id", MOUNT)
+      assert.is_true(Ring.SummonPickedMount(b, false))
+      assert.same({ MOUNT }, Mounted())
+    end)
+
+    it("mount: a missing or raising SummonByID (or C_MountJournal) gives no Lua error", function()
+      NewRing("1", { { kind = "mount", id = MOUNT } })
+      local journal = _G.C_MountJournal
+      rawset(journal, "SummonByID", false)
+      PickSlot(1)
+      local raised = 0
+      rawset(journal, "SummonByID", function() raised = raised + 1 error("boom") end)
+      PickSlot(1)
+      assert.equal(1, raised)
+      _G.C_MountJournal = nil
+      PickSlot(1)
+      _G.C_MountJournal = journal
+      assert.same({}, Mounted())
+      assert.same({}, wow.secureActions)
+      assert.same({}, wow.errors)
+    end)
+
+    it("mount: in combat, picking the active mount dismounts once and never summons", function()
+      NewRing("1", { { kind = "mount", id = MOUNT }, { kind = "spell", id = 222 } })
+      wow.mounts[MOUNT].isActive, wow.mounts[MOUNT].isUsable = true, false
+      wow.inCombat = true
+      Tap()
+      assert.same({}, wow.dismounts)
+      AimAt(1)
+      Tap()
+      assert.same({ { inCombat = true, secure = false } }, wow.dismounts)
+      wow.mounts[MOUNT].isActive = false -- now on foot: picking it again does nothing, then or later
+      PickSlot(1)
+      wow.inCombat = false
+      wow.FireEvent("PLAYER_REGEN_ENABLED")
+      assert.equal(1, #wow.dismounts)
+      wow.inCombat = true
+      wow.mounts[MOUNT].isActive = true
+      PickSlot(2) -- another slice never dismounts through the addon
+      Tap()
+      Center()
+      Tap()
+      assert.equal(1, #wow.dismounts)
+      assert.same({}, Mounted())
+      assert.same({}, wow.blocked)
+      assert.same({}, wow.collectionWrites)
+    end)
+
+    it("mount: in combat, another mount, an uncached or secret one, or no RingDisplay never dismounts", function()
+      wow.mounts[8] = { name = "Other", spellID = 5, icon = 1, isCollected = true, isActive = true }
+      local ring = NewRing("1", { { kind = "mount", id = MOUNT } })
+      local b, mount = ring.button, wow.mounts[MOUNT]
+      wow.inCombat = true
+      PickSlot(1) -- mount 8 is the one being ridden
+      assert.equal(MOUNT, b:GetAttribute("mount-id"))
+      mount.isActive, mount.cached = true, false
+      assert.is_false(Ring.DismountPickedMount(b, false))
+      mount.cached = nil
+      local secret, isSecret = {}, _G.issecretvalue
+      local original = C_MountJournal.GetMountInfoByID
+      _G.issecretvalue = function(v) return v == secret end
+      rawset(C_MountJournal, "GetMountInfoByID", function(id)
+        local r = { original(id) }
+        r[4] = secret -- isActive
+        return unpack(r, 1, 13)
+      end)
+      assert.is_false(Ring.DismountPickedMount(b, false))
+      rawset(C_MountJournal, "GetMountInfoByID", original)
+      _G.issecretvalue = isSecret
+      local info = ns.RingDisplay.MountInfo
+      ns.RingDisplay.MountInfo = function() error("boom") end
+      assert.is_false(Ring.DismountPickedMount(b, false))
+      ns.RingDisplay.MountInfo = info
+      local display = ns.RingDisplay
+      ns.RingDisplay = nil
+      assert.is_false(Ring.DismountPickedMount(b, false))
+      ns.RingDisplay = display
+      assert.same({}, wow.dismounts)
+      assert.is_true(Ring.DismountPickedMount(b, false)) -- the check itself works
+      assert.equal(1, #wow.dismounts)
+    end)
+
+    it("mount: no Dismount() on a down click, out of combat, or with a bad ID; API errors are contained", function()
+      local b = NewRing("1", {}).button
+      wow.mounts[MOUNT].isActive = true
+      b:SetAttribute("mount-id", MOUNT)
+      assert.is_false(Ring.DismountPickedMount(b, false)) -- out of combat SummonByID handles it
+      wow.inCombat = true
+      assert.is_false(Ring.DismountPickedMount(b, true))
+      wow.inCombat = false
+      for _, id in ipairs({ 0, -1, 1.5, "7", true, 2 ^ 31 }) do
+        b:SetAttribute("mount-id", id)
+        wow.inCombat = true
+        assert.is_false(Ring.DismountPickedMount(b, false), tostring(id))
+        wow.inCombat = false
+      end
+      b:SetAttribute("mount-id", MOUNT)
+      wow.inCombat = true
+      assert.same({}, wow.dismounts)
+      local original, raised = _G.Dismount, 0
+      _G.Dismount = nil
+      assert.is_false(Ring.DismountPickedMount(b, false))
+      _G.Dismount = function() raised = raised + 1 error("boom") end
+      assert.is_true(Ring.DismountPickedMount(b, false))
+      _G.Dismount = original
+      assert.equal(1, raised)
+      assert.same({}, Mounted())
+      assert.same({}, wow.errors)
+    end)
+
+    it("mount: out of combat, picking the active mount uses SummonByID, not Dismount()", function()
+      NewRing("1", { { kind = "mount", id = MOUNT } })
+      wow.mounts[MOUNT].isActive = true
+      PickSlot(1)
+      assert.same({ MOUNT }, Mounted())
+      assert.same({}, wow.dismounts)
+    end)
+
+    it("mount: one on a paged-to ring is summoned through the opener's button", function()
+      local a = NewRing("A", { { kind = "spell", id = 222 } })
+      local c = NewRing("C", { { kind = "mount", id = MOUNT } })
+      Ring.SetPageOrder({ a, c })
+      Tap("SofaboundRingA")
+      assert.is_true(wow.RunClickCommand("SofaboundRing_PageNext LeftButton true"))
+      AimAt(1)
+      Tap("SofaboundRingA")
+      assert.same({ MOUNT }, Mounted())
+      assert.is_nil(c.button:GetAttribute("mount-id"))
+      assert.same({}, wow.secureActions)
     end)
   end)
 

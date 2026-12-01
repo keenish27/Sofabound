@@ -3889,7 +3889,7 @@ describe("wow_stubs collections and professions (spec 015 T1)", function()
         { C_ToyBox, "SetFilterString" }, { C_ToyBox, "SetCollectedShown" }, { C_ToyBox, "SetUncollectedShown" },
         { C_ToyBox, "SetIsFavorite" }, { C_ToyBox, "ForceToyRefilter" }, { C_ToyBoxInfo, "SetDefaultFilters" },
         { C_PetJournal, "SetFavorite" }, { C_PetJournal, "SetSearchFilter" }, { C_PetJournal, "SummonRandomPet" },
-        { C_MountJournal, "SetIsFavorite" }, { C_MountJournal, "SetDefaultFilters" }, { C_MountJournal, "SummonByID" },
+        { C_MountJournal, "SetIsFavorite" }, { C_MountJournal, "SetDefaultFilters" }, { C_MountJournal, "Dismiss" },
       }
       for _, call in ipairs(calls) do
         local fn = call[1][call[2]]
@@ -3912,6 +3912,23 @@ describe("wow_stubs collections and professions (spec 015 T1)", function()
       }, wow.petSummons)
       assert.same({}, wow.collectionWrites)
     end)
+
+    it("SummonByID is allowed: recorded with combat and secure state, no return", function()
+      assert.equal(0, select("#", C_MountJournal.SummonByID(7)))
+      wow.inCombat = true
+      C_MountJournal.SummonByID(8)
+      assert.same({
+        { mountID = 7, inCombat = false, secure = false },
+        { mountID = 8, inCombat = true, secure = false },
+      }, wow.mountSummons)
+      assert.same({}, wow.collectionWrites)
+      for i, bad in ipairs({ 0, -1, 1.5, 2 ^ 31, math.huge, 0 / 0, "7" }) do
+        assert.is_false((pcall(C_MountJournal.SummonByID, bad)), tostring(bad))
+        assert.equal(i, #wow.collectionWrites)
+      end
+      assert.equal("C_MountJournal.SummonByID(0)", wow.collectionWrites[1])
+      assert.equal(2, #wow.mountSummons)
+    end)
   end)
 
   it("Reset clears the collections data", function()
@@ -3920,6 +3937,9 @@ describe("wow_stubs collections and professions (spec 015 T1)", function()
     wow.professions[1], wow.professionInfo[1] = 1, {}
     pcall(C_ToyBox.SetFilterString, "")
     C_PetJournal.SummonPetByGUID("x")
+    C_MountJournal.SummonByID(1)
+    Dismount()
+    assert.same({ { inCombat = false, secure = false } }, wow.dismounts)
     C_ToyBox.IsToyUsable = nil
     wow.Reset()
     assert.same({}, wow.mounts); assert.same({}, wow.pets); assert.same({}, wow.petSpecies)
@@ -3927,6 +3947,8 @@ describe("wow_stubs collections and professions (spec 015 T1)", function()
     assert.same({}, wow.professions); assert.same({}, wow.professionInfo)
     assert.same({}, wow.collectionWrites)
     assert.same({}, wow.petSummons)
+    assert.same({}, wow.mountSummons)
+    assert.same({}, wow.dismounts)
     assert.is_function(C_ToyBox.IsToyUsable)
     assert.same({}, C_MountJournal.GetMountIDs())
   end)

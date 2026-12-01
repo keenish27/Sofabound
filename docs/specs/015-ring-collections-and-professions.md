@@ -99,7 +99,7 @@ attributes out of combat when the ring is rebuilt):
 | Kind | Secure action | Value stored in attributes |
 |---|---|---|
 | `spell` (incl. professions) | `type = "spell"` (unchanged) | spell ID |
-| `mount` | `type = "spell"` | the mount's spell ID from `GetMountInfoByID` |
+| `mount` | no secure action (`type` cleared); the snippet stores the mount ID in `mount-id` and the ring button's insecure `PostClick` calls `C_MountJournal.SummonByID(mountID)` (user decision 2026-11-30, see below) | the saved mount ID |
 | `toy` | `type = "toy"` (`SECURE_ACTIONS.toy` exists in the export) | item ID |
 | `pet` | no secure action (`type` cleared); the snippet stores the GUID in `pet-guid` and the ring button's insecure `PostClick` calls `C_PetJournal.SummonPetByGUID(guid)` (user decision 2026-11-28, see below) | GUID resolved at rebuild |
 
@@ -107,20 +107,44 @@ attributes out of combat when the ring is rebuilt):
   favourite, else the first owned one (owned-ID order). Summoning the pet already out
   dismisses it (Blizzard behaviour, accepted). When pets change (journal update event), rings
   holding pets are rebuilt out of combat; in combat the rebuild waits for `PLAYER_REGEN_ENABLED`.
-- The snippet's handling of `slice-N-type` grows from item/spell to item/spell/toy/pet; it
+- The snippet's handling of `slice-N-type` grows from item/spell to item/spell/toy/pet/mount; it
   must clear every attribute it may have set before (`item`, `spell`, `toy`, `macro`, `macrotext`,
-  `pet-guid`) so a previous slice's value never leaks.
+  `pet-guid`, `mount-id`) so a previous slice's value never leaks.
 - **Why pets don't use `/summonpet` macro text** (found in game, 2026-11-28): the ring button is
   only ever pressed by the ring's macro on Blizzard's action bar, and the game doesn't run a
   secure button's `macrotext` when a macro pressed the button (no error, nothing happens). The
   same `macrotext` runs from a plain `/click` in chat, and `/summonpet <GUID>` typed works. So the
   pet is summoned by the API that `/summonpet` itself calls, from the ring button's `PostClick`.
   `C_PetJournal.SummonPetByGUID` is called by Blizzard's own insecure pet journal code and isn't
-  marked restricted in the export. It is the **only** collection call that changes state, and only
-  from that `PostClick`, only on the up click that picked a pet slice, and only out of combat
-  (pets can't be summoned in combat; the click does nothing then, with no error).
-- **Mount on the second tap while mounted**: casting the mount spell while mounted dismounts
-  (Blizzard behaviour, accepted).
+  marked restricted in the export. It and `C_MountJournal.SummonByID` (below) are the **only**
+  collection calls that change state. It's called only from that `PostClick`, only on the up click
+  that picked a pet slice, and only out of combat (pets can't be summoned in combat; the click
+  does nothing then, with no error).
+- **Why mounts don't cast their spell** (found in game, v0.9.0, 2026-11-30): mounts first used
+  `type = "spell"` with the mount's spell ID. Summon Warhorse (mount 2923, spell 1279399;
+  collected and usable) didn't summon from the ring that way, or with its name as the `spell`
+  value. Black Skeletal Horse (mount 3038) did summon by name; its spell ID wasn't tested. Why the
+  Warhorse cast fails isn't known. `C_MountJournal.SummonByID(2923)` summoned it from chat, and
+  the ring summoned it on a real action bar press when a temporary `PostClick` hook made that
+  call. Blizzard's Mount Journal uses the same call to summon, and the export doesn't mark it
+  restricted. It's called only from the ring button's `PostClick`, only on the up click that
+  picked a mount slice, only out of combat (in combat it can only dismount, see below), and
+  only with a positive whole number below 2^31, because `SummonByID(0)` summons a random
+  favourite.
+- **Mount on the second tap while mounted**: `SummonByID` is called again, which dismounts out of
+  combat (checked in game with the fix, with no cast, 2026-11-30). Blizzard's journal calls
+  `SummonByID` only to summon, and calls `C_MountJournal.Dismiss` for the active mount. `Dismiss`
+  stays banned; using it needs a user decision.
+- **Dismounting in combat** (user request, 2026-11-30; the user says a normal mount button can do
+  this): when the picked mount is the active one (`isActive` from `GetMountInfoByID` is plain true),
+  the ring button's `PostClick` calls the global `Dismount()`, which is what `/dismount` calls and
+  isn't marked restricted in the export. It's called only on the up click, only in combat, under
+  `pcall`. Another mount, or one whose `isActive` is missing or secret, does nothing, and nothing is
+  ever summoned in combat. Checked in game with a temporary hook (2026-11-30) and with the finished
+  fix (reported 2026-12-01): it dismounted, with no errors at the time. Later in the same fight,
+  opening Sofabound's page in Options showed a failed-action message. A control run without the ring
+  showed it too, so it doesn't need `Dismount()`; it's a separate open issue (see test plan 015's
+  results). Out of combat `SummonByID` still does both.
 
 ### Look in the ring and editor
 - Icon and name per kind: mounts from `GetMountInfoByID` (name, icon); pets from
@@ -128,8 +152,15 @@ attributes out of combat when the ring is rebuilt):
   back to `C_Item` name/icon); professions as spells (spec 014 display name).
 - Ring labels (spec 014), editor slot names and the macro icon (spec 009: slot 1's icon) work for
   every kind.
+- **The mount being ridden** shows the client's active icon, like Blizzard's action bar (user
+  request, 2026-11-30): `Interface\Icons\Spell_Nature_WispSplode`. Blizzard's Lua gets that icon from
+  `C_ActionBar.GetActionTexture`, so it isn't in the export. It was matched by eye to the user's
+  screenshot and **still needs its in-game check in the ring**. Only an open ring's entry shows it
+  (both styles). The flyout's center icon, the editor, the picker and the macro icon keep the
+  mount's own icon (`EntryInfo.icon` doesn't change).
 - **Greyed** (`RingData.IsGreyed`, extended with plain values only):
   - `mount`: not collected, or not usable right now (`isUsable` false: e.g. indoors, in combat).
+    The mount being ridden (`isActive`) is never greyed, in combat too (user request, 2026-11-30).
   - `pet`: no owned summonable pet of that species, or summon on cooldown.
   - `toy`: not owned (`PlayerHasToy` false), not usable (`C_ToyBox.IsToyUsable` false), or on
     cooldown (item cooldown).
@@ -138,8 +169,8 @@ attributes out of combat when the ring is rebuilt):
   nothing is removed automatically.
 - Ring state refreshes on the relevant events (task checks names in the export), e.g.
   `NEW_MOUNT_ADDED`, `MOUNT_JOURNAL_USABILITY_CHANGED`, `COMPANION_UPDATE`,
-  `PET_JOURNAL_LIST_UPDATE`, `TOYS_UPDATED`, `NEW_TOY_ADDED`, `SKILL_LINES_CHANGED`,
-  `SPELLS_CHANGED`. An open picker refreshes its current tab on these too.
+  `PLAYER_MOUNT_DISPLAY_CHANGED`, `PET_JOURNAL_LIST_UPDATE`, `TOYS_UPDATED`, `NEW_TOY_ADDED`,
+  `SKILL_LINES_CHANGED`, `SPELLS_CHANGED`. An open picker refreshes its current tab on these too.
 
 ### Slash command: `/cc ring [ID] add` (user decision: also accepts the new kinds)
 - New forms, keyword first, case-insensitive:
@@ -175,7 +206,8 @@ All confirmed present in the export's API docs or Blizzard code unless marked:
 - Professions: `GetProfessions`, `GetProfessionInfo` (used by
   `Blizzard_ProfessionsBook/Camelot/Blizzard_ProfessionsBook.lua`), `C_SpellBook.GetSpellBookItemInfo`.
 - Mounts: `C_MountJournal.GetMountIDs`, `GetMountInfoByID` (MountJournalDocumentation.lua).
-  `SummonByID` exists but isn't used (cast by spell ID through the secure button instead).
+  `SummonByID` and the global `Dismount()` (PlayerScriptDocumentation.lua) are used only as
+  described under "Using entries in a ring".
 - Pets: `C_PetJournal.GetOwnedPetIDs`, `GetPetInfoByPetID`, `GetPetInfoBySpeciesID`,
   `PetIsSummonable`, `PetIsRevoked`, `GetPetCooldownByGUID` (seen in
   `Blizzard_Collections/Classic/Blizzard_PetCollection.lua`, which Forever loads),
@@ -192,13 +224,15 @@ All confirmed present in the export's API docs or Blizzard code unless marked:
 
 ## Combat & taint considerations
 - Picker, editor, adding, rebuilding attributes: out of combat only (unchanged).
-- Using a slice in combat goes through the secure snippet as now. Mounts and pets can't be used
-  in combat by game rules; they show greyed and the secure click simply fails like any unusable
-  action, with no Lua error.
+- Using a slice in combat goes through the secure snippet as now. Mounts and pets can't be
+  summoned in combat by game rules; they show greyed, and picking one does nothing, with no error.
+  The exception is the mount being ridden: it isn't greyed, and picking it dismounts (`Dismount()`
+  from the ring button's `PostClick`, see "Using entries in a ring").
 - Never call `C_ToyBox.Set*`, `C_PetJournal.Set*`, `C_MountJournal.Set*` or any other
-  Blizzard filter/favourite setter. Read-only use of collections APIs only, with one exception:
-  `C_PetJournal.SummonPetByGUID` from the ring button's `PostClick` (see "Using entries in a
-  ring"). The ring button's `PostClick` script is set when the button is created (out of combat).
+  Blizzard filter/favourite setter. Read-only use of collections APIs only, with two
+  exceptions, both from the ring button's `PostClick` (see "Using entries in a ring"):
+  `C_PetJournal.SummonPetByGUID` and `C_MountJournal.SummonByID`. The ring
+  button's `PostClick` script is set when the button is created (out of combat).
 - Don't load, hook or touch Blizzard_Collections frames (`CollectionsJournal`, `ToyBox`, …).
 - Pet GUIDs and names are strings: guard with `issecretvalue` before comparing or
   concatenating; a secret value skips the row / falls back.
@@ -239,8 +273,8 @@ None.
 - [ ] AC5b: The outside-filter note shows on the Toys tab only while the Toy Box filters hide toys (non-default filters or fewer shown than owned), is hidden otherwise and on every other tab, is not focusable, and updates when the tab's rows rebuild. Manual: change a Toy Box filter, reopen the Toys tab, the note appears; reset filters, it's gone.
 - [ ] AC6: Entries already in the ring are disabled in every tab; empty tabs show their empty line; uncached data shows a placeholder and fills in without errors.
 - [ ] AC7: `RingData` accepts and keeps `mount`, `pet`, `toy` slices with positive integer IDs and still rejects other kinds; existing saves load unchanged.
-- [ ] AC8: Rebuild sets the secure attributes per the table (mount → spell with the mount's spell ID; toy → `type="toy"`; pet → no secure action, `pet-guid` set to the favourite-else-first owned pet's GUID and summoned by the ring button's `PostClick` through `C_PetJournal.SummonPetByGUID`, out of combat, on the up click only), and the snippet clears `item`, `spell`, `toy`, `macro`, `macrotext` and `pet-guid` before setting a slice's.
-- [ ] AC9: Ring labels, editor slot names and the macro icon show the right name and icon for every kind.
+- [ ] AC8: Rebuild sets the secure attributes per the table (mount → no secure action, `mount-id` set to the saved mount ID and summoned by the ring button's `PostClick` through `C_MountJournal.SummonByID`, out of combat, on the up click only; in combat, picking the active mount calls `Dismount()` instead, and nothing is summoned; toy → `type="toy"`; pet → no secure action, `pet-guid` set to the favourite-else-first owned pet's GUID and summoned by the ring button's `PostClick` through `C_PetJournal.SummonPetByGUID`, out of combat, on the up click only), and the snippet clears `item`, `spell`, `toy`, `macro`, `macrotext`, `pet-guid` and `mount-id` before setting a slice's.
+- [ ] AC9: Ring labels, editor slot names and the macro icon show the right name and icon for every kind. In an open ring, the mount being ridden shows the active icon; the macro icon and the editor don't change.
 - [ ] AC10: Greying follows the rules above for mount, pet and toy; spell greying is unchanged.
 - [ ] AC11: `/cc ring add mount|pet|toy <name/link/ID>` adds the matching entry with the usual rules and messages; unmatched names print a clear message; unprefixed `add` behaves as before; `list`/`remove`/`move` show the new kinds; help lists the new forms.
 - [ ] AC12 (manual): in game, from a ring: a mount summons (and dismounts when tapped mounted), a pet is called and dismissed, a toy is used, Blacksmithing opens its window, Find Minerals toggles tracking.
@@ -249,8 +283,6 @@ None.
 
 ## Open questions
 (To check in the export or in game during tasks; none block planning.)
-- Does `type = "spell"` with a mount's spell ID summon the mount on Forever? Fallback: `type =
-  "macro"` with `/cast <mount name>`.
 - Is `C_ToyBox` available before Blizzard_Collections loads? If not, can Couchcraft read the
   toy list without loading it, or must the Toys tab stay empty until the player opens
   Collections once?
@@ -258,6 +290,11 @@ None.
   skill lines)? Only informational.
 - Do Forever's Classic-style pets have battle pet links (`|Hbattlepet:`) for `/cc ring add pet`?
   If not, name-only is fine.
+
+### Answered (2026-11-30, in game, with a user decision)
+- `type = "spell"` with a mount's spell ID doesn't summon every mount on Forever, and neither does
+  the mount's name. Mounts use `C_MountJournal.SummonByID` (see "Using entries in a ring").
+- Picking the active mount in combat dismounts with `Dismount()`.
 
 ### Answered (2026-11-28, user decision)
 - Couchcraft never calls `C_ToyBox.ForceToyRefilter()`. An empty Toys tab before Collections has

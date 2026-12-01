@@ -682,13 +682,14 @@ end)
 
 describe("Ring.lua's secure snippets (spec 023)", function()
   -- Each snippet's length and checksum. The camera hold doesn't change them. Except for the three lines
-  -- marked below, they're as they were before it (commit 6c538e3).
+  -- marked below, they're as they were before it (commit 6c538e3). The mount summon fix (2026-11-30) also
+  -- changed PRE_CLICK_SNIPPET; ring_spec.lua checks exactly how.
   local SNIPPETS = {
     HIDE_SNIPPET = { 280, 4158425973 },
     CLOSE_ALL_SNIPPET = { 220, 2978692184 },
     CLOSE_SNIPPET = { 267, 3745776137 },
     STATE_SNIPPET = { 70, 3910961196 },
-    PRE_CLICK_SNIPPET = { 2555, 1010879118 }, -- item 7 changed this one and added the next two
+    PRE_CLICK_SNIPPET = { 2727, 3467233964 }, -- item 7 changed this one and added the next two
     BAR_PRE_SNIPPET = { 158, 2256433630 },
     BAR_POST_SNIPPET = { 131, 724658305 },
     CLOSE_CLICK_SNIPPET = { 80, 1225317359 },

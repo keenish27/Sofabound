@@ -57,6 +57,8 @@
 --   wow.professions = { 1, nil, 3 }; wow.professionInfo[1] = { name = "Mining", numSpells = 2, spellOffset = 10 }
 --   wow.collectionWrites  -- forbidden collections setters that were called (must stay empty)
 --   wow.petSummons        -- C_PetJournal.SummonPetByGUID calls: { guid, inCombat, secure } (spec 015 T6)
+--   wow.mountSummons      -- C_MountJournal.SummonByID calls: { mountID, inCombat, secure }
+--   wow.dismounts         -- Dismount() calls: { inCombat, secure }
 --   wow.spellbook.lines[1] = { name = "General", items = { { spellID = 5, name = "Heal" } } }
 --   wow.InstallMacros()       -- macro API fakes incl. C_Macro.GetSelectedMacroIcon and DeleteMacro
 --                             -- (wow.macros, wow.cursor, wow.FillAccountMacros(n), wow.FillCharacterMacros(n))
@@ -114,7 +116,7 @@ local INSTALLED = {
   "C_Item", "C_Spell", "C_SpellBook",
   -- Collections and professions driven by M.mounts / M.pets / M.toys / M.professions (spec 015;
   -- always installed, empty by default).
-  "C_MountJournal", "C_PetJournal", "C_ToyBox", "C_ToyBoxInfo", "PlayerHasToy", "GetProfessions",
+  "C_MountJournal", "C_PetJournal", "C_ToyBox", "C_ToyBoxInfo", "Dismount", "PlayerHasToy", "GetProfessions",
   "GetProfessionInfo",
   -- Bags (spec 008 T8; always installed, empty by default) and the macro API (only after
   -- M.InstallMacros()).
@@ -226,6 +228,8 @@ M.toyDefaultFilters = true
 M.professions, M.professionInfo = {}, {}
 M.collectionWrites = {} -- every forbidden collections writer called: "C_ToyBox.SetFilterString", ...
 M.petSummons = {}       -- every C_PetJournal.SummonPetByGUID call: { guid, inCombat, secure }
+M.dismounts = {}        -- every Dismount() call: { inCombat, secure }
+M.mountSummons = {}     -- every C_MountJournal.SummonByID call: { mountID, inCombat, secure }
 -- Macros (after M.InstallMacros): { account = { {name, icon, body, perCharacter}... }, character = {...} },
 -- each list sorted by name. M.cursor is what PickupMacro put on the cursor ({ kind, index, name }).
 M.macros = { account = {}, character = {} }
@@ -2520,14 +2524,18 @@ end
 -- `cached = false` makes the name and icon nil (a mount returns nothing at all).
 -- Every Set* function (and the other writers named in COLLECTION_WRITERS) on the four C_ tables
 -- records the call in M.collectionWrites and raises, so a hidden call fails a test even under pcall
--- (check M.collectionWrites). The one allowed writer, C_PetJournal.SummonPetByGUID (spec 015 T6),
--- is a plain function that records { guid, inCombat, secure } in M.petSummons and returns nothing.
+-- (check M.collectionWrites). The two allowed writers are plain functions.
+-- C_MountJournal.SummonByID(mountID) (MountJournalDocumentation.lua: one number, no returns) records
+-- { mountID, inCombat, secure } in M.mountSummons; anything but a positive whole number below 2^31
+-- (0 summons a random favorite) is recorded in M.collectionWrites and raises.
+-- C_PetJournal.SummonPetByGUID (spec 015 T6) is a plain function that records
+-- { guid, inCombat, secure } in M.petSummons and returns nothing.
 -- It isn't in the generated API docs; Blizzard calls it from insecure code with one GUID argument
 -- (Blizzard_ChatFrameBase/Shared/SlashCommands.lua, /summonpet; Blizzard_PetCollection.lua). Like
 -- the client it isn't blocked in combat (the server refuses the summon); the record notes combat.
 ---------------------------------------------------------------------------
 local COLLECTION_WRITERS = {
-  ForceToyRefilter = true, SummonByID = true, SummonRandomPet = true,
+  ForceToyRefilter = true, SummonRandomPet = true,
   ClearFanfare = true, PickupToyBoxItem = true, PickupPet = true, Pickup = true, Dismiss = true,
 }
 
@@ -2553,6 +2561,13 @@ end
 
 local function NewCMountJournal()
   return GuardWrites("C_MountJournal", {
+    SummonByID = function(mountID)
+      if type(mountID) ~= "number" or not (mountID > 0 and mountID < 2 ^ 31) or mountID % 1 ~= 0 then
+        M.collectionWrites[#M.collectionWrites + 1] = "C_MountJournal.SummonByID(" .. tostring(mountID) .. ")"
+        error("C_MountJournal.SummonByID must only get a real mount ID", 2)
+      end
+      M.mountSummons[#M.mountSummons + 1] = { mountID = mountID, inCombat = M.inCombat, secure = secureDepth > 0 }
+    end,
     -- mountIDs (not Nilable): every mount ID in the fake journal, ascending (unfiltered; the
     -- client's order isn't documented).
     GetMountIDs = function()
@@ -2722,6 +2737,10 @@ end
 local function InstallCollections()
   _G.C_MountJournal, _G.C_PetJournal = NewCMountJournal(), NewCPetJournal()
   _G.C_ToyBox, _G.C_ToyBoxInfo = NewCToyBox(), NewCToyBoxInfo()
+  -- PlayerScriptDocumentation.lua: no arguments or returns.
+  _G.Dismount = function()
+    M.dismounts[#M.dismounts + 1] = { inCombat = M.inCombat, secure = secureDepth > 0 }
+  end
   -- hasToy: true only for a toy marked owned.
   _G.PlayerHasToy = function(itemID)
     local toy = M.toys[itemID]
@@ -3210,6 +3229,7 @@ function M.Reset()
   M.mounts, M.pets, M.petSpecies, M.toys, M.toyFilter = {}, {}, {}, {}, {}
   M.toyDefaultFilters = true
   M.professions, M.professionInfo, M.collectionWrites, M.petSummons = {}, {}, {}, {}
+  M.mountSummons, M.dismounts = {}, {}
   M.cursorX, M.cursorY, M.mouseDown, M.mouseOver = 0, 0, {}, {}
   M.keysDown, M.keyReads = {}, {}
   M.cvars, M.cvarDefaults = {}, {}

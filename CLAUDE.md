@@ -27,6 +27,32 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
   `RestrictedExecution.lua:96`). Pass numbers/strings and look frames up via framerefs (spec 008).
 - From a snippet: `GetGamePadState()` stick `x`/`y` are readable for aiming, and
   `SetBindingClick(true, "PAD2", …)` overrides Blizzard's gamepad B while set (spec 008).
+- Mounts (2026-11-30, v0.9.0): casting a mount from a secure button isn't reliable. Summon Warhorse
+  (mount 2923, spell 1279399), collected and usable, didn't summon from a ring with `type = "spell"`
+  and either its spell ID or its name; why isn't known. Black Skeletal Horse (3038) did by name (its
+  spell ID is untested). `C_MountJournal.SummonByID(2923)` summoned the Warhorse from chat, and from
+  an insecure `PostClick` when a macro `/click` pressed the ring (whether there were errors wasn't
+  reported). With the fix installed (no cast), `SummonByID` alone also dismounted out of combat;
+  calling it in combat is untested. The global `Dismount()`, called in combat from the same
+  `PostClick` (only for the mount with `isActive`), dismounted with no errors, first from a
+  temporary hook, then with the finished fix (reported 2026-12-01). Jumping and abilities still
+  worked in combat, and no blocked-action event was logged. So `isActive` can be read in combat.
+- **Open:** going to Options > AddOns > Sofabound in combat gives "Interface action failed because
+  of an AddOn", with or without a ring dismount first. None of the four `ADDON_ACTION_*` and
+  `MACRO_ACTION_*` blocked/forbidden events was logged (2026-12-01). Stack traces showed that
+  Blizzard's setup for both **checkbox and button** rows calls `SmartNavigation_*` setters, which
+  `SecureHelper.lua` refuses in combat. Removing "Edit rings" alone won't stop it. No fix has been
+  chosen, and how well the page works with the controller in combat is untested.
+- "Interface action failed because of an AddOn" shows only **once per load** (export,
+  `Blizzard_ChatFrameBase/Mainline/ChatFrameUtilOverrides.lua`), so not seeing it again proves
+  nothing: `/reload` before each try. `SecureHelper.lua`, `SmartNavigation.lua` and
+  `UIParentPanelManager.lua` print it **with no event**, so logging `ADDON_ACTION_BLOCKED` alone
+  isn't enough.
+- Blizzard's action bar shows the mount being ridden with a glowing icon that isn't greyed, in
+  combat too. It matched `Interface\Icons\Spell_Nature_WispSplode` by eye (user's screenshot,
+  2026-11-30), and the user says it looks right in the ring (2026-12-01); its ID is unconfirmed. In
+  the export, Blizzard's button code gets its icon from `C_ActionBar.GetActionTexture`; what that
+  returns for an active mount hasn't been printed.
 - A macro `/click` on Blizzard's gamepad action bar fires once per tap with
   `ActionButtonUseKeyDown` = 1 (spec 008; the CVar off is untested).
 - Gamepad sticks (2026-11-30, spec 023; replaces spec 008's AC17 result). Plain frames, out of

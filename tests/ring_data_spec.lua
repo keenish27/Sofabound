@@ -274,6 +274,11 @@ describe("RingData", function()
         -- No count rule for these kinds.
         assert.is_false(RD.IsGreyed({ kind = kind, known = true, usable = true, count = 0 }), kind)
       end
+      -- Only the active mount is never greyed for being unusable (in combat, for example).
+      assert.is_false(RD.IsGreyed({ kind = "mount", known = true, usable = false, active = true }))
+      assert.is_true(RD.IsGreyed({ kind = "mount", known = true, usable = false, active = false }))
+      assert.is_true(RD.IsGreyed({ kind = "mount", known = true, usable = false, active = 1 }))
+      assert.is_true(RD.IsGreyed({ kind = "spell", known = true, usable = false, active = true }))
       assert.is_true(RD.IsGreyed({ kind = "macro", known = true, usable = true }))
     end)
 

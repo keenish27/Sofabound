@@ -98,8 +98,19 @@ Open the ring with its normal binding out of combat.
 
 | # | Do | Expected | AC |
 |---|---|---|---|
-| E1 | DEFERRED (no character that can ride yet). Choose a mount slice (second tap fires). | The mount is summoned (type `spell` with the mount's spell ID works on Forever). If not, report: the fallback is `/cast <name>` via macro. | AC12 |
-| E2 | DEFERRED (same reason). Fire the same mount slice while mounted. | Dismounts. | AC12 |
+| E1 | Type `/reload` first, so no `/run` test hook is left. Stand still outdoors, unmounted and out of combat. Choose **Summon Warhorse** (second tap fires). | It's summoned (`C_MountJournal.SummonByID` from the button's `PostClick`). No red error text, "Interface action failed", ADDON_ACTION_BLOCKED or Lua error. | AC12, AC13 |
+| E1a | Dismount, then choose **Black Skeletal Horse**. | It's summoned, with no errors. | AC12, AC13 |
+| E1b | Dismount. Open a different ring, page to the ring with the mount using LB/RB, and choose the mount. | It's summoned once. | AC8, AC12 |
+| E1c | Right after E1, press Escape, then open Blizzard's gamepad action bar. | Both work. No "blocked from an action only available to the Blizzard UI". | AC13 |
+| E2 | While on the Warhorse, choose its slice again. Repeat with Black Skeletal Horse. | Dismounts each time. If not, report it: using `C_MountJournal.Dismiss` needs a user decision. | AC12 |
+| E2a | While on one mount, choose the other mount's slice. | Write down what happens (switches, dismounts or nothing) and any error. | AC12 |
+| E2b | Enter combat unmounted, open the ring and pick a mount slice. Then leave combat and wait a few seconds. | Nothing happens, in combat or after it ends, and there's no error message of any kind. | AC12, AC13 |
+| E2c | Pick a mount slice, then pick an item, a spell, a toy and a pet in turn (dismount first where needed). | Each does only its own action. None of them summons the mount through the addon. | AC8 |
+| E2d | Mount up, enter combat, and pick the **same** mount from the ring. Then pick it again on foot. Leave combat and wait a few seconds. | Dismounts. The second pick does nothing, then or later. No errors. | AC8, AC12, AC13 |
+| E2e | Enter combat mounted and pick your **other** mount. | Nothing happens, with no errors. | AC8, AC12 |
+| E2f | In Ring style, open the ring before mounting, while mounted, while mounted in combat, and after dismounting. Compare it with the same mount on the action bar. If you can, also mount or dismount with the action bar while the ring is open. Repeat in Flyout style. | While mounted, that mount shows the same glowing icon as the action bar, in full color, in combat too. It's back to its own icon on foot. Other mounts keep their icons and normal greying. | AC9, AC10 |
+| E2g | While mounted, look at the ring's macro icon on the action bar and the flyout's center icon. Out of combat, also open `/sofa rings`. | They all show the mount's own icon (slice 1 for the macro and the center), not the glowing one. | AC9 |
+| E2h | After E2d, use a few abilities during and after combat, then press Escape and open the gamepad action bar. If you have a character with a pet bar, also use it, and dismiss and call the pet, after a combat dismount. | Everything works. No blocked-action popup. | AC13 |
 | E3 | Choose a pet slice (the ring is fired by its action-bar macro, as always). Out of combat. | The pet is summoned. No "Interface action failed", no ADDON_ACTION_BLOCKED, no Lua error. (T6: the old `/summonpet` macro text did nothing from the macro-pressed ring button; pets now use `C_PetJournal.SummonPetByGUID` from the button's `PostClick`.) | AC12, AC13 |
 | E3a | Right after E3, press Escape, then open Blizzard's gamepad action bar. | Escape menu and the gamepad action bar both work. No "blocked from an action only available to the Blizzard UI". | AC13 |
 | E3b | With that pet still out, pick the same pet slice again. | The pet is dismissed. | AC12 |
@@ -118,7 +129,7 @@ Open the ring with its normal binding out of combat.
 | # | Do | Expected | AC |
 |---|---|---|---|
 | F1 | Look at ring labels and the editor slot names for each kind. | Right names and icons for mount, pet, toy, profession spells. | AC9 |
-| F2 | Open the ring indoors (or where mounts can't be used) with a mount slice. | Mount slice greyed; back to normal outside. | AC10 |
+| F2 | While unmounted, open the ring indoors (or where mounts can't be used) with a mount slice. | Mount slice greyed; back to normal outside. | AC10 |
 | F3 | Use a toy with a cooldown. | Toy slice greys while on cooldown, normal when ready. | AC10 |
 | F4 | Release or lose an entry if safe (or check a toy you don't own via a shared ID). | Slice stays, greyed, not removed. | AC10 |
 | F5 | Summon a pet with a summon cooldown. | Pet slice greys during the cooldown. | AC10 |
@@ -130,8 +141,8 @@ Open the ring with its normal binding out of combat.
 
 | # | Do | Expected | AC |
 |---|---|---|---|
-| G1 | For each kind (mount, pet, toy, profession spell), fire its slice out of combat (mount deferred). | No "Interface action failed", no ADDON_ACTION_BLOCKED, no Lua error. | AC13 |
-| G2 | Enter combat, open the ring, fire a mount slice, a pet slice, a toy slice, a spell slice. | Mount/pet simply do not work in combat (greyed/refused like any unusable action); toy and spell behave by game rules. No "Interface action failed", ADDON_ACTION_BLOCKED or Lua error attributable to Couchcraft. | AC13 |
+| G1 | For each kind (mount, pet, toy, profession spell), fire its slice out of combat. | No "Interface action failed", no ADDON_ACTION_BLOCKED, no Lua error. | AC13 |
+| G2 | Enter combat, open the ring, fire a mount slice, a pet slice, a toy slice, a spell slice. | Mounts and pets aren't summoned in combat (greyed, and picking one does nothing), but picking the mount being ridden dismounts; toy and spell behave by game rules. No "Interface action failed", ADDON_ACTION_BLOCKED or Lua error attributable to Couchcraft. | AC13 |
 | G3 | In combat, change your favourite pet (not possible) or trigger a pet list event (summon/dismiss), then leave combat. | Ring state is correct afterwards; if a rebuild was pending it runs at combat end (an open ring may close). No errors. | AC8 |
 | G4 | Log in or `/reload` out of combat with pet and mount slices in a ring; fire them. | They work (data arriving after load fills in). | AC8 |
 | G5 | Open the Collections window (all tabs), then the Professions book, after all the above. | Both open and work normally; no "blocked from an action only available to the Blizzard UI". | AC13 |
@@ -160,7 +171,7 @@ again, from the ring too.
 - B5/B6: is the Toys tab empty before Collections has been opened once?
 - C2, C4, C5: does the filter note appear for unchecked Collected, and does it clear on `TOYS_UPDATED`? Note height/wrap.
 - D3, D6: Mount Journal link form (`mount:` vs `spell:`) and whether pets give `battlepet:` links.
-- E1/E2 (mounts, still deferred); E3 to E3d: does the pet summon from the ring with no taint, dismiss on re-pick, do nothing in combat; E5 to E7: toy use, profession window and tracking.
+- E1 to E2h: do both mounts summon and dismount with no errors? Does picking one in combat while unmounted do nothing? Does picking the mount being ridden in combat dismount? Is the icon right, and did you run E2f's open-ring part (mounting or dismounting another way while the ring stays open)? E3 to E3d: does the pet summon from the ring with no taint, dismiss on re-pick, do nothing in combat; E5 to E7: toy use, profession window and tracking.
 - E10, E11: do favourite changes and dead-then-healed pets update the ring without `/reload`?
 - F6: does `C_ToyBox.IsToyUsable` exist?
 - F8: which collection events fire.
@@ -175,7 +186,7 @@ In-game run 2026-11-28 (partial):
 | LB/RB tab navigation (A5 to A8, A10) | PASS |
 | Picking entries from every tab and placing them on a slice (D1) | PASS |
 | E5 toy use from the ring | PASS (Shen'dorei-style toy activated) |
-| E1, E2 mount use | DEFERRED: no character that can ride yet |
+| E1, E2 mount use | DEFERRED: no character that could ride yet (tested 2026-11-30, see below) |
 | Old E3/E4 pet use via `/summonpet` macro text | FAIL (did nothing); fixed by T6, replaced by E3 to E3d |
 | Ground-placed toy confirmation | Known limitation (see above), not a failure |
 | E3 pet summons from the ring after T6 | PASS (no Interface action failed, no Lua error) |
@@ -187,5 +198,33 @@ In-game run 2026-11-28 (partial):
 | Taint (G): no blocked-action or taint messages during play | PASS (none seen) |
 | Greying (F) | PASS (looked right) |
 
-User sign-off 2026-11-28: accepted as good. Still open: E1/E2 (mounts) once a character can ride.
+User sign-off 2026-11-28: accepted as good. E1/E2 (mounts) were still open then; see the next section.
 Not explicitly run: E3d and the remaining detail items; to be revisited if an issue shows up.
+
+### Mounts (2026-11-30)
+
+Found on v0.9.0 with Summon Warhorse (mount 2923, spell 1279399) and Black Skeletal Horse (mount 3038,
+spell 1298496). Both are collected and usable.
+
+| Check | Result |
+|---|---|
+| E1 as it was then: Warhorse from the ring, by spell ID | FAIL (not summoned; its name and tooltip were right) |
+| Warhorse from the ring, with its name as the spell value | FAIL (not summoned) |
+| Black Skeletal Horse from the ring, with its name as the spell value | Summoned; by spell ID wasn't tested |
+| `/run C_MountJournal.SummonByID(2923)` from chat | Summoned the Warhorse |
+| Warhorse from the ring, with a temporary `PostClick` hook that calls `SummonByID` | Mounted, and dismounted when picked again. The old spell cast still ran first. Whether there were errors wasn't reported. |
+| E1 to E2c with the fix (branch `fix/ring-mount-summon`), plus G1, G2, G4, G5 and G6 with mounts | The user was sent E1 to E2c and G5, plus the E1c checks, and replied "all of those tests passed". There are no results for each step, and no note on what E2a (switching mounts) did. G1, G2, G4 and G6 weren't reported separately. |
+| In combat while mounted, pick the mount from the ring | **Doesn't dismount** (the ring did nothing in combat). The user says a normal mount button does. Fixed with `Dismount()`; see the next rows. |
+| In combat while mounted, with a temporary `PostClick` hook that calls `Dismount()` for the active mount | The user was sent steps for the same mount, a second pick on foot, the other mount, and abilities and Escape afterwards. The reply: "it worked with no errors". There are no results for each step. |
+| Action bar icon for the mount being ridden | The user says it changes to a "glowy ball" and isn't greyed, in combat too. Their screenshot matched `Spell_Nature_WispSplode` by eye. Its texture ID wasn't printed. |
+| Finished fix, reported 2026-12-01: mount and dismount | Worked, and the icon swapped correctly each time. Which mounts were used wasn't reported. |
+| Finished fix, reported 2026-12-01: dismount in combat (E2d) | Worked. The second pick on foot and the wait after combat weren't reported. |
+| Finished fix, reported 2026-12-01: glowing icon (E2f) | Looks right, and only the mount being ridden changes. In combat it was the right icon in color, and the other mounts were greyed. Which ring styles were checked, and mounting or dismounting another way while the ring stays open weren't reported. |
+| Finished fix, reported 2026-12-01: after the combat dismount (E2h) | Jumping and abilities worked in combat. No errors or blocked-action messages. Abilities after combat, the gamepad action bar and a pet bar weren't reported. For Escape, see the next row. |
+| Finished fix, reported 2026-12-01: after a combat dismount and still in combat, Escape > Options > AddOns > Sofabound | **FAIL, but it doesn't need a dismount (see the next rows).** Escape and Options opened, but selecting Sofabound showed an "action was blocked" chat message. Plan 023's B11 (this page in combat) has no recorded result. |
+| Control, reported 2026-12-01, after `/reload`: sent as no ring or mount, then in combat Escape > Options > AddOns > Sofabound, with the four `ADDON_ACTION_*` and `MACRO_ACTION_*` blocked/forbidden events logged | **Same message** ("Interface action failed because of an AddOn"). No event was logged. The step it appeared after wasn't reported. |
+| The same after `/reload`, but with a ring dismount in combat first | Same message, and no event was logged. The step wasn't reported. So `Dismount()` isn't needed for the message, and no blocked-action event was logged for it either. |
+| Stack trace of the first message, reported 2026-12-01 (hook on `DisplayInterfaceActionBlockedMessage`; sent as no ring use) | **Source confirmed:** a button row's setup (`Blizzard_SettingControls.lua:969`, then `:376`) calls `SmartNavigation_SetButtonFrame`, and `SecureHelper.lua:77` refuses it and prints the message itself, with no event. There are no ring or mount calls in the trace. The trace doesn't name the row or the step. "Edit rings" is the only button row on our page, so it's the likely one. |
+| Do the checkbox rows cause it too? Row log reported 2026-12-01 | **Yes, both kinds do.** Nothing was logged until the user "opened the addon options". Then both checkbox (`:523`, `:625`) and button (`:969`) rows were logged. Every other number was also a `SmartNavigation_*` call in this row setup, or a step leading to one. Removing "Edit rings" alone won't stop the message. No fix has been chosen. How well the page works with the controller in combat wasn't tested. |
+| Finished fix, reported 2026-12-01: pick another mount in combat (E2e) | Nothing happened |
+| Finished fix: E2a (switching mounts) and E2g (macro, flyout center and editor icons) | Not reported |

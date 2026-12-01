@@ -654,6 +654,20 @@ for _, real in ipairs({ false, true }) do
         assert.equal(1, #wow.petSummons)
       end)
 
+      test("a mount's second tap summons it once, and the ring closes", function()
+        Start({ style = style, real = real, rings = { { id = "1", slices = { { kind = "mount", id = 7 } } } },
+          before = function()
+            wow.mounts[7] = { name = "Horse", spellID = 23227, icon = 4, isUsable = true, isCollected = true }
+          end })
+        Open("1")
+        wow.SetStick(STICK, 0, 1)
+        Press("Left", "PADDUP")
+        Closed()
+        assert.same({ { mountID = 7, inCombat = false, secure = false } }, wow.mountSummons)
+        Press("Left", "PAD3")
+        assert.equal(1, #wow.mountSummons)
+      end)
+
       test("set while a ring is open: B stays bound to the close button until that session ends", function()
         for _, close in ipairs({
           function() Press("Left", "PAD2") end,   -- the close button, as before
