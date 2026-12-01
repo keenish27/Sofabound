@@ -1428,3 +1428,77 @@ describe("RingEditor Back button (spec 018 T5)", function()
     end)
   end)
 end)
+
+-- Spec 023 T4: the Style row is not a drop target and takes no drag.
+describe("RingEditorDrag and the Style row (spec 023 T4)", function()
+  local ns, Editor, Drag
+
+  local function Init()
+    local list = { { id = "1", slices = { { kind = "item", id = 111 }, { kind = "item", id = 222 } } },
+      { id = "2", slices = {} } }
+    ns = wow.LoadAndInit({ savedVariables = { SofaboundCharDB = { rings = { list = list } } } })
+    for id, name in pairs({ [111] = "Conjured Bread", [222] = "Healing Potion", [333] = "Linen Bandage" }) do
+      wow.items[id] = { name = name, icon = id, count = 1 }
+    end
+    Editor, Drag = ns.RingEditor, ns.RingEditorDrag
+    assert.is_true(Editor.Open())
+    wow.chat, wow.actionCalls = {}, {}
+  end
+
+  local function W() return Editor.GetWidgets() end
+  local function Saved() return SofaboundCharDB.rings.list[1] end
+
+  after_each(function()
+    local errors, blocked = wow.errors, wow.blocked
+    assert.same({}, errors)
+    assert.same({}, blocked)
+  end)
+
+  it("a slice drag that ends over the row changes nothing and ends the drag", function()
+    Init()
+    local slices = { Saved().slices[1], Saved().slices[2] }
+    wow.SetMouseButtonDown("LeftButton", true)
+    assert.is_true(wow.DragStart(W().slots[1]))
+    assert.is_true(Drag.IsDraggingSlice())
+    wow.SetMouseOver(W().style, W().style.box, Editor.GetFrame())
+    wow.DragStop(W().slots[1])
+    assert.is_false(Drag.IsDraggingSlice())
+    assert.same(slices, { Saved().slices[1], Saved().slices[2] })
+    assert.is_nil(Saved().style)
+    assert.same({}, wow.chat)
+    assert.same({}, wow.actionCalls)
+  end)
+
+  it("a drop on the row, its box or its arrows is not a drop: no add, no message, cursor left alone", function()
+    Init()
+    wow.SetCursor("item", 333)
+    local cursor = wow.cursor
+    local row = W().style
+    for _, part in ipairs({ row, row.box, row.glow, row.back, row.next }) do
+      assert.is_false(wow.ReceiveDrag(part))
+    end
+    assert.equal(cursor, wow.cursor)
+    assert.equal(2, #Saved().slices)
+    assert.same({}, wow.chat)
+  end)
+
+  it("a click on an arrow with an item on the cursor steps the style and never runs the drop", function()
+    Init()
+    wow.SetCursor("item", 333)
+    local cursor = wow.cursor
+    W().style.next:Click()
+    assert.equal("ring", Saved().style)
+    assert.equal(cursor, wow.cursor)
+    assert.equal(2, #Saved().slices)
+    assert.same({}, wow.chat)
+    assert.same({}, wow.actionCalls)
+  end)
+
+  it("the row starts below the slot area, which still covers the grid", function()
+    Init()
+    local area = Drag.DropArea()
+    local bottom = select(5, area:GetPoint(1)) - area:GetHeight()
+    assert.is_true(select(5, W().style:GetPoint(1)) < bottom)
+    assert.is_true(area:IsShown())
+  end)
+end)

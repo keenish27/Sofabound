@@ -1334,6 +1334,134 @@ describe("wow_stubs Settings", function()
       assert.has_error(function() S.CreateCheckbox(cat, str, "tip") end)
     end)
 
+    it("settings report their default, not the saved value", function()
+      local cat = S.RegisterVerticalLayoutCategory("C")
+      local tbl = { s = "saved" }
+      local setting = S.RegisterAddOnSetting(cat, "VS", "s", tbl, S.VarType.String, "Str", "first")
+      assert.equal("saved", setting:GetValue())
+      assert.equal("first", setting:GetDefaultValue())
+    end)
+
+    local function Proxy(cat, get, set)
+      return S.RegisterProxySetting(cat, "VP", "boolean", "Proxy", false, get, set)
+    end
+
+    it("RegisterProxySetting: registering calls neither function, and bad or repeated arguments raise", function()
+      local cat = S.RegisterVerticalLayoutCategory("C")
+      local calls = 0
+      local function F() calls = calls + 1 return true end
+      local setting = Proxy(cat, F, F)
+      assert.equal(0, calls)
+      assert.equal(setting, S.GetSetting("VP"))
+      assert.equal("VP", setting:GetVariable())
+      assert.equal("boolean", setting:GetVariableType())
+      assert.equal("Proxy", setting:GetName())
+      assert.is_false(setting:GetDefaultValue())
+      assert.equal(0, calls)
+      assert.is_true(setting:GetValue())
+      assert.equal(1, calls)
+      local init = S.CreateCheckbox(cat, setting, "tip")
+      assert.equal(setting, init:GetSetting())
+      assert.has_error(function() Proxy(cat, F, F) end) -- already registered
+      assert.has_error(function() S.RegisterProxySetting(nil, "V1", "boolean", "N", false, F, F) end)
+      assert.has_error(function() S.RegisterProxySetting(cat, nil, "boolean", "N", false, F, F) end)
+      assert.has_error(function() S.RegisterProxySetting(cat, "V1", nil, "N", false, F, F) end)
+      assert.has_error(function() S.RegisterProxySetting(cat, "V1", "boolean", nil, false, F, F) end)
+      assert.has_error(function() S.RegisterProxySetting(cat, "V1", "boolean", "N", "ring", F, F) end)
+      assert.is_nil(S.GetSetting("V1"))
+    end)
+
+    it("a proxy's SetValue: reads, sets only a different value of the right type, then always calls back", function()
+      local log, value = {}, false
+      local setting = Proxy(S.RegisterVerticalLayoutCategory("C"), function()
+        log[#log + 1] = "get"
+        return value
+      end, function(...)
+        log[#log + 1] = "set " .. tostring((...)) .. " " .. select("#", ...)
+        value = (...)
+      end)
+      for i = 1, 2 do
+        setting:SetValueChangedCallback(function(from, new)
+          log[#log + 1] = "callback " .. i .. " " .. tostring(from == setting) .. " " .. tostring(new)
+        end)
+      end
+      setting:SetValue(true)
+      assert.same({ "get", "set true 1", "callback 1 true true", "callback 2 true true" }, log)
+      log = {}
+      setting:SetValue(true)
+      assert.same({ "get", "callback 1 true true", "callback 2 true true" }, log)
+      log = {}
+      assert.has_error(function() setting:SetValue("x") end)
+      assert.same({ "get" }, log)
+      assert.is_true(value)
+      value = "x" -- the same value isn't type-checked
+      setting:SetValue("x")
+      assert.has_error(function() setting:SetValueChangedCallback("x") end)
+    end)
+
+    it("a proxy's SetValueToDefault sets the default the same way, and does nothing without one", function()
+      local log, value = {}, true
+      local function Set(new) log[#log + 1], value = "set " .. tostring(new), new end
+      local cat = S.RegisterVerticalLayoutCategory("C")
+      local setting = Proxy(cat, function() return value end, Set)
+      setting:SetValueChangedCallback(function(_, new) log[#log + 1] = "callback " .. tostring(new) end)
+      assert.is_true(setting:SetValueToDefault())
+      assert.is_true(setting:SetValueToDefault())
+      assert.same({ "set false", "callback false", "callback false" }, log)
+      value, log = true, {}
+      local none = S.RegisterProxySetting(cat, "VN", "boolean", "None", nil, function() return value end, Set)
+      none:SetValueChangedCallback(function() log[#log + 1] = "callback" end)
+      assert.is_false(none:SetValueToDefault())
+      assert.is_true(value)
+      assert.same({}, log)
+    end)
+
+    it("a proxy is locked while its setter runs, but not while its callbacks run", function()
+      local value, sets, setting = false, {}, nil
+      setting = Proxy(S.RegisterVerticalLayoutCategory("C"), function() return value end, function(new)
+        sets[#sets + 1] = new
+        value = new
+        if #sets == 1 then setting:SetValue(false) end -- locked: ignored
+      end)
+      local calls = 0
+      setting:SetValueChangedCallback(function()
+        calls = calls + 1
+        if calls == 1 then setting:SetValue(false) end
+      end)
+      setting:SetValue(true)
+      assert.same({ true, false }, sets)
+      assert.equal(2, calls)
+      assert.is_false(value)
+    end)
+
+    it("errors in a proxy's functions and callbacks are reported, not raised, and don't leave it locked", function()
+      local boom, calls = true, 0
+      local function Boom(...)
+        if boom then error("boom") end
+        return ...
+      end
+      local setting = Proxy(S.RegisterVerticalLayoutCategory("C"), Boom, Boom)
+      setting:SetValueChangedCallback(function() error("callback boom") end)
+      setting:SetValueChangedCallback(function() calls = calls + 1 end)
+      assert.is_nil(setting:GetValue())
+      assert.equal(1, #wow.errors)
+      setting:SetValue(true) -- the getter, the setter and the first callback
+      assert.equal(4, #wow.errors)
+      assert.equal(1, calls)
+      boom = false
+      setting:SetValue(true)
+      assert.equal(2, calls)
+      assert.equal(5, #wow.errors)
+    end)
+
+    it("a test can remove RegisterProxySetting, and the next install brings it back", function()
+      S.RegisterProxySetting = nil
+      assert.is_nil(_G.Settings.RegisterProxySetting)
+      wow.Reset()
+      wow.InstallSettings()
+      assert.equal("function", type(_G.Settings.RegisterProxySetting))
+    end)
+
     it("evaluates parent predicates and rejects bad parents", function()
       local cat = S.RegisterVerticalLayoutCategory("C")
       local tbl = { p = true }
@@ -1394,6 +1522,69 @@ describe("wow_stubs Settings", function()
       has(controls, "CreateSettingsListSectionHeaderInitializer(name, tooltip, newTagID)")
       has(controls, "SettingsElementHierarchyMixin:SetParentInitializer(parentInitializer, modifyPredicate)")
       has(setting, "SettingMixin:SetValueChangedCallback(callback)")
+      -- Proxy settings (spec 023).
+      has(settings, "Settings.RegisterProxySetting(categoryTbl, variable, variableType, name, defaultValue, "
+        .. "getValue, setValue)")
+      has(setting, "SettingMixin:SetValue(value, immediate)")
+      has(setting, "SettingMixin:SetValueToDefault()")
+      has(controls, "SettingsListElementInitializer:GetSetting()")
+      has(setting, "SettingMixin:GetDefaultValue()")
+    end)
+
+    it("proxy bodies: argument order, nothing called at once, set before callbacks, stale results", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local settings = Lines("Blizzard_Settings.lua"):gsub("\r", "")
+      local setting = Lines("Blizzard_Setting.lua"):gsub("\r", "")
+      local inbound = Lines("Blizzard_SettingsInbound.lua"):gsub("\r", "")
+      local controls = Lines("Blizzard_SettingControls.lua"):gsub("\r", "")
+      local function Body(text, signature)
+        local from, to = text:find("function " .. signature .. "\n", 1, true)
+        assert.is_number(from, "missing in export: " .. signature)
+        return text:sub(to + 1, assert(text:find("\nend", to, true)))
+      end
+      local function Order(body, ...)
+        local at = 1
+        for _, needle in ipairs({ ... }) do
+          local _, to = body:find(needle, at, true)
+          assert.is_number(to, "missing or out of order: " .. needle)
+          at = to + 1
+        end
+      end
+      Order(Body(settings, "Settings.RegisterProxySetting(categoryTbl, variable, variableType, name, defaultValue, "
+        .. "getValue, setValue)"),
+        "CreateProxySetting(categoryTbl, name, variable, variableType, defaultValue, getValue, setValue)")
+      Order(Body(inbound, "SettingsInbound.CreateProxySetting(categoryTbl, nameValue, variable, variableType, "
+        .. "defaultValue, getValue, setValue)"),
+        "SecureWrapFunctionArgs(nameValue, variable, variableType, defaultValue, getValue, setValue)",
+        "AttributeDelegate:SetAttribute", "return AttributeDelegate:GetSecureAttributeResults()")
+      Order(inbound, "name == SettingsInbound.CreateProxySettingAttribute", " = UnpackArgs(value)",
+        "PrivateProxySettingMixin, settingName, variable, variableType, defaultValue, getValue, setValue)",
+        "SettingsPanel:RegisterSetting(categoryTbl, setting)", "SetSecureAttributeResults(setting)")
+      -- The stored result isn't cleared when it's read, so a failed call returns the previous one.
+      local results = Body(inbound, "AttributeDelegate:GetSecureAttributeResults()")
+      Order(results, "return unpack(self.secureAttributeResults)")
+      assert.is_nil(results:find("=", 1, true))
+      -- Init keeps the functions without calling them.
+      local from = assert(setting:find("function ProxySettingMixin:Init(", 1, true))
+      local init = setting:sub(from, assert(setting:find("\nend", from, true)))
+      Order(init, "self.getValue = getValue;", "self.setValue = setValue;",
+        "securecallfunction(SecureGetValueDerived, self)", "securecallfunction(SecureSetValueDerived, self, value)")
+      assert.is_nil(init:find("getValue(", 1, true))
+      assert.is_nil(init:find("setValue(", 1, true))
+      Order(Body(setting, "SettingMixin:SetValue(value, immediate)"), "self:IsLocked()", "return",
+        "self:ApplyValue(value)")
+      Order(Body(setting, "SettingMixin:ApplyValue(value)"), "self:GetValueDerived()", "currentValue ~= value",
+        "ErrorIfInvalidVariableType", "SetLocked(true)", "self:SetValueDerived(value)", "SetLocked(false)",
+        "\n\tend\n", "self:TriggerValueChanged(value)")
+      Order(Body(setting, "SettingMixin:SetValueToDefault()"), "defaultValue == nil", "return false",
+        "self:ApplyValue(defaultValue)", "return true")
+      Order(Body(settings, "Settings.CreateCheckboxInitializer(setting, options, tooltip)"),
+        'assert(setting:GetVariableType() == "boolean")')
+      Order(Body(settings, "Settings.CreateCheckboxWithOptions(category, setting, options, tooltip)"),
+        "CreateCheckboxInitializer", "AddInitializerToLayout", "return initializer")
+      Order(Body(controls, "SettingsCheckboxControlMixin:OnCheckboxValueChanged(value)"),
+        "self:GetSetting():SetValue(value)")
+      Order(Body(controls, "SettingsListElementInitializer:GetSetting()"), "return self.data.setting")
     end)
   end)
 end)
@@ -5454,5 +5645,745 @@ describe("wow_stubs Communities window (spec 022 T3)", function()
       end
       assert.equal(0, count)
     end)
+  end)
+end)
+
+describe("wow_stubs region geometry, button state and gamepad action bars (spec 023 T2)", function()
+  before_each(function() wow.Reset() end)
+
+  it("GetCenter and GetRect return nothing until a test sets them", function()
+    local frame = CreateFrame("Frame")
+    for _, region in ipairs({ frame, frame:CreateTexture(), frame:CreateFontString(), UIParent }) do
+      assert.equal(0, select("#", region:GetCenter()))
+      assert.equal(0, select("#", region:GetRect()))
+      region.stubCenter, region.stubRect = { 1, 2 }, { 3, 4, 5, 6 }
+      assert.same({ 1, 2 }, { region:GetCenter() })
+      assert.same({ 3, 4, 5, 6 }, { region:GetRect() })
+    end
+  end)
+
+  it("a button starts NORMAL, keeps what's set, and reads DISABLED while disabled", function()
+    local button = CreateFrame("CheckButton")
+    assert.equal("NORMAL", button:GetButtonState())
+    button:SetButtonState("PUSHED")
+    assert.equal("PUSHED", button:GetButtonState())
+    button:Click("LeftButton", true)
+    assert.equal("PUSHED", button:GetButtonState())
+    button:Disable()
+    assert.equal("DISABLED", button:GetButtonState())
+    button:Enable()
+    assert.equal("NORMAL", button:GetButtonState())
+    button:SetButtonState("DISABLED")
+    assert.is_false(button:IsEnabled())
+    button:SetButtonState("NORMAL")
+    assert.is_true(button:IsEnabled())
+    assert.has_error(function() button:SetButtonState("DOWN") end)
+    assert.is_nil(CreateFrame("Frame").GetButtonState)
+  end)
+
+  describe("MakeGamepadActionBar", function()
+    it("is absent until made, and Reset removes it", function()
+      assert.is_nil(_G.GamepadMainActionBarFrame)
+      assert.is_nil(wow.gamepadBar)
+      local bar = wow.MakeGamepadActionBar()
+      assert.equal(bar, wow.gamepadBar)
+      assert.equal(bar.proxies[bar.root], _G.GamepadMainActionBarFrame)
+      assert.equal(_G.GamepadMainActionBarFrame, UIParent.GamepadMainActionBarFrame)
+      wow.Reset()
+      assert.is_nil(_G.GamepadMainActionBarFrame)
+      assert.is_nil(wow.gamepadBar)
+      assert.is_nil(UIParent.GamepadMainActionBarFrame)
+      assert.has_error(function() wow.SetGamepadActiveBar("Top") end)
+      assert.has_error(function() wow.GamepadActionBarProblems() end)
+    end)
+
+    it("has the 32 buttons at their paths, with page 1's actions and each side's shape", function()
+      wow.MakeGamepadActionBar()
+      local unit, id = _G.GamepadMainActionBarFrame.PageUnit, 0
+      for _, name in ipairs({ "Top", "Left", "Right", "Bottom" }) do
+        for _, side in ipairs({ "Left", "Right" }) do
+          for i = 1, 4 do
+            id = id + 1
+            local button = unit[name .. "CenteredAnchor"].Bar[side]["ActionButton" .. i]
+            local action = 157 + id - 1
+            if id > 8 then action = action - 4 elseif id > 4 then action = 0 end
+            assert.equal(action, button.action)
+            assert.equal(side == "Left" and "Square" or "Circle", button.activeButtonShape)
+            assert.is_true(button:IsVisible())
+            assert.equal("NORMAL", button:GetButtonState())
+            assert.equal(1, button:GetEffectiveScale())
+            assert.equal(0, select("#", button:GetCenter()))
+            local raw = wow.gamepadBar.buttons[name][side][i]
+            assert.equal(wow.gamepadBar.proxies[raw], button)
+            assert.is_true((raw:IsProtected()))
+            assert.equal("CheckButton", raw:GetObjectType())
+          end
+        end
+      end
+      assert.equal(unit.TopCenteredAnchor.Bar, unit.activeBar)
+      assert.is_false(unit.TopCenteredAnchor.StanceBar:IsVisible())
+      assert.is_false(unit.TopCenteredAnchor.PossessBar:IsVisible())
+      assert.is_nil(unit.TopCenteredAnchor.StanceBar.Left.ActionButton1.action)
+      wow.SetGamepadActiveBar("Bottom")
+      assert.equal(unit.BottomCenteredAnchor.Bar, unit.activeBar)
+      wow.SetGamepadActiveBar(nil)
+      assert.is_nil(unit.activeBar)
+      assert.same({}, wow.GamepadActionBarProblems())
+    end)
+
+    it("shows what tests change on the real frames, logs reads, and lets a fault replace one", function()
+      local bar = wow.MakeGamepadActionBar()
+      local raw = bar.buttons.Top.Left[1]
+      local button = bar.proxies[raw]
+      raw.action, raw.stubCenter, raw.effectiveScale = 5, { 1, 2 }, 0.5
+      raw:SetButtonState("PUSHED")
+      bar.reads = {}
+      assert.equal(5, button.action)
+      assert.same({ 1, 2 }, { button:GetCenter() })
+      assert.equal(0.5, button:GetEffectiveScale())
+      assert.equal("PUSHED", button:GetButtonState())
+      assert.same({ "action", "GetCenter", "GetEffectiveScale", "GetButtonState" }, bar.reads)
+      bar.bars.Top:Hide()
+      assert.is_false(button:IsVisible())
+      assert.has_error(function() button.IsVisible() end) -- a method
+      raw.faults.action = function() error("boom") end
+      assert.has_error(function() return button.action end)
+      raw.faults.action = function() return nil end
+      assert.is_nil(button.action)
+      assert.same({}, wow.GamepadActionBarProblems())
+    end)
+
+    it("records and refuses every write, hook, script, widget and mixin call, in and out of combat", function()
+      for _, inCombat in ipairs({ false, true }) do
+        wow.Reset()
+        local bar = wow.MakeGamepadActionBar()
+        wow.inCombat = inCombat
+        local root = _G.GamepadMainActionBarFrame
+        local unit, button = root.PageUnit, bar.proxies[bar.buttons.Top.Left[1]]
+        local point = #bar.buttons.Top.Left[1].points
+        for _, fn in ipairs({
+          function() unit:GetActiveBar() end, function() root:PressActionButton(1, "LeftButton", true) end,
+          function() button:UpdateAction() end, function() button:SetAlpha(0) end, function() button:Hide() end,
+          function() button:SetPoint("CENTER") end, function() button:SetButtonState("NORMAL") end,
+          function() button:SetAttribute("x", 1) end, function() button:HookScript("OnShow", function() end) end,
+          function() button:SetScript("OnShow", nil) end, function() button:GetParent() end,
+          function() button.action = 1 end, function() unit.activeBar = nil end,
+          function() hooksecurefunc(button, "UpdateAction", function() end) end,
+        }) do
+          assert.has_error(fn)
+        end
+        assert.same({ "GetActiveBar", "PressActionButton", "UpdateAction", "SetAlpha", "Hide", "SetPoint",
+          "SetButtonState", "SetAttribute", "HookScript", "SetScript", "GetParent" }, bar.calls)
+        assert.same({ "action", "activeBar", "UpdateAction" }, bar.writes)
+        assert.equal(14, #wow.GamepadActionBarProblems())
+        assert.equal(157, button.action)
+        assert.equal(point, #bar.buttons.Top.Left[1].points)
+        assert.is_true(button:IsVisible())
+      end
+    end)
+
+    it("allows only four widget methods through another frame, and logs them", function()
+      local bar = wow.MakeGamepadActionBar()
+      local raw, other = bar.buttons.Top.Left[1], CreateFrame("Frame")
+      local button = bar.proxies[raw]
+      local click = function() end
+      raw.scripts.OnClick = click
+      assert.equal(click, other.GetScript(button, "OnClick"))
+      assert.same({ true, true }, { other.IsProtected(button) })
+      assert.is_false(other.HasAccessConstraints(button))
+      assert.is_false(other.HasAnyForbiddenAspects(button))
+      assert.equal(4, #bar.widgetCalls)
+      raw.widgetFaults = { GetScript = function() return "fault" end }
+      assert.equal("fault", other.GetScript(button, "OnClick"))
+      assert.same({}, wow.GamepadActionBarProblems())
+      assert.has_error(function() other.SetScript(button, "OnClick", nil) end)
+      assert.has_error(function() other.HookScript(button, "OnClick", click) end)
+      assert.has_error(function() other.SetAttribute(button, "x", 1) end)
+      assert.equal(3, #wow.GamepadActionBarProblems())
+      assert.equal(click, raw.scripts.OnClick)
+    end)
+
+    it("reports a rawset, and anything parented or anchored to a bar frame", function()
+      local function Problems(fn)
+        wow.Reset()
+        local bar = wow.MakeGamepadActionBar()
+        fn(bar.proxies[bar.buttons.Top.Left[1]], CreateFrame("Frame", nil, UIParent))
+        return wow.GamepadActionBarProblems()
+      end
+      assert.same({}, Problems(function(_, frame) frame:SetPoint("CENTER", UIParent, "BOTTOMLEFT", 1, 2) end))
+      assert.same({ "rawset x" }, Problems(function(button) rawset(button, "x", 1) end))
+      local anchored, parented = { "anchored to a bar frame" }, { "parented to a bar frame" }
+      assert.same(anchored, Problems(function(button, frame) frame:SetPoint("CENTER", button) end))
+      assert.same(anchored, Problems(function(button, frame) frame:SetAllPoints(button) end))
+      assert.same(anchored, Problems(function(button, frame) frame:CreateTexture():SetPoint("CENTER", button) end))
+      assert.same(anchored, Problems(function(button, frame) frame:CreateFontString():SetAllPoints(button) end))
+      assert.same(parented, Problems(function(button, frame) frame:SetParent(button) end))
+      assert.same(parented, Problems(function(button) CreateFrame("Frame", nil, button) end))
+    end)
+  end)
+
+  describe("the export", function()
+    local G = "Blizzard_GamepadActionBars/"
+    local function Read(file)
+      local f = assert(io.open(wow.BlizzardUIPath() .. "/" .. file, "r"))
+      local text = f:read("*a")
+      f:close()
+      return (text:gsub("\r\n", "\n"))
+    end
+    local function has(text, needle)
+      local at = text:find(needle, 1, true)
+      assert.is_truthy(at, "missing in export: " .. needle)
+      return at
+    end
+
+    it("matches the geometry and button state fakes", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local docs = "Blizzard_APIDocumentationGenerated/"
+      local function Entry(text, name)
+        local at = has(text, 'Name = "' .. name .. '",\n\t\t\tType = "Function"')
+        return text:sub(at, text:find("\n\t\t},", at, true))
+      end
+      local region = Read(docs .. "SimpleScriptRegionAPIDocumentation.lua")
+      for name, results in pairs({ GetCenter = { "x", "y" }, GetRect = { "left", "bottom", "width", "height" } }) do
+        local entry = Entry(region, name)
+        has(entry, "MayReturnNothing = true")
+        has(entry, "SecretWhenAnchoringSecret = true")
+        local at = 1
+        for _, result in ipairs(results) do
+          local found = entry:find('{ Name = "' .. result .. '", Type = "uiUnit"', at, true)
+          assert.truthy(found, name .. " " .. result)
+          at = found
+        end
+      end
+      local button = Read(docs .. "SimpleButtonAPIDocumentation.lua")
+      has(Entry(button, "GetButtonState"), 'Name = "buttonState", Type = "SimpleButtonStateToken", Nilable = false')
+      local set = Entry(button, "SetButtonState")
+      has(set, 'Name = "lock", Type = "bool", Nilable = false, Default = false')
+      assert.is_nil(set:find("IsProtectedFunction", 1, true))
+      local states = Read(G .. "Flyout" .. "Radial.lua")
+      for _, state in ipairs({ "NORMAL", "PUSHED", "DISABLED" }) do has(states, 'state == "' .. state .. '"') end
+      local frame = Read(docs .. "SimpleFrameAPIDocumentation.lua")
+      has(Entry(frame, "IsVisible"), "SecretReturnsForAspect")
+      has(Entry(frame, "GetEffectiveScale"), "SecretReturnsForAspect")
+    end)
+
+    it("matches the fake bars' frames", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local main = Read(G .. "MainActionBarFrame.xml")
+      has(main, '<Frame name="GamepadMainActionBarFrame"')
+      has(main, 'parentKey="GamepadMainActionBarFrame" parent="UIParent"')
+      has(main, 'parentKey="PageUnit" inherits="GamepadActionBarPageUnitTemplate"')
+      local xml = Read(G .. "ActionBarTemplates.xml")
+      local unit = xml:sub(has(xml, '<Frame name="GamepadActionBarPageUnitTemplate"'))
+      for _, name in ipairs({ "Top", "Left", "Right", "Bottom" }) do
+        local rest = unit:sub(has(unit, 'parentKey="' .. name .. 'CenteredAnchor"'))
+        local bar = has(rest, 'parentKey="Bar" enableMouse="true" inherits="GamepadActionBarTemplate" hidden="false"')
+        local other = rest:find('CenteredAnchor" parentKey=', 1, true)
+        assert.is_true(not other or bar < other, name .. " has its own Bar")
+      end
+      for _, key in ipairs({ "PossessBar", "StanceBar" }) do
+        local rest = unit:sub(has(unit, 'parentKey="' .. key .. '"'))
+        assert.truthy(rest:match("^[^>]*"):find('hidden="true"', 1, true), key)
+      end
+      local template = xml:sub(has(xml, '<Frame name="GamepadActionBarTemplate"'))
+      local left, right = has(template, '<Frame parentKey="Left">'), has(template, '<Frame parentKey="Right">')
+      assert.is_true(left < right)
+      for first, rest in pairs({ [1] = template:sub(left, right), [5] = template:sub(right) }) do
+        for i = 1, 4 do
+          has(rest, '<CheckButton name="$parentActionButton' .. (first + i - 1) .. '" parentKey="ActionButton' .. i
+            .. '" inherits="GamepadActionBarButtonTemplate">')
+        end
+      end
+      has(Read(G .. "ActionBarButton.xml"),
+        '<CheckButton name="GamepadActionBarButtonTemplate" inherits="ActionBarButtonTemplate"')
+    end)
+
+    it("matches the fake bars' fields and how Blizzard sets PUSHED", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local unit = Read(G .. "PageUnit.lua")
+      has(unit, "{ actionBars.topBar, actionBars.leftBar, actionBars.rightBar, actionBars.bottomBar }")
+      has(unit, "self.activeBar = barToActivate;")
+      has(unit, "return self.activeBar;")
+      has(unit, "local barToFocus = actionBars.topBar;")
+      has(unit, "actionBar:SetShown(actionBar == self.activeBar);") -- the compact layout
+      has(Read(G .. "ActionBar.lua"), "leftGroupButton:Show();")
+      local button = Read(G .. "ActionBarButton.lua")
+      has(button, 'SQUARE = "Square"')
+      has(button, 'CIRCLE = "Circle"')
+      has(button, "self.activeButtonShape = BUTTON_SHAPES.CIRCLE;")
+      has(button, "self.activeButtonShape = BUTTON_SHAPES.SQUARE;")
+      assert.truthy(button:find("IsReservedPageUnitSlotID%(self%.pageUnitSlotID%) then%s*return 0;"))
+      has(Read("Blizzard_ActionBar/Shared/ActionButton.lua"), "self.action = action;")
+      has(Read(G .. "ActionBindingUtil.lua"), "local FIRST_RESERVED_PAGE_UNIT_SLOT_INDEX = 5;")
+      has(Read(G .. "ActionBarStyles.lua"), "leftButton.ApplyExtraButtonStylesForState")
+      local main = Read(G .. "MainActionBarFrame.lua")
+      assert.truthy(main:find('SetButtonState%("PUSHED"%);%s*actionButton:Click%(button, down%);'))
+      assert.truthy(main:find('SetButtonState%("NORMAL"%);%s*end%s*currOwner:Click%(button, down%);'))
+      -- The mixin methods the fake records are real ones.
+      local files = { root = main, unit = unit, bar = Read(G .. "ActionBar.lua"),
+        button = button .. Read("Blizzard_ActionBar/Shared/ActionButton.lua") }
+      for kind, names in pairs(wow.GAMEPAD_BAR.mixins) do
+        for _, name in ipairs(names) do has(files[kind], "Mixin:" .. name .. "(") end
+      end
+      -- Blizzard's addon doesn't replace the four widget methods Sofabound calls.
+      for _, text in pairs(files) do
+        for name in pairs(wow.GAMEPAD_BAR.methods) do
+          assert.is_nil(text:find("Mixin:" .. name .. "(", 1, true), name)
+        end
+      end
+    end)
+  end)
+end)
+
+-- Spec 023 T4: PlaySound and SOUNDKIT.
+describe("wow_stubs flyout widgets (spec 023 T5)", function()
+  before_each(function() wow.Reset() end)
+
+  it("SetAtlas records the wrap modes from its 5th and 6th arguments, for textures and masks", function()
+    local frame = _G.CreateFrame("Frame")
+    for _, region in ipairs({ frame:CreateTexture(), frame:CreateMaskTexture() }) do
+      region:SetAtlas("a", true, "NEAREST", false, "CLAMP", "REPEAT")
+      assert.same({ "a", true, "CLAMP", "REPEAT" },
+        { region:GetAtlas(), region.useAtlasSize, region.wrapHorizontal, region.wrapVertical })
+      region:SetAtlas("b", true, nil, nil, "REPEAT")
+      assert.equal("REPEAT", region.wrapHorizontal)
+      assert.is_nil(region.wrapVertical)
+      region:SetAtlas("c") -- left out: nothing is recorded, and useAtlasSize stays as passed
+      assert.equal("c", region:GetAtlas())
+      assert.is_nil(region.useAtlasSize)
+      assert.is_nil(region.wrapHorizontal)
+    end
+  end)
+
+  it("SetDrawLayer replaces the layer and sublevel (0 by default)", function()
+    local texture = _G.CreateFrame("Frame"):CreateTexture(nil, "ARTWORK", nil, 3)
+    texture:SetDrawLayer("BACKGROUND")
+    assert.same({ "BACKGROUND", 0 }, { texture.layer, texture.sublevel })
+    texture:SetDrawLayer("OVERLAY", 2)
+    assert.same({ "OVERLAY", 2 }, { texture.layer, texture.sublevel })
+  end)
+
+  it("a cooldown records its swipe texture (nil allowed), edge and bling, and combat doesn't block them", function()
+    local cooldown = _G.CreateFrame("Cooldown", nil, nil, "CooldownFrameTemplate")
+    cooldown.protected = true
+    wow.inCombat = true
+    cooldown:SetSwipeTexture("x")
+    assert.equal("x", cooldown.swipeTexture)
+    cooldown:SetSwipeTexture(nil)
+    assert.is_nil(cooldown.swipeTexture)
+    assert.equal(2, cooldown.swipeCalls)
+    cooldown:SetDrawEdge(false)
+    cooldown:SetDrawBling(true)
+    assert.same({ false, true }, { cooldown.drawEdge, cooldown.drawBling })
+    assert.same({}, wow.blocked)
+  end)
+
+  it("matches the export: the API docs, and the art, offsets and rotations the flyout follows", function()
+    if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+    local function ReadText(file)
+      local f = assert(io.open(wow.BlizzardUIPath() .. "/" .. file, "r"))
+      local text = f:read("*a")
+      f:close()
+      return (text:gsub("\r\n", "\n"))
+    end
+    local function Has(text, ...)
+      local at = 1
+      for _, needle in ipairs({ ... }) do -- in this order
+        local first, last = text:find(needle, at, true)
+        assert.is_truthy(first, "missing in export, or out of order: " .. needle)
+        at = last
+      end
+    end
+    local function Entry(file, name)
+      local text = ReadText("Blizzard_APIDocumentationGenerated/" .. file)
+      local first = assert(text:find('Name = "' .. name .. '",', 1, true), name)
+      return text:sub(first, text:find("\n\t\t},", first, true))
+    end
+    Has(Entry("SimpleTextureBaseAPIDocumentation.lua", "SetAtlas"), 'Name = "atlas"',
+      'Name = "useAtlasSize", Type = "bool", Nilable = false, NeverSecret = true, Default = false',
+      'Name = "filterMode", Type = "FilterMode", Nilable = true',
+      'Name = "resetTexCoords", Type = "bool", Nilable = true',
+      'Name = "wrapModeHorizontal", Type = "cstring", Nilable = true',
+      'Name = "wrapModeVertical", Type = "cstring", Nilable = true')
+    Has(Entry("SimpleRegionAPIDocumentation.lua", "SetDrawLayer"), 'Name = "layer"',
+      'Name = "sublevel", Type = "number", Nilable = false, Default = 0')
+    local cooldown = "FrameAPICooldownDocumentation.lua"
+    Has(Entry(cooldown, "SetSwipeTexture"), 'Name = "texture", Type = "FileAsset", Nilable = true')
+    for _, name in ipairs({ "SetSwipeTexture", "SetDrawEdge", "SetDrawBling" }) do
+      assert.is_nil(Entry(cooldown, name):find("IsProtectedFunction", 1, true), name)
+    end
+    local lua = ReadText("Blizzard_GamepadActionBars/FlyoutRadial.lua")
+    for _, shape in ipairs({ "circular", "square" }) do
+      for _, part in ipairs({ "base", "slot-backdrop", "slot-normal", "slot-over-border", "slot-mask" }) do
+        Has(lua, '"gamepad-flyout-' .. shape .. "-" .. part .. '"')
+      end
+    end
+    Has(lua, "CIRCLE_STYLE_PROPERTIES", "cooldownSwipeTexture =", "iconSize = 36", "offsetRadius = 60",
+      "cardinalArrowOffset = 38", "diagonalArrowOffset = 38", "SQUARE_STYLE_PROPERTIES", "iconSize = 36",
+      "offsetRadius = 60", "cardinalArrowOffset = 40", "diagonalArrowOffset = 36",
+      "SetRotation(RADIAN_QUARTER_CIRCLE - angle)", "SetRotation(RADIAN_HALF_CIRCLE - angle)")
+    local _, swipes = lua:gsub("cooldownSwipeTexture =", "")
+    assert.equal(1, swipes) -- the square set has none
+    Has(ReadText("Blizzard_GamepadActionBars/FlyoutRadial.xml"), '<Size x="200" y="200"/>',
+      'parentKey="Background"', 'parentKey="SlotBackdrop1"', 'atlas="gamepad-flyout-selection-indicator"',
+      '<Size x="21" y="35"/>', 'atlas="gamepad-largecursor"')
+    Has(ReadText("Blizzard_ActionBar/Mainline/ActionButtonTemplate.xml"),
+      'parentKey="IconMask"', 'hWrapMode="CLAMPTOBLACKADDITIVE" vWrapMode="CLAMPTOBLACKADDITIVE"',
+      'parentKey="TextOverlayContainer"', 'parentKey="Count"', 'drawBling="false" drawEdge="false"')
+  end)
+end)
+
+describe("wow_stubs IsKeyDown (spec 023)", function()
+  before_each(function() wow.Reset() end)
+
+  it("reports the keys SetKeyDown set, records every call and is reset", function()
+    assert.is_false(IsKeyDown("PAD1"))
+    wow.SetKeyDown("PAD1", true)
+    wow.inCombat = true
+    assert.is_true(IsKeyDown("PAD1", true))
+    assert.is_false(IsKeyDown("PAD3"))
+    wow.SetKeyDown("PAD1", false)
+    assert.is_false(IsKeyDown("PAD1"))
+    assert.same({
+      { key = "PAD1", excludeBindingState = false, inCombat = false },
+      { key = "PAD1", excludeBindingState = true, inCombat = true },
+      { key = "PAD3", excludeBindingState = false, inCombat = true },
+      { key = "PAD1", excludeBindingState = false, inCombat = true },
+    }, wow.keyReads)
+    wow.SetKeyDown("PAD1", true)
+    wow.Reset()
+    assert.same({}, wow.keyReads)
+    assert.is_false(IsKeyDown("PAD1"))
+  end)
+
+  it("needs a key name, and takes only a boolean or nothing as its second argument", function()
+    assert.has_error(function() IsKeyDown() end)
+    assert.has_error(function() IsKeyDown(1) end)
+    assert.has_error(function() IsKeyDown("PAD1", 1) end)
+    assert.is_false(IsKeyDown("PAD1", nil))
+  end)
+
+  it("SetKeyDown sends no click", function()
+    local button = CreateFrame("Button", "TestBoundButton", UIParent)
+    local clicks = 0
+    button:RegisterForClicks("AnyDown", "AnyUp")
+    button:SetScript("OnClick", function() clicks = clicks + 1 end)
+    SetOverrideBindingClick(button, true, "PAD1", "TestBoundButton")
+    wow.SetKeyDown("PAD1", true)
+    wow.SetKeyDown("PAD1", false)
+    assert.equal(0, clicks)
+  end)
+end)
+
+describe("wow_stubs sounds (spec 023 T4)", function()
+  before_each(function() wow.Reset() end)
+
+  it("SOUNDKIT has the stepper sound, and PlaySound records each call and returns success, handle", function()
+    assert.equal(856, SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+    assert.same({}, wow.sounds)
+    local ok, handle = PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+    assert.is_true(ok)
+    assert.equal(1, handle)
+    wow.inCombat = true
+    PlaySound(5)
+    assert.same({ { id = 856, inCombat = false }, { id = 5, inCombat = true } }, wow.sounds)
+  end)
+
+  it("PlaySound raises for a sound kit ID that isn't a number, like the client", function()
+    assert.has_error(function() PlaySound() end)
+    assert.has_error(function() PlaySound("856") end)
+    assert.same({}, wow.sounds)
+  end)
+
+  it("Reset clears the recorded sounds and puts the globals back", function()
+    PlaySound(1)
+    PlaySound = nil
+    wow.Reset()
+    assert.same({}, wow.sounds)
+    assert.is_function(PlaySound)
+    assert.is_table(SOUNDKIT)
+  end)
+
+  describe("fidelity against Blizzard's export", function()
+    local function Read(file)
+      local f = assert(io.open(wow.BlizzardUIPath() .. "/" .. file, "r"))
+      local text = f:read("*a")
+      f:close()
+      return (text:gsub("\r\n", "\n"))
+    end
+    local function has(text, needle)
+      assert.is_truthy(text:find(needle, 1, true), "missing in export: " .. needle)
+    end
+
+    it("matches the sound kit table, PlaySound's arguments and the stepper's use of the sound", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local kit = Read("Blizzard_SharedXML/Mainline/SoundKitConstants.lua")
+      has(kit, "SOUNDKIT = {")
+      has(kit, "IG_MAINMENU_OPTION_CHECKBOX_ON = 856,")
+      -- Forever loads the "Family" (Mainline) folder of Blizzard_SharedXML.
+      has(Read("Blizzard_SharedXML/Blizzard_SharedXML.toc"), "[Family]\\SoundKitConstants.lua")
+      local docs = Read("Blizzard_APIDocumentationGenerated/SoundDocumentation.lua")
+      local at = docs:find('Name = "PlaySound",', 1, true)
+      assert.is_truthy(at)
+      local entry = docs:sub(at, docs:find("\n\t\t},", at, true))
+      has(entry, '{ Name = "soundKitID", Type = "number", Nilable = false },')
+      has(entry, '{ Name = "success", Type = "bool", Nilable = false },')
+      has(entry, '{ Name = "soundHandle", Type = "SoundHandle", Nilable = false },')
+      local steppers = Read("Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.lua")
+      has(steppers, "function DropdownWithSteppersMixin:OnIncrementClicked(button, buttonName, down)\n"
+        .. "\tself:Increment();\n\n\tPlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON);")
+    end)
+  end)
+end)
+
+describe("wow_stubs GameTooltip (spec 023 T6)", function()
+  before_each(function() wow.Reset() end)
+
+  -- A new tooltip, anchored for `owner`.
+  local function Anchored(owner)
+    local tip = wow.MakeGameTooltip()
+    GameTooltip_SetDefaultAnchor(GameTooltip, owner)
+    return tip
+  end
+
+  it("is absent until made, and Reset removes it", function()
+    local names = { "GameTooltip", "GameTooltip_SetDefaultAnchor", "GameTooltipDefaultContainer" }
+    for _, name in ipairs(names) do assert.is_nil(_G[name]) end
+    assert.has_error(function() wow.GameTooltipProblems() end)
+    local tip = wow.MakeGameTooltip()
+    assert.equal(tip, wow.gameTooltip)
+    assert.equal(tip.proxy, GameTooltip)
+    wow.Reset()
+    for _, name in ipairs(names) do assert.is_nil(_G[name]) end
+    assert.is_nil(wow.gameTooltip)
+  end)
+
+  it("starts hidden, unprotected and without an owner, and reads like a GameTooltip", function()
+    local tip = wow.MakeGameTooltip()
+    assert.is_nil(GameTooltip:GetOwner())
+    assert.is_false(GameTooltip:IsShown())
+    assert.is_false(GameTooltip:IsVisible())
+    assert.equal("GameTooltip", GameTooltip:GetObjectType())
+    assert.equal("GameTooltip", GameTooltip:GetName())
+    assert.equal(UIParent, tip.raw:GetParent())
+    assert.is_false((tip.raw:IsProtected()))
+    assert.same({}, tip.calls)
+    assert.same({}, wow.GameTooltipProblems())
+  end)
+
+  it("the default anchor hides it, clears it, sets the owner and one point, and keeps the parent", function()
+    local owner = CreateFrame("Frame")
+    local tip = wow.MakeGameTooltip()
+    tip.Take({}, "Other")
+    tip.raw:SetPoint("TOP", UIParent)
+    assert.is_true(GameTooltip:IsShown())
+    GameTooltip_SetDefaultAnchor(GameTooltip, owner)
+    assert.equal(owner, GameTooltip:GetOwner())
+    assert.is_false(GameTooltip:IsShown())
+    assert.is_nil(tip.text)
+    assert.equal(1, tip.raw:GetNumPoints())
+    local point, relative = tip.raw:GetPoint(1)
+    assert.same({ "BOTTOMRIGHT", "GameTooltipDefaultContainer" }, { point, relative:GetName() })
+    assert.equal(UIParent, tip.raw:GetParent())
+    assert.same({ { "anchor", owner } }, tip.calls)
+    assert.has_error(function() GameTooltip_SetDefaultAnchor({}, owner) end)
+  end)
+
+  it("SetText needs text, Show needs an owner and text, and Hide clears the owner", function()
+    local owner = CreateFrame("Frame")
+    local tip = wow.MakeGameTooltip()
+    GameTooltip:SetText("A")
+    GameTooltip:Show()
+    assert.is_false(GameTooltip:IsShown()) -- no owner
+    GameTooltip_SetDefaultAnchor(GameTooltip, owner)
+    GameTooltip:Show()
+    assert.is_false(GameTooltip:IsShown()) -- no text
+    GameTooltip:SetText("A")
+    assert.is_false(GameTooltip:IsShown()) -- not shown yet
+    GameTooltip:Show()
+    assert.is_true(GameTooltip:IsShown())
+    assert.equal("A", tip.text)
+    GameTooltip:Hide()
+    assert.is_false(GameTooltip:IsShown())
+    assert.is_nil(GameTooltip:GetOwner())
+    assert.has_error(function() GameTooltip:SetText(nil) end)
+    assert.has_error(function() GameTooltip.Show() end) -- a method
+  end)
+
+  it("each entry method shows and returns true, or does what its answer says", function()
+    for _, name in ipairs({ "SetItemByID", "SetSpellByID", "SetMountBySpellID", "SetToyByItemID",
+      "SetCompanionPet" }) do
+      local owner = {}
+      local tip = Anchored(owner)
+      local function Call() return GameTooltip[name](GameTooltip, 5, false) end
+      assert.is_true(Call())
+      assert.is_true(GameTooltip:IsShown())
+      assert.equal(name .. " 5 false", tip.text)
+      assert.same({ name, 5, false }, tip.calls[#tip.calls])
+      tip.answers[name] = "stopped"
+      assert.is_false(Call())
+      assert.equal(owner, GameTooltip:GetOwner())
+      assert.is_true(GameTooltip:IsShown())
+      assert.is_nil(tip.text)
+      tip.answers[name] = "error"
+      assert.is_nil(Call())
+      assert.equal(owner, GameTooltip:GetOwner())
+      tip.answers[name] = "raise"
+      assert.has_error(Call)
+      tip.answers[name] = function(...) return select("#", ...), ... end
+      assert.same({ 2, 5, false }, { Call() })
+      tip.answers[name] = "none"
+      assert.is_false(Call())
+      assert.is_false(GameTooltip:IsShown())
+      assert.is_nil(GameTooltip:GetOwner())
+      tip.answers[name] = "missing"
+      assert.is_nil(GameTooltip[name])
+      assert.same({}, wow.GameTooltipProblems())
+      wow.Reset()
+    end
+  end)
+
+  it("secrets: spells, mounts and SetText take them, and items, toys and pets refuse them", function()
+    local tip = Anchored({})
+    _G.issecretvalue = function(value) return value == 5 end
+    assert.is_true(GameTooltip:SetSpellByID(5, false, true))
+    assert.is_true(GameTooltip:SetMountBySpellID(5))
+    assert.has_error(function() GameTooltip:SetItemByID(5) end)
+    assert.has_error(function() GameTooltip:SetToyByItemID(5) end)
+    assert.has_error(function() GameTooltip:SetCompanionPet(5) end)
+    GameTooltip:SetText(5)
+    assert.equal(5, tip.text)
+    tip.refusesSecretText = true
+    assert.has_error(function() GameTooltip:SetText(5) end)
+    GameTooltip:SetText("plain")
+    assert.equal("plain", tip.text)
+  end)
+
+  it("GetOwner, SetText, Show, Hide and the anchor can be changed, and other code can take or hide it", function()
+    local owner, other = {}, {}
+    local tip = Anchored(owner)
+    tip.answers.GetOwner = function() return other end
+    assert.equal(other, GameTooltip:GetOwner())
+    for _, name in ipairs({ "GetOwner", "SetText", "Show", "Hide" }) do
+      tip.answers[name] = "raise"
+      assert.has_error(function() return GameTooltip[name](GameTooltip, "x") end)
+      tip.answers[name] = "missing"
+      assert.is_nil(GameTooltip[name])
+      tip.answers[name] = nil
+    end
+    tip.Take(other, "Other")
+    assert.same({ other, "Other", true }, { GameTooltip:GetOwner(), tip.text, GameTooltip:IsShown() })
+    tip.Vanish()
+    assert.is_nil(GameTooltip:GetOwner())
+    assert.is_false(GameTooltip:IsShown())
+    tip.answers.anchor = "raise"
+    assert.has_error(function() GameTooltip_SetDefaultAnchor(GameTooltip, owner) end)
+    assert.equal(owner, GameTooltip:GetOwner())
+    tip.answers.anchor = function() end
+    tip.Vanish()
+    GameTooltip_SetDefaultAnchor(GameTooltip, owner)
+    assert.is_nil(GameTooltip:GetOwner())
+  end)
+
+  it("runs before and after around each call, GetOwner and the anchor, even when the call raises", function()
+    local owner = {}
+    local tip = wow.MakeGameTooltip()
+    local log = {}
+    for _, name in ipairs({ "anchor", "SetItemByID", "GetOwner", "Hide" }) do
+      tip.before[name] = function()
+        log[#log + 1] = "before " .. name .. " " .. tostring(tip.owner == owner) .. " " .. tostring(tip.text)
+        tip.answers = {} -- too late for this call
+      end
+      tip.after[name] = function()
+        log[#log + 1] = "after " .. name .. " " .. tostring(tip.owner == owner) .. " " .. tostring(tip.text)
+      end
+    end
+    GameTooltip_SetDefaultAnchor(GameTooltip, owner)
+    assert.is_true(GameTooltip:SetItemByID(5))
+    assert.equal(owner, GameTooltip:GetOwner())
+    GameTooltip:Hide()
+    assert.same({ "before anchor false nil", "after anchor true nil", "before SetItemByID true nil",
+      "after SetItemByID true SetItemByID 5", "before GetOwner true SetItemByID 5",
+      "after GetOwner true SetItemByID 5", "before Hide true SetItemByID 5", "after Hide false nil" }, log)
+    log, tip.answers.SetItemByID = {}, "raise"
+    assert.has_error(function() GameTooltip:SetItemByID(5) end)
+    assert.same({ "before SetItemByID false nil", "after SetItemByID false nil" }, log)
+    assert.is_true(GameTooltip:SetItemByID(5))
+  end)
+
+  it("records and refuses writes, hooks, scripts and other functions, and reports anchors and rawset", function()
+    local tip = wow.MakeGameTooltip()
+    for _, fn in ipairs({
+      function() GameTooltip.UpdateTooltip = 1 end, function() hooksecurefunc(GameTooltip, "Show", print) end,
+      function() GameTooltip:HookScript("OnHide", print) end, function() GameTooltip:SetScript("OnHide", nil) end,
+      function() GameTooltip:SetParent(nil) end, function() GameTooltip:SetPoint("TOP") end,
+    }) do
+      assert.has_error(fn)
+    end
+    assert.same({ "wrote UpdateTooltip", "wrote Show", "called HookScript", "called SetScript", "called SetParent",
+      "called SetPoint" }, wow.GameTooltipProblems())
+    tip.writes, tip.badCalls = {}, {}
+    rawset(GameTooltip, "x", 1)
+    CreateFrame("Frame", nil, GameTooltip)
+    CreateFrame("Frame"):SetPoint("TOP", GameTooltip)
+    CreateFrame("Frame"):CreateTexture():SetAllPoints(tip.raw)
+    assert.same({ "rawset x", "parented to the tooltip", "anchored to the tooltip", "anchored to the tooltip" },
+      wow.GameTooltipProblems())
+  end)
+
+  it("matches the export", function()
+    if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+    local function Read(file)
+      local f = assert(io.open(wow.BlizzardUIPath() .. "/" .. file, "r"))
+      local text = f:read("*a")
+      f:close()
+      return (text:gsub("\r\n", "\n"))
+    end
+    local function has(text, needle, from)
+      local at = text:find(needle, from or 1, true)
+      assert.is_truthy(at, "missing in export: " .. needle)
+      return at
+    end
+    local function Body(text, header)
+      local at = has(text, header)
+      return text:sub(at, has(text, "\nend\n", at))
+    end
+    local xml = Read("Blizzard_GameTooltip/Mainline/GameTooltip.xml")
+    has(xml, '<GameTooltip name="GameTooltip" inherits="GameTooltipTemplate" parent="UIParent">')
+    assert.truthy(xml:find('<Frame name="GameTooltipDefaultContainer"[^>]*parent="UIParent" hidden="true">'))
+    assert.is_nil(xml:find('protected="true"', 1, true))
+    has(Read("Blizzard_GameTooltip/Blizzard_GameTooltip.toc"), "[Family]\\GameTooltip.xml")
+    local anchor = Body(Read("Blizzard_SharedXML/SharedTooltipTemplates.lua"),
+      "function GameTooltip_SetDefaultAnchor(tooltip, parent)")
+    local owner = has(anchor, 'tooltip:SetOwner(parent, "ANCHOR_NONE");')
+    assert.is_true(owner < has(anchor, "tooltip:SetPoint(point, GameTooltipDefaultContainer);"))
+
+    local handler = Read("Blizzard_SharedXMLGame/Tooltip/TooltipDataHandler.lua")
+    has(Body(handler, "function TooltipDataHandlerMixin:ProcessInfo(info)"),
+      "return securecallfunction(self.InternalProcessInfo, self, info);") -- nil on an error
+    local process = Body(handler, "function TooltipDataHandlerMixin:InternalProcessInfo(info)")
+    local at = has(process, "if not tooltipData then")
+    at = has(process, "self:Hide();", at)
+    at = has(process, "return false;", at)
+    at = has(process, "self:ClearLines();", at)
+    at = has(process, "if ProcessTooltipPreCalls(tooltipType, self, tooltipData) then\n\t\treturn false;", at)
+    at = has(process, "self:Show();", at)
+    has(process, "return true;", at)
+    local getters = { SetItemByID = "GetItemByID", SetSpellByID = "GetSpellByID",
+      SetMountBySpellID = "GetMountBySpellID", SetToyByItemID = "GetToyByItemID",
+      SetCompanionPet = "GetCompanionPet" }
+    local docs = Read("Blizzard_APIDocumentationGenerated/TooltipInfoDocumentation.lua")
+    for name, takesSecrets in pairs(wow.GAME_TOOLTIP.entries) do
+      has(handler, "\t\t" .. name .. ' = "' .. getters[name] .. '",')
+      local start = has(docs, 'Name = "' .. getters[name] .. '",')
+      local entry = docs:sub(start, has(docs, "\n\t\t},", start))
+      has(entry, "MayReturnNothing = true")
+      has(entry, 'SecretArguments = "' .. (takesSecrets and "AllowedWhenTainted" or "AllowedWhenUntainted") .. '"')
+    end
+    local tooltip = Read("Blizzard_APIDocumentationGenerated/FrameAPITooltipDocumentation.lua")
+    local setText = tooltip:sub(has(tooltip, 'Name = "SetText",'))
+    assert.is_true(has(setText, 'SecretArguments = "AllowedWhenTainted"')
+      < has(setText, '{ Name = "text", Type = "cstring", Nilable = false, ConditionalSecret = true }'))
+    has(Read("Blizzard_ActionBar/Shared/ActionButton.lua"), "if ( GameTooltip:GetOwner() == self ) then")
   end)
 end)

@@ -71,10 +71,11 @@ describe("Rings (spec 008 T7)", function()
     Rings = ns.Rings
   end)
 
-  it("loads in TOC order after Ring.lua and before Settings.lua", function()
+  it("loads in TOC order after Ring.lua and RingBarWatch.lua, and before Settings.lua", function()
     local pos = {}
     for i, f in ipairs(wow.TocFiles()) do pos[f] = i end
-    assert.equal(pos["Ring.lua"] + 1, pos["Rings.lua"])
+    assert.equal(pos["Ring.lua"] + 1, pos["RingBarWatch.lua"])
+    assert.equal(pos["RingBarWatch.lua"] + 1, pos["Rings.lua"])
     assert.is_true(pos["Rings.lua"] < pos["Settings.lua"])
   end)
 
@@ -2120,5 +2121,741 @@ describe("Rings: adding mounts, pets and toys (spec 015 T3)", function()
     assert.is_truthy(ns.Rings.Get("mount"))
     SlashCmdList.SOFABOUND("ring mount add toy 54452")
     assert.same({ { kind = "toy", id = TOY } }, SofaboundCharDB.rings.list[1].slices)
+  end)
+end)
+
+-- Spec 023 T5. A flyout's center icon uses this on every update.
+describe("Rings: a toy or pet icon is checked for a secret before it's compared (spec 023 T5)", function()
+  -- Both orders return nil, even for a secret nil, so only the source shows which check is first.
+  it("EntryIcon calls IsSecret first, and has no other nil check", function()
+    local handle = assert(io.open("Sofabound/Rings.lua", "r"))
+    local text = handle:read("*a")
+    handle:close()
+    local first = assert(text:find("local function EntryIcon(", 1, true))
+    local body = text:sub(first, (assert(text:find("\nend\n", first, true))))
+    assert.is_truthy(body:find(
+      "\n  if IsSecret(icon) or icon == nil or RingData.IsQuestionMark(icon) then\n", 1, true))
+    local _, checks = body:gsub("[=~]= nil", "")
+    assert.equal(1, checks)
+  end)
+
+  it("WantedIcon uses a plain toy icon, and the question mark for a missing or secret one", function()
+    local ns = wow.LoadAndInit()
+    local record = { id = "X", slices = { { kind = "toy", id = 54452 } } }
+    wow.toys[54452] = { name = "Toy Train Set", icon = 3003, owned = true }
+    assert.equal(3003, ns.Rings.WantedIcon(record))
+    _G.issecretvalue = function(value) return value == 3003 end
+    assert.equal(ns.RingData.QUESTION_MARK_ICON, ns.Rings.WantedIcon(record))
+    _G.issecretvalue = nil
+    wow.toys[54452].icon = nil
+    assert.equal(ns.RingData.QUESTION_MARK_ICON, ns.Rings.WantedIcon(record))
+    assert.same({}, wow.errors)
+  end)
+end)
+
+-- Ring and flyout styles (spec 023 T1): the main style, SetStyle and the page order.
+describe("Rings: styles (spec 023 T1)", function()
+  local COMBAT = "Can't change rings in combat."
+  local ns, Rings, changes, log
+  -- What the display spy saw go wrong. The spy runs inside xpcall, so a failed assertion there
+  -- would only be reported, not fail the test; CheckClean checks this list instead.
+  local problems
+
+  -- Also run before each Load, because loading clears the stub's lists.
+  local function CheckClean()
+    assert.same({}, problems)
+    assert.same({}, wow.errors)
+    assert.same({}, wow.blocked)
+  end
+
+  -- Checks the errors a test raised on purpose, then clears them for CheckClean.
+  local function TakeErrors(count)
+    assert.equal(count, #wow.errors)
+    for _, err in ipairs(wow.errors) do assert.is_truthy(tostring(err):find("boom", 1, true)) end
+    wow.errors = {}
+  end
+
+  local function Rec(id, style, n)
+    local slices = {}
+    for i = 1, n or 2 do slices[i] = { kind = "item", id = 100 + i } end
+    return { id = id, slices = slices, style = style }
+  end
+
+  -- Logs each step with the state it ran in: "close", "style <id> <style>", "order <ids>",
+  -- "refresh". A style call in combat is logged with " IN COMBAT". The real functions still run.
+  local function Spy()
+    log = {}
+    local closeAll, setPageOrder = ns.Ring.CloseAll, ns.Ring.SetPageOrder
+    local setStyle, refresh = ns.RingDisplay.SetStyle, ns.RingEditor.Refresh
+    ns.Ring.CloseAll = function()
+      log[#log + 1] = "close"
+      return closeAll()
+    end
+    ns.Ring.SetPageOrder = function(list)
+      local ids = {}
+      for i, ring in ipairs(list) do ids[i] = ring.id end
+      log[#log + 1] = "order " .. table.concat(ids, ",")
+      return setPageOrder(list)
+    end
+    ns.RingDisplay.SetStyle = function(ring, style)
+      local line = "style " .. ring.id .. " " .. tostring(style) .. (wow.inCombat and " IN COMBAT" or "")
+      log[#log + 1] = line
+      if wow.inCombat or ring.style ~= style then
+        problems[#problems + 1] = line .. " (ring.style " .. tostring(ring.style) .. ")"
+      end
+      return setStyle and setStyle(ring, style)
+    end
+    ns.RingEditor.Refresh = function(...)
+      log[#log + 1] = "refresh"
+      return refresh(...)
+    end
+  end
+
+  local function Prepare()
+    Rings = ns.Rings
+    changes = {}
+    Rings.OnChange(function(ring) changes[#changes + 1] = ring end)
+    for id = 101, 109 do wow.items[id] = { name = "Thing" .. id, icon = 5000 + id, count = 1 } end
+    wow.SetStick(STICK, 0, 0)
+  end
+
+  local function Load(list, main, enabled)
+    CheckClean()
+    ns = wow.LoadAndInit({ savedVariables = {
+      SofaboundDB = { rings = { enabled = enabled, style = main } },
+      SofaboundCharDB = { rings = { list = list } },
+    } })
+    Prepare()
+    Spy()
+    return ns
+  end
+
+  local function SetMain(style)
+    SofaboundDB.rings.style = style
+    Rings.StyleChanged()
+  end
+
+  -- "A:ring B:flyout": every ring's style in use, in list order.
+  local function InUse()
+    local out = {}
+    for i, ring in ipairs(Rings.All()) do out[i] = ring.id .. ":" .. tostring(ring.style) end
+    return table.concat(out, " ")
+  end
+
+  -- The header's page order as ring IDs, e.g. "A,C".
+  local function PageOrder()
+    local header, ids, byIndex = ns.Ring.GetHeader(), {}, {}
+    for _, ring in ipairs(Rings.All()) do byIndex[ring.index] = ring.id end
+    for i = 1, header:GetAttribute("page-count") do
+      ids[i] = byIndex[header:GetAttribute("page-" .. i)] or "?"
+    end
+    assert.is_nil(header:GetAttribute("page-" .. (#ids + 1)))
+    return table.concat(ids, ",")
+  end
+
+  local function Bound(key)
+    local keys = wow.overrideBindings[ns.Ring.GetHeader()]
+    return keys and keys[key] and keys[key].button
+  end
+
+  before_each(function()
+    wow.Reset()
+    problems = {}
+  end)
+
+  after_each(CheckClean)
+
+  describe("load (AC1)", function()
+    it("no saved styles: the main style is Ring and every ring is on Default", function()
+      local list = { Rec("A"), Rec("B") }
+      local before = Copy(list)
+      Load(list)
+      assert.equal("ring", SofaboundDB.rings.style)
+      assert.equal("ring", Rings.MainStyle())
+      assert.equal("A:ring B:ring", InUse())
+      assert.equal("A,B", PageOrder())
+      assert.same(before, SofaboundCharDB.rings.list)
+    end)
+
+    it("loading twice gives the same result, with bad styles cleaned up", function()
+      Load({ Rec("A", "default"), Rec("B", "flyout"), Rec("C", "ring"), Rec("a", "junk") }, "junk")
+      assert.equal("A:ring B:flyout C:ring", InUse())
+      assert.equal("junk", SofaboundCharDB.rings.list[4].style) -- a duplicate ID is left alone
+      local db, char = Copy(SofaboundDB), Copy(SofaboundCharDB)
+      Load(SofaboundCharDB.rings.list, SofaboundDB.rings.style)
+      assert.same(db, SofaboundDB)
+      assert.same(char, SofaboundCharDB)
+      assert.equal("A:ring B:flyout C:ring", InUse())
+    end)
+
+    it("saved styles are in use after a load (AC2)", function()
+      Load({ Rec("A"), Rec("B", "ring"), Rec("C", "flyout") }, "flyout")
+      assert.equal("flyout", Rings.MainStyle())
+      assert.equal("A:flyout B:ring C:flyout", InUse())
+      assert.equal("B", PageOrder())
+      Load({ Rec("A"), Rec("B", "ring"), Rec("C", "flyout") }, "ring")
+      assert.equal("A:ring B:ring C:flyout", InUse())
+      assert.equal("A,B", PageOrder())
+    end)
+
+    it("each ring's style is applied before its slices and the page order are written", function()
+      ns = wow.LoadAddon({ savedVariables = {
+        SofaboundDB = { rings = { style = "flyout" } },
+        SofaboundCharDB = { rings = { list = { Rec("A"), Rec("B", "ring") } } },
+      } })
+      Prepare()
+      Spy()
+      local layout = ns.RingDisplay.Layout
+      ns.RingDisplay.Layout = function(ring)
+        log[#log + 1] = "layout " .. ring.id
+        return layout(ring)
+      end
+      wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+      assert.same({ "style A flyout", "layout A", "order ", "style B ring", "layout B", "order B", "order B" }, log)
+    end)
+  end)
+
+  describe("SetStyle (AC2, AC6)", function()
+    it("saves each style, applies it, and saves Default as no value", function()
+      Load({ Rec("A") })
+      local ring, record = Rings.Get("A"), SofaboundCharDB.rings.list[1]
+      local slices = record.slices
+      for _, case in ipairs({
+        { "ring", "ring", "Ring A now uses the Ring style." },
+        { "flyout", "flyout", "Ring A now uses the Flyout style." },
+        { nil, "ring", "Ring A now uses the default style (Ring)." },
+      }) do
+        changes = {}
+        local ok, message = Rings.SetStyle(ring, case[1])
+        assert.is_true(ok)
+        assert.equal(case[3], message)
+        assert.equal(case[1], rawget(record, "style"))
+        assert.equal(case[2], ring.style)
+        assert.same({ ring }, changes)
+      end
+      assert.same(Rec("A"), record) -- the field is gone and nothing else changed
+      assert.equal(slices, record.slices)
+      SetMain("flyout")
+      Rings.SetStyle(ring, "ring")
+      assert.same({ true, "Ring A now uses the default style (Flyout)." }, { Rings.SetStyle(ring, nil) })
+      assert.equal("flyout", ring.style)
+    end)
+
+    it("a style change closes the open ring (another one here) before anything else changes", function()
+      Load({ Rec("A"), Rec("B") })
+      local a, b = Rings.Get("A"), Rings.Get("B")
+      Tap("SofaboundRingB")
+      assert.is_true(b:IsOpen())
+      local closeAll, styleAtClose, savedAtClose, orderAtClose = ns.Ring.CloseAll, nil, "unset", nil
+      ns.Ring.CloseAll = function()
+        styleAtClose, savedAtClose, orderAtClose = a.style, a.record.style, PageOrder()
+        return closeAll()
+      end
+      Rings.OnChange(function(ring) log[#log + 1] = "changed " .. ring.id end)
+      assert.is_true((Rings.SetStyle(a, "flyout")))
+      assert.equal("ring", styleAtClose)
+      assert.is_nil(savedAtClose)
+      assert.equal("A,B", orderAtClose)
+      assert.is_false(b:IsOpen())
+      assert.is_nil(Bound("PAD2"))
+      assert.same({ "close", "style A flyout", "order B", "changed A" }, log)
+      assert.equal("B", PageOrder())
+    end)
+
+    it("when the style in use stays the same, the open ring stays open", function()
+      Load({ Rec("A"), Rec("B") })
+      local a, b = Rings.Get("A"), Rings.Get("B")
+      Tap("SofaboundRingB")
+      assert.is_true((Rings.SetStyle(a, "ring")))
+      assert.is_true(b:IsOpen())
+      assert.equal("ring", a.record.style)
+      assert.same({ "style A ring", "order A,B" }, log)
+      assert.same({ a }, changes)
+      assert.is_true((Rings.SetStyle(a, nil)))
+      assert.is_true(b:IsOpen())
+      assert.is_nil(a.record.style)
+      assert.same({ a, a }, changes)
+    end)
+
+    it("the style that's already saved: true, and nothing happens", function()
+      Load({ Rec("A"), Rec("B", "flyout") })
+      local before = Copy(SofaboundCharDB)
+      Tap("SofaboundRingA")
+      assert.is_true((Rings.SetStyle(Rings.Get("A"), nil)))
+      assert.is_true((Rings.SetStyle(Rings.Get("B"), "flyout")))
+      assert.is_true(Rings.Get("A"):IsOpen())
+      assert.same(before, SofaboundCharDB)
+      assert.same({}, log)
+      assert.same({}, changes)
+    end)
+
+    it("rejects invalid values, and rings that aren't registered", function()
+      Load({ Rec("A", "flyout"), Rec("B") })
+      local a, b = Rings.Get("A"), Rings.Get("B")
+      Rings.Delete("B")
+      log, changes = {}, {}
+      local before = Copy(SofaboundCharDB)
+      for _, bad in ipairs({ "default", "Ring", "", 1, true, false, {} }) do
+        assert.same({ false, Rings.BAD_STYLE_TEXT }, { Rings.SetStyle(a, bad) })
+      end
+      for _, ring in ipairs({ b, {}, { key = "a" }, "A", 5 }) do
+        assert.same({ false, Rings.NO_SUCH_RING_TEXT }, { Rings.SetStyle(ring, "ring") })
+      end
+      assert.same({ false, Rings.NO_SUCH_RING_TEXT }, { Rings.SetStyle(nil, "ring") })
+      assert.same(before, SofaboundCharDB)
+      assert.equal("flyout", a.style)
+      assert.same({}, log)
+      assert.same({}, changes)
+    end)
+
+    it("in combat it returns the combat message and changes nothing, now or after combat", function()
+      Load({ Rec("A") })
+      local a = Rings.Get("A")
+      local before = Copy(SofaboundCharDB)
+      Tap("SofaboundRingA")
+      EnterCombat()
+      for _, style in ipairs({ "ring", "flyout", "junk" }) do
+        assert.same({ false, COMBAT }, { Rings.SetStyle(a, style) })
+      end
+      assert.same({ false, COMBAT }, { Rings.SetStyle(a, nil) })
+      assert.same({ false, COMBAT }, { Rings.SetStyle(nil, "ring") })
+      LeaveCombat()
+      assert.is_true(a:IsOpen())
+      assert.same(before, SofaboundCharDB)
+      assert.equal("ring", a.style)
+      assert.equal("A", PageOrder())
+      assert.same({}, log)
+      assert.same({}, changes)
+    end)
+
+    it("doesn't rebuild the slices or touch the macro", function()
+      Load({ Rec("A") })
+      wow.InstallMacros()
+      wow.macros.character[1] = {
+        name = "SB Ring A", icon = 134400, body = "/click SofaboundRingA", perCharacter = true,
+      }
+      local a, rebuilt = Rings.Get("A"), 0
+      local setSlices = a.SetSlices
+      a.SetSlices = function(...)
+        rebuilt = rebuilt + 1
+        return setSlices(...)
+      end
+      Rings.SetStyle(a, "flyout")
+      Rings.SetStyle(a, nil)
+      assert.equal(0, rebuilt)
+      assert.same({}, wow.macroCalls)
+      assert.equal(134400, wow.macros.character[1].icon)
+      assert.is_nil(a.record.macroIcon)
+    end)
+
+    it("works without RingDisplay.SetStyle, without RingDisplay, and when it raises", function()
+      Load({ Rec("A") })
+      local a, display = Rings.Get("A"), ns.RingDisplay
+      display.SetStyle = nil
+      assert.is_true((Rings.SetStyle(a, "flyout")))
+      ns.RingDisplay = nil
+      assert.is_true((Rings.SetStyle(a, "ring")))
+      ns.RingDisplay = display
+      display.SetStyle = function() error("boom") end
+      assert.has_no.errors(function() Rings.SetStyle(a, "flyout") end)
+      assert.equal("flyout", a.style)
+      assert.equal("", PageOrder())
+      assert.has_no.errors(function() Rings.SetStyle(a, "ring") end)
+      assert.equal("A", PageOrder())
+      assert.equal(4, #changes) -- one notification each
+      TakeErrors(2) -- reported, not hidden
+    end)
+  end)
+
+  describe("edits, reuse and renames (AC6)", function()
+    it("add, remove, move, swap, clear and rename keep the style", function()
+      Load({ Rec("A", "flyout", 3), Rec("B") })
+      local a = Rings.Get("A")
+      local steps = {
+        function() return Rings.AddEntry(a, "item", 104) end,
+        function() return Rings.RemoveSlot(a, 1) end,
+        function() return Rings.MoveSlot(a, 1, 3) end,
+        function() return Rings.SwapSlots(a, 1, 2) end,
+        function() return Rings.ClearRing(a) end,
+        function() return Rings.AddEntry(a, "item", 101) end,
+      }
+      for i, step in ipairs(steps) do
+        assert.is_true((step()), "step " .. i)
+        assert.equal("flyout", SofaboundCharDB.rings.list[1].style)
+        assert.equal("A:flyout B:ring", InUse())
+        assert.equal("B", PageOrder())
+      end
+      local layout = ns.RingDisplay.Layout
+      ns.RingDisplay.Layout = function(ring)
+        log[#log + 1] = "layout " .. ring.id
+        return layout(ring)
+      end
+      log = {}
+      assert.is_true((Rings.Rename("A", "Mid")))
+      assert.equal("flyout", SofaboundCharDB.rings.list[1].style)
+      assert.equal("Mid:flyout B:ring", InUse())
+      assert.equal("B", PageOrder())
+      -- The first layout is the old ring being retired. The style comes before the new slices.
+      assert.same({ "layout A", "style Mid flyout", "layout Mid", "order B" }, log)
+      log = {}
+      assert.is_true((Rings.Rename("Mid", "A"))) -- back to the idle frames
+      assert.equal(a, Rings.Get("A"))
+      assert.equal("A:flyout B:ring", InUse())
+      assert.same({ "layout Mid", "style A flyout", "layout A", "order B" }, log)
+    end)
+
+    it("a new ring that reuses a deleted flyout ring's ID and frames starts on Default", function()
+      Load({ Rec("1", "flyout"), Rec("B") })
+      local old = Rings.Get("1")
+      assert.is_true((Rings.Delete("1")))
+      assert.equal(1, #SofaboundCharDB.rings.list)
+      assert.equal("flyout", old.style) -- what the reused frames still have
+      log = {}
+      local ok, ring = Rings.Create()
+      assert.is_true(ok)
+      assert.equal(old, ring)
+      assert.equal("ring", ring.style)
+      assert.same({ id = "1", slices = {} }, ring.record)
+      assert.same({ "style 1 ring", "order B,1" }, log)
+      Rings.AddEntry(ring, "item", 101)
+      assert.equal("B,1", PageOrder())
+    end)
+
+    it("a reused ring-style ID starts on Flyout when that's the main style", function()
+      Load({ Rec("1", "ring"), Rec("B", "ring") }, "flyout")
+      local old = Rings.Get("1")
+      Rings.Delete("1")
+      local _, ring = Rings.Create()
+      assert.equal(old, ring)
+      assert.equal("flyout", ring.style)
+      assert.is_nil(ring.record.style)
+      Rings.AddEntry(ring, "item", 101)
+      assert.equal("B", PageOrder())
+    end)
+
+    it("renaming onto a retired ring's frames uses the renamed ring's style", function()
+      Load({ Rec("Food", "flyout"), Rec("A", "ring"), Rec("B") })
+      local food = Rings.Get("Food")
+      Rings.Delete("Food")
+      assert.is_true((Rings.Rename("A", "Food")))
+      assert.equal(food, Rings.Get("Food"))
+      assert.equal("Food:ring B:ring", InUse())
+      assert.equal("Food,B", PageOrder())
+    end)
+
+    it("a failed rename gives the old ring its style back before its slices are rebuilt", function()
+      for _, failure in ipairs({ "nil", "raise" }) do
+        Load({ Rec("A", "flyout"), Rec("B") })
+        local a, before = Rings.Get("A"), Copy(SofaboundCharDB)
+        local new, layout = ns.Ring.New, ns.RingDisplay.Layout
+        ns.Ring.New = function(record)
+          if record.id == "Food" then
+            if failure == "raise" then error("boom") end
+            return nil
+          end
+          local ring = new(record)
+          ring.style = "ring" -- a stale value that must not be relied on
+          log = {}
+          return ring
+        end
+        ns.RingDisplay.Layout = function(ring)
+          log[#log + 1] = "layout " .. ring.id
+          return layout(ring)
+        end
+        assert.is_false((Rings.Rename("A", "Food")))
+        assert.equal(a, Rings.Get("A"))
+        assert.same(before, SofaboundCharDB)
+        assert.same({ "style A flyout", "layout A", "order B" }, log)
+        assert.equal("A:flyout B:ring", InUse())
+        assert.equal("B", PageOrder())
+        assert.same({}, changes)
+      end
+    end)
+
+    it("a hidden ring that appears after a delete gets its own or the main style", function()
+      for _, case in ipairs({
+        { own = "flyout", main = "ring", style = "flyout", order = "R2,R3,R4,R5,R6,R7,R8" },
+        { own = nil, main = "ring", style = "ring", order = "R2,R3,R4,R5,R6,R7,R8,R9" },
+        { own = nil, main = "flyout", style = "flyout", order = "" },
+        { own = "ring", main = "flyout", style = "ring", order = "R9" },
+      }) do
+        local list = {}
+        for i = 1, 8 do list[i] = Rec("R" .. i) end
+        list[9] = Rec("R9", case.own)
+        Load(list, case.main)
+        assert.is_nil(Rings.Get("R9"))
+        assert.is_true((Rings.Delete("R1")))
+        assert.equal(case.style, Rings.Get("R9").style)
+        assert.equal(case.order, PageOrder())
+      end
+    end)
+  end)
+
+  describe("the main style (AC7)", function()
+    local function LoadMixed(main, enabled)
+      Load({ Rec("A"), Rec("B", "ring"), Rec("C", "flyout"), Rec("D") }, main, enabled)
+    end
+
+    it("out of combat: closes first, then updates Default rings, the order once, then the editor", function()
+      LoadMixed("ring")
+      local before = Copy(SofaboundCharDB)
+      Tap("SofaboundRingA")
+      local closeAll, atClose = ns.Ring.CloseAll, nil
+      ns.Ring.CloseAll = function()
+        atClose = { InUse(), PageOrder(), Rings.MainStyle(), Rings.Get("A"):IsOpen() }
+        return closeAll()
+      end
+      SetMain("flyout")
+      assert.same({ "A:ring B:ring C:flyout D:ring", "A,B,D", "ring", true }, atClose)
+      assert.is_false(Rings.Get("A"):IsOpen())
+      assert.same({ "close", "style A flyout", "style D flyout", "order B", "refresh" }, log)
+      assert.equal("A:flyout B:ring C:flyout D:flyout", InUse())
+      assert.equal("B", PageOrder())
+      assert.equal("flyout", Rings.MainStyle())
+      assert.same(before, SofaboundCharDB) -- no ring's saved choice changes
+      assert.same({}, changes)             -- not a ring edit
+      log = {}
+      SetMain("ring")
+      assert.same({ "close", "style A ring", "style D ring", "order A,B,D", "refresh" }, log)
+      assert.equal("A:ring B:ring C:flyout D:ring", InUse())
+    end)
+
+    it("the same value again does nothing, and a bad value counts as Ring", function()
+      LoadMixed("ring")
+      Tap("SofaboundRingA")
+      SetMain("ring")
+      SetMain("junk")
+      SofaboundDB.rings.style = nil
+      Rings.StyleChanged()
+      assert.is_true(Rings.Get("A"):IsOpen())
+      assert.same({}, log)
+    end)
+
+    it("in combat nothing in use changes; the latest value is applied once when combat ends", function()
+      LoadMixed("flyout")
+      Tap("SofaboundRingB")
+      EnterCombat()
+      local header = ns.Ring.GetHeader()
+      local attributes = Copy({ header:GetAttribute("page-count"), header:GetAttribute("page-1") })
+      SetMain("ring")
+      SetMain("flyout")
+      SetMain("ring")
+      assert.equal("ring", SofaboundDB.rings.style) -- the saved value does change
+      assert.equal("flyout", Rings.MainStyle())
+      assert.equal("A:flyout B:ring C:flyout D:flyout", InUse())
+      assert.same(attributes, { header:GetAttribute("page-count"), header:GetAttribute("page-1") })
+      assert.is_true(Rings.Get("B"):IsOpen())
+      assert.same({}, log)
+      LeaveCombat()
+      assert.same({ "close", "style A ring", "style D ring", "order A,B,D", "refresh" }, log)
+      assert.is_false(Rings.Get("B"):IsOpen())
+      assert.equal("ring", Rings.MainStyle())
+      assert.equal("A:ring B:ring C:flyout D:ring", InUse())
+      assert.equal("A,B,D", PageOrder())
+      log = {}
+      EnterCombat()
+      LeaveCombat()
+      assert.same({}, log) -- only once
+      assert.same({}, changes)
+    end)
+
+    it("changed and changed back in combat: nothing closes and nothing is applied", function()
+      LoadMixed("ring")
+      Tap("SofaboundRingA")
+      EnterCombat()
+      SetMain("flyout")
+      SetMain("ring")
+      LeaveCombat()
+      assert.is_true(Rings.Get("A"):IsOpen())
+      assert.same({}, log)
+      assert.equal("A:ring B:ring C:flyout D:ring", InUse())
+    end)
+
+    it("when combat ends it runs after the pending close and on/off change, before the rebuilds", function()
+      LoadMixed("ring")
+      Tap("SofaboundRingA")
+      EnterCombat()
+      wow.FireEvent("CINEMATIC_START") -- a pending close
+      SofaboundDB.rings.enabled = false
+      Rings.SettingsChanged()
+      SetMain("flyout")
+      Rings.MarkRebuild("B")
+      local setEnabled, layout = ns.Ring.SetEnabled, ns.RingDisplay.Layout
+      ns.Ring.SetEnabled = function(enabled)
+        log[#log + 1] = "enabled " .. tostring(enabled)
+        return setEnabled(enabled)
+      end
+      ns.RingDisplay.Layout = function(ring)
+        log[#log + 1] = "layout " .. ring.id
+        return layout(ring)
+      end
+      LeaveCombat()
+      -- One close each from the pending close, turning rings off, and the style change.
+      assert.same({ "close", "enabled false", "close", "close", "style A flyout", "style D flyout", "order B",
+        "refresh", "layout B" }, log)
+    end)
+
+    it("a login in combat uses the value saved by the time rings are created", function()
+      ns = wow.LoadAddon({ savedVariables = {
+        SofaboundDB = { rings = { style = "ring" } },
+        SofaboundCharDB = { rings = { list = { Rec("A"), Rec("B", "ring") } } },
+      } })
+      Prepare()
+      Spy()
+      wow.inCombat = true
+      wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+      SetMain("flyout")
+      assert.is_false(Rings.IsAvailable())
+      assert.same({}, log)
+      LeaveCombat()
+      assert.equal("flyout", Rings.MainStyle())
+      assert.equal("A:flyout B:ring", InUse())
+      assert.equal("B", PageOrder())
+      for _, entry in ipairs(log) do
+        assert.not_equal("close", entry)
+        assert.not_equal("refresh", entry)
+      end
+    end)
+
+    it("still applies while rings are turned off", function()
+      LoadMixed("ring", false)
+      SetMain("flyout")
+      assert.equal("A:flyout B:ring C:flyout D:flyout", InUse())
+      assert.equal("B", PageOrder())
+      assert.is_false(ns.Ring.GetHeader():GetAttribute("rings-enabled"))
+      EnterCombat()
+      SetMain("ring")
+      LeaveCombat()
+      assert.equal("A:ring B:ring C:flyout D:ring", InUse())
+      Tap("SofaboundRingA")
+      assert.is_false(Rings.Get("A"):IsOpen())
+    end)
+
+    it("before ADDON_LOADED and while rings are unavailable it does nothing", function()
+      ns = wow.LoadAddon({ savedVariables = { SofaboundCharDB = { rings = { list = { Rec("A") } } } } })
+      Prepare()
+      Spy()
+      assert.has_no.errors(Rings.StyleChanged)
+      assert.equal("ring", Rings.MainStyle())
+      _G.RegisterStateDriver = nil
+      wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+      assert.is_false(Rings.IsAvailable())
+      log = {}
+      local chat = #wow.chat
+      assert.has_no.errors(function()
+        SetMain("flyout")
+        EnterCombat()
+        SetMain("ring")
+        LeaveCombat()
+      end)
+      assert.same({}, log)
+      assert.equal(chat, #wow.chat)
+      assert.same({ false, Rings.UNAVAILABLE_TEXT }, { Rings.SetStyle({}, "flyout") })
+    end)
+
+    it("a missing or broken editor doesn't stop the change or the pending rebuilds", function()
+      LoadMixed("ring")
+      local editor = ns.RingEditor
+      ns.RingEditor = nil
+      assert.has_no.errors(function() SetMain("flyout") end)
+      ns.RingEditor = editor
+      editor.Refresh = function() error("boom") end
+      local a = Rings.Get("A")
+      EnterCombat()
+      SetMain("ring")
+      table.remove(a.record.slices, 1)
+      Rings.MarkRebuild("A")
+      wow.expectErrors = true -- the error is raised inside FireEvent
+      LeaveCombat()
+      wow.expectErrors = false
+      assert.equal("ring", Rings.MainStyle())
+      assert.equal(1, a.button:GetAttribute("slice-count"))
+      TakeErrors(1) -- reported, not hidden
+    end)
+  end)
+
+  describe("page order (AC8)", function()
+    it("All still returns every ring; the order has only usable Ring-style rings, in list order", function()
+      Load({ Rec("A"), Rec("B", "flyout"), Rec("C", "ring", 0), Rec("D", "ring") })
+      assert.equal("A:ring B:flyout C:ring D:ring", InUse())
+      assert.equal("A,D", PageOrder())
+    end)
+
+    it("stays right after every edit and style change", function()
+      Load({ Rec("A"), Rec("B", "flyout"), Rec("C"), Rec("D", "flyout", 0) })
+      local function Check(order, ok)
+        assert.is_true(ok)
+        assert.equal(order, PageOrder())
+      end
+      Check("A,C", (Rings.AddEntry(Rings.Get("D"), "item", 101)))
+      Check("A,C,D", (Rings.SetStyle(Rings.Get("D"), "ring")))
+      Check("A,B,C,D", (Rings.SetStyle(Rings.Get("B"), nil)))
+      Check("A,B,D", (Rings.ClearRing(Rings.Get("C"))))
+      Check("A,B,D", (Rings.SetStyle(Rings.Get("C"), "flyout")))
+      Check("A,B,D", (Rings.AddEntry(Rings.Get("C"), "item", 101)))
+      Check("A,B,C,D", (Rings.SetStyle(Rings.Get("C"), "ring")))
+      Check("A,Mid,C,D", (Rings.Rename("B", "Mid")))
+      Check("Mid,C,D", (Rings.Delete("A")))
+      SetMain("flyout")
+      assert.equal("C,D", PageOrder())
+      local _, new = Rings.Create()
+      Check("C,D", (Rings.AddEntry(new, "item", 101)))
+      Check("C,D," .. new.id, (Rings.SetStyle(new, "ring")))
+    end)
+
+    it("a new order replaces the list that later slice rebuilds use", function()
+      Load({ Rec("A"), Rec("B") })
+      local a = Rings.Get("A")
+      SetMain("flyout")
+      assert.equal(0, ns.Ring.GetHeader():GetAttribute("page-count"))
+      assert.is_true(a:SetSlices(a.record.slices)) -- rewrites the order from the last list
+      assert.equal(0, ns.Ring.GetHeader():GetAttribute("page-count"))
+    end)
+
+    for _, combat in ipairs({ false, true }) do
+      it("Ring/Flyout/Ring: LB and RB skip the flyout, combat = " .. tostring(combat), function()
+        Load({ Rec("A"), Rec("B", "flyout"), Rec("C") })
+        local a, b, c = Rings.Get("A"), Rings.Get("B"), Rings.Get("C")
+        if combat then EnterCombat() end
+        Tap("SofaboundRingA")
+        assert.is_true(wow.PressBumper("RIGHT"))
+        assert.same({ false, false, true }, { a:IsOpen(), b:IsOpen(), c:IsOpen() })
+        wow.PressBumper("RIGHT") -- no wrap
+        assert.same({ false, false, true }, { a:IsOpen(), b:IsOpen(), c:IsOpen() })
+        wow.PressBumper("LEFT")
+        assert.same({ true, false, false }, { a:IsOpen(), b:IsOpen(), c:IsOpen() })
+      end)
+
+      it("in an open flyout LB and RB stay bound and change nothing, combat = " .. tostring(combat), function()
+        Load({ Rec("A"), Rec("B", "flyout"), Rec("C") })
+        local a, b, c = Rings.Get("A"), Rings.Get("B"), Rings.Get("C")
+        local header = ns.Ring.GetHeader()
+        if combat then EnterCombat() end
+        Tap("SofaboundRingB")
+        for _, side in ipairs({ "RIGHT", "LEFT" }) do
+          assert.equal("SofaboundRing_PagePrev", Bound("PADLSHOULDER"))
+          assert.equal("SofaboundRing_PageNext", Bound("PADRSHOULDER"))
+          assert.is_true(wow.PressBumper(side))
+          assert.same({ false, true, false }, { a:IsOpen(), b:IsOpen(), c:IsOpen() })
+          assert.equal(b.index, header:GetAttribute("shown-index"))
+          assert.equal(b.index, header:GetAttribute("opener-index"))
+        end
+        assert.same({}, wow.secureActions)
+        wow.PressKey("PAD2")
+        assert.is_false(b:IsOpen())
+        assert.is_nil(Bound("PADLSHOULDER"))
+      end)
+    end
+
+    it("every ring a flyout: page-count is 0 and an open one still holds LB and RB", function()
+      Load({ Rec("A", "flyout"), Rec("B") }, "flyout")
+      assert.equal("A:flyout B:flyout", InUse())
+      assert.equal(0, ns.Ring.GetHeader():GetAttribute("page-count"))
+      Tap("SofaboundRingA")
+      assert.is_true(wow.PressBumper("RIGHT"))
+      assert.is_true(wow.PressBumper("LEFT"))
+      assert.is_true(Rings.Get("A"):IsOpen())
+      assert.is_false(Rings.Get("B"):IsOpen())
+    end)
   end)
 end)

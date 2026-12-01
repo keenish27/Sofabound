@@ -24,9 +24,22 @@
 --    cooldown clears the swipe and doesn't grey the slice.
 --  * The only Blizzard art used is the atlas names in the ART table, checked with
 --    ControllerUI.HasAtlas. No Blizzard menu templates are loaded or inherited.
+--
+-- Two displays per ring (spec 023): this file's overlay (Ring style) and RingFlyout.lua's root
+-- (Flyout style), both plain children of the ring frame, both built by Attach whatever the style.
+--  * display.style is the display in use. It's "flyout" only when SetStyle chose it and the flyout
+--    was built (display.flyout). Otherwise a Flyout ring uses the overlay. ring.style is Rings.lua's.
+--  * SetStyle shows one child and hides the other, out of combat only. The secure code shows and
+--    hides only their parent, so only the chosen child gets OnShow, OnHide and OnUpdate.
+--  * Layout updates the entries of both displays. Update reads the entry data once and draws only
+--    the display in use. The other one is redrawn by its OnShow when it's next used.
+--  * Both displays use the same code for the data, icon, count, cooldown and greyed look
+--    (EntryInfo, DrawEntry), the aimed slot (AimedSlot) and the stick timer (PollDue).
+--  * RingFlyout is looked up at call time. If it's missing or can't be built, the overlay is used.
 local _, ns = ...
 
-local type, tonumber, tostring, ipairs, pcall = type, tonumber, tostring, ipairs, pcall
+local type, tonumber, tostring, ipairs, pcall, xpcall, error =
+  type, tonumber, tostring, ipairs, pcall, xpcall, error
 local math_pi = math.pi
 local CreateFrame, InCombatLockdown = CreateFrame, InCombatLockdown
 local _G = _G
@@ -100,6 +113,35 @@ local function IsSecret(value)
   local check = issecretvalue
   return type(check) == "function" and check(value) == true
 end
+RingDisplay.IsSecret = IsSecret -- shared with RingFlyout
+
+-- True for nil. A secret value (even a secret nil) counts as there, and is never compared.
+local function IsMissing(value)
+  return not IsSecret(value) and value == nil
+end
+
+-- `value or fallback`, but a secret value is returned as it is and never tested.
+local function ValueOr(value, fallback)
+  if not IsSecret(value) and not value then
+    return fallback
+  end
+  return value
+end
+
+-- A flag read without comparing a secret: true / false when plain, `secretAs` when secret, false
+-- when missing.
+local function Flag(value, secretAs)
+  if IsSecret(value) then
+    return secretAs
+  end
+  return value == true
+end
+
+--- xpcall handler that passes an error in our own code to the client's error handler (looked up
+-- when it happens, as in Core.lua).
+function RingDisplay.ReportError(err)
+  return geterrorhandler()(err)
+end
 
 -- pcall's results without the status, or nil when the call raised.
 local function PassResults(ok, ...)
@@ -137,7 +179,7 @@ end
 local function ItemInfo(id, info)
   info.name = CallAPI("C_Item", "GetItemNameByID", id)
   info.icon = CallAPI("C_Item", "GetItemIconByID", id)
-  if info.name == nil or info.icon == nil then
+  if IsMissing(info.name) or IsMissing(info.icon) then
     CallAPI("C_Item", "RequestLoadItemDataByID", id)
   end
   info.count = CallAPI("C_Item", "GetItemCount", id)
@@ -166,15 +208,15 @@ end
 local function SpellInfo(id, info)
   info.name = CallAPI("C_Spell", "GetSpellName", id)
   local subtext = CallAPI("C_Spell", "GetSpellSubtext", id)
-  if info.name ~= nil then
+  if not IsMissing(info.name) then
     info.displayName = RingData.SpellDisplayName(info.name, subtext)
   end
-  if subtext == nil or (type(subtext) == "string" and not IsSecret(subtext) and subtext == "") then
+  if IsMissing(subtext) or (type(subtext) == "string" and not IsSecret(subtext) and subtext == "") then
     RingDisplay.RequestSpellData(id)
   end
   info.icon = CallAPI("C_Spell", "GetSpellTexture", id)
-  info.known = CallAPI("C_SpellBook", "IsSpellKnown", id) == true
-  info.usable = CallAPI("C_Spell", "IsSpellUsable", id) == true
+  info.known = Flag(CallAPI("C_SpellBook", "IsSpellKnown", id), true)
+  info.usable = Flag(CallAPI("C_Spell", "IsSpellUsable", id), true)
   local cd = CallAPI("C_Spell", "GetSpellCooldown", id)
   if type(cd) == "table" then
     info.start, info.duration, info.onCooldown, info.cooldownSecret =
@@ -192,15 +234,6 @@ local function Plain(value)
   return value
 end
 
--- A collections flag read without comparing a secret: true / false when plain, `secretAs` when
--- secret, false when missing.
-local function Flag(value, secretAs)
-  if IsSecret(value) then
-    return secretAs
-  end
-  return value == true
-end
-
 --- A mount's plain data from C_MountJournal.GetMountInfoByID: name, spellID, icon, isUsable,
 -- isCollected, shouldHideOnChar. Nil when the API is missing, raises or returns nothing
 -- (uncached). Secret name/spell ID/icon come back nil; a secret flag reads as the value that
@@ -208,7 +241,7 @@ end
 function RingDisplay.MountInfo(mountID)
   local name, spellID, icon, _, isUsable, _, _, _, _, shouldHideOnChar, isCollected =
     CallAPI("C_MountJournal", "GetMountInfoByID", mountID)
-  if name == nil and spellID == nil and icon == nil and isCollected == nil then
+  if IsMissing(name) and IsMissing(spellID) and IsMissing(icon) and IsMissing(isCollected) then
     return nil
   end
   return Plain(name), Plain(spellID), Plain(icon), Flag(isUsable, true), Flag(isCollected, true),
@@ -328,13 +361,13 @@ end
 
 local function ToyEntry(id, info)
   local _, name, icon = CallAPI("C_ToyBox", "GetToyInfo", id)
-  if name == nil then
+  if IsMissing(name) then
     name = CallAPI("C_Item", "GetItemNameByID", id)
   end
-  if icon == nil then
+  if IsMissing(icon) then
     icon = CallAPI("C_Item", "GetItemIconByID", id)
   end
-  if name == nil or icon == nil then
+  if IsMissing(name) or IsMissing(icon) then
     CallAPI("C_Item", "RequestLoadItemDataByID", id)
   end
   info.name, info.icon = name, icon
@@ -371,13 +404,13 @@ function RingDisplay.EntryInfo(slice)
   end
   local info = { kind = slice.kind, id = id, known = false, usable = false }
   reader(id, info)
-  if info.name == nil then
+  if IsMissing(info.name) then
     info.name = slice.kind .. ":" .. id
   end
-  if info.displayName == nil then
+  if IsMissing(info.displayName) then
     info.displayName = info.name
   end
-  if info.icon == nil then
+  if IsMissing(info.icon) then
     info.icon = RingDisplay.QUESTION_MARK
   end
   return info
@@ -411,6 +444,7 @@ end
 local function SlotAngle(i)
   return (i - 1) * 2 * math_pi / RingMath.MAX_SLICES
 end
+RingDisplay.SlotAngle = SlotAngle -- shared with RingFlyout
 
 local function SlotOffset(i, radius)
   return RingMath.SlicePosition(i, RingMath.MAX_SLICES, radius)
@@ -521,25 +555,44 @@ local function OnShow(ring)
   RingDisplay.Update(ring)
 end
 
--- Throttled: reads the stick every HIGHLIGHT_POLL seconds.
-local function OnUpdate(ring, elapsed)
-  local display = ring.display
-  display.sincePoll = (display.sincePoll or 0) + (type(elapsed) == "number" and elapsed or 0)
-  if display.sincePoll < RingDisplay.HIGHLIGHT_POLL then
-    return
+--- True when it's time to read the stick again: every HIGHLIGHT_POLL seconds. `state` is the
+-- display's own table, and its `sincePoll` holds the seconds since the last read.
+function RingDisplay.PollDue(state, elapsed)
+  state.sincePoll = (state.sincePoll or 0) + (type(elapsed) == "number" and elapsed or 0)
+  if state.sincePoll < RingDisplay.HIGHLIGHT_POLL then
+    return false
   end
-  display.sincePoll = 0
-  RingDisplay.UpdateHighlight(ring)
+  state.sincePoll = 0
+  return true
 end
 
---- Creates the display children of ring.frame (once; out of combat, as Ring.New is). Returns the
--- display table (also stored as ring.display).
+local function OnUpdate(ring, elapsed)
+  if RingDisplay.PollDue(ring.display, elapsed) then
+    RingDisplay.UpdateHighlight(ring)
+  end
+end
+
+-- Builds the flyout (RingFlyout.Attach, hidden). Nil when the module is missing or the build
+-- fails: the error is reported, what was built stays hidden, and the ring works without it.
+local function BuildFlyout(ring)
+  local module = ns.RingFlyout
+  if type(module) ~= "table" or type(module.Attach) ~= "function" then
+    return nil
+  end
+  local ok, flyout = xpcall(module.Attach, RingDisplay.ReportError, ring)
+  return ok and type(flyout) == "table" and flyout or nil
+end
+
+--- Creates the display children of ring.frame, the flyout's included (once; out of combat, as
+-- Ring.New is). The overlay is in use until SetStyle. Returns the display table (also stored as
+-- ring.display).
 function RingDisplay.Attach(ring)
   if ring.display then
     return ring.display
   end
   local display = {
     slices = {}, labels = {}, empties = {}, entries = {}, infos = {}, count = 0, usesArt = UsesArt(),
+    style = "ring",
   }
   local overlay = CreateFrame("Frame", nil, ring.frame)
   overlay:SetAllPoints(ring.frame)
@@ -564,7 +617,49 @@ function RingDisplay.Attach(ring)
   RingDisplay.SetTitle(ring)
   overlay:SetScript("OnShow", function() OnShow(ring) end)
   overlay:SetScript("OnUpdate", function(_, elapsed) OnUpdate(ring, elapsed) end)
+  display.flyout = BuildFlyout(ring)
   return display
+end
+
+-- The frame of one of the two displays.
+local function StyleFrame(display, style)
+  return style == "flyout" and display.flyout.root or display.overlay
+end
+
+local function SwitchDisplay(display, style, old, new)
+  display.style = style -- first: new's OnShow draws the display in use
+  old:Hide()
+  new:Show()
+end
+
+--- Puts the display for `style` ("ring" or "flyout") in use. Anything else, or a flyout that
+-- couldn't be built, means "ring". Out of combat only: returns false in combat and changes
+-- nothing. If that display is already in use, nothing changes, so an open ring isn't disturbed.
+-- Otherwise it clears both selections, hides the old child and shows the new one. If a step
+-- raises, the old child is put back and the error is raised again (Rings.lua reports it). If
+-- putting it back fails as well, both children or neither can be left shown. Opening the ring again
+-- doesn't repair that. Returns true when the display is in use.
+function RingDisplay.SetStyle(ring, style)
+  local display = ring.display
+  if not display or InCombatLockdown() then
+    return false
+  end
+  local before = display.style
+  local wanted = style == "flyout" and display.flyout and "flyout" or "ring"
+  if wanted == before then
+    return true
+  end
+  local old, new = StyleFrame(display, before), StyleFrame(display, wanted)
+  RingDisplay.ResetHighlight(ring)
+  ns.RingFlyout.Clear(ring)
+  local ok, err = pcall(SwitchDisplay, display, wanted, old, new)
+  if not ok then
+    display.style = before
+    pcall(new.Hide, new)
+    pcall(old.Show, old)
+    error(err, 0)
+  end
+  return true
 end
 
 --- How far above the ring's centre the title's bottom sits in the fallback layout: just over the
@@ -605,7 +700,7 @@ local function ButtonEntries(button)
 end
 
 --- Places one slice per entry on the button at its fixed slot (slot 1 on top, clockwise), hides
--- the unused slices and dims the unused slots.
+-- the unused slices and dims the unused slots. Does the same in the flyout, whatever the style.
 -- Out of combat only: returns false in combat and changes nothing.
 function RingDisplay.Layout(ring)
   local display = ring.display
@@ -639,7 +734,15 @@ function RingDisplay.Layout(ring)
     end
   end
   RingDisplay.ResetHighlight(ring)
+  if display.flyout then
+    ns.RingFlyout.Layout(ring)
+  end
   return true
+end
+
+-- A secret icon goes straight to the texture: it's never compared or tested.
+local function ShowIcon(slice, info)
+  slice.icon:SetTexture(ValueOr(info and info.icon, RingDisplay.QUESTION_MARK))
 end
 
 local function ShowCount(slice, info)
@@ -671,6 +774,18 @@ local function ShowGrey(slice, greyed)
   slice.greyed = greyed
 end
 
+--- Draws one entry in either display: its icon, count, cooldown swipe and greyed look. `slice` has
+-- `icon`, `count` and `cooldown` widgets, and gets `greyed`. `info` is the EntryInfo result or nil.
+-- Returns whether it's greyed. Safe in combat.
+function RingDisplay.DrawEntry(slice, info)
+  ShowIcon(slice, info)
+  ShowCount(slice, info)
+  ShowCooldown(slice, info)
+  local greyed = RingDisplay.IsGreyed(info)
+  ShowGrey(slice, greyed)
+  return greyed
+end
+
 -- r, g, b of a colour object (GetRGB at call time), or the fallback.
 local function ColorRGB(name, fallback)
   local color = _G[name]
@@ -683,9 +798,14 @@ local function ColorRGB(name, fallback)
   return fallback[1], fallback[2], fallback[3]
 end
 
--- Label text and colour: gold, or grey for a greyed slice. Font string calls only.
+-- Label text and colour: gold, or grey for a greyed slice. Font string calls only. A secret name
+-- goes straight to the label: it's never compared or tested.
 local function ShowLabel(label, info, greyed)
-  label:SetText(info and (info.displayName or info.name) or "")
+  local text = ""
+  if info then
+    text = ValueOr(ValueOr(info.displayName, info.name), "")
+  end
+  label:SetText(text)
   if greyed then
     label:SetTextColor(ColorRGB("DISABLED_FONT_COLOR", FALLBACK_DISABLED))
   else
@@ -693,26 +813,29 @@ local function ShowLabel(label, info, greyed)
   end
 end
 
---- Redraws icons, counts, cooldowns and the greyed look of the laid-out slices, and their name
--- labels. Safe in combat (textures, font strings and cooldown widgets only).
+-- Reads every entry's data into display.infos.
+local function ReadInfos(display)
+  for i = 1, RingMath.MAX_SLICES do
+    display.infos[i] = i <= display.count and RingDisplay.EntryInfo(display.entries[i]) or nil
+  end
+end
+
+--- Reads the entry data once and redraws the display in use: icons, counts, cooldowns and the
+-- greyed look, plus the name labels (Ring style) or the center icon (Flyout style). Safe in combat
+-- (textures, font strings and cooldown widgets only).
 function RingDisplay.Update(ring)
   local display = ring.display
   if not display then
     return
   end
-  for i = 1, display.count do
-    local slice = display.slices[i]
-    local info = RingDisplay.EntryInfo(display.entries[i])
-    display.infos[i] = info
-    slice.icon:SetTexture(info and info.icon or RingDisplay.QUESTION_MARK)
-    ShowCount(slice, info)
-    ShowCooldown(slice, info)
-    local greyed = RingDisplay.IsGreyed(info)
-    ShowGrey(slice, greyed)
-    ShowLabel(display.labels[i], info, greyed)
+  ReadInfos(display)
+  if display.style == "flyout" then
+    ns.RingFlyout.Update(ring)
+    return
   end
-  for i = display.count + 1, #display.infos do
-    display.infos[i] = nil
+  for i = 1, display.count do
+    local greyed = RingDisplay.DrawEntry(display.slices[i], display.infos[i])
+    ShowLabel(display.labels[i], display.infos[i], greyed)
   end
 end
 
@@ -761,6 +884,13 @@ end
 -- camera hold uses it too.
 RingDisplay.ReadStick = ReadStick
 
+--- The slot (1 to 8, empty ones included) the stick points at: the one a tap picks. Nil inside
+-- the dead zone or with no readable stick. Read only; safe in combat.
+function RingDisplay.AimedSlot()
+  local x, y = ReadStick()
+  return RingMath.PickSlice(x, y, RingMath.DEAD_ZONE)
+end
+
 --- Moves the highlight to the slice the stick points at (none inside the dead zone, on an empty
 -- slot or with no stick). Never sets attributes. Safe in combat.
 function RingDisplay.UpdateHighlight(ring)
@@ -770,8 +900,7 @@ function RingDisplay.UpdateHighlight(ring)
   end
   local index
   if display.count >= 1 then
-    local x, y = ReadStick()
-    index = RingMath.PickSlice(x, y, RingMath.DEAD_ZONE)
+    index = RingDisplay.AimedSlot()
     if index and index > display.count then
       index = nil -- empty slot
     end

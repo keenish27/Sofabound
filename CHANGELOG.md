@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0 — 2026-11-30
+- Rings can now open as a **Flyout**: a small circle of icons around the action bar button you tapped, instead of the big ring in the middle of the screen. Tap the macro to open it, push the camera stick toward an icon to aim, and tap again to use it. Tap with the stick centered, or press B, to close it without using anything. While you aim, you see that entry's normal game tooltip. If the macro isn't on a controller action bar button, the flyout opens in the middle of the screen.
+- Choose the style in Options → AddOns → Sofabound with the new "Open rings as flyouts by default" checkbox. In the ring editor, the new "Style" row lets one ring use Default, Ring or Flyout instead.
+- Your rings stay as they are until you choose Flyout. LB and RB don't page while a flyout is open, and paging between rings skips rings set to Flyout.
+- Rings and flyouts now close when you press a button on your main controller action bars, such as to jump or use an ability, in and out of combat. The button normally still does its usual action on the first press, including skills on B, which used to need a second press. B on its own normally still closes a ring, and now also does its usual action, such as clearing your target. LT and RT on their own don't close rings.
+- You can now walk with the left stick while a ring or flyout is open. The camera stays still while you aim with the right stick.
+- Known issue: in rare cases, your controller action bar buttons could stop working until you `/reload`, even in combat or with no ring open. See Troubleshooting in the README or on the CurseForge page.
+
 ## 0.8.4 — 2026-11-29
 - Fixed a case where a ring could close right after you opened it, even with no windows on screen. Opening a game window still closes the ring.
 

@@ -56,6 +56,9 @@ read_globals = {
   -- C_Texture.GetAtlasInfo: footer background check (spec 007); checked to be a function before use.
   "C_Texture",
   "C_Timer",
+  -- C_XMLUtil.GetTemplateInfo: checks that the camera hold's templates exist (spec 023;
+  -- XMLUtilDocumentation.lua), only in CameraHold.lua. Read at call time, under pcall.
+  "C_XMLUtil",
   -- Constants.MacroConsts.MAX_ACCOUNT_MACROS / MAX_CHARACTER_MACROS: where character macros start
   -- and how many there can be, for `/sofa ring macro` (specs 008, 009); fallbacks 120 and 30.
   "Constants",
@@ -82,7 +85,18 @@ read_globals = {
   "EditMacro",
   "Enum",
   "EventRegistry",
+  -- GamepadMainActionBarFrame: Blizzard's gamepad action bars (Blizzard_GamepadActionBars/
+  -- MainActionBarFrame.xml:3). Only two files name it (spec 023), and tests/static_spec.lua bans
+  -- everything else: RingFlyoutButton.lua finds the tapped button with guarded reads, and
+  -- RingBarWatch.lua wraps the clicks of the 32 buttons on the four main bars.
+  "GamepadMainActionBarFrame",
   "GamepadMode",
+  -- GameTooltip (Blizzard_GameTooltip/Mainline/GameTooltip.xml:249) and GameTooltip_SetDefaultAnchor
+  -- (Blizzard_SharedXML/SharedTooltipTemplates.lua:87): the selected flyout entry's tooltip (spec 023).
+  -- Only RingFlyoutTooltip.lua names them. It calls only the tooltip's public methods, under pcall
+  -- (tests/static_spec.lua).
+  "GameTooltip",
+  "GameTooltip_SetDefaultAnchor",
   -- GetBindingAction(key, checkOverride): used by Forever-era Blizzard code but not in the
   -- generated API docs; AHBuyConfirm (spec 006) and the ring editor's key poll (spec 011) check it
   -- is a function before calling it.
@@ -120,6 +134,10 @@ read_globals = {
   "GAMEPAD_STICK_RIGHT_VERTICAL",
   -- IsAnyBagOpen(): read-only check for open bags; closes open rings (spec 008).
   "IsAnyBagOpen",
+  -- IsKeyDown(key) (InputDocumentation.lua:115; the result can be nil): closes an open ring after
+  -- another controller button is released (spec 023). Only Rings.lua uses it, and only out of combat
+  -- for RingPress.KEYS. Read at call time, checked to be a function and called under pcall.
+  "IsKeyDown",
   "issecretvalue",
   -- Blizzard colour objects; the ring labels read them through _G at call time (spec 014).
   "NORMAL_FONT_COLOR",
@@ -128,6 +146,9 @@ read_globals = {
   "NUM_BAG_SLOTS",
   "OKAY", -- footer label fallback (spec 007, see AUCTION_HOUSE_DIALOG_BUY_NOW)
   "PickupMacro",
+  -- PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON): the ring editor's Style row stepper sound (spec
+  -- 023, RingEditorStyle.lua only). Both are read at call time and checked to exist.
+  "PlaySound",
   -- PlayerHasToy(itemID): Blizzard_Collections/Classic/Blizzard_ToyBox.lua (spec 015), read at call time.
   "PlayerHasToy",
   -- RegisterStateDriver: closes rings on death/vehicle/pet battle from secure code (spec 008).
@@ -138,6 +159,7 @@ read_globals = {
   "SecureHandlerWrapScript",
   "SetOverrideBindingClick",
   "Settings",
+  "SOUNDKIT",
   -- SmartNavigation: Blizzard's controller cursor frame (Blizzard_GamepadSmartNavigation/
   -- SmartNavigation.xml:59). Only in StickScroll.lua (spec 021), for four uses: the reads
   -- GetCurrentButton() (SmartNavigation.lua:1825) and GetActiveFrame() (:1874-1878) under pcall and

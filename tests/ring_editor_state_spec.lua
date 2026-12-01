@@ -20,7 +20,7 @@ describe("RingEditorState", function()
 
   it("starts on the tabs in browse mode", function()
     assert.same({ area = "tabs", tab = 1, slot = 1, button = 1, mode = "browse",
-      pickerTab = "items", row = 1 }, st)
+      pickerTab = "items", row = 1, styleColumn = 1 }, st)
   end)
 
   it("ignores garbage input", function()
@@ -163,6 +163,9 @@ describe("RingEditorState", function()
       press("DOWN")
       assert.equal(8, st.slot)
       press("DOWN")
+      assert.equal("style", st.area) -- spec 023: the Style row sits between the grid and the buttons
+      assert.equal(4, st.styleColumn)
+      press("DOWN")
       assert.equal("buttons", st.area)
       assert.equal(4, st.button)
     end)
@@ -172,8 +175,13 @@ describe("RingEditorState", function()
       press("DOWN")
       assert.equal(6, st.slot)
       press("DOWN")
+      assert.equal("style", st.area)
+      assert.equal(2, st.styleColumn)
+      press("DOWN")
       assert.equal("buttons", st.area)
       assert.equal(2, st.button)
+      press("UP")
+      assert.equal("style", st.area)
       press("UP")
       assert.equal("slots", st.area)
       assert.equal(6, st.slot)
@@ -275,6 +283,10 @@ describe("RingEditorState", function()
       assert.equal("buttons", st.area)
       st.button = 3
       press("UP")
+      assert.equal("style", st.area) -- spec 023: Up from a button goes through the Style row
+      assert.equal(3, st.styleColumn)
+      press("UP")
+      assert.equal("slots", st.area)
       assert.equal(7, st.slot)
     end)
 
@@ -920,6 +932,167 @@ describe("RingEditorState", function()
         check(p, "X")
         check(p, "Y")
       end)
+    end)
+  end)
+  -- Spec 023 T4: the Style row between the slot grid and the panel buttons.
+  describe("Style row (spec 023)", function()
+    local function onRow(column)
+      S.SetSelected(st, 1)
+      st.area, st.styleColumn = "style", column or 1
+    end
+
+    it("starts with styleColumn 1", function()
+      assert.equal(1, st.styleColumn)
+    end)
+
+    it("Down from each bottom-row slot enters the row at that column; Down again reaches that button", function()
+      for slot = 5, 8 do
+        S.SetSelected(st, 1)
+        S.FocusSlot(st, slot)
+        assert.is_nil(press("DOWN"))
+        assert.same({ "style", slot - 4, slot }, { st.area, st.styleColumn, st.slot })
+        assert.is_nil(press("DOWN"))
+        assert.same({ "buttons", slot - 4 }, { st.area, st.button })
+      end
+    end)
+
+    it("Down from a top-row slot still stays in the grid", function()
+      for slot = 1, 4 do
+        S.SetSelected(st, 1)
+        S.FocusSlot(st, slot)
+        press("DOWN")
+        assert.same({ "slots", slot + 4 }, { st.area, st.slot })
+      end
+    end)
+
+    it("Up from each panel button enters the row at that column; Up again reaches the slot above it", function()
+      for button = 1, 4 do
+        S.SetSelected(st, 1)
+        st.area, st.button = "buttons", button
+        assert.is_nil(press("UP"))
+        assert.same({ "style", button }, { st.area, st.styleColumn })
+        assert.is_nil(press("UP"))
+        assert.same({ "slots", 4 + button }, { st.area, st.slot })
+      end
+    end)
+
+    it("turning back on the row returns to where the player came from", function()
+      for slot = 5, 8 do
+        S.SetSelected(st, 1)
+        S.FocusSlot(st, slot)
+        press("DOWN") press("UP")
+        assert.same({ "slots", slot }, { st.area, st.slot })
+      end
+      for button = 1, 4 do
+        st.area, st.button = "buttons", button
+        press("UP") press("DOWN")
+        assert.same({ "buttons", button }, { st.area, st.button })
+      end
+    end)
+
+    it("Left and Right always return stepStyle and never leave the row, in every column", function()
+      for column = 1, 4 do
+        onRow(column)
+        for _ = 1, 3 do
+          assert.same({ name = "stepStyle", step = -1 }, press("LEFT"))
+          assert.same({ name = "stepStyle", step = 1 }, press("RIGHT"))
+          assert.same({ "style", column, "browse" }, { st.area, st.styleColumn, st.mode })
+        end
+      end
+    end)
+
+    it("A and X do nothing; B goes back to the selected ring's tab; Y places", function()
+      onRow(3)
+      st.tab = 2
+      local before = { st.area, st.tab, st.slot, st.button, st.styleColumn, st.mode, st.selected }
+      assert.is_nil(press("A"))
+      assert.is_nil(press("X"))
+      assert.same(before, { st.area, st.tab, st.slot, st.button, st.styleColumn, st.mode, st.selected })
+      assert.same({ name = "place", ringIndex = 1 }, press("Y"))
+      assert.equal("style", st.area)
+      assert.is_nil(press("B"))
+      assert.same({ "tabs", 1 }, { st.area, st.tab })
+    end)
+
+    it("LB and RB change the ring and keep the focus on the row", function()
+      onRow(2)
+      assert.same({ name = "selectTab", index = 2 }, press("RB"))
+      assert.same({ "style", 2, 2 }, { st.area, st.styleColumn, st.selected })
+      assert.same({ name = "selectTab", index = 1 }, press("LB"))
+      assert.same({ "style", 2, 1 }, { st.area, st.styleColumn, st.selected })
+      assert.is_nil(press("LB"))
+      assert.same({ "style", 1 }, { st.area, st.selected })
+    end)
+
+    it("Y then back from the slot picker returns to the row", function()
+      onRow(4)
+      S.OpenPlace(st, 1, 1)
+      S.ClosePlace(st)
+      assert.same({ "style", 4, "browse" }, { st.area, st.styleColumn, st.mode })
+    end)
+
+    it("with no rings Clamp puts the focus on the tabs", function()
+      onRow(2)
+      S.Clamp(st, ctx({ ringCount = 0, filled = 0 }))
+      assert.same({ "tabs", nil }, { st.area, st.selected })
+    end)
+
+    it("Clamp keeps styleColumn in range and repairs a bad value", function()
+      for value, want in pairs({ [0] = 1, [9] = 4, [-3] = 1 }) do
+        st.styleColumn = value
+        S.Clamp(st, ctx())
+        assert.equal(want, st.styleColumn, value)
+      end
+      for _, bad in ipairs({ "x", false }) do
+        st.styleColumn = bad
+        S.Clamp(st, ctx())
+        assert.equal(1, st.styleColumn)
+      end
+    end)
+
+    it("move mode can't reach the row", function()
+      for slot = 1, 8 do
+        S.SetSelected(st, 1)
+        S.FocusSlot(st, slot)
+        st.held, st.mode = slot <= 3 and slot or 1, "move"
+        press("DOWN") press("DOWN") press("DOWN")
+        assert.same({ "slots", "move" }, { st.area, st.mode }, slot)
+        assert.is_true(st.slot >= 5, slot)
+      end
+    end)
+
+    it("FocusStyle takes the column from the focus: slot, button, or the stored one", function()
+      S.FocusSlot(st, 7)
+      S.FocusStyle(st)
+      assert.same({ "style", 3 }, { st.area, st.styleColumn })
+      st.area, st.button = "buttons", 2
+      S.FocusStyle(st)
+      assert.same({ "style", 2 }, { st.area, st.styleColumn })
+      st.area, st.styleColumn = "tabs", 4
+      S.FocusStyle(st)
+      assert.same({ "style", 4 }, { st.area, st.styleColumn })
+      S.FocusSlot(st, 2)
+      S.FocusStyle(st)
+      assert.equal(2, st.styleColumn)
+      st.area, st.styleColumn = "tabs", "bad"
+      S.FocusStyle(st)
+      assert.same({ "style", 1 }, { st.area, st.styleColumn })
+      assert.has_no.errors(function() S.FocusStyle(nil) end)
+    end)
+
+    it("prompts: no A or X, B Back, Y Place, LB and RB by position", function()
+      onRow(1)
+      local p = S.Prompts(st, ctx())
+      assert.is_nil(p[1])
+      assert.is_nil(p[3])
+      assert.same({ key = "B", label = "Back", enabled = true }, p[2])
+      assert.same({ key = "Y", label = "Place", enabled = true }, p[4])
+      assert.same({ key = "LB", label = "Previous", enabled = false }, p[5])
+      assert.same({ key = "RB", label = "Next", enabled = true }, p[6])
+      S.SetSelected(st, 3)
+      p = S.Prompts(st, ctx())
+      assert.is_true(p[5].enabled)
+      assert.is_false(p[6].enabled)
     end)
   end)
 end)

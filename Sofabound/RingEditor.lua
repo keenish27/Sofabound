@@ -17,6 +17,10 @@
 --    unprotected) buttons that the controller keys click; 1x1, transparent, mouse-disabled.
 --  * SofaboundRing_EditorFooter: the footer (ControllerUI.NewFooter).
 --
+-- The Style row (spec 023: Default, Ring or Flyout for the selected ring) lives in
+-- RingEditorStyle.lua. It sits between the slot grid and the panel buttons (the buttons are 36 pixels
+-- lower than before), is hidden by HideRightPanel like the grid, and takes mouse clicks on its two
+-- arrows through OnMouseClick("style", step).
 -- The Add slice picker (spec 011 T8, spec 015) lives in RingEditorAddPicker.lua.
 -- The Place on action bar slot picker (spec 016) lives in RingEditorPlace.lua.
 -- Both are drawn over the slot grid and load right after this file. While either is open the window
@@ -27,8 +31,8 @@
 -- OnMouseClick, the drawing, CreateWindow, RingEditor.Handle and OnHide (both stop a mouse slice
 -- drag first).
 -- ns.RingEditorInternal (made below) is the private table the editor files share: it is not part of
--- the public RingEditor API, and only RingEditor.lua, RingEditorAddPicker.lua, RingEditorPlace.lua
--- and RingEditorDrag.lua use it (plus the spec 017 tests).
+-- the public RingEditor API, and only RingEditor.lua, RingEditorAddPicker.lua, RingEditorPlace.lua,
+-- RingEditorDrag.lua and RingEditorStyle.lua use it (plus the spec 017 tests).
 --
 -- The confirm panel (spec 011 T9) is Sofabound's own (no StaticPopup), drawn over the slot grid
 -- while the state's mode is "confirm" (Clear ring, Delete ring): text, A = confirm, B = cancel, and
@@ -209,8 +213,11 @@ local TAB_X, TAB_Y = INSET_X + INSET_PAD, INSET_Y - INSET_PAD
 local GRID_X, GRID_Y, SLOT_SIZE, SLOT_GAP = 200, INSET_Y - INSET_PAD, 88, 8
 local ICON_SIZE = 40
 -- Stock red-button height. Widths are per button and add up (with BUTTON_GAP gaps) to the grid's
--- width, so "Place on action bar" fits on one line.
-local BUTTON_Y, BUTTON_H, BUTTON_GAP = GRID_Y - 2 * SLOT_SIZE - SLOT_GAP - 12, 26, SLOT_GAP / 2
+-- width, so "Place on action bar" fits on one line. The Style row (spec 023, RingEditorStyle.lua) sits
+-- at STYLE_ROW_Y, where the buttons used to be, and the buttons sit 36 below it (the row's 26 and a
+-- gap of 10), still above the bottom of the tab inset, so the window doesn't grow.
+Internal.STYLE_ROW_Y = GRID_Y - 2 * SLOT_SIZE - SLOT_GAP - 12
+local BUTTON_Y, BUTTON_H, BUTTON_GAP = Internal.STYLE_ROW_Y - 36, 26, SLOT_GAP / 2
 local BUTTON_WIDTHS = { clear = 82, delete = 82, rename = 72, place = 128 }
 RingEditor.BUTTON_WIDTHS = BUTTON_WIDTHS
 -- Seconds between checks that the editor still owns its keys while bound.
@@ -500,6 +507,7 @@ local function HideRightPanel()
   ns.RingEditorDrag.ShowDropArea(false)
   for _, slot in ipairs(slots) do slot:Hide() end
   for _, button in ipairs(panelButtons) do button:Hide() end
+  ns.RingEditorStyle.Hide()
 end
 
 --- The confirm text for the kind of confirm open, for `ring`.
@@ -595,6 +603,7 @@ local function Draw(rings, refreshLook)
     hint:Hide()
     DrawSlots(ring)
     DrawButtons(ring)
+    ns.RingEditorStyle.Draw(ring)
   else
     HideRightPanel()
     hint:SetShown(#rings == 0)
@@ -824,7 +833,8 @@ end
 -- the Add picker".
 local function OnMouseClick(area, index)
   if not frame or not frame:IsShown() or InCombatLockdown() or renaming then return end
-  if state.mode == "browse" and area ~= "buttons" and ns.RingEditorDrag.Drop(area, index) then return end
+  if state.mode == "browse" and area ~= "buttons" and area ~= "style"
+      and ns.RingEditorDrag.Drop(area, index) then return end
   if state.mode == "move" then
     if area == "slots" then
       state.slot = index
@@ -833,6 +843,10 @@ local function OnMouseClick(area, index)
     end
     RingEditor.Handle("B")
   elseif state.mode ~= "browse" then
+    return
+  end
+  if area == "style" then
+    ns.RingEditorStyle.Click(index) -- index is the step (-1 or 1)
     return
   end
   if area == "tabs" and index > RingEditorState.TabCount(Context(LiveRings())) then return end
@@ -896,8 +910,8 @@ local function NewCell(parent, width, height)
 end
 
 ---------------------------------------------------------------------------
--- The private table shared with RingEditorAddPicker.lua, RingEditorPlace.lua and RingEditorDrag.lua
--- (loaded right after this file)
+-- The private table shared with RingEditorAddPicker.lua, RingEditorPlace.lua, RingEditorDrag.lua and
+-- RingEditorStyle.lua (loaded right after this file)
 ---------------------------------------------------------------------------
 -- Changing values (the state is replaced on Open, the window is made on the first Open, the mode
 -- target changes all the time) are read through functions, never copied by the other files. The
@@ -908,6 +922,8 @@ Internal.Slots = function() return slots end
 Internal.ModeTarget = function() return modeRecord, modeKey end
 Internal.ClearConfirmKind = function() confirmKind = nil end
 Internal.Context = Context
+Internal.OnMouseClick = OnMouseClick
+Internal.GRID_WIDTH = RingEditorState.COLUMNS * SLOT_SIZE + (RingEditorState.COLUMNS - 1) * SLOT_GAP
 Internal.Rings = Rings
 Internal.LiveRings = LiveRings
 Internal.SelectedRing = SelectedRing
@@ -1306,6 +1322,7 @@ local function CreateWindow()
   for i, name in ipairs(RingEditorState.BUTTONS) do panelButtons[i] = NewPanelButton(i, name) end
   Internal.NewAddPicker()
   Internal.NewPlacePicker()
+  ns.RingEditorStyle.Create()
   NewConfirmPanel()
   NewBackButton()
   NewKeyButtons()
@@ -1372,7 +1389,7 @@ function RingEditor.GetWidgets()
   return {
     tabs = tabs, slots = slots, buttons = panelButtons, hint = hint, footer = footer,
     picker = Internal.AddPickerFrame(), confirm = confirmPanel, barPicker = Internal.PlacePickerFrame(),
-    back = frame and frame.backButton,
+    back = frame and frame.backButton, style = ns.RingEditorStyle.Row(),
   }
 end
 

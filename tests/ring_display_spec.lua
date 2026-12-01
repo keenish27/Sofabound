@@ -1427,6 +1427,689 @@ describe("RingDisplay (spec 008 T6)", function()
     end)
   end)
 
+  -- Spec 023 T5. The flyout's own drawing is in ring_flyout_spec.lua.
+  describe("switching between the ring and the flyout (spec 023 AC10)", function()
+    local errorsAllowed
+
+    local function InUse(ring)
+      local display = ring.display
+      local overlay, root = display.overlay:IsShown(), display.flyout and display.flyout.root:IsShown()
+      if overlay and root then return "both" end
+      return overlay and "ring" or root and "flyout" or "neither"
+    end
+    local function Poll() wow.RunOnUpdate(RingDisplay.HIGHLIGHT_POLL) end
+    -- Aims at an entry and returns the one the display in use highlights.
+    local function Lit(ring, slot)
+      AimAt(slot)
+      Poll()
+      if ring.display.style == "flyout" then return ring.display.flyout.selected end
+      return ring.display.selected
+    end
+    local function TakeErrors(count)
+      assert.equal(count, #wow.errors)
+      for _, err in ipairs(wow.errors) do assert.is_truthy(tostring(err):find("boom", 1, true)) end
+      wow.errors = {}
+    end
+    local function LoadRings(main, style)
+      ns = wow.LoadAndInit({ savedVariables = {
+        SofaboundDB = { rings = { style = main } },
+        SofaboundCharDB = { rings = { list = { { id = "1", slices = THREE, style = style } } } },
+      } })
+      Ring, RingMath, RingDisplay = ns.Ring, ns.RingMath, ns.RingDisplay
+      Center()
+      return ns.Rings.Get("1")
+    end
+    local function SetMain(style)
+      SofaboundDB.rings.style = style
+      ns.Rings.StyleChanged()
+    end
+
+    before_each(function()
+      errorsAllowed = false
+      Center()
+    end)
+
+    after_each(function()
+      assert.same({}, wow.blocked)
+      if not errorsAllowed then assert.same({}, wow.errors) end
+    end)
+
+    it("a new ring uses the ring display until SetStyle, and switches each way", function()
+      local ring = NewRing("1", THREE)
+      assert.equal("ring", InUse(ring))
+      for _, style in ipairs({ "flyout", "ring", "flyout", "ring" }) do
+        assert.is_true(RingDisplay.SetStyle(ring, style))
+        assert.equal(style, InUse(ring))
+        assert.equal(style, ring.display.style)
+        Tap()
+        assert.is_true(ring:IsOpen())
+        assert.equal(style == "ring", ring.display.overlay:IsVisible())
+        assert.equal(style == "flyout", ring.display.flyout.root:IsVisible())
+        assert.equal(2, Lit(ring, 2))
+        wow.PressKey("PAD2")
+      end
+    end)
+
+    it("anything but flyout means ring", function()
+      local ring = NewRing("1", THREE)
+      for _, style in ipairs({ "Flyout", "default", 5, true, false }) do
+        assert.is_true(RingDisplay.SetStyle(ring, "flyout"))
+        assert.is_true(RingDisplay.SetStyle(ring, style))
+        assert.equal("ring", InUse(ring))
+      end
+      assert.is_true(RingDisplay.SetStyle(ring, "flyout"))
+      assert.is_true(RingDisplay.SetStyle(ring))
+      assert.equal("ring", InUse(ring))
+    end)
+
+    for _, style in ipairs({ "ring", "flyout" }) do
+      it("the same style again while open changes nothing: " .. style, function()
+        local ring = NewRing("1", THREE)
+        RingDisplay.SetStyle(ring, style)
+        Tap()
+        assert.equal(2, Lit(ring, 2))
+        -- Every frame's show and hide scripts, recorded and checked afterwards.
+        local ran = {}
+        for _, frame in ipairs({ ring.frame, ring.display.overlay, ring.display.flyout.root }) do
+          for _, script in ipairs({ "OnShow", "OnHide" }) do
+            frame:HookScript(script, function() ran[#ran + 1] = script end)
+          end
+        end
+        local draws, real = 0, RingDisplay.Update
+        RingDisplay.Update = function(...)
+          draws = draws + 1
+          return real(...)
+        end
+        local selected = style == "flyout" and ring.display.flyout.entries[2] or ring.display.slices[2]
+        assert.is_true(RingDisplay.SetStyle(ring, style))
+        assert.same({}, ran)
+        assert.equal(0, draws)
+        assert.is_true(selected.highlight:IsShown())
+        assert.equal(style, InUse(ring))
+        assert.is_true(ring:IsOpen())
+        assert.equal(2, Lit(ring, 2))
+        wow.secureActions = {}
+        Tap()
+        assert.equal(222, wow.secureActions[1].value)
+      end)
+    end
+
+    it("Default to the same style through Rings leaves the open ring alone", function()
+      for _, style in ipairs({ "ring", "flyout" }) do
+        local ring = LoadRings(style)
+        Tap()
+        assert.equal(2, Lit(ring, 2))
+        assert.is_true((ns.Rings.SetStyle(ring, style)))
+        assert.is_true((ns.Rings.SetStyle(ring, nil)))
+        assert.is_true(ring:IsOpen())
+        assert.equal(style, InUse(ring))
+        local display = ring.display
+        assert.equal(2, style == "flyout" and display.flyout.selected or display.selected)
+      end
+    end)
+
+    it("follows the saved style, Rings.SetStyle and the main setting", function()
+      for _, case in ipairs({ { "ring", nil, "ring" }, { "flyout", nil, "flyout" }, { "ring", "flyout", "flyout" },
+        { "flyout", "ring", "ring" } }) do
+        assert.equal(case[3], InUse(LoadRings(case[1], case[2])))
+      end
+      local ring = LoadRings("ring")
+      assert.is_true((ns.Rings.SetStyle(ring, "flyout")))
+      assert.equal("flyout", InUse(ring))
+      assert.is_true((ns.Rings.SetStyle(ring, nil)))
+      assert.equal("ring", InUse(ring))
+      SetMain("flyout")
+      assert.equal("flyout", InUse(ring))
+      SetMain("ring")
+      assert.equal("ring", InUse(ring))
+    end)
+
+    it("a main change in combat waits, so the open ring keeps its display", function()
+      local ring = LoadRings("ring")
+      wow.inCombat = true
+      Tap()
+      SetMain("flyout")
+      assert.equal("ring", InUse(ring))
+      assert.is_true(ring.display.overlay:IsVisible())
+      wow.inCombat = false
+      wow.FireEvent("PLAYER_REGEN_ENABLED")
+      assert.equal("flyout", InUse(ring))
+      assert.is_false(ring:IsOpen())
+    end)
+
+    it("SetStyle in combat, or without a display, returns false and does nothing", function()
+      local ring = NewRing("1", THREE)
+      for _, style in ipairs({ "ring", "flyout" }) do
+        wow.inCombat = false
+        assert.is_true(RingDisplay.SetStyle(ring, style))
+        wow.inCombat = true
+        Tap()
+        assert.equal(2, Lit(ring, 2))
+        for _, new in ipairs({ "ring", "flyout", "junk" }) do
+          assert.is_false(RingDisplay.SetStyle(ring, new))
+          assert.equal(style, InUse(ring))
+          assert.equal(style, ring.display.style)
+          local display = ring.display
+          assert.equal(2, style == "flyout" and display.flyout.selected or display.selected)
+        end
+        wow.PressKey("PAD2")
+      end
+      wow.inCombat = false
+      assert.is_false(RingDisplay.SetStyle({}, "flyout"))
+    end)
+
+    it("only the display in use reads the stick or redraws, and the ring style clears its highlight", function()
+      local ring = NewRing("1", THREE)
+      local reads, real = 0, C_GamePad.GetDeviceMappedState
+      C_GamePad.GetDeviceMappedState = function()
+        reads = reads + 1
+        return real()
+      end
+      for _, style in ipairs({ "ring", "flyout" }) do
+        RingDisplay.SetStyle(ring, style)
+        reads = 0
+        Poll()
+        assert.equal(0, reads) -- closed
+        Tap()
+        reads = 0
+        Poll()
+        assert.equal(1, reads)
+        wow.items[BREAD].count = wow.items[BREAD].count + 1
+        local idle = style == "ring" and ring.display.flyout.entries[1] or ring.display.slices[1]
+        idle.count:SetText("not drawn")
+        RingDisplay.Update(ring)
+        assert.equal("not drawn", idle.count:GetText())
+        wow.PressKey("PAD2")
+      end
+    end)
+
+    it("switching while open draws the new display, not the old one", function()
+      local ring = NewRing("1", THREE)
+      Tap()
+      for count, style in ipairs({ "flyout", "ring", "flyout" }) do
+        wow.items[BREAD].count = 100 + count
+        local display = ring.display
+        local new, old = display.flyout.entries[1], display.slices[1]
+        if style == "ring" then new, old = old, new end
+        old.count:SetText("not drawn")
+        assert.is_true(RingDisplay.SetStyle(ring, style))
+        assert.equal(tostring(100 + count), new.count:GetText())
+        assert.equal("not drawn", old.count:GetText())
+      end
+    end)
+
+    it("switching clears both selections, and a reused ring starts clear in either style", function()
+      local ring = NewRing("1", THREE)
+      Tap()
+      assert.equal(2, Lit(ring, 2))
+      RingDisplay.SetStyle(ring, "flyout") -- while open, which Rings never does
+      assert.is_nil(ring.display.selected)
+      assert.same({}, Highlighted(ring.display))
+      assert.equal(2, Lit(ring, 2))
+      RingDisplay.SetStyle(ring, "ring")
+      assert.is_nil(ring.display.flyout.selected)
+      assert.is_false(ring.display.flyout.entries[2].highlight:IsShown())
+      assert.equal(2, Lit(ring, 2))
+      assert.is_true(ring:Retire())
+      assert.equal(ring, Ring.New({ id = "1", slices = THREE }))
+      RingDisplay.SetStyle(ring, "flyout")
+      assert.is_true(ring:SetSlices(THREE))
+      assert.same({}, Highlighted(ring.display))
+      assert.is_nil(ring.display.flyout.aimed)
+      assert.equal("flyout", InUse(ring))
+    end)
+
+    -- Every step of SetStyle raises once in turn, before or after doing its work. Putting the old
+    -- child back then works, so one display is shown, it's the one in use, the ring opens with it,
+    -- and trying again works. If putting it back fails too, both children or neither can be left
+    -- shown, and the next open doesn't repair that. That case is accepted and not tested.
+    local STEPS = {
+      ["the ring highlight clear"] = function() return RingDisplay, "ResetHighlight" end,
+      ["the flyout clear"] = function() return ns.RingFlyout, "Clear" end,
+      ["the old child's Hide"] = function(old) return old, "Hide" end,
+      ["the new child's Show"] = function(_, new) return new, "Show" end,
+    }
+    for step, Target in pairs(STEPS) do
+      for _, after in ipairs({ false, true }) do
+        for _, to in ipairs({ "flyout", "ring" }) do
+          for _, open in ipairs({ false, true }) do
+            it(("a switch to %s survives %s raising %s its work, open = %s"):format(to, step,
+              after and "after" or "before", tostring(open)), function()
+              local ring = NewRing("1", THREE)
+              local from = to == "flyout" and "ring" or "flyout"
+              RingDisplay.SetStyle(ring, from)
+              if open then Tap() end
+              local frames = { ring = ring.display.overlay, flyout = ring.display.flyout.root }
+              local object, name = Target(frames[from], frames[to])
+              local original, ran = object[name], false
+              object[name] = function(...)
+                object[name] = original -- raises once, so putting the old child back can work
+                ran = true
+                if after then original(...) end
+                error("boom")
+              end
+              local ok, err = pcall(RingDisplay.SetStyle, ring, to)
+              assert.is_true(ran)
+              assert.is_false(ok)
+              assert.is_truthy(tostring(err):find("boom", 1, true))
+              assert.equal(from, InUse(ring))
+              assert.equal(from, ring.display.style)
+              if not open then Tap() end
+              assert.is_true(frames[from]:IsVisible())
+              assert.is_false(frames[to]:IsVisible())
+              assert.equal(2, Lit(ring, 2))
+              wow.secureActions = {}
+              Tap()
+              assert.equal(222, wow.secureActions[1].value)
+              assert.is_true(RingDisplay.SetStyle(ring, to))
+              assert.equal(to, InUse(ring))
+            end)
+          end
+        end
+      end
+    end
+
+    it("putting the old display back while open draws it, not the new one", function()
+      local ring = NewRing("1", THREE)
+      for count, to in ipairs({ "flyout", "ring" }) do
+        local from = to == "flyout" and "ring" or "flyout"
+        assert.is_true(RingDisplay.SetStyle(ring, from))
+        Tap()
+        wow.items[BREAD].count = 200 + count -- nothing has drawn this count yet
+        local display = ring.display
+        local new = to == "flyout" and display.flyout.root or display.overlay
+        local old = to == "flyout" and display.slices[1] or display.flyout.entries[1]
+        new.Show = function() error("boom") end
+        local ok = pcall(RingDisplay.SetStyle, ring, to)
+        new.Show = nil
+        assert.is_false(ok)
+        assert.equal(tostring(200 + count), old.count:GetText())
+        assert.equal(from, InUse(ring))
+        wow.PressKey("PAD2")
+      end
+    end)
+
+    -- This is stub behaviour: the stub's Show() passes an OnShow error on to its caller. The client
+    -- is understood to report the error and return from Show() normally. SetStyle would then
+    -- finish, with only the new display shown and in use, which is fine too.
+    it("an error in the new display's OnShow puts the old one back (in the stub)", function()
+      local ring = NewRing("1", THREE)
+      Tap()
+      local root = ring.display.flyout.root
+      local onShow = root:GetScript("OnShow")
+      root:SetScript("OnShow", function() error("boom") end)
+      assert.has_error(function() RingDisplay.SetStyle(ring, "flyout") end)
+      root:SetScript("OnShow", onShow)
+      assert.equal("ring", InUse(ring))
+      assert.equal("ring", ring.display.style)
+      assert.equal(2, Lit(ring, 2))
+    end)
+
+    it("Rings reports a failed switch, and the ring opens as before", function()
+      errorsAllowed = true
+      local ring = LoadRings("ring")
+      local root = ring.display.flyout.root
+      root.Show = function() error("boom") end
+      assert.is_true((ns.Rings.SetStyle(ring, "flyout")))
+      TakeErrors(1)
+      root.Show = nil
+      assert.equal("ring", InUse(ring))
+      Tap()
+      assert.is_true(ring.display.overlay:IsVisible())
+      assert.equal(2, Lit(ring, 2))
+    end)
+
+    describe("without a flyout", function()
+      local function CheckWorks(ring)
+        assert.is_nil(ring.display.flyout)
+        assert.is_true(RingDisplay.SetStyle(ring, "flyout"))
+        assert.equal("ring", ring.display.style)
+        assert.is_true(ring.display.overlay:IsShown())
+        assert.same({ 1, 2, 3 }, Shown(ring.display))
+        for _, combat in ipairs({ false, true }) do
+          wow.inCombat = combat
+          Center()
+          Tap()
+          assert.is_true(ring:IsOpen())
+          assert.is_true(ring.display.overlay:IsVisible())
+          assert.equal("5", ring.display.slices[1].count:GetText())
+          assert.equal("Ring 1", ring.display.title:GetText())
+          assert.equal(2, Lit(ring, 2))
+          assert.same({ 2 }, Highlighted(ring.display))
+          wow.secureActions = {}
+          Tap()
+          assert.equal(222, wow.secureActions[1].value)
+        end
+        wow.inCombat = false
+        assert.is_true(RingDisplay.SetStyle(ring, "ring"))
+        assert.equal("ring", ring.display.style)
+      end
+
+      it("the ring works with the module missing, or not a flyout module", function()
+        local modules = { false, "x", {}, { Attach = function() end }, { Attach = function() return 1 end } }
+        for i, module in ipairs(modules) do
+          if i > 1 then
+            wow.Reset()
+            ns = wow.LoadAddon()
+            Ring, RingDisplay = ns.Ring, ns.RingDisplay
+            Ring.RefreshStickIndex()
+            wow.items[BREAD] = { name = "Bread", icon = 1001, count = 5 }
+          end
+          ns.RingFlyout = module or nil
+          CheckWorks(NewRing("1", THREE))
+        end
+      end)
+
+      -- Makes the n-th widget or frame-building call inside RingFlyout.Attach raise.
+      local function FailAt(n)
+        local calls, real = 0, ns.RingFlyout.Attach
+        local METHODS = { "EnableMouse", "SetSize", "SetPoint", "SetFrameLevel", "CreateTexture",
+          "CreateMaskTexture", "CreateFontString", "SetScript" }
+        ns.RingFlyout.Attach = function(ring)
+          local class = getmetatable(ring.frame)
+          local saved = {}
+          for _, name in ipairs(METHODS) do
+            local method = ring.frame[name]
+            saved[name] = rawget(class, name) or false
+            class[name] = function(...)
+              calls = calls + 1
+              if calls == n then error("boom") end
+              return method(...)
+            end
+          end
+          local ok, result = pcall(real, ring)
+          for name, method in pairs(saved) do class[name] = method or nil end
+          if not ok then error(result, 0) end
+          return result
+        end
+        return function() return calls end
+      end
+
+      it("a build that fails at any step is hidden and reported, and the ring works", function()
+        errorsAllowed = true
+        local total = FailAt(0) -- counts the calls without failing any
+        NewRing("1", THREE)
+        local steps = total()
+        assert.is_true(steps > 50)
+        for n = 1, steps do
+          wow.Reset()
+          ns = wow.LoadAddon()
+          Ring, RingDisplay = ns.Ring, ns.RingDisplay
+          Ring.RefreshStickIndex()
+          wow.items[BREAD] = { name = "Bread", icon = 1001, count = 5 }
+          FailAt(n)
+          local ring = NewRing("1", THREE)
+          TakeErrors(1)
+          local partial = 0
+          for _, child in ipairs(ring.frame.children) do
+            if child ~= ring.display.overlay then
+              partial = partial + 1
+              assert.is_false(child:IsShown(), "step " .. n)
+              assert.is_nil(child:GetScript("OnUpdate"), "step " .. n)
+            end
+          end
+          assert.equal(1, partial)
+          CheckWorks(ring)
+          assert.same({}, wow.errors)
+          assert.same({}, wow.blocked)
+        end
+      end)
+
+      it("a failure to create the first frame is reported too", function()
+        errorsAllowed = true
+        ns.RingFlyout.Attach = function() error("boom") end
+        local ring = NewRing("1", THREE)
+        TakeErrors(1)
+        assert.equal(1, #ring.frame.children)
+        CheckWorks(ring)
+      end)
+    end)
+  end)
+
+  describe("the code both displays share (spec 023 T5)", function()
+    it("both displays draw entries through RingDisplay.DrawEntry and aim through AimedSlot", function()
+      local ring = NewRing("1", THREE)
+      local drawn, aimed = {}, 0
+      local draw, aim = RingDisplay.DrawEntry, RingDisplay.AimedSlot
+      RingDisplay.DrawEntry = function(slice, info)
+        drawn[#drawn + 1] = { slice, info }
+        return draw(slice, info)
+      end
+      RingDisplay.AimedSlot = function()
+        aimed = aimed + 1
+        return aim()
+      end
+      for _, style in ipairs({ "ring", "flyout" }) do
+        RingDisplay.SetStyle(ring, style)
+        Tap()
+        drawn, aimed = {}, 0
+        RingDisplay.Update(ring)
+        local slices = style == "ring" and ring.display.slices or ring.display.flyout.entries
+        assert.equal(3, #drawn)
+        for i = 1, 3 do
+          assert.equal(slices[i], drawn[i][1])
+          assert.equal(ring.display.infos[i], drawn[i][2])
+        end
+        wow.RunOnUpdate(RingDisplay.HIGHLIGHT_POLL)
+        assert.equal(1, aimed)
+        wow.PressKey("PAD2")
+      end
+    end)
+
+    it("the icon: a value as it is, the question mark for a missing one, a secret one untested", function()
+      local ring = NewRing("1", THREE)
+      for _, slice in ipairs({ ring.display.slices[1], ring.display.flyout.entries[1] }) do
+        local function Icon(info)
+          slice.icon:SetTexture(1)
+          RingDisplay.DrawEntry(slice, info)
+          return slice.icon:GetTexture()
+        end
+        assert.equal(4321, Icon({ kind = "spell", icon = 4321 }))
+        assert.equal("Interface\\Icons\\X", Icon({ kind = "spell", icon = "Interface\\Icons\\X" }))
+        assert.equal(RingDisplay.QUESTION_MARK, Icon({ kind = "spell" }))
+        assert.equal(RingDisplay.QUESTION_MARK, Icon({ kind = "spell", icon = false }))
+        assert.equal(RingDisplay.QUESTION_MARK, Icon(nil))
+        -- A truth test would swap this one for the question mark.
+        _G.issecretvalue = function(value) return value == false end
+        assert.is_false(Icon({ kind = "spell", icon = false }))
+        _G.issecretvalue = nil
+      end
+    end)
+
+    it("the label: the display name, else the name, else empty, with a secret one untested", function()
+      local ring = NewRing("1", THREE)
+      local info
+      RingDisplay.EntryInfo = function() return info end
+      local function Label(displayName, name)
+        info = { kind = "spell", displayName = displayName, name = name }
+        ring.display.labels[1]:SetText("stale")
+        RingDisplay.Update(ring)
+        return ring.display.labels[1]:GetText()
+      end
+      assert.equal("Heal (Rank 2)", Label("Heal (Rank 2)", "Heal"))
+      assert.equal("Heal", Label(nil, "Heal"))
+      assert.equal("Heal", Label(false, "Heal"))
+      assert.equal("", Label(false, false))
+      assert.equal("", Label(nil, nil))
+      info = nil
+      RingDisplay.Update(ring)
+      assert.equal("", ring.display.labels[1]:GetText())
+      -- A truth test would replace each of these.
+      _G.issecretvalue = function(value) return value == false end
+      assert.is_false(Label(false, "Heal"))
+      assert.is_false(Label(nil, false))
+    end)
+
+    it("infos has no leftovers when the list gets shorter or has a gap", function()
+      local ring = NewRing("1", Entries(5))
+      ring.display.entries[2] = {}
+      RingDisplay.Update(ring)
+      assert.is_nil(ring.display.infos[2])
+      assert.is_table(ring.display.infos[5])
+      assert.is_true(ring:SetSlices(Entries(1)))
+      for i = 2, 8 do assert.is_nil(ring.display.infos[i], "slot " .. i) end
+    end)
+  end)
+
+  -- Plain Lua can't make a comparison with a secret raise. So these mark nil itself as secret (the
+  -- export has secretwrap(nil): Blizzard_AuraContainer/Blizzard_CustomAuraButton.lua:515). A guard
+  -- that checks for a secret first doesn't treat it as missing, but a bare `== nil` does. Each test
+  -- covers one guard, and everything the other guards see is a plain value where possible.
+  describe("secret values are checked before they're compared (spec 023 T5)", function()
+    local MOUNT, TOY = 7, 54452
+
+    local function SecretNil(value) return value == nil end
+    -- Replaces api[name] with one that returns nothing. Returns a function giving its call count.
+    local function Nothing(api, name)
+      local calls = 0
+      api[name] = function() calls = calls + 1 end
+      return function() return calls end
+    end
+
+    before_each(function()
+      wow.toys[TOY] = { name = "Toy Train Set", icon = 3003, owned = true }
+    end)
+
+    after_each(function()
+      assert.same({}, wow.errors)
+    end)
+
+    it("an item's name", function()
+      wow.items[BREAD].name = nil
+      _G.issecretvalue = SecretNil
+      assert.equal(1001, RingDisplay.EntryInfo({ kind = "item", id = BREAD }).icon)
+      assert.same({}, wow.itemLoadRequests)
+    end)
+
+    it("an item's icon", function()
+      wow.items[BREAD].icon = nil
+      _G.issecretvalue = SecretNil
+      assert.equal("Bread", RingDisplay.EntryInfo({ kind = "item", id = BREAD }).name)
+      assert.same({}, wow.itemLoadRequests)
+    end)
+
+    it("a spell's name, before its rank is added", function()
+      wow.spells[HEAL].name = nil
+      local asked, real = 0, ns.RingData.SpellDisplayName
+      ns.RingData.SpellDisplayName = function(...)
+        asked = asked + 1
+        return real(...)
+      end
+      RingDisplay.EntryInfo({ kind = "spell", id = HEAL })
+      assert.equal(0, asked) -- a plain nil has no name to add a rank to
+      _G.issecretvalue = SecretNil
+      RingDisplay.EntryInfo({ kind = "spell", id = HEAL })
+      assert.equal(1, asked)
+    end)
+
+    it("a spell's subtext", function()
+      local asked = Nothing(C_Spell, "GetSpellSubtext")
+      _G.issecretvalue = SecretNil
+      RingDisplay.EntryInfo({ kind = "spell", id = HEAL })
+      assert.equal(1, asked())
+      assert.same({}, wow.spellLoadRequests)
+      _G.issecretvalue = nil
+      RingDisplay.EntryInfo({ kind = "spell", id = HEAL })
+      assert.same({ HEAL }, wow.spellLoadRequests)
+    end)
+
+    it("whether a spell is known or usable: a secret answer doesn't grey it", function()
+      for _, field in ipairs({ "known", "usable" }) do
+        _G.issecretvalue = nil
+        wow.spells[HEAL].known, wow.spells[HEAL].usable = true, true
+        wow.spells[HEAL][field] = false
+        local info = RingDisplay.EntryInfo({ kind = "spell", id = HEAL })
+        assert.is_false(info[field])
+        assert.is_true(RingDisplay.IsGreyed(info))
+        _G.issecretvalue = function(value) return value == false end
+        info = RingDisplay.EntryInfo({ kind = "spell", id = HEAL })
+        assert.is_true(info[field], field)
+        assert.is_false(RingDisplay.IsGreyed(info), field)
+      end
+    end)
+
+    -- The four values are all nil here, so only the n-th check says it's secret. Each value needs
+    -- its own check, or the fourth one never happens.
+    it("each of a mount's name, spell ID, icon and collected flag", function()
+      Nothing(C_MountJournal, "GetMountInfoByID")
+      assert.equal(1, select("#", RingDisplay.MountInfo(MOUNT))) -- all plain nil: no mount
+      for n = 1, 4 do
+        local checks = 0
+        _G.issecretvalue = function()
+          checks = checks + 1
+          return checks == n
+        end
+        assert.equal(6, select("#", RingDisplay.MountInfo(MOUNT)), "check " .. n)
+      end
+      _G.issecretvalue = SecretNil
+      assert.equal(6, select("#", RingDisplay.MountInfo(MOUNT)))
+    end)
+
+    it("a toy's name, before the item name is looked up", function()
+      wow.toys[TOY].name = nil
+      local lookups = Nothing(C_Item, "GetItemNameByID")
+      _G.issecretvalue = SecretNil
+      RingDisplay.EntryInfo({ kind = "toy", id = TOY })
+      assert.equal(0, lookups())
+    end)
+
+    it("a toy's name, before its data is requested", function()
+      wow.toys[TOY].name = nil
+      _G.issecretvalue = SecretNil
+      RingDisplay.EntryInfo({ kind = "toy", id = TOY })
+      assert.same({}, wow.itemLoadRequests)
+    end)
+
+    it("a toy's icon, before the item icon is looked up", function()
+      wow.toys[TOY].icon = nil
+      local lookups = Nothing(C_Item, "GetItemIconByID")
+      _G.issecretvalue = SecretNil
+      RingDisplay.EntryInfo({ kind = "toy", id = TOY })
+      assert.equal(0, lookups())
+    end)
+
+    it("a toy's icon, before its data is requested", function()
+      wow.toys[TOY].icon = nil
+      _G.issecretvalue = SecretNil
+      RingDisplay.EntryInfo({ kind = "toy", id = TOY })
+      assert.same({}, wow.itemLoadRequests)
+    end)
+
+    it("EntryInfo's name, display name and icon aren't replaced", function()
+      _G.issecretvalue = SecretNil
+      wow.items[BREAD].name = nil
+      assert.is_nil(RingDisplay.EntryInfo({ kind = "item", id = BREAD }).name)
+      -- An item has no display name of its own. A bare check would copy the name.
+      local potion = RingDisplay.EntryInfo({ kind = "item", id = POTION })
+      assert.equal("Potion", potion.name)
+      assert.is_nil(potion.displayName)
+      wow.items[POTION].icon = nil
+      assert.is_nil(RingDisplay.EntryInfo({ kind = "item", id = POTION }).icon)
+    end)
+
+    it("secret names of every type reach infos unchanged, and both displays still draw", function()
+      local SECRET = setmetatable({}, { __concat = function() error("joined a secret") end })
+      _G.issecretvalue = function(value) return value == SECRET end
+      wow.items[BREAD].name, wow.spells[HEAL].name, wow.toys[TOY].name = SECRET, SECRET, SECRET
+      wow.spells[HEAL].subtext = "Rank 2"
+      wow.petSpecies[40] = { name = SECRET, icon = 3002 }
+      local ring = NewRing("1", { { kind = "item", id = BREAD }, { kind = "spell", id = HEAL },
+        { kind = "toy", id = TOY }, { kind = "pet", id = 40 } })
+      for _, style in ipairs({ "ring", "flyout" }) do
+        assert.is_true(RingDisplay.SetStyle(ring, style))
+        RingDisplay.Update(ring)
+        for i = 1, 4 do
+          assert.equal(SECRET, ring.display.infos[i].name)
+          assert.equal(SECRET, ring.display.infos[i].displayName)
+          assert.equal(SECRET, ring.display.labels[i]:GetText())
+        end
+        local slices = style == "ring" and ring.display.slices or ring.display.flyout.entries
+        assert.same({ 1001, 2002, 3003, 3002 }, { slices[1].icon:GetTexture(), slices[2].icon:GetTexture(),
+          slices[3].icon:GetTexture(), slices[4].icon:GetTexture() })
+      end
+    end)
+  end)
+
   describe("Ring without RingDisplay", function()
     it("still opens and uses", function()
       ns.RingDisplay = nil

@@ -24,9 +24,11 @@
 -- OnUpdate scroll block). The driver is ScrollList.NewStickDriver(opts), not tied to a List; it is
 -- the only stick handler, speed read and OnUpdate in this file. Its Attach(frame) turns on stick
 -- input on the owner's frame and sets its OnGamePadStick. The handler keeps the "Camera" stick's y
--- (the mapped right stick, InputAxisBinding.lua) and returns false for the camera stick and the
--- raw right stick, so the camera doesn't turn (spec 008 AC17; the same set as
--- Ring.CONSUMED_STICKS). Every other stick returns true and reaches the game. While y is not 0, an
+-- (the mapped right stick, InputAxisBinding.lua). It returns false for the camera stick and the
+-- raw right stick, to keep the camera still (spec 008 AC17), and true for any other. That may not
+-- let the other sticks reach the game: in game (2026-11-30, plain frames, out of combat), an addon
+-- OnGamePadStick handler blocked both sticks whatever it returned. The picker hasn't been tested
+-- for this. While y is not 0, an
 -- OnUpdate (on opts.updateFrame, else the attached frame) calls opts.onStep(y, speed, elapsed),
 -- never in combat lockdown. Max speed: the Attach argument, else opts.maxSpeed, else the CVar
 -- SmartNavigationScrollSpeed (read when attached), else DEFAULT_STICK_SPEED. Detach turns stick
@@ -77,7 +79,7 @@ ScrollList.SCROLL_SPEED_CVAR = "SmartNavigationScrollSpeed"
 -- second, quick for a long list, and a light tilt still moves slowly enough to follow.
 ScrollList.DEFAULT_STICK_SPEED = 800
 ScrollList.STICK_NAME = "Camera" -- the stick whose y scrolls (the mapped right stick)
--- Sticks the attached frame keeps from the game (Ring.CONSUMED_STICKS, spec 008 AC17).
+-- The sticks the handler returns false for: the camera stick and the raw right stick.
 ScrollList.CONSUMED_STICKS = { Camera = true, Right = true }
 
 -- The right-stick hint on the thumb (ScrollBarHint.xml: Size 32, texture anchors -8,8 / 8,-8).
@@ -625,8 +627,8 @@ function ScrollList.NewStickDriver(opts)
   local driver = setmetatable({
     onStep = opts.onStep, updateFrame = opts.updateFrame, maxSpeed = opts.maxSpeed, y = 0,
   }, Driver)
-  -- The OnGamePadStick handler: false (consumed) for the camera stick and the raw right stick,
-  -- true (passed to the game) for any other.
+  -- The OnGamePadStick handler: returns false for the camera stick and the raw right stick, and
+  -- true for any other (which may not let it reach the game: see the top of this file).
   driver.handler = function(_, stick, _, y)
     if stick == ScrollList.STICK_NAME then SetDriverY(driver, y) end
     if ScrollList.CONSUMED_STICKS[stick] then return false end

@@ -10,7 +10,8 @@
 --   wow.InstallGamepadUI()    -- controller UI fakes + Blizzard's real TabIndicators.lua,
 --                             -- loaded at test time from the local UI export (see
 --                             -- M.BlizzardUIPath); returns false if the export is missing
---   wow.InstallSettings()     -- fake Blizzard Settings API; assertions via wow.settingsUI
+--   wow.InstallSettings()     -- fake Blizzard Settings API (no dropdowns); assertions via
+--                             -- wow.settingsUI
 --                             -- (also CreateSettingsButtonInitializer and a hidden SettingsPanel frame)
 --   wow.HasBlizzardUI()       -- tests needing the real component call pending() when false
 --   wow.PressBumper("RIGHT")  -- a bumper press through Sofabound's override binding
@@ -41,6 +42,11 @@
 --   wow.inSecureClick         -- true while a SecureActionButtonTemplate "click" action runs
 --   wow.RunClickCommand("SofaboundRing1")  -- the /click slash command (down defaults to false)
 --   wow.SetStick(2, 0, 1)     -- right-stick state read by GetGamePadState / C_GamePad (1-based index)
+--   wow.SticksReachGame(1, 0) -- movement, camera: whether each stick reaches the game (spec 023's rules)
+--   wow.LoadXML(text)         -- registers an addon XML file's virtual templates; LoadAddon does this
+--                             -- for each .xml file in the TOC (opts.skipFiles = { [file] = true } skips one)
+--   wow.missingInheritedMakesPlain -- true: a template whose parent is missing makes a plain frame
+--   wow.inputTransitions      -- frames that joined InputUtil's list (must stay empty)
 --   wow.SetMacroConditions({ dead = true })  -- macro conditions that state drivers evaluate
 --   wow.items[123] = { name = "Bread", icon = 1, count = 5 }   -- C_Item data (see M.items)
 --   wow.spells[456] = { name = "Heal", icon = 2, known = true, usable = true, subtext = "Rank 2" } -- C_Spell data
@@ -60,6 +66,17 @@
 --                             -- name lookups: wow.flyouts[id] = { name, description, numSlots, isKnown },
 --                             -- wow.outfits[id] = { name, icon }, wow.equipmentSets[id] = { name, icon };
 --                             -- wow.uiErrors holds UIErrorsFrame:AddMessage calls (always installed)
+--   wow.MakeGamepadActionBar() -- read-only fakes of Blizzard's gamepad action bars (spec 023): .buttons.Top
+--                             -- .Left[1] etc. for tests to change, wow.SetGamepadActiveBar("Left"), and
+--                             -- wow.GamepadActionBarProblems() (a list that must stay empty)
+--   wow.AddGamepadClicks()    -- adds those bars' clicks; wow.SetGamepadKey("PAD2", true) presses a key
+--   wow.UseRealSecureHandlers() -- wraps and clicks run the export's SecureHandlers.lua; false without it
+--   wow.wrapTainted = true    -- a wrap fails inside Blizzard's handler (only the error handler sees it)
+--   wow.cvarsLoaded = true    -- Blizzard's bar buttons are fully set up before the addon loads
+--   wow.MakeGameTooltip()     -- fake GameTooltip and GameTooltip_SetDefaultAnchor (spec 023): .calls,
+--                             -- .text, .answers[name], .Take(owner, text), .Vanish(), and
+--                             -- wow.GameTooltipProblems() (a list that must stay empty)
+--   frame.stubCenter = { x, y } / frame.stubRect = { left, bottom, width, height } -- GetCenter / GetRect
 --   wow.uiPanels.center = frame / wow.bagsOpen = true  -- window-open signals (GetUIPanel, IsAnyBagOpen)
 --   wow.wraps / wow.secureActions / wow.drivers -- recorded SecureHandlerWrapScript calls, item/spell
 --                             -- secure actions and registered state drivers (spec 008)
@@ -116,6 +133,8 @@ local INSTALLED = {
   "GetUIPanel", "UISpecialFrames", "IsAnyBagOpen",
   -- CVar reads driven by M.cvars / M.cvarDefaults (spec 020 T4; always installed, empty by default).
   "GetCVar", "GetCVarDefault", "GetCVarNumberOrDefault",
+  -- Sounds (spec 023 T4; always installed; every PlaySound is recorded in M.sounds).
+  "PlaySound", "SOUNDKIT",
   "InputIconTextureSetUtility", "InputIconTextureState", "InputDeviceIconVariant",
   "GAMEPAD_STICK_RIGHT_VERTICAL",
   -- Settings API; only present after M.InstallSettings() (spec 011 adds the button initializer and
@@ -124,10 +143,16 @@ local INSTALLED = {
   "SettingsPanel", "HideUIPanel",
   -- Cursor and mouse reads (spec 018; always installed).
   "GetCursorInfo", "GetCursorPosition", "IsMouseButtonDown",
+  -- Key state driven by M.SetKeyDown (spec 023; always installed).
+  "IsKeyDown", "C_XMLUtil", "Square",
   -- Auction House fakes; only present after M.MakeAuctionHouse().
   "C_AuctionHouse", "AuctionHouseFrame",
   -- Blizzard's smart-navigation frame; only present after M.MakeSmartNavigation() (spec 021).
   "SmartNavigation",
+  -- Blizzard's gamepad action bars; only present after M.MakeGamepadActionBar() (spec 023).
+  "GamepadMainActionBarFrame",
+  -- Blizzard's shared tooltip; only present after M.MakeGameTooltip() (spec 023 T6).
+  "GameTooltip", "GameTooltip_SetDefaultAnchor", "GameTooltipDefaultContainer",
   -- Club and guild API watches; only present after M.MakeCommunitiesFrame() (spec 022). The frame
   -- itself is a named frame, cleared with the others.
   "C_Club", "C_ClubFinder", "C_GuildInfo", "GuildRoster",
@@ -175,6 +200,12 @@ M.missingTemplates = {}
 -- { ButtonFrameTemplate = { SetPortraitToAsset = true } }: a template that loads on some client
 -- but lacks a method or child (spec 013 T1 review). Reset clears it.
 M.templateOmits = {}
+-- Virtual templates from addon XML files, by name (see M.LoadXML), and the camera hold's fakes (spec
+-- 023; see ApplyRadialWheelTemplate). Reset clears them.
+M.xmlTemplates = {}
+M.inputTransitions = {}                -- frames whose template OnLoad joined InputUtil's list
+M.radialButtonHides = 0                -- times the fake cancel button's OnHide ran
+M.missingInheritedMakesPlain = false   -- see TemplateKnown
 M.settingsPanelHides = 0 -- times the fake SettingsPanel's OnHide ran (Blizzard's runs Flush/SaveBindings)
 
 M.items = {}
@@ -204,7 +235,10 @@ M.cursor = nil
 -- Pointer state (spec 018): GetCursorPosition's values, the buttons IsMouseButtonDown reports down
 -- (name -> true) and the frames the pointer is over (IsMouseOver; set with M.SetMouseOver).
 M.cursorX, M.cursorY, M.mouseDown, M.mouseOver = 0, 0, {}, {}
+M.keysDown = {} -- the keys IsKeyDown reports down (name -> true; set with M.SetKeyDown)
+M.keyReads = {} -- every IsKeyDown call: { key, excludeBindingState, inCombat }
 M.cvars, M.cvarDefaults = {}, {} -- CVar values / defaults by name, strings (see InstallCVars)
+M.sounds = {} -- every PlaySound call: { id, inCombat } (spec 023 T4, see the install in Reset)
 -- The fake SmartNavigation's log (spec 021; see M.MakeSmartNavigation): every key read (in order),
 -- every call to a method other than GetCurrentButton / GetActiveFrame / SetScrollFrameForFrame, and
 -- every write. Those calls and writes also raise. SetScrollFrameForFrame calls go to
@@ -342,6 +376,16 @@ function Region:SetHeight(height) self.height = height end
 function Region:GetSize() return self.width, self.height end
 function Region:GetWidth() return self.width end
 function Region:GetHeight() return self.height end
+--- GetCenter() -> x, y and GetRect() -> left, bottom, width, height
+--  (SimpleScriptRegionAPIDocumentation.lua:145, :193), in the region's own units. Both are
+--  MayReturnNothing. The stub has no geometry: they return what a test puts in region.stubCenter
+--  ({ x, y }) or region.stubRect ({ left, bottom, width, height }), or nothing when that's unset.
+function Region:GetCenter()
+  if self.stubCenter then return self.stubCenter[1], self.stubCenter[2] end
+end
+function Region:GetRect()
+  if self.stubRect then return unpack(self.stubRect, 1, 4) end
+end
 
 ---------------------------------------------------------------------------
 -- Animations
@@ -460,9 +504,15 @@ end
 local Texture = setmetatable({}, { __index = Region })
 Texture.__index = Texture
 -- An atlas, a file and a solid colour each replace the other two, like the client.
---- Like the client's SetAtlas(atlas[, useAtlasSize]): records both.
-function Texture:SetAtlas(atlas, useAtlasSize)
+--- SetAtlas(atlas[, useAtlasSize[, filterMode[, resetTexCoords[, wrapModeHorizontal[,
+--  wrapModeVertical]]]]]) (SimpleTextureBaseAPIDocumentation.lua:368-383). Records the atlas,
+--  useAtlasSize as passed (the docs default it to false), and the wrap modes in wrapHorizontal and
+--  wrapVertical. The wrap modes have no default, so leaving them out records nil. The docs don't
+--  say whether the client then keeps the old ones, so callers must pass them every time.
+--  filterMode and resetTexCoords aren't recorded.
+function Texture:SetAtlas(atlas, useAtlasSize, _, _, wrapModeHorizontal, wrapModeVertical)
   self.atlas, self.useAtlasSize = atlas, useAtlasSize
+  self.wrapHorizontal, self.wrapVertical = wrapModeHorizontal, wrapModeVertical
   self.texture, self.colorTexture = nil, nil
 end
 --- Records the colour.
@@ -485,6 +535,9 @@ function Texture:SetTexCoord(left, right, top, bottom, ...)
   self.texCoord = { left, right, top, bottom }
 end
 function Texture:GetAtlas() return self.atlas end
+--- SetDrawLayer(layer[, sublevel]) (SimpleRegionAPIDocumentation.lua:147; sublevel defaults to 0):
+--  recorded where CreateTexture records them.
+function Texture:SetDrawLayer(layer, sublevel) self.layer, self.sublevel = layer, sublevel or 0 end
 function Texture:SetBlendMode(mode) self.blendMode = mode end
 function Texture:SetDesaturated(desaturated) self.desaturated = desaturated and true or false end
 function Texture:IsDesaturated() return self.desaturated == true end
@@ -549,7 +602,31 @@ function Frame:IsEventRegistered(event) return self.events[event] == true end
 --- Like the client, this replaces whatever is set, including a SecureHandlerWrapScript wrapper
 --  (which drops the wrap's secure snippets).
 function Frame:SetScript(name, fn) self.scripts[name] = fn end
-function Frame:GetScript(name) return self.scripts[name] end
+--- Works on a fake Blizzard bar button's proxy too (see M.GAMEPAD_BAR.Widget). The client raises when
+--  the frame doesn't support the script (RequiresSupportedScript,
+--  SimpleScriptRegionAPIDocumentation.lua:257-263). This does only if a test set frame.noOnClick.
+function Frame:GetScript(name)
+  local frame, fault = M.GAMEPAD_BAR.Widget(self, "GetScript")
+  if fault then return fault() end
+  if frame.noOnClick and name == "OnClick" then error("GetScript: unsupported script", 2) end
+  return frame.scripts[name]
+end
+--- Every frame has every script here, except OnClick, which only buttons have.
+function Frame:HasScript(name)
+  return name ~= "OnClick" or (self.IsObjectType ~= nil and self:IsObjectType("Button") and not self.noOnClick)
+end
+--- HasAccessConstraints and HasAnyForbiddenAspects (SimpleFrameScriptObjectAPIDocumentation.lua:148,
+--  :180): false unless a test sets frame.accessConstraints or frame.forbiddenAspects.
+function Frame:HasAccessConstraints()
+  local frame, fault = M.GAMEPAD_BAR.Widget(self, "HasAccessConstraints")
+  if fault then return fault() end
+  return frame.accessConstraints == true
+end
+function Frame:HasAnyForbiddenAspects()
+  local frame, fault = M.GAMEPAD_BAR.Widget(self, "HasAnyForbiddenAspects")
+  if fault then return fault() end
+  return frame.forbiddenAspects == true
+end
 function Frame:SetFrameStrata(strata) self.strata = strata end
 function Frame:GetFrameStrata() return self.strata end
 function Frame:EnableMouse(enable) self.mouseEnabled = enable and true or false end
@@ -616,12 +693,33 @@ end
 --  number; 1 unless a test sets frame.effectiveScale.
 function Frame:GetEffectiveScale() return self.effectiveScale or 1 end
 --- Like the client: isProtected, isProtectedExplicitly (both true for a secure-template frame).
-function Frame:IsProtected() return self.protected == true, self.protected == true end
+--  A test sets frame.implicitlyProtected for one that's only protected through another frame.
+function Frame:IsProtected()
+  local frame, fault = M.GAMEPAD_BAR.Widget(self, "IsProtected")
+  if fault then return fault() end
+  return (frame.protected or frame.implicitlyProtected) == true, frame.protected == true
+end
 function Frame:EnableGamePadStick(enable)
   if Blocked(self, "EnableGamePadStick") then return end
   self.gamePadStickEnabled = enable and true or false
 end
 function Frame:IsGamePadStickEnabled() return self.gamePadStickEnabled == true end
+--- EnableGamePadButton(enable) / IsGamePadButtonEnabled (SimpleFrameAPIDocumentation.lua:225). Like the
+--  stick version, IsProtectedFunction: only a protected frame refuses it in combat.
+function Frame:EnableGamePadButton(enable)
+  if Blocked(self, "EnableGamePadButton") then return end
+  self.gamePadButtonEnabled = enable and true or false
+end
+function Frame:IsGamePadButtonEnabled() return self.gamePadButtonEnabled == true end
+--- GetChildren / GetRegions (SimpleFrameAPIDocumentation.lua:323, :577): child frames, and the frame's
+--  own textures and font strings, as separate return values.
+function Frame:GetChildren() return unpack(self.children) end
+function Frame:GetRegions()
+  local regions = {}
+  for _, texture in ipairs(self.textures or {}) do regions[#regions + 1] = texture end
+  for _, fontString in ipairs(self.fontStrings) do regions[#regions + 1] = fontString end
+  return unpack(regions)
+end
 
 --- Chains `fn` after any existing script, like the client.
 function Frame:HookScript(name, fn)
@@ -720,10 +818,25 @@ function Button:Enable()
 end
 function Button:Disable()
   local changed = self.enabled
-  self.enabled = false
+  self.enabled, self.buttonState = false, nil
   if changed and self.scripts.OnDisable then self.scripts.OnDisable(self) end
 end
 function Button:IsEnabled() return self.enabled end
+--- GetButtonState() -> "NORMAL" (the default), "PUSHED" or "DISABLED" and SetButtonState(state[, lock])
+--  (SimpleButtonAPIDocumentation.lua:72, :293; the three names are the ones FlyoutRadial.lua:158-168
+--  compares). Setting NORMAL or PUSHED enables the button, which is why Blizzard checks IsEnabled
+--  first (MainActionBarFrame.lua:709, :724). It clicks nothing, and Click doesn't change it. Not
+--  modeled: `lock`, and whether it runs OnEnable/OnDisable. The docs don't mark it
+--  IsProtectedFunction, so combat doesn't block it. An unknown name raises.
+function Button:GetButtonState()
+  if not self.enabled then return "DISABLED" end
+  return self.buttonState or "NORMAL"
+end
+function Button:SetButtonState(state)
+  assert(state == "NORMAL" or state == "PUSHED" or state == "DISABLED", "SetButtonState: unknown state")
+  self.enabled = state ~= "DISABLED"
+  self.buttonState = self.enabled and state or nil
+end
 --- SetNormalTexture / SetPushedTexture / SetDisabledTexture(asset) and their getters
 --  (SimpleButtonAPIDocumentation.lua): the button makes (or reuses) its own texture for that state,
 --  filling the button, and sets the file on it. The client draws the normal one when enabled, the
@@ -789,6 +902,17 @@ function Cooldown:Clear()
   self.cooldownCalls[#self.cooldownCalls + 1] = { "clear" }
   self:Hide()
 end
+
+--- SetSwipeTexture(texture), SetDrawEdge(draw) and SetDrawBling(draw)
+--  (FrameAPICooldownDocumentation.lua:526, :401, :390): recorded. None is IsProtectedFunction. The
+--  docs list four colour numbers after the texture, but Blizzard's action buttons pass only the
+--  texture (Blizzard_GamepadActionBars/ActionBarButton.lua:253), and a nil texture is allowed. The
+--  colour isn't modeled. swipeCalls counts the calls, so a nil texture can be told from no call.
+function Cooldown:SetSwipeTexture(texture)
+  self.swipeTexture, self.swipeCalls = texture, (self.swipeCalls or 0) + 1
+end
+function Cooldown:SetDrawEdge(draw) self.drawEdge = draw and true or false end
+function Cooldown:SetDrawBling(draw) self.drawBling = draw and true or false end
 
 local CheckButton = setmetatable({}, { __index = Button })
 CheckButton.__index = CheckButton
@@ -1200,10 +1324,69 @@ local KNOWN_TEMPLATES = {
   SecureHandlerStateTemplate = true,
   SecureHandlerClickTemplate = { Button = true, CheckButton = true },
   CooldownFrameTemplate = { Cooldown = true },
+  RadialWheelFrameTemplate = { Frame = true },
 }
 
+--- Fake of RadialWheelFrameTemplate (Blizzard_SharedXML/Blizzard_RadialWheel.xml:63-153 and .lua), as
+--  far as the camera hold uses it. tests/camera_hold_spec.lua checks it against the export.
+--  * Children: CancelButton (its OnHide resets its animations, .lua:315, only counted here) and a
+--    hidden Cooldown, whose OnLoad swaps its SetCooldown (.lua:498). Art: Background, Frame, Pointer.
+--  * Input scripts turn their input on at creation, the worst case allowed by UI.xsd's autoEnableInput
+--    default (:487). Whether the client does this for gamepad input isn't confirmed.
+--  * (On M, like M.GetTemplateInfo, because this file is at Lua's limit of 200 locals.)
+--  * Scripts resolve before OnLoad runs. Blizzard's OnLoad (.lua:18) joins InputUtil's list.
+--  * The stick handler (.lua:564) passes Left and Movement before it reads the frame, and returns
+--    nothing for other sticks. The fake raises if it gets to the wheel code without OnLoad's fields.
+function M.ApplyRadialWheelTemplate(frame)
+  local cancel = RawFrame("Frame", nil, frame)
+  cancel.ignoreScaleChangesOnSelect, cancel.enabledOverride = true, true
+  cancel.SelectedTexture = cancel:CreateTexture(nil, "ARTWORK")
+  cancel.SelectedTexture:Hide()
+  function cancel:SetSelected(state)
+    self.isSelected = state
+    self.SelectedTexture:SetShown(state and self.enabledOverride)
+  end
+  cancel.scripts.OnHide = function() M.radialButtonHides = M.radialButtonHides + 1 end
+  local cooldown = RawFrame("Cooldown", nil, frame)
+  cooldown.shown = false
+  cooldown.SetCooldownBase, cooldown.SetCooldown = cooldown.SetCooldown, function() end
+  frame.CancelButton, frame.Cooldown = cancel, cooldown
+  for _, key in ipairs({ "Background", "Frame", "Pointer" }) do frame[key] = frame:CreateTexture(nil, "OVERLAY") end
+  function frame:OnLoad()
+    self.wedgeAngleOffsetInitial = math.pi / 2
+    M.inputTransitions[#M.inputTransitions + 1] = self
+  end
+  function frame:IsOnCooldown()
+    return self.cooldownInfo and _G.GetTime() * 1000 < self.cooldownInfo.endTimeMs
+  end
+  function frame.ProcessGamepadButtonDown(_, button) return button ~= "PAD2" end
+  function frame:ProcessGamepadStickInput(stick, x, y)
+    if stick == "Left" or stick == "Movement" then return true end
+    if self.processStickInputStarted and x == 0 and y == 0 then self:EndGamepadStickSelection() end
+    if math.sqrt(_G.Square(x) + _G.Square(y)) <= 0.5 then return end
+    self.CancelButton:SetSelected(false)
+    if self:IsOnCooldown() then
+      self.Pointer:Hide()
+      return
+    end
+    error("the radial wheel's selection code ran")
+  end
+  frame.scripts.OnLoad = frame.OnLoad
+  frame.scripts.OnGamePadButtonDown = frame.ProcessGamepadButtonDown
+  frame.scripts.OnGamePadStick = frame.ProcessGamepadStickInput
+  frame.blizzardStickHandler = frame.scripts.OnGamePadStick
+  frame.gamePadButtonEnabled, frame.gamePadStickEnabled = true, true
+end
+
+--- M.missingInheritedMakesPlain picks what happens when an addon template's parent is missing: raise
+--  (the default) or a plain frame. It isn't known which one the client does.
 local function TemplateKnown(name, frameType)
   if M.missingTemplates[name] then return false end
+  local xml = M.xmlTemplates[name]
+  if xml then
+    return xml.frameType == frameType
+      and (M.missingInheritedMakesPlain or TemplateKnown(xml.inherits, frameType))
+  end
   if name == "GamepadTabIndicatorsTemplate" then return _G.GamepadTabIndicatorsMixin ~= nil end
   local entry = KNOWN_TEMPLATES[name]
   if not entry then return false end
@@ -1211,7 +1394,8 @@ local function TemplateKnown(name, frameType)
 end
 
 --- Applies one inherited template; unknown names error like the client.
-local function ApplyTemplate(frame, template, name)
+local ApplyTemplate
+function ApplyTemplate(frame, template, name)
   if template == "GamepadTabIndicatorsTemplate" and _G.GamepadTabIndicatorsMixin then
     ApplyTabIndicatorsTemplate(frame, name)
   elseif template == "SmartNavigationIgnoredTemplate" then -- key-value only, like the client's
@@ -1255,6 +1439,24 @@ local function ApplyTemplate(frame, template, name)
     frame.cooldownTemplate = true
     frame.allPoints = frame.parent
     frame.shown = false
+  elseif template == "RadialWheelFrameTemplate" then
+    M.ApplyRadialWheelTemplate(frame)
+  elseif M.xmlTemplates[template] then
+    -- The parent's parts come first. A script replaces the inherited one unless its `inherit`
+    -- attribute is "prepend" or "append" (UI.xsd:485, SCRIPTINHERITTYPE).
+    local xml = M.xmlTemplates[template]
+    if TemplateKnown(xml.inherits, frame.frameType) then ApplyTemplate(frame, xml.inherits, name) end
+    for key in pairs(M.templateOmits[xml.inherits] or {}) do frame[key] = nil end
+    if xml.hidden then frame.shown = false end
+    for script, new in pairs(xml.scripts) do
+      local old, fn = frame.scripts[script], new.fn
+      if old and new.inherit == "append" then
+        fn = function(...) old(...) return new.fn(...) end
+      elseif old and new.inherit == "prepend" then
+        fn = function(...) new.fn(...) return old(...) end
+      end
+      frame.scripts[script] = fn
+    end
   else
     return false
   end
@@ -1279,7 +1481,58 @@ local function NewFrame(frameType, name, parent, template)
     ApplyTemplate(frame, templateName, name)
     for key in pairs(M.templateOmits[templateName] or {}) do frame[key] = nil end
   end
+  -- Only the fake wheel and XML templates set scripts.OnLoad. Like the client, it runs last.
+  if frame.scripts.OnLoad then InsecureCall(frame.scripts.OnLoad, frame) end
   return frame
+end
+
+--- The client's C_XMLUtil.GetTemplateInfo (XMLUtilDocumentation.lua; MayReturnNothing). Only the fields
+--  Sofabound reads are modeled, and only for addon XML templates and the templates above.
+function M.GetTemplateInfo(name)
+  assert(type(name) == "string", "GetTemplateInfo: name must be a string")
+  if M.missingTemplates[name] then return end
+  local xml = M.xmlTemplates[name]
+  if xml then return { type = xml.frameType, inherits = xml.inherits } end
+  if KNOWN_TEMPLATES[name] then return { type = "Frame" } end
+end
+
+--- Loads an addon XML file. It only knows virtual <Frame> templates with one parent and inline script
+--  bodies, and raises on anything else. Like the client, a missing parent doesn't matter until a frame
+--  is made (assumed: the export can't show whether the client logs a warning at load).
+function M.LoadXML(text)
+  local function Attributes(list)
+    local found = {}
+    for key, value in list:gmatch('([%w:]+)%s*=%s*"([^"]*)"') do found[key] = value end
+    return found
+  end
+  text = text:gsub("<!%-%-.-%-%->", "")
+  local body = assert(text:match("^%s*<Ui[^>]*>(.*)</Ui>%s*$"), "LoadXML: no <Ui> element")
+  local rest = body:gsub("<Frame%s+([^>]-)>(.-)</Frame>", function(attributes, inner)
+    local frame = Attributes(attributes)
+    for key in pairs(frame) do
+      assert(key == "name" or key == "inherits" or key == "hidden" or key == "virtual",
+        "LoadXML: attribute not emulated: " .. key)
+    end
+    assert(frame.virtual == "true" and frame.name and frame.inherits, "LoadXML: only virtual templates with a parent")
+    local scripts = {}
+    local extra = inner:gsub("<Scripts>(.-)</Scripts>", function(list)
+      local left = list:gsub("<(On%a+)([^>/]*)>(.-)</%1>", function(script, options, code)
+        options = Attributes(options)
+        for key in pairs(options) do assert(key == "inherit", "LoadXML: attribute not emulated: " .. key) end
+        local fn = assert(loadstring("local self = ... " .. code, "@" .. frame.name .. ":" .. script))
+        scripts[script] = { fn = fn, inherit = options.inherit }
+        return ""
+      end)
+      assert(not left:find("%S"), "LoadXML: script not emulated: " .. left)
+      return ""
+    end)
+    assert(not extra:find("%S"), "LoadXML: element not emulated: " .. extra)
+    M.xmlTemplates[frame.name] = {
+      frameType = "Frame", inherits = frame.inherits, hidden = frame.hidden == "true", scripts = scripts,
+    }
+    return ""
+  end)
+  assert(not rest:find("%S"), "LoadXML: element not emulated: " .. rest)
 end
 
 --- Fires `event` on every registered frame. An error a handler reports to geterrorhandler() is
@@ -1562,35 +1815,130 @@ local function Block(frame, kind)
   M.blocked[#M.blocked + 1] = { kind = kind, frame = frame, inCombat = true }
 end
 
---- OnClick is the only script this fake wraps. The pre-body runs as (self, button, down) with `owner`
---  the header handle: false cancels the wrapped handler, a returned string replaces the mouse button,
---  and a second return value is `message`. Then the wrapped handler runs, then the post-body
---  (self, message, button, down) when message isn't nil. A frame that isn't protected skips the
---  snippets in combat, like the client. Blocked in combat.
-local function SecureHandlerWrapScript(frame, script, header, preBody, postBody)
-  if not IsFrame(frame) then error("Invalid frame", 2) end
-  if type(script) ~= "string" then error("Invalid script id", 2) end
-  if script ~= "OnClick" then error("wrapped script not emulated: " .. script, 2) end
-  if not IsFrame(header) then error("Invalid header frame", 2) end
-  if not header.protected then error("Header frame must be explicitly protected", 2) end
-  if type(preBody) ~= "string" then error("Invalid pre-handler body", 2) end
-  if postBody ~= nil and type(postBody) ~= "string" then error("Invalid post-handler body", 2) end
-  if M.inCombat then return Block(frame, "SecureHandlerWrapScript") end
-  M.wraps[#M.wraps + 1] = { frame = frame, script = script, header = header, pre = preBody, post = postBody }
+--- Reports an error to the error handler, like Blizzard's SoftError.
+function Secure.SoftError(err) _G.geterrorhandler()(err) end
+
+--- Runs a wrapped handler as Wrapped_Click does: its error goes to the error handler, and the click
+--  carries on. Returns the error, if any, for Secure.Reraise.
+function Secure.CallWrapped(handler, ...)
+  if type(handler) ~= "function" then return nil end
+  local ok, err = pcall(handler, ...)
+  if ok then return nil end
+  Secure.SoftError(err)
+  return { err = err }
+end
+--- Unlike the client, raises a wrapped handler's error after the click, so a test can't miss it,
+--  unless the test set M.expectErrors.
+function Secure.Reraise(failure)
+  if failure and not M.expectErrors then error(failure.err, 0) end
+end
+
+--- What the client's attribute handler does (API_OnAttributeChanged, "_wrap"). OnClick is the only
+--  script this fake wraps. The click matches Wrapped_Click, and tests/ring_bar_watch_spec.lua compares
+--  it with Blizzard's real code:
+--  * The pre-body runs as (self, button, down), with `owner` the header handle. Its first result:
+--    false cancels the click, any other true value replaces the mouse button (as a string). Its second
+--    result is `message`.
+--  * Then the wrapped handler gets every argument. Its results are dropped.
+--  * The post-body (self, message, button, down) runs only if message isn't nil.
+--  * In combat, the pre-body is skipped on an unprotected frame. Both bodies are always skipped on a
+--    frame that isn't explicitly protected, because it has no protected handle.
+function Secure.Wrap(frame, script, header, preBody, postBody)
+  if not select(2, header:IsProtected()) then error("Header frame must be explicitly protected", 0) end
+  if not frame:HasScript(script) then error("Frame does not support script '" .. script .. "'", 0) end
+  if M.wrapTainted then error("Wrap frame cannot be used", 0) end -- Blizzard's `not issecure()`
   -- Each wrap keeps the handler it replaced in its own closure, so wraps stack (the newest runs first).
   local inner = frame.scripts[script]
   frame.scripts[script] = function(self, button, down, ...)
     local message, newButton
-    if not M.inCombat or self.protected then
+    local hasHandle = select(2, self:IsProtected())
+    if hasHandle and (not M.inCombat or self:IsProtected()) then
       newButton, message = RunSnippet(header, self, preBody, ", button, down", button, down)
       if newButton == false then return end
       if newButton then button = tostring(newButton) end
     end
-    if inner then inner(self, button, down, ...) end
-    if postBody and message ~= nil then
+    local failure = Secure.CallWrapped(inner, self, button, down, ...)
+    if hasHandle and postBody and message ~= nil then
       RunSnippet(header, self, postBody, ", message, button, down", message, button, down)
     end
+    Secure.Reraise(failure)
   end
+end
+
+--- Like the client's: it raises the errors found before the attribute is set. An error in the attribute
+--  handler (Secure.Wrap) goes to the error handler instead, so the caller can't catch it. A forbidden
+--  header makes the frame forbidden too. Blocked in combat, because the API frame is protected.
+local function SecureHandlerWrapScript(frame, script, header, preBody, postBody)
+  frame = M.GAMEPAD_BAR.Real(frame)
+  if not IsFrame(frame) then error("Invalid frame", 2) end
+  if frame.accessConstraints or frame.forbiddenAspects then
+    error("Cannot use SecureHandlers API on forbidden frames", 2)
+  end
+  if type(script) ~= "string" then error("Invalid script id", 2) end
+  if script ~= "OnClick" then error("wrapped script not emulated: " .. script, 2) end
+  if not IsFrame(header) then error("Invalid header frame", 2) end
+  if header.accessConstraints or header.forbiddenAspects then
+    frame.accessConstraints = true
+    error("Cannot use SecureHandlers API on forbidden frames", 2)
+  end
+  if not header.protected then error("Header frame must be explicitly protected", 2) end
+  if type(preBody) ~= "string" then error("Invalid pre-handler body", 2) end
+  if postBody ~= nil and type(postBody) ~= "string" then error("Invalid post-handler body", 2) end
+  if M.inCombat then return Block(frame, "SecureHandlerWrapScript") end
+  local ok, err = pcall(Secure.Wrap, frame, script, header, preBody, postBody)
+  if not ok then return Secure.SoftError(err) end
+  M.wraps[#M.wraps + 1] = { frame = frame, script = script, header = header, pre = preBody, post = postBody }
+end
+
+--- Replaces SecureHandlerWrapScript with the one in the export's SecureHandlers.lua, so wraps and
+--  clicks run Blizzard's real code. Call it after Reset (LoadAddon's beforeLoad). Returns false
+--  without the export. What it needs from the client is faked here: the API frame (protected; an
+--  error in its attribute script goes to the error handler), frame handles (explicitly protected
+--  frames only) and the restricted environment (RunSnippet). Not faked: taint. issecure() is true
+--  unless M.wrapTainted is set. A wrapped handler's error only goes to the error handler, so tests
+--  that use this must check M.errors.
+function M.UseRealSecureHandlers()
+  local path = M.BlizzardUIPath() .. "/Blizzard_RestrictedAddOnEnvironment/SecureHandlers.lua"
+  local file = io.open(path, "r")
+  if not file then return false end
+  file:close()
+  local api = { attributes = {}, scripts = {} }
+  for _, name in ipairs({ "HasAccessConstraints", "HasAnyForbiddenAspects" }) do api[name] = Frame[name] end
+  function api.SetForbidden(frame) frame.accessConstraints = true end
+  function api:SetScript(name, fn) self.scripts[name] = fn end
+  function api:GetAttribute(name) return self.attributes[name] end
+  function api:SetAttribute(name, value)
+    if M.inCombat then
+      if name == "_wrap" then Block(self.attributes._apiframe, "SecureHandlerWrapScript") end
+      return
+    end
+    self.attributes[name] = value
+    local ok, err = pcall(self.scripts.OnAttributeChanged, self, name, value)
+    if not ok then Secure.SoftError(err) end
+  end
+  local env = setmetatable({
+    issecure = function() return not M.wrapTainted end,
+    forceinsecure = function() end,
+    -- Only Blizzard's wrapped handlers and its SoftError use it here. The rest run as a plain call.
+    securecall = function(fn, ...) return fn(...) end,
+    CreateFrame = function() return api end,
+    C_Widget = { IsFrameWidget = IsFrame },
+    GetFrameHandle = function(frame) return select(2, frame:IsProtected()) and frame or nil end,
+    GetManagedEnvironment = function(header) return header end,
+    CallRestrictedClosure = function(_, signature, header, _, body, selfFrame, ...)
+      return RunSnippet(header, selfFrame, body, signature:gsub("^self", "", 1):gsub("^,", ", ", 1), ...)
+    end,
+  }, { __index = _G })
+  setfenv(assert(loadfile(path)), env)()
+  _G.SecureHandlerWrapScript = function(frame, script, header, preBody, postBody)
+    frame = M.GAMEPAD_BAR.Real(frame)
+    local before = IsFrame(frame) and frame.scripts[script]
+    env.SecureHandlerWrapScript(frame, script, header, preBody, postBody)
+    if frame.scripts[script] ~= before then
+      M.wraps[#M.wraps + 1] = { frame = frame, script = script, header = header, pre = preBody, post = postBody }
+    end
+  end
+  return true
 end
 
 --- Blocked (recorded in M.blocked) in combat, like the client.
@@ -1753,8 +2101,9 @@ end
 --  with EnableGamePadStick(true), in creation order (the client's frame order isn't emulated).
 --  Like the client (SoftCursor.lua OnGamePadStick, InputAxisBinding.lua): a handler returning true
 --  passes the input on; any other return consumes it and stops delivery. A frame with stick input
---  enabled but no handler passes it on. Returns true when the input reaches the game (camera or
---  movement), false when a frame consumed it. Doesn't change M.gamepadState.
+--  enabled but no handler passes it on. Returns true when every handler passed it on, false when one
+--  consumed it. Doesn't change M.gamepadState. This only says what the handlers returned: for an
+--  addon's handler, the client blocks the stick whatever it returns. Use M.SticksReachGame for that.
 function M.FireGamePadStick(stick, x, y)
   assert(type(stick) == "string", "FireGamePadStick: stick must be a config name")
   for _, frame in ipairs(M.frames) do
@@ -1764,6 +2113,31 @@ function M.FireGamePadStick(stick, x, y)
     end
   end
   return true
+end
+
+--- Whether the left and right sticks at x, y (default 1, 0) reach the game: movement, camera. The
+--  rules come from in-game tests on 2026-11-30 (spec 023), for each visible frame with stick input on:
+--  (a) with no handler, it blocks nothing;
+--  (b) a handler set by addon code blocks both sticks, whatever it returns;
+--  (c) the Blizzard template's own handler decides: it passes "Left" and "Movement" and blocks the rest.
+--  A changed script (SetScript, HookScript or addon XML) counts as (b). Replacing the method on the
+--  frame doesn't change the script here, so static checks ban it. The stubs can't show taint, so only
+--  an in-game test can prove that the client treats a frame's handler as Blizzard's. Every handler
+--  runs, so an error in one fails the test.
+function M.SticksReachGame(x, y)
+  local function Reaches(stick)
+    local reaches = true
+    for _, frame in ipairs(M.frames) do
+      local handler = frame.scripts.OnGamePadStick
+      if frame.gamePadStickEnabled and handler and frame:IsVisible() then
+        local passed = handler(frame, stick, x or 1, y or 0) == true
+        if handler ~= frame.blizzardStickHandler or not passed then reaches = false end
+      end
+    end
+    return reaches
+  end
+  local left, movement, right, camera = Reaches("Left"), Reaches("Movement"), Reaches("Right"), Reaches("Camera")
+  return left and movement, right or camera
 end
 
 ---------------------------------------------------------------------------
@@ -2719,6 +3093,27 @@ function M.SetMouseButtonDown(button, down)
   M.mouseDown[button] = down and true or nil
 end
 
+--- IsKeyDown(keyOrMouseName, excludeBindingState) (InputDocumentation.lua:115-129): the name is
+--  required, excludeBindingState is a boolean that defaults to false, and the result can be nil. The
+--  docs don't say what excludeBindingState changes or when the result is nil, so the stub only
+--  records the argument and always returns a boolean. Tests replace the global to get nil. The docs
+--  list no combat or secret return restriction. Every call is recorded in M.keyReads.
+function M.IsKeyDown(key, excludeBindingState)
+  assert(type(key) == "string", "IsKeyDown: keyOrMouseName must be a string")
+  if excludeBindingState == nil then excludeBindingState = false end
+  assert(type(excludeBindingState) == "boolean", "IsKeyDown: excludeBindingState must be a boolean")
+  M.keyReads[#M.keyReads + 1] = {
+    key = key, excludeBindingState = excludeBindingState, inCombat = M.inCombat,
+  }
+  return M.keysDown[key] == true
+end
+
+--- Sets what IsKeyDown reports for `key`. It sends no input: no click, binding or script runs, so a
+--  test chooses their order (see also M.KeyDown / M.ReleaseKey, which don't change this).
+function M.SetKeyDown(key, down)
+  M.keysDown[key] = down and true or nil
+end
+
 --- Names the frames the pointer is over (none when called with no args).
 function M.SetMouseOver(...)
   M.mouseOver = {}
@@ -2816,10 +3211,13 @@ function M.Reset()
   M.toyDefaultFilters = true
   M.professions, M.professionInfo, M.collectionWrites, M.petSummons = {}, {}, {}, {}
   M.cursorX, M.cursorY, M.mouseDown, M.mouseOver = 0, 0, {}, {}
+  M.keysDown, M.keyReads = {}, {}
   M.cvars, M.cvarDefaults = {}, {}
+  M.sounds = {}
   M.smartNavigationReads, M.smartNavigationCalls, M.smartNavigationWrites = {}, {}, {}
   M.smartNavigationScrollCalls = {}
   smartNavState = nil
+  M.gamepadBar, M.gameTooltip, M.wrapTainted, M.cvarsLoaded = nil, nil, false, false
   restrictionState, M.restrictionReads, M.restrictionRaises = nil, {}, false
   M.bags, M.macros, M.macroCalls, M.cursor = {}, { account = {}, character = {} }, {}, nil
   M.actions, M.actionCalls, M.uiErrors, M.invalidActionSlots = {}, {}, {}, {}
@@ -2828,6 +3226,8 @@ function M.Reset()
   M.uiPanels, M.bagsOpen = {}, false
   M.uiPanelCalls, M.settingsPanelHides = {}, 0
   M.missingTemplates, M.templateOmits = {}, {}
+  M.xmlTemplates, M.inputTransitions, M.radialButtonHides = {}, {}, 0
+  M.missingInheritedMakesPlain = false
   secureDepth, handleFrames, frameHandles = 0, {}, {}
 
   -- Like the client's default handler, but it records instead of showing a popup. A spec swaps
@@ -2836,6 +3236,8 @@ function M.Reset()
   M.errorHandler = function(err) M.errors[#M.errors + 1] = err end
   _G.geterrorhandler = function() return M.errorHandler end
   _G.CreateFrame = NewFrame
+  _G.C_XMLUtil = { GetTemplateInfo = M.GetTemplateInfo }
+  _G.Square = function(value) return value * value end -- Blizzard_SharedXMLBase/MathUtil.lua:79
   _G.C_Texture = {
     -- nil for an unknown atlas, like the client (MayReturnNothing).
     GetAtlasInfo = function(atlas)
@@ -2915,10 +3317,25 @@ function M.Reset()
   _G.GetCursorInfo = GetCursorInfo
   _G.GetCursorPosition = function() return M.cursorX, M.cursorY end
   InstallCVars()
+  -- Sounds (spec 023 T4). SOUNDKIT: Blizzard_SharedXML/Mainline/SoundKitConstants.lua:2 is the table
+  -- (Forever loads the "Family" folder, Blizzard_SharedXML.toc:163), and :48 gives
+  -- IG_MAINMENU_OPTION_CHECKBOX_ON = 856. PlaySound follows SoundDocumentation.lua:52-73: soundKitID
+  -- is a required number (anything else raises), then uiSoundSubType, forceNoDuplicates and
+  -- runFinishCallback, and the optional overridePriority and volumeOverride (none modeled). The real
+  -- one is MayReturnNothing (it can return nothing); the stub returns success and a handle, which
+  -- nothing in Sofabound reads. Every call is recorded
+  -- as { id, inCombat } in M.sounds, so tests can count the sounds a click played.
+  _G.SOUNDKIT = { IG_MAINMENU_OPTION_CHECKBOX_ON = 856 }
+  _G.PlaySound = function(soundKitID)
+    assert(type(soundKitID) == "number", "PlaySound: soundKitID must be a number")
+    M.sounds[#M.sounds + 1] = { id = soundKitID, inCombat = M.inCombat }
+    return true, #M.sounds
+  end
   _G.IsMouseButtonDown = function(button)
     if button == nil then return next(M.mouseDown) ~= nil end
     return M.mouseDown[button] == true
   end
+  _G.IsKeyDown = M.IsKeyDown
   _G.DISABLED_FONT_COLOR = Color(0.5, 0.5, 0.5)
   _G.GetTime = function() return M.time end
   _G.GetBuildInfo = function() return "1.60.1", "00000", "Jan 1 2026", 16001 end
@@ -4113,6 +4530,521 @@ function M.SetAddOnRestriction(restrictionType, active)
   restrictionState[restrictionType] = active
 end
 
+---------------------------------------------------------------------------
+-- Blizzard's gamepad action bars (spec 023 T2; opt-in through M.MakeGamepadActionBar()).
+-- Written from how Blizzard_GamepadActionBars builds them; nothing is copied:
+--   * GamepadMainActionBarFrame (also a UIParent field) and its PageUnit: MainActionBarFrame.xml:3,
+--     :12. It starts hidden (hidden="true"); the fake starts shown, as with a controller in use.
+--   * PageUnit's Top/Left/Right/BottomCenteredAnchor, each with a shown Bar, and the hidden
+--     PossessBar and StanceBar on the top anchor: ActionBarTemplates.xml:597-703. (The target bars
+--     and everything else on the frames aren't modeled.) Each Bar has Left and Right with
+--     ActionButton1 to 4 (CheckButtons): :151-298. A bar's buttons are always shown (ActionBar.lua:24-25).
+--   * activeBar is the frame of the active bar, the top one with no trigger held: PageUnit.lua:527-528,
+--     :586-594. Blizzard's GetActiveBar returns the same field.
+--   * activeButtonShape: "Square" on the left side, "Circle" on the right (ActionBarButton.lua:125-129;
+--     ActionBarStyles.lua's leftSquareRightCircle style, the only one).
+--   * action: the storage slot for page 1 (ActionBindingUtil.lua,
+--     GetGamepadStorageSlotIndexFromPageAndPageUnitSlotID), and 0 on the top bar's four reserved face
+--     buttons (ActionBarButton.lua:871-875). The stance and possess buttons' real actions aren't
+--     modeled: theirs is nil until a test sets one.
+-- Only the root frame is named. Every frame is protected, as the client's are in effect: the buttons
+-- are secure, and a frame with a protected child can't be changed in combat either.
+--
+-- Sofabound sees only a proxy of each frame. Its fields read through to the real stub frame. The four
+-- read-only widget methods work; calling any other method (widget, script, hook or mixin) is recorded
+-- and raises, in or out of combat, and so is any write (hooksecurefunc on a frame writes to it).
+-- Returns (and stores in M.gamepadBar):
+--   root, unit, bars[name], sides[name][side], buttons[name][side][1-4]: the real stub frames, for
+--     tests to change. name is Top, Left, Right, Bottom, Stance or Possess; side is Left or Right.
+--     Set button.action, :SetButtonState(), .stubCenter and .effectiveScale, and :Hide() a button or bar.
+--   proxies[frame]: the frame Sofabound sees. A test that sets a field holding a frame uses this.
+--   frame.faults[key] = fn: a proxy read of `key` returns fn() instead, so it can be nil, secret,
+--     invalid, raise, or return a method that does.
+--   reads, writes, calls: the keys Sofabound read, wrote or called.
+--   widgetCalls, widgetFaults: see M.GAMEPAD_BAR.Widget.
+-- M.AddGamepadClicks() adds the clicks.
+---------------------------------------------------------------------------
+M.GAMEPAD_BAR = {
+  order = { "Top", "Left", "Right", "Bottom" },
+  methods = { IsVisible = true, GetButtonState = true, GetCenter = true, GetEffectiveScale = true },
+  -- Parts of the stub frames that the client's frames don't have. Reading one through a proxy raises, so
+  -- a widget method can't be used on a proxy unless it goes through Widget (Frame.SetScript(proxy), say).
+  internals = { scripts = true, attributes = true, events = true, points = true },
+  -- The key for each button, by its index on a bar: 1-4 on the left side, 5-8 on the right
+  -- (ActionBar.lua InitActionButtons, and each button's icon in ActionBarTemplates.xml:158-310).
+  keys = { PADDLEFT = 1, PADDUP = 2, PADDRIGHT = 3, PADDDOWN = 4, PAD3 = 5, PAD4 = 6, PAD2 = 7, PAD1 = 8 },
+  -- Some of Blizzard's mixin methods, by the frame they're on (PageUnit.lua, ActionBar.lua,
+  -- MainActionBarFrame.lua, ActionBarButton.lua).
+  mixins = {
+    root = { "PressActionButton" },
+    unit = { "GetActiveBar", "SetActiveActionBar", "GetCurrentPage", "SetCurrentPage", "OnFlyoutOpened" },
+    bar = { "GetActionButtonByIndex", "RefreshActionBarVisibility", "ShowHighlight" },
+    button = { "CalculateAction", "UpdateAction", "GetGamepadPageUnitSlotID", "SetShapeToCircle" },
+  },
+}
+
+function M.GAMEPAD_BAR.NewProxy(state, raw)
+  local proxy = {}
+  state.proxies[raw] = proxy
+  return setmetatable(proxy, {
+    __index = function(_, key)
+      state.reads[#state.reads + 1] = key
+      if M.GAMEPAD_BAR.internals[key] then
+        state.calls[#state.calls + 1] = key
+        error("a widget method was used on a Blizzard action bar frame's " .. key, 2)
+      end
+      local fault = raw.faults[key]
+      if fault then return fault() end
+      local value = raw[key]
+      if type(value) ~= "function" then return value end
+      if M.GAMEPAD_BAR.methods[key] then
+        return function(self)
+          assert(self == proxy, key .. ": call it as a method")
+          return value(raw)
+        end
+      end
+      return function()
+        state.calls[#state.calls + 1] = key
+        error(key .. " called on a Blizzard action bar frame; Sofabound must not", 2)
+      end
+    end,
+    __newindex = function(_, key)
+      state.writes[#state.writes + 1] = key
+      error(tostring(key) .. " written on a Blizzard action bar frame; Sofabound must not", 2)
+    end,
+  })
+end
+
+--- The real stub frame behind a proxy. Anything else is returned as it is.
+function M.GAMEPAD_BAR.Real(frame)
+  local state = M.gamepadBar
+  if state and type(frame) == "table" then
+    for raw, proxy in pairs(state.proxies) do
+      if rawequal(proxy, frame) then return raw end
+    end
+  end
+  return frame
+end
+
+--- For the four widget methods Sofabound may call on a bar button through another frame's method,
+--  such as header.GetScript(button, "OnClick"). Returns the real frame, and raw.widgetFaults[method]
+--  for the method to return instead, if any. Each call on a proxy is logged in state.widgetCalls.
+function M.GAMEPAD_BAR.Widget(frame, method)
+  local raw = M.GAMEPAD_BAR.Real(frame)
+  if rawequal(raw, frame) then return frame end
+  local calls = M.gamepadBar.widgetCalls
+  calls[#calls + 1] = { method = method, frame = raw, inCombat = M.inCombat }
+  return raw, raw.widgetFaults and raw.widgetFaults[method]
+end
+
+--- A protected frame under `parent` (a real stub frame), its proxy stored in parent[key].
+function M.GAMEPAD_BAR.NewPart(state, kind, parent, key, frameType)
+  local raw = RawFrame(frameType or "Frame", kind == "root" and key or nil, parent)
+  raw.protected, raw.faults = true, {}
+  for _, name in ipairs(M.GAMEPAD_BAR.mixins[kind] or {}) do raw[name] = function() end end
+  parent[key] = M.GAMEPAD_BAR.NewProxy(state, raw)
+  return raw
+end
+
+--- A bar with its two groups of buttons. `firstID` is its first page-unit slot ID (1, 9, 17 or 25),
+--  or nil for a bar that isn't paged.
+function M.GAMEPAD_BAR.NewBar(state, name, anchor, key, firstID)
+  local bar = M.GAMEPAD_BAR.NewPart(state, "bar", anchor, key)
+  state.bars[name], state.sides[name], state.buttons[name] = bar, {}, {}
+  for group, sideName in ipairs({ "Left", "Right" }) do
+    local side = M.GAMEPAD_BAR.NewPart(state, "side", bar, sideName)
+    state.sides[name][sideName], state.buttons[name][sideName] = side, {}
+    for i = 1, 4 do
+      local button = M.GAMEPAD_BAR.NewPart(state, "button", side, "ActionButton" .. i, "CheckButton")
+      button.activeButtonShape = sideName == "Left" and "Square" or "Circle"
+      local id = firstID and firstID + (group - 1) * 4 + i - 1
+      if id and id >= 5 and id <= 8 then
+        button.action = 0
+      elseif id then
+        button.action = M.gamepadFirstSlot + id - 1 - (id > 8 and 4 or 0)
+      end
+      state.buttons[name][sideName][i] = button
+    end
+  end
+  return bar
+end
+
+function M.MakeGamepadActionBar()
+  local B = M.GAMEPAD_BAR
+  local state = { proxies = {}, bars = {}, sides = {}, buttons = {}, reads = {}, writes = {}, calls = {},
+    widgetCalls = {} }
+  state.root = B.NewPart(state, "root", _G.UIParent, "GamepadMainActionBarFrame")
+  _G.GamepadMainActionBarFrame = state.proxies[state.root] -- a named global, so Reset clears it
+  state.unit = B.NewPart(state, "unit", state.root, "PageUnit")
+  for index, name in ipairs(B.order) do
+    local anchor = B.NewPart(state, "anchor", state.unit, name .. "CenteredAnchor")
+    B.NewBar(state, name, anchor, "Bar", (index - 1) * 8 + 1)
+    if name == "Top" then
+      B.NewBar(state, "Possess", anchor, "PossessBar"):Hide()
+      B.NewBar(state, "Stance", anchor, "StanceBar"):Hide()
+    end
+  end
+  state.unit.activeBar = state.proxies[state.bars.Top]
+  M.gamepadBar = state
+  return state
+end
+
+--- Makes the named bar the active one (nil: no active bar).
+function M.SetGamepadActiveBar(name)
+  local state = assert(M.gamepadBar, "SetGamepadActiveBar: call MakeGamepadActionBar first")
+  state.unit.activeBar = name and assert(state.proxies[state.bars[name]]) or nil
+end
+
+--- Adds the four main bars' clicks (spec 023 item 7), written from the export; nothing is copied:
+--   * Each button starts with the standard click (ActionButtonTemplate.xml:177). It acts on the press,
+--     because useOnKeyDown is true (ActionBarButton.lua:1059; TriggerSecureClick, :1111-1131). Mouse
+--     clicks, locked bars, flyouts and press-and-hold aren't modeled.
+--   * PostVariableSetUp replaces the click on Jump, Interact, Inspect and Back, the top bar's right
+--     side (MainActionBarFrame.lua:426-667), once. Jump acts on the press and release, Back on the
+--     press, Inspect on the release. Interact is a hold click: the stub only models a tap, so it acts
+--     on the release. They're set in Blizzard's VARIABLES_LOADED handler. If M.cvarsLoaded is set,
+--     they're set here (EventUtil.lua:44-51).
+-- Call it before or after LoadAddon's files load to put Blizzard's handler before or after ours.
+-- Adds to M.gamepadBar:
+--   actions: what ran: { name, frame, mouse, down, inCombat, isOpen }. name is "action", "macro",
+--     "jump", "interact", "inspect" or "back". isOpen is state.isOpen() at that moment, if a test set it.
+--   clicks: what each Blizzard click got: { frame, n, ... } (n arguments after self).
+--   raw.macro: a list of macro lines for the button to run, each a /click command or a function.
+--   raw.clickError: an error the click raises after it has acted.
+---------------------------------------------------------------------------
+function M.AddGamepadClicks()
+  local state = assert(M.gamepadBar, "AddGamepadClicks: call MakeGamepadActionBar first")
+  state.actions, state.clicks, state.owners = {}, {}, {}
+  local function Act(name, frame, mouse, down)
+    state.actions[#state.actions + 1] = {
+      name = name, frame = frame, mouse = mouse, down = down, inCombat = M.inCombat,
+      isOpen = state.isOpen and state.isOpen(),
+    }
+  end
+  local function Click(fn)
+    return function(self, mouse, down, ...)
+      state.clicks[#state.clicks + 1] = { frame = self, n = select("#", ...) + 2, mouse, down, ... }
+      fn(self, mouse, down)
+      if self.clickError then error(self.clickError, 0) end
+      return "the result of Blizzard's click"
+    end
+  end
+  for _, name in ipairs(M.GAMEPAD_BAR.order) do
+    for _, sideName in ipairs({ "Left", "Right" }) do
+      for _, raw in ipairs(state.buttons[name][sideName]) do
+        raw.attributes.useOnKeyDown = true
+        raw:RegisterForClicks("AnyUp", "LeftButtonDown", "RightButtonDown") -- ActionButton.lua:468
+        raw.scripts.OnClick = Click(function(self, mouse, down)
+          if down ~= self.attributes.useOnKeyDown then return end
+          Act(self.macro and "macro" or "action", self, mouse, down)
+          for _, line in ipairs(self.macro or {}) do
+            if type(line) == "function" then line() else M.RunClickCommand((line:gsub("^/click ", ""))) end
+          end
+        end)
+      end
+    end
+  end
+  function state.SetUpNonBindable()
+    local right = state.buttons.Top.Right
+    for i, name in ipairs({ "interact", "inspect", "back", "jump" }) do
+      right[i]:RegisterForClicks("AnyDown", "AnyUp")
+      right[i]:SetScript("OnClick", Click(function(self, mouse, down)
+        local onPress, onRelease = name == "jump" or name == "back", name ~= "back"
+        if (down and onPress) or (not down and onRelease) then Act(name, self, mouse, down) end
+      end))
+    end
+  end
+  if M.cvarsLoaded then
+    state.SetUpNonBindable()
+  else
+    local events = RawFrame("Frame")
+    events:RegisterEvent("VARIABLES_LOADED")
+    events:SetScript("OnEvent", function()
+      events:UnregisterEvent("VARIABLES_LOADED")
+      state.SetUpNonBindable()
+    end)
+  end
+end
+
+--- Presses (down true) or releases a controller key as the client does. The key's state changes first.
+--  A press goes to an override binding if there is one. Otherwise it goes to the active bar's button
+--  (Bindings.xml, then PressActionButton, MainActionBarFrame.lua:690-729). A release goes to whatever got
+--  the press. For an override binding that's an assumption: the export doesn't show it. Key repeat
+--  and forced releases aren't modeled.
+function M.SetGamepadKey(key, down)
+  local state = assert(M.gamepadBar and M.gamepadBar.owners and M.gamepadBar, "call AddGamepadClicks first")
+  M.SetKeyDown(key, down)
+  local owner = state.owners[key]
+  if down then
+    local override = FindOverride(key)
+    if override then
+      owner = { override = true, frame = _G[override.button], mouse = override.mouse or "LeftButton" }
+    else
+      local index = assert(M.GAMEPAD_BAR.keys[key], "not an action bar key: " .. key)
+      local bar = M.GAMEPAD_BAR.Real(state.unit.activeBar)
+      local name
+      for barName, raw in pairs(state.bars) do if raw == bar then name = barName end end
+      local side = index > 4 and "Right" or "Left"
+      owner = { frame = state.buttons[assert(name, "no active bar")][side][(index - 1) % 4 + 1], mouse = "LeftButton" }
+    end
+    if not owner.override then owner.frame:SetButtonState("PUSHED") end
+  elseif owner and not owner.override then
+    owner.frame:SetButtonState("NORMAL")
+  end
+  state.owners[key] = down and owner or nil
+  if not owner then return end
+  local registered = owner.frame.registeredClicks or { "LeftButtonUp" }
+  for _, kind in ipairs(registered) do
+    if not owner.override or kind == (down and "AnyDown" or "AnyUp") then
+      owner.frame:Click(owner.mouse, down)
+      return
+    end
+  end
+end
+
+--- Everything done to the fake bars that Sofabound must not do, as a list of strings: writes
+--  (including rawset), method calls, and any frame, texture or font string parented or anchored to
+--  one of them.
+function M.GamepadActionBarProblems()
+  local state = assert(M.gamepadBar, "GamepadActionBarProblems: call MakeGamepadActionBar first")
+  local problems, isBar = {}, {}
+  local function Add(text) problems[#problems + 1] = text end
+  for _, key in ipairs(state.writes) do Add("wrote " .. tostring(key)) end
+  for _, key in ipairs(state.calls) do Add("called " .. key) end
+  for _, proxy in pairs(state.proxies) do
+    isBar[proxy] = true
+    for key in next, proxy do Add("rawset " .. tostring(key)) end
+  end
+  local function Check(region)
+    if isBar[region.parent] then Add("parented to a bar frame") end
+    if isBar[region.allPoints] then Add("anchored to a bar frame") end
+    for _, point in ipairs(region.points) do
+      if isBar[point[2]] then Add("anchored to a bar frame") end
+    end
+  end
+  for _, frame in ipairs(M.frames) do
+    Check(frame)
+    for _, region in ipairs(frame.textures or {}) do Check(region) end
+    for _, region in ipairs(frame.fontStrings) do Check(region) end
+  end
+  return problems
+end
+
+---------------------------------------------------------------------------
+-- Blizzard's shared tooltip (spec 023 T6; opt-in through M.MakeGameTooltip()). Written from the
+-- export; nothing is copied:
+--   * GameTooltip is a plain, unprotected child of UIParent that starts hidden (Blizzard_GameTooltip/
+--     Mainline/GameTooltip.xml:249, Blizzard_SharedXML/SharedTooltipTemplates.xml).
+--     GameTooltipDefaultContainer is the hidden Edit Mode frame it's anchored to (GameTooltip.xml:242).
+--   * GameTooltip_SetDefaultAnchor(tooltip, parent): SetOwner(parent, "ANCHOR_NONE"), then one SetPoint
+--     to that container's corner (SharedTooltipTemplates.lua:87-114).
+--   * The five entry methods (Blizzard_SharedXMLGame/Tooltip/TooltipDataHandler.lua): when shown, they
+--     return true (:271-306). With no data, they hide the tooltip and return false (:264-269). If a
+--     callback stops one (:283-286), it returns false after clearing the old lines and doesn't hide the
+--     tooltip. On an error, ProcessInfo returns nil (:241-243). SetItemByID, SetToyByItemID and
+--     SetCompanionPet refuse secret arguments from addon code (:457-473, TooltipInfoDocumentation.lua).
+--   * SetText(text): a string, or a secret from addon code (FrameAPITooltipDocumentation.lua:120-137).
+-- The export doesn't show how the client itself behaves in these cases, so the stub assumes:
+--   * Hide clears the owner, as spec 023's plan says. QuestBlobDataProvider.lua:195 relies on it.
+--   * SetOwner hides the tooltip and clears its text and points. It doesn't change the parent.
+--   * SetText doesn't show the tooltip, and Show needs both an owner and some text. The client may
+--     allow more.
+--
+-- Sofabound sees only a proxy. It can call the methods in M.GAME_TOOLTIP. Calling any other function
+-- is recorded and raises, and so is any write (hooksecurefunc writes too).
+-- Returns (and stores in M.gameTooltip):
+--   raw: the real stub frame. proxy: what Sofabound sees.
+--   owner, text: what it has now. An entry method's text is its name and arguments, "SetItemByID 5".
+--   calls: each call Sofabound makes, oldest first, as { name, arguments... }. GetOwner isn't listed.
+--     An anchor call is { "anchor", parent }. A call that raises is listed, but a missing method isn't.
+--   answers[name]: replaces what a method or "anchor" does: "missing", "raise" (after SetOwner, for
+--     "anchor"), or a function. For an entry method, it can also be "none" (no data), "stopped" (by a
+--     callback) or "error" (nil). A function gets the call's arguments, without the tooltip, and its
+--     results are returned.
+--   before[name], after[name]: run before or after each call of a method, GetOwner or "anchor" takes
+--     effect, as other addons' hooks and callbacks can. `after` runs even if the call raises. The
+--     answer is read before `before` runs.
+--   refusesSecretText = true: SetText raises for a secret.
+--   writes, badCalls: the keys Sofabound wrote, and the other functions it called.
+--   Take(owner, text): something else takes the tooltip. Vanish(): something else hides it.
+---------------------------------------------------------------------------
+M.GAME_TOOLTIP = {
+  -- The entry methods. true: the getter accepts a secret argument from addon code.
+  entries = { SetItemByID = false, SetSpellByID = true, SetMountBySpellID = true, SetToyByItemID = false,
+    SetCompanionPet = false },
+  reads = { GetOwner = true, IsShown = true, IsVisible = true, GetObjectType = true, GetName = true },
+}
+
+function M.GAME_TOOLTIP.Clear(state)
+  state.raw:Hide()
+  state.owner, state.text = nil, nil
+end
+
+function M.GAME_TOOLTIP.SetOwner(state, owner)
+  M.GAME_TOOLTIP.Clear(state)
+  state.raw:ClearAllPoints()
+  state.owner = owner
+end
+
+function M.GAME_TOOLTIP.Show(state)
+  if state.owner ~= nil and state.text ~= nil then state.raw:Show() end
+end
+
+--- What an entry method does: `answer` is nil (shown), "none", "stopped" or "error".
+function M.GAME_TOOLTIP.Entry(state, name, answer, ...)
+  for i = 1, select("#", ...) do
+    if not M.GAME_TOOLTIP.entries[name] and _G.issecretvalue and _G.issecretvalue((select(i, ...))) then
+      error(name .. ": secret argument refused")
+    end
+  end
+  if answer == "none" then
+    M.GAME_TOOLTIP.Clear(state)
+    return false
+  end
+  state.text = nil
+  if answer == "stopped" then return false end
+  if answer == "error" then return nil end
+  local words = { name }
+  for i = 1, select("#", ...) do words[i + 1] = tostring((select(i, ...))) end
+  state.text = table.concat(words, " ")
+  M.GAME_TOOLTIP.Show(state)
+  return true
+end
+
+function M.GAME_TOOLTIP.Finish(after, ok, ...)
+  after()
+  if not ok then error((...), 0) end
+  return ...
+end
+
+--- Runs fn(...) with state.before[name] before it and state.after[name] after it.
+function M.GAME_TOOLTIP.Hooked(state, name, fn, ...)
+  local before, after = state.before[name], state.after[name]
+  if before then before() end
+  if not after then return fn(...) end
+  return M.GAME_TOOLTIP.Finish(after, pcall(fn, ...))
+end
+
+--- Records a call of `name`, then does what state.answers says, or `normal(answer, ...)`.
+function M.GAME_TOOLTIP.Run(state, name, normal, ...)
+  state.calls[#state.calls + 1] = { name, ... }
+  local answer = state.answers[name]
+  return M.GAME_TOOLTIP.Hooked(state, name, function(...)
+    if type(answer) == "function" then return answer(...) end
+    if answer == "raise" then error(name .. " raised for the test") end
+    return normal(answer, ...)
+  end, ...)
+end
+
+--- The method Sofabound gets for `key`, or nil.
+function M.GAME_TOOLTIP.Method(state, key)
+  local T = M.GAME_TOOLTIP
+  local function Method(normal)
+    return function(self, ...)
+      assert(self == state.proxy, key .. ": call it as a method")
+      return T.Run(state, key, normal, ...)
+    end
+  end
+  if T.entries[key] ~= nil then
+    return Method(function(answer, ...) return T.Entry(state, key, answer, ...) end)
+  elseif key == "SetText" then
+    return Method(function(_, text)
+      local secret = _G.issecretvalue and _G.issecretvalue(text)
+      assert(not (secret and state.refusesSecretText), "SetText: secret refused")
+      assert(secret or type(text) == "string", "SetText: text must be a string")
+      state.text = text
+    end)
+  elseif key == "Show" then
+    return Method(function() T.Show(state) end)
+  elseif key == "Hide" then
+    return Method(function() T.Clear(state) end)
+  elseif key == "GetOwner" then
+    return function(self)
+      assert(self == state.proxy, "GetOwner: call it as a method")
+      local answer = state.answers.GetOwner
+      return T.Hooked(state, key, function()
+        if type(answer) == "function" then return answer() end
+        if answer == "raise" then error("GetOwner raised for the test") end
+        return state.owner
+      end)
+    end
+  elseif T.reads[key] then
+    return function() return state.raw[key](state.raw) end
+  end
+  return nil
+end
+
+function M.MakeGameTooltip()
+  local T = M.GAME_TOOLTIP
+  local state = { calls = {}, answers = {}, before = {}, after = {}, writes = {}, badCalls = {}, proxy = {} }
+  state.raw = RawFrame("Frame", "GameTooltip", _G.UIParent)
+  state.raw.frameType, state.raw.shown, state.raw.strata = "GameTooltip", false, "TOOLTIP"
+  local container = RawFrame("Frame", "GameTooltipDefaultContainer", _G.UIParent)
+  container.shown = false
+  container:SetPoint("BOTTOMRIGHT", _G.UIParent, "BOTTOMRIGHT", -9, 85)
+  _G.GameTooltip = setmetatable(state.proxy, {
+    __index = function(_, key)
+      if state.answers[key] == "missing" then return nil end
+      local method = T.Method(state, key)
+      if method then return method end
+      if type(state.raw[key]) ~= "function" then return state.raw[key] end
+      return function()
+        state.badCalls[#state.badCalls + 1] = key
+        error(key .. " called on the shared tooltip; Sofabound must not", 2)
+      end
+    end,
+    __newindex = function(_, key)
+      state.writes[#state.writes + 1] = key
+      error(tostring(key) .. " written on the shared tooltip; Sofabound must not", 2)
+    end,
+  })
+  _G.GameTooltip_SetDefaultAnchor = function(tooltip, parent)
+    assert(tooltip == state.proxy, "GameTooltip_SetDefaultAnchor: not the GameTooltip")
+    local answer = state.answers.anchor
+    state.calls[#state.calls + 1] = { "anchor", parent }
+    return T.Hooked(state, "anchor", function()
+      if type(answer) == "function" then return answer(parent) end
+      T.SetOwner(state, parent)
+      if answer == "raise" then error("anchor raised for the test") end
+      state.raw:SetPoint((container:GetPoint(1)), container)
+    end)
+  end
+  function state.Take(owner, text)
+    T.SetOwner(state, owner)
+    state.text = text
+    T.Show(state)
+  end
+  function state.Vanish() T.Clear(state) end
+  M.gameTooltip = state
+  return state
+end
+
+--- Everything done to the fake tooltip that Sofabound must not do, as a list of strings: writes
+--  (including rawset), calls of other functions, and frames, textures or font strings parented or
+--  anchored to it.
+function M.GameTooltipProblems()
+  local state = assert(M.gameTooltip, "GameTooltipProblems: call MakeGameTooltip first")
+  local problems = {}
+  local function Add(text) problems[#problems + 1] = text end
+  for _, key in ipairs(state.writes) do Add("wrote " .. tostring(key)) end
+  for _, key in ipairs(state.badCalls) do Add("called " .. key) end
+  for key in next, state.proxy do Add("rawset " .. tostring(key)) end
+  local function IsTip(region) return region ~= nil and (region == state.proxy or region == state.raw) end
+  local function Check(region)
+    if IsTip(region.parent) then Add("parented to the tooltip") end
+    if IsTip(region.allPoints) then Add("anchored to the tooltip") end
+    for _, point in ipairs(region.points) do
+      if IsTip(point[2]) then Add("anchored to the tooltip") end
+    end
+  end
+  for _, frame in ipairs(M.frames) do
+    Check(frame)
+    for _, region in ipairs(frame.textures or {}) do Check(region) end
+    for _, region in ipairs(frame.fontStrings) do Check(region) end
+  end
+  return problems
+end
+
 --- Installs fakes of the controller icon lookup: InputIconTextureState (Normal/Disabled only),
 --  InputDeviceIconVariant (Standard 1 / NoShadow 2) and GAMEPAD_STICK_RIGHT_VERTICAL (its value in
 --  GamepadConstants.lua), and InputIconTextureSetUtility.GetActiveInputIconButtonTextures(key,
@@ -4137,7 +5069,7 @@ end
 ---------------------------------------------------------------------------
 -- Addon loader
 ---------------------------------------------------------------------------
---- Returns the .lua files listed in the TOC, in load order.
+--- Returns the files listed in the TOC (.lua and .xml), in load order.
 function M.TocFiles()
   local files = {}
   for line in io.lines(TOC_PATH) do
@@ -4204,6 +5136,7 @@ local function RegisterAddOnSetting(category, variable, variableKey, variableTbl
   function setting.GetVariableType() return variableType end
   function setting.GetName() return name end
   function setting.GetValue() return variableTbl[variableKey] end
+  function setting.GetDefaultValue() return defaultValue end -- Blizzard_Setting.lua:249-251
   function setting.SetValueChangedCallback(_, fn)
     assert(type(fn) == "function", "SetValueChangedCallback: callback must be a function")
     callbacks[#callbacks + 1] = fn
@@ -4217,11 +5150,72 @@ local function RegisterAddOnSetting(category, variable, variableKey, variableTbl
   return setting
 end
 
---- Installs a fake of Blizzard's Settings API (category/layout, add-on settings, checkbox,
---  section header, parent initializers, OpenToCategory). Faithful where the client is strict:
---  RegisterAddOnSetting rejects function arguments, a non-table variableTbl and duplicate
---  variables, and writes the default only into a nil slot. Not installed by Reset, so the
---  default is "the Settings API is missing". Assertions go through M.settingsUI.
+-- securecallfunction, for a setting's functions: an error is reported (M.errors) but doesn't reach
+-- the caller, which gets nothing back.
+local function SettingCall(fn, ...)
+  local ok, result = pcall(fn, ...)
+  if ok then return result end
+  _G.geterrorhandler()(result)
+end
+
+--- Blizzard's proxy setting (Blizzard_Setting.lua:66-269 and 326-362; the argument order is
+--  Blizzard_Settings.lua:178-180). Registering calls neither function. SetValue reads the current
+--  value first. Only a different value is type-checked and passed to setValue, with the setting
+--  locked so that a nested SetValue does nothing. The callbacks always run after that.
+--  SetValueToDefault ("Defaults", Blizzard_SettingsPanel.lua:459-538) sets the default value the
+--  same way, but ignores the lock. Errors in any of these functions are reported, not raised
+--  (securecallfunction; CallbackRegistry.lua:184-214). No commit flags, so no pending values.
+--  Blizzard also allows a nil type and a function as the name or the default; this refuses them.
+--  As with RegisterAddOnSetting above, bad arguments raise here. The client raises inside its
+--  attribute handler, and the caller then gets the previous call's result
+--  (Blizzard_SettingsInbound.lua:117-123, 213-217 and 271-277), so tests that need that fake it.
+local function RegisterProxySetting(category, variable, variableType, name, defaultValue, getValue, setValue)
+  assert(type(category) == "table", "RegisterProxySetting: category must be a table")
+  assert(type(name) == "string", "RegisterProxySetting: name must be a string")
+  assert(type(variable) == "string", "RegisterProxySetting: variable must be a string")
+  assert(type(variableType) == "string", "RegisterProxySetting: variableType must be a string")
+  assert(defaultValue == nil or type(defaultValue) == variableType,
+    "RegisterProxySetting: the default value doesn't match variableType")
+  assert(not M.settingsUI.settings[variable],
+    "RegisterProxySetting: variable already registered: " .. variable)
+  local callbacks, locked = {}, false
+  local setting = {}
+  function setting.GetVariable() return variable end
+  function setting.GetVariableType() return variableType end
+  function setting.GetName() return name end
+  function setting.GetValue() return SettingCall(getValue) end
+  function setting.GetDefaultValue() return defaultValue end
+  function setting.SetValueChangedCallback(_, fn)
+    assert(type(fn) == "function", "SetValueChangedCallback: callback must be a function")
+    callbacks[#callbacks + 1] = fn
+  end
+  local function Apply(value)
+    if setting:GetValue() ~= value then
+      assert(type(value) == variableType, "SetValue: expected " .. variableType .. ", got " .. type(value))
+      locked = true
+      SettingCall(setValue, value)
+      locked = false
+    end
+    for _, fn in ipairs(callbacks) do SettingCall(fn, setting, value) end
+  end
+  function setting.SetValue(_, value)
+    if not locked then Apply(value) end
+  end
+  function setting.SetValueToDefault()
+    if defaultValue == nil then return false end
+    Apply(defaultValue)
+    return true
+  end
+  M.settingsUI.settings[variable] = setting
+  return setting
+end
+
+--- Installs a fake of Blizzard's Settings API (category/layout, add-on and proxy settings,
+--  checkbox, section header, parent initializers, OpenToCategory). There are no dropdowns: the
+--  settings page must not use them (spec 023). Tests can remove any function (set it to nil).
+--  Faithful where the client is strict: RegisterAddOnSetting rejects function arguments, a
+--  non-table variableTbl and duplicate variables, and writes the default only into a nil slot.
+--  Not installed by Reset, so the default is "the Settings API is missing". Assertions go through M.settingsUI.
 function M.InstallSettings()
   local nextId = 0
   _G.Settings = {
@@ -4243,6 +5237,7 @@ function M.InstallSettings()
       M.settingsUI.addOnCategories[#M.settingsUI.addOnCategories + 1] = category
     end,
     RegisterAddOnSetting = RegisterAddOnSetting,
+    RegisterProxySetting = RegisterProxySetting,
     CreateCheckbox = function(category, setting, tooltip)
       assert(setting:GetVariableType() == "boolean", "CreateCheckbox: setting must be boolean")
       local init = NewInitializer("checkbox", setting:GetName(), tooltip, setting)
@@ -4284,6 +5279,7 @@ end
 -- opts.savedVariables: table of SavedVariables globals to pre-populate.
 -- opts.beforeLoad: function run after the reset, before any addon file loads (e.g. to replace a
 -- global that a file caches as a local at load time).
+-- opts.skipFiles: set of TOC files that don't load, e.g. { ["CameraHold.xml"] = true }.
 function M.LoadAddon(opts)
   opts = opts or {}
   M.Reset()
@@ -4293,8 +5289,16 @@ function M.LoadAddon(opts)
   if opts.beforeLoad then opts.beforeLoad() end
   local ns = {}
   for _, file in ipairs(M.TocFiles()) do
-    local chunk = assert(loadfile("Sofabound/" .. file))
-    chunk(ADDON_NAME, ns)
+    local skip = opts.skipFiles and opts.skipFiles[file]
+    if file:find("%.xml$") and not skip then
+      local handle = assert(io.open("Sofabound/" .. file, "r"))
+      local text = handle:read("*a")
+      handle:close()
+      M.LoadXML(text)
+    elseif not skip then
+      local chunk = assert(loadfile("Sofabound/" .. file))
+      chunk(ADDON_NAME, ns)
+    end
   end
   return ns
 end

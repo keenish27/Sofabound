@@ -193,7 +193,8 @@ Ring commands, all under `ring`. The syntax names the ring by its ID:
 - **Own ring, not Blizzard's wheel.** Don't touch `Blizzard_Gamepad/UI/Radials/GamepadRadial.lua`,
   don't add pages to it, and don't call `GamepadMode.CreateBindingGroup` / `AddAxisBinding` or
   anything else in Blizzard's shared controller state (CLAUDE.md rule). Don't inherit Blizzard's
-  radial templates.
+  radial templates. (Changed by spec 023 on 2026-11-30, user decision: one camera hold frame may use
+  `RadialWheelFrameTemplate`. Its rules are in that spec.)
 - **Secure button** `CouchcraftRing<ID>`: a `SecureActionButtonTemplate` wrapped by a
   `SecureHandler` (`SecureHandlerWrapScript` on `OnClick`, or `SecureHandlerClickTemplate`;
   task's choice).
@@ -227,9 +228,12 @@ Ring commands, all under `ring`. The syntax names the ring by its ID:
   stick index out of combat and stores it as an attribute.
 - **Camera:** try to keep the right stick from turning the camera while a ring is open
   (e.g. the ring frame calls `EnableGamePadStick(true)` through its handle, if that captures
-  the stick). If it can't be done on Forever, **ship anyway** and record it (user decision).
+  the stick). If it can't be done on Forever, **ship anyway** and record it (user decision). Spec 023 replaced
+  this fix's stick handler, which also stopped the left stick (2026-11-30).
 - **B to close:** the snippet uses `SetBindingClick` on a Couchcraft-owned handle to bind
   `PAD2` to the ring's `CouchcraftRing<ID>_Close` button while open, and clears it on close.
+  (Spec 023, 2026-11-30: only when Blizzard's action bar buttons can't be watched. Otherwise, a
+  press on one closes the ring, and B does its normal action too.)
   Never via Blizzard's binding manager.
 - **Display updates** (counts, cooldowns, grey state, icons) are insecure and may run in combat;
   they change only textures and font strings. Showing/hiding, slice layout and attributes are

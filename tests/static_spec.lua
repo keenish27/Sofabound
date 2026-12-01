@@ -225,9 +225,10 @@ describe("static checks (spec 008)", function()
     for _, file in ipairs(files) do
       if IsRingFile(file) then count = count + 1 end
     end
-    -- RingMath, RingBarLayout, RingData, RingCommands, RingEditorState, RingDisplay, Ring, Rings,
-    -- RingBarActions, RingPicker, RingBarPicker, RingEditor, RingEditorAddPicker, RingEditorPlace, RingEditorDrag
-    assert.equal(15, count)
+    -- RingMath, RingBarLayout, RingFlyoutLayout, RingPress, RingData, RingCommands, RingEditorState, RingDisplay,
+    -- RingFlyoutTooltip, RingFlyout, Ring, RingBarWatch, Rings, RingBarActions, RingFlyoutButton, RingPicker,
+    -- RingBarPicker, RingEditor, RingEditorAddPicker, RingEditorPlace, RingEditorDrag, RingEditorStyle
+    assert.equal(22, count)
   end)
 
   it("AC15: no file touches Blizzard's controller menu or binding groups", function()
@@ -743,6 +744,174 @@ local function StripComments(text)
   return (text:gsub("%-%-[^\n]*", ""))
 end
 
+local ESCAPES = { a = "\a", b = "\b", f = "\f", n = "\n", r = "\r", t = "\t", v = "\v" }
+
+-- What the inside of a quoted string means. Lua drops the "\" from "\B", so that could hide a name.
+local function Unescape(text)
+  return (text:gsub("\\(.)(%d?%d?)", function(char, digits)
+    if not char:find("%d") then return (ESCAPES[char] or char) .. digits end
+    local code = tonumber(char .. digits)
+    return code < 256 and string.char(code) or "?"
+  end))
+end
+
+--- Splits Lua text into strings ({ raw, value }) and the code between them ({ raw }). Each comment
+--  becomes a space. Unlike StripComments, it reads strings and block comments as Lua does, so neither
+--  can hide code.
+local function LuaPieces(text)
+  local pieces, pos = {}, 1
+  local function AddCode(code)
+    local last = pieces[#pieces]
+    if last and not last.value then last.raw = last.raw .. code else pieces[#pieces + 1] = { raw = code } end
+  end
+  while pos <= #text do
+    local start = text:find("[\"'%[%-]", pos) or #text + 1
+    AddCode(text:sub(pos, start - 1))
+    local comment = text:sub(start, start + 1) == "--"
+    local open = comment and start + 2 or start
+    local quote, equals = text:match("^[\"']", open), text:match("^%[(=*)%[", open)
+    local stop, value = start, nil
+    if equals then
+      local from, to = text:find("]" .. equals .. "]", open, true)
+      stop, value = to or #text, text:sub(open + #equals + 2, (from or #text + 1) - 1)
+    elseif comment then
+      stop = (text:find("[\r\n]", open) or #text + 1) - 1
+    elseif quote then
+      stop = open + 1
+      while stop <= #text and text:sub(stop, stop) ~= quote do
+        stop = stop + (text:sub(stop, stop) == "\\" and 2 or 1)
+      end
+      value = Unescape(text:sub(open + 1, stop - 1))
+    end
+    if comment then
+      AddCode(" ")
+    elseif value then
+      pieces[#pieces + 1] = { raw = text:sub(start, stop), value = value }
+    else
+      AddCode(text:sub(start, stop))
+    end
+    pos = stop + 1
+  end
+  return pieces
+end
+
+-- Lua text with each comment as a space and nothing else changed.
+local function CommentFree(text)
+  local raw = {}
+  for i, piece in ipairs(LuaPieces(text)) do raw[i] = piece.raw end
+  return table.concat(raw)
+end
+
+-- "\n", the text without blank lines and spaces at the ends of lines, then "\n".
+local function TrimLines(text)
+  return (("\n" .. text .. "\n"):gsub("[ \t\r]*\n[%s]*\n", "\n"):gsub("[ \t\r]+\n", "\n"))
+end
+
+--- What the checks read in `text` (the contents of `file`):
+--  * its code, with strings joined by ".." or using escapes written as one plain "...";
+--  * the same code with every string as "";
+--  * every string's value.
+--  XML is read without its comments, with character codes such as &#83; decoded, and again as Lua, for
+--  the code in its scripts. TOC files are only read as text, without comments.
+local function ReadCode(file, text)
+  local kind = file:lower():match("%.(%a+)$")
+  if kind == "toc" then
+    text = TrimLines((("\n" .. text):gsub("\n#[^#\n][^\n]*", "\n")))
+    return text, text, {}
+  end
+  local xml = ""
+  if kind == "xml" then
+    local function Char(base)
+      return function(digits)
+        local code = tonumber(digits, base)
+        return code and code < 256 and string.char(code) or "?"
+      end
+    end
+    text = text:gsub("<!%-%-.-%-%->", " "):gsub("&#x(%x+);", Char(16)):gsub("&#(%d+);", Char(10))
+    xml = text .. "\n"
+  end
+  local pieces, full, bare, values, i = LuaPieces(text), {}, {}, {}, 1
+  while pieces[i] do
+    local raw, value = pieces[i].raw, pieces[i].value
+    if value then
+      while pieces[i + 2] and pieces[i + 2].value and pieces[i + 1].raw:find("^[%s()]*%.%.[%s()]*$") do
+        i = i + 2
+        value = value .. pieces[i].value
+        raw = nil
+      end
+      values[#values + 1] = value
+      if not raw or raw:find("^[\"'].*\\") then raw = '"' .. value .. '"' end
+    end
+    full[#full + 1], bare[#bare + 1] = raw, value and '""' or raw
+    i = i + 1
+  end
+  return TrimLines(xml .. table.concat(full)), TrimLines(xml .. table.concat(bare)), values
+end
+
+-- The line of `code` where `pattern` first matches, or nil.
+local function LineWith(code, pattern)
+  local at = code:find(pattern)
+  while at and at > 1 and code:sub(at - 1, at - 1) ~= "\n" do at = at - 1 end
+  return at and code:match("^\n*([^\n]*)", at)
+end
+
+--- `code` without each listed line (or group of lines), indentation included. An entry is one use, or
+--  { text, how many times }. Returns nil and the text when there are too few. Any extra ones stay.
+local function TakeLines(code, list)
+  for _, entry in ipairs(list or {}) do
+    local lines, times = entry, 1
+    if type(entry) == "table" then lines, times = entry[1], entry[2] end
+    for _ = 1, times do
+      local at, stop = code:find("\n" .. lines .. "\n", 1, true)
+      if not at then return nil, "missing: " .. lines end
+      code = code:sub(1, at) .. code:sub(stop + 1)
+    end
+  end
+  return code
+end
+
+-- Every Lua, XML and TOC file in Sofabound/, by name: its text.
+local function AddonFiles()
+  local files = {}
+  local handle = io.popen("find Sofabound -type f")
+  for path in handle:lines() do
+    local file, lower = path:gsub("^Sofabound/", ""), path:lower()
+    if lower:find("%.lua$") or lower:find("%.xml$") or lower:find("%.toc$") then files[file] = Read(file) end
+  end
+  handle:close()
+  return files
+end
+
+-- What to do when a check fails, added to its message.
+local CHECK_HELP = {
+  BarFrameUse = "only BAR_READER and BAR_WATCHER may name Blizzard's bar frame. Review against spec 023 (AC17).",
+  BarReaderUse = "see the READER lists. Review against spec 023 (AC17) before changing them or READER_COPY.",
+  BarWatcherUse = "see the WATCHER lists. Review against spec 023 (AC30) before changing them or WATCHER_COPY.",
+  WrapUse = "wrapping is only allowed in WATCHER_WRAP, WATCHER_CHECK, OWN_WRAPS and WRAP_API_CHECK, each once. "
+    .. "Review against spec 023 (AC30) before changing them.",
+  NameUse = "a name in NAMES or FILE_NAMES is used on a line that isn't in NAME_LINES, or a listed line "
+    .. "changed. Review against spec 023 (AC30) before changing NAME_LINES.",
+  AliasUse = "use ns.Name and Ring.Name directly. Any other use of ns or Ring must be in ALIAS_LINES. "
+    .. "Review against spec 023 (AC30) before changing it.",
+  VarargUse = "the file's own \"...\" may only be used on its first line of code (local _, ns = ... or "
+    .. "local addonName, ns = ...). A function can use its own, if it's declared with \"...\".",
+  DisguiseUse = "an unlisted use of _G (GLOBAL_LINES), a string with a secure handler name "
+    .. "(HANDLER_STRINGS), or getfenv or setfenv, which aren't allowed. Review against spec 023 (AC30) "
+    .. "before changing either list.",
+}
+
+-- Fails if `use` (the check called `check`) finds something in any of `files`. The message says what it
+-- found in each file, and what to do about it.
+local function AssertClean(check, use, files)
+  local problems = {}
+  for file, text in pairs(files) do
+    local found = use(file, text)
+    if found then problems[#problems + 1] = file .. ": " .. found end
+  end
+  table.sort(problems)
+  assert.is_true(#problems == 0, check .. ": " .. CHECK_HELP[check] .. "\n" .. table.concat(problems, "\n"))
+end
+
 --- The first thing `text` (one of STICK_FILES) does that spec 021 doesn't allow, or nil.
 local function StickScrollUse(text)
   for _, pattern in ipairs(STICK_BANNED) do
@@ -911,6 +1080,2213 @@ describe("stick scrolling static checks (spec 021 T3, rev 2 T6: AC7, AC9, AC10)"
   end)
 end)
 
+-- Spec 023 T2 (AC17): Blizzard's gamepad action bars and flyouts.
+local BAR_FRAME = "GamepadMainActionBarFrame"
+local BAR_READER = "RingFlyoutButton.lua"
+local BAR_WATCHER = "RingBarWatch.lua"
+
+--- The first name in `text` (the contents of `file`) that reaches Blizzard's gamepad action bar
+--  frame, or nil. It matches, comments included, every whole identifier that starts with BAR_FRAME
+--  (so its named children and its mixin too). BAR_READER and BAR_WATCHER may use the exact name only.
+--  What they do with it is checked separately (BarReaderUse, BarWatcherUse). Blizzard's file
+--  MainActionBarFrame.xml doesn't start with it, so a comment may cite it.
+local function BarFrameUse(file, text)
+  -- The text as it is, then its code, for names that are joined or use escapes.
+  local all = text .. "\n" .. ReadCode(file, text)
+  for name in all:gmatch("%f[%w_]" .. BAR_FRAME .. "[%w_]*") do
+    if (file ~= BAR_READER and file ~= BAR_WATCHER) or name ~= BAR_FRAME then return name end
+  end
+  return nil
+end
+
+--- The first Blizzard flyout name in `text`, or nil. It matches whole identifiers, comments and
+--  strings included: GamepadSpellFlyout, names starting with GamepadFlyout or SpellFlyout, and names
+--  ending with FlyoutMixin or FlyoutPopupMixin. Blizzard file paths ending .lua or .xml are removed
+--  from comments first (never from code).
+local function FlyoutUse(text)
+  for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+    for name in StripCommentPaths(line):gmatch("%f[%w_][%a_][%w_]*") do
+      if name == "GamepadSpellFlyout" or name:find("^GamepadFlyout") or name:find("^SpellFlyout")
+        or name:find("FlyoutMixin$") or name:find("FlyoutPopupMixin$") then
+        return name
+      end
+    end
+  end
+  return nil
+end
+
+--- The first of Blizzard's stepper and dropdown templates named in `text`, or nil (spec 023 T4). The ring
+--  editor draws its own Style row, because the stepper template's OnLoad calls smart navigation setters.
+--  Plain text: a name in code, a string or a comment all count, so a comment describes the rule
+--  without naming them. Only these names: our own "Style" names and the word "stepper" are fine.
+local STEPPER_NAMES = { "DropdownWithSteppers", "SteppersIncrement", "SteppersDecrement", "WowStyle1Dropdown",
+  "WowStyle2" }
+local function StepperTemplateUse(text)
+  for _, name in ipairs(STEPPER_NAMES) do
+    if text:find(name, 1, true) then return name end
+  end
+  return nil
+end
+
+-- Spec 023: the settings page uses no Settings dropdown (see Settings.lua's header). These parts of
+-- names cover Blizzard's builders, option lists, setup helpers and templates, under any alias. A name
+-- in a string counts; one in a comment doesn't.
+local SETTINGS_DROPDOWN_NAMES = { "CreateDropdown", "CreateControlTextContainer", "InitDropdown",
+  "Settings%w*Dropdown", "Setup%w+Dropdown" }
+
+--- The first Settings dropdown name used in `text`'s code, or nil.
+local function SettingsDropdownUse(text)
+  local code = StripComments(text)
+  for _, pattern in ipairs(SETTINGS_DROPDOWN_NAMES) do
+    local found = code:match(pattern)
+    if found then return found end
+  end
+  return nil
+end
+
+-- Spec 023 T5: the flyout's art names and what its drawing file may use.
+local FLYOUT_FILE = "RingFlyout.lua"
+local FLYOUT_ATLASES = { "gamepad-flyout", "gamepad-largecursor" }
+
+--- The first flyout art name in `text` (the contents of `file`) outside FLYOUT_FILE's one ART table,
+--  or nil. Plain text, comments and strings included. Only the first `local ART = {...}` counts.
+local function FlyoutAtlasUse(file, text)
+  if file == FLYOUT_FILE then text = text:gsub("local ART = %b{}", "", 1) end
+  for _, name in ipairs(FLYOUT_ATLASES) do
+    if text:find(name, 1, true) then return name end
+  end
+  return nil
+end
+
+-- Whole words banned in FLYOUT_FILE's code (comments removed), in strings too: attributes and their
+-- snippets, secure handlers and state drivers, bindings, hooks, stick and key input, reparenting, and
+-- mixins. A leading or trailing [%w_]* also matches longer names, such as SetAttributeNoHandler,
+-- SecureHandlerExecute, SetOverrideBindingClick or any name ending in Mixin.
+local FLYOUT_BANNED = {
+  "%f[%w_][%w_]*Attribute[%w_]*", "%f[%w_]Secure[%w_]*", "%f[%w_]SetFrameRef%f[^%w_]",
+  "%f[%w_]Execute%f[^%w_]", "%f[%w_]WrapScript%f[^%w_]", "%f[%w_][%w_]*StateDriver[%w_]*",
+  "%f[%w_][%w_]*Binding[%w_]*", "%f[%w_]hooksecurefunc%f[^%w_]", "%f[%w_]HookScript%f[^%w_]",
+  "%f[%w_]EnableGamePad[%w_]*", "%f[%w_]EnableKeyboard%f[^%w_]", "%f[%w_]RegisterForClicks%f[^%w_]",
+  "%f[%w_]SetParent%f[^%w_]", "%f[%w_][%w_]*Mixins?%f[^%w_]", "%f[%w_]GamepadMode%f[^%w_]",
+}
+local FLYOUT_TEMPLATE = "CooldownFrameTemplate"
+
+--- The first thing in `text` (FLYOUT_FILE's contents) that spec 023 doesn't allow, or nil: a
+--  FLYOUT_BANNED word, any name containing Template except FLYOUT_TEMPLATE, a CreateFrame call that
+--  isn't one of the two allowed kinds, another use of CreateFrame (its local line is allowed), or a
+--  CreateTexture or CreateMaskTexture call with a template. It only checks text, so these get past
+--  it and need review:
+--  * A name that's built at runtime.
+--  * Code that StripComments hides: after a "--" inside a string, after a block comment on the same
+--    line, or after a carriage return in a comment.
+--  * CreateTexture or CreateMaskTexture called in another form: with a space before the parenthesis,
+--    as f.CreateTexture(f, ...) or f["CreateTexture"](...), or through pcall(f.CreateTexture, ...).
+--  * A template passed to CreateFontString, CreateLine or CreateAnimationGroup, if its name doesn't
+--    contain Template.
+--  * RegisterUnitWatch, which isn't in FLYOUT_BANNED.
+--  * For FlyoutAtlasUse above: an art name with different capitals.
+local function FlyoutFileUse(text)
+  local code = StripComments(text)
+  for _, pattern in ipairs(FLYOUT_BANNED) do
+    local found = code:match(pattern)
+    if found then return found end
+  end
+  for name in code:gmatch("%f[%w_][%w_]*Template[%w_]*") do
+    if name ~= FLYOUT_TEMPLATE then return name end
+  end
+  code = code:gsub("local CreateFrame, UIParent = CreateFrame, UIParent\n", "", 1)
+  code = code:gsub("CreateFrame(%b())", function(args)
+    if args:match('^%("Frame", nil, [%w_%.]+%)$') then return "" end
+    if args:match('^%("Cooldown", nil, [%w_%.]+, "' .. FLYOUT_TEMPLATE .. '"%)$') then return "" end
+    return nil
+  end)
+  local use = code:match("%f[%w_]CreateFrame[^\n]*")
+  if use then return use end
+  for name, args in code:gmatch("(Create%a*Texture)(%b())") do
+    local third = args:sub(2, -2):match("^[^,]*,[^,]*,%s*([^,]*)")
+    if third and third ~= "nil" then return name .. args end
+  end
+  return nil
+end
+
+-- Spec 023 T6: how FLYOUT_FILE places its root. Its only UIParent lines in code, each used once.
+local ROOT_LINES = {
+  "local CreateFrame, UIParent = CreateFrame, UIParent",
+  '  local left, bottom, width, height = PlainValues(UIParent:GetRect())',
+  "  local parentScale = PlainValues(UIParent:GetEffectiveScale())",
+  '  root:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x, y)',
+}
+-- Used twice: when the root is built, and to center it.
+local ROOT_CENTER = '  root:SetPoint("CENTER", UIParent, "CENTER", 0, 0)'
+local ROOT_METHODS = { Hide = true, EnableMouse = true, SetSize = true, SetPoint = true, ClearAllPoints = true,
+  CreateTexture = true, SetScript = true, IsVisible = true, GetSize = true, GetEffectiveScale = true }
+
+--- The first thing in `text` (FLYOUT_FILE's contents) that could anchor or move its root in a way spec
+--  023 doesn't allow, or nil: a ROOT_LINES line missing or used twice, ROOT_CENTER not used exactly
+--  twice, another use of UIParent, a root:SetPoint that isn't one of those lines, a method of `root`
+--  that isn't in ROOT_METHODS, or any other . or [ use of it, including a root in parentheses (whatever
+--  follows them). Names starting with SetClamp, SetMovable,
+--  StartMoving, SetScale, SetFrameStrata, SetToplevel, SetIgnoreParent or SetUserPlaced are banned
+--  everywhere. So are the ring frame's methods and anchoring to it. It only checks text, so a root or
+--  ring frame under another name, names built at runtime, and code StripComments hides get past it.
+local function FlyoutRootUse(text)
+  local code = "\n" .. StripComments(text) .. "\n"
+  code = code:gsub("[ \t]+\n", "\n")
+  local function Remove(line, times)
+    for _ = 1, times do
+      local at, stop = code:find("\n" .. line .. "\n", 1, true)
+      if not at then return line end
+      code = code:sub(1, at) .. code:sub(stop)
+    end
+    return nil
+  end
+  for _, line in ipairs(ROOT_LINES) do
+    if Remove(line, 1) then return "missing: " .. line end
+  end
+  if Remove(ROOT_CENTER, 2) then return "missing: " .. ROOT_CENTER end
+  local use = code:match("[^\n]*%f[%w_]UIParent%f[^%w_][^\n]*")
+    or code:match("[^\n]*%f[%w_]root%s*[:%.]%s*SetPoint[^\n]*")
+    or code:match("%f[%w_]root%s*%.[^\n]*") or code:match("%f[%w_]root%s*%[[^\n]*")
+    or code:match("%f[%w_]root[%s%)]*%)%s*[:%.%[][^\n]*")
+  if use then return use end
+  for name in code:gmatch("%f[%w_]root%s*:%s*([%w_]+)") do
+    if not ROOT_METHODS[name] then return "root:" .. name end
+  end
+  for _, name in ipairs({ "SetClamp", "SetMovable", "StartMoving", "SetScale", "SetFrameStrata", "SetToplevel",
+    "SetIgnoreParent", "SetUserPlaced" }) do
+    if code:find("%f[%w_]" .. name) then return name end
+  end
+  return code:match("ring%.frame%s*[%.:%[][^\n]*") or code:match("SetPoint%([^\n]*ring%.frame[^\n]*")
+    or code:match("SetAllPoints%([^\n]*ring%.frame[^\n]*")
+end
+
+-- Spec 023 T6: the shared tooltip.
+local TOOLTIP = "GameTooltip"
+local TOOLTIP_FILE = "RingFlyoutTooltip.lua"
+local TOOLTIP_ANCHOR = "GameTooltip_SetDefaultAnchor"
+-- Rings.lua's check of a frame's type, which only compares a string.
+local TOOLTIP_TYPE_CHECK = 'frame:GetObjectType() == "GameTooltip"'
+
+--- The first name in `file`'s code (comments removed) that reaches the shared tooltip, or nil: any
+--  whole identifier that starts with TOOLTIP, in strings too. TOOLTIP_FILE may use TOOLTIP and
+--  TOOLTIP_ANCHOR (TooltipFileUse checks how). Rings.lua may use TOOLTIP_TYPE_CHECK, once. It only
+--  checks text, so a name built at runtime (_G["Game" .. "Tooltip"]) and code StripComments hides get
+--  past it and need review.
+local function TooltipUse(file, text)
+  local code = StripComments(text)
+  if file == "Rings.lua" then
+    local at, stop = code:find(TOOLTIP_TYPE_CHECK, 1, true)
+    if at then code = code:sub(1, at - 1) .. code:sub(stop + 1) end
+  end
+  for name in code:gmatch("%f[%w_]" .. TOOLTIP .. "[%w_]*") do
+    if file ~= TOOLTIP_FILE or (name ~= TOOLTIP and name ~= TOOLTIP_ANCHOR) then return name end
+  end
+  return nil
+end
+
+-- Every string TOOLTIP_FILE may use, which limits the tooltip methods it can name.
+local TOOLTIP_STRINGS = { GetOwner = true, SetText = true, Show = true, Hide = true, SetItemByID = true,
+  SetSpellByID = true, SetMountBySpellID = true, SetToyByItemID = true, SetCompanionPet = true,
+  table = true, string = true, [""] = true }
+-- The only lines that may name the tooltip, each used once.
+local TOOLTIP_LINES = { "  return GameTooltip[name](GameTooltip, ...)",
+  "  GameTooltip_SetDefaultAnchor(GameTooltip, root)" }
+local TOOLTIP_BANNED = { "hooksecurefunc", "HookScript", "SetScript", "GetScript", "rawset", "setmetatable",
+  "getmetatable", "CreateFrame", "TooltipDataProcessor", "UberTooltips", "GetCVar", "_G", "getfenv", "setfenv",
+  "loadstring", "RunScript", "tinsert", "wipe" }
+
+--- The first thing in `text` (TOOLTIP_FILE's contents) that spec 023 doesn't allow, or nil: a
+--  TOOLTIP_BANNED word, a TOOLTIP_LINES line missing or used twice, another use of the tooltip, a
+--  string that isn't in TOOLTIP_STRINGS or is joined or written another way, a method call with a
+--  colon, or a write to any field except adding the module to ns and defining its functions. Control
+--  characters and block comments, which could hide code, are refused. It only checks text, so these
+--  get past it and need review: a table changed by a function that isn't in TOOLTIP_BANNED, and a
+--  method name built at runtime (string.char(...) passed to CallTooltip).
+local function TooltipFileUse(text)
+  if text:find("[%z\1-\9\11-\31\127]") then return "control character" end
+  if text:find("%-%-%[=*%[") then return "block comment" end
+  local code = "\n" .. StripComments(text) .. "\n"
+  for _, word in ipairs(TOOLTIP_BANNED) do
+    if code:find("%f[%w_]" .. word .. "%f[^%w_]") then return word end
+  end
+  for _, line in ipairs(TOOLTIP_LINES) do
+    local at, stop = code:find("\n" .. line .. "\n", 1, true)
+    if not at then return "missing: " .. line end
+    code = code:sub(1, at) .. code:sub(stop)
+  end
+  local use = code:match("%f[%w_]" .. TOOLTIP .. "[^\n]*")
+  if use then return use end
+  if code:find("'", 1, true) or code:find("\\", 1, true) or code:find("%[=*%[") then return "another kind of string" end
+  for value in code:gmatch('"([^"\n]*)"') do
+    if not TOOLTIP_STRINGS[value] then return value end
+  end
+  code = code:gsub("%.%.%.", "args")
+  if code:find("..", 1, true) then return "joined strings" end
+  code = code:gsub('"[^"\n]*"', '""')
+  local call = code:match("[%w_%)%]]%s*:%s*[%a_][^\n]*")
+  if call then return call end
+  code = code:gsub("\nns%.RingFlyoutTooltip = RingFlyoutTooltip\n", "\n", 1)
+  code = code:gsub("\nfunction RingFlyoutTooltip%.%a+%(root,? ?%a*%)\n", "\n")
+  -- Assignments to several targets: on one line, or on any number of lines with the spaces and
+  -- newlines around each comma removed first.
+  local joined = code:gsub("%s*,%s*", ",")
+  return code:match("%.%s*[%w_]+%s*=%f[^=][^\n]*") or code:match("%]%s*=%f[^=][^\n]*")
+    or code:match("[%.%]][ %w_]*,[^\n{}()]*=%f[^=][^\n]*")
+    or joined:match("[%.%]]%s*[%w_]*,[%w_%.%[%],]*%s*=%f[^=][^\n]*") or code:match("function%s+[%w_]+%s*[%.:][^\n]*")
+end
+
+-- BAR_READER is checked twice, and it must pass both:
+--  * BarReaderChange compares all its code with READER_COPY, the reviewed copy. A line added, removed,
+--    moved or changed anywhere is flagged, so no line can become part of a longer statement, and no
+--    name it uses (matches, unit, Field, ns and so on) can be redefined.
+--  * BarReaderUse looks for what spec 023 doesn't allow, so an edit made to both the file and the copy
+--    is still checked. It's a check of words and single statements, and its limits are listed there.
+-- To change the code on purpose: review it against spec 023, then change READER_COPY to match.
+
+-- BAR_READER's code as reviewed, without comments or blank lines.
+local READER_COPY = [=[
+local _, ns = ...
+local type, pcall, ipairs = type, pcall, ipairs
+local RingFlyoutButton = {}
+ns.RingFlyoutButton = RingFlyoutButton
+local ANCHORS = { "TopCenteredAnchor", "LeftCenteredAnchor", "RightCenteredAnchor", "BottomCenteredAnchor" }
+local SIDES = { "Left", "Right" }
+local BUTTONS = { "ActionButton1", "ActionButton2", "ActionButton3", "ActionButton4" }
+local function IsSecret(value)
+  local check = issecretvalue
+  return type(check) == "function" and check(value) == true
+end
+local function ReadKey(owner, key) return owner[key] end
+local function Field(owner, key)
+  if IsSecret(owner) or type(owner) ~= "table" then return nil end
+  local ok, value = pcall(ReadKey, owner, key)
+  if not ok or IsSecret(value) then return nil end
+  return value
+end
+local function Call(owner, key)
+  local method = Field(owner, key)
+  if type(method) ~= "function" then return nil end
+  local ok, first, second = pcall(method, owner)
+  if not ok or IsSecret(first) or IsSecret(second) then return nil end
+  return first, second
+end
+local function Place(button)
+  local layout = ns.RingFlyoutLayout
+  local x, y = Call(button, "GetCenter")
+  local scale = Call(button, "GetEffectiveScale")
+  if not (layout.IsNumber(x) and layout.IsNumber(y) and layout.IsPositive(scale)) then return nil end
+  local shape = Field(button, "activeButtonShape") == "Square" and "square" or "circular"
+  return { x = x, y = y, scale = scale, shape = shape }
+end
+local function Match(button, ringID, active)
+  if Call(button, "IsVisible") ~= true then return nil end
+  if not ns.RingBarActions.HoldsRing(Field(button, "action"), ringID) then return nil end
+  return { pushed = Call(button, "GetButtonState") == "PUSHED", active = active, place = Place(button) }
+end
+function RingFlyoutButton.Find(ringID)
+  local unit = Field(GamepadMainActionBarFrame, "PageUnit")
+  local activeBar = Field(unit, "activeBar")
+  local matches = {}
+  for _, anchorKey in ipairs(ANCHORS) do
+    local bar = Field(Field(unit, anchorKey), "Bar")
+    local active = bar ~= nil and bar == activeBar
+    for _, sideKey in ipairs(SIDES) do
+      local side = Field(bar, sideKey)
+      for _, buttonKey in ipairs(BUTTONS) do
+        matches[#matches + 1] = Match(Field(side, buttonKey), ringID, active)
+      end
+    end
+  end
+  local chosen = ns.RingFlyoutLayout.Choose(matches)
+  return chosen and chosen.place or nil
+end
+]=]
+
+--- `text` (BAR_READER's or BAR_WATCHER's contents) without its comments, or nil and why it's refused.
+--  Comments are found as Lua finds them, so a "--" in a string hides nothing. These two files still
+--  can't have block comments or any control character but a newline (tabs too).
+local function ReaderCode(text)
+  if text:find("[^\n%C]") then return nil, "control character" end
+  if text:find("--[", 1, true) then return nil, "block comment" end
+  return CommentFree(text)
+end
+
+--- The first difference between the code in `text` and `copy` (default READER_COPY), with the
+--  expected and found lines, or nil. Only comments, blank lines and spaces at the end of a line may
+--  differ. Indentation and line breaks must match. It looks at this file only, not at what other files
+--  do to ns or the modules this one calls.
+local function BarReaderChange(text, copy)
+  local code, bad = ReaderCode(text)
+  if not code then return bad end
+  local function Lines(from)
+    local lines = {}
+    for line in from:gmatch("[^\n]+") do
+      line = line:gsub(" +$", "")
+      if line ~= "" then lines[#lines + 1] = line end
+    end
+    return lines
+  end
+  local expected, found = Lines(copy or READER_COPY), Lines(code)
+  for i = 1, math.max(#expected, #found) do
+    if expected[i] ~= found[i] then
+      return ("expected: %s\nfound: %s"):format(expected[i] or "(end of file)", found[i] or "(end of file)")
+    end
+  end
+  return nil
+end
+
+-- What BarReaderUse allows, word by word (comments don't count). Anything not listed is
+-- flagged, so every other method, mixin method (such as GetActiveBar), hook, script, anchor, parent,
+-- alpha, show, hide, attribute, state, binding or metatable call is banned without being named. A new
+-- name in that file has to be added here on purpose.
+local function WordSet(text)
+  local set = {}
+  for word in text:gmatch("%S+") do set[word] = true end
+  return set
+end
+local READER = {
+  -- String contents, the only way to name a field or method of a frame: the four allowed methods, the
+  -- fields the spec allows, Lua type names, and the shape and state values.
+  strings = WordSet([[IsVisible GetButtonState GetCenter GetEffectiveScale
+    PageUnit TopCenteredAnchor LeftCenteredAnchor RightCenteredAnchor BottomCenteredAnchor Bar Left Right
+    ActionButton1 ActionButton2 ActionButton3 ActionButton4 activeBar action activeButtonShape
+    PUSHED Square square circular function table]]),
+  -- Identifiers: keywords, the Lua and client functions it uses, Sofabound's modules and functions,
+  -- and its own names. RingFlyoutButton isn't here, so only READER_TOP_LINES can use that name.
+  -- matches isn't either, so only READER_LINES can: it can't be redefined or kept under another name.
+  names = WordSet([[local function return if then end for in do and or not nil true
+    type pcall ipairs issecretvalue GamepadMainActionBarFrame
+    ns RingFlyoutLayout RingBarActions HoldsRing Choose IsNumber IsPositive Find
+    ANCHORS SIDES BUTTONS IsSecret ReadKey Field Call Place Match _ value check owner key ok method first
+    second button layout x y scale shape ringID active pushed place unit activeBar anchorKey bar
+    sideKey side buttonKey chosen]]),
+  -- Names that may come right before a "(".
+  calls = WordSet([[type pcall ipairs check IsSecret ReadKey Field Call Place Match HoldsRing Choose
+    IsNumber IsPositive Find]]),
+  -- Keywords that may come before a "(" or a table without making it a call.
+  keywords = WordSet("return if then for in do and or not"),
+  -- Keys of the plain tables it makes.
+  keys = WordSet("x y scale shape pushed active place"),
+  -- Names that can hold a Blizzard frame, and Field, which can return one. Outside a call's
+  -- arguments, they can't be in a `return` or a table. This follows names, not values, so it misses a
+  -- frame under another name (`local x = button return x`, or `local x = Field(button, "Bar")` and
+  -- then `{ x = x }`), what a call returns, a frame passed to any listed function (HoldsRing, say),
+  -- and Field's `value`, which has to be returned. The runtime tests check that Find's result, the
+  -- module and the file's locals hold no frame.
+  frames = WordSet("owner unit bar side button activeBar Field " .. BAR_FRAME),
+}
+-- The only lines that may use "[...]" (the guarded field read and the write to the list of matches),
+-- `matches`, or the bar frame's name. Each must be there exactly once, indentation included.
+-- BarReaderUse skips these lines, and it matches only each line's text, not what's around it or what
+-- its other names mean. So it misses a line that's moved, one that's part of a longer statement
+-- (`unit.x,` above the write makes it write to unit too), and a redefined name the line uses (Field,
+-- say). BarReaderChange catches all of those.
+local READER_LINES = {
+  "local function ReadKey(owner, key) return owner[key] end",
+  "  local matches = {}",
+  "        matches[#matches + 1] = Match(Field(side, buttonKey), ringID, active)",
+  "  local chosen = ns.RingFlyoutLayout.Choose(matches)",
+  "  local unit = Field(GamepadMainActionBarFrame, \"PageUnit\")",
+}
+
+-- The only lines that may define `ns` or use the name RingFlyoutButton. Each must be there exactly
+-- once, unindented and outside every block. As with READER_LINES, BarReaderUse doesn't check that a
+-- line is a whole statement (`ns.x,` above the export makes it write to ns.x too), but BarReaderChange
+-- does. Together, the two checks leave two writes to an existing table: the export, and the one to
+-- the list of matches. Each line becomes "@" (a character the code can't hold) before the other checks,
+-- so its position can be checked. Find's line becomes "@function", so its `end` still has an opening.
+local READER_TOP_LINES = {
+  "local _, ns = ...",
+  "local RingFlyoutButton = {}",
+  "ns.RingFlyoutButton = RingFlyoutButton",
+  "function RingFlyoutButton.Find(ringID)",
+}
+
+-- Splits Lua code (no comments) into tokens: { kind = "string"/"name"/"number"/"symbol", text }. nil
+-- and the bad text for a string with "'" or an escape, a long string, or anything else unexpected.
+local function Tokens(code)
+  local list, pos = {}, 1
+  local kinds = { { "string", '^"([^"\\\n]*)"()' }, { "name", "^([%a_][%w_]*)()" }, { "number", "^(%d+)()" },
+    { "symbol", "^(%.%.%.)()" }, { "symbol", "^([=~<>]=)()" }, { "symbol", "^([@=<>#%+%-%*/%%%(%){}%[%],%.])()" } }
+  while true do
+    pos = code:find("%S", pos)
+    if not pos then return list end
+    local after
+    for _, kind in ipairs(kinds) do
+      local text, stop = code:match(kind[2], pos)
+      if text then
+        list[#list + 1], after = { kind = kind[1], text = text }, stop
+        break
+      end
+    end
+    if not after then return nil, code:sub(pos, pos + 10) end
+    pos = after
+  end
+end
+
+-- Flags a `function` that isn't `local function Name(` or Find's pinned line ("@function"):
+-- `function button.Show(` would be a write, and an anonymous function could keep a frame.
+local function ReaderFunctionUse(tokens, i)
+  local function Text(at) return tokens[at] and tokens[at].text end
+  if Text(i - 1) == "local" and Text(i + 1) ~= "(" and Text(i + 2) == "(" then return nil end
+  if Text(i - 1) == "@" then return nil end
+  return "function " .. tostring(Text(i + 1))
+end
+
+-- Flags an "=" that isn't `local a, b = ...` or an allowed key of a new table. That bans every write
+-- to a field (by any alias), a global or an existing local whose "=" isn't in a pinned line. Pinned
+-- lines are skipped, so it misses a write target added just above one. BarReaderChange catches that.
+local function ReaderAssignUse(tokens, i, inTable)
+  local function Text(at) return tokens[at] and tokens[at].text end
+  if inTable then
+    if READER.keys[Text(i - 1)] and (Text(i - 2) == "{" or Text(i - 2) == ",") then return nil end
+    return tostring(Text(i - 1)) .. " ="
+  end
+  local at = i - 1
+  while tokens[at] and tokens[at].kind == "name" and Text(at - 1) == "," do at = at - 2 end
+  if tokens[at] and tokens[at].kind == "name" and Text(at - 1) == "local" then return nil end
+  return tostring(Text(i - 1)) .. " ="
+end
+
+-- Flags a call (the token at `i` opens one when it's "(", a table or a string after a value) whose
+-- target isn't a listed name, and pcall of anything but ReadKey or method.
+local function ReaderCallUse(tokens, i)
+  local before, text = tokens[i - 1], tokens[i].text
+  if not before or before.kind == "number" then return nil end
+  local isValue = before.kind == "string" or before.text == ")" or before.text == "}"
+    or (before.kind == "name" and not READER.keywords[before.text])
+  if not isValue then return nil end
+  if before.kind ~= "name" or tokens[i].kind == "string" or text == "{" then return before.text .. " " .. text end
+  if before.text == "function" or READER.calls[before.text] then
+    local first = tokens[i + 1] and tokens[i + 1].text
+    if before.text == "pcall" and first ~= "ReadKey" and first ~= "method" then return "pcall(" .. tostring(first) end
+    return nil
+  end
+  return before.text .. "("
+end
+
+--- The first thing `text` (BAR_READER's contents) does that this check can tell spec 023 doesn't
+--  allow, or nil. It doesn't check that a pinned line is a whole statement or what its other names
+--  mean (see READER_LINES), so the file must also pass BarReaderChange. Pass `fragment` true for a
+--  piece of code, which doesn't need to hold the pinned lines (READER_LINES and READER_TOP_LINES). It
+--  flags:
+--  * a pinned line that's missing or there twice, and a READER_TOP_LINES line inside a block;
+--  * `ns`, unless a field is read from it (`ns.Name`). So it can't be redefined as a local, parameter,
+--    loop variable or function, or kept under another name. RingFlyoutButton can't be used at all;
+--  * `matches` outside READER_LINES, so it can't be redefined or kept under another name either;
+--  * control characters but newlines, block comments, and any string form but a plain "..." (so code
+--    can't be hidden, and a name can't be built or hidden);
+--  * any string or identifier that isn't listed in READER;
+--  * any symbol Tokens doesn't know (":" method calls, ".." joins and ";" included) and any "[" or
+--    "]", outside READER_LINES;
+--  * the bar frame's name outside READER_LINES, so no alias of it can be kept;
+--  * functions, assignments and calls the three helpers above don't allow;
+--  * a frame name in a `return` or a table, unless it's an argument of a call.
+local function BarReaderUse(text, fragment)
+  local code, refused = ReaderCode(text)
+  if not code then return refused end
+  code = "\n" .. code .. "\n"
+  for _, line in ipairs(READER_LINES) do
+    local at, stop = code:find("\n" .. line .. "\n", 1, true)
+    if at then
+      code = code:sub(1, at) .. code:sub(stop)
+    elseif not fragment then
+      return "missing line: " .. line
+    end
+  end
+  if code:find("@", 1, true) then return "@" end
+  for _, line in ipairs(READER_TOP_LINES) do
+    local at, stop = code:find("\n" .. line .. "\n", 1, true)
+    if at then
+      code = code:sub(1, at) .. (line:find("^function") and "@function" or "@") .. code:sub(stop)
+    elseif not fragment then
+      return "missing line: " .. line
+    end
+  end
+  local tokens, bad = Tokens(code)
+  if not tokens then return bad end
+  local open, inReturn = {}, false -- open: the "{", "call" and "(" still open
+  local depth = 0 -- how many blocks are open; a `for` is counted by its `do`
+  for i, token in ipairs(tokens) do
+    local kind, word = token.kind, token.text
+    if kind == "string" and not READER.strings[word] then return word end
+    if kind == "name" and not READER.names[word] then return word end
+    if kind == "name" and word == BAR_FRAME then return word end
+    if kind == "name" and word == "ns" and not (tokens[i + 1] and tokens[i + 1].text == ".") then return "ns" end
+    if word == "@" and (depth > 0 or #open > 0) then return "a top-level line in a block" end
+    if kind == "name" and (word == "function" or word == "if" or word == "do") then depth = depth + 1 end
+    if kind == "name" and word == "end" then depth = depth - 1 end
+    local found
+    if kind == "string" or word == "(" or word == "{" then found = ReaderCallUse(tokens, i) end
+    if kind == "symbol" and (word == "[" or word == "]") then found = word end
+    if kind == "symbol" and word == "=" then found = ReaderAssignUse(tokens, i, open[#open] == "{") end
+    if kind == "name" and word == "function" then found = ReaderFunctionUse(tokens, i) end
+    if found then return found end
+    if kind == "name" and word == "return" then inReturn = true end
+    if kind == "name" and word == "end" then inReturn = false end
+    if kind == "symbol" and word == "{" then
+      open[#open + 1] = "{"
+    elseif kind == "symbol" and word == "(" then
+      open[#open + 1] = READER.calls[tokens[i - 1] and tokens[i - 1].text] and "call" or "("
+    elseif kind == "symbol" and (word == ")" or word == "}") then
+      open[#open] = nil
+    elseif kind == "name" and READER.frames[word] then
+      local exposed = inReturn
+      for _, opener in ipairs(open) do
+        if opener == "{" then exposed = true elseif opener == "call" then exposed = false end
+      end
+      if exposed then return "exposes " .. word end
+    end
+  end
+  return nil
+end
+
+-- Spec 023 item 7 (AC30): watching Blizzard's bar buttons. BAR_WATCHER's whole code must match
+-- WATCHER_COPY, the reviewed copy (comments don't count), so no line can be added, removed or changed.
+-- BarWatcherUse also checks it separately, so an edit made to both is still checked. To change the code
+-- on purpose, review it against spec 023, then change WATCHER_COPY to match.
+local WATCHER_COPY = [=[
+local _, ns = ...
+local type, pcall, ipairs, select = type, pcall, ipairs, select
+local InCombatLockdown = InCombatLockdown
+local Ring = ns.Ring
+local RingBarWatch = {}
+ns.RingBarWatch = RingBarWatch
+local ANCHORS = { "TopCenteredAnchor", "LeftCenteredAnchor", "RightCenteredAnchor", "BottomCenteredAnchor" }
+local SIDES = { "Left", "Right" }
+local BUTTONS = { "ActionButton1", "ActionButton2", "ActionButton3", "ActionButton4" }
+local started = false
+local function IsSecret(value)
+  local check = issecretvalue
+  return type(check) == "function" and check(value) == true
+end
+local function ReadKey(owner, key) return owner[key] end
+local function Field(owner, key)
+  if IsSecret(owner) or type(owner) ~= "table" then return nil end
+  local ok, value = pcall(ReadKey, owner, key)
+  if not ok or IsSecret(value) then return nil end
+  return value
+end
+local function Call(header, name, frame, ...)
+  local ok, first, second = pcall(Field(header, name), frame, ...)
+  if not ok or IsSecret(first) or IsSecret(second) then return nil end
+  return first, second
+end
+local function CanWrap(header, frame)
+  return Call(header, "HasAccessConstraints", frame) == false
+    and Call(header, "HasAnyForbiddenAspects", frame) == false
+    and select(2, Call(header, "IsProtected", frame)) == true
+end
+local function ReadClick(header, frame)
+  local first = Call(header, "GetScript", frame, "OnClick")
+  local second = Call(header, "GetScript", frame, "OnClick")
+  return type(first) == "function" and first == second and first or nil
+end
+local function FindButtons(header)
+  local found, seen = {}, {}
+  local unit = Field(GamepadMainActionBarFrame, "PageUnit")
+  for _, anchorKey in ipairs(ANCHORS) do
+    local bar = Field(Field(unit, anchorKey), "Bar")
+    for _, sideKey in ipairs(SIDES) do
+      local side = Field(bar, sideKey)
+      for _, buttonKey in ipairs(BUTTONS) do
+        local button = Field(side, buttonKey)
+        if type(button) ~= "table" or seen[button] then return nil end
+        if not CanWrap(header, button) or not ReadClick(header, button) then return nil end
+        seen[button] = true
+        found[#found + 1] = button
+      end
+    end
+  end
+  return found
+end
+local function WrapButton(header, button)
+  local before = ReadClick(header, button)
+  if not before or not CanWrap(header, header) or not CanWrap(header, button) then return false end
+  SecureHandlerWrapScript(button, "OnClick", header, Ring.BAR_PRE_SNIPPET, Ring.BAR_POST_SNIPPET)
+  local after = ReadClick(header, button)
+  return after ~= nil and after ~= before
+end
+local function WrapAll(header)
+  if type(SecureHandlerWrapScript) ~= "function" or not CanWrap(header, header) then return false end
+  local buttons = FindButtons(header)
+  if not buttons then return false end
+  started = true
+  for _, button in ipairs(buttons) do
+    if not WrapButton(header, button) then return false end
+  end
+  return true
+end
+function RingBarWatch.Wrap(header)
+  if started or InCombatLockdown() then return false end
+  local ok, all = pcall(WrapAll, header)
+  return ok and all == true
+end
+]=]
+
+local WRAP_NAME = "SecureHandlerWrapScript"
+-- The one wrap of a Blizzard frame: BAR_WATCHER has this whole line once.
+local WATCHER_WRAP = "  SecureHandlerWrapScript(button, \"OnClick\", header, "
+  .. "Ring.BAR_PRE_SNIPPET, Ring.BAR_POST_SNIPPET)"
+local WATCHER_CHECK = "  if type(SecureHandlerWrapScript) ~= \"function\" or not CanWrap(header, header) "
+  .. "then return false end"
+-- Ring.lua's wraps of Sofabound's own buttons, each once.
+local OWN_WRAPS = {
+  "  SecureHandlerWrapScript(button, \"OnClick\", frame, Ring.PAGE_SNIPPET)",
+  "  SecureHandlerWrapScript(button, \"OnClick\", header, Ring.PRE_CLICK_SNIPPET)",
+  "  SecureHandlerWrapScript(close, \"OnClick\", header, Ring.CLOSE_CLICK_SNIPPET)",
+}
+-- Rings.lua only checks that the API exists, with this text, once.
+local WRAP_API_CHECK = "\"SecureHandlerWrapScript\", \"SecureHandlerExecute\", \"SecureHandlerSetFrameRef\","
+
+--- The first wrap in `text`'s code (the contents of `file`) that isn't allowed, or nil. Flags any name
+--  containing WrapScript or Unwrap, in strings too (joined ones included), except the lines above in
+--  their own files, each exactly once. Comments and strings are read as Lua reads them, so neither can
+--  hide a wrap. Names built from variables or by a function get past it.
+local function WrapUse(file, text)
+  local code = ReadCode(file, text)
+  local allowed = {}
+  if file == BAR_WATCHER then allowed = { WATCHER_WRAP, WATCHER_CHECK } end
+  if file == "Ring.lua" then allowed = OWN_WRAPS end
+  for _, line in ipairs(allowed) do
+    local at, stop = code:find("\n" .. line .. "\n", 1, true)
+    if not at then return "missing: " .. line end
+    code = code:sub(1, at) .. code:sub(stop)
+  end
+  if file == "Rings.lua" then
+    local at, stop = code:find(WRAP_API_CHECK, 1, true)
+    if at then code = code:sub(1, at - 1) .. code:sub(stop + 1) end
+  end
+  return code:match("[%w_]*WrapScript[%w_]*") or code:match("[%w_]*[Uu]nwrap[%w_]*")
+end
+
+-- Every string BAR_WATCHER may use, which limits the fields and methods it can name.
+local WATCHER_STRINGS = WordSet([[PageUnit TopCenteredAnchor LeftCenteredAnchor RightCenteredAnchor
+  BottomCenteredAnchor Bar Left Right ActionButton1 ActionButton2 ActionButton3 ActionButton4
+  HasAccessConstraints HasAnyForbiddenAspects IsProtected GetScript OnClick function table]])
+-- Every identifier it may use.
+local WATCHER_NAMES = WordSet([[local function return if then end for in do and or not nil true false
+  type pcall ipairs select InCombatLockdown issecretvalue GamepadMainActionBarFrame
+  SecureHandlerWrapScript ns Ring BAR_PRE_SNIPPET BAR_POST_SNIPPET RingBarWatch Wrap WrapAll WrapButton
+  ANCHORS SIDES BUTTONS started IsSecret ReadKey Field Call CanWrap ReadClick FindButtons _ value check
+  owner key ok first second header name frame found seen unit anchorKey bar sideKey side buttonKey button
+  buttons before after all]])
+-- Every assignment to something that isn't a new local, each once, and the one read with "[...]".
+local WATCHER_WRITES = { "ns.RingBarWatch = RingBarWatch", "        seen[button] = true",
+  "        found[#found + 1] = button", "  started = true" }
+local WATCHER_READS = { "local function ReadKey(owner, key) return owner[key] end",
+  "        if type(button) ~= \"table\" or seen[button] then return nil end" }
+
+--- The first thing in `text` (BAR_WATCHER's contents) that the watching rules don't allow, or nil: a
+--  wrap WrapUse flags, a string or identifier that isn't listed, another kind of string, joined strings,
+--  a method call with a colon, a write that isn't in WATCHER_WRITES, or another "[". It only checks
+--  text, so it doesn't follow values. BarReaderChange with WATCHER_COPY covers the rest.
+local function BarWatcherUse(text)
+  local code, bad = ReaderCode(text)
+  if not code then return bad end
+  local wrap = WrapUse(BAR_WATCHER, text)
+  if wrap then return wrap end
+  code = "\n" .. code .. "\n"
+  for _, list in ipairs({ WATCHER_WRITES, WATCHER_READS }) do
+    for _, line in ipairs(list) do
+      local at, stop = code:find("\n" .. line .. "\n", 1, true)
+      if not at then return "missing: " .. line end
+      code = code:sub(1, at) .. code:sub(stop)
+    end
+  end
+  if code:find("'", 1, true) or code:find("\\", 1, true) or code:find("[", 1, true) then return "[ or a string" end
+  for value in code:gmatch('"([^"\n]*)"') do
+    if not WATCHER_STRINGS[value] then return value end
+  end
+  code = code:gsub('"[^"\n]*"', '""'):gsub("%.%.%.", "args")
+  if code:find("..", 1, true) then return "joined strings" end
+  if code:find(":", 1, true) then return "a method call" end
+  for name in code:gmatch("[%a_][%w_]*") do
+    if name ~= "args" and not WATCHER_NAMES[name] then return name end
+  end
+  for line in code:gmatch("[^\n]+") do
+    local plain = line:gsub("[=~<>]=", "")
+    if plain:find("=", 1, true) and not plain:find("^%s*local [%w_, ]+ =[^=]*$") then return line end
+  end
+  return nil
+end
+
+describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
+  local function AllFiles()
+    local all = { "Sofabound.toc" }
+    for _, file in ipairs(wow.TocFiles()) do all[#all + 1] = file end
+    return all
+  end
+
+  it("only two files name Blizzard's gamepad action bar frame, comments and TOC included", function()
+    AssertClean("BarFrameUse", BarFrameUse, AddonFiles())
+    assert.truthy(Read(BAR_READER):find(BAR_FRAME, 1, true))
+    assert.truthy(Read(BAR_WATCHER):find(BAR_FRAME, 1, true))
+  end)
+
+  it("the bar frame check flags the name everywhere else, and longer names there too", function()
+    for _, bad in ipairs({ "local f = " .. BAR_FRAME, "_G." .. BAR_FRAME .. ".PageUnit", "-- see " .. BAR_FRAME,
+      '_G["' .. BAR_FRAME .. '"]', "UIParent." .. BAR_FRAME .. ":Hide()" }) do
+      assert.equal(BAR_FRAME, BarFrameUse("RingFlyout.lua", bad), bad)
+      assert.equal(BAR_FRAME, BarFrameUse("Sofabound.toc", bad), bad)
+      -- What these two do with it is checked separately.
+      assert.is_nil(BarFrameUse(BAR_READER, bad), bad)
+      assert.is_nil(BarFrameUse(BAR_WATCHER, bad), bad)
+    end
+    for _, bad in ipairs({ '_G["GamepadMain" .. "ActionBarFrame"]', 'x("\\71amepadMainActionBarFrame")' }) do
+      for _, file in ipairs({ "Core.lua", "Extra.xml" }) do assert.equal(BAR_FRAME, BarFrameUse(file, bad), bad) end
+    end
+    assert.equal(BAR_FRAME .. "PageUnit", BarFrameUse("Core.lua", BAR_FRAME .. "PageUnit:Hide()"))
+    assert.equal(BAR_FRAME .. "PageUnit", BarFrameUse(BAR_READER, "Field(" .. BAR_FRAME .. "PageUnit, k)"))
+    assert.equal(BAR_FRAME .. "Mixin", BarFrameUse(BAR_READER, BAR_FRAME .. "Mixin"))
+    assert.equal(BAR_FRAME .. "PageUnit", BarFrameUse(BAR_WATCHER, BAR_FRAME .. "PageUnit"))
+    assert.equal(BAR_FRAME .. "Mixin", BarFrameUse(BAR_WATCHER, BAR_FRAME .. "Mixin"))
+    assert.is_nil(BarFrameUse("Core.lua", "-- Blizzard_GamepadActionBars/MainActionBarFrame.xml:3"))
+    assert.is_nil(BarFrameUse("Core.lua", "local My" .. BAR_FRAME .. " = 1"))
+  end)
+
+  it("RingBarWatch.lua's code matches the reviewed copy, and only does what item 7 allows", function()
+    local text = Read(BAR_WATCHER)
+    local change = BarReaderChange(text, WATCHER_COPY)
+    assert.is_nil(change, BAR_WATCHER .. " differs from WATCHER_COPY. Review it against spec 023 first.\n"
+      .. tostring(change))
+    AssertClean("BarWatcherUse", function(_, code) return BarWatcherUse(code) end, { [BAR_WATCHER] = text })
+    assert.is_nil(BarWatcherUse(WATCHER_COPY))
+    for line in WATCHER_COPY:gmatch("[^\n]+") do
+      local at, stop = WATCHER_COPY:find(line, 1, true)
+      assert.is_truthy(BarReaderChange(WATCHER_COPY:sub(1, at - 1) .. WATCHER_COPY:sub(stop + 1), WATCHER_COPY), line)
+      assert.is_truthy(BarReaderChange(WATCHER_COPY:sub(1, stop) .. " x()" .. WATCHER_COPY:sub(stop + 1),
+        WATCHER_COPY), line)
+    end
+  end)
+
+  it("the RingBarWatch.lua check flags what it must not do, without the copy", function()
+    local text = Read(BAR_WATCHER)
+    for _, bad in ipairs({
+      -- Writes, scripts, hooks, framerefs, attributes and other calls on a button.
+      "button.x = nil", "button.x, value = nil, nil", "header.x = true", "button[key] = value",
+      "rawset(button, key, value)", "seen[button] = false", "started = false", "ns.RingBarWatch = button",
+      "found = button",
+      'button:SetScript("OnClick", nil)', 'button:HookScript("OnClick", check)', "button:Click()", "button:Hide()",
+      'hooksecurefunc(button, "Click", check)', "SecureHandlerSetFrameRef(header, name, button)",
+      "SecureHandlerExecute(header, name)", 'Call(header, "SetScript", button, "OnClick")',
+      'Call(header, "SetAttribute", button)', 'Call(header, "SetForbidden", button)',
+      'Call(header, "HookScript", button)',
+      'Call(header, "Click", button)', 'Field(unit, "GetActiveBar")', 'Field(unit, "PossessBar")',
+      'Field(side, "ActionButton5")', 'Call(header, "GetScript", button, "PreClick")', "header.SetScript(button)",
+      -- A second wrap, another script or snippet, an alias, and unwrapping.
+      WATCHER_WRAP, WATCHER_WRAP:sub(3), (WATCHER_WRAP:gsub("OnClick", "PreClick")),
+      WATCHER_WRAP:gsub("BAR_POST_SNIPPET", "CLOSE_SNIPPET"), "local value = SecureHandlerWrapScript",
+      "pcall(SecureHandlerWrapScript, button)", 'header:WrapScript(button, "OnClick", name)',
+      'SecureHandlerUnwrapScript(button, "OnClick")', "header:UnwrapScript(button)",
+      -- Hidden names and code, printing, and other globals.
+      "print(value)", "error(value)", "local value = _G", "getfenv(value)", "CreateFrame(name)", "C_Timer.After(value)",
+      "local value = 'GetScript'", "local value = [[SetScript]]", 'local value = "Set" .. "Script"',
+      'local value = "\\83etScript"', "--[[ x ]] button.x = nil", "\r button.x = nil",
+    }) do
+      assert.is_truthy(BarWatcherUse(text .. "\n" .. bad .. "\n"), bad)
+      assert.is_truthy(BarReaderChange(text .. "\n" .. bad .. "\n", WATCHER_COPY), bad)
+    end
+    for _, good in ipairs({ 'local value = Field(side, "ActionButton1")', "if value ~= nil then return nil end",
+      'local first, second = Call(header, "IsProtected", button)', "-- SetScript, HookScript and the rest (prose)",
+      'if type(value) == "function" and first == second then return true end' }) do
+      assert.is_nil(BarWatcherUse(text .. "\n" .. good .. "\n"), good)
+    end
+    for _, list in ipairs({ WATCHER_WRITES, WATCHER_READS, { WATCHER_WRAP, WATCHER_CHECK } }) do
+      for _, line in ipairs(list) do
+        local at, stop = text:find("\n" .. line .. "\n", 1, true)
+        assert.truthy(at, line)
+        assert.equal("missing: " .. line, BarWatcherUse(text:sub(1, at) .. text:sub(stop)))
+      end
+    end
+  end)
+
+  it("only RingBarWatch.lua wraps a Blizzard button, once, and nothing unwraps", function()
+    AssertClean("WrapUse", WrapUse, AddonFiles())
+  end)
+
+  it("the wrap check flags every other wrap and unwrap, and allows each listed line once", function()
+    for _, bad in ipairs({ WATCHER_WRAP, "local wrap = SecureHandlerWrapScript", "_G.SecureHandlerWrapScript(f)",
+      '_G["SecureHandlerWrapScript"](f)', 'header:WrapScript(f, "OnClick", s)', "header.WrapScript(header, f)",
+      'header["UnwrapScript"](header, f)', 'SecureHandlerUnwrapScript(f, "OnClick")', "x() -- y\nf:UnwrapScript()",
+      OWN_WRAPS[1], OWN_WRAPS[2], OWN_WRAPS[3],
+      '--[[ x ]] SecureHandlerWrapScript(f, "OnClick", h, "return false")',
+      '--[==[ ]]\n]==] SecureHandlerWrapScript(f, "OnClick", h, "return false")',
+      'local d = "--" SecureHandlerWrapScript(f, "OnClick", h, "return false")',
+      "local d = '--' SecureHandlerWrapScript(f)", "local d = [[--]] SecureHandlerWrapScript(f)",
+      'local d = "\\"--" SecureHandlerWrapScript(f)', "-- x\rSecureHandlerWrapScript(f)",
+      'local dashes = "--" local w = SecureHandlerWrapScript\nlocal function Unused(f) w(f) end',
+      'local w = _G["SecureHandlerWrap" .. "Script"]', 'h["Un" .. --[[ x ]] "wrapScript"](h, f)',
+      'x("\\87rapScript")' }) do
+      assert.is_truthy(WrapUse("Settings.lua", bad), bad)
+      assert.is_truthy(WrapUse("Extra.lua", bad), bad)
+      assert.is_truthy(WrapUse("Extra.xml", "<OnLoad>" .. bad .. "</OnLoad>"), bad)
+      assert.is_truthy(WrapUse("Core.lua", bad), bad)
+      assert.is_truthy(WrapUse("Rings.lua", Read("Rings.lua") .. "\n" .. bad .. "\n"), bad)
+      assert.is_truthy(WrapUse("Ring.lua", Read("Ring.lua") .. "\n" .. bad .. "\n"), bad)
+      assert.is_truthy(WrapUse(BAR_WATCHER, Read(BAR_WATCHER) .. "\n" .. bad .. "\n"), bad)
+    end
+    assert.is_truthy(WrapUse("Extra.xml", "<OnLoad>&#83;ecureHandler&#x57;rapScript(self)</OnLoad>"))
+    for _, good in ipairs({ "--[[ SecureHandlerWrapScript(f)\n]] x()", 'local d = "--" x()', "label:SetWordWrap(true)",
+      "x() -- \"SecureHandlerWrapScript\"", "local text = [[a -- b\nc]]" }) do
+      assert.is_nil(WrapUse("Settings.lua", good), good)
+    end
+    assert.is_nil(WrapUse("Extra.xml", "<!-- SecureHandlerWrapScript -->"))
+    assert.is_truthy(WrapUse("Rings.lua", WRAP_API_CHECK .. "\n" .. WRAP_API_CHECK))
+    assert.is_nil(WrapUse("Rings.lua", WRAP_API_CHECK))
+    assert.equal(WRAP_NAME, WrapUse("Core.lua", WRAP_API_CHECK))
+    assert.is_nil(WrapUse("Core.lua", "-- SecureHandlerWrapScript and SecureHandlerUnwrapScript (prose)"))
+    for _, line in ipairs(OWN_WRAPS) do
+      local text = Read("Ring.lua")
+      local at, stop = text:find("\n" .. line .. "\n", 1, true)
+      assert.truthy(at, line)
+      local changed = line:gsub('"OnClick"', '"PreClick"')
+      assert.equal("missing: " .. line, WrapUse("Ring.lua", text:sub(1, at) .. changed .. text:sub(stop)))
+    end
+  end)
+
+  -- What the two bar snippets may use. Any other name fails, which also bans every method but these,
+  -- `self`, and the action, macro, stick and page.
+  local PRE_NAMES = WordSet("if down true or not owner GetAttribute then return end nil")
+  local POST_NAMES = WordSet("if owner GetAttribute and message then RunAttribute end")
+  local PRE_STRINGS = WordSet("bars-watched opener-index session")
+  local POST_STRINGS = WordSet("opener-index session _ring-closeall")
+
+  --- The first thing a bar snippet does that isn't allowed, or nil: an unlisted name or string, a
+  --  write, a brace, or another kind of string.
+  local function BarSnippetUse(text, names, strings)
+    local banned = text:match("[{}'%[%]\\%%;]") or text:match("%-%-")
+    if banned then return banned end
+    for value in text:gmatch('"([^"]*)"') do
+      if not strings[value] then return value end
+    end
+    local code = text:gsub('"[^"]*"', " ")
+    if code:find('"', 1, true) then return '"' end
+    for name in code:gmatch("[%a_][%w_]*") do
+      if not names[name] then return name end
+    end
+    if code:gsub("[=~]=", ""):find("=", 1, true) then return "=" end
+    return nil
+  end
+
+  --- The first `return` in the pre-body that could return anything but nothing, or nil and the
+  --  session number, or nil if there's none.
+  local function PreReturnUse(text)
+    local rest = text:gsub("then return end\n", "\n", 1)
+    rest = rest:gsub('\nreturn nil, owner:GetAttribute%("session"%)\n$', "\n", 1)
+    return rest:match("return[^\n]*")
+  end
+
+  it("the bar snippets only read the session and close it, and can't cancel or change a click", function()
+    local Ring = wow.LoadAddon().Ring
+    local pre, post = Ring.BAR_PRE_SNIPPET, Ring.BAR_POST_SNIPPET
+    assert.is_nil(BarSnippetUse(pre, PRE_NAMES, PRE_STRINGS))
+    assert.is_nil(BarSnippetUse(post, POST_NAMES, POST_STRINGS))
+    assert.is_nil(PreReturnUse(pre))
+    assert.is_nil(post:find("return", 1, true))
+    assert.is_nil(pre:find("function", 1, true))
+    assert.is_nil(post:find("function", 1, true))
+    -- Every result the pre-body can return, whatever the attributes are.
+    for _, down in ipairs({ true, false, "true", 1 }) do
+      for _, watched in ipairs({ true, false }) do
+        for _, opener in ipairs({ 1, false }) do
+          local values = { ["bars-watched"] = watched, ["opener-index"] = opener or nil, session = 7 }
+          local chunk = assert(loadstring("return function(owner, self, down) " .. pre .. "\nend"))()
+          setfenv(chunk, {})
+          local owner = { GetAttribute = function(_, name) return values[name] end }
+          local result, message = chunk(owner, nil, down)
+          assert.is_nil(result)
+          assert.equal(down == true and watched and opener and 7 or nil, message)
+        end
+      end
+    end
+  end)
+
+  it("the bar snippet check flags cancelling, changing, writing and anything else", function()
+    local Ring = wow.LoadAddon().Ring
+    local pre, post = Ring.BAR_PRE_SNIPPET, Ring.BAR_POST_SNIPPET
+    for _, bad in ipairs({ "return false", 'return "LeftButton"', "return owner", "return nil, true", "return down",
+      "return nil", "return true" }) do
+      assert.is_truthy(PreReturnUse(bad .. "\n" .. pre), bad)
+      assert.is_truthy(PreReturnUse(pre .. bad .. "\n"), bad)
+      assert.is_truthy(PreReturnUse((pre:gsub("return nil, [^\n]*", bad))), bad)
+    end
+    for _, bad in ipairs({ 'self:SetAttribute("x", true)', "self:Hide()", "self:Show()", "self:ClearAllPoints()",
+      'owner:SetAttribute("session", nil)', "owner:ClearBindings()", 'owner:SetBindingClick(true, "PAD2", self)',
+      'self:GetAttribute("action")', 'owner:RunAttribute("_ring-hide", 1)', "local x = owner", "x = owner",
+      "down = nil", "message = nil", "GetGamePadState()", "control:Hide()", "owner:CallMethod()", "local t = {}",
+      "owner:GetFrameRef()", 'owner:GetAttribute("shown-index")', "-- comment", "owner:GetAttribute('session')",
+      "owner:GetAttribute([[session]])" }) do
+      assert.is_truthy(BarSnippetUse(pre .. bad, PRE_NAMES, PRE_STRINGS), bad)
+      assert.is_truthy(BarSnippetUse(post .. bad, POST_NAMES, POST_STRINGS), bad)
+    end
+    assert.is_truthy(BarSnippetUse(pre .. 'owner:RunAttribute("_ring-closeall")', PRE_NAMES, PRE_STRINGS))
+  end)
+
+  it("no file names Blizzard's flyouts or their mixins", function()
+    for _, file in ipairs(AllFiles()) do
+      local found = FlyoutUse(Read(file))
+      assert.is_nil(found, file .. " names " .. tostring(found))
+    end
+  end)
+
+  it("the flyout check flags Blizzard's names and allows ours, the API lookups and cited paths", function()
+    for _, name in ipairs({ "GamepadSpellFlyout", "SpellFlyout", "SpellFlyoutPopupButtonTemplate",
+      "SpellFlyout_EscapePressed", "GamepadFlyoutTemplate", "GamepadFlyoutMixin", "GamepadSpellFlyoutMixin",
+      "FlyoutPopupMixin", "GamepadPetSpellFlyoutMixin", "EquipmentFlyoutMixin" }) do
+      for _, bad in ipairs({ name .. ":Hide()", "local f = _G." .. name, '_G["' .. name .. '"]', "-- uses " .. name,
+        "x = " .. name .. ".lua" }) do
+        assert.equal(name, FlyoutUse(bad), bad)
+      end
+    end
+    for _, good in ipairs({ "ns.RingFlyout = {}", "RingFlyoutButton.Find(id)", "ns.RingFlyoutLayout",
+      "local getInfo = GetFlyoutInfo", 'Member(C_Flyout, "GetFlyoutInfo")', "local function FlyoutName(flyoutID)",
+      "-- Shared/SpellFlyout.lua, Blizzard_ActionBar/Shared/SpellFlyout.xml", "display.flyout.root",
+      "MySpellFlyout", "FlyoutMixinX", '"gamepad-flyout-circular-base"', "-- a flyout" }) do
+      assert.is_nil(FlyoutUse(good), good)
+    end
+  end)
+
+  it("the flyout's art names appear only in RingFlyout.lua's ART table (T5)", function()
+    for _, file in ipairs(AllFiles()) do
+      local found = FlyoutAtlasUse(file, Read(file))
+      assert.is_nil(found, file .. " names " .. tostring(found))
+    end
+    local art = Read(FLYOUT_FILE):match("local ART = (%b{})")
+    assert.is_truthy(art, FLYOUT_FILE .. " has no ART table")
+    -- Both shapes' five atlases and the two shared ones, and no others.
+    local names = {}
+    for name in art:gmatch('"([^"]+)"') do names[#names + 1] = name end
+    table.sort(names)
+    local expected = { "gamepad-flyout-selection-indicator", "gamepad-largecursor" }
+    for _, shape in ipairs({ "circular", "square" }) do
+      for _, part in ipairs({ "base", "slot-backdrop", "slot-normal", "slot-over-border", "slot-mask" }) do
+        expected[#expected + 1] = "gamepad-flyout-" .. shape .. "-" .. part
+      end
+    end
+    table.sort(expected)
+    assert.same(expected, names)
+  end)
+
+  it("the art name check flags other files, other tables and comments", function()
+    local art = 'local ART = {\n  a = "gamepad-flyout-x", b = { "gamepad-largecursor" },\n}\n'
+    assert.is_nil(FlyoutAtlasUse(FLYOUT_FILE, art))
+    assert.is_nil(FlyoutAtlasUse("Core.lua", "-- the flyout, RingFlyout, gamepad, a large cursor"))
+    for _, name in ipairs(FLYOUT_ATLASES) do
+      for _, bad in ipairs({ 'x:SetAtlas("' .. name .. '-y")', "-- draws " .. name,
+        "local T = { '" .. name .. "' }" }) do
+        assert.equal(name, FlyoutAtlasUse(FLYOUT_FILE, art .. bad), bad)
+        assert.equal(name, FlyoutAtlasUse("RingDisplay.lua", bad), bad)
+        assert.equal(name, FlyoutAtlasUse("Sofabound.toc", bad), bad)
+      end
+    end
+    assert.equal("gamepad-flyout", FlyoutAtlasUse("RingDisplay.lua", art))
+    assert.equal("gamepad-flyout", FlyoutAtlasUse(FLYOUT_FILE, art .. art)) -- only one ART table
+  end)
+
+  it("RingFlyout.lua uses no templates but the cooldown's, and no attributes, secure code or bindings (T5)",
+    function()
+    local text = Read(FLYOUT_FILE)
+    assert.is_nil(FlyoutFileUse(text))
+    local _, frames = StripComments(text):gsub("CreateFrame%(", "")
+    assert.equal(5, frames) -- icon, cooldown, count frame, arrow, root
+  end)
+
+  it("the RingFlyout.lua check flags what it should and allows what the file needs", function()
+    for _, bad in ipairs({ 'f:SetAttribute("a", 1)', 'f:GetAttribute("a")', "f:SetAttributeNoHandler(a)",
+      'f["SetAttribute"](f)', "SecureHandlerExecute(f, s)", "SecureHandlerWrapScript(f)", "f:SetFrameRef(a, b)",
+      "f:Execute(s)", "f:WrapScript(a)", "RegisterStateDriver(f)", "UnregisterStateDriver(f)",
+      "SetOverrideBindingClick(f)", "SetBinding(k)", "ClearOverrideBindings(f)", "hooksecurefunc(a, b)",
+      'f:HookScript("OnShow", g)', "f:EnableGamePadStick(true)", "f:EnableGamePadButton(true)",
+      "f:EnableKeyboard(true)", 'f:RegisterForClicks("AnyUp")', "f:SetParent(g)", "Mixin(f, g)",
+      "CreateFromMixins(g)", "ActionButtonMixin.OnLoad(f)", "GamepadMode.X()",
+      'CreateFrame("Frame", nil, p, "SecureFrameTemplate")', 'CreateFrame("Button", nil, p, "ActionButtonTemplate")',
+      'local t = "SmallActionButtonTemplate"', "local t = 'CooldownFrameTemplate2'", 'CreateFrame("Button", nil, p)',
+      'CreateFrame("Frame", "SofaboundX", p)', 'CreateFrame("Frame", nil, p, name)', 'CreateFrame("Frame")',
+      'CreateFrame("Cooldown", nil, p)', "local make = CreateFrame", "pcall(CreateFrame, a)",
+      'CreateFrame("Frame", nil, p, "CooldownFrameTemplate")', 'f:CreateTexture(nil, "ARTWORK", "X")',
+      'f:CreateTexture(nil, "ARTWORK", name, 1)', 'f:CreateMaskTexture(nil, "ARTWORK", "X")',
+      "local CreateFrame, UIParent = CreateFrame, UIParent\nlocal CreateFrame, UIParent = CreateFrame, UIParent\n",
+    }) do
+      assert.is_truthy(FlyoutFileUse(bad), bad)
+    end
+    for _, good in ipairs({ "-- never SetAttribute, SecureHandlerExecute, SetBinding or ActionButtonTemplate",
+      "local CreateFrame, UIParent = CreateFrame, UIParent\n", 'local f = CreateFrame("Frame", nil, ring.frame)',
+      'CreateFrame("Cooldown", nil, entry, "CooldownFrameTemplate")', 'f:CreateTexture(nil, "BACKGROUND", nil, 1)',
+      'f:CreateTexture(nil, "OVERLAY")', "f:CreateMaskTexture()", 'f:SetScript("OnShow", g)', "f:EnableMouse(false)",
+      'f:CreateFontString(nil, "OVERLAY", "NumberFontNormal")', "RingDisplay.IsSecret(icon)",
+    }) do
+      assert.is_nil(FlyoutFileUse(good), good)
+    end
+  end)
+
+  it("RingFlyout.lua anchors its root only to UIParent, and changes nothing else about where it is (T6)", function()
+    local found = FlyoutRootUse(Read(FLYOUT_FILE))
+    assert.is_nil(found, FLYOUT_FILE .. ": " .. tostring(found))
+  end)
+
+  it("the root check needs each line unchanged, and flags other anchors, moves and changes", function()
+    local text = Read(FLYOUT_FILE)
+    local lines = { ROOT_CENTER }
+    for _, line in ipairs(ROOT_LINES) do lines[#lines + 1] = line end
+    for _, line in ipairs(lines) do
+      local at, stop = text:find("\n" .. line .. "\n", 1, true)
+      assert.truthy(at, line)
+      assert.equal("missing: " .. line, FlyoutRootUse(text:sub(1, at) .. text:sub(stop)))
+      assert.is_truthy(FlyoutRootUse(text .. "\n" .. line .. "\n"), "another: " .. line)
+    end
+    for _, bad in ipairs({ 'root:SetPoint("CENTER", button, "CENTER", 0, 0)', 'root:SetPoint("CENTER")',
+      "flyout.root:SetPoint(a)", "root.SetPoint(root, a)", "pcall(root.SetPoint, root, a)", "root : SetPoint(a)",
+      '(root):SetPoint("CENTER", button)', '(flyout.root):SetPoint("CENTER", button)', "(root).SetPoint(root, a)",
+      '(root)["SetPoint"](root, a)', "((root)):SetPoint(a)", "( root ) : SetPoint(a)", "(root)\n:SetPoint(a)",
+      "(root):SetAlpha(0)",
+      "root:SetAllPoints(button)", "flyout.root:SetAllPoints()", 'root["SetPoint"](root, a)', "root:SetParent(a)",
+      "root:SetAlpha(0)", "root:AdjustPointsOffset(1, 1)", "root:SetFrameLevel(1)", "f:SetFrameStrata(a)",
+      "f:SetScale(1)", "f:SetClampedToScreen(true)", "f:SetClampRectInsets(1)", "f:SetMovable(true)",
+      "f:StartMoving()", "f:SetToplevel(true)", "f:SetIgnoreParentScale(true)", "f:SetUserPlaced(true)",
+      "local parent = UIParent", 'entry:SetPoint("CENTER", UIParent)', "UIParent:SetScale(1)",
+      "ring.frame:SetPoint(a)", "ring.frame:ClearAllPoints()", "ring.frame.SetPoint(a)", "ring.frame[a] = 1",
+      'f:SetPoint("CENTER", ring.frame, "CENTER")', "f:SetAllPoints(ring.frame)",
+    }) do
+      assert.is_truthy(FlyoutRootUse(text .. "\n" .. bad .. "\n"), bad)
+    end
+    for _, good in ipairs({ "-- root:SetAlpha(0) or UIParent", 'entry:SetPoint("CENTER", root, "CENTER", x, y)',
+      "root:ClearAllPoints()", "flyout.root:IsVisible()", 'CreateFrame("Frame", nil, ring.frame)',
+      "local root = ring.display.flyout.root", "arrow:SetFrameLevel(1)",
+    }) do
+      local found = FlyoutRootUse(text .. "\n" .. good .. "\n")
+      assert.is_nil(found, good .. " -> " .. tostring(found))
+    end
+  end)
+
+  it("only RingFlyoutTooltip.lua uses the shared tooltip, apart from Rings.lua's one type check (T6)", function()
+    for _, file in ipairs(AllFiles()) do
+      local found = TooltipUse(file, Read(file))
+      assert.is_nil(found, file .. " uses " .. tostring(found))
+    end
+    assert.truthy(Read("Rings.lua"):find(TOOLTIP_TYPE_CHECK, 1, true))
+    local _, uses = StripComments(Read(TOOLTIP_FILE)):gsub("%f[%w_]GameTooltip%f[^%w_]", "")
+    assert.equal(3, uses)
+  end)
+
+  it("the tooltip check flags any use elsewhere, and other names there too", function()
+    for _, bad in ipairs({ "GameTooltip:Hide()", "local t = GameTooltip", "_G.GameTooltip", '_G["GameTooltip"]',
+      "x = _G['GameTooltip']", TOOLTIP_ANCHOR .. "(t, f)", "GameTooltip_Hide()", "GameTooltipTextLeft1:Hide()",
+      'frame:GetObjectType() ~= "GameTooltip"' }) do
+      for _, file in ipairs({ "RingFlyout.lua", "Core.lua", "Rings.lua" }) do
+        assert.is_truthy(TooltipUse(file, bad), file .. ": " .. bad)
+        assert.is_truthy(TooltipUse(file, TOOLTIP_TYPE_CHECK .. "\n" .. bad), file .. ": " .. bad)
+      end
+    end
+    assert.is_nil(TooltipUse("Rings.lua", TOOLTIP_TYPE_CHECK))
+    assert.equal(TOOLTIP, TooltipUse("Rings.lua", TOOLTIP_TYPE_CHECK .. "\n" .. TOOLTIP_TYPE_CHECK))
+    assert.equal(TOOLTIP, TooltipUse("Core.lua", TOOLTIP_TYPE_CHECK))
+    assert.equal("GameTooltip_Hide", TooltipUse(TOOLTIP_FILE, "GameTooltip_Hide()"))
+    assert.equal("GameTooltipTextLeft1", TooltipUse(TOOLTIP_FILE, "GameTooltipTextLeft1:Hide()"))
+    assert.is_nil(TooltipUse(TOOLTIP_FILE, "GameTooltip[name](GameTooltip) " .. TOOLTIP_ANCHOR .. "(a, b)"))
+    for _, good in ipairs({ "-- GameTooltip:Hide()", "ns.RingFlyoutTooltip", "ItemRefTooltip", 'name:find("Tooltip$")',
+      "MyGameTooltip" }) do
+      assert.is_nil(TooltipUse("Core.lua", good), good)
+    end
+  end)
+
+  it("RingFlyoutTooltip.lua only makes the allowed calls, and never hooks, scripts or writes (T6)", function()
+    local found = TooltipFileUse(Read(TOOLTIP_FILE))
+    assert.is_nil(found, TOOLTIP_FILE .. ": " .. tostring(found))
+  end)
+
+  it("the RingFlyoutTooltip.lua check flags what it should and allows what the file needs", function()
+    local text = Read(TOOLTIP_FILE)
+    for _, line in ipairs(TOOLTIP_LINES) do
+      local at, stop = text:find("\n" .. line .. "\n", 1, true)
+      assert.truthy(at, line)
+      assert.equal("missing: " .. line, TooltipFileUse(text:sub(1, at) .. text:sub(stop)))
+      assert.is_truthy(TooltipFileUse(text .. "\n" .. line .. "\n"), "another: " .. line)
+    end
+    for _, bad in ipairs({
+      'hooksecurefunc(GameTooltip, "Show", f)', "local hook = hooksecurefunc", "tip:HookScript(a, b)",
+      'tip:SetScript("OnHide", f)', "pcall(tip.SetScript, tip)", 'pcall(CallTooltip, "SetScript")',
+      'pcall(CallTooltip, "HookScript")', 'pcall(CallTooltip, "SetOwner", root)', 'pcall(CallTooltip, "SetPoint")',
+      'pcall(CallTooltip, "ClearLines")', 'pcall(CallTooltip, "FadeOut")', 'pcall(CallTooltip, "SetParent")',
+      "rawset(tip, a, b)", "setmetatable(tip, a)", "getmetatable(tip)", "local t = GameTooltip",
+      "GameTooltip.x = 1", "GameTooltip = nil", "GameTooltip[name] = f", "GameTooltip:Hide()",
+      "GameTooltip_SetDefaultAnchor = f", "function GameTooltip.Show() end", "function GameTooltip:Show() end",
+      "tip.x = 1", "tip . x = 1", "tip[x] = 1", "tip[x], y = 1, 2", "tip.x, y = 1, 2",
+      "tip.x,\ny = 1, 2", "tip.x\n, y = 1, 2", "tip[x],\ny = 1, 2", "tip.x, y,\nz\n= 1, 2, 3",
+      "y,\ntip.x = 1, 2", "y, tip.x = 1, 2",
+      "info.name = nil", "root.UpdateTooltip = f", "ns.Other = f", "function tip.x() end", "function tip:x() end",
+      "function tip . x() end", "function ns.RingFlyout.Update() end",
+      'CreateFrame("Frame")', "TooltipDataProcessor.AddTooltipPostCall(a, b)", 'GetCVar("UberTooltips")',
+      "local t = _G[a]", "getfenv()", "setfenv(f, t)", 'loadstring("x")', "tinsert(tip, a)", "wipe(info)",
+      "root:Hide()", "info:x()", "(root):Hide()", "root : Hide()",
+      "pcall(CallTooltip, 'SetScript')", "pcall(CallTooltip, [[SetScript]])", 'pcall(CallTooltip, "Set" .. "Text")',
+      'pcall(CallTooltip, "\\83etScript")', 'local x = a .. "Hide"', "--[[ x ]] root.x = 1", "-- x\r root.x = 1",
+    }) do
+      assert.is_truthy(TooltipFileUse(text .. "\n" .. bad .. "\n"), bad)
+    end
+    for _, good in ipairs({ "-- never GameTooltip.x = 1, hooksecurefunc or SetScript", "local x = info.name",
+      'pcall(CallTooltip, "Hide")', "if a.x == b.x or a[1] ~= b[1] then return end", "local a, b = info.x, info.y",
+      "local t = { x = 1 }", "shownRoot, shownKey = nil, nil",
+    }) do
+      local found = TooltipFileUse(text .. "\n" .. good .. "\n")
+      assert.is_nil(found, good .. " -> " .. tostring(found))
+    end
+  end)
+
+  it("no ring editor file names Blizzard's stepper or dropdown templates", function()
+    local checked = 0
+    for _, file in ipairs(AllFiles()) do
+      if file:find("^RingEditor") then
+        checked = checked + 1
+        local found = StepperTemplateUse(Read(file))
+        assert.is_nil(found, file .. " names " .. tostring(found))
+      end
+    end
+    assert.equal(6, checked) -- RingEditor, State, AddPicker, Place, Drag, Style
+  end)
+
+  it("the stepper check flags each Blizzard name anywhere and allows our names and plain words", function()
+    for _, name in ipairs({ "DropdownWithSteppersTemplate", "DropdownWithSteppersLargeTemplate",
+      "DropdownWithSteppersMixin", "SteppersIncrementButtonTemplate", "SteppersDecrementButtonTemplate",
+      "WowStyle1DropdownTemplate", "WowStyle2DropdownTemplate", "WowStyle2IconButtonTemplate" }) do
+      for _, bad in ipairs({ 'CreateFrame("Frame", nil, p, "' .. name .. '")', "-- copies " .. name,
+        "local t = { " .. name .. " = 1 }", "x = _G." .. name, "[[" .. name .. "]]" }) do
+        local found = StepperTemplateUse(bad)
+        assert.is_truthy(found, bad)
+        assert.is_truthy(bad:find(found, 1, true), bad)
+      end
+    end
+    for _, good in ipairs({ "ns.RingEditorStyle = {}", "-- the stepper's look only, no template",
+      "local STEP_SOUND = 1", "WowStyle1IconButton", "Dropdown", "Steppers", "Stepper", "-- a dropdown-like box",
+      'button:SetScript("OnClick", f)' }) do
+      assert.is_nil(StepperTemplateUse(good), good)
+    end
+  end)
+
+  it("no file uses a Settings dropdown", function()
+    local all, checkedSettings = AllFiles(), false
+    for _, file in ipairs(all) do
+      checkedSettings = checkedSettings or file == "Settings.lua"
+      local found = SettingsDropdownUse(Read(file))
+      assert.is_nil(found, file .. " uses " .. tostring(found))
+    end
+    assert.is_true(checkedSettings)
+  end)
+
+  it("the Settings dropdown check flags each name under any alias, and allows comments and other names", function()
+    for _, name in ipairs({ "CreateDropdown", "CreateDropdownInitializer", "CreateDropdownOptionInserter",
+      "CreateControlTextContainer", "InitDropdown", "SetupCVarDropdown", "SetupModifiedClickDropdown",
+      "SettingsDropdownControlTemplate", "CreateSettingsCheckboxDropdownInitializer" }) do
+      for _, bad in ipairs({ "Settings." .. name .. "(cat)", "local init = api." .. name .. "(cat, setting)",
+        "local make = Settings." .. name, 'api["' .. name .. '"](cat)', "pcall(api." .. name .. ", cat)",
+        "local x = " .. name .. " -- a comment", "-- a comment\n" .. name .. "()" }) do
+        local found = SettingsDropdownUse(bad)
+        assert.is_truthy(found, bad)
+        assert.is_truthy(name:find(found, 1, true), bad)
+      end
+      assert.is_nil(SettingsDropdownUse("-- never api." .. name .. "\nlocal x = 1 -- " .. name), name)
+    end
+    for _, good in ipairs({ "api.CreateCheckbox(cat, setting, tip)", "api.RegisterProxySetting(cat)",
+      '"common-dropdown-icon-back"', "-- No dropdowns: a Settings dropdown", "Dropdown", "SetupStyleRow()" }) do
+      assert.is_nil(SettingsDropdownUse(good), good)
+    end
+  end)
+
+  it("RingFlyoutButton.lua's code matches the reviewed copy", function()
+    local change = BarReaderChange(Read(BAR_READER))
+    assert.is_nil(change, BAR_READER .. " differs from READER_COPY. Review it against spec 023 first.\n"
+      .. tostring(change))
+  end)
+
+  it("the copy check flags every line removed, repeated, swapped, joined or indented", function()
+    local lines = {}
+    for line in READER_COPY:gmatch("[^\n]+") do lines[#lines + 1] = line end
+    local function With(i, ...)
+      local changed = {}
+      for at, line in ipairs(lines) do
+        for _, new in ipairs(at == i and { ... } or { line }) do changed[#changed + 1] = new end
+      end
+      return table.concat(changed, "\n")
+    end
+    assert.is_nil(BarReaderChange(table.concat(lines, "\n")))
+    for i, line in ipairs(lines) do
+      assert.is_truthy(BarReaderChange(With(i)), "removed: " .. line)
+      assert.is_truthy(BarReaderChange(With(i, line, line)), "repeated: " .. line)
+      assert.is_truthy(BarReaderChange(With(i, "x.y,", line)), "joined to the line before: " .. line)
+      assert.is_truthy(BarReaderChange(With(i, line, "and nil")), "joined to the line after: " .. line)
+      assert.is_truthy(BarReaderChange(With(i, line .. " x = nil")), "with more: " .. line)
+      assert.is_truthy(BarReaderChange(With(i, " " .. line)), "indented: " .. line)
+      assert.is_truthy(BarReaderChange(With(i, "-- " .. line)), "commented out: " .. line)
+      if lines[i + 1] and lines[i + 1] ~= line then
+        local moved = { unpack(lines) }
+        moved[i], moved[i + 1] = moved[i + 1], moved[i]
+        assert.is_truthy(BarReaderChange(table.concat(moved, "\n")), "moved down: " .. line)
+      end
+    end
+  end)
+
+  it("the copy check names the first changed line in the real file", function()
+    local text = Read(BAR_READER)
+    local write, export = READER_LINES[3], "ns.RingFlyoutButton = RingFlyoutButton"
+    local find = "function RingFlyoutButton.Find(ringID)"
+    local bar = '    local bar = Field(Field(unit, anchorKey), "Bar")'
+    local button = "      for _, buttonKey in ipairs(BUTTONS) do"
+    -- Each case: a real line, what replaces it, and the first line that differs from the copy.
+    local cases = {
+      -- matches redefined so the write goes to a Blizzard frame, or another target for that write.
+      { "  local matches = {}", "  local matches = unit", "  local matches = unit" },
+      { bar, bar .. "\n    local matches = bar", "    local matches = bar" },
+      { "  local matches = {}", '  local matches = ringID == "Square" and unit or {}',
+        '  local matches = ringID == "Square" and unit or {}' },
+      { write, "unit.x,\n" .. write, "unit.x," },
+      { write, "side.x,\n" .. write, "side.x," },
+      { button, "      for _, matches in ipairs(BUTTONS) do", "      for _, matches in ipairs(BUTTONS) do" },
+      { find, "function RingFlyoutButton.Find(ringID, matches)",
+        "function RingFlyoutButton.Find(ringID, matches)" },
+      { write, "        local function Keep(matches)\n" .. write .. "\n        end\n        Keep(side)",
+        "        local function Keep(matches)" },
+      -- The export joined to the line before or after it.
+      { export, "ns.x,\n" .. export, "ns.x," },
+      { export, "ns.RingFlyoutLayout,\n" .. export, "ns.RingFlyoutLayout," },
+      { export, export .. "\nand ns.RingFlyoutLayout", "and ns.RingFlyoutLayout" },
+      { export, export .. "\nand nil", "and nil" },
+      -- Module names kept, redefined or written.
+      { find, "ns.RingFlyoutButton = unit\n" .. find, "ns.RingFlyoutButton = unit" },
+      { find, "local ns = unit\nns.x = nil\n" .. find, "local ns = unit" },
+      { find, "local RingFlyoutButton = unit\nfunction RingFlyoutButton.Find() end\n" .. find,
+        "local RingFlyoutButton = unit" },
+    }
+    -- Every other name Find uses, redefined just before it.
+    for _, name in ipairs({ "Field", "Match", "ipairs", "ANCHORS", "SIDES", "BUTTONS", BAR_FRAME }) do
+      cases[#cases + 1] = { find, "local " .. name .. " = Place\n" .. find, "local " .. name .. " = Place" }
+    end
+    for _, case in ipairs(cases) do
+      local line, new, first = case[1], case[2], case[3]
+      local at, stop = text:find("\n" .. line .. "\n", 1, true)
+      assert.truthy(at, line)
+      local change = BarReaderChange(text:sub(1, at) .. new .. text:sub(stop))
+      assert.truthy(change, new)
+      assert.truthy((change .. "\n"):find("\nfound: " .. first .. "\n", 1, true), new .. " -> " .. change)
+    end
+    assert.equal("expected: (end of file)\nfound: x = nil", BarReaderChange(text .. "\nx = nil\n"))
+  end)
+
+  it("the copy check ignores only comments, blank lines and spaces at the end of a line", function()
+    local text = Read(BAR_READER)
+    assert.is_nil(BarReaderChange("-- note\n\n" .. text .. "  \n-- button.x = nil\n"))
+    assert.is_nil(BarReaderChange((text:gsub("\n", "  -- note\n\n"))))
+  end)
+
+  it("both checks refuse control characters and block comments, which could hide code", function()
+    local text = Read(BAR_READER)
+    local find = "function RingFlyoutButton.Find(ringID)\n"
+    local at, stop = text:find(find, 1, true)
+    assert.truthy(at)
+    for _, hidden in ipairs({ '  -- note\r if ringID == "never" then unit.x = nil end\n', "  -- note\r\n",
+      "  -- note\t\n", "  -- note\0\n" }) do
+      local bad = text:sub(1, stop) .. hidden .. text:sub(stop + 1)
+      assert.equal("control character", BarReaderChange(bad))
+      assert.equal("control character", BarReaderUse(bad))
+      assert.equal("control character", BarReaderUse(hidden, true))
+    end
+    local block = text:sub(1, at - 1) .. "--[[\n" .. text:sub(at) .. "\n--]]\n"
+    assert.equal("block comment", BarReaderChange(block))
+    assert.equal("block comment", BarReaderUse(block))
+  end)
+
+  it("RingFlyoutButton.lua only does what spec 023 allows", function()
+    local text = Read(BAR_READER)
+    AssertClean("BarReaderUse", function(_, code) return BarReaderUse(code) end, { [BAR_READER] = text })
+    for _, name in ipairs({ "IsVisible", "GetButtonState", "GetCenter", "GetEffectiveScale" }) do
+      assert.truthy(text:find('Call(button, "' .. name .. '")', 1, true), name)
+    end
+  end)
+
+  it("the RingFlyoutButton.lua check needs each special line once, unchanged and in place", function()
+    local text = Read(BAR_READER)
+    for _, line in ipairs(READER_LINES) do
+      local at, stop = text:find("\n" .. line .. "\n", 1, true)
+      assert.truthy(at, line)
+      assert.equal("missing line: " .. line, BarReaderUse(text:sub(1, at) .. text:sub(stop)))
+      assert.is_truthy(BarReaderUse(text .. "\n" .. line .. "\n"), "twice: " .. line)
+    end
+    -- A second, unindented copy of the line that reads the bar frame.
+    assert.is_truthy(BarReaderUse(text .. "\nlocal unit = Field(" .. BAR_FRAME .. ", \"PageUnit\")\n"))
+  end)
+
+  it("the check needs each top-level line once, unindented and outside every block", function()
+    local text = Read(BAR_READER)
+    for _, line in ipairs(READER_TOP_LINES) do
+      local at, stop = text:find("\n" .. line .. "\n", 1, true)
+      assert.truthy(at, line)
+      local before, after = text:sub(1, at), text:sub(stop)
+      local missing = "missing line: " .. line
+      assert.equal(missing, BarReaderUse(before .. after))
+      assert.equal(missing, BarReaderUse(before .. "  " .. line .. after), "indented: " .. line)
+      assert.equal(missing, BarReaderUse(before .. line .. " local x = nil" .. after), "with more: " .. line)
+      assert.is_truthy(BarReaderUse(text .. "\n" .. line .. "\n"), "twice: " .. line)
+      local close = line:find("^function") and "\nend" or ""
+      for _, opener in ipairs({ "if true then", "do", "for _, side in ipairs(SIDES) do",
+        "local function Match(button)" }) do
+        assert.equal("a top-level line in a block",
+          BarReaderUse(opener .. "\n" .. line .. close .. "\nend", true), opener .. ": " .. line)
+      end
+      -- In the real file: the whole rest of the file in a block.
+      assert.equal("a top-level line in a block",
+        BarReaderUse(before .. "do\n" .. line .. after .. "\nend\n"), "file block: " .. line)
+      -- A redefinition just before the line.
+      for _, define in ipairs({ "local ns = value", "local ns", "local x, ns = value, value",
+        "local function ns() end", "local RingFlyoutButton = value", "local RingFlyoutButton" }) do
+        assert.is_truthy(BarReaderUse(before .. define .. "\n" .. line .. after), define .. " before " .. line)
+      end
+    end
+    assert.is_truthy(BarReaderUse("@", true))
+    assert.is_truthy(BarReaderUse("@function end", true))
+  end)
+
+  it("flags what RingFlyoutButton.lua must not do", function()
+    local text = Read(BAR_READER)
+    for _, bad in ipairs({
+      -- Hooks, scripts, metatables, frames, and other ways to write.
+      'hooksecurefunc(button, "Click", Place)', "local check = hooksecurefunc", "button:HookScript(Place)",
+      "button:SetScript(Place)", "rawset(button, key, value)", "local check = rawset", "setmetatable(button, value)",
+      "table.insert(button, value)", "tinsert(button, value)", 'local button = CreateFrame("Frame")',
+      -- Widget, mixin and binding methods: called, aliased, passed to pcall or named in a string.
+      "button:SetPoint(value)", "button:ClearAllPoints()", "button:SetParent(nil)", "button:SetAlpha(0)",
+      "button:Show()", "button:Hide()", "button:SetAttribute(key, value)", "button:SetButtonState(value)",
+      "local bar = unit:GetActiveBar()", "local bar = unit.GetActiveBar(unit)", "pcall(unit.GetActiveBar, unit)",
+      'Call(unit, "GetActiveBar")', 'Call(button, "SetAlpha")', 'Field(button, "Click")', 'local key = "Hide"',
+      "GamepadMode.CreateBindingGroup(value)", "button:IsVisible()", "button:GetCenter()",
+      'Call(button, "GetParent")', "print(value)",
+      -- Field writes, whatever the route.
+      "button.action = nil", "button . action = nil", "button.x = nil", "local button = bar button.x = nil",
+      "button[key] = value", "owner[key] = value", "x, button.y = value, value", "button.x, y = value, value",
+      "matches[#matches] = button", "function button.x() end", "function button.Find() end", "function Place() end",
+      "local method = function() end", BAR_FRAME .. " = nil", BAR_FRAME .. ".x = nil", "value = button",
+      "chosen, value = button, nil", "ns.RingFlyoutLayout = value", "ns.x, ns.RingFlyoutButton = value, value",
+      -- Writes through the module's names, kept, redefined or renamed.
+      "local function Match(button) ns.RingFlyoutButton = button end",
+      "local function Match(ns) ns.RingFlyoutButton = nil end",
+      "local function Match(button) local ns = button ns.RingFlyoutButton = true end",
+      "local function Match(RingFlyoutButton) function RingFlyoutButton.Find() end end",
+      "local function Match(button) local RingFlyoutButton = button function RingFlyoutButton.Find() end end",
+      "  ns.RingFlyoutButton = unit", "ns.RingFlyoutButton = unit", "function RingFlyoutButton.Find() end",
+      "local ns = unit", "local ns", "local ns = ...", "local x, ns = value, value", "local ns, x = value, value",
+      "local function ns() end", "local function Match(button, ns) end", "for ns in ipairs(SIDES) do end",
+      "for _, ns in ipairs(SIDES) do end", "local value = ns", "local value = ns.RingFlyoutButton",
+      "local RingFlyoutButton = unit", "local RingFlyoutButton", "local x, RingFlyoutButton = value, value",
+      "local function RingFlyoutButton() end", "local function Match(button, RingFlyoutButton) end",
+      "for _, RingFlyoutButton in ipairs(SIDES) do end", "local value = RingFlyoutButton",
+      -- The list of matches redefined, kept, written elsewhere or used in another line.
+      "local matches = unit", "local matches = bar", 'local matches = ringID == "Square" and unit or {}',
+      "local matches", "local matches = {}", "local x, matches = value, value", "local matches, x = value, value",
+      "local function matches() end", "local function Match(matches) end", "for matches in ipairs(SIDES) do end",
+      "for _, matches in ipairs(SIDES) do end", "local value = matches", "matches = unit", "return matches",
+      "Choose(matches)", "local chosen = ns.RingFlyoutLayout.Choose(matches) local x = nil",
+      -- Frames returned, put in tables or kept.
+      "local function Match(button) return button end", "local function Match(button) return x, button end",
+      "local function Match(button) return (button) end", "local function Match(bar) return x and bar end",
+      'local function Match(unit) return Field(unit, "Bar") end', "local value = { button }",
+      "local value = { place = button }", "local value = { place = (button) }", "local value = { x, unit }",
+      'local value = { place = Field(unit, "Bar") }', "local value = { owner = x }", "local value = { [key] = x }",
+      "local button = " .. BAR_FRAME, "local value = { " .. BAR_FRAME .. " }", "return " .. BAR_FRAME,
+      "local function Match(button) return { place = { button } } end",
+      -- Calls of anything not listed, and calls without a plain "name(".
+      "method(owner)", "value(button)", "pcall(value, button)", "pcall(check, button)", "(method)(owner)",
+      'Field(button, "action")(button)', 'check "action"', "check { x }", "check{ x }", "(method) { x }",
+      'Field(button, "action")"action"',
+      -- Hidden or built names and code.
+      'Call(button, "Set" .. "Alpha")', "Call(button, 'SetAlpha')", "Call(button, [[SetAlpha]])",
+      "Call(button, [=[SetAlpha]=])", 'Call(button, "\\83etAlpha")', "--[[ x ]] button:Hide()",
+      'local value = "--" button:Hide()',
+      "local value = _G", "getfenv(value)", "loadstring(value)", "local x = value; local y = value",
+    }) do
+      assert.is_truthy(BarReaderUse(bad, true), bad)
+      assert.is_truthy(BarReaderUse(text .. "\n" .. bad .. "\n"), "in the file: " .. bad)
+    end
+  end)
+
+  it("allows guarded reads, calls through the helpers, and plain results", function()
+    for _, good in ipairs({
+      'local value = Field(button, "action")', 'local x, y = Call(button, "GetCenter")',
+      'if Call(button, "IsVisible") ~= true then return nil end',
+      "local ok, value = pcall(ReadKey, owner, key)", "local ok, first, second = pcall(method, owner)",
+      "local active = bar ~= nil and bar == activeBar", "local value = { x = x, y = y, scale = scale }",
+      "local function Match(button) return { place = Place(button), active = active } end",
+      'local function Match(button) return { pushed = Call(button, "GetButtonState") == "PUSHED" } end',
+      "local function Match(button) return Place(button) end", "if not (x and y) then return nil end",
+      "local layout = ns.RingFlyoutLayout", table.concat(READER_TOP_LINES, "\n") .. "\n  return nil\nend",
+      "local function Match(button)\n  if button then return nil end\nend\nns.RingFlyoutButton = RingFlyoutButton",
+      'local ANCHORS = { "Left", "Right" }', "for _, side in ipairs(SIDES) do Place(side) end",
+      "-- never GetActiveBar, SetPoint, hooksecurefunc or button.x = 1",
+      "local function Match(button) if button then return nil end return x end local unit = bar",
+      READER_LINES[1], READER_LINES[2], READER_LINES[3], READER_LINES[4], READER_LINES[5],
+      table.concat({ READER_LINES[2], READER_LINES[3], READER_LINES[4] }, "\n"),
+    }) do
+      local found = BarReaderUse(good, true)
+      assert.is_nil(found, good .. " -> " .. tostring(found))
+    end
+  end)
+end)
+
+-- Spec 023 item 7 (AC30): these checks, with WrapUse, limit ordinary changes and common disguised ones to
+-- what RingBarWatch.lua puts on Blizzard's buttons, the snippets and our header. They read every Lua, XML
+-- and TOC file in Sofabound/, listed in the TOC or not. Comments don't count. To change a listed line on
+-- purpose, review it against spec 023, then change the list.
+--
+-- They only read text, so they can't stop deliberately hidden code. These get past them, and need a
+-- human review:
+--  * A name built from a variable or by a function (string.char, :format, gsub, :upper, table.concat),
+--    in pieces kept in separate locals, or joined inside a snippet's own text.
+--  * Code built as text and run with loadstring or RunScript.
+--  * Our modules or header reached indirectly: through RingDisplay.lua's `ring`, through a replaced or
+--    hooked client function that's given or returns one (CreateFrame, say), or found some other way
+--    than the names in NAMES. Parameters and returned values aren't followed.
+--  * A listed line that's moved, or whose other names mean something else there.
+--  * Code in XML that's hidden some other way than a join, an escape or a character code.
+--    The camera hold checks below also allow only one XML file, with exactly the reviewed content.
+-- For the file's own "...", VarargUse finds every use in a Lua file after the approved first line,
+-- however it's written, because the compiler decides. It uses LuaJIT's compiler, not the client's. It
+-- doesn't look inside text run as code (which can only be given the file's "..." by a use it finds),
+-- or follow `ns` after the first line. AliasUse checks how `ns` is used.
+-- The runtime tests (the fingerprints in ring_spec.lua, and BarWraps and the header test in
+-- ring_bar_watch_spec.lua) don't depend on how a change is written, but they only see what the code
+-- they run does.
+describe("watched bar button code static checks (spec 023 AC30)", function()
+  -- Lua patterns for the names only NAME_LINES may use, in strings too:
+  --  * every snippet, the watched flag, the module, its Wrap, Ring.WatchBars (and Rings.lua's own
+  --    WatchBars);
+  --  * the session attributes the bar snippets read. Only the snippets may change them. If other code
+  --    did, a press could leave its ring open, or close a newer one. `session` must be in quotes, so
+  --    messages can use the word;
+  --  * the header's own snippets, GetHeader (only tests call it), and the functions that take the header
+  --    or could be hooked to get it;
+  --  * ways to find the header without those (it's an unnamed child of UIParent), or `ns` without the
+  --    file's first line (C_AddOns.GetAddOnLocalTable, which needs that TOC field).
+  local NAMES = { "_SNIPPET", "BAR_PRE", "BAR_POST", "bars%-watched", "RingBarWatch", "WatchBars",
+    "%f[%w_]Wrap%f[^%w_]", "[%[\"']session[%]\"']", "opener%-index", "_ring%-", "_onstate", "GetHeader",
+    "SecureHandler", "StateDriver", "GetChildren", "EnumerateFrames", "GetAddOnLocalTable",
+    "AllowAddOnTableAccess" }
+  -- The same, in one file only: Ring.lua's local `header` and the function that makes it.
+  local FILE_NAMES = { ["Ring.lua"] = { "%f[%w_]header%f[^%w_]", "EnsureHeader" } }
+  local NEW_PAGE_BUTTON = [=[
+local function NewPageButton(frame, name, step)
+  local button = NewSecureButton(name, "AnyDown")
+  button:SetAttribute("page-step", step)
+  SecureHandlerWrapScript(button, "OnClick", frame, Ring.PAGE_SNIPPET)
+  return button
+end]=]
+  local ENSURE_HEADER = [=[
+local function EnsureHeader()
+  if header then
+    return header
+  end
+  local frame = CreateFrame("Frame", nil, UIParent, "SecureHandlerStateTemplate")
+  frame:SetAttribute("_ring-hide", Ring.HIDE_SNIPPET)
+  frame:SetAttribute("_ring-close", Ring.CLOSE_SNIPPET)
+  frame:SetAttribute("_ring-closeall", Ring.CLOSE_ALL_SNIPPET)
+  frame:SetAttribute("_onstate-ringblock", Ring.STATE_SNIPPET)
+  frame:SetAttribute("ring-count", 0)
+  frame:SetAttribute("page-count", 0)
+  frame:SetAttribute("rings-enabled", wantEnabled)
+  frame:SetAttribute("stick-index", stickIndex)
+  header = frame
+  pageButtons.prev = NewPageButton(frame, Ring.PAGE_PREV_NAME, -1)
+  pageButtons.next = NewPageButton(frame, Ring.PAGE_NEXT_NAME, 1)
+  RegisterStateDriver(frame, "ringblock", Ring.STATE_DRIVER)
+  return frame
+end]=]
+  local WATCH_BARS = [=[
+function Ring.WatchBars()
+  if not header or InCombatLockdown() then
+    return false
+  end
+  local watch = ns.RingBarWatch
+  if not header:GetAttribute("bars-watched") and type(watch) == "table" and watch.Wrap(header) then
+    header:SetAttribute("bars-watched", true)
+  end
+  return header:GetAttribute("bars-watched") == true
+end]=]
+  local WHEN_TO_WATCH = [=[
+local function WatchBars()
+  if barsReady and status == "ready" and #ordered > 0 and Rings.IsEnabled() then
+    ns.Ring.WatchBars()
+  end
+end]=]
+  local NAME_LINES = {
+    ["Sofabound.toc"] = { BAR_WATCHER },
+    -- All of this file's code must also match WATCHER_COPY.
+    [BAR_WATCHER] = { "local RingBarWatch = {}", "ns.RingBarWatch = RingBarWatch", WATCHER_WRAP,
+      WATCHER_CHECK, "function RingBarWatch.Wrap(header)" },
+    ["CameraHold.lua"] = { "  HideAll(made:GetChildren())" },
+    ["Ring.lua"] = {
+      "Ring.HIDE_SNIPPET = [[", "Ring.CLOSE_ALL_SNIPPET = [[", "Ring.CLOSE_SNIPPET = [[",
+      "Ring.STATE_SNIPPET = [[", "Ring.PRE_CLICK_SNIPPET = [[", "Ring.CLOSE_CLICK_SNIPPET = [[",
+      "Ring.PAGE_SNIPPET = [[", "Ring.BAR_PRE_SNIPPET = [[", "Ring.BAR_POST_SNIPPET = [[",
+      -- Inside the snippets, which the fingerprints cover too.
+      '  if not owner:GetAttribute("bars-watched") then',
+      '  owner:SetAttribute("session", (tonumber(owner:GetAttribute("session")) or 0) + 1)',
+      'if down ~= true or not owner:GetAttribute("bars-watched") or not owner:GetAttribute("opener-index") '
+        .. "then return end",
+      'return nil, owner:GetAttribute("session")',
+      'if owner:GetAttribute("opener-index") and owner:GetAttribute("session") == message then',
+      'self:SetAttribute("opener-index", nil)',
+      'if index == tonumber(self:GetAttribute("opener-index"))',
+      '  owner:SetAttribute("opener-index", index)',
+      '  self:RunAttribute("_ring-hide", i)', '  self:RunAttribute("_ring-hide", index)',
+      { '  self:RunAttribute("_ring-closeall")', 2 }, { '  owner:RunAttribute("_ring-closeall")', 2 },
+      { 'owner:RunAttribute("_ring-close", self:GetAttribute("ring-index"))', 2 },
+      -- Where the snippets and the header are used.
+      "local header", ENSURE_HEADER, "  EnsureHeader()", "function Ring.GetHeader()\n  return header\nend",
+      WATCH_BARS, NEW_PAGE_BUTTON, OWN_WRAPS[2], OWN_WRAPS[3],
+      '  local index = header and tonumber(header:GetAttribute("stick-index"))',
+      "  SecureHandlerExecute(header, 'self:RunAttribute(\"_ring-close\", ' .. ring.index .. ')')",
+      "    SecureHandlerExecute(header, 'self:RunAttribute(\"_ring-closeall\")')",
+      "  if not header then", { "  if header then", 3 },
+      '  return index == tonumber(header:GetAttribute("opener-index"))\n'
+        .. '    or index == tonumber(header:GetAttribute("shown-index"))',
+      "  if not header or not pageRings then",
+      '      header:SetAttribute("page-" .. count, ring.index)',
+      '    header:SetAttribute("page-" .. i, nil)',
+      '  header:SetAttribute("page-count", count)',
+      '      or not header:GetAttribute("rings-enabled")\n'
+        .. '      or header:GetAttribute("state-ringblock") == "block" then',
+      '  SecureHandlerSetFrameRef(button, "ring-frame", frame)',
+      '  SecureHandlerSetFrameRef(button, "ring-close", close)',
+      '  SecureHandlerSetFrameRef(close, "ring-button", button)',
+      '  SecureHandlerSetFrameRef(header, "ring-" .. ringCount, button)',
+      '  header:SetAttribute("ring-count", ringCount)',
+      "  if not header and (_G[Ring.PAGE_PREV_NAME] ~= nil or _G[Ring.PAGE_NEXT_NAME] ~= nil) then",
+      '    header:SetAttribute("rings-enabled", wantEnabled)',
+      '    header:SetAttribute("stick-index", stickIndex)',
+    },
+    ["Rings.lua"] = { WHEN_TO_WATCH, { "  WatchBars()", 2 }, "    WatchBars()", "      WatchBars()",
+      "  " .. WRAP_API_CHECK, '  "RegisterStateDriver", "CreateFrame",' },
+  }
+
+  --- The first line of `file`'s code that uses one of NAMES or its FILE_NAMES and isn't listed, a listed
+  --  one that's missing, or nil.
+  local function NameUse(file, text)
+    local code, missing = TakeLines((ReadCode(file, text)), NAME_LINES[file])
+    if not code then return missing end
+    for _, names in ipairs({ NAMES, FILE_NAMES[file] or {} }) do
+      for _, name in ipairs(names) do
+        local line = LineWith(code, name)
+        if line then return line end
+      end
+    end
+    return nil
+  end
+
+  -- Lines that may use `ns` or `Ring` without reading a named field from it.
+  local ALIAS_LINES = {
+    ["Ring.lua"] = { "local Ring = {}", "ns.Ring = Ring" },
+    [BAR_WATCHER] = { "local Ring = ns.Ring" },
+    ["RingDisplay.lua"] = {
+      "  local ring = ns.Ring\n  local index = ring and ring.GetStickIndex and ring.GetStickIndex()" },
+  }
+
+  --- The first use of `ns` or `Ring` in `file`'s code (strings don't count) that could reach a snippet
+  --  or the module without naming it, or nil: anything but `ns.Name` and `Ring.Name`, so another name
+  --  for either, `ns[key]`, `pairs(Ring)`, `ns.Ring[key]` or replacing `ns.Ring`. Each file gets `ns`
+  --  from its first line (see VarargUse).
+  local function AliasUse(file, text)
+    local _, bare = ReadCode(file, text)
+    local code, missing = TakeLines(bare, ALIAS_LINES[file])
+    if not code then return missing end
+    code = code:gsub("^\nlocal _, ns = %.%.%.\n", "\n"):gsub("^\nlocal addonName, ns = %.%.%.\n", "\n")
+    for _, name in ipairs({ "ns", "Ring" }) do
+      for at in code:gmatch("%f[%w_]" .. name .. "%f[^%w_]()") do
+        if not code:find("^%s*%.%s*[%a_]", at) then return name .. code:match("^[^\n]*", at) end
+      end
+    end
+    return LineWith(code, "%f[%w_]Ring%s*=%f[^=]")
+  end
+
+  --- The first line of `file` that uses the file's own "..." (which holds `ns`) after its first line of
+  --  code, `local _, ns = ...` or `local addonName, ns = ...`, or nil. The compiler decides. The rest of
+  --  the file is compiled, but never run, inside a function declared without "...". There, the file's
+  --  "..." is an error, but the "..." of a function declared with it isn't. The whole file must compile
+  --  on its own too, so it can't close that function early. Any "..." in XML is flagged.
+  local function VarargUse(file, text)
+    local kind = file:lower():match("%.(%a+)$")
+    if kind == "toc" then return nil end
+    if kind == "xml" then return LineWith((ReadCode(file, text)), "%.%.%.") end
+    local code = CommentFree(text)
+    local ok, problem = loadstring(code, "=" .. file)
+    if not ok then return "doesn't compile: " .. problem end
+    local first = code:match("^%s*local _, ns = %.%.%.[ \t\r]*\n")
+      or code:match("^%s*local addonName, ns = %.%.%.[ \t\r]*\n") or ""
+    ok, problem = loadstring(first .. "return function() " .. code:sub(#first + 1) .. "\nend", "=" .. file)
+    if ok then return nil end
+    local number = problem:find("outside a vararg function", 1, true) and tonumber(problem:match(":(%d+):"))
+    local count = 0
+    for line in (code .. "\n"):gmatch("([^\n]*)\n") do
+      count = count + 1
+      if count == number then return line end
+    end
+    return problem
+  end
+
+  -- Lines that may use _G in any way but `_G.Name` and `local _G = _G`. Most look up a name from our own
+  -- tables and fixed names, or RingData.Names. Rings.lua's AnySpecialFrameShown looks up the names
+  -- in Blizzard's UISpecialFrames. The rest pass _G to RingBarLayout, which only reads Blizzard's text.
+  local GLOBAL_LINES = {
+    ["AHBuyConfirm.lua"] = { "  local ah = _G[AH_FRAME_NAME]" },
+    ["AHQuantityPicker.lua"] = { "  local ah = _G[AH_FRAME_NAME]", "  local text = _G[name]",
+      "  local dialog = _G[AH_FRAME_NAME].BuyDialog" },
+    ["Ring.lua"] = {
+      "  local ring = byButton[_G[names.button]]",
+      "      and _G[names.close] == ring.closeButton then",
+      "  if _G[names.button] ~= nil or _G[names.close] ~= nil then",
+      "  if not header and (_G[Ring.PAGE_PREV_NAME] ~= nil or _G[Ring.PAGE_NEXT_NAME] ~= nil) then",
+    },
+    ["RingBarActions.lua"] = {
+      '  return Layout.Text(_G, "UNKNOWN", RingBarActions.UNKNOWN_FALLBACK)',
+      "  return { locked = true, lockedName = Layout.LockedName(id, _G), button = info.buttonText }",
+      'local function CombatText() return Layout.Text(_G, "ERR_NOT_IN_COMBAT", RingBarActions.COMBAT_FALLBACK) end',
+      "  if Layout.IsBindableID(id) then return Layout.InvalidSlotText(_G) end",
+      "  return Layout.LockedText(id, _G) or Layout.InvalidSlotText(_G)",
+      "  return false, Layout.FailureText(ringID, _G)",
+    },
+    ["RingBarPicker.lua"] = {
+      "  return { locked = true, lockedName = Layout.LockedName(id, _G) }",
+      '  return Layout.InfoLine(page, focus, RingBarPicker.EscapeName(name), _G) or ""',
+    },
+    ["RingDisplay.lua"] = { "  local api = _G[space]", "  local color = _G[name]" },
+    ["RingEditor.lua"] = { '    ns.RingBarLayout.Text(_G, "BACK", "Back"))' },
+    ["RingEditorPlace.lua"] = {
+      "    Internal.Print(ns.RingBarLayout.PlacedText(ring.id, page, slot, _G))",
+      "    Internal.Print(ns.RingBarLayout.RemovedText(ringID, action.page, action.slot, _G))",
+      "      text = ns.RingBarLayout.InvalidSlotText(_G)",
+      "      text = ns.RingBarLayout.LockedText(id, _G)",
+    },
+    ["RingEditorStyle.lua"] = { '  return ns.RingBarLayout.Text(_G, "DEFAULT", "Default")' },
+    ["RingPicker.lua"] = { "  local api = _G[space]" },
+    ["Rings.lua"] = { "      local frame = _G[name]", { '    if type(_G[name]) ~= "function" then', 2 },
+      "  local api = _G[space]" },
+    ["StickScroll.lua"] = { "  local window = _G[entry.frameName]", "  local window = _G[rec.entry.frameName]" },
+    ["TabSwitch.lua"] = { "  local window = _G[entry.frameName]" },
+  }
+  -- Strings that may contain a secure handler or wrapping name, each once: the header's template, and
+  -- Rings.lua's check that the functions exist.
+  local HANDLER_STRINGS = {
+    ["Ring.lua"] = { "SecureHandlerStateTemplate" },
+    ["Rings.lua"] = { "SecureHandlerWrapScript", "SecureHandlerExecute", "SecureHandlerSetFrameRef" },
+  }
+
+  --- The first thing in `file`'s code that could disguise a call to a secure handler function, or nil: a
+  --  string that has one's name or the start of it, also when joined from plain strings with "..", an
+  --  unlisted use of _G (see GLOBAL_LINES), or getfenv or setfenv. Broader bans on "..", gsub and
+  --  :format would flag a lot of ordinary code. See above for what gets past this.
+  local function DisguiseUse(file, text)
+    local full, _, values = ReadCode(file, text)
+    local left = {}
+    for _, value in ipairs(HANDLER_STRINGS[file] or {}) do left[value] = true end
+    for _, value in ipairs(values) do
+      if left[value] then
+        left[value] = nil
+      elseif value:find("SecureHandler", 1, true) or value:find("WrapScript", 1, true)
+        or value:find("[Uu]nwrap") then
+        return value
+      end
+    end
+    if next(left) then return "missing: " .. next(left) end
+    local code, missing = TakeLines(full, GLOBAL_LINES[file])
+    if not code then return missing end
+    code = code:gsub("\nlocal _G = _G%f[\n]", "\n")
+    for at in code:gmatch("%f[%w_]_G%f[^%w_]()") do
+      if not code:find("^%s*%.%s*[%a_]", at) then return "_G" .. code:match("^[^\n]*", at) end
+    end
+    return code:match("%f[%w_][gs]etfenv%f[^%w_]")
+  end
+
+  it("the checks read every file in the TOC, and every file with listed lines", function()
+    local files = AddonFiles()
+    for _, file in ipairs(wow.TocFiles()) do assert.is_truthy(files[file], file) end
+    for _, list in ipairs({ NAME_LINES, ALIAS_LINES, GLOBAL_LINES, HANDLER_STRINGS }) do
+      for file in pairs(list) do assert.is_truthy(files[file], file) end
+    end
+  end)
+
+  local CHECKS = { NameUse = NameUse, AliasUse = AliasUse, VarargUse = VarargUse, DisguiseUse = DisguiseUse }
+  for name, check in pairs(CHECKS) do
+    it(name .. " finds nothing in any Lua, XML or TOC file", function() AssertClean(name, check, AddonFiles()) end)
+  end
+
+  it("each check's failure names the check, what to do, the file and what it found", function()
+    local bads = {
+      BarFrameUse = { BarFrameUse, "x(" .. BAR_FRAME .. ")", BAR_FRAME },
+      BarReaderUse = { function(_, text) return BarReaderUse(text) end, "-- x", "missing line: " },
+      BarWatcherUse = { function(_, text) return BarWatcherUse(text) end, "-- x", "missing: " },
+      WrapUse = { WrapUse, "f:UnwrapScript()", "UnwrapScript" },
+      NameUse = { NameUse, "ns.Ring.WatchBars()", "ns.Ring.WatchBars()" },
+      AliasUse = { AliasUse, "local r = ns.Ring", "Ring" },
+      VarargUse = { VarargUse, "x()\nlocal unit = ...", "local unit = ..." },
+      DisguiseUse = { DisguiseUse, "_G[key]()", "_G[key]()" },
+    }
+    for name, help in pairs(CHECK_HELP) do
+      assert.is_truthy(bads[name], name)
+      local use, text, found = unpack(bads[name])
+      local ok, message = pcall(AssertClean, name, use, { ["New.lua"] = text, ["Other.lua"] = text })
+      message = type(message) == "table" and message.message or message
+      message = tostring(message)
+      assert.is_false(ok, name)
+      for _, part in ipairs({ name .. ": " .. help, "New.lua: " .. found, "Other.lua: " .. found }) do
+        assert.is_truthy(message:find(part, 1, true), name .. ": " .. part .. "\n" .. message)
+      end
+      AssertClean(name, function() return nil end, { ["New.lua"] = text })
+    end
+    for name, list in pairs({ NameUse = "NAME_LINES", AliasUse = "ALIAS_LINES", DisguiseUse = "GLOBAL_LINES",
+      WrapUse = "OWN_WRAPS" }) do
+      assert.is_truthy(CHECK_HELP[name]:find(list, 1, true), name)
+    end
+    assert.is_truthy(CHECK_HELP.DisguiseUse:find("HANDLER_STRINGS", 1, true))
+  end)
+
+  it("the name check flags reads, writes, calls, strings, joins and escapes in every kind of file", function()
+    for _, name in ipairs({ "BAR_PRE_SNIPPET", "BAR_POST_SNIPPET", "PRE_CLICK_SNIPPET", "CLOSE_ALL_SNIPPET" }) do
+      for _, bad in ipairs({ "local s = ns.Ring." .. name, "ns.Ring." .. name .. ' = "x"',
+        'r["' .. name .. '"] = ""', "rawset(r, '" .. name .. "', x)", "r[ [[" .. name .. "]] ]", "-- fine\nx." .. name,
+        'r["' .. name:sub(1, 5) .. '" .. "' .. name:sub(6) .. '"] = ""' }) do
+        for _, file in ipairs({ "Settings.lua", "New.lua", "Other.xml" }) do
+          if file ~= "Other.xml" or not bad:find('" .. "', 1, true) then
+            assert.is_truthy(NameUse(file, bad), file .. " " .. bad)
+          end
+        end
+      end
+    end
+    local bads = {
+      'h:SetAttribute("bars-watched", true)', 'h:SetAttribute("bars-watched", nil)', "h:GetAttribute('bars-watched')",
+      [[h:SetAttribute("bars-" .. 'watched', true)]], 'local key = ("bars-" .. --[[ x ]]\n ("watched"))',
+      'SecureHandlerExecute(h, [[self:SetAttribute("bars-watched", true)]])', 'x("\\98ars-watched")',
+      'x("bars\\-watched")', 'x("--") h:SetAttribute("bars-watched", true)',
+      '--[[ x\n]] h:SetAttribute("bars-watched", true)', '-- x\rh:SetAttribute("bars-watched", true)',
+      '--[==[ ]] ]==] h:SetAttribute("bars-watched", true)',
+      "ns.RingBarWatch.Wrap(h)", "ns.RingBarWatch = {}", 'ns["RingBarWatch"]', "local w = watch.Wrap",
+      'watch["Wrap"](h)', "watch . Wrap(h)", "watch.Wrap = x", "function watch.Wrap() end", "ns.Ring.WatchBars()",
+      "local f = Ring.WatchBars", 'Ring["WatchBars"]()', "ns.Ring.WatchBars = x", "Rings.WatchBars()",
+      'h:SetAttribute("session", 1)', "h:SetAttribute('session', nil)", "h:GetAttribute([[session]])",
+      "x([=[session]=])", 'x("ses" .. "sion")', "SecureHandlerExecute(h, [[self:SetAttribute('session', 1)]])",
+      'ns.Ring.GetHeader():SetAttribute("_ring-closeall", "")', "SecureHandlerExecute(ns.Ring.GetHeader(), body)",
+      'ns.Ring.GetHeader():SetAttribute("opener-index", 1)', "local get = ns.Ring.GetHeader",
+      'ns.Ring["GetHeader"]()', 'x["Get" .. "Header"]()', "ns.Ring.GetHeader = x",
+      'x:SetAttribute("_ring-closeall", "")', 'x:SetAttribute("_ring-" .. part, "")', "x('_ring-hide')",
+      'x:SetAttribute("_onstate-ringblock", "")', 'x:SetAttribute("opener-index", nil)',
+      'x:SetAttribute("opener-" .. "index", 1)', "SecureHandlerExecute(x, body)", "SecureHandlerSetFrameRef(x, k, f)",
+      'hooksecurefunc("RegisterStateDriver", f)', "UnregisterStateDriver(x, k)",
+      'hooksecurefunc("SecureHandlerSetFrameRef", f)', "local all = { UIParent:GetChildren() }",
+      "local frame = EnumerateFrames()", 'C_AddOns.GetAddOnLocalTable("Sofabound")',
+    }
+    local real = { "Ring.lua", "Rings.lua", BAR_WATCHER }
+    for _, bad in ipairs(bads) do
+      assert.is_truthy(NameUse("Settings.lua", bad), bad)
+      for _, file in ipairs(real) do
+        assert.is_truthy(NameUse(file, Read(file) .. "\n" .. bad .. "\n"), file .. " " .. bad)
+      end
+    end
+    for _, bad in ipairs({ "return header", "ns.x = header", 'header:SetAttribute("shown-index", 1)', "header:Hide()",
+      "function Ring.Other() return header end", "f(header)", "local h = EnsureHeader()" }) do
+      assert.is_truthy(NameUse("Ring.lua", Read("Ring.lua") .. "\n" .. bad .. "\n"), bad)
+    end
+    for _, bad in ipairs({ "RingBarWatch.lua", "RingBarWatch.xml", "## X-Test: bars-watched",
+      "## AllowAddOnTableAccess: 1" }) do
+      assert.is_truthy(NameUse("Sofabound.toc", Read("Sofabound.toc") .. "\n" .. bad .. "\n"), bad)
+      assert.is_truthy(NameUse("Other.toc", bad), bad)
+    end
+    assert.is_truthy(NameUse("Other.XML", "<OnLoad>ns.RingBarWatch.Wrap(self)</OnLoad>"))
+  end)
+
+  it("the name check needs each listed line, exactly as often as listed and unchanged", function()
+    for file, list in pairs(NAME_LINES) do
+      local code = ReadCode(file, Read(file))
+      for _, entry in ipairs(list) do
+        local line = type(entry) == "table" and entry[1] or entry
+        -- The last one, because a listed function may have the same line.
+        local at, stop = code:find("\n" .. line .. "\n", 1, true)
+        assert.truthy(at, line)
+        local after, last = code:find("\n" .. line .. "\n", stop, true)
+        while after do
+          at, stop = after, last
+          after, last = code:find("\n" .. line .. "\n", stop, true)
+        end
+        -- One fewer, one more, and one changed.
+        assert.equal("missing: " .. line, NameUse(file, code:sub(1, at) .. code:sub(stop)))
+        assert.is_truthy(NameUse(file, code:sub(1, stop) .. line .. code:sub(stop)), line)
+        assert.is_truthy(NameUse(file, code:sub(1, stop - 1) .. " x()" .. code:sub(stop)), line)
+      end
+    end
+    local text = Read("Ring.lua")
+    local changed, count = text:gsub("if not header or InCombatLockdown%(%) then", "if not header then", 1)
+    assert.equal(1, count)
+    assert.equal("missing: " .. WATCH_BARS, NameUse("Ring.lua", changed))
+  end)
+
+  it("the checks allow comments, similar names and ordinary code", function()
+    for _, good in ipairs({
+      "-- Ring.BAR_PRE_SNIPPET, `bars-watched`, RingBarWatch.Wrap, WatchBars and \"session\"",
+      "--[[ ns.RingBarWatch.Wrap(h)\n_G[key] getfenv() ]] x()", "x() -- ns[key], Ring[key] and SecureHandlerWrapScript",
+      'local text = "Closed for this session"', "label:SetWordWrap(true)", "WrapText(x)",
+      'local text = "This session\'s over"', 'ns.Print("Ring " .. id)', 'local name = "SB Ring " .. id',
+      "ns.Ring.SetEnabled(true)", "local open = ns.Rings.Get(id)", "Ring.New(record)", "ns.Core = x",
+      "local api = _G.C_ToyBox", "\nlocal _G = _G\n", "if Ring.x == y then end", "local all = { ... }",
+      "local header = f:CreateFontString()", "local shown = ring:IsOpen()",
+      'local art = "a" .. "b"', 'local text = "It\'s " .. x .. "\\n"',
+      "local a = b[c - 1] - d[ [[e]] ]", 'local dashes = "-- not a comment --" x()',
+      "local long = [==[ a -- b\n]] c ]==] --[=[ d\n]] ]=] x()",
+      -- A new, ordinary file.
+      [=[
+-- A new module.
+local addonName, ns = ...
+local _G = _G
+local select, pcall, ipairs = select, pcall, ipairs
+local New = {}
+ns.New = New
+local function Pass(ok, ...) if ok then return ... end end
+function New.Call(fn, ...) return Pass(pcall(fn, ...)) end
+ns.RegisterEvent("UNIT_AURA", function(...)
+  local unit = ...
+  for _, value in ipairs({ ... }) do ns.Print(select("#", ...) .. value) end
+  if unit == "player" and not ns.Ring.IsOpen() then ns.Print("Once per session -- " .. addonName) end
+end)
+]=],
+    }) do
+      for name, check in pairs(CHECKS) do
+        -- VarargUse needs whole files, which its own test covers.
+        local found = (check ~= VarargUse or good:find("local addonName", 1, true))
+          and check("Settings.lua", good .. "\n")
+        assert.is_true(not found, name .. ": " .. good .. " -> " .. tostring(found))
+      end
+    end
+    assert.is_nil(NameUse("Sofabound.toc", "# bars-watched\n" .. Read("Sofabound.toc") .. "\n# RingBarWatch.lua\n"))
+    assert.is_nil(NameUse("Other.xml", "<!-- bars-watched\nWatchBars -->"))
+    assert.is_nil(AliasUse("Core.lua", "-- x\n\nlocal addonName, ns = ... -- y\nns.x = 1"))
+  end)
+
+  it("the alias check flags other names for ns and Ring, keys and replacing either", function()
+    for _, bad in ipairs({ "local r = ns.Ring", "local R = ns . Ring\n", "local a, b = ns.Ring, ns.Rings",
+      "f(ns.Ring)", "for k in pairs(ns.Ring) do end", "ns.Ring[key] = x", "(ns.Ring)[key] = x", "local n = ns", "f(ns)",
+      "ns[key] = x", 'ns["Ring"].x = 1', "rawset(ns, key, x)", "for k, v in pairs(ns) do end", "return Ring",
+      "Ring[key] = x", "local t = { Ring }", "setmetatable(Ring, {})", "ns.Ring = {}", "ns.Ring = x.y",
+      "ns.Ring --[[ x ]] = x",
+      "ns.Ring\n= x", "ns.x() ns[key] = x", "Ring.x(Ring)",
+      "x()\nlocal _, ns = ..." }) do
+      assert.is_truthy(AliasUse("Settings.lua", bad), bad)
+      for file in pairs(ALIAS_LINES) do
+        assert.is_truthy(AliasUse(file, Read(file) .. "\n" .. bad .. "\n"), file .. " " .. bad)
+      end
+    end
+    for file, list in pairs(ALIAS_LINES) do
+      local _, bare = ReadCode(file, Read(file))
+      for _, line in ipairs(list) do
+        local at, stop = bare:find("\n" .. line .. "\n", 1, true)
+        assert.equal("missing: " .. line, AliasUse(file, bare:sub(1, at) .. bare:sub(stop)))
+      end
+    end
+  end)
+
+  it("the vararg check flags every use of the file's own \"...\", and allows a function's own", function()
+    local bads = { "local two = select(2, ...) for _, m in pairs(two) do m[k] = v end",
+      "local two = ({ ... })[2]\ntwo[a][k] = v", "local two = { ... }", "local _, n = ...", "local n = (...)",
+      "f(...)", "f(1, ...)", "x:y(...)", "x = function() end, ...", "do local _, n = ... end", "if ... then end",
+      "for _, v in ipairs({ ... }) do end", "for _, v in pairs(select(2, ...)) do end", "t = { a = select(2, ...) }",
+      "t[...] = 1", "local n = --[[ x ]] ...", "local d = '--' local _, n = ...", "x('a' .. (...))",
+      "local n = function(...) return ... end, ...", "(function(...) local _, n = ... end)(...)",
+      "local function f(...) end f(...)", "local n = select(2,\n...)", "return ...", "return select(2, ...)" }
+    local goods = { "local function f(...) local unit = ... return unit end",
+      "function x.f(a, ...) return g(a, ...) end",
+      "f(function(_, ...) xpcall(g, h, ...) end)", "local f = function(...) return { ... }, select(2, ...) end",
+      "local function f(...) return (function(...) return ... end)(...) end", "local text = '...' -- ...",
+      "--[[ local _, n = ...\n]] x()", "local text = [[local _, n = ...]]", "local s = a .. b", "return x" }
+    for _, first in ipairs({ "local _, ns = ...\n", "-- x\n\nlocal addonName, ns = ... -- y\n" }) do
+      for _, bad in ipairs(bads) do assert.is_truthy(VarargUse("Settings.lua", first .. bad), bad) end
+      for _, good in ipairs(goods) do
+        assert.is_nil(VarargUse("Settings.lua", first .. good), good)
+        assert.is_nil(VarargUse("Settings.lua", good), good)
+      end
+      -- Only the first line, as it is.
+      for _, bad in ipairs({ first .. first, "x()\n" .. first, (first:gsub("%.%.%.", "(...)")),
+        (first:gsub("ns = ", "n = ")), (first:gsub("%.%.%.", "... or {}")), first .. "or {}", first .. ", ..." }) do
+        assert.is_truthy(VarargUse("Settings.lua", bad), bad)
+      end
+    end
+    for _, file in ipairs({ "Settings.lua", "Ring.lua", "Rings.lua", BAR_WATCHER }) do
+      for _, bad in ipairs(bads) do
+        assert.is_truthy(VarargUse(file, Read(file) .. "\n" .. bad .. "\n"), file .. " " .. bad)
+      end
+    end
+    assert.equal("local unit = ...", VarargUse("New.lua", "local _, ns = ...\n\n-- x\nlocal unit = ..."))
+    for _, bad in ipairs({ "local x = (", "x() end local f = function(...) f(...)",
+      "x() end, function(...) f(...)" }) do
+      local found = VarargUse("New.lua", "local _, ns = ...\n" .. bad)
+      assert.is_truthy(found and found:find("^doesn't compile: "), bad)
+    end
+    assert.is_truthy(VarargUse("Extra.xml", "<Script>local _, n = ...</Script>"))
+    assert.is_nil(VarargUse("Extra.xml", "<!-- ... --><Script>x()</Script>"))
+  end)
+
+  it("the disguise check flags built names and global keys, and allows each listed line as often as listed",
+    function()
+      for _, bad in ipairs({ '_G["SecureHandlerWrap" .. "Script"](f)',
+        '_G["Secure" .. "Handler" .. "Wrap" .. "Script"]',
+        'x("SecureHandlerWr" .. rest)', "x('Secure' .. [[Handler]] .. rest)", 'x(("Secure") .. --[[ y ]]\n"HandlerX")',
+        'x("\\83ecureHandlerWrapScript")', 'x("Secure\\HandlerWrapScript")', 'h["Wrap" .. "Script"](h)',
+        'h["Un" .. "wrapScript"](h)', '("SecureHandler%s"):format(x)', 'local name = "SecureHandlerStateTemplate"',
+        "_G[key]()", "_G [key]", "_G\n[key]", '_G["x"]', "local g = _G", "local _G, x = _G, y", "f(_G)",
+        "rawget(_G, key)", "for k in pairs(_G) do end", "_G._G[key]", "_G.x(_G[key])",
+        'CallAPI("_G", key)', "(_G)[key]",
+        "getfenv(1)[key]", "getfenv()", "setfenv(f, t)", "_G.getfenv()", 'x["getfenv"]' }) do
+        assert.is_truthy(DisguiseUse("Settings.lua", bad), bad)
+        for file in pairs(HANDLER_STRINGS) do
+          assert.is_truthy(DisguiseUse(file, Read(file) .. "\n" .. bad .. "\n"), file .. " " .. bad)
+        end
+      end
+      for file, list in pairs(GLOBAL_LINES) do
+        local code = ReadCode(file, Read(file))
+        for _, entry in ipairs(list) do
+          local line = type(entry) == "table" and entry[1] or entry
+          local at, stop = code:find("\n" .. line .. "\n", 1, true)
+          assert.truthy(at, line)
+          assert.equal("missing: " .. line, DisguiseUse(file, code:sub(1, at) .. code:sub(stop)))
+          assert.is_truthy(DisguiseUse(file, code:sub(1, stop) .. line .. code:sub(stop)), line)
+          assert.is_truthy(DisguiseUse("Core.lua", line), line)
+        end
+      end
+    end)
+end)
+
+-- Gamepad button handlers (spec 023 AC26): in game, they blocked jump and abilities even when they
+-- returned true. Comments may name them. Names built at runtime get past this check.
+local BUTTON_HANDLERS = { "OnGamePadButtonDown", "OnGamePadButtonUp", "EnableGamePadButton" }
+-- Spec 023 AC28: the one exception. The camera hold's template has a button handler, so its file turns
+-- button input off with exactly this line, once (its tests check that this comes first).
+local HOLD_LUA, HOLD_XML = "CameraHold.lua", "CameraHold.xml"
+local BUTTON_OFF_LINE = "\n  made:EnableGamePadButton(false)\n"
+
+-- XML without its comments. Other files: Lua or TOC text without Lua comments.
+local function StripFileComments(file, text)
+  if file:find("%.xml$") then return (text:gsub("<!%-%-.-%-%->", "")) end
+  return StripComments(text)
+end
+
+--- The first gamepad button handler name in `text`'s code (the contents of `file`), or nil. Only
+--  HOLD_LUA may have BUTTON_OFF_LINE, once.
+local function ButtonHandlerUse(text, file)
+  local code = StripFileComments(file or "Any.lua", text)
+  if file == HOLD_LUA then
+    local first, last = code:find(BUTTON_OFF_LINE, 1, true)
+    if first then code = code:sub(1, first) .. code:sub(last) end
+  end
+  for _, name in ipairs(BUTTON_HANDLERS) do
+    if code:find(name, 1, true) then return name end
+  end
+  return nil
+end
+
+describe("gamepad button handler static checks (spec 023 AC26)", function()
+  it("no file uses a gamepad button handler", function()
+    for _, file in ipairs(wow.TocFiles()) do
+      local found = ButtonHandlerUse(Read(file), file)
+      assert.is_nil(found, file .. " uses " .. tostring(found))
+    end
+  end)
+
+  it("the check flags each name in code, and allows comments and the stick handlers", function()
+    for _, name in ipairs(BUTTON_HANDLERS) do
+      for _, bad in ipairs({ 'f:SetScript("' .. name .. '", g)', "f:" .. name .. "(true)", "f." .. name .. " = g",
+        'f["' .. name .. '"](f, true)', "pcall(f." .. name .. ", f, true)", "x() -- fine\nf:" .. name .. "()" }) do
+        assert.equal(name, ButtonHandlerUse(bad), bad)
+      end
+      assert.is_nil(ButtonHandlerUse("-- never " .. name), name)
+      assert.is_nil(ButtonHandlerUse("f:Hide() -- " .. name .. "(true)"), name)
+    end
+    for _, good in ipairs({ 'f:SetScript("OnGamePadStick", g)', "f:EnableGamePadStick(true)", "IsKeyDown(key)" }) do
+      assert.is_nil(ButtonHandlerUse(good), good)
+    end
+  end)
+
+  it("allows only the camera hold's one line that turns button input off (AC28)", function()
+    local name = "EnableGamePadButton"
+    local allowed = "x()" .. BUTTON_OFF_LINE .. "y()\n"
+    assert.is_nil(ButtonHandlerUse(allowed, HOLD_LUA))
+    for _, file in ipairs({ "Ring.lua", HOLD_XML, "Any.lua" }) do
+      assert.equal(name, ButtonHandlerUse(allowed, file), file)
+    end
+    assert.equal(name, ButtonHandlerUse(allowed .. allowed, HOLD_LUA)) -- twice
+    for _, args in ipairs({ "(true)", "(on)", "()", "(false, true)", "(not true)", "( false )", "(nil)" }) do
+      assert.equal(name, ButtonHandlerUse((allowed:gsub("%(false%)", args)), HOLD_LUA), args)
+    end
+    for _, bad in ipairs({ "\n  other:EnableGamePadButton(false)\n", "\n  made.EnableGamePadButton(made, false)\n",
+      "\n  pcall(made.EnableGamePadButton, made, true)\n", "\n  made:EnableGamePadButton(false) x()\n" }) do
+      assert.equal(name, ButtonHandlerUse(bad, HOLD_LUA), bad)
+    end
+    assert.equal("OnGamePadButtonDown", ButtonHandlerUse(allowed .. 'f:SetScript("OnGamePadButtonDown", g)', HOLD_LUA))
+    assert.equal("OnGamePadButtonDown", ButtonHandlerUse("<OnGamePadButtonDown>x()</OnGamePadButtonDown>", HOLD_XML))
+  end)
+end)
+
+-- Spec 023 AC28: the camera hold's template and stick handler. These checks only read text: names
+-- built at runtime get past them.
+local WHEEL_NAMES = { "radialwheel", "processgamepadstickinput", "processgamepadbuttondown",
+  "registerfortransitions", "endgamepadstickselection" }
+-- The "Add slice" picker's own stick handler is out of scope. It's the only file allowed to have one.
+local STICK_HANDLER_FILE = "ScrollList.lua"
+
+--- The first Blizzard wheel name in `text`'s code (the contents of `file`), in any capitals, or nil.
+--  HOLD_XML may name its parent template once.
+local function WheelUse(file, text)
+  local code = StripFileComments(file, text)
+  if file == HOLD_XML then code = code:gsub('inherits="RadialWheelFrameTemplate"', "", 1) end
+  code = code:lower()
+  for _, name in ipairs(WHEEL_NAMES) do
+    if code:find(name, 1, true) then return name end
+  end
+  return nil
+end
+
+--- How many times `text`'s code (the contents of `file`) names our own hold template, in any capitals,
+--  strings included.
+local function HoldTemplateCount(file, text)
+  local code = StripFileComments(file:lower(), text):lower()
+  return select(2, code:gsub("sofaboundcameraholdtemplate", ""))
+end
+
+--- Whether `file` names our hold template as often as it may: once in HOLD_LUA and once in HOLD_XML,
+--  and never anywhere else. A frame another file made from it would skip CameraHold.lua's setup.
+local function HoldTemplateAllowed(file, text)
+  local allowed = (file == HOLD_LUA or file == HOLD_XML) and 1 or 0
+  return HoldTemplateCount(file, text) == allowed
+end
+
+--- Whether `text`'s code (the contents of `file`) names the stick handler script. Only
+--  STICK_HANDLER_FILE may. Enabling stick input is allowed: in game, it blocked nothing on plain frames
+--  with no handler, out of combat.
+local function StickHandlerUse(file, text)
+  if file == STICK_HANDLER_FILE then return false end
+  return StripFileComments(file, text):lower():find("ongamepadstick", 1, true) ~= nil
+end
+
+describe("camera hold static checks (spec 023 AC28)", function()
+  local function Files()
+    local all = { "Sofabound.toc" }
+    for _, file in ipairs(wow.TocFiles()) do all[#all + 1] = file end
+    return all
+  end
+
+  it("only CameraHold.xml names Blizzard's wheel, and no ring or hold code has a stick handler", function()
+    for _, file in ipairs(Files()) do
+      local found = WheelUse(file, Read(file))
+      assert.is_nil(found, file .. " uses " .. tostring(found))
+      assert.is_false(StickHandlerUse(file, Read(file)), file .. " uses a stick handler")
+    end
+  end)
+
+  it("our template is named once in CameraHold.lua, once in CameraHold.xml and nowhere else", function()
+    local seen = {}
+    local handle = io.popen("find Sofabound -type f") -- files missing from the TOC too
+    for path in handle:lines() do
+      local file = path:gsub("^Sofabound/", "")
+      local lower = file:lower()
+      if lower:find("%.lua$") or lower:find("%.xml$") or lower:find("%.toc$") then
+        seen[file] = true
+        local text = Read(file)
+        assert.is_true(HoldTemplateAllowed(file, text),
+          file .. " names it " .. HoldTemplateCount(file, text) .. " times")
+      end
+    end
+    handle:close()
+    for _, file in ipairs(Files()) do assert.is_true(seen[file], file) end
+  end)
+
+  it("the template check flags other files, extra or missing names and any capitals, and ignores comments",
+    function()
+      local name = "SofaboundCameraHoldTemplate"
+      local lua = 'local TEMPLATE = "' .. name .. '"\n'
+      local xml = '<Frame name="' .. name .. '"/>\n'
+      for _, case in ipairs({ { HOLD_LUA, lua }, { HOLD_XML, xml } }) do
+        local file, good = case[1], case[2]
+        assert.is_true(HoldTemplateAllowed(file, good), file)
+        assert.is_false(HoldTemplateAllowed(file, good .. good), file)
+        assert.is_false(HoldTemplateAllowed(file, good .. good:upper()), file)
+        assert.is_false(HoldTemplateAllowed(file, ""), file)
+      end
+      assert.is_true(HoldTemplateAllowed(HOLD_LUA, lua .. "x() -- " .. name))
+      assert.is_false(HoldTemplateAllowed(HOLD_LUA, "-- " .. name))
+      assert.is_true(HoldTemplateAllowed(HOLD_XML, xml .. "<!-- one\n" .. name .. " -->"))
+      assert.is_false(HoldTemplateAllowed(HOLD_XML, "<!-- " .. name .. " -->"))
+      for _, written in ipairs({ name, name:lower(), name:upper() }) do
+        for _, bad in ipairs({ 'CreateFrame("Frame", nil, nil, "' .. written .. '")', "x('" .. written .. "')",
+          "x([[" .. written .. "]])", 'x("SecureFrameTemplate, ' .. written .. '")', "x() -- fine\ny." .. written }) do
+          assert.is_false(HoldTemplateAllowed("Ring.lua", bad), bad)
+        end
+        for _, file in ipairs({ "Other.xml", "Other.XML" }) do
+          assert.is_false(HoldTemplateAllowed(file, '<!-- one --><Frame inherits="' .. written .. '"/>'), file)
+        end
+        assert.is_false(HoldTemplateAllowed("Sofabound.toc", "## X-Template: " .. written), written)
+      end
+      assert.is_true(HoldTemplateAllowed("Ring.lua", "CameraHold.TurnOn() -- " .. name))
+      assert.is_true(HoldTemplateAllowed("Other.xml", "<!-- one\n" .. name .. " -->"))
+      assert.is_true(HoldTemplateAllowed("Sofabound.toc", "CameraHold.lua\nCameraHold.xml\n"))
+    end)
+
+  it("the XML is exactly one virtual template that only replaces OnLoad, with no second XML file", function()
+    local code = StripFileComments(HOLD_XML, Read(HOLD_XML)):gsub("^<Ui [^>]*>", "<Ui>"):gsub("%s+", " ")
+    assert.equal('<Ui> <Frame name="SofaboundCameraHoldTemplate" inherits="RadialWheelFrameTemplate" '
+      .. 'hidden="true" virtual="true"> <Scripts> <OnLoad>self:Hide()</OnLoad> </Scripts> </Frame> </Ui> ', code)
+    local xml, onDisk = {}, {}
+    for _, file in ipairs(wow.TocFiles()) do
+      if file:find("%.xml$") then xml[#xml + 1] = file end
+    end
+    local handle = io.popen('find Sofabound -iname "*.xml"')
+    for path in handle:lines() do onDisk[#onDisk + 1] = path end
+    handle:close()
+    assert.same({ HOLD_XML }, xml)
+    assert.same({ "Sofabound/" .. HOLD_XML }, onDisk)
+  end)
+
+  it("CameraHold.lua makes one frame from that template and has no script but OnUpdate", function()
+    local code = StripComments(Read(HOLD_LUA))
+    local rest, made = code:gsub('pcall%(CreateFrame, "Frame", nil, nil, TEMPLATE%)', "", 1)
+    rest = rest:gsub("local CreateFrame, InCombatLockdown = CreateFrame, InCombatLockdown\n", "", 1)
+    assert.equal(1, made)
+    assert.is_nil(rest:find("CreateFrame", 1, true))
+    assert.truthy(code:find('local TEMPLATE = "SofaboundCameraHoldTemplate"\n', 1, true))
+    local scripts = {}
+    for name in code:gmatch("Script(%b())") do scripts[#scripts + 1] = name end
+    assert.same({ '("OnUpdate", onUpdate)' }, scripts)
+    for _, banned in ipairs({ "GetScript", "HookScript", "hooksecurefunc", "Mixin", "SetAttribute", "SetParent",
+      "SetPoint", "SetAllPoints", "EnableKeyboard", "Binding", "Secure", "loadstring" }) do
+      assert.is_nil(code:find(banned, 1, true), banned)
+    end
+  end)
+
+  it("the checks flag each name in Lua, XML and any capitals, and ignore comments", function()
+    for _, name in ipairs({ "RadialWheelFrameTemplate", "RadialWheelFrameMixin", "ProcessGamepadStickInput",
+      "processgamepadstickinput", "RegisterForTransitions", "EndGamepadStickSelection" }) do
+      for _, file in ipairs({ "Ring.lua", HOLD_LUA, "Sofabound.toc" }) do
+        assert.is_truthy(WheelUse(file, "f." .. name .. " = g"), file .. " " .. name)
+        assert.is_nil(WheelUse(file, "x() -- " .. name), file .. " " .. name)
+      end
+      assert.is_truthy(WheelUse("Other.xml", '<Frame inherits="' .. name .. '"/>'), name)
+      assert.is_truthy(WheelUse(HOLD_XML, '<Frame mixin="' .. name .. '"/>'), name)
+      assert.is_nil(WheelUse(HOLD_XML, "<!-- one\n" .. name .. " -->"), name)
+    end
+    local parent = 'inherits="RadialWheelFrameTemplate"'
+    assert.is_nil(WheelUse(HOLD_XML, parent))
+    assert.is_truthy(WheelUse(HOLD_XML, parent .. " " .. parent))
+    assert.is_truthy(WheelUse("Other.xml", parent))
+    for _, bad in ipairs({ 'f:SetScript("OnGamePadStick", g)', 'f:HookScript("OnGamepadStick", g)',
+      "function Ring.OnGamePadStick() end" }) do
+      for _, file in ipairs({ "Ring.lua", "RingFlyout.lua", HOLD_LUA, "Rings.lua" }) do
+        assert.is_true(StickHandlerUse(file, bad), file .. " " .. bad)
+      end
+    end
+    assert.is_true(StickHandlerUse(HOLD_XML, '<OnGamePadStick method="Mine"/>'))
+    assert.is_false(StickHandlerUse(HOLD_XML, "<!-- OnGamePadStick -->"))
+    assert.is_false(StickHandlerUse("Ring.lua", "f:EnableGamePadStick(true) -- no OnGamePadStick"))
+  end)
+end)
+
 -- Spec 019 AC2/AC3/AC1: the rename is complete. Needles are built by concatenation so this file
 -- doesn't contain the old name itself. tests/ is listed with io.popen (as core_spec does for
 -- Sofabound/), so a new test file is covered without editing a list.
@@ -990,11 +3366,16 @@ describe("chunk size guard (spec 017)", function()
     return chunk, err
   end
 
-  it("every TOC file still compiles with 20 more top-level locals", function()
-    for _, file in ipairs(wow.TocFiles()) do
-      local chunk, err = Compile(file)
-      assert.is_function(chunk, file .. " is too close to the 200-local limit: " .. tostring(err))
+  it("every Lua file in the TOC still compiles with 20 more top-level locals", function()
+    local compiled, files = 0, wow.TocFiles()
+    for _, file in ipairs(files) do
+      if not file:find("%.xml$") then
+        local chunk, err = Compile(file)
+        assert.is_function(chunk, file .. " is too close to the 200-local limit: " .. tostring(err))
+        compiled = compiled + 1
+      end
     end
+    assert.equal(#files - 1, compiled) -- all but CameraHold.xml
   end)
 
   it("names the file and the compiler error when one doesn't", function()

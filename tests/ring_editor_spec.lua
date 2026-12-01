@@ -107,9 +107,11 @@ describe("RingEditor (spec 011 T7)", function()
   it("loads after Rings.lua (and RingPicker.lua) and before Settings.lua", function()
     local pos = {}
     for i, f in ipairs(wow.TocFiles()) do pos[f] = i end
-    -- Spec 016 T2: RingBarActions.lua sits between Rings.lua and RingPicker.lua.
+    -- Spec 016 T2 and spec 023 T2: RingBarActions.lua, then RingFlyoutButton.lua, sit between
+    -- Rings.lua and RingPicker.lua.
     assert.equal(pos["Rings.lua"] + 1, pos["RingBarActions.lua"])
-    assert.equal(pos["RingBarActions.lua"] + 1, pos["RingPicker.lua"])
+    assert.equal(pos["RingBarActions.lua"] + 1, pos["RingFlyoutButton.lua"])
+    assert.equal(pos["RingFlyoutButton.lua"] + 1, pos["RingPicker.lua"])
     -- Spec 016 T4: RingBarPicker.lua sits between RingPicker.lua and RingEditor.lua.
     assert.equal(pos["RingPicker.lua"] + 1, pos["RingBarPicker.lua"])
     assert.equal(pos["RingBarPicker.lua"] + 1, pos["RingEditor.lua"])
@@ -119,8 +121,11 @@ describe("RingEditor (spec 011 T7)", function()
     assert.equal(pos["RingEditorAddPicker.lua"] + 1, pos["RingEditorPlace.lua"])
     -- Spec 018 T1: the mouse drag and drop file follows the pickers.
     assert.equal(pos["RingEditorPlace.lua"] + 1, pos["RingEditorDrag.lua"])
-    assert.equal(pos["RingEditorDrag.lua"] + 1, pos["Settings.lua"])
-    for _, file in ipairs({ "RingEditorAddPicker.lua", "RingEditorPlace.lua", "RingEditorDrag.lua" }) do
+    -- Spec 023 T4: the Style row's file follows the drag file.
+    assert.equal(pos["RingEditorDrag.lua"] + 1, pos["RingEditorStyle.lua"])
+    assert.equal(pos["RingEditorStyle.lua"] + 1, pos["Settings.lua"])
+    for _, file in ipairs({ "RingEditorAddPicker.lua", "RingEditorPlace.lua", "RingEditorDrag.lua",
+        "RingEditorStyle.lua" }) do
       local first
       for line in io.lines("Sofabound/" .. file) do
         if line:find("^local ") then
@@ -408,7 +413,7 @@ describe("RingEditor (spec 011 T7)", function()
       wow.InstallMacros()
       Editor.Open()
       Press("PAD1") -- select ring 1
-      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDRIGHT") -- delete button
+      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN", "PADDRIGHT") -- delete button
       Press("PAD1", "PAD1")
       assert.equal(7, #SofaboundCharDB.rings.list)
       local tabs = ShownTabs()
@@ -571,8 +576,10 @@ describe("RingEditor (spec 011 T7)", function()
       assert.same({ 111, 222, 333 }, SavedIDs(1))
     end)
 
-    it("the panel buttons take focus from the bottom row", function()
+    it("the panel buttons take focus from the bottom row, through the Style row (spec 023)", function()
       Press("PADDDOWN", "PADDDOWN")
+      assert.equal("style", State().area)
+      Press("PADDDOWN")
       assert.equal("buttons", State().area)
       assert.is_true(W().buttons[1].focus:IsShown())
       assert.equal("Clear ring", W().buttons[1].label:GetText())
@@ -656,7 +663,7 @@ describe("RingEditor (spec 011 T7)", function()
     it("confirm mode drops to browse when its ring is renamed or deleted", function()
       Init({ "1", "Food" }, { ["1"] = { Item(111) } })
       Editor.Open()
-      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PAD1") -- Clear ring button -> confirm
+      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN", "PAD1") -- Clear ring button -> confirm
       assert.equal("confirm", State().mode)
       Run("ring 1 rename One")
       assert.equal("browse", State().mode)
@@ -855,9 +862,15 @@ describe("RingEditor (spec 011 T7)", function()
       _G.SetBindingClick = function() forbidden = forbidden + 1 end
       local mark = #wow.overrideCalls
       Editor.Open()
+      -- Down, Down, Down reach button 2 through the Style row (spec 023); A opens its confirmation.
       for _, key in ipairs({ "PADDDOWN", "PADDUP", "PADRSHOULDER", "PADLSHOULDER", "PADDRIGHT", "PAD1",
-        "PADDRIGHT", "PAD1", "PAD3", "PAD4", "PADDDOWN", "PADDDOWN", "PAD1", "PAD2", "PADDLEFT",
-        "PADDLEFT", "PADDLEFT", "PADDLEFT", "PAD2" }) do
+        "PADDRIGHT", "PAD1", "PAD3", "PAD4", "PADDDOWN", "PADDDOWN", "PADDDOWN", "PAD1" }) do
+        Press(key)
+      end
+      assert.equal("confirm", State().mode)
+      assert.equal("buttons", State().area)
+      assert.equal(2, State().button)
+      for _, key in ipairs({ "PAD2", "PADDLEFT", "PADDLEFT", "PADDLEFT", "PADDLEFT", "PAD2" }) do
         Press(key)
       end
       AssertClosed()
@@ -1170,7 +1183,7 @@ describe("RingEditor (spec 011 T7)", function()
 
     -- Focus button `n` (1 clear, 2 delete, 3 rename) of the selected ring.
     local function ToButton(n)
-      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN")
+      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN")
       for _ = 2, n do Press("PADDRIGHT") end
     end
 
@@ -1585,7 +1598,7 @@ describe("RingEditor (spec 011 T7)", function()
 
       it("the Place on action bar button (A) opens it", function()
         Setup()
-        Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDRIGHT", "PADDRIGHT", "PADDRIGHT")
+        Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN", "PADDRIGHT", "PADDRIGHT", "PADDRIGHT")
         assert.equal("buttons", State().area)
         assert.equal(4, State().button)
         Press("PAD1")
@@ -1748,7 +1761,8 @@ describe("RingEditor (spec 011 T7)", function()
         Press("PADDUP", "PAD1", "PADDRIGHT", "PADDRIGHT", "PAD4", "PAD2")
         assert.equal("slots", State().area)
         assert.equal(2, State().slot)
-        Press("PADDDOWN", "PADDDOWN", "PADDRIGHT", "PADDRIGHT", "PAD1", "PAD2")
+        -- Slot 2, down to slot 6, down to the Style row, down to button 2 (spec 023).
+        Press("PADDDOWN", "PADDDOWN", "PADDDOWN", "PADDRIGHT", "PADDRIGHT", "PAD1", "PAD2")
         assert.equal("buttons", State().area)
         assert.equal(4, State().button)
         AssertStillOpen()
@@ -2317,7 +2331,7 @@ describe("RingEditor window art (spec 013 T1)", function()
       Init({ "1" }, { ["1"] = { Item(111) } })
       Editor.Open()
       assert.equal(1001, Portrait())
-      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDRIGHT", "PAD1") -- Delete ring
+      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN", "PADDRIGHT", "PAD1") -- Delete ring
       assert.equal("confirm", State().mode)
       Press("PAD1")
       assert.equal(0, #SofaboundCharDB.rings.list)
@@ -2411,7 +2425,7 @@ describe("RingEditor window art (spec 013 T1)", function()
     end
 
     local function ToButton(n)
-      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN")
+      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN")
       for _ = 2, n do Press("PADDRIGHT") end
     end
 
@@ -2669,7 +2683,7 @@ describe("RingEditor window art (spec 013 T1)", function()
         assert.same({ 0, 0, 0, 0 }, slot.artBorder.colorTexture)
         Press("PADDRIGHT")
         assert.is_true(slot.focus:IsShown())
-        Press("PADDDOWN", "PADDDOWN")
+        Press("PADDDOWN", "PADDDOWN", "PADDDOWN") -- slot 5, the Style row, button 1
         assert.same({ 1, 0.82, 0, 0.35 }, W().buttons[1].focus.colorTexture)
         assert.is_true(W().buttons[1].focus:IsShown())
       end)
@@ -2700,7 +2714,7 @@ describe("RingEditor window art (spec 013 T1)", function()
     end
     local function OpenPickerOnEmpty(missing, before) OpenPicker({}, missing, before) end
     local function ToButton(n)
-      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN")
+      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN")
       for _ = 2, n do Press("PADDRIGHT") end
     end
     local function Confirm() return W().confirm end

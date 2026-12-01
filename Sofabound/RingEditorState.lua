@@ -1,8 +1,9 @@
 -- Ring editor focus model (no WoW API calls, no frames). The editor frame (RingEditor.lua)
 -- only draws this state and runs the actions it returns.
 --
--- State fields: area ("tabs"|"slots"|"buttons"), tab (focused tab index), selected (selected
--- ring index or nil), slot (focused slot 1..8; the move target in move mode), button (1..4),
+-- State fields: area ("tabs"|"slots"|"style"|"buttons"), tab (focused tab index), selected
+-- (selected ring index or nil), slot (focused slot 1..8; the move target in move mode), button (1..4),
+-- styleColumn (1..4, spec 023),
 -- mode ("browse"|"move"|"picker"|"confirm"), held (slot being moved), pickerTab
 -- ("items"|"spells"|"professions"|"mounts"|"pets"|"toys"), row (focused picker row).
 -- Slot picker (spec 016): mode "place" (the gamepad bar grid) and "placeConfirm" (Replace X with
@@ -14,6 +15,15 @@
 -- step the page (no wrap, same ID, nearest placeable if it is locked there), A on empty returns
 -- placeSlot, on another action or ring returns placeAsk and switches to placeConfirm, on this ring
 -- returns placeAlready; X returns removeSlot on a ring macro; B returns closePlace.
+--
+-- The Style row (spec 023) sits between the slot grid and the panel buttons: area "style".
+-- Down from a bottom-row slot enters it with styleColumn = slot - 4; Up from panel button b enters it
+-- with styleColumn = b. From the row, Down focuses button styleColumn and Up focuses slot
+-- 4 + styleColumn, so the two ways in and out match and turning back returns to where the player
+-- came from. Left and Right always return `{ name = "stepStyle", step = -1 or 1 }` and never leave
+-- the row (the frame decides whether the step can move and saves it). A and X do nothing, B goes
+-- back to the tabs, Y and LB/RB work as in the rest of browse. Move mode keeps its own two-row grid
+-- and can't reach the row. FocusStyle is the mouse's way in.
 --
 -- Handle(state, key, ctx) mutates the focus and returns an action table `{ name, ... }` or nil.
 -- Modes are changed here too: openPicker -> picker, pickUp -> move, pressButton clear/delete ->
@@ -82,7 +92,7 @@ end
 function RingEditorState.New()
   return {
     area = "tabs", tab = 1, selected = nil, slot = 1, button = 1,
-    mode = "browse", held = nil, pickerTab = "items", row = 1,
+    mode = "browse", held = nil, pickerTab = "items", row = 1, styleColumn = 1,
   }
 end
 
@@ -130,6 +140,7 @@ function RingEditorState.Clamp(state, ctx)
   end
   state.slot = Clamp(state.slot, 1, SLOTS)
   state.button = Clamp(state.button, 1, #BUTTONS)
+  state.styleColumn = Clamp(floor(Num(state.styleColumn, 1)), 1, COLS)
   if not state.selected and state.mode ~= "browse" then
     RingEditorState.SetMode(state, "browse")
   end
@@ -184,8 +195,8 @@ end
 local function SlotsKey(state, key, c)
   if DPAD[key] then
     if key == "DOWN" and state.slot > COLS then
-      state.area = "buttons"
-      state.button = state.slot - COLS
+      state.area = "style"
+      state.styleColumn = state.slot - COLS
       return
     end
     if key == "LEFT" and (state.slot - 1) % COLS == 0 then
@@ -208,10 +219,38 @@ local function SlotsKey(state, key, c)
   end
 end
 
-local function ButtonsKey(state, key, c)
+local function StyleKey(state, key)
   if key == "UP" then
     state.area = "slots"
-    state.slot = COLS + state.button
+    state.slot = COLS + state.styleColumn
+  elseif key == "DOWN" then
+    state.area = "buttons"
+    state.button = state.styleColumn
+  elseif key == "LEFT" then
+    return { name = "stepStyle", step = -1 }
+  elseif key == "RIGHT" then
+    return { name = "stepStyle", step = 1 }
+  end
+end
+
+--- Mouse focus on the Style row (a click on one of its arrows). The column comes from where the
+-- focus is now: the slot's column, the button's number, or the stored column from anything else.
+function RingEditorState.FocusStyle(state)
+  if type(state) ~= "table" then return end
+  if state.area == "slots" then
+    state.styleColumn = Clamp(floor(Num(state.slot, 1) - 1) % COLS + 1, 1, COLS)
+  elseif state.area == "buttons" then
+    state.styleColumn = Clamp(floor(Num(state.button, 1)), 1, COLS)
+  else
+    state.styleColumn = Clamp(floor(Num(state.styleColumn, 1)), 1, COLS)
+  end
+  state.area = "style"
+end
+
+local function ButtonsKey(state, key, c)
+  if key == "UP" then
+    state.area = "style"
+    state.styleColumn = state.button
   elseif key == "LEFT" then
     if state.button == 1 then BackToTabs(state) else state.button = state.button - 1 end
   elseif key == "RIGHT" then
@@ -245,6 +284,7 @@ local function BrowseKey(state, key, c)
     return
   end
   if state.area == "slots" then return SlotsKey(state, key, c) end
+  if state.area == "style" then return StyleKey(state, key) end
   return ButtonsKey(state, key, c)
 end
 
@@ -455,6 +495,8 @@ local function BrowsePrompts(state, c, out)
     local filled = state.slot <= c.filled
     out[1] = Item("A", filled and "Move" or "Add", filled or c.filled < SLOTS)
     out[3] = Item("X", "Remove", filled)
+    out[4] = Item("Y", "Place", state.selected ~= nil)
+  elseif state.area == "style" then
     out[4] = Item("Y", "Place", state.selected ~= nil)
   else
     out[1] = Item("A", "Press", not (BUTTONS[state.button] == "clear" and c.filled == 0))

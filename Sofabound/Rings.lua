@@ -5,15 +5,21 @@
 -- Several rings (spec 011):
 --  * There's no default ring. Init creates the first RingData.MAX_RINGS usable saved records, in
 --    saved order (RingData.Visible); later records stay untouched in saved data and uncreated.
---    Every create (Init, Rings.Create, and a create that reuses a retired instance) ends with
---    Ring.SetPageOrder(Rings.All()), so list order = paging order.
+--    Every create (Init, Rings.Create, and a create that reuses a retired instance) ends by
+--    rewriting the page order.
+--  * Page order (spec 023): RewritePageOrder is the only caller of Ring.SetPageOrder. It passes
+--    the rings whose style in use is "ring", in list order, so LB/RB skip flyouts and do nothing
+--    in one. With only flyouts it passes an empty list. It must still run then, because Ring.lua
+--    rewrites the order from the last list it was given.
 --  * One edit API for the slash commands and the editor: Rings.Create, Rings.AddEntry,
---    Rings.RemoveSlot, Rings.MoveSlot, Rings.SwapSlots, Rings.ClearRing, Rings.Delete and
---    Rings.Rename. Each works out of combat only (in combat: false, Rings.COMBAT_TEXT, nothing
---    changed), edits the saved record in place, rebuilds the ring's attributes, syncs the macro
---    icon (spec 009), rewrites the page order and calls the Rings.OnChange listeners once. Each
---    returns ok, message (Create: true, ring); the caller prints or shows the message. A refusal
---    saves nothing. A create that raises counts as a refusal (pcall).
+--    Rings.RemoveSlot, Rings.MoveSlot, Rings.SwapSlots, Rings.ClearRing, Rings.SetStyle,
+--    Rings.Delete and Rings.Rename. Each works out of combat only (in combat: false,
+--    Rings.COMBAT_TEXT, nothing changed), edits the saved record in place, rebuilds the ring's
+--    attributes, syncs the macro icon (spec 009), rewrites the page order and calls the
+--    Rings.OnChange listeners once. Each returns ok, message (Create: true, ring); the caller
+--    prints or shows the message. A refusal saves nothing. A create that raises counts as a refusal
+--    (pcall). Rings.SetStyle differs: it doesn't rebuild the slices or touch the macro, and setting
+--    the style that's already saved succeeds with nothing saved, closed or notified.
 --  * Delete retires the ring's frames (Ring.lua: they stay idle for reuse), removes its record
 --    (its saved macro icon goes with it) and deletes this character's macro with the ring's name.
 --    Account macros are never touched. The first hidden record (a 9th saved ring) is then created
@@ -23,10 +29,26 @@
 --    (new name, body clicking the new button; its action bar slots stay). It's refused, with
 --    nothing changed, when this character already has another macro with the new ring's name.
 --
+-- Styles (spec 023):
+--  * record.style is a ring's saved choice (nil: Default, the main style). ring.style is the style
+--    in use ("ring" or "flyout"). Only ApplyStyle sets it, and every path that gives a ring a
+--    record calls it before the slices and page order are written: a reused instance still has its
+--    old ring's style and display. The display (RingDisplay.SetStyle, looked up at call time) and
+--    the page order use ring.style.
+--  * mainStyle is the main style in use. It differs from the saved SofaboundDB.rings.style only
+--    while a change made in combat is waiting. Init reads the saved value when it runs, so a login
+--    in combat gets the latest one.
+--  * Rings.StyleChanged is the main setting's callback. Out of combat it closes any open ring
+--    first, then updates the rings on Default and the page order. In combat only the saved value
+--    changes: styles in use, the page order and an open ring stay as they are until
+--    PLAYER_REGEN_ENABLED, which applies the latest value once. If that's already the style in
+--    use, nothing closes. It isn't a ring edit, so OnChange isn't called; it refreshes the editor.
+--
 -- Rules for this file (combat and taint):
 --  * Every ring change goes through Ring.lua's instance and module API, which works out of
 --    combat only. In combat this file only marks work as pending; PLAYER_REGEN_ENABLED runs it
---    (deferred init, a pending close, a pending settings change, pending rebuilds).
+--    (deferred init, a pending close, a pending on/off change, a pending main style, pending
+--    rebuilds, in that order).
 --  * Nothing here shows a ring frame or touches a secure attribute directly.
 --  * Slice kinds (spec 015): item, spell, mount, pet and toy. A mount's spell ID and a pet's GUID
 --    are resolved when a ring is built (Ring.lua's SliceAction), so Rings.RefreshActions rebuilds
@@ -47,6 +69,26 @@
 --    011), so a ring opened while the editor is up closes at the next window check.
 --  * The window check runs on an unprotected child of each ring frame, so its OnUpdate runs only
 --    while that ring is open.
+--  * Closing on another button (spec 023): the same child also runs the press check, every frame. Its
+--    OnShow takes the starting readings, so every opening and page starts over, and its OnHide stops
+--    the check. RingPress.lua decides which presses count and when to close. The check only reads
+--    IsKeyDown, for RingPress.KEYS, and closes with Ring.CloseAll. In combat it doesn't read keys,
+--    which drops any press it was following, and it never sets pendingClose. PLAYER_REGEN_ENABLED
+--    takes new starting readings. An error is reported, and the check stops until the ring is next
+--    shown. It must never use gamepad button handlers: in game, they blocked jump and abilities.
+--  * Watching the action bar buttons (spec 023; Ring.lua's header): WatchBars wraps Blizzard's gamepad
+--    bar buttons once rings are in use: set up, turned on, and with at least one ring. It's tried after
+--    Blizzard's setup, when a ring is created, when rings are turned on and when combat ends, and never
+--    in combat. Turning rings off later leaves the wraps in place. They do nothing, because no ring
+--    can open.
+--    Blizzard sets the Jump, Interact, Inspect and Back clicks once (Blizzard_GamepadActionBars/
+--    MainActionBarFrame.lua:174, :652-670). That happens when its file loads, or in its
+--    VARIABLES_LOADED handler (EventUtil.lua:44-65, EventImplementation.lua:910-932). A wrap made
+--    earlier would be replaced. PLAYER_LOGIN and PLAYER_ENTERING_WORLD can come before that event, and
+--    our own handler for it could run before Blizzard's. So this waits for the next frame, after every
+--    handler for that event has run. SETTINGS_LOADED works too, in case that event fired before
+--    this file loaded: it needs both VARIABLES_LOADED and PLAYER_ENTERING_WORLD
+--    (Blizzard_SettingsRegistrar.lua:11-22).
 --  * If any API the secure core needs is missing, rings turn off with one chat message and
 --    nothing else here runs. A missing macro API doesn't count (only `/sofa ring macro` needs it).
 --  * `/sofa ring` (the bottom of this file): `list` works any time; edits and `macro` are refused
@@ -68,17 +110,19 @@
 --    an index.
 local _, ns = ...
 
-local type, ipairs, pairs, pcall, tonumber, select = type, ipairs, pairs, pcall, tonumber, select
+local type, ipairs, pairs, pcall, xpcall, tonumber, select =
+  type, ipairs, pairs, pcall, xpcall, tonumber, select
+local geterrorhandler = geterrorhandler
 local string_lower, string_match = string.lower, string.match
 local table_remove = table.remove
 local math_min = math.min
 local CreateFrame, InCombatLockdown = CreateFrame, InCombatLockdown
 local _G = _G
--- GetUIPanel, UISpecialFrames, IsAnyBagOpen, WorldMapFrame, C_GamePad, the SecureHandler /
+-- GetUIPanel, UISpecialFrames, IsAnyBagOpen, WorldMapFrame, IsKeyDown, C_Timer, C_GamePad, the SecureHandler /
 -- state driver globals, the macro API, C_Macro, C_Container, C_Item, C_Spell and C_SpellBook are
 -- read at call time: any of them may be missing.
 
-local RingData = ns.RingData
+local RingData, RingPress = ns.RingData, ns.RingPress
 
 local Rings = {}
 ns.Rings = Rings
@@ -91,7 +135,9 @@ Rings.PANEL_KEYS = { "left", "center", "right", "doublewide", "fullscreen" }
 local status = nil   -- nil (not yet), "pending" (init waits for combat to end), "ready", "off"
 local registry = {}  -- RingData.Key(id) -> ring
 local ordered = {}   -- rings in creation order (init creates them in saved-list order)
-local pendingClose, pendingSettings = false, false
+local pendingClose, pendingSettings, pendingStyle = false, false, false
+local barsReady = false -- true once Blizzard has set up its bar buttons (see the header)
+local mainStyle = RingData.DEFAULT_STYLE -- the main style in use (see the header)
 local pendingRebuild = {} -- key -> true
 local changeListeners = {} -- functions called with the ring after every successful edit
 
@@ -134,19 +180,135 @@ function Rings.IsAvailable()
   return status == "ready"
 end
 
--- The window-check child of a ring frame. Made once per ring instance: Ring.New may hand back a
--- retired instance (spec 011 reuse) that already has one.
+--- The main style in use ("ring" or "flyout"). A change made in combat counts once combat ends.
+function Rings.MainStyle()
+  return mainStyle
+end
+
+-- The saved main style (SofaboundDB.rings.style); "ring" when it's missing or bad.
+local function SavedMainStyle()
+  local db = ns.db
+  local rings = type(db) == "table" and db.rings
+  return RingData.EffectiveStyle(nil, type(rings) == "table" and rings.style or nil)
+end
+
+-- xpcall handler for our own display and editor calls. Like Core.lua's, it looks the error
+-- handler up when an error happens.
+local function ReportError(err)
+  return geterrorhandler()(err)
+end
+
+-- Sets the ring's style in use from its record and the main style, and its display to match. Out
+-- of combat only. A display error is reported but doesn't stop the caller's work (init, an edit or
+-- the work done when combat ends).
+local function ApplyStyle(ring)
+  ring.style = RingData.EffectiveStyle(ring.record.style, mainStyle)
+  local display = ns.RingDisplay
+  if display and type(display.SetStyle) == "function" then
+    xpcall(display.SetStyle, ReportError, ring, ring.style)
+  end
+end
+
+-- Writes the page order: the Ring-style rings in list order (out of combat only).
+local function RewritePageOrder()
+  local list = {}
+  for _, ring in ipairs(ordered) do
+    if ring.style == "ring" then
+      list[#list + 1] = ring
+    end
+  end
+  ns.Ring.SetPageOrder(list)
+end
+
+local function IsSecret(value)
+  local check = issecretvalue
+  return type(check) == "function" and check(value) == true
+end
+
+---------------------------------------------------------------------------
+-- Closing on another button (spec 023; see the header)
+---------------------------------------------------------------------------
+-- RingPress's reader: true (down), false (up), or nil when the key can't be used. Always nil in
+-- combat, without reading the key.
+local function ReadKey(key)
+  local isKeyDown = IsKeyDown
+  if InCombatLockdown() or type(isKeyDown) ~= "function" then
+    return nil
+  end
+  local ok, down = pcall(isKeyDown, key)
+  if not ok or IsSecret(down) or type(down) ~= "boolean" then
+    return nil
+  end
+  return down
+end
+
+-- True when another ring is shown. Paging shows the new ring before it hides the old one, but opening
+-- a ring hides the others first (Ring.lua).
+local function AnotherRingShown(watcher)
+  for _, ring in ipairs(ordered) do
+    if ring.watcher ~= watcher and ring:IsOpen() then
+      return true
+    end
+  end
+  return false
+end
+
+local function StartPresses(watcher)
+  RingPress.Start(watcher.press, ReadKey, not AnotherRingShown(watcher))
+end
+
+-- New starting readings when combat ends, in case combat started and ended between two checks.
+local function RestartPresses(watcher)
+  RingPress.Start(watcher.press, ReadKey, watcher.press.opening)
+end
+
+-- Stops checking before it closes, so a session is closed at most once. Ring.CloseAll does nothing
+-- in combat. CloseAll below isn't used, because in combat it would set pendingClose.
+local function CheckPresses(watcher)
+  if RingPress.Step(watcher.press, ReadKey) then
+    watcher.checkPresses = false
+    ns.Ring.CloseAll()
+  end
+end
+
+-- Runs one of the three functions above while the press check is on. An error turns the check off
+-- until the ring is next shown, so it can't repeat every frame or stop the window check.
+local function RunPresses(fn, watcher)
+  if watcher.checkPresses and not xpcall(fn, ReportError, watcher) then
+    watcher.checkPresses = false
+  end
+end
+
+-- The child of a ring frame that checks windows and button presses. Made once per ring instance:
+-- Ring.New may hand back a retired instance (spec 011 reuse) that already has one.
 local function EnsureWatcher(ring)
   if ring.watcher then
     return
   end
   local watcher = CreateFrame("Frame", nil, ring.frame)
   watcher:EnableMouse(false)
-  watcher.since = 0
-  watcher:SetScript("OnShow", function(self) self.since = 0 end)
-  watcher:SetScript("OnHide", function() Rings.OnRingHidden() end)
-  watcher:SetScript("OnUpdate", function(self, elapsed) Rings.OnWatch(self, elapsed) end)
+  watcher.since, watcher.press, watcher.checkPresses = 0, {}, false
+  watcher:SetScript("OnShow", function(self)
+    self.since, self.checkPresses = 0, true
+    RunPresses(StartPresses, self)
+  end)
+  watcher:SetScript("OnHide", function(self)
+    self.checkPresses = false
+    Rings.OnRingHidden()
+  end)
+  watcher:SetScript("OnUpdate", function(self, elapsed)
+    Rings.OnWatch(self, elapsed)
+    RunPresses(CheckPresses, self) -- does nothing if the window check just closed the ring
+  end)
   ring.watcher = watcher
+end
+
+-- Watches Blizzard's bar buttons once its setup is done and rings are in use (see the header). Safe to
+-- call at any time. Ring.WatchBars does nothing in combat, and never wraps a button twice.
+local function WatchBars()
+  if barsReady and status == "ready" and #ordered > 0 and Rings.IsEnabled() then
+    ns.Ring.WatchBars()
+  end
 end
 
 --- Creates a ring from a usable saved record, applies its slices and rewrites the page order
@@ -166,10 +328,12 @@ function Rings.CreateRing(record)
   end
   registry[key] = ring
   ordered[#ordered + 1] = ring
+  ApplyStyle(ring) -- always: a reused instance still has its old style
   ring:SetSlices(record.slices)
   EnsureWatcher(ring)
   -- Also on reuse: a reused instance keeps its old page place until the order is rewritten.
-  ns.Ring.SetPageOrder(Rings.All())
+  RewritePageOrder()
+  WatchBars()
   return ring
 end
 
@@ -229,7 +393,9 @@ function Rings.SettingsChanged()
   pendingSettings = false
   local enabled = Rings.IsEnabled()
   ns.Ring.SetEnabled(enabled)
-  if not enabled then
+  if enabled then
+    WatchBars()
+  else
     CloseAll()
     -- The ring editor (spec 011), looked up at call time, closes too.
     local editor = ns.RingEditor
@@ -237,6 +403,42 @@ function Rings.SettingsChanged()
       editor.Close()
     end
   end
+end
+
+-- Redraws the ring editor if it's open (looked up at call time). An error is reported but doesn't
+-- stop the rest of the PLAYER_REGEN_ENABLED work.
+local function RefreshEditor()
+  local editor = ns.RingEditor
+  if type(editor) == "table" and type(editor.Refresh) == "function" then
+    xpcall(editor.Refresh, ReportError)
+  end
+end
+
+--- Applies the saved main style (the "Open rings as flyouts by default" setting's callback; see the
+-- header). In combat it's marked pending for PLAYER_REGEN_ENABLED. Rings with their own style don't
+-- change.
+function Rings.StyleChanged()
+  if status ~= "ready" then
+    return
+  end
+  if InCombatLockdown() then
+    pendingStyle = true
+    return
+  end
+  pendingStyle = false
+  local saved = SavedMainStyle()
+  if saved == mainStyle then
+    return
+  end
+  CloseAll()
+  mainStyle = saved
+  for _, ring in ipairs(ordered) do
+    if ring.record.style == nil then
+      ApplyStyle(ring)
+    end
+  end
+  RewritePageOrder()
+  RefreshEditor()
 end
 
 ---------------------------------------------------------------------------
@@ -344,7 +546,7 @@ local function TurnOff()
   pcall(ns.Ring.SetEnabled, false)
   pcall(ns.Ring.CloseAll)
   registry, ordered, pendingRebuild = {}, {}, {}
-  pendingClose, pendingSettings = false, false
+  pendingClose, pendingSettings, pendingStyle = false, false, false
   ns.Print(Rings.UNAVAILABLE_TEXT)
 end
 
@@ -353,7 +555,7 @@ local function CreateAll(usable)
   for _, record in ipairs(RingData.Visible(usable)) do
     Rings.CreateRing(record)
   end
-  ns.Ring.SetPageOrder(Rings.All())
+  RewritePageOrder()
 end
 
 local function Init()
@@ -370,6 +572,7 @@ local function Init()
   end
   local rings, usable = RingData.Normalize(ns.charDB.rings)
   ns.charDB.rings = rings
+  mainStyle = SavedMainStyle()
   status = "ready"
   -- CreateFrame raising on a template (or anything else failing) turns rings off.
   if not pcall(CreateAll, usable) then
@@ -399,14 +602,35 @@ local function OnRegenEnabled()
   if status ~= "ready" then
     return
   end
+  for _, ring in ipairs(ordered) do
+    if ring.watcher then
+      RunPresses(RestartPresses, ring.watcher)
+    end
+  end
   if pendingClose then
     CloseAll()
   end
   if pendingSettings then
     Rings.SettingsChanged()
   end
+  if pendingStyle then
+    Rings.StyleChanged()
+  end
   RunPendingRebuilds()
   ns.Ring.RefreshStickIndex()
+  WatchBars()
+end
+
+-- VARIABLES_LOADED or SETTINGS_LOADED: the bar buttons are ready on the next frame (see the header).
+-- Without C_Timer, they're never watched.
+local function OnBlizzardLoaded()
+  local after = C_Timer and C_Timer.After
+  if not barsReady and after then
+    after(0, function()
+      barsReady = true
+      WatchBars()
+    end)
+  end
 end
 
 local function OnCinematic()
@@ -471,6 +695,8 @@ ns.RegisterEvent("CINEMATIC_START", OnCinematic)
 ns.RegisterEvent("PLAY_MOVIE", OnCinematic)
 ns.RegisterEvent("GAME_PAD_ACTIVE_CHANGED", OnGamePadChanged)
 ns.RegisterEvent("GAME_PAD_CONNECTED", OnGamePadChanged)
+pcall(ns.RegisterEvent, "VARIABLES_LOADED", OnBlizzardLoaded)
+pcall(ns.RegisterEvent, "SETTINGS_LOADED", OnBlizzardLoaded)
 for _, event in ipairs({ "BAG_UPDATE_DELAYED", "SPELL_UPDATE_COOLDOWN", "BAG_UPDATE_COOLDOWN",
   "SPELLS_CHANGED", "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT" }) do
   ns.RegisterEvent(event, UpdateOpenRings)
@@ -525,11 +751,6 @@ local function CallAPI(space, name, ...)
     return nil
   end
   return PassResults(pcall(fn, ...))
-end
-
-local function IsSecret(value)
-  local check = issecretvalue
-  return type(check) == "function" and check(value) == true
 end
 
 local function IsPlainString(value)
@@ -873,7 +1094,7 @@ local function EntryIcon(slice)
   local display = ns.RingDisplay
   local info = display and display.EntryInfo(slice)
   local icon = info and info.icon
-  if icon == nil or IsSecret(icon) or RingData.IsQuestionMark(icon) then
+  if IsSecret(icon) or icon == nil or RingData.IsQuestionMark(icon) then
     return nil
   end
   return icon
@@ -1042,7 +1263,7 @@ end
 -- After any successful edit: rebuild, macro icon, page order, listeners.
 local function Changed(ring)
   Edited(ring)
-  ns.Ring.SetPageOrder(Rings.All())
+  RewritePageOrder()
   NotifyChange(ring)
 end
 
@@ -1156,7 +1377,7 @@ function Rings.Create()
   if not ring then
     -- e.g. another addon holds the button's global name: nothing stays saved.
     RingData.RemoveRecord(rings, record)
-    ns.Ring.SetPageOrder(Rings.All())
+    RewritePageOrder()
     return false, "Couldn't create " .. RingData.Names(id).display .. "."
   end
   NotifyChange(ring)
@@ -1276,6 +1497,42 @@ function Rings.ClearRing(ring)
   return true, ring.names.display .. " is now empty."
 end
 
+Rings.BAD_STYLE_TEXT = "That isn't a ring style."
+
+-- The message after a successful SetStyle (`style` nil: Default).
+local function StyleText(ring, style)
+  local names, display = RingData.STYLE_NAMES, ring.names.display
+  if style then
+    return display .. " now uses the " .. names[style] .. " style."
+  end
+  return display .. " now uses the default style (" .. names[mainStyle] .. ")."
+end
+
+--- Sets the ring's own style: "ring", "flyout" or nil (Default, saved as no value). When the
+-- style in use changes, any open ring is closed first. The slices and macro aren't touched.
+-- Setting the style that's already saved changes nothing. Returns ok, message.
+function Rings.SetStyle(ring, style)
+  local why = RingRefusal(ring)
+  if why then
+    return false, why
+  end
+  if style ~= nil and not RingData.IsValidStyle(style) then
+    return false, Rings.BAD_STYLE_TEXT
+  end
+  local record = ring.record
+  if record.style == style then
+    return true, StyleText(ring, style)
+  end
+  if RingData.EffectiveStyle(style, mainStyle) ~= ring.style then
+    CloseAll()
+  end
+  record.style = style
+  ApplyStyle(ring)
+  RewritePageOrder()
+  NotifyChange(ring)
+  return true, StyleText(ring, style)
+end
+
 ---------------------------------------------------------------------------
 -- Delete and rename (spec 011 T5)
 ---------------------------------------------------------------------------
@@ -1333,7 +1590,7 @@ function Rings.Delete(id)
   Unregister(ring)
   local macro = DeleteRingMacro(names)
   ShowVisible()
-  ns.Ring.SetPageOrder(Rings.All())
+  RewritePageOrder()
   NotifyChange(ring)
   return true, DELETE_TEXTS[macro](names)
 end
@@ -1351,11 +1608,12 @@ local function MoveToID(ring, newID)
     local back
     ok, back = pcall(ns.Ring.New, record)
     if ok and back == ring then
+      ApplyStyle(ring)
       Rebuild(ring)
     else
       Unregister(ring) -- can't happen; a reload brings the ring back from saved data
     end
-    ns.Ring.SetPageOrder(Rings.All())
+    RewritePageOrder()
     return nil
   end
   registry[ring.key] = nil
@@ -1373,6 +1631,7 @@ local function MoveToID(ring, newID)
     ordered[#ordered + 1] = moved
   end
   EnsureWatcher(moved)
+  ApplyStyle(moved)
   Rebuild(moved)
   return moved
 end
@@ -1435,7 +1694,7 @@ function Rings.Rename(id, newID)
   end
   local macroText = RenameRingMacro(macroIndex, oldNames, newID)
   ShowVisible()
-  ns.Ring.SetPageOrder(Rings.All())
+  RewritePageOrder()
   NotifyChange(moved)
   return true, "Renamed " .. oldNames.display .. " to " .. newNames.display .. "." .. macroText
 end
