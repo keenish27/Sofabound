@@ -1474,7 +1474,7 @@ describe("RingEditorDrag and the Style row (spec 023 T4)", function()
     wow.SetCursor("item", 333)
     local cursor = wow.cursor
     local row = W().style
-    for _, part in ipairs({ row, row.box, row.glow, row.back, row.next }) do
+    for _, part in ipairs({ row, row.box, row.pointer, row.back, row.next }) do
       assert.is_false(wow.ReceiveDrag(part))
     end
     assert.equal(cursor, wow.cursor)

@@ -257,7 +257,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
 
     it("inherits no template: no row frame was made from one", function()
       Init()
-      for _, part in ipairs({ Row(), Row().back, Row().next, Row().box, Row().glow }) do
+      for _, part in ipairs({ Row(), Row().back, Row().next, Row().box, Row().pointer }) do
         assert.is_nil(part.template)
         assert.is_nil(part.templates)
       end
@@ -1639,6 +1639,191 @@ describe("RingEditorStyle (spec 023 T4)", function()
         Press("PAD1", "PAD2", "PADDDOWN")
         assert.same(before, Snap())
         assert.equal("default", Highlight())
+      end)
+    end)
+
+    -- What the row and the list look like in each mode (spec 024).
+    describe("with Gamepad UI on or off (spec 024)", function()
+      local MODES = { Gamepad = true, Mkb = false }
+
+      -- "row", "list" or nil: whose pointer is visible. The other can't be visible or moving.
+      local function Pointer()
+        local onList = Shown(List().pointer)
+        assert.equal(onList, List().pointer.move:IsPlaying())
+        local onRow = Pointing()
+        assert.is_false(onRow and onList)
+        return onRow and "row" or onList and "list" or nil
+      end
+      local function Bands()
+        local out = {}
+        for i, row in ipairs(List().rows) do
+          if row.band:IsShown() then out[#out + 1] = i end
+        end
+        return out
+      end
+      local function Fire(i, script)
+        local row = List().rows[i]
+        row.scripts[script](row)
+      end
+      local function CheckHidden(label)
+        assert.is_nil(Pointer(), label)
+        assert.is_false(Row().pointer.move:IsPlaying(), label)
+        assert.is_false(List():IsShown(), label)
+        assert.same({}, Bands(), label)
+        assert.is_false(List().outline:IsShown(), label)
+        for _, row in ipairs(List().rows) do assert.is_false(row.hover:IsShown(), label) end
+      end
+
+      for style, on in pairs(MODES) do
+        it("focus, opening, closing, hiding and reopening: " .. style, function()
+          Init()
+          wow.SetInputStyle(style)
+          assert.is_nil(Pointer())
+          ToRow()
+          for _ = 1, 2 do
+            assert.equal(on and "row" or nil, Pointer())
+            assert.is_true(Shown(Row().back) and Shown(Row().next))
+            Press("PAD1")
+            assert.equal("styleList", State().mode)
+            assert.equal(on and "list" or nil, Pointer())
+            assert.same(on and { 1 } or {}, Bands())
+            assert.equal(on, Shown(List().outline))
+            for _, row in ipairs(List().rows) do assert.equal(on, row.hover:IsShown()) end
+            assert.is_true(Shown(Row().back) and Shown(Row().next))
+            Fire(3, "OnEnter")
+            assert.same({ on and 1 or 3 }, Bands())
+            Press("PADDDOWN")
+            assert.same({ on and 2 or 3 }, Bands())
+            Press("PAD2")
+            assert.equal("style", State().area)
+            assert.equal(on and "row" or nil, Pointer())
+            assert.same({}, Bands())
+          end
+          Press("PADDDOWN")
+          assert.is_nil(Pointer())
+          Press("PADDUP")
+          assert.equal(on and "row" or nil, Pointer())
+          ns.RingEditorStyle.Hide()
+          CheckHidden()
+          Editor.Refresh()
+          assert.equal(on and "row" or nil, Pointer())
+          UIParent:Hide()
+          assert.is_nil(Pointer())
+          UIParent:Show() -- with no redraw
+          assert.equal(on and "row" or nil, Pointer())
+          Editor.Close()
+          CheckHidden()
+          assert.is_true(Editor.Open())
+          CheckHidden()
+          ToRow()
+          assert.equal(on and "row" or nil, Pointer())
+          assert.same({}, calls)
+        end)
+
+        it("a redraw follows the mode, and doesn't restart the movement: " .. style, function()
+          for _, open in ipairs({ false, true }) do
+            Init()
+            wow.SetInputStyle(on and "Mkb" or "Gamepad")
+            ToRow()
+            if open then Press("PAD1") end
+            wow.SetInputStyle(style)
+            Editor.Refresh()
+            local want = on and (open and "list" or "row") or nil
+            assert.equal(want, Pointer())
+            local moves = 0
+            for _, pointer in ipairs({ Row().pointer, List().pointer }) do
+              pointer.move:SetScript("OnPlay", function() moves = moves + 1 end)
+              pointer.move:SetScript("OnStop", function() moves = moves + 1 end)
+            end
+            Editor.Refresh()
+            wow.FireEvent("BAG_UPDATE_DELAYED")
+            wow.AdvanceTime(0.1)
+            assert.equal(want, Pointer())
+            assert.equal(0, moves)
+          end
+        end)
+
+        it("A chooses the highlighted row, not the hovered one, and a click the hovered one: " .. style, function()
+          Init()
+          wow.SetInputStyle(style)
+          ToRow()
+          Press("PAD1")
+          Fire(3, "OnEnter")
+          Press("PADDDOWN", "PAD1")
+          assert.same({ "ring" }, Styles())
+          assert.equal("browse", State().mode)
+          assert.same({}, Bands())
+          NextFrame()
+          Row().box:Click()
+          assert.equal("styleList", State().mode)
+          Fire(3, "OnEnter")
+          List().rows[3]:Click()
+          assert.same({ "ring", "flyout" }, Styles())
+          assert.same({ STEP_SOUND, STEP_SOUND }, SoundIDs())
+          assert.equal("browse", State().mode)
+          assert.same({}, Bands())
+        end)
+
+        it("every way the editor closes clears the hover and the rest, with or without the scripts: " .. style,
+          function()
+            for label, Close in pairs({
+              B = function() Press("PAD2", "PAD2", "PAD2") end,
+              Escape = function() -- as in "closing without choosing"
+                for _, name in ipairs(UISpecialFrames) do
+                  if _G[name] and _G[name]:IsShown() then _G[name]:Hide() end
+                end
+              end,
+              ["the close button"] = function() Editor.GetFrame().closeButton:Click() end,
+              combat = function() wow.FireEvent("PLAYER_REGEN_DISABLED") end,
+              ["a loading screen"] = function() wow.FireEvent("LOADING_SCREEN_ENABLED") end,
+              ["Alt-Z"] = function() UIParent:Hide() end,
+            }) do
+              for _, runs in ipairs({ true, false }) do
+                Init()
+                wow.SetInputStyle(style)
+                ToRow()
+                Press("PAD1")
+                Fire(3, "OnEnter")
+                assert.same({ on and 1 or 3 }, Bands())
+                if not runs then
+                  List().scripts.OnHide, List().pointer.scripts.OnHide, Row().pointer.scripts.OnHide = nil, nil, nil
+                end
+                Close()
+                assert.is_false(Shown(Editor.GetFrame()), label)
+                CheckHidden(label)
+                assert.is_false(Control():IsOpen(), label)
+                if runs then Fire(3, "OnLeave") end
+                CheckHidden(label)
+                UIParent:Show() -- after Alt-Z, the window is back with no redraw
+                assert.equal(on and label == "Alt-Z" and "row" or nil, Pointer(), label)
+                assert.same({}, Bands(), label)
+                Editor.Close()
+                assert.is_true(Editor.Open())
+                CheckHidden(label)
+                ToRow()
+                Press("PAD1")
+                assert.same(on and { 1 } or {}, Bands(), label)
+                assert.same({}, calls, label)
+              end
+            end
+          end)
+      end
+
+      it("with Gamepad UI off, an update keeps the hovered row, and the mouse can be there as it opens", function()
+        Init()
+        wow.SetInputStyle("Mkb")
+        List().rows[2]:SetScript("OnShow", function(self) self.scripts.OnEnter(self) end)
+        Row().box:Click()
+        assert.same({ 2 }, Bands())
+        wow.FireEvent("BAG_UPDATE_DELAYED")
+        wow.AdvanceTime(0.1)
+        SofaboundDB.rings.style = "flyout"
+        ns.Rings.StyleChanged()
+        assert.equal("Default (Flyout)", List().rows[1].text:GetText())
+        assert.same({ 2 }, Bands())
+        assert.same({ 1, 1, 1 }, { List().rows[2].text:GetTextColor() })
+        Fire(2, "OnLeave")
+        assert.same({}, Bands())
       end)
     end)
 

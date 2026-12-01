@@ -161,6 +161,7 @@ None. No new settings, nothing saved, and nothing to upgrade.
 | R4 (replaced): Switching modes with the editor open redraws it. | The footer uses the same check, but its test had no recorded result. | T4. | couldn't be run (2026-12-01). The only way the user knows to switch is **Enable Gamepad UI (Beta)**, which they report reloads the whole UI. The export only shows the checkbox setting the `InputDeviceInterfaceStyle` CVar (`Gamepad.lua:280-287`), not the reload. The design no longer needs this. |
 | R5: After the reload, `IsGamepadStyle()` is false with Gamepad UI off, and true once it's back on. | The footer showed with it on (T2 screenshot). There's no recorded result with it off. | T4b. Pass: the editor has no footer with it off, and has one again with it on. Fail: anything else. | Off: passed (2026-12-01). The user's screenshot with Gamepad UI off has no footer. Back on: passed (2026-12-01). The footer is back in the T6 screenshot, which the user sent after the one with it off. |
 | R6: The real-size arrow doesn't cover icons, slot numbers or button text. | T5 (2026-12-01): the user chose size A, but it covered some of the art, so the positions changed. At the red buttons, it was clear of the text in the screenshot, and by calculation it's still clear when it moves. T6 tested new row and slot positions. | T6. Pass: no icon, slot number or text is covered, and no visible part of the arrow is cut off. Fail: anything else. | passed for the rows, with a small change for the slots (2026-12-01). In the T6 screenshot, no icon, slot number or text was covered. The user thought an arrow might be cut off. Zoomed in, all four were complete, and the slot arrows were the same size as in T5 to within a pixel or two. Slot 1's left tips lined up with the edge of its box, and the two ring arrows overlapped only because the test showed both. The user chose to move the slot arrow 2 right, from 31 to 29 left of the icon. That's between the T5 (22) and T6 (31) positions they've seen, and the first in-game test checks it. |
+| R7 (found in T1's security review, as finding R-1): A `HIGHLIGHT`-layer texture can be hidden and shown with `SetShown`, also from its frame's own `OnEnter`. Hidden, it stays hidden on mouse-over. Shown again, it only appears on mouse-over. The Style list's rows need this (AC5, AC17). | Until T1, the addon never hid or showed this texture. Blizzard does it with similar ones, but the export isn't proof. If it fails, only the Style list's looks are affected: an extra faint white on the hovered row with Gamepad UI off, or on every row with it on. | T7, below. Pass: the left box is red only while the mouse is over it, the right box is always black, and there are no errors. Fail: anything else. If the left box never turns red, the right box staying black proves nothing. | **risk accepted by the user** (2026-12-01). **Not tested yet:** the user will run T7 later and report back. If it fails, the design has to change. |
 
 Already confirmed in game: the arrow's look and movement on our own plain frames, out of combat
 (spec 023 F3). The Style list also reuses its arrow, moving it from row to row. The user approved F3
@@ -168,9 +169,27 @@ overall, but its step-by-step checks, including the combat ones, weren't reporte
 by AC11 and AC12.
 
 ### In-game tests (before approval)
-All done on 2026-12-01, with the results in the table above. They were temporary chat commands, and
-`/reload` removed anything they made. Nothing was installed. The user didn't report any errors or
-blocked-action messages.
+These are the tests for R1 to R6, from 2026-12-01. Their results are in the table above. They were
+temporary chat commands, and `/reload` removed anything they made. Nothing was installed. The user
+didn't report any errors or blocked-action messages. T7 came later and is still to do (below).
+
+### In-game test still to do: T7 (for R7)
+These test numbers aren't the build's task numbers. R7 was found during the build, after the spec was
+approved. The user accepted the risk and will test it later. There's nothing to install. Do it out
+of combat, with the mouse:
+1. Run these three lines in chat, one at a time. They make two black boxes near the middle of the screen:
+   ```
+   /run function SBF(f,s)local t=f:CreateTexture(nil,"HIGHLIGHT")t:SetAllPoints()t:SetColorTexture(1,0,0)t:Hide()local function g()t:SetShown(s)end g()f:SetScript("OnEnter",g)f:SetScript("OnLeave",g)end
+   /run function SBT(x,s)local f=CreateFrame("Button",nil,UIParent)f:SetSize(150,60)f:SetPoint("CENTER",x,0)f:EnableMouse(true)local b=f:CreateTexture()b:SetAllPoints()b:SetColorTexture(0,0,0)SBF(f,s)end
+   /run SBT(-100,true)SBT(100,false)
+   ```
+2. Before moving the mouse over the boxes, check that both are black. Then move the mouse on and off
+   each one several times.
+3. `/reload` removes them.
+
+- **Pass:** the left box is red only while the mouse is over it, the right box is always black, and
+  there are no errors.
+- **Fail:** anything else. If the left box never turns red, the right box staying black proves nothing.
 
 ## Addon communication
 None.
