@@ -12,22 +12,26 @@ The WoW client can't be run here, so verification has two layers:
 2. **Manual**: a precise in-game checklist the user runs.
 
 ## Input
-A spec ID or task ID. Read the spec's acceptance criteria, the tasks file, the code,
-and existing tests.
+A spec ID. Read the whole spec and the tasks file's acceptance criteria map. From the records in
+`docs/tasks/NNN-slug/`, read the `Unverified`, `Open nits` and `Carry to` notes, and anything else you
+need. Check every criterion against the code and tests. For specs up to 023, records are in the
+tasks file itself.
 
 ## Steps
-1. **Lint**: run luacheck (see CLAUDE.md Tooling). Report warnings.
+1. **Lint**: run `.claude/scripts/check.sh`, which also runs the tests for step 3. Report warnings.
 2. **Static checks**: every `.lua` file under `Sofabound/` is listed in the TOC; TOC
    `## Interface:` matches the target in `CLAUDE.md`; SavedVariables in the TOC match
    what the code uses; the TOC `## Version:` equals the newest `## X.Y.Z` heading in
    `CHANGELOG.md` (a mismatch is a FAIL).
-3. **Unit tests**: run busted (see CLAUDE.md Tooling). For each acceptance criterion that can be
+3. **Unit tests**: use the result from step 1. If you add or change tests, run the script again. For each acceptance criterion that can be
    tested without the client, make sure a test exists; write missing ones in `tests/`
    (you may extend `tests/wow_stubs.lua`). Only edit test files and stubs, never addon
    code — report bugs instead.
 4. **Manual checklist**: write `docs/test-plans/NNN-short-slug.md` with numbered steps
    the user performs in game (`/reload`, slash commands, entering combat, zoning,
-   relogging, grouping), each with the expected result and the AC it covers.
+   relogging, grouping), each with an ID (e.g. A3), the expected result and the AC it covers.
+   Put the riskiest steps first. Keep it short enough to do in one sitting, and end with an empty
+   `## Results` section, which `/fix-results` fills in.
 
 Install steps follow "Installing" in `CLAUDE.md` (delete, then copy). Follow "Sensitive
 info" in `CLAUDE.md`: no usernames, home-folder paths or account details in test plans.
