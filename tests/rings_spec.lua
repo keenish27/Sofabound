@@ -1152,6 +1152,8 @@ describe("Rings: several rings (spec 011 T4)", function()
       Load({ { id = "1", slices = { { kind = "mount", id = 7 } } } })
       Collections()
       assert.equal(3001, Rings.WantedIcon({ slices = { { kind = "mount", id = 7 } } }))
+      wow.mounts[7].isActive = true -- riding it never changes the saved macro icon
+      assert.equal(3001, Rings.WantedIcon({ slices = { { kind = "mount", id = 7 } } }))
       assert.equal(3002, Rings.WantedIcon({ slices = { { kind = "pet", id = 40 } } }))
       assert.equal(3003, Rings.WantedIcon({ slices = { { kind = "toy", id = 54452 } } }))
       -- Unknown or uncached: the file ID, never EntryInfo's path fallback.
@@ -1761,7 +1763,7 @@ describe("Rings: delete and rename (spec 011 T5)", function()
   end)
 end)
 
--- Collection slices in built rings (spec 015 T2): pet GUIDs and mount spells resolved at rebuild,
+-- Collection slices in built rings (spec 015 T2): pet GUIDs resolved at rebuild, mount IDs as saved,
 -- rebuilt on journal events (only when changed; deferred in combat), and display refresh events.
 describe("Rings: collection rebuilds (spec 015 T2)", function()
   local MOUNT, PET, TOY = 7, 40, 54452
@@ -1807,7 +1809,7 @@ describe("Rings: collection rebuilds (spec 015 T2)", function()
 
   it("Init writes the resolved actions", function()
     local ring = Load()
-    assert.same({ { "item", "item:111" }, { "pet", "BattlePet-0-A" }, { "spell", 23227 },
+    assert.same({ { "item", "item:111" }, { "pet", "BattlePet-0-A" }, { "mount", MOUNT },
       { "toy", TOY } }, Slices(ring.button))
   end)
 
@@ -1843,16 +1845,17 @@ describe("Rings: collection rebuilds (spec 015 T2)", function()
   end)
 
   for _, event in ipairs({ "NEW_MOUNT_ADDED", "MOUNT_JOURNAL_USABILITY_CHANGED" }) do
-    it(event .. " fills in a mount's spell that wasn't known at Init", function()
+    it(event .. " rebuilds nothing: a mount that wasn't cached at Init already has its ID", function()
       local ring = Load(function()
         Collections()
         wow.mounts[MOUNT].cached = false
       end)
-      local b = ring.button
-      assert.same({ "spell", nil }, { b:GetAttribute("slice-3-type"), b:GetAttribute("slice-3-value") })
+      local b, calls = ring.button, SpySetSlices(ring)
+      assert.same({ "mount", MOUNT }, { b:GetAttribute("slice-3-type"), b:GetAttribute("slice-3-value") })
       wow.mounts[MOUNT].cached = nil
       wow.FireEvent(event)
-      assert.equal(23227, ring.button:GetAttribute("slice-3-value"))
+      assert.equal(0, calls.n)
+      assert.same({ "mount", MOUNT }, { b:GetAttribute("slice-3-type"), b:GetAttribute("slice-3-value") })
     end)
   end
 
@@ -1910,7 +1913,8 @@ describe("Rings: collection rebuilds (spec 015 T2)", function()
   end)
 
   local DISPLAY_EVENTS = { "NEW_MOUNT_ADDED", "MOUNT_JOURNAL_USABILITY_CHANGED", "COMPANION_UPDATE",
-    "PET_JOURNAL_LIST_UPDATE", "TOYS_UPDATED", "NEW_TOY_ADDED", "SKILL_LINES_CHANGED" }
+    "PLAYER_MOUNT_DISPLAY_CHANGED", "PET_JOURNAL_LIST_UPDATE", "TOYS_UPDATED", "NEW_TOY_ADDED",
+    "SKILL_LINES_CHANGED" }
   for _, event in ipairs(DISPLAY_EVENTS) do
     it(event .. " redraws open rings only, in and out of combat", function()
       local ring = Load()
@@ -1942,6 +1946,12 @@ describe("Rings: collection rebuilds (spec 015 T2)", function()
     for name, value in pairs(ring.button.attributes) do before[name] = value end
     wow.mounts[MOUNT].isUsable = false
     wow.FireEvent("MOUNT_JOURNAL_USABILITY_CHANGED")
+    assert.is_true(d.slices[3].greyed)
+    wow.mounts[MOUNT].isActive = true -- the mount being ridden isn't greyed, even when not usable
+    wow.FireEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
+    assert.is_false(d.slices[3].greyed)
+    wow.mounts[MOUNT].isActive = false
+    wow.FireEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
     assert.is_true(d.slices[3].greyed)
     wow.toys[TOY].owned = false
     wow.FireEvent("TOYS_UPDATED")
@@ -2001,8 +2011,8 @@ describe("Rings: adding mounts, pets and toys (spec 015 T3)", function()
     assert.same({ { kind = "mount", id = MOUNT } }, Saved())
     assert.equal("Swift Palomino is already in Ring 1.", Say("add mount |Hspell:23227|h[Swift]|h"))
     assert.same({ { kind = "mount", id = MOUNT } }, Saved())
-    assert.equal("spell", ring.button:GetAttribute("slice-1-type"))
-    assert.equal(23227, ring.button:GetAttribute("slice-1-value"))
+    assert.equal("mount", ring.button:GetAttribute("slice-1-type"))
+    assert.equal(MOUNT, ring.button:GetAttribute("slice-1-value"))
   end)
 
   it("mount by spell link adds when not in the ring", function()

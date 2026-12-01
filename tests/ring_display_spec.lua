@@ -1122,8 +1122,23 @@ describe("RingDisplay (spec 008 T6)", function()
 
     describe("MountInfo", function()
       it("returns the plain fields in order, or nil", function()
-        assert.same({ "Swift Palomino", 23227, 3001, true, true, false },
+        assert.same({ "Swift Palomino", 23227, 3001, true, true, false, false },
           { RingDisplay.MountInfo(MOUNT) })
+        wow.mounts[MOUNT].isActive = true
+        assert.is_true((select(7, RingDisplay.MountInfo(MOUNT))))
+        -- A secret flag isn't active: it must never decide to dismount.
+        local secret = {}
+        wow.mounts[MOUNT].isActive = nil
+        _G.issecretvalue = function(v) return v == secret end
+        local original = C_MountJournal.GetMountInfoByID
+        rawset(C_MountJournal, "GetMountInfoByID", function(id)
+          local r = { original(id) }
+          r[4] = secret
+          return unpack(r, 1, 13)
+        end)
+        assert.is_false((select(7, RingDisplay.MountInfo(MOUNT))))
+        rawset(C_MountJournal, "GetMountInfoByID", original)
+        _G.issecretvalue = nil
         assert.is_nil(RingDisplay.MountInfo(99))
         wow.mounts[MOUNT].cached = false
         assert.is_nil(RingDisplay.MountInfo(MOUNT))
@@ -2039,10 +2054,10 @@ describe("RingDisplay (spec 008 T6)", function()
           checks = checks + 1
           return checks == n
         end
-        assert.equal(6, select("#", RingDisplay.MountInfo(MOUNT)), "check " .. n)
+        assert.equal(7, select("#", RingDisplay.MountInfo(MOUNT)), "check " .. n)
       end
       _G.issecretvalue = SecretNil
-      assert.equal(6, select("#", RingDisplay.MountInfo(MOUNT)))
+      assert.equal(7, select("#", RingDisplay.MountInfo(MOUNT)))
     end)
 
     it("a toy's name, before the item name is looked up", function()

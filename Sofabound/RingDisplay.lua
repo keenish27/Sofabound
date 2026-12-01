@@ -94,6 +94,10 @@ RingDisplay.HIGHLIGHT_POLL = 0.025  -- seconds between stick reads while the rin
 RingDisplay.BORDER = 2
 RingDisplay.GCD_MAX = 1.5 -- seconds; a cooldown this short with no isOnGCD field counts as the GCD
 RingDisplay.QUESTION_MARK = RingData.QUESTION_MARK_PATH -- defined once, in RingData (spec 009)
+-- The client's own icon for a mount being ridden, as on Blizzard's action bar. Blizzard's Lua gets it
+-- from C_ActionBar.GetActionTexture, so it isn't in the export; matched by eye to an in-game
+-- screenshot (2026-11-30).
+RingDisplay.ACTIVE_MOUNT_ICON = "Interface\\Icons\\Spell_Nature_WispSplode"
 RingDisplay.TITLE_GAP = 6  -- px between the art's top (or slot 1's label top) and the title
 RingDisplay.GREY = 0.5    -- vertex colour of a greyed icon (with desaturation)
 RingDisplay.EMPTY_COLOR = { 0, 0, 0, 0.35 } -- fallback dim box on an empty slot (no art)
@@ -235,17 +239,18 @@ local function Plain(value)
 end
 
 --- A mount's plain data from C_MountJournal.GetMountInfoByID: name, spellID, icon, isUsable,
--- isCollected, shouldHideOnChar. Nil when the API is missing, raises or returns nothing
--- (uncached). Secret name/spell ID/icon come back nil; a secret flag reads as the value that
--- doesn't grey (usable, collected, not hidden), since it is never compared.
+-- isCollected, shouldHideOnChar, isActive (being ridden). Nil when the API is missing, raises or
+-- returns nothing (uncached). Secret name/spell ID/icon come back nil; a secret flag reads as the
+-- value that doesn't grey (usable, collected, not hidden), since it is never compared. A secret
+-- isActive reads as false: it also decides whether the ring dismounts in combat.
 function RingDisplay.MountInfo(mountID)
-  local name, spellID, icon, _, isUsable, _, _, _, _, shouldHideOnChar, isCollected =
+  local name, spellID, icon, isActive, isUsable, _, _, _, _, shouldHideOnChar, isCollected =
     CallAPI("C_MountJournal", "GetMountInfoByID", mountID)
   if IsMissing(name) and IsMissing(spellID) and IsMissing(icon) and IsMissing(isCollected) then
     return nil
   end
   return Plain(name), Plain(spellID), Plain(icon), Flag(isUsable, true), Flag(isCollected, true),
-    Flag(shouldHideOnChar, false)
+    Flag(shouldHideOnChar, false), Flag(isActive, false)
 end
 
 -- Species ID -> the GUID PetForSpecies picks (false: none). Built once from the owned list and
@@ -318,11 +323,12 @@ local function NoCooldown(info)
 end
 
 local function MountEntry(id, info)
-  local name, spellID, icon, isUsable, isCollected, shouldHideOnChar = RingDisplay.MountInfo(id)
+  local name, spellID, icon, isUsable, isCollected, shouldHideOnChar, isActive = RingDisplay.MountInfo(id)
   info.name, info.icon, info.spellID = name, icon, spellID
   -- A wrong-faction mount already in a ring is greyed (spec 015 edge case).
   info.known = isCollected == true and not shouldHideOnChar
   info.usable = isUsable == true
+  info.active = isActive == true
   NoCooldown(info)
 end
 
@@ -383,16 +389,16 @@ local ENTRY_READERS = {
 
 --- What one saved slice ({ kind = "item" | "spell" | "mount" | "pet" | "toy", id }) looks like right now:
 -- { kind, id, name, displayName, icon, count, countSecret, start, duration, onCooldown,
--- cooldownSecret, known, usable, spellID, guid }. `name` is the plain name (chat output);
+-- cooldownSecret, known, usable, active, spellID, guid }. `name` is the plain name (chat output);
 -- `displayName` adds a spell's rank, "Fireball (Rank 3)" (editor slot names and ring labels,
 -- spec 014). `count` is set for items only, `spellID` (the mount's spell) for mounts, `guid` (the
 -- pet PetForSpecies picks, or nil) for pets. Every API is looked up at call time; missing data
 -- gives safe defaults (name "<kind>:<id>", a question-mark icon, count 0, known/usable false).
 -- Uncached item and toy data is requested. Known / usable per kind (spec 015): a mount is known
--- when collected and not hidden for this character, usable per isUsable; a pet is known and usable
--- when an owned summonable pet of the species exists; a toy is known when PlayerHasToy says so
--- and usable unless C_ToyBox.IsToyUsable says false. Safe in combat. Returns nil for anything
--- that isn't a valid slice.
+-- when collected and not hidden for this character, usable per isUsable, and `active` while it's
+-- being ridden (then it's never greyed, in combat too); a pet is known and usable when an owned
+-- summonable pet of the species exists; a toy is known when PlayerHasToy says so and usable unless
+-- C_ToyBox.IsToyUsable says false. Safe in combat. Returns nil for anything that isn't a valid slice.
 function RingDisplay.EntryInfo(slice)
   local reader = type(slice) == "table" and type(slice.kind) == "string" and ENTRY_READERS[slice.kind]
   if not reader then
@@ -427,7 +433,7 @@ function RingDisplay.IsGreyed(info)
   end
   return RingData.IsGreyed({
     kind = info.kind, count = count, known = info.known, usable = info.usable,
-    onCooldown = info.onCooldown and not info.cooldownSecret,
+    active = info.active, onCooldown = info.onCooldown and not info.cooldownSecret,
   })
 end
 
@@ -684,7 +690,7 @@ end
 
 -- The slice list the secure button holds (the slots a tap picks from), as the saved { kind, id }
 -- entries: Ring.SetSlices writes them as `slice-N-kind` / `slice-N-id` beside the action (spec
--- 015: a mount's action is a spell, so the action can't be read back).
+-- 015: an item's or a pet's action value isn't its saved ID, so the action can't be read back).
 local function ButtonEntries(button)
   local entries = {}
   local n = tonumber(button:GetAttribute("slice-count")) or 0
@@ -740,8 +746,14 @@ function RingDisplay.Layout(ring)
   return true
 end
 
--- A secret icon goes straight to the texture: it's never compared or tested.
+-- The mount being ridden shows ACTIVE_MOUNT_ICON. That's chosen only here, for open rings:
+-- info.icon stays the mount's own, because the macro icon and the editor use it too. A secret icon
+-- goes straight to the texture: it's never compared or tested.
 local function ShowIcon(slice, info)
+  if info and info.active then
+    slice.icon:SetTexture(RingDisplay.ACTIVE_MOUNT_ICON)
+    return
+  end
   slice.icon:SetTexture(ValueOr(info and info.icon, RingDisplay.QUESTION_MARK))
 end
 

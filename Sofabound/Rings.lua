@@ -50,11 +50,10 @@
 --    (deferred init, a pending close, a pending on/off change, a pending main style, pending
 --    rebuilds, in that order).
 --  * Nothing here shows a ring frame or touches a secure attribute directly.
---  * Slice kinds (spec 015): item, spell, mount, pet and toy. A mount's spell ID and a pet's GUID
---    are resolved when a ring is built (Ring.lua's SliceAction), so Rings.RefreshActions rebuilds
---    a ring when they change (pet and mount journal events): out of combat only, and only rings
---    whose actions differ (a rebuild closes an open ring); in combat it marks them for
---    PLAYER_REGEN_ENABLED.
+--  * Slice kinds (spec 015): item, spell, mount, pet and toy. A pet's GUID is resolved when a ring
+--    is built (Ring.lua's SliceAction), so Rings.RefreshActions rebuilds a ring when it changes
+--    (pet journal events): out of combat only, and only rings whose actions differ (a rebuild
+--    closes an open ring); in combat it marks them for PLAYER_REGEN_ENABLED.
 --  * Window detection is read-only: it reads Blizzard's UI panel areas, the UISpecialFrames name
 --    list, the bag state and the world map's visibility, each looked up at call time and skipped
 --    when missing. Frames count only while IsVisible(). An occupied panel area isn't enough: a
@@ -646,10 +645,9 @@ local function OnGamePadChanged()
 end
 
 --- Rebuilds every created ring whose secure actions no longer match its saved slices (a pet GUID
--- or a mount spell ID that changed or became known). Unchanged rings are left alone, so an open
--- one stays open. In combat nothing is written: the changed rings are marked and
--- RunPendingRebuilds applies them at PLAYER_REGEN_ENABLED. Returns the number of rings rebuilt or
--- marked.
+-- that changed or became known). Unchanged rings are left alone, so an open one stays open. In
+-- combat nothing is written: the changed rings are marked and RunPendingRebuilds applies them at
+-- PLAYER_REGEN_ENABLED. Returns the number of rings rebuilt or marked.
 function Rings.RefreshActions()
   if status ~= "ready" then
     return 0
@@ -711,11 +709,11 @@ for _, event in ipairs({ "PET_JOURNAL_LIST_UPDATE", "COMPANION_LEARNED", "COMPAN
   "PET_JOURNAL_PET_DELETED" }) do
   pcall(ns.RegisterEvent, event, OnPetsChanged)
 end
-for _, event in ipairs({ "NEW_MOUNT_ADDED", "MOUNT_JOURNAL_USABILITY_CHANGED" }) do
-  pcall(ns.RegisterEvent, event, Rings.RefreshActions)
-end
+-- PLAYER_MOUNT_DISPLAY_CHANGED (UnitDocumentation.lua): Blizzard's action buttons update their
+-- usable state on it. Whether isActive has already changed by then is untested.
 for _, event in ipairs({ "NEW_MOUNT_ADDED", "MOUNT_JOURNAL_USABILITY_CHANGED", "COMPANION_UPDATE",
-  "PET_JOURNAL_LIST_UPDATE", "TOYS_UPDATED", "NEW_TOY_ADDED", "SKILL_LINES_CHANGED" }) do
+  "PLAYER_MOUNT_DISPLAY_CHANGED", "PET_JOURNAL_LIST_UPDATE", "TOYS_UPDATED", "NEW_TOY_ADDED",
+  "SKILL_LINES_CHANGED" }) do
   pcall(ns.RegisterEvent, event, UpdateOpenRings)
 end
 

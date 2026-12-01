@@ -357,6 +357,39 @@ describe("RingFlyout (spec 023 T5)", function()
       assert.equal(8, texts) -- one count per entry, nothing else
     end)
 
+    it("the mount being ridden shows the active icon, not greyed, until it isn't active", function()
+      for _, style in ipairs({ "flyout", "ring" }) do
+        local slices = { { kind = "mount", id = MOUNT }, { kind = "item", id = BREAD } }
+        local ring = Ring.New({ id = style == "flyout" and "F" or "R", slices = slices })
+        ring:SetSlices(slices)
+        assert.is_true(RingDisplay.SetStyle(ring, style))
+        local function Draw()
+          RingDisplay.Update(ring)
+          local list = style == "flyout" and ring.display.flyout.entries or ring.display.slices
+          return list[1], list[2]
+        end
+        local mount = wow.mounts[MOUNT]
+        mount.isActive, mount.isUsable = true, false
+        wow.inCombat = true
+        local one, two = Draw()
+        assert.equal("Interface\\Icons\\Spell_Nature_WispSplode", one.icon:GetTexture(), style)
+        assert.is_false(one.icon:IsDesaturated(), style)
+        assert.is_false(one.greyed, style)
+        assert.equal(1001, two.icon:GetTexture(), style)
+        if style == "flyout" then -- the center shows slice 1's own icon
+          assert.equal(3001, ring.display.flyout.center.icon:GetTexture())
+        end
+        -- The data keeps the mount's own icon.
+        assert.equal(3001, RingDisplay.EntryInfo({ kind = "mount", id = MOUNT }).icon)
+        mount.isActive = false
+        one = Draw()
+        assert.equal(3001, one.icon:GetTexture(), style)
+        assert.is_true(one.greyed, style)
+        mount.isUsable = true
+        wow.inCombat = false
+      end
+    end)
+
     it("every entry type has its icon, and only items have a count", function()
       local _, flyout = NewRing({
         { kind = "item", id = BREAD }, { kind = "spell", id = HEAL }, { kind = "mount", id = MOUNT },

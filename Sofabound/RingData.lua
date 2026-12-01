@@ -409,9 +409,9 @@ end
 -- Kinds greyed on `known` / `usable` (callers fill those per kind; spec 015 for the collections).
 local KNOWN_USABLE_KINDS = { spell = true, mount = true, pet = true, toy = true }
 
---- entry = { kind, count, known, usable, onCooldown }. A real cooldown greys any kind. An item is
--- greyed with no count; a spell, mount, pet or toy when not known or not usable. Any other kind
--- is greyed.
+--- entry = { kind, count, known, usable, active, onCooldown }. A real cooldown greys any kind. An
+-- item is greyed with no count; a spell, mount, pet or toy when not known or not usable, except the
+-- active mount (like Blizzard's action bar). Any other kind is greyed.
 function RingData.IsGreyed(entry)
   if type(entry) ~= "table" then
     return true
@@ -421,6 +421,8 @@ function RingData.IsGreyed(entry)
   end
   if entry.kind == "item" then
     return type(entry.count) ~= "number" or entry.count <= 0
+  elseif entry.kind == "mount" and entry.active == true then
+    return false
   elseif KNOWN_USABLE_KINDS[entry.kind] then
     return not entry.known or not entry.usable
   end
