@@ -674,3 +674,21 @@ both have the same `GetTime()`. The code handles either order **only if the time
 018's guards assume. If the click comes first and the times differ, the drop could still add a slice to a ring
 or select another ring. It's out of combat, and X can remove the slice. J24 checks this. Passing it doesn't
 prove that the times match, because one release might send only one of them.
+
+### 2026-12-01: in-game results for F1 and F2
+Tested on the installed build, which matched `1e2d11d` (the version still says 0.9.0). The user wrote
+"l26", recorded as J26. They reported J5 to J29 as passed as a group, with extra details only where
+shown below. Nothing was reported about which optional parts could be tested, or where `/reload` was used.
+
+| Step | Seen | Result |
+|---|---|---|
+| J28 | The whole editor disappears on entering combat, and all button functions kept working. | Pass |
+| J26 | Escape, the close button and Alt-Z closed the whole editor. B closed only the list, without choosing a value. Y did nothing. | Pass |
+| J16 | No issues. | Pass |
+| J1 to J4 | "Mostly okay". The blue highlight across the Style row isn't aligned properly. The selection arrow doesn't match Blizzard's, and the list has no gold outline (compared with a screenshot of Blizzard's list). No other problem was reported. | Fail, look only (F3) |
+| J5 to J15, J17 to J25, J27, J29 | Passed. Drag-and-drop caused no issues. | Pass |
+
+F1 and F2 are confirmed, apart from the look above. J24 and J25 passing doesn't prove the click and drop
+timing described above. The user chose to match Blizzard's Settings list fully, including removing the
+radio buttons, and to replace the Style row's blue highlight with an arrow pointing at the value box,
+hidden while the list is open (2026-12-01). It's planned as F3.

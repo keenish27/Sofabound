@@ -79,7 +79,7 @@ in combat, so the flyout keeps the ring's **tap, aim, tap**.
 - **The list (changed after release, 2026-12-01, user decision;** before this, the value box had no
   list and A did nothing**):**
   - **Opening:** it only opens in browse mode. It shows Default, Ring and Flyout, with the current
-    value marked and highlighted. Default shows the style it resolves to, as the box does. If the
+    value in gold and highlighted. Default shows the style it resolves to, as the box does. If the
     main setting changes while the list is open, the list either updates that text or closes.
   - **D-pad:** Up/Down move the highlight with no wrap. Left/Right do nothing while the list is open,
     as in Blizzard's popup: the value and the highlight don't change.
@@ -216,7 +216,8 @@ considerations".)
 | Selection arrow | `gamepad-largecursor` (21×35) |
 | Editor arrows | `common-dropdown-icon-back` / `-next`, plus their `-disabled` versions |
 | Editor value box | `common-dropdown-c-button` and its state versions, including hovered and pressed |
-| Editor list | `common-dropdown-c-bg`. The current value uses `common-dropdown-tickradial` with `common-dropdown-icon-radialtick-yellow`. The highlight is the editor's row focus art. If any art is missing, a flat version is used, never an error. Text must not be clipped. |
+| Editor list (changed 2026-12-01, user decision) | Looks like Blizzard's **Settings** dropdown list in controller mode: `common-dropdown-c-bg`, with no radio buttons. The current value's text is gold. Other text is light gray, or white when highlighted. The highlight is a faint gray band (`common-dropdown-customize-mouseover` at 0.15), with the large gold arrow (`gamepad-largecursor`) pointing at that row. The open list has the gold outline `gamepad-menuproxy-focus-prototype`. The look is the same with the controller and the mouse. Flat versions are used for missing art, never an error. Text must not be clipped. |
+| Style row focus (changed 2026-12-01, user decision) | The same arrow, pointing at the value box from just left of the back arrow. It doesn't cover the label or the back arrow. It's hidden while the list is open, and replaces the blue row highlight, **on this row only**. If the arrow art is missing, a flat version is used. |
 
 - Start from Blizzard's sizes: a 200×200 flyout, 36 px icons, and icon centers 60 px from the
   middle. The arrow offset is 38 px for a circular flyout. For a square one, it is 40 px on the
@@ -575,7 +576,7 @@ None.
   Blizzard's steppers. A or a click on the box opens its list. A value can be chosen with the D-pad and
   A or with the mouse, and B cancels. The "no list" above is only about the options page. Both choices
   survive `/reload`. The default and a ring's own style each take effect. After changing them, the options window, Escape and the action bars work with no
-  blocked-action messages.
+  blocked-action messages. The list and the row's arrow match "Art", beside Blizzard's Settings list.
 - [ ] AC24: LB/RB do nothing in a flyout, including their normal game actions. They skip flyouts
   when paging between Ring-style rings, which otherwise look and work as before. Changing the main
   setting during combat, if the options page can be opened then, takes effect after combat.
