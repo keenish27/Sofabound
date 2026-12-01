@@ -6,9 +6,9 @@
 -- Rules for this module:
 --   * Plain, unnamed, unprotected frames, made by New. The window calls it out of combat, when the
 --     window is made. No Blizzard template or mixin is used, and no Blizzard menu code.
---   * No key, gamepad or stick handlers, bindings, smart navigation, secure code or events. The window
---     handles its own keys, focus, footer, modes and combat. It tells the control when to open or
---     close the list and when to move the highlight.
+--   * No key, gamepad, stick or update handlers, bindings, smart navigation, secure code or events.
+--     The window handles its own keys, focus, footer, modes and combat. It tells the control when to
+--     open or close the list and when to move the highlight.
 --   * It never saves anything, plays no sound and knows nothing about the window's data. Clicks only
 --     call the window's callbacks. The shown value changes only in SetValue, so a refused request
 --     can't show a wrong value. The window decides whether a click also closes the list.
@@ -31,8 +31,16 @@
 -- catches clicks outside it. It opens below the box, or above it if it would go past the bottom of the
 -- window's `bounds` frame. GetRect gives a position in the frame's own scale, so `bounds` must have
 -- the same scale as the control (normally it's the window the control is in). If either position isn't
--- known yet or is a secret value, the list opens below. The list is placed before it counts as open,
--- so an error while placing it leaves it closed.
+-- known yet or is a secret value, the list opens below. The list is placed, and its outline colored,
+-- before it counts as open. An error in either, or in drawing it open, leaves it closed.
+--
+-- The pointer is the selection arrow (not the back and next arrows). The list has one, and a window can
+-- make its own with NewPointer, place it, and show or hide it with ShowPointer. The pointer and the
+-- list's outline take no mouse. The pointer's movement plays only while it's visible. OnShow starts it
+-- and OnHide stops it, and ShowPointer does both itself, whether or not the client runs those scripts.
+--
+-- Opening the list reads two of the player's settings, the outline's color and opacity. Nothing here
+-- changes a setting or listens for changes, so a new color or opacity shows the next time it opens.
 --
 -- Art (Blizzard UI export, BlizzardInterfaceCode/Interface/AddOns/):
 --   * Arrow atlases "common-dropdown-icon-back" / "-next" and their "-disabled" versions:
@@ -55,25 +63,39 @@
 --     the bottom. Inside, the rows start 3 from the sides, 6 from the top and 7 from the bottom
 --     (MenuTemplates.lua:1188-1209). It touches the box, with their left edges lined up
 --     (DropdownButton.xml:6-9, the menu's anchor).
---   * List rows: every row has "common-dropdown-tickradial", 3 left of the row's left edge. The current
---     value also has "common-dropdown-icon-radialtick-yellow" at the same top left corner, one
---     sublevel up. The text starts 1 after the mark (Mainline/MenuVariants.lua:26-41,
---     MenuTemplates.lua:351-367). Its font is GameFontHighlight, on one line and left aligned
---     (Compositor.lua:66-75). It's 20 high, and Sofabound makes each row that high. There's no space
---     between rows (Menu.lua:314-316, :1529-1532).
---   * The highlight is the atlas the window passes in, drawn ADD, or a flat gold if it's missing. The
+--   * List rows, as in Blizzard's Settings list (no radio marks; Blizzard_Settings_Shared/
+--     Blizzard_Settings.lua:498): the text is GameFontNormal, 14 from the row's left, 20 high, on one
+--     line and left aligned (MenuTemplates.lua:399-407). Sofabound makes each row that high and fills
+--     its width. There's no space between rows (Menu.lua:314-316, :1529-1532). The current value's
+--     text is NORMAL_FONT_COLOR, even when highlighted. Other text is HIGHLIGHT_FONT_COLOR when
+--     highlighted, else VERY_LIGHT_GRAY_COLOR (MenuTemplates.lua:488-542).
+--   * The highlighted row's band: "common-dropdown-customize-mouseover" at 0.15, under the text
+--     (Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml:1500, MenuTemplates.lua:489). The
 --     mouse-over look is a faint white HIGHLIGHT texture, and it doesn't move the highlight.
+--   * Outline: "gamepad-menuproxy-focus-prototype" at scale 0.5, reaching 18 past the list's left, 13
+--     past the top, 17 past the right and 7 past the bottom, above the rows (Blizzard_SharedXMLBase/
+--     FocusEffects.lua:13 and FocusEffectTemplates.xml:11-20, Blizzard_Menu/Camelot/Menu.xml:23). Its
+--     color setting is 1 for gold, 2 for black or 3 for blue (FocusEffects.lua:68-84). Its opacity is
+--     from 0 to 1 (:86-89, Blizzard_SettingsDefinitions_Shared/Gamepad.lua:174-184).
+--   * Pointer: POINTER_ATLAS tinted with GAMEPAD_SMARTNAV_CURSOR_COLOR, at its own size and scale 0.8.
+--     It moves 4 right and back, 1 second each way, for as long as it's visible
+--     (Blizzard_GamepadSmartNavigation/SmartNavigation.xml:17-40). Blizzard's 32-wide cursor has its right edge 10
+--     inside the row's left edge, and the art starts at the cursor's left edge, so the art starts 22
+--     left of the row (:59-71, SmartNavigation.lua:772-806). These rows don't change that offset.
 --   * Every atlas is checked with ControllerUI.HasAtlas when the control is made. If one of the nine
 --     box and arrow atlases is missing, the box and both arrows are flat: dark boxes, with "<" and ">"
 --     text that is dimmed on the arrow that can't step. If only one of the four box state atlases is
---     missing, the box always looks normal and nothing is flat. If one of the three list atlases is
---     missing, only the list is flat: a dark box, with a small square in each row that is gold for the
---     current value and grey for the others. Never an error.
+--     missing, the box always looks normal and nothing is flat. Each piece of the list is checked on
+--     its own: without its art, the background is a solid dark box, the band is plain white (also at
+--     0.15), and the outline is four thin edges in the same color and opacity. Without the pointer's
+--     art or a usable color, it's the gold POINTER_GOLD_ATLAS, or ">" text if that's missing too, and
+--     both move the same way. Never an error.
 local _, ns = ...
 
-local ipairs, setmetatable, type = ipairs, setmetatable, type
+local error, ipairs, pcall, setmetatable = error, ipairs, pcall, setmetatable
+local tonumber, type = tonumber, type
 local CreateFrame = CreateFrame
--- issecretvalue is read at call time.
+-- GetCVar, issecretvalue and Blizzard's colors are read at call time.
 
 local ControllerUI = ns.ControllerUI
 
@@ -93,7 +115,11 @@ local BOX_PRESSED_ATLAS = "common-dropdown-c-button-pressed-1"
 local BOX_PRESSED_HOVER_ATLAS = "common-dropdown-c-button-pressedhover-1"
 local BOX_OPEN_ATLAS = "common-dropdown-c-button-open"
 local LIST_ATLAS = "common-dropdown-c-bg"
-local MARK_ATLAS, TICK_ATLAS = "common-dropdown-tickradial", "common-dropdown-icon-radialtick-yellow"
+local BAND_ATLAS = "common-dropdown-customize-mouseover"
+local OUTLINE_ATLAS = "gamepad-menuproxy-focus-prototype"
+-- The pointer: white art to tint, and gold art.
+local POINTER_ATLAS = "gamepad-largecursor-white"
+local POINTER_GOLD_ATLAS = "gamepad-largecursor"
 ChoiceBox.BOX_ATLASES = {
   ARROW_BACK, ARROW_BACK_DISABLED, ARROW_NEXT, ARROW_NEXT_DISABLED, BOX_ATLAS, BOX_DISABLED_ATLAS,
   HOVER_ATLAS, PRESSED_ATLAS, PRESSED_HOVER_ATLAS,
@@ -101,7 +127,6 @@ ChoiceBox.BOX_ATLASES = {
 ChoiceBox.BOX_STATE_ATLASES = {
   BOX_HOVER_ATLAS, BOX_PRESSED_ATLAS, BOX_PRESSED_HOVER_ATLAS, BOX_OPEN_ATLAS,
 }
-ChoiceBox.LIST_ATLASES = { LIST_ATLAS, MARK_ATLAS, TICK_ATLAS }
 
 -- While held down, an arrow's icon or a clickable box's text sits this far right and down from the center.
 local PRESS_X, PRESS_Y = 2, -1
@@ -116,6 +141,13 @@ local NEXT_GAP, BACK_GAP = 4, 5
 local TEXT_PAD = 13
 local LIST_ROW_H = 20
 local LIST_SIDE, LIST_TOP, LIST_BOTTOM = 3, 6, 7
+local LIST_TEXT_X = 14
+local BAND_ALPHA = 0.15
+local OUTLINE_SCALE, OUTLINE_EDGE = 0.5, 2 -- OUTLINE_EDGE: how thick the flat version's edges are
+-- The pointer's frame only holds the art, so its size doesn't matter. POINTER_X is where the list
+-- pointer's left edge is from the row's. It moves POINTER_MOVE pixels right, then back.
+local POINTER_SIZE, POINTER_SCALE, POINTER_X = 10, 0.8, -22
+local POINTER_MOVE, POINTER_SECONDS = 4, 1
 ChoiceBox.BOX_W, ChoiceBox.BOX_H = BOX_W, BOX_H
 ChoiceBox.TEXT_WIDTH = BOX_W - 2 * TEXT_PAD
 ChoiceBox.LIST_ROW_H = LIST_ROW_H
@@ -125,10 +157,10 @@ ChoiceBox.LIST_LEVEL_OFFSET = 20
 
 local FLAT_BOX_COLOR = { 0, 0, 0, 0.5 }
 local FLAT_LIST_COLOR = { 0.05, 0.05, 0.07, 1 } -- solid, so what it covers doesn't show through
-local FLAT_MARK_COLOR = { 0.5, 0.5, 0.5, 0.5 }
-local FLAT_TICK_COLOR = { 1, 0.82, 0, 1 }
-local FLAT_MARK_SIZE, FLAT_MARK_GAP = 8, 6
-local HIGHLIGHT_COLOR = { 1, 0.82, 0, 0.35 }
+local FLAT_BAND_COLOR = { 1, 1, 1, 1 } -- the band's own alpha makes it faint
+-- When Blizzard's text colors are missing. Gold is also the text pointer's color.
+local GOLD, WHITE, LIGHT_GRAY = { 1, 0.82, 0 }, { 1, 1, 1 }, { 0.9, 0.9, 0.9 }
+local OUTLINE_COLORS = { { 1, 0.9, 0.4 }, { 0, 0, 0 }, { 0.3, 0.5, 1 } } -- gold, black, blue
 local HOVER_COLOR = { 1, 1, 1, 0.08 }
 local DISABLED_ALPHA = 0.4
 
@@ -199,10 +231,119 @@ function ChoiceBox.BoxBackground(over, down, open)
   return open and BOX_OPEN_ATLAS or BOX_ATLAS
 end
 
+--- How a list row's text looks: "current" (even when highlighted), "highlighted" or "other".
+function ChoiceBox.TextLook(current, highlighted)
+  if current then return "current" end
+  return highlighted and "highlighted" or "other"
+end
+
+--- The outline's red, green and blue for the player's color setting. Gold for anything unknown.
+function ChoiceBox.OutlineColor(setting)
+  local color = type(setting) == "number" and OUTLINE_COLORS[setting] or OUTLINE_COLORS[1]
+  return color[1], color[2], color[3]
+end
+
+--- The outline's opacity for the player's setting. 1 if it isn't a number from 0 to 1.
+function ChoiceBox.OutlineOpacity(setting)
+  if type(setting) == "number" and setting >= 0 and setting <= 1 then return setting end
+  return 1
+end
+
 local function CopyChoices(choices)
   local copy = {}
   for i, choice in ipairs(choices) do copy[i] = { value = choice.value, text = choice.text } end
   return copy
+end
+
+---------------------------------------------------------------------------
+-- Reading Blizzard's values (never written)
+---------------------------------------------------------------------------
+local function IsSecret(value)
+  local isSecret = issecretvalue
+  return type(isSecret) == "function" and isSecret(value)
+end
+
+local function IsColorPart(value)
+  return not IsSecret(value) and type(value) == "number" and value >= 0 and value <= 1
+end
+
+local function GetRGB(color) return color:GetRGB() end
+
+--- A Blizzard color's red, green and blue, or nothing if any part is missing, invalid or secret.
+local function ReadColor(color)
+  if IsSecret(color) or type(color) ~= "table" then return nil end
+  local ok, r, g, b = pcall(GetRGB, color)
+  if ok and IsColorPart(r) and IsColorPart(g) and IsColorPart(b) then return r, g, b end
+end
+
+--- One of the player's settings as a number, or nil if it's missing, invalid or secret.
+local function ReadSetting(name)
+  if type(GetCVar) ~= "function" then return nil end
+  local ok, value = pcall(GetCVar, name)
+  if not ok or IsSecret(value) or type(value) ~= "string" then return nil end
+  return tonumber(value)
+end
+
+---------------------------------------------------------------------------
+-- The pointer (see the top of this file)
+---------------------------------------------------------------------------
+local function StartMove(pointer)
+  if not pointer.move:IsPlaying() then pointer.move:Play() end
+end
+
+local function StopMove(pointer)
+  pointer.move:Stop()
+end
+
+local function AddMove(group, order, x)
+  local step = group:CreateAnimation("Translation")
+  step:SetOrder(order)
+  step:SetDuration(POINTER_SECONDS)
+  step:SetSmoothing("IN_OUT")
+  step:SetOffset(x, 0)
+end
+
+--- The pointer's art or text, not placed yet.
+local function NewPointerArt(pointer)
+  local r, g, b = ReadColor(GAMEPAD_SMARTNAV_CURSOR_COLOR)
+  local tinted = r and ControllerUI.HasAtlas(POINTER_ATLAS)
+  if not tinted and not ControllerUI.HasAtlas(POINTER_GOLD_ATLAS) then
+    local text = pointer:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    text:SetText(">")
+    text:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+    return text
+  end
+  local art = pointer:CreateTexture(nil, "ARTWORK")
+  art:SetAtlas(tinted and POINTER_ATLAS or POINTER_GOLD_ATLAS, true)
+  art:SetScale(POINTER_SCALE)
+  if tinted then art:SetVertexColor(r, g, b) end
+  return art
+end
+
+--- Makes a hidden pointer, with the mouse off. Place it by `edge`, "LEFT" or "RIGHT": that edge of its
+--  art is at the same edge of the frame, and both are centered on the same line, whatever the art's
+--  size. Show and hide it only with ShowPointer. Call it out of combat.
+function ChoiceBox.NewPointer(parent, edge)
+  local pointer = CreateFrame("Frame", nil, parent)
+  pointer:Hide()
+  pointer:SetSize(POINTER_SIZE, POINTER_SIZE)
+  pointer:EnableMouse(false)
+  pointer.art = NewPointerArt(pointer)
+  pointer.art:SetPoint(edge, pointer, edge, 0, 0)
+  pointer.move = pointer:CreateAnimationGroup()
+  pointer.move:SetLooping("REPEAT")
+  AddMove(pointer.move, 1, POINTER_MOVE)
+  AddMove(pointer.move, 2, -POINTER_MOVE)
+  pointer:SetScript("OnShow", StartMove)
+  pointer:SetScript("OnHide", StopMove)
+  return pointer
+end
+
+--- Shows or hides a pointer. It only moves while it's visible, so never in a hidden parent. If it's
+--  already moving, it doesn't start over.
+function ChoiceBox.ShowPointer(pointer, shown)
+  pointer:SetShown(shown)
+  if pointer:IsVisible() then StartMove(pointer) else StopMove(pointer) end
 end
 
 ---------------------------------------------------------------------------
@@ -267,6 +408,30 @@ local function DrawArrow(control, button)
   if button.cover then button.cover:SetShown(control.open and not enabled) end
 end
 
+--- The red, green and blue of a row's text, for a TextLook.
+local function TextColor(look)
+  local color, fallback = VERY_LIGHT_GRAY_COLOR, LIGHT_GRAY
+  if look == "current" then
+    color, fallback = NORMAL_FONT_COLOR, GOLD
+  elseif look == "highlighted" then
+    color, fallback = HIGHLIGHT_FONT_COLOR, WHITE
+  end
+  local r, g, b = ReadColor(color)
+  if r then return r, g, b end
+  return fallback[1], fallback[2], fallback[3]
+end
+
+--- Puts the list's pointer at the highlighted row. Hides it, and stops its movement, if none is.
+local function DrawListPointer(control)
+  local list = control.list
+  local row = control.open and list.rows[control.highlight]
+  if row then
+    list.pointer:ClearAllPoints()
+    list.pointer:SetPoint("LEFT", row, "LEFT", POINTER_X, 0)
+  end
+  ChoiceBox.ShowPointer(list.pointer, row and true or false)
+end
+
 --- Redraws everything from the control's choices, value, highlight and whether the list is open.
 local function Draw(control)
   local current = ChoiceBox.IndexOf(control.choices, control.value)
@@ -275,10 +440,12 @@ local function Draw(control)
   DrawArrow(control, control.back)
   DrawArrow(control, control.next)
   for i, row in ipairs(control.list.rows) do
+    local highlighted = control.open and i == control.highlight
     row.text:SetText(control.choices[i].text)
-    row.tick:SetShown(i == current)
-    row.highlight:SetShown(control.open and i == control.highlight)
+    row.text:SetTextColor(TextColor(ChoiceBox.TextLook(i == current, highlighted)))
+    row.band:SetShown(highlighted)
   end
+  DrawListPointer(control)
 end
 
 ---------------------------------------------------------------------------
@@ -363,51 +530,76 @@ local function NewArrow(control, step)
   return button
 end
 
---- The mark every row has, and the tick only the current value shows. Returns the gap to the text.
-local function NewMark(row, flat)
-  row.mark = row:CreateTexture(nil, "ARTWORK")
-  row.tick = row:CreateTexture(nil, "ARTWORK", nil, 1)
-  row.tick:SetPoint("TOPLEFT", row.mark, "TOPLEFT", 0, 0)
-  if flat then
-    row.mark:SetPoint("LEFT", row, "LEFT", FLAT_MARK_GAP, 0)
-    row.mark:SetSize(FLAT_MARK_SIZE, FLAT_MARK_SIZE)
-    row.tick:SetSize(FLAT_MARK_SIZE, FLAT_MARK_SIZE)
-    SetColor(row.mark, FLAT_MARK_COLOR)
-    SetColor(row.tick, FLAT_TICK_COLOR)
-    return FLAT_MARK_GAP
-  end
-  row.mark:SetPoint("LEFT", row, "LEFT", -3, 0)
-  row.mark:SetAtlas(MARK_ATLAS, true)
-  row.tick:SetAtlas(TICK_ATLAS, true)
-  return 1
-end
-
 local function NewListRow(control, list, i)
   local row = CreateFrame("Button", nil, list)
   row:SetSize(BOX_W - 2 * LIST_SIDE, LIST_ROW_H)
   row:SetPoint("TOPLEFT", list, "TOPLEFT", LIST_SIDE, -LIST_TOP - (i - 1) * LIST_ROW_H)
   row:EnableMouse(true)
-  local gap = NewMark(row, control.listFlat)
-  row.text = row:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-  row.text:SetPoint("LEFT", row.mark, "RIGHT", gap, 0)
-  row.text:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+  row.band = row:CreateTexture(nil, "BACKGROUND")
+  row.band:SetAllPoints()
+  row.band:SetAlpha(BAND_ALPHA)
+  if ControllerUI.HasAtlas(BAND_ATLAS) then
+    row.band:SetAtlas(BAND_ATLAS)
+  else
+    SetColor(row.band, FLAT_BAND_COLOR)
+  end
+  row.text = row:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+  row.text:SetPoint("TOPLEFT", row, "TOPLEFT", LIST_TEXT_X, 0)
+  row.text:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 0)
   row.text:SetMaxLines(1)
   row.text:SetJustifyH("LEFT")
   row.hover = row:CreateTexture(nil, "HIGHLIGHT")
   row.hover:SetAllPoints()
   SetColor(row.hover, HOVER_COLOR)
-  row.highlight = row:CreateTexture(nil, "OVERLAY")
-  row.highlight:SetAllPoints()
-  row.highlight:SetBlendMode("ADD")
-  if control.highlightAtlas and ControllerUI.HasAtlas(control.highlightAtlas) then
-    row.highlight:SetAtlas(control.highlightAtlas)
-  else
-    SetColor(row.highlight, HIGHLIGHT_COLOR)
-  end
   row:SetScript("OnClick", function()
     if control.open and control.onChoose then control.onChoose(control.choices[i].value) end
   end)
   return row
+end
+
+--- The flat outline: four edges just inside the list, clear of its rows.
+local function NewOutlineEdges(outline, list)
+  local edges = {}
+  for i, side in ipairs({
+    { "TOPLEFT", "TOPRIGHT", "SetHeight" }, { "BOTTOMLEFT", "BOTTOMRIGHT", "SetHeight" },
+    { "TOPLEFT", "BOTTOMLEFT", "SetWidth" }, { "TOPRIGHT", "BOTTOMRIGHT", "SetWidth" },
+  }) do
+    local edge = outline:CreateTexture(nil, "BACKGROUND")
+    edge:SetPoint(side[1], list, side[1], 0, 0)
+    edge:SetPoint(side[2], list, side[2], 0, 0)
+    edge[side[3]](edge, OUTLINE_EDGE)
+    edges[i] = edge
+  end
+  return edges
+end
+
+--- The list's outline, above its rows. It has no color until the list opens (ColorOutline).
+local function NewOutline(list)
+  local outline = CreateFrame("Frame", nil, list)
+  outline:SetFrameLevel(list:GetFrameLevel() + 2)
+  outline:EnableMouse(false)
+  outline:SetPoint("TOPLEFT", list, "TOPLEFT", -18, 13)
+  outline:SetPoint("BOTTOMRIGHT", list, "BOTTOMRIGHT", 17, -7)
+  if ControllerUI.HasAtlas(OUTLINE_ATLAS) then
+    outline.art = outline:CreateTexture(nil, "BACKGROUND")
+    outline.art:SetAllPoints()
+    outline.art:SetScale(OUTLINE_SCALE)
+    outline.art:SetAtlas(OUTLINE_ATLAS)
+  else
+    outline.edges = NewOutlineEdges(outline, list)
+  end
+  return outline
+end
+
+--- Gives the outline the color and opacity the player has set.
+local function ColorOutline(outline)
+  local r, g, b = ChoiceBox.OutlineColor(ReadSetting("GamepadFocusStateColor"))
+  outline:SetAlpha(ChoiceBox.OutlineOpacity(ReadSetting("GamepadFocusStateOpacity")))
+  if outline.art then
+    outline.art:SetVertexColor(r, g, b)
+  else
+    for _, edge in ipairs(outline.edges) do edge:SetColorTexture(r, g, b, 1) end
+  end
 end
 
 local function NewList(control)
@@ -418,16 +610,19 @@ local function NewList(control)
   list:SetSize(BOX_W, ChoiceBox.ListHeight(#control.choices))
   list:EnableMouse(true)
   list.bg = list:CreateTexture(nil, "BACKGROUND")
-  if control.listFlat then
-    list.bg:SetAllPoints()
-    SetColor(list.bg, FLAT_LIST_COLOR)
-  else
+  if ControllerUI.HasAtlas(LIST_ATLAS) then
     list.bg:SetAtlas(LIST_ATLAS)
     list.bg:SetPoint("TOPLEFT", list, "TOPLEFT", -17, 12)
     list.bg:SetPoint("BOTTOMRIGHT", list, "BOTTOMRIGHT", 17, -22)
+  else
+    list.bg:SetAllPoints()
+    SetColor(list.bg, FLAT_LIST_COLOR)
   end
   list.rows = {}
   for i = 1, #control.choices do list.rows[i] = NewListRow(control, list, i) end
+  list.outline = NewOutline(list)
+  list.pointer = ChoiceBox.NewPointer(list, "LEFT")
+  list.pointer:SetFrameLevel(list.outline:GetFrameLevel() + 1)
   list:SetScript("OnHide", function() control:Close() end)
   return list
 end
@@ -435,8 +630,7 @@ end
 --- The frame's bottom edge, or nil if it's not known or is a secret value.
 local function BottomOf(frame)
   local _, bottom = frame:GetRect()
-  local isSecret = issecretvalue
-  if type(isSecret) == "function" and isSecret(bottom) then return nil end
+  if IsSecret(bottom) then return nil end
   return bottom
 end
 
@@ -459,19 +653,18 @@ end
 --    value           the current value.
 --    bounds          the frame whose bottom edge the list must not go past (see the top of this file).
 --                    Without it, the list always opens below.
---    highlightAtlas  the art of the list's highlighted row (optional; flat gold without it).
 --    onStep(step, value)   an arrow that can step was clicked: -1 or 1, and the value that way.
 --    onChoose(value)       a list row was clicked (also the current value's).
 --    onBoxClick()          the box was clicked. Optional: without it, the box takes no mouse.
 --    onBlockedStep(step)   a disabled arrow was clicked while the list was open. Optional.
 --  For drawing around it and for tests, the control has .box, .back, .next, .list, .flat (box and
---  arrows), .boxStates and .listFlat. Only its methods may change them.
+--  arrows) and .boxStates. Only its methods may change them.
 function ChoiceBox.New(parent, opts)
   local control = setmetatable({
     parent = parent, choices = CopyChoices(opts.choices), value = opts.value, bounds = opts.bounds,
-    highlightAtlas = opts.highlightAtlas, onStep = opts.onStep, onChoose = opts.onChoose,
+    onStep = opts.onStep, onChoose = opts.onChoose,
     onBoxClick = opts.onBoxClick, onBlockedStep = opts.onBlockedStep, open = false,
-    flat = not AllKnown(ChoiceBox.BOX_ATLASES), listFlat = not AllKnown(ChoiceBox.LIST_ATLASES),
+    flat = not AllKnown(ChoiceBox.BOX_ATLASES),
   }, Control)
   -- Checked apart from the others, so a missing state never makes the box and arrows flat.
   control.boxStates = control.onBoxClick ~= nil and not control.flat and AllKnown(ChoiceBox.BOX_STATE_ATLASES)
@@ -490,7 +683,7 @@ end
 -- What the window calls
 ---------------------------------------------------------------------------
 --- Sets the shown value. One that isn't in the choices shows no text and can't step. With the list
---  open, the mark moves and the highlight stays.
+--  open, its gold text moves and the highlight stays.
 function Control:SetValue(value)
   self.value = value
   Draw(self)
@@ -516,10 +709,17 @@ end
 function Control:Open()
   if self.open then return true end
   if #self.choices == 0 or not self.parent:IsVisible() then return false end
-  PlaceList(self) -- first: an error here must not leave a hidden list that counts as open
+  -- First: an error in either of these must not leave a hidden list that counts as open.
+  PlaceList(self)
+  ColorOutline(self.list.outline)
   self.open = true
   self.highlight = ChoiceBox.StartHighlight(self.choices, self.value)
-  Draw(self)
+  local ok, message = pcall(Draw, self)
+  if not ok then -- the same for an error here: draw it closed again (covers too), then report it
+    self.open, self.highlight = false, nil
+    pcall(Draw, self)
+    error(message, 0)
+  end
   self.list:Show()
   return true
 end
@@ -529,7 +729,7 @@ function Control:Close()
   if not self.open then return end
   self.open, self.highlight = false, nil
   self.list:Hide() -- its OnHide calls this again, which does nothing: the list is already closed
-  Draw(self)
+  Draw(self) -- also hides the pointer and stops its movement
 end
 
 function Control:IsOpen() return self.open end

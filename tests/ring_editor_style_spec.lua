@@ -17,9 +17,28 @@ local ATLASES = {
 local OTHER_ATLASES = {
   "common-dropdown-c-button-hover-1", "common-dropdown-c-button-pressed-1",
   "common-dropdown-c-button-pressedhover-1", "common-dropdown-c-button-open",
-  "common-dropdown-c-bg", "common-dropdown-tickradial", "common-dropdown-icon-radialtick-yellow",
+  "common-dropdown-c-bg", "common-dropdown-customize-mouseover", "gamepad-menuproxy-focus-prototype",
+  "gamepad-largecursor-white", "gamepad-largecursor",
 }
-local FOCUS_ATLAS = "search-highlight"
+local FOCUS_ATLAS = "search-highlight" -- the editor's other controls
+
+-- The stubs have no geometry, so this works out a region's place the way the client does, from its real
+-- size and its one anchor, up to a 1024 x 768 screen. Nothing about the answer is set in a test.
+local POINTS = {
+  TOPLEFT = { 0, 1 }, TOP = { 0.5, 1 }, TOPRIGHT = { 1, 1 }, LEFT = { 0, 0.5 }, CENTER = { 0.5, 0.5 },
+  RIGHT = { 1, 0.5 }, BOTTOMLEFT = { 0, 0 }, BOTTOM = { 0.5, 0 }, BOTTOMRIGHT = { 1, 0 },
+}
+local function Rect(frame)
+  if frame == UIParent then return 0, 0, 1024, 768 end
+  assert.equal(1, frame:GetNumPoints())
+  assert.is_nil(frame.allPoints)
+  assert.equal(1, frame:GetEffectiveScale())
+  local point, relative, relativePoint, x, y = frame:GetPoint(1)
+  local left, bottom, width, height = Rect(relative)
+  local from, to = POINTS[relativePoint], POINTS[point]
+  local w, h = frame:GetSize()
+  return left + from[1] * width + x - to[1] * w, bottom + from[2] * height + y - to[2] * h, w, h
+end
 
 local function Copy(value)
   if type(value) ~= "table" then return value end
@@ -33,8 +52,8 @@ describe("RingEditorStyle (spec 023 T4)", function()
 
   -- Rings "1" (two slices) and "2" (empty) unless opts.list; opts.main is the saved main style;
   -- opts.missing lists atlases to leave unknown (true: all nine); opts.noOpen skips Editor.Open;
-  -- opts.focusMissing leaves the focus atlas unknown; opts.bar installs the macro and action bar fakes
-  -- (the slot picker).
+  -- opts.noOtherArt leaves the box's states, the list's art and the pointer's art unknown; opts.bar
+  -- installs the macro and action bar fakes (the slot picker).
   local function Init(opts)
     opts = opts or {}
     local list = opts.list or {
@@ -61,8 +80,9 @@ describe("RingEditorStyle (spec 023 T4)", function()
       for _, atlas in ipairs(opts.missing) do missing[atlas] = true end
     end
     for _, atlas in ipairs(ATLASES) do wow.knownAtlases[atlas] = (not missing[atlas]) or nil end
-    for _, atlas in ipairs(OTHER_ATLASES) do wow.knownAtlases[atlas] = true end
-    wow.knownAtlases[FOCUS_ATLAS] = (not opts.focusMissing) or nil
+    for _, atlas in ipairs(OTHER_ATLASES) do wow.knownAtlases[atlas] = (not opts.noOtherArt) or nil end
+    wow.knownAtlases[FOCUS_ATLAS] = true
+    _G.GAMEPAD_SMARTNAV_CURSOR_COLOR = { GetRGB = function() return 0.2, 0.4, 0.6 end } -- made up
     Editor = ns.RingEditor
     -- Count and pass through every Rings.SetStyle call: its arguments, how many, and the combat flag.
     calls = {}
@@ -86,6 +106,13 @@ describe("RingEditorStyle (spec 023 T4)", function()
   end
   local function Text() return Row().box.text:GetText() end
   local function Shown(region) return region:IsVisible() and true or false end
+  -- Whether the row's pointer is visible. It must be moving exactly when it is.
+  local function Pointing()
+    local pointer = Row().pointer
+    local visible = Shown(pointer)
+    assert.equal(visible, pointer.move:IsPlaying())
+    return visible
+  end
   local function Chat()
     local out = {}
     for n, line in ipairs(wow.chat) do out[n] = (line:gsub("^.-|r: ", "")) end
@@ -136,10 +163,10 @@ describe("RingEditorStyle (spec 023 T4)", function()
       local row = Row()
       assert.is_table(row)
       local clearCover = W().buttons[1].cover
-      local parts = { row, row.back, row.next, row.box, row.glow, row.back.cover, row.next.cover,
-        row.control.list, clearCover }
+      local parts = { row, row.back, row.next, row.box, row.pointer, row.back.cover, row.next.cover,
+        row.control.list, row.control.list.outline, row.control.list.pointer, clearCover }
       for _, listRow in ipairs(row.control.list.rows) do parts[#parts + 1] = listRow end
-      assert.equal(12, #parts)
+      assert.equal(14, #parts)
       for _, part in ipairs(parts) do
         assert.is_nil(part:GetName())
         assert.is_false(part:IsProtected())
@@ -196,7 +223,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
       assert.equal("Style", row.label:GetText())
       assert.is_true(row.box:IsMouseEnabled())
       assert.equal("Button", row.box.frameType)
-      assert.is_false(row.glow:IsMouseEnabled()) -- it's over the box
+      assert.is_false(row.pointer:IsMouseEnabled())
       -- A conservative 8 pixels per character for "Default (Flyout)" in the gold font.
       assert.is_true(ns.ChoiceBox.TEXT_WIDTH >= 8 * #"Default (Flyout)")
       assert.equal(220, ns.ChoiceBox.BOX_W) -- Blizzard's settings dropdown width
@@ -282,7 +309,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
       assert.same({}, wow.sounds)
     end)
 
-    it("its list is above the slots, panel buttons, focus glow and everything on them", function()
+    it("its list is above the slots, panel buttons, the row's pointer and everything on them", function()
       Init()
       local level = Control().list:GetFrameLevel()
       local function Below(frame, label)
@@ -291,7 +318,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
       end
       for i, slot in ipairs(W().slots) do Below(slot, "slot " .. i) end
       for i, button in ipairs(W().buttons) do Below(button, "button " .. i) end
-      for _, part in ipairs({ Row().glow, Row().box, Row().back, Row().next }) do Below(part, "row") end
+      for _, part in ipairs({ Row().pointer, Row().box, Row().back, Row().next }) do Below(part, "row") end
     end)
   end)
 
@@ -555,12 +582,12 @@ describe("RingEditorStyle (spec 023 T4)", function()
         Press("PADDDOWN")
         assert.equal("style", State().area, slot)
         assert.equal(slot - 4, State().styleColumn, slot)
-        assert.is_true(Row().glow.focus:IsShown(), slot)
+        assert.is_true(Pointing(), slot)
         for _, button in ipairs(W().buttons) do assert.is_false(button.focus:IsShown(), slot) end
         Press("PADDDOWN")
         assert.equal("buttons", State().area, slot)
         assert.equal(slot - 4, State().button, slot)
-        assert.is_false(Row().glow.focus:IsShown(), slot)
+        assert.is_false(Pointing(), slot)
         assert.is_true(W().buttons[slot - 4].focus:IsShown(), slot)
       end
     end)
@@ -573,7 +600,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
         Press("PADDUP")
         assert.equal("style", State().area, button)
         assert.equal(button, State().styleColumn, button)
-        assert.is_true(Row().glow.focus:IsShown(), button)
+        assert.is_true(Pointing(), button)
         Press("PADDUP")
         assert.equal("slots", State().area, button)
         assert.equal(4 + button, State().slot, button)
@@ -628,7 +655,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
       assert.equal("style", State().area)
       assert.equal(column, State().styleColumn)
       assert.is_true(Shown(Row()))
-      assert.is_true(Row().glow.focus:IsShown())
+      assert.is_true(Pointing())
       Press("PADLSHOULDER")
       assert.equal("style", State().area)
       assert.equal(1, State().selected)
@@ -657,7 +684,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
       assert.equal("slots", State().area)
       Press("PADDLEFT", "PADDRIGHT", "PADDRIGHT")
       assert.equal("slots", State().area)
-      assert.is_false(Row().glow.focus:IsShown())
+      assert.is_false(Pointing())
       assert.same({}, calls)
     end)
 
@@ -788,7 +815,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
 
     it("is never a drop target: nothing happens to a slice dropped on it or a cursor item dropped on it", function()
       Init()
-      for _, part in ipairs({ Row(), Row().box, Row().glow, Row().back, Row().next }) do
+      for _, part in ipairs({ Row(), Row().box, Row().pointer, Row().back, Row().next }) do
         assert.is_nil(part.scripts.OnReceiveDrag)
         assert.is_nil(part.scripts.OnDragStart)
       end
@@ -827,7 +854,61 @@ describe("RingEditorStyle (spec 023 T4)", function()
       Row().next:Click()
       assert.equal("common-dropdown-icon-next-disabled", row.next.icon:GetAtlas())
       assert.equal("common-dropdown-c-button-disabled", row.next.bg:GetAtlas())
-      assert.equal(FOCUS_ATLAS, row.glow.focus:GetAtlas())
+    end)
+
+    it("the row has a pointer and no highlight, and the editor's other controls keep theirs", function()
+      Init()
+      local row = Row()
+      assert.equal("gamepad-largecursor-white", row.pointer.art:GetAtlas())
+      assert.same({ 0.2, 0.4, 0.6, 1 }, { row.pointer.art:GetVertexColor() })
+      assert.is_nil(row.focus)
+      for _, frame in ipairs({ row, row:GetChildren() }) do
+        assert.is_nil(frame.focus)
+        for _, texture in ipairs(frame.textures or {}) do assert.is_not.equal(FOCUS_ATLAS, texture:GetAtlas()) end
+      end
+      assert.equal(FOCUS_ATLAS, W().tabs[1].focus:GetAtlas())
+      assert.is_true(W().tabs[1].focus:IsShown())
+      for _, slot in ipairs(W().slots) do assert.is_table(slot.focus) end
+      for _, button in ipairs(W().buttons) do assert.is_table(button.focus) end
+    end)
+
+    it("the pointer is between the label and the back arrow, and never reaches the back arrow", function()
+      Init()
+      local row, pointer = Row(), Row().pointer
+      -- Its art's right edge is the frame's, whatever the art's size. That size isn't in the export, so
+      -- this doesn't show that the art fits. It's checked in game.
+      assert.same({ "RIGHT", pointer, "RIGHT", 0, 0 }, { pointer.art:GetPoint(1) })
+      local left, bottom, width, height = Rect(pointer)
+      local right = left + width
+      local farthest, x = 0, 0
+      for _, step in ipairs({ pointer.move:GetAnimations() }) do
+        local dx, dy = step:GetOffset()
+        x, farthest = x + dx, math.max(farthest, x + dx)
+        assert.equal(0, dy)
+      end
+      assert.equal(0, x) -- back where it started
+      assert.equal(4, farthest)
+      local backLeft = Rect(row.back)
+      assert.equal(5, backLeft - right)
+      assert.is_true(right + farthest < backLeft)
+      assert.equal(row.back, row.back.cover.allPoints) -- so it doesn't reach the cover either
+      local _, rowBottom, _, rowHeight = Rect(row)
+      assert.equal(rowBottom + rowHeight / 2, bottom + height / 2)
+      -- With the label as wide as the stubs' 6 pixels per character makes it, there are 52 pixels left.
+      local _, labelRow, _, labelX = row.label:GetPoint(1)
+      assert.equal(row, labelRow)
+      assert.equal(52, right - (Rect(row) + labelX + row.label:GetStringWidth()))
+    end)
+
+    it("without the pointer's art, it's gold text at the same place, and it still moves", function()
+      Init({ noOtherArt = true })
+      local pointer = Row().pointer
+      assert.equal(">", pointer.art:GetText())
+      assert.same({ 1, 0.82, 0 }, { pointer.art:GetTextColor() })
+      assert.same({ "RIGHT", pointer, "RIGHT", 0, 0 }, { pointer.art:GetPoint(1) })
+      assert.same({ "RIGHT", Row().back, "LEFT", -5, 0 }, { pointer:GetPoint(1) })
+      ToRow()
+      assert.is_true(Pointing())
     end)
 
     describe("arrow hover and press states", function()
@@ -997,17 +1078,105 @@ describe("RingEditorStyle (spec 023 T4)", function()
       end)
     end)
 
-    it("the focus glow shows only on the row while it is focused in browse mode, and sits above the arrows", function()
+    it("the pointer shows only on the row in browse mode, above the box, arrows and covers", function()
       Init()
-      assert.is_false(Row().glow.focus:IsShown())
+      assert.is_false(Pointing())
       ToRow()
-      assert.is_true(Row().glow.focus:IsShown())
-      assert.is_true(Row().glow:GetFrameLevel() > Row().back:GetFrameLevel())
-      assert.is_true(Row().glow:GetFrameLevel() > Row().box:GetFrameLevel())
+      assert.is_true(Pointing())
+      local row = Row()
+      for _, part in ipairs({ row.box, row.back, row.next, row.back.cover, row.next.cover }) do
+        assert.is_true(row.pointer:GetFrameLevel() > part:GetFrameLevel())
+      end
+      assert.is_true(row.pointer:GetFrameLevel() < row.control.list:GetFrameLevel())
       Press("PADDDOWN")
-      assert.is_false(Row().glow.focus:IsShown())
-      Press("PADDUP", "PADDUP")
-      assert.is_false(Row().glow.focus:IsShown())
+      assert.is_false(Pointing())
+      Press("PADDUP")
+      assert.is_true(Pointing())
+      Press("PADDUP")
+      assert.is_false(Pointing())
+    end)
+
+    it("a redraw doesn't restart the pointer's movement", function()
+      Init()
+      ToRow()
+      local plays, stops = 0, 0
+      Row().pointer.move:SetScript("OnPlay", function() plays = plays + 1 end)
+      Row().pointer.move:SetScript("OnStop", function() stops = stops + 1 end)
+      Editor.Refresh()
+      Press("PADDRIGHT")
+      wow.FireEvent("BAG_UPDATE_DELAYED")
+      wow.AdvanceTime(0.1)
+      assert.is_true(Pointing())
+      assert.same({ 0, 0 }, { plays, stops })
+    end)
+
+    it("the pointer hides when the list opens, at once, and is back when it closes", function()
+      Init()
+      ToRow()
+      local Internal = ns.RingEditorInternal
+      for _ = 1, 2 do
+        Internal.RunAction({ name = "openStyleList" }, Internal.LiveRings()) -- with no redraw
+        assert.is_true(Row().control:IsOpen())
+        assert.is_false(Pointing())
+        Editor.Refresh()
+        assert.is_false(Pointing())
+        Internal.ToBrowse()
+        assert.is_false(Row().control:IsOpen())
+        assert.is_true(Pointing())
+      end
+      -- Also if only the mode says it's closed.
+      Press("PAD1")
+      ns.RingEditorState.SetMode(State(), "browse")
+      local ring = Internal.SelectedRing(Internal.LiveRings())
+      ns.RingEditorStyle.Draw(ring)
+      assert.is_true(Row().control:IsOpen())
+      assert.is_false(Pointing())
+    end)
+
+    it("the pointer stops when the row or the editor is hidden, even if the client never runs its OnHide",
+      function()
+        local HIDES = {
+          ["the row"] = function() ns.RingEditorStyle.Hide() end,
+          ["a picker"] = function() Press("PAD4") end,
+          ["the editor"] = function() Editor.Close() end,
+          ["the whole UI"] = function() UIParent:Hide() end,
+          combat = function() wow.FireEvent("PLAYER_REGEN_DISABLED") end,
+        }
+        for label, Hide in pairs(HIDES) do
+          for _, runs in ipairs({ true, false }) do
+            Init({ bar = true })
+            ToRow()
+            assert.is_true(Pointing())
+            if not runs then Row().pointer.scripts.OnHide = nil end
+            Hide()
+            assert.is_false(Shown(Row().pointer), label)
+            assert.is_false(Row().pointer.move:IsPlaying(), label)
+          end
+        end
+      end)
+
+    it("the pointer is back, and moving, when the whole UI is shown again, with the list open or not", function()
+      for _, open in ipairs({ false, true }) do
+        Init()
+        ToRow()
+        if open then Press("PAD1") end
+        UIParent:Hide()
+        assert.is_false(Pointing())
+        UIParent:Show() -- with no redraw
+        assert.equal("style", State().area)
+        assert.is_true(Pointing())
+        assert.is_false(Row().control:IsOpen())
+      end
+    end)
+
+    it("reopening the editor starts with no pointer, and the row gets it again", function()
+      Init()
+      ToRow()
+      Editor.Close()
+      assert.is_true(Editor.Open())
+      assert.is_false(Pointing())
+      ToRow()
+      assert.is_true(Pointing())
     end)
 
     for index = 1, #ATLASES + 1 do
@@ -1028,7 +1197,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
         assert.equal(0.4, row.back.label:GetAlpha())
         assert.equal(1, row.next.label:GetAlpha())
         ToRow()
-        assert.is_true(row.glow.focus:IsShown())
+        assert.is_true(Pointing())
         Press("PADDRIGHT")
         assert.equal("Ring", Text())
         assert.equal(1, row.back.label:GetAlpha())
@@ -1042,14 +1211,6 @@ describe("RingEditorStyle (spec 023 T4)", function()
         assert.equal(3, #wow.sounds)
       end)
     end
-
-    it("with the focus atlas unknown the glow is the flat gold", function()
-      Init({ focusMissing = true })
-      assert.is_nil(Row().glow.focus:GetAtlas())
-      assert.same({ 1, 0.82, 0, 0.35 }, Row().glow.focus.colorTexture)
-      ToRow()
-      assert.is_true(Row().glow.focus:IsShown())
-    end)
 
     it("with C_Texture missing the row is flat and nothing raises", function()
       Init({ noOpen = true })
@@ -1074,13 +1235,18 @@ describe("RingEditorStyle (spec 023 T4)", function()
       assert.is_true(Control():IsOpen(), label)
       assert.is_true(List():IsVisible(), label)
       assert.equal("style", State().area, label)
-      assert.is_true(Row().glow.focus:IsShown(), label)
+      assert.is_false(Row().pointer:IsShown(), label)
+      assert.is_false(Pointing(), label)
+      assert.is_true(List().pointer:IsVisible(), label)
+      assert.is_true(List().pointer.move:IsPlaying(), label)
     end
 
     local function CheckClosed(label)
       assert.equal("browse", State().mode, label)
       assert.is_false(Control():IsOpen(), label)
       assert.is_false(List():IsShown(), label)
+      assert.is_false(List().pointer:IsShown(), label)
+      assert.is_false(List().pointer.move:IsPlaying(), label)
       assert.is_nil((ns.RingEditorInternal.ModeTarget()), label)
     end
 
@@ -1088,7 +1254,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
     local function CheckBackOnRow(label)
       CheckClosed(label)
       assert.equal("style", State().area, label)
-      assert.is_true(Row().glow.focus:IsVisible(), label)
+      assert.is_true(Pointing(), label)
       local value = Control().value
       local there, back = "PADDRIGHT", "PADDLEFT"
       if value == "flyout" then there, back = back, there end
@@ -1112,7 +1278,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
     end
 
     describe("keys", function()
-      it("A opens it on the current value, marked and highlighted, with all three texts", function()
+      it("A opens it on the current value, gold and highlighted, with all three texts", function()
         for _, case in ipairs({ { nil, "default" }, { "ring", "ring" }, { "flyout", "flyout" } }) do
           Open(Own(case[1]))
           assert.equal(case[2], Highlight())
@@ -1120,8 +1286,10 @@ describe("RingEditorStyle (spec 023 T4)", function()
           for i, row in ipairs(List().rows) do
             texts[i] = row.text:GetText()
             local current = Control().choices[i].value == case[2]
-            assert.equal(current, row.tick:IsShown())
-            assert.equal(current, row.highlight:IsShown())
+            local expected = current and { 1, 0.82, 0 } or { 0.9, 0.9, 0.9 }
+            assert.same(expected, { row.text:GetTextColor() })
+            assert.equal(current, row.band:IsShown())
+            if current then assert.equal(row, (select(2, List().pointer:GetPoint(1)))) end
           end
           assert.same({ "Default (Ring)", "Ring", "Flyout" }, texts)
           assert.same({}, calls)
@@ -1860,7 +2028,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
       assert.equal("Default (Flyout)", List().rows[1].text:GetText())
       assert.equal("Default (Flyout)", Text())
       assert.equal("ring", Highlight())
-      assert.is_true(List().rows[2].highlight:IsShown())
+      assert.is_true(List().rows[2].band:IsShown())
       assert.same({}, calls)
       Press("PAD1")
       assert.equal("ring", Saved(1).style)
@@ -1877,24 +2045,6 @@ describe("RingEditorStyle (spec 023 T4)", function()
     end)
 
     it("opens above the box in the editor's real layout, inside the window", function()
-      -- The stubs have no geometry, so this works out each frame's place the way the client does, from
-      -- its real size and its one anchor, up to a 1024 x 768 screen. GetRect then returns that place.
-      -- Nothing about the answer is set here.
-      local POINTS = {
-        TOPLEFT = { 0, 1 }, TOP = { 0.5, 1 }, TOPRIGHT = { 1, 1 }, LEFT = { 0, 0.5 }, CENTER = { 0.5, 0.5 },
-        RIGHT = { 1, 0.5 }, BOTTOMLEFT = { 0, 0 }, BOTTOM = { 0.5, 0 }, BOTTOMRIGHT = { 1, 0 },
-      }
-      local function Rect(frame)
-        if frame == UIParent then return 0, 0, 1024, 768 end
-        assert.equal(1, frame:GetNumPoints())
-        assert.is_nil(frame.allPoints)
-        assert.equal(1, frame:GetEffectiveScale())
-        local point, relative, relativePoint, x, y = frame:GetPoint(1)
-        local left, bottom, width, height = Rect(relative)
-        local from, to = POINTS[relativePoint], POINTS[point]
-        local w, h = frame:GetSize()
-        return left + from[1] * width + x - to[1] * w, bottom + from[2] * height + y - to[2] * h, w, h
-      end
       Init()
       local window, box, list = Editor.GetFrame(), Row().box, List()
       box.GetRect, window.GetRect = Rect, Rect
@@ -1911,14 +2061,13 @@ describe("RingEditorStyle (spec 023 T4)", function()
     end)
 
     it("works with all its art missing", function()
-      Init({ missing = true, focusMissing = true, noOpen = true })
-      for _, atlas in ipairs(OTHER_ATLASES) do wow.knownAtlases[atlas] = nil end
-      assert.is_true(Editor.Open())
-      wow.sounds = {}
+      Init({ missing = true, noOtherArt = true })
       ToRow()
       Press("PAD1", "PADDDOWN")
       CheckOpen()
-      assert.is_true(Control().listFlat)
+      assert.is_nil(List().bg:GetAtlas())
+      assert.equal(4, #List().outline.edges)
+      assert.equal(">", List().pointer.art:GetText())
       Press("PAD1")
       assert.equal("ring", Saved(1).style)
       Row().box:Click()

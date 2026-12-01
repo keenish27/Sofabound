@@ -514,15 +514,15 @@ Editor "Style" row (`/sofa rings`).
 
 | Step | Do | Expected | Result |
 |---|---|---|---|
-| J1 | Select a ring. Look between the 8-slot grid and the panel buttons. | A "Style" label on the left. On the right: a back arrow, the value in a box and a next arrow, at their normal size and position. The list isn't open. The text isn't clipped. The tabs, pickers, Back button, rename box, drag targets and footer still line up. | |
+| J1 | Select a ring. Look between the 8-slot grid and the panel buttons. | A "Style" label on the left. On the right: a back arrow, the value in a box and a next arrow, at their normal size and position. The list isn't open. The text isn't clipped. The row has no blue highlight, with or without focus. The tabs, pickers, Back button, rename box, drag targets and footer still line up. | |
 | J2 | Look with no ring selected. | The row is not shown. | |
-| J3 | D-pad Down from the bottom-row slots. | Focus goes to the Style row. Down again goes to the panel button Down reached before this spec. | |
-| J4 | D-pad Up from a panel button. | Focus goes to the Style row. Up again goes to the bottom-row slot Up reached before this spec. | |
+| J3 | D-pad Down from the bottom-row slots. | Focus goes to the Style row. A large gold arrow just left of the back arrow points at the value box and moves slightly side to side. It doesn't cover the "Style" label or the back arrow, even when it moves. It isn't flat (a plain ">"). Down again goes to the panel button Down reached before this spec. | |
+| J4 | D-pad Up from a panel button. | Focus goes to the Style row, with the same arrow. It goes away when focus leaves the row. The slots, tabs and panel buttons keep their own highlight. Up again goes to the bottom-row slot Up reached before this spec. | |
 | J5 | With the list closed, press Left and Right on the row across all three values. | Default, Ring, Flyout. No wrap. Focus never leaves the row, and no list opens. The stepper sound plays once per step, and not at the ends. | |
 | J6 | On the row with the list closed: press X, Y, LB and RB. Press B. Go back to the row and look at the footer. (A is in J17.) | X does nothing. Y, LB and RB work as elsewhere in browse mode. B returns to the tabs. On the row, the footer includes "A Select" and has no left/right prompt. | |
 | J7 | Pick up a slice with A (move mode) and try to reach the row with the D-pad. Try a mouse drag of a slice onto the row. Then pick up a slice with A again and click the value box. | The row is never a target, and the drag changes nothing. Clicking the box cancels the move, then opens the list. The slices don't change. | |
 | J8 | With the list closed, click the next arrow, then the back arrow, then a disabled arrow at each end. (Clicks with the list open are in J20 and J21.) | Each click on an arrow that can step changes the value once, plays one sound and focuses the row. A disabled arrow looks disabled and does nothing. No arrow click opens the list. | |
-| J9 | Look at the arrows **and the value box** hovered, pressed, and pressed then dragged off. Look at an arrow at its end, and at the box with the list open. Close the editor, or open a picker, while a button is held. | They look like Blizzard's dropdown and stepper controls. The box's text moves slightly while pressed. Nothing stays hovered or pressed afterwards. Nothing is missing or flat. | |
+| J9 | Look at the arrows **and the value box** hovered, pressed, and pressed then dragged off. Look at an arrow at its end, and at the box with the list open. Close the editor, or open a picker, while a button is held. | They look like Blizzard's dropdown and stepper controls. The box's text moves slightly while pressed. With the row focused, its gold arrow doesn't cover the back arrow or its hover and press looks. Nothing stays hovered or pressed afterwards, and no gold arrow stays behind. Nothing is missing or flat. | |
 | J10 | Set the ring to Default. With the editor open, change the main setting if you can. If you can, do it again with the list open. | The box shows `Default (Ring)` or `Default (Flyout)`, matching the main setting. An open list either updates that text or closes. Otherwise **U**. | |
 | J11 | Set Ring or Flyout. | Saves at once, applies to that ring only. | |
 | J12 | Open each picker, the confirm panel and the rename box in turn, then close them. | Each one hides the row, and it can't be clicked. The list is never open under them or when they close. | |
@@ -538,19 +538,19 @@ Stop and write down the exact message.
 
 | Step | Do | Expected | Result |
 |---|---|---|---|
-| J17 | With the D-pad on the row, press A. Try it on a ring set to each of the three values. | The list opens with Default, Ring and Flyout. The current value is marked and highlighted. Default shows `Default (Ring)` or `Default (Flyout)`. The row keeps its focus glow. The footer shows only "A Select" and "B Cancel". | |
-| J18 | With the list open, press Up and Down past both ends. Press Left, Right, X, Y, LB and RB. Then press B. | Up/Down move the highlight with no wrap. The other keys do nothing, and neither the value nor the ring changes. B closes the list, keeps focus on the row and saves nothing. Left/Right then change the value again. | |
+| J17 | With the D-pad on the row, press A. Try it on a ring set to each of the three values. | The list opens with Default, Ring and Flyout. The current value has gold text, a faint gray band and the large gold arrow. The others are light gray, with no radio buttons. The list has an outline in the color and opacity set in Blizzard's options (normally gold). Default shows `Default (Ring)` or `Default (Flyout)`. The row's own arrow is hidden. Opening the list with a click on the box looks the same. The footer shows only "A Select" and "B Cancel". | |
+| J18 | With the list open, press Up and Down past both ends. Press Left, Right, X, Y, LB and RB. Then press B. | Up/Down move the arrow and band together with no wrap. A highlighted row's text is white, but the current value stays gold, highlighted or not. The other keys do nothing, and neither the value nor the ring changes. B closes the list, keeps focus on the row and saves nothing. The list's arrow, band and outline go away, and the row's arrow comes back. Left/Right then change the value again. | |
 | J19 | Choose a new value with A, then one by clicking its row. Choose the current value both ways. | A new value is saved, with **one** sound. The current value plays no sound and changes nothing. Each choice closes the list and keeps focus on the row. Other rings don't change. | |
 | J20 | Click the value box to open the list, then click it again. Open the list at a middle value and click each arrow in turn. | The first click opens the list and focuses the row. The second only closes it. Each arrow closes the list and steps once, with one sound. | |
 | J21 | Open the list at Default and click the back arrow. Open it at Flyout and click the next arrow. | Each disabled arrow only closes the list, with no step or sound. Focus stays on the row. (An invisible cover catches this click, which can only be tested in game.) | |
-| J22 | With the list open, click in turn: another ring's tab, "Add ring", a slot it doesn't cover, and each panel button. Open it again each time. Include **Clear ring on an empty ring**. Afterwards, with the list closed, click Clear on that ring. Add a slice, click Clear again, click Cancel, then click Delete and cancel. | With the list open, each click **only** closes it. It doesn't select a ring, make one, open a picker or panel, or delete anything. Focus stays on the row. With the list closed, Clear does nothing on an empty ring. Once it has a slice, Clear and Delete work normally, and you can click their buttons. | |
+| J22 | With the list open, click in turn: another ring's tab, "Add ring", a slot it doesn't cover, and each panel button. Open it again each time. Include **Clear ring on an empty ring**. Afterwards, with the list closed, click Clear on that ring. Add a slice, click Clear again, click Cancel, then click Delete and cancel. | With the list open, each click **only** closes it. It doesn't select a ring, make one, open a picker or panel, or delete anything. Focus stays on the row. With the list closed, Clear does nothing on an empty ring. Once it has a slice, Clear and Delete work normally, and you can click their buttons. The outline and arrows never block a click. The row's arrow comes back each time the list closes. | |
 | J23 | With the list open, click on empty editor space, in the gaps between slots, and outside the editor. Click and drag on the list, over the slots it covers. | Clicks on empty space or outside leave the list open. What you click outside still works normally. The list blocks clicks and drags to the slots under it. | |
 | J24 | With the list open, try to drag a slice and a ring tab. Then, for each of an empty slot, a filled slot, a tab, "Add ring" and a gap between slots, reopen the list and try both: (1) drag an item or spell onto it and release; (2) pick one up with a click, then click there. Click a list row with it on the cursor too. After a click closes the list, drop an item on a slot as a **separate** action. | With the list open, no slice or tab can be dragged. Nothing is added, selected or made, and the item stays on the cursor. A list row does nothing. A click on a tab or slot can close the list, and a click in a gap leaves it open. The separate drop works normally. **If one release closes the list and also adds an item or selects a ring, it's a FAIL.** Say what you released and where. | |
 | J25 | Press Down to focus the row. Start dragging a slice with the mouse. Press A while holding the button, then release over the same slot. Try again, releasing over another slot and outside the editor. After each one, click a slot as a separate action. | A cancels the drag and opens the list. The release doesn't change the slices or close the list. The separate click closes it. In rare cases, that can take one extra click; if so, write it down. | |
 | J26 | `/reload`. Open the list and press Escape. Reopen the editor. Repeat with the editor's close button. Open the list, hide the UI with Alt-Z, then show it. Also try holding B or Y while the list opens or closes. | Escape closes the **whole editor**. The close button does too. The list is closed whenever the editor opens or the UI is shown again. No keys get stuck, and the action bars and Escape work normally afterwards. | |
 | J27 | `/reload`. Open the list, then change its ring another way if you can: edit, rename or delete it with a `/sofa` command. Repeat for each. | The list closes without saving a value. If the ring is gone, nothing invisible blocks clicks where the panel buttons were. The editor's keys still work. **U** if you can't. | |
 | J28 | `/reload`. Somewhere safe to fight, open the list with the **controller** and enter combat with a weak enemy. After combat, reopen the editor. `/reload` and repeat, opening the list with the **mouse**. | The editor and list close when combat starts, and no value is saved. Movement, camera, jump, abilities and action bars work during and after combat. Reopened, the list is closed and its keys work. No messages or errors. | |
-| J29 | Look at the open list at your usual UI scale and another one. | It opens **above** the box, stays inside the window, and draws over the slots. Its background, marks, tick, highlight and mouse-over look right. Its text isn't clipped. **The box's value is still readable** where the list's background overlaps it. | |
+| J29 | Look at the open list at your usual UI scale and another one. | It opens **above** the box, stays inside the window, and draws over the slots. Beside Blizzard's Settings list, its background, outline, arrow, gray band, text colors and spacing match. There are no radio buttons, and nothing is flat. The arrow overlaps the list's left edge, moves slightly and doesn't cover the text. The mouse-over look is a faint white band that doesn't move the arrow. Its text isn't clipped. **The box's value is still readable** where the list's background and outline overlap it. If you change the focus color or opacity in Blizzard's options, the list uses it the next time it opens. | |
 
 ---
 
@@ -692,3 +692,39 @@ F1 and F2 are confirmed, apart from the look above. J24 and J25 passing doesn't 
 timing described above. The user chose to match Blizzard's Settings list fully, including removing the
 radio buttons, and to replace the Style row's blue highlight with an arrow pointing at the value box,
 hidden while the list is open (2026-12-01). It's planned as F3.
+
+### 2026-12-01: F3 fixed, not yet confirmed in game
+F3 changes only the look of the Style row and its list. Both now use Sofabound's own version of Blizzard's
+arrow, and the list has the outline, gray band and text colors. How they work shouldn't have changed, but these
+steps are **untested again**, even if they passed for F1 and F2. The J steps above have the new looks. Any
+Lua error, "Interface action failed" or blocked-action message is a **FAIL**: stop and write it down.
+
+**Safety checks first (J28, J26, J16).** `/reload` right before each one, between J28's controller and mouse
+tries, and before retrying anything that showed a message. Do everything except J28 out of combat. Don't
+`/reload` during a step to clear a message or a stuck arrow. Write down what happened first.
+
+| Step | What to retest | Result |
+|---|---|---|
+| J28 | Combat closes the editor and list, opened with the controller and with the mouse. No arrow or outline stays on screen. Everything still works, and the arrow comes back when you reopen the editor and focus the row. | U |
+| J26 | Escape, the close button and Alt-Z. No arrow or outline stays on screen. Once the UI is shown or the editor is reopened, the list is closed, and the arrow shows and moves only when the row has focus. | U |
+| J16 | After `/reload`, the editor opens without errors (its first opening makes the new art). Then Escape and the action bars. | U |
+| J1 | No blue highlight on the row, and nothing has moved. | U |
+| J3, J4 | The row's arrow: look, position and movement. It clears the "Style" label and the back arrow, and goes away when focus leaves. The rest of the editor keeps its highlight. | U |
+| J7 | The row never shows its arrow while you move a slice. | U |
+| J8 | Arrow clicks with the list closed, with the row's arrow showing beside them. | U |
+| J9 | Hover and press looks, with the row's arrow showing. | U |
+| J10 | If you can change the main setting with the list open, the list updates or closes, and no arrow or outline stays behind. | U |
+| J12 | Pickers, the confirm panel and the rename box hide the row's arrow. It comes back only if the row has focus again. | U |
+| J17, J18 | The list's look, moving the highlight, and the row's arrow hiding and coming back. | U |
+| J19 | Choosing a new value, and the current one, with A and by clicking its row. | U |
+| J20, J21 | Clicks on the box, the arrows and the invisible covers over disabled arrows. | U |
+| J22 | Clicks elsewhere in the editor, including the cover over Clear ring. | U |
+| J23 | Clicks on the list, including where its arrow and outline overlap the edges, and outside it. | U |
+| J24, J25 | Drag-and-drop with the list open, including near its edges. | U |
+| J27 | Changing the ring another way closes the list, and no arrow or outline stays behind. | U |
+| J29 | The list beside Blizzard's Settings list at two UI scales, including the outline, spacing and whether the box's value is readable. | U |
+
+**Only the game can show:** the arrow's real size and color, whether it clears the "Style" label, how the
+outline looks at its smaller scale, how smooth the movement is, and whether clicks get through the new art. The
+unit tests don't cover these. If the arrow's size or fit is wrong, also report what
+`/dump C_Texture.GetAtlasInfo("gamepad-largecursor-white")` prints.

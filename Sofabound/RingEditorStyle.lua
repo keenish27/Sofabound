@@ -2,7 +2,7 @@
 -- the 8-slot grid and the panel buttons while a ring is selected. Left: a "Style" label. Right: a
 -- back arrow, the value in a box, and a next arrow, which are the shared control (ChoiceBox.lua). The
 -- focus model (area "style", styleColumn) and the open list's keys (mode "styleList") are in
--- RingEditorState.lua. This file makes the row, its label, focus glow and control, gives the control
+-- RingEditorState.lua. This file makes the row, its label, pointer and control, gives the control
 -- its text and value, and runs the stepStyle action, the list's actions and the row's clicks.
 -- It shares the editor's internals through ns.RingEditorInternal (made by RingEditor.lua, which loads
 -- first) and reads changing values through its accessors at call time.
@@ -39,7 +39,9 @@
 --
 -- Art and sound (Blizzard UI export, BlizzardInterfaceCode/Interface/AddOns/):
 --  * The box and arrows: see ChoiceBox.lua, which lists the atlases, sizes and flat version.
---  * Focus: the gold search-result highlight the other row-shaped controls use.
+--  * Focus: ChoiceBox's pointer (Blizzard's selection arrow), just left of the back arrow and pointing
+--    at the value box. Blizzard's Settings rows have theirs at the row's far left, where our label
+--    is. Only this row has it. The editor's other controls keep their highlights.
 --  * The sound is SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON, the one the stepper plays on a click
 --    (SharedUIPanelTemplates.lua:1395-1404; value in Blizzard_SharedXML/Mainline/SoundKitConstants.lua).
 --    "Default" is Blizzard's DEFAULT string (used as an option label in Blizzard_SettingsDefinitions_
@@ -68,6 +70,9 @@ local DEFAULT_VALUE = "default"
 -- right edge.
 local ROW_H = ChoiceBox.BOX_H
 local ROW_PAD = 8
+-- From the pointer's art to the back arrow. The pointer moves 4 toward it, so it never reaches the arrow
+-- or its cover. The rest of the space is for the art, whose size isn't in the export, and the label.
+local POINTER_GAP = 5
 
 local row = nil -- the row frame (made with the window); row.control is its ChoiceBox
 
@@ -126,7 +131,6 @@ function RingEditorStyle.Create()
   row.label:SetText(RingEditorStyle.LABEL)
   local control = ChoiceBox.New(row, {
     choices = Choices(MainStyle()), value = DEFAULT_VALUE, bounds = frame,
-    highlightAtlas = ns.RingEditor.FOCUS_ROW_ATLAS,
     onStep = function(step) Internal.OnMouseClick("style", step) end,
     onBoxClick = function() Internal.OnMouseClick("styleBox") end,
     onChoose = function(value) Internal.OnMouseClick("styleChoice", value) end,
@@ -134,13 +138,10 @@ function RingEditorStyle.Create()
   })
   row.control = control
   row.back, row.box, row.next, row.flat = control.back, control.box, control.next, control.flat
-  -- The focus glow is on its own frame above the arrows and the box (a parent's own textures draw
-  -- below its child frames). It takes no mouse.
-  row.glow = CreateFrame("Frame", nil, row)
-  row.glow:SetAllPoints()
-  row.glow:SetFrameLevel(row:GetFrameLevel() + 3)
-  row.glow:EnableMouse(false)
-  Internal.NewFocus(row.glow, ns.RingEditor.FOCUS_ROW_ATLAS)
+  -- Above the box, the arrows and their covers, and below the open list. It takes no mouse.
+  row.pointer = ChoiceBox.NewPointer(row, "RIGHT")
+  row.pointer:SetPoint("RIGHT", control.back, "LEFT", -POINTER_GAP, 0)
+  row.pointer:SetFrameLevel(row:GetFrameLevel() + 3)
   row:Hide()
   return row
 end
@@ -157,21 +158,27 @@ local function SetControl(ring)
   row.control:SetValue(OwnStyle(ring) or DEFAULT_VALUE)
 end
 
---- Draws the row for `ring` (the selected ring): its style in the control, and the focus, which
--- stays on the row while its list is open.
+--- Shows the pointer in browse mode with the focus on the row, and never while the list is open.
+local function DrawPointer()
+  local state = Internal.State()
+  ChoiceBox.ShowPointer(row.pointer,
+    state.mode == "browse" and state.area == "style" and not row.control:IsOpen())
+end
+
+--- Draws the row for `ring` (the selected ring): its style in the control, and the pointer.
 function RingEditorStyle.Draw(ring)
   if not row then return end
   SetControl(ring)
-  local state = Internal.State()
-  row.glow.focus:SetShown((state.mode == "browse" or state.mode == "styleList") and state.area == "style")
   row:Show()
+  DrawPointer()
 end
 
 function RingEditorStyle.Hide()
   if not row then return end
   row:Hide()
-  -- Whether or not the client runs any OnHide, nothing stays open, hovered or held.
+  -- Whether or not the client runs any OnHide, nothing stays open, hovered, held or moving.
   row.control:Reset()
+  ChoiceBox.ShowPointer(row.pointer, false)
 end
 
 --- The row frame (tests), or nil before the editor's first open.
@@ -180,9 +187,12 @@ function RingEditorStyle.Row() return row end
 ---------------------------------------------------------------------------------------------------
 -- The list and the editor's mode (RingEditor.lua's ToBrowse and MatchStyleList call these)
 ---------------------------------------------------------------------------------------------------
---- Closes the list. Doesn't change the mode. Safe at any time.
+--- Closes the list and redraws the pointer. Doesn't change the mode. Safe at any time. Hiding the
+-- editor also comes here, which stops the pointer even if the client never runs its OnHide.
 function Internal.CloseStyleList()
-  if row then row.control:Close() end
+  if not row then return end
+  row.control:Close()
+  DrawPointer()
 end
 
 function Internal.IsStyleListOpen()
@@ -219,6 +229,7 @@ function Internal.ACTIONS.openStyleList(_, rings)
   if not row.control:Open() then return end
   ns.RingEditorState.SetMode(Internal.State(), "styleList")
   Internal.SetModeTarget(ring)
+  DrawPointer()
   ns.RingEditorDrag.ForgetLostRelease()
 end
 

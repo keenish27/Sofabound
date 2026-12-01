@@ -105,7 +105,8 @@ read_globals = {
   -- GetCVarNumberOrDefault(name) (Blizzard_SharedXMLBase/CvarUtil.lua, the reader Blizzard's
   -- smart navigation uses) and GetCVar(name) (CVarDocumentation.lua) as its fallback: ScrollList's
   -- right-stick top speed, the CVar SmartNavigationScrollSpeed (spec 020). Read only, each checked to
-  -- be a function and called under pcall; a built-in default when neither answers.
+  -- be a function and called under pcall; a built-in default when neither answers. ChoiceBox reads
+  -- GamepadFocusStateColor and GamepadFocusStateOpacity with GetCVar the same way (spec 023).
   "GetCVar",
   "GetCVarNumberOrDefault",
   -- geterrorhandler(): Core reports a listener's error to it and runs the event's other listeners.
@@ -142,6 +143,13 @@ read_globals = {
   -- Blizzard colour objects; the ring labels read them through _G at call time (spec 014).
   "NORMAL_FONT_COLOR",
   "DISABLED_FONT_COLOR",
+  -- More color objects, only in ChoiceBox.lua (spec 023): its list's text, with NORMAL_FONT_COLOR
+  -- (Blizzard_Menu/MenuTemplates.lua:483-557), and its pointer's tint (Blizzard_GamepadSmartNavigation/
+  -- SmartNavigation.xml:35). Their values aren't in the export. Read only, at call time, under
+  -- pcall, with fallbacks.
+  "HIGHLIGHT_FONT_COLOR",
+  "VERY_LIGHT_GRAY_COLOR",
+  "GAMEPAD_SMARTNAV_CURSOR_COLOR",
   -- NUM_BAG_SLOTS: last bag index for the `/sofa ring add <name>` bag scan (spec 008); fallback 4.
   "NUM_BAG_SLOTS",
   "OKAY", -- footer label fallback (spec 007, see AUCTION_HOUSE_DIALOG_BUY_NOW)
