@@ -75,6 +75,14 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
   failed-action message, and B then gave the blocked-action popup (2026-11-30, spec 023). Taint is
   likely, but the exact blocked call isn't confirmed. Don't use one there. Its arrows use the same
   dropdown.
+- Focus art (2026-12-01, spec 024, out of combat): `gamepad-largecursor-white` is 42×70, so Blizzard's
+  0.8 scale draws it at about 34×56 (the visible part was about 17×40 in a screenshot, with
+  transparent edges). A child frame one level above our `ButtonFrameTemplate` window's
+  `NineSlice` showed in full over its border and past its edge. `LockHighlight()` gave our
+  `UIPanelButtonTemplate` button its normal mouse-over look, and `UnlockHighlight()` removed it.
+- Changing Options > Gamepad > Enable Gamepad UI (Beta) reloads the whole UI. After the reload, our
+  footer (`ControllerUI.IsGamepadStyle()`) is hidden with it off and shown with it on. It's the only way the
+  user knows to switch modes, so switching with a window open is untested (2026-12-01, spec 024).
 - Calling `GamepadActionBarEditFrame:BindMacro` from addon code **taints** Blizzard's gamepad
   action bar edit frame (spec 011, AC15): placing worked, but Escape afterwards gave "blocked
   from an action only available to the Blizzard UI". Never call, hook or name that frame.
