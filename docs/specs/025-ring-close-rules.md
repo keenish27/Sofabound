@@ -1,6 +1,6 @@
 # 025: Ring close rules like Blizzard's flyout, and no bumper paging
 
-Status: Approved
+Status: Built
 Client: 16001
 Version bump: patch (0.9.1 → 0.9.2)
 
