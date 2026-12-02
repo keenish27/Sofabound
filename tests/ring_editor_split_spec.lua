@@ -63,19 +63,20 @@ for _, name in ipairs(GLOBAL_NAMES) do
   end
 end
 
--- Every ns.RingEditor field of 0.7.5 and its type (spec 017 AC6).
+-- Every ns.RingEditor field of 0.7.5 and its type (spec 017 AC6), less ROW_HOVER_ATLAS and FOCUS_ROW_ATLAS
+-- (removed by spec 024: the rows' old mouse-over art and the old blue focus art).
 local API = {
   ADD_RING_TEXT = "string", BINDINGS = "table", BUTTON_LABELS = "table",
   BUTTON_TEMPLATE = "string", BUTTON_WIDTHS = "table", CANCEL_LABEL = "string",
   CONFIRM_LABEL = "string", ConfirmText = "function", EMPTY_TEXTS = "table",
-  FALLBACK_PORTRAIT_ICON = "string", FOCUS_ROW_ATLAS = "string", FOCUS_SLOT_ATLAS = "string",
+  FALLBACK_PORTRAIT_ICON = "string", FOCUS_SLOT_ATLAS = "string",
   GetFrame = "function", GetOwner = "function", GetState = "function", GetWidgets = "function",
   HINT_TEXT = "string", Handle = "function", INPUT_TEMPLATE = "string",
   INSET_TEMPLATE = "string", IsRenaming = "function", IsShown = "function",
   MACRO_GONE_TEXT = "function", NAME = "string", NO_ITEMS_TEXT = "string",
   NO_SPELLS_TEXT = "string", NewFromTemplate = "function", Open = "function",
   PICKER_TAB_LABELS = "table", PICKER_TAB_TEMPLATE = "string", PICKER_TITLE = "string",
-  POLL_INTERVAL = "number", RENAME_LABEL = "string", ROW_HOVER_ATLAS = "string",
+  POLL_INTERVAL = "number", RENAME_LABEL = "string",
   ROW_SELECTED_ATLAS = "string", Refresh = "function", SLOT_BACKGROUND_ATLAS = "string",
   SLOT_BORDER_ATLAS = "string", SelectPickerTab = "function", SetArt = "function",
   TITLE = "string", WINDOW_TEMPLATE = "string", Close = "function",

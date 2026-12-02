@@ -40,8 +40,12 @@
 -- Art and sound (Blizzard UI export, BlizzardInterfaceCode/Interface/AddOns/):
 --  * The box and arrows: see ChoiceBox.lua, which lists the atlases, sizes and flat version.
 --  * Focus: ChoiceBox's pointer (Blizzard's selection arrow), just left of the back arrow and pointing
---    at the value box. Blizzard's Settings rows have theirs at the row's far left, where our label
---    is. Only this row has it. The editor's other controls keep their highlights.
+--    at the value box. Blizzard's Settings rows have theirs at the row's far left, where our label is.
+--  * Controller mode (spec 024): the row's pointer and the list's controller look (its pointer,
+--    outline and highlight band) show only with Gamepad UI on. With it off, the list has only a
+--    hovered row's band and text color. ControllerUI.IsGamepadStyle is called at every draw that
+--    needs it, and its answer is never saved. The mode changes only looks: the focus, the highlight, the
+--    keys and the mouse work the same in both. The back and next arrows show in both.
 --  * The sound is SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON, the one the stepper plays on a click
 --    (SharedUIPanelTemplates.lua:1395-1404; value in Blizzard_SharedXML/Mainline/SoundKitConstants.lua).
 --    "Default" is Blizzard's DEFAULT string (used as an option label in Blizzard_SettingsDefinitions_
@@ -55,6 +59,7 @@ local CreateFrame = CreateFrame
 local Internal = ns.RingEditorInternal
 local RingData = ns.RingData
 local ChoiceBox = ns.ChoiceBox
+local ControllerUI = ns.ControllerUI
 
 local RingEditorStyle = {}
 ns.RingEditorStyle = RingEditorStyle
@@ -135,6 +140,7 @@ function RingEditorStyle.Create()
     onBoxClick = function() Internal.OnMouseClick("styleBox") end,
     onChoose = function(value) Internal.OnMouseClick("styleChoice", value) end,
     onBlockedStep = function(step) Internal.OnMouseClick("styleBlocked", step) end,
+    showFocus = function() return ControllerUI.IsGamepadStyle() end,
   })
   row.control = control
   row.back, row.box, row.next, row.flat = control.back, control.box, control.next, control.flat
@@ -158,11 +164,12 @@ local function SetControl(ring)
   row.control:SetValue(OwnStyle(ring) or DEFAULT_VALUE)
 end
 
---- Shows the pointer in browse mode with the focus on the row, and never while the list is open.
+--- Shows the pointer in controller mode, in browse mode with the focus on the row, and never while
+-- the list is open.
 local function DrawPointer()
   local state = Internal.State()
-  ChoiceBox.ShowPointer(row.pointer,
-    state.mode == "browse" and state.area == "style" and not row.control:IsOpen())
+  ChoiceBox.ShowPointer(row.pointer, state.mode == "browse" and state.area == "style"
+    and not row.control:IsOpen() and ControllerUI.IsGamepadStyle())
 end
 
 --- Draws the row for `ring` (the selected ring): its style in the control, and the pointer.
@@ -179,6 +186,17 @@ function RingEditorStyle.Hide()
   -- Whether or not the client runs any OnHide, nothing stays open, hovered, held or moving.
   row.control:Reset()
   ChoiceBox.ShowPointer(row.pointer, false)
+end
+
+--- Hides and stops the row's pointer, whatever the mode. For the editor's OnHide, so the pointer stops
+-- even if closing the list raised there and the client runs no OnHide on the row's children.
+function RingEditorStyle.StopPointer()
+  if row then ChoiceBox.ShowPointer(row.pointer, false) end
+end
+
+--- Draws the row's pointer again from the state (the editor's OnShow, after Alt-Z, with no redraw).
+function RingEditorStyle.DrawPointer()
+  if row then DrawPointer() end
 end
 
 --- The row frame (tests), or nil before the editor's first open.

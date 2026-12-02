@@ -2404,6 +2404,32 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
     assert.equal(6, checked) -- RingEditor, State, AddPicker, Place, Drag, Style
   end)
 
+  -- Spec 024 AC19: the rows' old mouse-over art. Plain text, comments included.
+  local NAV_HIGHLIGHT = "auctionhouse-nav-button-highlight"
+  local function NavHighlightUse(text) return text:find(NAV_HIGHLIGHT, 1, true) ~= nil end
+
+  it("no ring editor file names the old row mouse-over art (spec 024 AC19)", function()
+    local checked = 0
+    for _, file in ipairs(AllFiles()) do
+      if file:find("^RingEditor") then
+        checked = checked + 1
+        assert.is_false(NavHighlightUse(Read(file)), file)
+      end
+    end
+    assert.equal(6, checked) -- RingEditor, State, AddPicker, Place, Drag, Style
+  end)
+
+  it("the old mouse-over art check catches the name in code and comments", function()
+    for _, bad in ipairs({ 'local ROW_HOVER_ATLAS = "' .. NAV_HIGHLIGHT .. '"', "-- " .. NAV_HIGHLIGHT,
+      "t:SetAtlas('" .. NAV_HIGHLIGHT .. "')" }) do
+      assert.is_true(NavHighlightUse("local x = 1\n" .. bad .. "\n"), bad)
+    end
+    for _, good in ipairs({ 'local ROW_SELECTED_ATLAS = "auctionhouse-nav-button-select"',
+      "-- the gray band (common-dropdown-customize-mouseover)" }) do
+      assert.is_false(NavHighlightUse(good), good)
+    end
+  end)
+
   it("the stepper check flags each Blizzard name anywhere and allows our names and plain words", function()
     for _, name in ipairs({ "DropdownWithSteppersTemplate", "DropdownWithSteppersLargeTemplate",
       "DropdownWithSteppersMixin", "SteppersIncrementButtonTemplate", "SteppersDecrementButtonTemplate",
@@ -3476,13 +3502,13 @@ local CHOICE_BANNED = {
   "%f[%w_][%w_]*CVar[%w_]*", "%f[%w_][%w_]*Callback[%w_]*", "%f[%w_][%w_]*Glow[%w_]*",
   "%f[%w_]ConsoleExec%f[^%w_]", "%f[%w_]GAMEPAD_[%w_]*", "%f[%w_]OnShow%f[^%w_]",
 }
--- The lines that may break a rule below, once each (F3): the guarded reader, the two settings it reads,
--- and the pointer's tint, OnShow and movement (CreateAnimation takes the type first, not a name).
+-- The lines that may break a rule below, once each (F3): the guarded reader, the one setting it reads
+-- (the color; never the opacity since 024 F1), and the pointer's tint, OnShow and movement
+-- (CreateAnimation takes the type first, not a name).
 local CHOICE_LINES = {
   '  if type(GetCVar) ~= "function" then return nil end',
   "  local ok, value = pcall(GetCVar, name)",
   '  local r, g, b = ChoiceBox.OutlineColor(ReadSetting("GamepadFocusStateColor"))',
-  '  outline:SetAlpha(ChoiceBox.OutlineOpacity(ReadSetting("GamepadFocusStateOpacity")))',
   "  local r, g, b = ReadColor(GAMEPAD_SMARTNAV_CURSOR_COLOR)",
   '  pointer:SetScript("OnShow", StartMove)',
   '  local step = group:CreateAnimation("Translation")',
@@ -3577,6 +3603,9 @@ describe("choice box static checks (spec 023 AC32)", function()
       "local read = GetCVar", "GetCVarBool(name)", 'ReadSetting("GamepadFocusStateOpacity")',
       'ReadSetting("autoLootDefault")', "ReadSetting(name)", "local read = ReadSetting",
       'ReadSetting("GamepadFocus" .. "StateColor")',
+      -- 024 F1: the outline no longer follows the opacity setting.
+      '  outline:SetAlpha(ChoiceBox.OutlineOpacity(ReadSetting("GamepadFocusStateOpacity")))',
+      'outline:SetAlpha(tonumber(GetCVar("GamepadFocusStateOpacity")))',
       "CVarCallbackRegistry:RegisterCallback(a, b, c)", "f.callbacks = OnCVarCallback",
       "FrameGlowMixin.OnLoad(f)", 'local t = "FrameGlowTemplate"', "list.FrameGlow:Show()",
       'CreateFrame("Frame", nil, list, "SmartNavigationPointerTemplate")', "SmartNavigation.Pointer.Icon:Hide()",
@@ -3751,5 +3780,137 @@ describe("addon icon (spec 019 AC19)", function()
     assert.are.equal(64, b[15] + b[16] * 256)  -- height
     assert.are.equal(32, b[17])                -- bits per pixel
     assert.are.equal(8, b[18] % 16)            -- alpha bits
+  end)
+end)
+
+-- Spec 024 AC14: the ring editor's focus art, in the code (not comments) of every RingEditor*.lua file
+-- and ChoiceBox.lua, strings included. A leading or trailing [%w_]* also matches longer names.
+local FOCUS_ART_FILE = "ChoiceBox.lua"
+local FOCUS_ART_BANNED = {
+  -- Blizzard's cursor: smart navigation, its setters (SmartNavigation_*), its pointer template and any
+  -- upper-case SMARTNAV global, its glow, and its focus code. And the old blue focus art.
+  "%f[%w_]SmartNav[%w_]*", "%f[%w_][%w_]*SMARTNAV[%w_]*", "%f[%w_][%w_]*FrameGlow[%w_]*",
+  "%f[%w_]FocusEnter%f[^%w_]", "%f[%w_]FocusExit%f[^%w_]", "search%-highlight",
+}
+-- The one line that may name a SMARTNAV global: the pointer's color, read in ChoiceBox.lua (once).
+local FOCUS_ART_LINES = { [FOCUS_ART_FILE] = { "  local r, g, b = ReadColor(GAMEPAD_SMARTNAV_CURSOR_COLOR)" } }
+-- Only ChoiceBox.lua makes the arrow's art and movement, and only ShowPointer shows, hides or stops one.
+local ARROW_MAKING = {
+  "%f[%w_]CreateAnimation[%w_]*", "%f[%w_]SetLooping%f[^%w_]", "largecursor", "%f[%w_]move%s*:%s*Play%f[^%w_]",
+  "%f[%w_]move%s*:%s*Stop%f[^%w_]", "[Aa]rrow%s*:%s*Show%s*%(", "[Aa]rrow%s*:%s*Hide%s*%(",
+  "[Aa]rrow%s*:%s*SetShown%s*%(", "%.pointer%s*:%s*Show%s*%(", "%.pointer%s*:%s*Hide%s*%(",
+  "%.pointer%s*:%s*SetShown%s*%(",
+}
+
+--- The first focus-art use AC14 doesn't allow in `text` (the contents of `file`), or nil.
+local function FocusArtUse(file, text)
+  local code = ReadCode(file, text)
+  for _, line in ipairs(FOCUS_ART_LINES[file] or {}) do code = TakeLines(code, { line }) or code end
+  for _, pattern in ipairs(FOCUS_ART_BANNED) do
+    local found = code:match(pattern)
+    if found then return found end
+  end
+  if file ~= FOCUS_ART_FILE then
+    for _, pattern in ipairs(ARROW_MAKING) do
+      local found = code:match(pattern)
+      if found then return found end
+    end
+  end
+  return nil
+end
+
+describe("ring editor focus art static checks (spec 024 AC14)", function()
+  local function Files()
+    local out = {}
+    for _, file in ipairs(wow.TocFiles()) do
+      if file:find("^RingEditor.*%.lua$") or file == FOCUS_ART_FILE then out[#out + 1] = file end
+    end
+    return out
+  end
+
+  it("no editor file or the arrow's code uses Blizzard's cursor, glow or focus code, or the old art", function()
+    local files = Files()
+    assert.equal(7, #files) -- RingEditor, State, AddPicker, Place, Drag, Style, and ChoiceBox
+    for _, file in ipairs(files) do
+      local found = FocusArtUse(file, Read(file))
+      assert.is_nil(found, file .. " uses " .. tostring(found))
+    end
+  end)
+
+  it("the arrow is made once, in ChoiceBox.lua, and the editor's three arrows use NewPointer and ShowPointer",
+    function()
+    local code = ReadCode(FOCUS_ART_FILE, Read(FOCUS_ART_FILE))
+    assert.equal(1, select(2, code:gsub("function ChoiceBox%.NewPointer%(", "")))
+    assert.equal(1, select(2, code:gsub("function ChoiceBox%.ShowPointer%(", "")))
+    assert.equal(1, select(2, code:gsub("local function NewPointerArt%(", "")))
+    assert.equal(1, select(2, code:gsub("CreateAnimationGroup%(", "")))
+    assert.equal(1, select(2, code:gsub("SetLooping%(", "")))
+    assert.is_truthy(TakeLines(code, FOCUS_ART_LINES[FOCUS_ART_FILE]))
+    -- The window's, the Add slice picker's and the Style row's arrows.
+    for file, made in pairs({ ["RingEditor.lua"] = "frame.focusArrow = ChoiceBox.NewPointer(frame, \"LEFT\")",
+        ["RingEditorAddPicker.lua"] = "picker.arrow = ns.ChoiceBox.NewPointer(picker, \"LEFT\")",
+        ["RingEditorStyle.lua"] = "row.pointer = ChoiceBox.NewPointer(row, \"RIGHT\")" }) do
+      local text = ReadCode(file, Read(file))
+      assert.equal(1, select(2, text:gsub("NewPointer%(", "")), file)
+      assert.is_truthy(text:find(made, 1, true), file)
+      assert.is_truthy(text:find("ChoiceBox.ShowPointer(", 1, true), file)
+    end
+    for _, file in ipairs({ "RingEditorState.lua", "RingEditorPlace.lua", "RingEditorDrag.lua" }) do
+      local other = ReadCode(file, Read(file))
+      assert.is_nil(other:find("NewPointer", 1, true), file)
+      assert.is_nil(other:find("ShowPointer", 1, true), file)
+    end
+  end)
+
+  it("the check flags what it should, also added to the real files", function()
+    local bad = {
+      "SmartNavigation:SelectButton(b)", "local nav = SmartNavigation", "SmartNavigation_MarkFrameIgnored(f)",
+      'CreateFrame("Frame", nil, f, "SmartNavigationPointerTemplate")', "SmartNavigationMixin.ShowCursor(x)",
+      'CreateFrame("Frame", nil, f, "FrameGlowTemplate")', "FrameGlowMixin.OnLoad(f)", "f.FrameGlow:Show()",
+      "button:FocusEnter()", "FocusExit(button)", 'local t = "FocusEnter"', 'tex:SetAtlas("search-highlight")',
+      'local FOCUS_ROW_ATLAS = "search-highlight"', "local c = GAMEPAD_SMARTNAV_TARGETING_CURSOR_COLOR",
+      "local c = GAMEPAD_SMARTNAV_CURSOR_COLOR", 'local a = "search" .. "-highlight"',
+    }
+    local arrows = {
+      "local g = f:CreateAnimationGroup()", 'g:CreateAnimation("Translation")', 'g:SetLooping("REPEAT")',
+      'art:SetAtlas("gamepad-largecursor-white")', "frame.focusArrow.move:Play()", "picker.arrow.move:Stop()",
+      "frame.focusArrow:Show()", "picker.arrow:Hide()", "arrow:SetShown(true)", "row.pointer:Show()",
+      "row.pointer:SetShown(false)", "self.pointer:Hide()",
+    }
+    for _, file in ipairs(Files()) do
+      local real = Read(file)
+      for _, line in ipairs(bad) do
+        assert.is_truthy(FocusArtUse(file, line .. "\n"), file .. ": " .. line)
+        assert.is_truthy(FocusArtUse(file, real .. "\n" .. line .. "\n"), file .. ": " .. line)
+      end
+      for _, line in ipairs(arrows) do
+        local found = FocusArtUse(file, real .. "\n" .. line .. "\n")
+        if file == FOCUS_ART_FILE then
+          assert.is_nil(found, file .. ": " .. line)
+        else
+          assert.is_truthy(found, file .. ": " .. line)
+        end
+      end
+    end
+    -- The color line is allowed once, in ChoiceBox.lua only.
+    local line = FOCUS_ART_LINES[FOCUS_ART_FILE][1]
+    assert.is_truthy(FocusArtUse(FOCUS_ART_FILE, Read(FOCUS_ART_FILE) .. "\n" .. line .. "\n"))
+    assert.is_truthy(FocusArtUse("RingEditor.lua", "\n" .. line .. "\n"))
+    assert.is_nil(FocusArtUse(FOCUS_ART_FILE, "\n" .. line .. "\n"))
+  end)
+
+  it("the check allows comments, plain words and the editor's own drawing", function()
+    for _, file in ipairs({ "RingEditor.lua", FOCUS_ART_FILE }) do
+      for _, good in ipairs({
+        "-- no SmartNavigation, FrameGlowTemplate, FocusEnter, FocusExit or search-highlight here",
+        "-- Blizzard_GamepadSmartNavigation/SmartNavigation.xml:59-71",
+        "ChoiceBox.ShowPointer(frame.focusArrow, false)", "local focusArrow = ChoiceBox.NewPointer(frame, \"LEFT\")",
+        "button:LockHighlight()", "button:UnlockHighlight()", "slot.focus:SetShown(true)",
+        'local FOCUS_SLOT_ATLAS = "UI-HUD-ActionBar-IconFrame-Mouseover"', "local focusLook = true",
+        "arrow:SetFrameLevel(5)", "arrow:ClearAllPoints()", "local smartness, glowing = 1, 2",
+      }) do
+        assert.is_nil(FocusArtUse(file, good .. "\n"), file .. ": " .. good)
+      end
+    end
   end)
 end)

@@ -797,6 +797,20 @@ function Frame:Hide()
   SetShown(self, false)
 end
 
+--- LockHighlight() / UnlockHighlight(): Frame methods in the API docs (SimpleFrameAPIDocumentation.lua,
+--  no arguments, no returns, not IsProtectedFunction). In the client they keep a button's highlight
+--  (mouse-over) art drawn, or let it follow the mouse again. The fake records only the lock in
+--  `highlightLocked` and counts the calls in `lockHighlightCalls` / `unlockHighlightCalls`. It doesn't
+--  model the art, the mouse (no hover state), enabling or any script.
+function Frame:LockHighlight()
+  self.highlightLocked = true
+  self.lockHighlightCalls = (self.lockHighlightCalls or 0) + 1
+end
+function Frame:UnlockHighlight()
+  self.highlightLocked = false
+  self.unlockHighlightCalls = (self.unlockHighlightCalls or 0) + 1
+end
+
 --- Like the client: protected frames refuse this in combat from insecure code. On a frame with
 --  SecureHandlerStateTemplate, changing "state-<id>" runs its "_onstate-<id>" snippet.
 function Frame:SetAttribute(name, value)
@@ -1140,7 +1154,8 @@ end
 --  UIPanelCloseButton*), PortraitFrame.lua (TitledPanelMixin, PortraitFrameMixin) and the Camelot
 --  override in Blizzard_SharedXML/Camelot/SharedUIPanelTemplates.lua. Only what Sofabound reads is
 --  faked: the children, their names, the art the XML assigns, SetTitle and SetPortraitToAsset. The
---  NineSlice border, the focus glow and the jump hints are empty frames here (art only in the client).
+--  NineSlice border, the focus glow and the jump hints are empty frames here (art only in the client),
+--  at the frame levels the XML gives them.
 local CLOSE_BUTTON_ART = {
   normal = "RedButton-Exit", pushed = "RedButton-exit-pressed",
   highlight = "RedButton-Highlight", disabled = "RedButton-Exit-Disabled",
@@ -1176,7 +1191,9 @@ local function ApplyCloseButtonDefaultAnchors(button)
 end
 
 --- InsetFrameTemplate: uses its parent's frame level, a tiled marble Bg filling it, a NineSlice
---  child, layoutType "InsetFrameTemplate".
+--  child, layoutType "InsetFrameTemplate". Its NineSlice is useParentLevel too (spec 024), so it starts
+--  at the inset's level, not 500 like a window's border. The stub doesn't make it follow a later
+--  SetFrameLevel on the inset.
 local function ApplyInsetTemplate(frame)
   frame.layoutType = "InsetFrameTemplate"
   frame.useParentLevel = true
@@ -1185,6 +1202,8 @@ local function ApplyInsetTemplate(frame)
   frame.Bg:SetTexture("Interface\\FrameGeneral\\UI-Background-Marble")
   frame.Bg:SetAllPoints()
   frame.NineSlice = RawFrame("Frame", nil, frame)
+  frame.NineSlice.useParentLevel = true
+  frame.NineSlice.frameLevel = frame.frameLevel
 end
 
 local function ChildName(name, suffix)
@@ -1211,7 +1230,9 @@ local function ApplyButtonFrameTemplate(frame, name)
   ApplyMixin(frame, PortraitFrameMethods)
   frame.layoutType = "PortraitFrameTemplate"
   frame.width, frame.height = 338, 424
+  -- The border: NineSlicePanelTemplate's own frameLevel="500" (spec 024 puts the ring rows' arrow above it).
   frame.NineSlice = RawFrame("Frame", nil, frame)
+  frame.NineSlice.frameLevel = 500
   frame.PortraitContainer = RawFrame("Frame", nil, frame)
   frame.PortraitContainer.frameLevel = 400
   frame.PortraitContainer.portrait = frame.PortraitContainer:CreateTexture(ChildName(name, "Portrait"), "OVERLAY")
@@ -1241,6 +1262,9 @@ end
 --  Left/Right/Middle textures from UI-Panel-Button-Up, a ButtonText "Text", Normal/Highlight/Disabled
 --  fonts, OnLoad/OnEnable/OnDisable that swap Up and Disabled art) + UIPanelButtonMixin (OnEnter and
 --  OnLeave only, tooltips). It's an insecure template: no protected state, no click registration.
+--  The template's OnEnter and OnLeave (Mainline/SharedUIPanelTemplates.xml, UIPanelButtonTemplate's
+--  Scripts) only count their runs here (`templateEnters`, `templateLeaves`): their tooltips aren't
+--  modeled. Its HighlightTexture (UIPanelButtonHighlightTexture) isn't modeled either.
 local PANEL_BUTTON_UP = "Interface\\Buttons\\UI-Panel-Button-Up"
 local PANEL_BUTTON_DISABLED = "Interface\\Buttons\\UI-Panel-Button-Disabled"
 local function SetPanelButtonArt(button, file)
@@ -1259,6 +1283,8 @@ local function ApplyPanelButtonTemplate(frame, name)
   SetPanelButtonArt(frame, PANEL_BUTTON_UP)
   frame.scripts.OnDisable = function(self) SetPanelButtonArt(self, PANEL_BUTTON_DISABLED) end
   frame.scripts.OnEnable = function(self) SetPanelButtonArt(self, PANEL_BUTTON_UP) end
+  frame.scripts.OnEnter = function(self) self.templateEnters = (self.templateEnters or 0) + 1 end
+  frame.scripts.OnLeave = function(self) self.templateLeaves = (self.templateLeaves or 0) + 1 end
   if not frame.enabled then SetPanelButtonArt(frame, PANEL_BUTTON_DISABLED) end -- OnLoad
 end
 

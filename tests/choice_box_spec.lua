@@ -102,13 +102,6 @@ describe("ChoiceBox pure logic", function()
     assert.same({ 1, 0.9, 0.4 }, { B.OutlineColor(nil) })
   end)
 
-  it("the outline's opacity is a number from 0 to 1, else 1", function()
-    for _, good in ipairs({ 0, 0.3, 1 }) do assert.equal(good, B.OutlineOpacity(good)) end
-    for _, bad in ipairs({ -0.1, 1.1, 0 / 0, math.huge, -math.huge, "0.5", false, {} }) do
-      assert.equal(1, B.OutlineOpacity(bad), tostring(bad))
-    end
-    assert.equal(1, B.OutlineOpacity(nil))
-  end)
 end)
 
 describe("ChoiceBox widget", function()
@@ -143,6 +136,7 @@ describe("ChoiceBox widget", function()
       choices = opts.choices or Fruit(), value = opts.value or "pear", bounds = window,
       onStep = Callback("onStep"), onChoose = Callback("onChoose"),
       onBoxClick = Callback("onBoxClick"), onBlockedStep = Callback("onBlockedStep"),
+      showFocus = opts.showFocus,
     }), area
   end
 
@@ -883,7 +877,8 @@ describe("ChoiceBox widget", function()
     end)
   end)
 
-  describe("the outline's color and opacity", function()
+  -- 024 F1: the outline follows the color setting but is always solid, whatever the opacity setting.
+  describe("the outline's color, always solid", function()
     local reads
 
     local function Look(control)
@@ -892,7 +887,8 @@ describe("ChoiceBox widget", function()
       return { r, g, b, outline:GetAlpha() }
     end
 
-    -- GetCVar returns these values, and records each read.
+    -- GetCVar returns these values, and records each read. The opacity is offered so that reading it
+    -- would show, both in `reads` and in the outline's alpha.
     local function Fake(color, opacity)
       _G.GetCVar = function(name)
         reads[#reads + 1] = name
@@ -902,21 +898,23 @@ describe("ChoiceBox widget", function()
       end
     end
 
+    -- Opacity settings that must all leave the outline solid: the user's 0.5, the extremes, bad
+    -- values and unset.
+    local OPACITIES = { "0.5", "0", "0.0", "1", "abc", "2", "-0.1", "", "nan", "inf", 0.5, 0, true, false }
+
     before_each(function() reads = {} end)
 
-    it("are read each time the list opens, and only then", function()
+    it("reads only the color, each time the list opens and only then", function()
       Fake("3", "0.5")
       local control = New()
       assert.same({}, reads)
       local function CheckRead()
-        assert.equal(2, #reads)
-        table.sort(reads)
-        assert.same({ COLOR_CVAR, OPACITY_CVAR }, reads)
+        assert.same({ COLOR_CVAR }, reads) -- never the opacity
         reads = {}
       end
       control:Open()
       CheckRead()
-      assert.same({ 0.3, 0.5, 1, 0.5 }, Look(control))
+      assert.same({ 0.3, 0.5, 1, 1 }, Look(control))
       Fake("2", "0")
       control:Open() -- open already
       control:MoveHighlight(1)
@@ -925,44 +923,53 @@ describe("ChoiceBox widget", function()
       control:Close()
       control:Reset()
       assert.same({}, reads)
-      assert.same({ 0.3, 0.5, 1, 0.5 }, Look(control))
+      assert.same({ 0.3, 0.5, 1, 1 }, Look(control))
+      control.list.outline:SetAlpha(0.2) -- opening makes it solid again
       control:Open()
       CheckRead()
-      assert.same({ 0, 0, 0, 0 }, Look(control))
+      assert.same({ 0, 0, 0, 1 }, Look(control))
       control:Close()
       window:Hide()
       assert.is_false(control:Open())
       assert.same({}, reads)
     end)
 
-    it("uses the stored setting or its default", function()
+    it("uses the stored color or its default, and stays solid whatever the stored opacity", function()
       wow.cvarDefaults[COLOR_CVAR], wow.cvarDefaults[OPACITY_CVAR] = "1", "0.8"
       local control = New()
       control:Open()
-      assert.same({ 1, 0.9, 0.4, 0.8 }, Look(control))
+      assert.same({ 1, 0.9, 0.4, 1 }, Look(control))
       control:Close()
-      wow.cvars[COLOR_CVAR] = "2"
+      wow.cvars[COLOR_CVAR], wow.cvars[OPACITY_CVAR] = "2", "0"
       control:Open()
-      assert.same({ 0, 0, 0, 0.8 }, Look(control))
+      assert.same({ 0, 0, 0, 1 }, Look(control))
     end)
 
-    it("are gold and 1 when missing or invalid, each on its own", function()
+    it("is gold when the color is missing or invalid, and solid for any opacity", function()
       local control = New()
       local function Check(expected, label)
         assert.is_true(control:Open())
         assert.same(expected, Look(control), label)
         control:Close()
       end
+      for _, good in ipairs({ { "1", { 1, 0.9, 0.4 } }, { "2", { 0, 0, 0 } }, { "3", { 0.3, 0.5, 1 } } }) do
+        Fake(good[1], "0.5")
+        local r, g, b = unpack(good[2])
+        Check({ r, g, b, 1 }, good[1])
+      end
       for _, bad in ipairs({ "", "gold", "0", "4", "1.5", "nan", "inf", 2, true }) do
         Fake(bad, "0.5")
-        Check({ 1, 0.9, 0.4, 0.5 }, tostring(bad))
+        Check({ 1, 0.9, 0.4, 1 }, tostring(bad))
       end
-      for _, bad in ipairs({ "", "half", "-0.1", "1.1", "nan", "inf", "-inf", 0.5, true }) do
-        Fake("3", bad)
-        Check({ 0.3, 0.5, 1, 1 }, tostring(bad))
+      for _, opacity in ipairs(OPACITIES) do
+        Fake("3", opacity)
+        Check({ 0.3, 0.5, 1, 1 }, tostring(opacity))
       end
+      Fake("3", nil)
+      Check({ 0.3, 0.5, 1, 1 }, "opacity unset")
       Fake(nil, nil)
       Check({ 1, 0.9, 0.4, 1 }, "unknown")
+      for _, name in ipairs(reads) do assert.equal(COLOR_CVAR, name) end
       _G.GetCVar = function() error("no setting") end
       Check({ 1, 0.9, 0.4, 1 }, "error")
       for _, bad in ipairs({ false, 5 }) do
@@ -971,7 +978,36 @@ describe("ChoiceBox widget", function()
       end
     end)
 
-    it("ignores a secret value without using it", function()
+    it("the flat edges follow the color and are solid for any opacity", function()
+      Load({ OUTLINE })
+      local control = New()
+      local outline = control.list.outline
+      assert.is_nil(outline.art)
+      local function Check(rgb, label)
+        assert.is_true(control:Open())
+        assert.equal(1, outline:GetAlpha(), label)
+        for _, edge in ipairs(outline.edges) do
+          local alpha = edge:GetAlpha()
+          assert.is_true(alpha == nil or alpha == 1, label) -- never dimmed on its own
+          assert.same({ rgb[1], rgb[2], rgb[3], 1 }, edge.colorTexture, label)
+        end
+        control:Close()
+      end
+      for _, opacity in ipairs(OPACITIES) do
+        Fake("2", opacity)
+        Check({ 0, 0, 0 }, tostring(opacity))
+      end
+      Fake("3", nil)
+      Check({ 0.3, 0.5, 1 }, "opacity unset")
+      Fake("9", "0.5")
+      Check({ 1, 0.9, 0.4 }, "unknown color")
+      outline:SetAlpha(0.2) -- opening makes it solid again
+      Fake("1", "0.5")
+      Check({ 1, 0.9, 0.4 }, "after being dimmed")
+      for _, name in ipairs(reads) do assert.equal(COLOR_CVAR, name) end
+    end)
+
+    it("ignores a secret color without using it, and stays solid", function()
       local control = New()
       local secrets = { ["3"] = true, ["0.5"] = true } -- valid values, so only the secret check stops them
       _G.issecretvalue = function(value) return secrets[value] == true end
@@ -981,7 +1017,7 @@ describe("ChoiceBox widget", function()
       control:Close()
       _G.issecretvalue = nil
       assert.is_true(control:Open())
-      assert.same({ 0.3, 0.5, 1, 0.5 }, Look(control))
+      assert.same({ 0.3, 0.5, 1, 1 }, Look(control))
     end)
 
     it("stay closed if coloring the outline raises, and the list opens once it can be colored", function()
@@ -1006,6 +1042,455 @@ describe("ChoiceBox widget", function()
         assert.is_true(control:Open())
         CheckPointer(control, 1)
       end
+    end)
+  end)
+
+  describe("the gray band", function()
+    it("is the art at 0.15, else white at 0.15, filling its parent, hidden and in the layer asked for", function()
+      for _, missing in ipairs({ false, true }) do
+        Load(missing and { BAND } or nil)
+        local parent = CreateFrame("Frame", nil, window)
+        local band = ns.ChoiceBox.NewBand(parent, "BORDER", 2)
+        assert.equal("Texture", band:GetObjectType())
+        assert.equal(parent, band:GetParent())
+        assert.equal(parent, band.allPoints)
+        assert.same({ "BORDER", 2 }, { band.layer, band.sublevel })
+        assert.is_nil(band.blendMode)
+        assert.is_false(band:IsShown())
+        assert.equal(0.15, band:GetAlpha())
+        if missing then
+          assert.is_nil(band:GetAtlas())
+          assert.same({ 1, 1, 1, 1 }, band.colorTexture) -- not 0.15 twice
+        else
+          assert.equal(BAND, band:GetAtlas())
+          assert.is_nil(band.colorTexture)
+        end
+      end
+    end)
+  end)
+
+  describe("the controller look and hover (spec 024)", function()
+    local focus, asked
+
+    local function NewWith(opts)
+      focus, asked = false, 0
+      opts = opts or {}
+      opts.showFocus = function()
+        asked = asked + 1
+        return focus
+      end
+      return New(opts)
+    end
+
+    local function Enter(control, i) Fire(control.list.rows[i], "OnEnter") end
+    local function Leave(control, i) Fire(control.list.rows[i], "OnLeave") end
+
+    -- Checks the bands, the text colors and the rest of the open list's looks. `banded` is the row
+    -- with the band, or nil.
+    local function CheckLook(control, controller, banded, current, label)
+      local list = control.list
+      assert.is_true(list:IsVisible(), label)
+      assert.same({ banded }, Rows(control, "highlight"), label)
+      for i, row in ipairs(list.rows) do
+        local color = i == current and GOLD or i == banded and WHITE or GRAY
+        assert.same(color, TextColor(row), label)
+        assert.equal(controller, row.hover:IsShown(), label)
+      end
+      assert.equal(controller, list.outline:IsVisible(), label)
+      for _, part in ipairs(list.outline.edges or { list.outline.art }) do
+        assert.equal(controller, part:IsVisible(), label)
+      end
+      CheckPointer(control, controller and banded or nil)
+    end
+    local function CheckMouse(control, hovered, current, label)
+      CheckLook(control, false, hovered, current or 2, label)
+    end
+
+    -- Nothing is left of the open list's looks, whatever its parents show.
+    local function CheckClean(control, label)
+      local list = control.list
+      assert.is_false(control:IsOpen(), label)
+      assert.is_false(list:IsShown(), label)
+      assert.same({}, Rows(control, "highlight"), label)
+      for i, row in ipairs(list.rows) do
+        assert.same(control.choices[i].value == control.value and GOLD or GRAY, TextColor(row), label)
+        assert.is_false(row.hover:IsShown(), label)
+      end
+      assert.is_false(list.outline:IsShown(), label)
+      assert.is_false(control.back.cover:IsShown(), label)
+      assert.is_false(control.next.cover:IsShown(), label)
+      CheckPointer(control, nil)
+    end
+
+    it("with the controller look or no option, hovering changes nothing", function()
+      for _, with in ipairs({ false, true }) do
+        local control = with and NewWith() or New()
+        focus = true
+        control:Open()
+        CheckLook(control, true, 2, 2)
+        local plays = 0
+        control.list.pointer.move:SetScript("OnPlay", function() plays = plays + 1 end)
+        for i = 1, 3 do
+          Enter(control, i)
+          CheckLook(control, true, 2, 2, i)
+          control:MoveHighlight(1)
+          CheckLook(control, true, 3, 2, i)
+          Leave(control, i)
+          CheckLook(control, true, 3, 2, i)
+          control:MoveHighlight(-1)
+        end
+        for _, row in ipairs(control.list.rows) do
+          assert.equal("HIGHLIGHT", row.hover.layer)
+          assert.same({ 1, 1, 1, 0.08 }, row.hover.colorTexture)
+        end
+        assert.equal(0, plays)
+      end
+    end)
+
+    local MISSING = { none = {}, all = LIST_ATLASES }
+    for _, atlas in ipairs(LIST_ATLASES) do MISSING[atlas] = { atlas } end
+    for label, missing in pairs(MISSING) do
+      it("without it, only the hovered row has a look. Missing art: " .. label, function()
+        Load(missing)
+        local plain = New() -- always the controller look
+        local control = NewWith()
+        plain:Open()
+        control:Open()
+        CheckMouse(control, nil)
+        for i = 1, 3 do
+          Enter(control, i)
+          CheckMouse(control, i, 2, i)
+          assert.equal(0.15, control.list.rows[i].band:GetAlpha())
+          Leave(control, i)
+          CheckMouse(control, nil, 2, i)
+        end
+        local a, b = control.list.bg, plain.list.bg
+        assert.is_true(a:IsVisible())
+        assert.same({ b:GetAtlas(), b.colorTexture, b:GetAlpha() }, { a:GetAtlas(), a.colorTexture, a:GetAlpha() })
+        assert.equal(b:GetNumPoints(), a:GetNumPoints())
+        for i = 1, a:GetNumPoints() do
+          local point, relative, relativePoint, x, y = a:GetPoint(i)
+          local point2, _, relativePoint2, x2, y2 = b:GetPoint(i)
+          assert.equal(control.list, relative)
+          assert.same({ point2, relativePoint2, x2, y2 }, { point, relativePoint, x, y })
+        end
+        assert.equal(b.allPoints and control.list, a.allPoints)
+      end)
+    end
+
+    it("the hovered text color falls back to white, and the current value's to gold", function()
+      local control = NewWith()
+      control:Open()
+      _G.HIGHLIGHT_FONT_COLOR = { GetRGB = function() return 0.4, 0.5, 0.6 end }
+      Enter(control, 1)
+      assert.same({ 0.4, 0.5, 0.6 }, TextColor(control.list.rows[1]))
+      for _, bad in ipairs({ false, { GetRGB = function() error("no color") end } }) do
+        _G.HIGHLIGHT_FONT_COLOR, _G.NORMAL_FONT_COLOR = bad, bad
+        Enter(control, 1)
+        CheckMouse(control, 1)
+        Enter(control, 2)
+        CheckMouse(control, 2)
+      end
+    end)
+
+    it("moving between rows gives only the new one a look, with OnEnter and OnLeave in either order", function()
+      local control = NewWith()
+      control:Open()
+      for from = 1, 3 do
+        for to = 1, 3 do
+          if from ~= to then
+            Enter(control, from)
+            Leave(control, from)
+            CheckMouse(control, nil)
+            Enter(control, to)
+            CheckMouse(control, to)
+            Enter(control, from)
+            CheckMouse(control, from)
+            Enter(control, to)
+            CheckMouse(control, to)
+            Leave(control, from) -- late
+            CheckMouse(control, to)
+            Leave(control, to)
+            CheckMouse(control, nil)
+          end
+        end
+      end
+    end)
+
+    it("asks on every redraw of the open list, and follows the answer", function()
+      local control = NewWith()
+      assert.equal(0, asked) -- a closed list has no look to ask about
+      focus = true
+      control:Open()
+      assert.equal(1, asked)
+      CheckLook(control, true, 2, 2)
+      for _, Redraw in ipairs({
+        function() control:SetValue("pear") end,
+        function() control:SetChoices(Fruit()) end,
+        function() Enter(control, 1) end,
+      }) do
+        for _, answer in ipairs({ false, true }) do
+          focus = answer
+          local before = asked
+          Redraw()
+          assert.equal(before + 1, asked)
+          if answer then
+            CheckLook(control, true, 2, 2)
+          else
+            CheckMouse(control, control.hovered)
+          end
+        end
+      end
+      focus = false
+      local before = asked
+      control:MoveHighlight(1)
+      assert.equal(before + 1, asked)
+      CheckMouse(control, 1)
+      Leave(control, 1)
+      assert.equal(before + 2, asked)
+      CheckMouse(control, nil)
+      focus = nil -- counts as no
+      control:SetValue("pear")
+      CheckMouse(control, nil)
+      focus = true
+      control:SetValue("pear")
+      CheckLook(control, true, 3, 2) -- the highlight was kept
+    end)
+
+    it("an error in showFocus while opening leaves it closed and clean, and is reported", function()
+      local control, broken
+      control = New({ value = "apple", showFocus = function()
+        if broken then error("no look") end
+        return false
+      end })
+      for _ = 1, 2 do
+        broken = true
+        local ok, message = pcall(control.Open, control)
+        assert.is_false(ok)
+        assert.is_truthy(tostring(message):find("no look", 1, true))
+        assert.is_nil(control:GetHighlighted())
+        CheckClean(control)
+        Enter(control, 1) -- closed, so this is ignored
+        control:SetValue("apple")
+        CheckClean(control)
+        broken = false
+        assert.is_true(control:Open())
+        CheckMouse(control, nil, 1)
+        Enter(control, 3)
+        broken = true -- and it can still close
+        control:Close()
+        CheckClean(control)
+        broken = false
+        control:Open()
+        Enter(control, 3)
+        broken = true
+        control:Reset()
+        CheckClean(control)
+      end
+    end)
+
+    it("an error while opening leaves no hover", function()
+      local control = NewWith()
+      for _, broken in ipairs({ { control.box, "GetRect" }, { control.list.outline, "SetAlpha" },
+        { control.list.rows[1].text, "SetText" } }) do
+        local region, method = broken[1], broken[2]
+        region[method] = function() error("can't") end
+        -- The client wouldn't run this now. If anything did, it mustn't last.
+        control.hovered = 3
+        assert.is_false((pcall(control.Open, control)))
+        assert.is_false(control.list:IsShown())
+        region[method] = nil
+        assert.is_true(control:Open())
+        CheckMouse(control, nil)
+        control:Close()
+        CheckClean(control, method)
+      end
+    end)
+
+    it("the highlight, its keys and GetHighlighted work the same, and hovering doesn't move it", function()
+      local control = NewWith()
+      control:Open()
+      assert.equal("pear", control:GetHighlighted())
+      Enter(control, 1)
+      assert.equal("pear", control:GetHighlighted())
+      assert.is_true(control:MoveHighlight(1))
+      assert.equal(3, control:GetHighlighted())
+      assert.is_false(control:MoveHighlight(1))
+      CheckMouse(control, 1)
+      Leave(control, 1)
+      CheckMouse(control, nil)
+      assert.equal(3, control:GetHighlighted())
+      assert.same({}, calls)
+      assert.equal("pear", control.value)
+    end)
+
+    it("clicking a hovered row chooses it once, and can close the list", function()
+      for _, answer in ipairs({ false, true }) do
+        local control
+        control = NewWith({ onChoose = function(value)
+          calls[#calls + 1] = value
+          control:Close()
+        end })
+        focus, calls = answer, {}
+        control:Open()
+        control:MoveHighlight(-1)
+        Enter(control, 3)
+        control.list.rows[3]:Click()
+        assert.same({ 3 }, calls)
+        CheckClean(control)
+        Leave(control, 3)
+        control.list.rows[3]:Click()
+        assert.same({ 3 }, calls)
+        CheckClean(control)
+      end
+    end)
+
+    it("hovering changes no box, arrow, cover or layout, and calls nothing", function()
+      local control = NewWith({ value = "apple" })
+      control:Open()
+      local frames = { control.box, control.back, control.next, control.back.cover, control.next.cover,
+        control.list, control.list.outline }
+      for _, row in ipairs(control.list.rows) do frames[#frames + 1] = row end
+      local function Snap()
+        local out = { control.box.bg:GetAtlas(), control.back.bg:GetAtlas(), control.next.bg:GetAtlas() }
+        for _, frame in ipairs(frames) do
+          local _, _, _, x, y = frame:GetPoint(1)
+          local enabled = frame.frameType ~= "Button" or frame:IsEnabled()
+          out[#out + 1] = { frame:IsShown(), frame:IsMouseEnabled(), enabled,
+            frame:GetFrameLevel(), x or false, y or false, { frame:GetSize() } }
+        end
+        return out
+      end
+      for _, answer in ipairs({ false, true }) do
+        focus = answer
+        control:SetValue("apple")
+        local before = Snap()
+        for i = 1, 3 do
+          Enter(control, i)
+          assert.same(before, Snap())
+          Leave(control, i)
+          assert.same(before, Snap())
+        end
+      end
+      assert.same({}, calls)
+      assert.same({}, wow.sounds)
+    end)
+
+    it("a redraw keeps the hover on its row", function()
+      local control = NewWith()
+      control:Open()
+      Enter(control, 1)
+      control:SetValue(3)
+      CheckMouse(control, 1, 3)
+      control:SetValue("apple")
+      CheckMouse(control, 1, 1) -- gold
+      control:SetChoices({ { value = "pear", text = "Pear" }, { value = 3, text = "Plum" },
+        { value = "apple", text = "Apple" } })
+      CheckMouse(control, 1, 3)
+      assert.is_true(control:Open()) -- open already
+      CheckMouse(control, 1, 3)
+      Leave(control, 1)
+      CheckMouse(control, nil, 3)
+    end)
+
+    it("OnEnter counts while the list is being shown, and is ignored while it's closed", function()
+      for _, answer in ipairs({ false, true }) do
+        local control = NewWith()
+        focus = answer
+        for i = 1, 3 do
+          Enter(control, i)
+          CheckClean(control, i)
+          Leave(control, i)
+          CheckClean(control, i)
+          local row = control.list.rows[i]
+          local entered = 0
+          row:SetScript("OnShow", function(self) -- the mouse is over this row as the list opens
+            entered = entered + 1
+            assert.is_true(control:IsOpen())
+            Fire(self, "OnEnter")
+          end)
+          control:Open()
+          assert.equal(1, entered)
+          if answer then CheckLook(control, true, 2, 2, i) else CheckMouse(control, i, 2, i) end
+          row:SetScript("OnShow", nil)
+          control:Close()
+          CheckClean(control, i)
+          control:Open()
+          CheckLook(control, answer, answer and 2 or nil, 2, i)
+          control:Close()
+        end
+      end
+    end)
+
+    -- Every way it closes. `runs`: whether the client runs OnLeave and OnHide.
+    for _, runs in ipairs({ true, false }) do
+      it("closing in any way forgets the hover" .. (runs and "" or ", with no OnLeave or OnHide"), function()
+        local control, area
+        local CLOSES = {
+          Close = function() control:Close() end,
+          Reset = function() control:Reset() end,
+          ["a hidden list"] = runs and function() control.list:Hide() end or nil,
+        }
+        for label, Frame in pairs({
+          ["a hidden control"] = function() return area end,
+          ["a hidden window"] = function() return window end,
+          ["a hidden UI"] = function() return UIParent end,
+        }) do
+          CLOSES[label] = function()
+            Frame():Hide()
+            if not runs then control:Reset() end -- what the window does when it hides it
+          end
+        end
+        for label, Close in pairs(CLOSES) do
+          for _, answer in ipairs({ false, true }) do
+            for row = 1, 3 do
+              Load()
+              control, area = NewWith()
+              focus = answer
+              if not runs then
+                control.list.scripts.OnHide, control.list.pointer.scripts.OnHide = nil, nil
+              end
+              control:Open()
+              Enter(control, row)
+              Close()
+              CheckClean(control, label)
+              if runs then Leave(control, row) end
+              CheckClean(control, label)
+              for _, frame in ipairs({ area, window, UIParent }) do frame:Show() end
+              CheckClean(control, label)
+              control:Open()
+              CheckLook(control, answer, answer and 2 or nil, 2, label)
+              Leave(control, row) -- very late
+              CheckLook(control, answer, answer and 2 or nil, 2, label)
+            end
+          end
+        end
+      end)
+    end
+
+    it("if OnLeave runs while the list is being hidden, nothing comes back", function()
+      local control = NewWith()
+      control:Open()
+      Enter(control, 1)
+      local row = control.list.rows[1]
+      row:SetScript("OnHide", function(self)
+        Fire(self, "OnLeave")
+        Fire(self, "OnEnter")
+      end)
+      control:Close()
+      CheckClean(control)
+    end)
+
+    it("two controls have their own look and hovered row", function()
+      local a, b = NewWith(), New()
+      a:Open()
+      b:Open()
+      Enter(a, 1)
+      Enter(b, 3)
+      CheckMouse(a, 1)
+      CheckLook(b, true, 2, 2)
+      b:Close()
+      CheckMouse(a, 1)
     end)
   end)
 
@@ -1218,7 +1703,7 @@ describe("ChoiceBox widget", function()
 
       assert.same({ "TOPLEFT", list, "TOPLEFT", -18, 13 }, { outline:GetPoint(1) })
       assert.same({ "BOTTOMRIGHT", list, "BOTTOMRIGHT", 17, -7 }, { outline:GetPoint(2) })
-      assert.equal(0.5, outline:GetAlpha())
+      assert.equal(1, outline:GetAlpha()) -- solid, though the opacity setting is 0.5 (024 F1)
       if missing[OUTLINE] then
         assert.is_nil(outline.art)
         local sides = {}
@@ -1357,6 +1842,12 @@ describe("ChoiceBox widget", function()
       .. "\t\t\tbutton.Text:SetTextColor(NORMAL_FONT_COLOR:GetRGBA());\n"
       .. "\t\telseif description:IsEnabled() then\n"
       .. "\t\t\tbutton.Text:SetTextColor(VERY_LIGHT_GRAY_COLOR:GetRGB());")
+    -- Blizzard's OnLeave takes both away again, and its rows start with no band.
+    has("MenuTemplates.lua", "\tlocal function OnLeave(button)\n\t\tbutton.HighlightBGTex:SetAlpha(0);\n\n"
+      .. "\t\tlocal description = button:GetElementDescription();\n"
+      .. "\t\tif description:IsEnabled() and not description:IsSelected() then\n"
+      .. "\t\t\tbutton.Text:SetTextColor(VERY_LIGHT_GRAY_COLOR:GetRGB());")
+    has("MenuTemplates.lua", "\t\tbutton.HighlightBGTex:SetAlpha(0);\n\n\t\tif description:IsSelected() then\n")
     has("MenuTemplates.xml", '"WowMenuDropdownHighlightButtonTemplate" inherits="DarkMenuElementTemplate"')
     hasIn("Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml",
       '<Texture atlas="common-dropdown-customize-mouseover" useAtlasSize="true"/>')
@@ -1368,7 +1859,18 @@ describe("ChoiceBox widget", function()
     hasIn(effects, "if value == 1 then\n\t\t\tr, g, b = 1, 0.9, 0.4; -- Gold.\n"
       .. "\t\telseif value == 2 then\n\t\t\tr, g, b = 0, 0, 0; -- Black.\n"
       .. "\t\telseif value == 3 then\n\t\t\tr, g, b = 0.3, 0.5, 1; -- Blue.")
+    -- Blizzard sets the outline's opacity only in its setting-changed callback, never when the menu
+    -- opens, so in game its open menu stays solid (024 F1): the callback is only defined and registered.
     hasIn(effects, 'tonumber(C_CVar.GetCVar("GamepadFocusStateOpacity"));\n\t\tself:SetAlpha(alpha);')
+    do
+      local file = assert(io.open(wow.BlizzardUIPath() .. "/" .. effects, "r"))
+      local text = file:read("*a")
+      file:close()
+      local _, uses = text:gsub("OnGamepadFocusStateOpacityChanged", "")
+      assert.equal(2, uses)
+      assert.is_truthy(text:find('RegisterCallback("GamepadFocusStateOpacity", '
+        .. "OnGamepadFocusStateOpacityChanged, self);", 1, true))
+    end
     hasIn("Blizzard_SharedXMLBase/FocusEffectTemplates.xml", '<Texture parentKey="GlowTexture" scale="0.5"/>')
     has("Camelot/Menu.xml", 'inherits="FrameGlowTemplate" hidden="true" frameLevel="505"')
     hasIn("Blizzard_SettingsDefinitions_Shared/Gamepad.lua", "local minValue, maxValue, step = 0.0, 1.0, .1;")

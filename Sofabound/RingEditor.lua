@@ -46,6 +46,17 @@
 -- mean A and B. Any change to the ring a confirm or rename is for (by record and key) closes it.
 -- The PAD override bindings are not touched while the box has focus.
 --
+-- Focus and mouse-over looks (spec 024): in controller mode (ControllerUI.IsGamepadStyle, asked at every
+-- draw), the window's one focus arrow (ChoiceBox's pointer, a child of the window) points at the
+-- focused control: a ring row or "Add ring" (over the window's border, with the gray band from
+-- ChoiceBox.NewBand), a slot's icon (with the slot's gold glow; in move mode, the target slot) or a
+-- panel button (with its own mouse-over look, through LockHighlight; the flat button shows the band).
+-- With Gamepad UI off there's no focus look, but the focus and the keys work the same. The mouse shows
+-- the same band on the row it's over, and the same glow on the slot it's over, in both modes. The Add
+-- slice picker has its own arrow (RingEditorAddPicker.lua), and the Style row has its own
+-- (RingEditorStyle.lua). The Confirm, Cancel and Back buttons and the picker tabs have no focus look.
+-- No Blizzard cursor, smart navigation or focus code is used, and only the arrows' frame levels are set.
+--
 -- Window art (spec 013): the window inherits ButtonFrameTemplate (Blizzard_SharedXML/Mainline/
 -- SharedUIPanelTemplates.xml), an insecure display template: metal border, title bar ("Sofabound
 -- rings" through the template's SetTitle), a round portrait showing the selected ring's icon, and
@@ -100,12 +111,13 @@
 --    are skipped. The selection follows the saved record table, so a rename keeps it.
 local _, ns = ...
 
-local type, ipairs, pcall, tostring = type, ipairs, pcall, tostring
+local type, ipairs, pcall, tostring, error = type, ipairs, pcall, tostring, error
 local InCombatLockdown, CreateFrame = InCombatLockdown, CreateFrame
 -- UIParent and UISpecialFrames are read at call time.
 
 local RingEditorState = ns.RingEditorState
 local ControllerUI = ns.ControllerUI
+local ChoiceBox = ns.ChoiceBox
 
 local RingEditor = {}
 ns.RingEditor = RingEditor
@@ -174,20 +186,22 @@ local BUTTON_TEMPLATE = "UIPanelButtonTemplate"
 -- small size): Blizzard_Fonts_Shared/Shared/FontStyles.xml.
 local BUTTON_FONT, BUTTON_FONT_HIGHLIGHT, BUTTON_FONT_DISABLED =
   "GameFontNormalSmall", "GameFontHighlightSmall", "GameFontDisableSmall"
--- List-row art (ring tabs): the selected row and the mouse-over row of Blizzard's list buttons.
+-- List-row art (ring tabs): the selected row of Blizzard's list buttons.
 -- Blizzard_ProfessionsCustomerOrders/Blizzard_ProfessionsCustomerOrdersRecipeCategoryList.xml
--- (SelectedTexture, HighlightTexture; the selected one is drawn with alphaMode ADD).
+-- (SelectedTexture; drawn with alphaMode ADD).
 local ROW_SELECTED_ATLAS = "auctionhouse-nav-button-select"
-local ROW_HOVER_ATLAS = "auctionhouse-nav-button-highlight"
--- Controller focus on a row-shaped control (tab, panel button): the gold search-result highlight,
--- drawn ADD like Blizzard does. Blizzard_AutoCompletePopupList/Blizzard_AutoCompletePopupList.xml,
--- Blizzard_SpellSearch/Blizzard_SpellSearchTemplates.xml (HighlightTexture, alphaMode ADD).
--- It differs from the selected row (ROW_SELECTED_ATLAS) and the hover row (ROW_HOVER_ATLAS).
-local FOCUS_ROW_ATLAS = "search-highlight"
+-- Focus and mouse-over on the list rows (ring tabs, "Add ring" and Add slice rows, spec 024): one gray
+-- band (ChoiceBox.NewBand: "common-dropdown-customize-mouseover" at 0.15, Blizzard_Menu/
+-- MenuTemplates.lua:422, :489) and, in controller mode, the focus arrow (ChoiceBox.NewPointer, the art
+-- of Blizzard_GamepadSmartNavigation/SmartNavigation.xml). See "Focus and mouse-over looks" below.
+-- Focus on the red panel buttons (spec 024): the arrow and the button's own mouse-over art, locked on
+-- with LockHighlight (SimpleFrameAPIDocumentation.lua; the template's HighlightTexture,
+-- UIPanelButtonHighlightTexture in Blizzard_SharedXML/SecureUIPanelTemplates.xml). The flat button
+-- (no template) shows the gray band instead.
 -- Slot art (plain textures, never ActionButtonTemplate): the action button's empty slot background
 -- (Blizzard_ActionBar/Mainline/ActionButtonTemplate.xml, SlotBackground), the icon frame drawn over
 -- the icon (Blizzard_ProfessionsTemplates/Blizzard_ProfessionsTemplates.xml, NormalTexture), and the
--- frame's mouse-over glow, used as the controller focus on a slot (same file, HighlightTexture; ADD).
+-- frame's mouse-over glow, used for a slot's focus and mouse-over (same file, HighlightTexture; ADD).
 local SLOT_BACKGROUND_ATLAS = "UI-HUD-ActionBar-IconFrame-Background"
 local SLOT_BORDER_ATLAS = "UI-HUD-ActionBar-IconFrame"
 local FOCUS_SLOT_ATLAS = "UI-HUD-ActionBar-IconFrame-Mouseover"
@@ -201,8 +215,6 @@ local INPUT_TEMPLATE = "InputBoxTemplate"
 RingEditor.BUTTON_TEMPLATE = BUTTON_TEMPLATE
 RingEditor.INPUT_TEMPLATE = INPUT_TEMPLATE
 RingEditor.ROW_SELECTED_ATLAS = ROW_SELECTED_ATLAS
-RingEditor.ROW_HOVER_ATLAS = ROW_HOVER_ATLAS
-RingEditor.FOCUS_ROW_ATLAS = FOCUS_ROW_ATLAS
 RingEditor.SLOT_BACKGROUND_ATLAS = SLOT_BACKGROUND_ATLAS
 RingEditor.SLOT_BORDER_ATLAS = SLOT_BORDER_ATLAS
 RingEditor.FOCUS_SLOT_ATLAS = FOCUS_SLOT_ATLAS
@@ -232,12 +244,22 @@ local INSET_ROWS = 8
 local INSET_W = TAB_W + 2 * INSET_PAD
 local INSET_H = INSET_ROWS * TAB_H + (INSET_ROWS - 1) * TAB_GAP + 2 * INSET_PAD
 local CONFIRM_PAD = 8  -- the confirm panel's content sits this far inside its Blizzard border
+-- The focus arrow (spec 024): its art's left edge at rest is ROW_ARROW_X from a row's left edge (ring
+-- rows, "Add ring" and Add slice rows), SLOT_ARROW_X from a slot's icon, and BUTTON_ARROW_X from a panel
+-- button's left edge (Blizzard's default), centered on its target. On ring rows it's one frame level
+-- above the window's border (NineSlice), so it shows over the border past the window's left edge. On
+-- slots and buttons, and with no usable border, it's ARROW_LEVEL_OFFSET above the window: above the
+-- controls (+1) and the Clear ring cover (+2), below the confirm panel's art (+5), the panel (+6) and the
+-- Style list (+21).
+local ROW_ARROW_X = -27
+local SLOT_ARROW_X = -29
+local BUTTON_ARROW_X = -22
+local ARROW_LEVEL_OFFSET = 4
 
 local FOCUS_COLOR = { 1, 0.82, 0, 0.35 }
 local SELECTED_COLOR = { 1, 1, 1, 0.12 }
 local HELD_COLOR = { 0.2, 0.8, 0.2, 0.45 }
 local CELL_COLOR = { 0, 0, 0, 0.5 }
-local HOVER_COLOR = { 1, 1, 1, 0.08 }
 local CLEAR_COLOR = { 0, 0, 0, 0 } -- a missing border atlas draws nothing
 local SLOT_ART_PAD = 2 -- slot background and border extend this far past the icon
 
@@ -428,6 +450,72 @@ local function NewArt(parent, layer, atlas, color, add)
   return texture
 end
 
+---------------------------------------------------------------------------
+-- Focus and mouse-over looks (spec 024)
+---------------------------------------------------------------------------
+-- A row or slot has one texture for both focus and mouse-over (a band on rows, the gold glow on slots),
+-- shown while `control.focusLook` or `control.hovered` is set, so the two never stack:
+--  * focusLook: set only by the draw that owns the control (DrawFocusLooks below for the ring rows,
+--    slots and panel buttons, RingEditorAddPicker.lua's for its rows). It's on only in controller mode
+--    (ControllerUI.IsGamepadStyle, asked at every draw), on the focused control, while it's visible.
+--  * hovered: set only by the control's own OnEnter, and cleared by its OnLeave and OnHide. Code that
+--    hides the control clears it too, as does the window's OnHide, so nothing depends on the client
+--    running OnLeave or OnHide. A redraw never clears it.
+-- These scripts only change how our own unprotected frames look. They never touch focus, the state or
+-- another control. Bands and glows are textures, so they take no mouse; the arrows have the mouse off.
+-- The panel buttons keep their template's own mouse-over (we add no hover scripts to them). Their focus
+-- look locks that mouse-over art on with LockHighlight (DrawButtonLook); the flat ones show a band.
+
+--- Shows a row's band for its focus look or its hover.
+local function DrawBand(row)
+  row.band:SetShown((row.focusLook or row.hovered) and true or false)
+end
+
+--- Shows a slot's gold glow for its focus look or its hover.
+local function DrawGlow(slot)
+  slot.focus:SetShown((slot.focusLook or slot.hovered) and true or false)
+end
+
+--- A panel button's focus look: locked on while it has the focus look and is enabled (a disabled Clear
+-- ring gets only the arrow). The template's button locks its own mouse-over art; LockHighlight and
+-- UnlockHighlight are called only when the lock changes (`lockedLook` holds it), so a redraw never
+-- unlocks a button the mouse is over. The flat button shows its band instead. Call after SetEnabled.
+local function DrawButtonLook(button)
+  local locked = (button.focusLook and button:IsEnabled()) and true or false
+  if not button.templated then
+    button.band:SetShown(locked)
+    return
+  end
+  if (button.lockedLook or false) == locked then return end
+  button.lockedLook = locked
+  if locked then button:LockHighlight() else button:UnlockHighlight() end
+end
+
+--- Sets or clears a control's hover flag and redraws its look with `drawLook`.
+local function SetHovered(control, hovered, drawLook)
+  control.hovered = hovered and true or nil
+  drawLook(control)
+end
+
+--- Gives `control` its mouse-over: OnEnter, OnLeave and OnHide only set or clear its hover flag and
+-- redraw its look with `drawLook`. Call once, when the control is made (it has none of these scripts).
+local function AddHover(control, drawLook)
+  control:SetScript("OnEnter", function() SetHovered(control, true, drawLook) end)
+  control:SetScript("OnLeave", function() SetHovered(control, false, drawLook) end)
+  control:SetScript("OnHide", function() SetHovered(control, false, drawLook) end)
+end
+
+--- Forgets a control's hover and redraws its look. For code that hides it.
+local function ClearHover(control, drawLook)
+  SetHovered(control, false, drawLook)
+end
+
+--- Forgets a control's focus look and hover, and redraws it. For when the window or a panel hides.
+local function ClearLook(control, drawLook)
+  control.focusLook = nil
+  SetHovered(control, false, drawLook)
+end
+
 --- The selected ring's icon in the window's portrait, or the fallback icon with no ring selected.
 -- Only on the templated window (the flat fallback has no portrait).
 local function DrawPortrait(rings)
@@ -436,8 +524,8 @@ local function DrawPortrait(rings)
   frame:SetPortraitToAsset(ring and Rings().WantedIcon(ring.record) or FALLBACK_PORTRAIT_ICON)
 end
 
+--- The tabs' text, icons and selected border. Their focus look is drawn by DrawFocusLooks.
 local function DrawTabs(rings)
-  local browsing = state.mode == "browse" and state.area == "tabs"
   local count = #rings
   local shown = RingEditorState.TabCount(Context(rings))
   local wanted = Rings().WantedIcon
@@ -455,9 +543,9 @@ local function DrawTabs(rings)
       tab:Show()
     else
       tab:Hide()
+      ClearHover(tab, DrawBand) -- whether or not the client runs its OnHide (e.g. fewer rings)
     end
     tab.selected:SetShown(i <= count and i == state.selected)
-    tab.focus:SetShown(browsing and i == state.tab)
   end
 end
 
@@ -478,14 +566,13 @@ local function DrawSlot(slot, n, slice)
   end
 end
 
+--- The slots' content and held tint. Their glow is drawn by DrawFocusLooks (and their hover).
 local function DrawSlots(ring)
   local slices = ring.record.slices
   local moving = state.mode == "move"
-  local focusSlots = moving or (state.mode == "browse" and state.area == "slots")
   local dragged = ns.RingEditorDrag.HeldSlot(ring) -- a mouse slice drag (spec 018)
   for n, slot in ipairs(slots) do
     DrawSlot(slot, n, slices[n])
-    slot.focus:SetShown(focusSlots and state.slot == n)
     local held = (moving and state.held == n) or dragged == n
     slot.held:SetShown(held)
     slot.icon:SetAlpha(held and 0.5 or 1)
@@ -494,10 +581,9 @@ local function DrawSlots(ring)
   ns.RingEditorDrag.ShowDropArea(true)
 end
 
+--- The panel buttons' enabled state. Their focus look is drawn by DrawFocusLooks, after this.
 local function DrawButtons(ring)
-  local focusButtons = state.mode == "browse" and state.area == "buttons"
-  for i, button in ipairs(panelButtons) do
-    button.focus:SetShown(focusButtons and state.button == i)
+  for _, button in ipairs(panelButtons) do
     -- Clear on an empty ring does nothing: disabled (the Blizzard look; a disabled button gets no
     -- click). The flat fallback also dims its label.
     local enabled = not (button.buttonName == "clear" and SliceCount(ring) == 0)
@@ -508,12 +594,19 @@ local function DrawButtons(ring)
   end
 end
 
+--- Hides the slots, panel buttons and Style row (a picker, confirm panel or the rename box replaces
+-- them, or no ring is selected). Their focus looks and the slots' hover go with them, whether or not the
+-- client runs their OnHide.
 local function HideRightPanel()
   ns.RingEditorDrag.ShowDropArea(false)
-  for _, slot in ipairs(slots) do slot:Hide() end
+  for _, slot in ipairs(slots) do
+    slot:Hide()
+    ClearLook(slot, DrawGlow)
+  end
   for _, button in ipairs(panelButtons) do
     button:Hide()
     if button.cover then button.cover:Hide() end
+    ClearLook(button, DrawButtonLook)
   end
   ns.RingEditorStyle.Hide()
 end
@@ -584,6 +677,82 @@ local function DrawWindowSize(tall, backShown)
   frame.backButton:SetShown(backShown)
 end
 
+--- The window control the focus arrow points at, from the state alone, or nil: the control, the arrow's
+-- x from its anchor's left edge, whether the arrow goes over the window's border, and the region it's
+-- anchored to. Ring rows and "Add ring" (browse mode, area "tabs"), slots (browse mode, area "slots",
+-- and the target slot in move mode; anchored to the icon, which an empty slot hides, so the caller
+-- checks the slot is visible), and panel buttons (browse mode, area "buttons").
+local function FocusedControl()
+  local browse = state.mode == "browse"
+  if browse and state.area == "tabs" then
+    local tab = tabs[state.tab]
+    return tab, ROW_ARROW_X, true, tab
+  elseif state.mode == "move" or (browse and state.area == "slots") then
+    local slot = slots[state.slot]
+    return slot, SLOT_ARROW_X, false, slot and slot.icon
+  elseif browse and state.area == "buttons" then
+    local button = panelButtons[state.button]
+    return button, BUTTON_ARROW_X, false, button
+  end
+  return nil
+end
+
+--- The window arrow's frame level: one above the border's own level (500 in Blizzard's XML), else the
+-- level above the controls. The border is read, never changed. A template that wasn't usable can still
+-- have left its border, so this checks the border itself, not frame.templated.
+local function ArrowLevel(overBorder)
+  local border = overBorder and frame.NineSlice
+  if type(border) == "table" and type(border.GetFrameLevel) == "function" then
+    local level = border:GetFrameLevel()
+    if type(level) == "number" then return level + 1 end
+  end
+  return (frame:GetFrameLevel() or 0) + ARROW_LEVEL_OFFSET
+end
+
+--- Draws the window's focus looks: the arrow and the focused control's band, glow or button lock. They
+-- show only with the window visible, in controller mode, with the rename box closed, on the control
+-- FocusedControl gives, and only while that control is visible. Otherwise the arrow is hidden and
+-- stopped. Moving it to another control doesn't restart its movement, and neither does a redraw with
+-- the same focus. Runs after the buttons' SetEnabled, so a lock follows Clear ring turning on or off.
+local function DrawFocusLooks()
+  local target, x, overBorder, anchor
+  if frame:IsVisible() and not renaming and ControllerUI.IsGamepadStyle() then
+    target, x, overBorder, anchor = FocusedControl()
+    if target and not target:IsVisible() then target = nil end
+  end
+  for _, tab in ipairs(tabs) do
+    tab.focusLook = tab == target or nil
+    DrawBand(tab)
+  end
+  for _, slot in ipairs(slots) do
+    slot.focusLook = slot == target or nil
+    DrawGlow(slot)
+  end
+  for _, button in ipairs(panelButtons) do
+    button.focusLook = button == target or nil
+    DrawButtonLook(button)
+  end
+  local arrow = frame.focusArrow
+  if target then
+    arrow:ClearAllPoints()
+    arrow:SetPoint("LEFT", anchor, "LEFT", x, 0)
+    arrow:SetFrameLevel(ArrowLevel(overBorder))
+  end
+  ChoiceBox.ShowPointer(arrow, target ~= nil)
+end
+
+--- Clears every focus and mouse-over look in the window and the Add slice picker (arrows, bands, glows,
+-- hovers and button locks), and stops the arrows. For the window's OnHide: it relies on no child's
+-- OnHide or OnLeave.
+local function ClearLooks()
+  ChoiceBox.ShowPointer(frame.focusArrow, false)
+  for _, tab in ipairs(tabs) do ClearLook(tab, DrawBand) end
+  for _, slot in ipairs(slots) do ClearLook(slot, DrawGlow) end
+  for _, button in ipairs(panelButtons) do ClearLook(button, DrawButtonLook) end
+  Internal.ClearAddPickerLooks()
+  ns.RingEditorStyle.StopPointer()
+end
+
 local function Draw(rings, refreshLook)
   DrawTabs(rings)
   DrawPortrait(rings)
@@ -620,6 +789,7 @@ local function Draw(rings, refreshLook)
   DrawWindowSize(ring ~= nil and pickerOpen,
     ring ~= nil and not renaming and (state.mode == "picker" or state.mode == "place"))
   DrawFooter(rings, refreshLook)
+  DrawFocusLooks() -- last: every control has been shown or hidden
 end
 
 ---------------------------------------------------------------------------
@@ -909,31 +1079,15 @@ local function NewFromTemplate(frameType, name, parent, template)
 end
 RingEditor.NewFromTemplate = NewFromTemplate -- for tests (and T2/T3)
 
---- The focus overlay of a control: Blizzard glow `atlas`, flat FOCUS_COLOR when missing.
--- With `around` (a region) and `pad`, the glow hugs that region instead of filling the cell.
-local function NewFocus(cell, atlas, around, pad)
-  cell.focus = NewArt(cell, "OVERLAY", atlas, FOCUS_COLOR, true)
-  if around then
-    cell.focus:SetPoint("TOPLEFT", around, "TOPLEFT", -pad, pad)
-    cell.focus:SetPoint("BOTTOMRIGHT", around, "BOTTOMRIGHT", pad, -pad)
-  else
-    cell.focus:SetAllPoints()
-  end
-  cell.focus:Hide()
-end
-
---- The flat cell of spec 011: dark background and flat focus overlay. The fallback builder for the
--- red buttons (panel and confirm buttons) when the button template is missing.
+--- The flat cell of spec 011: a dark background, with no focus art. The fallback builder for the red
+-- buttons (panel, confirm and Back buttons) when the button template is missing, and for the Add slice
+-- tabs when theirs is.
 local function NewCell(parent, width, height)
   local cell = CreateFrame("Button", nil, parent)
   cell:SetSize(width, height)
   cell.bg = cell:CreateTexture(nil, "BACKGROUND")
   cell.bg:SetAllPoints()
   SetColor(cell.bg, CELL_COLOR)
-  cell.focus = cell:CreateTexture(nil, "OVERLAY")
-  cell.focus:SetAllPoints()
-  SetColor(cell.focus, FOCUS_COLOR)
-  cell.focus:Hide()
   return cell
 end
 
@@ -963,27 +1117,32 @@ Internal.Print = Print
 Internal.RunAction = RunAction
 Internal.HideRightPanel = HideRightPanel
 Internal.NewArt = NewArt
-Internal.NewFocus = NewFocus
 Internal.NewCell = NewCell
 Internal.SetColor = SetColor
 Internal.ACTIONS = ACTIONS
 Internal.WIDTH, Internal.GRID_X, Internal.GRID_Y = WIDTH, GRID_X, GRID_Y
 Internal.SLOT_SIZE, Internal.SLOT_GAP = SLOT_SIZE, SLOT_GAP
-Internal.CELL_COLOR, Internal.HOVER_COLOR, Internal.SELECTED_COLOR = CELL_COLOR, HOVER_COLOR, SELECTED_COLOR
+Internal.CELL_COLOR, Internal.SELECTED_COLOR = CELL_COLOR, SELECTED_COLOR
+-- Focus and mouse-over looks (spec 024, see "Focus and mouse-over looks" above).
+Internal.ROW_ARROW_X = ROW_ARROW_X
+Internal.DrawBand = DrawBand
+Internal.AddHover = AddHover
+Internal.ClearHover = ClearHover
+Internal.ClearLook = ClearLook
 
--- A ring tab is a list row on the tab inset (which supplies the background): a selected-row
--- texture, a mouse-over texture (HIGHLIGHT layer: the client shows it on mouse-over), and the focus
--- glow. The label is one line, as wide as the row's text area (the name is cut, not wrapped).
+-- A ring tab is a list row on the tab inset (which supplies the background): the gray band for focus
+-- and mouse-over (BACKGROUND, so under the selected border, icon, plus sign and text), and the
+-- selected-row border, which shows with the band. The label is one line, as wide as the row's text
+-- area (the name is cut, not wrapped).
 local function NewTab(i)
   local tab = CreateFrame("Button", nil, frame)
   tab:SetSize(TAB_W, TAB_H)
   tab:SetPoint("TOPLEFT", frame, "TOPLEFT", TAB_X, TAB_Y - (i - 1) * (TAB_H + TAB_GAP))
+  tab.band = ChoiceBox.NewBand(tab, "BACKGROUND")
   tab.selected = NewArt(tab, "BORDER", ROW_SELECTED_ATLAS, SELECTED_COLOR, true)
   tab.selected:SetAllPoints()
   tab.selected:Hide()
-  tab.hover = NewArt(tab, "HIGHLIGHT", ROW_HOVER_ATLAS, HOVER_COLOR, true)
-  tab.hover:SetAllPoints()
-  NewFocus(tab, FOCUS_ROW_ATLAS)
+  AddHover(tab, DrawBand)
   tab.icon = tab:CreateTexture(nil, "ARTWORK")
   tab.icon:SetSize(TAB_H - 6, TAB_H - 6)
   tab.icon:SetPoint("LEFT", tab, "LEFT", 3, 0)
@@ -1003,9 +1162,19 @@ local function NewTab(i)
   return tab
 end
 
+--- A slot's gold glow (`slot.focus`), for its focus and its mouse-over: the icon frame's mouse-over
+-- art, drawn ADD, hugging the icon like the border (flat FOCUS_COLOR when the atlas is missing).
+local function NewSlotGlow(slot)
+  slot.focus = NewArt(slot, "OVERLAY", FOCUS_SLOT_ATLAS, FOCUS_COLOR, true)
+  slot.focus:SetPoint("TOPLEFT", slot.icon, "TOPLEFT", -SLOT_ART_PAD, SLOT_ART_PAD)
+  slot.focus:SetPoint("BOTTOMRIGHT", slot.icon, "BOTTOMRIGHT", SLOT_ART_PAD, -SLOT_ART_PAD)
+  slot.focus:Hide()
+end
+
 -- A slot is a plain Button (no action-button template) with Blizzard slot art around its icon: the
 -- empty-slot background under it and the icon frame over it, plus a dim backdrop for the whole cell
--- so the name reads. Focus is the frame's glow around the icon only; held stays the green tint.
+-- so the name reads. Focus and mouse-over are the frame's glow around the icon only (one texture, so
+-- they never stack; the whole slot is the hover area); held stays the green tint.
 local function NewSlot(n)
   local slot = CreateFrame("Button", nil, frame)
   slot:SetSize(SLOT_SIZE, SLOT_SIZE)
@@ -1028,7 +1197,8 @@ local function NewSlot(n)
     art:SetPoint("TOPLEFT", slot.icon, "TOPLEFT", -SLOT_ART_PAD, SLOT_ART_PAD)
     art:SetPoint("BOTTOMRIGHT", slot.icon, "BOTTOMRIGHT", SLOT_ART_PAD, -SLOT_ART_PAD)
   end
-  NewFocus(slot, FOCUS_SLOT_ATLAS, slot.icon, SLOT_ART_PAD)
+  NewSlotGlow(slot)
+  AddHover(slot, DrawGlow)
   slot.number = slot:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   slot.number:SetPoint("TOPLEFT", slot, "TOPLEFT", 4, -4)
   slot.plus = slot:CreateFontString(nil, "ARTWORK", "GameFontNormalHuge")
@@ -1046,9 +1216,10 @@ local function NewSlot(n)
   return slot
 end
 
--- A red button is a UIPanelButtonTemplate button (its own mouse-over and disabled art) with the focus
--- glow over it; `label` is its text. With the template missing it is the flat cell. Used by the
--- panel buttons and the confirm panel's buttons.
+-- A red button is a UIPanelButtonTemplate button (its own mouse-over and disabled art, and its own
+-- scripts, which are never replaced or run from here); `label` is its text. With the template missing
+-- it is the flat cell. Used by the panel buttons, the confirm panel's buttons and the Back button. It
+-- has no focus art: NewPanelButton adds the panel buttons' focus look.
 local function NewRedButton(parent, width, height, text)
   local button = NewFromTemplate("Button", nil, parent, BUTTON_TEMPLATE)
   local label = button.templated and type(button.GetFontString) == "function" and button:GetFontString()
@@ -1062,7 +1233,6 @@ local function NewRedButton(parent, width, height, text)
     label:SetWidth(width - 8)
     label:SetMaxLines(2)
     button:SetText(text)
-    NewFocus(button, FOCUS_ROW_ATLAS)
   else
     -- Not usable: drop it (it may have applied some art) for today's flat cell.
     button:Hide()
@@ -1084,6 +1254,9 @@ local function NewPanelButton(i, name)
   button:SetPoint("TOPLEFT", frame, "TOPLEFT", panelButtonX, BUTTON_Y)
   panelButtonX = panelButtonX + width + BUTTON_GAP
   button.buttonName = name
+  -- The flat button's focus look (DrawButtonLook): the gray band, over its background and under its
+  -- label. The template's button uses its own mouse-over art instead.
+  if not button.templated then button.band = ChoiceBox.NewBand(button, "BACKGROUND", 1) end
   button:SetScript("OnClick", function() OnMouseClick("buttons", i) end)
   if name == "clear" then
     -- Clear is disabled on an empty ring, and a disabled button gets no click. So with the Style
@@ -1310,18 +1483,31 @@ local function ClearPressed()
   pressed.B, pressed.Y = nil, nil
 end
 
+--- Also after Alt-Z, when the window comes back with no redraw: the focus look comes back only on a
+-- visible control that still has the focus.
 local function OnShow()
   ClearPressed()
   Bind()
+  DrawFocusLooks()
+  ns.RingEditorStyle.DrawPointer()
 end
 
+--- Also runs when only a parent hides (Alt-Z). Every look is cleared last, even if ToBrowse raises (it
+-- closes the Style list, which redraws its pointer): then the two pickers are still reset too, and the
+-- error is raised again at the end.
 local function OnHide()
   ns.RingEditorDrag.StopSliceDrag() -- no change (spec 018)
   ClearPressed()
   Unbind()
   CloseRename()
-  ToBrowse()
+  local ok, message = pcall(ToBrowse)
+  if not ok then
+    pcall(Internal.ResetPlace)
+    pcall(Internal.ResetAddPicker)
+  end
   if footer then ControllerUI.HideFooter(footer) end
+  ClearLooks()
+  if not ok then error(message, 0) end
 end
 
 -- The mouse way out of the two pickers: a click does what B does there (RingEditor.Handle("B")).
@@ -1370,6 +1556,9 @@ local function CreateWindow()
   footer = ControllerUI.NewFooter(FOOTER_NAME, frame, FOOTER_KEYS)
   footer:ClearAllPoints()
   footer:SetPoint("TOP", frame, "BOTTOM", 0, -4)
+  -- The window's focus arrow (spec 024): one, made last, mouse off. DrawFocusLooks places it and sets
+  -- its level each time it's shown.
+  frame.focusArrow = ChoiceBox.NewPointer(frame, "LEFT")
   frame:SetScript("OnShow", OnShow)
   frame:SetScript("OnHide", OnHide)
   AddToSpecialFrames()
@@ -1431,6 +1620,7 @@ function RingEditor.GetWidgets()
     tabs = tabs, slots = slots, buttons = panelButtons, hint = hint, footer = footer,
     picker = Internal.AddPickerFrame(), confirm = confirmPanel, barPicker = Internal.PlacePickerFrame(),
     back = frame and frame.backButton, style = ns.RingEditorStyle.Row(),
+    arrow = frame and frame.focusArrow, pickerArrow = Internal.AddPickerArrow(),
   }
 end
 

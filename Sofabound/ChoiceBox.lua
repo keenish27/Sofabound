@@ -34,13 +34,27 @@
 -- known yet or is a secret value, the list opens below. The list is placed, and its outline colored,
 -- before it counts as open. An error in either, or in drawing it open, leaves it closed.
 --
+-- The list has two looks (spec 024). With the controller look, the pointer and the outline show, the
+-- highlighted row has the gray band, and the mouse adds a faint texture to the row it's over. Without
+-- it, there's no pointer, outline or faint texture, and only the hovered row has the band. The
+-- highlight still works, but doesn't show. `showFocus`, from the window, says which look to use. It's
+-- called every time the open list is drawn, and its answer is never saved. A closed list has neither
+-- look and doesn't call it, so an error in it can't stop the list from closing.
+--
+-- Each control has at most one hovered row. A row's OnEnter makes it the hovered one, also while the
+-- list is being shown, and its OnLeave only clears itself, so the two can come in either order. They
+-- only redraw the list's looks, and never change the highlight. A closed list ignores OnEnter, and
+-- closing forgets the hovered row, whether or not the client runs OnLeave or OnHide.
+--
 -- The pointer is the selection arrow (not the back and next arrows). The list has one, and a window can
 -- make its own with NewPointer, place it, and show or hide it with ShowPointer. The pointer and the
 -- list's outline take no mouse. The pointer's movement plays only while it's visible. OnShow starts it
 -- and OnHide stops it, and ShowPointer does both itself, whether or not the client runs those scripts.
 --
--- Opening the list reads two of the player's settings, the outline's color and opacity. Nothing here
--- changes a setting or listens for changes, so a new color or opacity shows the next time it opens.
+-- Opening the list reads one of the player's settings, the outline's color. Nothing here changes a
+-- setting or listens for changes, so a new color shows the next time it opens. The outline is always
+-- drawn solid, whatever the opacity setting: in game, Blizzard's open menu shows its outline solid even
+-- with that setting at 0.5 (024 F1).
 --
 -- Art (Blizzard UI export, BlizzardInterfaceCode/Interface/AddOns/):
 --   * Arrow atlases "common-dropdown-icon-back" / "-next" and their "-disabled" versions:
@@ -67,16 +81,21 @@
 --     Blizzard_Settings.lua:498): the text is GameFontNormal, 14 from the row's left, 20 high, on one
 --     line and left aligned (MenuTemplates.lua:399-407). Sofabound makes each row that high and fills
 --     its width. There's no space between rows (Menu.lua:314-316, :1529-1532). The current value's
---     text is NORMAL_FONT_COLOR, even when highlighted. Other text is HIGHLIGHT_FONT_COLOR when
---     highlighted, else VERY_LIGHT_GRAY_COLOR (MenuTemplates.lua:488-542).
---   * The highlighted row's band: "common-dropdown-customize-mouseover" at 0.15, under the text
---     (Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml:1500, MenuTemplates.lua:489). The
---     mouse-over look is a faint white HIGHLIGHT texture, and it doesn't move the highlight.
---   * Outline: "gamepad-menuproxy-focus-prototype" at scale 0.5, reaching 18 past the list's left, 13
---     past the top, 17 past the right and 7 past the bottom, above the rows (Blizzard_SharedXMLBase/
+--     text is NORMAL_FONT_COLOR, even on the row with the band. Other text is HIGHLIGHT_FONT_COLOR on
+--     that row, else VERY_LIGHT_GRAY_COLOR (MenuTemplates.lua:488-542).
+--   * The band: "common-dropdown-customize-mouseover" at 0.15, under the text (Blizzard_SharedXML/
+--     Mainline/SharedUIPanelTemplates.xml:1500, MenuTemplates.lua:489). NewBand is the only place that
+--     makes it, and windows can use it for their own rows. With the controller look it's on the
+--     highlighted row, else on the hovered one, as Blizzard's is (MenuTemplates.lua:488-517).
+--     The faint mouse-over texture is Sofabound's own: white, in the HIGHLIGHT layer, and shown only
+--     with the controller look. Otherwise it's hidden, so it isn't added to the band.
+--   * Outline (only with the controller look, like the list's pointer):
+--     "gamepad-menuproxy-focus-prototype" at scale 0.5, reaching 18 past the list's left, 13 past the
+--     top, 17 past the right and 7 past the bottom, above the rows (Blizzard_SharedXMLBase/
 --     FocusEffects.lua:13 and FocusEffectTemplates.xml:11-20, Blizzard_Menu/Camelot/Menu.xml:23). Its
---     color setting is 1 for gold, 2 for black or 3 for blue (FocusEffects.lua:68-84). Its opacity is
---     from 0 to 1 (:86-89, Blizzard_SettingsDefinitions_Shared/Gamepad.lua:174-184).
+--     color setting is 1 for gold, 2 for black or 3 for blue (FocusEffects.lua:68-84). It's always solid:
+--     Blizzard sets its opacity only when that setting changes (:86-89), and in game its open menu
+--     showed the outline solid with the setting at 0.5 (024 F1).
 --   * Pointer: POINTER_ATLAS tinted with GAMEPAD_SMARTNAV_CURSOR_COLOR, at its own size and scale 0.8.
 --     It moves 4 right and back, 1 second each way, for as long as it's visible
 --     (Blizzard_GamepadSmartNavigation/SmartNavigation.xml:17-40). Blizzard's 32-wide cursor has its right edge 10
@@ -87,7 +106,7 @@
 --     text that is dimmed on the arrow that can't step. If only one of the four box state atlases is
 --     missing, the box always looks normal and nothing is flat. Each piece of the list is checked on
 --     its own: without its art, the background is a solid dark box, the band is plain white (also at
---     0.15), and the outline is four thin edges in the same color and opacity. Without the pointer's
+--     0.15), and the outline is four thin solid edges in the same color. Without the pointer's
 --     art or a usable color, it's the gold POINTER_GOLD_ATLAS, or ">" text if that's missing too, and
 --     both move the same way. Never an error.
 local _, ns = ...
@@ -157,7 +176,7 @@ ChoiceBox.LIST_LEVEL_OFFSET = 20
 
 local FLAT_BOX_COLOR = { 0, 0, 0, 0.5 }
 local FLAT_LIST_COLOR = { 0.05, 0.05, 0.07, 1 } -- solid, so what it covers doesn't show through
-local FLAT_BAND_COLOR = { 1, 1, 1, 1 } -- the band's own alpha makes it faint
+local FLAT_BAND_COLOR = { 1, 1, 1, 1 } -- solid: BAND_ALPHA, which the art has too, makes it faint
 -- When Blizzard's text colors are missing. Gold is also the text pointer's color.
 local GOLD, WHITE, LIGHT_GRAY = { 1, 0.82, 0 }, { 1, 1, 1 }, { 0.9, 0.9, 0.9 }
 local OUTLINE_COLORS = { { 1, 0.9, 0.4 }, { 0, 0, 0 }, { 0.3, 0.5, 1 } } -- gold, black, blue
@@ -231,7 +250,8 @@ function ChoiceBox.BoxBackground(over, down, open)
   return open and BOX_OPEN_ATLAS or BOX_ATLAS
 end
 
---- How a list row's text looks: "current" (even when highlighted), "highlighted" or "other".
+--- How a list row's text looks: "current" (even when highlighted), "highlighted" (the row with the
+--  band) or "other".
 function ChoiceBox.TextLook(current, highlighted)
   if current then return "current" end
   return highlighted and "highlighted" or "other"
@@ -241,12 +261,6 @@ end
 function ChoiceBox.OutlineColor(setting)
   local color = type(setting) == "number" and OUTLINE_COLORS[setting] or OUTLINE_COLORS[1]
   return color[1], color[2], color[3]
-end
-
---- The outline's opacity for the player's setting. 1 if it isn't a number from 0 to 1.
-function ChoiceBox.OutlineOpacity(setting)
-  if type(setting) == "number" and setting >= 0 and setting <= 1 then return setting end
-  return 1
 end
 
 local function CopyChoices(choices)
@@ -347,14 +361,31 @@ function ChoiceBox.ShowPointer(pointer, shown)
 end
 
 ---------------------------------------------------------------------------
+-- The gray band
+---------------------------------------------------------------------------
+local function SetColor(texture, color)
+  texture:SetColorTexture(color[1], color[2], color[3], color[4])
+end
+
+--- Makes a hidden gray band that fills `parent`, in the given draw layer (and sublevel, 0 if left out).
+function ChoiceBox.NewBand(parent, layer, sublevel)
+  local band = parent:CreateTexture(nil, layer, nil, sublevel)
+  band:Hide()
+  band:SetAllPoints()
+  band:SetAlpha(BAND_ALPHA)
+  if ControllerUI.HasAtlas(BAND_ATLAS) then
+    band:SetAtlas(BAND_ATLAS)
+  else
+    SetColor(band, FLAT_BAND_COLOR)
+  end
+  return band
+end
+
+---------------------------------------------------------------------------
 -- Drawing
 ---------------------------------------------------------------------------
 local Control = {}
 Control.__index = Control
-
-local function SetColor(texture, color)
-  texture:SetColorTexture(color[1], color[2], color[3], color[4])
-end
 
 local function AllKnown(atlases)
   for _, atlas in ipairs(atlases) do
@@ -421,10 +452,18 @@ local function TextColor(look)
   return fallback[1], fallback[2], fallback[3]
 end
 
---- Puts the list's pointer at the highlighted row. Hides it, and stops its movement, if none is.
-local function DrawListPointer(control)
+--- Whether to draw the controller look (see the top of this file).
+local function ShowsFocus(control)
+  if not control.open then return false end
+  if not control.showFocus then return true end
+  return control.showFocus() and true or false
+end
+
+--- Puts the list's pointer at the highlighted row, with the controller look. Otherwise, or if no row
+--  is highlighted, hides it and stops its movement.
+local function DrawListPointer(control, focus)
   local list = control.list
-  local row = control.open and list.rows[control.highlight]
+  local row = focus and list.rows[control.highlight]
   if row then
     list.pointer:ClearAllPoints()
     list.pointer:SetPoint("LEFT", row, "LEFT", POINTER_X, 0)
@@ -432,20 +471,46 @@ local function DrawListPointer(control)
   ChoiceBox.ShowPointer(list.pointer, row and true or false)
 end
 
---- Redraws everything from the control's choices, value, highlight and whether the list is open.
+--- Redraws the list's rows, outline and pointer. Closed, it has no band, and the rest is hidden.
+local function DrawList(control)
+  local list = control.list
+  local focus = ShowsFocus(control)
+  local current = ChoiceBox.IndexOf(control.choices, control.value)
+  local banded = control.hovered
+  if focus then banded = control.highlight end
+  for i, row in ipairs(list.rows) do
+    row.text:SetText(control.choices[i].text)
+    row.text:SetTextColor(TextColor(ChoiceBox.TextLook(i == current, i == banded)))
+    row.band:SetShown(i == banded)
+    row.hover:SetShown(focus)
+  end
+  list.outline:SetShown(focus)
+  DrawListPointer(control, focus)
+end
+
+--- Redraws everything from the control's choices, value, highlight, hovered row and whether the list
+--  is open.
 local function Draw(control)
   local current = ChoiceBox.IndexOf(control.choices, control.value)
   control.box.text:SetText(current and control.choices[current].text or "")
   ApplyBox(control, control.box)
   DrawArrow(control, control.back)
   DrawArrow(control, control.next)
-  for i, row in ipairs(control.list.rows) do
-    local highlighted = control.open and i == control.highlight
-    row.text:SetText(control.choices[i].text)
-    row.text:SetTextColor(TextColor(ChoiceBox.TextLook(i == current, highlighted)))
-    row.band:SetShown(highlighted)
-  end
-  DrawListPointer(control)
+  DrawList(control)
+end
+
+--- The mouse is over list row `i`. See the top of this file.
+local function EnterRow(control, i)
+  if not control.open then return end
+  control.hovered = i
+  DrawList(control)
+end
+
+--- The mouse left list row `i`. Does nothing if another row is the hovered one.
+local function LeaveRow(control, i)
+  if control.hovered ~= i then return end
+  control.hovered = nil
+  DrawList(control)
 end
 
 ---------------------------------------------------------------------------
@@ -535,14 +600,7 @@ local function NewListRow(control, list, i)
   row:SetSize(BOX_W - 2 * LIST_SIDE, LIST_ROW_H)
   row:SetPoint("TOPLEFT", list, "TOPLEFT", LIST_SIDE, -LIST_TOP - (i - 1) * LIST_ROW_H)
   row:EnableMouse(true)
-  row.band = row:CreateTexture(nil, "BACKGROUND")
-  row.band:SetAllPoints()
-  row.band:SetAlpha(BAND_ALPHA)
-  if ControllerUI.HasAtlas(BAND_ATLAS) then
-    row.band:SetAtlas(BAND_ATLAS)
-  else
-    SetColor(row.band, FLAT_BAND_COLOR)
-  end
+  row.band = ChoiceBox.NewBand(row, "BACKGROUND")
   row.text = row:CreateFontString(nil, "ARTWORK", "GameFontNormal")
   row.text:SetPoint("TOPLEFT", row, "TOPLEFT", LIST_TEXT_X, 0)
   row.text:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 0)
@@ -554,6 +612,8 @@ local function NewListRow(control, list, i)
   row:SetScript("OnClick", function()
     if control.open and control.onChoose then control.onChoose(control.choices[i].value) end
   end)
+  row:SetScript("OnEnter", function() EnterRow(control, i) end)
+  row:SetScript("OnLeave", function() LeaveRow(control, i) end)
   return row
 end
 
@@ -591,10 +651,10 @@ local function NewOutline(list)
   return outline
 end
 
---- Gives the outline the color and opacity the player has set.
+--- Gives the outline the color the player has set. It's always solid (024 F1).
 local function ColorOutline(outline)
   local r, g, b = ChoiceBox.OutlineColor(ReadSetting("GamepadFocusStateColor"))
-  outline:SetAlpha(ChoiceBox.OutlineOpacity(ReadSetting("GamepadFocusStateOpacity")))
+  outline:SetAlpha(1)
   if outline.art then
     outline.art:SetVertexColor(r, g, b)
   else
@@ -657,13 +717,15 @@ end
 --    onChoose(value)       a list row was clicked (also the current value's).
 --    onBoxClick()          the box was clicked. Optional: without it, the box takes no mouse.
 --    onBlockedStep(step)   a disabled arrow was clicked while the list was open. Optional.
+--    showFocus()           returns whether the open list has the controller look (see the top of this
+--                          file). Optional: without it, it always has. It must only return the answer.
 --  For drawing around it and for tests, the control has .box, .back, .next, .list, .flat (box and
 --  arrows) and .boxStates. Only its methods may change them.
 function ChoiceBox.New(parent, opts)
   local control = setmetatable({
     parent = parent, choices = CopyChoices(opts.choices), value = opts.value, bounds = opts.bounds,
     onStep = opts.onStep, onChoose = opts.onChoose,
-    onBoxClick = opts.onBoxClick, onBlockedStep = opts.onBlockedStep, open = false,
+    onBoxClick = opts.onBoxClick, onBlockedStep = opts.onBlockedStep, showFocus = opts.showFocus, open = false,
     flat = not AllKnown(ChoiceBox.BOX_ATLASES),
   }, Control)
   -- Checked apart from the others, so a missing state never makes the box and arrows flat.
@@ -704,32 +766,33 @@ function Control:SetChoices(choices)
   return true
 end
 
---- Opens the list with the highlight on the current value. Does nothing if it's open already. Returns
---  whether it's open: it stays closed when the control isn't visible or has no choices.
+--- Opens the list with the highlight on the current value. No row is hovered unless an OnEnter says
+--  so. Does nothing if it's open already. Returns whether it's open: it stays closed when the control
+--  isn't visible or has no choices.
 function Control:Open()
   if self.open then return true end
   if #self.choices == 0 or not self.parent:IsVisible() then return false end
   -- First: an error in either of these must not leave a hidden list that counts as open.
   PlaceList(self)
   ColorOutline(self.list.outline)
-  self.open = true
+  self.open, self.hovered = true, nil
   self.highlight = ChoiceBox.StartHighlight(self.choices, self.value)
   local ok, message = pcall(Draw, self)
   if not ok then -- the same for an error here: draw it closed again (covers too), then report it
-    self.open, self.highlight = false, nil
-    pcall(Draw, self)
+    self.open, self.highlight, self.hovered = false, nil, nil
+    pcall(Draw, self) -- closed, so it doesn't call showFocus
     error(message, 0)
   end
-  self.list:Show()
+  self.list:Show() -- can run a row's OnEnter, so the list has to count as open by now
   return true
 end
 
 --- Closes the list. Changes no value and calls nothing.
 function Control:Close()
   if not self.open then return end
-  self.open, self.highlight = false, nil
+  self.open, self.highlight, self.hovered = false, nil, nil
   self.list:Hide() -- its OnHide calls this again, which does nothing: the list is already closed
-  Draw(self) -- also hides the pointer and stops its movement
+  Draw(self) -- also hides the list's looks and stops the pointer's movement
 end
 
 function Control:IsOpen() return self.open end

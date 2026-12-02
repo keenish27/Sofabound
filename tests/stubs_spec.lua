@@ -3504,6 +3504,13 @@ describe("wow_stubs window templates (spec 013 T1)", function()
     assert.same({ "TOPLEFT", f, "TOPLEFT", 4, -60 }, { f.Inset:GetPoint(1) })
     assert.same({ "BOTTOMRIGHT", f, "BOTTOMRIGHT", -6, 26 }, { f.Inset:GetPoint(2) })
     assert.is_false(f.protected == true)
+    -- Spec 024: the border is at NineSlicePanelTemplate's own level, whatever the window's; the Inset and
+    -- its border (both useParentLevel) at the window's.
+    assert.equal(f, f.NineSlice:GetParent())
+    assert.equal(500, f.NineSlice:GetFrameLevel())
+    assert.not_equal(500, f:GetFrameLevel())
+    assert.equal(f:GetFrameLevel(), f.Inset:GetFrameLevel())
+    assert.equal(f:GetFrameLevel(), f.Inset.NineSlice:GetFrameLevel())
   end)
 
   it("an unnamed ButtonFrameTemplate frame has unnamed children", function()
@@ -3564,6 +3571,12 @@ describe("wow_stubs window templates (spec 013 T1)", function()
     assert.is_table(inset.NineSlice)
     assert.equal(7, inset:GetFrameLevel())
     assert.equal("InsetFrameTemplate", inset.layoutType)
+    -- Its border uses its level (useParentLevel), not the window border's 500 (spec 024).
+    assert.equal(inset, inset.NineSlice:GetParent())
+    assert.is_true(inset.NineSlice.useParentLevel)
+    assert.equal(7, inset.NineSlice:GetFrameLevel())
+    -- A plain child frame is still its parent's level + 1.
+    assert.equal(8, _G.CreateFrame("Frame", nil, inset):GetFrameLevel())
   end)
 
   it("wow.missingTemplates makes a known template raise, alone and in a comma list; Reset clears it", function()
@@ -3636,6 +3649,64 @@ describe("wow_stubs window templates (spec 013 T1)", function()
     local shared = Read("Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml")
     has(after(shared, '<Button name="UIPanelButtonTemplate"', 300),
       'inherits="UIPanelButtonNoTooltipTemplate" mixin="UIPanelButtonMixin"')
+  end)
+
+  it("LockHighlight / UnlockHighlight on any frame record only the lock (spec 024 T3)", function()
+    local b = _G.CreateFrame("Button", nil, _G.UIParent, "UIPanelButtonTemplate")
+    local ran = {}
+    for _, name in ipairs({ "OnEnter", "OnLeave", "OnEnable", "OnDisable", "OnShow", "OnHide", "OnClick" }) do
+      local real = b.scripts[name]
+      b.scripts[name] = function(...)
+        ran[#ran + 1] = name
+        if real then return real(...) end
+      end
+    end
+    assert.is_nil(b.highlightLocked)
+    b:LockHighlight()
+    assert.is_true(b.highlightLocked)
+    assert.equal(1, b.lockHighlightCalls)
+    assert.is_true(b:IsEnabled())
+    b:SetEnabled(false)
+    b:LockHighlight()
+    assert.is_false(b:IsEnabled()) -- doesn't enable a disabled button
+    assert.equal(2, b.lockHighlightCalls)
+    b:UnlockHighlight()
+    assert.is_false(b.highlightLocked)
+    assert.equal(1, b.unlockHighlightCalls)
+    assert.is_false(b:IsEnabled())
+    assert.same({ "OnDisable" }, ran) -- only SetEnabled ran a script
+    assert.is_nil(b.templateEnters)
+    -- The template's own mouse scripts only count their runs, separately from the lock.
+    b.scripts.OnEnter(b)
+    b.scripts.OnLeave(b)
+    assert.equal(1, b.templateEnters)
+    assert.equal(1, b.templateLeaves)
+    assert.is_false(b.highlightLocked)
+    -- Plain frames have them too (they're Frame methods in the API docs).
+    local f = _G.CreateFrame("Frame")
+    f:LockHighlight()
+    assert.is_true(f.highlightLocked)
+  end)
+
+  it("the export has LockHighlight / UnlockHighlight as Frame methods, and the template's mouse scripts", function()
+    if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+    local docs = Read("Blizzard_APIDocumentationGenerated/SimpleFrameAPIDocumentation.lua")
+    for _, name in ipairs({ "LockHighlight", "UnlockHighlight" }) do
+      local entry = after(docs, 'Name = "' .. name .. '"', 200)
+      has(entry, 'Type = "Function"')
+      -- No arguments, no returns and not protected: the entry ends before the next one starts.
+      local own = entry:match("^(.-)\n%s*},%s*\n%s*{") or entry
+      assert.is_nil(own:find("IsProtectedFunction", 1, true), name)
+      assert.is_nil(own:find("Returns", 1, true), name)
+      assert.is_truthy(own:find("Arguments =%s*{%s*}"), name)
+    end
+    local shared = Read("Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml")
+    local template = after(shared, '<Button name="UIPanelButtonTemplate"', 300)
+    has(template, '<OnEnter method="OnEnter"/>')
+    has(template, '<OnLeave method="OnLeave"/>')
+    local secure = Read("Blizzard_SharedXML/SecureUIPanelTemplates.xml")
+    has(after(secure, '<Button name="UIPanelButtonNoTooltipTemplate"', 2400),
+      '<HighlightTexture inherits="UIPanelButtonHighlightTexture"/>')
   end)
 
   it("PanelTopTabButtonTemplate: Button only, joins parent.Tabs, both art sets shown, resizes on show", function()
@@ -3777,6 +3848,10 @@ describe("wow_stubs window templates (spec 013 T1)", function()
     has(portrait, '<Texture name="$parentPortrait" parentKey="portrait">')
     has(portrait,
       '<Frame parentKey="FrameGlow" inherits="FrameGlowTemplate" hidden="true" frameLevel="505"/>')
+    -- Spec 024: the window's border has no level of its own, so it gets the template's 500.
+    has(portrait, '<Frame parentKey="NineSlice" inherits="NineSlicePanelTemplate"/>')
+    has(xml, '<Frame name="NineSlicePanelTemplate" inherits="NineSliceCodeTemplate" frameLevel="500" '
+      .. 'setAllPoints="true" virtual="true"/>')
     has(portrait,
       '<FontString name="$parentTitleText" inherits="GameFontNormal" text="" parentKey="TitleText"')
     has(portrait,
