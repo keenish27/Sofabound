@@ -1,6 +1,6 @@
 # 024: Blizzard's focus arrow and mouse-over looks in the ring editor
 
-Status: Approved
+Status: Built
 Client: 16001
 Version bump: patch (0.9.0 → 0.9.1)
 
