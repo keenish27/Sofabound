@@ -83,8 +83,8 @@
 --                             -- wow.GameTooltipProblems() (a list that must stay empty)
 --   frame.stubCenter = { x, y } / frame.stubRect = { left, bottom, width, height } -- GetCenter / GetRect
 --   wow.uiPanels.center = frame / wow.bagsOpen = true  -- window-open signals (GetUIPanel, IsAnyBagOpen)
---   wow.wraps / wow.secureActions / wow.drivers -- recorded SecureHandlerWrapScript calls, item/spell
---                             -- secure actions and registered state drivers (spec 008)
+--   wow.wraps / wow.secureActions / wow.drivers -- recorded SecureHandlerWrapScript calls, item/spell/toy
+--                             -- secure actions and registered state drivers (spec 008; toy: spec 026)
 --
 -- Extend these stubs as features use more of the API. Keep them faithful to how
 -- the real client behaves (e.g. return nil where the client can return nil).
@@ -190,7 +190,7 @@ M.auctionHouseFunctions = {} -- C_AuctionHouse functions with set answers (else 
 M.clubAPIReads = {} -- C_Club / C_ClubFinder / C_GuildInfo key reads and GuildRoster calls (MakeCommunitiesFrame)
 M.actionButtonUseKeyDown = true -- the ActionButtonUseKeyDown CVar (used when useOnKeyDown is unset)
 M.wraps = {}            -- every SecureHandlerWrapScript: { frame, script, header, pre, post }
-M.secureActions = {}    -- item/spell secure actions that fired: { type, value, button, down, inCombat }
+M.secureActions = {}    -- item/spell/toy secure actions that fired: { type, value, button, down, inCombat }
 M.gamepadState = nil    -- what GetGamePadState / C_GamePad.GetDeviceMappedState return (nil = no controller)
 M.macroConditions = {}  -- macro conditions state drivers read, e.g. { dead = true } (see M.SetMacroConditions)
 M.drivers = {}          -- registered state drivers, oldest first: { frame, state, values }
@@ -1127,8 +1127,9 @@ end
 --  ActionButtonUseKeyDown CVar when unset; down when true, up when false). Then:
 --  - type "click": click the clickbutton attribute's frame if it has Click. M.inSecureClick is
 --    true while that click runs, and each one is recorded in M.secureClicks.
---  - type "item" / "spell": record { type, value, button, down, inCombat } in M.secureActions,
---    with the value of the `item` / `spell` attribute (nothing happens when it's nil).
+--  - type "item" / "spell" / "toy": record { type, value, button, down, inCombat } in
+--    M.secureActions, with the value of the `item` / `spell` / `toy` attribute (nothing happens when
+--    it's nil; the client's toy action calls UseToy or UseToyByName with it, spec 026).
 --  - no type, or any other type: nothing.
 local function SecureActionOnClick(self, mouseButton, down)
   local useOnKeyDown = self.attributes.useOnKeyDown
@@ -1136,7 +1137,7 @@ local function SecureActionOnClick(self, mouseButton, down)
   local acts = (down and useOnKeyDown) or (not down and not useOnKeyDown)
   local actionType = self.attributes.type
   if not acts or actionType == nil then return end
-  if actionType == "item" or actionType == "spell" then
+  if actionType == "item" or actionType == "spell" or actionType == "toy" then
     local value = self.attributes[actionType]
     if value == nil then return end
     M.secureActions[#M.secureActions + 1] = {

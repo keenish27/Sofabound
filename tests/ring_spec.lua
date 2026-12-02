@@ -111,7 +111,9 @@ describe("Ring (spec 008 T5)", function()
       assert.equal("ringblock", wow.drivers[1].state)
       assert.equal("[dead][vehicleui][petbattle] block; open", wow.drivers[1].values)
       assert.equal("open", header:GetAttribute("state-ringblock"))
-      assert.equal(4, #wow.wraps) -- 2 per ring; spec 025 removed the 2 page buttons
+      -- 2 per ring (spec 025 removed the 2 page buttons), and the flick button's once (spec 026).
+      assert.equal(5, #wow.wraps)
+      assert.equal(_G.SofaboundRing_Flick, header:GetAttribute("frameref-ring-flick"))
     end)
 
     it("returns nil in combat with nothing blocked", function()
@@ -347,17 +349,19 @@ describe("Ring (spec 008 T5)", function()
     -- item 7 added the two BAR snippets and changed PRE_CLICK_SNIPPET, which no longer always binds B
     -- and now numbers each session. The mount summon fix (2026-11-30) added `mount-id` to
     -- PRE_CLICK_SNIPPET. Spec 025 removed PAGE_SNIPPET and paging's parts of PRE_CLICK_SNIPPET,
-    -- CLOSE_SNIPPET and CLOSE_ALL_SNIPPET (the bumper bindings and `shown-index`). The others are as
-    -- they were before spec 023.
+    -- CLOSE_SNIPPET and CLOSE_ALL_SNIPPET (the bumper bindings and `shown-index`). Spec 026 added
+    -- FLICK_SNIPPET, the open path's stick bindings in PRE_CLICK_SNIPPET and the flick state's reset in
+    -- CLOSE_ALL_SNIPPET (see the tests below for exactly how). The others are as they were before spec 023.
     local FINGERPRINTS = {
       HIDE_SNIPPET = { 280, 682066349 },
-      CLOSE_ALL_SNIPPET = { 182, 51616749 },
+      CLOSE_ALL_SNIPPET = { 393, 77260199 }, -- spec 026
       CLOSE_SNIPPET = { 208, 482138221 },
       STATE_SNIPPET = { 70, 810292874 },
-      PRE_CLICK_SNIPPET = { 2383, 730632221 },
+      PRE_CLICK_SNIPPET = { 2759, 840129743 }, -- spec 026
       BAR_PRE_SNIPPET = { 158, 633202665 },
       BAR_POST_SNIPPET = { 131, 621954591 },
       CLOSE_CLICK_SNIPPET = { 80, 60310876 },
+      FLICK_SNIPPET = { 2176, 872309639 }, -- spec 026
     }
 
     local function Fingerprint(text)
@@ -381,21 +385,43 @@ describe("Ring (spec 008 T5)", function()
       return text:sub(1, at - 1) .. old .. text:sub(stop + 1)
     end
 
-    it("CLOSE_SNIPPET and CLOSE_ALL_SNIPPET only lost `shown-index` (spec 025)", function()
+    -- Spec 026: the flick state CLOSE_ALL_SNIPPET resets, and PRE_CLICK_SNIPPET's open-path bindings.
+    local FLICK_RESET = 'self:SetAttribute("flick-aim", nil)\n'
+      .. 'self:SetAttribute("flick-key-KeyUp", nil)\nself:SetAttribute("flick-key-KeyDown", nil)\n'
+      .. 'self:SetAttribute("flick-key-KeyLeft", nil)\nself:SetAttribute("flick-key-KeyRight", nil)\n'
+    local FLICK_BIND = '  local flick = owner:GetAttribute("flick-enabled") and owner:GetFrameRef("ring-flick")\n'
+      .. '  if flick then\n'
+      .. '    owner:SetBindingClick(true, "PADRSTICKUP", flick, "KeyUp")\n'
+      .. '    owner:SetBindingClick(true, "PADRSTICKDOWN", flick, "KeyDown")\n'
+      .. '    owner:SetBindingClick(true, "PADRSTICKLEFT", flick, "KeyLeft")\n'
+      .. '    owner:SetBindingClick(true, "PADRSTICKRIGHT", flick, "KeyRight")\n'
+      .. '  end\n'
+
+    it("CLOSE_SNIPPET and CLOSE_ALL_SNIPPET only lost `shown-index` (spec 025), and CLOSE_ALL_SNIPPET only "
+      .. "gained the flick state's reset (spec 026)", function()
       local close = Undo(Ring.CLOSE_SNIPPET, 'if index == tonumber(self:GetAttribute("opener-index")) then\n',
         'if index == tonumber(self:GetAttribute("opener-index"))\n'
         .. '    or index == tonumber(self:GetAttribute("shown-index")) then\n')
       assert.same({ 267, 969364390 }, Fingerprint(close)) -- before spec 025
-      local closeAll = Undo(Ring.CLOSE_ALL_SNIPPET, 'self:SetAttribute("opener-index", nil)\n',
+      local closeAll = Undo(Ring.CLOSE_ALL_SNIPPET, 'self:SetAttribute("opener-index", nil)\n' .. FLICK_RESET,
+        'self:SetAttribute("opener-index", nil)\n')
+      assert.same({ 182, 51616749 }, Fingerprint(closeAll)) -- before spec 026
+      closeAll = Undo(closeAll, 'self:SetAttribute("opener-index", nil)\n',
         'self:SetAttribute("opener-index", nil)\nself:SetAttribute("shown-index", nil)\n')
       assert.same({ 220, 844903271 }, Fingerprint(closeAll)) -- before spec 025
     end)
 
-    it("PRE_CLICK_SNIPPET only changed in paging, mounts, how it binds B and numbering the session", function()
+    it("PRE_CLICK_SNIPPET only changed in paging, mounts, how it binds B, numbering the session and the "
+      .. "stick bindings", function()
       local text = Ring.PRE_CLICK_SNIPPET
       local function Replace(new, old)
         text = Undo(text, new, old)
       end
+      -- Spec 026: the open path binds the stick keys after B; nothing else changed (the second tap's text
+      -- is the same, now built from the pieces it shares with FLICK_SNIPPET).
+      Replace('  end\n' .. FLICK_BIND .. '  owner:SetAttribute("opener-index", index)\n',
+        '  end\n  owner:SetAttribute("opener-index", index)\n')
+      assert.same({ 2383, 730632221 }, Fingerprint(text)) -- before spec 026
       -- Spec 025: no bumper bindings and no `shown-index`; the second tap reads its own button.
       Replace('  owner:SetAttribute("opener-index", index)\n',
         '  owner:SetBindingClick(true, "PADLSHOULDER", "SofaboundRing_PagePrev")\n'
@@ -483,6 +509,7 @@ describe("Ring (spec 008 T5)", function()
       return {
         SofaboundRing1 = { count = 1, bodies = { FINGERPRINTS.PRE_CLICK_SNIPPET, "none" } },
         SofaboundRing1_Close = { count = 1, bodies = { FINGERPRINTS.CLOSE_CLICK_SNIPPET, "none" } },
+        SofaboundRing_Flick = { count = 1, bodies = { FINGERPRINTS.FLICK_SNIPPET, "none" } }, -- spec 026
         ["bar button"] = barButtons and { count = 32,
           bodies = { FINGERPRINTS.BAR_PRE_SNIPPET, FINGERPRINTS.BAR_POST_SNIPPET } } or nil,
       }
@@ -608,8 +635,8 @@ describe("Ring (spec 008 T5)", function()
         if name == want[2] then value = want[3] end
         assert.equal(value, button:GetAttribute(name), label .. " " .. name)
       end
-      -- The stub runs item and spell actions. PostClick summons pets and mounts, out of combat only.
-      local ran = (want[1] == "item" or want[1] == "spell") and 1 or 0
+      -- The stub runs item, spell and toy actions. PostClick summons pets and mounts, out of combat only.
+      local ran = (want[1] == "item" or want[1] == "spell" or want[1] == "toy") and 1 or 0
       assert.equal(ran, #wow.secureActions, label)
       if ran == 1 then assert.equal(want[3], wow.secureActions[1].value, label) end
       assert.equal(want[2] == "pet-guid" and not wow.inCombat and 1 or 0, #wow.petSummons, label)
@@ -650,7 +677,8 @@ describe("Ring (spec 008 T5)", function()
 
     it("no snippet contains the closure keyword or braces", function()
       for _, key in ipairs({ "PRE_CLICK_SNIPPET", "CLOSE_SNIPPET", "CLOSE_ALL_SNIPPET",
-        "STATE_SNIPPET", "CLOSE_CLICK_SNIPPET", "HIDE_SNIPPET", "BAR_PRE_SNIPPET", "BAR_POST_SNIPPET" }) do
+        "STATE_SNIPPET", "CLOSE_CLICK_SNIPPET", "HIDE_SNIPPET", "BAR_PRE_SNIPPET", "BAR_POST_SNIPPET",
+        "FLICK_SNIPPET" }) do
         local text = Ring[key]
         assert.is_nil(text:find("function", 1, true), key)
         assert.is_nil(text:find("[{}]"), key)
@@ -869,10 +897,10 @@ describe("Ring (spec 008 T5)", function()
           end
           assert.is_false(ring:IsOpen())
         end
-        -- The stub's secure actions fire for item/spell only; a mount never casts.
+        -- The stub's secure actions fire for item/spell/toy only; a mount never casts.
         local used = {}
         for i, action in ipairs(wow.secureActions) do used[i] = { action.type, action.value } end
-        assert.same({ { "item", "item:111" }, { "spell", 222 } }, used)
+        assert.same({ { "item", "item:111" }, { "toy", TOY }, { "spell", 222 } }, used)
         -- The owned pet is summoned by PostClick out of combat only; the unowned one never.
         local summoned = {}
         for i, call in ipairs(wow.petSummons) do summoned[i] = call.guid end
@@ -1929,9 +1957,10 @@ describe("Ring (spec 008 T5)", function()
       for name in pairs(header.attributes) do
         assert.is_nil(name:find("^page%-"), name)
       end
-      assert.equal(6, #wow.wraps) -- 2 per ring
+      assert.equal(7, #wow.wraps) -- 2 per ring, and the flick button's (spec 026)
       for _, wrap in ipairs(wow.wraps) do
-        assert.is_truthy(wrap.pre == Ring.PRE_CLICK_SNIPPET or wrap.pre == Ring.CLOSE_CLICK_SNIPPET)
+        assert.is_truthy(wrap.pre == Ring.PRE_CLICK_SNIPPET or wrap.pre == Ring.CLOSE_CLICK_SNIPPET
+          or (wrap.pre == Ring.FLICK_SNIPPET and wrap.frame == _G.SofaboundRing_Flick))
       end
     end)
 

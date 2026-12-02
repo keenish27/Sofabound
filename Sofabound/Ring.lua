@@ -21,6 +21,25 @@
 -- close button. If it's set while a ring is open, B stays bound to the close button until that
 -- session ends.
 --
+-- Flicking the right stick (spec 026): one shared flick button, `SofaboundRing_Flick`
+-- (Ring.FLICK_NAME), made once with the header. While `flick-enabled` is set, the open snippet binds
+-- the right stick's four direction keys (PADRSTICKUP, PADRSTICKDOWN, PADRSTICKLEFT and PADRSTICKRIGHT)
+-- on the header to the flick button, with the mouse-button names KeyUp, KeyDown, KeyLeft and KeyRight,
+-- so its snippet (FLICK_SNIPPET) knows which key fired. The keys fire only while the game's
+-- GamePadStickAxisButtons setting is on (RingFlick.lua keeps it on while flick is active); they are key
+-- bindings, not stick events. The flick state is on the header: `flick-aim` (the last slot a reading
+-- past the dead zone pointed at) and `flick-key-<name>` (that key's DOWN was seen). The close-all
+-- snippet resets it with the bindings, so every close path ends both.
+-- The client doesn't deliver these keys' events cleanly (spec 026's probe): on diagonals a release is
+-- sometimes lost, sometimes arrives as a DOWN for a key that's already down, and a reading at a push
+-- can lag into the center. So the release is judged by where the stick is, not by counting presses: a
+-- DOWN for a key not marked is a push and never uses anything; an UP, or a DOWN for a marked key, with
+-- the stick back inside the center box (each axis within Ring.FLICK_CENTER) uses the aimed entry. A
+-- lost release uses nothing and leaves the ring open. A secure action button acts only on the edge
+-- `useOnKeyDown` names (Blizzard's SecureTemplates.lua), so the snippet sets it to the event's edge before
+-- letting the click run. The flick button's PostClick handles pets and mounts like the ring button's,
+-- on either edge.
+--
 -- Retire and reuse (spec 011): ring:Retire() closes the ring, clears its slices and sets the
 -- `retired` attribute on its button (the open snippet refuses it). The instance keeps its
 -- registration index and header frameref, so a later Ring.New for exactly the same button name
@@ -33,10 +52,16 @@
 --    Sofabound-prefixed global-name exception). IDs can't contain "_", so no ring's button can
 --    take another ring's close-button name. Ring.New refuses when either name already exists,
 --    unless both are a retired instance's own frames with exactly that name (reuse).
+--  * The flick button is SofaboundRing_Flick (spec 026), bound by name like the close buttons. The
+--    "_" means no ring button (SofaboundRing<ID>) can take it. If a frame already has that name, no
+--    flick button is made or wrapped: rings still work, and the open snippet binds no stick key (it
+--    checks the header's frameref).
 --  * The ring frame and the header stay unnamed.
 --  * In combat only the restricted environment changes anything: the snippets below set `open`,
 --    `type`, `item`, `spell`, `toy`, `pet-guid`, `mount-id` (and clear `macro` and `macrotext`),
---    `opener-index` and `session`, show/hide ring frames, and bind or unbind B.
+--    `opener-index` and `session`, show/hide ring frames, and bind or unbind B; the flick snippet sets
+--    the same action attributes and `useOnKeyDown` on the flick button, and `flick-aim` and
+--    `flick-key-*` on the header; and the open snippet binds the four stick keys.
 --    Insecure code sets attributes and framerefs only out of combat; every insecure API returns
 --    false (or nil) in combat and changes nothing.
 --  * Pets (spec 015 T6): the game doesn't run a secure button's macro text when a macro pressed the
@@ -55,22 +80,31 @@
 --    the global Dismount() instead (what /dismount calls); the user says a mount on the action
 --    bar can dismount in combat too. Checked in game with a temporary hook, with no errors (2026-11-30).
 --  * One binding owner per session: the header. Unless `bars-watched` is set, the open snippet binds
---    PAD2 (the opener's close button) on the header, which is never hidden. The close-all snippet
---    clears it, and every close path ends in it: use, the close button, a centered tap, a watched
---    press, the state driver, CloseAll, SetSlices or Retire on the ring in the session, and opening
---    a ring.
+--    PAD2 (the opener's close button) on the header, which is never hidden. While `flick-enabled` is
+--    set, it also binds the four stick keys there (to the flick button). The close-all snippet clears
+--    them all and resets the flick state, and every close path ends in it: use (by a second tap or a
+--    flick), the close button, a centered tap, a watched press, spec 025's button presses (CloseAll),
+--    the state driver, CloseAll, SetSlices, Close or Retire on the ring in the session, and opening a
+--    ring.
+--  * Flick pets and mounts: the flick button's insecure PostClick (set once at creation, out of
+--    combat) summons or dismounts exactly like the ring button's, but on either edge, because a
+--    mislabeled release is a down click. The snippet clears `pet-guid` and `mount-id` on every event
+--    it gets, so a value there comes only from this click's pick. It never writes attributes, opens
+--    the editor or prints.
 --  * Insecure code never shows a ring frame. It hides one only by running the close snippets
 --    through SecureHandlerExecute, out of combat.
 --  * One shared header (SecureHandlerStateTemplate) holds every ring's frameref, the
 --    enabled flag, the flick flag (`flick-enabled`, spec 026: whether RingFlick.lua says flick is
---    active; set out of combat only, through Ring.SetFlickEnabled), the stick index, the session's
---    opener and number, the close snippets and the state driver that closes rings on death, vehicle
---    UI or a pet battle. A new ring only registers itself with it.
+--    active; set out of combat only, through Ring.SetFlickEnabled), the flick button's frameref
+--    (`ring-flick`) and the flick state, the stick index, the session's opener and number, the close
+--    snippets and the state driver that closes rings on death, vehicle UI or a pet battle. A new ring
+--    only registers itself with it.
 --  * Nothing touches Blizzard's gamepad-mode binding groups, its binding manager or its
 --    Start-button menu (their names are kept out of this file for the static checks), and no
 --    Blizzard templates other than the secure ones (SecureActionButtonTemplate,
 --    SecureFrameTemplate, SecureHandlerStateTemplate). CameraHold.lua makes the camera hold frame.
---  * No frame here has a stick handler. In game, on plain frames out of combat, any addon handler
+--  * No frame here has a stick handler, the flick button included (the stick's direction keys are
+--    key bindings, not stick events). In game, on plain frames out of combat, any addon handler
 --    blocked both sticks, and stick input with no handler blocked nothing (spec 023). A protected
 --    ring frame with no handler (the snippets still call EnableGamePadStick on it) still needs its
 --    in-game check (AC29). While a ring is open, and
@@ -108,6 +142,10 @@ Ring.FRAME_SIZE = 320
 Ring.STATE_DRIVER = "[dead][vehicleui][petbattle] block; open"
 Ring.CAMERA_STICK_NAME = "Camera" -- the stick config name the camera follows
 Ring.CAMERA_HOLD_MAX = 0.5 -- seconds the camera stays held after a ring closes, at most
+-- Spec 026: the flick button's global name (bound by name; see the file header), and the center box
+-- a flick's release is read in (each axis within this; the stick keys let go at about 0.5).
+Ring.FLICK_NAME = "SofaboundRing_Flick"
+Ring.FLICK_CENTER = 0.5
 
 ---------------------------------------------------------------------------
 -- Restricted snippets (built once). See the file header for the text rules.
@@ -127,8 +165,8 @@ end
 ring:SetAttribute("open", false)
 ]]
 
--- Header attribute: ends the session. Hides every ring, clears every binding the header owns and
--- forgets the opener.
+-- Header attribute: ends the session. Hides every ring, clears every binding the header owns (B and
+-- the four stick keys), forgets the opener and resets the flick state (spec 026).
 Ring.CLOSE_ALL_SNIPPET = [[
 local total = tonumber(self:GetAttribute("ring-count")) or 0
 for i = 1, total do
@@ -136,6 +174,11 @@ for i = 1, total do
 end
 self:ClearBindings()
 self:SetAttribute("opener-index", nil)
+self:SetAttribute("flick-aim", nil)
+self:SetAttribute("flick-key-KeyUp", nil)
+self:SetAttribute("flick-key-KeyDown", nil)
+self:SetAttribute("flick-key-KeyLeft", nil)
+self:SetAttribute("flick-key-KeyRight", nil)
 ]]
 
 -- Header attribute: closes one ring. Run as header:RunAttribute("_ring-close", ringIndex). The
@@ -157,21 +200,66 @@ if newstate == "block" then
 end
 ]]
 
+-- Pieces shared by the second tap and the flick snippet, so they're written once (snippet text rules
+-- apply). STICK_TEXT reads the camera stick into locals `x` and `y` (0, 0 without one) and sets locals
+-- `dead` and `fallback`. CLEAR_TEXT clears every action attribute but `type` on self. ACTION_TEXT
+-- sets self's action from locals `kind` and `value` (a slice's `slice-N-type` and `slice-N-value`):
+-- item/spell/toy set `type` and the attribute of that name; pet and mount clear `type` (no secure
+-- action) and set `pet-guid` or `mount-id`, which the insecure PostClick reads; anything else clears
+-- `type`.
+local STICK_TEXT = [[
+local x, y = 0, 0
+local dead = ]] .. tostring(RingMath.DEAD_ZONE) .. "\n" .. [[
+local fallback = ]] .. tostring(Ring.FALLBACK_STICK_INDEX) .. "\n" .. [[
+local pad = GetGamePadState()
+local sticks = pad and pad.sticks
+local stick = sticks and sticks[tonumber(owner:GetAttribute("stick-index")) or fallback]
+if stick then
+  x = tonumber(stick.x) or 0
+  y = tonumber(stick.y) or 0
+end
+]]
+
+local CLEAR_TEXT = [[
+self:SetAttribute("item", nil)
+self:SetAttribute("spell", nil)
+self:SetAttribute("toy", nil)
+self:SetAttribute("macro", nil)
+self:SetAttribute("macrotext", nil)
+self:SetAttribute("pet-guid", nil)
+self:SetAttribute("mount-id", nil)
+]]
+
+local ACTION_TEXT = [[
+if kind == "item" or kind == "spell" or kind == "toy" then
+  self:SetAttribute("type", kind)
+  self:SetAttribute(kind, value)
+elseif kind == "pet" then
+  self:SetAttribute("type", nil)
+  self:SetAttribute("pet-guid", value)
+elseif kind == "mount" then
+  self:SetAttribute("type", nil)
+  self:SetAttribute("mount-id", value)
+else
+  self:SetAttribute("type", nil)
+end
+]]
+
 -- Ring button pre-click (self = ring button, owner = header). Down clicks are ignored, so one tap
 -- toggles once. Closed: open (or refuse) and cancel the click. Opening ends any session, shows
 -- this ring, makes it the opener, starts a new `session` number, and binds B on the header unless
--- the action bar buttons are watched. Open (the opener's second tap): pick the slot (1..8) from the
+-- the action bar buttons are watched. While `flick-enabled` is set and the flick button exists, it
+-- also binds the four stick keys on the header to the flick button (spec 026; the close-all it runs
+-- first has reset the flick state). Open (the opener's second tap): pick the slot (1..8) from the
 -- stick, set this button's action for it (or clear type), close the session, and let the click
 -- run. A slot past this ring's slice-count is empty and takes the dead-zone path: type cleared,
 -- ring closed (spec 010). Before choosing it clears every action attribute a slice may have set
 -- (item, spell, toy, macro, macrotext, pet-guid and mount-id), so a previous slice's value never
 -- leaks (spec 015).
--- Then slice type item/spell/toy sets `type` and the attribute of that name; pet and mount clear
--- `type` (no secure action) and set `pet-guid` or `mount-id`, which the insecure PostClick reads;
--- anything else clears `type`. A nil value (a pet that couldn't be resolved) leaves the attribute
--- nil, and neither Blizzard's secure actions nor the PostClick do anything for a nil attribute. The
--- open path clears `type`, `pet-guid` and `mount-id` too: PostClick runs after every click, a
--- cancelled one included.
+-- Then ACTION_TEXT sets the action. A nil value (a pet that couldn't be resolved) leaves the
+-- attribute nil, and neither Blizzard's secure actions nor the PostClick do anything for a nil
+-- attribute. The open path clears `type`, `pet-guid` and `mount-id` too: PostClick runs after every
+-- click, a cancelled one included.
 Ring.PRE_CLICK_SNIPPET = [[
 if down then return false end
 if not self:GetAttribute("open") then
@@ -190,22 +278,20 @@ if not self:GetAttribute("open") then
   if not owner:GetAttribute("bars-watched") then
     owner:SetBindingClick(true, "PAD2", self:GetFrameRef("ring-close"))
   end
+  local flick = owner:GetAttribute("flick-enabled") and owner:GetFrameRef("ring-flick")
+  if flick then
+    owner:SetBindingClick(true, "PADRSTICKUP", flick, "KeyUp")
+    owner:SetBindingClick(true, "PADRSTICKDOWN", flick, "KeyDown")
+    owner:SetBindingClick(true, "PADRSTICKLEFT", flick, "KeyLeft")
+    owner:SetBindingClick(true, "PADRSTICKRIGHT", flick, "KeyRight")
+  end
   owner:SetAttribute("opener-index", index)
   owner:SetAttribute("session", (tonumber(owner:GetAttribute("session")) or 0) + 1)
   self:SetAttribute("open", true)
   return false
 end
 local n = tonumber(self:GetAttribute("slice-count")) or 0
-local x, y = 0, 0
-local dead = ]] .. tostring(RingMath.DEAD_ZONE) .. "\n" .. [[
-local fallback = ]] .. tostring(Ring.FALLBACK_STICK_INDEX) .. "\n" .. [[
-local pad = GetGamePadState()
-local sticks = pad and pad.sticks
-local stick = sticks and sticks[tonumber(owner:GetAttribute("stick-index")) or fallback]
-if stick then
-  x = tonumber(stick.x) or 0
-  y = tonumber(stick.y) or 0
-end
+]] .. STICK_TEXT .. [[
 local slice
 if n >= 1 then
 ]] .. RingMath.SnippetFragment() .. [[
@@ -213,26 +299,63 @@ end
 if slice and slice > n then slice = nil end
 local kind = slice and self:GetAttribute("slice-" .. slice .. "-type")
 local value = slice and self:GetAttribute("slice-" .. slice .. "-value")
-self:SetAttribute("item", nil)
-self:SetAttribute("spell", nil)
-self:SetAttribute("toy", nil)
-self:SetAttribute("macro", nil)
-self:SetAttribute("macrotext", nil)
-self:SetAttribute("pet-guid", nil)
-self:SetAttribute("mount-id", nil)
-if kind == "item" or kind == "spell" or kind == "toy" then
-  self:SetAttribute("type", kind)
-  self:SetAttribute(kind, value)
-elseif kind == "pet" then
-  self:SetAttribute("type", nil)
-  self:SetAttribute("pet-guid", value)
-elseif kind == "mount" then
-  self:SetAttribute("type", nil)
-  self:SetAttribute("mount-id", value)
-else
-  self:SetAttribute("type", nil)
-end
+]] .. CLEAR_TEXT .. ACTION_TEXT .. [[
 owner:RunAttribute("_ring-close", self:GetAttribute("ring-index"))
+]]
+
+-- Flick button pre-click (spec 026; self = flick button, owner = header, `button` = which stick key
+-- fired, as KeyUp, KeyDown, KeyLeft or KeyRight, `down` = its edge). Reached only through the stick
+-- bindings the open snippet makes. On every event, in this order (see the file header for why):
+--  1. Clear every action attribute on self, so a cancelled click does nothing and its PostClick
+--     summons nothing. Any other `button` cancels.
+--  2. Read the camera stick like the second tap. Past the dead zone, remember the slot it points at
+--     as the header's `flick-aim`; inside it, keep the last one (a straight flick's release already
+--     reads the center).
+--  3. A DOWN for a key not marked: mark it (`flick-key-<button>`) and cancel. A push never uses
+--     anything, even if its reading lags into the center.
+--  4. An UP unmarks its key. An UP, or a DOWN for a marked key (a mislabeled release): with either
+--     axis outside the center box, the stick is still pushed, so cancel.
+--  5. In the center box, this is the release. No `flick-aim` or no session: cancel. An empty slot
+--     (past the opener's slice-count): clear `flick-aim` and cancel; the ring stays open. Otherwise
+--     set self's action from the opener's slice (ACTION_TEXT), set `useOnKeyDown` to this event's
+--     edge, close the session and let the click run.
+Ring.FLICK_SNIPPET = [[
+self:SetAttribute("type", nil)
+]] .. CLEAR_TEXT .. [[
+if button ~= "KeyUp" and button ~= "KeyDown" and button ~= "KeyLeft" and button ~= "KeyRight" then
+  return false
+end
+]] .. STICK_TEXT .. [[
+local slice
+]] .. RingMath.SnippetFragment() .. [[
+if slice then
+  owner:SetAttribute("flick-aim", slice)
+end
+local mark = "flick-key-" .. button
+if down and not owner:GetAttribute(mark) then
+  owner:SetAttribute(mark, true)
+  return false
+end
+if not down then
+  owner:SetAttribute(mark, nil)
+end
+local box = ]] .. tostring(Ring.FLICK_CENTER) .. "\n" .. [[
+if math.abs(x) > box or math.abs(y) > box then return false end
+local aim = tonumber(owner:GetAttribute("flick-aim"))
+if not aim then return false end
+local index = tonumber(owner:GetAttribute("opener-index"))
+if not index then return false end
+local ring = owner:GetFrameRef("ring-" .. index)
+if not ring then return false end
+if aim > (tonumber(ring:GetAttribute("slice-count")) or 0) then
+  owner:SetAttribute("flick-aim", nil)
+  return false
+end
+local kind = ring:GetAttribute("slice-" .. aim .. "-type")
+local value = ring:GetAttribute("slice-" .. aim .. "-value")
+]] .. ACTION_TEXT .. [[
+self:SetAttribute("useOnKeyDown", down and true or false)
+owner:RunAttribute("_ring-close", index)
 ]]
 
 -- Close button pre-click (self = close button): close its ring and cancel the click.
@@ -272,13 +395,41 @@ local stickIndex = Ring.FALLBACK_STICK_INDEX
 local instances = {}        -- every ring made by Ring.New, in registration order
 local byButton = {}         -- ring button -> instance (for reuse)
 
-local function NewSecureButton(name, clicks)
+local function NewSecureButton(name, ...)
   local button = CreateFrame("Button", name, UIParent, "SecureActionButtonTemplate")
   button:SetSize(1, 1)
   button:SetAlpha(0)
   button:EnableMouse(false)
-  button:RegisterForClicks(clicks)
+  button:RegisterForClicks(...)
   return button
+end
+
+-- Insecure PostClick of the flick button (spec 026; set once, out of combat). After a flick that
+-- picked a pet or mount it summons it out of combat, or in combat dismounts from it if it's the active
+-- mount, through the ring button's own functions. It passes `false` (the release edge) whatever the
+-- click's edge: a mislabeled release is a down click, and the snippet clears `pet-guid` and
+-- `mount-id` on every event, so a value there always comes from this click's pick. After a cancelled
+-- click both are nil and nothing happens. It never writes attributes, opens the editor or prints.
+local function OnFlickPostClick(flick)
+  if Ring.SummonPickedPet(flick, false) or Ring.SummonPickedMount(flick, false) then
+    return
+  end
+  Ring.DismountPickedMount(flick, false)
+end
+
+-- The flick button (spec 026), made once with the header, out of combat: registered for both edges,
+-- `useOnKeyDown` false until the snippet sets it to an event's edge, and invisible and mouse-free like
+-- the ring buttons. The header holds it as frameref `ring-flick`. If a frame already has its name,
+-- nothing is made or wrapped, and the open snippet binds no stick key.
+local function NewFlickButton()
+  if _G[Ring.FLICK_NAME] ~= nil then
+    return
+  end
+  local flick = NewSecureButton(Ring.FLICK_NAME, "AnyDown", "AnyUp")
+  flick:SetAttribute("useOnKeyDown", false)
+  SecureHandlerSetFrameRef(header, "ring-flick", flick)
+  SecureHandlerWrapScript(flick, "OnClick", header, Ring.FLICK_SNIPPET)
+  flick:SetScript("PostClick", OnFlickPostClick)
 end
 
 local function EnsureHeader()
@@ -295,6 +446,7 @@ local function EnsureHeader()
   frame:SetAttribute("flick-enabled", wantFlick)
   frame:SetAttribute("stick-index", stickIndex)
   header = frame
+  NewFlickButton()
   RegisterStateDriver(frame, "ringblock", Ring.STATE_DRIVER)
   return frame
 end
@@ -302,6 +454,24 @@ end
 --- The shared header frame, or nil before the first ring (read only; for tests and display).
 function Ring.GetHeader()
   return header
+end
+
+local FLICK_BUTTONS = { "KeyUp", "KeyDown", "KeyLeft", "KeyRight" }
+
+--- The slot a flick's release would use (spec 026, for the display): the header's `flick-aim`, a whole
+-- number 1-8, while at least one stick key is marked down (`flick-key-*`); otherwise nil (no header,
+-- nothing marked, no aim, or any other value). Read only; safe any time, in combat too.
+function Ring.GetFlickAim()
+  local aim = header and header:GetAttribute("flick-aim")
+  if type(aim) ~= "number" or aim < 1 or aim > RingMath.MAX_SLICES or aim ~= math_floor(aim) then
+    return nil
+  end
+  for _, name in ipairs(FLICK_BUTTONS) do
+    if header:GetAttribute("flick-key-" .. name) then
+      return aim
+    end
+  end
+  return nil
 end
 
 --- Wraps Blizzard's gamepad bar buttons (RingBarWatch.Wrap, looked up at call time) and, if all 32 are
@@ -615,7 +785,8 @@ end
 
 Ring.EMPTY_TEXT = "%s is empty. Add items with /sofa rings."
 
---- Insecure, from the ring button's PostClick: summons the pet the snippet picked on this up click
+--- Insecure, from the ring button's PostClick (and the flick button's, which always passes `false`
+-- for `down`; see OnFlickPostClick): summons the pet the snippet picked on this up click
 -- (the button's `pet-guid`, re-checked) with C_PetJournal.SummonPetByGUID, looked up at call time
 -- and called under pcall. Does nothing on a down click, in combat (pets can't be summoned then;
 -- no error), or without a valid GUID. Reads the attribute only, never writes one. Returns whether
@@ -643,11 +814,11 @@ function Ring.SummonPickedPet(button, down)
   return true
 end
 
---- Insecure, from the ring button's PostClick: summons the mount the snippet picked on this up
--- click (the button's `mount-id`, re-checked) with C_MountJournal.SummonByID, looked up at call
--- time and called under pcall. The same rules as Ring.SummonPickedPet: nothing on a down click, in
--- combat or without a valid ID, and no attribute writes. 0 is never passed: it would summon a
--- random favorite. Returns whether it called the API (for tests).
+--- Insecure, from the ring button's PostClick (and the flick button's, as above): summons the mount
+-- the snippet picked on this up click (the button's `mount-id`, re-checked) with
+-- C_MountJournal.SummonByID, looked up at call time and called under pcall. The same rules as
+-- Ring.SummonPickedPet: nothing on a down click, in combat or without a valid ID, and no attribute
+-- writes. 0 is never passed: it would summon a random favorite. Returns whether it called the API (for tests).
 function Ring.SummonPickedMount(button, down)
   if down or InCombatLockdown() then
     return false
@@ -676,10 +847,11 @@ local function IsActiveMount(mountID)
   return ok and isActive == true
 end
 
---- Insecure, from the ring button's PostClick, in combat only: when the mount the snippet picked on
--- this up click (`mount-id`, re-checked) is the active one, dismounts with the global Dismount(),
--- looked up at call time and called under pcall. Any other mount, a down click, or out of combat
--- does nothing. Never summons and writes no attributes. Returns whether it called the API (for tests).
+--- Insecure, from the ring button's PostClick (and the flick button's, as above), in combat only:
+-- when the mount the snippet picked on this up click (`mount-id`, re-checked) is the active one,
+-- dismounts with the global Dismount(), looked up at call time and called under pcall. Any other
+-- mount, a down click, or out of combat does nothing. Never summons and writes no attributes.
+-- Returns whether it called the API (for tests).
 function Ring.DismountPickedMount(button, down)
   if down or not InCombatLockdown() then
     return false

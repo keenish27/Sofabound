@@ -4,7 +4,7 @@ Spec: docs/specs/026-right-stick-flick-to-use.md
 | Task | Title | Depends on | Sensitive | Status |
 |---|---|---|---|---|
 | T1 | Add the flick option, keep GamePadStickAxisButtons on while flick is active, and set `flick-enabled` | none | yes | done |
-| T2 | Bind the stick directions while a ring is open, and use the aimed entry on release | T1 | yes | todo |
+| T2 | Bind the stick directions while a ring is open, and use the aimed entry on release | T1 | yes | done |
 | T3 | Show the remembered aim while a direction is held, and add the 0.9.2 notes | T2 | yes | todo |
 
 T1 adds the option, the "active" rule, the CVar handling and the header's `flick-enabled` attribute,
