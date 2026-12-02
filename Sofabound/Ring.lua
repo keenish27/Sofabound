@@ -5,17 +5,13 @@
 -- stick centered). Every ring is an instance made by
 -- Ring.New(record); there is no module-level "the ring".
 --
--- Paging (spec 011): while a ring is open, LB/RB show the previous/next ring of the page order
--- (no wrap, empty and retired rings skipped). One open "session" has two rings on the header:
---  * `opener-index`: the ring whose button opened the session. Its button keeps `open` = true for
---    the whole session, so its next tap is the second tap;
---  * `shown-index`: the ring whose frame is visible. The second tap reads the slot from the stick
---    as always, but takes slice-count and the slice action from the SHOWN ring's button and
---    copies them into the clicked (opener's) button. Tapping any other ring's button, the
---    paged-to ring's included, closes the session and opens that ring fresh.
--- `session` is a number that goes up each time a ring opens. Paging and closing don't change it.
--- The page order is header attributes `page-count` and `page-<i>` (a ring's registration index),
--- written by insecure code out of combat (Ring.SetPageOrder, refreshed by SetSlices and Retire).
+-- Sessions: one ring is open at a time. The header's `opener-index` is the ring whose button opened
+-- the open "session"; that ring is the one shown. Its button keeps `open` = true for the whole
+-- session, so its next tap is the second tap, which reads the slot from the stick and the slice
+-- action from its own button. Tapping any other ring's button closes the session and opens that
+-- ring fresh. `session` is a number that goes up each time a ring opens; closing doesn't change it.
+-- Spec 025 removed spec 011's paging between rings, so a ring never binds LB or RB: they do their
+-- normal action while a ring is open.
 --
 -- Watching the action bar buttons (spec 023): RingBarWatch.lua wraps Blizzard's 32 gamepad bar
 -- buttons with BAR_PRE_SNIPPET and BAR_POST_SNIPPET. After a press has run Blizzard's click, they end
@@ -26,9 +22,9 @@
 -- session ends.
 --
 -- Retire and reuse (spec 011): ring:Retire() closes the ring, clears its slices and sets the
--- `retired` attribute on its button (the open snippet refuses it and paging skips it). The
--- instance keeps its registration index and header frameref, so a later Ring.New for exactly the
--- same button name reuses it instead of making new frames.
+-- `retired` attribute on its button (the open snippet refuses it). The instance keeps its
+-- registration index and header frameref, so a later Ring.New for exactly the same button name
+-- reuses it instead of making new frames.
 --
 -- Rules for this file (combat and taint):
 --  * Global names follow the spec's patterns, from RingData.Names: SofaboundRing<ID> (the
@@ -37,14 +33,10 @@
 --    Sofabound-prefixed global-name exception). IDs can't contain "_", so no ring's button can
 --    take another ring's close-button name. Ring.New refuses when either name already exists,
 --    unless both are a retired instance's own frames with exactly that name (reuse).
---  * The two shared page buttons are SofaboundRing_PagePrev and SofaboundRing_PageNext (named
---    for SetBindingClick; the SofaboundRing_<Name> pattern can't match a ring ID). They are made
---    with the header; the first Ring.New refuses when either name is already taken. The ring
---    frame and the header stay unnamed.
+--  * The ring frame and the header stay unnamed.
 --  * In combat only the restricted environment changes anything: the snippets below set `open`,
 --    `type`, `item`, `spell`, `toy`, `pet-guid`, `mount-id` (and clear `macro` and `macrotext`),
---    `opener-index`, `shown-index` and `session`, show/hide ring frames, and bind or unbind B, LB
---    and RB.
+--    `opener-index` and `session`, show/hide ring frames, and bind or unbind B.
 --    Insecure code sets attributes and framerefs only out of combat; every insecure API returns
 --    false (or nil) in combat and changes nothing.
 --  * Pets (spec 015 T6): the game doesn't run a secure button's macro text when a macro pressed the
@@ -62,17 +54,16 @@
 --  * In combat a mount pick never summons. If the picked mount is the active one, PostClick calls
 --    the global Dismount() instead (what /dismount calls); the user says a mount on the action
 --    bar can dismount in combat too. Checked in game with a temporary hook, with no errors (2026-11-30).
---  * One binding owner per session: the header. The open snippet binds PADLSHOULDER and
---    PADRSHOULDER (the page buttons) and, unless `bars-watched` is set, PAD2 (the opener's close
---    button) on the header, which is never hidden, so paging (which hides one ring frame and shows
---    another) never touches them. The close-all snippet clears them, and every close path ends in
---    it: use, the close button, a centered tap, a watched press, the state driver, CloseAll,
---    SetSlices or Retire on a ring in the session, and opening a ring.
+--  * One binding owner per session: the header. Unless `bars-watched` is set, the open snippet binds
+--    PAD2 (the opener's close button) on the header, which is never hidden. The close-all snippet
+--    clears it, and every close path ends in it: use, the close button, a centered tap, a watched
+--    press, the state driver, CloseAll, SetSlices or Retire on the ring in the session, and opening
+--    a ring.
 --  * Insecure code never shows a ring frame. It hides one only by running the close snippets
 --    through SecureHandlerExecute, out of combat.
 --  * One shared header (SecureHandlerStateTemplate) holds every ring's frameref, the
---    enabled flag, the stick index, the page order, the session indexes, the close and page
---    snippets and the state driver that closes rings on death, vehicle UI or a pet battle. A new
+--    enabled flag, the stick index, the session's opener and number, the close snippets and the
+--    state driver that closes rings on death, vehicle UI or a pet battle. A new
 --    ring only registers itself with it.
 --  * Nothing touches Blizzard's gamepad-mode binding groups, its binding manager or its
 --    Start-button menu (their names are kept out of this file for the static checks), and no
@@ -97,8 +88,8 @@
 --    button and close button) and look the ring up on the header as frameref `ring-<index>`.
 local _, ns = ...
 
-local getmetatable, pcall, setmetatable, tonumber, tostring, type, ipairs =
-  getmetatable, pcall, setmetatable, tonumber, tostring, type, ipairs
+local pcall, setmetatable, tonumber, tostring, type, ipairs =
+  pcall, setmetatable, tonumber, tostring, type, ipairs
 local math_floor = math.floor
 local CreateFrame, InCombatLockdown, UIParent = CreateFrame, InCombatLockdown, UIParent
 local _G = _G
@@ -117,14 +108,11 @@ Ring.STATE_DRIVER = "[dead][vehicleui][petbattle] block; open"
 Ring.CAMERA_STICK_NAME = "Camera" -- the stick config name the camera follows
 Ring.CAMERA_HOLD_MAX = 0.5 -- seconds the camera stays held after a ring closes, at most
 
-Ring.PAGE_PREV_NAME = "SofaboundRing_PagePrev"
-Ring.PAGE_NEXT_NAME = "SofaboundRing_PageNext"
-
 ---------------------------------------------------------------------------
 -- Restricted snippets (built once). See the file header for the text rules.
 ---------------------------------------------------------------------------
--- Header attribute: hides one ring's frame and marks its button closed. Bindings and the session
--- indexes are left alone. Run as header:RunAttribute("_ring-hide", ringIndex).
+-- Header attribute: hides one ring's frame and marks its button closed. Bindings and the session's
+-- opener are left alone. Run as header:RunAttribute("_ring-hide", ringIndex).
 Ring.HIDE_SNIPPET = [[
 local index = tonumber((...))
 if not index then return end
@@ -139,7 +127,7 @@ ring:SetAttribute("open", false)
 ]]
 
 -- Header attribute: ends the session. Hides every ring, clears every binding the header owns and
--- forgets the opener and shown rings.
+-- forgets the opener.
 Ring.CLOSE_ALL_SNIPPET = [[
 local total = tonumber(self:GetAttribute("ring-count")) or 0
 for i = 1, total do
@@ -147,17 +135,14 @@ for i = 1, total do
 end
 self:ClearBindings()
 self:SetAttribute("opener-index", nil)
-self:SetAttribute("shown-index", nil)
 ]]
 
--- Header attribute: closes one ring. Run as header:RunAttribute("_ring-close", ringIndex). A ring
--- in the open session (the opener or the shown ring) ends the whole session; any other ring is
--- only hidden.
+-- Header attribute: closes one ring. Run as header:RunAttribute("_ring-close", ringIndex). The
+-- session's opener ends the whole session; any other ring is only hidden.
 Ring.CLOSE_SNIPPET = [[
 local index = tonumber((...))
 if not index then return end
-if index == tonumber(self:GetAttribute("opener-index"))
-    or index == tonumber(self:GetAttribute("shown-index")) then
+if index == tonumber(self:GetAttribute("opener-index")) then
   self:RunAttribute("_ring-closeall")
 else
   self:RunAttribute("_ring-hide", index)
@@ -173,13 +158,13 @@ end
 
 -- Ring button pre-click (self = ring button, owner = header). Down clicks are ignored, so one tap
 -- toggles once. Closed: open (or refuse) and cancel the click. Opening ends any session, shows
--- this ring, makes it the opener and the shown ring, starts a new `session` number, and binds LB/RB
--- on the header, and B too unless the action bar buttons are watched. Open (the
--- opener's second tap): pick the slot (1..8) from the stick, copy the SHOWN ring's action for it
--- into this button (or clear type), close the session, and let the click run. A slot past the
--- shown ring's slice-count is empty and takes the dead-zone path: type cleared, ring closed (spec
--- 010). Before choosing it clears every action attribute a slice may have set (item, spell, toy,
--- macro, macrotext, pet-guid and mount-id), so a previous slice's value never leaks (spec 015).
+-- this ring, makes it the opener, starts a new `session` number, and binds B on the header unless
+-- the action bar buttons are watched. Open (the opener's second tap): pick the slot (1..8) from the
+-- stick, set this button's action for it (or clear type), close the session, and let the click
+-- run. A slot past this ring's slice-count is empty and takes the dead-zone path: type cleared,
+-- ring closed (spec 010). Before choosing it clears every action attribute a slice may have set
+-- (item, spell, toy, macro, macrotext, pet-guid and mount-id), so a previous slice's value never
+-- leaks (spec 015).
 -- Then slice type item/spell/toy sets `type` and the attribute of that name; pet and mount clear
 -- `type` (no secure action) and set `pet-guid` or `mount-id`, which the insecure PostClick reads;
 -- anything else clears `type`. A nil value (a pet that couldn't be resolved) leaves the attribute
@@ -204,20 +189,12 @@ if not self:GetAttribute("open") then
   if not owner:GetAttribute("bars-watched") then
     owner:SetBindingClick(true, "PAD2", self:GetFrameRef("ring-close"))
   end
-  owner:SetBindingClick(true, "PADLSHOULDER", "]] .. Ring.PAGE_PREV_NAME .. [[")
-  owner:SetBindingClick(true, "PADRSHOULDER", "]] .. Ring.PAGE_NEXT_NAME .. [[")
   owner:SetAttribute("opener-index", index)
-  owner:SetAttribute("shown-index", index)
   owner:SetAttribute("session", (tonumber(owner:GetAttribute("session")) or 0) + 1)
   self:SetAttribute("open", true)
   return false
 end
-local source = self
-local shown = tonumber(owner:GetAttribute("shown-index"))
-if shown then
-  source = owner:GetFrameRef("ring-" .. shown) or self
-end
-local n = tonumber(source:GetAttribute("slice-count")) or 0
+local n = tonumber(self:GetAttribute("slice-count")) or 0
 local x, y = 0, 0
 local dead = ]] .. tostring(RingMath.DEAD_ZONE) .. "\n" .. [[
 local fallback = ]] .. tostring(Ring.FALLBACK_STICK_INDEX) .. "\n" .. [[
@@ -233,8 +210,8 @@ if n >= 1 then
 ]] .. RingMath.SnippetFragment() .. [[
 end
 if slice and slice > n then slice = nil end
-local kind = slice and source:GetAttribute("slice-" .. slice .. "-type")
-local value = slice and source:GetAttribute("slice-" .. slice .. "-value")
+local kind = slice and self:GetAttribute("slice-" .. slice .. "-type")
+local value = slice and self:GetAttribute("slice-" .. slice .. "-value")
 self:SetAttribute("item", nil)
 self:SetAttribute("spell", nil)
 self:SetAttribute("toy", nil)
@@ -260,48 +237,6 @@ owner:RunAttribute("_ring-close", self:GetAttribute("ring-index"))
 -- Close button pre-click (self = close button): close its ring and cancel the click.
 Ring.CLOSE_CLICK_SNIPPET = [[
 owner:RunAttribute("_ring-close", self:GetAttribute("ring-index"))
-return false
-]]
-
--- Page button pre-click (self = page button, owner = header; `page-step` is -1 or 1 on the
--- button). Finds the shown ring in the page order and steps to the next usable ring that way (not
--- retired, slice-count at least 1), with no wrap. At an end, with no session, or when the shown
--- ring isn't in the order, nothing changes. The target frame is shown before the old one is
--- hidden, so the old frame's OnHide sees a ring still shown and the camera stays held. The
--- bindings stay on the header; the opener's button stays open. Always cancels the click.
-Ring.PAGE_SNIPPET = [[
-local step = tonumber(self:GetAttribute("page-step")) or 0
-local shown = tonumber(owner:GetAttribute("shown-index"))
-if step == 0 or not shown then return false end
-local total = tonumber(owner:GetAttribute("page-count")) or 0
-local pos
-for i = 1, total do
-  if tonumber(owner:GetAttribute("page-" .. i)) == shown then pos = i end
-end
-if not pos then return false end
-local target
-local i = pos + step
-while not target and i >= 1 and i <= total do
-  local index = tonumber(owner:GetAttribute("page-" .. i))
-  local ring = index and owner:GetFrameRef("ring-" .. index)
-  if ring and not ring:GetAttribute("retired")
-      and (tonumber(ring:GetAttribute("slice-count")) or 0) >= 1 then
-    target = index
-  end
-  i = i + step
-end
-if not target then return false end
-local newFrame = owner:GetFrameRef("ring-" .. target):GetFrameRef("ring-frame")
-if not newFrame then return false end
-newFrame:Show()
-newFrame:EnableGamePadStick(true)
-owner:SetAttribute("shown-index", target)
-local old = owner:GetFrameRef("ring-" .. shown)
-local oldFrame = old and old:GetFrameRef("ring-frame")
-if oldFrame then
-  oldFrame:Hide()
-  oldFrame:EnableGamePadStick(false)
-end
 return false
 ]]
 
@@ -334,8 +269,6 @@ local wantEnabled = true
 local stickIndex = Ring.FALLBACK_STICK_INDEX
 local instances = {}        -- every ring made by Ring.New, in registration order
 local byButton = {}         -- ring button -> instance (for reuse)
-local pageRings             -- the list last given to Ring.SetPageOrder (instances), or nil
-local pageButtons = {}      -- the two page buttons, once the header exists
 
 local function NewSecureButton(name, clicks)
   local button = CreateFrame("Button", name, UIParent, "SecureActionButtonTemplate")
@@ -343,15 +276,6 @@ local function NewSecureButton(name, clicks)
   button:SetAlpha(0)
   button:EnableMouse(false)
   button:RegisterForClicks(clicks)
-  return button
-end
-
--- One page button: down clicks only (like the close button), its step on `page-step`, wrapped by
--- the header with the page snippet.
-local function NewPageButton(frame, name, step)
-  local button = NewSecureButton(name, "AnyDown")
-  button:SetAttribute("page-step", step)
-  SecureHandlerWrapScript(button, "OnClick", frame, Ring.PAGE_SNIPPET)
   return button
 end
 
@@ -365,19 +289,11 @@ local function EnsureHeader()
   frame:SetAttribute("_ring-closeall", Ring.CLOSE_ALL_SNIPPET)
   frame:SetAttribute("_onstate-ringblock", Ring.STATE_SNIPPET)
   frame:SetAttribute("ring-count", 0)
-  frame:SetAttribute("page-count", 0)
   frame:SetAttribute("rings-enabled", wantEnabled)
   frame:SetAttribute("stick-index", stickIndex)
   header = frame
-  pageButtons.prev = NewPageButton(frame, Ring.PAGE_PREV_NAME, -1)
-  pageButtons.next = NewPageButton(frame, Ring.PAGE_NEXT_NAME, 1)
   RegisterStateDriver(frame, "ringblock", Ring.STATE_DRIVER)
   return frame
-end
-
---- The two shared page buttons ({ prev, next }), empty before the first ring (read only; tests).
-function Ring.GetPageButtons()
-  return pageButtons
 end
 
 --- The shared header frame, or nil before the first ring (read only; for tests and display).
@@ -501,20 +417,17 @@ function RingMeta:Close()
   return true
 end
 
---- Shown state of the ring frame; safe any time. While paged away, the opener's frame is hidden
--- (IsOpen false) but its button stays `open`; see IsInSession.
+--- Shown state of the ring frame; safe any time. See IsInSession for the session itself.
 function RingMeta:IsOpen()
   return self.frame:IsShown() and true or false
 end
 
---- True while this ring is the session's opener or shown ring; safe any time.
+--- True while this ring is the open session's opener (`opener-index`); safe any time.
 function RingMeta:IsInSession()
   if not header then
     return false
   end
-  local index = self.index
-  return index == tonumber(header:GetAttribute("opener-index"))
-    or index == tonumber(header:GetAttribute("shown-index"))
+  return self.index == tonumber(header:GetAttribute("opener-index"))
 end
 
 --- Redraws the display after SetSlices (out of combat, like SetSlices). RingDisplay is looked up
@@ -527,55 +440,11 @@ function RingMeta:OnSlicesChanged()
   end
 end
 
----------------------------------------------------------------------------
--- Page order (out of combat; header attributes page-count and page-<i>)
----------------------------------------------------------------------------
-local function IsPageable(ring)
-  return type(ring) == "table" and getmetatable(ring) == RingMeta and not ring.retired
-    and (tonumber(ring.button:GetAttribute("slice-count")) or 0) >= 1
-end
-
--- Writes the stored list's usable rings (not retired, not empty, no duplicates) to the header.
-local function WritePageOrder()
-  if not header or not pageRings then
-    return
-  end
-  local count, seen = 0, {}
-  for _, ring in ipairs(pageRings) do
-    if IsPageable(ring) and not seen[ring] then
-      seen[ring] = true
-      count = count + 1
-      header:SetAttribute("page-" .. count, ring.index)
-    end
-  end
-  for i = count + 1, ringCount do
-    header:SetAttribute("page-" .. i, nil)
-  end
-  header:SetAttribute("page-count", count)
-end
-
---- Sets the paging order from a list of rings (Ring instances, in list order). Empty and retired
--- rings are left out; SetSlices and Retire rewrite the order from the same list. Out of combat
--- only: returns false in combat (or for a non-table) and changes nothing.
-function Ring.SetPageOrder(rings)
-  if InCombatLockdown() or type(rings) ~= "table" then
-    return false
-  end
-  local list = {}
-  for i, ring in ipairs(rings) do
-    list[i] = ring
-  end
-  pageRings = list
-  WritePageOrder()
-  return true
-end
-
 --- Writes the slice attributes from a saved slice list (out of combat only), closing the session
 -- first if this ring is in it. Per slot: `slice-N-type` / `slice-N-value` (what the snippet uses,
 -- from SliceAction) and `slice-N-kind` / `slice-N-id` (the saved kind and ID, read by the display:
 -- an item's or a pet's value isn't its saved ID). Invalid entries are skipped; at most
--- RingMath.MAX_SLICES are used. Refreshes the page order (a ring that becomes empty leaves it, one
--- that fills joins it). Returns false in combat and changes nothing.
+-- RingMath.MAX_SLICES are used. Returns false in combat and changes nothing.
 function RingMeta:SetSlices(slices)
   if InCombatLockdown() then
     return false
@@ -599,7 +468,6 @@ function RingMeta:SetSlices(slices)
     button:SetAttribute(prefix .. "id", nil)
   end
   button:SetAttribute("slice-count", count)
-  WritePageOrder()
   self:OnSlicesChanged()
   return true
 end
@@ -620,7 +488,7 @@ function RingMeta:ActionsDiffer(slices)
 end
 
 --- Retires the ring (out of combat only): closes it (and its session), clears its slices, sets
--- `retired` on its button so a tap opens nothing, and takes it out of the page order. Its frames,
+-- `retired` on its button so a tap opens nothing. Its frames,
 -- registration index and header frameref stay, for reuse by Ring.New with the same button name.
 -- Returns false in combat and changes nothing.
 function RingMeta:Retire()
@@ -642,10 +510,9 @@ end
 ---------------------------------------------------------------------------
 -- Camera hold (insecure; safe in combat)
 ---------------------------------------------------------------------------
--- CameraHold's frame holds the camera while any ring frame is shown, also while paging (which shows
--- the new frame before hiding the old one). When a ring closes, the player's stick is usually still
--- pushed and the camera would jump, so it stays held until the stick is inside RingMath.DEAD_ZONE or
--- CAMERA_HOLD_MAX seconds pass. If a ring opens first, that one holds it.
+-- CameraHold's frame holds the camera while any ring frame is shown. When a ring closes, the
+-- player's stick is usually still pushed and the camera would jump, so it stays held until the stick
+-- is inside RingMath.DEAD_ZONE or CAMERA_HOLD_MAX seconds pass. If a ring opens first, that one holds it.
 --
 -- Safeguard: OnHide doesn't run for a ring that closes while the UI is hidden. So while the camera is
 -- held, OnHoldUpdate checks every frame whether a ring is still shown. If none is, the same limits
@@ -735,7 +602,7 @@ local function OnRingFrameShown()
 end
 
 -- Insecure OnHide of a ring frame: starts the hold after closing, unless a ring frame is still shown
--- (paging, or the whole UI was hidden).
+-- (the whole UI was hidden).
 local function OnRingFrameHidden()
   local ok, shown = pcall(AnyRingShown)
   if not (ok and shown) then
@@ -913,8 +780,8 @@ end
 
 --- Creates a ring from a usable saved record ({ id, slices }). Out of combat only: returns nil in
 -- combat, for an invalid record, when its button or close-button global already exists (unless
--- both belong to a retired ring with exactly that button name, which is reused), or when the first
--- ring finds a page-button name taken. The slices aren't applied here; call ring:SetSlices.
+-- both belong to a retired ring with exactly that button name, which is reused). The slices
+-- aren't applied here; call ring:SetSlices.
 function Ring.New(record)
   if InCombatLockdown() then
     return nil
@@ -926,9 +793,6 @@ function Ring.New(record)
   if _G[names.button] ~= nil or _G[names.close] ~= nil then
     local retired = RetiredOwner(names)
     return retired and Reuse(retired, record, names) or nil
-  end
-  if not header and (_G[Ring.PAGE_PREV_NAME] ~= nil or _G[Ring.PAGE_NEXT_NAME] ~= nil) then
-    return nil
   end
   EnsureHeader()
   CameraHold.Create(OnHoldUpdate) -- optional: rings work without it

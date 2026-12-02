@@ -371,8 +371,8 @@ for _, real in ipairs({ false, true }) do
           Frame(3)
           assert.is_true(Rings.Get("2"):IsOpen())
           assert.is_false(Bound("PAD2"))
-          assert.is_true(Bound("PADLSHOULDER"))
-          assert.is_true(Bound("PADRSHOULDER"))
+          assert.is_false(Bound("PADLSHOULDER")) -- spec 025: a ring never binds the bumpers
+          assert.is_false(Bound("PADRSHOULDER"))
           Press("Right", "PAD2")
           Closed()
         end)
@@ -545,23 +545,22 @@ for _, real in ipairs({ false, true }) do
           assert.same({}, wow.GameTooltipProblems())
         end)
 
-        test("after paging, a press still closes the session", function()
-          if style == "flyout" then return end
+        test("LB and RB change neither the ring nor the session, and a press still closes it (spec 025)",
+          function()
           Begin()
-          for _, side in ipairs({ "RIGHT", "LEFT" }) do
-            Open(side == "RIGHT" and "1" or "2")
+          for _, id in ipairs({ "1", "2" }) do
+            Open(id)
             local session = Ring.GetHeader():GetAttribute("session")
-            wow.PressBumper(side)
-            assert.is_true(Rings.Get(side == "RIGHT" and "2" or "1"):IsOpen())
+            local opener = Ring.GetHeader():GetAttribute("opener-index")
+            for _, key in ipairs({ "PADRSHOULDER", "PADLSHOULDER" }) do
+              assert.is_false(wow.PressKey(key)) -- nothing bound to it
+              assert.same({ id == "1", id == "2" }, { Rings.Get("1"):IsOpen(), Rings.Get("2"):IsOpen() })
+            end
             assert.equal(session, Ring.GetHeader():GetAttribute("session"))
+            assert.equal(opener, Ring.GetHeader():GetAttribute("opener-index"))
             Press("Right", "PAD2")
             Closed()
           end
-          -- The shown ring changing inside the click doesn't start a new session either.
-          Button("Right", "PAD4").macro = { "/click SofaboundRing_PageNext LeftButton 1" }
-          Open("1")
-          Press("Right", "PAD4")
-          Closed()
         end)
 
         test("a ring opened while a button is still held isn't closed by that button's release", function()
@@ -1299,7 +1298,6 @@ describe("the header (spec 023 AC30)", function()
     end
     Check(ns, "ns")
     for _, ring in ipairs(Rings.All()) do Check(ring, "ring " .. ring.id) end
-    for _, button in pairs(Ring.GetPageButtons()) do Check(button, "page button") end
     assert.is_true(count > 50)
     assert.is_true(seen[Rings.Get("1").button])
     Press("Left", "PAD2")

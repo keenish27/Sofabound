@@ -382,42 +382,29 @@ for _, style in ipairs({ "ring", "flyout" }) do
         assert.is_false(one:IsOpen())
       end)
 
-      if style == "ring" then
-        it("paging starts over: a held button and a waiting close are dropped, a new press counts", function()
+      -- Spec 025: one ring is shown at a time, so every OnShow is an opening.
+      for _, case in ipairs({ "reopened", "opened after another ring" }) do
+        it(case .. ": still starts with the opening exception, then a new press closes it", function()
           Open()
-          Set("PAD3", true)
-          wow.PressKey("PADRSHOULDER")
-          assert.is_true(two:IsOpen())
-          Set("PAD3", false)
-          Frames()
-          assert.is_true(two:IsOpen())
-          Set("PAD3", true)
-          Set("PAD3", false) -- the close is waiting
-          wow.PressKey("PADLSHOULDER")
-          Frames()
-          assert.is_true(one:IsOpen())
-          wow.PressKey("PADRSHOULDER")
-          wow.SetKeyDown("PAD4", true) -- before the first check; a bumper did the paging, so this counts
+          local ring = one
+          if case == "reopened" then
+            wow.PressKey("PAD2")
+            Tap() -- no check in between
+          else
+            Tap(two)
+            ring = two
+          end
+          assert.is_true(ring:IsOpen())
+          assert.is_false(one:IsOpen() and two:IsOpen())
+          wow.SetKeyDown("PAD4", true) -- before the first check: could be the press that opened it
           Frame()
           Set("PAD4", false)
-          Frame()
-          assert.is_false(two:IsOpen())
+          Frames()
+          assert.is_true(ring:IsOpen())
+          assert.equal(0, closes)
+          PressAndRelease("PAD4")
+          assert.is_false(ring:IsOpen())
           assert.equal(1, closes)
-        end)
-
-        it("paging away and back within one frame drops a press and a waiting close", function()
-          for _, released in ipairs({ false, true }) do
-            Open()
-            Set("PAD3", true)
-            if released then Set("PAD3", false) end
-            wow.PressKey("PADRSHOULDER")
-            wow.PressKey("PADLSHOULDER")
-            assert.is_true(one:IsOpen())
-            Set("PAD3", false)
-            Frames()
-            assert.is_true(one:IsOpen())
-            wow.PressKey("PAD2")
-          end
         end)
       end
     end)

@@ -51,8 +51,7 @@ It targets World of Warcraft: Forever (interface 16001).
   flyout around the button you tapped. If the ring's macro isn't on a controller action bar
   button, the flyout opens in the middle of the screen. Tap the ring's action bar button to open
   it, aim with the right stick, then tap again to use that slice. B normally closes the ring and
-  also does its usual action. In the radial menu, LB and RB show your other rings, but skip
-  flyouts. They don't page in a flyout.
+  also does its usual action.
 - **Ring editor.** Keep up to 8 rings and build them with the controller or the mouse. You can
   also drag items, spells and collections straight onto a slice, and place a ring's macro on an
   action bar from the editor.
@@ -80,8 +79,8 @@ The settings are also under Options, AddOns, Sofabound.
 
 ## Controller tips
 
-- Open the ring editor with `/sofa rings`. Use LB and RB to page between your rings. In the Add
-  slice picker, scroll the list with the right stick.
+- Open the ring editor with `/sofa rings`. In the editor, use LB and RB to page between your
+  rings. In the Add slice picker, scroll the list with the right stick.
 - On the editor's "Style" row, press Left or Right to change the ring's style, or A to choose it
   from a list. B closes the list without changing the style.
 - In the editor, choose "Place on action bar" to put a ring's macro on a slot. A ring's macro is

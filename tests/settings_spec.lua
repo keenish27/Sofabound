@@ -1432,19 +1432,13 @@ describe("flyout by default checkbox (spec 023 T3, the dropdown's replacement)",
     return table.concat(out, " ")
   end
 
-  --- Logs the closes and page-order writes from here on. The real functions still run.
+  --- Logs the closes from here on (spec 025 removed the page order). The real function still runs.
   local function Spy()
     log = {}
-    local closeAll, setPageOrder = ns.Ring.CloseAll, ns.Ring.SetPageOrder
+    local closeAll = ns.Ring.CloseAll
     ns.Ring.CloseAll = function()
       log[#log + 1] = "close"
       return closeAll()
-    end
-    ns.Ring.SetPageOrder = function(list)
-      local ids = {}
-      for i, ring in ipairs(list) do ids[i] = ring.id end
-      log[#log + 1] = "order " .. table.concat(ids, ",") .. (wow.inCombat and " IN COMBAT" or "")
-      return setPageOrder(list)
     end
   end
 
@@ -1756,10 +1750,10 @@ describe("flyout by default checkbox (spec 023 T3, the dropdown's replacement)",
       assert.equal("ring", SofaboundDB.rings.style)
       assert.is_false(Setting(FLYOUT):GetValue())
       assert.equal("A:ring B:ring C:flyout", InUse())
-      assert.same({ "close", "order A,B" }, log)
+      assert.same({ "close" }, log)
       Setting(FLYOUT):SetValueToDefault()
       assert.equal("ring", SofaboundDB.rings.style)
-      assert.same({ "close", "order A,B" }, log)
+      assert.same({ "close" }, log)
     end)
 
     for label, bad in pairs({ ["an unknown string"] = "wheel", ["\"default\""] = "default", ["an empty string"] = "",
@@ -1964,7 +1958,7 @@ describe("flyout by default checkbox (spec 023 T3, the dropdown's replacement)",
   describe("changing it (AC7)", function()
     local function Open(id) wow.RunClickCommand("SofaboundRing" .. id) end
 
-    it("out of combat: one close, then only Default rings and the page order change", function()
+    it("out of combat: one close, then only Default rings change", function()
       Load()
       assert.equal("A:ring B:ring C:flyout", InUse())
       Open("B")
@@ -1972,13 +1966,13 @@ describe("flyout by default checkbox (spec 023 T3, the dropdown's replacement)",
       assert.is_true(ring:IsOpen())
       Spy()
       Check(true)
-      assert.same({ "close", "order B" }, log)
+      assert.same({ "close" }, log)
       assert.is_false(ring:IsOpen())
       assert.equal("A:flyout B:ring C:flyout", InUse())
       Check(true) -- Blizzard runs the callback again for the same value
-      assert.same({ "close", "order B" }, log)
+      assert.same({ "close" }, log)
       Check(false)
-      assert.same({ "close", "order B", "close", "order A,B" }, log)
+      assert.same({ "close", "close" }, log)
       assert.equal("A:ring B:ring C:flyout", InUse())
     end)
 
@@ -1997,16 +1991,16 @@ describe("flyout by default checkbox (spec 023 T3, the dropdown's replacement)",
         assert.is_true(ring:IsOpen())
       end
       LeaveCombat()
-      assert.same({ "close", "order B" }, log)
+      assert.same({ "close" }, log)
       assert.is_false(ring:IsOpen())
       assert.equal("A:flyout B:ring C:flyout", InUse())
       assert.equal("flyout", ns.Rings.MainStyle())
       EnterCombat()
       LeaveCombat()
-      assert.same({ "close", "order B" }, log)
+      assert.same({ "close" }, log)
     end)
 
-    it("in combat: changing it back closes and rewrites nothing, then or after combat", function()
+    it("in combat: changing it back closes and changes nothing, then or after combat", function()
       Load({ enabled = true, style = "flyout" })
       Open("A")
       local ring = ns.Rings.Get("A")

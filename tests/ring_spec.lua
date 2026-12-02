@@ -34,8 +34,8 @@ describe("Ring (spec 008 T5)", function()
     return wow.RunClickCommand(name or "SofaboundRing1")
   end
 
-  -- Spec 011 T3: the header owns B/LB/RB for the whole session, not the ring frame. `frame` is
-  -- kept for the old call sites; any owner holding PAD2 counts.
+  -- Spec 011 T3: the header owns B for the whole session, not the ring frame (spec 025 removed the
+  -- LB/RB bindings). `frame` is kept for the old call sites; any owner holding PAD2 counts.
   local function PAD2Bound(_)
     for _, keys in pairs(wow.overrideBindings) do
       if keys.PAD2 ~= nil then return true end
@@ -111,7 +111,7 @@ describe("Ring (spec 008 T5)", function()
       assert.equal("ringblock", wow.drivers[1].state)
       assert.equal("[dead][vehicleui][petbattle] block; open", wow.drivers[1].values)
       assert.equal("open", header:GetAttribute("state-ringblock"))
-      assert.equal(6, #wow.wraps) -- 2 per ring + the 2 page buttons (spec 011)
+      assert.equal(4, #wow.wraps) -- 2 per ring; spec 025 removed the 2 page buttons
     end)
 
     it("returns nil in combat with nothing blocked", function()
@@ -346,17 +346,18 @@ describe("Ring (spec 008 T5)", function()
     -- Length and rolling checksum of each snippet. A mismatch means the secure code changed. Spec 023
     -- item 7 added the two BAR snippets and changed PRE_CLICK_SNIPPET, which no longer always binds B
     -- and now numbers each session. The mount summon fix (2026-11-30) added `mount-id` to
-    -- PRE_CLICK_SNIPPET. The others are as they were before spec 023.
+    -- PRE_CLICK_SNIPPET. Spec 025 removed PAGE_SNIPPET and paging's parts of PRE_CLICK_SNIPPET,
+    -- CLOSE_SNIPPET and CLOSE_ALL_SNIPPET (the bumper bindings and `shown-index`). The others are as
+    -- they were before spec 023.
     local FINGERPRINTS = {
       HIDE_SNIPPET = { 280, 682066349 },
-      CLOSE_ALL_SNIPPET = { 220, 844903271 },
-      CLOSE_SNIPPET = { 267, 969364390 },
+      CLOSE_ALL_SNIPPET = { 182, 51616749 },
+      CLOSE_SNIPPET = { 208, 482138221 },
       STATE_SNIPPET = { 70, 810292874 },
-      PRE_CLICK_SNIPPET = { 2727, 197118771 },
+      PRE_CLICK_SNIPPET = { 2383, 730632221 },
       BAR_PRE_SNIPPET = { 158, 633202665 },
       BAR_POST_SNIPPET = { 131, 621954591 },
       CLOSE_CLICK_SNIPPET = { 80, 60310876 },
-      PAGE_SNIPPET = { 1167, 472288506 },
     }
 
     local function Fingerprint(text)
@@ -373,13 +374,44 @@ describe("Ring (spec 008 T5)", function()
       assert.same(FINGERPRINTS, found)
     end)
 
-    it("PRE_CLICK_SNIPPET only changed in mounts, how it binds B and numbering the session", function()
+    -- Puts `old` back where `new` is in `text` (plain find; `new` must be there).
+    local function Undo(text, new, old)
+      local at, stop = text:find(new, 1, true)
+      assert.is_truthy(at, new)
+      return text:sub(1, at - 1) .. old .. text:sub(stop + 1)
+    end
+
+    it("CLOSE_SNIPPET and CLOSE_ALL_SNIPPET only lost `shown-index` (spec 025)", function()
+      local close = Undo(Ring.CLOSE_SNIPPET, 'if index == tonumber(self:GetAttribute("opener-index")) then\n',
+        'if index == tonumber(self:GetAttribute("opener-index"))\n'
+        .. '    or index == tonumber(self:GetAttribute("shown-index")) then\n')
+      assert.same({ 267, 969364390 }, Fingerprint(close)) -- before spec 025
+      local closeAll = Undo(Ring.CLOSE_ALL_SNIPPET, 'self:SetAttribute("opener-index", nil)\n',
+        'self:SetAttribute("opener-index", nil)\nself:SetAttribute("shown-index", nil)\n')
+      assert.same({ 220, 844903271 }, Fingerprint(closeAll)) -- before spec 025
+    end)
+
+    it("PRE_CLICK_SNIPPET only changed in paging, mounts, how it binds B and numbering the session", function()
       local text = Ring.PRE_CLICK_SNIPPET
       local function Replace(new, old)
-        local at, stop = text:find(new, 1, true)
-        assert.is_truthy(at, new)
-        text = text:sub(1, at - 1) .. old .. text:sub(stop + 1)
+        text = Undo(text, new, old)
       end
+      -- Spec 025: no bumper bindings and no `shown-index`; the second tap reads its own button.
+      Replace('  owner:SetAttribute("opener-index", index)\n',
+        '  owner:SetBindingClick(true, "PADLSHOULDER", "SofaboundRing_PagePrev")\n'
+        .. '  owner:SetBindingClick(true, "PADRSHOULDER", "SofaboundRing_PageNext")\n'
+        .. '  owner:SetAttribute("opener-index", index)\n'
+        .. '  owner:SetAttribute("shown-index", index)\n')
+      Replace('local n = tonumber(self:GetAttribute("slice-count")) or 0\n',
+        'local source = self\n'
+        .. 'local shown = tonumber(owner:GetAttribute("shown-index"))\n'
+        .. 'if shown then\n'
+        .. '  source = owner:GetFrameRef("ring-" .. shown) or self\n'
+        .. 'end\n'
+        .. 'local n = tonumber(source:GetAttribute("slice-count")) or 0\n')
+      Replace('local kind = slice and self:GetAttribute(', 'local kind = slice and source:GetAttribute(')
+      Replace('local value = slice and self:GetAttribute(', 'local value = slice and source:GetAttribute(')
+      assert.same({ 2727, 197118771 }, Fingerprint(text)) -- before spec 025
       -- The mount summon fix: both paths clear `mount-id`, and a mount slice sets it.
       local clear = 'self:SetAttribute("mount-id", nil)\n'
       Replace("  " .. clear, "")
@@ -448,10 +480,7 @@ describe("Ring (spec 008 T5)", function()
       ["_onstate-ringblock"] = FINGERPRINTS.STATE_SNIPPET,
     }
     local function Wraps(barButtons)
-      local page = { count = 1, bodies = { FINGERPRINTS.PAGE_SNIPPET, "none" } }
       return {
-        SofaboundRing_PagePrev = page,
-        SofaboundRing_PageNext = page,
         SofaboundRing1 = { count = 1, bodies = { FINGERPRINTS.PRE_CLICK_SNIPPET, "none" } },
         SofaboundRing1_Close = { count = 1, bodies = { FINGERPRINTS.CLOSE_CLICK_SNIPPET, "none" } },
         ["bar button"] = barButtons and { count = 32,
@@ -526,8 +555,8 @@ describe("Ring (spec 008 T5)", function()
     end)
 
     it("the checksum notices a one-character change of the same length", function()
-      local text = Ring.PAGE_SNIPPET
-      local changed = text:gsub("total = 0", "total = 1", 1):gsub("i = pos", "i = poz", 1)
+      local text = Ring.CLOSE_ALL_SNIPPET
+      local changed = text:gsub("or 0", "or 1", 1):gsub("i = 1", "j = 1", 1)
       assert.equal(#text, #changed)
       assert.are_not.same(Fingerprint(text), Fingerprint(changed))
     end)
@@ -621,7 +650,7 @@ describe("Ring (spec 008 T5)", function()
 
     it("no snippet contains the closure keyword or braces", function()
       for _, key in ipairs({ "PRE_CLICK_SNIPPET", "CLOSE_SNIPPET", "CLOSE_ALL_SNIPPET",
-        "STATE_SNIPPET", "CLOSE_CLICK_SNIPPET", "HIDE_SNIPPET", "PAGE_SNIPPET" }) do
+        "STATE_SNIPPET", "CLOSE_CLICK_SNIPPET", "HIDE_SNIPPET", "BAR_PRE_SNIPPET", "BAR_POST_SNIPPET" }) do
         local text = Ring[key]
         assert.is_nil(text:find("function", 1, true), key)
         assert.is_nil(text:find("[{}]"), key)
@@ -1041,18 +1070,21 @@ describe("Ring (spec 008 T5)", function()
       assert.same({}, wow.collectionWrites)
     end)
 
-    it("T6: a pet on a paged-to ring is summoned through the opener's button", function()
-      local a = NewRing("A", { { kind = "spell", id = 222 } })
-      local c = NewRing("C", { { kind = "pet", id = PET } })
-      Ring.SetPageOrder({ a, c })
+    it("T6: the opener's pet is summoned through its own button, opened after another ring", function()
+      local a = NewRing("A", { { kind = "pet", id = PET } })
+      local c = NewRing("C", { { kind = "spell", id = 222 } })
+      Tap("SofaboundRingC")
       Tap("SofaboundRingA")
-      assert.is_true(wow.RunClickCommand("SofaboundRing_PageNext LeftButton true"))
-      assert.is_true(c:IsOpen())
+      assert.is_true(a:IsOpen())
+      assert.is_false(c:IsOpen())
       AimAt(1)
       Tap("SofaboundRingA")
       assert.same({ "BattlePet-0-B" }, Summoned())
       assert.is_nil(c.button:GetAttribute("pet-guid"))
+      assert.is_nil(c.button:GetAttribute("type"))
+      assert.same({}, wow.secureActions)
     end)
+
 
     -- Mounts are summoned by the same PostClick, through C_MountJournal.SummonByID, never by a cast.
     local function Mounted()
@@ -1274,18 +1306,21 @@ describe("Ring (spec 008 T5)", function()
       assert.same({}, wow.dismounts)
     end)
 
-    it("mount: one on a paged-to ring is summoned through the opener's button", function()
-      local a = NewRing("A", { { kind = "spell", id = 222 } })
-      local c = NewRing("C", { { kind = "mount", id = MOUNT } })
-      Ring.SetPageOrder({ a, c })
+    it("mount: the opener's mount is summoned through its own button, opened after another ring", function()
+      local a = NewRing("A", { { kind = "mount", id = MOUNT } })
+      local c = NewRing("C", { { kind = "spell", id = 222 } })
+      Tap("SofaboundRingC")
       Tap("SofaboundRingA")
-      assert.is_true(wow.RunClickCommand("SofaboundRing_PageNext LeftButton true"))
+      assert.is_true(a:IsOpen())
+      assert.is_false(c:IsOpen())
       AimAt(1)
       Tap("SofaboundRingA")
       assert.same({ MOUNT }, Mounted())
       assert.is_nil(c.button:GetAttribute("mount-id"))
+      assert.is_nil(c.button:GetAttribute("type"))
       assert.same({}, wow.secureActions)
     end)
+
   end)
 
   describe("state driver (AC11)", function()
@@ -1842,15 +1877,24 @@ describe("Ring (spec 008 T5)", function()
   end)
 
   -------------------------------------------------------------------------
-  -- Spec 011 T3: paging, the shown ring's slot, one binding owner, retire/reuse, empty-ring tap
+  -- Spec 011 T3, spec 025: one ring per session, one binding owner, retire/reuse, empty-ring tap.
+  -- Spec 025 removed paging between rings: no page buttons, and a ring never binds LB or RB.
   -------------------------------------------------------------------------
-  local PAGE_KEYS = { "PAD2", "PADLSHOULDER", "PADRSHOULDER" }
+  local SESSION_KEYS = { "PAD2", "PADLSHOULDER", "PADRSHOULDER" }
 
   local function NoSessionBindings()
     for owner, keys in pairs(wow.overrideBindings) do
-      for _, key in ipairs(PAGE_KEYS) do
+      for _, key in ipairs(SESSION_KEYS) do
         assert.is_nil(keys[key], key .. " still bound on " .. tostring(owner))
       end
+    end
+  end
+
+  -- No owner holds an override binding for either bumper.
+  local function NoBumperBindings(label)
+    for owner, keys in pairs(wow.overrideBindings) do
+      assert.is_nil(keys.PADLSHOULDER, (label or "") .. " LB bound on " .. tostring(owner))
+      assert.is_nil(keys.PADRSHOULDER, (label or "") .. " RB bound on " .. tostring(owner))
     end
   end
 
@@ -1867,221 +1911,143 @@ describe("Ring (spec 008 T5)", function()
     return list
   end
 
-  local function RB() return wow.PressBumper("RIGHT") end
-  local function LB() return wow.PressBumper("LEFT") end
+  -- The bumpers through their key names. False: nothing is bound to them.
+  local function RB() return wow.PressKey("PADRSHOULDER") end
+  local function LB() return wow.PressKey("PADLSHOULDER") end
 
-  describe("page buttons (spec 011 T3)", function()
-    it("are made with the header: named, protected, down clicks, a step, wrapped by the header", function()
-      NewRing("1", THREE)
-      local buttons = Ring.GetPageButtons()
-      assert.equal(_G.SofaboundRing_PagePrev, buttons.prev)
-      assert.equal(_G.SofaboundRing_PageNext, buttons.next)
-      for _, button in ipairs({ buttons.prev, buttons.next }) do
-        assert.is_true(button.protected)
-        assert.same({ "AnyDown" }, button.registeredClicks)
-        assert.is_false(button:IsMouseEnabled())
-        assert.equal(0, #button.points)
-      end
-      assert.equal(-1, buttons.prev:GetAttribute("page-step"))
-      assert.equal(1, buttons.next:GetAttribute("page-step"))
-      local wrapped = {}
-      for _, wrap in ipairs(wow.wraps) do
-        if wrap.pre == Ring.PAGE_SNIPPET then
-          assert.equal(Ring.GetHeader(), wrap.header)
-          wrapped[wrap.frame] = true
-        end
-      end
-      assert.is_true(wrapped[buttons.prev])
-      assert.is_true(wrapped[buttons.next])
-    end)
-
-    it("only once, for every ring", function()
+  describe("no paging between rings (spec 025 AC6)", function()
+    it("no page buttons or page attributes exist after several rings are made", function()
       NewRing("1", THREE)
       NewRing("Food", THREE)
-      local count = 0
+      NewRing("C")
+      assert.is_nil(_G.SofaboundRing_PagePrev)
+      assert.is_nil(_G.SofaboundRing_PageNext)
+      assert.is_nil(Ring.GetPageButtons)
+      assert.is_nil(Ring.SetPageOrder)
+      assert.is_nil(Ring.PAGE_SNIPPET)
+      local header = Ring.GetHeader()
+      for name in pairs(header.attributes) do
+        assert.is_nil(name:find("^page%-"), name)
+      end
+      assert.equal(6, #wow.wraps) -- 2 per ring
       for _, wrap in ipairs(wow.wraps) do
-        if wrap.pre == Ring.PAGE_SNIPPET then count = count + 1 end
-      end
-      assert.equal(2, count)
-    end)
-
-    it("the first New refuses when a page-button name is already taken", function()
-      _G.CreateFrame("Button", "SofaboundRing_PageNext", _G.UIParent)
-      assert.is_nil(Ring.New({ id = "1", slices = {} }))
-      assert.is_nil(_G.SofaboundRing1)
-      assert.is_nil(Ring.GetHeader())
-    end)
-
-    it("opening binds LB/RB to the page buttons and B to the opener's close, all on the header", function()
-      local ring = NewRing("1", THREE)
-      Tap()
-      local header = Ring.GetHeader()
-      assert.equal("SofaboundRing_PagePrev", HeaderBinding("PADLSHOULDER").button)
-      assert.equal("SofaboundRing_PageNext", HeaderBinding("PADRSHOULDER").button)
-      assert.is_true(HeaderBinding("PADLSHOULDER").priority)
-      assert.is_true(HeaderBinding("PADRSHOULDER").priority)
-      assert.equal("SofaboundRing1_Close", HeaderBinding("PAD2").button)
-      for owner in pairs(wow.overrideBindings) do
-        assert.equal(header, owner) -- one owner
-      end
-      assert.equal(ring.index, header:GetAttribute("opener-index"))
-      assert.equal(ring.index, header:GetAttribute("shown-index"))
-    end)
-
-    it("a page click with no session does nothing", function()
-      local a = NewRing("1", THREE)
-      local c = NewRing("C", THREE)
-      Ring.SetPageOrder({ a, c })
-      assert.is_true(wow.RunClickCommand("SofaboundRing_PageNext LeftButton true"))
-      assert.is_false(a:IsOpen())
-      assert.is_false(c:IsOpen())
-      assert.is_nil(Ring.GetHeader():GetAttribute("shown-index"))
-    end)
-  end)
-
-  describe("SetPageOrder (spec 011 T3)", function()
-    it("writes the non-empty, non-retired rings in list order", function()
-      local a = NewRing("A", Entries(2))
-      local b = NewRing("B")
-      local c = NewRing("C", Entries(3))
-      assert.is_true(Ring.SetPageOrder({ a, b, c }))
-      local header = Ring.GetHeader()
-      assert.equal(2, header:GetAttribute("page-count"))
-      assert.equal(a.index, header:GetAttribute("page-1"))
-      assert.equal(c.index, header:GetAttribute("page-2"))
-      assert.is_nil(header:GetAttribute("page-3"))
-    end)
-
-    it("SetSlices refreshes it: filling adds a ring, emptying removes it", function()
-      local a = NewRing("A", Entries(2))
-      local b = NewRing("B")
-      Ring.SetPageOrder({ a, b })
-      local header = Ring.GetHeader()
-      assert.equal(1, header:GetAttribute("page-count"))
-      b:SetSlices(Entries(1))
-      assert.equal(2, header:GetAttribute("page-count"))
-      assert.equal(b.index, header:GetAttribute("page-2"))
-      a:SetSlices({})
-      assert.equal(1, header:GetAttribute("page-count"))
-      assert.equal(b.index, header:GetAttribute("page-1"))
-      assert.is_nil(header:GetAttribute("page-2"))
-    end)
-
-    it("an empty list clears the order and is the list SetSlices rewrites from (spec 023)", function()
-      local a = NewRing("A", Entries(2))
-      local b = NewRing("B", Entries(2))
-      assert.is_true(Ring.SetPageOrder({ a, b }))
-      assert.is_true(Ring.SetPageOrder({}))
-      local header = Ring.GetHeader()
-      for _ = 1, 2 do
-        assert.equal(0, header:GetAttribute("page-count"))
-        assert.is_nil(header:GetAttribute("page-1"))
-        assert.is_nil(header:GetAttribute("page-2"))
-        assert.is_true(a:SetSlices(Entries(3)))
+        assert.is_truthy(wrap.pre == Ring.PRE_CLICK_SNIPPET or wrap.pre == Ring.CLOSE_CLICK_SNIPPET)
       end
     end)
 
-    it("skips duplicates and things that aren't rings", function()
-      local a = NewRing("A", Entries(2))
-      assert.is_true(Ring.SetPageOrder({ a, a, "x", {} }))
-      assert.equal(1, Ring.GetHeader():GetAttribute("page-count"))
-    end)
-
-    it("returns false in combat (or for a non-table) and changes nothing", function()
-      local a = NewRing("A", Entries(2))
-      local c = NewRing("C", Entries(2))
-      Ring.SetPageOrder({ a })
-      wow.inCombat = true
-      assert.is_false(Ring.SetPageOrder({ a, c }))
-      assert.equal(1, Ring.GetHeader():GetAttribute("page-count"))
-      assert.same({}, wow.blocked)
-      wow.inCombat = false
-      assert.is_false(Ring.SetPageOrder(nil))
-      assert.equal(1, Ring.GetHeader():GetAttribute("page-count"))
-    end)
-  end)
-
-  describe("paging (spec 011 AC18, unit part)", function()
-    local a, b, c, all
-    before_each(function()
-      a = NewRing("A", Entries(2, 100))
-      b = NewRing("B")
-      c = NewRing("C", Entries(3, 300))
-      all = { a, b, c }
-      assert.is_true(Ring.SetPageOrder(all))
-    end)
-
-    local function Shown()
-      return Ring.GetHeader():GetAttribute("shown-index")
+    for _, name in ipairs({ "SofaboundRing_PagePrev", "SofaboundRing_PageNext" }) do
+      it("a frame already named " .. name .. " doesn't stop the first ring being created", function()
+        local taken = _G.CreateFrame("Button", name, _G.UIParent)
+        local ring = NewRing("1", THREE)
+        assert.equal(_G.SofaboundRing1, ring.button)
+        assert.is_not_nil(Ring.GetHeader())
+        assert.equal(taken, _G[name]) -- left alone
+        Tap()
+        assert.is_true(ring:IsOpen())
+      end)
     end
 
-    for _, combat in ipairs({ false, true }) do
-      it("RB skips the empty ring and stops at the end; LB comes back and stops, combat = "
-          .. tostring(combat), function()
-        wow.inCombat = combat
-        Tap("SofaboundRingA")
-        assert.is_true(a:IsOpen())
-        assert.is_true(RB())
-        assert.is_true(c:IsOpen())
-        assert.is_false(a:IsOpen())
-        assert.is_false(b:IsOpen())
-        assert.equal(c.index, Shown())
-        assert.is_true(c.frame:IsGamePadStickEnabled())
-        assert.is_false(a.frame:IsGamePadStickEnabled())
-        assert.is_true(a.button:GetAttribute("open")) -- the opener stays open
-        assert.is_false(c.button:GetAttribute("open"))
-        RB() -- no wrap
-        assert.is_true(c:IsOpen())
-        assert.is_false(a:IsOpen())
-        LB()
-        assert.is_true(a:IsOpen())
-        assert.is_false(c:IsOpen())
-        assert.equal(a.index, Shown())
-        LB() -- no wrap
-        assert.is_true(a:IsOpen())
-        assert.is_false(c:IsOpen())
-        assert.same({}, wow.secureActions)
-        assert.same({}, wow.blocked)
-      end)
+    for _, style in ipairs({ "ring", "flyout" }) do
+      for _, watched in ipairs({ false, true }) do
+        it(style .. ": opening binds no bumper on any owner, and B only unless bars are watched, watched = "
+            .. tostring(watched), function()
+          local ring = NewRing("1", THREE)
+          NewRing("C", THREE)
+          assert.is_true(ns.RingDisplay.SetStyle(ring, style))
+          local header = Ring.GetHeader()
+          header:SetAttribute("bars-watched", watched or nil)
+          Tap()
+          assert.is_true(ring:IsOpen())
+          NoBumperBindings(style)
+          if watched then
+            assert.is_false(PAD2Bound())
+          else
+            assert.equal("SofaboundRing1_Close", HeaderBinding("PAD2").button)
+            assert.is_true(HeaderBinding("PAD2").priority)
+          end
+          for owner in pairs(wow.overrideBindings) do
+            assert.equal(header, owner) -- one owner
+          end
+          assert.equal(ring.index, header:GetAttribute("opener-index"))
+          assert.is_nil(header:GetAttribute("shown-index"))
+        end)
+      end
+    end
+  end)
 
-      it("with C shown, A's second tap uses C's slot 3 and closes, combat = " .. tostring(combat), function()
+  describe("LB and RB show no other ring (spec 025 AC7, unit part)", function()
+    for _, style in ipairs({ "ring", "flyout" }) do
+      for _, combat in ipairs({ false, true }) do
+        it(style .. ": with each ring open in turn, combat = " .. tostring(combat), function()
+          local a = NewRing("A", Entries(2, 100))
+          local b = NewRing("B", Entries(3, 200))
+          local c = NewRing("C", Entries(4, 300))
+          local all = { a, b, c }
+          for _, ring in ipairs(all) do assert.is_true(ns.RingDisplay.SetStyle(ring, style)) end
+          wow.inCombat = combat
+          for _, ring in ipairs(all) do
+            Tap("SofaboundRing" .. ring.id)
+            for _, Press in ipairs({ RB, LB, RB, RB, LB }) do
+              assert.is_false(Press()) -- nothing bound to it
+              for _, other in ipairs(all) do
+                assert.equal(other == ring, other:IsOpen(), ring.id .. " open, " .. other.id)
+                assert.equal(other == ring, other.button:GetAttribute("open") == true, other.id)
+              end
+              assert.equal(ring.index, Ring.GetHeader():GetAttribute("opener-index"))
+            end
+          end
+          assert.same({}, wow.secureActions)
+          -- The last ring opened still uses its own slice.
+          AimAt(4)
+          Tap("SofaboundRingC")
+          assert.equal(304, wow.secureActions[1].value)
+          NoRingShown(all)
+          assert.same({}, wow.blocked)
+        end)
+      end
+    end
+  end)
+
+  describe("the second tap uses the opener's own slice (spec 025)", function()
+    for _, combat in ipairs({ false, true }) do
+      it("opened after another ring, it uses its own slot, combat = " .. tostring(combat), function()
+        local a = NewRing("A", Entries(5, 100))
+        local c = NewRing("C", Entries(3, 300))
         wow.inCombat = combat
+        Tap("SofaboundRingC")
         Tap("SofaboundRingA")
-        RB()
         AimAt(3)
         Tap("SofaboundRingA")
         assert.equal(1, #wow.secureActions)
-        assert.same({ "spell", 303 }, { wow.secureActions[1].type, wow.secureActions[1].value })
-        assert.equal(303, a.button:GetAttribute("spell")) -- copied into the opener's own button
+        assert.same({ "spell", 103 }, { wow.secureActions[1].type, wow.secureActions[1].value })
         assert.is_nil(c.button:GetAttribute("type"))
-        NoRingShown(all)
+        assert.is_nil(c.button:GetAttribute("spell"))
+        NoRingShown({ a, c })
+        NoSessionBindings()
+        assert.same({}, wow.blocked)
+      end)
+
+      it("its own slice count guards the tap: A has 3, C has 5, slot 4 uses nothing, combat = "
+          .. tostring(combat), function()
+        local a = NewRing("A", Entries(3, 100))
+        local c = NewRing("C", Entries(5, 300))
+        wow.inCombat = combat
+        Tap("SofaboundRingC")
+        Tap("SofaboundRingA")
+        AimAt(4)
+        Tap("SofaboundRingA")
+        assert.same({}, wow.secureActions)
+        assert.is_nil(a.button:GetAttribute("type"))
+        NoRingShown({ a, c })
         NoSessionBindings()
         assert.same({}, wow.blocked)
       end)
     end
 
-    it("paging changes no binding: B, LB and RB stay on the header", function()
+    it("tapping another ring closes the session and opens that one fresh", function()
+      local a = NewRing("A", Entries(2, 100))
+      local c = NewRing("C", Entries(3, 300))
       Tap("SofaboundRingA")
-      local calls = #wow.overrideCalls
-      RB()
-      assert.equal(calls, #wow.overrideCalls)
-      assert.equal("SofaboundRingA_Close", HeaderBinding("PAD2").button)
-      assert.equal("SofaboundRing_PageNext", HeaderBinding("PADRSHOULDER").button)
-    end)
-
-    it("B after paging closes the whole session", function()
-      Tap("SofaboundRingA")
-      RB()
-      assert.is_true(wow.PressKey("PAD2"))
-      NoRingShown(all)
-      NoSessionBindings()
-      assert.same({}, wow.secureActions)
-      assert.is_false(RB()) -- the bumpers are free again
-    end)
-
-    it("tapping the paged-to ring closes the session and opens it fresh", function()
-      Tap("SofaboundRingA")
-      RB()
       Tap("SofaboundRingC")
       assert.is_true(c:IsOpen())
       assert.is_false(a:IsOpen())
@@ -2094,105 +2060,40 @@ describe("Ring (spec 008 T5)", function()
       Tap("SofaboundRingC")
       assert.equal(301, wow.secureActions[1].value)
     end)
-
-    it("a ring outside the page order can't page", function()
-      local d = NewRing("D", Entries(2, 400)) -- not in the order given above
-      Tap("SofaboundRingD")
-      RB()
-      LB()
-      assert.is_true(d:IsOpen())
-      assert.is_false(a:IsOpen())
-      assert.is_false(c:IsOpen())
-    end)
-
-    it("paging back to the opener and using works", function()
-      Tap("SofaboundRingA")
-      RB()
-      LB()
-      AimAt(2)
-      Tap("SofaboundRingA")
-      assert.equal(102, wow.secureActions[1].value)
-    end)
-
-    it("a flip with the stick pushed keeps the camera held and starts no hold after closing", function()
-      AimAt(2)
-      Tap("SofaboundRingA")
-      for _, Page in ipairs({ RB, LB }) do
-        Page()
-        assert.is_true(Ring.IsCameraHeld())
-        wow.RunOnUpdate(Ring.CAMERA_HOLD_MAX * 2) -- past the limit of a hold after closing
-        assert.same({ true, false }, { wow.SticksReachGame() })
-      end
-      wow.PressKey("PAD2")
-      assert.is_true(Ring.IsCameraHeld()) -- a real close starts one
-      wow.RunOnUpdate(Ring.CAMERA_HOLD_MAX)
-      assert.is_false(Ring.IsCameraHeld())
-    end)
-
-    it("the shown ring's display redraws on a flip", function()
-      Tap("SofaboundRingA")
-      assert.is_not_nil(c.display)
-      RB()
-      assert.equal(3, c.display.count)
-      assert.equal("Ring C", c.display.title:GetText())
-      assert.is_true(c.display.overlay:IsVisible())
-    end)
   end)
 
-  describe("the shown ring's slice count guards the second tap (spec 011)", function()
-    for _, combat in ipairs({ false, true }) do
-      it("C shown (3 entries), A has 5: slot 4 uses nothing, combat = " .. tostring(combat), function()
-        local a = NewRing("A", Entries(5, 100))
-        local c = NewRing("C", Entries(3, 300))
-        Ring.SetPageOrder({ a, c })
-        wow.inCombat = combat
-        Tap("SofaboundRingA")
-        RB()
-        AimAt(4)
-        Tap("SofaboundRingA")
-        assert.same({}, wow.secureActions)
-        assert.is_nil(a.button:GetAttribute("type"))
-        NoRingShown({ a, c })
-        NoSessionBindings()
-        assert.same({}, wow.blocked)
-      end)
-    end
-  end)
-
-  describe("every close path clears B/LB/RB (spec 011 AC19)", function()
+  describe("every close path ends the session and clears B (spec 011 AC19, spec 025)", function()
     local a, c, other, all
     before_each(function()
       a = NewRing("A", Entries(2, 100))
       c = NewRing("C", Entries(3, 300))
       other = NewRing("Other", Entries(1, 500))
       all = { a, c, other }
-      Ring.SetPageOrder({ a, c })
     end)
 
     local paths = {
       { "use", function() AimAt(1); Tap("SofaboundRingA") end },
-      { "B", function() wow.PressKey("PAD2") end },
+      { "B", function() assert.is_true(wow.PressKey("PAD2")) end },
+      { "close button", function() assert.is_true(wow.RunClickCommand("SofaboundRingA_Close LeftButton true")) end },
       { "centered tap", function() Center(); Tap("SofaboundRingA") end },
       { "state driver dead", function() wow.SetMacroConditions({ dead = true }) end },
       { "CloseAll", function() assert.is_true(Ring.CloseAll()) end },
-      { "SetSlices on the shown ring", function() assert.is_true(c:SetSlices(Entries(2, 300))) end },
-      { "SetSlices on the paged-away opener", function() assert.is_true(a:SetSlices(Entries(2, 100))) end },
+      { "SetSlices on the opener", function() assert.is_true(a:SetSlices(Entries(2, 100))) end },
       { "Close on the opener", function() assert.is_true(a:Close()) end },
-      { "Retire the shown ring", function() assert.is_true(c:Retire()) end },
+      { "Retire the opener", function() assert.is_true(a:Retire()) end },
     }
     for _, path in ipairs(paths) do
-      for _, paged in ipairs({ false, true }) do
-        it(path[1] .. ", paged = " .. tostring(paged), function()
+      for _, after in ipairs({ false, true }) do
+        it(path[1] .. ", opened after another ring = " .. tostring(after), function()
+          if after then Tap("SofaboundRingC") end
           Tap("SofaboundRingA")
-          if paged then RB() end
-          if not paged and path[1]:find("shown ring", 1, true) then
-            Tap("SofaboundRingC") -- C opened directly is the shown ring
-          end
+          assert.is_true(a:IsInSession())
           path[2]()
           NoRingShown(all)
           NoSessionBindings()
-          assert.is_nil(Ring.GetHeader():GetAttribute("shown-index"))
           assert.is_nil(Ring.GetHeader():GetAttribute("opener-index"))
+          assert.is_nil(Ring.GetHeader():GetAttribute("shown-index"))
+          assert.is_false(a:IsInSession())
           assert.same({}, wow.blocked)
         end)
       end
@@ -2200,7 +2101,6 @@ describe("Ring (spec 008 T5)", function()
 
     it("opening another ring leaves only that ring's bindings, on the header", function()
       Tap("SofaboundRingA")
-      RB()
       Tap("SofaboundRingOther")
       assert.is_true(other:IsOpen())
       assert.is_false(a:IsOpen())
@@ -2209,16 +2109,46 @@ describe("Ring (spec 008 T5)", function()
       local header = Ring.GetHeader()
       for owner in pairs(wow.overrideBindings) do assert.equal(header, owner) end
       assert.equal("SofaboundRingOther_Close", HeaderBinding("PAD2").button)
+      NoBumperBindings()
       assert.equal(other.index, header:GetAttribute("opener-index"))
-      assert.equal(other.index, header:GetAttribute("shown-index"))
+      assert.is_nil(header:GetAttribute("shown-index"))
+      assert.is_false(a:IsInSession())
+      assert.is_true(other:IsInSession())
     end)
 
-    it("closing a ring outside the session leaves the session alone", function()
+    it("closing a ring outside the session only hides it and leaves the session alone", function()
       Tap("SofaboundRingA")
-      RB()
       assert.is_true(other:Close())
-      assert.is_true(c:IsOpen())
+      SecureHandlerExecute(Ring.GetHeader(), 'self:RunAttribute("_ring-close", ' .. c.index .. ')')
+      assert.is_true(a:IsOpen())
+      assert.is_true(a.button:GetAttribute("open"))
+      assert.equal(a.index, Ring.GetHeader():GetAttribute("opener-index"))
       assert.equal("SofaboundRingA_Close", HeaderBinding("PAD2").button)
+      assert.is_false(other.button:GetAttribute("open"))
+    end)
+
+    it("retiring a ring outside the session leaves the session open", function()
+      Tap("SofaboundRingA")
+      assert.is_true(c:Retire())
+      assert.is_true(a:IsOpen())
+      assert.equal(a.index, Ring.GetHeader():GetAttribute("opener-index"))
+      assert.equal("SofaboundRingA_Close", HeaderBinding("PAD2").button)
+    end)
+
+    it("IsInSession follows opener-index", function()
+      for _, ring in ipairs(all) do assert.is_false(ring:IsInSession()) end
+      Tap("SofaboundRingC")
+      assert.is_true(c:IsInSession())
+      assert.is_false(a:IsInSession())
+      local header = Ring.GetHeader()
+      header:SetAttribute("opener-index", a.index)
+      assert.is_true(a:IsInSession())
+      assert.is_false(c:IsInSession())
+      header:SetAttribute("shown-index", c.index) -- no longer read
+      assert.is_false(c:IsInSession())
+      header:SetAttribute("shown-index", nil)
+      header:SetAttribute("opener-index", nil)
+      for _, ring in ipairs(all) do assert.is_false(ring:IsInSession()) end
     end)
   end)
 
@@ -2296,32 +2226,6 @@ describe("Ring (spec 008 T5)", function()
       Tap("SofaboundRingFood")
       assert.is_false(ring:IsOpen())
       ns.RingEditor = nil
-    end)
-
-    it("leaves the page order and paging skips it", function()
-      local a = NewRing("A", Entries(2))
-      local c = NewRing("C", Entries(3))
-      Ring.SetPageOrder({ a, c })
-      assert.is_true(c:Retire())
-      local header = Ring.GetHeader()
-      assert.equal(1, header:GetAttribute("page-count"))
-      assert.equal(a.index, header:GetAttribute("page-1"))
-      Tap("SofaboundRingA")
-      RB()
-      assert.is_true(a:IsOpen())
-      assert.is_false(c:IsOpen())
-    end)
-
-    it("the page snippet also skips a retired ring still listed in the order", function()
-      local a = NewRing("A", Entries(2))
-      local c = NewRing("C", Entries(3))
-      local d = NewRing("D", Entries(1))
-      Ring.SetPageOrder({ a, c, d })
-      c.button:SetAttribute("retired", true) -- order not rewritten
-      Tap("SofaboundRingA")
-      RB()
-      assert.is_true(d:IsOpen())
-      assert.is_false(c:IsOpen())
     end)
 
     it("closes an open ring and clears the session's bindings", function()
