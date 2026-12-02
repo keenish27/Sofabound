@@ -4,7 +4,7 @@ Spec: docs/specs/024-ring-editor-focus-arrow.md
 | Task | Title | Depends on | Sensitive | Status |
 |---|---|---|---|---|
 | T1 | Hide the Style row and list's controller art with Gamepad UI off, and share the gray band | none | yes | done |
-| T2 | Add the focus arrow and gray band to the ring rows and Add slice rows | T1 | yes | todo |
+| T2 | Add the focus arrow and gray band to the ring rows and Add slice rows | T1 | yes | done |
 | T3 | Add the slot and red button looks, remove the old focus art, and update the README | T2 | yes | todo |
 
 All three change frames in a controller window that has to close cleanly for combat, so all are

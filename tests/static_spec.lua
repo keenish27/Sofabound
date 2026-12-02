@@ -2404,6 +2404,32 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
     assert.equal(6, checked) -- RingEditor, State, AddPicker, Place, Drag, Style
   end)
 
+  -- Spec 024 AC19: the rows' old mouse-over art. Plain text, comments included.
+  local NAV_HIGHLIGHT = "auctionhouse-nav-button-highlight"
+  local function NavHighlightUse(text) return text:find(NAV_HIGHLIGHT, 1, true) ~= nil end
+
+  it("no ring editor file names the old row mouse-over art (spec 024 AC19)", function()
+    local checked = 0
+    for _, file in ipairs(AllFiles()) do
+      if file:find("^RingEditor") then
+        checked = checked + 1
+        assert.is_false(NavHighlightUse(Read(file)), file)
+      end
+    end
+    assert.equal(6, checked) -- RingEditor, State, AddPicker, Place, Drag, Style
+  end)
+
+  it("the old mouse-over art check catches the name in code and comments", function()
+    for _, bad in ipairs({ 'local ROW_HOVER_ATLAS = "' .. NAV_HIGHLIGHT .. '"', "-- " .. NAV_HIGHLIGHT,
+      "t:SetAtlas('" .. NAV_HIGHLIGHT .. "')" }) do
+      assert.is_true(NavHighlightUse("local x = 1\n" .. bad .. "\n"), bad)
+    end
+    for _, good in ipairs({ 'local ROW_SELECTED_ATLAS = "auctionhouse-nav-button-select"',
+      "-- the gray band (common-dropdown-customize-mouseover)" }) do
+      assert.is_false(NavHighlightUse(good), good)
+    end
+  end)
+
   it("the stepper check flags each Blizzard name anywhere and allows our names and plain words", function()
     for _, name in ipairs({ "DropdownWithSteppersTemplate", "DropdownWithSteppersLargeTemplate",
       "DropdownWithSteppersMixin", "SteppersIncrementButtonTemplate", "SteppersDecrementButtonTemplate",

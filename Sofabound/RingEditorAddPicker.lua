@@ -25,6 +25,16 @@
 -- picker panel's OnHide covers the editor hiding (combat closes it, loading screens, Escape) and
 -- every close path goes through ResetAddPicker.
 --
+-- Focus and mouse-over looks (spec 024): each row has the gray band (ChoiceBox.NewBand), shown for the
+-- focus look or the mouse, as RingEditor.lua's "Focus and mouse-over looks" describes. The focus look,
+-- band and arrow, shows only in controller mode and picker mode, with the picker visible, on the widget
+-- showing the focused row. The arrow is ChoiceBox's pointer, a child of the picker panel (not of the
+-- clip frame, which would cut it off), above the rows, Internal.ROW_ARROW_X left of the row. Every draw
+-- of the rows places it (also a scroll with no full redraw), so it follows the row and never restarts
+-- while the focus stays on the same entry. Disabled rows keep their dim icon and text, and get the same
+-- band and arrow. ResetAddPicker, the panel's OnHide and the window's OnHide each hide and stop the arrow
+-- and clear every band and hover.
+--
 -- This file shares the editor's internals through ns.RingEditorInternal (made by RingEditor.lua,
 -- which loads first; only RingEditor.lua, RingEditorAddPicker.lua, RingEditorPlace.lua,
 -- RingEditorDrag.lua and RingEditorStyle.lua use it).
@@ -143,10 +153,11 @@ local function ScrollToFocus()
     list:GetMaxOffset()), "code")
 end
 
-local function DrawPickerRow(widget, row, focused, index)
+local function DrawPickerRow(widget, row, index)
   if not row then
     widget.rowIndex = nil
     widget:Hide()
+    Internal.ClearHover(widget, Internal.DrawBand) -- whether or not the client runs its OnHide
     return
   end
   widget.rowIndex = index
@@ -157,7 +168,6 @@ local function DrawPickerRow(widget, row, focused, index)
   widget.icon:SetAlpha(alpha)
   widget.name:SetAlpha(alpha)
   widget.count:SetAlpha(alpha)
-  widget.focus:SetShown(focused)
   widget:Show()
 end
 
@@ -179,10 +189,39 @@ local function SetPickerTabSelected(tab, selected)
   tab.Text:SetPoint("CENTER", tab, "CENTER", 0, selected and TAB_TEXT_Y_SELECTED or TAB_TEXT_Y_NORMAL)
 end
 
--- Places and fills the row widgets for the list's current offset: widget i shows the row at the top
--- of the view plus i - 1. A row entirely outside the view (or past the last row) is hidden.
-local function DrawPickerRows()
+--- The focus look (see the top of this file): the band on the widget showing the focused row and the
+-- arrow beside it, in controller mode and picker mode with the picker visible. Otherwise, or with no
+-- such widget (an empty tab, or the row scrolled out), no band for focus and no arrow.
+local function DrawPickerFocus()
   local state = State()
+  local target
+  if picker:IsVisible() and state.mode == "picker" and ns.ControllerUI.IsGamepadStyle() then
+    for _, widget in ipairs(picker.rows) do
+      if widget:IsVisible() and widget.rowIndex == state.row then target = widget end
+    end
+  end
+  for _, widget in ipairs(picker.rows) do
+    widget.focusLook = widget == target or nil
+    Internal.DrawBand(widget)
+  end
+  if target then
+    picker.arrow:ClearAllPoints()
+    picker.arrow:SetPoint("LEFT", target, "LEFT", Internal.ROW_ARROW_X, 0)
+  end
+  ns.ChoiceBox.ShowPointer(picker.arrow, target ~= nil)
+end
+
+--- Hides and stops the arrow and clears every row's band and hover (the picker is hidden or reset).
+local function ClearPickerLooks()
+  if not picker then return end
+  ns.ChoiceBox.ShowPointer(picker.arrow, false)
+  for _, widget in ipairs(picker.rows) do Internal.ClearLook(widget, Internal.DrawBand) end
+end
+
+-- Places and fills the row widgets for the list's current offset: widget i shows the row at the top
+-- of the view plus i - 1. A row entirely outside the view (or past the last row) is hidden. Then the
+-- focus look, which follows the row.
+local function DrawPickerRows()
   local offset, view = list:GetOffset(), list:GetViewHeight()
   local first = (offset - offset % PICKER_ROW_H) / PICKER_ROW_H + 1
   local inset = pickerNote and PICKER_NOTE_H or 0
@@ -191,8 +230,9 @@ local function DrawPickerRows()
     local top = (index - 1) * PICKER_ROW_H
     widget:SetPoint("TOPLEFT", picker, "TOPLEFT", 0, -PICKER_HEADER_H - inset - top + offset)
     local inView = top < offset + view and top + PICKER_ROW_H > offset
-    DrawPickerRow(widget, inView and pickerRows[index] or nil, index == state.row, index)
+    DrawPickerRow(widget, inView and pickerRows[index] or nil, index)
   end
+  DrawPickerFocus()
 end
 
 -- Attaches the right stick while the editor is shown in picker mode, out of combat, in the
@@ -223,6 +263,7 @@ local function DrawPicker()
   picker.empty:SetShown(#pickerRows == 0)
   picker.empty:SetText(RingEditor.EMPTY_TEXTS[state.pickerTab] or RingEditor.NO_ITEMS_TEXT)
   picker:Show()
+  DrawPickerFocus() -- again: DrawPickerRows ran before the picker was shown (no restart if it was)
   SyncStick()
 end
 
@@ -296,8 +337,8 @@ end
 ---------------------------------------------------------------------------
 -- Frames (created with the editor window, on its first Open)
 ---------------------------------------------------------------------------
--- A picker row is a list row: a dark backdrop, Blizzard's mouse-over row art and, for the controller
--- focus, the gold row glow. The icon, name (one line, cut at the count) and count stay.
+-- A picker row is a list row: a dark backdrop, then the gray band for focus and mouse-over (above the
+-- backdrop, under the icon and text). The icon, name (one line, cut at the count) and count stay.
 local function NewPickerRow(i)
   local row = CreateFrame("Button", nil, list:GetClip())
   row:SetSize(list:GetRowWidth(), PICKER_ROW_H - 2)
@@ -305,9 +346,8 @@ local function NewPickerRow(i)
   row.bg = row:CreateTexture(nil, "BACKGROUND")
   row.bg:SetAllPoints()
   Internal.SetColor(row.bg, Internal.CELL_COLOR)
-  row.hover = Internal.NewArt(row, "HIGHLIGHT", RingEditor.ROW_HOVER_ATLAS, Internal.HOVER_COLOR, true)
-  row.hover:SetAllPoints()
-  Internal.NewFocus(row, RingEditor.FOCUS_ROW_ATLAS)
+  row.band = ns.ChoiceBox.NewBand(row, "BACKGROUND", 1)
+  Internal.AddHover(row, Internal.DrawBand)
   row.icon = row:CreateTexture(nil, "ARTWORK")
   row.icon:SetSize(PICKER_ROW_H - 6, PICKER_ROW_H - 6)
   row.icon:SetPoint("LEFT", row, "LEFT", 3, 0)
@@ -403,6 +443,9 @@ local function NewPicker()
   list:SetOnScroll(OnListScroll)
   picker.rows = {}
   for i = 1, PICKER_WIDGETS do picker.rows[i] = NewPickerRow(i) end
+  -- The focus arrow: the picker's child, one level above the rows (which are in the clip frame).
+  picker.arrow = ns.ChoiceBox.NewPointer(picker, "LEFT")
+  picker.arrow:SetFrameLevel(picker.rows[1]:GetFrameLevel() + 1)
   picker.empty = picker:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
   picker.empty:SetPoint("TOP", picker, "TOP", 0, -PICKER_HEADER_H - 20)
   -- The outside-filter note: the line for any Blizzard-filtered list that hides entries on purpose
@@ -415,7 +458,10 @@ local function NewPicker()
   picker.note:Hide()
   picker:Hide()
   -- The panel hides with the editor (combat, loading screens, Escape) and when picker mode ends.
-  picker:SetScript("OnHide", function() list:DetachStick() end)
+  picker:SetScript("OnHide", function()
+    list:DetachStick()
+    ClearPickerLooks()
+  end)
   for _, tab in ipairs(picker.tabs) do
     tab:SetScript("OnClick", function() RingEditor.SelectPickerTab(tab.pickerTab) end)
   end
@@ -430,7 +476,9 @@ Internal.AddPickerFrame = function() return picker end
 Internal.AddPickerRowCount = function() return #pickerRows end
 Internal.AddPickerRowDisabled = PickerRowDisabled
 Internal.RebuildAddPickerRows = RebuildPickerRows
---- Drops the rows and scroll position (the editor left picker mode).
+Internal.AddPickerArrow = function() return picker and picker.arrow end
+Internal.ClearAddPickerLooks = ClearPickerLooks
+--- Drops the rows and scroll position (the editor left picker mode), and every look.
 Internal.ResetAddPicker = function()
   pickerRows, pickerRowsTab, pickerNote = {}, nil, nil
   if list then
@@ -439,4 +487,5 @@ Internal.ResetAddPicker = function()
     list:SetContentHeight(0)
     list:SetOffset(0)
   end
+  ClearPickerLooks()
 end

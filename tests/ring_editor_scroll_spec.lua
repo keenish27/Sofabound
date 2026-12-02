@@ -53,9 +53,11 @@ end
 
 local function RowY(widget) return select(5, widget:GetPoint(1)) end
 
+-- The name on the shown widget that holds the focused row (the focus, not its look: spec 024 draws
+-- that only in controller mode).
 local function FocusedName()
   for _, widget in ipairs(W().picker.rows) do
-    if widget:IsShown() and widget.focus:IsShown() then return widget.name:GetText() end
+    if widget:IsShown() and widget.rowIndex == State().row then return widget.name:GetText() end
   end
 end
 
@@ -156,7 +158,6 @@ describe("Add slice picker scrolling (spec 020 T3)", function()
         if w:IsShown() and w.rowIndex == 9 then widget = w end
       end
       assert.equal("Item 09", widget.name:GetText())
-      assert.is_true(widget.focus:IsShown())
       assert.equal(0.4, widget.name:GetAlpha())
       Press("PAD1")
       assert.equal("picker", State().mode)
@@ -710,5 +711,266 @@ describe("Add slice picker right-stick hint (spec 020 follow-up)", function()
     OpenPicker(40, nil, true)
     assert.is_true(Bar():IsShown())
     assert.is_false(Hint():IsShown())
+  end)
+end)
+
+describe("Add slice arrow and band while scrolling (spec 024 T2)", function()
+  -- The widget the arrow points at, or nil. It must be moving exactly when it's visible, and when it's
+  -- visible it's 27 left of a shown widget holding the focused row, the only row with a band.
+  local function ArrowOn()
+    local arrow = W().pickerArrow
+    local visible = arrow:IsVisible() and true or false
+    assert.equal(visible, arrow.move:IsPlaying())
+    local banded = {}
+    for _, widget in ipairs(W().picker.rows) do
+      if widget.band:IsShown() then banded[#banded + 1] = widget end
+    end
+    if not visible then
+      assert.same({}, banded)
+      return nil
+    end
+    assert.equal(1, arrow:GetNumPoints())
+    local point, target, relative, x, y = arrow:GetPoint(1)
+    assert.same({ "LEFT", "LEFT", -27, 0 }, { point, relative, x, y })
+    assert.is_true(target:IsVisible())
+    assert.equal(State().row, target.rowIndex)
+    assert.same({ target }, banded)
+    return target
+  end
+  local function CountMoves()
+    local arrow = W().pickerArrow
+    local counts = { play = 0, stop = 0 }
+    local play, stop = arrow.move.Play, arrow.move.Stop
+    arrow.move.Play = function(self) counts.play = counts.play + 1; return play(self) end
+    arrow.move.Stop = function(self) counts.stop = counts.stop + 1; return stop(self) end
+    return counts
+  end
+  local function OpenPad(items, slices)
+    OpenPicker(items, slices, true)
+    wow.cvars.SmartNavigationScrollSpeed = "560"
+    Editor.Refresh()
+  end
+  local function DragBy(dy)
+    wow.SetCursorPosition(100, 500)
+    wow.SetMouseButtonDown("LeftButton", true)
+    wow.MouseDown(Thumb())
+    wow.SetCursorPosition(100, 500 - dy)
+    wow.RunOnUpdate(0.016)
+    wow.SetMouseButtonDown("LeftButton", false)
+    wow.MouseUp(Thumb())
+  end
+
+  it("D-pad: the arrow is on the focused row as the list scrolls, with no restart", function()
+    OpenPad(40)
+    assert.equal(W().picker.rows[1], ArrowOn())
+    local moves = CountMoves()
+    for i = 2, 15 do
+      Press("PADDDOWN")
+      assert.equal(i, State().row)
+      assert.is_not_nil(ArrowOn())
+    end
+    for _ = 1, 14 do
+      Press("PADDUP")
+      assert.is_not_nil(ArrowOn())
+    end
+    assert.equal(1, State().row)
+    assert.same({ play = 0, stop = 0 }, moves)
+  end)
+
+  it("mouse scroll that keeps the focus redraws only the rows: the arrow follows its entry to another widget",
+    function()
+    OpenPad(40)
+    for _ = 1, 4 do Press("PADDDOWN") end
+    local before = ArrowOn()
+    local refreshes = 0
+    local refresh = Editor.Refresh
+    Editor.Refresh = function(...) refreshes = refreshes + 1; return refresh(...) end
+    local moves = CountMoves()
+    wow.MouseWheel(Clip(), -1) -- offset 28: row 5 is still fully shown, now by another widget
+    Editor.Refresh = refresh
+    assert.equal(0, refreshes)
+    assert.equal(5, State().row)
+    local after = ArrowOn()
+    assert.not_equal(before, after)
+    assert.equal("Item 05", after.name:GetText())
+    assert.same({ play = 0, stop = 0 }, moves)
+  end)
+
+  it("mouse scroll that moves the focus: the arrow goes to the new row", function()
+    OpenPad(40)
+    for _ = 1, 5 do wow.MouseWheel(Clip(), -1) end
+    assert.equal(9, State().row)
+    assert.equal("Item 09", ArrowOn().name:GetText())
+  end)
+
+  it("right stick: the arrow is on the row the focus moves to", function()
+    OpenPad(40)
+    wow.FireGamePadStick("Camera", 0, -1)
+    wow.RunOnUpdate(0.25)
+    assert.equal(9, State().row)
+    assert.equal("Item 09", ArrowOn().name:GetText())
+    wow.cvars.SmartNavigationScrollSpeed = "600"
+    Editor.Refresh()
+    wow.RunOnUpdate(0.25) -- a part-row offset
+    assert.is_true(RowY(W().picker.rows[1]) ~= -44)
+    assert.is_not_nil(ArrowOn())
+    wow.FireGamePadStick("Camera", 0, 0)
+  end)
+
+  it("scroll bar: the arrow is on the focused row after a thumb drag to a part-row offset", function()
+    OpenPad(40)
+    DragBy(10)
+    assert.is_true(RowY(W().picker.rows[1]) ~= -44)
+    assert.is_not_nil(ArrowOn())
+    DragBy(400)
+    assert.is_not_nil(ArrowOn())
+  end)
+
+  it("a partly shown row and hidden widgets never get the arrow", function()
+    OpenPad(40)
+    DragBy(10) -- row 1 is cut off at the top, a ninth widget peeks in at the bottom
+    local target = ArrowOn()
+    for _, widget in ipairs(W().picker.rows) do
+      if widget ~= target then assert.is_false(widget.band:IsShown()) end
+    end
+    -- A short list: the widgets past its end are hidden, and none of them has the arrow or a band.
+    OpenPad(3)
+    assert.is_false(W().picker.rows[4]:IsShown())
+    assert.equal(W().picker.rows[1], ArrowOn())
+  end)
+
+  it("with the note: the arrow is on the focused row, one row lower", function()
+    OpenPad(0)
+    wow.toyDefaultFilters = false
+    wow.toyFilter = {}
+    for i = 1, 12 do
+      wow.toys[200 + i] = { name = string.format("Toy%02d", i), icon = i, owned = true }
+      wow.toyFilter[i] = 200 + i
+    end
+    wow.FireEvent("TOYS_UPDATED")
+    wow.AdvanceTime(0)
+    W().picker.toys:Click()
+    assert.is_true(W().picker.note:IsShown())
+    assert.equal(-44 - ROW_H, RowY(ArrowOn()))
+    for _ = 1, 9 do Press("PADDDOWN") end
+    assert.equal("Toy10", ArrowOn().name:GetText())
+    wow.MouseWheel(Clip(), 1)
+    assert.is_not_nil(ArrowOn())
+    wow.FireGamePadStick("Camera", 0, 1)
+    wow.RunOnUpdate(0.1)
+    wow.FireGamePadStick("Camera", 0, 0)
+    assert.is_not_nil(ArrowOn())
+  end)
+
+  it("every tab, empty tabs and tab changes", function()
+    OpenPad(12, { { kind = "item", id = 503 } }) -- one item is already in the ring: a disabled row
+    for i = 1, 12 do wow.mounts[i] = { name = "Mount" .. i, spellID = 300 + i, icon = i, isCollected = true } end
+    wow.FireEvent("NEW_MOUNT_ADDED")
+    wow.AdvanceTime(0)
+    for _, tab in ipairs({ "items", "spells", "professions", "mounts", "pets", "toys" }) do
+      W().picker[tab]:Click()
+      assert.equal(tab, State().pickerTab)
+      local target = ArrowOn()
+      if tab == "items" or tab == "mounts" then
+        assert.equal(W().picker.rows[1], target, tab)
+        Press("PADDDOWN", "PADDDOWN")
+        assert.equal(W().picker.rows[3], ArrowOn(), tab)
+      else
+        assert.is_nil(target, tab) -- an empty tab: no arrow, no band
+        assert.is_true(W().picker.empty:IsShown(), tab)
+      end
+    end
+    -- A disabled row gets the same arrow and band, and stays dimmed.
+    W().picker.items:Click()
+    Press("PADDDOWN", "PADDDOWN")
+    local row = ArrowOn()
+    assert.equal("Item 03", row.name:GetText())
+    assert.equal(0.4, row.name:GetAlpha())
+    assert.equal(1, row.band:GetAlpha() / 0.15)
+    -- LB/RB change the tab the same way.
+    Press("PADRSHOULDER")
+    assert.equal("spells", State().pickerTab)
+    assert.is_nil(ArrowOn())
+    Press("PADLSHOULDER")
+    assert.equal(W().picker.rows[1], ArrowOn())
+  end)
+
+  it("rebuilds: the same entry keeps the arrow with no restart; a vanished entry moves it to row 1", function()
+    OpenPad(20)
+    for _ = 1, 12 do Press("PADDDOWN") end
+    local moves = CountMoves()
+    wow.FireEvent("BAG_UPDATE_DELAYED")
+    wow.AdvanceTime(0)
+    assert.equal("Item 13", ArrowOn().name:GetText())
+    assert.same({ play = 0, stop = 0 }, moves)
+    wow.bags[0] = { size = 3, 501, 502, 503 }
+    wow.FireEvent("BAG_UPDATE_DELAYED")
+    wow.AdvanceTime(0)
+    assert.equal(1, State().row)
+    assert.equal(W().picker.rows[1], ArrowOn())
+    wow.bags[0] = { size = 0 }
+    wow.FireEvent("BAG_UPDATE_DELAYED")
+    wow.AdvanceTime(0)
+    assert.is_nil(ArrowOn())
+  end)
+
+  it("with Gamepad UI off: no arrow or focus band after any scroll", function()
+    OpenPicker(40)
+    for _, step in ipairs({
+      function() Press("PADDDOWN") end,
+      function() wow.MouseWheel(Clip(), -1) end,
+      function() DragBy(30) end,
+      function() wow.FireEvent("BAG_UPDATE_DELAYED"); wow.AdvanceTime(0) end,
+    }) do
+      step()
+      assert.is_nil(ArrowOn())
+    end
+  end)
+
+  it("hidden and stopped when the picker closes or resets, even with no OnHide", function()
+    for _, scripts in ipairs({ true, false }) do
+      OpenPad(40)
+      if not scripts then
+        W().picker.scripts.OnHide, W().pickerArrow.scripts.OnHide = nil, nil
+      end
+      Press("PAD2")
+      assert.equal("browse", State().mode)
+      assert.is_false(W().pickerArrow:IsShown())
+      assert.is_false(W().pickerArrow.move:IsPlaying())
+      Press("PAD1")
+      assert.equal(W().picker.rows[1], ArrowOn())
+      ns.RingEditorInternal.ResetAddPicker()
+      assert.is_false(W().pickerArrow:IsShown())
+      assert.is_false(W().pickerArrow.move:IsPlaying())
+    end
+  end)
+
+  it("each of the three clears it on its own: the picker's OnHide, ResetAddPicker, the window's OnHide", function()
+    local function Hovered()
+      W().picker.rows[2].scripts.OnEnter(W().picker.rows[2])
+      assert.is_true(W().picker.rows[2].band:IsShown())
+    end
+    local function Clear()
+      assert.is_false(W().pickerArrow:IsShown())
+      assert.is_false(W().pickerArrow.move:IsPlaying())
+      for _, widget in ipairs(W().picker.rows) do
+        assert.is_false(widget.band:IsShown())
+        assert.is_nil(widget.hovered)
+      end
+    end
+    -- The panel's OnHide alone (the stick is released too).
+    OpenPad(40)
+    Hovered()
+    W().picker:Hide()
+    Clear()
+    assert.is_false(Editor.GetFrame():IsGamePadStickEnabled())
+    -- The window's OnHide alone: no ResetAddPicker and no panel OnHide.
+    OpenPad(40)
+    Hovered()
+    ns.RingEditorInternal.ResetAddPicker = function() end
+    W().picker.scripts.OnHide, W().pickerArrow.scripts.OnHide = nil, nil
+    for _, widget in ipairs(W().picker.rows) do widget.scripts.OnHide = nil end
+    Editor.Close()
+    Clear()
   end)
 end)

@@ -3504,6 +3504,13 @@ describe("wow_stubs window templates (spec 013 T1)", function()
     assert.same({ "TOPLEFT", f, "TOPLEFT", 4, -60 }, { f.Inset:GetPoint(1) })
     assert.same({ "BOTTOMRIGHT", f, "BOTTOMRIGHT", -6, 26 }, { f.Inset:GetPoint(2) })
     assert.is_false(f.protected == true)
+    -- Spec 024: the border is at NineSlicePanelTemplate's own level, whatever the window's; the Inset and
+    -- its border (both useParentLevel) at the window's.
+    assert.equal(f, f.NineSlice:GetParent())
+    assert.equal(500, f.NineSlice:GetFrameLevel())
+    assert.not_equal(500, f:GetFrameLevel())
+    assert.equal(f:GetFrameLevel(), f.Inset:GetFrameLevel())
+    assert.equal(f:GetFrameLevel(), f.Inset.NineSlice:GetFrameLevel())
   end)
 
   it("an unnamed ButtonFrameTemplate frame has unnamed children", function()
@@ -3564,6 +3571,12 @@ describe("wow_stubs window templates (spec 013 T1)", function()
     assert.is_table(inset.NineSlice)
     assert.equal(7, inset:GetFrameLevel())
     assert.equal("InsetFrameTemplate", inset.layoutType)
+    -- Its border uses its level (useParentLevel), not the window border's 500 (spec 024).
+    assert.equal(inset, inset.NineSlice:GetParent())
+    assert.is_true(inset.NineSlice.useParentLevel)
+    assert.equal(7, inset.NineSlice:GetFrameLevel())
+    -- A plain child frame is still its parent's level + 1.
+    assert.equal(8, _G.CreateFrame("Frame", nil, inset):GetFrameLevel())
   end)
 
   it("wow.missingTemplates makes a known template raise, alone and in a comma list; Reset clears it", function()
@@ -3777,6 +3790,10 @@ describe("wow_stubs window templates (spec 013 T1)", function()
     has(portrait, '<Texture name="$parentPortrait" parentKey="portrait">')
     has(portrait,
       '<Frame parentKey="FrameGlow" inherits="FrameGlowTemplate" hidden="true" frameLevel="505"/>')
+    -- Spec 024: the window's border has no level of its own, so it gets the template's 500.
+    has(portrait, '<Frame parentKey="NineSlice" inherits="NineSlicePanelTemplate"/>')
+    has(xml, '<Frame name="NineSlicePanelTemplate" inherits="NineSliceCodeTemplate" frameLevel="500" '
+      .. 'setAllPoints="true" virtual="true"/>')
     has(portrait,
       '<FontString name="$parentTitleText" inherits="GameFontNormal" text="" parentKey="TitleText"')
     has(portrait,

@@ -866,8 +866,11 @@ describe("RingEditorStyle (spec 023 T4)", function()
         assert.is_nil(frame.focus)
         for _, texture in ipairs(frame.textures or {}) do assert.is_not.equal(FOCUS_ATLAS, texture:GetAtlas()) end
       end
-      assert.equal(FOCUS_ATLAS, W().tabs[1].focus:GetAtlas())
-      assert.is_true(W().tabs[1].focus:IsShown())
+      -- Spec 024 T2: the ring rows have the arrow and the gray band instead.
+      assert.is_nil(W().tabs[1].focus)
+      assert.is_true(W().tabs[1].band:IsShown())
+      assert.equal(W().tabs[1], select(2, W().arrow:GetPoint(1)))
+      assert.is_true(W().arrow:IsVisible())
       for _, slot in ipairs(W().slots) do assert.is_table(slot.focus) end
       for _, button in ipairs(W().buttons) do assert.is_table(button.focus) end
     end)
@@ -1151,6 +1154,9 @@ describe("RingEditorStyle (spec 023 T4)", function()
             Hide()
             assert.is_false(Shown(Row().pointer), label)
             assert.is_false(Row().pointer.move:IsPlaying(), label)
+            -- Spec 024 T2: nor is the window's arrow (the focus wasn't on a ring row).
+            assert.is_false(Shown(W().arrow), label)
+            assert.is_false(W().arrow.move:IsPlaying(), label)
           end
         end
       end)
@@ -1166,6 +1172,9 @@ describe("RingEditorStyle (spec 023 T4)", function()
         assert.equal("style", State().area)
         assert.is_true(Pointing())
         assert.is_false(Row().control:IsOpen())
+        -- Spec 024 T2: the window's arrow comes back only on a focused ring row, so not here.
+        assert.is_false(Shown(W().arrow))
+        assert.is_false(W().arrow.move:IsPlaying())
       end
     end)
 
@@ -1652,6 +1661,13 @@ describe("RingEditorStyle (spec 023 T4)", function()
         assert.equal(onList, List().pointer.move:IsPlaying())
         local onRow = Pointing()
         assert.is_false(onRow and onList)
+        -- Spec 024: with the window's and the Add slice arrows, still at most one in the editor.
+        local count = (onRow and 1 or 0) + (onList and 1 or 0)
+        for _, arrow in ipairs({ W().arrow, W().pickerArrow }) do
+          assert.equal(Shown(arrow), arrow.move:IsPlaying())
+          if Shown(arrow) then count = count + 1 end
+        end
+        assert.is_true(count <= 1)
         return onRow and "row" or onList and "list" or nil
       end
       local function Bands()

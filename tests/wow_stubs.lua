@@ -1140,7 +1140,8 @@ end
 --  UIPanelCloseButton*), PortraitFrame.lua (TitledPanelMixin, PortraitFrameMixin) and the Camelot
 --  override in Blizzard_SharedXML/Camelot/SharedUIPanelTemplates.lua. Only what Sofabound reads is
 --  faked: the children, their names, the art the XML assigns, SetTitle and SetPortraitToAsset. The
---  NineSlice border, the focus glow and the jump hints are empty frames here (art only in the client).
+--  NineSlice border, the focus glow and the jump hints are empty frames here (art only in the client),
+--  at the frame levels the XML gives them.
 local CLOSE_BUTTON_ART = {
   normal = "RedButton-Exit", pushed = "RedButton-exit-pressed",
   highlight = "RedButton-Highlight", disabled = "RedButton-Exit-Disabled",
@@ -1176,7 +1177,9 @@ local function ApplyCloseButtonDefaultAnchors(button)
 end
 
 --- InsetFrameTemplate: uses its parent's frame level, a tiled marble Bg filling it, a NineSlice
---  child, layoutType "InsetFrameTemplate".
+--  child, layoutType "InsetFrameTemplate". Its NineSlice is useParentLevel too (spec 024), so it starts
+--  at the inset's level, not 500 like a window's border. The stub doesn't make it follow a later
+--  SetFrameLevel on the inset.
 local function ApplyInsetTemplate(frame)
   frame.layoutType = "InsetFrameTemplate"
   frame.useParentLevel = true
@@ -1185,6 +1188,8 @@ local function ApplyInsetTemplate(frame)
   frame.Bg:SetTexture("Interface\\FrameGeneral\\UI-Background-Marble")
   frame.Bg:SetAllPoints()
   frame.NineSlice = RawFrame("Frame", nil, frame)
+  frame.NineSlice.useParentLevel = true
+  frame.NineSlice.frameLevel = frame.frameLevel
 end
 
 local function ChildName(name, suffix)
@@ -1211,7 +1216,9 @@ local function ApplyButtonFrameTemplate(frame, name)
   ApplyMixin(frame, PortraitFrameMethods)
   frame.layoutType = "PortraitFrameTemplate"
   frame.width, frame.height = 338, 424
+  -- The border: NineSlicePanelTemplate's own frameLevel="500" (spec 024 puts the ring rows' arrow above it).
   frame.NineSlice = RawFrame("Frame", nil, frame)
+  frame.NineSlice.frameLevel = 500
   frame.PortraitContainer = RawFrame("Frame", nil, frame)
   frame.PortraitContainer.frameLevel = 400
   frame.PortraitContainer.portrait = frame.PortraitContainer:CreateTexture(ChildName(name, "Portrait"), "OVERLAY")
