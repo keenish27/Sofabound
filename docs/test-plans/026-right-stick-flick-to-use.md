@@ -167,3 +167,19 @@ or taint. This run checks those.
   before removing Sofabound. Note any wrong wording.
 
 ## Results
+
+### 2026-12-02, commit c4c3660 (v0.9.2, unreleased)
+
+- **Install 2**: `/dump C_CVar.GetCVarInfo("GamePadStickAxisButtons")` read value "1", default "0".
+- **D4**: the option "Use ring entries by flicking the right stick" was present and checked (only presence
+  and checked state reported; tooltip and wording not reported). U for the rest.
+- **A1** F: Ring style, out of combat, flick toward a spell entry. Nothing was used. No Lua errors, failed
+  or blocked-action messages.
+- **A10** F (out of combat part): Flyout style, flick toward a spell entry. Nothing was used, the flyout
+  stayed open after letting go of the stick. While the stick was held, the entry it pointed at was
+  highlighted. No errors or messages. In-combat part untested.
+- Unchecking and rechecking the option (no `/reload` reported) gave the same result: flick did nothing,
+  whether the box was checked or not.
+- **F1** P (out of combat part): aiming at an entry and pressing the ring's button again used it. In-combat
+  part untested.
+- All other steps untested.
