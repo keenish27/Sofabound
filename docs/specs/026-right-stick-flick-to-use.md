@@ -1,6 +1,6 @@
 # 026: Use a ring entry by flicking the right stick
 
-Status: Approved
+Status: Built
 Client: 16001
 Version bump: none (joins the unreleased 0.9.2; add notes to its CHANGELOG and README entries)
 
