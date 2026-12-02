@@ -73,6 +73,27 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
   and every button still worked. On 2026-12-02 (spec 025 probe, out of combat) it also read
   `PADLSHOULDER`, `PADRSHOULDER`, `PADLTRIGGER`, `PADRTRIGGER`, `PADLSTICK`, `PADRSTICK`,
   `PADFORWARD` and `PADBACK`: `true` on press, `false` on release, also with LT held.
+- Right-stick direction keys (2026-12-02, spec 026 probe): `PADRSTICKUP/DOWN/LEFT/RIGHT` fire
+  **only** with CVar `GamePadStickAxisButtons` = 1 (default 0). Then each fires a DOWN on push and an
+  UP on release, once that axis is past about 0.5; diagonals fire both keys; rotating without
+  recentering fires more DOWN/UP as each key changes. Override-bound (`SetOverrideBindingClick`, set
+  out of combat) to a plain `SecureActionButtonTemplate` button, a press **casts a spell in and out of
+  combat**, no errors, on push (`useOnKeyDown` true) or release (false). With the CVar on and nothing
+  bound, pushes only turn the camera (world, bags, game menu, gamepad cursor); walking and jumping
+  work, and an open Sofabound ring doesn't swallow the presses. Insecure
+  `C_GamePad.GetDeviceMappedState` at the DOWN reads a usable angle; at the UP of a straight flick it
+  already reads 0,0. `GetGamePadState()` returns nothing outside secure code.
+  `C_CVar.SetCVar("GamePadStickAxisButtons", …)` from addon code works out of and in combat.
+- Stick direction keys from snippets (2026-12-02, spec 026 probe Part 2, in and out of combat): a
+  header's `SetBindingClick(true, "PADRSTICKUP", <button>, "KeyUp")` from a wrapped OnClick (a macro
+  `/click`) binds them, and a 4th argument reaches the clicked button's snippet as `button`. The
+  clicks reach a `SecureHandlerWrapScript`-wrapped `SecureActionButtonTemplate` button; its snippet
+  reads `GetGamePadState()` and can cancel or let the click cast, with no errors or blocked actions.
+  The events aren't clean: a key's release is sometimes **lost** (no event at all, mostly after
+  rotating the stick), sometimes **arrives as a DOWN** for a key that's already down, and the
+  snippet's reading at a push can lag into the center. A secure action button acts only on the edge
+  `useOnKeyDown` names (`SecureActionButton_OnClick`), so set it to the event's edge before letting
+  a click run.
 - A Settings dropdown (`Settings.CreateDropdown`) on our options page: opening its list with A gave a
   failed-action message, and B then gave the blocked-action popup (2026-11-30, spec 023). Taint is
   likely, but the exact blocked call isn't confirmed. Don't use one there. Its arrows use the same
