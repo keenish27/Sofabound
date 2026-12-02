@@ -62,9 +62,10 @@
 --  * Insecure code never shows a ring frame. It hides one only by running the close snippets
 --    through SecureHandlerExecute, out of combat.
 --  * One shared header (SecureHandlerStateTemplate) holds every ring's frameref, the
---    enabled flag, the stick index, the session's opener and number, the close snippets and the
---    state driver that closes rings on death, vehicle UI or a pet battle. A new
---    ring only registers itself with it.
+--    enabled flag, the flick flag (`flick-enabled`, spec 026: whether RingFlick.lua says flick is
+--    active; set out of combat only, through Ring.SetFlickEnabled), the stick index, the session's
+--    opener and number, the close snippets and the state driver that closes rings on death, vehicle
+--    UI or a pet battle. A new ring only registers itself with it.
 --  * Nothing touches Blizzard's gamepad-mode binding groups, its binding manager or its
 --    Start-button menu (their names are kept out of this file for the static checks), and no
 --    Blizzard templates other than the secure ones (SecureActionButtonTemplate,
@@ -266,6 +267,7 @@ end
 local header
 local ringCount = 0
 local wantEnabled = true
+local wantFlick = false -- off until RingFlick.lua applies whether flick is active
 local stickIndex = Ring.FALLBACK_STICK_INDEX
 local instances = {}        -- every ring made by Ring.New, in registration order
 local byButton = {}         -- ring button -> instance (for reuse)
@@ -290,6 +292,7 @@ local function EnsureHeader()
   frame:SetAttribute("_onstate-ringblock", Ring.STATE_SNIPPET)
   frame:SetAttribute("ring-count", 0)
   frame:SetAttribute("rings-enabled", wantEnabled)
+  frame:SetAttribute("flick-enabled", wantFlick)
   frame:SetAttribute("stick-index", stickIndex)
   header = frame
   RegisterStateDriver(frame, "ringblock", Ring.STATE_DRIVER)
@@ -830,6 +833,20 @@ function Ring.SetEnabled(enabled)
   wantEnabled = enabled and true or false
   if header then
     header:SetAttribute("rings-enabled", wantEnabled)
+  end
+  return true
+end
+
+--- Whether an opening ring binds the right stick's direction keys (spec 026): the header's
+--  `flick-enabled`, from RingFlick.lua. A header made later gets the value too. Doesn't change an
+--  open ring's bindings.
+function Ring.SetFlickEnabled(enabled)
+  if InCombatLockdown() then
+    return false
+  end
+  wantFlick = enabled and true or false
+  if header then
+    header:SetAttribute("flick-enabled", wantFlick)
   end
   return true
 end

@@ -4990,10 +4990,49 @@ describe("wow_stubs CVar reads (spec 020 T4)", function()
     assert.has_error(function() GetCVarNumberOrDefault("NoSuchCVar") end)
   end)
 
-  it("Reset empties both tables", function()
+  it("Reset empties both tables (but for GamePadStickAxisButtons' default)", function()
     wow.cvars.Speed, wow.cvarDefaults.Speed = "700", "500"
+    wow.cvars.GamePadStickAxisButtons = "1"
+    _G.C_CVar.SetCVar("GamePadStickAxisButtons", "1")
     wow.Reset()
     assert.is_nil(GetCVar("Speed"))
+    assert.equal("0", GetCVar("GamePadStickAxisButtons"))
+    assert.same({}, wow.cvarSets)
+  end)
+
+  -- Spec 026 T1. CVarDocumentation.lua: C_CVar.GetCVar(name) -> value (string, nilable);
+  -- C_CVar.SetCVar(name, value) -> success (bool), RequiresValidAndPublicCVar.
+  it("C_CVar.GetCVar reads the same tables as GetCVar; GamePadStickAxisButtons starts at \"0\"", function()
+    assert.equal("0", _G.C_CVar.GetCVar("GamePadStickAxisButtons"))
+    wow.cvarDefaults.Speed = "500"
+    assert.equal("500", _G.C_CVar.GetCVar("Speed"))
+    wow.cvars.Speed = "700"
+    assert.equal("700", _G.C_CVar.GetCVar("Speed"))
+    assert.is_nil(_G.C_CVar.GetCVar("NoSuchCVar"))
+  end)
+
+  it("C_CVar.SetCVar sets the shared value, returns true, records inCombat, and raises for an unknown CVar", function()
+    assert.is_true(_G.C_CVar.SetCVar("GamePadStickAxisButtons", "1"))
+    assert.equal("1", GetCVar("GamePadStickAxisButtons"))
+    wow.inCombat = true
+    _G.C_CVar.SetCVar("GamePadStickAxisButtons", "0")
+    assert.same({ { name = "GamePadStickAxisButtons", value = "1", inCombat = false },
+      { name = "GamePadStickAxisButtons", value = "0", inCombat = true } }, wow.cvarSets)
+    assert.has_error(function() _G.C_CVar.SetCVar("NoSuchCVar", "1") end)
+    assert.has_error(function() _G.C_CVar.SetCVar("GamePadStickAxisButtons", 1) end)
+    assert.equal(2, #wow.cvarSets)
+    _G.C_CVar.SetCVar("GamePadStickAxisButtons", nil) -- nil: back to the default
+    assert.equal("0", _G.C_CVar.GetCVar("GamePadStickAxisButtons"))
+  end)
+
+  -- CVarDocumentation.lua: C_CVar.AreCVarsLoaded() -> loaded (bool, not nilable).
+  it("C_CVar.AreCVarsLoaded returns true after Reset, false while wow.cvarValuesLoaded is false", function()
+    assert.is_true(_G.C_CVar.AreCVarsLoaded())
+    wow.cvarValuesLoaded = false
+    assert.is_false(_G.C_CVar.AreCVarsLoaded())
+    wow.Reset()
+    assert.is_true(wow.cvarValuesLoaded)
+    assert.is_true(_G.C_CVar.AreCVarsLoaded())
   end)
 end)
 

@@ -75,6 +75,9 @@
 --   wow.UseRealSecureHandlers() -- wraps and clicks run the export's SecureHandlers.lua; false without it
 --   wow.wrapTainted = true    -- a wrap fails inside Blizzard's handler (only the error handler sees it)
 --   wow.cvarsLoaded = true    -- Blizzard's bar buttons are fully set up before the addon loads
+--   wow.cvars.GamePadStickAxisButtons = "1"  -- CVar values (C_CVar and GetCVar); wow.cvarSets logs
+--                             -- C_CVar.SetCVar calls { name, value, inCombat } (spec 026)
+--   wow.cvarValuesLoaded = false -- C_CVar.AreCVarsLoaded() returns false (default true; spec 026)
 --   wow.MakeGameTooltip()     -- fake GameTooltip and GameTooltip_SetDefaultAnchor (spec 023): .calls,
 --                             -- .text, .answers[name], .Take(owner, text), .Vanish(), and
 --                             -- wow.GameTooltipProblems() (a list that must stay empty)
@@ -137,6 +140,8 @@ local INSTALLED = {
   "GetUIPanel", "UISpecialFrames", "IsAnyBagOpen",
   -- CVar reads driven by M.cvars / M.cvarDefaults (spec 020 T4; always installed, empty by default).
   "GetCVar", "GetCVarDefault", "GetCVarNumberOrDefault",
+  -- C_CVar.GetCVar / SetCVar on the same tables (spec 026 T1; always installed). SetCVar calls go to M.cvarSets.
+  "C_CVar",
   -- Sounds (spec 023 T4; always installed; every PlaySound is recorded in M.sounds).
   "PlaySound", "SOUNDKIT",
   "InputIconTextureSetUtility", "InputIconTextureState", "InputDeviceIconVariant",
@@ -244,6 +249,7 @@ M.cursorX, M.cursorY, M.mouseDown, M.mouseOver = 0, 0, {}, {}
 M.keysDown = {} -- the keys IsKeyDown reports down (name -> true; set with M.SetKeyDown)
 M.keyReads = {} -- every IsKeyDown call: { key, excludeBindingState, inCombat }
 M.cvars, M.cvarDefaults = {}, {} -- CVar values / defaults by name, strings (see InstallCVars)
+M.cvarSets = {} -- C_CVar.SetCVar calls: { name, value, inCombat }
 M.sounds = {} -- every PlaySound call: { id, inCombat } (spec 023 T4, see the install in Reset)
 -- The fake SmartNavigation's log (spec 021; see M.MakeSmartNavigation): every key read (in order),
 -- every call to a method other than GetCurrentButton / GetActiveFrame / SetScrollFrameForFrame, and
@@ -3245,6 +3251,14 @@ function M.MouseUp(frame, button) return RunFrameScript(frame, "OnMouseUp", butt
 --  RequiresValidAndPublicCVar, so it raises for a name in neither table. GetCVarNumberOrDefault
 --  follows Blizzard_SharedXMLBase/CvarUtil.lua: the value as a number, else the default as a
 --  number (so it raises too when the value isn't a number and the CVar is unknown).
+--  C_CVar (spec 026 T1) follows the same documentation: C_CVar.GetCVar(name) is the same read (a
+--  string, or nil for an unknown CVar). C_CVar.SetCVar(name, value) is RequiresValidAndPublicCVar, so
+--  it raises for an unknown CVar; the value is a string (nil puts the default back) and it returns
+--  true. Every call is recorded in M.cvarSets with M.inCombat; the client allows this CVar in
+--  combat too (probe, 2026-12-02). Reset makes GamePadStickAxisButtons known, default "0".
+--  C_CVar.AreCVarsLoaded() takes nothing and returns a boolean (not nilable): M.cvarValuesLoaded,
+--  true after Reset. Like the client before its CVars load, false changes nothing else here: tests
+--  set the values they want the addon to see once it's true again.
 local function InstallCVars()
   _G.GetCVar = function(name)
     assert(type(name) == "string", "GetCVar: name must be a string")
@@ -3262,6 +3276,26 @@ local function InstallCVars()
   _G.GetCVarNumberOrDefault = function(name)
     return tonumber(_G.GetCVar(name)) or tonumber(_G.GetCVarDefault(name))
   end
+  local function Read(name)
+    assert(type(name) == "string", "C_CVar.GetCVar: name must be a string")
+    local value = M.cvars[name]
+    if value == nil then value = M.cvarDefaults[name] end
+    return value
+  end
+  _G.C_CVar = {
+    AreCVarsLoaded = function() return M.cvarValuesLoaded == true end,
+    GetCVar = Read,
+    SetCVar = function(name, value)
+      assert(type(name) == "string", "C_CVar.SetCVar: name must be a string")
+      assert(value == nil or type(value) == "string", "C_CVar.SetCVar: value must be a string")
+      if M.cvars[name] == nil and M.cvarDefaults[name] == nil then
+        error("C_CVar.SetCVar: unknown CVar " .. name)
+      end
+      M.cvarSets[#M.cvarSets + 1] = { name = name, value = value, inCombat = M.inCombat }
+      M.cvars[name] = value
+      return true
+    end,
+  }
 end
 
 function M.Reset()
@@ -3290,7 +3324,8 @@ function M.Reset()
   M.mountSummons, M.dismounts = {}, {}
   M.cursorX, M.cursorY, M.mouseDown, M.mouseOver = 0, 0, {}, {}
   M.keysDown, M.keyReads = {}, {}
-  M.cvars, M.cvarDefaults = {}, {}
+  M.cvars, M.cvarDefaults, M.cvarSets = {}, { GamePadStickAxisButtons = "0" }, {}
+  M.cvarValuesLoaded = true
   M.sounds = {}
   M.smartNavigationReads, M.smartNavigationCalls, M.smartNavigationWrites = {}, {}, {}
   M.smartNavigationScrollCalls = {}

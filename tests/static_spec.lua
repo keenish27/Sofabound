@@ -231,9 +231,9 @@ describe("static checks (spec 008)", function()
       if IsRingFile(file) then count = count + 1 end
     end
     -- RingMath, RingBarLayout, RingFlyoutLayout, RingPress, RingData, RingCommands, RingEditorState, RingDisplay,
-    -- RingFlyoutTooltip, RingFlyout, Ring, RingBarWatch, Rings, RingBarActions, RingFlyoutButton, RingPicker,
-    -- RingBarPicker, RingEditor, RingEditorAddPicker, RingEditorPlace, RingEditorDrag, RingEditorStyle
-    assert.equal(22, count)
+    -- RingFlyoutTooltip, RingFlyout, Ring, RingBarWatch, Rings, RingFlick, RingBarActions, RingFlyoutButton,
+    -- RingPicker, RingBarPicker, RingEditor, RingEditorAddPicker, RingEditorPlace, RingEditorDrag, RingEditorStyle
+    assert.equal(23, count)
   end)
 
   it("AC15: no file touches Blizzard's controller menu or binding groups", function()
@@ -2761,6 +2761,7 @@ local function EnsureHeader()
   frame:SetAttribute("_onstate-ringblock", Ring.STATE_SNIPPET)
   frame:SetAttribute("ring-count", 0)
   frame:SetAttribute("rings-enabled", wantEnabled)
+  frame:SetAttribute("flick-enabled", wantFlick)
   frame:SetAttribute("stick-index", stickIndex)
   header = frame
   RegisterStateDriver(frame, "ringblock", Ring.STATE_DRIVER)
@@ -2812,7 +2813,7 @@ end]=]
       '  local index = header and tonumber(header:GetAttribute("stick-index"))',
       "  SecureHandlerExecute(header, 'self:RunAttribute(\"_ring-close\", ' .. ring.index .. ')')",
       "    SecureHandlerExecute(header, 'self:RunAttribute(\"_ring-closeall\")')",
-      "  if not header then", { "  if header then", 3 },
+      "  if not header then", { "  if header then", 4 },
       '  return self.index == tonumber(header:GetAttribute("opener-index"))',
       '      or not header:GetAttribute("rings-enabled")\n'
         .. '      or header:GetAttribute("state-ringblock") == "block" then',
@@ -2822,6 +2823,7 @@ end]=]
       '  SecureHandlerSetFrameRef(header, "ring-" .. ringCount, button)',
       '  header:SetAttribute("ring-count", ringCount)',
       '    header:SetAttribute("rings-enabled", wantEnabled)',
+      '    header:SetAttribute("flick-enabled", wantFlick)', -- spec 026 T1
       '    header:SetAttribute("stick-index", stickIndex)',
     },
     ["Rings.lua"] = { WHEN_TO_WATCH, { "  WatchBars()", 2 }, "    WatchBars()", "      WatchBars()",
@@ -2848,6 +2850,9 @@ end]=]
     [BAR_WATCHER] = { "local Ring = ns.Ring" },
     ["RingDisplay.lua"] = {
       "  local ring = ns.Ring\n  local index = ring and ring.GetStickIndex and ring.GetStickIndex()" },
+    -- Spec 026 T1: a missing Ring module or function changes nothing.
+    -- (ReadCode empties the strings, so "table" and "function" read as "".)
+    ["RingFlick.lua"] = { '  if type(ns.Ring) == "" and type(ns.Ring.SetFlickEnabled) == "" then' },
   }
 
   --- The first use of `ns` or `Ring` in `file`'s code (strings don't count) that could reach a snippet
@@ -3973,5 +3978,93 @@ describe("no window check in Rings.lua (spec 025 AC3)", function()
       "--[[ WorldMapFrame:IsVisible() ]]", "local panelKeys = {}", "local MyWorldMapFrameX = 1" }) do
       assert.is_nil(WindowUse(real .. "\n" .. good .. "\n"), good)
     end
+  end)
+end)
+
+-- Spec 026 T1: only RingFlick.lua names C_CVar (and SetCVar), and there only in its one reader and
+-- one writer, both for its own CVar name. Other files are checked with their comments, so even a
+-- mention elsewhere fails; RingFlick.lua's comments (its header explains the rules) are skipped.
+describe("C_CVar static checks (spec 026 T1)", function()
+  local FLICK_FILE = "RingFlick.lua"
+  local CVAR_LINES = {
+    '  if type(C_CVar) ~= "table" or type(C_CVar.AreCVarsLoaded) ~= "function" then',
+    "  local ok, loaded = pcall(C_CVar.AreCVarsLoaded)",
+    '  if type(C_CVar) ~= "table" or type(C_CVar.GetCVar) ~= "function" then',
+    "  local ok, value = pcall(C_CVar.GetCVar, CVAR_NAME)",
+    '  if type(C_CVar) ~= "table" or type(C_CVar.SetCVar) ~= "function" then',
+    "  local ok, result = pcall(C_CVar.SetCVar, CVAR_NAME, value)",
+  }
+  local NAME_LINES = { 'RingFlick.CVAR_NAME = "GamePadStickAxisButtons"', "local CVAR_NAME = RingFlick.CVAR_NAME" }
+  local BANNED = { "%f[%w_]C_CVar%f[^%w_]", "%f[%w_]SetCVar%f[^%w_]" }
+
+  local function Count(text, plain)
+    local n, at = 0, 1
+    while true do
+      local start, stop = text:find(plain, at, true)
+      if not start then return n end
+      n, at = n + 1, stop + 1
+    end
+  end
+
+  --- The first problem in `file` (text `text`), or nil.
+  local function CVarUse(file, text)
+    if file ~= FLICK_FILE then
+      for _, pattern in ipairs(BANNED) do
+        local at = text:find(pattern)
+        if at then return file .. ": " .. text:match("[^\n]*", at) end
+      end
+      return nil
+    end
+    local code = "\n" .. text:gsub("%-%-[^\n]*", "") .. "\n"
+    for _, line in ipairs(CVAR_LINES) do
+      if Count(code, "\n" .. line .. "\n") ~= 1 then return "not exactly once: " .. line end
+      code = code:gsub("\n" .. line:gsub("%p", "%%%0") .. "\n", "\n", 1)
+    end
+    for _, line in ipairs(NAME_LINES) do
+      if Count(code, "\n" .. line .. "\n") ~= 1 then return "not exactly once: " .. line end
+    end
+    local assigns = 0
+    for _ in code:gmatch("CVAR_NAME%s*=[^=]") do assigns = assigns + 1 end
+    if assigns ~= #NAME_LINES then return "CVAR_NAME assigned elsewhere" end
+    for _, pattern in ipairs(BANNED) do
+      local at = code:find(pattern)
+      if at then return "extra use: " .. code:match("[^\n]*", at) end
+    end
+    return nil
+  end
+
+  it("only RingFlick.lua's load check, reader and writer name C_CVar, for GamePadStickAxisButtons", function()
+    local files = { "Sofabound.toc" }
+    for _, file in ipairs(wow.TocFiles()) do files[#files + 1] = file end
+    local seen = false
+    for _, file in ipairs(files) do
+      if file == FLICK_FILE then seen = true end
+      assert.is_nil(CVarUse(file, Read(file)), file)
+    end
+    assert.is_true(seen)
+  end)
+
+  it("flags a use in any other file, and extra or changed uses in RingFlick.lua", function()
+    for _, bad in ipairs({ "C_CVar.SetCVar(\"x\", \"1\")", "local c = C_CVar", "SetCVar(\"x\", \"1\")",
+      "_G.C_CVar.GetCVar(\"x\")", "-- C_CVar" }) do
+      assert.is_truthy(CVarUse("Rings.lua", Read("Rings.lua") .. "\n" .. bad .. "\n"), bad)
+      assert.is_truthy(CVarUse("Settings.lua", bad), bad)
+    end
+    local real = Read(FLICK_FILE)
+    for _, bad in ipairs({ "local set = C_CVar.SetCVar", "C_CVar.SetCVar(\"Other\", \"1\")",
+      "pcall(SetCVar, CVAR_NAME, \"1\")", "CVAR_NAME = \"Other\"", "local CVAR_NAME = \"Other\"" }) do
+      assert.is_truthy(CVarUse(FLICK_FILE, real .. "\n" .. bad .. "\n"), bad)
+    end
+    for _, line in ipairs(CVAR_LINES) do
+      assert.is_truthy(CVarUse(FLICK_FILE, real .. "\n" .. line .. "\n"), "twice: " .. line)
+      local other = line:find("CVAR_NAME", 1, true) and line:gsub("CVAR_NAME", "\"Other\"")
+        or line:gsub("\"function\"", "\"table\"")
+      if other == line then other = line:gsub("%)$", ", \"Other\")") end -- the load check's call
+      assert.are_not.equal(line, other)
+      local changed = real:gsub(line:gsub("%p", "%%%0"), (other:gsub("%%", "%%%%")), 1)
+      assert.is_truthy(CVarUse(FLICK_FILE, changed), "changed: " .. line)
+    end
+    assert.is_truthy(CVarUse(FLICK_FILE, (real:gsub("GamePadStickAxisButtons", "Other"))))
+    assert.is_nil(CVarUse(FLICK_FILE, real .. "\n-- C_CVar.SetCVar in a comment\n"))
   end)
 end)

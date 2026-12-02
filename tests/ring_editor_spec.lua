@@ -141,8 +141,9 @@ describe("RingEditor (spec 011 T7)", function()
     local pos = {}
     for i, f in ipairs(wow.TocFiles()) do pos[f] = i end
     -- Spec 016 T2 and spec 023 T2: RingBarActions.lua, then RingFlyoutButton.lua, sit between
-    -- Rings.lua and RingPicker.lua.
-    assert.equal(pos["Rings.lua"] + 1, pos["RingBarActions.lua"])
+    -- Rings.lua and RingPicker.lua (spec 026 T1: after RingFlick.lua, which follows Rings.lua).
+    assert.equal(pos["Rings.lua"] + 1, pos["RingFlick.lua"])
+    assert.equal(pos["RingFlick.lua"] + 1, pos["RingBarActions.lua"])
     assert.equal(pos["RingBarActions.lua"] + 1, pos["RingFlyoutButton.lua"])
     assert.equal(pos["RingFlyoutButton.lua"] + 1, pos["RingPicker.lua"])
     -- Spec 016 T4: RingBarPicker.lua sits between RingPicker.lua and RingEditor.lua.

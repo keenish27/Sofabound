@@ -45,6 +45,9 @@
 --    (deferred init, a pending close, a pending on/off change, a pending main style, pending
 --    rebuilds, in that order).
 --  * Nothing here shows a ring frame or touches a secure attribute directly.
+--  * Rings' on/off and availability changes tell RingFlick.lua (spec 026): RefreshFlick calls
+--    RingFlick.Refresh (looked up at call time, under xpcall) at the end of the applied path of
+--    Rings.SettingsChanged, at the end of Init once rings are ready, and in TurnOff.
 --  * Slice kinds (spec 015): item, spell, mount, pet and toy. A pet's GUID is resolved when a ring
 --    is built (Ring.lua's SliceAction), so Rings.RefreshActions rebuilds a ring when it changes
 --    (pet journal events): out of combat only, and only rings whose actions differ (a rebuild
@@ -193,6 +196,15 @@ end
 -- handler up when an error happens.
 local function ReportError(err)
   return geterrorhandler()(err)
+end
+
+-- Tells RingFlick.lua (looked up at call time) that rings' on/off state or availability changed. An
+-- error is reported but doesn't stop the caller's work.
+local function RefreshFlick()
+  local flick = ns.RingFlick
+  if type(flick) == "table" and type(flick.Refresh) == "function" then
+    xpcall(flick.Refresh, ReportError)
+  end
 end
 
 -- Sets the ring's style in use from its record and the main style, and its display to match. Out
@@ -416,6 +428,7 @@ function Rings.SettingsChanged()
       editor.Close()
     end
   end
+  RefreshFlick()
 end
 
 -- Redraws the ring editor if it's open (looked up at call time). An error is reported but doesn't
@@ -492,6 +505,7 @@ local function TurnOff()
   pcall(ns.Ring.CloseAll)
   registry, ordered, pendingRebuild = {}, {}, {}
   pendingClose, pendingSettings, pendingStyle = false, false, false
+  RefreshFlick()
   ns.Print(Rings.UNAVAILABLE_TEXT)
 end
 
@@ -525,6 +539,7 @@ local function Init()
   end
   ns.Ring.RefreshStickIndex()
   ns.Ring.SetEnabled(Rings.IsEnabled())
+  RefreshFlick()
 end
 
 local function RunPendingRebuilds()

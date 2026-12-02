@@ -1116,7 +1116,9 @@ describe("TabSwitch", function()
           ahQuantityPicker = { enabled = true },
           stickScroll = { enabled = true, windows = { AuctionHouse = true, Communities = true } },
           -- Defaults from spec 006 T4, spec 008 T2, spec 020 T1, spec 022 T1 and spec 023 T1.
-          rings = { enabled = true, style = "ring" } }, saved)
+          rings = { enabled = true, style = "ring" },
+          -- Spec 026 T1: flick on by default; init turned the CVar (default "0") on and saved its value.
+          ringFlick = true, flickCVarRestore = "0" }, saved)
       end)
 
       it("saved false values survive a reload, and the saved tables are kept (not replaced)", function()

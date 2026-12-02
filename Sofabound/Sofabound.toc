@@ -38,6 +38,7 @@ RingFlyout.lua
 Ring.lua
 RingBarWatch.lua
 Rings.lua
+RingFlick.lua
 RingBarActions.lua
 RingFlyoutButton.lua
 RingPicker.lua
