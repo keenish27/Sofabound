@@ -351,7 +351,8 @@ describe("Ring (spec 008 T5)", function()
     -- PRE_CLICK_SNIPPET. Spec 025 removed PAGE_SNIPPET and paging's parts of PRE_CLICK_SNIPPET,
     -- CLOSE_SNIPPET and CLOSE_ALL_SNIPPET (the bumper bindings and `shown-index`). Spec 026 added
     -- FLICK_SNIPPET, the open path's stick bindings in PRE_CLICK_SNIPPET and the flick state's reset in
-    -- CLOSE_ALL_SNIPPET (see the tests below for exactly how). The others are as they were before spec 023.
+    -- CLOSE_ALL_SNIPPET (see the tests below for exactly how); its F1 changed FLICK_SNIPPET's aim at a push.
+    -- The others are as they were before spec 023.
     local FINGERPRINTS = {
       HIDE_SNIPPET = { 280, 682066349 },
       CLOSE_ALL_SNIPPET = { 393, 77260199 }, -- spec 026
@@ -361,7 +362,7 @@ describe("Ring (spec 008 T5)", function()
       BAR_PRE_SNIPPET = { 158, 633202665 },
       BAR_POST_SNIPPET = { 131, 621954591 },
       CLOSE_CLICK_SNIPPET = { 80, 60310876 },
-      FLICK_SNIPPET = { 2176, 872309639 }, -- spec 026
+      FLICK_SNIPPET = { 2837, 990478502 }, -- spec 026; F1 added the push aim rule (Behavior 4.2)
     }
 
     local function Fingerprint(text)

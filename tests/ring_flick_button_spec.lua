@@ -311,8 +311,8 @@ describe("flick button (spec 026 T2)", function()
           Up("UP") -- outside the center box: cancelled, unmarked, the aim stays
           assert.same({ ["flick-aim"] = 1 }, FlickState())
           Center()
-          assert.is_true(Down("LEFT")) -- a push whose reading lagged into the center
-          assert.same({ ["flick-aim"] = 1, ["flick-key-KeyLeft"] = true }, FlickState())
+          assert.is_true(Down("LEFT")) -- a push whose reading lagged into the center: its key's slot (F1)
+          assert.same({ ["flick-aim"] = 7, ["flick-key-KeyLeft"] = true }, FlickState())
           assert.same({}, wow.secureActions)
           assert.is_true(ring:IsOpen())
         end)
@@ -365,6 +365,126 @@ describe("flick button (spec 026 T2)", function()
           Up("UP")
           assert.same({}, wow.secureActions)
           assert.is_nil(flick:GetAttribute("type"))
+        end)
+      end)
+    end
+  end)
+
+  describe("a weak reading at a push (AC7, F1)", function()
+    local EIGHT = {
+      { kind = "spell", id = 201 }, { kind = "spell", id = 202 }, { kind = "spell", id = 203 },
+      { kind = "spell", id = 204 }, { kind = "spell", id = 205 }, { kind = "spell", id = 206 },
+      { kind = "spell", id = 207 }, { kind = "spell", id = 208 },
+    }
+    local KEY_SLOT = { UP = 1, RIGHT = 3, DOWN = 5, LEFT = 7 }
+
+    it("the push floor is 0.15", function()
+      Setup()
+      assert.equal(0.15, Ring.FLICK_PUSH_DEAD)
+    end)
+
+    for _, combat in ipairs({ false, true }) do
+      describe("combat = " .. tostring(combat), function()
+        local ring
+        before_each(function()
+          ring = NewRing("1", EIGHT)
+          wow.inCombat = combat
+          Tap()
+        end)
+
+        -- The in-game failure (probe Part 3): KeyLeft's DOWN read -0.30, 0 and the UP the center.
+        for _, reading in ipairs({ { -0.30, 0 }, { -0.26, 0 } }) do
+          it(("push left reading %.2f, %.2f then a centered release uses slot 7 and closes"):format(reading[1],
+            reading[2]), function()
+            Stick(reading[1], reading[2])
+            assert.is_true(Down("LEFT"))
+            assert.same({ ["flick-aim"] = 7, ["flick-key-KeyLeft"] = true }, FlickState())
+            assert.same({}, wow.secureActions)
+            Center()
+            assert.is_true(Up("LEFT"))
+            assert.same({ { "spell", 207, false } }, Used())
+            assert.is_false(ring:IsOpen())
+            AssertReset()
+          end)
+        end
+
+        it("a push reading from 0.15 stores the slot it points at, not the key's", function()
+          Stick(0.2, 0.2) -- a lagging diagonal on KeyUp: up-right
+          Down("UP")
+          assert.equal(2, Header():GetAttribute("flick-aim"))
+          Stick(0, -0.16) -- just past the floor, pointing down, on KeyLeft
+          Down("LEFT")
+          assert.equal(5, Header():GetAttribute("flick-aim"))
+          assert.same({}, wow.secureActions)
+          assert.is_true(ring:IsOpen())
+        end)
+
+        for dir, slot in pairs(KEY_SLOT) do
+          it(("a push under 0.15 with no other key marked stores %s's own slot %d; the release uses it"):format(dir,
+            slot), function()
+            assert.is_nil(Header():GetAttribute("flick-aim"))
+            Stick(0.10, 0.05)
+            assert.is_true(Down(dir))
+            assert.equal(slot, Header():GetAttribute("flick-aim"))
+            Center()
+            assert.is_true(Up(dir))
+            assert.same({ { "spell", 200 + slot, false } }, Used())
+            assert.is_false(ring:IsOpen())
+          end)
+        end
+
+        it("a push just under 0.15 uses the key's slot, not the reading's", function()
+          Stick(0, -0.14)
+          Down("LEFT")
+          assert.equal(7, Header():GetAttribute("flick-aim"))
+        end)
+
+        it("a push under 0.15 while another key is marked keeps the previous aim", function()
+          AimAt(2)
+          Down("UP")
+          Stick(0.10, 0.05)
+          Down("RIGHT") -- a diagonal's second key
+          assert.equal(2, Header():GetAttribute("flick-aim"))
+          assert.is_true(Header():GetAttribute("flick-key-KeyRight"))
+          Center()
+          Up("RIGHT")
+          assert.same({ { "spell", 202, false } }, Used())
+        end)
+
+        it("a push under 0.15 with another key marked and no aim stores none", function()
+          Write(Header(), "flick-key-KeyDown", true) -- e.g. a push seen before the aim was cleared
+          Stick(0.10, 0.05)
+          Down("UP")
+          assert.is_nil(Header():GetAttribute("flick-aim"))
+          Center()
+          Up("UP")
+          assert.same({}, wow.secureActions)
+          assert.is_true(ring:IsOpen())
+        end)
+
+        it("an UP reading 0.3 keeps the previous aim (the 0.5 rule)", function()
+          AimAt(2)
+          Down("UP")
+          Stick(0.3, 0) -- inside the center box, pointing at slot 3
+          Up("UP")
+          assert.same({ { "spell", 202, false } }, Used())
+        end)
+
+        it("an UP reading under 0.15 keeps the previous aim (no key slot)", function()
+          AimAt(2)
+          Down("LEFT")
+          Stick(-0.1, 0)
+          Up("LEFT")
+          assert.same({ { "spell", 202, false } }, Used())
+        end)
+
+        it("a DOWN of a marked key reading 0.3 keeps the previous aim (the 0.5 rule)", function()
+          AimAt(2)
+          Down("UP")
+          Stick(-0.3, 0) -- a mislabeled release pointing at slot 7
+          assert.is_true(Down("UP"))
+          assert.same({ { "spell", 202, true } }, Used())
+          assert.is_false(ring:IsOpen())
         end)
       end)
     end
@@ -458,17 +578,18 @@ describe("flick button (spec 026 T2)", function()
         end)
 
         it("no aim: nothing used and the ring stays open", function()
+          -- Every push stores an aim (F1), so no aim means releases whose push was never seen.
           local ring = NewRing("1", THREE)
           wow.inCombat = combat
           Tap()
           Stick(0.3, 0)
-          Down("RIGHT")
+          Flick():Click("KeyRight", false)
           Center()
-          Up("RIGHT")
+          Flick():Click("KeyRight", false)
           wow.gamepadState = nil -- no controller reads as the center
-          Down("UP")
-          Up("UP")
+          Flick():Click("KeyUp", false)
           assert.same({}, wow.secureActions)
+          assert.same({}, FlickState())
           assert.is_true(ring:IsOpen())
           assert.same(ALL_FOUR, StickBindings())
         end)
@@ -778,6 +899,10 @@ describe("flick button (spec 026 T2)", function()
       local text = Ring.FLICK_SNIPPET
       local fragment = ns.RingMath.SnippetFragment()
       assert.is_truthy(text:find(fragment, 1, true))
+      -- Twice: the dead zone, then at a push the F1 floor (rule 4.2); the second tap keeps one copy.
+      assert.equal(2, select(2, text:gsub(fragment:gsub("%p", "%%%0"), "")))
+      assert.equal(1, select(2, Ring.PRE_CLICK_SNIPPET:gsub(fragment:gsub("%p", "%%%0"), "")))
+      assert.is_truthy(text:find("\n  dead = " .. tostring(Ring.FLICK_PUSH_DEAD) .. "\n" .. fragment, 1, true))
       assert.is_truthy(text:find("\nlocal dead = " .. tostring(ns.RingMath.DEAD_ZONE) .. "\n", 1, true))
       assert.is_truthy(text:find("\nlocal box = " .. tostring(Ring.FLICK_CENTER) .. "\n", 1, true))
       assert.equal(0.5, Ring.FLICK_CENTER)
@@ -885,6 +1010,27 @@ describe("flick with Blizzard's SecureHandlers.lua (spec 026 T2)", function()
       Stick(0.2, -0.1)
       Down("RIGHT")
       assert.same({ { "item", "item:111", false }, { "spell", 222, false }, { "item", "item:333", true } }, Used())
+      assert.is_false(ring:IsOpen())
+      AssertReset()
+      assert.same({}, wow.blocked)
+      assert.same({}, wow.errors)
+    end)
+
+    it("a push whose reading lags under the dead zone still aims (F1), combat = " .. tostring(combat), function()
+      if not wow.HasBlizzardUI() then return pending(wow.BLIZZARD_UI_MISSING) end
+      Setup({ load = { beforeLoad = function() assert(wow.UseRealSecureHandlers()) end } })
+      local ring = NewRing("1", THREE)
+      wow.inCombat = combat
+      Tap()
+      Stick(0.28, 0)
+      Down("RIGHT")
+      Center()
+      Up("RIGHT")
+      Tap()
+      Center()
+      Down("UP")
+      Up("UP")
+      assert.same({ { "item", "item:333", false }, { "item", "item:111", false } }, Used())
       assert.is_false(ring:IsOpen())
       AssertReset()
       assert.same({}, wow.blocked)

@@ -168,6 +168,14 @@ or taint. This run checks those.
 
 ## Results
 
+### Retest after F1 (2026-12-02, fix for "flick doesn't use the entry")
+A quick push now stores an aim even if the stick's first reading is weak, so these are **untested
+again**, even where they passed before: all of **A** (A1 and A10 first), **B** (watch for a diagonal
+using the slot next to the one aimed at), **C**, **E2**, and **F1** (the second tap must still work).
+Also: a fast straight flick in each of the four directions uses that entry every time; a slow push
+that stops before halfway and comes back uses nothing only if it never fired the key.
+
+
 ### 2026-12-02, commit c4c3660 (v0.9.2, unreleased)
 
 - **Install 2**: `/dump C_CVar.GetCVarInfo("GamePadStickAxisButtons")` read value "1", default "0".

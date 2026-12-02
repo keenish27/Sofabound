@@ -686,7 +686,7 @@ describe("Ring.lua's secure snippets (spec 023)", function()
   -- marked below, they're as they were before it (commit 6c538e3). The mount summon fix (2026-11-30) also
   -- changed PRE_CLICK_SNIPPET, and spec 025 removed PAGE_SNIPPET and paging's parts of PRE_CLICK_SNIPPET,
   -- CLOSE_SNIPPET and CLOSE_ALL_SNIPPET. Spec 026 added FLICK_SNIPPET and changed CLOSE_ALL_SNIPPET and
-  -- PRE_CLICK_SNIPPET; ring_spec.lua checks exactly how.
+  -- PRE_CLICK_SNIPPET (its F1 changed FLICK_SNIPPET again); ring_spec.lua checks exactly how.
   local SNIPPETS = {
     HIDE_SNIPPET = { 280, 4158425973 },
     CLOSE_ALL_SNIPPET = { 393, 3518999013 }, -- spec 026 (spec 025: { 182, 3968794004 })
@@ -696,7 +696,7 @@ describe("Ring.lua's secure snippets (spec 023)", function()
     BAR_PRE_SNIPPET = { 158, 2256433630 },
     BAR_POST_SNIPPET = { 131, 724658305 },
     CLOSE_CLICK_SNIPPET = { 80, 1225317359 },
-    FLICK_SNIPPET = { 2176, 1020354895 }, -- spec 026
+    FLICK_SNIPPET = { 2837, 1695609357 }, -- spec 026 F1 (T2: { 2176, 1020354895 })
   }
 
   it("haven't changed, and there are no others", function()

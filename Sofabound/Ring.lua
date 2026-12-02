@@ -30,6 +30,12 @@
 -- bindings, not stick events. The flick state is on the header: `flick-aim` (the last slot a reading
 -- past the dead zone pointed at) and `flick-key-<name>` (that key's DOWN was seen). The close-all
 -- snippet resets it with the bindings, so every close path ends both.
+-- At a push (a DOWN for a key not marked) the reading often lags behind the key (in game 0.26-0.30
+-- while the key had fired past about 0.5, still pointing the right way; spec 026 F1). So a push takes
+-- its aim from a reading down to Ring.FLICK_PUSH_DEAD from center, and under that from the key's own
+-- direction (up 1, right 3, down 5, left 7) unless another stick key is already marked down (a
+-- diagonal's second key: the aim it has is kept). Every other event uses only readings past the dead
+-- zone.
 -- The client doesn't deliver these keys' events cleanly (spec 026's probe): on diagonals a release is
 -- sometimes lost, sometimes arrives as a DOWN for a key that's already down, and a reading at a push
 -- can lag into the center. So the release is judged by where the stick is, not by counting presses: a
@@ -146,6 +152,9 @@ Ring.CAMERA_HOLD_MAX = 0.5 -- seconds the camera stays held after a ring closes,
 -- a flick's release is read in (each axis within this; the stick keys let go at about 0.5).
 Ring.FLICK_NAME = "SofaboundRing_Flick"
 Ring.FLICK_CENTER = 0.5
+-- Spec 026 F1: at a push, a reading at least this far from the center (but under the dead zone) still
+-- picks the slot it points at.
+Ring.FLICK_PUSH_DEAD = 0.15
 
 ---------------------------------------------------------------------------
 -- Restricted snippets (built once). See the file header for the text rules.
@@ -199,6 +208,15 @@ if newstate == "block" then
   self:RunAttribute("_ring-closeall")
 end
 ]]
+
+-- Spec 026 F1: each stick key's own slot (slot 1 is up, the rest clockwise), as snippet text: a push
+-- that reads under Ring.FLICK_PUSH_DEAD aims here when no other stick key is marked down.
+local FLICK_KEY_SLOT = {
+  KeyUp = "1",
+  KeyRight = tostring(RingMath.MAX_SLICES / 4 + 1),
+  KeyDown = tostring(RingMath.MAX_SLICES / 2 + 1),
+  KeyLeft = tostring(RingMath.MAX_SLICES * 3 / 4 + 1),
+}
 
 -- Pieces shared by the second tap and the flick snippet, so they're written once (snippet text rules
 -- apply). STICK_TEXT reads the camera stick into locals `x` and `y` (0, 0 without one) and sets locals
@@ -310,9 +328,13 @@ owner:RunAttribute("_ring-close", self:GetAttribute("ring-index"))
 --     summons nothing. Any other `button` cancels.
 --  2. Read the camera stick like the second tap. Past the dead zone, remember the slot it points at
 --     as the header's `flick-aim`; inside it, keep the last one (a straight flick's release already
---     reads the center).
---  3. A DOWN for a key not marked: mark it (`flick-key-<button>`) and cancel. A push never uses
---     anything, even if its reading lags into the center.
+--     reads the center). Except at a push (a DOWN for a key not marked; F1): the key firing proves
+--     the stick is past about 0.5, but the reading can lag behind it, so under the dead zone the
+--     slot math runs again with `dead` = Ring.FLICK_PUSH_DEAD. If that still gives no slot and no
+--     stick key is marked yet (this one isn't, being a push), the key's own slot is remembered
+--     (FLICK_KEY_SLOT); with another key marked (a diagonal's second key), the last aim is kept.
+--  3. A push: mark its key (`flick-key-<button>`) and cancel. A push never uses anything, even if
+--     its reading lags into the center.
 --  4. An UP unmarks its key. An UP, or a DOWN for a marked key (a mislabeled release): with either
 --     axis outside the center box, the stick is still pushed, so cancel.
 --  5. In the center box, this is the release. No `flick-aim` or no session: cancel. An empty slot
@@ -328,11 +350,27 @@ end
 ]] .. STICK_TEXT .. [[
 local slice
 ]] .. RingMath.SnippetFragment() .. [[
+local mark = "flick-key-" .. button
+local push = down and not owner:GetAttribute(mark)
+if push and not slice then
+  dead = ]] .. tostring(Ring.FLICK_PUSH_DEAD) .. "\n" .. RingMath.SnippetFragment() .. [[
+  if not slice and not (owner:GetAttribute("flick-key-KeyUp") or owner:GetAttribute("flick-key-KeyDown")
+      or owner:GetAttribute("flick-key-KeyLeft") or owner:GetAttribute("flick-key-KeyRight")) then
+    if button == "KeyUp" then
+      slice = ]] .. FLICK_KEY_SLOT.KeyUp .. "\n" .. [[
+    elseif button == "KeyRight" then
+      slice = ]] .. FLICK_KEY_SLOT.KeyRight .. "\n" .. [[
+    elseif button == "KeyDown" then
+      slice = ]] .. FLICK_KEY_SLOT.KeyDown .. "\n" .. [[
+    else
+      slice = ]] .. FLICK_KEY_SLOT.KeyLeft .. "\n" .. [[
+    end
+  end
+end
 if slice then
   owner:SetAttribute("flick-aim", slice)
 end
-local mark = "flick-key-" .. button
-if down and not owner:GetAttribute(mark) then
+if push then
   owner:SetAttribute(mark, true)
   return false
 end
