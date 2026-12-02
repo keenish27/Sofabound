@@ -4,6 +4,16 @@ Sofabound makes World of Warcraft: Forever easier to play from the couch with a 
 
 It targets World of Warcraft: Forever (interface 16001).
 
+## New in 0.9.2
+
+- **Rings stay open for windows.** Opening your bags, a window or the map no longer closes a ring
+  or flyout, like Blizzard's gamepad flyout. Opening the ring editor does close it.
+- **More buttons close a ring.** Out of combat, letting go of LB, RB, LT, RT, a stick click or a
+  menu button also closes an open ring. Holding a trigger to reach a trigger bar doesn't count. In
+  combat, B and a second tap still close it.
+- **No paging in rings.** LB and RB no longer page between rings. They still page between rings
+  in the ring editor.
+
 ## New in 0.9.1
 
 - **Blizzard's focus arrow in the ring editor.** With Enable Gamepad UI (Beta) on (Options,
