@@ -89,6 +89,13 @@ override-bound to a secure button, and a press is a hardware event that can cast
      the same slot math, `RingMath.SnippetFragment()`) as the header's `flick-aim`. Inside the dead
      zone it keeps the previous `flick-aim`. (At a straight flick's release the stick already reads
      center, so the aim comes from the earlier events.)
+     **At a push** (a DOWN for a key not marked down; added by F1, user's choice 2026-12-02): the
+     key firing proves the stick is past about 0.5, but the reading can lag behind it (in game: 0.26–0.30,
+     still pointing the right way). So if the reading is under 0.5 but at least `Ring.FLICK_PUSH_DEAD`
+     (0.15) from center, it stores the slot that reading points at. Under 0.15 it stores the key's own
+     slot (KeyUp 1, KeyRight 3, KeyDown 5, KeyLeft 7), unless another stick key is already marked down
+     (the second key of a diagonal): then it keeps the previous `flick-aim`. Every other event keeps
+     the 0.5 rule.
   3. A DOWN for a key **not** marked down: mark it down (header `flick-key-<name>`) and cancel the
      click. A real push never uses anything, even if its reading lags into the center.
   4. Otherwise (an UP, which unmarks its key, or a DOWN for a key already marked down, which is a
@@ -232,6 +239,8 @@ None.
   next events or the session closes (which resets them). A later push of a still-marked key whose
   reading lags into the center can then use the remembered slot (the one the player had aimed at).
   Rare; accepted with the lost-release limit.
+- **Weak reading at a push** (F1): the push still stores an aim (rule 4.2), so the release uses it. A
+  lagging diagonal reading can aim one slot off; the highlight shows it while the stick is held.
 - **Releasing over an empty slot**: ring stays open, nothing used, `flick-aim` cleared.
 - **Rotation without recentering**: the remembered aim can lag one slot; the highlight shows it.
 - **Option off**: nothing is bound; flicks only turn the camera if the CVar is still on.
@@ -267,7 +276,9 @@ None.
   `SofaboundRing_Flick` with mouse-button names `KeyUp`/`KeyDown`/`KeyLeft`/`KeyRight`, and resets
   `flick-aim` and the `flick-key-*` marks; without it they aren't bound. (unit, stubs)
 - [ ] AC6: Every close path clears the four bindings and resets the flick state (closeall). (unit)
-- [ ] AC7: Flick snippet: a reading past the dead zone stores the slot, inside it keeps the previous;
+- [ ] AC7: Flick snippet: a reading past the dead zone stores the slot, inside it keeps the previous,
+  except at a push (F1): a reading from 0.15 stores its slot, and under 0.15 the key's own slot (or the
+  previous aim when another stick key is marked down);
   a DOWN for an unmarked key marks it and cancels, even with a center reading; an UP unmarks its key;
   an UP or repeated DOWN with either axis beyond ±0.5 cancels. (unit, stubs)
 - [ ] AC8: A release (UP, or DOWN of a marked key, with the stick in the center box) with an aimed
