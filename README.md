@@ -12,6 +12,8 @@ It targets World of Warcraft: Forever (interface 16001).
   look. The Style row has only its arrow.
 - **With Gamepad UI off,** the editor shows no controller focus art, and the Style list highlights
   the choice under the mouse the way Blizzard's settings lists do.
+- **Solid Style list outline.** With Gamepad UI on, the open Style list's gold outline is solid,
+  like Blizzard's own lists, and follows your focus color setting (not the opacity).
 - **Mouse-over.** In both modes, pointing at a slot shows the gold glow, and pointing at a row
   shows the gray band.
 

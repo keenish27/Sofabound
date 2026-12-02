@@ -3,6 +3,7 @@
 ## 0.9.1 — 2026-12-01
 - In the ring editor, the control you've focused with the controller now gets Blizzard's large yellow arrow, like in Blizzard's Options, instead of a blue highlight. Ring rows, "Add ring" and the rows in the Add slice tabs also get a faint gray band, the 8 slots keep their gold glow, and the red buttons show their normal mouse-over look. Your selected ring keeps its gold border, so you can tell it from the focused ring.
 - Mousing over a slot now shows its gold glow, and mousing over a row shows the same gray band. With Gamepad UI off, the editor shows no controller arrow, including on the Style row, and the Style list looks like Blizzard's own list: no outline, and a clearer gray band on the row you point at.
+- With Gamepad UI on, the open Style list's gold outline is now drawn solid, like Blizzard's own lists, so it no longer looks like a double border. It still uses the focus color you set in Blizzard's Gamepad options, but not the focus opacity.
 
 ## 0.9.0 — 2026-12-01
 - Rings can now open as a **Flyout**: a small circle of icons around the action bar button you tapped, instead of the big ring in the middle of the screen. Tap the macro to open it, push the camera stick toward an icon to aim, and tap again to use it. Tap with the stick centered, or press B, to close it without using anything. While you aim, you see that entry's normal game tooltip. If the macro isn't on a controller action bar button, the flyout opens in the middle of the screen.
