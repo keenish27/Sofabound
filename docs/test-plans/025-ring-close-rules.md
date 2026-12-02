@@ -129,3 +129,12 @@ each button still does its normal action, or taint. This run checks those.
   rings (the editor's paging line is right).
 
 ## Results
+
+### Run 1: 2026-12-02, v0.9.2 (commit 01cfcbc), whole plan
+
+Reported by the user after a full run of A to G: "my manual testing passed". No individual steps
+were reported, so every step is recorded as passed on that basis.
+
+| Step | Result | Seen |
+|---|---|---|
+| A–G (all steps) | P | No failures reported. |
