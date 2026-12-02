@@ -20,7 +20,7 @@ local OTHER_ATLASES = {
   "common-dropdown-c-bg", "common-dropdown-customize-mouseover", "gamepad-menuproxy-focus-prototype",
   "gamepad-largecursor-white", "gamepad-largecursor",
 }
-local FOCUS_ATLAS = "search-highlight" -- the editor's other controls
+local FOCUS_ATLAS = "search-highlight" -- the old blue focus art: known here, so a use would show
 
 -- The stubs have no geometry, so this works out a region's place the way the client does, from its real
 -- size and its one anchor, up to a 1024 x 768 screen. Nothing about the answer is set in a test.
@@ -319,6 +319,14 @@ describe("RingEditorStyle (spec 023 T4)", function()
       for i, slot in ipairs(W().slots) do Below(slot, "slot " .. i) end
       for i, button in ipairs(W().buttons) do Below(button, "button " .. i) end
       for _, part in ipairs({ Row().pointer, Row().box, Row().back, Row().next }) do Below(part, "row") end
+      -- Spec 024 T3: the window's arrow on a slot or button, also after it was on a ring row (where it's
+      -- above the window's border, far from the list, and it's hidden while the list is open).
+      for _, area in ipairs({ "slots", "tabs", "buttons", "tabs", "slots" }) do
+        State().area = area
+        Editor.Refresh()
+        assert.is_true(W().arrow:IsVisible(), area)
+        if area ~= "tabs" then Below(W().arrow, "arrow on " .. area) end
+      end
     end)
   end)
 
@@ -583,12 +591,14 @@ describe("RingEditorStyle (spec 023 T4)", function()
         assert.equal("style", State().area, slot)
         assert.equal(slot - 4, State().styleColumn, slot)
         assert.is_true(Pointing(), slot)
-        for _, button in ipairs(W().buttons) do assert.is_false(button.focus:IsShown(), slot) end
+        for _, button in ipairs(W().buttons) do assert.is_falsy(button.highlightLocked, slot) end
+        assert.is_false(W().arrow:IsVisible(), slot) -- one arrow: the row's
         Press("PADDDOWN")
         assert.equal("buttons", State().area, slot)
         assert.equal(slot - 4, State().button, slot)
         assert.is_false(Pointing(), slot)
-        assert.is_true(W().buttons[slot - 4].focus:IsShown(), slot)
+        assert.is_true(W().buttons[slot - 4].highlightLocked, slot)
+        assert.equal(W().buttons[slot - 4], select(2, W().arrow:GetPoint(1)), slot)
       end
     end)
 
@@ -605,6 +615,8 @@ describe("RingEditorStyle (spec 023 T4)", function()
         assert.equal("slots", State().area, button)
         assert.equal(4 + button, State().slot, button)
         assert.is_true(W().slots[4 + button].focus:IsShown(), button)
+        assert.equal(W().slots[4 + button].icon, select(2, W().arrow:GetPoint(1)), button)
+        assert.is_false(Pointing(), button)
       end
     end)
 
@@ -866,13 +878,26 @@ describe("RingEditorStyle (spec 023 T4)", function()
         assert.is_nil(frame.focus)
         for _, texture in ipairs(frame.textures or {}) do assert.is_not.equal(FOCUS_ATLAS, texture:GetAtlas()) end
       end
-      -- Spec 024 T2: the ring rows have the arrow and the gray band instead.
+      -- Spec 024: the ring rows have the arrow and the gray band instead, the slots the arrow and their
+      -- gold glow, and the panel buttons the arrow and their own mouse-over art (locked).
       assert.is_nil(W().tabs[1].focus)
       assert.is_true(W().tabs[1].band:IsShown())
       assert.equal(W().tabs[1], select(2, W().arrow:GetPoint(1)))
       assert.is_true(W().arrow:IsVisible())
       for _, slot in ipairs(W().slots) do assert.is_table(slot.focus) end
-      for _, button in ipairs(W().buttons) do assert.is_table(button.focus) end
+      for _, button in ipairs(W().buttons) do
+        assert.is_nil(button.focus)
+        assert.is_falsy(button.highlightLocked)
+      end
+      State().area, State().slot = "slots", 2
+      Editor.Refresh()
+      assert.is_true(W().slots[2].focus:IsShown())
+      assert.equal(W().slots[2].icon, select(2, W().arrow:GetPoint(1)))
+      State().area, State().button = "buttons", 3
+      Editor.Refresh()
+      assert.is_true(W().buttons[3].highlightLocked)
+      assert.equal(W().buttons[3], select(2, W().arrow:GetPoint(1)))
+      assert.is_false(W().slots[2].focus:IsShown())
     end)
 
     it("the pointer is between the label and the back arrow, and never reaches the back arrow", function()
@@ -1595,6 +1620,11 @@ describe("RingEditorStyle (spec 023 T4)", function()
         assert.is_true(clear.cover:GetFrameLevel() > clear:GetFrameLevel())
         assert.is_true(clear.cover:GetFrameLevel() < List():GetFrameLevel())
         assert.is_true(clear.cover:IsVisible())
+        -- Spec 024 T3: the window's arrow sits above the cover (+4 against +2) when it's on a button, but
+        -- it's hidden with the list open, and has the mouse off.
+        assert.is_false(W().arrow:IsVisible())
+        assert.is_false(W().arrow:IsMouseEnabled())
+        assert.is_true(Editor.GetFrame():GetFrameLevel() + 4 > clear.cover:GetFrameLevel())
         clear.cover:Click()
         assert.is_false(clear.cover:IsShown())
         CheckBackOnRow()

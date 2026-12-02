@@ -3651,6 +3651,64 @@ describe("wow_stubs window templates (spec 013 T1)", function()
       'inherits="UIPanelButtonNoTooltipTemplate" mixin="UIPanelButtonMixin"')
   end)
 
+  it("LockHighlight / UnlockHighlight on any frame record only the lock (spec 024 T3)", function()
+    local b = _G.CreateFrame("Button", nil, _G.UIParent, "UIPanelButtonTemplate")
+    local ran = {}
+    for _, name in ipairs({ "OnEnter", "OnLeave", "OnEnable", "OnDisable", "OnShow", "OnHide", "OnClick" }) do
+      local real = b.scripts[name]
+      b.scripts[name] = function(...)
+        ran[#ran + 1] = name
+        if real then return real(...) end
+      end
+    end
+    assert.is_nil(b.highlightLocked)
+    b:LockHighlight()
+    assert.is_true(b.highlightLocked)
+    assert.equal(1, b.lockHighlightCalls)
+    assert.is_true(b:IsEnabled())
+    b:SetEnabled(false)
+    b:LockHighlight()
+    assert.is_false(b:IsEnabled()) -- doesn't enable a disabled button
+    assert.equal(2, b.lockHighlightCalls)
+    b:UnlockHighlight()
+    assert.is_false(b.highlightLocked)
+    assert.equal(1, b.unlockHighlightCalls)
+    assert.is_false(b:IsEnabled())
+    assert.same({ "OnDisable" }, ran) -- only SetEnabled ran a script
+    assert.is_nil(b.templateEnters)
+    -- The template's own mouse scripts only count their runs, separately from the lock.
+    b.scripts.OnEnter(b)
+    b.scripts.OnLeave(b)
+    assert.equal(1, b.templateEnters)
+    assert.equal(1, b.templateLeaves)
+    assert.is_false(b.highlightLocked)
+    -- Plain frames have them too (they're Frame methods in the API docs).
+    local f = _G.CreateFrame("Frame")
+    f:LockHighlight()
+    assert.is_true(f.highlightLocked)
+  end)
+
+  it("the export has LockHighlight / UnlockHighlight as Frame methods, and the template's mouse scripts", function()
+    if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+    local docs = Read("Blizzard_APIDocumentationGenerated/SimpleFrameAPIDocumentation.lua")
+    for _, name in ipairs({ "LockHighlight", "UnlockHighlight" }) do
+      local entry = after(docs, 'Name = "' .. name .. '"', 200)
+      has(entry, 'Type = "Function"')
+      -- No arguments, no returns and not protected: the entry ends before the next one starts.
+      local own = entry:match("^(.-)\n%s*},%s*\n%s*{") or entry
+      assert.is_nil(own:find("IsProtectedFunction", 1, true), name)
+      assert.is_nil(own:find("Returns", 1, true), name)
+      assert.is_truthy(own:find("Arguments =%s*{%s*}"), name)
+    end
+    local shared = Read("Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml")
+    local template = after(shared, '<Button name="UIPanelButtonTemplate"', 300)
+    has(template, '<OnEnter method="OnEnter"/>')
+    has(template, '<OnLeave method="OnLeave"/>')
+    local secure = Read("Blizzard_SharedXML/SecureUIPanelTemplates.xml")
+    has(after(secure, '<Button name="UIPanelButtonNoTooltipTemplate"', 2400),
+      '<HighlightTexture inherits="UIPanelButtonHighlightTexture"/>')
+  end)
+
   it("PanelTopTabButtonTemplate: Button only, joins parent.Tabs, both art sets shown, resizes on show", function()
     local parent = _G.CreateFrame("Frame", nil, _G.UIParent)
     parent:Hide()

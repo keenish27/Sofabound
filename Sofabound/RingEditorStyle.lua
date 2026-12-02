@@ -188,6 +188,17 @@ function RingEditorStyle.Hide()
   ChoiceBox.ShowPointer(row.pointer, false)
 end
 
+--- Hides and stops the row's pointer, whatever the mode. For the editor's OnHide, so the pointer stops
+-- even if closing the list raised there and the client runs no OnHide on the row's children.
+function RingEditorStyle.StopPointer()
+  if row then ChoiceBox.ShowPointer(row.pointer, false) end
+end
+
+--- Draws the row's pointer again from the state (the editor's OnShow, after Alt-Z, with no redraw).
+function RingEditorStyle.DrawPointer()
+  if row then DrawPointer() end
+end
+
 --- The row frame (tests), or nil before the editor's first open.
 function RingEditorStyle.Row() return row end
 

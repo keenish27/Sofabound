@@ -4,6 +4,17 @@ Sofabound makes World of Warcraft: Forever easier to play from the couch with a 
 
 It targets World of Warcraft: Forever (interface 16001).
 
+## New in 0.9.1
+
+- **Blizzard's focus arrow in the ring editor.** With Enable Gamepad UI (Beta) on (Options,
+  Gamepad), Blizzard's yellow arrow points at the control you're on, as in Blizzard's own menus.
+  Rows also get a faint gray band, slots the gold glow, and the red buttons their usual mouse-over
+  look. The Style row has only its arrow.
+- **With Gamepad UI off,** the editor shows no controller focus art, and the Style list highlights
+  the choice under the mouse the way Blizzard's settings lists do.
+- **Mouse-over.** In both modes, pointing at a slot shows the gold glow, and pointing at a row
+  shows the gray band.
+
 ## New in 0.9.0
 
 - **Flyouts.** Rings can now open as a small circle of icons around the action bar button you

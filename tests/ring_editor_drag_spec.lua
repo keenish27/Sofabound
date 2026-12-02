@@ -1502,3 +1502,98 @@ describe("RingEditorDrag and the Style row (spec 023 T4)", function()
     assert.is_true(area:IsShown())
   end)
 end)
+
+-- Spec 024 T3: the focus and mouse-over looks don't change drags or drops. The slots and rows have hover
+-- scripts now, and the window's arrow can sit over a slot or row, with the mouse off.
+describe("RingEditorDrag with the focus and mouse-over looks (spec 024 T3)", function()
+  local ns, Editor, Drag
+
+  local function Init()
+    local list = { { id = "1", slices = { { kind = "item", id = 111 }, { kind = "item", id = 222 } } },
+      { id = "2", slices = {} } }
+    ns = wow.LoadAndInit({ savedVariables = { SofaboundCharDB = { rings = { list = list } } } })
+    for id, name in pairs({ [111] = "Conjured Bread", [222] = "Healing Potion", [333] = "Linen Bandage" }) do
+      wow.items[id] = { name = name, icon = id, count = 1 }
+    end
+    wow.InstallGamepadUI()
+    wow.SetInputStyle("Gamepad")
+    Editor, Drag = ns.RingEditor, ns.RingEditorDrag
+    assert.is_true(Editor.Open())
+    wow.chat, wow.actionCalls = {}, {}
+  end
+
+  local function W() return Editor.GetWidgets() end
+  local function State() return Editor.GetState() end
+  local function Ids(i)
+    local out = {}
+    for n, slice in ipairs(SofaboundCharDB.rings.list[i].slices) do out[n] = slice.id end
+    return out
+  end
+  local function Fire(frame, script) frame.scripts[script](frame) end
+  local function Arrow() return select(2, W().arrow:GetPoint(1)) end
+
+  after_each(function()
+    local errors, blocked = wow.errors, wow.blocked
+    assert.same({}, errors)
+    assert.same({}, blocked)
+  end)
+
+  it("a drop on a hovered ring row (also the focused one) adds to that ring", function()
+    Init()
+    local tab = W().tabs[2]
+    State().tab = 2
+    Editor.Refresh()
+    assert.equal(tab, Arrow())
+    Fire(tab, "OnEnter")
+    assert.is_true(tab.band:IsShown())
+    wow.SetCursor("item", 333)
+    assert.is_true(wow.ReceiveDrag(tab))
+    assert.same({ 333 }, Ids(2))
+    assert.is_nil(GetCursorInfo())
+    Fire(tab, "OnLeave")
+    -- The band stays only if the row still has the focus (the drop may move it, as it did before).
+    assert.equal(State().area == "tabs" and State().tab == 2, tab.band:IsShown())
+    assert.is_false(W().arrow:IsMouseEnabled())
+  end)
+
+  it("a drop on a hovered, focused slot adds at the end, and the glow follows the focus", function()
+    Init()
+    local slot = W().slots[5]
+    State().area, State().slot = "slots", 5
+    Editor.Refresh()
+    assert.equal(slot.icon, Arrow())
+    Fire(slot, "OnEnter")
+    wow.SetCursor("item", 333)
+    assert.is_true(wow.ReceiveDrag(slot))
+    assert.same({ 111, 222, 333 }, Ids(1))
+    assert.equal(3, State().slot)
+    assert.is_true(W().slots[3].focus:IsShown()) -- focus
+    assert.is_true(slot.focus:IsShown()) -- still hovered
+    Fire(slot, "OnLeave")
+    assert.is_false(slot.focus:IsShown())
+  end)
+
+  it("a slice drag from a focused, hovered slot onto another swaps, and one off the window removes", function()
+    Init()
+    local slots = W().slots
+    State().area, State().slot = "slots", 1
+    Editor.Refresh()
+    Fire(slots[1], "OnEnter")
+    wow.SetMouseButtonDown("LeftButton", true)
+    assert.is_true(wow.DragStart(slots[1]))
+    Fire(slots[1], "OnLeave")
+    Fire(slots[2], "OnEnter")
+    wow.SetMouseOver(slots[2], Editor.GetFrame())
+    wow.DragStop(slots[1])
+    assert.same({ 222, 111 }, Ids(1))
+    assert.is_false(Drag.IsDraggingSlice())
+    Fire(slots[2], "OnLeave")
+    wow.AdvanceTime(0.5)
+    assert.is_true(wow.DragStart(slots[2]))
+    wow.SetMouseOver()
+    wow.DragStop(slots[2])
+    wow.SetMouseButtonDown("LeftButton", false)
+    assert.same({ 222 }, Ids(1))
+    assert.is_false(Drag.IsDraggingSlice())
+  end)
+end)

@@ -797,6 +797,20 @@ function Frame:Hide()
   SetShown(self, false)
 end
 
+--- LockHighlight() / UnlockHighlight(): Frame methods in the API docs (SimpleFrameAPIDocumentation.lua,
+--  no arguments, no returns, not IsProtectedFunction). In the client they keep a button's highlight
+--  (mouse-over) art drawn, or let it follow the mouse again. The fake records only the lock in
+--  `highlightLocked` and counts the calls in `lockHighlightCalls` / `unlockHighlightCalls`. It doesn't
+--  model the art, the mouse (no hover state), enabling or any script.
+function Frame:LockHighlight()
+  self.highlightLocked = true
+  self.lockHighlightCalls = (self.lockHighlightCalls or 0) + 1
+end
+function Frame:UnlockHighlight()
+  self.highlightLocked = false
+  self.unlockHighlightCalls = (self.unlockHighlightCalls or 0) + 1
+end
+
 --- Like the client: protected frames refuse this in combat from insecure code. On a frame with
 --  SecureHandlerStateTemplate, changing "state-<id>" runs its "_onstate-<id>" snippet.
 function Frame:SetAttribute(name, value)
@@ -1248,6 +1262,9 @@ end
 --  Left/Right/Middle textures from UI-Panel-Button-Up, a ButtonText "Text", Normal/Highlight/Disabled
 --  fonts, OnLoad/OnEnable/OnDisable that swap Up and Disabled art) + UIPanelButtonMixin (OnEnter and
 --  OnLeave only, tooltips). It's an insecure template: no protected state, no click registration.
+--  The template's OnEnter and OnLeave (Mainline/SharedUIPanelTemplates.xml, UIPanelButtonTemplate's
+--  Scripts) only count their runs here (`templateEnters`, `templateLeaves`): their tooltips aren't
+--  modeled. Its HighlightTexture (UIPanelButtonHighlightTexture) isn't modeled either.
 local PANEL_BUTTON_UP = "Interface\\Buttons\\UI-Panel-Button-Up"
 local PANEL_BUTTON_DISABLED = "Interface\\Buttons\\UI-Panel-Button-Disabled"
 local function SetPanelButtonArt(button, file)
@@ -1266,6 +1283,8 @@ local function ApplyPanelButtonTemplate(frame, name)
   SetPanelButtonArt(frame, PANEL_BUTTON_UP)
   frame.scripts.OnDisable = function(self) SetPanelButtonArt(self, PANEL_BUTTON_DISABLED) end
   frame.scripts.OnEnable = function(self) SetPanelButtonArt(self, PANEL_BUTTON_UP) end
+  frame.scripts.OnEnter = function(self) self.templateEnters = (self.templateEnters or 0) + 1 end
+  frame.scripts.OnLeave = function(self) self.templateLeaves = (self.templateLeaves or 0) + 1 end
   if not frame.enabled then SetPanelButtonArt(frame, PANEL_BUTTON_DISABLED) end -- OnLoad
 end
 
