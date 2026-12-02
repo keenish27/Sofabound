@@ -84,6 +84,8 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
   with `Hide()` and then `SetShown(false)`, from its frame's own `OnEnter` and `OnLeave`, stayed hidden
   on mouse-over. One shown with `SetShown(true)` the same way appeared only while the mouse was over its frame.
   No errors.
+- Alt-Z (hide UI) with the ring editor open **closes** the editor; it doesn't stay shown while the UI
+  is hidden (2026-12-01, spec 024 A5). Don't design anything that expects a window to come back after Alt-Z.
 - Changing Options > Gamepad > Enable Gamepad UI (Beta) reloads the whole UI. After the reload, our
   footer (`ControllerUI.IsGamepadStyle()`) is hidden with it off and shown with it on. It's the only way the
   user knows to switch modes, so switching with a window open is untested (2026-12-01, spec 024).

@@ -215,6 +215,7 @@ None.
 - **Redraws from bag, spell or item updates:** the arrow's movement doesn't restart while focus stays
   on the same control.
 - **Alt-Z:** hides the arrow with the window. It comes back only if its control still has focus.
+  *In game (2026-12-01): Alt-Z closes the editor, so the window doesn't come back; test step A5 is not applicable.*
 - **UI scale and window position:** the arrow scales with the window. At the screen's left edge,
   the arrow can be cut off there.
 - **Other languages:** positions don't depend on text. There's no new text.

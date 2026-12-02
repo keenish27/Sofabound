@@ -163,3 +163,21 @@ Turn off Options > Gamepad > Enable Gamepad UI (Beta); the UI reloads. Open the 
   again (B1 and C1 quick check) and the footer is back.
 
 ## Results
+
+### Run 1: 2026-12-01, v0.9.1 (commit 80bf3a4), whole plan
+
+Reported by the user after a full run of A to G.
+
+| Step | Result | Seen |
+|---|---|---|
+| A1–A4 | P | |
+| A5 | N/A | Alt-Z with the ring editor open **closes** the editor, so it can't stay open while hidden and come back. The user accepts this. Not a failure. |
+| A6 | P | No Lua errors, "Interface action failed" or blocked-action messages. |
+| B1–B6, C1–C4, D1–D5, E1–E5 | P | |
+| F1 | **F** (issue F1) | With Gamepad UI on, the open Style list (Default (Flyout) / Ring / Flyout) shows an overlapping, double border: the gold controller outline is drawn on top of or beside the list's own border. The list's arrow and gray band on the focused row look right. |
+| F2–F5 | P | |
+| G1–G3, G5–G7 | P | With Gamepad UI off the Style list looks fine: single border, gray band on the hovered row, no arrow. |
+| G4 | P | Which way it behaved (highlighted at once or only after the mouse moved) wasn't reported. |
+
+"Everything else passed" was the user's summary ("most things look good"); steps not named above
+are recorded as passed on that basis.
