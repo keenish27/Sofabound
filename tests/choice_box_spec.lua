@@ -102,13 +102,6 @@ describe("ChoiceBox pure logic", function()
     assert.same({ 1, 0.9, 0.4 }, { B.OutlineColor(nil) })
   end)
 
-  it("the outline's opacity is a number from 0 to 1, else 1", function()
-    for _, good in ipairs({ 0, 0.3, 1 }) do assert.equal(good, B.OutlineOpacity(good)) end
-    for _, bad in ipairs({ -0.1, 1.1, 0 / 0, math.huge, -math.huge, "0.5", false, {} }) do
-      assert.equal(1, B.OutlineOpacity(bad), tostring(bad))
-    end
-    assert.equal(1, B.OutlineOpacity(nil))
-  end)
 end)
 
 describe("ChoiceBox widget", function()
@@ -884,7 +877,8 @@ describe("ChoiceBox widget", function()
     end)
   end)
 
-  describe("the outline's color and opacity", function()
+  -- 024 F1: the outline follows the color setting but is always solid, whatever the opacity setting.
+  describe("the outline's color, always solid", function()
     local reads
 
     local function Look(control)
@@ -893,7 +887,8 @@ describe("ChoiceBox widget", function()
       return { r, g, b, outline:GetAlpha() }
     end
 
-    -- GetCVar returns these values, and records each read.
+    -- GetCVar returns these values, and records each read. The opacity is offered so that reading it
+    -- would show, both in `reads` and in the outline's alpha.
     local function Fake(color, opacity)
       _G.GetCVar = function(name)
         reads[#reads + 1] = name
@@ -903,21 +898,23 @@ describe("ChoiceBox widget", function()
       end
     end
 
+    -- Opacity settings that must all leave the outline solid: the user's 0.5, the extremes, bad
+    -- values and unset.
+    local OPACITIES = { "0.5", "0", "0.0", "1", "abc", "2", "-0.1", "", "nan", "inf", 0.5, 0, true, false }
+
     before_each(function() reads = {} end)
 
-    it("are read each time the list opens, and only then", function()
+    it("reads only the color, each time the list opens and only then", function()
       Fake("3", "0.5")
       local control = New()
       assert.same({}, reads)
       local function CheckRead()
-        assert.equal(2, #reads)
-        table.sort(reads)
-        assert.same({ COLOR_CVAR, OPACITY_CVAR }, reads)
+        assert.same({ COLOR_CVAR }, reads) -- never the opacity
         reads = {}
       end
       control:Open()
       CheckRead()
-      assert.same({ 0.3, 0.5, 1, 0.5 }, Look(control))
+      assert.same({ 0.3, 0.5, 1, 1 }, Look(control))
       Fake("2", "0")
       control:Open() -- open already
       control:MoveHighlight(1)
@@ -926,44 +923,53 @@ describe("ChoiceBox widget", function()
       control:Close()
       control:Reset()
       assert.same({}, reads)
-      assert.same({ 0.3, 0.5, 1, 0.5 }, Look(control))
+      assert.same({ 0.3, 0.5, 1, 1 }, Look(control))
+      control.list.outline:SetAlpha(0.2) -- opening makes it solid again
       control:Open()
       CheckRead()
-      assert.same({ 0, 0, 0, 0 }, Look(control))
+      assert.same({ 0, 0, 0, 1 }, Look(control))
       control:Close()
       window:Hide()
       assert.is_false(control:Open())
       assert.same({}, reads)
     end)
 
-    it("uses the stored setting or its default", function()
+    it("uses the stored color or its default, and stays solid whatever the stored opacity", function()
       wow.cvarDefaults[COLOR_CVAR], wow.cvarDefaults[OPACITY_CVAR] = "1", "0.8"
       local control = New()
       control:Open()
-      assert.same({ 1, 0.9, 0.4, 0.8 }, Look(control))
+      assert.same({ 1, 0.9, 0.4, 1 }, Look(control))
       control:Close()
-      wow.cvars[COLOR_CVAR] = "2"
+      wow.cvars[COLOR_CVAR], wow.cvars[OPACITY_CVAR] = "2", "0"
       control:Open()
-      assert.same({ 0, 0, 0, 0.8 }, Look(control))
+      assert.same({ 0, 0, 0, 1 }, Look(control))
     end)
 
-    it("are gold and 1 when missing or invalid, each on its own", function()
+    it("is gold when the color is missing or invalid, and solid for any opacity", function()
       local control = New()
       local function Check(expected, label)
         assert.is_true(control:Open())
         assert.same(expected, Look(control), label)
         control:Close()
       end
+      for _, good in ipairs({ { "1", { 1, 0.9, 0.4 } }, { "2", { 0, 0, 0 } }, { "3", { 0.3, 0.5, 1 } } }) do
+        Fake(good[1], "0.5")
+        local r, g, b = unpack(good[2])
+        Check({ r, g, b, 1 }, good[1])
+      end
       for _, bad in ipairs({ "", "gold", "0", "4", "1.5", "nan", "inf", 2, true }) do
         Fake(bad, "0.5")
-        Check({ 1, 0.9, 0.4, 0.5 }, tostring(bad))
+        Check({ 1, 0.9, 0.4, 1 }, tostring(bad))
       end
-      for _, bad in ipairs({ "", "half", "-0.1", "1.1", "nan", "inf", "-inf", 0.5, true }) do
-        Fake("3", bad)
-        Check({ 0.3, 0.5, 1, 1 }, tostring(bad))
+      for _, opacity in ipairs(OPACITIES) do
+        Fake("3", opacity)
+        Check({ 0.3, 0.5, 1, 1 }, tostring(opacity))
       end
+      Fake("3", nil)
+      Check({ 0.3, 0.5, 1, 1 }, "opacity unset")
       Fake(nil, nil)
       Check({ 1, 0.9, 0.4, 1 }, "unknown")
+      for _, name in ipairs(reads) do assert.equal(COLOR_CVAR, name) end
       _G.GetCVar = function() error("no setting") end
       Check({ 1, 0.9, 0.4, 1 }, "error")
       for _, bad in ipairs({ false, 5 }) do
@@ -972,7 +978,36 @@ describe("ChoiceBox widget", function()
       end
     end)
 
-    it("ignores a secret value without using it", function()
+    it("the flat edges follow the color and are solid for any opacity", function()
+      Load({ OUTLINE })
+      local control = New()
+      local outline = control.list.outline
+      assert.is_nil(outline.art)
+      local function Check(rgb, label)
+        assert.is_true(control:Open())
+        assert.equal(1, outline:GetAlpha(), label)
+        for _, edge in ipairs(outline.edges) do
+          local alpha = edge:GetAlpha()
+          assert.is_true(alpha == nil or alpha == 1, label) -- never dimmed on its own
+          assert.same({ rgb[1], rgb[2], rgb[3], 1 }, edge.colorTexture, label)
+        end
+        control:Close()
+      end
+      for _, opacity in ipairs(OPACITIES) do
+        Fake("2", opacity)
+        Check({ 0, 0, 0 }, tostring(opacity))
+      end
+      Fake("3", nil)
+      Check({ 0.3, 0.5, 1 }, "opacity unset")
+      Fake("9", "0.5")
+      Check({ 1, 0.9, 0.4 }, "unknown color")
+      outline:SetAlpha(0.2) -- opening makes it solid again
+      Fake("1", "0.5")
+      Check({ 1, 0.9, 0.4 }, "after being dimmed")
+      for _, name in ipairs(reads) do assert.equal(COLOR_CVAR, name) end
+    end)
+
+    it("ignores a secret color without using it, and stays solid", function()
       local control = New()
       local secrets = { ["3"] = true, ["0.5"] = true } -- valid values, so only the secret check stops them
       _G.issecretvalue = function(value) return secrets[value] == true end
@@ -982,7 +1017,7 @@ describe("ChoiceBox widget", function()
       control:Close()
       _G.issecretvalue = nil
       assert.is_true(control:Open())
-      assert.same({ 0.3, 0.5, 1, 0.5 }, Look(control))
+      assert.same({ 0.3, 0.5, 1, 1 }, Look(control))
     end)
 
     it("stay closed if coloring the outline raises, and the list opens once it can be colored", function()
@@ -1668,7 +1703,7 @@ describe("ChoiceBox widget", function()
 
       assert.same({ "TOPLEFT", list, "TOPLEFT", -18, 13 }, { outline:GetPoint(1) })
       assert.same({ "BOTTOMRIGHT", list, "BOTTOMRIGHT", 17, -7 }, { outline:GetPoint(2) })
-      assert.equal(0.5, outline:GetAlpha())
+      assert.equal(1, outline:GetAlpha()) -- solid, though the opacity setting is 0.5 (024 F1)
       if missing[OUTLINE] then
         assert.is_nil(outline.art)
         local sides = {}
@@ -1824,7 +1859,18 @@ describe("ChoiceBox widget", function()
     hasIn(effects, "if value == 1 then\n\t\t\tr, g, b = 1, 0.9, 0.4; -- Gold.\n"
       .. "\t\telseif value == 2 then\n\t\t\tr, g, b = 0, 0, 0; -- Black.\n"
       .. "\t\telseif value == 3 then\n\t\t\tr, g, b = 0.3, 0.5, 1; -- Blue.")
+    -- Blizzard sets the outline's opacity only in its setting-changed callback, never when the menu
+    -- opens, so in game its open menu stays solid (024 F1): the callback is only defined and registered.
     hasIn(effects, 'tonumber(C_CVar.GetCVar("GamepadFocusStateOpacity"));\n\t\tself:SetAlpha(alpha);')
+    do
+      local file = assert(io.open(wow.BlizzardUIPath() .. "/" .. effects, "r"))
+      local text = file:read("*a")
+      file:close()
+      local _, uses = text:gsub("OnGamepadFocusStateOpacityChanged", "")
+      assert.equal(2, uses)
+      assert.is_truthy(text:find('RegisterCallback("GamepadFocusStateOpacity", '
+        .. "OnGamepadFocusStateOpacityChanged, self);", 1, true))
+    end
     hasIn("Blizzard_SharedXMLBase/FocusEffectTemplates.xml", '<Texture parentKey="GlowTexture" scale="0.5"/>')
     has("Camelot/Menu.xml", 'inherits="FrameGlowTemplate" hidden="true" frameLevel="505"')
     hasIn("Blizzard_SettingsDefinitions_Shared/Gamepad.lua", "local minValue, maxValue, step = 0.0, 1.0, .1;")

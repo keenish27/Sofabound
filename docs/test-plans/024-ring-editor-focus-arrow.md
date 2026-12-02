@@ -181,3 +181,22 @@ Reported by the user after a full run of A to G.
 
 "Everything else passed" was the user's summary ("most things look good"); steps not named above
 are recorded as passed on that basis.
+
+## Retest after fixes
+
+### F1 fix (2026-12-01): the Style list's outline is always solid
+
+The outline now ignores Blizzard's focus opacity setting and is always drawn solid; it still follows the
+focus color setting. These steps are untested again, even where they passed in run 1. Gamepad UI on unless
+the step says otherwise, out of combat, `/reload` after the install.
+
+- **F1** Repeat F1 above. Expected: the open Style list has **one** border, like Blizzard's open Settings
+  dropdown (e.g. Auto Loot Key): the gold outline covers the dark background's edge, with no second edge
+  showing inside or outside it. Arrow and band as before.
+- **F2**, **F4** Repeat as above: nothing else about the list changed.
+- **J29 (spec 023, outline part)** With the Style list and Blizzard's Settings dropdown open in turn, the
+  outlines look equally solid. Set Options > Gamepad focus opacity lower (if offered), reopen our list: our
+  outline stays solid. Change the focus color (gold, black, blue): our list uses the new color the next time
+  it opens. Put the settings back afterwards.
+- **G3**, **G5**, **G7** Repeat as above (Gamepad UI off: no outline at all; back on: outline returns).
+- Throughout: no Lua errors, "Interface action failed" or blocked-action messages.

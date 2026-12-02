@@ -51,8 +51,10 @@
 -- list's outline take no mouse. The pointer's movement plays only while it's visible. OnShow starts it
 -- and OnHide stops it, and ShowPointer does both itself, whether or not the client runs those scripts.
 --
--- Opening the list reads two of the player's settings, the outline's color and opacity. Nothing here
--- changes a setting or listens for changes, so a new color or opacity shows the next time it opens.
+-- Opening the list reads one of the player's settings, the outline's color. Nothing here changes a
+-- setting or listens for changes, so a new color shows the next time it opens. The outline is always
+-- drawn solid, whatever the opacity setting: in game, Blizzard's open menu shows its outline solid even
+-- with that setting at 0.5 (024 F1).
 --
 -- Art (Blizzard UI export, BlizzardInterfaceCode/Interface/AddOns/):
 --   * Arrow atlases "common-dropdown-icon-back" / "-next" and their "-disabled" versions:
@@ -91,8 +93,9 @@
 --     "gamepad-menuproxy-focus-prototype" at scale 0.5, reaching 18 past the list's left, 13 past the
 --     top, 17 past the right and 7 past the bottom, above the rows (Blizzard_SharedXMLBase/
 --     FocusEffects.lua:13 and FocusEffectTemplates.xml:11-20, Blizzard_Menu/Camelot/Menu.xml:23). Its
---     color setting is 1 for gold, 2 for black or 3 for blue (FocusEffects.lua:68-84). Its opacity is
---     from 0 to 1 (:86-89, Blizzard_SettingsDefinitions_Shared/Gamepad.lua:174-184).
+--     color setting is 1 for gold, 2 for black or 3 for blue (FocusEffects.lua:68-84). It's always solid:
+--     Blizzard sets its opacity only when that setting changes (:86-89), and in game its open menu
+--     showed the outline solid with the setting at 0.5 (024 F1).
 --   * Pointer: POINTER_ATLAS tinted with GAMEPAD_SMARTNAV_CURSOR_COLOR, at its own size and scale 0.8.
 --     It moves 4 right and back, 1 second each way, for as long as it's visible
 --     (Blizzard_GamepadSmartNavigation/SmartNavigation.xml:17-40). Blizzard's 32-wide cursor has its right edge 10
@@ -103,7 +106,7 @@
 --     text that is dimmed on the arrow that can't step. If only one of the four box state atlases is
 --     missing, the box always looks normal and nothing is flat. Each piece of the list is checked on
 --     its own: without its art, the background is a solid dark box, the band is plain white (also at
---     0.15), and the outline is four thin edges in the same color and opacity. Without the pointer's
+--     0.15), and the outline is four thin solid edges in the same color. Without the pointer's
 --     art or a usable color, it's the gold POINTER_GOLD_ATLAS, or ">" text if that's missing too, and
 --     both move the same way. Never an error.
 local _, ns = ...
@@ -258,12 +261,6 @@ end
 function ChoiceBox.OutlineColor(setting)
   local color = type(setting) == "number" and OUTLINE_COLORS[setting] or OUTLINE_COLORS[1]
   return color[1], color[2], color[3]
-end
-
---- The outline's opacity for the player's setting. 1 if it isn't a number from 0 to 1.
-function ChoiceBox.OutlineOpacity(setting)
-  if type(setting) == "number" and setting >= 0 and setting <= 1 then return setting end
-  return 1
 end
 
 local function CopyChoices(choices)
@@ -654,10 +651,10 @@ local function NewOutline(list)
   return outline
 end
 
---- Gives the outline the color and opacity the player has set.
+--- Gives the outline the color the player has set. It's always solid (024 F1).
 local function ColorOutline(outline)
   local r, g, b = ChoiceBox.OutlineColor(ReadSetting("GamepadFocusStateColor"))
-  outline:SetAlpha(ChoiceBox.OutlineOpacity(ReadSetting("GamepadFocusStateOpacity")))
+  outline:SetAlpha(1)
   if outline.art then
     outline.art:SetVertexColor(r, g, b)
   else

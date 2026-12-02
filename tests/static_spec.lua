@@ -3502,13 +3502,13 @@ local CHOICE_BANNED = {
   "%f[%w_][%w_]*CVar[%w_]*", "%f[%w_][%w_]*Callback[%w_]*", "%f[%w_][%w_]*Glow[%w_]*",
   "%f[%w_]ConsoleExec%f[^%w_]", "%f[%w_]GAMEPAD_[%w_]*", "%f[%w_]OnShow%f[^%w_]",
 }
--- The lines that may break a rule below, once each (F3): the guarded reader, the two settings it reads,
--- and the pointer's tint, OnShow and movement (CreateAnimation takes the type first, not a name).
+-- The lines that may break a rule below, once each (F3): the guarded reader, the one setting it reads
+-- (the color; never the opacity since 024 F1), and the pointer's tint, OnShow and movement
+-- (CreateAnimation takes the type first, not a name).
 local CHOICE_LINES = {
   '  if type(GetCVar) ~= "function" then return nil end',
   "  local ok, value = pcall(GetCVar, name)",
   '  local r, g, b = ChoiceBox.OutlineColor(ReadSetting("GamepadFocusStateColor"))',
-  '  outline:SetAlpha(ChoiceBox.OutlineOpacity(ReadSetting("GamepadFocusStateOpacity")))',
   "  local r, g, b = ReadColor(GAMEPAD_SMARTNAV_CURSOR_COLOR)",
   '  pointer:SetScript("OnShow", StartMove)',
   '  local step = group:CreateAnimation("Translation")',
@@ -3603,6 +3603,9 @@ describe("choice box static checks (spec 023 AC32)", function()
       "local read = GetCVar", "GetCVarBool(name)", 'ReadSetting("GamepadFocusStateOpacity")',
       'ReadSetting("autoLootDefault")', "ReadSetting(name)", "local read = ReadSetting",
       'ReadSetting("GamepadFocus" .. "StateColor")',
+      -- 024 F1: the outline no longer follows the opacity setting.
+      '  outline:SetAlpha(ChoiceBox.OutlineOpacity(ReadSetting("GamepadFocusStateOpacity")))',
+      'outline:SetAlpha(tonumber(GetCVar("GamepadFocusStateOpacity")))',
       "CVarCallbackRegistry:RegisterCallback(a, b, c)", "f.callbacks = OnCVarCallback",
       "FrameGlowMixin.OnLoad(f)", 'local t = "FrameGlowTemplate"', "list.FrameGlow:Show()",
       'CreateFrame("Frame", nil, list, "SmartNavigationPointerTemplate")', "SmartNavigation.Pointer.Icon:Hide()",
