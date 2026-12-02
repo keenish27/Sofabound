@@ -70,7 +70,9 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
 - Gamepad buttons (2026-11-30, spec 023, out of combat): an addon `OnGamePadButtonDown` handler
   blocked jump and abilities even when it returned `true`, so never use one. Checking
   `IsKeyDown("PAD1")` and so on from `OnUpdate` noticed A, B, X, Y and the D-pad, also with LT held,
-  and every button still worked.
+  and every button still worked. On 2026-12-02 (spec 025 probe, out of combat) it also read
+  `PADLSHOULDER`, `PADRSHOULDER`, `PADLTRIGGER`, `PADRTRIGGER`, `PADLSTICK`, `PADRSTICK`,
+  `PADFORWARD` and `PADBACK`: `true` on press, `false` on release, also with LT held.
 - A Settings dropdown (`Settings.CreateDropdown`) on our options page: opening its list with A gave a
   failed-action message, and B then gave the blocked-action popup (2026-11-30, spec 023). Taint is
   likely, but the exact blocked call isn't confirmed. Don't use one there. Its arrows use the same
