@@ -200,3 +200,11 @@ the step says otherwise, out of combat, `/reload` after the install.
   it opens. Put the settings back afterwards.
 - **G3**, **G5**, **G7** Repeat as above (Gamepad UI off: no outline at all; back on: outline returns).
 - Throughout: no Lua errors, "Interface action failed" or blocked-action messages.
+
+### Run 2: 2026-12-01, v0.9.1 with the F1 fix (commit 6a835e2), retest after fixes
+
+Reported by the user: "my tests pass", covering the steps under "Retest after fixes".
+
+| Step | Result | Seen |
+|---|---|---|
+| F1, F2, F4, J29 (outline part), G3, G5, G7 | P | Passed, as reported. No details given. |
