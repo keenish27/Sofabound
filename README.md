@@ -6,6 +6,12 @@ It targets World of Warcraft: Forever (interface 16001).
 
 ## New in 0.9.2
 
+- **Flick to use.** Push the right stick toward an entry in an open ring or flyout and let go to
+  use it. You can still tap again instead. While you hold the stick, the highlight shows what
+  letting go will use. Press B to close the ring without using anything. It's on by default: turn
+  off "Use ring entries by flicking the right stick" in the settings if you don't want it. While
+  it's on, Sofabound turns on the game's GamePadStickAxisButtons setting, and puts it back when you
+  turn the option or "Controller item rings" off.
 - **Rings stay open for windows.** Opening your bags, a window or the map no longer closes a ring
   or flyout, like Blizzard's gamepad flyout. Opening the ring editor does close it.
 - **More buttons close a ring.** Out of combat, letting go of LB, RB, LT, RT, a stick click or a
@@ -60,8 +66,8 @@ It targets World of Warcraft: Forever (interface 16001).
   toy or profession. Open it as a radial menu shaped like Blizzard's Start-button menu, or as a
   flyout around the button you tapped. If the ring's macro isn't on a controller action bar
   button, the flyout opens in the middle of the screen. Tap the ring's action bar button to open
-  it, aim with the right stick, then tap again to use that slice. B normally closes the ring and
-  also does its usual action.
+  it, aim with the right stick, then tap again to use that slice, or just let go of the stick to
+  use it. B normally closes the ring and also does its usual action.
 - **Ring editor.** Keep up to 8 rings and build them with the controller or the mouse. You can
   also drag items, spells and collections straight onto a slice, and place a ring's macro on an
   action bar from the editor.
@@ -118,6 +124,12 @@ alone. It's more likely with addons that change these bars or click their button
 Sofabound's settings page in combat. It comes from Blizzard's code that sets up controller
 navigation for the page, and it can appear even if you haven't used a ring. Moving around the page
 with the controller might not work properly in combat, so change your settings after the fight.
+
+**Removing Sofabound.** "Use ring entries by flicking the right stick" turns on the game's
+GamePadStickAxisButtons setting. Before you remove Sofabound, turn that option (or "Controller item
+rings") off in the settings, so Sofabound puts the game setting back. If you've already removed
+Sofabound, type `/run C_CVar.SetCVar("GamePadStickAxisButtons", "0")`. With the setting on and no
+ring open, pushing the right stick only turns the camera, as usual.
 
 ## License
 

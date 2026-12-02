@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.9.2 — 2026-12-02
+- You can now use a ring or flyout entry by flicking the right stick: push it toward the entry and let go. Tapping the ring's button again still works. While you hold the stick, the highlight shows the entry that letting go will use, and B closes the ring without using anything. It's on by default; turn off "Use ring entries by flicking the right stick" in the settings if you don't want it. While it's checked and "Controller item rings" is on, Sofabound turns on the game's GamePadStickAxisButtons setting. Turning either off puts that setting back the way it was.
 - A ring or flyout now stays open when you open your bags, a window or the map, like Blizzard's own gamepad flyout. It closes when you open the ring editor.
 - More controller buttons now close an open ring or flyout when you let go of them: LB, RB, LT, RT, the stick clicks and the menu buttons. Holding a trigger to reach a trigger bar doesn't count. This works out of combat only; in combat, B and a second tap still close it.
 - LB and RB no longer page between rings, so they close an open ring instead. They still page between rings in the ring editor. This replaces the 0.9.0 note about paging while a flyout is open.

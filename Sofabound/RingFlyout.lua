@@ -18,7 +18,9 @@
 --    Blizzard's flyout, its buttons and their templates are never used, only their atlas names.
 --  * Entry data, drawing rules, the aimed slot and the stick timer are RingDisplay's, so both
 --    displays follow the same rules. `aimed` (the slot, empty ones included) is kept apart from
---    `selected` (the entry there, or nil), because the direction indicator needs both.
+--    `selected` (the entry there, or nil), because the direction indicator needs both. While a flick
+--    holds a right-stick direction (spec 026), RingDisplay.AimedSlot gives the slot the release will
+--    use, so the highlight, indicator and tooltip show that instead of the live stick.
 --  * Secret values are only ever passed to widgets. The center icon and the readings used to place
 --    the flyout are checked with issecretvalue before they're tested or used.
 --
@@ -301,9 +303,9 @@ function RingFlyout.Clear(ring)
   end
 end
 
---- Reads the stick and updates the selection. An entry gets its highlight, the arrow and a colored
--- indicator. An empty slot gets only a greyed indicator. The dead zone or no readable stick shows
--- nothing. Safe in combat.
+--- Reads the aimed slot (RingDisplay.AimedSlot) and updates the selection. An entry gets its
+-- highlight, the arrow and a colored indicator. An empty slot gets only a greyed indicator. The dead
+-- zone or no readable stick shows nothing. Safe in combat.
 function RingFlyout.UpdateSelection(ring)
   local flyout = FlyoutOf(ring)
   if not flyout then

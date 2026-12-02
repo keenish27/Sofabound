@@ -2925,7 +2925,10 @@ end]=]
     ["Ring.lua"] = { "local Ring = {}", "ns.Ring = Ring" },
     [BAR_WATCHER] = { "local Ring = ns.Ring" },
     ["RingDisplay.lua"] = {
-      "  local ring = ns.Ring\n  local index = ring and ring.GetStickIndex and ring.GetStickIndex()" },
+      "  local ring = ns.Ring\n  local index = ring and ring.GetStickIndex and ring.GetStickIndex()",
+      -- Spec 026 T3: the display reads the flick's remembered aim; a missing Ring or function
+      -- falls back to the live stick. (ReadCode empties the strings, so "table" reads as "".)
+      '  local ring = ns.Ring\n  local get = type(ring) == "" and ring.GetFlickAim' },
     -- Spec 026 T1: a missing Ring module or function changes nothing.
     -- (ReadCode empties the strings, so "table" and "function" read as "".)
     ["RingFlick.lua"] = { '  if type(ns.Ring) == "" and type(ns.Ring.SetFlickEnabled) == "" then' },

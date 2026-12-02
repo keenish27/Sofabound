@@ -717,6 +717,150 @@ describe("RingFlyout (spec 023 T5)", function()
     end)
   end)
 
+  -- Spec 026 T3 (AC10): while a flick holds a stick direction, the flyout's highlight, direction
+  -- indicator and tooltip show the slot the release will use (Ring.GetFlickAim); otherwise the live stick.
+  describe("the flick's remembered aim (spec 026 AC10)", function()
+    local log
+    local function Push(key) assert.is_true(wow.KeyDown(key)) end
+    local function Release(key) assert.is_true(wow.ReleaseKey(key)) end
+    local function CopyAttributes(frame)
+      local copy = {}
+      for k, v in pairs(frame.attributes) do copy[k] = v end
+      return copy
+    end
+    local function Fake(flyout)
+      log = {}
+      local function Record(name)
+        return function(_, info)
+          log[#log + 1] = name .. " " .. (info and info.name or "nil") .. " selected=" .. tostring(flyout.selected)
+        end
+      end
+      ns.RingFlyoutTooltip = { SelectionChanged = Record("selection"), DataUpdated = Record("data"),
+        Hidden = Record("hidden") }
+    end
+    local function Took()
+      local lines = log
+      log = {}
+      return lines
+    end
+
+    before_each(function()
+      assert.is_true(Ring.SetFlickEnabled(true))
+    end)
+
+    for _, combat in ipairs({ false, true }) do
+      it("a held direction keeps the selection on flick-aim, told once; a lost release keeps it, combat = "
+        .. tostring(combat), function()
+        Know("circular")
+        local ring, flyout = NewRing(Entries(3))
+        Fake(flyout)
+        wow.inCombat = combat
+        Tap()
+        Poll()
+        CheckNothing(flyout, "opened centered")
+        AimAt(3)
+        Push("PADRSTICKRIGHT")
+        Poll()
+        CheckAimed(flyout, "circular", 3, true)
+        assert.same({ "selection Item3 selected=3" }, Took())
+        AimAt(2) -- no key event: the remembered slot stays
+        Poll()
+        Poll()
+        CheckAimed(flyout, "circular", 3, true)
+        assert.same({}, Took())
+        Center() -- a lost release
+        Poll()
+        CheckAimed(flyout, "circular", 3, true)
+        assert.same({}, Took())
+        assert.is_true(ring:IsOpen())
+        -- A DOWN for another key moves the remembered aim: told once more.
+        AimAt(1)
+        Push("PADRSTICKUP")
+        Poll()
+        CheckAimed(flyout, "circular", 1, true)
+        assert.same({ "selection Item1 selected=1" }, Took())
+      end)
+    end
+
+    it("a remembered empty slot shows the greyed indicator and no highlight", function()
+      Know("circular")
+      local _, flyout = NewRing(Entries(3))
+      Fake(flyout)
+      Tap()
+      AimAt(2)
+      Poll()
+      Took()
+      AimAt(6)
+      Push("PADRSTICKLEFT")
+      AimAt(2)
+      Poll()
+      CheckAimed(flyout, "circular", 6, false)
+      assert.same({ "selection nil selected=nil" }, Took())
+    end)
+
+    it("with no key marked it follows the live stick; after a close the next opening does too", function()
+      Know("circular")
+      local ring, flyout = NewRing(Entries(3))
+      Tap()
+      AimAt(2)
+      Poll()
+      CheckAimed(flyout, "circular", 2, true)
+      AimAt(3)
+      Push("PADRSTICKRIGHT")
+      Release("PADRSTICKRIGHT") -- an UP with the stick out: cancelled, unmarked
+      AimAt(1)
+      Poll()
+      CheckAimed(flyout, "circular", 1, true)
+      AimAt(3)
+      Push("PADRSTICKRIGHT")
+      wow.PressKey("PAD2")
+      assert.is_false(ring:IsOpen())
+      AimAt(2)
+      Tap()
+      Poll()
+      CheckAimed(flyout, "circular", 2, true)
+    end)
+
+    it("the selection is what the release uses", function()
+      local ring, flyout = NewRing(Entries(3))
+      Tap()
+      AimAt(3)
+      Push("PADRSTICKRIGHT")
+      AimAt(2)
+      Poll()
+      assert.equal(3, flyout.selected)
+      wow.secureActions = {}
+      Center()
+      Release("PADRSTICKRIGHT")
+      assert.equal(1, #wow.secureActions)
+      assert.equal("item:1003", wow.secureActions[1].value)
+      assert.is_false(ring:IsOpen())
+    end)
+
+    for _, combat in ipairs({ false, true }) do
+      it("selection updates write no attribute, combat = " .. tostring(combat), function()
+        local ring, flyout = NewRing(Entries(3))
+        Fake(flyout)
+        wow.inCombat = combat
+        Tap()
+        AimAt(3)
+        Push("PADRSTICKRIGHT")
+        local frames = { ring.button, ring.frame, Ring.GetHeader(), _G[Ring.FLICK_NAME] }
+        local before = {}
+        for i, frame in ipairs(frames) do before[i] = CopyAttributes(frame) end
+        for slot = 1, 8 do
+          AimAt(slot)
+          Poll()
+          RingDisplay.Update(ring)
+        end
+        local after = {}
+        for i, frame in ipairs(frames) do after[i] = CopyAttributes(frame) end
+        assert.same(before, after)
+        assert.equal(3, flyout.selected)
+      end)
+    end
+  end)
+
   describe("the art (AC16)", function()
     it("uses the shape it's given, and circular for anything else", function()
       Know("circular", "square")
