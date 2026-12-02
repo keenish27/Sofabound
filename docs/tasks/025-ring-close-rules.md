@@ -4,7 +4,7 @@ Spec: docs/specs/025-ring-close-rules.md
 | Task | Title | Depends on | Sensitive | Status |
 |---|---|---|---|---|
 | T1 | Remove bumper paging between rings and simplify the ring session | none | yes | done |
-| T2 | Replace the window check with a ring editor check, and close on every controller button | T1 | yes | todo |
+| T2 | Replace the window check with a ring editor check, and close on every controller button | T1 | yes | done |
 
 Paging goes first. If the bumpers were added to `RingPress.KEYS` while paging still existed, LB and RB
 would page and then close the paged-to ring on release, and the paging tests would break for a reason

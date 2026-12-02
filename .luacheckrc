@@ -120,8 +120,6 @@ read_globals = {
   "GetMacroInfo",
   "GetNumMacros",
   "GetTime",
-  -- GetUIPanel(key): read-only check for an open UI panel; closes open rings (spec 008).
-  "GetUIPanel",
   -- HideUIPanel(SettingsPanel): the settings page's "Edit rings" button closes the Options window
   -- before opening the ring editor (spec 011, user decision). Only Settings.lua calls it.
   "HideUIPanel",
@@ -133,8 +131,6 @@ read_globals = {
   -- by ScrollList for the right-stick hint on the thumb (spec 020); fallbacks when missing.
   "InputDeviceIconVariant",
   "GAMEPAD_STICK_RIGHT_VERTICAL",
-  -- IsAnyBagOpen(): read-only check for open bags; closes open rings (spec 008).
-  "IsAnyBagOpen",
   -- IsKeyDown(key) (InputDocumentation.lua:115; the result can be nil): closes an open ring after
   -- another controller button is released (spec 023). Only Rings.lua uses it, and only out of combat
   -- for RingPress.KEYS. Read at call time, checked to be a function and called under pcall.
@@ -223,14 +219,12 @@ read_globals = {
   "C_Flyout",
   "C_TransmogOutfitInfo",
   "GetFlyoutInfo",
-  -- UISpecialFrames: Blizzard's list of Escape-closable frame names, read to close open rings
-  -- (spec 008). The ring editor adds its own unprotected window's name once, for Escape (spec 011);
-  -- no ring frame is ever added.
+  -- UISpecialFrames: Blizzard's list of Escape-closable frame names. Only the ring editor uses it: it
+  -- adds its own unprotected window's name once, for Escape (spec 011). No ring frame is ever added,
+  -- and it no longer closes rings (spec 025).
   "UISpecialFrames",
   "UnitName",
   "wipe",
-  -- WorldMapFrame:IsShown(): read-only check for the open map; closes open rings (spec 008).
-  "WorldMapFrame",
 }
 
 files["tests/"] = {
@@ -240,4 +234,10 @@ files["tests/"] = {
   -- table.wipe: the stubs install it for Blizzard's TabIndicators.lua (loaded from the export).
   globals = { "_G", table = { fields = { "wipe" } } },
   ignore = { "111", "112", "121", "122" },
+}
+
+-- The window-signal stubs (GetUIPanel, IsAnyBagOpen) stay in wow_stubs.lua, and stubs_spec.lua still
+-- tests them, but the addon no longer reads either (spec 025 removed the ring window check).
+files["tests/stubs_spec.lua"] = {
+  read_globals = { "GetUIPanel", "IsAnyBagOpen" },
 }

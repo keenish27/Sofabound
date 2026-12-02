@@ -1401,20 +1401,16 @@ end
 local TOOLTIP = "GameTooltip"
 local TOOLTIP_FILE = "RingFlyoutTooltip.lua"
 local TOOLTIP_ANCHOR = "GameTooltip_SetDefaultAnchor"
--- Rings.lua's check of a frame's type, which only compares a string.
+-- The type check Rings.lua's window check had (spec 025 removed it). No file may have it now.
 local TOOLTIP_TYPE_CHECK = 'frame:GetObjectType() == "GameTooltip"'
 
 --- The first name in `file`'s code (comments removed) that reaches the shared tooltip, or nil: any
 --  whole identifier that starts with TOOLTIP, in strings too. TOOLTIP_FILE may use TOOLTIP and
---  TOOLTIP_ANCHOR (TooltipFileUse checks how). Rings.lua may use TOOLTIP_TYPE_CHECK, once. It only
---  checks text, so a name built at runtime (_G["Game" .. "Tooltip"]) and code StripComments hides get
---  past it and need review.
+--  TOOLTIP_ANCHOR (TooltipFileUse checks how). No other file may use either. It only checks text, so
+--  a name built at runtime (_G["Game" .. "Tooltip"]) and code StripComments hides get past it and
+--  need review.
 local function TooltipUse(file, text)
   local code = StripComments(text)
-  if file == "Rings.lua" then
-    local at, stop = code:find(TOOLTIP_TYPE_CHECK, 1, true)
-    if at then code = code:sub(1, at - 1) .. code:sub(stop + 1) end
-  end
   for name in code:gmatch("%f[%w_]" .. TOOLTIP .. "[%w_]*") do
     if file ~= TOOLTIP_FILE or (name ~= TOOLTIP and name ~= TOOLTIP_ANCHOR) then return name end
   end
@@ -2317,12 +2313,12 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
     end
   end)
 
-  it("only RingFlyoutTooltip.lua uses the shared tooltip, apart from Rings.lua's one type check (T6)", function()
+  it("only RingFlyoutTooltip.lua uses the shared tooltip (T6; Rings.lua's type check went in spec 025)", function()
     for _, file in ipairs(AllFiles()) do
       local found = TooltipUse(file, Read(file))
       assert.is_nil(found, file .. " uses " .. tostring(found))
     end
-    assert.truthy(Read("Rings.lua"):find(TOOLTIP_TYPE_CHECK, 1, true))
+    assert.is_nil(Read("Rings.lua"):find("GameTooltip", 1, true))
     local _, uses = StripComments(Read(TOOLTIP_FILE)):gsub("%f[%w_]GameTooltip%f[^%w_]", "")
     assert.equal(3, uses)
   end)
@@ -2336,9 +2332,9 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
         assert.is_truthy(TooltipUse(file, TOOLTIP_TYPE_CHECK .. "\n" .. bad), file .. ": " .. bad)
       end
     end
-    assert.is_nil(TooltipUse("Rings.lua", TOOLTIP_TYPE_CHECK))
-    assert.equal(TOOLTIP, TooltipUse("Rings.lua", TOOLTIP_TYPE_CHECK .. "\n" .. TOOLTIP_TYPE_CHECK))
-    assert.equal(TOOLTIP, TooltipUse("Core.lua", TOOLTIP_TYPE_CHECK))
+    for _, file in ipairs({ "Rings.lua", "Core.lua", "RingFlyout.lua" }) do
+      assert.equal(TOOLTIP, TooltipUse(file, TOOLTIP_TYPE_CHECK), file)
+    end
     assert.equal("GameTooltip_Hide", TooltipUse(TOOLTIP_FILE, "GameTooltip_Hide()"))
     assert.equal("GameTooltipTextLeft1", TooltipUse(TOOLTIP_FILE, "GameTooltipTextLeft1:Hide()"))
     assert.is_nil(TooltipUse(TOOLTIP_FILE, "GameTooltip[name](GameTooltip) " .. TOOLTIP_ANCHOR .. "(a, b)"))
@@ -2897,8 +2893,8 @@ end]=]
   end
 
   -- Lines that may use _G in any way but `_G.Name` and `local _G = _G`. Most look up a name from our own
-  -- tables and fixed names, or RingData.Names. Rings.lua's AnySpecialFrameShown looks up the names
-  -- in Blizzard's UISpecialFrames. The rest pass _G to RingBarLayout, which only reads Blizzard's text.
+  -- tables and fixed names, or RingData.Names. The rest pass _G to RingBarLayout, which only reads
+  -- Blizzard's text.
   local GLOBAL_LINES = {
     ["AHBuyConfirm.lua"] = { "  local ah = _G[AH_FRAME_NAME]" },
     ["AHQuantityPicker.lua"] = { "  local ah = _G[AH_FRAME_NAME]", "  local text = _G[name]",
@@ -2930,8 +2926,7 @@ end]=]
     },
     ["RingEditorStyle.lua"] = { '  return ns.RingBarLayout.Text(_G, "DEFAULT", "Default")' },
     ["RingPicker.lua"] = { "  local api = _G[space]" },
-    ["Rings.lua"] = { "      local frame = _G[name]", { '    if type(_G[name]) ~= "function" then', 2 },
-      "  local api = _G[space]" },
+    ["Rings.lua"] = { { '    if type(_G[name]) ~= "function" then', 2 }, "  local api = _G[space]" },
     ["StickScroll.lua"] = { "  local window = _G[entry.frameName]", "  local window = _G[rec.entry.frameName]" },
     ["TabSwitch.lua"] = { "  local window = _G[entry.frameName]" },
   }
@@ -3938,6 +3933,45 @@ describe("no paging between rings (spec 025 AC6)", function()
         "--[[ SetPageOrder, PAGE_SNIPPET, page-count ]]", 'local page = "Page 1"' }) do
         assert.is_nil(PagingUse(file, real .. "\n" .. good .. "\n"), file .. ": " .. good)
       end
+    end
+  end)
+end)
+
+-- Spec 025 AC3: the window check is gone. The code of Rings.lua (strings included, comments not) names
+-- none of the window signals it read. RingEditor.lua still adds its window to UISpecialFrames, for
+-- Escape; that file isn't checked here.
+describe("no window check in Rings.lua (spec 025 AC3)", function()
+  local WINDOW_WORDS = { "GetUIPanel", "UISpecialFrames", "IsAnyBagOpen", "WorldMapFrame" }
+
+  --- The first window signal named in `text`'s code (comments don't count), or nil.
+  local function WindowUse(text)
+    local code = ReadCode("Rings.lua", text)
+    for _, word in ipairs(WINDOW_WORDS) do
+      if code:find("%f[%w_]" .. word .. "%f[^%w_]") then return word end
+    end
+    return nil
+  end
+
+  it("Rings.lua reads no window signal", function()
+    assert.is_nil(WindowUse(Read("Rings.lua")))
+  end)
+
+  it("the check catches each signal in code and strings, and ignores comments", function()
+    local real = Read("Rings.lua")
+    for word, bads in pairs({
+      GetUIPanel = { 'local panel = GetUIPanel("left")', "local get = GetUIPanel", "_G.GetUIPanel(key)" },
+      UISpecialFrames = { "for _, name in pairs(UISpecialFrames) do end", 'local names = _G["UISpecialFrames"]',
+        'local names = _G["UISpecial" .. "Frames"]' },
+      IsAnyBagOpen = { "if IsAnyBagOpen() then end", "local anyBag = IsAnyBagOpen" },
+      WorldMapFrame = { "local open = WorldMapFrame:IsVisible()", "local map = _G.WorldMapFrame" },
+    }) do
+      for _, bad in ipairs(bads) do
+        assert.equal(word, WindowUse(real .. "\n" .. bad .. "\n"), bad)
+      end
+    end
+    for _, good in ipairs({ "-- GetUIPanel, UISpecialFrames, IsAnyBagOpen and WorldMapFrame are gone",
+      "--[[ WorldMapFrame:IsVisible() ]]", "local panelKeys = {}", "local MyWorldMapFrameX = 1" }) do
+      assert.is_nil(WindowUse(real .. "\n" .. good .. "\n"), good)
     end
   end)
 end)

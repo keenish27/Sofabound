@@ -1,11 +1,17 @@
--- Closing a ring after another controller button is released (spec 023 AC26): RingPress, then the
--- check through the real Rings and Ring modules.
+-- Closing a ring after another controller button is released (spec 023 AC26; every button in spec 025's
+-- table since spec 025 AC4/AC5): RingPress, then the check through the real Rings and Ring modules.
 local wow = require("tests.wow_stubs")
 
 local STICK = 2 -- the stubs' camera stick
-local KEYS = { "PAD1", "PAD2", "PAD3", "PAD4", "PADDUP", "PADDDOWN", "PADDLEFT", "PADDRIGHT" }
-local OTHER_KEYS = { "PAD5", "PAD6", "PADLTRIGGER", "PADRTRIGGER", "PADLSHOULDER", "PADRSHOULDER",
-  "PADLSTICK", "PADRSTICK", "PADFORWARD", "PADBACK", "PADSYSTEM", "PADSOCIAL", "PADPADDLE1" }
+-- Spec 025's table, in order.
+local KEYS = { "PAD1", "PAD2", "PAD3", "PAD4", "PADDUP", "PADDDOWN", "PADDLEFT", "PADDRIGHT",
+  "PADLSHOULDER", "PADRSHOULDER", "PADLTRIGGER", "PADRTRIGGER", "PADLSTICK", "PADRSTICK",
+  "PADFORWARD", "PADBACK" }
+-- Buttons in Blizzard's export that still never close it (Blizzard_SharedXML/SharedConstants.lua).
+local OTHER_KEYS = { "PAD5", "PAD6", "PADSYSTEM", "PADSOCIAL", "PADPADDLE1", "PADPADDLE2", "PADPADDLE3",
+  "PADPADDLE4" }
+-- The buttons that can open a ring or reach a trigger bar, so they can be down when a ring opens.
+local HELD_KEYS = { "PADLSHOULDER", "PADRSHOULDER", "PADLTRIGGER", "PADRTRIGGER", "PADLSTICK", "PADRSTICK" }
 
 describe("RingPress (spec 023)", function()
   local RingPress, press, down
@@ -27,12 +33,13 @@ describe("RingPress (spec 023)", function()
     return RingPress.Step(press, Read)
   end
 
-  it("loads right after RingFlyoutLayout.lua, lists the 8 keys and reads no globals but ipairs", function()
+  it("loads right after RingFlyoutLayout.lua, lists spec 025's keys and reads no globals but ipairs", function()
     local pos = {}
     for i, file in ipairs(wow.TocFiles()) do pos[file] = i end
     assert.equal(pos["RingFlyoutLayout.lua"] + 1, pos["RingPress.lua"])
     assert.is_true(pos["RingPress.lua"] < pos["Rings.lua"])
     assert.same(KEYS, RingPress.KEYS)
+    assert.equal(16, #RingPress.KEYS)
     local chunk = assert(loadfile("Sofabound/RingPress.lua"))
     setfenv(chunk, setmetatable({ ipairs = ipairs }, {
       __index = function(_, key) error("global read: " .. key) end,
@@ -185,11 +192,11 @@ for _, style in ipairs({ "ring", "flyout" }) do
       if not clickFirst then action:Click("LeftButton", down) end
     end
 
-    it("each of the 8 buttons closes it once, one frame after its release and not on the press", function()
+    it("each listed button closes it once, one frame after its release and not on the press", function()
       for i, key in ipairs(KEYS) do
         Open()
         Set(key, true)
-        Frames(30) -- held longer than a window check
+        Frames(30) -- held longer than an editor check
         assert.is_true(one:IsOpen(), key)
         Set(key, false)
         assert.is_true(one:IsOpen(), key)
@@ -203,7 +210,7 @@ for _, style in ipairs({ "ring", "flyout" }) do
       assert.is_nil(next(wow.overrideBindings[ns.Ring.GetHeader()] or {}))
     end)
 
-    it("no other button closes it, and only the 8 keys are read, as IsKeyDown(key)", function()
+    it("no other button closes it, and only the listed keys are read, as IsKeyDown(key)", function()
       local args = {}
       _G.IsKeyDown = function(...)
         args[#args + 1] = select("#", ...)
@@ -247,23 +254,82 @@ for _, style in ipairs({ "ring", "flyout" }) do
       assert.is_true(one:IsOpen())
     end)
 
-    it("a quick tap between window checks closes it, and the window check keeps its timing", function()
-      local windowChecks = 0
-      _G.IsAnyBagOpen = function()
-        windowChecks = windowChecks + 1
+    for _, key in ipairs(HELD_KEYS) do
+      it(key .. " held when the ring opens doesn't close it on release, only after a new press", function()
+        wow.SetKeyDown(key, true)
+        Open()
+        Frames()
+        Set(key, false)
+        Frames()
+        assert.is_true(one:IsOpen())
+        assert.equal(0, closes)
+        PressAndRelease(key)
+        assert.is_false(one:IsOpen())
+        assert.equal(1, closes)
+      end)
+    end
+
+    -- LT held to reach a trigger bar, and X on that bar opens the ring (the click on the press).
+    local function OpenFromTriggerBar()
+      wow.actionButtonUseKeyDown = true
+      wow.SetKeyDown("PADLTRIGGER", true)
+      Frame()
+      Half("PAD3", true, true)
+      Frame()
+      assert.is_true(one:IsOpen())
+      Half("PAD3", false, true)
+      Frames()
+    end
+
+    it("LT held while X opens it from a trigger bar: releasing LT doesn't close it, a new LT tap does", function()
+      OpenFromTriggerBar()
+      Set("PADLTRIGGER", false)
+      Frames()
+      assert.is_true(one:IsOpen())
+      assert.equal(0, closes)
+      PressAndRelease("PADLTRIGGER")
+      assert.is_false(one:IsOpen())
+      assert.equal(1, closes)
+    end)
+
+    it("LT and X again from the trigger bar: the second tap closes it first, with no extra close", function()
+      OpenFromTriggerBar()
+      Set("PADLTRIGGER", false)
+      Frames()
+      Set("PADLTRIGGER", true) -- a new LT press that would count
+      Half("PAD3", true, true) -- the second tap: closes it
+      assert.is_false(one:IsOpen())
+      Frame()
+      Half("PAD3", false, true)
+      Set("PADLTRIGGER", false)
+      Frames(30)
+      assert.is_false(one:IsOpen())
+      assert.equal(0, closes)
+      Open() -- a later opening isn't closed by anything left over
+      Frames(30)
+      assert.is_true(one:IsOpen())
+      assert.equal(0, closes)
+    end)
+
+    it("a quick tap between editor checks closes it once, and the editor check keeps its timing", function()
+      local editorChecks = 0
+      ns.RingEditor.IsShown = function()
+        editorChecks = editorChecks + 1
         return false
       end
       Open()
       Frames(8)
-      assert.equal(0, windowChecks)
+      assert.equal(0, editorChecks)
       PressAndRelease("PADDLEFT") -- 3 frames: down, up, close
       assert.is_false(one:IsOpen())
-      windowChecks = 0
+      assert.equal(1, closes)
+      editorChecks = 0
       Tap()
       wow.RunOnUpdate(0.15)
-      assert.equal(0, windowChecks)
+      assert.equal(0, editorChecks)
       wow.RunOnUpdate(0.06)
-      assert.equal(1, windowChecks)
+      assert.equal(1, editorChecks)
+      assert.is_true(one:IsOpen())
     end)
 
     it("several buttons are followed separately and close it once", function()
@@ -308,12 +374,12 @@ for _, style in ipairs({ "ring", "flyout" }) do
       assert.equal(2, tries)
     end)
 
-    it("the window check closing it first doesn't make the press check close it again", function()
+    it("the editor check closing it first doesn't make the press check close it again", function()
       Open()
       Set("PAD1", true)
-      Set("PAD1", false)
-      wow.bagsOpen = true
-      wow.RunOnUpdate(0.25)
+      Set("PAD1", false) -- the press check closes at the next check
+      ns.RingEditor.IsShown = function() return true end
+      wow.RunOnUpdate(0.25) -- the editor check comes due in the same OnUpdate, and runs first
       assert.is_false(one:IsOpen())
       assert.equal(1, closes)
     end)
@@ -597,16 +663,29 @@ for _, style in ipairs({ "ring", "flyout" }) do
         assert.is_true(one:IsOpen())
       end)
 
-      it("the window check's own pending close still works, and presses don't clear it", function()
+      it("a cinematic's pending close still works, and presses don't clear it", function()
         Open()
         EnterCombat()
-        wow.bagsOpen = true
-        wow.RunOnUpdate(0.25)
-        wow.bagsOpen = false
+        wow.FireEvent("CINEMATIC_START")
         PressAndRelease("PAD3")
         assert.is_true(one:IsOpen())
         LeaveCombat()
         assert.is_false(one:IsOpen())
+      end)
+
+      it("B and the second tap still close it, while no button is read", function()
+        EnterCombat()
+        Tap()
+        local reads = #wow.keyReads
+        for _, key in ipairs(KEYS) do PressAndRelease(key) end
+        assert.is_true(one:IsOpen())
+        wow.PressKey("PAD2")
+        assert.is_false(one:IsOpen())
+        Tap()
+        assert.is_true(one:IsOpen())
+        Tap()
+        assert.is_false(one:IsOpen())
+        assert.same({ reads, 0 }, { #wow.keyReads, closes })
       end)
     end)
 
@@ -703,7 +782,7 @@ for _, style in ipairs({ "ring", "flyout" }) do
 
     describe("an error in the check", function()
       for _, name in ipairs({ "Start", "Step" }) do
-        it("in RingPress." .. name .. " is reported once per opening, and the window check still runs", function()
+        it("in RingPress." .. name .. " is reported once per opening, and the editor check still runs", function()
           local real = ns.RingPress[name]
           ns.RingPress[name] = function() error("boom") end
           for i = 1, 2 do
@@ -712,10 +791,10 @@ for _, style in ipairs({ "ring", "flyout" }) do
             Frames()
             assert.is_true(one:IsOpen())
             assert.equal(i, #wow.errors)
-            wow.bagsOpen = true
+            ns.RingEditor.IsShown = function() return true end
             wow.RunOnUpdate(0.25)
             assert.is_false(one:IsOpen())
-            wow.bagsOpen = false
+            ns.RingEditor.IsShown = function() return false end
           end
           ns.RingPress[name] = real
           Open()
@@ -744,11 +823,11 @@ for _, style in ipairs({ "ring", "flyout" }) do
         Frames()
         assert.is_true(one:IsOpen())
         assert.equal(0, closes)
-        wow.bagsOpen = true
+        ns.RingEditor.IsShown = function() return true end
         wow.RunOnUpdate(0.25)
         assert.is_false(one:IsOpen())
         assert.equal(1, closes)
-        wow.bagsOpen = false
+        ns.RingEditor.IsShown = function() return false end
         Open()
         PressAndRelease("PAD3")
         assert.is_false(one:IsOpen())

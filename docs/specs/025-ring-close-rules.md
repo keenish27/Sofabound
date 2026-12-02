@@ -145,7 +145,7 @@ None.
 - [ ] AC2: While the ring editor is shown, an open ring closes within 0.2 s, out of combat (unit test).
 - [ ] AC3: `Rings.lua` no longer reads `GetUIPanel`, `UISpecialFrames`, `IsAnyBagOpen` or
   `WorldMapFrame` (static test).
-- [ ] AC4: `RingPress.KEYS` holds exactly the 18 keys in the table above (unit test), minus any the
+- [ ] AC4: `RingPress.KEYS` holds exactly the 16 keys in the table above (unit test), minus any the
   probe fails.
 - [ ] AC5: Pressing and releasing each new button with a ring open closes it out of combat, and the
   button still does its normal action (in game). A button already held when the ring opens doesn't

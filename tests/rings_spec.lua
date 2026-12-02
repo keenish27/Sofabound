@@ -1,5 +1,5 @@
 -- The ring registry (spec 008 T7): rings from saved data, the settings switch, auto-close on
--- windows and cinematics, combat catch-up and the missing-API switch-off.
+-- the ring editor and cinematics (no window check since spec 025), combat catch-up and the missing-API switch-off.
 local wow = require("tests.wow_stubs")
 
 local UNAVAILABLE = "Controller item rings are unavailable on this client."
@@ -241,6 +241,8 @@ describe("Rings (spec 008 T7)", function()
       ring = Rings.Get("1")
     end)
 
+    -- Spec 025 removed the window check: none of these closes a ring, in or out of combat, whether it's
+    -- already showing when the ring opens (the reported bug) or opens later.
     local SIGNALS = {
       { "a left UI panel", function() wow.uiPanels.left = _G.CreateFrame("Frame", nil, _G.UIParent) end },
       -- The game menu is a "center" panel on Forever.
@@ -254,34 +256,65 @@ describe("Rings (spec 008 T7)", function()
         table.insert(_G.UISpecialFrames, "TestSpecialFrame")
         frame:Show()
       end },
+      { "ColorPickerFrame", function() _G.CreateFrame("Frame", "ColorPickerFrame", _G.UIParent) end },
+      { "a pinned chat-link tooltip", function() _G.CreateFrame("Frame", "ItemRefTooltip", _G.UIParent) end },
       { "a bag", function() wow.bagsOpen = true end },
       { "the world map", function() _G.CreateFrame("Frame", "WorldMapFrame", _G.UIParent) end },
     }
 
-    for _, signal in ipairs(SIGNALS) do
-      it("closes within 0.25 s of " .. signal[1] .. " out of combat", function()
-        Tap()
-        assert.is_true(ring:IsOpen())
-        wow.AdvanceTime(0.25)
-        assert.is_true(ring:IsOpen()) -- nothing open yet
-        signal[2]()
-        wow.AdvanceTime(0.25)
-        assert.is_false(ring:IsOpen())
-        assert.same({}, wow.blocked)
-      end)
-
-      it("stays open in combat on " .. signal[1] .. ", then closes at PLAYER_REGEN_ENABLED", function()
-        Tap()
-        EnterCombat()
-        signal[2]()
-        wow.AdvanceTime(1)
-        assert.is_true(ring:IsOpen())
-        assert.same({}, wow.blocked)
-        LeaveCombat()
-        assert.is_false(ring:IsOpen())
-        assert.same({}, wow.blocked)
-      end)
+    -- Runs OnUpdates for `seconds` in 0.05 s steps, so every editor check comes due.
+    local function Run(seconds)
+      for _ = 1, math.floor(seconds / 0.05 + 0.5) do wow.AdvanceTime(0.05) end
     end
+
+    for _, style in ipairs({ "ring", "flyout" }) do
+      for _, signal in ipairs(SIGNALS) do
+        for _, already in ipairs({ true, false }) do
+          local when = (already and "already showing" or "opening later") .. ", " .. style .. " style"
+
+          it("stays open with " .. signal[1] .. " " .. when .. ", out of combat (spec 025 AC1)", function()
+            assert.is_true((Rings.SetStyle(ring, style)))
+            assert.equal(style, ring.style)
+            if already then signal[2]() end
+            Tap()
+            assert.is_true(ring:IsOpen())
+            Run(0.25)
+            if not already then signal[2]() end
+            Run(1)
+            assert.is_true(ring:IsOpen())
+            assert.same({}, wow.blocked)
+            assert.same({}, wow.errors)
+          end)
+
+          it("stays open with " .. signal[1] .. " " .. when .. ", in combat and after it (spec 025 AC1)", function()
+            assert.is_true((Rings.SetStyle(ring, style)))
+            if already then signal[2]() end
+            Tap()
+            EnterCombat()
+            if not already then signal[2]() end
+            Run(1)
+            assert.is_true(ring:IsOpen())
+            LeaveCombat()
+            assert.is_true(ring:IsOpen())
+            Run(1)
+            assert.is_true(ring:IsOpen())
+            assert.same({}, wow.blocked)
+            assert.same({}, wow.errors)
+          end)
+        end
+      end
+    end
+
+    it("reads no window API while a ring is open (spec 025 AC1, AC3)", function()
+      local calls = 0
+      local function Counted() calls = calls + 1 return false end
+      _G.GetUIPanel, _G.IsAnyBagOpen = Counted, Counted
+      _G.UISpecialFrames = setmetatable({}, { __index = function() calls = calls + 1 end })
+      Tap()
+      Run(1)
+      assert.is_true(ring:IsOpen())
+      assert.equal(0, calls)
+    end)
 
     for _, event in ipairs({ "CINEMATIC_START", "PLAY_MOVIE" }) do
       it("closes on " .. event .. " out of combat", function()
@@ -316,65 +349,6 @@ describe("Rings (spec 008 T7)", function()
       assert.same({}, wow.blocked)
     end)
 
-    -- A frame hidden with frame:Hide() instead of HideUIPanel stays in its panel area until
-    -- Blizzard repairs it (RepairUIPanelState), so an occupied area alone isn't an open window.
-    for _, key in ipairs({ "left", "center", "right", "doublewide", "fullscreen" }) do
-      it("a hidden frame left behind in the " .. key .. " panel area doesn't close the ring", function()
-        local panel = _G.CreateFrame("Frame", nil, _G.UIParent)
-        wow.uiPanels[key] = panel
-        panel:Hide()
-        Tap()
-        wow.AdvanceTime(0.5)
-        assert.is_true(ring:IsOpen())
-        panel:Show() -- the same panel really opening still counts
-        wow.AdvanceTime(0.25)
-        assert.is_false(ring:IsOpen())
-      end)
-    end
-
-    it("a stale panel area doesn't hide a real window in another area", function()
-      wow.uiPanels.left = _G.CreateFrame("Frame", nil, _G.UIParent)
-      wow.uiPanels.left:Hide()
-      wow.uiPanels.right = _G.CreateFrame("Frame", nil, _G.UIParent)
-      Tap()
-      wow.AdvanceTime(0.25)
-      assert.is_false(ring:IsOpen())
-    end)
-
-    it("a shown panel inside a hidden parent isn't on screen and doesn't close the ring", function()
-      local parent = _G.CreateFrame("Frame", nil, _G.UIParent)
-      wow.uiPanels.left = _G.CreateFrame("Frame", nil, parent)
-      parent:Hide()
-      assert.is_true(wow.uiPanels.left:IsShown())
-      Tap()
-      wow.AdvanceTime(0.5)
-      assert.is_true(ring:IsOpen())
-    end)
-
-    it("a pinned chat-link tooltip (ItemRefTooltip) doesn't close the ring", function()
-      local tooltip = _G.CreateFrame("Frame", "ItemRefTooltip", _G.UIParent)
-      tooltip:Show()
-      Tap()
-      wow.AdvanceTime(0.5)
-      assert.is_true(ring:IsOpen())
-    end)
-
-    it("any special frame that is a GameTooltip is skipped, whatever its name", function()
-      local tip = _G.CreateFrame("Frame", "SomeAddonPopup", _G.UIParent)
-      function tip.GetObjectType() return "GameTooltip" end
-      table.insert(_G.UISpecialFrames, "SomeAddonPopup")
-      Tap()
-      wow.AdvanceTime(0.5)
-      assert.is_true(ring:IsOpen())
-    end)
-
-    it("ColorPickerFrame still counts as a window", function()
-      _G.CreateFrame("Frame", "ColorPickerFrame", _G.UIParent)
-      Tap()
-      wow.AdvanceTime(0.25)
-      assert.is_false(ring:IsOpen())
-    end)
-
     it("a combat close is dropped once no ring is open, so a reopened ring stays open at regen", function()
       Tap()
       EnterCombat()
@@ -396,36 +370,199 @@ describe("Rings (spec 008 T7)", function()
       assert.is_false(ring:IsOpen())
     end)
 
-    it("checks windows only while a ring is open", function()
-      local calls = 0
-      _G.IsAnyBagOpen = function() calls = calls + 1 return false end
-      wow.AdvanceTime(1)
-      assert.equal(0, calls)
-      Tap()
-      wow.AdvanceTime(0.25)
-      assert.equal(1, calls)
-      Tap()
-      wow.AdvanceTime(1)
-      assert.equal(1, calls)
-    end)
-
-    it("missing or broken window APIs don't raise and close nothing", function()
-      _G.GetUIPanel, _G.UISpecialFrames, _G.IsAnyBagOpen = nil, nil, nil
-      Tap()
-      assert.has_no.errors(function() wow.AdvanceTime(0.5) end)
-      assert.is_true(ring:IsOpen())
-      _G.GetUIPanel = function() error("broken") end
-      _G.UISpecialFrames = { 5, "NoSuchFrame", false }
-      assert.has_no.errors(function() wow.AdvanceTime(0.5) end)
-      assert.is_true(ring:IsOpen())
-    end)
-
     it("death/vehicle/pet battle still close it through the state driver", function()
       Tap()
       EnterCombat()
       wow.SetMacroConditions({ dead = true })
       assert.is_false(ring:IsOpen())
       assert.same({}, wow.blocked)
+    end)
+  end)
+
+  describe("ring editor check (spec 025 AC2)", function()
+    local ring, Editor
+
+    before_each(function()
+      wow.SetStick(STICK, 0, 0)
+      ring = Rings.Get("1")
+      Editor = ns.RingEditor
+    end)
+
+    after_each(function()
+      assert.same({}, wow.blocked)
+      assert.same({}, wow.errors)
+    end)
+
+    local function Run(seconds)
+      for _ = 1, math.floor(seconds / 0.05 + 0.5) do wow.AdvanceTime(0.05) end
+    end
+
+    -- Counts calls to the editor's IsShown, which returns `shown` (or raises when it's "raise").
+    local function StubShown(shown)
+      local stub = { calls = 0 }
+      Editor.IsShown = function()
+        stub.calls = stub.calls + 1
+        if stub.shown == "raise" then error("boom") end
+        return stub.shown
+      end
+      stub.shown = shown
+      return stub
+    end
+
+    for _, style in ipairs({ "ring", "flyout" }) do
+      describe(style .. " style", function()
+        before_each(function()
+          assert.is_true((Rings.SetStyle(ring, style)))
+          assert.equal(style, ring.style)
+        end)
+
+        it("a ring opened while the editor is shown stays open for 0.15 s, then closes within 0.25 s", function()
+          assert.is_true(Editor.Open())
+          assert.is_true(Editor.IsShown())
+          Tap()
+          assert.is_true(ring:IsOpen())
+          wow.AdvanceTime(0.15)
+          assert.is_true(ring:IsOpen())
+          wow.AdvanceTime(0.1)
+          assert.is_false(ring:IsOpen())
+        end)
+
+        it("opening the editor with a ring open closes the ring, and so does the editor check", function()
+          Tap()
+          assert.is_true(ring:IsOpen())
+          assert.is_true(Editor.Open())
+          assert.is_false(ring:IsOpen())
+          Editor.Close()
+          -- The check itself, for an editor shown without Open's own close.
+          Tap()
+          local stub = StubShown(false)
+          Run(0.5)
+          assert.is_true(ring:IsOpen())
+          stub.shown = true
+          wow.AdvanceTime(0.25)
+          assert.is_false(ring:IsOpen())
+        end)
+
+        it("with the editor hidden again, rings stay open", function()
+          assert.is_true(Editor.Open())
+          Editor.Close()
+          assert.is_false(Editor.IsShown())
+          Tap()
+          Run(1)
+          assert.is_true(ring:IsOpen())
+        end)
+
+        it("only true counts as shown", function()
+          for _, value in ipairs({ 1, "true", {}, false }) do
+            StubShown(value)
+            Tap()
+            Run(0.5)
+            assert.is_true(ring:IsOpen(), tostring(value))
+            wow.PressKey("PAD2")
+          end
+        end)
+      end)
+    end
+
+    it("in combat it reads nothing and closes nothing, then or at PLAYER_REGEN_ENABLED", function()
+      local stub = StubShown(true)
+      Tap()
+      EnterCombat()
+      stub.calls = 0
+      Run(1)
+      assert.is_true(ring:IsOpen())
+      assert.equal(0, stub.calls)
+      LeaveCombat()
+      assert.is_true(ring:IsOpen()) -- no pending close was set
+      stub.shown = false
+      Run(1)
+      assert.is_true(ring:IsOpen())
+    end)
+
+    it("a ring reopened in combat after it stays open at PLAYER_REGEN_ENABLED", function()
+      StubShown(true)
+      Tap()
+      EnterCombat()
+      Run(0.5)
+      wow.PressKey("PAD2")
+      assert.is_false(ring:IsOpen())
+      Tap()
+      Run(0.5)
+      assert.is_true(ring:IsOpen())
+      LeaveCombat()
+      assert.is_true(ring:IsOpen())
+    end)
+
+    it("a check that comes due in combat doesn't close the ring the moment combat ends", function()
+      local stub = StubShown(true)
+      Tap()
+      EnterCombat()
+      wow.AdvanceTime(0.25) -- a check comes due and reads nothing
+      LeaveCombat()
+      assert.is_true(ring:IsOpen())
+      stub.calls = 0
+      wow.AdvanceTime(0.25) -- the next check, out of combat
+      assert.equal(1, stub.calls)
+      assert.is_false(ring:IsOpen())
+    end)
+
+    for _, case in ipairs({
+      { "a missing editor module", function() ns.RingEditor = nil end },
+      { "an editor module that isn't a table", function() ns.RingEditor = true end },
+      { "a missing IsShown", function() Editor.IsShown = nil end },
+      { "an IsShown that isn't a function", function() Editor.IsShown = true end },
+      { "an IsShown that raises", function() StubShown("raise") end },
+    }) do
+      it(case[1] .. " closes nothing and raises nothing", function()
+        case[2]()
+        Tap()
+        assert.has_no.errors(function() Run(1) end)
+        assert.is_true(ring:IsOpen())
+        ns.RingEditor = Editor
+      end)
+    end
+
+    it("runs only while a ring is open, every 0.2 s", function()
+      local stub = StubShown(false)
+      Run(1)
+      assert.equal(0, stub.calls)
+      Tap()
+      wow.AdvanceTime(0.15)
+      assert.equal(0, stub.calls)
+      wow.AdvanceTime(0.06)
+      assert.equal(1, stub.calls)
+      wow.AdvanceTime(0.15)
+      assert.equal(1, stub.calls)
+      wow.AdvanceTime(0.06)
+      assert.equal(2, stub.calls)
+      wow.PressKey("PAD2")
+      Run(1)
+      assert.equal(2, stub.calls)
+    end)
+
+    it("an error closing from the editor check is reported once and doesn't stop the press check", function()
+      local stub = StubShown(true)
+      local realCloseAll, tries = ns.Ring.CloseAll, 0
+      ns.Ring.CloseAll = function()
+        tries = tries + 1
+        error("boom")
+      end
+      Tap()
+      wow.AdvanceTime(0.25)
+      Run(1)
+      assert.same({ 1, 1 }, { tries, #wow.errors })
+      assert.truthy(tostring(wow.errors[1]):find("boom", 1, true))
+      wow.errors = {}
+      ns.Ring.CloseAll = realCloseAll
+      stub.shown = false
+      assert.is_true(ring:IsOpen())
+      local function Frame() wow.RunOnUpdate(0.01) end
+      wow.SetKeyDown("PAD3", true)
+      Frame()
+      wow.SetKeyDown("PAD3", false)
+      Frame()
+      Frame()
+      assert.is_false(ring:IsOpen())
     end)
   end)
 

@@ -351,12 +351,14 @@ for _, style in ipairs({ "ring", "flyout" }) do
             Frame()
             Frame()
           end
-          local function OpenWindow()
-            wow.bagsOpen = true
+          -- Spec 025: the ring editor check is the automatic close that replaced the window check.
+          local function EditorShown()
+            local real = ns.RingEditor.IsShown
+            ns.RingEditor.IsShown = function() return true end
             Frame(0.3)
-            wow.bagsOpen = false
+            ns.RingEditor.IsShown = real
           end
-          for _, close in ipairs({ function() Ring.CloseAll() end, OpenWindow, PressA,
+          for _, close in ipairs({ function() Ring.CloseAll() end, EditorShown, PressA,
             function() one:SetSlices({ { kind = "item", id = 111 } }) end, function() one:Retire() end }) do
             Center()
             Tap()
