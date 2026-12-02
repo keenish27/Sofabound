@@ -80,6 +80,10 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
   transparent edges). A child frame one level above our `ButtonFrameTemplate` window's
   `NineSlice` showed in full over its border and past its edge. `LockHighlight()` gave our
   `UIPanelButtonTemplate` button its normal mouse-over look, and `UnlockHighlight()` removed it.
+- `HIGHLIGHT`-layer textures (2026-12-01, spec 024 R7, out of combat, plain `Button`s, mouse): one hidden
+  with `Hide()` and then `SetShown(false)`, from its frame's own `OnEnter` and `OnLeave`, stayed hidden
+  on mouse-over. One shown with `SetShown(true)` the same way appeared only while the mouse was over its frame.
+  No errors.
 - Changing Options > Gamepad > Enable Gamepad UI (Beta) reloads the whole UI. After the reload, our
   footer (`ControllerUI.IsGamepadStyle()`) is hidden with it off and shown with it on. It's the only way the
   user knows to switch modes, so switching with a window open is untested (2026-12-01, spec 024).
