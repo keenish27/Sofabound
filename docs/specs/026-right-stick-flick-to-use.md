@@ -42,11 +42,16 @@ override-bound to a secure button, and a press is a hardware event that can cast
 
 ### 2. The game setting (`GamePadStickAxisButtons`)
 - The stick direction keys only fire with this CVar = `"1"` (default `"0"`).
-- While the option is on, Sofabound keeps it on: on `PLAYER_ENTERING_WORLD` (login and reload) and
+- **Active** means: the flick option is on **and** rings are on (`SofaboundDB.rings.enabled`) **and**
+  rings are available on this client (`Rings.IsAvailable()`). (User decision 2026-12-02.)
+- While flick is active, Sofabound keeps it on: on `PLAYER_ENTERING_WORLD` (login and reload) and
   when the option is turned on, out of combat, it reads the CVar. If it isn't `"1"`, it saves the
   current value (`SofaboundDB.flickCVarRestore`, only if nothing is saved yet) and sets it to `"1"`
   with `C_CVar.SetCVar`.
-- When the option is turned off (out of combat), it puts back the saved value, if any, and clears it.
+- When flick stops being active (the option or rings turned off, out of combat), it puts back the
+  saved value, if any, and clears it. Also at `PLAYER_ENTERING_WORLD` out of combat: if flick isn't
+  active and a value is saved (e.g. the option was turned off in combat and the player logged out
+  before combat ended), it restores it and clears it. (User decision 2026-12-02.)
   If the CVar was already `"1"` before Sofabound touched it, nothing is saved and it stays `"1"`.
 - If the player sets it back to `"0"` themselves while the option is on, Sofabound turns it on again
   at the next login or reload. If the player uninstalls Sofabound with the CVar on, stick pushes only
@@ -63,12 +68,13 @@ override-bound to a secure button, and a press is a hardware event that can cast
 - `_ring-closeall` already clears every header binding; it also resets the flick state. So every
   close path (use, B, second tap, watched bar press, spec 025's button presses, the state driver,
   CloseAll, SetSlices, Retire, opening another ring) unbinds the stick.
-- `flick-enabled` is set by insecure code out of combat only, from the option. A ring that's open
+- `flick-enabled` is set by insecure code out of combat only, from whether flick is active. A ring that's open
   when it changes keeps its bindings until it closes.
 
 ### 4. The flick button
-- One `SecureActionButtonTemplate` button, named `SofaboundRingFlick` (bound by name, like the close
-  buttons), `RegisterForClicks("AnyDown", "AnyUp")`, `useOnKeyDown` false, with its `OnClick`
+- One `SecureActionButtonTemplate` button, named `SofaboundRing_Flick` (bound by name, like the close
+  buttons; the `_` keeps it from clashing with a ring button `SofaboundRing<ID>`, since ring IDs
+  can't contain `_`; user decision 2026-12-02), `RegisterForClicks("AnyDown", "AnyUp")`, `useOnKeyDown` false, with its `OnClick`
   wrapped by a snippet (`SecureHandlerWrapScript`, header as owner).
 - The rules below come from the probe (Part 2, revs 1–5, see "Unproven client behavior"). The client
   doesn't deliver the direction keys' events cleanly: on diagonals a key's release is sometimes
@@ -248,15 +254,17 @@ None.
 ## Acceptance criteria
 - [ ] AC1: The options page has the "Use ring entries by flicking the right stick" checkbox, on by
   default, saved as `SofaboundDB.ringFlick`; missing key → on. (unit)
-- [ ] AC2: With the option on, at `PLAYER_ENTERING_WORLD` out of combat, a CVar of `"0"` is saved to
+- [ ] AC2: With flick active (option on, rings on and available), at `PLAYER_ENTERING_WORLD` out of combat, a CVar of `"0"` is saved to
   `flickCVarRestore` (only if empty) and set to `"1"`; a CVar already `"1"` saves nothing. In combat
   it waits for `PLAYER_REGEN_ENABLED`. (unit)
 - [ ] AC3: Turning the option off out of combat restores `flickCVarRestore` (if a string) and clears
   it; a non-string saved value is ignored and cleared. Turning it on sets the CVar as in AC2. A change
-  in combat is applied at `PLAYER_REGEN_ENABLED`. (unit)
-- [ ] AC4: The header's `flick-enabled` follows the option, set out of combat only. (unit)
+  in combat is applied at `PLAYER_REGEN_ENABLED`. Turning rings off (or rings unavailable) restores it
+  as turning the option off does; at `PLAYER_ENTERING_WORLD` out of combat with flick not active, a
+  saved string value is restored and cleared. (unit)
+- [ ] AC4: The header's `flick-enabled` follows whether flick is active, set out of combat only. (unit)
 - [ ] AC5: Opening a ring with `flick-enabled` binds the four `PADRSTICK*` keys on the header to
-  `SofaboundRingFlick` with mouse-button names `KeyUp`/`KeyDown`/`KeyLeft`/`KeyRight`, and resets
+  `SofaboundRing_Flick` with mouse-button names `KeyUp`/`KeyDown`/`KeyLeft`/`KeyRight`, and resets
   `flick-aim` and the `flick-key-*` marks; without it they aren't bound. (unit, stubs)
 - [ ] AC6: Every close path clears the four bindings and resets the flick state (closeall). (unit)
 - [ ] AC7: Flick snippet: a reading past the dead zone stores the slot, inside it keeps the previous;
@@ -271,7 +279,7 @@ None.
   the active mount in combat, like the ring button, and writes no attributes. (unit)
 - [ ] AC10: While any `flick-key-*` is marked the ring and flyout highlight show `flick-aim`; otherwise the live
   aim. (unit)
-- [ ] AC11: Snippet text follows Ring.lua's rules; `SofaboundRingFlick` is the only new global;
+- [ ] AC11: Snippet text follows Ring.lua's rules; `SofaboundRing_Flick` is the only new global;
   static checks pass; `check.sh` exits 0 with 0 pending. (unit/static)
 - [ ] AC12 (in game): tap a ring, push toward a filled entry, let go → it's used once, out of combat
   and in combat, no errors or blocked-action messages. Same for a flyout.
