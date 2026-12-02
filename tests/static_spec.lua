@@ -1401,20 +1401,16 @@ end
 local TOOLTIP = "GameTooltip"
 local TOOLTIP_FILE = "RingFlyoutTooltip.lua"
 local TOOLTIP_ANCHOR = "GameTooltip_SetDefaultAnchor"
--- Rings.lua's check of a frame's type, which only compares a string.
+-- The type check Rings.lua's window check had (spec 025 removed it). No file may have it now.
 local TOOLTIP_TYPE_CHECK = 'frame:GetObjectType() == "GameTooltip"'
 
 --- The first name in `file`'s code (comments removed) that reaches the shared tooltip, or nil: any
 --  whole identifier that starts with TOOLTIP, in strings too. TOOLTIP_FILE may use TOOLTIP and
---  TOOLTIP_ANCHOR (TooltipFileUse checks how). Rings.lua may use TOOLTIP_TYPE_CHECK, once. It only
---  checks text, so a name built at runtime (_G["Game" .. "Tooltip"]) and code StripComments hides get
---  past it and need review.
+--  TOOLTIP_ANCHOR (TooltipFileUse checks how). No other file may use either. It only checks text, so
+--  a name built at runtime (_G["Game" .. "Tooltip"]) and code StripComments hides get past it and
+--  need review.
 local function TooltipUse(file, text)
   local code = StripComments(text)
-  if file == "Rings.lua" then
-    local at, stop = code:find(TOOLTIP_TYPE_CHECK, 1, true)
-    if at then code = code:sub(1, at - 1) .. code:sub(stop + 1) end
-  end
   for name in code:gmatch("%f[%w_]" .. TOOLTIP .. "[%w_]*") do
     if file ~= TOOLTIP_FILE or (name ~= TOOLTIP and name ~= TOOLTIP_ANCHOR) then return name end
   end
@@ -1869,7 +1865,6 @@ local WATCHER_CHECK = "  if type(SecureHandlerWrapScript) ~= \"function\" or not
   .. "then return false end"
 -- Ring.lua's wraps of Sofabound's own buttons, each once.
 local OWN_WRAPS = {
-  "  SecureHandlerWrapScript(button, \"OnClick\", frame, Ring.PAGE_SNIPPET)",
   "  SecureHandlerWrapScript(button, \"OnClick\", header, Ring.PRE_CLICK_SNIPPET)",
   "  SecureHandlerWrapScript(close, \"OnClick\", header, Ring.CLOSE_CLICK_SNIPPET)",
 }
@@ -2046,7 +2041,7 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
     for _, bad in ipairs({ WATCHER_WRAP, "local wrap = SecureHandlerWrapScript", "_G.SecureHandlerWrapScript(f)",
       '_G["SecureHandlerWrapScript"](f)', 'header:WrapScript(f, "OnClick", s)', "header.WrapScript(header, f)",
       'header["UnwrapScript"](header, f)', 'SecureHandlerUnwrapScript(f, "OnClick")', "x() -- y\nf:UnwrapScript()",
-      OWN_WRAPS[1], OWN_WRAPS[2], OWN_WRAPS[3],
+      OWN_WRAPS[1], OWN_WRAPS[2],
       '--[[ x ]] SecureHandlerWrapScript(f, "OnClick", h, "return false")',
       '--[==[ ]]\n]==] SecureHandlerWrapScript(f, "OnClick", h, "return false")',
       'local d = "--" SecureHandlerWrapScript(f, "OnClick", h, "return false")',
@@ -2318,12 +2313,12 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
     end
   end)
 
-  it("only RingFlyoutTooltip.lua uses the shared tooltip, apart from Rings.lua's one type check (T6)", function()
+  it("only RingFlyoutTooltip.lua uses the shared tooltip (T6; Rings.lua's type check went in spec 025)", function()
     for _, file in ipairs(AllFiles()) do
       local found = TooltipUse(file, Read(file))
       assert.is_nil(found, file .. " uses " .. tostring(found))
     end
-    assert.truthy(Read("Rings.lua"):find(TOOLTIP_TYPE_CHECK, 1, true))
+    assert.is_nil(Read("Rings.lua"):find("GameTooltip", 1, true))
     local _, uses = StripComments(Read(TOOLTIP_FILE)):gsub("%f[%w_]GameTooltip%f[^%w_]", "")
     assert.equal(3, uses)
   end)
@@ -2337,9 +2332,9 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
         assert.is_truthy(TooltipUse(file, TOOLTIP_TYPE_CHECK .. "\n" .. bad), file .. ": " .. bad)
       end
     end
-    assert.is_nil(TooltipUse("Rings.lua", TOOLTIP_TYPE_CHECK))
-    assert.equal(TOOLTIP, TooltipUse("Rings.lua", TOOLTIP_TYPE_CHECK .. "\n" .. TOOLTIP_TYPE_CHECK))
-    assert.equal(TOOLTIP, TooltipUse("Core.lua", TOOLTIP_TYPE_CHECK))
+    for _, file in ipairs({ "Rings.lua", "Core.lua", "RingFlyout.lua" }) do
+      assert.equal(TOOLTIP, TooltipUse(file, TOOLTIP_TYPE_CHECK), file)
+    end
     assert.equal("GameTooltip_Hide", TooltipUse(TOOLTIP_FILE, "GameTooltip_Hide()"))
     assert.equal("GameTooltipTextLeft1", TooltipUse(TOOLTIP_FILE, "GameTooltipTextLeft1:Hide()"))
     assert.is_nil(TooltipUse(TOOLTIP_FILE, "GameTooltip[name](GameTooltip) " .. TOOLTIP_ANCHOR .. "(a, b)"))
@@ -2754,13 +2749,6 @@ describe("watched bar button code static checks (spec 023 AC30)", function()
     "AllowAddOnTableAccess" }
   -- The same, in one file only: Ring.lua's local `header` and the function that makes it.
   local FILE_NAMES = { ["Ring.lua"] = { "%f[%w_]header%f[^%w_]", "EnsureHeader" } }
-  local NEW_PAGE_BUTTON = [=[
-local function NewPageButton(frame, name, step)
-  local button = NewSecureButton(name, "AnyDown")
-  button:SetAttribute("page-step", step)
-  SecureHandlerWrapScript(button, "OnClick", frame, Ring.PAGE_SNIPPET)
-  return button
-end]=]
   local ENSURE_HEADER = [=[
 local function EnsureHeader()
   if header then
@@ -2772,12 +2760,9 @@ local function EnsureHeader()
   frame:SetAttribute("_ring-closeall", Ring.CLOSE_ALL_SNIPPET)
   frame:SetAttribute("_onstate-ringblock", Ring.STATE_SNIPPET)
   frame:SetAttribute("ring-count", 0)
-  frame:SetAttribute("page-count", 0)
   frame:SetAttribute("rings-enabled", wantEnabled)
   frame:SetAttribute("stick-index", stickIndex)
   header = frame
-  pageButtons.prev = NewPageButton(frame, Ring.PAGE_PREV_NAME, -1)
-  pageButtons.next = NewPageButton(frame, Ring.PAGE_NEXT_NAME, 1)
   RegisterStateDriver(frame, "ringblock", Ring.STATE_DRIVER)
   return frame
 end]=]
@@ -2807,7 +2792,7 @@ end]=]
     ["Ring.lua"] = {
       "Ring.HIDE_SNIPPET = [[", "Ring.CLOSE_ALL_SNIPPET = [[", "Ring.CLOSE_SNIPPET = [[",
       "Ring.STATE_SNIPPET = [[", "Ring.PRE_CLICK_SNIPPET = [[", "Ring.CLOSE_CLICK_SNIPPET = [[",
-      "Ring.PAGE_SNIPPET = [[", "Ring.BAR_PRE_SNIPPET = [[", "Ring.BAR_POST_SNIPPET = [[",
+      "Ring.BAR_PRE_SNIPPET = [[", "Ring.BAR_POST_SNIPPET = [[",
       -- Inside the snippets, which the fingerprints cover too.
       '  if not owner:GetAttribute("bars-watched") then',
       '  owner:SetAttribute("session", (tonumber(owner:GetAttribute("session")) or 0) + 1)',
@@ -2816,24 +2801,19 @@ end]=]
       'return nil, owner:GetAttribute("session")',
       'if owner:GetAttribute("opener-index") and owner:GetAttribute("session") == message then',
       'self:SetAttribute("opener-index", nil)',
-      'if index == tonumber(self:GetAttribute("opener-index"))',
+      'if index == tonumber(self:GetAttribute("opener-index")) then',
       '  owner:SetAttribute("opener-index", index)',
       '  self:RunAttribute("_ring-hide", i)', '  self:RunAttribute("_ring-hide", index)',
       { '  self:RunAttribute("_ring-closeall")', 2 }, { '  owner:RunAttribute("_ring-closeall")', 2 },
       { 'owner:RunAttribute("_ring-close", self:GetAttribute("ring-index"))', 2 },
       -- Where the snippets and the header are used.
       "local header", ENSURE_HEADER, "  EnsureHeader()", "function Ring.GetHeader()\n  return header\nend",
-      WATCH_BARS, NEW_PAGE_BUTTON, OWN_WRAPS[2], OWN_WRAPS[3],
+      WATCH_BARS, OWN_WRAPS[1], OWN_WRAPS[2],
       '  local index = header and tonumber(header:GetAttribute("stick-index"))',
       "  SecureHandlerExecute(header, 'self:RunAttribute(\"_ring-close\", ' .. ring.index .. ')')",
       "    SecureHandlerExecute(header, 'self:RunAttribute(\"_ring-closeall\")')",
       "  if not header then", { "  if header then", 3 },
-      '  return index == tonumber(header:GetAttribute("opener-index"))\n'
-        .. '    or index == tonumber(header:GetAttribute("shown-index"))',
-      "  if not header or not pageRings then",
-      '      header:SetAttribute("page-" .. count, ring.index)',
-      '    header:SetAttribute("page-" .. i, nil)',
-      '  header:SetAttribute("page-count", count)',
+      '  return self.index == tonumber(header:GetAttribute("opener-index"))',
       '      or not header:GetAttribute("rings-enabled")\n'
         .. '      or header:GetAttribute("state-ringblock") == "block" then',
       '  SecureHandlerSetFrameRef(button, "ring-frame", frame)',
@@ -2841,7 +2821,6 @@ end]=]
       '  SecureHandlerSetFrameRef(close, "ring-button", button)',
       '  SecureHandlerSetFrameRef(header, "ring-" .. ringCount, button)',
       '  header:SetAttribute("ring-count", ringCount)',
-      "  if not header and (_G[Ring.PAGE_PREV_NAME] ~= nil or _G[Ring.PAGE_NEXT_NAME] ~= nil) then",
       '    header:SetAttribute("rings-enabled", wantEnabled)',
       '    header:SetAttribute("stick-index", stickIndex)',
     },
@@ -2914,8 +2893,8 @@ end]=]
   end
 
   -- Lines that may use _G in any way but `_G.Name` and `local _G = _G`. Most look up a name from our own
-  -- tables and fixed names, or RingData.Names. Rings.lua's AnySpecialFrameShown looks up the names
-  -- in Blizzard's UISpecialFrames. The rest pass _G to RingBarLayout, which only reads Blizzard's text.
+  -- tables and fixed names, or RingData.Names. The rest pass _G to RingBarLayout, which only reads
+  -- Blizzard's text.
   local GLOBAL_LINES = {
     ["AHBuyConfirm.lua"] = { "  local ah = _G[AH_FRAME_NAME]" },
     ["AHQuantityPicker.lua"] = { "  local ah = _G[AH_FRAME_NAME]", "  local text = _G[name]",
@@ -2924,7 +2903,6 @@ end]=]
       "  local ring = byButton[_G[names.button]]",
       "      and _G[names.close] == ring.closeButton then",
       "  if _G[names.button] ~= nil or _G[names.close] ~= nil then",
-      "  if not header and (_G[Ring.PAGE_PREV_NAME] ~= nil or _G[Ring.PAGE_NEXT_NAME] ~= nil) then",
     },
     ["RingBarActions.lua"] = {
       '  return Layout.Text(_G, "UNKNOWN", RingBarActions.UNKNOWN_FALLBACK)',
@@ -2948,8 +2926,7 @@ end]=]
     },
     ["RingEditorStyle.lua"] = { '  return ns.RingBarLayout.Text(_G, "DEFAULT", "Default")' },
     ["RingPicker.lua"] = { "  local api = _G[space]" },
-    ["Rings.lua"] = { "      local frame = _G[name]", { '    if type(_G[name]) ~= "function" then', 2 },
-      "  local api = _G[space]" },
+    ["Rings.lua"] = { { '    if type(_G[name]) ~= "function" then', 2 }, "  local api = _G[space]" },
     ["StickScroll.lua"] = { "  local window = _G[entry.frameName]", "  local window = _G[rec.entry.frameName]" },
     ["TabSwitch.lua"] = { "  local window = _G[entry.frameName]" },
   }
@@ -3911,6 +3888,90 @@ describe("ring editor focus art static checks (spec 024 AC14)", function()
       }) do
         assert.is_nil(FocusArtUse(file, good .. "\n"), file .. ": " .. good)
       end
+    end
+  end)
+end)
+
+-- Spec 025 AC6: paging between rings is gone. The code of Ring.lua and Rings.lua (strings and snippet text
+-- included, comments not) names none of what only paging used: the bumper keys, the page buttons, their
+-- snippet and step, the page order and the shown ring.
+describe("no paging between rings (spec 025 AC6)", function()
+  local PAGING_FILES = { "Ring.lua", "Rings.lua" }
+  local PAGING_WORDS = { "PADLSHOULDER", "PADRSHOULDER", "PagePrev", "PageNext", "page-count", '"page-',
+    "page-step", "SetPageOrder", "PAGE_SNIPPET", "shown-index" }
+
+  --- The first paging word in `file`'s code (comments don't count), or nil.
+  local function PagingUse(file, text)
+    local code = ReadCode(file, text)
+    for _, word in ipairs(PAGING_WORDS) do
+      if code:find(word, 1, true) then return word end
+    end
+    return nil
+  end
+
+  it("Ring.lua and Rings.lua name nothing that only paging used", function()
+    for _, file in ipairs(PAGING_FILES) do
+      assert.is_nil(PagingUse(file, Read(file)), file)
+    end
+  end)
+
+  it("the check catches each word in code and strings, and ignores comments", function()
+    local bads = {
+      'owner:SetBindingClick(true, "PADLSHOULDER", "x")', 'owner:SetBindingClick(true, "PADRSHOULDER", "x")',
+      'Ring.PAGE_PREV_NAME = "SofaboundRing_PagePrev"', 'Ring.PAGE_NEXT_NAME = "SofaboundRing_PageNext"',
+      'frame:SetAttribute("page-count", 0)', 'header:SetAttribute("page-" .. i, nil)',
+      'button:SetAttribute("page-step", step)', "ns.Ring.SetPageOrder(list)", "Ring.PAGE_SNIPPET = [[\nx\n]]",
+      'owner:SetAttribute("shown-index", index)', 'Ring.PRE_CLICK_SNIPPET = [[\nowner:GetAttribute("shown-index")\n]]',
+      'local s = "PADR" .. "SHOULDER"', 'local s = "shown-" .. "index"',
+    }
+    for _, file in ipairs(PAGING_FILES) do
+      local real = Read(file)
+      for _, bad in ipairs(bads) do
+        assert.is_truthy(PagingUse(file, real .. "\n" .. bad .. "\n"), file .. ": " .. bad)
+      end
+      for _, good in ipairs({ "-- LB and RB (PADLSHOULDER, PADRSHOULDER) aren't bound: no PagePrev or shown-index",
+        "--[[ SetPageOrder, PAGE_SNIPPET, page-count ]]", 'local page = "Page 1"' }) do
+        assert.is_nil(PagingUse(file, real .. "\n" .. good .. "\n"), file .. ": " .. good)
+      end
+    end
+  end)
+end)
+
+-- Spec 025 AC3: the window check is gone. The code of Rings.lua (strings included, comments not) names
+-- none of the window signals it read. RingEditor.lua still adds its window to UISpecialFrames, for
+-- Escape; that file isn't checked here.
+describe("no window check in Rings.lua (spec 025 AC3)", function()
+  local WINDOW_WORDS = { "GetUIPanel", "UISpecialFrames", "IsAnyBagOpen", "WorldMapFrame" }
+
+  --- The first window signal named in `text`'s code (comments don't count), or nil.
+  local function WindowUse(text)
+    local code = ReadCode("Rings.lua", text)
+    for _, word in ipairs(WINDOW_WORDS) do
+      if code:find("%f[%w_]" .. word .. "%f[^%w_]") then return word end
+    end
+    return nil
+  end
+
+  it("Rings.lua reads no window signal", function()
+    assert.is_nil(WindowUse(Read("Rings.lua")))
+  end)
+
+  it("the check catches each signal in code and strings, and ignores comments", function()
+    local real = Read("Rings.lua")
+    for word, bads in pairs({
+      GetUIPanel = { 'local panel = GetUIPanel("left")', "local get = GetUIPanel", "_G.GetUIPanel(key)" },
+      UISpecialFrames = { "for _, name in pairs(UISpecialFrames) do end", 'local names = _G["UISpecialFrames"]',
+        'local names = _G["UISpecial" .. "Frames"]' },
+      IsAnyBagOpen = { "if IsAnyBagOpen() then end", "local anyBag = IsAnyBagOpen" },
+      WorldMapFrame = { "local open = WorldMapFrame:IsVisible()", "local map = _G.WorldMapFrame" },
+    }) do
+      for _, bad in ipairs(bads) do
+        assert.equal(word, WindowUse(real .. "\n" .. bad .. "\n"), bad)
+      end
+    end
+    for _, good in ipairs({ "-- GetUIPanel, UISpecialFrames, IsAnyBagOpen and WorldMapFrame are gone",
+      "--[[ WorldMapFrame:IsVisible() ]]", "local panelKeys = {}", "local MyWorldMapFrameX = 1" }) do
+      assert.is_nil(WindowUse(real .. "\n" .. good .. "\n"), good)
     end
   end)
 end)

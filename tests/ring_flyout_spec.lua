@@ -1886,13 +1886,17 @@ describe("RingFlyout (spec 023 T5)", function()
         Tap()
       end, combat = true },
       { "B", function() wow.PressKey("PAD2") end, combat = true },
-      { "a window", function()
-        wow.uiPanels.center = _G.CreateFrame("Frame", nil, _G.UIParent)
+      -- Spec 025: the ring editor check replaced the window check.
+      { "the ring editor check", function()
+        ns.RingEditor.IsShown = function() return true end
         wow.AdvanceTime(0.5)
       end },
-      { "a bag", function()
-        wow.bagsOpen = true
-        wow.AdvanceTime(0.5)
+      { "another button", function()
+        wow.SetKeyDown("PAD3", true)
+        wow.RunOnUpdate(0.01)
+        wow.SetKeyDown("PAD3", false)
+        wow.RunOnUpdate(0.01)
+        wow.RunOnUpdate(0.01)
       end },
       { "a cinematic", function() wow.FireEvent("CINEMATIC_START") end },
       { "a movie", function() wow.FireEvent("PLAY_MOVIE") end },
@@ -2008,25 +2012,24 @@ describe("RingFlyout (spec 023 T5)", function()
       TakeErrors(1)
     end)
 
-    it("showing it isn't an open window, so the flyout stays open", function()
+    -- Spec 025: no window closes a ring any more, so neither showing the tooltip nor a real window does.
+    it("showing it doesn't close the flyout, and neither does a real window", function()
       SetUp(TwoRings())
       _G.SofaboundTestTip = _G.GameTooltip -- and a name that doesn't end in Tooltip
       table.insert(_G.UISpecialFrames, "GameTooltip")
       table.insert(_G.UISpecialFrames, "SofaboundTestTip")
       OpenAt(1)
       CheckShown("SetItemByID " .. BREAD)
-      local open = Rings.IsWindowOpen()
       wow.AdvanceTime(0.5)
       wow.AdvanceTime(0.5)
       local stillOpen = ring:IsOpen()
-      -- The check does run, and it would see a real window with that name.
       _G.SofaboundTestTip = _G.CreateFrame("Frame", nil, _G.UIParent)
       wow.AdvanceTime(0.5)
-      local closed = not ring:IsOpen()
+      local afterWindow = ring:IsOpen()
       _G.SofaboundTestTip = nil
-      assert.is_false(open)
+      assert.is_nil(Rings.IsWindowOpen)
       assert.is_true(stillOpen)
-      assert.is_true(closed)
+      assert.is_true(afterWindow)
     end)
 
     it("Ring style never uses it", function()

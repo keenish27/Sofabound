@@ -4,6 +4,16 @@ Sofabound makes World of Warcraft: Forever easier to play from the couch with a 
 
 It targets World of Warcraft: Forever (interface 16001).
 
+## New in 0.9.2
+
+- **Rings stay open for windows.** Opening your bags, a window or the map no longer closes a ring
+  or flyout, like Blizzard's gamepad flyout. Opening the ring editor does close it.
+- **More buttons close a ring.** Out of combat, letting go of LB, RB, LT, RT, a stick click or a
+  menu button also closes an open ring. Holding a trigger to reach a trigger bar doesn't count. In
+  combat, B and a second tap still close it.
+- **No paging in rings.** LB and RB no longer page between rings. They still page between rings
+  in the ring editor.
+
 ## New in 0.9.1
 
 - **Blizzard's focus arrow in the ring editor.** With Enable Gamepad UI (Beta) on (Options,
@@ -51,8 +61,7 @@ It targets World of Warcraft: Forever (interface 16001).
   flyout around the button you tapped. If the ring's macro isn't on a controller action bar
   button, the flyout opens in the middle of the screen. Tap the ring's action bar button to open
   it, aim with the right stick, then tap again to use that slice. B normally closes the ring and
-  also does its usual action. In the radial menu, LB and RB show your other rings, but skip
-  flyouts. They don't page in a flyout.
+  also does its usual action.
 - **Ring editor.** Keep up to 8 rings and build them with the controller or the mouse. You can
   also drag items, spells and collections straight onto a slice, and place a ring's macro on an
   action bar from the editor.
@@ -80,8 +89,8 @@ The settings are also under Options, AddOns, Sofabound.
 
 ## Controller tips
 
-- Open the ring editor with `/sofa rings`. Use LB and RB to page between your rings. In the Add
-  slice picker, scroll the list with the right stick.
+- Open the ring editor with `/sofa rings`. In the editor, use LB and RB to page between your
+  rings. In the Add slice picker, scroll the list with the right stick.
 - On the editor's "Style" row, press Left or Right to change the ring's style, or A to choose it
   from a list. B closes the list without changing the style.
 - In the editor, choose "Place on action bar" to put a ring's macro on a slot. A ring's macro is

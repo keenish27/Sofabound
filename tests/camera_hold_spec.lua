@@ -316,31 +316,30 @@ for _, style in ipairs({ "ring", "flyout" }) do
         AssertHoldsThenEnds()
       end)
 
-      if style == "ring" then
-        it("never turns off while paging, not even within the flip", function()
-          Tap()
-          Aim()
-          local drops = 0
-          local realHide, realStick = hold.Hide, hold.EnableGamePadStick
-          hold.Hide = function(...) drops = drops + 1 return realHide(...) end
-          hold.EnableGamePadStick = function(self, on)
-            if not on then drops = drops + 1 end
-            return realStick(self, on)
-          end
-          for _, key in ipairs({ "PADRSHOULDER", "PADLSHOULDER", "PADRSHOULDER" }) do
-            wow.PressKey(key)
-            AssertOn()
-            Frame(Ring.CAMERA_HOLD_MAX * 2)
-            AssertOn()
-          end
-          assert.equal(0, drops)
-          assert.is_true(two:IsOpen())
-          hold.Hide, hold.EnableGamePadStick = nil, nil
-          Center()
-          wow.PressKey("PAD2")
-          AssertOff()
-        end)
-      end
+      it("LB and RB neither turn it off nor show another ring (spec 025)", function()
+        Tap()
+        Aim()
+        local drops = 0
+        local realHide, realStick = hold.Hide, hold.EnableGamePadStick
+        hold.Hide = function(...) drops = drops + 1 return realHide(...) end
+        hold.EnableGamePadStick = function(self, on)
+          if not on then drops = drops + 1 end
+          return realStick(self, on)
+        end
+        for _, key in ipairs({ "PADRSHOULDER", "PADLSHOULDER", "PADRSHOULDER" }) do
+          assert.is_false(wow.PressKey(key)) -- nothing bound to it
+          AssertOn()
+          Frame(Ring.CAMERA_HOLD_MAX * 2)
+          AssertOn()
+        end
+        assert.equal(0, drops)
+        assert.is_true(one:IsOpen())
+        assert.is_false(two:IsOpen())
+        hold.Hide, hold.EnableGamePadStick = nil, nil
+        Center()
+        wow.PressKey("PAD2")
+        AssertOff()
+      end)
 
       if not combat then
         it("CloseAll, an automatic close, another button, SetSlices and retiring end it like any close", function()
@@ -352,12 +351,14 @@ for _, style in ipairs({ "ring", "flyout" }) do
             Frame()
             Frame()
           end
-          local function OpenWindow()
-            wow.bagsOpen = true
+          -- Spec 025: the ring editor check is the automatic close that replaced the window check.
+          local function EditorShown()
+            local real = ns.RingEditor.IsShown
+            ns.RingEditor.IsShown = function() return true end
             Frame(0.3)
-            wow.bagsOpen = false
+            ns.RingEditor.IsShown = real
           end
-          for _, close in ipairs({ function() Ring.CloseAll() end, OpenWindow, PressA,
+          for _, close in ipairs({ function() Ring.CloseAll() end, EditorShown, PressA,
             function() one:SetSlices({ { kind = "item", id = 111 } }) end, function() one:Retire() end }) do
             Center()
             Tap()
@@ -683,17 +684,17 @@ end)
 describe("Ring.lua's secure snippets (spec 023)", function()
   -- Each snippet's length and checksum. The camera hold doesn't change them. Except for the three lines
   -- marked below, they're as they were before it (commit 6c538e3). The mount summon fix (2026-11-30) also
-  -- changed PRE_CLICK_SNIPPET; ring_spec.lua checks exactly how.
+  -- changed PRE_CLICK_SNIPPET, and spec 025 removed PAGE_SNIPPET and paging's parts of PRE_CLICK_SNIPPET,
+  -- CLOSE_SNIPPET and CLOSE_ALL_SNIPPET; ring_spec.lua checks exactly how.
   local SNIPPETS = {
     HIDE_SNIPPET = { 280, 4158425973 },
-    CLOSE_ALL_SNIPPET = { 220, 2978692184 },
-    CLOSE_SNIPPET = { 267, 3745776137 },
+    CLOSE_ALL_SNIPPET = { 182, 3968794004 }, -- spec 025
+    CLOSE_SNIPPET = { 208, 2323997937 }, -- spec 025
     STATE_SNIPPET = { 70, 3910961196 },
-    PRE_CLICK_SNIPPET = { 2727, 3467233964 }, -- item 7 changed this one and added the next two
+    PRE_CLICK_SNIPPET = { 2383, 2102705690 }, -- item 7 changed this one and added the next two
     BAR_PRE_SNIPPET = { 158, 2256433630 },
     BAR_POST_SNIPPET = { 131, 724658305 },
     CLOSE_CLICK_SNIPPET = { 80, 1225317359 },
-    PAGE_SNIPPET = { 1167, 97727853 },
   }
 
   it("haven't changed, and there are no others", function()

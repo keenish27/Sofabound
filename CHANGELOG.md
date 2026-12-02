@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.2 — 2026-12-02
+- A ring or flyout now stays open when you open your bags, a window or the map, like Blizzard's own gamepad flyout. It closes when you open the ring editor.
+- More controller buttons now close an open ring or flyout when you let go of them: LB, RB, LT, RT, the stick clicks and the menu buttons. Holding a trigger to reach a trigger bar doesn't count. This works out of combat only; in combat, B and a second tap still close it.
+- LB and RB no longer page between rings, so they close an open ring instead. They still page between rings in the ring editor. This replaces the 0.9.0 note about paging while a flyout is open.
+
 ## 0.9.1 — 2026-12-01
 - In the ring editor, the control you've focused with the controller now gets Blizzard's large yellow arrow, like in Blizzard's Options, instead of a blue highlight. Ring rows, "Add ring" and the rows in the Add slice tabs also get a faint gray band, the 8 slots keep their gold glow, and the red buttons show their normal mouse-over look. Your selected ring keeps its gold border, so you can tell it from the focused ring.
 - Mousing over a slot now shows its gold glow, and mousing over a row shows the same gray band. With Gamepad UI off, the editor shows no controller arrow, including on the Style row, and the Style list looks like Blizzard's own list: no outline, and a clearer gray band on the row you point at.

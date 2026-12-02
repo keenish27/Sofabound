@@ -16,11 +16,18 @@ local ipairs = ipairs
 local RingPress = {}
 ns.RingPress = RingPress
 
--- A, B, X, Y and the D-pad. The triggers, bumpers, stick clicks and menu buttons never close it.
--- A press on a watched action bar button, or B while it's bound to the close button, has already
--- closed the ring by the release (Ring.lua). If a ring opens while that button is still down, the
--- button counts as held. So this covers the other presses, such as those on temporary bars.
-RingPress.KEYS = { "PAD1", "PAD2", "PAD3", "PAD4", "PADDUP", "PADDDOWN", "PADDLEFT", "PADDRIGHT" }
+-- The buttons in spec 025's table (16 names): A, B, X, Y, the D-pad, the bumpers, the triggers, the
+-- stick clicks and the two menu buttons. The others (PAD5, PAD6, the paddles, PADSYSTEM, PADSOCIAL)
+-- never close it. Reading a button with IsKeyDown doesn't block its normal action (spec 023; spec 025's
+-- probe read the eight new ones in game). A press on a watched action bar button, or B while it's bound
+-- to the close button, has already closed the ring by the release (Ring.lua). A button that's still
+-- down when a ring opens counts as held: a bumper, trigger or stick click that opened it, or a trigger
+-- held to reach a trigger bar. So this covers the other presses, such as those on temporary bars.
+RingPress.KEYS = {
+  "PAD1", "PAD2", "PAD3", "PAD4", "PADDUP", "PADDDOWN", "PADDLEFT", "PADDRIGHT",
+  "PADLSHOULDER", "PADRSHOULDER", "PADLTRIGGER", "PADRTRIGGER", "PADLSTICK", "PADRSTICK",
+  "PADFORWARD", "PADBACK",
+}
 
 -- A key's state. No state (nil) means it can't be used, or hasn't been read yet.
 local UP, HELD, PRESSED, RELEASED = "up", "held", "pressed", "released"

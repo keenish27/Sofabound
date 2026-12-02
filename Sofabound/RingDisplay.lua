@@ -610,7 +610,7 @@ function RingDisplay.Attach(ring)
     display.labels[i] = NewLabel(overlay, display.slices[i], i)
     display.empties[i] = NewEmpty(display, i)
   end
-  -- The ring's player-facing name above the art, so paging shows which ring is up (spec 011).
+  -- The ring's player-facing name above the art, so the player sees which ring is open (spec 011).
   local title = overlay:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
   if display.usesArt then
     title:SetPoint("BOTTOM", display.background, "TOP", 0, RingDisplay.TITLE_GAP)
