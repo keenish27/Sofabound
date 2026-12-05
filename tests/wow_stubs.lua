@@ -75,13 +75,16 @@
 --   wow.UseRealSecureHandlers() -- wraps and clicks run the export's SecureHandlers.lua; false without it
 --   wow.wrapTainted = true    -- a wrap fails inside Blizzard's handler (only the error handler sees it)
 --   wow.cvarsLoaded = true    -- Blizzard's bar buttons are fully set up before the addon loads
+--   wow.cvars.GamePadStickAxisButtons = "1"  -- CVar values (C_CVar and GetCVar); wow.cvarSets logs
+--                             -- C_CVar.SetCVar calls { name, value, inCombat } (spec 026)
+--   wow.cvarValuesLoaded = false -- C_CVar.AreCVarsLoaded() returns false (default true; spec 026)
 --   wow.MakeGameTooltip()     -- fake GameTooltip and GameTooltip_SetDefaultAnchor (spec 023): .calls,
 --                             -- .text, .answers[name], .Take(owner, text), .Vanish(), and
 --                             -- wow.GameTooltipProblems() (a list that must stay empty)
 --   frame.stubCenter = { x, y } / frame.stubRect = { left, bottom, width, height } -- GetCenter / GetRect
 --   wow.uiPanels.center = frame / wow.bagsOpen = true  -- window-open signals (GetUIPanel, IsAnyBagOpen)
---   wow.wraps / wow.secureActions / wow.drivers -- recorded SecureHandlerWrapScript calls, item/spell
---                             -- secure actions and registered state drivers (spec 008)
+--   wow.wraps / wow.secureActions / wow.drivers -- recorded SecureHandlerWrapScript calls, item/spell/toy
+--                             -- secure actions and registered state drivers (spec 008; toy: spec 026)
 --
 -- Extend these stubs as features use more of the API. Keep them faithful to how
 -- the real client behaves (e.g. return nil where the client can return nil).
@@ -137,6 +140,8 @@ local INSTALLED = {
   "GetUIPanel", "UISpecialFrames", "IsAnyBagOpen",
   -- CVar reads driven by M.cvars / M.cvarDefaults (spec 020 T4; always installed, empty by default).
   "GetCVar", "GetCVarDefault", "GetCVarNumberOrDefault",
+  -- C_CVar.GetCVar / SetCVar on the same tables (spec 026 T1; always installed). SetCVar calls go to M.cvarSets.
+  "C_CVar",
   -- Sounds (spec 023 T4; always installed; every PlaySound is recorded in M.sounds).
   "PlaySound", "SOUNDKIT",
   "InputIconTextureSetUtility", "InputIconTextureState", "InputDeviceIconVariant",
@@ -185,7 +190,7 @@ M.auctionHouseFunctions = {} -- C_AuctionHouse functions with set answers (else 
 M.clubAPIReads = {} -- C_Club / C_ClubFinder / C_GuildInfo key reads and GuildRoster calls (MakeCommunitiesFrame)
 M.actionButtonUseKeyDown = true -- the ActionButtonUseKeyDown CVar (used when useOnKeyDown is unset)
 M.wraps = {}            -- every SecureHandlerWrapScript: { frame, script, header, pre, post }
-M.secureActions = {}    -- item/spell secure actions that fired: { type, value, button, down, inCombat }
+M.secureActions = {}    -- item/spell/toy secure actions that fired: { type, value, button, down, inCombat }
 M.gamepadState = nil    -- what GetGamePadState / C_GamePad.GetDeviceMappedState return (nil = no controller)
 M.macroConditions = {}  -- macro conditions state drivers read, e.g. { dead = true } (see M.SetMacroConditions)
 M.drivers = {}          -- registered state drivers, oldest first: { frame, state, values }
@@ -244,6 +249,7 @@ M.cursorX, M.cursorY, M.mouseDown, M.mouseOver = 0, 0, {}, {}
 M.keysDown = {} -- the keys IsKeyDown reports down (name -> true; set with M.SetKeyDown)
 M.keyReads = {} -- every IsKeyDown call: { key, excludeBindingState, inCombat }
 M.cvars, M.cvarDefaults = {}, {} -- CVar values / defaults by name, strings (see InstallCVars)
+M.cvarSets = {} -- C_CVar.SetCVar calls: { name, value, inCombat }
 M.sounds = {} -- every PlaySound call: { id, inCombat } (spec 023 T4, see the install in Reset)
 -- The fake SmartNavigation's log (spec 021; see M.MakeSmartNavigation): every key read (in order),
 -- every call to a method other than GetCurrentButton / GetActiveFrame / SetScrollFrameForFrame, and
@@ -812,7 +818,13 @@ function Frame:UnlockHighlight()
 end
 
 --- Like the client: protected frames refuse this in combat from insecure code. On a frame with
---  SecureHandlerStateTemplate, changing "state-<id>" runs its "_onstate-<id>" snippet.
+--  SecureHandlerStateTemplate, changing "state-<id>" runs its "_onstate-<id>" snippet (the template's
+--  own OnAttributeChanged handler, SecureHandlerTemplates.xml; the fake runs it here, not as a script).
+--  Then the frame's OnAttributeChanged script, if one was set or hooked (HookScript), runs with
+--  (self, name, value) as insecure code, on every set that wasn't refused, whatever the old value and
+--  whether the frame is shown: Blizzard's state driver checks for a change itself before setting
+--  (SecureStateDriver.lua, resolveDriver), because the client doesn't. A set from a snippet (secure)
+--  reaches it the same way.
 function Frame:SetAttribute(name, value)
   if Blocked(self, "SetAttribute") then return end
   local old = self.attributes[name]
@@ -821,6 +833,8 @@ function Frame:SetAttribute(name, value)
     local stateid = name:match("^state%-(.+)")
     if stateid then Secure.RunState(self, stateid, value) end
   end
+  local changed = self.scripts and self.scripts.OnAttributeChanged
+  if changed then InsecureCall(changed, self, name, value) end
 end
 function Frame:GetAttribute(name) return self.attributes[name] end
 
@@ -1121,8 +1135,9 @@ end
 --  ActionButtonUseKeyDown CVar when unset; down when true, up when false). Then:
 --  - type "click": click the clickbutton attribute's frame if it has Click. M.inSecureClick is
 --    true while that click runs, and each one is recorded in M.secureClicks.
---  - type "item" / "spell": record { type, value, button, down, inCombat } in M.secureActions,
---    with the value of the `item` / `spell` attribute (nothing happens when it's nil).
+--  - type "item" / "spell" / "toy": record { type, value, button, down, inCombat } in
+--    M.secureActions, with the value of the `item` / `spell` / `toy` attribute (nothing happens when
+--    it's nil; the client's toy action calls UseToy or UseToyByName with it, spec 026).
 --  - no type, or any other type: nothing.
 local function SecureActionOnClick(self, mouseButton, down)
   local useOnKeyDown = self.attributes.useOnKeyDown
@@ -1130,7 +1145,7 @@ local function SecureActionOnClick(self, mouseButton, down)
   local acts = (down and useOnKeyDown) or (not down and not useOnKeyDown)
   local actionType = self.attributes.type
   if not acts or actionType == nil then return end
-  if actionType == "item" or actionType == "spell" then
+  if actionType == "item" or actionType == "spell" or actionType == "toy" then
     local value = self.attributes[actionType]
     if value == nil then return end
     M.secureActions[#M.secureActions + 1] = {
@@ -3245,6 +3260,14 @@ function M.MouseUp(frame, button) return RunFrameScript(frame, "OnMouseUp", butt
 --  RequiresValidAndPublicCVar, so it raises for a name in neither table. GetCVarNumberOrDefault
 --  follows Blizzard_SharedXMLBase/CvarUtil.lua: the value as a number, else the default as a
 --  number (so it raises too when the value isn't a number and the CVar is unknown).
+--  C_CVar (spec 026 T1) follows the same documentation: C_CVar.GetCVar(name) is the same read (a
+--  string, or nil for an unknown CVar). C_CVar.SetCVar(name, value) is RequiresValidAndPublicCVar, so
+--  it raises for an unknown CVar; the value is a string (nil puts the default back) and it returns
+--  true. Every call is recorded in M.cvarSets with M.inCombat; the client allows this CVar in
+--  combat too (probe, 2026-12-02). Reset makes GamePadStickAxisButtons known, default "0".
+--  C_CVar.AreCVarsLoaded() takes nothing and returns a boolean (not nilable): M.cvarValuesLoaded,
+--  true after Reset. Like the client before its CVars load, false changes nothing else here: tests
+--  set the values they want the addon to see once it's true again.
 local function InstallCVars()
   _G.GetCVar = function(name)
     assert(type(name) == "string", "GetCVar: name must be a string")
@@ -3262,6 +3285,26 @@ local function InstallCVars()
   _G.GetCVarNumberOrDefault = function(name)
     return tonumber(_G.GetCVar(name)) or tonumber(_G.GetCVarDefault(name))
   end
+  local function Read(name)
+    assert(type(name) == "string", "C_CVar.GetCVar: name must be a string")
+    local value = M.cvars[name]
+    if value == nil then value = M.cvarDefaults[name] end
+    return value
+  end
+  _G.C_CVar = {
+    AreCVarsLoaded = function() return M.cvarValuesLoaded == true end,
+    GetCVar = Read,
+    SetCVar = function(name, value)
+      assert(type(name) == "string", "C_CVar.SetCVar: name must be a string")
+      assert(value == nil or type(value) == "string", "C_CVar.SetCVar: value must be a string")
+      if M.cvars[name] == nil and M.cvarDefaults[name] == nil then
+        error("C_CVar.SetCVar: unknown CVar " .. name)
+      end
+      M.cvarSets[#M.cvarSets + 1] = { name = name, value = value, inCombat = M.inCombat }
+      M.cvars[name] = value
+      return true
+    end,
+  }
 end
 
 function M.Reset()
@@ -3290,7 +3333,8 @@ function M.Reset()
   M.mountSummons, M.dismounts = {}, {}
   M.cursorX, M.cursorY, M.mouseDown, M.mouseOver = 0, 0, {}, {}
   M.keysDown, M.keyReads = {}, {}
-  M.cvars, M.cvarDefaults = {}, {}
+  M.cvars, M.cvarDefaults, M.cvarSets = {}, { GamePadStickAxisButtons = "0" }, {}
+  M.cvarValuesLoaded = true
   M.sounds = {}
   M.smartNavigationReads, M.smartNavigationCalls, M.smartNavigationWrites = {}, {}, {}
   M.smartNavigationScrollCalls = {}

@@ -28,6 +28,10 @@ read_globals = {
   "C_AuctionHouse",
   -- C_Container.GetContainerNumSlots / GetContainerItemID: `/sofa ring add <name>` bag lookup (spec 008).
   "C_Container",
+  -- C_CVar.GetCVar / SetCVar (CVarDocumentation.lua): RingFlick.lua's one CVar,
+  -- GamePadStickAxisButtons (spec 026). Only that file names it (tests/static_spec.lua); read at call
+  -- time, under pcall, out of combat only.
+  "C_CVar",
   -- C_GamePad.GetDeviceMappedState / StickIndexToConfigName: ring stick index (spec 008).
   "C_GamePad",
   "C_InputInterfaceStyle",

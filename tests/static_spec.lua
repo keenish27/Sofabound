@@ -34,15 +34,6 @@ local BAR_ACTIONS = "RingBarActions.lua"
 -- Spec 018 Behavior 3.4: the ring tab drag's one PickupMacro.
 local DRAG_FILE = "RingEditorDrag.lua"
 
--- The text of a top-level function from its header line to its closing "end" at column 0, or nil.
-local function FunctionBody(text, header)
-  local start = text:find(header, 1, true)
-  if not start then return nil end
-  local stop = text:find("\nend\n", start, true)
-  if not stop then return nil end
-  return text:sub(start, stop + 4)
-end
-
 -- Spec 015 AC5: collections are read only. No file may call a collections setter (directly or
 -- through a "C_...", "Set..." name pair such as CallAPI("C_ToyBox", "SetFilterString")), refilter
 -- the Toy Box, load Blizzard_Collections, or name its frames. Only two state-changing calls are
@@ -60,6 +51,41 @@ local PET_SUMMON = "SummonPetByGUID"
 local PET_SUMMON_FILE = "Ring.lua"
 local MOUNT_SUMMON = "SummonByID"
 local MOUNT_SUMMON_FILE = "Ring.lua"
+-- Spec 026 T2: the only callers of Ring.lua's three pick functions (SummonPickedPet, SummonPickedMount
+-- and DismountPickedMount), each with exactly this call once: the ring button's PostClick (its own
+-- edge: the functions do nothing on a down click) and the flick button's (always the release edge,
+-- because a mislabeled release is a down click).
+local PICK_CALLERS = {
+  { "local function OnPostClick(ring, _, down)", "(button, down)" },
+  { "local function OnFlickPostClick(flick)", "(flick, false)" },
+}
+
+-- The text of a top-level function from its header line to its closing "end" at column 0, or nil.
+local function FunctionBody(text, header)
+  local start = text:find(header, 1, true)
+  if not start then return nil end
+  local stop = text:find("\nend\n", start, true)
+  if not stop then return nil end
+  return text:sub(start, stop + 4)
+end
+
+--- What's wrong with the calls of Ring.<name> in `text` (Ring.lua), or nil: outside comments, the name
+--  appears only in its definition and in each of PICK_CALLERS' functions, there in exactly that call,
+--  once.
+local function PickCallUse(text, name)
+  local code = text:gsub("%-%-[^\n]*", "")
+  local _, named = code:gsub(name, "")
+  if named ~= 1 + #PICK_CALLERS then return name .. " is named " .. named .. " times" end
+  if not code:find("\nfunction Ring%." .. name .. "%(button, down%)\n") then return "missing: its definition" end
+  for _, caller in ipairs(PICK_CALLERS) do
+    local body = FunctionBody(code, caller[1])
+    local call = "Ring." .. name .. caller[2]
+    if not body then return "missing: " .. caller[1] end
+    local _, calls = body:gsub(call:gsub("%p", "%%%0"), "")
+    if calls ~= 1 then return "missing: " .. call end
+  end
+  return nil
+end
 -- Frame globals, not the C_ namespaces: the frontier rejects a "_" or letter before the name, so
 -- "C_ToyBox" doesn't match while "ToyBox:Show()" or "_G.ToyBox" does.
 local COLLECTION_FRAMES = {
@@ -231,9 +257,9 @@ describe("static checks (spec 008)", function()
       if IsRingFile(file) then count = count + 1 end
     end
     -- RingMath, RingBarLayout, RingFlyoutLayout, RingPress, RingData, RingCommands, RingEditorState, RingDisplay,
-    -- RingFlyoutTooltip, RingFlyout, Ring, RingBarWatch, Rings, RingBarActions, RingFlyoutButton, RingPicker,
-    -- RingBarPicker, RingEditor, RingEditorAddPicker, RingEditorPlace, RingEditorDrag, RingEditorStyle
-    assert.equal(22, count)
+    -- RingFlyoutTooltip, RingFlyout, Ring, RingBarWatch, Rings, RingFlick, RingBarActions, RingFlyoutButton,
+    -- RingPicker, RingBarPicker, RingEditor, RingEditorAddPicker, RingEditorPlace, RingEditorDrag, RingEditorStyle
+    assert.equal(23, count)
   end)
 
   it("AC15: no file touches Blizzard's controller menu or binding groups", function()
@@ -395,7 +421,7 @@ function Ring.SummonPickedMount(button, down)
 end
 ]]
 
-  it("SummonByID is used once, in Ring.lua's SummonPickedMount, which only OnPostClick calls", function()
+  it("SummonByID is used once, in Ring.lua's SummonPickedMount, which only the two PostClicks call", function()
     local seen = false
     for _, file in ipairs(files) do
       local text = Read(file)
@@ -405,9 +431,7 @@ end
         seen = true
         assert.equal(1, select(2, code:gsub(MOUNT_SUMMON, "")))
         assert.equal(MOUNT_SUMMON_BODY, FunctionBody(text, "function Ring.SummonPickedMount(button, down)"))
-        assert.equal(2, named, "its definition and one call")
-        local click = FunctionBody(text, "local function OnPostClick(ring, _, down)")
-        assert.is_truthy(click and click:find("Ring.SummonPickedMount(button, down)", 1, true))
+        assert.is_nil(PickCallUse(text, "SummonPickedMount"))
       else
         assert.is_nil(text:find(MOUNT_SUMMON, 1, true), file .. " names " .. MOUNT_SUMMON)
         assert.equal(0, named, file .. " names SummonPickedMount")
@@ -434,7 +458,7 @@ function Ring.DismountPickedMount(button, down)
 end
 ]]
 
-  it("Dismount() is used once, in Ring.lua's DismountPickedMount, which only OnPostClick calls", function()
+  it("Dismount() is used once, in Ring.lua's DismountPickedMount, which only the two PostClicks call", function()
     local seen = false
     for _, file in ipairs(files) do
       local text = Read(file)
@@ -444,16 +468,59 @@ end
       if file == MOUNT_SUMMON_FILE then
         seen = true
         assert.equal(1, uses)
-        assert.equal(2, named, "its definition and one call")
         assert.equal(DISMOUNT_BODY, FunctionBody(text, "function Ring.DismountPickedMount(button, down)"))
-        local click = FunctionBody(text, "local function OnPostClick(ring, _, down)")
-        assert.is_truthy(click and click:find("Ring.DismountPickedMount(button, down)", 1, true))
+        assert.is_nil(PickCallUse(text, "DismountPickedMount"))
       else
         assert.equal(0, uses, file .. " names Dismount")
         assert.equal(0, named, file .. " names DismountPickedMount")
       end
     end
     assert.is_true(seen, "Ring.lua is in the TOC")
+  end)
+
+  it("SummonPickedPet is named only in Ring.lua, and only the two PostClicks call it", function()
+    for _, file in ipairs(files) do
+      local text = Read(file)
+      if file == PET_SUMMON_FILE then
+        assert.is_nil(PickCallUse(text, "SummonPickedPet"))
+      else
+        assert.is_nil(text:gsub("%-%-[^\n]*", ""):find("SummonPickedPet", 1, true), file)
+      end
+    end
+  end)
+
+  -- Spec 026 T2: the flick PostClick is allowed as a caller, and nothing else is.
+  it("the pick call check flags any other caller, a missing or changed call, and a moved definition", function()
+    local text = Read(MOUNT_SUMMON_FILE)
+    for _, name in ipairs({ "SummonPickedPet", "SummonPickedMount", "DismountPickedMount" }) do
+      assert.is_nil(PickCallUse(text, name), name)
+      local bads = {
+        text .. "\nRing." .. name .. "(x, false)\n",
+        text .. "\nlocal function Other(flick)\n  Ring." .. name .. "(flick, false)\nend\n",
+        text .. "\nlocal f = Ring." .. name .. "\n",
+        text .. '\nlocal f = Ring["' .. name .. '"]\n',
+      }
+      for _, caller in ipairs(PICK_CALLERS) do
+        local call = "Ring." .. name .. caller[2]
+        local body = FunctionBody(text, caller[1])
+        local at = text:find(body, 1, true)
+        local function Swap(new)
+          local changed = body:gsub(call:gsub("%p", "%%%0"), (new:gsub("%%", "%%%%")))
+          return text:sub(1, at - 1) .. changed .. text:sub(at + #body)
+        end
+        local other = caller[2] == "(flick, false)" and "(flick, down)" or "(button, true)"
+        bads[#bads + 1] = Swap("Ring." .. name .. other) -- another edge
+        bads[#bads + 1] = Swap("Ring.Other" .. caller[2])
+        -- The call moved out of this caller into another function: the count stays the same.
+        bads[#bads + 1] = Swap("x()") .. "\nlocal function Other(flick)\n  " .. call .. "\nend\n"
+        bads[#bads + 1] = Swap(call .. " or " .. call)
+      end
+      bads[#bads + 1] = text:gsub("\nfunction Ring%." .. name .. "%(button, down%)\n",
+        "\nfunction Ring." .. name .. "(button)\n")
+      for i, bad in ipairs(bads) do
+        assert.is_truthy(PickCallUse(bad, name), name .. " bad " .. i)
+      end
+    end
   end)
 
   -- The flyout's center icon, the editor, the picker and the macro icon keep the mount's own icon.
@@ -1863,10 +1930,12 @@ local WATCHER_WRAP = "  SecureHandlerWrapScript(button, \"OnClick\", header, "
   .. "Ring.BAR_PRE_SNIPPET, Ring.BAR_POST_SNIPPET)"
 local WATCHER_CHECK = "  if type(SecureHandlerWrapScript) ~= \"function\" or not CanWrap(header, header) "
   .. "then return false end"
--- Ring.lua's wraps of Sofabound's own buttons, each once.
+-- Ring.lua's wraps of Sofabound's own buttons, each once: each ring's button and close button, and the
+-- four flick buttons, in one loop (spec 026 T2, F5).
 local OWN_WRAPS = {
   "  SecureHandlerWrapScript(button, \"OnClick\", header, Ring.PRE_CLICK_SNIPPET)",
   "  SecureHandlerWrapScript(close, \"OnClick\", header, Ring.CLOSE_CLICK_SNIPPET)",
+  "    SecureHandlerWrapScript(flick, \"OnClick\", header, Ring.FLICK_SNIPPET)",
 }
 -- Rings.lua only checks that the API exists, with this text, once.
 local WRAP_API_CHECK = "\"SecureHandlerWrapScript\", \"SecureHandlerExecute\", \"SecureHandlerSetFrameRef\","
@@ -2041,7 +2110,7 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
     for _, bad in ipairs({ WATCHER_WRAP, "local wrap = SecureHandlerWrapScript", "_G.SecureHandlerWrapScript(f)",
       '_G["SecureHandlerWrapScript"](f)', 'header:WrapScript(f, "OnClick", s)', "header.WrapScript(header, f)",
       'header["UnwrapScript"](header, f)', 'SecureHandlerUnwrapScript(f, "OnClick")', "x() -- y\nf:UnwrapScript()",
-      OWN_WRAPS[1], OWN_WRAPS[2],
+      OWN_WRAPS[1], OWN_WRAPS[2], OWN_WRAPS[3],
       '--[[ x ]] SecureHandlerWrapScript(f, "OnClick", h, "return false")',
       '--[==[ ]]\n]==] SecureHandlerWrapScript(f, "OnClick", h, "return false")',
       'local d = "--" SecureHandlerWrapScript(f, "OnClick", h, "return false")',
@@ -2747,8 +2816,9 @@ describe("watched bar button code static checks (spec 023 AC30)", function()
     "%f[%w_]Wrap%f[^%w_]", "[%[\"']session[%]\"']", "opener%-index", "_ring%-", "_onstate", "GetHeader",
     "SecureHandler", "StateDriver", "GetChildren", "EnumerateFrames", "GetAddOnLocalTable",
     "AllowAddOnTableAccess" }
-  -- The same, in one file only: Ring.lua's local `header` and the function that makes it.
-  local FILE_NAMES = { ["Ring.lua"] = { "%f[%w_]header%f[^%w_]", "EnsureHeader" } }
+  -- The same, in one file only: Ring.lua's local `header`, the function that makes it, and its
+  -- OnAttributeChanged hook (spec 026 F3), which is given the header.
+  local FILE_NAMES = { ["Ring.lua"] = { "%f[%w_]header%f[^%w_]", "EnsureHeader", "OnHeaderAttributeChanged" } }
   local ENSURE_HEADER = [=[
 local function EnsureHeader()
   if header then
@@ -2761,10 +2831,26 @@ local function EnsureHeader()
   frame:SetAttribute("_onstate-ringblock", Ring.STATE_SNIPPET)
   frame:SetAttribute("ring-count", 0)
   frame:SetAttribute("rings-enabled", wantEnabled)
+  frame:SetAttribute("flick-enabled", wantFlick)
   frame:SetAttribute("stick-index", stickIndex)
+  frame:HookScript("OnAttributeChanged", OnHeaderAttributeChanged)
   header = frame
+  NewFlickButtons()
   RegisterStateDriver(frame, "ringblock", Ring.STATE_DRIVER)
   return frame
+end]=]
+  -- Spec 026 F3: the header's OnAttributeChanged hook gets the header as its first argument, so its whole
+  -- text is fixed here (any change to it fails NameUse). It must only read `opener-index`'s change and
+  -- tell RingFlick.SessionChanged; review any change against spec 026 F3 and AC30.
+  local ON_HEADER_ATTRIBUTE_CHANGED = [=[
+local function OnHeaderAttributeChanged(_, name, value)
+  if name ~= "opener-index" then
+    return
+  end
+  local flick = ns.RingFlick
+  if type(flick) == "table" and type(flick.SessionChanged) == "function" then
+    xpcall(flick.SessionChanged, ReportHookError, value ~= nil)
+  end
 end]=]
   local WATCH_BARS = [=[
 function Ring.WatchBars()
@@ -2792,7 +2878,7 @@ end]=]
     ["Ring.lua"] = {
       "Ring.HIDE_SNIPPET = [[", "Ring.CLOSE_ALL_SNIPPET = [[", "Ring.CLOSE_SNIPPET = [[",
       "Ring.STATE_SNIPPET = [[", "Ring.PRE_CLICK_SNIPPET = [[", "Ring.CLOSE_CLICK_SNIPPET = [[",
-      "Ring.BAR_PRE_SNIPPET = [[", "Ring.BAR_POST_SNIPPET = [[",
+      "Ring.BAR_PRE_SNIPPET = [[", "Ring.BAR_POST_SNIPPET = [[", "Ring.FLICK_SNIPPET = [[",
       -- Inside the snippets, which the fingerprints cover too.
       '  if not owner:GetAttribute("bars-watched") then',
       '  owner:SetAttribute("session", (tonumber(owner:GetAttribute("session")) or 0) + 1)',
@@ -2806,13 +2892,19 @@ end]=]
       '  self:RunAttribute("_ring-hide", i)', '  self:RunAttribute("_ring-hide", index)',
       { '  self:RunAttribute("_ring-closeall")', 2 }, { '  owner:RunAttribute("_ring-closeall")', 2 },
       { 'owner:RunAttribute("_ring-close", self:GetAttribute("ring-index"))', 2 },
+      -- Spec 026 T2: the flick snippet reads the session's opener and closes it after a use.
+      'local index = tonumber(owner:GetAttribute("opener-index"))', 'owner:RunAttribute("_ring-close", index)',
       -- Where the snippets and the header are used.
       "local header", ENSURE_HEADER, "  EnsureHeader()", "function Ring.GetHeader()\n  return header\nend",
       WATCH_BARS, OWN_WRAPS[1], OWN_WRAPS[2],
       '  local index = header and tonumber(header:GetAttribute("stick-index"))',
+      -- Spec 026 T2, F5: the flick buttons' framerefs and wraps (in one loop), and Ring.GetFlickAim's reads.
+      '    SecureHandlerSetFrameRef(header, "ring-flick-" .. key, flick)', OWN_WRAPS[3],
+      '  local aim = header and header:GetAttribute("flick-aim")',
+      '    if header:GetAttribute("flick-key-" .. name) then',
       "  SecureHandlerExecute(header, 'self:RunAttribute(\"_ring-close\", ' .. ring.index .. ')')",
       "    SecureHandlerExecute(header, 'self:RunAttribute(\"_ring-closeall\")')",
-      "  if not header then", { "  if header then", 3 },
+      "  if not header then", { "  if header then", 4 },
       '  return self.index == tonumber(header:GetAttribute("opener-index"))',
       '      or not header:GetAttribute("rings-enabled")\n'
         .. '      or header:GetAttribute("state-ringblock") == "block" then',
@@ -2822,6 +2914,13 @@ end]=]
       '  SecureHandlerSetFrameRef(header, "ring-" .. ringCount, button)',
       '  header:SetAttribute("ring-count", ringCount)',
       '    header:SetAttribute("rings-enabled", wantEnabled)',
+      '    header:SetAttribute("flick-enabled", wantFlick)', -- spec 026 T1
+      -- Spec 026 F3: the header hook (set in ENSURE_HEADER, whole text fixed) reacts only to the opener, and
+      -- RingFlick.lua reads the session and flick flag through these two read-only functions (never the
+      -- header itself).
+      ON_HEADER_ATTRIBUTE_CHANGED,
+      '  return header ~= nil and header:GetAttribute("opener-index") ~= nil',
+      '  return header ~= nil and header:GetAttribute("flick-enabled") == true',
       '    header:SetAttribute("stick-index", stickIndex)',
     },
     ["Rings.lua"] = { WHEN_TO_WATCH, { "  WatchBars()", 2 }, "    WatchBars()", "      WatchBars()",
@@ -2847,7 +2946,16 @@ end]=]
     ["Ring.lua"] = { "local Ring = {}", "ns.Ring = Ring" },
     [BAR_WATCHER] = { "local Ring = ns.Ring" },
     ["RingDisplay.lua"] = {
-      "  local ring = ns.Ring\n  local index = ring and ring.GetStickIndex and ring.GetStickIndex()" },
+      "  local ring = ns.Ring\n  local index = ring and ring.GetStickIndex and ring.GetStickIndex()",
+      -- Spec 026 T3: the display reads the flick's remembered aim; a missing Ring or function
+      -- falls back to the live stick. (ReadCode empties the strings, so "table" reads as "".)
+      '  local ring = ns.Ring\n  local get = type(ring) == "" and ring.GetFlickAim' },
+    -- Spec 026 T1: a missing Ring module or function changes nothing.
+    -- (ReadCode empties the strings, so "table" and "function" read as "".)
+    -- Spec 026 F3: the same for its two reads of the session (Ring.IsSessionOpen, Ring.IsFlickEnabled).
+    ["RingFlick.lua"] = { '  if type(ns.Ring) == "" and type(ns.Ring.SetFlickEnabled) == "" then',
+      '  if type(ns.Ring) ~= "" or type(ns.Ring.IsSessionOpen) ~= "" then',
+      '  if type(ns.Ring) ~= "" or type(ns.Ring.IsFlickEnabled) ~= "" then' },
   }
 
   --- The first use of `ns` or `Ring` in `file`'s code (strings don't count) that could reach a snippet
@@ -2903,6 +3011,7 @@ end]=]
       "  local ring = byButton[_G[names.button]]",
       "      and _G[names.close] == ring.closeButton then",
       "  if _G[names.button] ~= nil or _G[names.close] ~= nil then",
+      "    if _G[Ring.FLICK_NAMES[key]] ~= nil then", -- spec 026 T2, F5
     },
     ["RingBarActions.lua"] = {
       '  return Layout.Text(_G, "UNKNOWN", RingBarActions.UNKNOWN_FALLBACK)',
@@ -3007,7 +3116,8 @@ end]=]
   end)
 
   it("the name check flags reads, writes, calls, strings, joins and escapes in every kind of file", function()
-    for _, name in ipairs({ "BAR_PRE_SNIPPET", "BAR_POST_SNIPPET", "PRE_CLICK_SNIPPET", "CLOSE_ALL_SNIPPET" }) do
+    for _, name in ipairs({ "BAR_PRE_SNIPPET", "BAR_POST_SNIPPET", "PRE_CLICK_SNIPPET", "CLOSE_ALL_SNIPPET",
+      "FLICK_SNIPPET" }) do
       for _, bad in ipairs({ "local s = ns.Ring." .. name, "ns.Ring." .. name .. ' = "x"',
         'r["' .. name .. '"] = ""', "rawset(r, '" .. name .. "', x)", "r[ [[" .. name .. "]] ]", "-- fine\nx." .. name,
         'r["' .. name:sub(1, 5) .. '" .. "' .. name:sub(6) .. '"] = ""' }) do
@@ -3972,6 +4082,176 @@ describe("no window check in Rings.lua (spec 025 AC3)", function()
     for _, good in ipairs({ "-- GetUIPanel, UISpecialFrames, IsAnyBagOpen and WorldMapFrame are gone",
       "--[[ WorldMapFrame:IsVisible() ]]", "local panelKeys = {}", "local MyWorldMapFrameX = 1" }) do
       assert.is_nil(WindowUse(real .. "\n" .. good .. "\n"), good)
+    end
+  end)
+end)
+
+-- Spec 026 T1: only RingFlick.lua names C_CVar (and SetCVar), and there only in its one reader and
+-- one writer, both for its own CVar name. Other files are checked with their comments, so even a
+-- mention elsewhere fails; RingFlick.lua's comments (its header explains the rules) are skipped.
+describe("C_CVar static checks (spec 026 T1)", function()
+  local FLICK_FILE = "RingFlick.lua"
+  local CVAR_LINES = {
+    '  if type(C_CVar) ~= "table" or type(C_CVar.AreCVarsLoaded) ~= "function" then',
+    "  local ok, loaded = pcall(C_CVar.AreCVarsLoaded)",
+    '  if type(C_CVar) ~= "table" or type(C_CVar.GetCVar) ~= "function" then',
+    "  local ok, value = pcall(C_CVar.GetCVar, CVAR_NAME)",
+    '  if type(C_CVar) ~= "table" or type(C_CVar.SetCVar) ~= "function" then',
+    "  local ok, result = pcall(C_CVar.SetCVar, CVAR_NAME, value)",
+  }
+  local NAME_LINES = { 'RingFlick.CVAR_NAME = "GamePadStickAxisButtons"', "local CVAR_NAME = RingFlick.CVAR_NAME" }
+  local BANNED = { "%f[%w_]C_CVar%f[^%w_]", "%f[%w_]SetCVar%f[^%w_]" }
+
+  local function Count(text, plain)
+    local n, at = 0, 1
+    while true do
+      local start, stop = text:find(plain, at, true)
+      if not start then return n end
+      n, at = n + 1, stop + 1
+    end
+  end
+
+  --- The first problem in `file` (text `text`), or nil.
+  local function CVarUse(file, text)
+    if file ~= FLICK_FILE then
+      for _, pattern in ipairs(BANNED) do
+        local at = text:find(pattern)
+        if at then return file .. ": " .. text:match("[^\n]*", at) end
+      end
+      return nil
+    end
+    local code = "\n" .. text:gsub("%-%-[^\n]*", "") .. "\n"
+    for _, line in ipairs(CVAR_LINES) do
+      if Count(code, "\n" .. line .. "\n") ~= 1 then return "not exactly once: " .. line end
+      code = code:gsub("\n" .. line:gsub("%p", "%%%0") .. "\n", "\n", 1)
+    end
+    for _, line in ipairs(NAME_LINES) do
+      if Count(code, "\n" .. line .. "\n") ~= 1 then return "not exactly once: " .. line end
+    end
+    local assigns = 0
+    for _ in code:gmatch("CVAR_NAME%s*=[^=]") do assigns = assigns + 1 end
+    if assigns ~= #NAME_LINES then return "CVAR_NAME assigned elsewhere" end
+    for _, pattern in ipairs(BANNED) do
+      local at = code:find(pattern)
+      if at then return "extra use: " .. code:match("[^\n]*", at) end
+    end
+    return nil
+  end
+
+  it("only RingFlick.lua's load check, reader and writer name C_CVar, for GamePadStickAxisButtons", function()
+    local files = { "Sofabound.toc" }
+    for _, file in ipairs(wow.TocFiles()) do files[#files + 1] = file end
+    local seen = false
+    for _, file in ipairs(files) do
+      if file == FLICK_FILE then seen = true end
+      assert.is_nil(CVarUse(file, Read(file)), file)
+    end
+    assert.is_true(seen)
+  end)
+
+  it("flags a use in any other file, and extra or changed uses in RingFlick.lua", function()
+    for _, bad in ipairs({ "C_CVar.SetCVar(\"x\", \"1\")", "local c = C_CVar", "SetCVar(\"x\", \"1\")",
+      "_G.C_CVar.GetCVar(\"x\")", "-- C_CVar" }) do
+      assert.is_truthy(CVarUse("Rings.lua", Read("Rings.lua") .. "\n" .. bad .. "\n"), bad)
+      assert.is_truthy(CVarUse("Settings.lua", bad), bad)
+    end
+    local real = Read(FLICK_FILE)
+    for _, bad in ipairs({ "local set = C_CVar.SetCVar", "C_CVar.SetCVar(\"Other\", \"1\")",
+      "pcall(SetCVar, CVAR_NAME, \"1\")", "CVAR_NAME = \"Other\"", "local CVAR_NAME = \"Other\"" }) do
+      assert.is_truthy(CVarUse(FLICK_FILE, real .. "\n" .. bad .. "\n"), bad)
+    end
+    for _, line in ipairs(CVAR_LINES) do
+      assert.is_truthy(CVarUse(FLICK_FILE, real .. "\n" .. line .. "\n"), "twice: " .. line)
+      local other = line:find("CVAR_NAME", 1, true) and line:gsub("CVAR_NAME", "\"Other\"")
+        or line:gsub("\"function\"", "\"table\"")
+      if other == line then other = line:gsub("%)$", ", \"Other\")") end -- the load check's call
+      assert.are_not.equal(line, other)
+      local changed = real:gsub(line:gsub("%p", "%%%0"), (other:gsub("%%", "%%%%")), 1)
+      assert.is_truthy(CVarUse(FLICK_FILE, changed), "changed: " .. line)
+    end
+    assert.is_truthy(CVarUse(FLICK_FILE, (real:gsub("GamePadStickAxisButtons", "Other"))))
+    assert.is_nil(CVarUse(FLICK_FILE, real .. "\n-- C_CVar.SetCVar in a comment\n"))
+  end)
+end)
+
+-- Spec 026 T2 (AC11), F5: the four flick buttons' global names are each written once, in Ring.lua's
+-- Ring.FLICK_NAMES, and the right stick's four direction keys appear only in Ring.lua's open snippet,
+-- where it binds each to its own button. Code and strings count (plain strings joined with ".." too);
+-- comments don't. Names built from variables get past it.
+describe("flick static checks (spec 026 T2, F5)", function()
+  local FLICK_FILE = "Ring.lua"
+  local NAME_LINES = {
+    '  KeyUp = "SofaboundRing_FlickUp",',
+    '  KeyDown = "SofaboundRing_FlickDown",',
+    '  KeyLeft = "SofaboundRing_FlickLeft",',
+    '  KeyRight = "SofaboundRing_FlickRight",',
+  }
+  local BIND_LINES = {
+    '      owner:SetBindingClick(true, "PADRSTICKUP", flickUp, "KeyUp")',
+    '      owner:SetBindingClick(true, "PADRSTICKDOWN", flickDown, "KeyDown")',
+    '      owner:SetBindingClick(true, "PADRSTICKLEFT", flickLeft, "KeyLeft")',
+    '      owner:SetBindingClick(true, "PADRSTICKRIGHT", flickRight, "KeyRight")',
+  }
+  local LISTED = { unpack(NAME_LINES) }
+  for _, line in ipairs(BIND_LINES) do LISTED[#LISTED + 1] = line end
+
+  --- The first line of `file`'s code that names the flick button or a stick direction key and isn't
+  --  listed above, a listed line that's missing (Ring.lua only), or nil.
+  local function FlickUse(file, text)
+    local code = ReadCode(file, text)
+    if file == FLICK_FILE then
+      local missing
+      code, missing = TakeLines(code, LISTED)
+      if not code then return missing end
+    end
+    return LineWith(code, "Ring_Flick") or LineWith(code, "PADRSTICK[UDLR]")
+  end
+
+  it("only Ring.lua names the four SofaboundRing_Flick* buttons (once each) and the four stick keys (in its "
+    .. "open snippet)", function()
+    for file, text in pairs(AddonFiles()) do
+      assert.is_nil(FlickUse(file, text), file)
+    end
+    local Ring = wow.LoadAddon().Ring
+    assert.is_nil(Ring.FLICK_NAME)
+    assert.same({ KeyUp = "SofaboundRing_FlickUp", KeyDown = "SofaboundRing_FlickDown",
+      KeyLeft = "SofaboundRing_FlickLeft", KeyRight = "SofaboundRing_FlickRight" }, Ring.FLICK_NAMES)
+    for _, line in ipairs(BIND_LINES) do
+      local _, count = Ring.PRE_CLICK_SNIPPET:gsub("\n" .. line:gsub("%p", "%%%0") .. "\n", "")
+      assert.equal(1, count, line)
+      for key, text in pairs(Ring) do
+        if type(key) == "string" and key:find("_SNIPPET$") and key ~= "PRE_CLICK_SNIPPET" then
+          assert.is_nil(text:find("PADRSTICK", 1, true), key)
+        end
+      end
+    end
+  end)
+
+  it("flags another use anywhere, and a missing, changed or extra listed line in Ring.lua", function()
+    local bads = { 'CreateFrame("Button", "SofaboundRing_Flick", UIParent)', "_G.SofaboundRing_Flick:Click()",
+      "_G.SofaboundRing_FlickUp:Click()", 'local b = _G["SofaboundRing_FlickLeft"]',
+      'local n = "SofaboundRing_" .. "Flick"', 'SetOverrideBindingClick(f, true, "PADRSTICKUP", "x")',
+      'local k = "PADRSTICK" .. "LEFT"', 'IsKeyDown("PADRSTICKRIGHT")', 'x = [[PADRSTICKDOWN]]' }
+    local real = Read(FLICK_FILE)
+    for _, bad in ipairs(bads) do
+      for _, file in ipairs({ "Settings.lua", "RingPress.lua", "RingFlick.lua", "Rings.lua" }) do
+        assert.is_truthy(FlickUse(file, Read(file) .. "\n" .. bad .. "\n"), file .. ": " .. bad)
+      end
+      assert.is_truthy(FlickUse(FLICK_FILE, real .. "\n" .. bad .. "\n"), bad)
+      assert.is_truthy(FlickUse("Extra.xml", "<OnLoad>" .. bad .. "</OnLoad>"), bad)
+    end
+    local code = ReadCode(FLICK_FILE, real)
+    for _, line in ipairs(LISTED) do
+      local at, stop = code:find("\n" .. line .. "\n", 1, true)
+      assert.truthy(at, line)
+      assert.equal("missing: " .. line, FlickUse(FLICK_FILE, code:sub(1, at) .. code:sub(stop)))
+      assert.is_truthy(FlickUse(FLICK_FILE, code:sub(1, stop) .. line .. code:sub(stop)), "twice: " .. line)
+      assert.is_truthy(FlickUse(FLICK_FILE, code:sub(1, stop - 1) .. " x()" .. code:sub(stop)), "changed: " .. line)
+    end
+    for _, good in ipairs({ "-- SofaboundRing_Flick and PADRSTICKUP in a comment", "--[[ PADRSTICKLEFT ]] x()",
+      'local key = "PADRSTICK"' }) do
+      assert.is_nil(FlickUse("Settings.lua", good .. "\n"), good)
+      assert.is_nil(FlickUse(FLICK_FILE, real .. "\n" .. good .. "\n"), good)
     end
   end)
 end)

@@ -2,7 +2,8 @@
 -- `/sofabound settings`. Holds the bumper, buy confirmation (spec 006), Auction House quantity picker
 -- (spec 020), right-stick scrolling (spec 021, a master with one switch per window since spec 022) and
 -- controller item ring (spec 008) switches, the "Open rings as flyouts by default" checkbox (spec 023),
--- and the "Edit rings" button that opens the ring editor (spec 011).
+-- the "Use ring entries by flicking the right stick" checkbox (spec 026), and the "Edit rings" button
+-- that opens the ring editor (spec 011).
 --
 -- Rules for this file (taint in Blizzard's Options window):
 --  * Uses only Blizzard's public Settings API. Registers only Sofabound's own category and
@@ -30,7 +31,7 @@
 --  * Blizzard's Options code calls the "modifiable" predicates (IsMasterOn, IsStickMasterOn), the
 --    value-changed callbacks (OnChanged, OnBuyConfirmChanged, OnQuantityPickerChanged,
 --    OnStickScrollChanged for the stick master and every window child, OnRingsChanged,
---    OnStyleChanged), the flyout checkbox's GetFlyoutDefault and SetFlyoutDefault (see below) and
+--    OnStyleChanged, OnFlickChanged), the flyout checkbox's GetFlyoutDefault and SetFlyoutDefault (see below) and
 --    the "Edit rings" button's click (OnEditRings: refuses in combat; with unapplied Options
 --    changes it asks the player to apply or cancel them and opens nothing, since hiding would drop
 --    them; else hides the Options window and calls RingEditor.Open(), which does its own
@@ -38,8 +39,9 @@
 --    OnChanged only calls TabSwitch.SettingsChanged(), OnBuyConfirmChanged only calls
 --    AHBuyConfirm.SettingsChanged(), OnQuantityPickerChanged only calls
 --    AHQuantityPicker.SettingsChanged(), OnStickScrollChanged only calls
---    StickScroll.SettingsChanged(), OnRingsChanged only calls Rings.SettingsChanged() and
---    OnStyleChanged only calls Rings.StyleChanged(); all handle combat (they apply nothing
+--    StickScroll.SettingsChanged(), OnRingsChanged only calls Rings.SettingsChanged(),
+--    OnStyleChanged only calls Rings.StyleChanged() and OnFlickChanged only calls
+--    RingFlick.SettingsChanged(); all handle combat (they apply nothing
 --    protected in combat and PLAYER_REGEN_ENABLED catches up). Blizzard also runs a setting's
 --    callback when it's set to the value it already has (such as by "Defaults").
 --  * The bumper settings are bound to SofaboundDB.tabSwitch (key "enabled") and its windows table
@@ -72,6 +74,13 @@
 --    may already be registered by then, and without its row the page's "Defaults" button would
 --    still change the style with nothing to show it. CreateCheckbox can also hand back the
 --    previous call's result and add that to the layout, so its row must hold this setting.
+--  * The "Use ring entries by flicking the right stick" checkbox (spec 026) sits right after the
+--    flyout checkbox (or the rings checkbox when that row is left out), bound to SofaboundDB itself
+--    (key "ringFlick", default on; RingFlick.lua removes a non-boolean before the merge). It has no
+--    parent, so turning rings off doesn't grey it. It's added only inside the rings block and only
+--    when the RingFlick module and its SettingsChanged exist; otherwise its row is left out and the
+--    rest of the page registers. Once added, any problem with it means no page, like the other
+--    RegisterBoolean rows.
 --  * The "Edit rings" button (CreateSettingsButtonInitializer, spec 011) sits right after the ring
 --    checkboxes. It's added only when the Rings and RingEditor modules and that function exist, and
 --    only when it builds without raising; otherwise it's left out and the page still registers.
@@ -107,6 +116,12 @@ local FLYOUT_NAME = "Open rings as flyouts by default"
 local FLYOUT_TOOLTIP = "Rings whose Style is Default open as flyouts: icons around the ring's action bar button. "
   .. "When this is off, they open as a large ring in the middle of the screen. Each ring's Style setting in "
   .. "the ring editor can override this."
+local FLICK_VARIABLE = "SOFABOUND_RINGS_FLICK"
+local FLICK_KEY = "ringFlick"
+local FLICK_NAME = "Use ring entries by flicking the right stick"
+local FLICK_TOOLTIP = "Push the right stick toward an entry in an open ring or flyout and let go to use it. "
+  .. "You can still tap the ring's button again instead. Turns on the game's GamePadStickAxisButtons setting "
+  .. "while a ring or flyout is open."
 local STYLE_ON, STYLE_OFF = "flyout", "ring" -- the saved style when the checkbox is on or off
 local EDIT_RINGS_NAME = "Ring editor"
 local EDIT_RINGS_BUTTON = "Edit rings"
@@ -170,6 +185,11 @@ end
 --- Value-changed callback for the flyout checkbox. The style is already saved.
 local function OnStyleChanged()
   ns.Rings.StyleChanged()
+end
+
+--- Value-changed callback for the flick checkbox (spec 026). The value is already saved.
+local function OnFlickChanged()
+  ns.RingFlick.SettingsChanged()
 end
 
 --- The flyout checkbox's getter. Blizzard calls it from its Options code: it only reads.
@@ -283,6 +303,13 @@ end
 --  rest of the page still registers.
 local function HasRings()
   local module = ns.Rings
+  return type(module) == "table" and IsFunction(module.SettingsChanged)
+end
+
+--- True when the flick module is loaded (spec 026). Without it, its checkbox is left out and the rest
+--  of the page still registers.
+local function HasFlick()
+  local module = ns.RingFlick
   return type(module) == "table" and IsFunction(module.SettingsChanged)
 end
 
@@ -438,12 +465,20 @@ local function Build(api)
 
   -- Both ring settings are also independent of the bumper master, and the flyout checkbox of the
   -- rings checkbox (no parent initializers).
-  local ringsSetting, flyoutSetting = nil, nil
+  local ringsSetting, flyoutSetting, flickSetting = nil, nil, nil
   if rings then
     ringsSetting = RegisterBoolean(api, cat, used, RINGS_VARIABLE, "enabled", rings, RINGS_NAME)
     local init = api.CreateCheckbox(cat, ringsSetting, RINGS_TOOLTIP)
     if type(init) ~= "table" then error("checkbox not created") end
     if CanAddFlyoutDefault(api, rings) then flyoutSetting = AddFlyoutDefault(api, cat) end
+    if HasFlick() then
+      flickSetting = RegisterBoolean(api, cat, used, FLICK_VARIABLE, FLICK_KEY, ns.db, FLICK_NAME)
+      local flickInit = api.CreateCheckbox(cat, flickSetting, FLICK_TOOLTIP)
+      if type(flickInit) ~= "table" or not IsFunction(flickInit.GetSetting)
+        or flickInit:GetSetting() ~= flickSetting then
+        error("checkbox not created")
+      end
+    end
     if HasEditRings() then AddEditRingsButton(layout) end
   end
 
@@ -465,6 +500,9 @@ local function Build(api)
   end
   if flyoutSetting then
     flyoutSetting:SetValueChangedCallback(OnStyleChanged)
+  end
+  if flickSetting then
+    flickSetting:SetValueChangedCallback(OnFlickChanged)
   end
   api.RegisterAddOnCategory(cat)
   return cat

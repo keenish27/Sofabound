@@ -73,6 +73,54 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
   and every button still worked. On 2026-12-02 (spec 025 probe, out of combat) it also read
   `PADLSHOULDER`, `PADRSHOULDER`, `PADLTRIGGER`, `PADRTRIGGER`, `PADLSTICK`, `PADRSTICK`,
   `PADFORWARD` and `PADBACK`: `true` on press, `false` on release, also with LT held.
+- Right-stick direction keys (2026-12-02, spec 026 probe): `PADRSTICKUP/DOWN/LEFT/RIGHT` fire
+  **only** with CVar `GamePadStickAxisButtons` = 1 (default 0). Then each fires a DOWN on push and an
+  UP on release, once that axis is past about 0.5; diagonals fire both keys; rotating without
+  recentering fires more DOWN/UP as each key changes. Override-bound (`SetOverrideBindingClick`, set
+  out of combat) to a plain `SecureActionButtonTemplate` button, a press **casts a spell in and out of
+  combat**, no errors, on push (`useOnKeyDown` true) or release (false). With the CVar on and nothing
+  bound, pushes only turn the camera (world, bags, game menu, gamepad cursor); walking and jumping
+  work, and an open Sofabound ring doesn't swallow the presses. Insecure
+  `C_GamePad.GetDeviceMappedState` at the DOWN reads a usable angle; at the UP of a straight flick it
+  already reads 0,0. `GetGamePadState()` returns nothing outside secure code.
+  `C_CVar.SetCVar("GamePadStickAxisButtons", …)` from addon code works out of and in combat.
+- After a **cold start** (game fully closed, then launched), `GamePadStickAxisButtons` can already read
+  "1" (stored) while the client sends **no** `PADRSTICK*` keys: they start only once the value *changes*.
+  `C_CVar.SetCVar` to "0" then "1" from `/run` made them fire at once, out of combat (seen by the user
+  2026-12-05, spec 026 F2). A `/reload` keeps the working state. Whether the same toggle works when
+  addon code runs it at login on a cold start is untested until F2's retest.
+- Setting the stick CVar at a ring's open and close (seen by the user 2026-12-05, spec 026 F3 probe, in
+  and out of combat): an insecure `HookScript("OnAttributeChanged", …)` on Sofabound's ring header,
+  reacting to the open snippet setting and `_ring-closeall` clearing an attribute, ran
+  `C_CVar.SetCVar("GamePadStickAxisButtons", …)` with no errors or blocked actions. Turned on ("0" to
+  "1") at the open, that **same** opening's flick worked, also on the first ring after a cold start;
+  set back to "0" at close, the camera and Blizzard's flyout were normal.
+- With `GamePadStickAxisButtons` = 1, a right-stick push **closes Blizzard's gamepad spell flyout**
+  (seen 2026-12-05, spec 026 F3; likely `GamepadFlyoutMixin:OnGamePadButtonDown`,
+  `Blizzard_GamepadActionBars/FlyoutRadial.lua:259`, closing on any gamepad button). With it "0" the
+  stick aims the flyout. So keep the CVar "1" only while it's needed.
+- A stick already pushed when the CVar goes to "1" sends **no** DOWN for that push (0 of 3, spec 026 F3
+  T5, 2026-12-05): the player has to let go and push again.
+- Stick direction keys from snippets (2026-12-02, spec 026 probe Part 2, in and out of combat): a
+  header's `SetBindingClick(true, "PADRSTICKUP", <button>, "KeyUp")` from a wrapped OnClick (a macro
+  `/click`) binds them, and a 4th argument reaches the clicked button's snippet as `button`. The
+  clicks reach a `SecureHandlerWrapScript`-wrapped `SecureActionButtonTemplate` button; its snippet
+  reads `GetGamePadState()` and can cancel or let the click cast, with no errors or blocked actions.
+  The events aren't clean: a key's release is sometimes **lost** (no event at all, mostly after
+  rotating the stick), sometimes **arrives as a DOWN** for a key that's already down, and the
+  snippet's reading at a push can lag into the center. A secure action button acts only on the edge
+  `useOnKeyDown` names (`SecureActionButton_OnClick`), so set it to the event's edge before letting
+  a click run.
+- Stick direction keys while rolling (2026-12-05, spec 026 F4/F5 probe, out of combat, 22 ring openings):
+  a key goes down once its axis passes about 0.5 to 0.6 and up once it falls under about 0.42 to 0.44, so
+  at full tilt the edges fall about 30° either side of each corner, never in a side's middle. The reading
+  at a click matched the per-frame reading (no lag in this test). With all four keys bound to **one**
+  button, the last key let go after a roll usually sent **no click** (5 of 27 arrived), while releases
+  with another key still held always arrived (83 of 83). Key test (spec 026 F5, no ring open, bindings
+  from a secure header): one button lost the final release in 8 of 8 rolls; **one button per key lost
+  nothing** (8 of 8 clean). So bind each stick key to its own button.
+- An open Sofabound ring's stick bindings outrank a test addon's override bindings on the same keys:
+  close every ring before testing other bindings on `PADRSTICK*`.
 - A Settings dropdown (`Settings.CreateDropdown`) on our options page: opening its list with A gave a
   failed-action message, and B then gave the blocked-action popup (2026-11-30, spec 023). Taint is
   likely, but the exact blocked call isn't confirmed. Don't use one there. Its arrows use the same

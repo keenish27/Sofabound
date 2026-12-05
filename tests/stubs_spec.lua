@@ -2431,6 +2431,49 @@ describe("wow_stubs secure handlers (spec 008)", function()
       assert.same({}, wow.blocked)
     end)
 
+    it("OnAttributeChanged (set or hooked) runs on every set, also unchanged, hidden or from a snippet (spec 026 F3)",
+      function()
+      local header = Header()
+      local log = {}
+      header:HookScript("OnAttributeChanged", function(frame, name, value)
+        log[#log + 1] = { frame == header, name, value }
+      end)
+      header:Hide()
+      header:SetAttribute("a", 1)
+      header:SetAttribute("a", 1)
+      header:SetAttribute("a", nil)
+      _G.SecureHandlerExecute(header, "self:SetAttribute('b', 'x')")
+      wow.inCombat = true
+      header:SetAttribute("c", true) -- insecure on a protected frame in combat: refused, no script
+      assert.same({ { true, "a", 1 }, { true, "a", 1 }, { true, "a" }, { true, "b", "x" } }, log)
+      assert.equal(1, #wow.blocked)
+      wow.blocked = {}
+    end)
+
+    it("the OnAttributeChanged script runs as insecure code, even when a snippet set the attribute", function()
+      local header = Header()
+      header:HookScript("OnAttributeChanged", function(frame, name)
+        if name == "b" and wow.inCombat then frame:SetAttribute("from-hook", true) end
+      end)
+      header:SetAttribute("_onstate-s", "self:SetAttribute('b', newstate)")
+      _G.RegisterStateDriver(header, "s", "[dead] x; y")
+      wow.inCombat = true
+      wow.SetMacroConditions({ dead = true }) -- the snippet runs in combat (secure)
+      assert.equal("x", header:GetAttribute("b"))
+      assert.is_nil(header:GetAttribute("from-hook"))
+      assert.equal(1, #wow.blocked)
+      wow.blocked = {}
+    end)
+
+    it("a state change runs the _onstate snippet, then the OnAttributeChanged script for state-<id>", function()
+      local header = Header()
+      local log = {}
+      header:SetAttribute("_onstate-s", "self:SetAttribute('inner', newstate)")
+      header:HookScript("OnAttributeChanged", function(_, name) log[#log + 1] = name end)
+      _G.RegisterStateDriver(header, "s", "[dead] x; y")
+      assert.same({ "inner", "state-s" }, log)
+    end)
+
     it("RegisterStateDriver is blocked in combat; UnregisterStateDriver removes the driver", function()
       local header = Header()
       wow.inCombat = true
@@ -2674,6 +2717,11 @@ describe("wow_stubs secure handlers (spec 008)", function()
       has(frames, "function HANDLE:RunAttribute(")
       has(Read(dir .. "SecureHandlers.lua"), "function SecureHandlerWrapScript(")
       has(Read(dir .. "SecureStateDriver.lua"), "function RegisterStateDriver(")
+      -- Spec 026 F3: the state template's own OnAttributeChanged handler, and the state driver checking
+      -- for a change itself before setting (the client calls OnAttributeChanged on every set).
+      has(Read(dir .. "SecureHandlerTemplates.xml"),
+        '<OnAttributeChanged function="SecureHandler_StateOnAttributeChanged"/>')
+      has(Read(dir .. "SecureStateDriver.lua"), "if (newValue ~= oldValue) then")
       local doc = Read("Blizzard_APIDocumentationGenerated/GamePadDocumentation.lua")
       local stick = doc:find('Name = "GamePadStick"', 1, true)
       assert.is_truthy(stick, "missing in export: GamePadStick")
@@ -4990,10 +5038,49 @@ describe("wow_stubs CVar reads (spec 020 T4)", function()
     assert.has_error(function() GetCVarNumberOrDefault("NoSuchCVar") end)
   end)
 
-  it("Reset empties both tables", function()
+  it("Reset empties both tables (but for GamePadStickAxisButtons' default)", function()
     wow.cvars.Speed, wow.cvarDefaults.Speed = "700", "500"
+    wow.cvars.GamePadStickAxisButtons = "1"
+    _G.C_CVar.SetCVar("GamePadStickAxisButtons", "1")
     wow.Reset()
     assert.is_nil(GetCVar("Speed"))
+    assert.equal("0", GetCVar("GamePadStickAxisButtons"))
+    assert.same({}, wow.cvarSets)
+  end)
+
+  -- Spec 026 T1. CVarDocumentation.lua: C_CVar.GetCVar(name) -> value (string, nilable);
+  -- C_CVar.SetCVar(name, value) -> success (bool), RequiresValidAndPublicCVar.
+  it("C_CVar.GetCVar reads the same tables as GetCVar; GamePadStickAxisButtons starts at \"0\"", function()
+    assert.equal("0", _G.C_CVar.GetCVar("GamePadStickAxisButtons"))
+    wow.cvarDefaults.Speed = "500"
+    assert.equal("500", _G.C_CVar.GetCVar("Speed"))
+    wow.cvars.Speed = "700"
+    assert.equal("700", _G.C_CVar.GetCVar("Speed"))
+    assert.is_nil(_G.C_CVar.GetCVar("NoSuchCVar"))
+  end)
+
+  it("C_CVar.SetCVar sets the shared value, returns true, records inCombat, and raises for an unknown CVar", function()
+    assert.is_true(_G.C_CVar.SetCVar("GamePadStickAxisButtons", "1"))
+    assert.equal("1", GetCVar("GamePadStickAxisButtons"))
+    wow.inCombat = true
+    _G.C_CVar.SetCVar("GamePadStickAxisButtons", "0")
+    assert.same({ { name = "GamePadStickAxisButtons", value = "1", inCombat = false },
+      { name = "GamePadStickAxisButtons", value = "0", inCombat = true } }, wow.cvarSets)
+    assert.has_error(function() _G.C_CVar.SetCVar("NoSuchCVar", "1") end)
+    assert.has_error(function() _G.C_CVar.SetCVar("GamePadStickAxisButtons", 1) end)
+    assert.equal(2, #wow.cvarSets)
+    _G.C_CVar.SetCVar("GamePadStickAxisButtons", nil) -- nil: back to the default
+    assert.equal("0", _G.C_CVar.GetCVar("GamePadStickAxisButtons"))
+  end)
+
+  -- CVarDocumentation.lua: C_CVar.AreCVarsLoaded() -> loaded (bool, not nilable).
+  it("C_CVar.AreCVarsLoaded returns true after Reset, false while wow.cvarValuesLoaded is false", function()
+    assert.is_true(_G.C_CVar.AreCVarsLoaded())
+    wow.cvarValuesLoaded = false
+    assert.is_false(_G.C_CVar.AreCVarsLoaded())
+    wow.Reset()
+    assert.is_true(wow.cvarValuesLoaded)
+    assert.is_true(_G.C_CVar.AreCVarsLoaded())
   end)
 end)
 

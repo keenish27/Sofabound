@@ -673,6 +673,209 @@ describe("RingDisplay (spec 008 T6)", function()
     end)
   end)
 
+  -- Spec 026 T3 (AC10): while a flick holds a stick direction, the highlight shows the slot the
+  -- release will use (the header's flick-aim, through Ring.GetFlickAim); otherwise the live stick.
+  describe("flick aim (spec 026 AC10)", function()
+    local function Push(key) assert.is_true(wow.KeyDown(key)) end
+    local function Release(key) assert.is_true(wow.ReleaseKey(key)) end
+    local function Poll() wow.RunOnUpdate(RingDisplay.HIGHLIGHT_POLL) end
+
+    before_each(function()
+      assert.is_true(Ring.SetFlickEnabled(true))
+    end)
+    after_each(function()
+      assert.same({}, wow.blocked)
+      assert.same({}, wow.errors)
+    end)
+
+    for _, combat in ipairs({ false, true }) do
+      it("a held direction keeps the highlight on flick-aim while the stick moves, combat = "
+        .. tostring(combat), function()
+        local ring = NewRing("1", THREE)
+        wow.inCombat = combat
+        Center()
+        Tap()
+        local display = ring.display
+        AimAt(3)
+        Push("PADRSTICKRIGHT") -- marks the key and remembers slot 3
+        assert.equal(3, Ring.GetFlickAim())
+        Poll()
+        assert.same({ 3 }, Highlighted(display))
+        AimAt(2) -- no key event: flick-aim stays 3
+        Poll()
+        assert.same({ 3 }, Highlighted(display))
+        assert.equal(3, RingDisplay.AimedSlot())
+        Center() -- a lost release: the key stays marked
+        Poll()
+        assert.same({ 3 }, Highlighted(display))
+        assert.is_true(ring:IsOpen())
+      end)
+    end
+
+    it("follows the live stick with no key marked, and again once the key is released", function()
+      local ring = NewRing("1", THREE)
+      Center()
+      Tap()
+      local display = ring.display
+      AimAt(1)
+      Poll()
+      assert.same({ 1 }, Highlighted(display))
+      AimAt(2)
+      Poll()
+      assert.same({ 2 }, Highlighted(display))
+      -- Push toward slot 2, then a repeated DOWN (diagonal from the second key) moves the aim.
+      Push("PADRSTICKUP")
+      AimAt(3)
+      Push("PADRSTICKRIGHT")
+      Poll()
+      assert.same({ 3 }, Highlighted(display))
+      -- Releases with the stick still out cancel and unmark: the live stick again.
+      Release("PADRSTICKUP")
+      Release("PADRSTICKRIGHT")
+      assert.is_nil(Ring.GetFlickAim())
+      AimAt(1)
+      Poll()
+      assert.same({ 1 }, Highlighted(display))
+      assert.is_true(ring:IsOpen())
+    end)
+
+    it("a remembered empty slot shows no highlight, even with the live stick on an entry", function()
+      local ring = NewRing("1", THREE)
+      Center()
+      Tap()
+      AimAt(6)
+      Push("PADRSTICKLEFT")
+      assert.equal(6, Ring.GetFlickAim())
+      AimAt(2)
+      Poll()
+      assert.same({}, Highlighted(ring.display))
+      assert.is_nil(ring.display.selected)
+    end)
+
+    it("after the ring closes, the next opening follows the live stick", function()
+      local ring = NewRing("1", THREE)
+      Center()
+      Tap()
+      AimAt(3)
+      Push("PADRSTICKRIGHT")
+      Poll()
+      assert.same({ 3 }, Highlighted(ring.display))
+      wow.PressKey("PAD2")
+      assert.is_false(ring:IsOpen())
+      AimAt(1)
+      Tap()
+      assert.is_true(ring:IsOpen())
+      assert.is_nil(Ring.GetFlickAim())
+      Poll()
+      assert.same({ 1 }, Highlighted(ring.display))
+    end)
+
+    it("the highlight is what the release uses", function()
+      local ring = NewRing("1", THREE)
+      Center()
+      Tap()
+      AimAt(3)
+      Push("PADRSTICKRIGHT")
+      AimAt(2)
+      Poll()
+      assert.same({ 3 }, Highlighted(ring.display))
+      wow.secureActions = {}
+      Center()
+      Release("PADRSTICKRIGHT")
+      assert.equal(1, #wow.secureActions)
+      assert.equal("item:" .. POTION, wow.secureActions[1].value)
+      assert.is_false(ring:IsOpen())
+    end)
+
+    for _, combat in ipairs({ false, true }) do
+      it("display updates write no attribute, combat = " .. tostring(combat), function()
+        local ring = NewRing("1", THREE)
+        wow.inCombat = combat
+        Center()
+        Tap()
+        AimAt(3)
+        Push("PADRSTICKRIGHT")
+        local header = Ring.GetHeader()
+        local before = {
+          CopyAttributes(ring.button), CopyAttributes(ring.frame), CopyAttributes(header),
+          CopyAttributes(_G[Ring.FLICK_NAMES.KeyUp]), CopyAttributes(_G[Ring.FLICK_NAMES.KeyDown]),
+          CopyAttributes(_G[Ring.FLICK_NAMES.KeyLeft]), CopyAttributes(_G[Ring.FLICK_NAMES.KeyRight]),
+        }
+        for s = 1, 8 do
+          AimAt(s)
+          Poll()
+          RingDisplay.Update(ring)
+        end
+        Center()
+        Poll()
+        assert.same(before, {
+          CopyAttributes(ring.button), CopyAttributes(ring.frame), CopyAttributes(header),
+          CopyAttributes(_G[Ring.FLICK_NAMES.KeyUp]), CopyAttributes(_G[Ring.FLICK_NAMES.KeyDown]),
+          CopyAttributes(_G[Ring.FLICK_NAMES.KeyLeft]), CopyAttributes(_G[Ring.FLICK_NAMES.KeyRight]),
+        })
+        assert.same({ 3 }, Highlighted(ring.display))
+      end)
+    end
+
+    describe("AimedSlot's fallback to the live stick", function()
+      local real
+      before_each(function() real = Ring.GetFlickAim end)
+      after_each(function() Ring.GetFlickAim = real end)
+
+      local cases = {
+        missing = false,
+        ["not a function"] = "3",
+        raising = function() error("boom") end,
+        string = function() return "3" end,
+        zero = function() return 0 end,
+        nine = function() return 9 end,
+        fraction = function() return 2.5 end,
+        negative = function() return -1 end,
+        nan = function() return 0 / 0 end,
+        huge = function() return math.huge end,
+        table = function() return { 3 } end,
+        boolean = function() return true end,
+      }
+      for name, fake in pairs(cases) do
+        it(name .. ": the live stick, nothing raised", function()
+          local ring = NewRing("1", THREE)
+          Center()
+          Tap()
+          AimAt(3)
+          Push("PADRSTICKRIGHT") -- a real flick-aim of 3, which the fake hides
+          Ring.GetFlickAim = fake or nil
+          AimAt(2)
+          assert.equal(2, RingDisplay.AimedSlot())
+          Poll()
+          assert.same({ 2 }, Highlighted(ring.display))
+          Center()
+          assert.is_nil(RingDisplay.AimedSlot())
+        end)
+      end
+
+      it("a secret result: the live stick, never compared", function()
+        NewRing("1", THREE)
+        Center()
+        Tap()
+        Ring.GetFlickAim = function() return 4 end
+        _G.issecretvalue = function(value) return value == 4 end
+        AimAt(2)
+        assert.equal(2, RingDisplay.AimedSlot())
+        _G.issecretvalue = nil
+      end)
+
+      it("is looked up at call time: a function set after loading is used", function()
+        local ring = NewRing("1", THREE)
+        Center()
+        Tap()
+        Ring.GetFlickAim = function() return 1 end
+        AimAt(2)
+        Poll()
+        assert.same({ 1 }, Highlighted(ring.display))
+      end)
+    end)
+  end)
+
   describe("Update (AC8)", function()
     it("shows icons, and counts for items only", function()
       local ring = NewRing("1", THREE)
