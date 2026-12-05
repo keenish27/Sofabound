@@ -2816,8 +2816,9 @@ describe("watched bar button code static checks (spec 023 AC30)", function()
     "%f[%w_]Wrap%f[^%w_]", "[%[\"']session[%]\"']", "opener%-index", "_ring%-", "_onstate", "GetHeader",
     "SecureHandler", "StateDriver", "GetChildren", "EnumerateFrames", "GetAddOnLocalTable",
     "AllowAddOnTableAccess" }
-  -- The same, in one file only: Ring.lua's local `header` and the function that makes it.
-  local FILE_NAMES = { ["Ring.lua"] = { "%f[%w_]header%f[^%w_]", "EnsureHeader" } }
+  -- The same, in one file only: Ring.lua's local `header`, the function that makes it, and its
+  -- OnAttributeChanged hook (spec 026 F3), which is given the header.
+  local FILE_NAMES = { ["Ring.lua"] = { "%f[%w_]header%f[^%w_]", "EnsureHeader", "OnHeaderAttributeChanged" } }
   local ENSURE_HEADER = [=[
 local function EnsureHeader()
   if header then
@@ -2832,10 +2833,24 @@ local function EnsureHeader()
   frame:SetAttribute("rings-enabled", wantEnabled)
   frame:SetAttribute("flick-enabled", wantFlick)
   frame:SetAttribute("stick-index", stickIndex)
+  frame:HookScript("OnAttributeChanged", OnHeaderAttributeChanged)
   header = frame
   NewFlickButton()
   RegisterStateDriver(frame, "ringblock", Ring.STATE_DRIVER)
   return frame
+end]=]
+  -- Spec 026 F3: the header's OnAttributeChanged hook gets the header as its first argument, so its whole
+  -- text is fixed here (any change to it fails NameUse). It must only read `opener-index`'s change and
+  -- tell RingFlick.SessionChanged; review any change against spec 026 F3 and AC30.
+  local ON_HEADER_ATTRIBUTE_CHANGED = [=[
+local function OnHeaderAttributeChanged(_, name, value)
+  if name ~= "opener-index" then
+    return
+  end
+  local flick = ns.RingFlick
+  if type(flick) == "table" and type(flick.SessionChanged) == "function" then
+    xpcall(flick.SessionChanged, ReportHookError, value ~= nil)
+  end
 end]=]
   local WATCH_BARS = [=[
 function Ring.WatchBars()
@@ -2900,6 +2915,12 @@ end]=]
       '  header:SetAttribute("ring-count", ringCount)',
       '    header:SetAttribute("rings-enabled", wantEnabled)',
       '    header:SetAttribute("flick-enabled", wantFlick)', -- spec 026 T1
+      -- Spec 026 F3: the header hook (set in ENSURE_HEADER, whole text fixed) reacts only to the opener, and
+      -- RingFlick.lua reads the session and flick flag through these two read-only functions (never the
+      -- header itself).
+      ON_HEADER_ATTRIBUTE_CHANGED,
+      '  return header ~= nil and header:GetAttribute("opener-index") ~= nil',
+      '  return header ~= nil and header:GetAttribute("flick-enabled") == true',
       '    header:SetAttribute("stick-index", stickIndex)',
     },
     ["Rings.lua"] = { WHEN_TO_WATCH, { "  WatchBars()", 2 }, "    WatchBars()", "      WatchBars()",
@@ -2931,7 +2952,10 @@ end]=]
       '  local ring = ns.Ring\n  local get = type(ring) == "" and ring.GetFlickAim' },
     -- Spec 026 T1: a missing Ring module or function changes nothing.
     -- (ReadCode empties the strings, so "table" and "function" read as "".)
-    ["RingFlick.lua"] = { '  if type(ns.Ring) == "" and type(ns.Ring.SetFlickEnabled) == "" then' },
+    -- Spec 026 F3: the same for its two reads of the session (Ring.IsSessionOpen, Ring.IsFlickEnabled).
+    ["RingFlick.lua"] = { '  if type(ns.Ring) == "" and type(ns.Ring.SetFlickEnabled) == "" then',
+      '  if type(ns.Ring) ~= "" or type(ns.Ring.IsSessionOpen) ~= "" then',
+      '  if type(ns.Ring) ~= "" or type(ns.Ring.IsFlickEnabled) ~= "" then' },
   }
 
   --- The first use of `ns` or `Ring` in `file`'s code (strings don't count) that could reach a snippet

@@ -1117,8 +1117,9 @@ describe("TabSwitch", function()
           stickScroll = { enabled = true, windows = { AuctionHouse = true, Communities = true } },
           -- Defaults from spec 006 T4, spec 008 T2, spec 020 T1, spec 022 T1 and spec 023 T1.
           rings = { enabled = true, style = "ring" },
-          -- Spec 026 T1: flick on by default; init turned the CVar (default "0") on and saved its value.
-          ringFlick = true, flickCVarRestore = "0" }, saved)
+          -- Spec 026 T1: flick on by default. F3: the CVar is only turned on while a ring is open, so
+          -- nothing is saved at login.
+          ringFlick = true }, saved)
       end)
 
       it("saved false values survive a reload, and the saved tables are kept (not replaced)", function()

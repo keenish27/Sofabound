@@ -818,7 +818,13 @@ function Frame:UnlockHighlight()
 end
 
 --- Like the client: protected frames refuse this in combat from insecure code. On a frame with
---  SecureHandlerStateTemplate, changing "state-<id>" runs its "_onstate-<id>" snippet.
+--  SecureHandlerStateTemplate, changing "state-<id>" runs its "_onstate-<id>" snippet (the template's
+--  own OnAttributeChanged handler, SecureHandlerTemplates.xml; the fake runs it here, not as a script).
+--  Then the frame's OnAttributeChanged script, if one was set or hooked (HookScript), runs with
+--  (self, name, value) as insecure code, on every set that wasn't refused, whatever the old value and
+--  whether the frame is shown: Blizzard's state driver checks for a change itself before setting
+--  (SecureStateDriver.lua, resolveDriver), because the client doesn't. A set from a snippet (secure)
+--  reaches it the same way.
 function Frame:SetAttribute(name, value)
   if Blocked(self, "SetAttribute") then return end
   local old = self.attributes[name]
@@ -827,6 +833,8 @@ function Frame:SetAttribute(name, value)
     local stateid = name:match("^state%-(.+)")
     if stateid then Secure.RunState(self, stateid, value) end
   end
+  local changed = self.scripts and self.scripts.OnAttributeChanged
+  if changed then InsecureCall(changed, self, name, value) end
 end
 function Frame:GetAttribute(name) return self.attributes[name] end
 

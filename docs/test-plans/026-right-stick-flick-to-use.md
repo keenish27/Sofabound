@@ -26,7 +26,7 @@ or taint. This run checks those.
 ## Install
 
 1. Delete the installed `Sofabound/` folder (and any older copy under a former folder name, and the
-   `SofaboundProbe` test addon if it is still installed) from
+   `SofaboundProbe` test addon if it is still installed; after F3 it's no longer needed for this plan) from
    `/Applications/World of Warcraft/_forever_/Interface/AddOns/`, then copy the repo's `Sofabound/`
    folder in. Do not copy over it.
 2. Log in and `/reload`. Note the value of `/dump C_CVar.GetCVarInfo("GamePadStickAxisButtons")`.
@@ -106,42 +106,47 @@ or taint. This run checks those.
 - **C4** (AC14) In combat (`/reload`, enter combat), repeat C3. Expected: B closes it and nothing is
   used.
 
-## D. The game setting and the option (AC16, AC1-AC4)
+## D. The game setting and the option (AC16, AC1-AC4; rewritten 2026-12-05 for F3)
 
-- **D1** (AC2, AC16) **Fresh login.** Make sure Sofabound's flick option is on. Set the setting by hand
-  with `/run C_CVar.SetCVar("GamePadStickAxisButtons", "0")`, then fully log out to the character screen
-  and in again (not just `/reload`). Run `/dump C_CVar.GetCVarInfo("GamePadStickAxisButtons")`.
-  Expected: it reads "1" after login. Run `/dump SofaboundDB.flickCVarRestore`: expected "0".
-- **D2** (AC2) Zoning: take a portal, an instance loading screen or a flight, then run the dump again.
-  Expected: still "1".
-- **D3** (AC2) **Already "1" before Sofabound**: turn the option off (E1), check the dump shows "0" and
-  `SofaboundDB.flickCVarRestore` is nil. Then set `/run C_CVar.SetCVar("GamePadStickAxisButtons", "1")`
-  yourself, turn the option back on, `/reload`. Expected: still "1" and `SofaboundDB.flickCVarRestore` is
-  nil (nothing saved).
+Since F3 the setting (`GamePadStickAxisButtons`) is "1" **only while a Sofabound ring or flyout is open**,
+and back to your own value when it closes. The dump used below:
+`/dump C_CVar.GetCVar("GamePadStickAxisButtons"), SofaboundDB.flickCVarRestore`
+
+- **D1** (AC2, AC16) **Cold start.** Flick option on, ring closed, setting "0". Fully close the game,
+  launch it and log in, **no `/reload`**. Dump: expected `"0"`, `nil`. Open a ring and flick toward a
+  filled entry: expected it's used once (the first ring of this session). Dump again: `"0"`, `nil`.
+- **D2** (AC2, AC3) **While open.** Open a ring and, while it's open, run the dump with a macro or a
+  keybind if you can (or note "can't check while open"). Expected `"1"`, `"0"`. Close it with B and dump:
+  `"0"`, `nil`. Zoning (portal, instance, flight) with no ring open: still `"0"`, `nil`.
+- **D3** (AC2) **Already "1" before Sofabound**: `/run C_CVar.SetCVar("GamePadStickAxisButtons","1")`
+  with no ring open. Open a ring, flick an entry (expected: used), close. Dump: `"1"`, `nil` (your "1" is
+  kept, nothing saved). Then, with it still "1", **fully close the game**, launch, log in (no `/reload`)
+  and flick the first ring: expected used once; dump `"1"`, `nil`. Then set it back with
+  `/run C_CVar.SetCVar("GamePadStickAxisButtons","0")`.
 - **D4** (AC1) The options page (`/sofa settings`, Options > AddOns > Sofabound) has "Use ring entries by
   flicking the right stick" under the rings settings, checked by default on a fresh profile, with the
   tooltip text from the spec. The text matches Blizzard's style.
 - **D5** (AC3) Changing the option in combat applies at the end of combat: only try this if the options
   page opens in combat for you (known failed-action issue, spec 015). Uncheck the option in combat, leave
-  combat, then check the dump. Expected: back to the old value after combat ends. Mark N/A if you can't
-  reach it.
+  combat, open a ring and flick: nothing is used. Mark N/A if you can't reach it.
+- **D6** (AC3, AC16) **Every close ends with the setting back.** Out of combat, dump after each: (a) B;
+  (b) the ring's button again (second tap, centered and aimed); (c) a flick that uses an entry;
+  (d) open, Alt-Z, B, Alt-Z again; (e) opening a second ring (dump after closing that one too);
+  (f) death or a vehicle with a ring open, if reachable. Expected each time: `"0"`, `nil`.
+- **D7** (AC3, AC16) **`/reload` with a ring open**: open a ring, `/reload`. After the reload, dump:
+  `"0"`, `nil`. Then the same with a **logout** to the character screen and back in. Expected the same.
 
-## E. Turning it off and on (AC16)
+## E. Turning it off and on (AC16; rewritten 2026-12-05 for F3)
 
-- **E1** (AC16, AC3) Out of combat, with the setting at "1" from D1 (restore saved as "0"), uncheck "Use
-  ring entries by flicking the right stick". Run `/dump C_CVar.GetCVar("GamePadStickAxisButtons")` and
-  `/dump C_CVar.GetCVarInfo("GamePadStickAxisButtons")`. Expected: it is back to "0", and
-  `SofaboundDB.flickCVarRestore` is nil. Open a ring and push the stick: nothing is used, the camera
-  turns, no errors.
-- **E2** (AC16, AC3) Check the option on again, `/reload`. Expected: the setting is "1" again and a flick
-  works (A1).
-- **E3** (AC16, AC3) With the option on and the setting "1" (restore "0"), turn **"Controller item rings"**
-  off (the rings master switch). Expected: the setting goes back to "0", restore cleared; rings gone and
-  no flick. Turn it on again: "1" again after `/reload` or at once, flicks work.
-- **E4** (AC3) With the option on, set the setting to "0" yourself and `/reload`. Expected: Sofabound
-  turns it on again ("1").
-- **E5** (AC16) Log out fully with the option off, in again. Expected: the setting stays "0", the
-  restore value is nil, nothing odd.
+- **E1** (AC16, AC3) Out of combat, uncheck "Use ring entries by flicking the right stick". Dump: `"0"`,
+  `nil`. Open a ring and push the stick: nothing is used, the camera turns, no errors; close it, dump:
+  still `"0"`, `nil`.
+- **E2** (AC16) Check the option on again (no `/reload` needed). Open a ring and flick: used (A1).
+- **E3** (AC16, AC3) Turn **"Controller item rings"** off (the rings master switch): rings gone and no
+  flick; dump `"0"`, `nil`. Turn it on again: flicks work.
+- **E4** (AC3) Open a ring, uncheck the flick option while it's open if the options page can be reached
+  (otherwise mark N/A), close the ring. Dump: `"0"`, `nil`.
+- **E5** (AC16) Log out fully with the option off, in again. Expected: `"0"`, `nil`, nothing odd.
 
 ## F. The second tap and ordinary controls (AC15)
 
@@ -167,6 +172,25 @@ or taint. This run checks those.
   before removing Sofabound. Note any wrong wording.
 
 ## Results
+
+### Retest after F3 (2026-12-05, setting on only while a ring is open; untested)
+Install the F3 commit (`[026 F3] ...` on `spec/026-right-stick-flick-to-use`), not `wip/026-f2`. These
+steps are untested again, even where they passed before. Safety first; `/reload` before each combat step.
+1. **Cold start, first flick:** D1 (no `/reload` before it). Also confirms F2.
+2. **Blizzard's gamepad spell flyout with the ring closed**, out of combat and (after `/reload`) in combat:
+   aim it with the right stick and cast from it. Expected: it stays open and casts; the camera turns
+   normally between tries. Walk and jump in between. No errors or failed actions.
+3. A1, A6, A10 (out of and in combat as written).
+4. B (all), C (all).
+5. D (all, rewritten; D3 now includes a cold start with your own "1"), D4 also checks the new tooltip
+   ("…while a ring or flyout is open"), especially **D6** (every close path ends with "0": B, second tap, use, Alt-Z,
+   another ring, death or vehicle if reachable) and **D7** (`/reload` and logout with a ring open).
+6. E (all, rewritten).
+7. F1–F6.
+8. Known limit, not a failure: a stick already pushed as the ring opens does nothing; let go and push
+   again (user accepted 2026-12-05). Note if a push right **after** the ring appears is ever missed.
+Afterwards the `SofaboundProbe` test addon can be removed (delete its installed folder, and
+`../SofaboundProbe/` next to the repo if no longer needed).
 
 ### 2026-12-05 extra checks, commit 7762007 (flick option on, setting "1")
 

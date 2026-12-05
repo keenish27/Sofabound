@@ -28,7 +28,7 @@ local FLICK = "SOFABOUND_RINGS_FLICK" -- spec 026 T1
 local FLICK_NAME = "Use ring entries by flicking the right stick"
 local FLICK_TOOLTIP = "Push the right stick toward an entry in an open ring or flyout and let go to use it. "
   .. "You can still tap the ring's button again instead. Turns on the game's GamePadStickAxisButtons setting "
-  .. "while this is checked."
+  .. "while a ring or flyout is open."
 local COMBAT_MESSAGE = "Settings can be opened after combat."
 local MISSING_MESSAGE = "The settings page isn't available on this client."
 

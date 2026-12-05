@@ -121,7 +121,7 @@ local FLICK_KEY = "ringFlick"
 local FLICK_NAME = "Use ring entries by flicking the right stick"
 local FLICK_TOOLTIP = "Push the right stick toward an entry in an open ring or flyout and let go to use it. "
   .. "You can still tap the ring's button again instead. Turns on the game's GamePadStickAxisButtons setting "
-  .. "while this is checked."
+  .. "while a ring or flyout is open."
 local STYLE_ON, STYLE_OFF = "flyout", "ring" -- the saved style when the checkbox is on or off
 local EDIT_RINGS_NAME = "Ring editor"
 local EDIT_RINGS_BUTTON = "Edit rings"

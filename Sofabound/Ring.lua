@@ -26,10 +26,15 @@
 -- the right stick's four direction keys (PADRSTICKUP, PADRSTICKDOWN, PADRSTICKLEFT and PADRSTICKRIGHT)
 -- on the header to the flick button, with the mouse-button names KeyUp, KeyDown, KeyLeft and KeyRight,
 -- so its snippet (FLICK_SNIPPET) knows which key fired. The keys fire only while the game's
--- GamePadStickAxisButtons setting is on (RingFlick.lua keeps it on while flick is active); they are key
--- bindings, not stick events. The flick state is on the header: `flick-aim` (the last slot a reading
--- past the dead zone pointed at) and `flick-key-<name>` (that key's DOWN was seen). The close-all
--- snippet resets it with the bindings, so every close path ends both.
+-- GamePadStickAxisButtons setting is on; they are key bindings, not stick events. That setting is on only
+-- while a ring session is open (spec 026 F3): an insecure post-hook on the header's OnAttributeChanged
+-- (OnHeaderAttributeChanged) watches `opener-index` alone and tells RingFlick.SessionChanged when it's
+-- set (open) or cleared (closed), and RingFlick.lua switches the setting. The open snippet sets it after
+-- binding the keys, and the close-all snippet clears it on every close path. Attribute changes reach the
+-- hook whether or not the UI is shown (a ring closed under Alt-Z included), in and out of combat.
+-- The flick state is on the header: `flick-aim` (the last slot a reading past the dead zone pointed at)
+-- and `flick-key-<name>` (that key's DOWN was seen). The close-all snippet resets it with the bindings,
+-- so every close path ends both.
 -- At a push (a DOWN for a key not marked) the reading often lags behind the key (in game 0.26-0.30
 -- while the key had fired past about 0.5, still pointing the right way; spec 026 F1). So a push takes
 -- its aim from a reading down to Ring.FLICK_PUSH_DEAD from center, and under that from the key's own
@@ -63,6 +68,11 @@
 --    flick button is made or wrapped: rings still work, and the open snippet binds no stick key (it
 --    checks the header's frameref).
 --  * The ring frame and the header stay unnamed.
+--  * The header's OnAttributeChanged hook (spec 026 F3) is insecure and runs inside the snippets'
+--    SetAttribute, in combat too. It only reads (`opener-index`) and calls RingFlick.SessionChanged,
+--    looked up at call time, under xpcall: an error there is reported (geterrorhandler) but can't stop
+--    a snippet. It never writes
+--    attributes or bindings. It's set once, when the header is made (out of combat).
 --  * In combat only the restricted environment changes anything: the snippets below set `open`,
 --    `type`, `item`, `spell`, `toy`, `pet-guid`, `mount-id` (and clear `macro` and `macrotext`),
 --    `opener-index` and `session`, show/hide ring frames, and bind or unbind B; the flick snippet sets
@@ -129,8 +139,8 @@
 --    button and close button) and look the ring up on the header as frameref `ring-<index>`.
 local _, ns = ...
 
-local pcall, setmetatable, tonumber, tostring, type, ipairs =
-  pcall, setmetatable, tonumber, tostring, type, ipairs
+local pcall, setmetatable, tonumber, tostring, type, ipairs, xpcall =
+  pcall, setmetatable, tonumber, tostring, type, ipairs, xpcall
 local math_floor = math.floor
 local CreateFrame, InCombatLockdown, UIParent = CreateFrame, InCombatLockdown, UIParent
 local _G = _G
@@ -470,6 +480,24 @@ local function NewFlickButton()
   flick:SetScript("PostClick", OnFlickPostClick)
 end
 
+-- xpcall handler for the header hook, like Rings.lua's: reports the error to the error handler (looked up
+-- when it happens), and xpcall returns, so the snippet whose SetAttribute ran the hook carries on.
+local function ReportHookError(err)
+  return geterrorhandler()(err)
+end
+
+-- Insecure post-hook on the header's OnAttributeChanged (spec 026 F3; see the file header). Reacts only
+-- to `opener-index`: set means a session opened, nil means it closed. Never writes anything itself.
+local function OnHeaderAttributeChanged(_, name, value)
+  if name ~= "opener-index" then
+    return
+  end
+  local flick = ns.RingFlick
+  if type(flick) == "table" and type(flick.SessionChanged) == "function" then
+    xpcall(flick.SessionChanged, ReportHookError, value ~= nil)
+  end
+end
+
 local function EnsureHeader()
   if header then
     return header
@@ -483,6 +511,7 @@ local function EnsureHeader()
   frame:SetAttribute("rings-enabled", wantEnabled)
   frame:SetAttribute("flick-enabled", wantFlick)
   frame:SetAttribute("stick-index", stickIndex)
+  frame:HookScript("OnAttributeChanged", OnHeaderAttributeChanged)
   header = frame
   NewFlickButton()
   RegisterStateDriver(frame, "ringblock", Ring.STATE_DRIVER)
@@ -1059,6 +1088,18 @@ function Ring.SetFlickEnabled(enabled)
     header:SetAttribute("flick-enabled", wantFlick)
   end
   return true
+end
+
+--- Whether a ring session is open: the header's `opener-index` is set (spec 026 F3). False with no
+--  header. Read only; safe any time, in combat too.
+function Ring.IsSessionOpen()
+  return header ~= nil and header:GetAttribute("opener-index") ~= nil
+end
+
+--- Whether the header's `flick-enabled` is set (spec 026 F3), i.e. an opening ring binds the stick keys.
+--  False with no header. Read only; safe any time, in combat too.
+function Ring.IsFlickEnabled()
+  return header ~= nil and header:GetAttribute("flick-enabled") == true
 end
 
 --- Closes every ring.

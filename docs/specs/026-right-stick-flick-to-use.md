@@ -33,7 +33,8 @@ override-bound to a secure button, and a press is a hardware event that can cast
 - New checkbox on the Sofabound options page, under the rings settings: **"Use ring entries by
   flicking the right stick"**, on by default. Tooltip: "Push the right stick toward an entry in an
   open ring or flyout and let go to use it. You can still tap the ring's button again instead. Turns
-  on the game's GamePadStickAxisButtons setting while this is checked."
+  on the game's GamePadStickAxisButtons setting while a ring or flyout is open." (Changed 2026-12-05, F3:
+  was "while this is checked".)
 - Saved in `SofaboundDB` (account wide). Wording follows Blizzard's style.
 - It applies to every ring and flyout, whatever its style.
 - Changing it only takes effect out of combat. A change made in combat is applied when combat ends
@@ -44,7 +45,7 @@ override-bound to a secure button, and a press is a hardware event that can cast
 - The stick direction keys only fire with this CVar = `"1"` (default `"0"`).
 - **Active** means: the flick option is on **and** rings are on (`SofaboundDB.rings.enabled`) **and**
   rings are available on this client (`Rings.IsAvailable()`). (User decision 2026-12-02.)
-- **Changed by user decision 2026-12-05 (F3; built only after its in-game test passes,
+- **Changed by user decision 2026-12-05 (F3; its in-game test passed 2026-12-05,
   `docs/tasks/026-right-stick-flick-to-use/F3.md`):** the setting is on **only while a Sofabound ring or
   flyout is open**, not the whole time flick is active. With it on, a right-stick push counts as a
   gamepad button and closes Blizzard's own gamepad spell flyout (`FlyoutRadial.lua:259`). An addon
@@ -60,6 +61,10 @@ override-bound to a secure button, and a press is a hardware event that can cast
   combat): a saved value is put back and cleared, and nothing turns the setting on. This covers a
   `/reload`, logout or crash with a ring open, and upgrading from the build that kept it on.
   If the CVar was already `"1"` before Sofabound touched it, nothing is saved and it stays `"1"`.
+- **Known limit (user accepted 2026-12-05, F3 test T5):** a stick already pushed as the ring opens does
+  nothing. The setting goes on only at the open, and the client sends no DOWN for a stick that was
+  already past the threshold (0 of 3 tries cast). The ring stays open, so the player lets go and pushes
+  again.
 - With the CVar on and nothing bound, stick pushes only turn the camera, as before. If the player
   uninstalls Sofabound, the setting is already back to their value unless the game closed with a ring open.
 - (Replaced 2026-12-05: from 2026-12-02 the setting was kept on the whole time flick was active, set at
@@ -173,7 +178,7 @@ Spec 025's close-on-press list (`RingPress.KEYS`) doesn't get the stick directio
 ## Combat & taint considerations
 - Must work in and out of combat. Only the restricted environment binds, unbinds and sets actions
   in combat. Insecure code sets `flick-enabled` out of combat only. The CVar is set from the header's
-  insecure `OnAttributeChanged` hook at open and close, in combat too (F3; needs its in-game test).
+  insecure `OnAttributeChanged` hook at open and close, in combat too (F3; passed in game 2026-12-05).
 - Bindings are owned by the header (one owner per session), so `_ring-closeall`'s `ClearBindings`
   covers them. Nothing touches `GamepadMode` binding groups or the binding manager.
 - No stick handler on any frame (`OnGamePadStick` blocks both sticks, spec 023). The direction keys
@@ -187,7 +192,7 @@ Spec 025's close-on-press list (`RingPress.KEYS`) doesn't get the stick directio
 |---|---|---|---|
 | Stick direction keys fire as key presses | Never used before | Probe steps 1–4: bind them with `SetOverrideBindingClick`, push each way | **passed** (2026-12-02): fire only with `GamePadStickAxisButtons` = 1; DOWN on push, UP on release; past about 0.5 per axis; diagonals fire both keys; camera still turns, walking and jumping work |
 | A bound direction key casts from a secure action button, in combat | Hardware-event and combat rules | Probe steps 5, 7, 8 | **passed** (2026-12-02): casts on push (`useOnKeyDown` true) and on release (false), in and out of combat, no errors or blocked messages |
-| F3: switching the CVar on from the header's `OnAttributeChanged` hook at open makes that same opening's flick work (in and out of combat, first ring after a cold start), and back off at close leaves Blizzard's flyout aimable | Hook runs inside secure snippets; CVar timing after a cold start (F2) | F3.md "In-game test" S1, T1–T6 (probe rev 7) | not yet run (2026-12-05) |
+| F3: switching the CVar on from the header's `OnAttributeChanged` hook at open makes that same opening's flick work (in and out of combat, first ring after a cold start), and back off at close leaves Blizzard's flyout aimable | Hook runs inside secure snippets; CVar timing after a cold start (F2) | F3.md "In-game test" S1, T1–T6 (probe rev 7) | **passed** (2026-12-05): `ok=true` at open and close in and out of combat; the first ring after a cold start flicked; Blizzard's flyout aimed and stayed open with the ring closed; no errors. A stick already pushed as the ring opens does nothing (T5, accepted as a known limit) |
 | An open Sofabound ring doesn't swallow the presses | Camera hold frame | Probe steps 6, 9 | **passed** (2026-12-02): presses arrive, camera turns, walking, jumping and Blizzard's flyout work |
 | The stick angle can be read at the key event | Timing | Probe steps 2–3 (insecure `C_GamePad.GetDeviceMappedState` in PostClick) | **passed** (2026-12-02) at DOWN (e.g. 0.65,0.85 on a diagonal); at the UP of a straight flick it reads 0,0, so the design remembers the aim from earlier events |
 | With the CVar on and nothing bound, pushes do nothing else | Could open menus or move the cursor | Push with world, bags, game menu, gamepad cursor | **passed** (2026-12-02): only the camera turns |

@@ -89,6 +89,18 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
   `C_CVar.SetCVar` to "0" then "1" from `/run` made them fire at once, out of combat (seen by the user
   2026-12-05, spec 026 F2). A `/reload` keeps the working state. Whether the same toggle works when
   addon code runs it at login on a cold start is untested until F2's retest.
+- Setting the stick CVar at a ring's open and close (seen by the user 2026-12-05, spec 026 F3 probe, in
+  and out of combat): an insecure `HookScript("OnAttributeChanged", …)` on Sofabound's ring header,
+  reacting to the open snippet setting and `_ring-closeall` clearing an attribute, ran
+  `C_CVar.SetCVar("GamePadStickAxisButtons", …)` with no errors or blocked actions. Turned on ("0" to
+  "1") at the open, that **same** opening's flick worked, also on the first ring after a cold start;
+  set back to "0" at close, the camera and Blizzard's flyout were normal.
+- With `GamePadStickAxisButtons` = 1, a right-stick push **closes Blizzard's gamepad spell flyout**
+  (seen 2026-12-05, spec 026 F3; likely `GamepadFlyoutMixin:OnGamePadButtonDown`,
+  `Blizzard_GamepadActionBars/FlyoutRadial.lua:259`, closing on any gamepad button). With it "0" the
+  stick aims the flyout. So keep the CVar "1" only while it's needed.
+- A stick already pushed when the CVar goes to "1" sends **no** DOWN for that push (0 of 3, spec 026 F3
+  T5, 2026-12-05): the player has to let go and push again.
 - Stick direction keys from snippets (2026-12-02, spec 026 probe Part 2, in and out of combat): a
   header's `SetBindingClick(true, "PADRSTICKUP", <button>, "KeyUp")` from a wrapped OnClick (a macro
   `/click`) binds them, and a 4th argument reaches the clicked button's snippet as `button`. The

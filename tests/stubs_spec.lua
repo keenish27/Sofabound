@@ -2431,6 +2431,49 @@ describe("wow_stubs secure handlers (spec 008)", function()
       assert.same({}, wow.blocked)
     end)
 
+    it("OnAttributeChanged (set or hooked) runs on every set, also unchanged, hidden or from a snippet (spec 026 F3)",
+      function()
+      local header = Header()
+      local log = {}
+      header:HookScript("OnAttributeChanged", function(frame, name, value)
+        log[#log + 1] = { frame == header, name, value }
+      end)
+      header:Hide()
+      header:SetAttribute("a", 1)
+      header:SetAttribute("a", 1)
+      header:SetAttribute("a", nil)
+      _G.SecureHandlerExecute(header, "self:SetAttribute('b', 'x')")
+      wow.inCombat = true
+      header:SetAttribute("c", true) -- insecure on a protected frame in combat: refused, no script
+      assert.same({ { true, "a", 1 }, { true, "a", 1 }, { true, "a" }, { true, "b", "x" } }, log)
+      assert.equal(1, #wow.blocked)
+      wow.blocked = {}
+    end)
+
+    it("the OnAttributeChanged script runs as insecure code, even when a snippet set the attribute", function()
+      local header = Header()
+      header:HookScript("OnAttributeChanged", function(frame, name)
+        if name == "b" and wow.inCombat then frame:SetAttribute("from-hook", true) end
+      end)
+      header:SetAttribute("_onstate-s", "self:SetAttribute('b', newstate)")
+      _G.RegisterStateDriver(header, "s", "[dead] x; y")
+      wow.inCombat = true
+      wow.SetMacroConditions({ dead = true }) -- the snippet runs in combat (secure)
+      assert.equal("x", header:GetAttribute("b"))
+      assert.is_nil(header:GetAttribute("from-hook"))
+      assert.equal(1, #wow.blocked)
+      wow.blocked = {}
+    end)
+
+    it("a state change runs the _onstate snippet, then the OnAttributeChanged script for state-<id>", function()
+      local header = Header()
+      local log = {}
+      header:SetAttribute("_onstate-s", "self:SetAttribute('inner', newstate)")
+      header:HookScript("OnAttributeChanged", function(_, name) log[#log + 1] = name end)
+      _G.RegisterStateDriver(header, "s", "[dead] x; y")
+      assert.same({ "inner", "state-s" }, log)
+    end)
+
     it("RegisterStateDriver is blocked in combat; UnregisterStateDriver removes the driver", function()
       local header = Header()
       wow.inCombat = true
@@ -2674,6 +2717,11 @@ describe("wow_stubs secure handlers (spec 008)", function()
       has(frames, "function HANDLE:RunAttribute(")
       has(Read(dir .. "SecureHandlers.lua"), "function SecureHandlerWrapScript(")
       has(Read(dir .. "SecureStateDriver.lua"), "function RegisterStateDriver(")
+      -- Spec 026 F3: the state template's own OnAttributeChanged handler, and the state driver checking
+      -- for a change itself before setting (the client calls OnAttributeChanged on every set).
+      has(Read(dir .. "SecureHandlerTemplates.xml"),
+        '<OnAttributeChanged function="SecureHandler_StateOnAttributeChanged"/>')
+      has(Read(dir .. "SecureStateDriver.lua"), "if (newValue ~= oldValue) then")
       local doc = Read("Blizzard_APIDocumentationGenerated/GamePadDocumentation.lua")
       local stick = doc:find('Name = "GamePadStick"', 1, true)
       assert.is_truthy(stick, "missing in export: GamePadStick")
