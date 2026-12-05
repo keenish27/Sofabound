@@ -191,6 +191,11 @@ and back to your own value when it closes. The dump used below:
 
 ## Results
 
+### 2026-12-05 report, commit 2617080 (retest after F4 and F5)
+
+- **Retest after F4 and F5** (all 6 items below, including B11): **P**. The user reports every scenario
+  passed. F4 and F5 confirmed. Nothing new reported.
+
 ### 2026-12-05 report, commit c166fa2 (retest after F3)
 
 - **Retest after F3** (all 8 items below): **P**. The user reports every step passed and things work as
@@ -209,7 +214,7 @@ rolling skips the **side** slots (user: "it missed the straight pieces"), clockw
 slow and fast; at half tilt the ring kept using a slot mid-roll; letting go after a roll often used
 nothing, the same in Flyout and Ring style. Details, counts and the causes are in `F4.md` and `F5.md`.
 
-### Retest after F4 and F5 (2026-12-05: one flick button per stick key; aim from the keys held at full tilt)
+### Retest after F4 and F5 (2026-12-05: one flick button per stick key; aim from the keys held at full tilt; passed, see above)
 Install the `[026 F4 F5]` commit on `spec/026-right-stick-flick-to-use`. Keep `SofaboundProbe` installed
 only if you want to compare; otherwise remove it (it hooks the old `SofaboundRing_Flick` button, which no
 longer exists, and reports `flick-button=missing`). These steps are untested again, even where they
