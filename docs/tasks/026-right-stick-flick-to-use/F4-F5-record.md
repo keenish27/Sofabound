@@ -28,6 +28,7 @@
   has no such flick (its far-out first releases were rolls; e.g. #15 rolled to down and back, and the new
   rule picks down). Retest step B11 checks it; if it fails, raise `FLICK_FAR` (full-tilt rolls never read
   under 0.9) or ask the user.
+  **User accepted (2026-12-05):** leave this risk to the in-game retest (B11) rather than change the code now.
 - Carry to test plan: "Retest after F4 and F5" in Results (B4, B6 changed; B8-B11 added).
 - Carry to release: CHANGELOG/README 0.9.3 flick notes: rolling the stick at full tilt now highlights sides
   and corners; letting go after a roll uses the highlighted entry; nothing is used while another direction is
