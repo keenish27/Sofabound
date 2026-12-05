@@ -168,6 +168,20 @@ or taint. This run checks those.
 
 ## Results
 
+### 2026-12-05 report, commit 7762007 (retest after F1)
+
+Reported as a summary, not step by step. Lua errors and failed/blocked-action messages weren't mentioned
+either way.
+- **Flick use** (A1, A2, A3, A6, A7, A10, and mounts in A5/A8): spells, mounts, items and toys were all
+  used by a flick, in and out of combat, with both Ring and Flyout styles. Which mount steps (mount,
+  dismount out of combat, dismount in combat, jumping afterwards) were each tried wasn't reported.
+- **D steps**: "the dumps looked correct" (which D steps were run wasn't listed).
+- **New failure (F2)**: after a cold start (game fully closed, then launched and logged in), the flick
+  does nothing until `/reload`. Logging out and back in without closing the game also fixes it. Only the
+  flick is affected: turning, walking and the camera all work. Whether the `SofaboundProbe` test addon
+  was still installed at the time wasn't reported.
+- Not mentioned, still untested: A4, A9, A11 (pets, ring open when combat starts), B, C, E, F, G.
+
 ### Retest after F1 (2026-12-02, fix for "flick doesn't use the entry")
 A quick push now stores an aim even if the stick's first reading is weak, so these are **untested
 again**, even where they passed before: all of **A** (A1 and A10 first), **B** (watch for a diagonal
