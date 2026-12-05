@@ -168,6 +168,15 @@ or taint. This run checks those.
 
 ## Results
 
+### 2026-12-05 extra checks, commit 7762007 (flick option on, setting "1")
+
+- **Blizzard's gamepad spell flyout (new failure, F3)**: with a Blizzard flyout open from the gamepad
+  action bar (opened with RT + LT + D-pad up), pushing the right stick closed it before a spell could be
+  used. Pressing a trigger also closed it at once. Holding RT + LT after opening it and flicking right
+  still closed it. Combat state not reported.
+- **Sofabound ring with a trigger held** P: with a ring open, holding RT or LT and flicking still used
+  the entry.
+
 ### 2026-12-05 report, commit 7762007 (retest after F1)
 
 Reported as a summary, not step by step. Lua errors and failed/blocked-action messages weren't mentioned
