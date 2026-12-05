@@ -4,14 +4,20 @@ Sofabound makes World of Warcraft: Forever easier to play from the couch with a 
 
 It targets World of Warcraft: Forever (interface 16001).
 
-## New in 0.9.2
+## New in 0.9.3
 
 - **Flick to use.** Push the right stick toward an entry in an open ring or flyout and let go to
-  use it. You can still tap again instead. While you hold the stick, the highlight shows what
-  letting go will use. Press B to close the ring without using anything. It's on by default: turn
-  off "Use ring entries by flicking the right stick" in the settings if you don't want it. While
-  it's on, Sofabound turns on the game's GamePadStickAxisButtons setting, and puts it back when you
-  turn the option or "Controller item rings" off.
+  use it, in and out of combat. You can still tap again instead. While you hold the stick, the
+  highlight shows what letting go will use, also when you roll the stick round the edge. Press B to
+  close the ring without using anything. It's on by default: turn off "Use ring entries by flicking
+  the right stick" in the settings if you don't want it.
+- **Only while a ring is open.** Sofabound turns on the game's GamePadStickAxisButtons setting only
+  while a ring or flyout is open, and puts your own value back when it closes, so Blizzard's
+  gamepad spell flyout and the camera work as usual. If the stick is already pushed when a ring
+  opens, let go and push again.
+
+## New in 0.9.2
+
 - **Rings stay open for windows.** Opening your bags, a window or the map no longer closes a ring
   or flyout, like Blizzard's gamepad flyout. Opening the ring editor does close it.
 - **More buttons close a ring.** Out of combat, letting go of LB, RB, LT, RT, a stick click or a
@@ -126,10 +132,10 @@ navigation for the page, and it can appear even if you haven't used a ring. Movi
 with the controller might not work properly in combat, so change your settings after the fight.
 
 **Removing Sofabound.** "Use ring entries by flicking the right stick" turns on the game's
-GamePadStickAxisButtons setting. Before you remove Sofabound, turn that option (or "Controller item
-rings") off in the settings, so Sofabound puts the game setting back. If you've already removed
-Sofabound, type `/run C_CVar.SetCVar("GamePadStickAxisButtons", "0")`. With the setting on and no
-ring open, pushing the right stick only turns the camera, as usual.
+GamePadStickAxisButtons setting while a ring or flyout is open, and puts your own value back when
+it closes. If the game closed with a ring open, Sofabound puts it back at your next login. If
+you've removed Sofabound since then and Blizzard's gamepad spell flyout closes when you push the
+right stick, type `/run C_CVar.SetCVar("GamePadStickAxisButtons", "0")`.
 
 ## License
 
