@@ -44,19 +44,26 @@ override-bound to a secure button, and a press is a hardware event that can cast
 - The stick direction keys only fire with this CVar = `"1"` (default `"0"`).
 - **Active** means: the flick option is on **and** rings are on (`SofaboundDB.rings.enabled`) **and**
   rings are available on this client (`Rings.IsAvailable()`). (User decision 2026-12-02.)
-- While flick is active, Sofabound keeps it on: on `PLAYER_ENTERING_WORLD` (login and reload) and
-  when the option is turned on, out of combat, it reads the CVar. If it isn't `"1"`, it saves the
-  current value (`SofaboundDB.flickCVarRestore`, only if nothing is saved yet) and sets it to `"1"`
-  with `C_CVar.SetCVar`.
-- When flick stops being active (the option or rings turned off, out of combat), it puts back the
-  saved value, if any, and clears it. Also at `PLAYER_ENTERING_WORLD` out of combat: if flick isn't
-  active and a value is saved (e.g. the option was turned off in combat and the player logged out
-  before combat ended), it restores it and clears it. (User decision 2026-12-02.)
+- **Changed by user decision 2026-12-05 (F3; built only after its in-game test passes,
+  `docs/tasks/026-right-stick-flick-to-use/F3.md`):** the setting is on **only while a Sofabound ring or
+  flyout is open**, not the whole time flick is active. With it on, a right-stick push counts as a
+  gamepad button and closes Blizzard's own gamepad spell flyout (`FlyoutRadial.lua:259`). An addon
+  `OnGamePadButtonDown` "shield" is not an option (it blocks jump and abilities, spec 023).
+- **Open:** when a ring session opens (the header's `opener-index` is set) with `flick-enabled` set, an
+  insecure post-hook on the header's `OnAttributeChanged` reads the CVar. If it isn't `"1"`, it saves the
+  current value (`SofaboundDB.flickCVarRestore`, only if nothing is saved yet) and sets `"1"` with
+  `C_CVar.SetCVar`. If it's already `"1"`, it sets `"0"` then `"1"`: after a cold start a stored `"1"`
+  sends no stick keys until the value changes (F2). In and out of combat.
+- **Close:** when the session ends (`_ring-closeall` clears `opener-index`, on every close path), it puts
+  back the saved value, if any, and clears it. In and out of combat, whatever `flick-enabled` says now.
+- **No ring open** (init, `VARIABLES_LOADED`, `PLAYER_ENTERING_WORLD`, the option or rings changing; out of
+  combat): a saved value is put back and cleared, and nothing turns the setting on. This covers a
+  `/reload`, logout or crash with a ring open, and upgrading from the build that kept it on.
   If the CVar was already `"1"` before Sofabound touched it, nothing is saved and it stays `"1"`.
-- If the player sets it back to `"0"` themselves while the option is on, Sofabound turns it on again
-  at the next login or reload. If the player uninstalls Sofabound with the CVar on, stick pushes only
-  turn the camera (probe step "nothing bound"); the README says how to turn it off.
-- With the CVar on and nothing bound (no ring open), stick pushes only turn the camera, as before.
+- With the CVar on and nothing bound, stick pushes only turn the camera, as before. If the player
+  uninstalls Sofabound, the setting is already back to their value unless the game closed with a ring open.
+- (Replaced 2026-12-05: from 2026-12-02 the setting was kept on the whole time flick was active, set at
+  `PLAYER_ENTERING_WORLD` and when the option was turned on, and put back when flick stopped being active.)
 
 ### 3. Binding the directions while a ring is open
 - When a ring opens (the ring button's open path in `Ring.PRE_CLICK_SNIPPET`), and the header's
@@ -145,25 +152,28 @@ Spec 025's close-on-press list (`RingPress.KEYS`) doesn't get the stick directio
 ## Data & SavedVariables
 - `SofaboundDB.ringFlick` (boolean, default `true`), merged on `ADDON_LOADED` like other defaults.
   Existing saved data: missing key → default on.
-- `SofaboundDB.flickCVarRestore` (string or nil, no default): the player's own CVar value, saved the
-  first time Sofabound turns the CVar on. Only `"0"`/`"1"`-like strings as read from `C_CVar.GetCVar`;
+- `SofaboundDB.flickCVarRestore` (string or nil, no default): the player's own CVar value, saved when
+  Sofabound turns the CVar on at a ring's open (F3: held only while a ring is open, or after a crash with
+  one open). Only `"0"`/`"1"`-like strings as read from `C_CVar.GetCVar`;
   anything else read back from SavedVariables (not a string) is ignored and cleared.
 - Header attributes (secure, not saved): `flick-enabled`, `flick-aim`, `flick-key-KeyUp`,
   `flick-key-KeyDown`, `flick-key-KeyLeft`, `flick-key-KeyRight`.
 
 ## Events / APIs involved
 - `C_CVar.GetCVar`, `C_CVar.SetCVar("GamePadStickAxisButtons", …)` (confirmed callable, in and out
-  of combat; Sofabound only calls them out of combat).
+  of combat; since F3 Sofabound calls them at a ring's open and close, in combat too).
 - Restricted environment: `owner:SetBindingClick(true, "PADRSTICK…", <flick button>)`,
   `ClearBindings`, `GetGamePadState()`, `math.*`.
 - `SecureHandlerWrapScript(flickButton, "OnClick", header, …)`, `SecureHandlerSetFrameRef`.
+- F3: `header:HookScript("OnAttributeChanged", …)` (insecure post-hook, reads only).
 - `PLAYER_ENTERING_WORLD`, `PLAYER_REGEN_ENABLED`, `ADDON_LOADED`.
 - Settings API checkbox (`RegisterAddOnSetting` + `CreateCheckbox`, as the existing ones; no dropdown).
 - `.luacheckrc`: add `C_CVar` if not already whitelisted.
 
 ## Combat & taint considerations
 - Must work in and out of combat. Only the restricted environment binds, unbinds and sets actions
-  in combat. Insecure code sets `flick-enabled` and the CVar out of combat only.
+  in combat. Insecure code sets `flick-enabled` out of combat only. The CVar is set from the header's
+  insecure `OnAttributeChanged` hook at open and close, in combat too (F3; needs its in-game test).
 - Bindings are owned by the header (one owner per session), so `_ring-closeall`'s `ClearBindings`
   covers them. Nothing touches `GamepadMode` binding groups or the binding manager.
 - No stick handler on any frame (`OnGamePadStick` blocks both sticks, spec 023). The direction keys
@@ -177,6 +187,7 @@ Spec 025's close-on-press list (`RingPress.KEYS`) doesn't get the stick directio
 |---|---|---|---|
 | Stick direction keys fire as key presses | Never used before | Probe steps 1–4: bind them with `SetOverrideBindingClick`, push each way | **passed** (2026-12-02): fire only with `GamePadStickAxisButtons` = 1; DOWN on push, UP on release; past about 0.5 per axis; diagonals fire both keys; camera still turns, walking and jumping work |
 | A bound direction key casts from a secure action button, in combat | Hardware-event and combat rules | Probe steps 5, 7, 8 | **passed** (2026-12-02): casts on push (`useOnKeyDown` true) and on release (false), in and out of combat, no errors or blocked messages |
+| F3: switching the CVar on from the header's `OnAttributeChanged` hook at open makes that same opening's flick work (in and out of combat, first ring after a cold start), and back off at close leaves Blizzard's flyout aimable | Hook runs inside secure snippets; CVar timing after a cold start (F2) | F3.md "In-game test" S1, T1–T6 (probe rev 7) | not yet run (2026-12-05) |
 | An open Sofabound ring doesn't swallow the presses | Camera hold frame | Probe steps 6, 9 | **passed** (2026-12-02): presses arrive, camera turns, walking, jumping and Blizzard's flyout work |
 | The stick angle can be read at the key event | Timing | Probe steps 2–3 (insecure `C_GamePad.GetDeviceMappedState` in PostClick) | **passed** (2026-12-02) at DOWN (e.g. 0.65,0.85 on a diagonal); at the UP of a straight flick it reads 0,0, so the design remembers the aim from earlier events |
 | With the CVar on and nothing bound, pushes do nothing else | Could open menus or move the cursor | Push with world, bags, game menu, gamepad cursor | **passed** (2026-12-02): only the camera turns |
@@ -230,8 +241,10 @@ The probe is `SofaboundProbe` in the sibling folder `../SofaboundProbe/` (outsid
 None.
 
 ## Edge cases
-- **Login / reload**: the CVar is checked and set on `PLAYER_ENTERING_WORLD`, out of combat. A
-  reload in combat applies it when combat ends.
+- **Login / reload** (F3): with no ring open, a saved value is put back at `PLAYER_ENTERING_WORLD`, out of
+  combat (a reload in combat does it when combat ends); the CVar is only turned on when a ring opens.
+- **Blizzard flyout and a Sofabound ring open together** (F3): the setting is on, so a stick push closes
+  Blizzard's flyout. Accepted.
 - **Ring opened while the stick is already pushed**: that key's UP may arrive with no DOWN. It can
   only use something if a reading past the dead zone set `flick-aim` first, which means the stick
   really pointed there; the player saw the highlight.
@@ -254,7 +267,6 @@ None.
 
 ## Out of scope
 - "Use on push" (rejected: an inaccurate push would use the wrong entry).
-- Toggling the CVar per ring open.
 - Left-stick or swapped-stick flicks, custom bindings for the flick.
 - Fixing the lag after full-tilt rotation (no event exists to fix it with).
 - Adding the stick directions to spec 025's close-on-press list.
@@ -263,14 +275,16 @@ None.
 ## Acceptance criteria
 - [ ] AC1: The options page has the "Use ring entries by flicking the right stick" checkbox, on by
   default, saved as `SofaboundDB.ringFlick`; missing key → on. (unit)
-- [ ] AC2: With flick active (option on, rings on and available), at `PLAYER_ENTERING_WORLD` out of combat, a CVar of `"0"` is saved to
-  `flickCVarRestore` (only if empty) and set to `"1"`; a CVar already `"1"` saves nothing. In combat
-  it waits for `PLAYER_REGEN_ENABLED`. (unit)
-- [ ] AC3: Turning the option off out of combat restores `flickCVarRestore` (if a string) and clears
-  it; a non-string saved value is ignored and cleared. Turning it on sets the CVar as in AC2. A change
-  in combat is applied at `PLAYER_REGEN_ENABLED`. Turning rings off (or rings unavailable) restores it
-  as turning the option off does; at `PLAYER_ENTERING_WORLD` out of combat with flick not active, a
-  saved string value is restored and cleared. (unit)
+- [ ] AC2 (changed 2026-12-05, F3): opening a ring with `flick-enabled` set, in or out of combat, saves a
+  CVar of `"0"` to `flickCVarRestore` (only if empty) and sets `"1"`; a CVar already `"1"` is set to
+  `"0"` then `"1"` and nothing is saved. Without `flick-enabled` nothing is written. Nothing else turns the
+  CVar on. (unit)
+- [ ] AC3 (changed 2026-12-05, F3): every close path (closeall: use, B, second tap, watched press, state
+  driver, `CloseAll`, opening another ring) restores `flickCVarRestore` (if a usable string) and clears
+  it, in or out of combat, also when the option was turned off while the ring was open; a junk saved value
+  is ignored and cleared. With no ring open, `PLAYER_ENTERING_WORLD` and the option or rings changing
+  (out of combat; in combat at `PLAYER_REGEN_ENABLED`) restore and clear a saved value. A failed write
+  keeps the saved value (close) or saves nothing (open). (unit)
 - [ ] AC4: The header's `flick-enabled` follows whether flick is active, set out of combat only. (unit)
 - [ ] AC5: Opening a ring with `flick-enabled` binds the four `PADRSTICK*` keys on the header to
   `SofaboundRing_Flick` with mouse-button names `KeyUp`/`KeyDown`/`KeyLeft`/`KeyRight`, and resets
@@ -301,8 +315,11 @@ None.
   and the release uses nothing.
 - [ ] AC15 (in game): the second tap still uses the aimed entry; a flick after a use only turns the
   camera; walking and jumping work with a ring open.
-- [ ] AC16 (in game): turning the option off restores the CVar (`/dump C_CVar.GetCVar("GamePadStickAxisButtons")`
-  shows the old value) and flicks no longer use anything; turning it on again works after `/reload`.
+- [ ] AC16 (in game, changed 2026-12-05, F3): with no ring open,
+  `/dump C_CVar.GetCVar("GamePadStickAxisButtons")` shows the player's own value ("0" by default) and
+  Blizzard's gamepad spell flyout aims with the right stick and stays open, in and out of combat; with a
+  ring open a flick works, including the first ring right after a cold start (no `/reload`); after a
+  `/reload` with a ring open the value is back after login; turning the option off means flicks use nothing.
 - [ ] AC17: CHANGELOG and README 0.9.2 entries describe flick-to-use and how to turn the CVar off
   after uninstalling.
 
