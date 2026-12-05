@@ -84,6 +84,11 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
   `C_GamePad.GetDeviceMappedState` at the DOWN reads a usable angle; at the UP of a straight flick it
   already reads 0,0. `GetGamePadState()` returns nothing outside secure code.
   `C_CVar.SetCVar("GamePadStickAxisButtons", …)` from addon code works out of and in combat.
+- After a **cold start** (game fully closed, then launched), `GamePadStickAxisButtons` can already read
+  "1" (stored) while the client sends **no** `PADRSTICK*` keys: they start only once the value *changes*.
+  `C_CVar.SetCVar` to "0" then "1" from `/run` made them fire at once, out of combat (seen by the user
+  2026-12-05, spec 026 F2). A `/reload` keeps the working state. Whether the same toggle works when
+  addon code runs it at login on a cold start is untested until F2's retest.
 - Stick direction keys from snippets (2026-12-02, spec 026 probe Part 2, in and out of combat): a
   header's `SetBindingClick(true, "PADRSTICKUP", <button>, "KeyUp")` from a wrapped OnClick (a macro
   `/click`) binds them, and a 4th argument reaches the clicked button's snippet as `button`. The
