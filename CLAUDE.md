@@ -116,8 +116,11 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
   at full tilt the edges fall about 30° either side of each corner, never in a side's middle. The reading
   at a click matched the per-frame reading (no lag in this test). With all four keys bound to **one**
   button, the last key let go after a roll usually sent **no click** (5 of 27 arrived), while releases
-  with another key still held always arrived (83 of 83). Likely the button's press already ended at the
-  earlier UP; four buttons, one per key, is untested (spec 026 F5 key test).
+  with another key still held always arrived (83 of 83). Key test (spec 026 F5, no ring open, bindings
+  from a secure header): one button lost the final release in 8 of 8 rolls; **one button per key lost
+  nothing** (8 of 8 clean). So bind each stick key to its own button.
+- An open Sofabound ring's stick bindings outrank a test addon's override bindings on the same keys:
+  close every ring before testing other bindings on `PADRSTICK*`.
 - A Settings dropdown (`Settings.CreateDropdown`) on our options page: opening its list with A gave a
   failed-action message, and B then gave the blocked-action popup (2026-11-30, spec 023). Taint is
   likely, but the exact blocked call isn't confirmed. Don't use one there. Its arrows use the same
