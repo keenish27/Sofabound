@@ -173,7 +173,18 @@ and back to your own value when it closes. The dump used below:
 
 ## Results
 
-### Retest after F3 (2026-12-05, setting on only while a ring is open; untested)
+### 2026-12-05 report, commit c166fa2 (retest after F3)
+
+- **Retest after F3** (all 8 items below): **P**. The user reports every step passed and things work as
+  expected. F3 confirmed; F2 (cold start) confirmed by item 1, with F3's fix instead of F2's.
+- **New, F4** (seen while rolling the stick round the edge, that is rotating it at full tilt without
+  recentering): corner (diagonal) entries are sometimes missed. The user rates this the more important
+  of the two. Ring or flyout style, combat state and whether "missed" means the highlight skipped the
+  corner or the corner wasn't used weren't reported; the F4 probe records them.
+- **New, F5** (also while rolling): the flick sometimes doesn't use anything. Not yet known whether this
+  is the accepted "no event when you let go" limit (How to use this plan) or something else.
+
+### Retest after F3 (2026-12-05, setting on only while a ring is open; passed, see above)
 Install the F3 commit (`[026 F3] ...` on `spec/026-right-stick-flick-to-use`), not `wip/026-f2`. These
 steps are untested again, even where they passed before. Safety first; `/reload` before each combat step.
 1. **Cold start, first flick:** D1 (no `/reload` before it). Also confirms F2.
