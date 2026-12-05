@@ -111,6 +111,13 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
   snippet's reading at a push can lag into the center. A secure action button acts only on the edge
   `useOnKeyDown` names (`SecureActionButton_OnClick`), so set it to the event's edge before letting
   a click run.
+- Stick direction keys while rolling (2026-12-05, spec 026 F4/F5 probe, out of combat, 22 ring openings):
+  a key goes down once its axis passes about 0.5 to 0.6 and up once it falls under about 0.42 to 0.44, so
+  at full tilt the edges fall about 30° either side of each corner, never in a side's middle. The reading
+  at a click matched the per-frame reading (no lag in this test). With all four keys bound to **one**
+  button, the last key let go after a roll usually sent **no click** (5 of 27 arrived), while releases
+  with another key still held always arrived (83 of 83). Likely the button's press already ended at the
+  earlier UP; four buttons, one per key, is untested (spec 026 F5 key test).
 - A Settings dropdown (`Settings.CreateDropdown`) on our options page: opening its list with A gave a
   failed-action message, and B then gave the blocked-action popup (2026-11-30, spec 023). Taint is
   likely, but the exact blocked call isn't confirmed. Don't use one there. Its arrows use the same

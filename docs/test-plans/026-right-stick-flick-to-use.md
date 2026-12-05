@@ -184,6 +184,13 @@ and back to your own value when it closes. The dump used below:
 - **New, F5** (also while rolling): the flick sometimes doesn't use anything. Not yet known whether this
   is the accepted "no event when you let go" limit (How to use this plan) or something else.
 
+### 2026-12-05 probe for F4 and F5, commit c166fa2 (SofaboundProbe rev 8)
+
+Out of combat, Ring and Flyout style. F4-1 to F4-4 and F5-1, F5-2 in `F4.md`'s probe table. Seen:
+rolling skips the **side** slots (user: "it missed the straight pieces"), clockwise and counter-clockwise,
+slow and fast; at half tilt the ring kept using a slot mid-roll; letting go after a roll often used
+nothing, the same in Flyout and Ring style. Details, counts and the causes are in `F4.md` and `F5.md`.
+
 ### Retest after F3 (2026-12-05, setting on only while a ring is open; passed, see above)
 Install the F3 commit (`[026 F3] ...` on `spec/026-right-stick-flick-to-use`), not `wip/026-f2`. These
 steps are untested again, even where they passed before. Safety first; `/reload` before each combat step.
