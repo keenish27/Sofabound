@@ -81,19 +81,37 @@ or taint. This run checks those.
   neighbour you didn't aim at. Repeat in combat (`/reload` first).
 - **B3** (AC13) Hold the stick toward a slot (do not let go). Expected: the highlight shows that slot and
   stays on it as you hold. Let go: exactly that entry is used.
-- **B4** (AC13) Rotate **without recentering**: hold up, rotate round to right at full tilt, hold for a
-  second, and watch the highlight. Expected: nothing is used while the stick stays pushed. The highlight
-  may sit one slot behind (known limit); note which slot it shows. Let go and note which entry is used:
-  it must be the one the highlight showed (or nothing, if the release event was lost).
+- **B4** (AC13; changed 2026-12-05, F4) Rotate **without recentering**: hold up, rotate round to right at
+  full tilt, hold for a second, and watch the highlight. Expected: nothing is used while the stick stays
+  pushed, and the highlight passes through up-right and **stops on right** (at full tilt it follows the
+  keys held: sides and corners). Let go: the entry the highlight showed is used (or nothing, if the
+  release event was lost). At part tilt the highlight may still sit one slot behind (known limit).
 - **B5** (AC13) **Held, rotate, then tap.** Hold a direction (say up), rotate without recentering to
   another direction (say right), keep holding, and tap the ring's button (second tap). Expected: the
   highlight shows the **remembered aim** while you hold, but the tap uses the **live stick** (the slot the
   stick points at now), then the ring closes. Note both the highlight slot and the entry used.
-- **B6** (AC13) A flick that doesn't fire (no event when you let go): the ring stays open and keeps
-  highlighting the remembered slot; flicking again works. Note if you see it, and that the next flick
-  worked.
+- **B6** (AC13; changed 2026-12-05, F4/F5) A flick that doesn't fire (no event when you let go): the ring
+  stays open and keeps highlighting the remembered slot. It should now be rare (one button per stick
+  key, F5). After one, a key may stay counted as held, so the next flick can also use nothing: press B
+  (or tap) and open the ring again. Note how often you see it, and what the next flick did.
 - **B7** (AC13) The highlight while holding in the **Flyout** style: the flyout's highlight, tooltip and
   direction indicator show the slot that letting go uses.
+- **B8** (AC13; added 2026-12-05, F4/F5) **Rolling the stick round the edge**, Ring style, all 8 slots
+  filled with harmless entries. Push up to the edge and roll one full turn at full tilt, watching the
+  highlight; keep holding, press B. Do it slowly clockwise, slowly counter-clockwise, and fast (a turn in
+  about half a second) each way. Expected: the highlight visits **every** slot, sides and corners, and
+  nothing is used while you roll. Note any slot skipped.
+- **B9** (AC13; added 2026-12-05, F4/F5) **Roll and let go**: push to the edge, roll about a quarter turn
+  and let go, 5 times ending on a **corner** and 5 ending on a **side**. Expected: each time the entry the
+  highlight showed just before you let go is used, once (nothing used should be rare).
+- **B10** (AC13; added 2026-12-05, F4/F5) **Half tilt**: as B8 but without reaching the edge, 2 turns.
+  Expected: **nothing is used while you roll** and the ring stays open (it used a slot mid-roll before
+  the fix). The highlight may lag a slot behind at half tilt (known limit). Press B to close.
+- **B11** (AC13; added 2026-12-05, F4) **Corner flick aimed close to a side**: flick toward up-right but
+  closer to up than the middle of the corner (about a third of the way from up to right), straight out
+  and back, 10 times; then the same toward down-left aimed close to left. Expected: the **corner** entry
+  is used every time. If a side entry is used instead, note how many times: the "far out" cut-off
+  (`Ring.FLICK_FAR`, 0.8) would need raising.
 
 ## C. Empty slots, cancel (AC14)
 
@@ -190,6 +208,23 @@ Out of combat, Ring and Flyout style. F4-1 to F4-4 and F5-1, F5-2 in `F4.md`'s p
 rolling skips the **side** slots (user: "it missed the straight pieces"), clockwise and counter-clockwise,
 slow and fast; at half tilt the ring kept using a slot mid-roll; letting go after a roll often used
 nothing, the same in Flyout and Ring style. Details, counts and the causes are in `F4.md` and `F5.md`.
+
+### Retest after F4 and F5 (2026-12-05: one flick button per stick key; aim from the keys held at full tilt)
+Install the `[026 F4 F5]` commit on `spec/026-right-stick-flick-to-use`. Keep `SofaboundProbe` installed
+only if you want to compare; otherwise remove it (it hooks the old `SofaboundRing_Flick` button, which no
+longer exists, and reports `flick-button=missing`). These steps are untested again, even where they
+passed before. Safety first; `/reload` before each combat step.
+1. **Combat safety:** A1, A6, A7, A10, A11 (use by flick out of and in combat, Ring and Flyout style, no
+   errors or failed actions), and B2 in combat.
+2. **Pets and mounts by flick:** A4, A5 (out of combat), A8 (dismount in combat), A9 (pet in combat).
+   Also A2, A3 (item, toy).
+3. **Rolling:** B8 (slow and fast, both ways), B9 (roll and let go, corners and sides), B10 (half tilt),
+   in Ring style; then B8 once and B9 three times in **Flyout** style.
+4. **Straight and diagonal flicks:** B1, B2, B3, B4 (changed), B5, B6 (changed), B7, and B11 (corner flick
+   aimed close to a side).
+5. C (all), F1 (second tap), F2-F6.
+6. Known limits, not failures: at half tilt the highlight can sit a slot behind; a stick already pushed as
+   the ring opens does nothing.
 
 ### Retest after F3 (2026-12-05, setting on only while a ring is open; passed, see above)
 Install the F3 commit (`[026 F3] ...` on `spec/026-right-stick-flick-to-use`), not `wip/026-f2`. These

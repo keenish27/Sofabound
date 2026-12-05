@@ -845,7 +845,8 @@ describe("RingFlyout (spec 023 T5)", function()
         Tap()
         AimAt(3)
         Push("PADRSTICKRIGHT")
-        local frames = { ring.button, ring.frame, Ring.GetHeader(), _G[Ring.FLICK_NAME] }
+        local frames = { ring.button, ring.frame, Ring.GetHeader(), _G[Ring.FLICK_NAMES.KeyUp],
+          _G[Ring.FLICK_NAMES.KeyDown], _G[Ring.FLICK_NAMES.KeyLeft], _G[Ring.FLICK_NAMES.KeyRight] }
         local before = {}
         for i, frame in ipairs(frames) do before[i] = CopyAttributes(frame) end
         for slot = 1, 8 do

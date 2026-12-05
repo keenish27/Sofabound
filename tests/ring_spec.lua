@@ -111,9 +111,13 @@ describe("Ring (spec 008 T5)", function()
       assert.equal("ringblock", wow.drivers[1].state)
       assert.equal("[dead][vehicleui][petbattle] block; open", wow.drivers[1].values)
       assert.equal("open", header:GetAttribute("state-ringblock"))
-      -- 2 per ring (spec 025 removed the 2 page buttons), and the flick button's once (spec 026).
-      assert.equal(5, #wow.wraps)
-      assert.equal(_G.SofaboundRing_Flick, header:GetAttribute("frameref-ring-flick"))
+      -- 2 per ring (spec 025 removed the 2 page buttons), and each of the four flick buttons' once (spec 026
+      -- F5).
+      assert.equal(8, #wow.wraps)
+      assert.equal(_G.SofaboundRing_FlickUp, header:GetAttribute("frameref-ring-flick-KeyUp"))
+      assert.equal(_G.SofaboundRing_FlickDown, header:GetAttribute("frameref-ring-flick-KeyDown"))
+      assert.equal(_G.SofaboundRing_FlickLeft, header:GetAttribute("frameref-ring-flick-KeyLeft"))
+      assert.equal(_G.SofaboundRing_FlickRight, header:GetAttribute("frameref-ring-flick-KeyRight"))
     end)
 
     it("returns nil in combat with nothing blocked", function()
@@ -352,17 +356,20 @@ describe("Ring (spec 008 T5)", function()
     -- CLOSE_SNIPPET and CLOSE_ALL_SNIPPET (the bumper bindings and `shown-index`). Spec 026 added
     -- FLICK_SNIPPET, the open path's stick bindings in PRE_CLICK_SNIPPET and the flick state's reset in
     -- CLOSE_ALL_SNIPPET (see the tests below for exactly how); its F1 changed FLICK_SNIPPET's aim at a push.
+    -- F4/F5 bound each stick key to its own flick button (PRE_CLICK_SNIPPET) and changed FLICK_SNIPPET: the
+    -- `flick-key` check, the aim from the held keys far out, and the release only with no other key held.
     -- The others are as they were before spec 023.
     local FINGERPRINTS = {
       HIDE_SNIPPET = { 280, 682066349 },
       CLOSE_ALL_SNIPPET = { 393, 77260199 }, -- spec 026
       CLOSE_SNIPPET = { 208, 482138221 },
       STATE_SNIPPET = { 70, 810292874 },
-      PRE_CLICK_SNIPPET = { 2759, 840129743 }, -- spec 026
+      PRE_CLICK_SNIPPET = { 3041, 836785075 }, -- spec 026 F5 (T2: { 2759, 840129743 })
       BAR_PRE_SNIPPET = { 158, 633202665 },
       BAR_POST_SNIPPET = { 131, 621954591 },
       CLOSE_CLICK_SNIPPET = { 80, 60310876 },
-      FLICK_SNIPPET = { 2837, 990478502 }, -- spec 026; F1 added the push aim rule (Behavior 4.2)
+      -- Spec 026; F1 added the push aim rule (Behavior 4.2): { 2837, 990478502 }; F4/F5 as above.
+      FLICK_SNIPPET = { 4003, 288203772 },
     }
 
     local function Fingerprint(text)
@@ -390,12 +397,18 @@ describe("Ring (spec 008 T5)", function()
     local FLICK_RESET = 'self:SetAttribute("flick-aim", nil)\n'
       .. 'self:SetAttribute("flick-key-KeyUp", nil)\nself:SetAttribute("flick-key-KeyDown", nil)\n'
       .. 'self:SetAttribute("flick-key-KeyLeft", nil)\nself:SetAttribute("flick-key-KeyRight", nil)\n'
-    local FLICK_BIND = '  local flick = owner:GetAttribute("flick-enabled") and owner:GetFrameRef("ring-flick")\n'
-      .. '  if flick then\n'
-      .. '    owner:SetBindingClick(true, "PADRSTICKUP", flick, "KeyUp")\n'
-      .. '    owner:SetBindingClick(true, "PADRSTICKDOWN", flick, "KeyDown")\n'
-      .. '    owner:SetBindingClick(true, "PADRSTICKLEFT", flick, "KeyLeft")\n'
-      .. '    owner:SetBindingClick(true, "PADRSTICKRIGHT", flick, "KeyRight")\n'
+    -- F5: each key to its own flick button, only when all four framerefs exist.
+    local FLICK_BIND = '  if owner:GetAttribute("flick-enabled") then\n'
+      .. '    local flickUp = owner:GetFrameRef("ring-flick-KeyUp")\n'
+      .. '    local flickDown = owner:GetFrameRef("ring-flick-KeyDown")\n'
+      .. '    local flickLeft = owner:GetFrameRef("ring-flick-KeyLeft")\n'
+      .. '    local flickRight = owner:GetFrameRef("ring-flick-KeyRight")\n'
+      .. '    if flickUp and flickDown and flickLeft and flickRight then\n'
+      .. '      owner:SetBindingClick(true, "PADRSTICKUP", flickUp, "KeyUp")\n'
+      .. '      owner:SetBindingClick(true, "PADRSTICKDOWN", flickDown, "KeyDown")\n'
+      .. '      owner:SetBindingClick(true, "PADRSTICKLEFT", flickLeft, "KeyLeft")\n'
+      .. '      owner:SetBindingClick(true, "PADRSTICKRIGHT", flickRight, "KeyRight")\n'
+      .. '    end\n'
       .. '  end\n'
 
     it("CLOSE_SNIPPET and CLOSE_ALL_SNIPPET only lost `shown-index` (spec 025), and CLOSE_ALL_SNIPPET only "
@@ -510,7 +523,11 @@ describe("Ring (spec 008 T5)", function()
       return {
         SofaboundRing1 = { count = 1, bodies = { FINGERPRINTS.PRE_CLICK_SNIPPET, "none" } },
         SofaboundRing1_Close = { count = 1, bodies = { FINGERPRINTS.CLOSE_CLICK_SNIPPET, "none" } },
-        SofaboundRing_Flick = { count = 1, bodies = { FINGERPRINTS.FLICK_SNIPPET, "none" } }, -- spec 026
+        -- Spec 026 F5: one flick button per stick key, each wrapped once with the same snippet.
+        SofaboundRing_FlickUp = { count = 1, bodies = { FINGERPRINTS.FLICK_SNIPPET, "none" } },
+        SofaboundRing_FlickDown = { count = 1, bodies = { FINGERPRINTS.FLICK_SNIPPET, "none" } },
+        SofaboundRing_FlickLeft = { count = 1, bodies = { FINGERPRINTS.FLICK_SNIPPET, "none" } },
+        SofaboundRing_FlickRight = { count = 1, bodies = { FINGERPRINTS.FLICK_SNIPPET, "none" } },
         ["bar button"] = barButtons and { count = 32,
           bodies = { FINGERPRINTS.BAR_PRE_SNIPPET, FINGERPRINTS.BAR_POST_SNIPPET } } or nil,
       }
@@ -1958,10 +1975,11 @@ describe("Ring (spec 008 T5)", function()
       for name in pairs(header.attributes) do
         assert.is_nil(name:find("^page%-"), name)
       end
-      assert.equal(7, #wow.wraps) -- 2 per ring, and the flick button's (spec 026)
+      assert.equal(10, #wow.wraps) -- 2 per ring, and the four flick buttons' (spec 026 F5)
       for _, wrap in ipairs(wow.wraps) do
         assert.is_truthy(wrap.pre == Ring.PRE_CLICK_SNIPPET or wrap.pre == Ring.CLOSE_CLICK_SNIPPET
-          or (wrap.pre == Ring.FLICK_SNIPPET and wrap.frame == _G.SofaboundRing_Flick))
+          or (wrap.pre == Ring.FLICK_SNIPPET
+            and wrap.frame == _G[Ring.FLICK_NAMES[wrap.frame:GetAttribute("flick-key")]]))
       end
     end)
 

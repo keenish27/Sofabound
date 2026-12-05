@@ -1,11 +1,15 @@
--- Spec 026 T2: the flick button. An open ring binds the right stick's four direction keys on the header
--- to SofaboundRing_Flick, whose snippet uses the aimed entry when the stick comes back to the center
--- (AC5 to AC9, the second tap (section 6), Ring.GetFlickAim, section 7 and AC11's runtime part). The
--- presses go through the stubs' override bindings: wow.KeyDown is a push's DOWN, wow.ReleaseKey an UP.
+-- Spec 026 T2: the flick buttons. An open ring binds each of the right stick's four direction keys on the
+-- header to its own flick button (F5: SofaboundRing_FlickUp, _FlickDown, _FlickLeft, _FlickRight), whose
+-- shared snippet uses the aimed entry when the stick comes back to the center with no other key held (AC5
+-- to AC9, the second tap (section 6), Ring.GetFlickAim, section 7 and AC11's runtime part; F4's aim from
+-- the held keys far out). The presses go through the stubs' override bindings: wow.KeyDown is a push's
+-- DOWN, wow.ReleaseKey an UP.
 local wow = require("tests.wow_stubs")
 
 local STICK = 2 -- the stubs' camera stick
-local FLICK = "SofaboundRing_Flick"
+-- Each flick button's name, by the mouse-button name its key is bound with.
+local FLICK = { KeyUp = "SofaboundRing_FlickUp", KeyDown = "SofaboundRing_FlickDown",
+  KeyLeft = "SofaboundRing_FlickLeft", KeyRight = "SofaboundRing_FlickRight" }
 local KEYS = { UP = "PADRSTICKUP", DOWN = "PADRSTICKDOWN", LEFT = "PADRSTICKLEFT", RIGHT = "PADRSTICKRIGHT" }
 local MOUSE = { PADRSTICKUP = "KeyUp", PADRSTICKDOWN = "KeyDown", PADRSTICKLEFT = "KeyLeft",
   PADRSTICKRIGHT = "KeyRight" }
@@ -27,7 +31,11 @@ local function Down(dir) return wow.KeyDown(KEYS[dir]) end
 local function Up(dir) return wow.ReleaseKey(KEYS[dir]) end
 local function Tap(name) return wow.RunClickCommand(name or "SofaboundRing1") end
 local function Header() return Ring.GetHeader() end
-local function Flick() return _G[FLICK] end
+-- A flick button by its mouse-button name (KeyUp by default), or by direction ("RIGHT").
+local function Flick(key)
+  key = key or "KeyUp"
+  return _G[FLICK[MOUSE[KEYS[key]] or key]]
+end
 -- A test's own attribute write, made out of combat (insecure writes are blocked in combat).
 local function Write(frame, name, value)
   local combat = wow.inCombat
@@ -57,8 +65,8 @@ local function StickBindings()
   return found
 end
 local ALL_FOUR = {
-  PADRSTICKUP = { FLICK, "KeyUp", true }, PADRSTICKDOWN = { FLICK, "KeyDown", true },
-  PADRSTICKLEFT = { FLICK, "KeyLeft", true }, PADRSTICKRIGHT = { FLICK, "KeyRight", true },
+  PADRSTICKUP = { FLICK.KeyUp, "KeyUp", true }, PADRSTICKDOWN = { FLICK.KeyDown, "KeyDown", true },
+  PADRSTICKLEFT = { FLICK.KeyLeft, "KeyLeft", true }, PADRSTICKRIGHT = { FLICK.KeyRight, "KeyRight", true },
 }
 
 local function FlickState()
@@ -93,55 +101,80 @@ describe("flick button (spec 026 T2)", function()
     assert.same({}, wow.errors)
   end)
 
-  describe("the button", function()
-    it("is made once with the header: secure, both edges, useOnKeyDown false, hidden and mouse-free", function()
-      assert.is_nil(Flick())
+  describe("the buttons (F5)", function()
+    it("are made once with the header, one per key: secure, both edges, useOnKeyDown false, hidden, "
+      .. "mouse-free, flick-key and a frameref each", function()
+      for key in pairs(FLICK) do assert.is_nil(Flick(key), key) end
       local ring = NewRing("1", THREE)
-      local flick = Flick()
-      assert.is_not_nil(flick)
-      assert.equal("Button", flick.frameType)
-      assert.is_true(flick.protected)
-      assert.same({ "AnyDown", "AnyUp" }, flick.registeredClicks)
-      assert.is_false(flick:GetAttribute("useOnKeyDown"))
-      assert.same({ ring.button:GetSize() }, { flick:GetSize() })
-      assert.equal(ring.button:GetAlpha(), flick:GetAlpha())
-      assert.equal(ring.button:IsMouseEnabled(), flick:IsMouseEnabled())
-      assert.equal(flick, Header().attributes["frameref-ring-flick"])
-      local wraps = 0
-      for _, wrap in ipairs(wow.wraps) do
-        if wrap.frame == flick then
-          wraps = wraps + 1
-          assert.same({ "OnClick", Header(), Ring.FLICK_SNIPPET }, { wrap.script, wrap.header, wrap.pre })
-          assert.is_nil(wrap.post)
+      assert.same(FLICK, Ring.FLICK_NAMES)
+      assert.is_nil(Ring.FLICK_NAME)
+      local seen = {}
+      for key, name in pairs(FLICK) do
+        local flick = Flick(key)
+        assert.is_not_nil(flick, key)
+        assert.is_nil(seen[flick])
+        seen[flick] = true
+        assert.equal(name, flick:GetName())
+        assert.equal("Button", flick.frameType)
+        assert.is_true(flick.protected)
+        assert.same({ "AnyDown", "AnyUp" }, flick.registeredClicks)
+        assert.is_false(flick:GetAttribute("useOnKeyDown"))
+        assert.equal(key, flick:GetAttribute("flick-key"))
+        assert.same({ ring.button:GetSize() }, { flick:GetSize() })
+        assert.equal(ring.button:GetAlpha(), flick:GetAlpha())
+        assert.equal(ring.button:IsMouseEnabled(), flick:IsMouseEnabled())
+        assert.equal(flick, Header().attributes["frameref-ring-flick-" .. key])
+        local wraps = 0
+        for _, wrap in ipairs(wow.wraps) do
+          if wrap.frame == flick then
+            wraps = wraps + 1
+            assert.same({ "OnClick", Header(), Ring.FLICK_SNIPPET }, { wrap.script, wrap.header, wrap.pre })
+            assert.is_nil(wrap.post)
+          end
         end
+        assert.equal(1, wraps, key)
+        assert.is_function(flick.scripts.PostClick)
+        assert.equal(Flick("KeyUp").scripts.PostClick, flick.scripts.PostClick)
+        assert.is_nil(flick.scripts.OnGamePadStick)
+        assert.is_false(flick:IsGamePadStickEnabled())
       end
-      assert.equal(1, wraps)
-      assert.is_function(flick.scripts.PostClick)
-      assert.is_nil(flick.scripts.OnGamePadStick)
-      assert.is_false(flick:IsGamePadStickEnabled())
+      assert.is_nil(Header().attributes["frameref-ring-flick"])
+      local wrapCount = #wow.wraps
       NewRing("2", THREE)
-      assert.equal(flick, Flick())
-      assert.equal(1, select(2, (function()
-        local n = 0
-        for _, wrap in ipairs(wow.wraps) do if wrap.frame == flick then n = n + 1 end end
-        return nil, n
-      end)()))
+      for key in pairs(FLICK) do assert.equal(Header().attributes["frameref-ring-flick-" .. key], Flick(key)) end
+      assert.equal(wrapCount + 2, #wow.wraps) -- only the new ring's two
     end)
 
-    it("a frame already named SofaboundRing_Flick: nothing made or wrapped, rings work, no stick key bound", function()
-      local taken = CreateFrame("Button", FLICK, UIParent)
+    for _, takenKey in ipairs({ "KeyUp", "KeyDown", "KeyLeft", "KeyRight" }) do
+      it("a frame already named " .. FLICK[takenKey] .. ": none of the four made or wrapped, rings work, no "
+        .. "stick key bound", function()
+        local taken = CreateFrame("Button", FLICK[takenKey], UIParent)
+        local ring = NewRing("1", THREE)
+        for key, name in pairs(FLICK) do
+          if key == takenKey then assert.equal(taken, _G[name]) else assert.is_nil(_G[name], name) end
+          assert.is_nil(Header().attributes["frameref-ring-flick-" .. key])
+        end
+        assert.is_nil(taken.scripts.PostClick)
+        assert.is_nil(taken:GetAttribute("flick-key"))
+        assert.equal(2, #wow.wraps) -- the ring's button and close button only
+        for _, wrap in ipairs(wow.wraps) do assert.are_not.equal(taken, wrap.frame) end
+        Tap()
+        assert.is_true(ring:IsOpen())
+        assert.same({}, StickBindings())
+        assert.equal("SofaboundRing1_Close", wow.overrideBindings[Header()].PAD2.button)
+        AimAt(2)
+        Tap()
+        assert.same({ { "spell", 222, false } }, Used())
+      end)
+    end
+
+    it("a missing frameref: opening binds no stick key", function()
       local ring = NewRing("1", THREE)
-      assert.equal(taken, Flick())
-      assert.is_nil(Header().attributes["frameref-ring-flick"])
-      assert.is_nil(taken.scripts.PostClick)
-      for _, wrap in ipairs(wow.wraps) do assert.are_not.equal(taken, wrap.frame) end
+      Write(Header(), "frameref-ring-flick-KeyLeft", nil)
       Tap()
       assert.is_true(ring:IsOpen())
       assert.same({}, StickBindings())
       assert.equal("SofaboundRing1_Close", wow.overrideBindings[Header()].PAD2.button)
-      AimAt(2)
-      Tap()
-      assert.same({ { "spell", 222, false } }, Used())
     end)
   end)
 
@@ -222,7 +255,8 @@ describe("flick button (spec 026 T2)", function()
     end)
 
     local paths = {
-      { "use by flick", function() AimAt(1); Down("UP"); Center(); Up("UP") end, true },
+      -- RIGHT is held from before (below): UP's centered release waits for RIGHT's (F4), which uses the aim.
+      { "use by flick", function() AimAt(1); Down("UP"); Center(); Up("UP"); Up("RIGHT") end, true },
       { "use by second tap", function() AimAt(2); Tap("SofaboundRingA") end, true },
       { "B", function() assert.is_true(wow.PressKey("PAD2")) end, true },
       { "close button", function() wow.RunClickCommand("SofaboundRingA_Close LeftButton true") end, true },
@@ -360,6 +394,17 @@ describe("flick button (spec 026 T2)", function()
             assert.is_nil(flick:GetAttribute("type"))
             assert.is_nil(flick:GetAttribute("spell"))
             assert.is_true(ring:IsOpen())
+            -- Another key's name on this key's button (F5): cancelled, nothing marked or used.
+            for _, other in ipairs({ "KeyRight", "KeyDown", "KeyLeft" }) do
+              Write(flick, "type", "spell")
+              flick:Click(other, false)
+              flick:Click(other, true)
+              assert.is_nil(flick:GetAttribute("type"))
+              assert.is_nil(Header():GetAttribute("flick-key-" .. other))
+            end
+            assert.same({ ["flick-aim"] = 2, ["flick-key-KeyUp"] = true }, FlickState())
+            assert.is_true(ring:IsOpen())
+            assert.same({}, wow.secureActions)
           end
           Write(Header(), "opener-index", 99) -- no such ring
           Up("UP")
@@ -447,7 +492,10 @@ describe("flick button (spec 026 T2)", function()
           assert.equal(2, Header():GetAttribute("flick-aim"))
           assert.is_true(Header():GetAttribute("flick-key-KeyRight"))
           Center()
-          Up("RIGHT")
+          Up("RIGHT") -- UP still held (F4): waits
+          assert.same({}, wow.secureActions)
+          assert.is_true(ring:IsOpen())
+          Up("UP")
           assert.same({ { "spell", 202, false } }, Used())
         end)
 
@@ -517,20 +565,20 @@ describe("flick button (spec 026 T2)", function()
             assert.same({ expected }, Used())
             assert.equal(combat, wow.secureActions[1].inCombat)
             assert.equal(MOUSE[KEYS[({ "UP", "RIGHT", "RIGHT" })[slot]]], wow.secureActions[1].button)
-            assert.is_false(Flick():GetAttribute("useOnKeyDown"))
+            assert.is_false(Flick(({ "UP", "RIGHT", "RIGHT" })[slot]):GetAttribute("useOnKeyDown"))
             assert.is_false(ring:IsOpen())
             AssertReset()
           end
         end)
 
-        it("a diagonal flick uses one entry once: two DOWNs, one UP lost, the other centered", function()
+        it("a diagonal flick uses one entry once: two DOWNs, one UP still pushed, the other centered", function()
           local ring = NewRing("1", THREE)
           wow.inCombat = combat
           Tap()
           AimAt(2)
           Down("UP")
           Down("RIGHT")
-          Stick(0.41, 0.83)
+          Stick(0.41, 0.6) -- under Ring.FLICK_FAR: the reading's slot 2 stays the aim
           Up("RIGHT") -- still pushed: nothing
           assert.same({}, wow.secureActions)
           Center()
@@ -540,17 +588,40 @@ describe("flick button (spec 026 T2)", function()
           AssertReset()
         end)
 
-        it("a diagonal flick whose first UP is lost uses one entry once", function()
-          NewRing("1", THREE)
+        it("a diagonal flick whose keys both let go centered: the last one uses the entry once (F4)", function()
+          local ring = NewRing("1", THREE)
           wow.inCombat = combat
           Tap()
           AimAt(2)
           Down("UP")
           Down("RIGHT")
           Center()
-          Up("UP") -- the release; KeyRight's UP never comes
-          assert.is_false(Up("RIGHT"))
+          Up("UP") -- RIGHT still held: waits
+          assert.same({}, wow.secureActions)
+          assert.is_true(ring:IsOpen())
+          assert.equal(2, Ring.GetFlickAim())
+          Up("RIGHT")
           assert.same({ { "spell", 222, false } }, Used())
+          assert.is_false(ring:IsOpen())
+          assert.is_false(Up("UP"))
+          AssertReset()
+        end)
+
+        it("a lost last release leaves the ring open with the aim shown; B closes it", function()
+          local ring = NewRing("1", THREE)
+          wow.inCombat = combat
+          Tap()
+          AimAt(2)
+          Down("UP")
+          Down("RIGHT")
+          Center()
+          Up("UP") -- KeyRight's UP never comes
+          assert.same({}, wow.secureActions)
+          assert.is_true(ring:IsOpen())
+          assert.equal(2, Ring.GetFlickAim())
+          assert.is_true(wow.PressKey("PAD2"))
+          assert.is_false(ring:IsOpen())
+          AssertReset()
         end)
 
         it("a mislabeled release (a DOWN of a marked key, centered) uses the entry on the down edge", function()
@@ -561,20 +632,23 @@ describe("flick button (spec 026 T2)", function()
           Down("UP")
           Down("RIGHT")
           Stick(0.21, 0.41)
-          assert.is_true(Down("UP"))
+          assert.is_true(Down("UP")) -- UP's release as a DOWN: unmarked, but RIGHT is still held (F4)
+          assert.same({}, wow.secureActions)
+          assert.same({ ["flick-aim"] = 2, ["flick-key-KeyRight"] = true }, FlickState())
+          assert.is_true(Down("RIGHT")) -- RIGHT's, the last: used on the down edge
           assert.same({ { "spell", 222, true } }, Used())
-          assert.is_true(Flick():GetAttribute("useOnKeyDown"))
+          assert.is_true(Flick("RIGHT"):GetAttribute("useOnKeyDown"))
           assert.is_false(ring:IsOpen())
-          assert.is_false(Up("UP"))
+          assert.is_false(Up("RIGHT"))
           AssertReset()
-          -- The next straight flick acts on the up edge again.
+          -- The next straight flick on that key acts on the up edge again.
           Tap()
-          AimAt(1)
-          Down("UP")
+          AimAt(3)
+          Down("RIGHT")
           Center()
-          Up("UP")
-          assert.same({ { "spell", 222, true }, { "item", "item:111", false } }, Used())
-          assert.is_false(Flick():GetAttribute("useOnKeyDown"))
+          Up("RIGHT")
+          assert.same({ { "spell", 222, true }, { "item", "item:333", false } }, Used())
+          assert.is_false(Flick("RIGHT"):GetAttribute("useOnKeyDown"))
         end)
 
         it("no aim: nothing used and the ring stays open", function()
@@ -583,11 +657,11 @@ describe("flick button (spec 026 T2)", function()
           wow.inCombat = combat
           Tap()
           Stick(0.3, 0)
-          Flick():Click("KeyRight", false)
+          Flick("KeyRight"):Click("KeyRight", false)
           Center()
-          Flick():Click("KeyRight", false)
+          Flick("KeyRight"):Click("KeyRight", false)
           wow.gamepadState = nil -- no controller reads as the center
-          Flick():Click("KeyUp", false)
+          Flick("KeyUp"):Click("KeyUp", false)
           assert.same({}, wow.secureActions)
           assert.same({}, FlickState())
           assert.is_true(ring:IsOpen())
@@ -618,7 +692,7 @@ describe("flick button (spec 026 T2)", function()
         it("pet and mount slices set pet-guid or mount-id and clear type", function()
           NewRing("1", { { kind = "pet", id = PET }, { kind = "mount", id = MOUNT } })
           wow.inCombat = combat
-          local flick = Flick()
+          local flick = Flick("UP")
           Tap()
           AimAt(1)
           Down("UP")
@@ -628,6 +702,7 @@ describe("flick button (spec 026 T2)", function()
           assert.is_nil(flick:GetAttribute("type"))
           assert.equal("BattlePet-0-B", flick:GetAttribute("pet-guid"))
           assert.is_nil(flick:GetAttribute("mount-id"))
+          flick = Flick("RIGHT")
           Tap()
           AimAt(2)
           Down("RIGHT")
@@ -682,19 +757,27 @@ describe("flick button (spec 026 T2)", function()
       ns.RingEditor = { Open = function() editorOpens = editorOpens + 1 end }
     end)
 
-    -- Wraps the PostClick to check it writes no attribute on the flick button or the header.
+    -- Wraps the four PostClicks to check they write no attribute on any flick button or the header.
     local function WatchPostClick()
-      local flick = Flick()
-      local post = flick.scripts.PostClick
       local calls = 0
-      flick.scripts.PostClick = function(...)
-        local mine, header = {}, {}
-        for k, v in pairs(flick.attributes) do mine[k] = v end
-        for k, v in pairs(Header().attributes) do header[k] = v end
-        post(...)
-        calls = calls + 1
-        assert.same(mine, flick.attributes)
-        assert.same(header, Header().attributes)
+      local function Snapshot()
+        local all = { header = {} }
+        for k, v in pairs(Header().attributes) do all.header[k] = v end
+        for key in pairs(FLICK) do
+          all[key] = {}
+          for k, v in pairs(Flick(key).attributes) do all[key][k] = v end
+        end
+        return all
+      end
+      for key in pairs(FLICK) do
+        local flick = Flick(key)
+        local post = flick.scripts.PostClick
+        flick.scripts.PostClick = function(...)
+          local before = Snapshot()
+          post(...)
+          calls = calls + 1
+          assert.same(before, Snapshot())
+        end
       end
       return function() return calls end
     end
@@ -770,6 +853,8 @@ describe("flick button (spec 026 T2)", function()
       assert.is_true(ring:SetSlices({}))
       Flick():Click("KeyUp", true)
       Flick():Click("KeyUp", false)
+      Flick("KeyLeft"):Click("KeyLeft", true)
+      Flick("KeyLeft"):Click("KeyLeft", false)
       assert.equal(0, editorOpens)
       assert.same({}, wow.chat)
     end)
@@ -794,6 +879,205 @@ describe("flick button (spec 026 T2)", function()
         Center()
         Flick():Click("KeyUp", false)
         assert.same({ { "spell", 222, false } }, Used())
+      end)
+    end
+  end)
+
+  -- Spec 026 F4: far out (Ring.FLICK_FAR), an event other than a push aims from the keys still held, and
+  -- a centered release uses the entry only when no other key is held. The event angles are the probe's
+  -- (rev 8): rolling at full tilt from up to right, RIGHT goes down at about 30 degrees and UP up at about
+  -- 64, both in the up-right slot (22.5 to 67.5).
+  describe("rolling the stick and the held keys (AC7, AC8, F4)", function()
+    local EIGHT = {
+      { kind = "spell", id = 201 }, { kind = "spell", id = 202 }, { kind = "spell", id = 203 },
+      { kind = "spell", id = 204 }, { kind = "spell", id = 205 }, { kind = "spell", id = 206 },
+      { kind = "spell", id = 207 }, { kind = "spell", id = 208 },
+    }
+    -- The stick at `deg` degrees (0 = up, clockwise), `len` from center (default 1).
+    local function At(deg, len)
+      local a = math.rad(deg)
+      Stick((len or 1) * math.sin(a), (len or 1) * math.cos(a))
+    end
+    local function Mark(dir) Write(Header(), "flick-key-" .. MOUSE[KEYS[dir]], true) end
+
+    it("the far cut-off is 0.8", function()
+      assert.equal(0.8, Ring.FLICK_FAR)
+    end)
+
+    for _, combat in ipairs({ false, true }) do
+      describe("combat = " .. tostring(combat), function()
+        local ring
+        before_each(function()
+          ring = NewRing("1", EIGHT)
+          wow.inCombat = combat
+          Tap()
+        end)
+
+        -- Each step: the stick's angle, the event, and the aim after it.
+        local CLOCKWISE = {
+          { 0, Down, "UP", 1 }, { 30, Down, "RIGHT", 2 }, { 64, Up, "UP", 3 }, { 120, Down, "DOWN", 4 },
+          { 150, Up, "RIGHT", 5 }, { 210, Down, "LEFT", 6 }, { 244, Up, "DOWN", 7 }, { 300, Down, "UP", 8 },
+          { 334, Up, "LEFT", 1 },
+        }
+        local COUNTER = {
+          { 0, Down, "UP", 1 }, { -30, Down, "LEFT", 8 }, { -64, Up, "UP", 7 }, { -120, Down, "DOWN", 6 },
+          { -150, Up, "LEFT", 5 }, { -210, Down, "RIGHT", 4 }, { -244, Up, "DOWN", 3 }, { -300, Down, "UP", 2 },
+          { -334, Up, "RIGHT", 1 },
+        }
+        for name, steps in pairs({ clockwise = CLOCKWISE, ["counter-clockwise"] = COUNTER }) do
+          it("a full-tilt roll " .. name .. " aims at every side and corner in turn; nothing is used", function()
+            local aims, want = {}, {}
+            for i, step in ipairs(steps) do
+              At(step[1])
+              assert.is_true(step[2](step[3]))
+              aims[i], want[i] = Ring.GetFlickAim(), step[4]
+            end
+            -- Clockwise, the reading alone gave 1, 2, 2, 4, 4, 6, 6, 8, 8 (the sides skipped).
+            assert.same(want, aims)
+            assert.same({}, wow.secureActions)
+            assert.is_true(ring:IsOpen())
+          end)
+        end
+
+        it("rolling from up to right and letting go uses right, not the corner", function()
+          At(0)
+          Down("UP")
+          At(30)
+          Down("RIGHT")
+          At(64)
+          Up("UP")
+          assert.equal(3, Ring.GetFlickAim())
+          Center()
+          assert.is_true(Up("RIGHT"))
+          assert.same({ { "spell", 203, false } }, Used())
+          assert.is_false(ring:IsOpen())
+          AssertReset()
+        end)
+
+        it("a fast roll read past the next slot's edge still aims at the held key's side when next to it", function()
+          At(0)
+          Down("UP")
+          At(30)
+          Down("RIGHT")
+          At(115) -- UP's release read late, in slot 4
+          Up("UP")
+          assert.equal(3, Ring.GetFlickAim())
+          At(170, 1.1) -- DOWN's push read late, in slot 5 (a push keeps the reading's slot)
+          Down("DOWN")
+          assert.equal(5, Ring.GetFlickAim())
+          At(215) -- RIGHT's release read late, past slot 6's edge (202.5)
+          Up("RIGHT")
+          assert.equal(5, Ring.GetFlickAim()) -- DOWN held alone: its side
+          assert.same({}, wow.secureActions)
+        end)
+
+        it("stale marks: opposite keys, three keys, or a held slot two away fall back to the reading", function()
+          Mark("UP")
+          Mark("DOWN")
+          At(45)
+          Up("RIGHT") -- not marked; UP and DOWN marked: opposite
+          assert.equal(2, Header():GetAttribute("flick-aim"))
+          Mark("RIGHT")
+          At(90)
+          Down("RIGHT") -- three marked, far out, outside the box: the reading's slot 3, RIGHT stays marked
+          assert.equal(3, Header():GetAttribute("flick-aim"))
+          assert.is_true(Header():GetAttribute("flick-key-KeyRight"))
+          At(135)
+          Up("UP") -- RIGHT and DOWN: the corner 4 is the reading's slot
+          assert.equal(4, Header():GetAttribute("flick-aim"))
+          Up("RIGHT")
+          Up("DOWN")
+          Mark("LEFT")
+          At(0)
+          Up("RIGHT") -- LEFT's side 7 is two from the reading's 1
+          assert.equal(1, Header():GetAttribute("flick-aim"))
+          At(-40)
+          Up("RIGHT") -- and next to the reading's 8
+          assert.equal(7, Header():GetAttribute("flick-aim"))
+          assert.same({}, wow.secureActions)
+          assert.is_true(ring:IsOpen())
+        end)
+
+        it("under Ring.FLICK_FAR the reading decides; from it the held key", function()
+          At(0)
+          Down("UP")
+          At(30)
+          Down("RIGHT")
+          At(40, 0.79)
+          Down("UP") -- a repeated DOWN, outside the box: UP stays marked, RIGHT too
+          assert.equal(2, Ring.GetFlickAim())
+          Up("UP") -- RIGHT held alone, but under 0.8: the reading's corner
+          assert.equal(2, Ring.GetFlickAim())
+          At(40, 0.81)
+          Down("RIGHT") -- far out: RIGHT's side
+          assert.equal(3, Ring.GetFlickAim())
+          assert.same({}, wow.secureActions)
+        end)
+
+        it("a diagonal flick's release keeps its corner: the first key's UP at 0.43, 0.43 waits", function()
+          At(45)
+          Down("UP")
+          Down("RIGHT")
+          assert.equal(2, Ring.GetFlickAim())
+          Stick(0.43, 0.43)
+          assert.is_true(Up("UP"))
+          assert.same({ ["flick-aim"] = 2, ["flick-key-KeyRight"] = true }, FlickState())
+          assert.same({}, wow.secureActions)
+          assert.is_true(ring:IsOpen())
+          Center()
+          assert.is_true(Up("RIGHT"))
+          assert.same({ { "spell", 202, false } }, Used())
+          assert.is_false(ring:IsOpen())
+        end)
+
+        -- The probe's mid-roll uses (#6, #7, #14): a key changes inside the center box at half tilt while
+        -- another key is held. Old rule: used. Now: cancelled until the held key lets go.
+        for _, case in ipairs({
+          { "#6", "LEFT", "DOWN", 200, 240, { -0.40, -0.29 } },
+          { "#7", "UP", "LEFT", 290, 330, { -0.30, 0.42 } },
+          { "#14", "RIGHT", "DOWN", 160, 120, { 0.33, -0.25 } },
+        }) do
+          local probe, held, gone, first, second, reading = unpack(case)
+          it(probe .. ": " .. gone .. "'s UP in the center box with " .. held .. " still held uses nothing", function()
+            At(first, 0.55)
+            Down(gone)
+            At(second, 0.55)
+            Down(held)
+            local aim = Ring.GetFlickAim()
+            assert.is_not_nil(aim)
+            Stick(reading[1], reading[2])
+            assert.is_true(Up(gone))
+            assert.same({}, wow.secureActions)
+            assert.is_true(ring:IsOpen())
+            assert.is_nil(Header():GetAttribute("flick-key-" .. MOUSE[KEYS[gone]]))
+            assert.is_true(Header():GetAttribute("flick-key-" .. MOUSE[KEYS[held]]))
+            assert.equal(aim, Ring.GetFlickAim())
+            Center()
+            assert.is_true(Up(held))
+            assert.same({ { "spell", 200 + aim, false } }, Used())
+            assert.is_false(ring:IsOpen())
+            AssertReset()
+          end)
+        end
+
+        it("a DOWN for a marked key in the center box unmarks it; with another key held it cancels", function()
+          At(45)
+          Down("UP")
+          Down("RIGHT")
+          Stick(0.2, 0.2)
+          assert.is_true(Down("UP"))
+          assert.same({ ["flick-aim"] = 2, ["flick-key-KeyRight"] = true }, FlickState())
+          assert.same({}, wow.secureActions)
+          assert.is_true(ring:IsOpen())
+          Stick(0.6, 0)
+          assert.is_true(Down("RIGHT")) -- outside the box: stays marked, cancelled
+          assert.same({ ["flick-aim"] = 3, ["flick-key-KeyRight"] = true }, FlickState())
+          Stick(0.1, 0)
+          assert.is_true(Down("RIGHT")) -- the last key's release as a DOWN: used on the down edge
+          assert.same({ { "spell", 203, true } }, Used())
+          assert.is_false(ring:IsOpen())
+          AssertReset()
+        end)
       end)
     end
   end)
@@ -848,7 +1132,7 @@ describe("flick button (spec 026 T2)", function()
   end)
 
   describe("names and snippet text (AC11)", function()
-    it("SofaboundRing_Flick is the only new global, made with the first ring", function()
+    it("the four SofaboundRing_Flick* buttons are the only new globals, made with the first ring", function()
       local function Globals()
         local set = {}
         for key in pairs(_G) do set[key] = true end
@@ -862,7 +1146,8 @@ describe("flick button (spec 026 T2)", function()
       end
       local before = Globals()
       NewRing("1", THREE)
-      assert.same({ "SofaboundRing1", "SofaboundRing1_Close", FLICK }, Added(before))
+      assert.same({ "SofaboundRing1", "SofaboundRing1_Close", FLICK.KeyDown, FLICK.KeyLeft, FLICK.KeyRight,
+        FLICK.KeyUp }, Added(before))
       before = Globals()
       NewRing("2", THREE)
       assert.same({ "SofaboundRing2", "SofaboundRing2_Close" }, Added(before))
@@ -872,7 +1157,7 @@ describe("flick button (spec 026 T2)", function()
       local ring = NewRing("Flick", THREE)
       assert.equal(_G.SofaboundRingFlick, ring.button)
       assert.equal(_G.SofaboundRingFlick_Close, ring.closeButton)
-      assert.are_not.equal(ring.button, Flick())
+      for key in pairs(FLICK) do assert.are_not.equal(ring.button, Flick(key)) end
       Tap("SofaboundRingFlick")
       assert.is_true(ring:IsOpen())
       AimAt(2)
@@ -906,6 +1191,8 @@ describe("flick button (spec 026 T2)", function()
       assert.is_truthy(text:find("\nlocal dead = " .. tostring(ns.RingMath.DEAD_ZONE) .. "\n", 1, true))
       assert.is_truthy(text:find("\nlocal box = " .. tostring(Ring.FLICK_CENTER) .. "\n", 1, true))
       assert.equal(0.5, Ring.FLICK_CENTER)
+      assert.is_truthy(text:find("\nlocal far = " .. tostring(Ring.FLICK_FAR) .. "\n", 1, true))
+      assert.equal(0.8, Ring.FLICK_FAR)
       -- The action and stick text is the second tap's, character for character.
       local pre = Ring.PRE_CLICK_SNIPPET
       local stickAt = pre:find("local x, y = 0, 0\n", 1, true)
@@ -1001,14 +1288,16 @@ describe("flick with Blizzard's SecureHandlers.lua (spec 026 T2)", function()
       Down("UP")
       Down("RIGHT")
       Center()
-      Up("RIGHT")
-      assert.is_false(Up("UP"))
+      Up("RIGHT") -- UP still held: waits (F4)
+      Up("UP")
+      assert.is_false(Up("RIGHT"))
       Tap()
       AimAt(3)
       Down("RIGHT")
       Down("DOWN")
       Stick(0.2, -0.1)
-      Down("RIGHT")
+      Down("RIGHT") -- RIGHT's release as a DOWN: DOWN still held
+      Down("DOWN") -- DOWN's, the last
       assert.same({ { "item", "item:111", false }, { "spell", 222, false }, { "item", "item:333", true } }, Used())
       assert.is_false(ring:IsOpen())
       AssertReset()

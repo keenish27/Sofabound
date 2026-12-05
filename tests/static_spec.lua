@@ -1931,11 +1931,11 @@ local WATCHER_WRAP = "  SecureHandlerWrapScript(button, \"OnClick\", header, "
 local WATCHER_CHECK = "  if type(SecureHandlerWrapScript) ~= \"function\" or not CanWrap(header, header) "
   .. "then return false end"
 -- Ring.lua's wraps of Sofabound's own buttons, each once: each ring's button and close button, and the
--- one flick button (spec 026 T2).
+-- four flick buttons, in one loop (spec 026 T2, F5).
 local OWN_WRAPS = {
   "  SecureHandlerWrapScript(button, \"OnClick\", header, Ring.PRE_CLICK_SNIPPET)",
   "  SecureHandlerWrapScript(close, \"OnClick\", header, Ring.CLOSE_CLICK_SNIPPET)",
-  "  SecureHandlerWrapScript(flick, \"OnClick\", header, Ring.FLICK_SNIPPET)",
+  "    SecureHandlerWrapScript(flick, \"OnClick\", header, Ring.FLICK_SNIPPET)",
 }
 -- Rings.lua only checks that the API exists, with this text, once.
 local WRAP_API_CHECK = "\"SecureHandlerWrapScript\", \"SecureHandlerExecute\", \"SecureHandlerSetFrameRef\","
@@ -2835,7 +2835,7 @@ local function EnsureHeader()
   frame:SetAttribute("stick-index", stickIndex)
   frame:HookScript("OnAttributeChanged", OnHeaderAttributeChanged)
   header = frame
-  NewFlickButton()
+  NewFlickButtons()
   RegisterStateDriver(frame, "ringblock", Ring.STATE_DRIVER)
   return frame
 end]=]
@@ -2898,8 +2898,8 @@ end]=]
       "local header", ENSURE_HEADER, "  EnsureHeader()", "function Ring.GetHeader()\n  return header\nend",
       WATCH_BARS, OWN_WRAPS[1], OWN_WRAPS[2],
       '  local index = header and tonumber(header:GetAttribute("stick-index"))',
-      -- Spec 026 T2: the flick button's frameref and wrap, and Ring.GetFlickAim's reads.
-      '  SecureHandlerSetFrameRef(header, "ring-flick", flick)', OWN_WRAPS[3],
+      -- Spec 026 T2, F5: the flick buttons' framerefs and wraps (in one loop), and Ring.GetFlickAim's reads.
+      '    SecureHandlerSetFrameRef(header, "ring-flick-" .. key, flick)', OWN_WRAPS[3],
       '  local aim = header and header:GetAttribute("flick-aim")',
       '    if header:GetAttribute("flick-key-" .. name) then',
       "  SecureHandlerExecute(header, 'self:RunAttribute(\"_ring-close\", ' .. ring.index .. ')')",
@@ -3011,7 +3011,7 @@ end]=]
       "  local ring = byButton[_G[names.button]]",
       "      and _G[names.close] == ring.closeButton then",
       "  if _G[names.button] ~= nil or _G[names.close] ~= nil then",
-      "  if _G[Ring.FLICK_NAME] ~= nil then", -- spec 026 T2
+      "    if _G[Ring.FLICK_NAMES[key]] ~= nil then", -- spec 026 T2, F5
     },
     ["RingBarActions.lua"] = {
       '  return Layout.Text(_G, "UNKNOWN", RingBarActions.UNKNOWN_FALLBACK)',
@@ -4174,19 +4174,26 @@ describe("C_CVar static checks (spec 026 T1)", function()
   end)
 end)
 
--- Spec 026 T2 (AC11): the flick button's global name is written once, in Ring.lua's constant, and the
--- right stick's four direction keys appear only in Ring.lua's open snippet, where it binds them. Code
--- and strings count (plain strings joined with ".." too); comments don't. Names built from variables
--- get past it.
-describe("flick static checks (spec 026 T2)", function()
+-- Spec 026 T2 (AC11), F5: the four flick buttons' global names are each written once, in Ring.lua's
+-- Ring.FLICK_NAMES, and the right stick's four direction keys appear only in Ring.lua's open snippet,
+-- where it binds each to its own button. Code and strings count (plain strings joined with ".." too);
+-- comments don't. Names built from variables get past it.
+describe("flick static checks (spec 026 T2, F5)", function()
   local FLICK_FILE = "Ring.lua"
-  local NAME_LINE = 'Ring.FLICK_NAME = "SofaboundRing_Flick"'
-  local BIND_LINES = {
-    '    owner:SetBindingClick(true, "PADRSTICKUP", flick, "KeyUp")',
-    '    owner:SetBindingClick(true, "PADRSTICKDOWN", flick, "KeyDown")',
-    '    owner:SetBindingClick(true, "PADRSTICKLEFT", flick, "KeyLeft")',
-    '    owner:SetBindingClick(true, "PADRSTICKRIGHT", flick, "KeyRight")',
+  local NAME_LINES = {
+    '  KeyUp = "SofaboundRing_FlickUp",',
+    '  KeyDown = "SofaboundRing_FlickDown",',
+    '  KeyLeft = "SofaboundRing_FlickLeft",',
+    '  KeyRight = "SofaboundRing_FlickRight",',
   }
+  local BIND_LINES = {
+    '      owner:SetBindingClick(true, "PADRSTICKUP", flickUp, "KeyUp")',
+    '      owner:SetBindingClick(true, "PADRSTICKDOWN", flickDown, "KeyDown")',
+    '      owner:SetBindingClick(true, "PADRSTICKLEFT", flickLeft, "KeyLeft")',
+    '      owner:SetBindingClick(true, "PADRSTICKRIGHT", flickRight, "KeyRight")',
+  }
+  local LISTED = { unpack(NAME_LINES) }
+  for _, line in ipairs(BIND_LINES) do LISTED[#LISTED + 1] = line end
 
   --- The first line of `file`'s code that names the flick button or a stick direction key and isn't
   --  listed above, a listed line that's missing (Ring.lua only), or nil.
@@ -4194,18 +4201,21 @@ describe("flick static checks (spec 026 T2)", function()
     local code = ReadCode(file, text)
     if file == FLICK_FILE then
       local missing
-      code, missing = TakeLines(code, { NAME_LINE, unpack(BIND_LINES) })
+      code, missing = TakeLines(code, LISTED)
       if not code then return missing end
     end
     return LineWith(code, "Ring_Flick") or LineWith(code, "PADRSTICK[UDLR]")
   end
 
-  it("only Ring.lua names SofaboundRing_Flick (once) and the four stick keys (in its open snippet)", function()
+  it("only Ring.lua names the four SofaboundRing_Flick* buttons (once each) and the four stick keys (in its "
+    .. "open snippet)", function()
     for file, text in pairs(AddonFiles()) do
       assert.is_nil(FlickUse(file, text), file)
     end
     local Ring = wow.LoadAddon().Ring
-    assert.equal("SofaboundRing_Flick", Ring.FLICK_NAME)
+    assert.is_nil(Ring.FLICK_NAME)
+    assert.same({ KeyUp = "SofaboundRing_FlickUp", KeyDown = "SofaboundRing_FlickDown",
+      KeyLeft = "SofaboundRing_FlickLeft", KeyRight = "SofaboundRing_FlickRight" }, Ring.FLICK_NAMES)
     for _, line in ipairs(BIND_LINES) do
       local _, count = Ring.PRE_CLICK_SNIPPET:gsub("\n" .. line:gsub("%p", "%%%0") .. "\n", "")
       assert.equal(1, count, line)
@@ -4219,6 +4229,7 @@ describe("flick static checks (spec 026 T2)", function()
 
   it("flags another use anywhere, and a missing, changed or extra listed line in Ring.lua", function()
     local bads = { 'CreateFrame("Button", "SofaboundRing_Flick", UIParent)', "_G.SofaboundRing_Flick:Click()",
+      "_G.SofaboundRing_FlickUp:Click()", 'local b = _G["SofaboundRing_FlickLeft"]',
       'local n = "SofaboundRing_" .. "Flick"', 'SetOverrideBindingClick(f, true, "PADRSTICKUP", "x")',
       'local k = "PADRSTICK" .. "LEFT"', 'IsKeyDown("PADRSTICKRIGHT")', 'x = [[PADRSTICKDOWN]]' }
     local real = Read(FLICK_FILE)
@@ -4230,7 +4241,7 @@ describe("flick static checks (spec 026 T2)", function()
       assert.is_truthy(FlickUse("Extra.xml", "<OnLoad>" .. bad .. "</OnLoad>"), bad)
     end
     local code = ReadCode(FLICK_FILE, real)
-    for _, line in ipairs({ NAME_LINE, unpack(BIND_LINES) }) do
+    for _, line in ipairs(LISTED) do
       local at, stop = code:find("\n" .. line .. "\n", 1, true)
       assert.truthy(at, line)
       assert.equal("missing: " .. line, FlickUse(FLICK_FILE, code:sub(1, at) .. code:sub(stop)))

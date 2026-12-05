@@ -21,11 +21,14 @@
 -- close button. If it's set while a ring is open, B stays bound to the close button until that
 -- session ends.
 --
--- Flicking the right stick (spec 026): one shared flick button, `SofaboundRing_Flick`
--- (Ring.FLICK_NAME), made once with the header. While `flick-enabled` is set, the open snippet binds
--- the right stick's four direction keys (PADRSTICKUP, PADRSTICKDOWN, PADRSTICKLEFT and PADRSTICKRIGHT)
--- on the header to the flick button, with the mouse-button names KeyUp, KeyDown, KeyLeft and KeyRight,
--- so its snippet (FLICK_SNIPPET) knows which key fired. The keys fire only while the game's
+-- Flicking the right stick (spec 026): four flick buttons, one per stick key (F5; Ring.FLICK_NAMES:
+-- SofaboundRing_FlickUp, _FlickDown, _FlickLeft and _FlickRight), made once with the header. While
+-- `flick-enabled` is set, the open snippet binds each of the right stick's four direction keys
+-- (PADRSTICKUP, PADRSTICKDOWN, PADRSTICKLEFT and PADRSTICKRIGHT) on the header to its own flick button,
+-- with the mouse-button names KeyUp, KeyDown, KeyLeft and KeyRight, so their shared snippet
+-- (FLICK_SNIPPET) knows which key fired. In game, with all four keys on one button, the last key let go
+-- after a roll usually sent no click; with one button per key every release arrived (spec 026 F5's key
+-- test). The keys fire only while the game's
 -- GamePadStickAxisButtons setting is on; they are key bindings, not stick events. That setting is on only
 -- while a ring session is open (spec 026 F3): an insecure post-hook on the header's OnAttributeChanged
 -- (OnHeaderAttributeChanged) watches `opener-index` alone and tells RingFlick.SessionChanged when it's
@@ -40,16 +43,20 @@
 -- its aim from a reading down to Ring.FLICK_PUSH_DEAD from center, and under that from the key's own
 -- direction (up 1, right 3, down 5, left 7) unless another stick key is already marked down (a
 -- diagonal's second key: the aim it has is kept). Every other event uses only readings past the dead
--- zone.
--- The client doesn't deliver these keys' events cleanly (spec 026's probe): on diagonals a release is
--- sometimes lost, sometimes arrives as a DOWN for a key that's already down, and a reading at a push
--- can lag into the center. So the release is judged by where the stick is, not by counting presses: a
--- DOWN for a key not marked is a push and never uses anything; an UP, or a DOWN for a marked key, with
--- the stick back inside the center box (each axis within Ring.FLICK_CENTER) uses the aimed entry. A
--- lost release uses nothing and leaves the ring open. A secure action button acts only on the edge
--- `useOnKeyDown` names (Blizzard's SecureTemplates.lua), so the snippet sets it to the event's edge before
--- letting the click run. The flick button's PostClick handles pets and mounts like the ring button's,
--- on either edge.
+-- zone, and with the stick far out (at least Ring.FLICK_FAR) it aims from the keys still marked instead
+-- (F4): one key its side, two neighbors the corner between, if that's the reading's slot or next to
+-- it. Rolling at full tilt, the keys change about 30 degrees either side of each corner, so a reading
+-- alone would aim only at corners; the held keys follow what the player sees.
+-- The client doesn't deliver these keys' events cleanly (spec 026's probe): on diagonals a release has
+-- arrived as a DOWN for a key that's already down, a reading at a push can lag into the center, and a
+-- release can still be lost. So the release is judged by where the stick is, not by counting presses:
+-- a DOWN for a key not marked is a push and never uses anything; an UP, or a DOWN for a marked key, with
+-- the stick back inside the center box (each axis within Ring.FLICK_CENTER) unmarks that key, and uses
+-- the aimed entry only when no other stick key is still marked (F4: at half tilt the keys change inside
+-- the box while another is held). A lost release uses nothing and leaves the ring open. A secure
+-- action button acts only on the edge `useOnKeyDown` names (Blizzard's SecureTemplates.lua), so the
+-- snippet sets it to the event's edge before letting the click run. Each flick button's PostClick
+-- handles pets and mounts like the ring button's, on either edge.
 --
 -- Retire and reuse (spec 011): ring:Retire() closes the ring, clears its slices and sets the
 -- `retired` attribute on its button (the open snippet refuses it). The instance keeps its
@@ -63,10 +70,10 @@
 --    Sofabound-prefixed global-name exception). IDs can't contain "_", so no ring's button can
 --    take another ring's close-button name. Ring.New refuses when either name already exists,
 --    unless both are a retired instance's own frames with exactly that name (reuse).
---  * The flick button is SofaboundRing_Flick (spec 026), bound by name like the close buttons. The
---    "_" means no ring button (SofaboundRing<ID>) can take it. If a frame already has that name, no
---    flick button is made or wrapped: rings still work, and the open snippet binds no stick key (it
---    checks the header's frameref).
+--  * The flick buttons are SofaboundRing_FlickUp, _FlickDown, _FlickLeft and _FlickRight (spec 026 F5),
+--    bound by name like the close buttons. The "_" means no ring button (SofaboundRing<ID>) can take
+--    one. If a frame already has any of the four names, no flick button is made or wrapped: rings still
+--    work, and the open snippet binds no stick key (it checks all four of the header's framerefs).
 --  * The ring frame and the header stay unnamed.
 --  * The header's OnAttributeChanged hook (spec 026 F3) is insecure and runs inside the snippets'
 --    SetAttribute, in combat too. It only reads (`opener-index`) and calls RingFlick.SessionChanged,
@@ -76,7 +83,7 @@
 --  * In combat only the restricted environment changes anything: the snippets below set `open`,
 --    `type`, `item`, `spell`, `toy`, `pet-guid`, `mount-id` (and clear `macro` and `macrotext`),
 --    `opener-index` and `session`, show/hide ring frames, and bind or unbind B; the flick snippet sets
---    the same action attributes and `useOnKeyDown` on the flick button, and `flick-aim` and
+--    the same action attributes and `useOnKeyDown` on the flick button it runs on, and `flick-aim` and
 --    `flick-key-*` on the header; and the open snippet binds the four stick keys.
 --    Insecure code sets attributes and framerefs only out of combat; every insecure API returns
 --    false (or nil) in combat and changes nothing.
@@ -97,12 +104,12 @@
 --    bar can dismount in combat too. Checked in game with a temporary hook, with no errors (2026-11-30).
 --  * One binding owner per session: the header. Unless `bars-watched` is set, the open snippet binds
 --    PAD2 (the opener's close button) on the header, which is never hidden. While `flick-enabled` is
---    set, it also binds the four stick keys there (to the flick button). The close-all snippet clears
---    them all and resets the flick state, and every close path ends in it: use (by a second tap or a
---    flick), the close button, a centered tap, a watched press, spec 025's button presses (CloseAll),
+--    set, it also binds the four stick keys there (each to its flick button). The close-all snippet
+--    clears them all and resets the flick state, and every close path ends in it: use (by a second tap
+--    or a flick), the close button, a centered tap, a watched press, spec 025's button presses (CloseAll),
 --    the state driver, CloseAll, SetSlices, Close or Retire on the ring in the session, and opening a
 --    ring.
---  * Flick pets and mounts: the flick button's insecure PostClick (set once at creation, out of
+--  * Flick pets and mounts: each flick button's insecure PostClick (set once at creation, out of
 --    combat) summons or dismounts exactly like the ring button's, but on either edge, because a
 --    mislabeled release is a down click. The snippet clears `pet-guid` and `mount-id` on every event
 --    it gets, so a value there comes only from this click's pick. It never writes attributes, opens
@@ -111,15 +118,15 @@
 --    through SecureHandlerExecute, out of combat.
 --  * One shared header (SecureHandlerStateTemplate) holds every ring's frameref, the
 --    enabled flag, the flick flag (`flick-enabled`, spec 026: whether RingFlick.lua says flick is
---    active; set out of combat only, through Ring.SetFlickEnabled), the flick button's frameref
---    (`ring-flick`) and the flick state, the stick index, the session's opener and number, the close
---    snippets and the state driver that closes rings on death, vehicle UI or a pet battle. A new ring
+--    active; set out of combat only, through Ring.SetFlickEnabled), the flick buttons' framerefs
+--    (`ring-flick-<KeyName>`) and the flick state, the stick index, the session's opener and number,
+--    the close snippets and the state driver that closes rings on death, vehicle UI or a pet battle. A new ring
 --    only registers itself with it.
 --  * Nothing touches Blizzard's gamepad-mode binding groups, its binding manager or its
 --    Start-button menu (their names are kept out of this file for the static checks), and no
 --    Blizzard templates other than the secure ones (SecureActionButtonTemplate,
 --    SecureFrameTemplate, SecureHandlerStateTemplate). CameraHold.lua makes the camera hold frame.
---  * No frame here has a stick handler, the flick button included (the stick's direction keys are
+--  * No frame here has a stick handler, the flick buttons included (the stick's direction keys are
 --    key bindings, not stick events). In game, on plain frames out of combat, any addon handler
 --    blocked both sticks, and stick input with no handler blocked nothing (spec 023). A protected
 --    ring frame with no handler (the snippets still call EnableGamePadStick on it) still needs its
@@ -158,10 +165,21 @@ Ring.FRAME_SIZE = 320
 Ring.STATE_DRIVER = "[dead][vehicleui][petbattle] block; open"
 Ring.CAMERA_STICK_NAME = "Camera" -- the stick config name the camera follows
 Ring.CAMERA_HOLD_MAX = 0.5 -- seconds the camera stays held after a ring closes, at most
--- Spec 026: the flick button's global name (bound by name; see the file header), and the center box
--- a flick's release is read in (each axis within this; the stick keys let go at about 0.5).
-Ring.FLICK_NAME = "SofaboundRing_Flick"
+-- Spec 026 F5: the four flick buttons' global names, one per stick key, by the mouse-button name the
+-- open snippet passes for that key (bound by name; see the file header), and the center box a flick's
+-- release is read in (each axis within this; the stick keys let go at about 0.5).
+Ring.FLICK_NAMES = {
+  KeyUp = "SofaboundRing_FlickUp",
+  KeyDown = "SofaboundRing_FlickDown",
+  KeyLeft = "SofaboundRing_FlickLeft",
+  KeyRight = "SofaboundRing_FlickRight",
+}
 Ring.FLICK_CENTER = 0.5
+-- Spec 026 F4: at least this far from the center, an event other than a push aims from the stick keys
+-- held (one key: its side; two next to each other: the corner between) when that slot is the reading's
+-- or next to it. At full tilt the reading was 1.0 to 1.13 in game; a diagonal flick's first key lets go
+-- at about 0.6, and half-tilt rolls read about 0.5 to 0.6, so those stay on the reading.
+Ring.FLICK_FAR = 0.8
 -- Spec 026 F1: at a push, a reading at least this far from the center (but under the dead zone) still
 -- picks the slot it points at.
 Ring.FLICK_PUSH_DEAD = 0.15
@@ -220,12 +238,18 @@ end
 ]]
 
 -- Spec 026 F1: each stick key's own slot (slot 1 is up, the rest clockwise), as snippet text: a push
--- that reads under Ring.FLICK_PUSH_DEAD aims here when no other stick key is marked down.
+-- that reads under Ring.FLICK_PUSH_DEAD aims here when no other stick key is marked down. F4 adds the
+-- corner slot between two neighboring keys (up and right: the slot after up's, and so on round), used
+-- with the side slots when the stick is far out.
 local FLICK_KEY_SLOT = {
   KeyUp = "1",
   KeyRight = tostring(RingMath.MAX_SLICES / 4 + 1),
   KeyDown = tostring(RingMath.MAX_SLICES / 2 + 1),
   KeyLeft = tostring(RingMath.MAX_SLICES * 3 / 4 + 1),
+  UpRight = tostring(RingMath.MAX_SLICES / 8 + 1),
+  RightDown = tostring(RingMath.MAX_SLICES * 3 / 8 + 1),
+  DownLeft = tostring(RingMath.MAX_SLICES * 5 / 8 + 1),
+  LeftUp = tostring(RingMath.MAX_SLICES * 7 / 8 + 1),
 }
 
 -- Pieces shared by the second tap and the flick snippet, so they're written once (snippet text rules
@@ -276,8 +300,8 @@ end
 -- Ring button pre-click (self = ring button, owner = header). Down clicks are ignored, so one tap
 -- toggles once. Closed: open (or refuse) and cancel the click. Opening ends any session, shows
 -- this ring, makes it the opener, starts a new `session` number, and binds B on the header unless
--- the action bar buttons are watched. While `flick-enabled` is set and the flick button exists, it
--- also binds the four stick keys on the header to the flick button (spec 026; the close-all it runs
+-- the action bar buttons are watched. While `flick-enabled` is set and all four flick buttons exist, it
+-- also binds each stick key on the header to its own flick button (spec 026, F5; the close-all it runs
 -- first has reset the flick state). Open (the opener's second tap): pick the slot (1..8) from the
 -- stick, set this button's action for it (or clear type), close the session, and let the click
 -- run. A slot past this ring's slice-count is empty and takes the dead-zone path: type cleared,
@@ -306,12 +330,17 @@ if not self:GetAttribute("open") then
   if not owner:GetAttribute("bars-watched") then
     owner:SetBindingClick(true, "PAD2", self:GetFrameRef("ring-close"))
   end
-  local flick = owner:GetAttribute("flick-enabled") and owner:GetFrameRef("ring-flick")
-  if flick then
-    owner:SetBindingClick(true, "PADRSTICKUP", flick, "KeyUp")
-    owner:SetBindingClick(true, "PADRSTICKDOWN", flick, "KeyDown")
-    owner:SetBindingClick(true, "PADRSTICKLEFT", flick, "KeyLeft")
-    owner:SetBindingClick(true, "PADRSTICKRIGHT", flick, "KeyRight")
+  if owner:GetAttribute("flick-enabled") then
+    local flickUp = owner:GetFrameRef("ring-flick-KeyUp")
+    local flickDown = owner:GetFrameRef("ring-flick-KeyDown")
+    local flickLeft = owner:GetFrameRef("ring-flick-KeyLeft")
+    local flickRight = owner:GetFrameRef("ring-flick-KeyRight")
+    if flickUp and flickDown and flickLeft and flickRight then
+      owner:SetBindingClick(true, "PADRSTICKUP", flickUp, "KeyUp")
+      owner:SetBindingClick(true, "PADRSTICKDOWN", flickDown, "KeyDown")
+      owner:SetBindingClick(true, "PADRSTICKLEFT", flickLeft, "KeyLeft")
+      owner:SetBindingClick(true, "PADRSTICKRIGHT", flickRight, "KeyRight")
+    end
   end
   owner:SetAttribute("opener-index", index)
   owner:SetAttribute("session", (tonumber(owner:GetAttribute("session")) or 0) + 1)
@@ -331,32 +360,41 @@ local value = slice and self:GetAttribute("slice-" .. slice .. "-value")
 owner:RunAttribute("_ring-close", self:GetAttribute("ring-index"))
 ]]
 
--- Flick button pre-click (spec 026; self = flick button, owner = header, `button` = which stick key
--- fired, as KeyUp, KeyDown, KeyLeft or KeyRight, `down` = its edge). Reached only through the stick
--- bindings the open snippet makes. On every event, in this order (see the file header for why):
+-- Flick button pre-click (spec 026; self = one of the four flick buttons, owner = header, `button` =
+-- which stick key fired, as KeyUp, KeyDown, KeyLeft or KeyRight, `down` = its edge). Reached only
+-- through the stick bindings the open snippet makes, each key on its own button (F5). On every event, in
+-- this order (see the file header for why):
 --  1. Clear every action attribute on self, so a cancelled click does nothing and its PostClick
---     summons nothing. Any other `button` cancels.
---  2. Read the camera stick like the second tap. Past the dead zone, remember the slot it points at
---     as the header's `flick-aim`; inside it, keep the last one (a straight flick's release already
---     reads the center). Except at a push (a DOWN for a key not marked; F1): the key firing proves
---     the stick is past about 0.5, but the reading can lag behind it, so under the dead zone the
---     slot math runs again with `dead` = Ring.FLICK_PUSH_DEAD. If that still gives no slot and no
---     stick key is marked yet (this one isn't, being a push), the key's own slot is remembered
---     (FLICK_KEY_SLOT); with another key marked (a diagonal's second key), the last aim is kept.
---  3. A push: mark its key (`flick-key-<button>`) and cancel. A push never uses anything, even if
---     its reading lags into the center.
---  4. An UP unmarks its key. An UP, or a DOWN for a marked key (a mislabeled release): with either
---     axis outside the center box, the stick is still pushed, so cancel.
---  5. In the center box, this is the release. No `flick-aim` or no session: cancel. An empty slot
---     (past the opener's slice-count): clear `flick-aim` and cancel; the ring stays open. Otherwise
---     set self's action from the opener's slice (ACTION_TEXT), set `useOnKeyDown` to this event's
---     edge, close the session and let the click run.
+--     summons nothing. Any other `button`, or one that isn't self's `flick-key`, cancels.
+--  2. Read the camera stick like the second tap. Past the dead zone, the slot it points at is this
+--     event's aim; inside it, the last `flick-aim` is kept (a straight flick's release already reads the
+--     center). Except at a push (a DOWN for a key not marked; F1): the key firing proves the stick is
+--     past about 0.5, but the reading can lag behind it, so under the dead zone the slot math runs again
+--     with `dead` = Ring.FLICK_PUSH_DEAD. If that still gives no slot and no stick key is marked yet
+--     (this one isn't, being a push), the key's own slot is the aim (FLICK_KEY_SLOT); with another key
+--     marked (a diagonal's second key), the last aim is kept.
+--  3. Not a push: an UP unmarks its key (`flick-key-<button>`), and so does a DOWN for a marked key with
+--     the stick inside the center box (each axis within Ring.FLICK_CENTER): that's this key's release
+--     arriving as a DOWN. Outside the box such a DOWN leaves the key marked.
+--  4. Not a push, with the reading at least Ring.FLICK_FAR from center (F4): if the keys still marked
+--     are exactly one (its side slot) or two neighbors (the corner between them), and that slot is the
+--     reading's slot or next to it, it is the aim instead. Otherwise (opposite keys, three or four, or
+--     further away: marks left by a lost release) the reading's slot stays the aim.
+--  5. Store the aim as the header's `flick-aim`. A push then marks its key and cancels: a push never
+--     uses anything, even if its reading lags into the center.
+--  6. With either axis outside the center box, the stick is still pushed: cancel. With any stick key
+--     still marked, another key is still held (F4): cancel; that key's release can use it.
+--  7. Otherwise this is the release. No `flick-aim` or no session: cancel. An empty slot (past the
+--     opener's slice-count): clear `flick-aim` and cancel; the ring stays open. Otherwise set self's
+--     action from the opener's slice (ACTION_TEXT), set `useOnKeyDown` to this event's edge, close the
+--     session and let the click run.
 Ring.FLICK_SNIPPET = [[
 self:SetAttribute("type", nil)
 ]] .. CLEAR_TEXT .. [[
 if button ~= "KeyUp" and button ~= "KeyDown" and button ~= "KeyLeft" and button ~= "KeyRight" then
   return false
 end
+if button ~= self:GetAttribute("flick-key") then return false end
 ]] .. STICK_TEXT .. [[
 local slice
 ]] .. RingMath.SnippetFragment() .. [[
@@ -377,6 +415,50 @@ if push and not slice then
     end
   end
 end
+local box = ]] .. tostring(Ring.FLICK_CENTER) .. "\n" .. [[
+local inside = math.abs(x) <= box and math.abs(y) <= box
+if not push and (inside or not down) then
+  owner:SetAttribute(mark, nil)
+end
+local keyUp = owner:GetAttribute("flick-key-KeyUp")
+local keyRight = owner:GetAttribute("flick-key-KeyRight")
+local keyDown = owner:GetAttribute("flick-key-KeyDown")
+local keyLeft = owner:GetAttribute("flick-key-KeyLeft")
+local far = ]] .. tostring(Ring.FLICK_FAR) .. "\n" .. [[
+if slice and not push and math.sqrt(x * x + y * y) >= far then
+  local held
+  local count = (keyUp and 1 or 0) + (keyRight and 1 or 0) + (keyDown and 1 or 0) + (keyLeft and 1 or 0)
+  if count == 1 then
+    if keyUp then
+      held = ]] .. FLICK_KEY_SLOT.KeyUp .. "\n" .. [[
+    elseif keyRight then
+      held = ]] .. FLICK_KEY_SLOT.KeyRight .. "\n" .. [[
+    elseif keyDown then
+      held = ]] .. FLICK_KEY_SLOT.KeyDown .. "\n" .. [[
+    else
+      held = ]] .. FLICK_KEY_SLOT.KeyLeft .. "\n" .. [[
+    end
+  elseif count == 2 then
+    if keyUp and keyRight then
+      held = ]] .. FLICK_KEY_SLOT.UpRight .. "\n" .. [[
+    elseif keyRight and keyDown then
+      held = ]] .. FLICK_KEY_SLOT.RightDown .. "\n" .. [[
+    elseif keyDown and keyLeft then
+      held = ]] .. FLICK_KEY_SLOT.DownLeft .. "\n" .. [[
+    elseif keyLeft and keyUp then
+      held = ]] .. FLICK_KEY_SLOT.LeftUp .. "\n" .. [[
+    end
+  end
+  if held then
+    local gap = math.abs(held - slice)
+    if gap > ]] .. tostring(RingMath.MAX_SLICES / 2) .. [[ then
+      gap = ]] .. tostring(RingMath.MAX_SLICES) .. [[ - gap
+    end
+    if gap <= 1 then
+      slice = held
+    end
+  end
+end
 if slice then
   owner:SetAttribute("flick-aim", slice)
 end
@@ -384,11 +466,8 @@ if push then
   owner:SetAttribute(mark, true)
   return false
 end
-if not down then
-  owner:SetAttribute(mark, nil)
-end
-local box = ]] .. tostring(Ring.FLICK_CENTER) .. "\n" .. [[
-if math.abs(x) > box or math.abs(y) > box then return false end
+if not inside then return false end
+if keyUp or keyRight or keyDown or keyLeft then return false end
 local aim = tonumber(owner:GetAttribute("flick-aim"))
 if not aim then return false end
 local index = tonumber(owner:GetAttribute("opener-index"))
@@ -452,7 +531,7 @@ local function NewSecureButton(name, ...)
   return button
 end
 
--- Insecure PostClick of the flick button (spec 026; set once, out of combat). After a flick that
+-- Insecure PostClick of each flick button (spec 026; set once, out of combat). After a flick that
 -- picked a pet or mount it summons it out of combat, or in combat dismounts from it if it's the active
 -- mount, through the ring button's own functions. It passes `false` (the release edge) whatever the
 -- click's edge: a mislabeled release is a down click, and the snippet clears `pet-guid` and
@@ -465,19 +544,30 @@ local function OnFlickPostClick(flick)
   Ring.DismountPickedMount(flick, false)
 end
 
--- The flick button (spec 026), made once with the header, out of combat: registered for both edges,
--- `useOnKeyDown` false until the snippet sets it to an event's edge, and invisible and mouse-free like
--- the ring buttons. The header holds it as frameref `ring-flick`. If a frame already has its name,
--- nothing is made or wrapped, and the open snippet binds no stick key.
-local function NewFlickButton()
-  if _G[Ring.FLICK_NAME] ~= nil then
-    return
+-- The stick keys' mouse-button names, as the open snippet passes them: each flick button's `flick-key`,
+-- and the `flick-key-<name>` marks on the header.
+local FLICK_BUTTONS = { "KeyUp", "KeyDown", "KeyLeft", "KeyRight" }
+
+-- The four flick buttons (spec 026, F5: one per stick key, so each key's press and release reach the
+-- same button), made once with the header, out of combat: registered for both edges, `useOnKeyDown` false
+-- until the snippet sets it to an event's edge, and invisible and mouse-free like the ring buttons. Each
+-- has `flick-key` = its key's mouse-button name, and the header holds it as frameref
+-- `ring-flick-<name>`. All or nothing: if a frame already has any of the four names, none is made or
+-- wrapped, and the open snippet binds no stick key.
+local function NewFlickButtons()
+  for _, key in ipairs(FLICK_BUTTONS) do
+    if _G[Ring.FLICK_NAMES[key]] ~= nil then
+      return
+    end
   end
-  local flick = NewSecureButton(Ring.FLICK_NAME, "AnyDown", "AnyUp")
-  flick:SetAttribute("useOnKeyDown", false)
-  SecureHandlerSetFrameRef(header, "ring-flick", flick)
-  SecureHandlerWrapScript(flick, "OnClick", header, Ring.FLICK_SNIPPET)
-  flick:SetScript("PostClick", OnFlickPostClick)
+  for _, key in ipairs(FLICK_BUTTONS) do
+    local flick = NewSecureButton(Ring.FLICK_NAMES[key], "AnyDown", "AnyUp")
+    flick:SetAttribute("useOnKeyDown", false)
+    flick:SetAttribute("flick-key", key)
+    SecureHandlerSetFrameRef(header, "ring-flick-" .. key, flick)
+    SecureHandlerWrapScript(flick, "OnClick", header, Ring.FLICK_SNIPPET)
+    flick:SetScript("PostClick", OnFlickPostClick)
+  end
 end
 
 -- xpcall handler for the header hook, like Rings.lua's: reports the error to the error handler (looked up
@@ -513,7 +603,7 @@ local function EnsureHeader()
   frame:SetAttribute("stick-index", stickIndex)
   frame:HookScript("OnAttributeChanged", OnHeaderAttributeChanged)
   header = frame
-  NewFlickButton()
+  NewFlickButtons()
   RegisterStateDriver(frame, "ringblock", Ring.STATE_DRIVER)
   return frame
 end
@@ -522,8 +612,6 @@ end
 function Ring.GetHeader()
   return header
 end
-
-local FLICK_BUTTONS = { "KeyUp", "KeyDown", "KeyLeft", "KeyRight" }
 
 --- The slot a flick's release would use (spec 026, for the display): the header's `flick-aim`, a whole
 -- number 1-8, while at least one stick key is marked down (`flick-key-*`); otherwise nil (no header,

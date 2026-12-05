@@ -74,9 +74,14 @@ override-bound to a secure button, and a press is a hardware event that can cast
 - When a ring opens (the ring button's open path in `Ring.PRE_CLICK_SNIPPET`), and the header's
   `flick-enabled` attribute is set, the snippet also binds the four keys `PADRSTICKUP`,
   `PADRSTICKDOWN`, `PADRSTICKLEFT` and `PADRSTICKRIGHT` on the header (`owner:SetBindingClick`, like
-  `PAD2`) to one shared flick button, each with its own mouse-button name (`KeyUp`, `KeyDown`,
-  `KeyLeft`, `KeyRight`: `owner:SetBindingClick(true, key, flick, "KeyUp")`), so the snippet knows
-  which key fired. It also resets the flick state (no key marked down, no remembered aim).
+  `PAD2`), **each to its own flick button** (changed 2026-12-05, F5: was one shared button), with its own
+  mouse-button name (`KeyUp`, `KeyDown`, `KeyLeft`, `KeyRight`:
+  `owner:SetBindingClick(true, "PADRSTICKUP", flickUp, "KeyUp")`), so the snippet knows which key fired.
+  It binds them only when all four buttons' framerefs exist. It also resets the flick state (no key
+  marked down, no remembered aim).
+- Why one button per key (F5 key test, 2026-12-05): with all four keys clicking one button, the last key
+  let go after a roll usually sent **no click** (the client seems to drop a second UP on a button whose
+  press already ended); with one button per key every press and release arrived (8 of 8 rolls).
 - `_ring-closeall` already clears every header binding; it also resets the flick state. So every
   close path (use, B, second tap, watched bar press, spec 025's button presses, the state driver,
   CloseAll, SetSlices, Retire, opening another ring) unbinds the stick.
@@ -84,10 +89,15 @@ override-bound to a secure button, and a press is a hardware event that can cast
   when it changes keeps its bindings until it closes.
 
 ### 4. The flick button
-- One `SecureActionButtonTemplate` button, named `SofaboundRing_Flick` (bound by name, like the close
-  buttons; the `_` keeps it from clashing with a ring button `SofaboundRing<ID>`, since ring IDs
-  can't contain `_`; user decision 2026-12-02), `RegisterForClicks("AnyDown", "AnyUp")`, `useOnKeyDown` false, with its `OnClick`
-  wrapped by a snippet (`SecureHandlerWrapScript`, header as owner).
+- Four `SecureActionButtonTemplate` buttons, one per stick key (changed 2026-12-05, F5: was one
+  `SofaboundRing_Flick`): `SofaboundRing_FlickUp`, `SofaboundRing_FlickDown`, `SofaboundRing_FlickLeft`
+  and `SofaboundRing_FlickRight` (`Ring.FLICK_NAMES`, keyed by `KeyUp`/`KeyDown`/`KeyLeft`/`KeyRight`;
+  bound by name, like the close buttons; the `_` keeps them from clashing with a ring button
+  `SofaboundRing<ID>`, since ring IDs can't contain `_`; user decision 2026-12-02). Each is made with
+  the header, `RegisterForClicks("AnyDown", "AnyUp")`, `useOnKeyDown` false, attribute `flick-key` = its
+  key's mouse-button name, header frameref `ring-flick-<KeyName>`, and its `OnClick` wrapped by the same
+  snippet (`SecureHandlerWrapScript`, header as owner). **All or nothing:** if a frame already has any of
+  the four names, none is made or wrapped, and opening a ring binds no stick key (rings still work).
 - The rules below come from the probe (Part 2, revs 1–5, see "Unproven client behavior"). The client
   doesn't deliver the direction keys' events cleanly: on diagonals a key's release is sometimes
   lost, sometimes it arrives **labeled as a DOWN** for a key that's already down, and the snippet's
@@ -95,7 +105,8 @@ override-bound to a secure button, and a press is a hardware event that can cast
   not by counting presses.
 - Every DOWN and UP it gets (`button` = which key, `down` = the edge), the snippet:
   1. Clears its own action attributes (`type`, `item`, `spell`, `toy`, `macro`, `macrotext`,
-     `pet-guid`, `mount-id`), like the second tap does.
+     `pet-guid`, `mount-id`), like the second tap does. A `button` that isn't this button's `flick-key`
+     cancels (F5).
   2. Reads the camera stick with `GetGamePadState()` (header `stick-index`, as the second tap does).
      If it's past the dead zone (`RingMath.DEAD_ZONE`, 0.5), it stores the slot it points at (1–8,
      the same slot math, `RingMath.SnippetFragment()`) as the header's `flick-aim`. Inside the dead
@@ -107,13 +118,32 @@ override-bound to a secure button, and a press is a hardware event that can cast
      (0.15) from center, it stores the slot that reading points at. Under 0.15 it stores the key's own
      slot (KeyUp 1, KeyRight 3, KeyDown 5, KeyLeft 7), unless another stick key is already marked down
      (the second key of a diagonal): then it keeps the previous `flick-aim`. Every other event keeps
-     the 0.5 rule.
+     the 0.5 rule, except far out (below).
+     **Far out, aim from the held keys** (every event except a push; added by F4, user's choice
+     2026-12-05, option A): after this event's mark or unmark (rules 3 and 4), if the reading is at least
+     `Ring.FLICK_FAR` (0.8) from center and the keys still marked are exactly one key (its side: up 1,
+     right 3, down 5, left 7) or two neighboring keys (the corner between them: up+right 2, right+down 4,
+     down+left 6, left+up 8), it stores that slot instead, but only if it's the reading's slot or next to
+     it (one of 8 away, round the circle). Otherwise (opposite keys, three or four marked, or further
+     away: marks a lost release left behind) it stores the reading's slot. Why: rolling at full tilt, a
+     key goes down when its axis passes about 0.5 to 0.6 and up when it falls under about 0.42 to 0.44,
+     so every key event falls about 30° either side of a corner, inside the corner slots; the reading
+     alone never aimed at a side (F4's probe). The held keys change at those same events and match
+     what the player sees: at full tilt each side covers about 52° and each corner about 37°. Why 0.8:
+     at full tilt the probe read 1.0 to 1.13; a diagonal flick's first key lets go at about r 0.6, and
+     half-tilt rolls read about 0.5 to 0.6, so those stay on the reading (a diagonal flick keeps its
+     corner). The in-game retest checks it.
   3. A DOWN for a key **not** marked down: mark it down (header `flick-key-<name>`) and cancel the
      click. A real push never uses anything, even if its reading lags into the center.
   4. Otherwise (an UP, which unmarks its key, or a DOWN for a key already marked down, which is a
      mislabeled release): if the stick reads **outside the center box** (either axis beyond ±0.5,
-     where the keys let go), cancel: the stick is still pushed (e.g. a rotation changed keys).
-  5. In the center box, this is the release:
+     where the keys let go), cancel: the stick is still pushed (e.g. a rotation changed keys). Such a
+     DOWN leaves its key marked. Inside the box, a DOWN for a marked key also **unmarks** it (F4: it's
+     this key's release), so a later release isn't held up by it.
+  5. In the center box, this is a key's release. If **another stick key is still marked** after this
+     event, cancel; the ring stays open, and that key's release can use the entry (F4: at half tilt the
+     keys change inside the box while another key is still held, and the old rule used an entry
+     mid-roll, probe #6, #7, #14). With no key marked, it's the release:
      - No `flick-aim`: cancel; the ring stays open.
      - `flick-aim` is an empty slot (past the opener ring's `slice-count`): clear `flick-aim`, cancel;
        **the ring stays open**, so the player can flick again.
@@ -125,23 +155,28 @@ override-bound to a secure button, and a press is a hardware event that can cast
        `_ring-closeall`), and let the click run. The game then uses the entry.
 - Accepted limit (user, 2026-12-02): sometimes the game sends **no event at all** when the stick is
   let go, mostly after rotating it. Then nothing is used and the ring stays open, still highlighting
-  the remembered slot. The player flicks again (or taps, or presses B). No extra rule for it.
-- The flick button gets the same insecure `PostClick` handling as the ring button for pets and
+  the remembered slot. The player flicks again (or taps, or presses B). No extra rule for it. Since F5
+  (one button per key) the key test lost no release in 8 rolls, so this should now be rare. A key left
+  marked by a lost release holds up later releases (rule 5) until that key is pushed and let go again,
+  or the ring closes.
+- Each flick button gets the same insecure `PostClick` handling as the ring button for pets and
   mounts (summon out of combat; dismount the active mount, in combat too), on the click that used
   it, which can be a down click (a mislabeled release). It checks that the snippet chose an entry
   this click, not the edge. It never writes attributes and never opens the editor.
-- Diagonals fire two keys. Only an event with the stick back in the center uses anything, and using
-  closes the ring and clears the bindings, so a diagonal flick uses one entry once.
+- Diagonals fire two keys. Only an event with the stick back in the center and no other key held uses
+  anything, and using closes the ring and clears the bindings, so a diagonal flick uses one entry once.
 
 ### 5. What the player sees
 - While any key is marked down (`flick-key-*`), the ring's or flyout's highlight (and the
   flyout's tooltip and direction indicator) shows the slot in `flick-aim`, read from the header with
   `GetAttribute` by the insecure display code. That's exactly what letting go will use.
   Otherwise the highlight follows the stick live, as today.
-- Known limit, shown honestly: rotating the stick at full tilt without coming back toward center
-  (e.g. from up-right round to right) fires no event in between, so `flick-aim` (and the highlight)
-  can stay one slot behind. The player sees it and can press B, or go back to center and flick again.
-  (In the probe the aim mostly followed rotations, because each key change is an event.)
+- Rolling the stick round the edge at full tilt, the highlight follows the keys held (F4): side, corner,
+  side, changing at each key event.
+- Known limit, shown honestly: under `Ring.FLICK_FAR` (e.g. rolling at half tilt) the aim still comes
+  from the reading at each key event, and nothing fires between events, so `flick-aim` (and the
+  highlight) can stay one slot behind. The player sees it and can press B, or go back to center and
+  flick again. (Changed 2026-12-05, F4: this applied at full tilt too.)
 - After a lost release (above), keys stay marked, so the highlight stays on the remembered slot until
   the next flick moves it. That shows the player the ring is still waiting.
 - To cancel while holding the stick: press B (or any other button that closes the ring, spec 025).
@@ -169,7 +204,8 @@ Spec 025's close-on-press list (`RingPress.KEYS`) doesn't get the stick directio
   of combat; since F3 Sofabound calls them at a ring's open and close, in combat too).
 - Restricted environment: `owner:SetBindingClick(true, "PADRSTICK…", <flick button>)`,
   `ClearBindings`, `GetGamePadState()`, `math.*`.
-- `SecureHandlerWrapScript(flickButton, "OnClick", header, …)`, `SecureHandlerSetFrameRef`.
+- `SecureHandlerWrapScript(flickButton, "OnClick", header, …)` on each of the four flick buttons,
+  `SecureHandlerSetFrameRef`.
 - F3: `header:HookScript("OnAttributeChanged", …)` (insecure post-hook, reads only).
 - `PLAYER_ENTERING_WORLD`, `PLAYER_REGEN_ENABLED`, `ADDON_LOADED`.
 - Settings API checkbox (`RegisterAddOnSetting` + `CreateCheckbox`, as the existing ones; no dropdown).
@@ -201,6 +237,7 @@ Spec 025's close-on-press list (`RingPress.KEYS`) doesn't get the stick directio
 | The click arrives (DOWN and UP, with `down`) through a **snippet-wrapped** button, the snippet reads `GetGamePadState` at each event, and the click it lets run on the last release **casts in combat**; cancelled clicks do nothing | Probe Part 1 used a plain secure button | Probe Part 2, steps 10, 11, 14, 15: one cast per flick on the release, aim matches, no errors in combat | out of combat **passed with rev 5's rules** (2026-12-02; release lost now and then, accepted by the user 2026-12-02); in combat **passed** (2026-12-02, rev 5: behaved as out of combat; no errors, blocked actions or popups) |
 | Aim read in the snippet at DOWN (secure `GetGamePadState`) matches the flick direction, including fast and diagonal flicks; rotation behavior | Part 1 read the insecure API after the click | Probe Part 2, steps 11 and 12 | **passed** (2026-12-02): diagonals and straight flicks used the aimed slot; rotations mostly followed, as each key change is an event; readings at a push can lag into the center (handled by rule 3) |
 | After a use, bindings are gone (no FLICK lines, camera turns) | ClearBindings from the flick snippet | Probe Part 2, step 13 | **passed** (2026-12-02): each use was followed by a new `OPEN` before more FLICK lines |
+| F5: one button per stick key delivers every key's release after a roll | With one shared button the last release after a roll was mostly lost | F5.md key test K1–K3 (probe rev 10, bindings from a secure header, no ring open) | **passed** (2026-12-05): one button lost the final release in 8 of 8 rolls; one button per key lost nothing (8 of 8) |
 
 Probe Part 2, rev 1 (2026-12-02, out of combat): binding from the snippet worked (`OPEN` showed all
 four bindings) and straight flicks cast once on release (DOWN read 0.00,0.96 / 1.00,0.00; UP read
@@ -256,11 +293,15 @@ None.
 - **Lost release**: nothing is used, the ring stays open, marked keys and `flick-aim` stay until the
   next events or the session closes (which resets them). A later push of a still-marked key whose
   reading lags into the center can then use the remembered slot (the one the player had aimed at).
-  Rare; accepted with the lost-release limit.
+  While a key stays marked, other keys' releases use nothing (rule 5), and far out the held-key aim
+  ignores the stale mark unless it's next to the reading. Rare since F5 (one button per key); accepted
+  with the lost-release limit.
 - **Weak reading at a push** (F1): the push still stores an aim (rule 4.2), so the release uses it. A
   lagging diagonal reading can aim one slot off; the highlight shows it while the stick is held.
 - **Releasing over an empty slot**: ring stays open, nothing used, `flick-aim` cleared.
-- **Rotation without recentering**: the remembered aim can lag one slot; the highlight shows it.
+- **Rotation without recentering** (changed 2026-12-05, F4): far out, the aim follows the keys held, so
+  sides and corners are both reached; under `Ring.FLICK_FAR` the remembered aim can lag one slot; the
+  highlight shows it. A key change inside the center box while another key is held uses nothing.
 - **Option off**: nothing is bound; flicks only turn the camera if the CVar is still on.
 - **Two flicks without a tap**: after a use the ring is closed and the bindings are gone, so the
   second flick only turns the camera.
@@ -291,17 +332,24 @@ None.
   (out of combat; in combat at `PLAYER_REGEN_ENABLED`) restore and clear a saved value. A failed write
   keeps the saved value (close) or saves nothing (open). (unit)
 - [ ] AC4: The header's `flick-enabled` follows whether flick is active, set out of combat only. (unit)
-- [ ] AC5: Opening a ring with `flick-enabled` binds the four `PADRSTICK*` keys on the header to
-  `SofaboundRing_Flick` with mouse-button names `KeyUp`/`KeyDown`/`KeyLeft`/`KeyRight`, and resets
-  `flick-aim` and the `flick-key-*` marks; without it they aren't bound. (unit, stubs)
+- [ ] AC5 (changed 2026-12-05, F4/F5): Opening a ring with `flick-enabled` binds each of the four
+  `PADRSTICK*` keys on the header to its own flick button (`SofaboundRing_FlickUp`/`Down`/`Left`/`Right`)
+  with mouse-button names `KeyUp`/`KeyDown`/`KeyLeft`/`KeyRight`, and resets `flick-aim` and the
+  `flick-key-*` marks; without it, or without all four buttons (a name already taken: none is made), they
+  aren't bound. (unit, stubs)
 - [ ] AC6: Every close path clears the four bindings and resets the flick state (closeall). (unit)
-- [ ] AC7: Flick snippet: a reading past the dead zone stores the slot, inside it keeps the previous,
+- [ ] AC7 (changed 2026-12-05, F4/F5): Flick snippet: a `button` other than the button's `flick-key`
+  cancels; a reading past the dead zone stores the slot, inside it keeps the previous,
   except at a push (F1): a reading from 0.15 stores its slot, and under 0.15 the key's own slot (or the
-  previous aim when another stick key is marked down);
-  a DOWN for an unmarked key marks it and cancels, even with a center reading; an UP unmarks its key;
-  an UP or repeated DOWN with either axis beyond ±0.5 cancels. (unit, stubs)
-- [ ] AC8: A release (UP, or DOWN of a marked key, with the stick in the center box) with an aimed
-  filled slot sets the same action attributes the second tap would (item, spell, toy; pet/mount via
+  previous aim when another stick key is marked down); every other event with the reading at least
+  `Ring.FLICK_FAR` (0.8) out stores the held keys' side or corner if it's the reading's slot or next to
+  it, else the reading's slot (a full-tilt roll up → right → down aims 2, 3, 4, 5);
+  a DOWN for an unmarked key marks it and cancels, even with a center reading; an UP unmarks its key, and
+  so does a DOWN for a marked key in the center box; an UP or repeated DOWN with either axis beyond ±0.5
+  cancels. (unit, stubs)
+- [ ] AC8 (changed 2026-12-05, F4): A release (UP, or DOWN of a marked key, with the stick in the center
+  box) with another stick key still marked cancels and the ring stays open. With no key marked and an
+  aimed filled slot, it sets the same action attributes the second tap would (item, spell, toy; pet/mount via
   `pet-guid`/`mount-id`), clears the others, sets `useOnKeyDown` to the event's edge, closes the
   session and lets the click run; with no aim, or an empty slot, it cancels and the ring stays open
   (empty slot clears `flick-aim`). (unit, stubs)
@@ -309,8 +357,10 @@ None.
   the active mount in combat, like the ring button, and writes no attributes. (unit)
 - [ ] AC10: While any `flick-key-*` is marked the ring and flyout highlight show `flick-aim`; otherwise the live
   aim. (unit)
-- [ ] AC11: Snippet text follows Ring.lua's rules; `SofaboundRing_Flick` is the only new global;
-  static checks pass; `check.sh` exits 0 with 0 pending. (unit/static)
+- [ ] AC11 (changed 2026-12-05, F5): Snippet text follows Ring.lua's rules; the four flick buttons
+  `SofaboundRing_FlickUp`, `SofaboundRing_FlickDown`, `SofaboundRing_FlickLeft` and
+  `SofaboundRing_FlickRight` are the only new globals, named only in `Ring.lua`; static checks pass;
+  `check.sh` exits 0 with 0 pending. (unit/static)
 - [ ] AC12 (in game): tap a ring, push toward a filled entry, let go → it's used once, out of combat
   and in combat, no errors or blocked-action messages. Same for a flyout.
 - [ ] AC13 (in game): a diagonal flick uses one entry once, and never one you didn't aim at; the

@@ -798,7 +798,8 @@ describe("RingDisplay (spec 008 T6)", function()
         local header = Ring.GetHeader()
         local before = {
           CopyAttributes(ring.button), CopyAttributes(ring.frame), CopyAttributes(header),
-          CopyAttributes(_G[Ring.FLICK_NAME]),
+          CopyAttributes(_G[Ring.FLICK_NAMES.KeyUp]), CopyAttributes(_G[Ring.FLICK_NAMES.KeyDown]),
+          CopyAttributes(_G[Ring.FLICK_NAMES.KeyLeft]), CopyAttributes(_G[Ring.FLICK_NAMES.KeyRight]),
         }
         for s = 1, 8 do
           AimAt(s)
@@ -809,7 +810,8 @@ describe("RingDisplay (spec 008 T6)", function()
         Poll()
         assert.same(before, {
           CopyAttributes(ring.button), CopyAttributes(ring.frame), CopyAttributes(header),
-          CopyAttributes(_G[Ring.FLICK_NAME]),
+          CopyAttributes(_G[Ring.FLICK_NAMES.KeyUp]), CopyAttributes(_G[Ring.FLICK_NAMES.KeyDown]),
+          CopyAttributes(_G[Ring.FLICK_NAMES.KeyLeft]), CopyAttributes(_G[Ring.FLICK_NAMES.KeyRight]),
         })
         assert.same({ 3 }, Highlighted(ring.display))
       end)
