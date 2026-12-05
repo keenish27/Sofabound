@@ -2,7 +2,7 @@
 
 Status: Built
 Client: 16001
-Version bump: none (joins the unreleased 0.9.2; add notes to its CHANGELOG and README entries)
+Version bump: patch (0.9.2 → 0.9.3: 0.9.2 shipped with spec 025 first, so 026 released as 0.9.3 on 2026-12-05)
 
 Builds on specs 008, 010, 011, 015, 023 and 025. Build from `main`.
 
