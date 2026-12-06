@@ -3007,6 +3007,7 @@ end]=]
     ["AHBuyConfirm.lua"] = { "  local ah = _G[AH_FRAME_NAME]" },
     ["AHQuantityPicker.lua"] = { "  local ah = _G[AH_FRAME_NAME]", "  local text = _G[name]",
       "  local dialog = _G[AH_FRAME_NAME].BuyDialog" },
+    ["QuantityPicker.lua"] = { "  local text = _G[name]" }, -- spec 027 T1: GlobalText
     ["Ring.lua"] = {
       "  local ring = byButton[_G[names.button]]",
       "      and _G[names.close] == ring.closeButton then",
@@ -3731,6 +3732,58 @@ describe("choice box static checks (spec 023 AC32)", function()
       "local String, during, spring = 1, 2, 3",
     }) do
       assert.is_nil(ChoiceBoxUse(good), good)
+    end
+  end)
+end)
+
+-- Spec 027 T1 (AC2): QuantityPicker.lua stays caller-agnostic. Its code (comments removed, strings
+-- joined and read as their values) names no Auction House, TabSwitch or ring-editor identifier: any
+-- word containing AuctionHouse (C_AuctionHouse, AuctionHouseFrame, ...), TabSwitch or RingEditor.
+-- Callers pass what they need through Open's options and callbacks.
+local PICKER_FILE = "QuantityPicker.lua"
+local CALLER_NAMES = { "[%w_]*AuctionHouse[%w_]*", "[%w_]*TabSwitch[%w_]*", "[%w_]*RingEditor[%w_]*" }
+
+--- The first caller name in `text` (QuantityPicker.lua's contents) outside its comments, or nil.
+local function CallerNameUse(text)
+  local code = ReadCode(PICKER_FILE, text)
+  for _, pattern in ipairs(CALLER_NAMES) do
+    local found = code:match(pattern)
+    if found then return found end
+  end
+  return nil
+end
+
+describe("quantity picker static checks (spec 027 T1, AC2)", function()
+  it("QuantityPicker.lua names no Auction House, TabSwitch or ring-editor identifier in its code", function()
+    local text = Read(PICKER_FILE)
+    assert.is_nil(CallerNameUse(text))
+    -- Not vacuous: the file is read and holds code.
+    assert.is_truthy(ReadCode(PICKER_FILE, text):find("function QuantityPicker.Open(", 1, true))
+  end)
+
+  it("the check catches each caller name, also added to the real file, and ignores comments", function()
+    local real = Read(PICKER_FILE)
+    for bad, found in pairs({
+      ["local api = C_AuctionHouse"] = "C_AuctionHouse",
+      ["C_AuctionHouse.GetAvailablePostCount(item)"] = "C_AuctionHouse",
+      ["local ah = _G.AuctionHouseFrame"] = "AuctionHouseFrame",
+      ['local ah = _G["AuctionHouse" .. "Frame"]'] = "AuctionHouseFrame",
+      ["ns.TabSwitch.SetPaused(a, b, c)"] = "TabSwitch",
+      ['local key = "TabSwitch"'] = "TabSwitch",
+      ["if ns.RingEditor.IsShown() then end"] = "RingEditor",
+      ["local e = ns.RingEditorState"] = "RingEditorState",
+      ["local x = 1 -- fine\nns.TabSwitch.X()"] = "TabSwitch",
+    }) do
+      assert.equal(found, CallerNameUse(bad), bad)
+      assert.equal(found, CallerNameUse(real .. "\n" .. bad .. "\n"), bad .. " (in the file)")
+    end
+    for _, good in ipairs({
+      "-- callers such as the Auction House (AuctionHouseFrame), TabSwitch or the RingEditor",
+      "--[[ C_AuctionHouse ]] local x = 1",
+      "local auction, house = 1, 2",
+      'local text = "quantity"',
+    }) do
+      assert.is_nil(CallerNameUse(good), good)
     end
   end)
 end)

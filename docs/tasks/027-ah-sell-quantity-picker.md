@@ -3,7 +3,7 @@ Spec: docs/specs/027-ah-sell-quantity-picker.md
 
 | Task | Title | Depends on | Sensitive | Status |
 |---|---|---|---|---|
-| T1 | Add the reusable QuantityPicker module (popup, maths, keys, footer, combat) | none | yes | todo |
+| T1 | Add the reusable QuantityPicker module (popup, maths, keys, footer, combat) | none | yes | done |
 | T2 | Move the buy panel onto QuantityPicker and remove AHQuantityPicker's own picker | T1 | yes | todo |
 | T3 | Add the Sell tab prompt and picker, the posting bans, the tooltip and the 0.9.3 notes | T2 | yes | todo |
 
@@ -50,8 +50,11 @@ fields are suggestions unless a task says otherwise.
   - `onConfirm(n)`: called on Okay (A or the mouse) with the value. The picker then closes, **unless
     `onConfirm` returns `false`**: then it stays open (spec 020's "an Okay that can't apply leaves the
     picker open until a close path runs", needed for spec 027 Behavior 4).
+    `onConfirm` runs **while the picker is still open** (`IsOpen()` true, keys bound); a `false`
+    leaves everything as is, a `Close()` from inside it closes as Cancel with no further Okay
+    callbacks, and a raising `onConfirm` closes with `onCancel` then `onClose`.
   - `onCancel()`: called after every close that isn't a confirmed Okay (B, mouse Cancel, `Close()`,
-    combat, `SetMax` below 1).
+    combat, `SetMax` below 1, the popup hidden by anything else).
   - `onOpen()` / `onClose()`: notifications after the picker opened / after it closed (for any
     reason). The AH uses them for the bumper pause and to re-evaluate.
   - `holdKeys()`: optional; while it returns true, the picker drops its keys and hides its footer,
@@ -67,7 +70,7 @@ fields are suggestions unless a task says otherwise.
 - `Refresh(fromPoll)`: re-applies the keys and footer (event-driven: re-sets the keys; from a poll:
   only when another owner took one), honouring `holdKeys`. The picker runs its own poll while open
   (every 0.2 s, as spec 020) that calls it; callers call it from their own event-driven re-checks.
-- State changes finish before callbacks run: the frame is hidden, the hold stopped and the keys
+- State changes finish before callbacks run (except `onConfirm`, above): the frame is hidden, the hold stopped and the keys
   cleared, then `onConfirm`/`onCancel` and `onClose` are called, each under `pcall`, so an error in a
   caller can't leave keys bound. The callbacks of the call that opened the picker are dropped once
   it has closed.
