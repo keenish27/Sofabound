@@ -123,4 +123,35 @@ whether the footer fits below Post, or real Blizzard posting. This run checks th
 
 ## Results
 
-(empty: `/fix-results` fills this in)
+### 2026-12-06, 0.9.3 (untagged), commit 6ec6d03, controller, Gamepad UI on
+
+Reported together by the user. Steps the user said passed are **P**; the user couldn't get into combat
+with the AH open, so the combat steps weren't run.
+
+| Step | Result | Notes |
+|---|---|---|
+| A1 | P | |
+| A2 | P | |
+| A3 | P | |
+| A4 | P | |
+| A5 | U | Not run (reported with the combat steps). It doesn't need the AH open: close the AH first. |
+| A6 | D | Can't be in combat with the AH open. |
+| A7 | P | |
+| A8 | P | |
+| B1 | P | |
+| B2 | P | |
+| B3 | P | |
+| B4 | F (F1) | Opens and starts at the right value, but the look is wrong: see F1. |
+| B5 | P | Controls all work. |
+| B6–B10 | P | |
+| C1 | F (F1) | Works, but the same look problem as B4. |
+| C2 | P | |
+| C3 | P except combat | Closes on mouse mode, tab change and focus loss. The combat part is D (as A6). |
+| D1–D3 | P | |
+| E1 | P | |
+
+**F1 (B4, C1), seen on both the buy and the sell panel:** with the picker open, Blizzard's yellow
+gamepad cursor arrow stays visible next to the picker and footer, and the picker itself isn't
+highlighted. On Blizzard's own quantity picker (stack split), the yellow arrow goes away and the
+dialog itself is shown highlighted. Screenshots from the user showed our picker over the sell panel's
+quantity box and over the buy panel, with the arrow still showing beside the footer on the sell panel.
