@@ -155,3 +155,34 @@ gamepad cursor arrow stays visible next to the picker and footer, and the picker
 highlighted. On Blizzard's own quantity picker (stack split), the yellow arrow goes away and the
 dialog itself is shown highlighted. Screenshots from the user showed our picker over the sell panel's
 quantity box and over the buy panel, with the arrow still showing beside the footer on the sell panel.
+
+## Retest after F1 (not yet run)
+
+F1's fix gives the picker its own focus glow, hides Blizzard's gamepad arrow while the picker is open and
+brings it back at close (out of combat only), and makes D-pad up/down do nothing while it's open. These
+steps are **untested again**, even where they passed before. Controller, Gamepad UI on, out of combat
+unless a step says otherwise. `/reload` before each step.
+
+- **F1-1** (B4, sell panel) Put the arrow on an AH button, then open the picker with X. Expected: the
+  picker shows a focus glow over its whole frame, like Blizzard's stack split popup (split a bag stack to
+  compare side by side: note any difference in colour, brightness or edges); **no yellow arrow** anywhere
+  on screen; D-pad up/down **do nothing** (the AH cursor doesn't move behind the picker, no arrow appears).
+  Wait 10 s: the arrow stays hidden. Then press **A** (Okay): the picker closes and the arrow is back on
+  the **same** AH button; A on that button works. Repeat, closing with **B** (Cancel): the same.
+- **F1-2** (C1, buy panel) The same as F1-1 on the Buy tab, with the buy list updating. Then buy with
+  Blizzard's button as before.
+- **F1-3** (B5, B7) Picker controls as in B5 (D-pad left/right, hold, LB/RB, mouse arrows, Okay, Cancel)
+  still work. Then each close in B7 (switch tab, close the AH with B or by walking away, remove the item,
+  mouse mode, open the bags, open the ring editor, setting off): after each, note whether an arrow is
+  left on screen where there's nothing to select (it shouldn't be), and whether the arrow comes back
+  normally once you're back on the AH.
+- **F1-4** (A1–A4) Post on each panel after applying with the picker, and once without it: posts, no
+  "Interface action failed", no blocked popup, no Lua errors.
+- **F1-5** (taint) After F1-1 to F1-4, close the AH and open the bags, the game menu and a gamepad spell
+  flyout. Expected: all normal, no failed or blocked messages, no Lua errors.
+- **F1-6** (combat, D if you can't) Picker open, then get into combat: the picker closes; the arrow may
+  stay hidden, and a D-pad press brings it back, with no failed-action message. A6/C3's combat parts stay
+  D/U until someone can be in combat with the AH open.
+- **F1-7** (glow setting) Options > Gamepad, change the focus highlight colour or opacity (if Forever has
+  them), then open the picker: the glow follows the setting. With the mouse and keyboard only (Gamepad
+  UI off): no glow, nothing else changes.

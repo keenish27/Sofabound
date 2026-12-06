@@ -119,7 +119,8 @@ read_globals = {
   -- smart navigation uses) and GetCVar(name) (CVarDocumentation.lua) as its fallback: ScrollList's
   -- right-stick top speed, the CVar SmartNavigationScrollSpeed (spec 020). Read only, each checked to
   -- be a function and called under pcall; a built-in default when neither answers. ChoiceBox reads
-  -- GamepadFocusStateColor and GamepadFocusStateOpacity with GetCVar the same way (spec 023).
+  -- GamepadFocusStateColor and GamepadFocusStateOpacity with GetCVar the same way (spec 023), and so
+  -- does QuantityPicker for its focus glow (spec 027 F1).
   "GetCVar",
   "GetCVarNumberOrDefault",
   -- geterrorhandler(): Core reports a listener's error to it and runs the event's other listeners.
@@ -183,11 +184,14 @@ read_globals = {
   -- SmartNavigation.xml:59). Only in StickScroll.lua (spec 021), for four uses: the reads
   -- GetCurrentButton() (SmartNavigation.lua:1825) and GetActiveFrame() (:1874-1878) under pcall and
   -- the rightStickScrolling field (:126, :300-315), and the SecureHelper-wrapped setter
-  -- SetScrollFrameForFrame (:1017-1030), called under pcall and only out of combat. Every other use
-  -- is banned (tests/static_spec.lua).
+  -- SetScrollFrameForFrame (:1017-1030), called under pcall and only out of combat. Also in
+  -- QuantityPicker.lua (spec 027 F1) for the read GetActiveFrame() under pcall and the two
+  -- SecureHelper-wrapped cursor calls HideCursor(true) (:396-411) and ShowCursor(false) (:374-394),
+  -- under pcall and only out of combat. Every other use is banned (tests/static_spec.lua).
   "SmartNavigation",
   -- C_RestrictedActions: read only, IsAddOnRestrictionActive(Enum.AddOnRestrictionType.Combat)
-  -- under pcall right before StickScroll.lua's smart-navigation setter call (spec 021), the check
+  -- under pcall right before StickScroll.lua's smart-navigation setter call (spec 021) and
+  -- QuantityPicker.lua's two cursor calls (spec 027 F1), the check
   -- Blizzard's SecureHelper validator makes (SecureHelper.lua:14-15, :26-28;
   -- RestrictedActionsDocumentation.lua:55-68). Skipped when missing.
   "C_RestrictedActions",

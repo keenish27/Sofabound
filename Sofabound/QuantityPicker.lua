@@ -20,7 +20,8 @@
 --    poll only when another owner took one. The picker polls itself every 0.2 s while open.
 --  * holdKeys() (optional): while it returns true the picker drops its keys and hides its footer (and
 --    stops a held D-pad); Refresh takes them back once it returns false.
---  * Pure maths: Clamp, Step, StartValue, ArrowStates, HoldStep, NormalizeMax, IsValidQuantity.
+--  * Pure maths: Clamp, Step, StartValue, ArrowStates, HoldStep, NormalizeMax, IsValidQuantity, GlowColor,
+--    GlowAlpha.
 --
 -- Callbacks and their order. Okay calls onConfirm(value) while the picker is still open (IsOpen()
 -- true). If it returns false, everything stays as it was (value, max, keys, a held D-pad; no other
@@ -39,10 +40,24 @@
 --    look (Blizzard_FrameXML/Camelot/StackSplitFrame.xml) by texture file, font object, size and
 --    anchor, plus Blizzard's OKAY / CANCEL strings; it never opens, calls, hooks or writes Blizzard's
 --    stack split popup. Its buttons run through their own OnClick scripts.
---  * Never touches Blizzard's smart navigation, the gamepad mode manager or the binding manager.
+--  * Never touches the gamepad mode manager or the binding manager. Blizzard's smart navigation only
+--    through one read and its two SecureHelper-wrapped cursor calls (spec 027 F1;
+--    Blizzard_GamepadSmartNavigation/SmartNavigation.lua: GetActiveFrame, HideCursor, ShowCursor), each
+--    under pcall. In gamepad style, once the picker opened, HideCursor(true) (keeping the selected
+--    button), and only while Blizzard has an active frame, which is remembered. At the close,
+--    ShowCursor(false) only when this open hid it and Blizzard's active frame is still that same frame:
+--    if focus moved (a popup, the AH closing), Blizzard's own SetActiveFrame shows the cursor when
+--    focus comes back, and our call would re-show smart navigation with no active frame. Both calls
+--    check, right where they're made, that it isn't combat (PLAYER_REGEN_DISABLED, InCombatLockdown()
+--    or the Combat addon restriction, the wrapper's own check); a skipped restore is fine, a D-pad
+--    press brings the cursor back.
+--  * The focus glow (spec 027 F1) is Sofabound's own texture with Blizzard's stack split glow atlas,
+--    tinted and faded at each open from two gamepad CVars (read only), shown only in gamepad style.
+--    Blizzard's glow template isn't used (it registers callbacks on a Blizzard registry).
 --  * Bindings: SetOverrideBindingClick on a private owner frame, separate from every other
---    feature's, only while open: A, B, D-pad left/right, LB/RB. The bound buttons
---    (SofaboundQuantityPicker_A / _B / _Left / _Right / _LB / _RB) are plain insecure 1x1 buttons,
+--    feature's, only while open: A, B, D-pad left/right, LB/RB, and D-pad up/down to buttons that do
+--    nothing (so smart navigation can't move the cursor behind the picker). The bound buttons
+--    (SofaboundQuantityPicker_A / _B / _Left / _Right / _LB / _RB / _Up / _Down) are plain insecure 1x1 buttons,
 --    created once out of combat, that press no Blizzard button. A and B act on the key's release,
 --    and only when they also got that key's press; the stepping keys act on the press. A held D-pad
 --    repeats from a private OnUpdate until its release, a close, combat, or the key no longer running
@@ -55,11 +70,11 @@
 --    nothing).
 local _, ns = ...
 
-local floor, ipairs, min, pcall, tostring, type, xpcall = math.floor, ipairs, math.min, pcall, tostring, type,
-  xpcall
+local floor, ipairs, min, pcall, tonumber, tostring, type, xpcall = math.floor, ipairs, math.min, pcall, tonumber,
+  tostring, type, xpcall
 local InCombatLockdown = InCombatLockdown
--- The binding functions, GetBindingAction, CreateFrame and geterrorhandler are read at call time, so
--- tests can swap them and a missing one refuses quietly.
+-- The binding functions, GetBindingAction, CreateFrame, GetCVar, the smart-navigation object and
+-- geterrorhandler are read at call time, so tests can swap them and a missing one refuses quietly.
 
 local ControllerUI = ns.ControllerUI -- stateless; loaded before this file (TOC order)
 
@@ -79,6 +94,8 @@ local KEYS = {
   { key = "PAD1", suffix = "A" }, { key = "PAD2", suffix = "B" },
   { key = "PADDLEFT", suffix = "Left" }, { key = "PADDRIGHT", suffix = "Right" },
   { key = "PADLSHOULDER", suffix = "LB" }, { key = "PADRSHOULDER", suffix = "RB" },
+  -- Blocked (no-op buttons): smart navigation would move the cursor behind the picker (spec 027 F1).
+  { key = "PADDUP", suffix = "Up" }, { key = "PADDDOWN", suffix = "Down" },
 }
 -- The footer. The D-pad prompt prefers Blizzard's combined left/right icon key (GAMEPAD_DPAD_HORIZONTAL
 -- in Blizzard_SharedXML/Shared/GamepadConstants.lua, which the stack split footer uses); without an
@@ -101,6 +118,7 @@ local owner, pollFrame, holdFrame, footer
 local bound = false   -- our keys are set on `owner`
 local leftover = false -- keys left set because lockdown had started; PLAYER_REGEN_ENABLED clears them
 local pressed = {}    -- key button suffix -> its press reached us (A and B act on the release)
+local cursorFrame = nil -- Blizzard's active frame when this open hid its gamepad cursor (else nil)
 
 local function InCombat()
   return combat or InCombatLockdown()
@@ -197,6 +215,25 @@ function QuantityPicker.HoldStep(heldTime, sinceRepeat)
   return count, step, since
 end
 
+--- The focus glow's tint for CVar GamepadFocusStateColor's value `setting` (a number or nil), as
+--  Blizzard's glow reads it (Blizzard_SharedXMLBase/FocusEffects.lua): 1 gold, 2 black, 3 blue,
+--  anything else untinted (white).
+local GLOW_COLORS = { { 1, 0.9, 0.4 }, { 0, 0, 0 }, { 0.3, 0.5, 1 } }
+function QuantityPicker.GlowColor(setting)
+  local color = IsPlainNumber(setting) and GLOW_COLORS[setting]
+  if not color then return 1, 1, 1 end
+  return color[1], color[2], color[3]
+end
+
+--- The focus glow's alpha for CVar GamepadFocusStateOpacity's value `setting`: the number within
+--  0...1, or 1 when it isn't a plain number.
+function QuantityPicker.GlowAlpha(setting)
+  if not IsPlainNumber(setting) then return 1 end
+  if setting < 0 then return 0 end
+  if setting > 1 then return 1 end
+  return setting
+end
+
 ---------------------------------------------------------------------------
 -- Callbacks (protected)
 ---------------------------------------------------------------------------
@@ -248,6 +285,13 @@ local BUTTON_W, BUTTON_H, BUTTONS_Y = 64, 24, 32  -- anchored to the frame's BOT
 local OKAY_POINT, OKAY_X = "RIGHT", -3
 local CANCEL_POINT, CANCEL_X = "LEFT", 5
 local FALLBACK_BUTTON_FONT = "GameFontNormal"     -- label of a plain button (template missing)
+-- The focus glow: Blizzard's StackSplitTemplate entry (Blizzard_SharedXMLBase/FocusEffects.lua) is this
+-- atlas over the whole frame with no offsets, on a BACKGROUND texture at scale 0.5
+-- (FocusEffectTemplates.xml), in a child frame above the popup's buttons.
+local GLOW_ATLAS = "gamepad-uiframemetal-focus"
+local GLOW_SCALE = 0.5
+local GLOW_LEVEL_OFFSET = 10
+local COLOR_CVAR, OPACITY_CVAR = "GamepadFocusStateColor", "GamepadFocusStateOpacity"
 
 local OnPickerHide -- defined with Open and Close below
 
@@ -283,6 +327,21 @@ local function NewTextButton(frame, point, x, text, onClick)
   return button
 end
 
+--- The focus glow: a hidden, mouse-off child frame above the popup's buttons, covering the popup.
+local function NewGlow(frame)
+  local glow = CreateFrame("Frame", nil, frame)
+  glow:Hide()
+  glow:EnableMouse(false)
+  glow:SetAllPoints(frame)
+  glow:SetFrameLevel((frame:GetFrameLevel() or 0) + GLOW_LEVEL_OFFSET)
+  local texture = glow:CreateTexture(nil, "BACKGROUND")
+  texture:SetAtlas(GLOW_ATLAS)
+  texture:SetScale(GLOW_SCALE)
+  texture:SetAllPoints(glow)
+  glow.texture = texture
+  return glow
+end
+
 local function BuildPicker()
   local frame = CreateFrame("Frame", nil, UIParent)
   frame:Hide()
@@ -310,7 +369,98 @@ local function BuildPicker()
   frame.cancelButton = NewTextButton(frame, CANCEL_POINT, CANCEL_X, GlobalText("CANCEL", "Cancel"),
     function() QuantityPicker.Close() end)
   frame:SetScript("OnHide", function() OnPickerHide() end)
+  frame.glow = NewGlow(frame)
   return frame
+end
+
+--- A gamepad CVar's value as a number, or nil (never written; a missing reader, an error, a secret or
+--  a non-number gives nil).
+local function ReadSetting(name)
+  local read = GetCVar
+  if not IsFunction(read) then return nil end
+  local ok, setting = pcall(read, name)
+  if not ok or IsSecret(setting) or type(setting) ~= "string" then return nil end
+  return tonumber(setting)
+end
+
+--- Shows the focus glow, tinted and faded from the CVars, in gamepad style only.
+local function ShowGlow()
+  local glow = picker.glow
+  if not ControllerUI.IsGamepadStyle() then
+    glow:Hide()
+    return
+  end
+  glow.texture:SetVertexColor(QuantityPicker.GlowColor(ReadSetting(COLOR_CVAR)))
+  glow:SetAlpha(QuantityPicker.GlowAlpha(ReadSetting(OPACITY_CVAR)))
+  glow:Show()
+end
+
+---------------------------------------------------------------------------
+-- Blizzard's gamepad cursor (one read, two SecureHelper-wrapped calls; out of combat only)
+---------------------------------------------------------------------------
+--- Blizzard's active smart-navigation frame (a table), or nil when there is none or it can't be read.
+local function ReadActiveFrame()
+  return SmartNavigation:GetActiveFrame()
+end
+
+local function ActiveFrame()
+  local ok, frame = pcall(ReadActiveFrame)
+  if ok and type(frame) == "table" then return frame end
+  return nil
+end
+
+--- True when the Combat addon restriction (the check SecureHelper's validator makes) is exactly true.
+--  False when the API or the enum value is missing.
+local function ReadCombatRestriction()
+  local api = C_RestrictedActions
+  local types = type(Enum) == "table" and Enum.AddOnRestrictionType
+  local combatType = type(types) == "table" and types.Combat
+  if type(api) ~= "table" or not IsFunction(api.IsAddOnRestrictionActive) or combatType == nil
+    or combatType == false then
+    return false
+  end
+  return api.IsAddOnRestrictionActive(combatType) == true
+end
+
+--- No cursor call may be made now: combat, lockdown, the Combat restriction, or a restriction read
+--  that raised (skipping a cursor call is always safe).
+local function CursorBlocked()
+  if InCombat() then return true end
+  local ok, active = pcall(ReadCombatRestriction)
+  return not ok or active == true
+end
+
+--- Hides the cursor, keeping its button, unless blocked. Returns whether it made the call.
+local function HideCursorCall()
+  if CursorBlocked() then return false end
+  SmartNavigation:HideCursor(true)
+  return true
+end
+
+--- Shows the cursor (without selecting a button), only when not blocked and Blizzard's active frame
+--  is still `frame` (non-nil).
+local function ShowCursorCall(frame)
+  if frame == nil or CursorBlocked() or ActiveFrame() ~= frame then return end
+  SmartNavigation:ShowCursor(false)
+end
+
+--- In gamepad style and with an active frame, hides the cursor and remembers that frame. With no
+--  active frame (or an unreadable one) nothing is hidden, so nothing needs restoring. A missing
+--  object or method raises inside pcall and hides nothing.
+local function HideCursor()
+  if cursorFrame or not ControllerUI.IsGamepadStyle() then return end
+  local frame = ActiveFrame()
+  if not frame then return end
+  local ok, hid = pcall(HideCursorCall)
+  if ok and hid == true then cursorFrame = frame end
+end
+
+--- Brings the cursor back when this open hid it (see ShowCursorCall). The remembered frame clears
+--  either way.
+local function RestoreCursor()
+  local frame = cursorFrame
+  cursorFrame = nil
+  if frame then pcall(ShowCursorCall, frame) end
 end
 
 --- Shows `value` and enables the arrows for it.
@@ -478,6 +628,8 @@ local function TearDown()
   pollFrame:SetScript("OnUpdate", nil)
   pcall(ClearKeys)
   HideFooter()
+  picker.glow:Hide()
+  RestoreCursor()
   return held or {}
 end
 
@@ -487,6 +639,7 @@ local function ShowPicker(n, max, held)
   top = max
   value = n
   ShowValue()
+  ShowGlow()
   picker:Show()
   StartPoll()
   QuantityPicker.Refresh(false)
@@ -520,6 +673,8 @@ local function OpenUnprotected(opts, max)
   picker:ClearAllPoints()
   picker:SetPoint("BOTTOMLEFT", opts.anchor, "TOPLEFT", 0, 0)
   ShowPicker(QuantityPicker.StartValue(opts.value, max), max, TakeCallbacks(opts))
+  -- Only once it's still open: a holdKeys that closed it from the opening Refresh restored nothing.
+  if QuantityPicker.IsOpen() and callbacks then HideCursor() end
   return true
 end
 
@@ -640,6 +795,8 @@ KEY_ACTIONS = {
   Right = { hold = 1, key = "PADDRIGHT" },
   LB = { press = -10 },
   RB = { press = 10 },
+  Up = { block = true },
+  Down = { block = true },
 }
 
 --- The OnClick of a release key: it acts on the key's release, and only when it also got the key's
@@ -681,7 +838,9 @@ NewKeyButton = function(parent, suffix)
   button:EnableMouse(false)
   button:RegisterForClicks("AnyDown", "AnyUp")
   local action = KEY_ACTIONS[suffix]
-  if action.release then
+  if action.block then
+    button:SetScript("OnClick", function() end) -- takes D-pad up/down from smart navigation
+  elseif action.release then
     button:SetScript("OnClick", ReleaseHandler(suffix, action.release))
   elseif action.hold then
     button:SetScript("OnClick", HoldHandler(suffix, action.key, action.hold))

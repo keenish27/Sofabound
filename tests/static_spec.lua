@@ -114,6 +114,17 @@ end
 -- paths (a word ending .lua or .xml) are removed from comments first.
 local SMART_NAV_ALLOWED = { SmartNavigationScrollSpeed = true, SmartNavigationIgnoredTemplate = true }
 local SMART_NAV_FILE = "StickScroll.lua"
+-- Spec 027 F1: QuantityPicker.lua may name the object in exactly three forms, each alone on its line
+-- (nothing after but spaces or a comment): the two SecureHelper-wrapped cursor calls
+-- SmartNavigation:HideCursor(true) and SmartNavigation:ShowCursor(false) as bare statements (only spaces
+-- before), and the read `return SmartNavigation:GetActiveFrame()` (only spaces and `return` before)
+-- (Blizzard_GamepadSmartNavigation/SmartNavigation.lua:394, :411, :1874-1878).
+local SMART_NAV_CURSOR_FILE = "QuantityPicker.lua"
+local SMART_NAV_CURSOR_CALLS = {
+  { before = "^%s*$", call = ":HideCursor(true)" },
+  { before = "^%s*$", call = ":ShowCursor(false)" },
+  { before = "^%s*return%s+$", call = ":GetActiveFrame()" },
+}
 local STACK_SPLIT_NAMES = {
   "%f[%w_]StackSplitFrame%f[^%w_]", "%f[%w_]OpenStackSplitFrame%f[^%w_]", "%f[%w_][%w_]*SelectButton%f[^%w_]",
 }
@@ -177,6 +188,20 @@ local function SmartNavigationUse(line, first, last)
   return close + 1, true
 end
 
+--- Whether the bare name SmartNavigation, spanning `line` from `first` to `last`, is one of spec 027
+--  F1's three uses standing alone on the line; if so, the position where scanning resumes.
+local function SmartNavigationCursorUse(line, first, last)
+  local before, rest = line:sub(1, first - 1), line:sub(last + 1)
+  for _, use in ipairs(SMART_NAV_CURSOR_CALLS) do
+    local call = use.call
+    if before:match(use.before) and rest:sub(1, #call) == call then
+      local tail = rest:sub(#call + 1)
+      if tail:match("^%s*$") or tail:match("^%s*%-%-") then return last + #call + 1 end
+    end
+  end
+  return nil
+end
+
 local function StripCommentPaths(line)
   local start = line:find("--", 1, true)
   if not start then return line end
@@ -193,6 +218,7 @@ end
 --- The first banned identifier `text` (the contents of `file`, optional) uses, or nil.
 local function BlizzardIdentifierUse(text, file)
   local isNavFile = file == SMART_NAV_FILE
+  local isCursorFile = file == SMART_NAV_CURSOR_FILE
   for line in (text .. "\n"):gmatch("([^\n]*)\n") do
     line = StripCommentPaths(line)
     local pos, setterUses = 1, 0
@@ -202,6 +228,7 @@ local function BlizzardIdentifierUse(text, file)
       if not SMART_NAV_ALLOWED[name] then
         local resume, isSetter
         if isNavFile and name == "SmartNavigation" then resume, isSetter = SmartNavigationUse(line, first, stop) end
+        if isCursorFile and name == "SmartNavigation" then resume = SmartNavigationCursorUse(line, first, stop) end
         if not resume then return name end
         if isSetter then setterUses = setterUses + 1 end
         stop = resume - 1
@@ -720,8 +747,10 @@ end
   -- the SecureHelper-wrapped SetScrollFrameForFrame(...) call), and its comments may name
   -- SetRightStickScrollingEnabled. Also allowed: the CVar name, the ignore template ControllerUI uses,
   -- prose such as "smart navigation", and Blizzard file paths ending .lua / .xml in comments. Part B
-  -- (T6) has its own check below.
-  it("AC15 (spec 020/021): only StickScroll.lua names the smart-navigation object, for the four allowed uses",
+  -- (T6) has its own check below. Spec 027 F1 adds a second exception: QuantityPicker.lua's two
+  -- SecureHelper-wrapped cursor calls, SmartNavigation:HideCursor(true) and
+  -- SmartNavigation:ShowCursor(false), each alone on its line, each exactly once.
+  it("AC15 (spec 020/021, 027 F1): only StickScroll.lua and QuantityPicker.lua name the smart-navigation object",
     function()
     local all = { "Sofabound.toc" }
     local sawReader = false
@@ -738,6 +767,68 @@ end
     -- Spec 021 rev 2 (T6): the setter and the active-frame read are really there.
     assert.truthy(reader:find("SmartNavigation:SetScrollFrameForFrame(", 1, true))
     assert.truthy(reader:find("SmartNavigation:GetActiveFrame()", 1, true))
+    -- Spec 027 F1: the picker's two cursor calls and its active-frame read, each exactly once.
+    local picker = Read(SMART_NAV_CURSOR_FILE)
+    for _, call in ipairs({ "SmartNavigation:HideCursor(true)", "SmartNavigation:ShowCursor(false)",
+      "return SmartNavigation:GetActiveFrame()" }) do
+      local _, count = picker:gsub(call:gsub("%p", "%%%0"), "")
+      assert.equal(1, count, call)
+    end
+    local names = 0
+    for line in (picker .. "\n"):gmatch("([^\n]*)\n") do
+      names = names + select(2, CodeOf(line):gsub("%f[%w_]SmartNavigation%f[^%w_]", ""))
+    end
+    assert.equal(3, names, "QuantityPicker.lua's code names SmartNavigation only in its three allowed uses")
+  end)
+
+  it("the spec 027 F1 check allows only the cursor calls and the read, alone on a line, in QuantityPicker.lua",
+    function()
+    local Q = SMART_NAV_CURSOR_FILE
+    assert.is_nil(BlizzardIdentifierUse("  SmartNavigation:HideCursor(true)", Q))
+    assert.is_nil(BlizzardIdentifierUse("  SmartNavigation:ShowCursor(false)", Q))
+    assert.is_nil(BlizzardIdentifierUse("SmartNavigation:ShowCursor(false) -- restore", Q))
+    assert.is_nil(BlizzardIdentifierUse("  return SmartNavigation:GetActiveFrame()", Q))
+    assert.is_nil(BlizzardIdentifierUse("return SmartNavigation:GetActiveFrame() -- read", Q))
+    assert.is_nil(BlizzardIdentifierUse("local function F()\n  SmartNavigation:HideCursor(true)\nend", Q))
+    -- Other arguments, forms, methods, aliases, chains and assignments stay banned in the picker.
+    for _, bad in ipairs({
+      "SmartNavigation:HideCursor()", "SmartNavigation:HideCursor(false)", "SmartNavigation:HideCursor(x)",
+      "SmartNavigation:ShowCursor(true)", "SmartNavigation:ShowCursor()", "SmartNavigation.HideCursor(true)",
+      "SmartNavigation.ShowCursor(SmartNavigation, false)", "SmartNavigation:HideCursor(true):Show()",
+      "SmartNavigation:HideCursor(true) SmartNavigation:Hide()", "SmartNavigation:HideCursor(true) x = 1",
+      "SmartNavigation:HideCursor(true).x = 1", "SmartNavigation:HideCursor(true)()",
+      "if a then SmartNavigation:HideCursor(true) end", "local ok = SmartNavigation:HideCursor(true)",
+      "pcall(SmartNavigation.HideCursor, SmartNavigation, true)", "return SmartNavigation:ShowCursor(false)",
+      "SmartNavigation:Hide()", "SmartNavigation:Show()", "SmartNavigation:SetAlpha(0)",
+      "SmartNavigation:SelectButton(nil)", "SmartNavigation:ShowCursorAsActive(false)",
+      "SmartNavigation:HideCursorX(true)", "SmartNavigation:GetCurrentButton()",
+      "SmartNavigation:SetScrollFrameForFrame(w, b)", "local nav = SmartNavigation", "local nav = _G.SmartNavigation",
+      "SmartNavigation.alpha = 0", "-- calls SmartNavigation:HideCursor(true)", "SmartNavigation",
+      "SmartNavigationMixin.HideCursor(f, true)",
+      -- The read only as `return SmartNavigation:GetActiveFrame()`, alone on its line.
+      "SmartNavigation:GetActiveFrame()", "local f = SmartNavigation:GetActiveFrame()",
+      "return SmartNavigation:GetActiveFrame(x)", "return SmartNavigation:GetActiveFrame():Hide()",
+      "return SmartNavigation:GetActiveFrame().x", "return SmartNavigation:GetActiveFrame(), SmartNavigation",
+      "return SmartNavigation:GetActiveFrame() x = 1", "return SmartNavigation.GetActiveFrame(SmartNavigation)",
+      "x = 1 return SmartNavigation:GetActiveFrame()",
+      "return SmartNavigation:HideCursor(true)", "  return SmartNavigation:ShowCursor(false)",
+      "  return SmartNavigation:GetCurrentButton()", "return SmartNavigation.rightStickScrolling",
+    }) do
+      local found = BlizzardIdentifierUse(bad, Q)
+      assert.is_truthy(found and found:find("^SmartNavigation"), bad)
+      assert.is_truthy(BlizzardIdentifierUse("  SmartNavigation:HideCursor(true)\n" .. bad, Q), bad)
+    end
+    assert.equal("SelectButton", BlizzardIdentifierUse("  SmartNavigation:HideCursor(true)\nx:SelectButton(nil)", Q))
+    assert.equal("SetScrollFrameForFrame", BlizzardIdentifierUse("x:SetScrollFrameForFrame(w, b)", Q))
+    -- The two calls stay banned in every other file, StickScroll.lua included.
+    for _, other in ipairs({ SMART_NAV_FILE, "AHQuantityPicker.lua", "Core.lua", false }) do
+      local f = other or nil
+      assert.equal("SmartNavigation", BlizzardIdentifierUse("  SmartNavigation:HideCursor(true)", f))
+      assert.equal("SmartNavigation", BlizzardIdentifierUse("  SmartNavigation:ShowCursor(false)", f))
+    end
+    for _, other in ipairs({ "AHQuantityPicker.lua", "Core.lua", false }) do
+      assert.equal("SmartNavigation", BlizzardIdentifierUse("  return SmartNavigation:GetActiveFrame()", other or nil))
+    end
   end)
 
   it("the narrowed AC15 check (spec 021) allows the four uses in StickScroll.lua only", function()

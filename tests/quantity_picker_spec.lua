@@ -9,9 +9,11 @@ describe("QuantityPicker (spec 027 T1)", function()
     A = "CLICK SofaboundQuantityPicker_A:LeftButton", B = "CLICK SofaboundQuantityPicker_B:LeftButton",
     Left = "CLICK SofaboundQuantityPicker_Left:LeftButton", Right = "CLICK SofaboundQuantityPicker_Right:LeftButton",
     LB = "CLICK SofaboundQuantityPicker_LB:LeftButton", RB = "CLICK SofaboundQuantityPicker_RB:LeftButton",
+    -- Spec 027 F1: D-pad up/down go to buttons that do nothing.
+    Up = "CLICK SofaboundQuantityPicker_Up:LeftButton", Down = "CLICK SofaboundQuantityPicker_Down:LeftButton",
   }
   local KEY_OF = { A = "PAD1", B = "PAD2", Left = "PADDLEFT", Right = "PADDRIGHT", LB = "PADLSHOULDER",
-    RB = "PADRSHOULDER" }
+    RB = "PADRSHOULDER", Up = "PADDUP", Down = "PADDDOWN" }
   local PLUS_MINUS_10 = "\194\177" .. "10"
 
   local function Action(key) return _G.GetBindingAction(key, true) end
@@ -895,7 +897,7 @@ describe("QuantityPicker (spec 027 T1)", function()
       return nil
     end
 
-    it("binds on its own owner, which holds only its six keys; closing leaves other owners' keys alone", function()
+    it("binds on its own owner, which holds only its eight keys; closing leaves other owners' keys alone", function()
       local other = _G.CreateFrame("Frame")
       _G.SetOverrideBindingClick(other, true, "PAD3", "SomeoneElse_X", "LeftButton")
       _G.SetOverrideBindingClick(other, true, "PAD1", "SomeoneElse_A", "LeftButton")
@@ -909,7 +911,7 @@ describe("QuantityPicker (spec 027 T1)", function()
         assert.truthy(binding.button:find("^SofaboundQuantityPicker_"), key)
         assert.is_true(binding.priority)
       end
-      assert.equal(6, count)
+      assert.equal(8, count)
       for suffix in pairs(ACTION) do
         assert.equal(mine, OwnerOf(KEY_OF[suffix], "SofaboundQuantityPicker_" .. suffix))
       end
@@ -1227,6 +1229,403 @@ describe("QuantityPicker (spec 027 T1)", function()
       assert.is_true(AllBound())
       wow.PressKey("PAD1")
       assert.is_false(Q.IsOpen())
+    end)
+  end)
+
+  -------------------------------------------------------------------------
+  -- Spec 027 F1: the focus glow, Blizzard's gamepad cursor, and D-pad up/down
+  -------------------------------------------------------------------------
+  --- The controller UI fakes (no export needed) in `style` ("Gamepad" by default).
+  local function Style(style)
+    wow.InstallGamepadUI()
+    wow.SetInputStyle(style or "Gamepad")
+  end
+
+  describe("focus glow (027 F1)", function()
+    local GOLD, BLACK, BLUE, WHITE = { 1, 0.9, 0.4, 1 }, { 0, 0, 0, 1 }, { 0.3, 0.5, 1, 1 }, { 1, 1, 1, 1 }
+
+    local function Glow() return Q.GetFrame().glow end
+
+    it("is hidden in mouse-and-keyboard style", function()
+      Style("Mkb")
+      Open()
+      assert.is_false(Glow():IsShown())
+    end)
+
+    it("in gamepad style shows Blizzard's stack split glow over the whole picker, above its buttons", function()
+      Style()
+      Open()
+      local f, glow = Q.GetFrame(), Glow()
+      assert.is_true(glow:IsVisible())
+      assert.equal(f, glow:GetParent())
+      assert.equal(f, glow.allPoints)
+      assert.is_false(glow:IsMouseEnabled())
+      assert.is_nil(glow:GetName())
+      for _, child in ipairs({ f.okayButton, f.cancelButton, f.leftArrow, f.rightArrow }) do
+        assert.is_true(glow:GetFrameLevel() > child:GetFrameLevel())
+      end
+      local texture = glow.texture
+      assert.equal("gamepad-uiframemetal-focus", texture:GetAtlas())
+      assert.equal("BACKGROUND", texture.layer)
+      assert.equal(glow, texture.allPoints)
+      assert.equal(0.5, texture:GetScale())
+      Q.Close()
+      assert.is_false(glow:IsShown())
+    end)
+
+    it("follows the style at each open", function()
+      Style()
+      Open()
+      Q.Close()
+      Style("Mkb")
+      Open()
+      assert.is_false(Glow():IsShown())
+      Q.Close()
+      Style()
+      Open()
+      assert.is_true(Glow():IsShown())
+    end)
+
+    it("is tinted from GamepadFocusStateColor at each open: 1 gold, 2 black, 3 blue, else untinted", function()
+      Style()
+      for _, case in ipairs({
+        { "1", GOLD }, { "2", BLACK }, { "3", BLUE }, { "0", WHITE }, { "4", WHITE }, { "1.5", WHITE },
+        { "gold", WHITE }, { "", WHITE }, { "1", GOLD }, { NONE, WHITE },
+      }) do
+        wow.cvars.GamepadFocusStateColor = case[1] ~= NONE and case[1] or nil
+        Open()
+        assert.same(case[2], { Glow().texture:GetVertexColor() }, tostring(case[1]))
+        Q.Close()
+      end
+    end)
+
+    it("takes its alpha from GamepadFocusStateOpacity at each open, within 0...1; junk gives 1", function()
+      Style()
+      for _, case in ipairs({
+        { "0.5", 0.5 }, { "1", 1 }, { "0", 0 }, { "2", 1 }, { "-1", 0 }, { "abc", 1 }, { "nan", 1 },
+        { NONE, 1 }, { "0.25", 0.25 },
+      }) do
+        wow.cvars.GamepadFocusStateOpacity = case[1] ~= NONE and case[1] or nil
+        Open()
+        assert.equal(case[2], Glow():GetAlpha(), tostring(case[1]))
+        Q.Close()
+      end
+    end)
+
+    it("a GetCVar that raises, is missing or returns a secret gives an untinted, opaque glow", function()
+      Style()
+      wow.cvars.GamepadFocusStateColor, wow.cvars.GamepadFocusStateOpacity = "2", "0.5"
+      local real = _G.GetCVar
+      _G.GetCVar = function() error("boom") end
+      Open()
+      assert.same(WHITE, { Glow().texture:GetVertexColor() })
+      assert.equal(1, Glow():GetAlpha())
+      Q.Close()
+      _G.GetCVar = nil
+      Open()
+      assert.same(WHITE, { Glow().texture:GetVertexColor() })
+      Q.Close()
+      _G.GetCVar = real
+      _G.issecretvalue = function(v) return v == "2" or v == "0.5" end
+      Open()
+      assert.same(WHITE, { Glow().texture:GetVertexColor() })
+      assert.equal(1, Glow():GetAlpha())
+    end)
+
+    it("GlowColor and GlowAlpha (pure)", function()
+      assert.same({ 1, 0.9, 0.4 }, { Q.GlowColor(1) })
+      assert.same({ 0, 0, 0 }, { Q.GlowColor(2) })
+      assert.same({ 0.3, 0.5, 1 }, { Q.GlowColor(3) })
+      for _, junk in ipairs({ 0, 4, 1.5, -1, "1", true, {}, 0 / 0 }) do
+        assert.same({ 1, 1, 1 }, { Q.GlowColor(junk) }, tostring(junk))
+      end
+      assert.same({ 1, 1, 1 }, { Q.GlowColor(nil) })
+      assert.equal(0.3, Q.GlowAlpha(0.3))
+      assert.equal(0, Q.GlowAlpha(-0.1))
+      assert.equal(1, Q.GlowAlpha(1.1))
+      assert.equal(1, Q.GlowAlpha(math.huge))
+      for _, junk in ipairs({ "0.5", true, {}, 0 / 0 }) do assert.equal(1, Q.GlowAlpha(junk), tostring(junk)) end
+      assert.equal(1, Q.GlowAlpha(nil))
+    end)
+  end)
+
+  describe("Blizzard's gamepad cursor (027 F1)", function()
+    local button, window -- the cursor's button, and Blizzard's active frame (e.g. the AH)
+
+    --- The cursor calls so far, as "HideCursor true" / "ShowCursor false".
+    local function Calls()
+      local out = {}
+      for i, call in ipairs(wow.smartNavigationCursorCalls) do
+        out[i] = call.method .. " " .. tostring(call.arg)
+        assert.is_false(call.inCombat == true, out[i] .. " in combat")
+        assert.is_nil(call.refused, out[i] .. " refused")
+      end
+      return out
+    end
+
+    before_each(function()
+      wow.MakeSmartNavigation()
+      window = _G.CreateFrame("Frame", nil, _G.UIParent)
+      wow.SetSmartNavigationActiveFrame(window)
+      button = _G.CreateFrame("Button", nil, _G.UIParent)
+      wow.SetSmartNavigationButton(button)
+      Style()
+    end)
+
+    it("hides the cursor once at open in gamepad style, keeping its button", function()
+      Open()
+      assert.same({ "HideCursor true" }, Calls())
+      assert.is_true(wow.IsSmartNavigationCursorHidden())
+      assert.equal(button, _G.SmartNavigation:GetCurrentButton())
+      Poll()
+      Q.StepBy(3)
+      Q.Refresh()
+      assert.same({ "HideCursor true" }, Calls())
+      assert.same({}, wow.smartNavigationCalls)
+      assert.same({}, wow.smartNavigationWrites)
+    end)
+
+    it("doesn't touch the cursor in mouse-and-keyboard style, at open or close", function()
+      Style("Mkb")
+      Open()
+      Q.Close()
+      assert.same({}, Calls())
+      assert.is_false(wow.IsSmartNavigationCursorHidden())
+    end)
+
+    for _, way in ipairs({ "A", "B", "Close()", "mouse Okay", "mouse Cancel", "hidden", "SetMax(0)" }) do
+      it("brings the cursor back once at a close out of combat (" .. way .. ")", function()
+        Open()
+        if way == "A" then
+          wow.PressKey("PAD1")
+        elseif way == "B" then
+          wow.PressKey("PAD2")
+        elseif way == "Close()" then
+          Q.Close()
+        elseif way == "mouse Okay" then
+          Click(Q.GetFrame().okayButton)
+        elseif way == "mouse Cancel" then
+          Click(Q.GetFrame().cancelButton)
+        elseif way == "hidden" then
+          Q.GetFrame():Hide()
+        else
+          Q.SetMax(0)
+        end
+        assert.is_false(Q.IsOpen())
+        assert.same({ "HideCursor true", "ShowCursor false" }, Calls())
+        assert.is_false(wow.IsSmartNavigationCursorHidden())
+        assert.equal(button, _G.SmartNavigation:GetCurrentButton())
+        Q.Close()
+        assert.equal(2, #Calls())
+      end)
+    end
+
+    it("restores before the close's callbacks run", function()
+      local seen
+      Open({ onClose = function() seen = #wow.smartNavigationCursorCalls end })
+      Q.Close()
+      assert.equal(2, seen)
+    end)
+
+    it("hides again on the next open and restores again at its close", function()
+      Open()
+      Q.Close()
+      Open()
+      Q.Confirm()
+      assert.same({ "HideCursor true", "ShowCursor false", "HideCursor true", "ShowCursor false" }, Calls())
+    end)
+
+    for _, lockdown in ipairs({ false, true }) do
+      it("a close for combat doesn't restore (lockdown " .. tostring(lockdown) .. "); the next open works", function()
+        Open()
+        wow.inCombat = lockdown
+        wow.FireEvent("PLAYER_REGEN_DISABLED")
+        assert.is_false(Q.IsOpen())
+        assert.same({ "HideCursor true" }, Calls())
+        wow.inCombat = true
+        assert.is_false(Q.Open(Opts()))
+        Q.Close()
+        assert.same({ "HideCursor true" }, Calls())
+        wow.inCombat = false
+        wow.FireEvent("PLAYER_REGEN_ENABLED")
+        assert.same({ "HideCursor true" }, Calls()) -- the flag was cleared: nothing later restores it
+        Open()
+        Q.Close()
+        assert.same({ "HideCursor true", "HideCursor true", "ShowCursor false" }, Calls())
+      end)
+    end
+
+    it("a close while in lockdown (not from the combat event) doesn't restore", function()
+      Open()
+      wow.inCombat = true
+      Q.Close()
+      assert.same({ "HideCursor true" }, Calls())
+      wow.inCombat = false
+      Open()
+      assert.same({ "HideCursor true", "HideCursor true" }, Calls())
+    end)
+
+    it("a holdKeys that closes the picker while it opens neither hides nor restores", function()
+      assert.is_false(Q.Open(Opts({ holdKeys = function()
+        Q.Close()
+        return false
+      end })))
+      assert.same({}, Calls())
+    end)
+
+    it("without the smart-navigation object the picker still opens and closes", function()
+      _G.SmartNavigation = nil
+      Open()
+      assert.is_true(AllBound())
+      Q.Close()
+      assert.is_true(NoneBound())
+      assert.same({ "open", "cancel", "close" }, { log[1], log[2], log[3], log[4] })
+    end)
+
+    it("with no active frame at open, hides nothing and restores nothing", function()
+      wow.SetSmartNavigationActiveFrame(nil)
+      Open()
+      assert.is_true(Q.IsOpen())
+      wow.SetSmartNavigationActiveFrame(window)
+      Q.Close()
+      assert.same({}, Calls())
+    end)
+
+    for _, junk in ipairs({ "frame", 7, true }) do
+      it("an active frame that isn't a table (" .. tostring(junk) .. ") counts as none", function()
+        local real = _G.SmartNavigation
+        _G.SmartNavigation = setmetatable({ GetActiveFrame = function() return junk end }, { __index = real })
+        Open()
+        Q.Close()
+        assert.same({}, Calls())
+      end)
+    end
+
+    it("an active-frame read that raises hides nothing", function()
+      local real = _G.SmartNavigation
+      _G.SmartNavigation = setmetatable({ GetActiveFrame = function() error("read failed") end }, { __index = real })
+      Open()
+      assert.is_true(Q.IsOpen())
+      Q.Close()
+      assert.same({}, Calls())
+    end)
+
+    -- A popup taking focus (EnableNavigation -> SmartNavigation:Hide() -> OnHide -> SetActiveFrame(nil),
+    -- FrameControlsManager.lua:16-19, SmartNavigation.lua:329-335) or the AH closing (RemovePanelInfo)
+    -- before the picker's close: Blizzard brings the cursor back itself when focus returns.
+    for _, change in ipairs({ "cleared", "another frame", "cleared, then back" }) do
+      it("doesn't restore when the active frame changed before the close (" .. change .. ")", function()
+        Open()
+        if change == "another frame" then
+          wow.SetSmartNavigationActiveFrame(_G.CreateFrame("Frame", nil, _G.UIParent))
+        else
+          wow.SetSmartNavigationActiveFrame(nil)
+        end
+        Q.Close()
+        assert.same({ "HideCursor true" }, Calls())
+        if change == "cleared" then
+          assert.is_false(wow.IsSmartNavigationShown()) -- our call didn't re-show it with no active frame
+        end
+        if change == "cleared, then back" then
+          wow.SetSmartNavigationActiveFrame(window) -- Blizzard's own SetActiveFrame shows the cursor
+          assert.is_false(wow.IsSmartNavigationCursorHidden())
+          Poll()
+          assert.same({ "HideCursor true" }, Calls())
+        end
+        Open()
+        Q.Close()
+        assert.equal(change == "cleared" and 1 or 3, #Calls())
+      end)
+    end
+
+    it("restores when the active frame is unchanged at the close", function()
+      Open()
+      wow.SetSmartNavigationActiveFrame(window) -- the same frame again changes nothing
+      Q.Close()
+      assert.same({ "HideCursor true", "ShowCursor false" }, Calls())
+      assert.is_true(wow.IsSmartNavigationShown())
+      assert.is_false(wow.IsSmartNavigationCursorHidden())
+    end)
+
+    describe("the Combat addon restriction", function()
+      before_each(function() wow.InstallRestrictedActions() end)
+
+      it("active at open: no HideCursor (so no restore later)", function()
+        wow.SetAddOnRestriction(0, true)
+        Open()
+        assert.is_true(Q.IsOpen())
+        wow.SetAddOnRestriction(0, false)
+        Q.Close()
+        assert.same({}, Calls())
+        assert.is_false(wow.IsSmartNavigationCursorHidden())
+      end)
+
+      it("active at close: no ShowCursor; the next open works", function()
+        Open()
+        wow.SetAddOnRestriction(0, true)
+        Q.Close()
+        assert.same({ "HideCursor true" }, Calls())
+        wow.SetAddOnRestriction(0, false)
+        Poll()
+        assert.same({ "HideCursor true" }, Calls())
+        Open()
+        Q.Close()
+        assert.same({ "HideCursor true", "HideCursor true", "ShowCursor false" }, Calls())
+      end)
+
+      it("is read before each call, and a read that raises skips the call", function()
+        Open()
+        assert.is_true(#wow.restrictionReads >= 1)
+        assert.equal(0, wow.restrictionReads[1].type)
+        wow.restrictionRaises = true
+        Q.Close()
+        assert.same({ "HideCursor true" }, Calls())
+        Open()
+        Q.Close()
+        assert.same({ "HideCursor true" }, Calls())
+        wow.restrictionRaises = false
+        Open()
+        Q.Close()
+        assert.same({ "HideCursor true", "HideCursor true", "ShowCursor false" }, Calls())
+      end)
+    end)
+
+    it("restores only after a hide that ran: no HideCursor method means no ShowCursor", function()
+      local shown = 0
+      _G.SmartNavigation = { ShowCursor = function() shown = shown + 1 end }
+      Open()
+      assert.is_true(Q.IsOpen())
+      Q.Close()
+      assert.equal(0, shown)
+    end)
+  end)
+
+  describe("D-pad up/down (027 F1)", function()
+    it("are bound to our do-nothing buttons while open, and cleared at close", function()
+      assert.not_equal(ACTION.Up, Action("PADDUP"))
+      Open({ value = 5 })
+      assert.equal(ACTION.Up, Action("PADDUP"))
+      assert.equal(ACTION.Down, Action("PADDDOWN"))
+      for _, key in ipairs({ "PADDUP", "PADDDOWN" }) do
+        wow.PressKey(key)
+        wow.KeyDown(key)
+        Frames(10)
+        wow.ReleaseKey(key)
+      end
+      assert.is_true(Q.IsOpen())
+      assert.equal(5, Q.GetValue())
+      assert.same({ "open" }, { log[1], log[2] })
+      Q.Close()
+      assert.equal("", Action("PADDUP"))
+      assert.equal("", Action("PADDDOWN"))
+    end)
+
+    it("the poll takes them back from another owner", function()
+      Open()
+      local other = _G.CreateFrame("Frame")
+      _G.SetOverrideBindingClick(other, true, "PADDDOWN", "SomeoneElse", "LeftButton")
+      Poll()
+      assert.equal(ACTION.Down, Action("PADDDOWN"))
     end)
   end)
 

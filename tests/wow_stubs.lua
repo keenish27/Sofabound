@@ -39,7 +39,9 @@
 --                             -- Combat restriction, logged in wow.blocked); wow.SetSmartNavigationButton(b),
 --                             -- wow.SetSmartNavigationScrolling(v), wow.SetSmartNavigationPanel(frame, present),
 --                             -- wow.SetSmartNavigationActiveFrame(frame), wow.GetSmartNavigationPanel(frame);
---                             -- wow.smartNavigationReads / Calls / Writes
+--                             -- wow.smartNavigationReads / Calls / Writes; the wrapped HideCursor /
+--                             -- ShowCursor (spec 027 F1): calls in wow.smartNavigationCursorCalls,
+--                             -- wow.IsSmartNavigationCursorHidden(), wow.IsSmartNavigationShown()
 --   wow.InstallRestrictedActions() -- C_RestrictedActions.IsAddOnRestrictionActive and
 --                             -- Enum.AddOnRestrictionType (spec 021 rev 2); wow.SetAddOnRestriction(type, v),
 --                             -- wow.restrictionRaises, wow.restrictionReads
@@ -264,6 +266,8 @@ M.sounds = {} -- every PlaySound call: { id, inCombat } (spec 023 T4, see the in
 -- M.smartNavigationScrollCalls instead: { frame, box, inCombat, refused }.
 M.smartNavigationReads, M.smartNavigationCalls, M.smartNavigationWrites = {}, {}, {}
 M.smartNavigationScrollCalls = {}
+-- HideCursor / ShowCursor calls (spec 027 F1): { method, arg, inCombat, refused }.
+M.smartNavigationCursorCalls = {}
 -- The fake's state (MakeSmartNavigation): currentButton, rightStickScrolling, activeFrame and panels
 -- (frame -> { currentScrollFrame }).
 local smartNavState = nil
@@ -3345,6 +3349,7 @@ function M.Reset()
   M.sounds = {}
   M.smartNavigationReads, M.smartNavigationCalls, M.smartNavigationWrites = {}, {}, {}
   M.smartNavigationScrollCalls = {}
+  M.smartNavigationCursorCalls = {}
   smartNavState = nil
   M.gamepadBar, M.gameTooltip, M.wrapTainted, M.cvarsLoaded = nil, nil, false, false
   restrictionState, M.restrictionReads, M.restrictionRaises = nil, {}, false
@@ -4729,6 +4734,16 @@ end
 --     Allowed: GetPanelInfo(frame, true) (:826-844) never creates a panel, so no panel -> no-op; the
 --     same box again -> no-op; else the panel stores the box and, if it is the active panel, the flag
 --     becomes (box ~= nil).
+-- Spec 027 F1 adds the two cursor calls, both wrapped by SecureHelper:WrapFunction like the setter
+-- (refused the same way, logged in M.smartNavigationCursorCalls, refusals also in M.blocked):
+--   * HideCursor(maintainPreviousButton) (:396-409, wrapped :411): the cursor goes invisible
+--     (SetAlpha(0)); without maintainPreviousButton the selected button clears (SelectButton(nil)).
+--   * ShowCursor(shouldSelectButton) (:374-392, wrapped :394): returns early while smart navigation
+--     is disabled or the cursor suspended (both stay false in the fake); else the cursor shows
+--     (SetAlpha(1)) and, with shouldSelectButton and no current button, the first button is selected
+--     (not modelled: the fake has no buttons, so it stays nil).
+--   Blizzard also shows the cursor by itself (a D-pad press, a panel rebuilt); tests model that with
+--   M.SetSmartNavigationCursorHidden(false).
 -- Panels and the active frame are test-driven: M.SetSmartNavigationPanel (CreatePanelInfo /
 -- RemovePanelInfo :873-898) and M.SetSmartNavigationActiveFrame (SetActiveFrame :904-935). The fake is
 -- a proxy: any other method name (a capitalised key) is a recorder that raises, other fields read nil,
@@ -4765,7 +4780,23 @@ local function NewSetScrollFrameForFrame(nav)
 end
 
 function M.MakeSmartNavigation()
-  smartNavState = { currentButton = nil, rightStickScrolling = false, activeFrame = nil, panels = {} }
+  -- A wrapped cursor call (HideCursor / ShowCursor): logged, refused like the setter, else
+  -- `apply(arg)` runs. (Nested: the file is at Lua's 200-local limit.)
+  local function NewCursorCall(nav, method, apply)
+    return function(self, arg)
+      assert(self == nav, "SmartNavigation." .. method .. ": call it as a method")
+      local call = { method = method, arg = arg, inCombat = M.inCombat }
+      M.smartNavigationCursorCalls[#M.smartNavigationCursorCalls + 1] = call
+      if WrapperRefuses() then
+        call.refused = true
+        M.blocked[#M.blocked + 1] = { kind = method, inCombat = true }
+        return
+      end
+      apply(arg)
+    end
+  end
+  smartNavState = { currentButton = nil, rightStickScrolling = false, activeFrame = nil, panels = {},
+    cursorHidden = false, shown = false }
   local nav
   local methods = {}
   methods.GetCurrentButton = function(self)
@@ -4795,8 +4826,35 @@ function M.MakeSmartNavigation()
     end,
   })
   methods.SetScrollFrameForFrame = NewSetScrollFrameForFrame(nav)
+  methods.HideCursor = NewCursorCall(nav, "HideCursor", function(maintainPreviousButton)
+    smartNavState.cursorHidden = true
+    if not maintainPreviousButton then smartNavState.currentButton = nil end
+  end)
+  methods.ShowCursor = NewCursorCall(nav, "ShowCursor", function()
+    smartNavState.cursorHidden = false
+    smartNavState.shown = true
+  end)
   _G.SmartNavigation = nav
   return nav
+end
+
+--- Whether the fake smart-navigation frame is shown (ShowCursor's self:Show(), :383; hidden again when
+--  the active frame clears, SetActiveFrame(nil) -> self:Hide(), :931-932). Starts hidden (XML).
+function M.IsSmartNavigationShown()
+  assert(smartNavState, "IsSmartNavigationShown: call MakeSmartNavigation first")
+  return smartNavState.shown
+end
+
+--- Whether the fake's cursor is hidden (HideCursor ran and nothing showed it since).
+function M.IsSmartNavigationCursorHidden()
+  assert(smartNavState, "IsSmartNavigationCursorHidden: call MakeSmartNavigation first")
+  return smartNavState.cursorHidden
+end
+
+--- Blizzard shows or hides the cursor by itself (e.g. ShowCursor from a D-pad press, :809, :924).
+function M.SetSmartNavigationCursorHidden(hidden)
+  assert(smartNavState, "SetSmartNavigationCursorHidden: call MakeSmartNavigation first")
+  smartNavState.cursorHidden = hidden and true or false
 end
 
 --- Blizzard's controller cursor moves to `button` (nil: no cursor button).
@@ -4828,17 +4886,24 @@ end
 
 --- Makes `frame` Blizzard's active frame (nil: none), modelling SetActiveFrame (:904-935). Blizzard's
 --  active info is always a panel, so a frame without one gets an empty panel first (GetPanelInfo
---  creates it). On a change the flag goes false, then true when the new panel has a
---  currentScrollFrame. The same frame again changes nothing.
+--  creates it). On a change the selected button clears (SelectButton(nil), :916) and the flag goes
+--  false; then a new frame shows the cursor (its own ShowCursor(true), :921, not logged as ours: the
+--  fake has no buttons to select, :390-392) and the flag goes true when the new panel has a
+--  currentScrollFrame, while nil hides the smart-navigation frame (self:Hide(), :931-932). The same
+--  frame again changes nothing.
 function M.SetSmartNavigationActiveFrame(frame)
   assert(smartNavState, "SetSmartNavigationActiveFrame: call MakeSmartNavigation first")
   if frame ~= nil then smartNavState.panels[frame] = smartNavState.panels[frame] or {} end
   if smartNavState.activeFrame == frame then return end
+  smartNavState.currentButton = nil
   smartNavState.rightStickScrolling = false
   smartNavState.activeFrame = frame
-  if frame ~= nil and smartNavState.panels[frame].currentScrollFrame then
-    smartNavState.rightStickScrolling = true
+  if frame == nil then
+    smartNavState.shown = false
+    return
   end
+  smartNavState.cursorHidden, smartNavState.shown = false, true
+  if smartNavState.panels[frame].currentScrollFrame then smartNavState.rightStickScrolling = true end
 end
 
 --- The fake's panel for `frame` ({ currentScrollFrame }), or nil. For assertions.
