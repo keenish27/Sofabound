@@ -5,7 +5,7 @@ Spec: docs/specs/027-ah-sell-quantity-picker.md
 |---|---|---|---|---|
 | T1 | Add the reusable QuantityPicker module (popup, maths, keys, footer, combat) | none | yes | done |
 | T2 | Move the buy panel onto QuantityPicker and remove AHQuantityPicker's own picker | T1 | yes | done |
-| T3 | Add the Sell tab prompt and picker, the posting bans, the tooltip and the 0.9.3 notes | T2 | yes | todo |
+| T3 | Add the Sell tab prompt and picker, the posting bans, the tooltip and the 0.9.3 notes | T2 | yes | done |
 
 T1 adds `QuantityPicker.lua` to the TOC, fully tested, but nothing opens it yet: the buy panel still
 uses its own copy, so the addon works exactly as before (the two use different global names, so they

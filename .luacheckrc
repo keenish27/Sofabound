@@ -22,10 +22,19 @@ read_globals = {
   "C_AddOns",
   "C_ChatInfo",
   -- C_AuctionHouse.MakeItemKey / HasSearchResults / GetCommoditySearchResultsQuantity: the quantity
-  -- picker's results check and maximum (spec 020 T6; AuctionHouseDocumentation.lua). Read at call
+  -- picker's results check and maximum on the buy panel (spec 020 T6), and GetAvailablePostCount:
+  -- its maximum on the sell panels (spec 027 T3), all in AuctionHouseDocumentation.lua. Read at call
   -- time under pcall, and only in AHQuantityPicker.lua; no other key is allowed anywhere
   -- (tests/static_spec.lua, tests/ah_buy_confirm_spec.lua).
   "C_AuctionHouse",
+  -- Blizzard's AH popup names (Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseFrame.lua:131-137),
+  -- each checked with StaticPopup_Visible(name) (Blizzard_StaticPopup/StaticPopup.lua:179-181), and
+  -- the multisell progress frame (Blizzard_AuctionHouseUI/Mainline/Blizzard_AuctionHouseMultisell.xml:4),
+  -- only its IsShown(): the sell prompt hides while one is shown (spec 027 T3). Read only, at call
+  -- time, under pcall, and only in AHQuantityPicker.lua.
+  "AUCTION_HOUSE_STATIC_POPUPS",
+  "StaticPopup_Visible",
+  "AuctionHouseMultisellProgressFrame",
   -- C_Container.GetContainerNumSlots / GetContainerItemID: `/sofa ring add <name>` bag lookup (spec 008).
   "C_Container",
   -- C_CVar.GetCVar / SetCVar (CVarDocumentation.lua): RingFlick.lua's one CVar,

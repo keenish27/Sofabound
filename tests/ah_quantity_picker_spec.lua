@@ -827,11 +827,20 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
       assert.is_true(P.IsOpen())
       assert.is_false(Q.IsOpen())
       assert.is_false(ns.TabSwitch.IsPaused("AuctionHouse"))
-      -- X is still offered; pressing it can't open a second picker.
-      assert.equal(ACTION.X, Action("PAD3"))
-      wow.PressKey("PAD3")
+      -- Spec 027 T3 (T2's nit N2): the next check hides the prompt and drops X; the poll brings them
+      -- back once that picker has closed.
+      Poll()
+      assert.is_false(Footer():IsShown())
+      assert.not_equal(ACTION.X, Action("PAD3"))
+      assert.is_false(wow.PressKey("PAD3"))
       assert.is_false(Q.IsOpen())
       assert.same({ "BOTTOMLEFT", anchor, "TOPLEFT", 0, 0 }, { P.GetFrame():GetPoint(1) })
+      P.Close()
+      assert.equal(1, closes)
+      Poll()
+      AssertReady()
+      closes = 0
+      assert.is_true(P.Open({ anchor = anchor, value = 2, max = 5, onClose = function() closes = closes + 1 end }))
       wow.SetCommoditySupply(ah, 3, 30)
       wow.FireCommodityResults(ah, "updated")
       Poll()

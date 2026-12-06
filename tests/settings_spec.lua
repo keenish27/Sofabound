@@ -12,8 +12,9 @@ local BUY_NAME = "Auction House buy confirmation"
 local BUY_TOOLTIP = "A buys and B cancels in the Auction House Buy dialog while using a controller."
 local QTY = "SOFABOUND_AHQUANTITYPICKER_ENABLED"
 local QTY_NAME = "Auction House quantity picker"
-local QTY_TOOLTIP =
-  "While using a controller, X on a commodity's buy panel opens a number picker to set how many to buy."
+-- Spec 027 T3: the tooltip covers the buy and sell panels.
+local QTY_TOOLTIP = "While using a controller, X on the Auction House buy or sell panel opens a number picker "
+  .. "to set how many to buy or post."
 local STICK = "SOFABOUND_STICKSCROLL_ENABLED" -- spec 022: the master of the stick scrolling group
 local STICK_NAME = "Right-stick scrolling"
 local STICK_TOOLTIP = "While using a controller, the right stick scrolls the list under the cursor (or the main "

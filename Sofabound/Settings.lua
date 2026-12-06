@@ -48,8 +48,9 @@
 --    (one key per window). The "Auction House buy confirmation" setting (spec 006) is bound to
 --    SofaboundDB.ahBuyConfirm (key "enabled"); it has no parent, so the bumper master doesn't
 --    grey it. If the AHBuyConfirm module isn't there, that checkbox is left out and the bumper
---    checkboxes still register. The "Auction House quantity picker" setting (spec 020) sits right
---    after it, bound to SofaboundDB.ahQuantityPicker (key "enabled"), also with no parent (neither
+--    checkboxes still register. The "Auction House quantity picker" setting (spec 020; spec 027: it
+--    covers the buy panel and both sell panels, and its tooltip says so) sits right after it, bound
+--    to SofaboundDB.ahQuantityPicker (key "enabled"), also with no parent (neither
 --    the bumper master nor the buy confirmation greys it); without the AHQuantityPicker module it's
 --    left out the same way. The right-stick scrolling group (spec 022) sits right after that: the master
 --    "Right-stick scrolling" bound to SofaboundDB.stickScroll (key "enabled"), with no parent (the
@@ -101,8 +102,8 @@ local BUY_CONFIRM_NAME = "Auction House buy confirmation"
 local BUY_CONFIRM_TOOLTIP = "A buys and B cancels in the Auction House Buy dialog while using a controller."
 local QUANTITY_VARIABLE = "SOFABOUND_AHQUANTITYPICKER_ENABLED"
 local QUANTITY_NAME = "Auction House quantity picker"
-local QUANTITY_TOOLTIP =
-  "While using a controller, X on a commodity's buy panel opens a number picker to set how many to buy."
+local QUANTITY_TOOLTIP = "While using a controller, X on the Auction House buy or sell panel opens a number picker "
+  .. "to set how many to buy or post."
 local STICK_VARIABLE = "SOFABOUND_STICKSCROLL_ENABLED"
 local STICK_NAME = "Right-stick scrolling"
 local STICK_TOOLTIP = "While using a controller, the right stick scrolls the list under the cursor (or the main "

@@ -15,6 +15,9 @@ It targets World of Warcraft: Forever (interface 16001).
   while a ring or flyout is open, and puts your own value back when it closes, so Blizzard's
   gamepad spell flyout and the camera work as usual. If the stick is already pushed when a ring
   opens, let go and push again.
+- **Quantity picker on the Sell tab.** On the Auction House Sell tab, press X to open the same
+  quantity picker as when buying, change how many to post with the D-pad, LB and RB, and press A.
+  Then post with Blizzard's Post button.
 
 ## New in 0.9.2
 

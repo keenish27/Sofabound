@@ -22,6 +22,10 @@
 --   wow.MakeCommoditiesBuyFrame(ah)  -- adds ah.CommoditiesBuyFrame (commodity buy panel, spec 020);
 --                             -- wow.SelectCommodity(ah, itemID, price), wow.TypeCommodityQuantity(ah, n),
 --                             -- wow.SetCommoditySupply(ah, supply, unitPrice), wow.FireCommodityResults(ah, kind)
+--   wow.MakeSellFrames(ah)    -- adds ah.CommoditiesSellFrame and ah.ItemSellFrame (spec 027), the popup list and
+--                             -- reader and the multisell frame; wow.SetSellItem(ah, "commodity"|"item", count),
+--                             -- wow.SetSellCount(panel, n), wow.TypeSellQuantity(panel, n),
+--                             -- wow.SetStaticPopupShown(name, shown)
 --   wow.MakeAuctionHouseLists(ah)  -- the AH's scroll lists (spec 021): returns lists by name, each with
 --                             -- .ScrollBox/.ScrollBar.Track.Thumb/.rows; wow.SetAuctionHouseListShown(list, b),
 --                             -- wow.SetListScroll(list, range, offset)
@@ -154,8 +158,10 @@ local INSTALLED = {
   "GetCursorInfo", "GetCursorPosition", "IsMouseButtonDown",
   -- Key state driven by M.SetKeyDown (spec 023; always installed).
   "IsKeyDown", "C_XMLUtil", "Square",
-  -- Auction House fakes; only present after M.MakeAuctionHouse().
-  "C_AuctionHouse", "AuctionHouseFrame",
+  -- Auction House fakes; only present after M.MakeAuctionHouse() (the popup list and reader and the
+  -- multisell frame after M.MakeSellFrames(ah), spec 027 T3).
+  "C_AuctionHouse", "AuctionHouseFrame", "AUCTION_HOUSE_STATIC_POPUPS", "StaticPopup_Visible",
+  "AuctionHouseMultisellProgressFrame",
   -- Blizzard's smart-navigation frame; only present after M.MakeSmartNavigation() (spec 021).
   "SmartNavigation",
   -- Blizzard's gamepad action bars; only present after M.MakeGamepadActionBar() (spec 023).
@@ -187,6 +193,7 @@ M.secureClicks = {}     -- every click delegated by a secure "click" action: { b
 M.inSecureClick = false -- true while a secure "click" action is clicking its clickbutton
 M.auctionHouseAPIReads = {} -- every C_AuctionHouse key read since MakeAuctionHouse (Sofabound's reads only)
 M.auctionHouseFunctions = {} -- C_AuctionHouse functions with set answers (else a no-op); see MakeCommoditiesBuyFrame
+M.shownPopups = {} -- AH popup names StaticPopup_Visible reports as shown (MakeSellFrames, SetStaticPopupShown)
 M.clubAPIReads = {} -- C_Club / C_ClubFinder / C_GuildInfo key reads and GuildRoster calls (MakeCommunitiesFrame)
 M.actionButtonUseKeyDown = true -- the ActionButtonUseKeyDown CVar (used when useOnKeyDown is unset)
 M.wraps = {}            -- every SecureHandlerWrapScript: { frame, script, header, pre, post }
@@ -3318,7 +3325,7 @@ function M.Reset()
   M.activeBindingGroups = {}
   M.overrideBindings, M.overrideCalls, M.blocked, bindingSeq = {}, {}, {}, 0
   M.secureClicks, M.inSecureClick, M.actionButtonUseKeyDown = {}, false, true
-  M.auctionHouseAPIReads, M.auctionHouseFunctions = {}, {}
+  M.auctionHouseAPIReads, M.auctionHouseFunctions, M.shownPopups = {}, {}, {}
   M.clubAPIReads = {}
   M.settingsUI = NewSettingsUI()
   M.knownAtlases = DefaultAtlases()
@@ -4150,6 +4157,223 @@ function M.FireCommodityResults(ah, kind)
   else
     M.FireEvent("COMMODITY_SEARCH_RESULTS_RECEIVED")
   end
+end
+
+---------------------------------------------------------------------------
+-- Sell panels (spec 027 T3; opt-in through M.MakeSellFrames(ah))
+-- Written from the export's behaviour, not copied. Paths are under Blizzard_AuctionHouseUI/:
+--   Sell = Shared/Blizzard_AuctionHouseSellFrame.lua/.xml,
+--   CommSell = Shared/Blizzard_AuctionHouseCommoditiesSellFrame.lua,
+--   ItemSell = Shared/Blizzard_AuctionHouseItemSellFrame.lua, Frame = Shared/Blizzard_AuctionHouseFrame.lua/.xml,
+--   Multisell = Mainline/Blizzard_AuctionHouseMultisell.xml; and Blizzard_StaticPopup/StaticPopup.lua.
+-- The fake panels never read C_AuctionHouse through the recorded table: their maximum (Blizzard's
+-- GetMaxQuantity, Sell.lua:369-372, reads GetAvailablePostCount) calls the answer stored in
+-- M.auctionHouseFunctions.GetAvailablePostCount directly, so M.auctionHouseAPIReads still records only
+-- Sofabound's reads. Simplified: the deposit is a flat panel.depositPerUnit per unit (Blizzard asks
+-- C_AuctionHouse.Calculate*Deposit, CommSell.lua:78-88, ItemSell.lua:426-436), the default price is
+-- panel.defaultPrice, and the throttle, price selection, lists, help tip, bid price and item checks
+-- (IsSellItemValid, commodity status) aren't modeled. Not modeled either: ItemSell's OnHide cancelling
+-- a running multisell (ItemSell.lua:73-80, a C_AuctionHouse call).
+---------------------------------------------------------------------------
+-- In a do block: the file is near Lua's 200-locals limit for the main chunk.
+do
+-- Blizzard_AuctionHouseFrame.lua:131-137.
+local AH_STATIC_POPUPS = {
+  "BUYOUT_AUCTION", "BID_AUCTION", "CANCEL_AUCTION", "AUCTION_HOUSE_POST_WARNING", "AUCTION_HOUSE_POST_ERROR",
+}
+-- Which display mode shows which sell panel (Frame.lua:510-518).
+local SELL_MODES = { CommoditiesSellFrame = "CommoditiesSell", ItemSellFrame = "ItemSell" }
+
+--- An ItemLocation stand-in for `count` of item `itemID` in the bags: IsValid() is true; `stackCount`
+--  (C_Item.GetStackCount's answer for the stack put on the panel) defaults to `count`. The default
+--  GetAvailablePostCount answers `count`; tests change it with M.SetSellCount or replace the answer.
+function M.NewItemLocation(itemID, count, stackCount)
+  local item = { itemID = itemID, count = count, stackCount = stackCount or count }
+  function item.IsValid() return true end
+  return item
+end
+
+--- C_AuctionHouse.GetAvailablePostCount(item) (AuctionHouseDocumentation.lua:162-175: an ItemLocation
+--  argument, a non-nilable number back): the item's `count`.
+local function AvailablePostCount(item)
+  assert(type(item) == "table" and item.IsValid, "GetAvailablePostCount: item must be an ItemLocation")
+  return item.count
+end
+
+--- AuctionHouseSellFrameMixin:GetMaxQuantity (Sell.lua:369-372): the post count for the item, or 1
+--  without one. An answer that isn't a plain number (a test's nil, secret or raising answer) counts
+--  as 1 here: Blizzard's own code would error on it, which the fake doesn't model.
+local function MaxQuantity(panel)
+  local item = panel:GetItem()
+  if not item then return 1 end
+  local ok, n = pcall(M.auctionHouseFunctions.GetAvailablePostCount or AvailablePostCount, item)
+  local secret = _G.issecretvalue and _G.issecretvalue(n)
+  if ok and not secret and type(n) == "number" then return n end
+  return 1
+end
+
+--- A Button that records its clicks in panel[list] ({ secure, inCombat }) and then runs `after`.
+local function RecordingButton(parent, panel, list, after)
+  local button = _G.CreateFrame("Button", nil, parent)
+  panel[list] = {}
+  button:SetScript("OnClick", function()
+    panel[list][#panel[list] + 1] = { secure = M.inSecureClick, inCombat = M.inCombat }
+    if after then after() end
+  end)
+  return button
+end
+
+--- AuctionHouseSellFrameMixin's post state (Sell.lua:307-321, 471-490, 494-505): deposit, total, the
+--  Post button (CanPostItem: an item, the money for the deposit, a quantity of at least 1, and on the
+--  commodity panel a unit price) and the Max button (enabled below the maximum).
+local function UpdatePostState(panel)
+  local quantity = panel.QuantityInput:GetQuantity()
+  local item = panel:GetItem()
+  local deposit = item and quantity * panel.depositPerUnit or 0
+  panel.Deposit:SetAmount(deposit)
+  panel.TotalPrice:SetAmount(quantity * panel.PriceInput:GetAmount())
+  local canPost = item ~= nil and item:IsValid() and panel.money >= deposit and quantity >= 1
+  if canPost and panel.isCommodity and panel.PriceInput:GetAmount() == 0 then canPost = false end
+  panel.PostButton:SetEnabled(canPost)
+  panel.QuantityInput.MaxButton:SetEnabled(quantity < MaxQuantity(panel))
+end
+
+--- AuctionHouseSellFrameMixin:SetItem (Sell.lua:374-406) with the commodity panel's extra step
+--  (CommSell.lua:159-182: the box gets the stack's count, then only the total updates) and the item
+--  panel's early return while a multisell runs (ItemSell.lua:346-349).
+local function SetSellItem(panel, item)
+  if not panel.isCommodity and panel.multisellInProgress then return end
+  panel.itemLocation = item
+  panel.ItemDisplay.itemLocation = item
+  panel.QuantityInput:Reset()
+  panel.PriceInput:SetAmount(item and panel.defaultPrice or 0)
+  UpdatePostState(panel)
+  panel.QuantityInput:SetShown(MaxQuantity(panel) > 1)
+  if panel.isCommodity and item then
+    panel.QuantityInput:SetQuantity(item.stackCount)
+    panel.TotalPrice:SetAmount(panel.QuantityInput:GetQuantity() * panel.PriceInput:GetAmount())
+  end
+end
+
+--- One sell panel (AuctionHouseSellFrameTemplate, Sell.xml; Frame.xml:118-142, hidden): ItemDisplay,
+--  QuantityInput (the aligned quantity input, Sell.xml:51-70: InputBox and a shown Max button whose
+--  OnClick sets the maximum, Sell.lua:52-56), PriceInput, Deposit, TotalPrice and the Post button
+--  (frame level 350, Sell.xml:254). Post and Max record their clicks in panel.postClicks and
+--  panel.maxClicks; the fake Post button posts nothing. Fields for tests: money (10^9 copper),
+--  defaultPrice (100), depositPerUnit (5), isCommodity, multisellInProgress.
+local function NewSellFrame(ah, isCommodity)
+  local panel = _G.CreateFrame("Frame", nil, ah)
+  panel:Hide()
+  panel.isCommodity = isCommodity
+  panel.money, panel.defaultPrice, panel.depositPerUnit = 1000000000, 100, 5
+  panel.ItemDisplay = _G.CreateFrame("Button", nil, panel)
+  panel.ItemDisplay:SetFrameLevel(350)
+  function panel.ItemDisplay:GetItemLocation() return self.itemLocation end
+  panel.QuantityInput = NewQuantityInput(panel)
+  local input = panel.QuantityInput
+  -- A new Max button: the shared input's is hidden (the buy display hides it, BuyFrame.lua:25).
+  input.MaxButton = RecordingButton(input, panel, "maxClicks", function() panel:SetToMaxQuantity() end)
+  input.MaxButton:SetSize(75, 22)
+  panel.PriceInput = NewPriceDisplay(panel)
+  panel.Deposit = NewPriceDisplay(panel)
+  panel.TotalPrice = NewPriceDisplay(panel)
+  panel.PostButton = RecordingButton(panel, panel, "postClicks")
+  panel.PostButton:SetSize(194, 22)
+  panel.PostButton:SetFrameLevel(350)
+  function panel.GetAuctionHouseFrame() return ah end
+  function panel:GetItem() return self.itemLocation end
+  function panel:GetQuantity() return self.QuantityInput:GetQuantity() end
+  function panel:GetMaxQuantity() return MaxQuantity(self) end
+  function panel:UpdatePostState() UpdatePostState(self) end
+  function panel:SetToMaxQuantity() -- Sell.lua:364-367
+    self.QuantityInput:SetQuantity(MaxQuantity(self))
+    UpdatePostState(self)
+  end
+  function panel:SetItem(item) SetSellItem(self, item) end
+  -- OnLoad (Sell.lua:289-296): clamp to the maximum, then update the post state.
+  input:SetInputChangedCallback(function()
+    local max = MaxQuantity(panel)
+    if input:GetQuantity() > max then input:SetQuantity(max) end
+    UpdatePostState(panel)
+  end)
+  return panel
+end
+
+--- Adds both sell panels to a fake from M.MakeAuctionHouse(): ah.CommoditiesSellFrame and
+--  ah.ItemSellFrame (hidden), shown in the "CommoditiesSell" / "ItemSell" display modes; a sell
+--  mode goes to the panel that has an item, the item panel first (Frame.lua:541-553). The Sell tab
+--  (ah.Tabs[2]) asks for "ItemSell". Hiding the AH hides the multisell frame, clears both panels' items
+--  and closes the AH popups (AuctionHouseFrameMixin:OnHide, Frame.lua:443-466). Also installs
+--  AUCTION_HOUSE_STATIC_POPUPS, StaticPopup_Visible (shown popups in M.shownPopups, see
+--  M.SetStaticPopupShown), the hidden AuctionHouseMultisellProgressFrame (Multisell.xml:4: named,
+--  parent UIParent, hidden) and the default GetAvailablePostCount answer. Returns both panels.
+function M.MakeSellFrames(ah)
+  assert(type(ah) == "table" and ah.SetDisplayMode, "MakeSellFrames: call MakeAuctionHouse first")
+  local commodities, items = NewSellFrame(ah, true), NewSellFrame(ah, false)
+  ah.CommoditiesSellFrame, ah.ItemSellFrame = commodities, items
+  local setMode = ah.SetDisplayMode
+  function ah:SetDisplayMode(mode)
+    if mode == "ItemSell" or mode == "CommoditiesSell" then
+      if items:GetItem() then mode = "ItemSell" elseif commodities:GetItem() then mode = "CommoditiesSell" end
+    end
+    setMode(self, mode)
+    if mode == "CommoditiesSell" then self.selectedTab = 2 end -- the Sell tab (Frame.lua:381)
+    commodities:SetShown(self.displayMode == SELL_MODES.CommoditiesSellFrame)
+    items:SetShown(self.displayMode == SELL_MODES.ItemSellFrame)
+  end
+  M.shownPopups = {}
+  _G.AUCTION_HOUSE_STATIC_POPUPS = {}
+  for i, name in ipairs(AH_STATIC_POPUPS) do _G.AUCTION_HOUSE_STATIC_POPUPS[i] = name end
+  -- StaticPopup.lua:170-181: the shown dialog's name and the dialog, or nil.
+  _G.StaticPopup_Visible = function(which)
+    if M.shownPopups[which] then return "StaticPopup1", {} end
+    return nil
+  end
+  local multisell = _G.CreateFrame("Frame", "AuctionHouseMultisellProgressFrame", _G.UIParent)
+  multisell:Hide()
+  M.auctionHouseFunctions.GetAvailablePostCount = AvailablePostCount
+  ah:HookScript("OnHide", function()
+    multisell:Hide()
+    commodities:SetItem(nil)
+    items:SetItem(nil)
+    M.shownPopups = {}
+  end)
+  return commodities, items
+end
+
+--- Shows or hides the AH popup `name` (as StaticPopup_Visible reports it).
+function M.SetStaticPopupShown(name, shown)
+  M.shownPopups[name] = shown and true or nil
+end
+
+--- Like AuctionHouseFrameMixin:SetPostItem (Frame.lua:608-630): nothing while the multisell frame
+--  is shown; else both panels lose their item, the AH switches to the panel's mode and the panel gets
+--  a new item location (M.NewItemLocation(itemID, count, stackCount)). `kind` is "commodity" or
+--  "item". Returns the item location (nil when refused).
+function M.SetSellItem(ah, kind, count, itemID, stackCount)
+  assert(kind == "commodity" or kind == "item", "SetSellItem: kind is commodity or item")
+  if _G.AuctionHouseMultisellProgressFrame:IsShown() then return nil end
+  local item = M.NewItemLocation(itemID or 2589, count, stackCount)
+  ah.CommoditiesSellFrame:SetItem(nil)
+  ah.ItemSellFrame:SetItem(nil)
+  local panel = kind == "commodity" and ah.CommoditiesSellFrame or ah.ItemSellFrame
+  ah:SetDisplayMode(kind == "commodity" and "CommoditiesSell" or "ItemSell")
+  panel:SetItem(item)
+  return item
+end
+
+--- The bags now hold `count` of `panel`'s item (same item location object; no event fires).
+function M.SetSellCount(panel, count)
+  panel:GetItem().count = count
+end
+
+--- The player types `n` into `panel`'s quantity box: the text changes and OnTextChanged runs with
+--  userInput = true, as the client does for typing.
+function M.TypeSellQuantity(panel, n)
+  local box = panel.QuantityInput.InputBox
+  box.text = tostring(n)
+  box.scripts.OnTextChanged(box, true)
+end
 end
 
 ---------------------------------------------------------------------------

@@ -223,18 +223,50 @@ end
 
 -- Spec 020 AC15 (Part B, T6): the purchase functions are banned in every file, comments included
 -- (whole identifiers); the Auction House API is named only in AHQuantityPicker.lua, and there only
--- as C_AuctionHouse.<one of the three allowed reads>.
-local PURCHASE_NAMES = { "%f[%w_]StartCommoditiesPurchase%f[^%w_]", "%f[%w_]ConfirmCommoditiesPurchase%f[^%w_]" }
+-- as C_AuctionHouse.<one of the allowed reads>: the buy panel's three, and (spec 027 T3)
+-- GetAvailablePostCount for the sell panels' maximum.
+-- Spec 027 AC10: posting stays Blizzard's. The post and confirm functions (the API's and the sell
+-- panels' own), the sell panels' max setter and their Max button are banned the same way in every
+-- file. The Post button may be named only in AHQuantityPicker.lua, and there only as a plain field
+-- read (`x.PostButton`, not followed by a call, index or field: the footer's anchor); in any file a
+-- Click name right after it is banned. (":Click(" on anything is banned in every file by
+-- tests/ah_buy_confirm_spec.lua AC8.)
+local PURCHASE_NAMES = {
+  "%f[%w_]StartCommoditiesPurchase%f[^%w_]", "%f[%w_]ConfirmCommoditiesPurchase%f[^%w_]",
+  "%f[%w_]PostCommodity%f[^%w_]", "%f[%w_]PostItem%f[^%w_]", "%f[%w_]ConfirmPostCommodity%f[^%w_]",
+  "%f[%w_]ConfirmPostItem%f[^%w_]", "%f[%w_]StartPost%f[^%w_]", "%f[%w_]ConfirmPost%f[^%w_]",
+  "%f[%w_]SetToMaxQuantity%f[^%w_]", "%f[%w_]MaxButton%f[^%w_]",
+}
+local POST_BUTTON = "PostButton"
 local AH_API = "C_AuctionHouse"
 local AH_API_FILE = "AHQuantityPicker.lua"
-local AH_API_READS = { GetCommoditySearchResultsQuantity = true, HasSearchResults = true, MakeItemKey = true }
+local AH_API_READS = {
+  GetCommoditySearchResultsQuantity = true, HasSearchResults = true, MakeItemKey = true, GetAvailablePostCount = true,
+}
 
---- The first purchase function or disallowed Auction House API use in `file`'s `text`, or nil.
+--- The first disallowed use of the Post button's name in `file`'s `text`, or nil: a Click name right
+--  after it anywhere, and outside AH_API_FILE any use; inside it, anything but a plain field read.
+local function PostButtonUse(file, text)
+  local clicked = text:match("%f[%w_]" .. POST_BUTTON .. "%s*[%.:%[]%s*[\"']?Click")
+  if clicked then return clicked end
+  for before, at in text:gmatch("()%f[%w_]" .. POST_BUTTON .. "%f[^%w_]()") do
+    if file ~= AH_API_FILE then return POST_BUTTON end
+    if text:sub(before - 1, before - 1) ~= "." or text:find("^%s*[%.:%[%(\"']", at) then
+      return text:match("^[^\n]*", before)
+    end
+  end
+  return nil
+end
+
+--- The first purchase or posting function or disallowed Auction House API use in `file`'s `text`,
+--  or nil.
 local function AuctionHouseUse(file, text)
   for _, pattern in ipairs(PURCHASE_NAMES) do
     local found = text:match(pattern)
     if found then return found end
   end
+  local post = PostButtonUse(file, text)
+  if post then return post end
   local start = text:find(AH_API, 1, true)
   while start do
     local key = text:match("^" .. AH_API .. "%.([%w_]+)", start)
@@ -829,6 +861,58 @@ end
     end
     assert.is_true(sawApiFile, AH_API_FILE .. " is not in the TOC")
     assert.truthy(Read(AH_API_FILE):find(AH_API .. ".GetCommoditySearchResultsQuantity(", 1, true))
+    -- Not vacuous for spec 027: the sell maximum and the Post button anchor are there.
+    assert.truthy(Read(AH_API_FILE):find(AH_API .. ".GetAvailablePostCount(", 1, true))
+    assert.truthy(Read(AH_API_FILE):find("." .. POST_BUTTON .. "\n", 1, true))
+  end)
+
+  it("the AC10 (spec 027) check flags each posting name, in code and comments, in every file", function()
+    local P = AH_API_FILE
+    for bad, found in pairs({
+      ["C_AuctionHouse.PostCommodity(item, 1, 2, 3)"] = "PostCommodity",
+      ["panel:PostItem()"] = "PostItem",
+      ["-- never ConfirmPostCommodity"] = "ConfirmPostCommodity",
+      ['local name = "ConfirmPostItem"'] = "ConfirmPostItem",
+      ["frame:StartPost(a, b)"] = "StartPost",
+      ["AuctionHouseFrame.ItemSellFrame:ConfirmPost()"] = "ConfirmPost",
+      ["panel:SetToMaxQuantity()"] = "SetToMaxQuantity",
+      ["local max = panel.QuantityInput.MaxButton"] = "MaxButton",
+      ["-- the MaxButton is Blizzard's"] = "MaxButton",
+    }) do
+      assert.equal(found, AuctionHouseUse(P, bad), bad)
+      assert.equal(found, AuctionHouseUse("Core.lua", bad), bad)
+    end
+    for _, good in ipairs({
+      "self:GetAuctionHouseFrame():SetPostItem(item)", "local x = MyPostItemCount", "button:SetScript(\"OnClick\", f)",
+      "-- the Post button and Blizzard's Max button", "local StartPosting = 1", "x.PostItems = 2",
+    }) do
+      assert.is_nil(AuctionHouseUse(P, good), good)
+      assert.is_nil(AuctionHouseUse("Core.lua", good), good)
+    end
+  end)
+
+  it("the AC10 (spec 027) check allows the Post button only as a plain field read in the picker", function()
+    local P = AH_API_FILE
+    assert.is_nil(AuctionHouseUse(P, "  local button = panel.PostButton\n"))
+    assert.is_nil(AuctionHouseUse(P, "Check(panel.PostButton, 1)"))
+    assert.is_nil(AuctionHouseUse(P, "x = panel.PostButton"))
+    assert.equal(POST_BUTTON, AuctionHouseUse("Core.lua", "  local button = panel.PostButton\n"))
+    assert.equal(POST_BUTTON, AuctionHouseUse("Core.lua", "-- the PostButton"))
+    for bad, found in pairs({
+      ["panel.PostButton:Click()"] = "PostButton:Click",
+      ["panel.PostButton.Click(b)"] = "PostButton.Click",
+      ['panel.PostButton["Click"](b)'] = 'PostButton["Click',
+      ["panel.PostButton : Click()"] = "PostButton : Click",
+      ["panel.PostButton:Disable()"] = "PostButton:Disable()",
+      ["panel.PostButton.x = 1"] = "PostButton.x = 1",
+      ['panel["PostButton"]'] = 'PostButton"]',
+      ["local PostButton = 1"] = "PostButton = 1",
+      ["-- the PostButton"] = "PostButton",
+    }) do
+      assert.equal(found, AuctionHouseUse(P, bad), bad)
+    end
+    -- Click names elsewhere don't count.
+    assert.is_nil(AuctionHouseUse(P, "x = panel.PostButton\nbutton:SetScript(\"OnClick\", f)"))
   end)
 
   it("the AC15 (spec 020 Part B) check flags uses and allows the three reads in the picker only", function()
@@ -845,6 +929,11 @@ end
     assert.is_nil(AuctionHouseUse(P, "local k = C_AuctionHouse.MakeItemKey(5)"))
     assert.is_nil(AuctionHouseUse(P, "C_AuctionHouse.HasSearchResults(k)"))
     assert.is_nil(AuctionHouseUse(P, "C_AuctionHouse.GetCommoditySearchResultsQuantity(5)"))
+    assert.is_nil(AuctionHouseUse(P, "local n = C_AuctionHouse.GetAvailablePostCount(item)"))
+    assert.equal("C_AuctionHouse.GetAvailablePostCount",
+      AuctionHouseUse("Core.lua", "local n = C_AuctionHouse.GetAvailablePostCount(item)"))
+    assert.equal("C_AuctionHouse.CalculateCommodityDeposit",
+      AuctionHouseUse(P, "C_AuctionHouse.CalculateCommodityDeposit(1)"))
     assert.is_nil(AuctionHouseUse(P, "x:StartCommoditiesPurchaseLater()"))
     assert.is_nil(AuctionHouseUse("Core.lua", "-- the Auction House API"))
   end)
