@@ -3005,7 +3005,7 @@ end]=]
   -- Blizzard's text.
   local GLOBAL_LINES = {
     ["AHBuyConfirm.lua"] = { "  local ah = _G[AH_FRAME_NAME]" },
-    ["AHQuantityPicker.lua"] = { "  local ah = _G[AH_FRAME_NAME]", "  local text = _G[name]",
+    ["AHQuantityPicker.lua"] = { "  local ah = _G[AH_FRAME_NAME]", "  local text = _G[name]", -- GlobalText
       "  local dialog = _G[AH_FRAME_NAME].BuyDialog" },
     ["QuantityPicker.lua"] = { "  local text = _G[name]" }, -- spec 027 T1: GlobalText
     ["Ring.lua"] = {
@@ -3784,6 +3784,64 @@ describe("quantity picker static checks (spec 027 T1, AC2)", function()
       'local text = "quantity"',
     }) do
       assert.is_nil(CallerNameUse(good), good)
+    end
+  end)
+end)
+
+-- Spec 027 T2 (AC2): AHQuantityPicker.lua no longer builds a picker or binds its keys. Its code
+-- (comments removed, strings joined and read as their values) names none of the picker's keys
+-- (A, B, D-pad left/right, LB/RB) and not the stack split art folder; QuantityPicker.lua does both.
+-- X (PAD3) stays AHQuantityPicker's.
+local AH_GLUE_FILE = "AHQuantityPicker.lua"
+local PICKER_KEY_NAMES = {
+  "%f[%w_]PAD1%f[^%w_]", "%f[%w_]PAD2%f[^%w_]", "%f[%w_]PADDLEFT%f[^%w_]", "%f[%w_]PADDRIGHT%f[^%w_]",
+  "%f[%w_]PADLSHOULDER%f[^%w_]", "%f[%w_]PADRSHOULDER%f[^%w_]",
+}
+
+--- The first picker key name or stack split art path in `file`'s code (`text`), or nil.
+local function PickerPieceUse(file, text)
+  local code = ReadCode(file, text)
+  for _, pattern in ipairs(PICKER_KEY_NAMES) do
+    local found = code:match(pattern)
+    if found then return found end
+  end
+  return code:lower():match("interface[\\/]+moneyframe")
+end
+
+describe("AH quantity picker glue static checks (spec 027 T2, AC2)", function()
+  it("AHQuantityPicker.lua names no picker key and no stack split art; QuantityPicker.lua names them", function()
+    local text = Read(AH_GLUE_FILE)
+    assert.is_nil(PickerPieceUse(AH_GLUE_FILE, text))
+    -- Not vacuous: the file holds code, and X is still bound there.
+    assert.is_truthy(ReadCode(AH_GLUE_FILE, text):find('"PAD3"', 1, true))
+    local picker = ReadCode(PICKER_FILE, Read(PICKER_FILE))
+    for _, pattern in ipairs(PICKER_KEY_NAMES) do assert.is_truthy(picker:match(pattern), pattern) end
+    assert.is_truthy(picker:lower():match("interface[\\/]+moneyframe"))
+  end)
+
+  it("the check catches each key and the art, also added to the real file, and ignores comments", function()
+    local real = Read(AH_GLUE_FILE)
+    for bad, found in pairs({
+      ['SetOverrideBindingClick(owner, true, "PAD1", "B", "LeftButton")'] = "PAD1",
+      ['local key = "PAD2"'] = "PAD2",
+      ['local k = "PAD" .. "DLEFT"'] = "PADDLEFT",
+      ['local k = { key = "PADDRIGHT" }'] = "PADDRIGHT",
+      ['local k = "PADLSHOULDER"'] = "PADLSHOULDER",
+      ['local k = "\\80ADRSHOULDER"'] = "PADRSHOULDER",
+      ['t:SetTexture("Interface\\\\MoneyFrame\\\\UI-MoneyFrame")'] = "interface\\moneyframe",
+      ['t:SetTexture("Interface/MoneyFrame/Arrow-Left-Up")'] = "interface/moneyframe",
+      ['t:SetTexture("Interface\\\\" .. "MoneyFrame\\\\x")'] = "interface\\moneyframe",
+    }) do
+      assert.equal(found, PickerPieceUse(AH_GLUE_FILE, bad), bad)
+      assert.equal(found, PickerPieceUse(AH_GLUE_FILE, real .. "\n" .. bad .. "\n"), bad .. " (in the file)")
+    end
+    for _, good in ipairs({
+      "-- the picker binds PAD1, PAD2, PADDLEFT and the bumpers; art from Interface\\MoneyFrame",
+      'local x = "PAD3"',
+      'local k = "PAD10"',
+      "local PAD1x = 1",
+    }) do
+      assert.is_nil(PickerPieceUse(AH_GLUE_FILE, good), good)
     end
   end)
 end)

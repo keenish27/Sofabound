@@ -1,13 +1,15 @@
--- Auction House quantity picker (spec 020 Part B). On a commodity's buy panel, with a controller, an
--- "(X) Quantity" footer prompt; X opens Sofabound's own number popup with the stack split popup's
--- look. D-pad left/right step by 1 (held: repeats, by 10 after 1.5 s), LB/RB by 10, A applies the
--- amount to Blizzard's quantity box as if typed, B cancels. The mouse can use the popup's arrows and
--- Okay/Cancel but can't open it. While it's open the AH's bumper tab switching (spec 004) is paused
--- and the popup's own footer shows Amount, +-10, Okay and Cancel.
+-- Auction House quantity picker glue (spec 020 Part B; moved onto QuantityPicker in spec 027 T2).
+-- On a commodity's buy panel, with a controller, an "(X) Quantity" footer prompt; X opens the shared
+-- number picker (QuantityPicker.lua, ns.QuantityPicker) above Blizzard's quantity box, starting at the
+-- box's amount, with the supply as the maximum. Its Okay applies the amount to the box as if typed;
+-- Cancel leaves the box alone. While the picker is open for the AH, the AH's bumper tab switching
+-- (spec 004) is paused. The picker itself (popup, maths, its keys, hold-repeat, its footer) lives in
+-- QuantityPicker.lua; this file is only the AH glue: finding the buy panel, reading the maximum, the
+-- prompt and its X binding, the conditions, the bumper pause, applying the amount and the ring-editor
+-- rule.
 --
 -- Rules for this file (the purchase must stay untainted as far as possible):
---  * Never opens, calls, hooks or writes Blizzard's stack split popup. The picker is Sofabound's
---    own frame.
+--  * Never opens, calls, hooks or writes Blizzard's stack split popup.
 --  * No purchase calls of any kind: buying happens only through Blizzard's own Buy button and Buy
 --    dialog (spec 006). The only Auction House API reads are the three the spec allows
 --    (MakeItemKey, HasSearchResults, GetCommoditySearchResultsQuantity), at call time under pcall,
@@ -18,28 +20,27 @@
 --  * Blizzard frames are otherwise only read and post-hooked: HookScript("OnShow"/"OnHide") on the
 --    commodity buy panel and on the Buy dialog, each just re-evaluating. The prompt footer is a
 --    plain, mouse-disabled ControllerUI footer inside the buy panel, below its Buy button.
---  * Bindings: SetOverrideBindingClick on a private owner frame, separate from TabSwitch's,
---    AHBuyConfirm's and the ring editor's, so no feature clears another's keys. The prompt binds X;
---    the open picker binds A, B, D-pad left/right and LB/RB. The bound buttons
---    (SofaboundAHQuantity_X / _A / _B / _Left / _Right / _LB / _RB) are plain insecure 1x1 buttons
---    that press no Blizzard button. X, A and B act on the key's release, and only when they also got
---    that key's press; the stepping keys act on the press, and a held D-pad repeats from a private
---    OnUpdate until its release, a close, combat, or the key no longer running our button.
+--  * Bindings, two owners. This file binds only X: SetOverrideBindingClick on its private owner
+--    frame (separate from TabSwitch's, AHBuyConfirm's, the ring editor's and QuantityPicker's) to
+--    SofaboundAHQuantity_X, a plain insecure 1x1 button that presses no Blizzard button and acts on
+--    the key's release, only when it also got that key's press. The open picker's keys belong to
+--    QuantityPicker, on its own owner. While the picker is open for the AH this file binds nothing
+--    and hides the prompt, but keeps its poll running for the close conditions and the supply.
 --    Blizzard's shared controller state (the gamepad frame manager, the binding manager) is never
 --    read or written; focus is read through TabSwitch.IsControllerFocused.
---  * Bumper pause: TabSwitch.SetPaused("AuctionHouse", "AHQuantityPicker", open) on every open and
---    close (in combat TabSwitch only records it), as the buy confirmation does.
---  * Out of combat only: in combat nothing binds or shows. PLAYER_REGEN_DISABLED closes the picker
---    and unbinds before lockdown; if lockdown has already started, the keys stay until
---    PLAYER_REGEN_ENABLED (their buttons then do nothing).
---  * While Sofabound's ring editor is shown (it binds X, A, B and the bumpers too), this module never
---    (re)takes keys and shows neither footer; the poll takes the keys back once the editor has closed.
---  * Supply updates while open: the maximum follows the AH's supply (the amount clamps down), and a
---    supply of 0 closes the picker (as Cancel).
---  * The picker frame is Sofabound's own, unnamed, insecure frame. It copies only the look of
---    Blizzard's stack split popup (Blizzard_FrameXML/Camelot/StackSplitFrame.xml) by texture file,
---    font object, size and anchor, plus Blizzard's OKAY / CANCEL strings. No Blizzard code is used.
---    Its buttons run through their own OnClick scripts; nothing calls a button's click method.
+--  * Bumper pause: TabSwitch.SetPaused("AuctionHouse", "AHQuantityPicker", open) once per open and
+--    once per close of the picker for the AH (in combat TabSwitch only records it).
+--  * Out of combat only: in combat nothing binds or shows. PLAYER_REGEN_DISABLED unbinds X before
+--    lockdown; QuantityPicker closes the picker (as Cancel) and clears its own keys itself.
+--  * Ring editor (spec 027 Behavior 4): while Sofabound's ring editor is shown (it binds X, A, B and
+--    the bumpers too), the prompt is hidden and X isn't (re)taken; the poll takes X back once the
+--    editor has closed. The editor shown while the picker is open for the AH closes it as Cancel.
+--  * Supply updates while open: the maximum follows the AH's supply (QuantityPicker.SetMax clamps the
+--    amount down), and a supply of 0 closes the picker (as Cancel).
+--  * ns.QuantityPicker is looked up at call time; without it the prompt stays hidden, X does nothing
+--    and ApplyQuantity refuses.
+--  * Only the picker this file opened counts: IsOpen() is false while another caller has it open,
+--    and this file never closes another caller's picker.
 --
 -- How the quantity is applied (spec 020 T1, "Candidate A"). In Blizzard's code
 -- (Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseSharedTemplates.lua, the quantity box's
@@ -63,8 +64,7 @@
 -- never cached or replaced (the Settings page holds a reference to it).
 local _, ns = ...
 
-local floor, ipairs, min, pairs, pcall, tostring, type = math.floor, ipairs, math.min, pairs, pcall,
-  tostring, type
+local ipairs, pcall, type = ipairs, pcall, type
 local InCombatLockdown = InCombatLockdown
 -- Blizzard-side APIs (CreateFrame, the binding functions, GetBindingAction, C_AddOns, EventRegistry,
 -- the Auction House API) are read at call time, not cached, so a missing one skips quietly and tests
@@ -78,16 +78,14 @@ ns.AHQuantityPicker = AHQuantityPicker
 ns.DB_DEFAULTS.ahQuantityPicker = { enabled = true }
 
 local AH_FRAME_NAME = "AuctionHouseFrame"
--- The quantity box takes at most 8 digits (its template's letters="8").
-local MAX_QUANTITY = 99999999
-
 local BLIZZARD_ADDON = "Blizzard_AuctionHouseUI"
 local TABSWITCH_KEY = "AuctionHouse"   -- the Auction House entry in TabSwitchWindows.lua
 local PAUSE_SOURCE = "AHQuantityPicker" -- this module's TabSwitch.SetPaused source
 local FOCUS_EVENT = "Gamepad.RefreshFrameFocus"
-local KEY_NAME_PREFIX = "SofaboundAHQuantity_"
+local X_KEY, X_BUTTON_NAME = "PAD3", "SofaboundAHQuantity_X"
+local X_ACTION = "CLICK " .. X_BUTTON_NAME .. ":LeftButton"
 local PROMPT_FOOTER_NAME = "SofaboundAHQuantityPromptFooter"
-local PROMPT_FOOTER_KEYS = { { bindingKey = "PAD3", fallbackText = "X" } }
+local PROMPT_FOOTER_KEYS = { { bindingKey = X_KEY, fallbackText = "X" } }
 -- The buy panel's own label for its quantity box (Blizzard_AuctionHouseCommoditiesBuyFrame.xml).
 local PROMPT_LABEL_GLOBAL, PROMPT_LABEL_FALLBACK = "AUCTION_HOUSE_QUANTITY_LABEL", "Quantity"
 -- The prompt footer sits inside the buy panel, in the empty area of BuyDisplay below its Buy button
@@ -96,40 +94,23 @@ local PROMPT_LABEL_GLOBAL, PROMPT_LABEL_FALLBACK = "AUCTION_HOUSE_QUANTITY_LABEL
 -- small gap. Without a Buy button it falls back to BuyDisplay's BOTTOM, raised, so it stays inside.
 local FOOTER_X, FOOTER_Y = 0, -16
 local FOOTER_FALLBACK_X, FOOTER_FALLBACK_Y = 0, 16
--- Seconds between re-checks while bound: the results state and other owners' bindings can change
--- without an event.
+-- Seconds between re-checks while X is bound or the picker is open for the AH: the results state,
+-- the supply and other owners' bindings can change without an event.
 local POLL_INTERVAL = 0.2
--- What each binding mode binds: key -> the suffix of the button it clicks.
-local MODE_KEYS = {
-  prompt = { { key = "PAD3", suffix = "X" } },
-  picker = {
-    { key = "PAD1", suffix = "A" }, { key = "PAD2", suffix = "B" },
-    { key = "PADDLEFT", suffix = "Left" }, { key = "PADDRIGHT", suffix = "Right" },
-    { key = "PADLSHOULDER", suffix = "LB" }, { key = "PADRSHOULDER", suffix = "RB" },
-  },
-}
--- The picker's footer (below the picker). The D-pad prompt prefers Blizzard's combined left/right
--- icon key (GAMEPAD_DPAD_HORIZONTAL in Blizzard_SharedXML/Shared/GamepadConstants.lua, which the
--- stack split footer uses); without an atlas for it, left and right are drawn as a pair.
-local PICKER_FOOTER_NAME = "SofaboundAHQuantityFooter"
-local DPAD_COMBINED_KEY = "DIRPADHORIZONTAL"
-local DPAD_COMBINED = { bindingKey = DPAD_COMBINED_KEY, fallbackText = "<>" }
-local DPAD_PAIR = { bindingKey = "PADDLEFT", fallbackText = "<", bindingKey2 = "PADDRIGHT", fallbackText2 = ">" }
-local BUMPER_PAIR = {
-  bindingKey = "PADLSHOULDER", fallbackText = "LB", bindingKey2 = "PADRSHOULDER", fallbackText2 = "RB",
-}
-local KEY_A = { bindingKey = "PAD1", fallbackText = "A" }
-local KEY_B = { bindingKey = "PAD2", fallbackText = "B" }
-local TENS_LABEL = "\194\177" .. "10" -- "plus-minus 10" (UTF-8), Sofabound's own text
+-- What ns.QuantityPicker must have for this file to use it.
+local PICKER_FUNCTIONS = { "Open", "Close", "IsOpen", "SetMax", "Refresh", "IsValidQuantity" }
 
 local combat = false       -- between PLAYER_REGEN_DISABLED and PLAYER_REGEN_ENABLED
 local status = nil         -- setup: nil (not tried yet), "done" or "skipped"
 local pending = false      -- setup was asked for in combat; PLAYER_REGEN_ENABLED runs it
-local bound = nil          -- the binding mode in place on bindingOwner: nil, "prompt" or "picker"
+local bound = false        -- X is meant to be bound on bindingOwner (the prompt is up)
+local polling = false      -- the poll runs (X bound or the picker open for the AH)
+local openForAH = false    -- between this file's onOpen and onClose of the picker
+local closing = false      -- Evaluate is closing the picker (its onClose then skips re-evaluating)
 local buyPanel, buyDisplay, buyDialog -- Blizzard's frames (read only), once set up
-local bindingOwner, pollFrame, holdFrame, promptFooter, pickerFooter
+local bindingOwner, pollFrame, promptFooter
 local paused = false       -- what this module last told TabSwitch.SetPaused
-local pressed = {}         -- key button suffix -> its press reached us (acts on the release)
+local pressedX = false     -- X's press reached us (X acts on the release)
 local callbackOwner = {}   -- private owner for the EventRegistry callback
 local Evaluate             -- forward declaration: the only function that binds (see below)
 
@@ -147,6 +128,27 @@ end
 local function IsSecret(value)
   local check = issecretvalue
   return IsFunction(check) and check(value) == true
+end
+
+local function IsPlainNumber(n)
+  return not IsSecret(n) and type(n) == "number" and n == n -- n == n: not NaN
+end
+
+--- Blizzard's global string `name` when it is a non-empty string, else `fallback`.
+local function GlobalText(name, fallback)
+  local text = _G[name]
+  if type(text) == "string" and text ~= "" then return text end
+  return fallback
+end
+
+--- ns.QuantityPicker when it has everything this file calls, else nil. Read at call time.
+local function Picker()
+  local picker = ns.QuantityPicker
+  if type(picker) ~= "table" then return nil end
+  for _, name in ipairs(PICKER_FUNCTIONS) do
+    if not IsFunction(picker[name]) then return nil end
+  end
+  return picker
 end
 
 ---------------------------------------------------------------------------
@@ -196,12 +198,6 @@ end
 ---------------------------------------------------------------------------
 -- Applying the amount (the one write into Blizzard's panel)
 ---------------------------------------------------------------------------
---- A plain whole number from 1 to MAX_QUANTITY.
-function AHQuantityPicker.IsValidQuantity(n)
-  if IsSecret(n) or type(n) ~= "number" then return false end
-  return n >= 1 and n <= MAX_QUANTITY and floor(n) == n
-end
-
 local function Apply(n)
   local panel, _, input, box = ResolveUnprotected()
   if not (panel and panel:IsVisible()) then return false end
@@ -212,11 +208,19 @@ local function Apply(n)
   return true
 end
 
+--- Whether `n` is a quantity the box takes (QuantityPicker.IsValidQuantity; false without it).
+local function IsValidQuantity(n)
+  local picker = Picker()
+  if not picker then return false end
+  local ok, valid = pcall(picker.IsValidQuantity, n)
+  return ok and valid == true
+end
+
 --- Sets Blizzard's quantity box to `n` as if typed (see the header). Out of combat only, with the
 --  buy panel visible. Returns true when applied, false otherwise (bad `n`, combat, panel or input
---  missing). Never raises.
+--  missing, no QuantityPicker). Never raises.
 function AHQuantityPicker.ApplyQuantity(n)
-  if not AHQuantityPicker.IsValidQuantity(n) or InCombat() then return false end
+  if not IsValidQuantity(n) or InCombat() then return false end
   local ok, applied = pcall(Apply, n)
   return ok and applied == true
 end
@@ -225,226 +229,25 @@ end
 local function ReadInput(input)
   if not HasMethods(input, "GetQuantity") then return nil end
   local ok, quantity = pcall(input.GetQuantity, input)
-  if ok and not IsSecret(quantity) and type(quantity) == "number" then return quantity end
+  if ok and IsPlainNumber(quantity) then return quantity end
   return nil
 end
 
 ---------------------------------------------------------------------------
--- Stepping maths (pure: no WoW API)
+-- The picker, for the AH
 ---------------------------------------------------------------------------
--- Hold repeat (spec 020 Part B, controls): the first repeat 0.4 s after the press, then one every
--- 0.1 s; once held 1.5 s each repeat steps by 10 instead of 1.
-local HOLD_FIRST, HOLD_EVERY, HOLD_FAST_AFTER = 0.4, 0.1, 1.5
-local HOLD_STEP, HOLD_FAST_STEP = 1, 10
-local HOLD_MAX_REPEATS = 100 -- per call, so a long frame hitch can't loop for ever
-local EPSILON = 1e-6         -- frame times add up to e.g. 0.39999 for 0.4
-
-local function IsPlainNumber(n)
-  return not IsSecret(n) and type(n) == "number" and n == n -- n == n: not NaN
-end
-
---- A usable range top: `max` rounded down and capped at the box's 8 digits, or nil when `max` isn't
---  a plain number of at least 1.
-function AHQuantityPicker.NormalizeMax(max)
-  if not IsPlainNumber(max) or max < 1 then return nil end
-  return min(floor(max), MAX_QUANTITY)
-end
-
---- `value` as a whole number in 1...max (an unusable max counts as 1, a non-number value as 1).
-function AHQuantityPicker.Clamp(value, max)
-  local top = AHQuantityPicker.NormalizeMax(max) or 1
-  if not IsPlainNumber(value) then return 1 end
-  value = floor(value)
-  if value < 1 then return 1 end
-  if value > top then return top end
-  return value
-end
-
---- `value` moved by `delta`, clamped to 1...max with no wrap.
-function AHQuantityPicker.Step(value, delta, max)
-  if not IsPlainNumber(delta) then delta = 0 end
-  return AHQuantityPicker.Clamp(AHQuantityPicker.Clamp(value, max) + delta, max)
-end
-
---- The picker's first amount: what the box shows, clamped to 1...max (0, nil or junk give 1).
-function AHQuantityPicker.StartValue(boxValue, max)
-  return AHQuantityPicker.Clamp(boxValue, max)
-end
-
---- Whether the left (down) and right (up) arrows are enabled: left is off at 1, right at the max, so
---  both are off when max is 1.
-function AHQuantityPicker.ArrowStates(value, max)
-  local top = AHQuantityPicker.NormalizeMax(max) or 1
-  local current = AHQuantityPicker.Clamp(value, top)
-  return current > 1, current < top
-end
-
---- The hold repeat schedule (T7 drives it from an OnUpdate). `heldTime` is the seconds since the
---  press; `sinceRepeat` the seconds since the last repeat, or nil before the first one. Returns how
---  many repeats are due now, their step size (1, or 10 once held 1.5 s), and the `sinceRepeat` to
---  pass next time (nil while no repeat has happened yet).
-function AHQuantityPicker.HoldStep(heldTime, sinceRepeat)
-  if not IsPlainNumber(heldTime) or heldTime < 0 then return 0, HOLD_STEP, nil end
-  local step = heldTime + EPSILON >= HOLD_FAST_AFTER and HOLD_FAST_STEP or HOLD_STEP
-  local last = IsPlainNumber(sinceRepeat) and sinceRepeat >= 0 and sinceRepeat or nil
-  local since, interval = last, HOLD_EVERY
-  if since == nil then since, interval = heldTime, HOLD_FIRST end
-  local count = 0
-  while since + EPSILON >= interval and count < HOLD_MAX_REPEATS do
-    count = count + 1
-    since = since - interval
-    interval = HOLD_EVERY
-  end
-  if count == 0 then return 0, step, last end
-  if since < 0 then since = 0 end
-  return count, step, since
-end
-
----------------------------------------------------------------------------
--- The picker frame (Sofabound's own, with the stack split popup's look)
----------------------------------------------------------------------------
--- Values from Blizzard_FrameXML/Camelot/StackSplitFrame.xml (the single-item layout, which
--- Blizzard_FrameXML/Mainline/StackSplitFrame.lua re-applies for one-item splits). The background
--- has a size but no anchors there; an unanchored XML texture fills its parent, and the texture
--- coordinates cut 172 x 96 pixels out of the 256 x 128 file, the frame's own size, so it fills the
--- frame here too.
-local PICKER_W, PICKER_H = 172, 96
-local PICKER_STRATA = "HIGH"
-local BACKGROUND_FILE = "Interface\\MoneyFrame\\UI-MoneyFrame"
-local BACKGROUND_COORDS = { 0, 0.671875, 0, 0.75 } -- left, right, top, bottom
-local AMOUNT_FONT = "GameFontHighlight"
-local AMOUNT_X, AMOUNT_Y = -50, 18                 -- RIGHT to the frame's RIGHT
-local ARROW_SIZE, ARROW_Y = 16, 18
-local ARROWS = {
-  -- side = { own point, x from the frame's CENTER, art }
-  left = { "RIGHT", -59, "Interface\\MoneyFrame\\Arrow-Left-" },
-  right = { "LEFT", 64, "Interface\\MoneyFrame\\Arrow-Right-" },
-}
-local BUTTON_TEMPLATE = "UIPanelButtonTemplate"
-local BUTTON_W, BUTTON_H, BUTTONS_Y = 64, 24, 32  -- anchored to the frame's BOTTOM
-local OKAY_POINT, OKAY_X = "RIGHT", -3
-local CANCEL_POINT, CANCEL_X = "LEFT", 5
-local FALLBACK_BUTTON_FONT = "GameFontNormal"     -- label of a plain button (template missing)
-
-local picker          -- the frame, built on the first Open
-local value, top      -- the amount shown and the range top, while open
-
---- Blizzard's global string `name` when it is a non-empty string, else `fallback`.
-local function GlobalText(name, fallback)
-  local text = _G[name]
-  if type(text) == "string" and text ~= "" then return text end
-  return fallback
-end
-
-local function NewArrow(frame, side, onClick)
-  local point, x, art = ARROWS[side][1], ARROWS[side][2], ARROWS[side][3]
-  local button = CreateFrame("Button", nil, frame)
-  button:SetSize(ARROW_SIZE, ARROW_SIZE)
-  button:SetPoint(point, frame, "CENTER", x, ARROW_Y)
-  button:SetNormalTexture(art .. "Up")
-  button:SetPushedTexture(art .. "Down")
-  button:SetDisabledTexture(art .. "Disabled")
-  button:SetScript("OnClick", onClick)
-  return button
-end
-
---- An Okay/Cancel button: UIPanelButtonTemplate with `text`, or (template missing) a plain button
---  with its own label.
-local function NewTextButton(frame, point, x, text, onClick)
-  local button, templated = ControllerUI.TryCreateFrame("Button", nil, frame, BUTTON_TEMPLATE, nil)
-  button:SetSize(BUTTON_W, BUTTON_H)
-  button:SetPoint(point, frame, "BOTTOM", x, BUTTONS_Y)
-  local label = templated and IsFunction(button.GetFontString) and button:GetFontString()
-  if label then
-    button:SetText(text)
-  else
-    label = button:CreateFontString(nil, "ARTWORK", FALLBACK_BUTTON_FONT)
-    label:SetPoint("CENTER", button, "CENTER", 0, 0)
-    label:SetText(text)
-  end
-  button.label = label
-  button.templated = templated and true or false
-  button:SetScript("OnClick", onClick)
-  return button
-end
-
-local function BuildPicker()
-  local frame = CreateFrame("Frame", nil, UIParent)
-  frame:Hide()
-  frame:SetSize(PICKER_W, PICKER_H)
-  frame:SetFrameStrata(PICKER_STRATA)
-  frame:SetToplevel(true)
-  frame:SetClampedToScreen(true)
-  frame:EnableMouse(true) -- clicks on the picker don't reach the panel under it
-
-  local background = frame:CreateTexture(nil, "BACKGROUND")
-  background:SetTexture(BACKGROUND_FILE)
-  background:SetTexCoord(BACKGROUND_COORDS[1], BACKGROUND_COORDS[2], BACKGROUND_COORDS[3], BACKGROUND_COORDS[4])
-  background:SetAllPoints(frame)
-  frame.background = background
-
-  local amount = frame:CreateFontString(nil, "BACKGROUND", AMOUNT_FONT)
-  amount:SetJustifyH("RIGHT")
-  amount:SetPoint("RIGHT", frame, "RIGHT", AMOUNT_X, AMOUNT_Y)
-  frame.amount = amount
-
-  frame.leftArrow = NewArrow(frame, "left", function() AHQuantityPicker.StepBy(-1) end)
-  frame.rightArrow = NewArrow(frame, "right", function() AHQuantityPicker.StepBy(1) end)
-  frame.okayButton = NewTextButton(frame, OKAY_POINT, OKAY_X, GlobalText("OKAY", "Okay"),
-    function() AHQuantityPicker.Confirm() end)
-  frame.cancelButton = NewTextButton(frame, CANCEL_POINT, CANCEL_X, GlobalText("CANCEL", "Cancel"),
-    function() AHQuantityPicker.Close() end)
-  return frame
-end
-
---- Shows `value` and enables the arrows for it.
-local function Refresh()
-  picker.amount:SetText(tostring(value))
-  local left, right = AHQuantityPicker.ArrowStates(value, top)
-  picker.leftArrow:SetEnabled(left)
-  picker.rightArrow:SetEnabled(right)
-end
-
---- Whether the picker is on screen.
+--- Whether the shared picker is open for the AH (opened by this file's X; false while another
+--  caller has it open). Read at call time.
 function AHQuantityPicker.IsOpen()
-  return picker ~= nil and picker:IsShown() == true
+  if not openForAH then return false end
+  local picker = Picker()
+  if not picker then return false end
+  local ok, open = pcall(picker.IsOpen)
+  return ok and open == true
 end
 
---- The amount shown and the range top while open, else nil.
-function AHQuantityPicker.GetValue()
-  if AHQuantityPicker.IsOpen() then return value end
-  return nil
-end
-function AHQuantityPicker.GetMax()
-  if AHQuantityPicker.IsOpen() then return top end
-  return nil
-end
-
---- The picker frame once built (for tests and later tasks), else nil.
-function AHQuantityPicker.GetFrame()
-  return picker
-end
-
-local function OpenUnprotected(maxQuantity)
-  local panel, _, input, box = ResolveUnprotected()
-  if not (panel and panel:IsVisible()) or type(box) ~= "table" then return false end
-  if not picker then picker = BuildPicker() end
-  top = maxQuantity
-  value = AHQuantityPicker.StartValue(ReadInput(input), top)
-  picker:ClearAllPoints()
-  picker:SetPoint("BOTTOMLEFT", box, "TOPLEFT", 0, 0)
-  Refresh()
-  picker:Show()
-  return true
-end
-
---- After the picker opened or closed: re-evaluate the prompt and the bindings (once set up).
-local function PickerChanged()
-  if status == "done" then Evaluate() end
-end
-
---- Tells TabSwitch to pause the AH's bumper tab switching while the picker is open, and to resume
---  once it's closed; only on a change. In combat TabSwitch only records it.
+--- Tells TabSwitch to pause the AH's bumper tab switching while the picker is open for the AH, and
+--  to resume once it's closed; only on a change. In combat TabSwitch only records it.
 local function SyncPause()
   local open = AHQuantityPicker.IsOpen()
   if open == paused then return end
@@ -455,82 +258,41 @@ local function SyncPause()
   end
 end
 
--- A held D-pad key: its button suffix and key, the step direction, the seconds held and the
--- seconds since its last repeat (nil before the first; see HoldStep).
-local hold = { suffix = nil, key = nil, direction = 0, held = 0, since = nil }
-
---- Stops a held D-pad repeat (if any).
-local function StopHold()
-  hold.suffix, hold.key, hold.since = nil, nil, nil
-  if holdFrame then holdFrame:SetScript("OnUpdate", nil) end
-end
-
---- Opens the picker above the buy panel's quantity box with range 1...maxQuantity, starting at the
---  box's amount clamped to that range. Out of combat only, with the buy panel visible and a usable
---  max; does nothing while already open. Returns true when opened. Never raises.
-function AHQuantityPicker.Open(maxQuantity)
-  if InCombat() or AHQuantityPicker.IsOpen() then return false end
-  local usable = AHQuantityPicker.NormalizeMax(maxQuantity)
-  if not usable then return false end
-  local ok, opened = pcall(OpenUnprotected, usable)
-  if not (ok and opened == true) then return false end
-  SyncPause()
-  PickerChanged()
-  return true
-end
-
---- Hides the picker, stops a held D-pad and resumes the bumpers; no re-evaluation (Evaluate calls
---  this itself).
+--- Closes the picker as Cancel when it's open for the AH (also in combat: an insecure frame).
+--  Returns true when it was.
 local function ClosePicker()
   if not AHQuantityPicker.IsOpen() then return false end
-  StopHold()
-  picker:Hide()
-  value, top = nil, nil
+  pcall(Picker().Close)
+  return true
+end
+
+-- The picker's callbacks for an open from the buy panel. Each runs protected inside QuantityPicker.
+local function OnPickerConfirm(n)
+  -- False keeps the picker open (spec 020: an Okay that can't apply waits for a close path).
+  return AHQuantityPicker.ApplyQuantity(n)
+end
+
+local function OnPickerOpen()
+  openForAH = true
   SyncPause()
-  return true
+  if status == "done" then Evaluate() end
 end
 
---- Hides the picker without changing Blizzard's box. Works in combat too: the picker is Sofabound's
---  own insecure frame, and closing must never be refused. Returns true when it was open.
-function AHQuantityPicker.Close()
-  if not ClosePicker() then return false end
-  PickerChanged()
-  return true
-end
-
---- Applies the amount to Blizzard's box (as typed, see ApplyQuantity), then closes. Out of combat
---  only; does nothing (picker stays open) when the amount can't be applied. Returns true when applied.
-function AHQuantityPicker.Confirm()
-  if not AHQuantityPicker.IsOpen() or InCombat() then return false end
-  if not AHQuantityPicker.ApplyQuantity(value) then return false end
-  AHQuantityPicker.Close()
-  return true
-end
-
---- Moves the amount by `delta` within 1...max (no wrap) and updates the arrows. Only touches the
---  picker. Returns the new amount, or nil when closed.
-function AHQuantityPicker.StepBy(delta)
-  if not AHQuantityPicker.IsOpen() then return nil end
-  value = AHQuantityPicker.Step(value, delta, top)
-  Refresh()
-  return value
-end
-
---- A new range top while open (supply updates); the amount clamps down to it. Out of combat only.
---  Returns true when changed; false for an unusable max (Evaluate closes the picker on supply 0).
-function AHQuantityPicker.SetMax(maxQuantity)
-  if not AHQuantityPicker.IsOpen() or InCombat() then return false end
-  local usable = AHQuantityPicker.NormalizeMax(maxQuantity)
-  if not usable then return false end
-  top = usable
-  value = AHQuantityPicker.Clamp(value, top)
-  Refresh()
-  return true
+local function OnPickerClose()
+  openForAH = false
+  SyncPause()
+  -- Never reopens the picker from here (Evaluate only binds X and shows the prompt).
+  if status == "done" and not closing then Evaluate() end
 end
 
 ---------------------------------------------------------------------------
 -- The (X) Quantity prompt (pure)
 ---------------------------------------------------------------------------
+--- Whether `n` is a plain number of at least 1 (a usable maximum).
+local function HasSupply(n)
+  return IsPlainNumber(n) and n >= 1
+end
+
 --- What the prompt shows, from `s` = { panelVisible, enabled, focused, inCombat, dialogShown,
 --  pickerOpen, loaded (booleans), supply (number or nil) }: "hidden", "grey" or "ready".
 --  Hidden unless the buy panel is visible, the setting is on and the AH has controller focus, out
@@ -541,13 +303,13 @@ function AHQuantityPicker.PromptState(s)
   if s.panelVisible ~= true or s.enabled ~= true or s.focused ~= true then return "hidden" end
   if s.inCombat or s.dialogShown or s.pickerOpen then return "hidden" end
   if s.loaded ~= true or not IsPlainNumber(s.supply) then return "grey" end
-  if not AHQuantityPicker.NormalizeMax(s.supply) then return "hidden" end
+  if not HasSupply(s.supply) then return "hidden" end
   return "ready"
 end
 
 --- Whether the results are loaded and show no supply left (a plain number below 1).
 local function SupplyGone(s)
-  return s.loaded == true and AHQuantityPicker.NormalizeMax(s.supply) == nil
+  return s.loaded == true and not HasSupply(s.supply)
 end
 
 --- Whether an open picker may stay open: the buy panel is visible, the setting is on, the AH has
@@ -611,18 +373,10 @@ local function ReadState()
 end
 
 ---------------------------------------------------------------------------
--- Binding (out of combat only)
+-- X binding and the poll (out of combat only)
 ---------------------------------------------------------------------------
-local function KeyButtonName(suffix)
-  return KEY_NAME_PREFIX .. suffix
-end
-
 local function HideFooter()
   if promptFooter then ControllerUI.HideFooter(promptFooter) end
-end
-
-local function HidePickerFooter()
-  if pickerFooter then ControllerUI.HideFooter(pickerFooter) end
 end
 
 local function EditorShown()
@@ -630,27 +384,17 @@ local function EditorShown()
   return type(editor) == "table" and IsFunction(editor.IsShown) and editor.IsShown() == true
 end
 
---- Whether `key` still runs the key button `suffix`. Other UI sets the same keys on its own owner
---  and the last one set wins. Without GetBindingAction, assume yes (keys are re-set on events).
-local function OwnsKey(key, suffix)
+--- Whether X still runs our button. Other UI sets the same key on its own owner and the last one
+--  set wins. Without GetBindingAction, assume yes (X is re-set on events).
+local function OwnsX()
   local getAction = GetBindingAction
   if not IsFunction(getAction) then return true end
-  return getAction(key, true) == "CLICK " .. KeyButtonName(suffix) .. ":LeftButton"
+  return getAction(X_KEY, true) == X_ACTION
 end
 
---- Whether every key of `mode` still runs our button.
-local function OwnsKeys(mode)
-  for _, binding in ipairs(MODE_KEYS[mode]) do
-    if not OwnsKey(binding.key, binding.suffix) then return false end
-  end
-  return true
-end
-
-local function SetKeys(mode)
+local function SetX()
   ClearOverrideBindings(bindingOwner)
-  for _, binding in ipairs(MODE_KEYS[mode]) do
-    SetOverrideBindingClick(bindingOwner, true, binding.key, KeyButtonName(binding.suffix), "LeftButton")
-  end
+  SetOverrideBindingClick(bindingOwner, true, X_KEY, X_BUTTON_NAME, "LeftButton")
 end
 
 local sincePoll = 0
@@ -659,6 +403,40 @@ local function Poll(_, elapsed)
   if sincePoll < POLL_INTERVAL then return end
   sincePoll = 0
   Evaluate(true)
+end
+
+local function StartPoll()
+  if polling then return end
+  polling = true
+  sincePoll = 0
+  pollFrame:SetScript("OnUpdate", Poll)
+end
+
+--- Binds X. Re-sets it on every event-driven evaluate and when it wasn't bound, and from the poll
+--  only when another owner took it. Never while the ring editor is shown: the poll takes X once
+--  the editor has closed.
+local function BindX(fromPoll)
+  local changed = not bound
+  if not EditorShown() and (changed or not fromPoll or not OwnsX()) then SetX() end
+  if changed then pressedX = false end
+  bound = true
+  StartPoll()
+end
+
+--- Drops X and hides the prompt while the picker is open for the AH; the poll keeps running.
+local function ReleaseX()
+  if bound then ClearOverrideBindings(bindingOwner) end
+  bound, pressedX = false, false
+  HideFooter()
+  StartPoll()
+end
+
+--- Removes X, hides the prompt and stops the poll.
+local function Unbind()
+  ClearOverrideBindings(bindingOwner)
+  HideFooter()
+  pollFrame:SetScript("OnUpdate", nil)
+  bound, polling, pressedX = false, false, false
 end
 
 local promptItem = { label = nil, enabled = false }
@@ -672,144 +450,77 @@ local function ShowPrompt(promptState, fromPoll)
   ControllerUI.SetFooterPrompts(promptFooter, promptItems, not fromPoll)
 end
 
---- Binds `mode`'s keys ("prompt": X; "picker": A and B). Re-sets them on every event-driven
---  evaluate and on a mode change, and from the poll only when another owner took one. Never while
---  the ring editor is shown: then a mode change only drops the old keys, and the poll takes the
---  new ones once the editor has closed.
-local function Bind(mode, fromPoll)
-  local changed = bound ~= mode
-  if EditorShown() then
-    if changed then ClearOverrideBindings(bindingOwner) end
-  elseif changed or not fromPoll or not OwnsKeys(mode) then
-    SetKeys(mode)
-  end
-  if changed then pressed = {} end
-  if not bound then
-    sincePoll = 0
-    pollFrame:SetScript("OnUpdate", Poll)
-  end
-  bound = mode
+--- While the picker is open for the AH: its maximum follows a known supply (the amount clamps
+--  down); an event-driven evaluate re-applies its keys and footer (it polls itself otherwise).
+local function KeepPicker(s, fromPoll)
+  local picker = Picker()
+  if not picker then return end
+  if s.loaded then pcall(picker.SetMax, s.supply) end
+  if not fromPoll then pcall(picker.Refresh, false) end
 end
 
---- Removes the keys, hides the prompt, stops the poll and any held D-pad.
-local function Unbind()
-  ClearOverrideBindings(bindingOwner)
-  HideFooter()
-  StopHold()
-  pollFrame:SetScript("OnUpdate", nil)
-  bound = nil
-  pressed = {}
-end
-
---- The picker footer, built on first use under the picker: the D-pad prompt uses the combined
---  left/right icon when the icon lookup has one, else the left / right pair.
-local function NewPickerFooter()
-  local dpad = ControllerUI.LookupAtlas(DPAD_COMBINED_KEY, true) and DPAD_COMBINED or DPAD_PAIR
-  local footer = ControllerUI.NewFooter(PICKER_FOOTER_NAME, picker, { dpad, BUMPER_PAIR, KEY_A, KEY_B })
-  footer:ClearAllPoints()
-  footer:SetPoint("TOP", picker, "BOTTOM", 0, 0)
-  return footer
-end
-
-local pickerItems = {
-  { label = nil, enabled = true }, { label = TENS_LABEL, enabled = true },
-  { label = nil, enabled = true }, { label = nil, enabled = true },
-}
-
---- The picker footer: Amount, +-10, Okay, Cancel (Blizzard's strings, English fallbacks).
-local function ShowPickerFooter(fromPoll)
-  if not pickerFooter then pickerFooter = NewPickerFooter() end
-  pickerItems[1].label = GlobalText("FRAME_ACTION_AMOUNT", "Amount")
-  pickerItems[3].label = GlobalText("OKAY", "Okay")
-  pickerItems[4].label = GlobalText("CANCEL", "Cancel")
-  ControllerUI.SetFooterPrompts(pickerFooter, pickerItems, not fromPoll)
-end
-
---- An open picker's maximum follows the supply (the amount clamps down). Unknown supply: unchanged.
-local function FollowSupply(s)
-  if not s.loaded then return end
-  local usable = AHQuantityPicker.NormalizeMax(s.supply)
-  if usable and usable ~= top then AHQuantityPicker.SetMax(usable) end
-end
-
---- The only function that binds. Closes the picker (as Cancel) when it may no longer stay open,
---  also in combat. Then, out of combat: picker open -> its keys bound, its footer shown, the
---  maximum following the supply; prompt ready or grey -> X bound and the prompt shown; otherwise
---  unbound. Neither footer shows while the ring editor holds the keys.
+--- The only function that binds. Closes the picker (as Cancel) when it may no longer stay open or
+--  the ring editor is shown, also in combat. Then, out of combat: picker open for the AH -> X
+--  unbound, the prompt hidden, the picker kept up to date; prompt ready or grey -> X bound and the
+--  prompt shown (hidden while the ring editor holds the keys); otherwise unbound.
 Evaluate = function(fromPoll)
   if status ~= "done" then return end
   local s = ReadState()
-  if s.pickerOpen and not MayStayOpen(s) then
+  if s.pickerOpen and (not MayStayOpen(s) or EditorShown()) then
+    closing = true
     ClosePicker()
+    closing = false
     s = ReadState()
   end
   if InCombat() then return end
-  local editor = EditorShown()
   if s.pickerOpen then
-    HideFooter()
-    FollowSupply(s)
-    if editor then HidePickerFooter() else ShowPickerFooter(fromPoll) end
-    Bind("picker", fromPoll)
+    ReleaseX()
+    KeepPicker(s, fromPoll)
     return
   end
   local promptState = AHQuantityPicker.PromptState(s)
+  if promptState ~= "hidden" and not Picker() then promptState = "hidden" end
   if promptState == "hidden" then
-    if bound then Unbind() else HideFooter() end
+    if bound or polling then Unbind() else HideFooter() end
     return
   end
-  if editor then HideFooter() else ShowPrompt(promptState, fromPoll) end
-  Bind("prompt", fromPoll)
+  if EditorShown() then HideFooter() else ShowPrompt(promptState, fromPoll) end
+  BindX(fromPoll)
 end
 
 local function OnChange()
   Evaluate()
 end
 
---- X: opens the picker when the prompt is ready, at most the supply. Greyed or hidden: nothing.
+--- X: opens the picker above the box when the prompt is ready, at most the supply. Greyed, hidden
+--  or without QuantityPicker: nothing.
 local function OnXPressed()
   if status ~= "done" or InCombat() then return end
+  local picker = Picker()
+  if not picker then return end
   local s = ReadState()
-  if AHQuantityPicker.PromptState(s) == "ready" then AHQuantityPicker.Open(s.supply) end
+  if AHQuantityPicker.PromptState(s) ~= "ready" or EditorShown() then return end
+  local _, _, input, box = AHQuantityPicker.Resolve()
+  if not box then return end
+  pcall(picker.Open, {
+    anchor = box, value = ReadInput(input), max = s.supply,
+    onConfirm = OnPickerConfirm, onOpen = OnPickerOpen, onClose = OnPickerClose,
+  })
 end
 
---- The held D-pad's repeats (HoldStep's schedule). Stops when the picker closed, in combat, or when
---  the key no longer runs our button (its release may then never reach us).
-local function HoldUpdate(_, elapsed)
-  if not hold.suffix or not AHQuantityPicker.IsOpen() or InCombat() or not OwnsKey(hold.key, hold.suffix) then
-    StopHold()
-    return
+--- X's OnClick: it acts on the key's release, and only when it also got the key's press (a press
+--  that went elsewhere, before the binding changed, does nothing).
+local function OnXClick(_, _, down)
+  if down then
+    pressedX = true
+  elseif pressedX then
+    pressedX = false
+    OnXPressed()
   end
-  if not IsPlainNumber(elapsed) or elapsed < 0 then elapsed = 0 end
-  hold.held = hold.held + elapsed
-  if hold.since then hold.since = hold.since + elapsed end
-  local count, step, since = AHQuantityPicker.HoldStep(hold.held, hold.since)
-  hold.since = since
-  if count > 0 then AHQuantityPicker.StepBy(hold.direction * step * count) end
 end
-
---- A D-pad press: one step now, then repeats while held.
-local function StartHold(suffix, key, direction)
-  if not AHQuantityPicker.IsOpen() or InCombat() then return end
-  AHQuantityPicker.StepBy(direction)
-  hold.suffix, hold.key, hold.direction, hold.held, hold.since = suffix, key, direction, 0, nil
-  holdFrame:SetScript("OnUpdate", HoldUpdate)
-end
-
---- What each key button does. `release`: runs on the release of a press it got (X, A, B).
---  `press`: a step on the press (LB, RB). `hold`: a step on the press, repeating until the release
---  (D-pad left/right, with its key for the lost-binding check).
-local KEY_ACTIONS = {
-  X = { release = OnXPressed },
-  A = { release = function() AHQuantityPicker.Confirm() end },
-  B = { release = function() AHQuantityPicker.Close() end },
-  Left = { hold = -1, key = "PADDLEFT" },
-  Right = { hold = 1, key = "PADDRIGHT" },
-  LB = { press = -10 },
-  RB = { press = 10 },
-}
 
 --- Called after the setting changed (the value is already saved). Off closes the picker at once
---  (also in combat); out of combat the prompt and keys follow at once, in combat
+--  (also in combat); out of combat the prompt and X follow at once, in combat
 --  PLAYER_REGEN_ENABLED catches up. Safe before setup.
 function AHQuantityPicker.SettingsChanged()
   if not AHQuantityPicker.IsEnabled() then ClosePicker() end
@@ -825,52 +536,14 @@ end
 ---------------------------------------------------------------------------
 -- Setup (once, out of combat)
 ---------------------------------------------------------------------------
---- The OnClick of a release key: it acts on the key's release, and only when it also got the key's
---  press (a press that went elsewhere, before the binding changed, does nothing).
-local function ReleaseHandler(suffix, action)
-  return function(_, _, down)
-    if down then
-      pressed[suffix] = true
-    elseif pressed[suffix] then
-      pressed[suffix] = nil
-      action()
-    end
-  end
-end
-
---- The OnClick of a D-pad key: the press steps and starts the repeat, the release stops it.
-local function HoldHandler(suffix, key, direction)
-  return function(_, _, down)
-    if down then
-      StartHold(suffix, key, direction)
-    elseif hold.suffix == suffix then
-      StopHold()
-    end
-  end
-end
-
---- The OnClick of a bumper: a step on the press (closed picker or combat: nothing).
-local function PressHandler(delta)
-  return function(_, _, down)
-    if down and not InCombat() then AHQuantityPicker.StepBy(delta) end
-  end
-end
-
---- A plain insecure 1x1 button for one key, registered for both press and release.
-local function NewKeyButton(suffix)
-  local button = CreateFrame("Button", KeyButtonName(suffix), bindingOwner)
+--- The plain insecure 1x1 X button, registered for both press and release.
+local function NewXButton()
+  local button = CreateFrame("Button", X_BUTTON_NAME, bindingOwner)
   button:SetSize(1, 1)
   button:SetAlpha(0)
   button:EnableMouse(false)
   button:RegisterForClicks("AnyDown", "AnyUp")
-  local action = KEY_ACTIONS[suffix]
-  if action.release then
-    button:SetScript("OnClick", ReleaseHandler(suffix, action.release))
-  elseif action.hold then
-    button:SetScript("OnClick", HoldHandler(suffix, action.key, action.hold))
-  else
-    button:SetScript("OnClick", PressHandler(action.press))
-  end
+  button:SetScript("OnClick", OnXClick)
   return button
 end
 
@@ -885,7 +558,7 @@ end
 local function LevelOf(frame)
   if not HasMethods(frame, "GetFrameLevel") then return nil end
   local ok, level = pcall(frame.GetFrameLevel, frame)
-  if ok and not IsSecret(level) and type(level) == "number" then return level end
+  if ok and IsPlainNumber(level) then return level end
   return nil
 end
 
@@ -943,8 +616,7 @@ local function SetUp()
   bindingOwner = CreateFrame("Frame")
   bindingOwner:EnableMouse(false)
   pollFrame = CreateFrame("Frame")
-  holdFrame = CreateFrame("Frame")
-  for suffix in pairs(KEY_ACTIONS) do NewKeyButton(suffix) end
+  NewXButton()
   promptFooter = NewPromptFooter()
   -- Post-hooks only: each just re-evaluates; the originals run first and untouched.
   panel:HookScript("OnShow", OnChange)
@@ -1004,15 +676,16 @@ ns.RegisterEvent("ADDON_LOADED", function(name)
   if name == BLIZZARD_ADDON and status == nil then TrySetup() end
 end)
 
--- Closing the picker is always allowed (an insecure frame). Protected calls are still allowed in
--- this handler: unbind (which also hides the prompt) before lockdown starts. If lockdown has
--- already started, the keys and the prompt stay until PLAYER_REGEN_ENABLED; the buttons then do
--- nothing (X, Open and Confirm refuse in combat).
+-- QuantityPicker closes the picker (as Cancel) and clears its own keys on this event; closing it
+-- here too, if it's still open for the AH, keeps that independent of the handlers' order. Protected
+-- calls are still allowed in this handler: unbind X (which also hides the prompt) before lockdown
+-- starts. If lockdown has already started, X and the prompt stay until PLAYER_REGEN_ENABLED; X then
+-- does nothing (OnXPressed refuses in combat).
 ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
   combat = true
   ClosePicker()
   if InCombatLockdown() then return end
-  if bound then Unbind() end
+  if bound or polling then Unbind() end
 end)
 
 ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
