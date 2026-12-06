@@ -1,6 +1,6 @@
 # 027: AH quantity picker on the Sell tab, as a reusable picker
 
-Status: Approved
+Status: Built
 Client: 16001
 Version bump: none (folded into the untagged 0.9.3: no TOC change, the 0.9.3 CHANGELOG entry and
 README "New in 0.9.3" get a line; user decision 2026-12-05)
