@@ -5,6 +5,7 @@
 - To read the stick, Sofabound turns on the game's GamePadStickAxisButtons setting only while a ring or flyout is open, and puts your own value back when it closes. So Blizzard's gamepad spell flyout and the camera work as usual the rest of the time. If the stick is already pushed when a ring opens, let go and push again.
 - On the Auction House Sell tab, X now opens the same quantity picker to set how many to post. Change the amount with the D-pad, LB and RB, press A to set it, then post with Blizzard's Post button.
 - The Auction House quantity picker now looks like Blizzard's own quantity popup when you split a stack, when buying and selling: it glows while it's open, and Blizzard's yellow arrow is hidden until it closes. The arrow then comes back on the button you were on. D-pad up and down do nothing while the picker is open.
+- On the Auction House Buy tab with a controller, Select now jumps to the search box so you can type straight away, and Start moves the cursor to Filter: press A to open it. Small Select and Start icons beside the search box and Filter show when they work. It's on by default; turn off "Search and Filter shortcuts" in the settings if you don't want them.
 
 ## 0.9.2 — 2026-12-02
 - A ring or flyout now stays open when you open your bags, a window or the map, like Blizzard's own gamepad flyout. It closes when you open the ring editor.

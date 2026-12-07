@@ -158,6 +158,18 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
   selected button; Show brought it back. With our picker open it stayed hidden through the picker's
   own bindings, but unbound D-pad up/down still moved the AH's cursor and redrew it. Bags and a
   gamepad spell flyout were clean afterwards. In combat: untested.
+- Start and Select at the AH (2026-12-07, spec 028 probe, out of combat, Buy tab, controller focus):
+  normally Select (`PADBACK`) takes controller focus away from the AH and Start (`PADFORWARD`) opens
+  Blizzard's radial game menu. An addon `SetOverrideBindingClick` on either key reaches a plain
+  insecure button and replaces that action. From that button's `OnClick`,
+  `SmartNavigation:SetTargetButtonForFrame(AuctionHouseFrame, <button>)` then `(AuctionHouseFrame, nil)`
+  (SecureHelper-wrapped) moved the D-pad cursor to the search box or Filter button. Then
+  `SearchBox:SetFocus()` allowed typing and searching, results loading didn't pull the cursor back,
+  and buying stayed clean.
+- Opening a Blizzard dropdown menu from addon code (`AuctionHouseFrame.SearchBar.FilterButton:OpenMenu()`,
+  2026-12-07, spec 028 R3) gave "Interface action failed" and then a `ForceTaint_Strong` blocked-action
+  popup while using the menu. Never open Blizzard menus from addon code: move the cursor to the
+  button and let the player press A.
 - Scrolling a Blizzard ScrollBox from addon code (`SetScrollPercentage`) leaves smart navigation
   out of step: the D-pad cursor got stuck on a column header (spec 021, rev 1). Let Blizzard scroll.
 

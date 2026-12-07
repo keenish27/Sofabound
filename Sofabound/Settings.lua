@@ -1,9 +1,9 @@
 -- The "Sofabound" page in Blizzard's Options window, AddOns tab (spec 005), and
 -- `/sofabound settings`. Holds the bumper, buy confirmation (spec 006), Auction House quantity picker
--- (spec 020), right-stick scrolling (spec 021, a master with one switch per window since spec 022) and
--- controller item ring (spec 008) switches, the "Open rings as flyouts by default" checkbox (spec 023),
--- the "Use ring entries by flicking the right stick" checkbox (spec 026), and the "Edit rings" button
--- that opens the ring editor (spec 011).
+-- (spec 020), Auction House search and Filter shortcuts (spec 028), right-stick scrolling (spec 021, a
+-- master with one switch per window since spec 022) and controller item ring (spec 008) switches, the
+-- "Open rings as flyouts by default" checkbox (spec 023), the "Use ring entries by flicking the right
+-- stick" checkbox (spec 026), and the "Edit rings" button that opens the ring editor (spec 011).
 --
 -- Rules for this file (taint in Blizzard's Options window):
 --  * Uses only Blizzard's public Settings API. Registers only Sofabound's own category and
@@ -30,7 +30,7 @@
 --  * RegisterAddOnCategory is called last, so the page never shows half built.
 --  * Blizzard's Options code calls the "modifiable" predicates (IsMasterOn, IsStickMasterOn), the
 --    value-changed callbacks (OnChanged, OnBuyConfirmChanged, OnQuantityPickerChanged,
---    OnStickScrollChanged for the stick master and every window child, OnRingsChanged,
+--    OnSearchShortcutsChanged, OnStickScrollChanged for the stick master and every window child, OnRingsChanged,
 --    OnStyleChanged, OnFlickChanged), the flyout checkbox's GetFlyoutDefault and SetFlyoutDefault (see below) and
 --    the "Edit rings" button's click (OnEditRings: refuses in combat; with unapplied Options
 --    changes it asks the player to apply or cancel them and opens nothing, since hiding would drop
@@ -38,7 +38,8 @@
 --    off/unavailable checks). The predicates only read.
 --    OnChanged only calls TabSwitch.SettingsChanged(), OnBuyConfirmChanged only calls
 --    AHBuyConfirm.SettingsChanged(), OnQuantityPickerChanged only calls
---    AHQuantityPicker.SettingsChanged(), OnStickScrollChanged only calls
+--    AHQuantityPicker.SettingsChanged(), OnSearchShortcutsChanged only calls
+--    AHSearchShortcuts.SettingsChanged(), OnStickScrollChanged only calls
 --    StickScroll.SettingsChanged(), OnRingsChanged only calls Rings.SettingsChanged(),
 --    OnStyleChanged only calls Rings.StyleChanged() and OnFlickChanged only calls
 --    RingFlick.SettingsChanged(); all handle combat (they apply nothing
@@ -52,7 +53,10 @@
 --    covers the buy panel and both sell panels, and its tooltip says so) sits right after it, bound
 --    to SofaboundDB.ahQuantityPicker (key "enabled"), also with no parent (neither
 --    the bumper master nor the buy confirmation greys it); without the AHQuantityPicker module it's
---    left out the same way. The right-stick scrolling group (spec 022) sits right after that: the master
+--    left out the same way. The "Search and Filter shortcuts" setting (spec 028) sits right after the
+--    quantity picker, bound to SofaboundDB.ahSearchShortcuts (key "enabled"), also with no parent
+--    (nothing greys it); without the AHSearchShortcuts module it's left out the same way. The
+--    right-stick scrolling group (spec 022) sits right after that: the master
 --    "Right-stick scrolling" bound to SofaboundDB.stickScroll (key "enabled"), with no parent (the
 --    bumper master doesn't grey it), then one child per StickScroll window in registration order,
 --    named by the entry's displayName, bound to SofaboundDB.stickScroll.windows (key = window key)
@@ -104,6 +108,10 @@ local QUANTITY_VARIABLE = "SOFABOUND_AHQUANTITYPICKER_ENABLED"
 local QUANTITY_NAME = "Auction House quantity picker"
 local QUANTITY_TOOLTIP = "While using a controller, X on the Auction House buy or sell panel opens a number picker "
   .. "to set how many to buy or post."
+local SEARCH_VARIABLE = "SOFABOUND_AHSEARCHSHORTCUTS_ENABLED"
+local SEARCH_NAME = "Search and Filter shortcuts"
+local SEARCH_TOOLTIP = "With a controller on the Auction House Buy tab, Select jumps to the search box and Start "
+  .. "goes to Filter."
 local STICK_VARIABLE = "SOFABOUND_STICKSCROLL_ENABLED"
 local STICK_NAME = "Right-stick scrolling"
 local STICK_TOOLTIP = "While using a controller, the right stick scrolls the list under the cursor (or the main "
@@ -163,6 +171,12 @@ end
 --- Value-changed callback for the Auction House quantity picker setting. The value is already saved.
 local function OnQuantityPickerChanged()
   ns.AHQuantityPicker.SettingsChanged()
+end
+
+--- Value-changed callback for the search and Filter shortcuts setting (spec 028). The value is already
+--  saved.
+local function OnSearchShortcutsChanged()
+  ns.AHSearchShortcuts.SettingsChanged()
 end
 
 --- Value-changed callback for the right-stick scrolling settings (master and windows). Already saved.
@@ -285,6 +299,21 @@ local function GetQuantityPickerTable()
   return tbl
 end
 
+--- True when the search and Filter shortcuts module is loaded (spec 028). Without it, its checkbox is
+--  left out and the rest of the page still registers.
+local function HasSearchShortcuts()
+  local module = ns.AHSearchShortcuts
+  return type(module) == "table" and IsFunction(module.SettingsChanged)
+end
+
+--- The saved table the search and Filter shortcuts setting binds to, or nil when it isn't usable.
+local function GetSearchShortcutsTable()
+  local db = ns.db
+  local tbl = type(db) == "table" and db.ahSearchShortcuts
+  if type(tbl) ~= "table" then return nil end
+  return tbl
+end
+
 --- True when the stick scrolling module is loaded (spec 021). Without it, its group is left out
 --  and the rest of the page still registers.
 local function HasStickScroll()
@@ -398,6 +427,11 @@ local function Build(api)
     quantityPicker = GetQuantityPickerTable()
     if not quantityPicker then error("saved tables missing") end
   end
+  local searchShortcuts = nil
+  if HasSearchShortcuts() then
+    searchShortcuts = GetSearchShortcutsTable()
+    if not searchShortcuts then error("saved tables missing") end
+  end
   local stickScroll, stickWindows = nil, nil
   if HasStickScroll() then
     stickScroll, stickWindows = GetStickScrollTables()
@@ -443,6 +477,14 @@ local function Build(api)
   if quantityPicker then
     quantitySetting = RegisterBoolean(api, cat, used, QUANTITY_VARIABLE, "enabled", quantityPicker, QUANTITY_NAME)
     local init = api.CreateCheckbox(cat, quantitySetting, QUANTITY_TOOLTIP)
+    if type(init) ~= "table" then error("checkbox not created") end
+  end
+
+  -- Independent of every other switch (no parent initializer).
+  local searchSetting = nil
+  if searchShortcuts then
+    searchSetting = RegisterBoolean(api, cat, used, SEARCH_VARIABLE, "enabled", searchShortcuts, SEARCH_NAME)
+    local init = api.CreateCheckbox(cat, searchSetting, SEARCH_TOOLTIP)
     if type(init) ~= "table" then error("checkbox not created") end
   end
 
@@ -492,6 +534,9 @@ local function Build(api)
   end
   if quantitySetting then
     quantitySetting:SetValueChangedCallback(OnQuantityPickerChanged)
+  end
+  if searchSetting then
+    searchSetting:SetValueChangedCallback(OnSearchShortcutsChanged)
   end
   for _, setting in ipairs(stickSettings) do
     setting:SetValueChangedCallback(OnStickScrollChanged)

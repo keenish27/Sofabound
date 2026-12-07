@@ -19,6 +19,10 @@
 --   wow.ReleaseKey("PAD2")    -- only the up click (a press that went elsewhere)
 --   wow.KeyDown("PADDLEFT")   -- only the down click (a key held down; release with wow.ReleaseKey)
 --   wow.MakeAuctionHouse()    -- fake AuctionHouseFrame with a BuyDialog (wow.MakeBuyDialog)
+--   wow.MakeSearchBar(ah)     -- adds ah.SearchBar (spec 028): FavoritesSearchButton, SearchBox, SearchButton,
+--                             -- FilterButton (+ ClearFiltersButton); shown only in the buy display modes;
+--                             -- wow.SetSearchBarShown(ah, b); calls on its frames and the smart-navigation
+--                             -- target setter, in order, in wow.ahSearchCalls
 --   wow.MakeCommoditiesBuyFrame(ah)  -- adds ah.CommoditiesBuyFrame (commodity buy panel, spec 020);
 --                             -- wow.SelectCommodity(ah, itemID, price), wow.TypeCommodityQuantity(ah, n),
 --                             -- wow.SetCommoditySupply(ah, supply, unitPrice), wow.FireCommodityResults(ah, kind)
@@ -41,7 +45,9 @@
 --                             -- wow.SetSmartNavigationActiveFrame(frame), wow.GetSmartNavigationPanel(frame);
 --                             -- wow.smartNavigationReads / Calls / Writes; the wrapped HideCursor /
 --                             -- ShowCursor (spec 027 F1): calls in wow.smartNavigationCursorCalls,
---                             -- wow.IsSmartNavigationCursorHidden(), wow.IsSmartNavigationShown()
+--                             -- wow.IsSmartNavigationCursorHidden(), wow.IsSmartNavigationShown(); the wrapped
+--                             -- SetTargetButtonForFrame (spec 028): calls in wow.smartNavigationTargetCalls
+--                             -- (and wow.ahSearchCalls), wow.GetSmartNavigationPanel(frame).targetButton
 --   wow.InstallRestrictedActions() -- C_RestrictedActions.IsAddOnRestrictionActive and
 --                             -- Enum.AddOnRestrictionType (spec 021 rev 2); wow.SetAddOnRestriction(type, v),
 --                             -- wow.restrictionRaises, wow.restrictionReads
@@ -3350,6 +3356,7 @@ function M.Reset()
   M.smartNavigationReads, M.smartNavigationCalls, M.smartNavigationWrites = {}, {}, {}
   M.smartNavigationScrollCalls = {}
   M.smartNavigationCursorCalls = {}
+  M.smartNavigationTargetCalls, M.ahSearchCalls = {}, {}
   smartNavState = nil
   M.gamepadBar, M.gameTooltip, M.wrapTainted, M.cvarsLoaded = nil, nil, false, false
   restrictionState, M.restrictionReads, M.restrictionRaises = nil, {}, false
@@ -3870,6 +3877,78 @@ function M.MakeAuctionHouse()
   frame:SetScript("OnShow", function(self) self:SetDisplayMode("Buy") end)
   frame:SetDisplayMode("Buy")
   return frame
+end
+
+---------------------------------------------------------------------------
+-- The AH search bar (spec 028; opt-in through M.MakeSearchBar(ah)). Written from the export, not copied:
+--   * Blizzard_AuctionHouseFrame.xml:72-76: AuctionHouseFrame.SearchBar (AuctionHouseSearchBarTemplate),
+--     hidden in XML, TOPRIGHT x=-12 y=-29. Blizzard_AuctionHouseFrame.lua:485-510 and SetDisplayMode
+--     (:541-575): shown only in the Buy, WoWTokenBuy, CommoditiesBuy and ItemBuy display modes, hidden in
+--     the sell and Auctions modes.
+--   * Blizzard_AuctionHouseSearchBar.xml: the bar is 618 x 40 with FavoritesSearchButton (a Button, LEFT
+--     of the bar; 32 x 32 from Blizzard_SharedXML/Shared/Button/IconButtonTemplate.xml), SearchBox (an
+--     EditBox, 241 x 22, autoFocus false, LEFT on Favorites' RIGHT +9), SearchButton (a Button, 132 x 22,
+--     RIGHT on the bar's RIGHT) and FilterButton (a DropdownButton, modelled as a Button, RIGHT on
+--     SearchButton's LEFT -10; 135 x 18 from Blizzard_Menu/Mainline/MenuTemplates.xml:66-67, then
+--     SetWidth(93) in the bar's OnLoad, Blizzard_AuctionHouseSearchBar.lua:139) with ClearFiltersButton
+--     (23 x 23, CENTER on the Filter button's TOPRIGHT x=-3).
+--   * The Filter button's menu opens on mouse down (Blizzard_Menu/DropdownButton.lua); the fake gives it
+--     recorders for OpenMenu, SetMenuOpen, MouseDown and MouseUp, and every frame a Click recorder, so
+--     tests can show none is ever called. SetFocus on the box is logged too. All in M.ahSearchCalls, in
+--     order with the smart-navigation target calls.
+---------------------------------------------------------------------------
+function M.MakeSearchBar(ah)
+  -- Modes that show the bar (AuctionHouseFrameDisplayMode, Blizzard_AuctionHouseFrame.lua:485-510).
+  local SEARCH_BAR_MODES = { Buy = true, WoWTokenBuy = true, CommoditiesBuy = true, ItemBuy = true }
+  assert(type(ah) == "table" and ah.SetDisplayMode, "MakeSearchBar: call MakeAuctionHouse first")
+  -- Logs `method` on `frame` in M.ahSearchCalls. (Nested: the file is at Lua's 200-local limit.)
+  local function Log(frame, method)
+    M.ahSearchCalls[#M.ahSearchCalls + 1] = { method = method, frame = frame, inCombat = M.inCombat }
+  end
+  local function Recorder(frame, method, after)
+    frame[method] = function(self, ...)
+      Log(self, method)
+      if after then return after(self, ...) end
+    end
+  end
+  local function Child(frameType, bar, key, w, h)
+    local frame = _G.CreateFrame(frameType, nil, bar)
+    frame:SetSize(w, h)
+    bar[key] = frame
+    if frameType == "Button" then Recorder(frame, "Click", Button.Click) else Recorder(frame, "Click") end
+    return frame
+  end
+  local bar = _G.CreateFrame("Frame", nil, ah)
+  bar:Hide()
+  bar:SetSize(618, 40)
+  bar:SetPoint("TOPRIGHT", ah, "TOPRIGHT", -12, -29)
+  local favorites = Child("Button", bar, "FavoritesSearchButton", 32, 32)
+  favorites:SetPoint("LEFT", bar, "LEFT", 0, 0)
+  local box = Child("EditBox", bar, "SearchBox", 241, 22)
+  box:SetFontObject("GameFontHighlightSmall")
+  box:SetAutoFocus(false)
+  box:SetPoint("LEFT", favorites, "RIGHT", 9, 0)
+  Recorder(box, "SetFocus", EditBox.SetFocus)
+  local search = Child("Button", bar, "SearchButton", 132, 22)
+  search:SetPoint("RIGHT", bar, "RIGHT", 0, 0)
+  local filter = Child("Button", bar, "FilterButton", 93, 18)
+  filter:SetPoint("RIGHT", search, "LEFT", -10, 0)
+  for _, method in ipairs({ "OpenMenu", "SetMenuOpen", "MouseDown", "MouseUp" }) do Recorder(filter, method) end
+  local clear = Child("Button", filter, "ClearFiltersButton", 23, 23)
+  clear:SetPoint("CENTER", filter, "TOPRIGHT", -3, 0)
+  ah.SearchBar = bar
+  local setMode = ah.SetDisplayMode
+  function ah:SetDisplayMode(mode)
+    setMode(self, mode)
+    bar:SetShown(SEARCH_BAR_MODES[self.displayMode] == true)
+  end
+  bar:SetShown(SEARCH_BAR_MODES[ah.displayMode] == true)
+  return bar
+end
+
+--- Shows or hides the search bar directly (as the Buy tab vs the Sell or Auctions tab would).
+function M.SetSearchBarShown(ah, shown)
+  ah.SearchBar:SetShown(shown and true or false)
 end
 
 ---------------------------------------------------------------------------
@@ -4826,6 +4905,27 @@ function M.MakeSmartNavigation()
     end,
   })
   methods.SetScrollFrameForFrame = NewSetScrollFrameForFrame(nav)
+  -- Spec 028: SetTargetButtonForFrame(frame, button) (:1004-1013), wrapped by SecureHelper:WrapFunction
+  -- at :1015, so refused like the setter above. Allowed: GetPanelInfo(frame, true) never creates a
+  -- panel (:826-844), so no panel -> no change; else the panel stores the target, and if it is the
+  -- active panel and the button non-nil, SelectButton(button) makes it the current button (:649-693;
+  -- the fake doesn't model a suspended cursor, :655, so it always selects). Every call is logged in
+  -- order in M.smartNavigationTargetCalls and in the shared M.ahSearchCalls.
+  methods.SetTargetButtonForFrame = function(self, frame, button)
+    assert(self == nav, "SmartNavigation.SetTargetButtonForFrame: call it as a method")
+    local call = { method = "SetTargetButtonForFrame", frame = frame, button = button, inCombat = M.inCombat }
+    M.smartNavigationTargetCalls[#M.smartNavigationTargetCalls + 1] = call
+    M.ahSearchCalls[#M.ahSearchCalls + 1] = call
+    if WrapperRefuses() then
+      call.refused = true
+      M.blocked[#M.blocked + 1] = { kind = "SetTargetButtonForFrame", inCombat = true }
+      return
+    end
+    local panel = smartNavState.panels[frame]
+    if not panel then return end
+    panel.targetButton = button
+    if smartNavState.activeFrame == frame and button ~= nil then smartNavState.currentButton = button end
+  end
   methods.HideCursor = NewCursorCall(nav, "HideCursor", function(maintainPreviousButton)
     smartNavState.cursorHidden = true
     if not maintainPreviousButton then smartNavState.currentButton = nil end

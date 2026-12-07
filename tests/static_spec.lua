@@ -125,6 +125,19 @@ local SMART_NAV_CURSOR_CALLS = {
   { before = "^%s*$", call = ":ShowCursor(false)" },
   { before = "^%s*return%s+$", call = ":GetActiveFrame()" },
 }
+-- Spec 028: AHSearchShortcuts.lua may name the object only in exactly three lines, each a bare statement
+-- alone on its line (only spaces before, nothing after but spaces or a comment): the SecureHelper-wrapped
+-- SetTargetButtonForFrame (Blizzard_GamepadSmartNavigation/SmartNavigation.lua:1004-1015) with the AH
+-- frame and its search box, its Filter button, or nil. SetTargetButtonForFrame is banned as a whole
+-- identifier in every file, comments included, except inside one of these three uses in that file.
+local SMART_NAV_TARGET_FILE = "AHSearchShortcuts.lua"
+local SMART_NAV_TARGET_CALLS = {
+  ":SetTargetButtonForFrame(ah, bar.SearchBox)",
+  ":SetTargetButtonForFrame(ah, bar.FilterButton)",
+  ":SetTargetButtonForFrame(ah, nil)",
+}
+local TARGET_SETTER = "SetTargetButtonForFrame"
+local TARGET_SETTER_NAME = "%f[%w_]SetTargetButtonForFrame%f[^%w_]"
 local STACK_SPLIT_NAMES = {
   "%f[%w_]StackSplitFrame%f[^%w_]", "%f[%w_]OpenStackSplitFrame%f[^%w_]", "%f[%w_][%w_]*SelectButton%f[^%w_]",
 }
@@ -202,6 +215,20 @@ local function SmartNavigationCursorUse(line, first, last)
   return nil
 end
 
+--- Whether the bare name SmartNavigation, spanning `line` from `first` to `last`, is one of spec 028's
+--  three target setter calls standing alone on the line; if so, the position where scanning resumes.
+local function SmartNavigationTargetUse(line, first, last)
+  if not line:sub(1, first - 1):match("^%s*$") then return nil end
+  local rest = line:sub(last + 1)
+  for _, call in ipairs(SMART_NAV_TARGET_CALLS) do
+    if rest:sub(1, #call) == call then
+      local tail = rest:sub(#call + 1)
+      if tail:match("^%s*$") or tail:match("^%s*%-%-") then return last + #call + 1 end
+    end
+  end
+  return nil
+end
+
 local function StripCommentPaths(line)
   local start = line:find("--", 1, true)
   if not start then return line end
@@ -219,9 +246,10 @@ end
 local function BlizzardIdentifierUse(text, file)
   local isNavFile = file == SMART_NAV_FILE
   local isCursorFile = file == SMART_NAV_CURSOR_FILE
+  local isTargetFile = file == SMART_NAV_TARGET_FILE
   for line in (text .. "\n"):gmatch("([^\n]*)\n") do
     line = StripCommentPaths(line)
-    local pos, setterUses = 1, 0
+    local pos, setterUses, targetUses = 1, 0, 0
     while true do
       local first, stop, name = line:find("%f[%w_](SmartNavigation[%w_]*)", pos)
       if not stop then break end
@@ -229,6 +257,10 @@ local function BlizzardIdentifierUse(text, file)
         local resume, isSetter
         if isNavFile and name == "SmartNavigation" then resume, isSetter = SmartNavigationUse(line, first, stop) end
         if isCursorFile and name == "SmartNavigation" then resume = SmartNavigationCursorUse(line, first, stop) end
+        if isTargetFile and name == "SmartNavigation" then
+          resume = SmartNavigationTargetUse(line, first, stop)
+          if resume then targetUses = targetUses + 1 end
+        end
         if not resume then return name end
         if isSetter then setterUses = setterUses + 1 end
         stop = resume - 1
@@ -241,9 +273,25 @@ local function BlizzardIdentifierUse(text, file)
     end
     local _, setterNames = line:gsub(SCROLL_SETTER_NAME, "")
     if setterNames > setterUses then return SCROLL_SETTER end
+    local _, targetNames = line:gsub(TARGET_SETTER_NAME, "")
+    if targetNames > targetUses then return TARGET_SETTER end
     local toggleText = isNavFile and CodeOf(line) or line
     local toggle = toggleText:match(STICK_TOGGLE_NAME)
     if toggle then return toggle end
+  end
+  return nil
+end
+
+-- Spec 028 AC3: opening a Blizzard menu from addon code failed probe R3 (taint). OpenMenu and
+-- SetMenuOpen are banned as whole identifiers in every file, comments included (longer names such as
+-- OpenMenuX or IsMenuOpen don't count).
+local MENU_OPENER_NAMES = { "%f[%w_]OpenMenu%f[^%w_]", "%f[%w_]SetMenuOpen%f[^%w_]" }
+
+--- The first menu-opening name `text` uses, or nil.
+local function MenuOpenerUse(text)
+  for _, pattern in ipairs(MENU_OPENER_NAMES) do
+    local found = text:match(pattern)
+    if found then return found end
   end
   return nil
 end
@@ -749,9 +797,10 @@ end
   -- prose such as "smart navigation", and Blizzard file paths ending .lua / .xml in comments. Part B
   -- (T6) has its own check below. Spec 027 F1 adds a second exception: QuantityPicker.lua's two
   -- SecureHelper-wrapped cursor calls, SmartNavigation:HideCursor(true) and
-  -- SmartNavigation:ShowCursor(false), each alone on its line, each exactly once.
-  it("AC15 (spec 020/021, 027 F1): only StickScroll.lua and QuantityPicker.lua name the smart-navigation object",
-    function()
+  -- SmartNavigation:ShowCursor(false), each alone on its line, each exactly once. Spec 028 adds a third:
+  -- AHSearchShortcuts.lua's three SetTargetButtonForFrame lines, each alone on its line, each exactly once.
+  it("AC15 (spec 020/021, 027 F1, 028): only StickScroll.lua, QuantityPicker.lua and AHSearchShortcuts.lua "
+    .. "name the smart-navigation object", function()
     local all = { "Sofabound.toc" }
     local sawReader = false
     for _, file in ipairs(files) do all[#all + 1] = file end
@@ -779,6 +828,91 @@ end
       names = names + select(2, CodeOf(line):gsub("%f[%w_]SmartNavigation%f[^%w_]", ""))
     end
     assert.equal(3, names, "QuantityPicker.lua's code names SmartNavigation only in its three allowed uses")
+    -- Spec 028: the shortcuts' three target lines, each exactly once, and no other SmartNavigation name.
+    local shortcuts = Read(SMART_NAV_TARGET_FILE)
+    for _, call in ipairs(SMART_NAV_TARGET_CALLS) do
+      local _, count = shortcuts:gsub(("SmartNavigation" .. call):gsub("%p", "%%%0"), "")
+      assert.equal(1, count, call)
+    end
+    names = 0
+    for line in (shortcuts .. "\n"):gmatch("([^\n]*)\n") do
+      names = names + select(2, CodeOf(line):gsub("%f[%w_]SmartNavigation%f[^%w_]", ""))
+    end
+    assert.equal(3, names, "AHSearchShortcuts.lua's code names SmartNavigation only in its three allowed lines")
+  end)
+
+  it("the spec 028 check allows only the three target lines, alone on a line, in AHSearchShortcuts.lua", function()
+    local A = SMART_NAV_TARGET_FILE
+    assert.is_nil(BlizzardIdentifierUse("  SmartNavigation:SetTargetButtonForFrame(ah, bar.SearchBox)", A))
+    assert.is_nil(BlizzardIdentifierUse("  SmartNavigation:SetTargetButtonForFrame(ah, bar.FilterButton)", A))
+    assert.is_nil(BlizzardIdentifierUse("  SmartNavigation:SetTargetButtonForFrame(ah, nil)", A))
+    assert.is_nil(BlizzardIdentifierUse("SmartNavigation:SetTargetButtonForFrame(ah, nil) -- clear", A))
+    assert.is_nil(BlizzardIdentifierUse(
+      "local function F(ah, bar)\n  SmartNavigation:SetTargetButtonForFrame(ah, bar.SearchBox)\nend", A))
+    -- Other arguments, forms, methods, aliases, chains and assignments stay banned there.
+    for _, bad in ipairs({
+      "SmartNavigation:SetTargetButtonForFrame(ah, box)", "SmartNavigation:SetTargetButtonForFrame(ah)",
+      "SmartNavigation:SetTargetButtonForFrame(x, bar.SearchBox)", "SmartNavigation:SetTargetButtonForFrame(ah, bar)",
+      "SmartNavigation:SetTargetButtonForFrame(ah, bar.SearchButton)",
+      "SmartNavigation:SetTargetButtonForFrame(ah,nil)", "SmartNavigation:SetTargetButtonForFrame(ah, nil, 1)",
+      "SmartNavigation.SetTargetButtonForFrame(SmartNavigation, ah, nil)",
+      "SmartNavigation.SetTargetButtonForFrame(ah, nil)",
+      "SmartNavigation:SetTargetButtonForFrame(ah, nil):Show()",
+      "SmartNavigation:SetTargetButtonForFrame(ah, nil).x = 1",
+      "SmartNavigation:SetTargetButtonForFrame(ah, nil)()",
+      "SmartNavigation:SetTargetButtonForFrame(ah, nil) x = 1",
+      "SmartNavigation:SetTargetButtonForFrame(ah, nil) SmartNavigation:SetTargetButtonForFrame(ah, nil)",
+      "local ok = SmartNavigation:SetTargetButtonForFrame(ah, nil)",
+      "x = SmartNavigation:SetTargetButtonForFrame(ah, nil)",
+      "if a then SmartNavigation:SetTargetButtonForFrame(ah, nil) end",
+      "return SmartNavigation:SetTargetButtonForFrame(ah, nil)", "  return SmartNavigation:GetCurrentButton()",
+      "SmartNavigation:GetCurrentButton()", "SmartNavigation:SelectButton(bar.SearchBox)",
+      "SmartNavigation:HideCursor(true)", "SmartNavigation:ShowCursor(false)", "SmartNavigation:GetActiveFrame()",
+      "SmartNavigation:SetScrollFrameForFrame(w, b)", "local nav = SmartNavigation", "local nav = _G.SmartNavigation",
+      "pcall(SmartNavigation.SetTargetButtonForFrame, SmartNavigation, ah, nil)",
+      "SmartNavigation.targetButton = 1", "-- calls SmartNavigation:SetTargetButtonForFrame(ah, nil)",
+      "SmartNavigation",
+      "SmartNavigationMixin.SetTargetButtonForFrame(SmartNavigation, ah, nil)",
+    }) do
+      local found = BlizzardIdentifierUse(bad, A)
+      assert.is_truthy(found and found:find("^SmartNavigation"), bad)
+      assert.is_truthy(BlizzardIdentifierUse("  SmartNavigation:SetTargetButtonForFrame(ah, nil)\n" .. bad, A), bad)
+    end
+    -- The setter's name on its own (an alias's call, a string, a comment) stays banned there too.
+    for _, bad in ipairs({ "nav:SetTargetButtonForFrame(ah, nil)", 'local m = "SetTargetButtonForFrame"',
+      "-- see SetTargetButtonForFrame",
+      "  SmartNavigation:SetTargetButtonForFrame(ah, nil) -- SetTargetButtonForFrame" }) do
+      assert.equal("SetTargetButtonForFrame", BlizzardIdentifierUse(bad, A), bad)
+    end
+    assert.equal("SelectButton", BlizzardIdentifierUse("x:SelectButton(bar.SearchBox)", A))
+    assert.is_nil(BlizzardIdentifierUse("local SetTargetButtonForFrameCount = 1", A))
+    -- The three lines stay banned in every other file.
+    for _, other in ipairs({ SMART_NAV_FILE, SMART_NAV_CURSOR_FILE, "Core.lua", false }) do
+      local f = other or nil
+      for _, call in ipairs(SMART_NAV_TARGET_CALLS) do
+        assert.equal("SmartNavigation", BlizzardIdentifierUse("  SmartNavigation" .. call, f), call)
+      end
+      assert.equal("SetTargetButtonForFrame", BlizzardIdentifierUse("x:SetTargetButtonForFrame(ah, nil)", f))
+      assert.equal("SetTargetButtonForFrame", BlizzardIdentifierUse("-- SetTargetButtonForFrame", f))
+    end
+  end)
+
+  it("AC3 (spec 028): no file names OpenMenu or SetMenuOpen, comments included", function()
+    local all = { "Sofabound.toc" }
+    for _, file in ipairs(files) do all[#all + 1] = file end
+    for _, file in ipairs(all) do
+      local found = MenuOpenerUse(Read(file))
+      assert.is_nil(found, file .. " names " .. tostring(found))
+    end
+    assert.equal("OpenMenu", MenuOpenerUse("x:OpenMenu()"))
+    assert.equal("OpenMenu", MenuOpenerUse("bar.FilterButton:OpenMenu()"))
+    assert.equal("SetMenuOpen", MenuOpenerUse("bar.FilterButton:SetMenuOpen(true)"))
+    assert.equal("OpenMenu", MenuOpenerUse("-- never OpenMenu here"))
+    assert.equal("SetMenuOpen", MenuOpenerUse('local m = "SetMenuOpen"'))
+    assert.equal("OpenMenu", MenuOpenerUse("f[\"OpenMenu\"](f)"))
+    assert.is_nil(MenuOpenerUse("local OpenMenuX = 1"))
+    assert.is_nil(MenuOpenerUse("x:IsMenuOpen()"))
+    assert.is_nil(MenuOpenerUse("local MyOpenMenu, SetMenuOpenNow = 1, 2"))
   end)
 
   it("the spec 027 F1 check allows only the cursor calls and the read, alone on a line, in QuantityPicker.lua",
@@ -3185,6 +3319,7 @@ end]=]
   -- Blizzard's text.
   local GLOBAL_LINES = {
     ["AHBuyConfirm.lua"] = { "  local ah = _G[AH_FRAME_NAME]" },
+    ["AHSearchShortcuts.lua"] = { "  local ah = _G[AH_FRAME_NAME]" }, -- spec 028: ResolveSetup
     ["AHQuantityPicker.lua"] = { "  local ah = _G[AH_FRAME_NAME]", "  local text = _G[name]", -- GlobalText
       "  local dialog = _G[AH_FRAME_NAME].BuyDialog" },
     ["QuantityPicker.lua"] = { "  local text = _G[name]" }, -- spec 027 T1: GlobalText

@@ -15,6 +15,10 @@ local QTY_NAME = "Auction House quantity picker"
 -- Spec 027 T3: the tooltip covers the buy and sell panels.
 local QTY_TOOLTIP = "While using a controller, X on the Auction House buy or sell panel opens a number picker "
   .. "to set how many to buy or post."
+local SEARCH = "SOFABOUND_AHSEARCHSHORTCUTS_ENABLED" -- spec 028 T2
+local SEARCH_NAME = "Search and Filter shortcuts"
+local SEARCH_TOOLTIP = "With a controller on the Auction House Buy tab, Select jumps to the search box and Start "
+  .. "goes to Filter."
 local STICK = "SOFABOUND_STICKSCROLL_ENABLED" -- spec 022: the master of the stick scrolling group
 local STICK_NAME = "Right-stick scrolling"
 local STICK_TOOLTIP = "While using a controller, the right stick scrolls the list under the cursor (or the main "
@@ -129,17 +133,17 @@ describe("Settings page", function()
   end)
 
   describe("registration (AC1)", function()
-    it("registers one add-on category: a QoL header, eleven checkboxes and the Edit rings button", function()
+    it("registers one add-on category: a QoL header, twelve checkboxes and the Edit rings button", function()
       Init()
       assert.equal(1, #wow.settingsUI.categories)
       assert.equal(1, #wow.settingsUI.addOnCategories)
       local category = wow.settingsUI.addOnCategories[1]
       assert.equal("Sofabound", category:GetName())
       local inits = Layout()
-      assert.equal(13, #inits)
+      assert.equal(14, #inits)
       assert.equal("header", inits[1].kind)
       assert.equal("QoL", inits[1]:GetName())
-      for i = 2, 12 do assert.equal("checkbox", inits[i].kind) end
+      for i = 2, 13 do assert.equal("checkbox", inits[i].kind) end
       assert.equal("Controller bumper tab switching", inits[2]:GetName())
       assert.equal("LB/RB switch tabs in supported windows while using a controller.", inits[2]:GetTooltip())
       assert.equal("Auction House", inits[3]:GetName())
@@ -153,24 +157,27 @@ describe("Settings page", function()
       assert.equal(QTY_NAME, inits[6]:GetName()) -- spec 020 T6
       assert.equal(QTY_TOOLTIP, inits[6]:GetTooltip())
       assert.equal(Setting(QTY), inits[6]:GetSetting())
-      assert.equal(STICK_NAME, inits[7]:GetName()) -- spec 022 T1 (spec 021 T4 before)
-      assert.equal(STICK_TOOLTIP, inits[7]:GetTooltip())
-      assert.equal(Setting(STICK), inits[7]:GetSetting())
-      assert.equal("Auction House", inits[8]:GetName())
-      assert.equal(Setting(STICK_AH), inits[8]:GetSetting())
-      assert.equal("Communities", inits[9]:GetName()) -- spec 022 T3
-      assert.equal(Setting(STICK_COMM), inits[9]:GetSetting())
-      assert.equal(RINGS_NAME, inits[10]:GetName())
-      assert.equal(RINGS_TOOLTIP, inits[10]:GetTooltip())
-      assert.equal(Setting(RINGS), inits[10]:GetSetting())
-      assert.equal(Setting(FLYOUT), inits[11]:GetSetting()) -- spec 023 T3
-      assert.equal(Setting(FLICK), inits[12]:GetSetting()) -- spec 026 T1
-      assert.equal("button", inits[13].kind) -- spec 011 T10
+      assert.equal(SEARCH_NAME, inits[7]:GetName()) -- spec 028 T2
+      assert.equal(SEARCH_TOOLTIP, inits[7]:GetTooltip())
+      assert.equal(Setting(SEARCH), inits[7]:GetSetting())
+      assert.equal(STICK_NAME, inits[8]:GetName()) -- spec 022 T1 (spec 021 T4 before)
+      assert.equal(STICK_TOOLTIP, inits[8]:GetTooltip())
+      assert.equal(Setting(STICK), inits[8]:GetSetting())
+      assert.equal("Auction House", inits[9]:GetName())
+      assert.equal(Setting(STICK_AH), inits[9]:GetSetting())
+      assert.equal("Communities", inits[10]:GetName()) -- spec 022 T3
+      assert.equal(Setting(STICK_COMM), inits[10]:GetSetting())
+      assert.equal(RINGS_NAME, inits[11]:GetName())
+      assert.equal(RINGS_TOOLTIP, inits[11]:GetTooltip())
+      assert.equal(Setting(RINGS), inits[11]:GetSetting())
+      assert.equal(Setting(FLYOUT), inits[12]:GetSetting()) -- spec 023 T3
+      assert.equal(Setting(FLICK), inits[13]:GetSetting()) -- spec 026 T1
+      assert.equal("button", inits[14].kind) -- spec 011 T10
     end)
 
     it("all but the flyout checkbox read true on a fresh DB", function()
       Init()
-      for _, variable in ipairs({ MASTER, AH, COMM, BUY, QTY, STICK, STICK_AH, STICK_COMM, RINGS, FLICK }) do
+      for _, variable in ipairs({ MASTER, AH, COMM, BUY, QTY, SEARCH, STICK, STICK_AH, STICK_COMM, RINGS, FLICK }) do
         assert.is_true(Setting(variable):GetValue())
         assert.equal("boolean", Setting(variable):GetVariableType())
       end
@@ -183,7 +190,7 @@ describe("Settings page", function()
         n = n + 1
         assert.truthy(variable:match("^SOFABOUND_[%w_]+$"), variable)
       end
-      assert.equal(11, n)
+      assert.equal(12, n)
     end)
 
     it("binds to the same SofaboundDB tables, never replacing them", function()
@@ -203,7 +210,7 @@ describe("Settings page", function()
     it("builds the window checkboxes from the registry, not from stale saved keys", function()
       Init({ savedVariables = { SofaboundDB = { tabSwitch = { enabled = true,
         windows = { AuctionHouse = true, Communities = true, OldWindow = false } } } } })
-      assert.equal(13, #Layout())
+      assert.equal(14, #Layout())
       assert.is_nil(Setting("SOFABOUND_TABSWITCH_WINDOW_OldWindow"))
       assert.equal(false, SofaboundDB.tabSwitch.windows.OldWindow)
     end)
@@ -561,10 +568,10 @@ describe("Settings page", function()
           return original(...)
         end
       end })
-      assert.same({ MASTER, AH, COMM, BUY, QTY, STICK, STICK_AH, STICK_COMM, RINGS, FLICK }, seen)
+      assert.same({ MASTER, AH, COMM, BUY, QTY, SEARCH, STICK, STICK_AH, STICK_COMM, RINGS, FLICK }, seen)
       assert.same({ "boolean", "boolean", "boolean", "boolean", "boolean", "boolean", "boolean", "boolean",
-        "boolean", "boolean" }, types)
-      assert.same({ true, true, true, true, true, true, true, true, true, true }, defaults)
+        "boolean", "boolean", "boolean" }, types)
+      assert.same({ true, true, true, true, true, true, true, true, true, true, true }, defaults)
       assert.equal(1, #wow.settingsUI.addOnCategories)
     end)
 
@@ -723,9 +730,9 @@ describe("Settings page", function()
     it("without the AHBuyConfirm module the bumper checkboxes still register", function()
       Init({ before = function(ns) ns.AHBuyConfirm = nil end })
       assert.equal(1, #wow.settingsUI.addOnCategories)
-      -- incl. the quantity picker, stick scrolling, rings, flyout and flick checkboxes and the Edit
-      -- rings button
-      assert.equal(12, #Layout())
+      -- incl. the quantity picker, search shortcuts, stick scrolling, rings, flyout and flick checkboxes
+      -- and the Edit rings button
+      assert.equal(13, #Layout())
       assert.is_nil(Setting(BUY))
       assert.is_not_nil(Setting(MASTER))
       assert.is_not_nil(Setting(COMM))
@@ -891,7 +898,7 @@ describe("Settings page", function()
     it("without the AHQuantityPicker module the rest of the page still registers", function()
       Init({ before = function(ns) ns.AHQuantityPicker = nil end })
       assert.equal(1, #wow.settingsUI.addOnCategories)
-      assert.equal(12, #Layout())
+      assert.equal(13, #Layout())
       assert.is_nil(Setting(QTY))
       assert.is_not_nil(Setting(BUY))
       assert.is_not_nil(Setting(RINGS))
@@ -913,6 +920,243 @@ describe("Settings page", function()
     end)
   end)
 
+  describe("Search and Filter shortcuts checkbox (spec 028 T2, AC5)", function()
+    local SELECT = "CLICK SofaboundAHSearch_Select:LeftButton"
+    local START = "CLICK SofaboundAHSearch_Start:LeftButton"
+
+    local function Index(variable)
+      for i, init in ipairs(Layout()) do
+        if init.GetSetting and init:GetSetting() and init:GetSetting():GetVariable() == variable then return i end
+      end
+      return nil
+    end
+
+    --- Sofabound with the page, the fake smart navigation and restriction API, and the fake AH on the
+    --  Buy tab with controller focus: every shortcut condition holds.
+    local function InitWithAH(before)
+      local ns = Init({ before = function(loaded)
+        wow.InstallRestrictedActions()
+        wow.MakeSmartNavigation()
+        if before then before(loaded) end
+      end })
+      local ah = wow.MakeAuctionHouse()
+      wow.MakeSellFrames(ah)
+      wow.MakeSearchBar(ah)
+      wow.loadedAddOns.Blizzard_AuctionHouseUI = true
+      wow.FireEvent("ADDON_LOADED", "Blizzard_AuctionHouseUI")
+      wow.SetSmartNavigationActiveFrame(ah)
+      wow.SetGamepadFocus(ah, true)
+      return ns
+    end
+
+    local function AssertShortcutsLive(ns)
+      assert.equal(SELECT, _G.GetBindingAction("PADBACK", true))
+      assert.equal(START, _G.GetBindingAction("PADFORWARD", true))
+      local select, start = ns.AHSearchShortcuts.GetIcons()
+      assert.is_true(select:IsVisible())
+      assert.is_true(start:IsVisible())
+    end
+
+    local function AssertIconsHidden(ns)
+      local select, start = ns.AHSearchShortcuts.GetIcons()
+      assert.is_false(select:IsShown())
+      assert.is_false(start:IsShown())
+    end
+
+    it("sits right after the quantity picker and right before the stick master, no parent, never greyed",
+      function()
+      local parentCalls, predicateCalls = 0, 0
+      Init({ before = function()
+        local original = _G.Settings.CreateCheckbox
+        _G.Settings.CreateCheckbox = function(category, setting, tooltip)
+          local init = original(category, setting, tooltip)
+          if setting:GetVariable() == SEARCH then
+            local setParent, addPredicate = init.SetParentInitializer, init.AddModifyPredicate
+            init.SetParentInitializer = function(...) parentCalls = parentCalls + 1 return setParent(...) end
+            init.AddModifyPredicate = function(...) predicateCalls = predicateCalls + 1 return addPredicate(...) end
+          end
+          return init
+        end
+      end })
+      assert.equal(Index(QTY) + 1, Index(SEARCH))
+      assert.equal(Index(SEARCH) + 1, Index(STICK))
+      local init = Layout()[Index(SEARCH)]
+      assert.equal("checkbox", init.kind)
+      assert.equal(SEARCH_NAME, init:GetName())
+      assert.equal(SEARCH_TOOLTIP, init:GetTooltip())
+      assert.equal(Setting(SEARCH), init:GetSetting())
+      assert.is_nil(init:GetParentInitializer())
+      assert.equal(0, parentCalls)
+      assert.equal(0, predicateCalls)
+      Setting(MASTER):SetValue(false)
+      Setting(BUY):SetValue(false)
+      Setting(QTY):SetValue(false)
+      Setting(STICK):SetValue(false)
+      assert.is_true(init:EvaluateModifyPredicates())
+    end)
+
+    it("registers a boolean, default on, bound to SofaboundDB.ahSearchShortcuts key \"enabled\"", function()
+      local args = nil
+      Init({ before = function()
+        local original = _G.Settings.RegisterAddOnSetting
+        _G.Settings.RegisterAddOnSetting = function(...)
+          local a = { ... }
+          if a[2] == SEARCH then args = a end
+          return original(...)
+        end
+      end })
+      assert.is_table(args)
+      assert.equal("enabled", args[3])
+      assert.equal(SofaboundDB.ahSearchShortcuts, args[4])
+      assert.equal("boolean", args[5])
+      assert.equal(SEARCH_NAME, args[6])
+      assert.is_true(args[7])
+    end)
+
+    it("reads true on a fresh DB, bound to the same table as ns.db's; unticking saves false there", function()
+      local ns = Init()
+      local tbl = SofaboundDB.ahSearchShortcuts
+      assert.equal(ns.db.ahSearchShortcuts, tbl)
+      assert.is_true(Setting(SEARCH):GetValue())
+      assert.equal("boolean", Setting(SEARCH):GetVariableType())
+      Setting(SEARCH):SetValue(false)
+      assert.equal(false, SofaboundDB.ahSearchShortcuts.enabled)
+      assert.equal(tbl, SofaboundDB.ahSearchShortcuts)
+      assert.equal(tbl, ns.db.ahSearchShortcuts)
+      assert.is_false(ns.AHSearchShortcuts.IsEnabled())
+      Setting(SEARCH):SetValue(true)
+      assert.equal(true, tbl.enabled)
+      assert.is_true(ns.AHSearchShortcuts.IsEnabled())
+    end)
+
+    it("a saved false loads unticked; a DB from before 028 starts ticked", function()
+      Init({ savedVariables = { SofaboundDB = { schemaVersion = 1, ahSearchShortcuts = { enabled = false } } } })
+      assert.is_false(Setting(SEARCH):GetValue())
+      Init({ savedVariables = { SofaboundDB = { schemaVersion = 1, ahQuantityPicker = { enabled = true } } } })
+      assert.is_true(Setting(SEARCH):GetValue())
+    end)
+
+    it("its callback calls only AHSearchShortcuts.SettingsChanged, once per change", function()
+      local counts = { search = 0, qty = 0, buy = 0, tab = 0, stick = 0 }
+      Init({ before = function(ns)
+        local function Wrap(module, key)
+          local original = module.SettingsChanged
+          module.SettingsChanged = function(...) counts[key] = counts[key] + 1 return original(...) end
+        end
+        Wrap(ns.AHSearchShortcuts, "search")
+        Wrap(ns.AHQuantityPicker, "qty")
+        Wrap(ns.AHBuyConfirm, "buy")
+        Wrap(ns.TabSwitch, "tab")
+        Wrap(ns.StickScroll, "stick")
+      end })
+      for key in pairs(counts) do counts[key] = 0 end
+      Setting(SEARCH):SetValue(false)
+      assert.same({ search = 1, qty = 0, buy = 0, tab = 0, stick = 0 }, counts)
+      Setting(SEARCH):SetValue(true)
+      assert.same({ search = 2, qty = 0, buy = 0, tab = 0, stick = 0 }, counts)
+      Setting(QTY):SetValue(false)
+      Setting(BUY):SetValue(false)
+      Setting(MASTER):SetValue(false)
+      Setting(STICK):SetValue(false)
+      assert.equal(2, counts.search)
+    end)
+
+    it("off clears PADBACK and PADFORWARD and hides both icons at once; on brings them back", function()
+      local ns = InitWithAH()
+      AssertShortcutsLive(ns)
+      Setting(SEARCH):SetValue(false)
+      assert.equal("", _G.GetBindingAction("PADBACK", true))
+      assert.equal("", _G.GetBindingAction("PADFORWARD", true))
+      AssertIconsHidden(ns)
+      assert.is_false(ns.AHSearchShortcuts.IsLive())
+      wow.RunOnUpdate(0.25) -- the poll doesn't bring them back while off
+      assert.equal("", _G.GetBindingAction("PADBACK", true))
+      AssertIconsHidden(ns)
+      Setting(SEARCH):SetValue(true)
+      AssertShortcutsLive(ns)
+      assert.same({}, wow.blocked)
+    end)
+
+    it("off in combat only hides the icons; PLAYER_REGEN_ENABLED clears the bindings", function()
+      local ns = InitWithAH()
+      AssertShortcutsLive(ns)
+      wow.inCombat = true -- lockdown already started: the bindings stay until combat ends
+      wow.FireEvent("PLAYER_REGEN_DISABLED")
+      assert.equal(SELECT, _G.GetBindingAction("PADBACK", true))
+      assert.has_no.errors(function() Setting(SEARCH):SetValue(false) end)
+      AssertIconsHidden(ns)
+      assert.equal(SELECT, _G.GetBindingAction("PADBACK", true)) -- nothing protected touched in combat
+      assert.has_no.errors(function() Setting(SEARCH):SetValue(true) end)
+      AssertIconsHidden(ns) -- nothing shows in combat
+      Setting(SEARCH):SetValue(false)
+      wow.inCombat = false
+      wow.FireEvent("PLAYER_REGEN_ENABLED")
+      assert.equal("", _G.GetBindingAction("PADBACK", true))
+      assert.equal("", _G.GetBindingAction("PADFORWARD", true))
+      AssertIconsHidden(ns)
+      assert.same({}, wow.blocked)
+    end)
+
+    it("without the AHSearchShortcuts module (or its SettingsChanged) the row is left out, the rest registers",
+      function()
+      for _, remove in ipairs({ function(ns) ns.AHSearchShortcuts = nil end,
+        function(ns) ns.AHSearchShortcuts.SettingsChanged = nil end,
+        function(ns) ns.AHSearchShortcuts.SettingsChanged = 1 end }) do
+        local ns = Init({ before = remove })
+        assert.equal(1, #wow.settingsUI.addOnCategories)
+        assert.equal(13, #Layout())
+        assert.is_nil(Setting(SEARCH))
+        assert.equal(Index(QTY) + 1, Index(STICK))
+        assert.is_not_nil(Setting(RINGS))
+        Setting(QTY):SetValue(false)
+        assert.is_false(ns.AHQuantityPicker.IsEnabled()) -- the other callbacks are set
+      end
+    end)
+
+    it("loaded with AHSearchShortcuts.lua skipped: the row is left out, the rest registers", function()
+      local ns = wow.LoadAddon({ skipFiles = { ["AHSearchShortcuts.lua"] = true } })
+      assert.is_nil(ns.AHSearchShortcuts)
+      wow.InstallGamepadUI()
+      wow.SetInputStyle("Gamepad")
+      wow.InstallSettings()
+      assert.has_no.errors(function() wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME) end)
+      assert.equal(1, #wow.settingsUI.addOnCategories)
+      assert.equal(13, #Layout())
+      assert.is_nil(Setting(SEARCH))
+    end)
+
+    for label, bad in pairs({ ["a string"] = "broken", ["a boolean"] = false, ["a number"] = 1 }) do
+      it("a saved ahSearchShortcuts that is " .. label .. " at registration: no page, no error, not replaced",
+        function()
+        local ns = wow.LoadAddon()
+        wow.InstallGamepadUI()
+        wow.InstallSettings()
+        local merge = ns.Util.MergeDefaults
+        ns.Util.MergeDefaults = function(saved, defaults)
+          local result = merge(saved, defaults)
+          if defaults == ns.DB_DEFAULTS then result.ahSearchShortcuts = bad end
+          return result
+        end
+        assert.has_no.errors(function() wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME) end)
+        assert.same({}, wow.settingsUI.addOnCategories)
+        assert.equal(bad, SofaboundDB.ahSearchShortcuts)
+      end)
+    end
+
+    it("a saved non-boolean enabled at registration: no page, no error", function()
+      Init({ before = function(ns)
+        local merge = ns.Util.MergeDefaults
+        ns.Util.MergeDefaults = function(saved, defaults)
+          local result = merge(saved, defaults)
+          if defaults == ns.DB_DEFAULTS then result.ahSearchShortcuts.enabled = "yes" end
+          return result
+        end
+      end })
+      assert.same({}, wow.settingsUI.addOnCategories)
+      assert.equal("yes", SofaboundDB.ahSearchShortcuts.enabled)
+    end)
+  end)
+
   describe("right-stick scrolling group (spec 022 AC8, AC13; spec 021 AC11/AC12 before)", function()
     local function Index(variable)
       for i, init in ipairs(Layout()) do
@@ -928,10 +1172,11 @@ describe("Settings page", function()
         Lists = function() return { main = {} } end })
     end
 
-    it("the master, then \"Auction House\", then \"Communities\", right after the quantity picker (AC8)",
+    it("the master, then \"Auction House\", then \"Communities\", right after the search shortcuts (AC8)",
       function()
       Init()
-      assert.equal(Index(QTY) + 1, Index(STICK))
+      assert.equal(Index(QTY) + 1, Index(SEARCH)) -- spec 028 T2: the search shortcuts row sits between
+      assert.equal(Index(SEARCH) + 1, Index(STICK))
       assert.equal(Index(STICK) + 1, Index(STICK_AH))
       assert.equal(Index(STICK_AH) + 1, Index(STICK_COMM)) -- spec 022 T3
       assert.equal(Index(STICK_COMM) + 1, Index(RINGS))
@@ -1056,7 +1301,7 @@ describe("Settings page", function()
     it("without the StickScroll module the rest of the page still registers", function()
       Init({ before = function(ns) ns.StickScroll = nil end })
       assert.equal(1, #wow.settingsUI.addOnCategories)
-      assert.equal(10, #Layout())
+      assert.equal(11, #Layout())
       assert.is_nil(Setting(STICK))
       assert.is_nil(Setting(STICK_AH))
       assert.is_nil(Setting(STICK_COMM))
@@ -1231,7 +1476,7 @@ describe("Controller item rings checkbox (spec 008 AC12)", function()
   it("without the Rings module the page still registers without the checkbox", function()
     Init({ before = function(ns) ns.Rings = nil end })
     assert.equal(1, #wow.settingsUI.addOnCategories)
-    assert.equal(9, #Layout())
+    assert.equal(10, #Layout())
     assert.is_nil(Setting(RINGS))
     assert.is_not_nil(Setting(MASTER))
     assert.is_not_nil(Setting(BUY))
@@ -1351,7 +1596,7 @@ describe("Edit rings button (spec 011 T10, AC1)", function()
   it("without CreateSettingsButtonInitializer: no button, the page still registers", function()
     EditInit({ before = function() _G.CreateSettingsButtonInitializer = nil end })
     assert.equal(1, #wow.settingsUI.addOnCategories)
-    assert.equal(12, #Layout())
+    assert.equal(13, #Layout())
     assert.is_nil(Button())
     assert.is_not_nil(Setting(RINGS))
   end)
@@ -1359,13 +1604,13 @@ describe("Edit rings button (spec 011 T10, AC1)", function()
   it("a button initializer that raises: no button, the page still registers", function()
     EditInit({ before = function() _G.CreateSettingsButtonInitializer = function() error("boom") end end })
     assert.equal(1, #wow.settingsUI.addOnCategories)
-    assert.equal(12, #Layout())
+    assert.equal(13, #Layout())
   end)
 
   it("without the ring editor module: no button, the page still registers", function()
     EditInit({ before = function(ns) ns.RingEditor = nil end })
     assert.equal(1, #wow.settingsUI.addOnCategories)
-    assert.equal(12, #Layout())
+    assert.equal(13, #Layout())
     assert.is_nil(Button())
   end)
 
@@ -1466,11 +1711,11 @@ describe("flyout by default checkbox (spec 023 T3, the dropdown's replacement)",
   local function AssertOnlyFlyoutRowMissing()
     assert.equal(1, #wow.settingsUI.addOnCategories)
     local inits = Layout()
-    assert.equal(12, #inits)
-    for i = 2, 11 do assert.equal("checkbox", inits[i].kind) end
-    assert.equal(Setting(RINGS), inits[10]:GetSetting())
-    assert.equal(Setting(FLICK), inits[11]:GetSetting()) -- spec 026 T1
-    assert.equal("button", inits[12].kind)
+    assert.equal(13, #inits)
+    for i = 2, 12 do assert.equal("checkbox", inits[i].kind) end
+    assert.equal(Setting(RINGS), inits[11]:GetSetting())
+    assert.equal(Setting(FLICK), inits[12]:GetSetting()) -- spec 026 T1
+    assert.equal("button", inits[13].kind)
     Setting(RINGS):SetValue(false)
     assert.is_false(ns.Rings.IsEnabled()) -- the rest of the page still has its callbacks
   end
@@ -1506,9 +1751,9 @@ describe("flyout by default checkbox (spec 023 T3, the dropdown's replacement)",
     Check(true)
     Check(false)
     assert.same({}, calls)
-    assert.equal(13, #Layout())
+    assert.equal(14, #Layout())
     for i, init in ipairs(Layout()) do
-      assert.equal(i == 1 and "header" or i == 13 and "button" or "checkbox", init.kind)
+      assert.equal(i == 1 and "header" or i == 14 and "button" or "checkbox", init.kind)
     end
     assert.is_nil(Setting("SOFABOUND_RINGS_STYLE"))
   end)
@@ -1642,12 +1887,12 @@ describe("flyout by default checkbox (spec 023 T3, the dropdown's replacement)",
         end
         if step == "callback " .. FLYOUT then flyoutCallbacks = flyoutCallbacks + 1 end
       end
-      assert.equal(11, checkboxes)
-      assert.equal("checkbox " .. FLYOUT, order[10])
-      assert.equal("checkbox " .. FLICK, order[11]) -- spec 026 T1
+      assert.equal(12, checkboxes)
+      assert.equal("checkbox " .. FLYOUT, order[11])
+      assert.equal("checkbox " .. FLICK, order[12]) -- spec 026 T1
       assert.equal(1, flyoutCallbacks)
-      assert.equal(23, #order) -- 11 checkboxes, 11 callbacks and the category
-      assert.equal("category", order[23])
+      assert.equal(25, #order) -- 12 checkboxes, 12 callbacks and the category
+      assert.equal("category", order[25])
     end)
   end)
 
@@ -1784,7 +2029,7 @@ describe("flyout by default checkbox (spec 023 T3, the dropdown's replacement)",
         end)
         assert.equal("ring", seen)
         assert.equal(1, #wow.settingsUI.addOnCategories)
-        assert.equal(13, #Layout())
+        assert.equal(14, #Layout())
         assert.is_false(Setting(FLYOUT):GetValue())
         assert.equal(rings, SofaboundDB.rings)
         assert.same({ enabled = false, style = "ring" }, rings)
@@ -2126,7 +2371,7 @@ describe("flick checkbox (spec 026 T1, AC1)", function()
       Init({ savedVariables = { SofaboundDB = { ringFlick = bad } } })
       assert.is_true(SofaboundDB.ringFlick)
       assert.equal(1, #wow.settingsUI.addOnCategories)
-      assert.equal(13, #Layout())
+      assert.equal(14, #Layout())
       assert.is_true(Setting(FLICK):GetValue())
     end)
   end
@@ -2136,10 +2381,10 @@ describe("flick checkbox (spec 026 T1, AC1)", function()
       function(ns) ns.RingFlick.SettingsChanged = nil end, function(ns) ns.RingFlick.SettingsChanged = 1 end }) do
       local ns = Init({ before = remove })
       assert.equal(1, #wow.settingsUI.addOnCategories)
-      assert.equal(12, #Layout())
+      assert.equal(13, #Layout())
       assert.is_nil(Setting(FLICK))
-      assert.equal(Setting(FLYOUT), Layout()[11]:GetSetting())
-      assert.equal("button", Layout()[12].kind)
+      assert.equal(Setting(FLYOUT), Layout()[12]:GetSetting())
+      assert.equal("button", Layout()[13].kind)
       Setting(RINGS):SetValue(false)
       assert.is_false(ns.Rings.IsEnabled()) -- the other callbacks are set
     end

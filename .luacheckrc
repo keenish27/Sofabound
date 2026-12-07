@@ -187,7 +187,10 @@ read_globals = {
   -- SetScrollFrameForFrame (:1017-1030), called under pcall and only out of combat. Also in
   -- QuantityPicker.lua (spec 027 F1) for the read GetActiveFrame() under pcall and the two
   -- SecureHelper-wrapped cursor calls HideCursor(true) (:396-411) and ShowCursor(false) (:374-394),
-  -- under pcall and only out of combat. Every other use is banned (tests/static_spec.lua).
+  -- under pcall and only out of combat. Also in AHSearchShortcuts.lua (spec 028) for the one
+  -- SecureHelper-wrapped setter SetTargetButtonForFrame (:1004-1015), in exactly three bare lines
+  -- (the AH frame with its search box, its Filter button, or nil), under pcall and only out of combat.
+  -- Every other use is banned (tests/static_spec.lua).
   "SmartNavigation",
   -- C_RestrictedActions: read only, IsAddOnRestrictionActive(Enum.AddOnRestrictionType.Combat)
   -- under pcall right before StickScroll.lua's smart-navigation setter call (spec 021) and
