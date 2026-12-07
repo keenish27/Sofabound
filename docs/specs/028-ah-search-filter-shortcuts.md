@@ -1,6 +1,6 @@
 # 028: Select and Start jump to the AH search box and Filter button
 
-Status: Built (2026-12-07; approved by user 2026-12-07)
+Status: Passed in game (2026-12-07, accepted by the user; built and approved 2026-12-07)
 Client: 16001
 Version bump: none (folded into the untagged 0.9.3: no TOC change, the 0.9.3 CHANGELOG entry and
 README "New in 0.9.3" get a line; user decision 2026-12-07)

@@ -140,3 +140,7 @@ what the client does with Select and Start, or how the icons look. This run chec
 F1 decided 2026-12-07: the user chose to match Blizzard, and the spec's edge case and A6's expected
 result were changed to match. What was seen in A6 and at the end of A4 is the new expected result,
 so **A6** counts as P under the changed step. No code changed, so nothing needs retesting.
+
+**Spec 028 marked as passed by the user, 2026-12-07.** The user accepted these as untested risks:
+D1 (combat at the AH, couldn't get into combat), D2 to D4 (not reported), and C1's off and on toggle
+with the AH open (the Options page couldn't be opened with the AH open).
