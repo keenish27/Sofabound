@@ -156,7 +156,21 @@ highlighted. On Blizzard's own quantity picker (stack split), the yellow arrow g
 dialog itself is shown highlighted. Screenshots from the user showed our picker over the sell panel's
 quantity box and over the buy panel, with the arrow still showing beside the footer on the sell panel.
 
-## Retest after F1 (not yet run)
+### 2026-12-07, 0.9.3 (untagged), commit 4c2a831, controller, Gamepad UI on (retest after F1)
+
+Reported together by the user: no "Interface action failed", no blocked popups and no Lua errors.
+
+| Step | Result | Notes |
+|---|---|---|
+| F1-1 | P | |
+| F1-2 | P | |
+| F1-3 | P | |
+| F1-4 | P | |
+| F1-5 | P | |
+| F1-6 | D | Couldn't get into combat with the AH open (the user thinks it needs PvP or a PvP server and being attacked). A6 and C3's combat part stay D. |
+| F1-7 | U | Not run. The user will look at the glow colour later: Blizzard offers a focus colour choice, and the user plans a separate spec for respecting that colour across the addon. |
+
+## Retest after F1 (run 2026-12-07: see Results)
 
 F1's fix gives the picker its own focus glow, hides Blizzard's gamepad arrow while the picker is open and
 brings it back at close (out of combat only), and makes D-pad up/down do nothing while it's open. These
