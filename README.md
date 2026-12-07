@@ -25,6 +25,10 @@ It targets World of Warcraft: Forever (interface 16001).
   to jump to the search box and type straight away, or Start to move the cursor to Filter, then
   press A to open it. Select and Start icons beside them show when the shortcuts work. They're on
   by default: turn off "Search and Filter shortcuts" in the settings if you don't want them.
+- **Place the cursor item on Sell.** On the Auction House Sell tab with a controller, an item you
+  picked up in your bags is put in the Sell slot when you come back with RT, or when you switch to
+  Sell with LB or RB, and the cursor moves to the price. It's on by default: turn off "Place cursor
+  item on Sell" in the settings if you don't want it.
 
 ## New in 0.9.2
 

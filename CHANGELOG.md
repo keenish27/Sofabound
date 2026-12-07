@@ -6,6 +6,7 @@
 - On the Auction House Sell tab, X now opens the same quantity picker to set how many to post. Change the amount with the D-pad, LB and RB, press A to set it, then post with Blizzard's Post button.
 - The Auction House quantity picker now looks like Blizzard's own quantity popup when you split a stack, when buying and selling: it glows while it's open, and Blizzard's yellow arrow is hidden until it closes. The arrow then comes back on the button you were on. D-pad up and down do nothing while the picker is open.
 - On the Auction House Buy tab with a controller, Select now jumps to the search box so you can type straight away, and Start moves the cursor to Filter: press A to open it. Small Select and Start icons beside the search box and Filter show when they work. It's on by default; turn off "Search and Filter shortcuts" in the settings if you don't want them.
+- On the Auction House Sell tab with a controller, an item you picked up in your bags is now put in the Sell slot when you come back with RT, or when you switch to Sell with LB or RB, and the cursor moves to the price. An item that can't be auctioned stays on your cursor, and the game says why. It's on by default; turn off "Place cursor item on Sell" in the settings if you don't want it.
 
 ## 0.9.2 — 2026-12-02
 - A ring or flyout now stays open when you open your bags, a window or the map, like Blizzard's own gamepad flyout. It closes when you open the ring editor.
