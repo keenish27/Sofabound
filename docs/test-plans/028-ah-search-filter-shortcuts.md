@@ -108,3 +108,29 @@ what the client does with Select and Start, or how the icons look. This run chec
   for this feature yet.)
 
 ## Results
+
+### Run 1: 2026-12-07, 0.9.3 (untagged) at d291710, out of combat
+
+- **A1** P. **A2** P. **A3** P.
+- **A4** Seen, not a pass or fail by itself (the step only records what happens). Select pressed while
+  typing in the search box: nothing happened and typing could go on. Start pressed while typing: the
+  cursor moved to Filter and typing **could still go on** (the box kept keyboard focus). Then A opened
+  the Filter menu, and Select with the menu open made **the whole AH window lose focus**. The user says
+  Blizzard's professions window does the same. The last part is part of **F1**.
+- **A5** P (user: icons behave as expected). The Select icon hides whenever the cursor is on the search
+  box, whether or not the box takes typing. The Start icon hides with the cursor on Filter **or inside
+  the Filter menu**.
+- **A6** **F** (F1). Start put the cursor on Filter, A opened the menu, then Start opened **Blizzard's
+  radial game menu** and the AH lost focus. Expected: nothing opens or closes by itself. The user says
+  Blizzard's professions window does the same. No error was reported.
+- **A7** Seen, not marked. A ring could not be opened with the controller at the AH; the user opened one
+  by clicking it with the mouse while the AH was open. Then Select or Start closed the ring, and the
+  cursor moved where it should. No error was reported.
+- **B1** P. **B2** P. **B3** P (moving the mouse changed nothing; clicking elsewhere just moved focus,
+  matching the earlier focus steps). **B4** P. **B5** P. **B6** P.
+- **C1** Partly seen. The tooltip check wasn't reported. The Options page **couldn't be opened while
+  the AH was open**, so turning the setting off and on with the AH open is **D**. The setting did take
+  effect without a reload.
+- **C2** P.
+- **D1** D (couldn't get into combat). **D2**, **D3**, **D4** U (not reported).
+- **E1** P.
