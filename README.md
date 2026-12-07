@@ -53,23 +53,6 @@ It targets World of Warcraft: Forever (interface 16001).
 - **Mouse-over.** In both modes, pointing at a slot shows the gold glow, and pointing at a row
   shows the gray band.
 
-## New in 0.9.0
-
-- **Flyouts.** Rings can now open as a small circle of icons around the action bar button you
-  tapped. While you aim, you see the entry's normal game tooltip.
-- **Choose your style.** Turn on "Open rings as flyouts by default" in the settings, or use the
-  ring editor's "Style" row to choose a style for one ring. On that row, use D-pad Left and Right
-  or the on-screen arrows, or press A or click the box to choose from a list that looks like the
-  ones in Blizzard's settings. Your rings stay as they are until you choose Flyout.
-- **Walk while you aim.** The left stick moves your character while a ring or flyout is open, and
-  the camera stays still while you aim with the right stick.
-- **Rings close when you do something else.** Pressing a button on your main controller action
-  bars, such as to jump or use an ability, closes the ring. The button normally still does its
-  usual action. LT and RT on their own don't close rings.
-- **Mounts.** Fixed some mounts not being summoned from a ring. Pick the mount you're riding to
-  dismount, even in combat. In an open ring or flyout, it shows the same glowing icon as on your
-  action bar.
-
 ## What it does
 
 - **Tab cycling with the bumpers.** Press LB and RB to switch tabs in the Auction House and
@@ -117,6 +100,13 @@ The settings are also under Options, AddOns, Sofabound.
 
 - Open the ring editor with `/sofa rings`. In the editor, use LB and RB to page between your
   rings. In the Add slice picker, scroll the list with the right stick.
+- To open every ring as a flyout unless you choose otherwise, turn on "Open rings as flyouts by
+  default" in the settings.
+- While a ring or flyout is open, the left stick still moves your character. Pressing a button on
+  your main controller action bars closes the ring and normally still does its usual action. LT
+  and RT on their own don't close rings.
+- To dismount, pick the mount you're riding in a ring, even in combat. It shows the same glowing
+  icon as on your action bar.
 - On the editor's "Style" row, press Left or Right to change the ring's style, or A to choose it
   from a list. B closes the list without changing the style.
 - In the editor, choose "Place on action bar" to put a ring's macro on a slot. A ring's macro is
