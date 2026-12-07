@@ -56,8 +56,10 @@ what the client does with Select and Start, or how the icons look. This run chec
 - **A5** (AC7, edge) With the cursor already on the search box (press Select, then Select again out of
   typing): the Select icon is hidden and Select does nothing. With the cursor on Filter: the Start icon
   is hidden and Start does nothing. Move off with the D-pad: the icon comes back.
-- **A6** (AC7, edge) Open the Filter menu with A, then press **Start**. Expected: nothing opens or closes
-  by itself; no errors. Close the menu with B.
+- **A6** (AC7, edge; expected result changed by F1, 2026-12-07) Open the Filter menu with A, then
+  press **Start**. Expected: the shortcuts are off while the menu has focus, so Start does Blizzard's
+  normal action (the radial game menu opens and the AH loses focus), as in Blizzard's professions
+  window. No errors. (Select there takes focus away, also Blizzard's normal action.)
 - **A7** (ring, index note) Out of combat at the AH with the shortcuts live, open a Sofabound ring, then
   press Select (and again with Start). Expected: the ring closes (spec 025) and the shortcut runs too,
   with no errors. Note anything odd.
@@ -134,3 +136,7 @@ what the client does with Select and Start, or how the icons look. This run chec
 - **C2** P.
 - **D1** D (couldn't get into combat). **D2**, **D3**, **D4** U (not reported).
 - **E1** P.
+
+F1 decided 2026-12-07: the user chose to match Blizzard, and the spec's edge case and A6's expected
+result were changed to match. What was seen in A6 and at the end of A4 is the new expected result,
+so **A6** counts as P under the changed step. No code changed, so nothing needs retesting.

@@ -159,8 +159,11 @@ None.
   `PADBACK`/`PADFORWARD` first. If our handler runs, Select does nothing (the cursor is on the box)
   and Start moves the cursor to Filter.
 - **The cursor already on the Filter button:** Start does nothing and its icon is hidden (Behavior 3).
-- **Filter menu open:** the menu has its own cursor; Start still only targets the Filter button,
-  never opens or closes the menu. Whatever smart navigation does then must be clean (AC7).
+- **Filter menu open:** Blizzard's menu takes controller focus from the AH, so the shortcuts are
+  not live (Behavior 1) and both icons hide. Select and Start do their normal Blizzard actions: Start
+  opens the radial game menu and Select takes focus away, as in Blizzard's professions window. The
+  user chose this on 2026-12-07 (F1) over keeping the keys inert. It was seen in game that day with
+  no errors.
 - **Getting to the bags:** Select no longer takes focus away from the AH, but nothing is lost:
   with the bags open, RT moves the cursor back and forth between the AH and the bags (seen by the
   user, 2026-12-07). Blizzard opens all bags when the AH opens (`OpenAllBags`,
