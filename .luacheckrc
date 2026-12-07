@@ -24,14 +24,21 @@ read_globals = {
   -- C_AuctionHouse.MakeItemKey / HasSearchResults / GetCommoditySearchResultsQuantity: the quantity
   -- picker's results check and maximum on the buy panel (spec 020 T6), and GetAvailablePostCount:
   -- its maximum on the sell panels (spec 027 T3), all in AuctionHouseDocumentation.lua. Read at call
-  -- time under pcall, and only in AHQuantityPicker.lua; no other key is allowed anywhere
-  -- (tests/static_spec.lua, tests/ah_buy_confirm_spec.lua).
+  -- time under pcall, and only in AHQuantityPicker.lua. Also IsSellItemValid(item) (:808-823; its
+  -- displayError defaults to true, so the client shows its own error) in AHSellPlace.lua (spec 029),
+  -- called once per transition with one argument, under pcall. No other key is allowed in either file,
+  -- and no other file may name the API (tests/static_spec.lua, tests/ah_buy_confirm_spec.lua).
   "C_AuctionHouse",
+  -- C_Cursor.GetCursorItem() (CursorDocumentation.lua:11-19: an ItemLocation, or nothing): the item on
+  -- the cursor, placed on the AH Sell tab (spec 029). Read at call time under pcall, only in
+  -- AHSellPlace.lua.
+  "C_Cursor",
   -- Blizzard's AH popup names (Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseFrame.lua:131-137),
   -- each checked with StaticPopup_Visible(name) (Blizzard_StaticPopup/StaticPopup.lua:179-181), and
   -- the multisell progress frame (Blizzard_AuctionHouseUI/Mainline/Blizzard_AuctionHouseMultisell.xml:4),
   -- only its IsShown(): the sell prompt hides while one is shown (spec 027 T3). Read only, at call
-  -- time, under pcall, and only in AHQuantityPicker.lua.
+  -- time, under pcall: in AHQuantityPicker.lua, AHSearchShortcuts.lua (spec 028) and AHSellPlace.lua
+  -- (spec 029, which places nothing while one is shown).
   "AUCTION_HOUSE_STATIC_POPUPS",
   "StaticPopup_Visible",
   "AuctionHouseMultisellProgressFrame",
@@ -190,11 +197,14 @@ read_globals = {
   -- under pcall and only out of combat. Also in AHSearchShortcuts.lua (spec 028) for the one
   -- SecureHelper-wrapped setter SetTargetButtonForFrame (:1004-1015), in exactly three bare lines
   -- (the AH frame with its search box, its Filter button, or nil), under pcall and only out of combat.
-  -- Every other use is banned (tests/static_spec.lua).
+  -- Also in AHSellPlace.lua (spec 029) for the same setter in exactly two bare lines (the AH frame with
+  -- the placed sell panel's PriceInput.MoneyInputFrame.GoldBox, or nil), under pcall, only out of combat
+  -- and after a placement. Every other use is banned (tests/static_spec.lua).
   "SmartNavigation",
   -- C_RestrictedActions: read only, IsAddOnRestrictionActive(Enum.AddOnRestrictionType.Combat)
   -- under pcall right before StickScroll.lua's smart-navigation setter call (spec 021) and
-  -- QuantityPicker.lua's two cursor calls (spec 027 F1), the check
+  -- QuantityPicker.lua's two cursor calls (spec 027 F1), AHSearchShortcuts.lua's and AHSellPlace.lua's
+  -- target setter calls (specs 028, 029), the check
   -- Blizzard's SecureHelper validator makes (SecureHelper.lua:14-15, :26-28;
   -- RestrictedActionsDocumentation.lua:55-68). Skipped when missing.
   "C_RestrictedActions",
@@ -221,6 +231,8 @@ read_globals = {
   -- docs; Blizzard_ActionBar/Shared/ActionButton.lua and Blizzard_GamepadActionBars use them the
   -- same way. UIErrorsFrame:AddMessage(text, RED_FONT_COLOR:GetRGB()) as Blizzard's gamepad bar does
   -- (Blizzard_UIErrorsFrame; read-only use, no hooks). All read at call time and checked first.
+  -- ClearCursor is also called by AHSellPlace.lua (spec 029) right after the cursor item was placed on
+  -- the AH Sell tab, as Blizzard's own Sell slot does.
   "C_ActionBar",
   "C_GamepadUI",
   "ClearCursor",

@@ -166,6 +166,15 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
   (SecureHelper-wrapped) moved the D-pad cursor to the search box or Filter button. Then
   `SearchBox:SetFocus()` allowed typing and searching, results loading didn't pull the cursor back,
   and buying stayed clean.
+- AH Sell tab placement (2026-12-07, spec 029 probe, out of combat, controller): from an insecure
+  `OnClick` (override-bound Start), `AuctionHouseFrame:SetPostItem(C_Cursor.GetCursorItem())` then
+  `ClearCursor()` placed a potion (whole stack as quantity) and a piece of gear in the Sell slot, with no
+  failed-action or blocked-action messages. Then `SetTargetButtonForFrame(AuctionHouseFrame,
+  <panel>.PriceInput.MoneyInputFrame.GoldBox)` and `(…, nil)` moved the D-pad cursor to the unit price
+  box. Pressing Post and buying afterwards were **not** tested (the user accepted the risk).
+  `C_AuctionHouse.IsSellItemValid(loc)` shows the client's red error ("You cannot sell a soulbound
+  item.") by itself: its `displayError` argument defaults to true. Coming back to the AH from the bags
+  with a trigger puts the D-pad cursor on the window's close X.
 - Opening a Blizzard dropdown menu from addon code (`AuctionHouseFrame.SearchBar.FilterButton:OpenMenu()`,
   2026-12-07, spec 028 R3) gave "Interface action failed" and then a `ForceTaint_Strong` blocked-action
   popup while using the menu. Never open Blizzard menus from addon code: move the cursor to the

@@ -1091,17 +1091,21 @@ describe("AHBuyConfirm", function()
   describe("AC8: purchases only through Blizzard's secure click", function()
     -- Narrowed in spec 020 T6 (user decision): AHQuantityPicker.lua alone may name the Auction House
     -- API, and only for its reads: the buy panel's three and (spec 027 T3) GetAvailablePostCount, the
-    -- sell panels' maximum. Every other word stays banned in every file.
-    it("no addon file names the Auction House API (but the quantity picker's four reads) or the dialog's methods",
+    -- sell panels' maximum. Spec 029: AHSellPlace.lua may name it too, only for IsSellItemValid. The
+    -- allowed reads are per file. Every other word stays banned in every file.
+    it("no addon file names the Auction House API (but each allowed file's own reads) or the dialog's methods",
       function()
       local banned = { "ConfirmCommoditiesPurchase", "StartCommoditiesPurchase", "BuyNow(",
         "Cancel(", "SetItemID", "SetDialogOverlayShown", ":Click(", "SetDisplayMode" }
-      local API, API_FILE = "C_AuctionHouse", "AHQuantityPicker.lua"
+      local API = "C_AuctionHouse"
       local ALLOWED_READS = {
-        GetCommoditySearchResultsQuantity = true, HasSearchResults = true, MakeItemKey = true,
-        GetAvailablePostCount = true,
+        ["AHQuantityPicker.lua"] = {
+          GetCommoditySearchResultsQuantity = true, HasSearchResults = true, MakeItemKey = true,
+          GetAvailablePostCount = true,
+        },
+        ["AHSellPlace.lua"] = { IsSellItemValid = true },
       }
-      local sawApiFile = false
+      local seen = {}
       for _, file in ipairs(wow.TocFiles()) do
         local handle = assert(io.open("Sofabound/" .. file, "r"))
         local source = handle:read("*a")
@@ -1109,19 +1113,22 @@ describe("AHBuyConfirm", function()
         for _, word in ipairs(banned) do
           assert.is_nil(source:find(word, 1, true), file .. " mentions " .. word)
         end
-        if file == API_FILE then
-          sawApiFile = true
+        local reads = ALLOWED_READS[file]
+        if reads then
+          seen[file] = true
           local start = source:find(API, 1, true)
           while start do
             local key = source:match("^" .. API .. "%.([%w_]+)", start)
-            assert.is_true(ALLOWED_READS[key] == true, file .. " uses " .. API .. "." .. tostring(key))
+            assert.is_true(reads[key] == true, file .. " uses " .. API .. "." .. tostring(key))
             start = source:find(API, start + #API, true)
           end
         else
           assert.is_nil(source:find(API, 1, true), file .. " mentions " .. API)
         end
       end
-      assert.is_true(sawApiFile, API_FILE .. " is not in the TOC")
+      for file in pairs(ALLOWED_READS) do
+        assert.is_true(seen[file], file .. " is not in the TOC")
+      end
     end)
 
     local function Fields(object)

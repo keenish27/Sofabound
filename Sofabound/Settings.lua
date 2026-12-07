@@ -1,6 +1,7 @@
 -- The "Sofabound" page in Blizzard's Options window, AddOns tab (spec 005), and
 -- `/sofabound settings`. Holds the bumper, buy confirmation (spec 006), Auction House quantity picker
--- (spec 020), Auction House search and Filter shortcuts (spec 028), right-stick scrolling (spec 021, a
+-- (spec 020), Auction House search and Filter shortcuts (spec 028), Auction House "Place cursor item on
+-- Sell" (spec 029), right-stick scrolling (spec 021, a
 -- master with one switch per window since spec 022) and controller item ring (spec 008) switches, the
 -- "Open rings as flyouts by default" checkbox (spec 023), the "Use ring entries by flicking the right
 -- stick" checkbox (spec 026), and the "Edit rings" button that opens the ring editor (spec 011).
@@ -30,8 +31,9 @@
 --  * RegisterAddOnCategory is called last, so the page never shows half built.
 --  * Blizzard's Options code calls the "modifiable" predicates (IsMasterOn, IsStickMasterOn), the
 --    value-changed callbacks (OnChanged, OnBuyConfirmChanged, OnQuantityPickerChanged,
---    OnSearchShortcutsChanged, OnStickScrollChanged for the stick master and every window child, OnRingsChanged,
---    OnStyleChanged, OnFlickChanged), the flyout checkbox's GetFlyoutDefault and SetFlyoutDefault (see below) and
+--    OnSearchShortcutsChanged, OnSellPlaceChanged, OnStickScrollChanged for the stick master and every
+--    window child, OnRingsChanged, OnStyleChanged, OnFlickChanged), the flyout checkbox's GetFlyoutDefault
+--    and SetFlyoutDefault (see below) and
 --    the "Edit rings" button's click (OnEditRings: refuses in combat; with unapplied Options
 --    changes it asks the player to apply or cancel them and opens nothing, since hiding would drop
 --    them; else hides the Options window and calls RingEditor.Open(), which does its own
@@ -39,7 +41,8 @@
 --    OnChanged only calls TabSwitch.SettingsChanged(), OnBuyConfirmChanged only calls
 --    AHBuyConfirm.SettingsChanged(), OnQuantityPickerChanged only calls
 --    AHQuantityPicker.SettingsChanged(), OnSearchShortcutsChanged only calls
---    AHSearchShortcuts.SettingsChanged(), OnStickScrollChanged only calls
+--    AHSearchShortcuts.SettingsChanged(), OnSellPlaceChanged only calls
+--    AHSellPlace.SettingsChanged(), OnStickScrollChanged only calls
 --    StickScroll.SettingsChanged(), OnRingsChanged only calls Rings.SettingsChanged(),
 --    OnStyleChanged only calls Rings.StyleChanged() and OnFlickChanged only calls
 --    RingFlick.SettingsChanged(); all handle combat (they apply nothing
@@ -55,8 +58,11 @@
 --    the bumper master nor the buy confirmation greys it); without the AHQuantityPicker module it's
 --    left out the same way. The "Search and Filter shortcuts" setting (spec 028) sits right after the
 --    quantity picker, bound to SofaboundDB.ahSearchShortcuts (key "enabled"), also with no parent
---    (nothing greys it); without the AHSearchShortcuts module it's left out the same way. The
---    right-stick scrolling group (spec 022) sits right after that: the master
+--    (nothing greys it); without the AHSearchShortcuts module it's left out the same way. The "Place
+--    cursor item on Sell" setting (spec 029) sits right after the search shortcuts, bound to
+--    SofaboundDB.ahSellPlace (key "enabled"), also with no parent (nothing greys it); without the
+--    AHSellPlace module it's left out the same way. The right-stick scrolling group (spec 022) sits
+--    right after that: the master
 --    "Right-stick scrolling" bound to SofaboundDB.stickScroll (key "enabled"), with no parent (the
 --    bumper master doesn't grey it), then one child per StickScroll window in registration order,
 --    named by the entry's displayName, bound to SofaboundDB.stickScroll.windows (key = window key)
@@ -112,6 +118,10 @@ local SEARCH_VARIABLE = "SOFABOUND_AHSEARCHSHORTCUTS_ENABLED"
 local SEARCH_NAME = "Search and Filter shortcuts"
 local SEARCH_TOOLTIP = "With a controller on the Auction House Buy tab, Select jumps to the search box and Start "
   .. "goes to Filter."
+local SELL_PLACE_VARIABLE = "SOFABOUND_AHSELLPLACE_ENABLED"
+local SELL_PLACE_NAME = "Place cursor item on Sell"
+local SELL_PLACE_TOOLTIP = "With a controller on the Auction House Sell tab, an item on your cursor is put up for "
+  .. "sale when the Sell tab gets focus, and the cursor moves to the price."
 local STICK_VARIABLE = "SOFABOUND_STICKSCROLL_ENABLED"
 local STICK_NAME = "Right-stick scrolling"
 local STICK_TOOLTIP = "While using a controller, the right stick scrolls the list under the cursor (or the main "
@@ -177,6 +187,12 @@ end
 --  saved.
 local function OnSearchShortcutsChanged()
   ns.AHSearchShortcuts.SettingsChanged()
+end
+
+--- Value-changed callback for the "Place cursor item on Sell" setting (spec 029). The value is already
+--  saved.
+local function OnSellPlaceChanged()
+  ns.AHSellPlace.SettingsChanged()
 end
 
 --- Value-changed callback for the right-stick scrolling settings (master and windows). Already saved.
@@ -314,6 +330,21 @@ local function GetSearchShortcutsTable()
   return tbl
 end
 
+--- True when the "Place cursor item on Sell" module is loaded (spec 029). Without it, its checkbox is
+--  left out and the rest of the page still registers.
+local function HasSellPlace()
+  local module = ns.AHSellPlace
+  return type(module) == "table" and IsFunction(module.SettingsChanged)
+end
+
+--- The saved table the "Place cursor item on Sell" setting binds to, or nil when it isn't usable.
+local function GetSellPlaceTable()
+  local db = ns.db
+  local tbl = type(db) == "table" and db.ahSellPlace
+  if type(tbl) ~= "table" then return nil end
+  return tbl
+end
+
 --- True when the stick scrolling module is loaded (spec 021). Without it, its group is left out
 --  and the rest of the page still registers.
 local function HasStickScroll()
@@ -413,35 +444,46 @@ local function CheckCategory(cat, layout)
   if type(layout) ~= "table" or not IsFunction(layout.AddInitializer) then error("layout not created") end
 end
 
+--- Looks up every saved table the page binds to, before anything is registered (kept out of Build,
+--  which is near Lua 5.1's 60-upvalue limit). A row whose module isn't loaded gets nil (that row is
+--  left out); a loaded module whose table isn't usable raises (no page).
+local function GetRowTables()
+  local t = {}
+  t.tabSwitch, t.windows = GetSavedTables()
+  if not t.tabSwitch then error("saved tables missing") end
+  if HasBuyConfirm() then
+    t.buyConfirm = GetBuyConfirmTable()
+    if not t.buyConfirm then error("saved tables missing") end
+  end
+  if HasQuantityPicker() then
+    t.quantityPicker = GetQuantityPickerTable()
+    if not t.quantityPicker then error("saved tables missing") end
+  end
+  if HasSearchShortcuts() then
+    t.searchShortcuts = GetSearchShortcutsTable()
+    if not t.searchShortcuts then error("saved tables missing") end
+  end
+  if HasSellPlace() then
+    t.sellPlace = GetSellPlaceTable()
+    if not t.sellPlace then error("saved tables missing") end
+  end
+  if HasStickScroll() then
+    t.stickScroll, t.stickWindows = GetStickScrollTables()
+    if not t.stickScroll then error("saved tables missing") end
+  end
+  if HasRings() then
+    t.rings = GetRingsTable()
+    if not t.rings then error("saved tables missing") end
+  end
+  return t
+end
+
 --- Builds the whole page and returns its category. Raises on any problem.
 local function Build(api)
-  local tabSwitch, windows = GetSavedTables()
-  if not tabSwitch then error("saved tables missing") end
-  local buyConfirm = nil
-  if HasBuyConfirm() then
-    buyConfirm = GetBuyConfirmTable()
-    if not buyConfirm then error("saved tables missing") end
-  end
-  local quantityPicker = nil
-  if HasQuantityPicker() then
-    quantityPicker = GetQuantityPickerTable()
-    if not quantityPicker then error("saved tables missing") end
-  end
-  local searchShortcuts = nil
-  if HasSearchShortcuts() then
-    searchShortcuts = GetSearchShortcutsTable()
-    if not searchShortcuts then error("saved tables missing") end
-  end
-  local stickScroll, stickWindows = nil, nil
-  if HasStickScroll() then
-    stickScroll, stickWindows = GetStickScrollTables()
-    if not stickScroll then error("saved tables missing") end
-  end
-  local rings = nil
-  if HasRings() then
-    rings = GetRingsTable()
-    if not rings then error("saved tables missing") end
-  end
+  local t = GetRowTables()
+  local tabSwitch, windows, buyConfirm, quantityPicker = t.tabSwitch, t.windows, t.buyConfirm, t.quantityPicker
+  local searchShortcuts, sellPlace, rings = t.searchShortcuts, t.sellPlace, t.rings
+  local stickScroll, stickWindows = t.stickScroll, t.stickWindows
   local windowList = ns.TabSwitch.GetWindows()
 
   local cat, layout = api.RegisterVerticalLayoutCategory(CATEGORY_NAME)
@@ -485,6 +527,14 @@ local function Build(api)
   if searchShortcuts then
     searchSetting = RegisterBoolean(api, cat, used, SEARCH_VARIABLE, "enabled", searchShortcuts, SEARCH_NAME)
     local init = api.CreateCheckbox(cat, searchSetting, SEARCH_TOOLTIP)
+    if type(init) ~= "table" then error("checkbox not created") end
+  end
+
+  -- Independent of every other switch (no parent initializer).
+  local sellPlaceSetting = nil
+  if sellPlace then
+    sellPlaceSetting = RegisterBoolean(api, cat, used, SELL_PLACE_VARIABLE, "enabled", sellPlace, SELL_PLACE_NAME)
+    local init = api.CreateCheckbox(cat, sellPlaceSetting, SELL_PLACE_TOOLTIP)
     if type(init) ~= "table" then error("checkbox not created") end
   end
 
@@ -537,6 +587,9 @@ local function Build(api)
   end
   if searchSetting then
     searchSetting:SetValueChangedCallback(OnSearchShortcutsChanged)
+  end
+  if sellPlaceSetting then
+    sellPlaceSetting:SetValueChangedCallback(OnSellPlaceChanged)
   end
   for _, setting in ipairs(stickSettings) do
     setting:SetValueChangedCallback(OnStickScrollChanged)

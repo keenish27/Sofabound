@@ -78,11 +78,11 @@ describe("AHSearchShortcuts (spec 028 T1)", function()
     end
   end
 
-  it("loads right after StickScrollWindows.lua and before CameraHold.xml", function()
+  it("loads right after StickScrollWindows.lua and before AHSellPlace.lua (spec 029)", function()
     local pos = {}
     for i, f in ipairs(wow.TocFiles()) do pos[f] = i end
     assert.equal(pos["StickScrollWindows.lua"] + 1, pos["AHSearchShortcuts.lua"])
-    assert.equal(pos["AHSearchShortcuts.lua"] + 1, pos["CameraHold.xml"])
+    assert.equal(pos["AHSearchShortcuts.lua"] + 1, pos["AHSellPlace.lua"])
   end)
 
   describe("defaults and IsEnabled", function()
