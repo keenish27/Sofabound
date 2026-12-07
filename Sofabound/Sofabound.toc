@@ -17,6 +17,7 @@ TabCycler.lua
 ControllerUI.lua
 ScrollList.lua
 ChoiceBox.lua
+QuantityPicker.lua
 TabSwitch.lua
 TabSwitchWindows.lua
 AHBuyConfirm.lua

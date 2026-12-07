@@ -123,6 +123,16 @@ describe("AHQuantityPicker (spec 020 T1)", function()
       assert.same(before, State(panel))
     end)
 
+    it("is false, no error, and changes nothing without ns.QuantityPicker (spec 027 T2)", function()
+      local _, panel = Panel()
+      local before = State(panel)
+      ns.QuantityPicker = nil
+      assert.has_no.errors(function() assert.is_false(ns.AHQuantityPicker.ApplyQuantity(7)) end)
+      ns.QuantityPicker = { IsValidQuantity = function() error("boom") end }
+      assert.has_no.errors(function() assert.is_false(ns.AHQuantityPicker.ApplyQuantity(7)) end)
+      assert.same(before, State(panel))
+    end)
+
     it("is false for a secret amount", function()
       Panel()
       local secret = {}
@@ -218,477 +228,18 @@ describe("AHQuantityPicker (spec 020 T1)", function()
   end)
 end)
 
-describe("AHQuantityPicker picker (spec 020 T5)", function()
-  local ns, Q
-
-  local function Panel(supply)
-    local ah = wow.MakeAuctionHouse()
-    local panel = wow.MakeCommoditiesBuyFrame(ah)
-    wow.SelectCommodity(ah, 2589, 30)
-    wow.SetCommoditySupply(ah, supply or 20, 30)
-    wow.FireCommodityResults(ah, "received")
-    return ah, panel
-  end
-
-  local function State(panel)
-    local d = panel.BuyDisplay
-    return { d.QuantityInput:GetQuantity(), d.UnitPrice:GetAmount(), d.TotalPrice:GetAmount(),
-      panel.ItemList.quantitySelected, d.BuyButton:IsEnabled() }
-  end
-
-  local function Point(region, index)
-    return { region:GetPoint(index) }
-  end
-
-  before_each(function()
-    ns = wow.LoadAndInit()
-    Q = ns.AHQuantityPicker
-  end)
-
-  describe("pure maths (AC11)", function()
-    it("Clamp keeps whole numbers in 1...max", function()
-      local cases = {
-        { 5, 10, 5 }, { 0, 10, 1 }, { -4, 10, 1 }, { 11, 10, 10 }, { 10, 10, 10 }, { 1, 1, 1 },
-        { 7, 1, 1 }, { 2.7, 10, 2 }, { nil, 10, 1 }, { "5", 10, 1 }, { 0 / 0, 10, 1 },
-        { math.huge, 10, 10 }, { 5, 0, 1 }, { 5, nil, 1 }, { 5, 7.9, 5 }, { 9, 7.9, 7 },
-        { 5, 0 / 0, 1 }, { 123456789, math.huge, 99999999 },
-      }
-      for _, c in ipairs(cases) do
-        assert.equal(c[3], Q.Clamp(c[1], c[2]), tostring(c[1]) .. ", " .. tostring(c[2]))
-      end
-    end)
-
-    it("Step moves by delta and clamps with no wrap", function()
-      local cases = {
-        { 5, 1, 10, 6 }, { 5, -1, 10, 4 }, { 1, -1, 10, 1 }, { 10, 1, 10, 10 }, { 5, 10, 10, 10 },
-        { 5, -10, 10, 1 }, { 3, 10, 20, 13 }, { 15, -10, 20, 5 }, { 1, 1, 1, 1 }, { 1, -1, 1, 1 },
-        { 5, nil, 10, 5 }, { 5, "x", 10, 5 }, { 12, -1, 10, 9 }, { 0, 1, 10, 2 },
-      }
-      for _, c in ipairs(cases) do
-        assert.equal(c[4], Q.Step(c[1], c[2], c[3]), table.concat({ tostring(c[1]), tostring(c[2]), c[3] }, ","))
-      end
-    end)
-
-    it("StartValue is the box clamped to 1...max (box 0 or nil gives 1, above max gives max)", function()
-      assert.equal(1, Q.StartValue(0, 20))
-      assert.equal(1, Q.StartValue(nil, 20))
-      assert.equal(7, Q.StartValue(7, 20))
-      assert.equal(20, Q.StartValue(25, 20))
-      assert.equal(1, Q.StartValue(25, 1))
-    end)
-
-    it("ArrowStates: left off at 1, right off at max, both off at max 1", function()
-      assert.same({ false, true }, { Q.ArrowStates(1, 10) })
-      assert.same({ true, true }, { Q.ArrowStates(5, 10) })
-      assert.same({ true, false }, { Q.ArrowStates(10, 10) })
-      assert.same({ false, false }, { Q.ArrowStates(1, 1) })
-      assert.same({ true, false }, { Q.ArrowStates(99, 10) })
-    end)
-
-    it("NormalizeMax: whole numbers from 1, capped at 8 digits; nil otherwise", function()
-      assert.equal(5, Q.NormalizeMax(5.5))
-      assert.equal(99999999, Q.NormalizeMax(1e12))
-      assert.is_nil(Q.NormalizeMax(0))
-      assert.is_nil(Q.NormalizeMax(0.5))
-      assert.is_nil(Q.NormalizeMax("5"))
-      assert.is_nil(Q.NormalizeMax(0 / 0))
-      local secret = {}
-      _G.issecretvalue = function(v) return v == secret end
-      assert.is_nil(Q.NormalizeMax(secret))
-    end)
-
-    describe("HoldStep", function()
-      it("no repeat before 0.4 s, the first at 0.4 s", function()
-        assert.same({ 0, 1, nil }, { Q.HoldStep(0, nil) })
-        assert.same({ 0, 1, nil }, { Q.HoldStep(0.39, nil) })
-        local count, step, since = Q.HoldStep(0.4, nil)
-        assert.equal(1, count)
-        assert.equal(1, step)
-        assert.is_true(math.abs(since) < 1e-9)
-      end)
-
-      it("then one every 0.1 s", function()
-        assert.same({ 0, 1, 0.05 }, { Q.HoldStep(0.45, 0.05) })
-        local count, _, since = Q.HoldStep(0.5, 0.1)
-        assert.equal(1, count)
-        assert.is_true(math.abs(since) < 1e-9)
-        count, _, since = Q.HoldStep(0.75, 0.35)
-        assert.equal(3, count)
-        assert.is_true(math.abs(since - 0.05) < 1e-9)
-      end)
-
-      it("a late first update catches up on every repeat due", function()
-        local count, _, since = Q.HoldStep(0.65, nil)
-        assert.equal(3, count) -- 0.4, 0.5, 0.6
-        assert.is_true(math.abs(since - 0.05) < 1e-9)
-      end)
-
-      it("steps by 10 once held 1.5 s", function()
-        assert.equal(1, select(2, Q.HoldStep(1.49, 0.1)))
-        assert.equal(10, select(2, Q.HoldStep(1.5, 0.1)))
-        assert.equal(10, select(2, Q.HoldStep(3, 0.1)))
-      end)
-
-      it("follows the schedule when driven frame by frame", function()
-        local held, since, times, steps = 0, nil, {}, {}
-        for _ = 1, 200 do -- 2 s at 100 fps
-          held = held + 0.01
-          if since then since = since + 0.01 end -- the caller adds each frame's time to both
-          local count, step
-          count, step, since = Q.HoldStep(held, since)
-          for _ = 1, count do
-            times[#times + 1] = held
-            steps[#steps + 1] = step
-          end
-        end
-        assert.is_true(math.abs(times[1] - 0.4) < 1e-6)
-        assert.is_true(math.abs(times[2] - 0.5) < 1e-6)
-        assert.is_true(math.abs(times[12] - 1.5) < 1e-6)
-        assert.equal(17, #times) -- 0.4, 0.5, ..., 2.0
-        assert.equal(1, steps[11])
-        assert.equal(10, steps[12])
-      end)
-
-      it("ignores junk input and caps the repeats per call", function()
-        assert.same({ 0, 1, nil }, { Q.HoldStep(nil, nil) })
-        assert.same({ 0, 1, nil }, { Q.HoldStep(-1, nil) })
-        assert.equal(1, (Q.HoldStep(0.45, "x"))) -- junk since counts as "no repeat yet"
-        assert.equal(100, (Q.HoldStep(1000, 999)))
-      end)
-    end)
-  end)
-
-  describe("look (AC10)", function()
-    it("matches the stack split popup's layout", function()
-      local _, panel = Panel()
-      assert.is_true(Q.Open(20))
-      local f = Q.GetFrame()
-      assert.same({ 172, 96 }, { f:GetSize() })
-      assert.equal("HIGH", f:GetFrameStrata())
-      assert.is_true(f:IsClampedToScreen())
-      assert.is_true(f:IsToplevel())
-      assert.is_true(f:IsMouseEnabled())
-      assert.equal(_G.UIParent, f:GetParent())
-      assert.is_nil(f:GetName())
-      assert.same({ "BOTTOMLEFT", panel.BuyDisplay.QuantityInput.InputBox, "TOPLEFT", 0, 0 }, Point(f))
-      assert.equal(1, f:GetNumPoints())
-
-      local bg = f.background
-      assert.equal("BACKGROUND", bg.layer)
-      assert.equal("Interface\\MoneyFrame\\UI-MoneyFrame", bg:GetTexture())
-      assert.same({ 0, 0.671875, 0, 0.75 }, bg.texCoord)
-      assert.equal(f, bg.allPoints)
-
-      local amount = f.amount
-      assert.equal("GameFontHighlight", amount.template)
-      assert.equal("RIGHT", amount:GetJustifyH())
-      assert.same({ "RIGHT", f, "RIGHT", -50, 18 }, Point(amount))
-
-      for side, spec in pairs({ left = { "leftArrow", "RIGHT", -59, "Left" },
-        right = { "rightArrow", "LEFT", 64, "Right" } }) do
-        local arrow = f[spec[1]]
-        assert.same({ 16, 16 }, { arrow:GetSize() }, side)
-        assert.same({ spec[2], f, "CENTER", spec[3], 18 }, Point(arrow), side)
-        local art = "Interface\\MoneyFrame\\Arrow-" .. spec[4] .. "-"
-        assert.equal(art .. "Up", arrow:GetNormalTexture():GetTexture())
-        assert.equal(art .. "Down", arrow:GetPushedTexture():GetTexture())
-        assert.equal(art .. "Disabled", arrow:GetDisabledTexture():GetTexture())
-      end
-
-      local okay, cancel = f.okayButton, f.cancelButton
-      for _, b in ipairs({ okay, cancel }) do
-        assert.equal("UIPanelButtonTemplate", b.template)
-        assert.same({ 64, 24 }, { b:GetSize() })
-      end
-      assert.same({ "RIGHT", f, "BOTTOM", -3, 32 }, Point(okay))
-      assert.same({ "LEFT", f, "BOTTOM", 5, 32 }, Point(cancel))
-      assert.equal("Okay", okay:GetText())
-      assert.equal("Okay", okay.Text:GetText())
-      assert.equal("Cancel", cancel:GetText())
-    end)
-
-    it("labels Okay and Cancel from Blizzard's strings, with English fallbacks", function()
-      _G.OKAY, _G.CANCEL = "D'accord", "Annuler"
-      Panel()
-      Q.Open(20)
-      assert.equal("D'accord", Q.GetFrame().okayButton:GetText())
-      assert.equal("Annuler", Q.GetFrame().cancelButton:GetText())
-      ns = wow.LoadAndInit()
-      Q = ns.AHQuantityPicker
-      _G.OKAY, _G.CANCEL = nil, ""
-      Panel()
-      Q.Open(20)
-      assert.equal("Okay", Q.GetFrame().okayButton:GetText())
-      assert.equal("Cancel", Q.GetFrame().cancelButton:GetText())
-    end)
-
-    it("falls back to plain labelled buttons without UIPanelButtonTemplate; they still work", function()
-      wow.missingTemplates.UIPanelButtonTemplate = true
-      local _, panel = Panel()
-      Q.Open(20)
-      local f = Q.GetFrame()
-      for _, b in ipairs({ f.okayButton, f.cancelButton }) do
-        assert.is_nil(b.template)
-        assert.is_false(b.templated)
-        assert.same({ 64, 24 }, { b:GetSize() })
-        assert.equal("GameFontNormal", b.label.template)
-      end
-      assert.equal("Okay", f.okayButton.label:GetText())
-      assert.equal("Cancel", f.cancelButton.label:GetText())
-      f.rightArrow.scripts.OnClick(f.rightArrow, "LeftButton", false)
-      f.okayButton.scripts.OnClick(f.okayButton, "LeftButton", false)
-      assert.is_false(Q.IsOpen())
-      assert.equal(2, panel.BuyDisplay.QuantityInput:GetQuantity())
-    end)
-
-    it("starts at the box's amount clamped to 1...max", function()
-      local ah, panel = Panel(50)
-      wow.TypeCommodityQuantity(ah, 7)
-      assert.is_true(Q.Open(20))
-      assert.equal(7, Q.GetValue())
-      assert.equal(20, Q.GetMax())
-      assert.equal("7", Q.GetFrame().amount:GetText())
-      Q.Close()
-      Q.Open(5)
-      assert.equal(5, Q.GetValue())
-      Q.Close()
-      panel.BuyDisplay.QuantityInput.InputBox:SetText("")
-      assert.equal(0, panel.BuyDisplay.QuantityInput:GetQuantity())
-      Q.Open(20)
-      assert.equal(1, Q.GetValue())
-      Q.Close()
-      local secret = 3
-      _G.issecretvalue = function(v) return v == secret end
-      wow.TypeCommodityQuantity(ah, 3)
-      Q.Open(20)
-      assert.equal(1, Q.GetValue()) -- an unreadable box counts as empty
-    end)
-
-    it("builds the frame once and reuses it", function()
-      Panel()
-      Q.Open(20)
-      local f = Q.GetFrame()
-      Q.Close()
-      Q.Open(20)
-      assert.equal(f, Q.GetFrame())
-    end)
-  end)
-
-  describe("mouse (AC11, AC12)", function()
-    local function Click(button)
-      button.scripts.OnClick(button, "LeftButton", false)
-    end
-
-    it("the arrows step by 1 and disable at the ends", function()
-      Panel()
-      Q.Open(3)
-      local f = Q.GetFrame()
-      assert.is_false(f.leftArrow:IsEnabled())
-      assert.is_true(f.rightArrow:IsEnabled())
-      Click(f.rightArrow)
-      assert.equal(2, Q.GetValue())
-      assert.equal("2", f.amount:GetText())
-      assert.is_true(f.leftArrow:IsEnabled())
-      Click(f.rightArrow)
-      assert.equal(3, Q.GetValue())
-      assert.is_false(f.rightArrow:IsEnabled())
-      Click(f.rightArrow) -- the script is never reached by a disabled button; still clamps if it were
-      assert.equal(3, Q.GetValue())
-      Click(f.leftArrow)
-      Click(f.leftArrow)
-      Click(f.leftArrow)
-      assert.equal(1, Q.GetValue())
-      assert.is_false(f.leftArrow:IsEnabled())
-    end)
-
-    it("with max 1 both arrows are disabled and Okay applies 1", function()
-      local ah, panel = Panel(1)
-      wow.TypeCommodityQuantity(ah, 1)
-      Q.Open(1)
-      local f = Q.GetFrame()
-      assert.is_false(f.leftArrow:IsEnabled())
-      assert.is_false(f.rightArrow:IsEnabled())
-      Click(f.okayButton)
-      assert.is_false(Q.IsOpen())
-      assert.equal(1, panel.BuyDisplay.QuantityInput:GetQuantity())
-    end)
-
-    it("Okay applies the amount as typed (box, price, total, list) and closes", function()
-      local ah, panel = Panel()
-      wow.TypeCommodityQuantity(ah, 6)
-      local typed = State(panel)
-      wow.TypeCommodityQuantity(ah, 4)
-      Q.Open(20)
-      Click(Q.GetFrame().rightArrow)
-      Click(Q.GetFrame().rightArrow)
-      Click(Q.GetFrame().okayButton)
-      assert.is_false(Q.IsOpen())
-      assert.is_false(Q.GetFrame():IsShown())
-      assert.same(typed, State(panel))
-      assert.same({ 6, 30, 180, 6, true }, typed)
-    end)
-
-    it("Cancel closes and leaves the box unchanged", function()
-      local ah, panel = Panel()
-      wow.TypeCommodityQuantity(ah, 4)
-      local before = State(panel)
-      Q.Open(20)
-      Click(Q.GetFrame().rightArrow)
-      Click(Q.GetFrame().cancelButton)
-      assert.is_false(Q.IsOpen())
-      assert.same(before, State(panel))
-      assert.is_nil(Q.GetValue())
-    end)
-
-    it("there is no mouse way to open it: nothing opens until Open is called", function()
-      Panel()
-      assert.is_nil(Q.GetFrame())
-      assert.is_false(Q.IsOpen())
-    end)
-  end)
-
-  describe("Open, Close, Confirm, SetMax and StepBy", function()
-    it("Open does nothing and raises nothing without a buy panel (AC17)", function()
-      assert.has_no.errors(function() assert.is_false(Q.Open(20)) end)
-      assert.is_nil(Q.GetFrame())
-      local ah = wow.MakeAuctionHouse()
-      assert.is_false(Q.Open(20))
-      local panel = wow.MakeCommoditiesBuyFrame(ah)
-      panel:Hide()
-      assert.is_false(Q.Open(20))
-      panel:Show()
-      panel.BuyDisplay.QuantityInput.InputBox = nil
-      assert.is_false(Q.Open(20))
-      assert.is_false(Q.IsOpen())
-      _G.AuctionHouseFrame = setmetatable({}, { __index = function() error("boom") end })
-      assert.has_no.errors(function() assert.is_false(Q.Open(20)) end)
-      assert.same({}, wow.auctionHouseAPIReads)
-    end)
-
-    it("Open is refused in combat (flag or lockdown) and for an unusable max", function()
-      Panel()
-      wow.FireEvent("PLAYER_REGEN_DISABLED")
-      assert.is_false(Q.Open(20))
-      wow.FireEvent("PLAYER_REGEN_ENABLED")
-      wow.inCombat = true
-      assert.is_false(Q.Open(20))
-      wow.inCombat = false
-      for _, bad in ipairs({ 0, -3, 0.5, "20", 0 / 0 }) do
-        assert.is_false(Q.Open(bad))
-      end
-      assert.is_false(Q.Open(nil))
-      assert.is_false(Q.IsOpen())
-      assert.is_true(Q.Open(20))
-    end)
-
-    it("Open does nothing while already open", function()
-      local ah = Panel()
-      Q.Open(20)
-      Q.StepBy(3)
-      wow.TypeCommodityQuantity(ah, 9)
-      assert.is_false(Q.Open(5))
-      assert.equal(4, Q.GetValue())
-      assert.equal(20, Q.GetMax())
-    end)
-
-    it("Open survives a frame build that raises", function()
-      Panel()
-      local original = _G.CreateFrame
-      _G.CreateFrame = function() error("boom") end
-      assert.has_no.errors(function() assert.is_false(Q.Open(20)) end)
-      _G.CreateFrame = original
-      assert.is_true(Q.Open(20))
-    end)
-
-    it("Close works in combat and never touches the box", function()
-      local _, panel = Panel()
-      Q.Open(20)
-      Q.StepBy(5)
-      -- Lockdown without the event: PLAYER_REGEN_DISABLED itself closes the picker (T6).
-      wow.inCombat = true
-      assert.is_true(Q.Close())
-      assert.is_false(Q.IsOpen())
-      assert.equal(1, panel.BuyDisplay.QuantityInput:GetQuantity())
-      assert.is_false(Q.Close())
-    end)
-
-    it("Confirm is refused in combat and leaves the picker open", function()
-      local _, panel = Panel()
-      Q.Open(20)
-      Q.StepBy(2)
-      -- Lockdown without the event: PLAYER_REGEN_DISABLED itself closes the picker (T6).
-      wow.inCombat = true
-      assert.is_false(Q.Confirm())
-      assert.is_true(Q.IsOpen())
-      assert.equal(1, panel.BuyDisplay.QuantityInput:GetQuantity())
-      wow.inCombat = false
-      assert.is_true(Q.Confirm())
-      assert.equal(3, panel.BuyDisplay.QuantityInput:GetQuantity())
-    end)
-
-    it("Confirm does nothing when the panel went away (the picker stays for the caller to close)", function()
-      local ah = Panel()
-      Q.Open(20)
-      ah.Tabs[1]:Click()
-      assert.is_false(Q.Confirm())
-      assert.is_true(Q.IsOpen())
-      Q.Close()
-      assert.is_false(Q.Confirm())
-    end)
-
-    it("SetMax clamps the amount down and updates the arrows; out of combat, while open", function()
-      Panel()
-      assert.is_false(Q.SetMax(5))
-      Q.Open(20)
-      Q.StepBy(9)
-      assert.equal(10, Q.GetValue())
-      assert.is_true(Q.SetMax(30))
-      assert.equal(10, Q.GetValue())
-      assert.is_true(Q.SetMax(6))
-      assert.equal(6, Q.GetValue())
-      assert.equal("6", Q.GetFrame().amount:GetText())
-      assert.is_false(Q.GetFrame().rightArrow:IsEnabled())
-      assert.is_false(Q.SetMax(0))
-      assert.equal(6, Q.GetMax())
-      -- Lockdown without the event: PLAYER_REGEN_DISABLED itself closes the picker (T6).
-      wow.inCombat = true
-      assert.is_false(Q.SetMax(2))
-      assert.equal(6, Q.GetValue())
-    end)
-
-    it("StepBy steps ±1 and ±10 within the range and is nil while closed", function()
-      Panel()
-      assert.is_nil(Q.StepBy(1))
-      Q.Open(25)
-      assert.equal(11, Q.StepBy(10))
-      assert.equal(21, Q.StepBy(10))
-      assert.equal(25, Q.StepBy(10))
-      assert.equal(24, Q.StepBy(-1))
-      assert.equal(14, Q.StepBy(-10))
-      assert.equal(1, Q.StepBy(-100))
-    end)
-
-    it("the picker reads no C_AuctionHouse key", function()
-      Panel()
-      Q.Open(20)
-      Q.StepBy(1)
-      Q.SetMax(10)
-      Q.Confirm()
-      assert.same({}, wow.auctionHouseAPIReads)
-    end)
-  end)
-end)
-
 ---------------------------------------------------------------------------
 -- Spec 020 T6: the setting, the (X) Quantity prompt, X/A/B and the auto-close paths
 ---------------------------------------------------------------------------
+-- Spec 027 T2: the picker is QuantityPicker's (ns.QuantityPicker, here P); its key buttons are
+-- SofaboundQuantityPicker_*. Q (ns.AHQuantityPicker) keeps the prompt, X and IsOpen.
 describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
-  local ns, Q, ah, panel
+  local ns, Q, P, ah, panel
   local PROMPT_FOOTER = "SofaboundAHQuantityPromptFooter"
   local ACTION = {
     X = "CLICK SofaboundAHQuantity_X:LeftButton",
-    A = "CLICK SofaboundAHQuantity_A:LeftButton",
-    B = "CLICK SofaboundAHQuantity_B:LeftButton",
+    A = "CLICK SofaboundQuantityPicker_A:LeftButton",
+    B = "CLICK SofaboundQuantityPicker_B:LeftButton",
   }
   local BUY_A, BUY_B = "CLICK SofaboundAHBuyConfirmA:LeftButton", "CLICK SofaboundAHBuyConfirmB:LeftButton"
 
@@ -713,7 +264,7 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
     wow.InstallGamepadUI()
     wow.SetInputStyle("Gamepad")
     wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
-    Q = ns.AHQuantityPicker
+    Q, P = ns.AHQuantityPicker, ns.QuantityPicker
   end
 
   --- Blizzard_AuctionHouseUI loads with the commodity buy panel; `prepare(ah, panel)` runs first.
@@ -830,22 +381,20 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
   end)
 
   describe("setup", function()
-    it("sets up on ADDON_LOADED: named 1x1 key buttons, the hidden prompt footer below Buy, nothing bound",
+    it("sets up on ADDON_LOADED: a named 1x1 X button, the hidden prompt footer below Buy, nothing bound",
       function()
       Init()
       assert.is_nil(Q.GetStatus())
       LoadAH()
       assert.equal("done", Q.GetStatus())
-      for _, suffix in ipairs({ "X", "A", "B" }) do
-        local button = _G["SofaboundAHQuantity_" .. suffix]
-        assert.is_table(button, suffix)
-        assert.equal("Button", button.frameType)
-        assert.same({ 1, 1 }, { button:GetSize() })
-        assert.equal(0, button:GetAlpha())
-        assert.is_false(button:IsMouseEnabled())
-        assert.same({ "AnyDown", "AnyUp" }, button.registeredClicks)
-        assert.is_false(button:IsProtected())
-      end
+      local x = _G.SofaboundAHQuantity_X
+      assert.is_table(x)
+      assert.equal("Button", x.frameType)
+      assert.same({ 1, 1 }, { x:GetSize() })
+      assert.equal(0, x:GetAlpha())
+      assert.is_false(x:IsMouseEnabled())
+      assert.same({ "AnyDown", "AnyUp" }, x.registeredClicks)
+      assert.is_false(x:IsProtected())
       local footer = Footer()
       assert.equal(panel, footer.parent)
       local button = panel.BuyDisplay.BuyButton
@@ -856,6 +405,22 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
       assert.is_false(footer:IsShown())
       AssertIdle()
       assert.same({}, wow.blocked)
+    end)
+
+    it("makes none of spec 020's old picker buttons or picker footer (spec 027 T2)", function()
+      Ready()
+      wow.PressKey("PAD3")
+      assert.is_true(Q.IsOpen())
+      for _, suffix in ipairs({ "A", "B", "Left", "Right", "LB", "RB" }) do
+        assert.is_nil(_G["SofaboundAHQuantity_" .. suffix], suffix)
+        assert.is_table(_G["SofaboundQuantityPicker_" .. suffix], suffix)
+      end
+      assert.is_nil(_G.SofaboundAHQuantityFooter)
+      assert.is_table(_G.SofaboundQuantityPickerFooter)
+      for _, removed in ipairs({ "Open", "Close", "Confirm", "StepBy", "SetMax", "GetValue", "GetMax", "GetFrame",
+        "Clamp", "Step", "StartValue", "ArrowStates", "HoldStep", "NormalizeMax", "IsValidQuantity" }) do
+        assert.is_nil(Q[removed], removed)
+      end
     end)
 
     it("anchors the prompt footer inside the panel when the Buy button is missing", function()
@@ -1118,7 +683,7 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
     it("combat starting in lockdown: the picker closes, keys stay until after combat, nothing blocked", function()
       Ready()
       OpenWithX()
-      Q.StepBy(4)
+      P.StepBy(4)
       wow.inCombat = true
       wow.FireEvent("PLAYER_REGEN_DISABLED")
       assert.is_false(Q.IsOpen())
@@ -1134,14 +699,184 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
     end)
   end)
 
+  -- Spec 020 T5's buy-panel picker tests, now through X and QuantityPicker (spec 027 T2). The picker's
+  -- own maths, look, mouse and API tests are in quantity_picker_spec.lua.
+  describe("the buy panel's picker (spec 020 T5, on QuantityPicker)", function()
+    local function State()
+      local d = panel.BuyDisplay
+      return { d.QuantityInput:GetQuantity(), d.UnitPrice:GetAmount(), d.TotalPrice:GetAmount(),
+        panel.ItemList.quantitySelected, d.BuyButton:IsEnabled() }
+    end
+
+    local function Click(button)
+      button.scripts.OnClick(button, "LeftButton", false)
+    end
+
+    it("X opens QuantityPicker's popup (stack split look) above the buy panel's quantity box", function()
+      Ready()
+      OpenWithX()
+      assert.is_true(P.IsOpen())
+      local f = P.GetFrame()
+      assert.same({ 172, 96 }, { f:GetSize() })
+      assert.equal("Interface\\MoneyFrame\\UI-MoneyFrame", f.background:GetTexture())
+      assert.same({ "BOTTOMLEFT", Box().InputBox, "TOPLEFT", 0, 0 }, { f:GetPoint(1) })
+      assert.equal(1, f:GetNumPoints())
+    end)
+
+    it("starts at the box's amount clamped to 1...max; an empty or unreadable box gives 1", function()
+      Ready(5)
+      wow.TypeCommodityQuantity(ah, 3)
+      OpenWithX()
+      assert.equal(3, P.GetValue())
+      assert.equal(5, P.GetMax())
+      assert.equal("3", P.GetFrame().amount:GetText())
+      P.Close()
+      Box().InputBox:SetNumber(9) -- above the supply (Blizzard caps it only for typed input)
+      OpenWithX()
+      assert.equal(5, P.GetValue())
+      P.Close()
+      Box().InputBox:SetText("")
+      assert.equal(0, Box():GetQuantity())
+      OpenWithX()
+      assert.equal(1, P.GetValue())
+      P.Close()
+      local secret = 3
+      _G.issecretvalue = function(v) return v == secret end
+      wow.TypeCommodityQuantity(ah, 3)
+      OpenWithX()
+      assert.equal(1, P.GetValue()) -- an unreadable box counts as empty
+    end)
+
+    it("the mouse Okay applies the amount as typed (box, price, total, list) and closes", function()
+      Ready()
+      wow.TypeCommodityQuantity(ah, 6)
+      local typed = State()
+      wow.TypeCommodityQuantity(ah, 4)
+      OpenWithX()
+      Click(P.GetFrame().rightArrow)
+      Click(P.GetFrame().rightArrow)
+      Click(P.GetFrame().okayButton)
+      assert.is_false(Q.IsOpen())
+      assert.is_false(P.GetFrame():IsShown())
+      assert.same(typed, State())
+      assert.same({ 6, 30, 180, 6, true }, typed)
+    end)
+
+    it("the mouse Cancel closes and leaves the box unchanged", function()
+      Ready()
+      wow.TypeCommodityQuantity(ah, 4)
+      local before = State()
+      OpenWithX()
+      Click(P.GetFrame().rightArrow)
+      Click(P.GetFrame().cancelButton)
+      assert.is_false(Q.IsOpen())
+      assert.same(before, State())
+      assert.is_nil(P.GetValue())
+    end)
+
+    it("there is no mouse way to open it: nothing is built until X", function()
+      Ready()
+      assert.is_nil(P.GetFrame())
+      assert.is_false(Q.IsOpen())
+    end)
+
+    it("stepping, the arrows and a lower maximum read no C_AuctionHouse key", function()
+      Ready()
+      OpenWithX()
+      wow.auctionHouseAPIReads = {}
+      P.StepBy(1)
+      Click(P.GetFrame().rightArrow)
+      P.SetMax(10)
+      assert.same({}, wow.auctionHouseAPIReads)
+    end)
+  end)
+
+  describe("without QuantityPicker, and with another caller's picker (spec 027 T2)", function()
+    it("without ns.QuantityPicker the prompt hides, X does nothing, nothing raises", function()
+      Ready()
+      AssertReady()
+      local picker = ns.QuantityPicker
+      ns.QuantityPicker = nil
+      assert.has_no.errors(function() wow.PressKey("PAD3") end) -- X still bound until the next evaluate
+      assert.is_false(Q.IsOpen())
+      assert.is_false(picker.IsOpen())
+      Poll()
+      AssertIdle()
+      assert.has_no.errors(function()
+        wow.FireCommodityResults(ah, "updated")
+        Q.SettingsChanged()
+        wow.FireEvent("PLAYER_REGEN_DISABLED")
+        wow.FireEvent("PLAYER_REGEN_ENABLED")
+      end)
+      AssertIdle()
+      ns.QuantityPicker = { Open = function() end } -- incomplete: counts as missing
+      Q.SettingsChanged()
+      AssertIdle()
+      ns.QuantityPicker = picker
+      Q.SettingsChanged()
+      AssertReady()
+      assert.same({}, wow.errors)
+      assert.same({}, wow.blocked)
+    end)
+
+    it("IsOpen is false while another caller has the picker open; the AH neither closes nor follows it", function()
+      Ready()
+      local anchor = _G.CreateFrame("Frame", nil, _G.UIParent)
+      local closes = 0
+      assert.is_true(P.Open({ anchor = anchor, value = 2, max = 5, onClose = function() closes = closes + 1 end }))
+      assert.is_true(P.IsOpen())
+      assert.is_false(Q.IsOpen())
+      assert.is_false(ns.TabSwitch.IsPaused("AuctionHouse"))
+      -- Spec 027 T3 (T2's nit N2): the next check hides the prompt and drops X; the poll brings them
+      -- back once that picker has closed.
+      Poll()
+      assert.is_false(Footer():IsShown())
+      assert.not_equal(ACTION.X, Action("PAD3"))
+      assert.is_false(wow.PressKey("PAD3"))
+      assert.is_false(Q.IsOpen())
+      assert.same({ "BOTTOMLEFT", anchor, "TOPLEFT", 0, 0 }, { P.GetFrame():GetPoint(1) })
+      P.Close()
+      assert.equal(1, closes)
+      Poll()
+      AssertReady()
+      closes = 0
+      assert.is_true(P.Open({ anchor = anchor, value = 2, max = 5, onClose = function() closes = closes + 1 end }))
+      wow.SetCommoditySupply(ah, 3, 30)
+      wow.FireCommodityResults(ah, "updated")
+      Poll()
+      assert.equal(5, P.GetMax())
+      ns.RingEditor.IsShown = function() return true end
+      wow.SetGamepadFocus(nil, false)
+      ns.db.ahQuantityPicker.enabled = false
+      Q.SettingsChanged()
+      assert.is_true(P.IsOpen())
+      assert.equal(0, closes)
+      P.Close()
+      assert.equal(1, closes)
+    end)
+
+    it("IsOpen is true while the buy panel's picker is open, and false once it closed", function()
+      Ready()
+      assert.is_false(Q.IsOpen())
+      OpenWithX()
+      assert.is_true(Q.IsOpen())
+      assert.is_true(P.IsOpen())
+      wow.PressKey("PAD2")
+      assert.is_false(Q.IsOpen())
+      -- Then another caller's open doesn't count.
+      assert.is_true(P.Open({ anchor = _G.CreateFrame("Frame", nil, _G.UIParent), max = 5 }))
+      assert.is_false(Q.IsOpen())
+    end)
+  end)
+
   describe("X opens, A applies, B cancels (AC10, AC12)", function()
     it("X opens the picker above the box at the box's amount; A/B bound, X and the prompt gone", function()
       Ready()
       wow.TypeCommodityQuantity(ah, 7)
       OpenWithX()
-      assert.equal(7, Q.GetValue())
-      assert.equal(20, Q.GetMax())
-      assert.same({ "BOTTOMLEFT", Box().InputBox, "TOPLEFT", 0, 0 }, { Q.GetFrame():GetPoint(1) })
+      assert.equal(7, P.GetValue())
+      assert.equal(20, P.GetMax())
+      assert.same({ "BOTTOMLEFT", Box().InputBox, "TOPLEFT", 0, 0 }, { P.GetFrame():GetPoint(1) })
       AssertPickerBound()
       assert.is_false(wow.PressKey("PAD3")) -- a second X: nothing bound
       assert.is_true(Q.IsOpen())
@@ -1151,14 +886,14 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
       Ready(5)
       Box().InputBox:SetText("")
       OpenWithX()
-      assert.equal(1, Q.GetValue())
-      assert.equal(5, Q.GetMax())
+      assert.equal(1, P.GetValue())
+      assert.equal(5, P.GetMax())
     end)
 
     it("A applies the amount as typed and closes; the prompt and X come back", function()
       Ready()
       OpenWithX()
-      Q.StepBy(3)
+      P.StepBy(3)
       assert.is_true(wow.PressKey("PAD1"))
       assert.is_false(Q.IsOpen())
       assert.equal(4, Box():GetQuantity())
@@ -1172,7 +907,7 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
       Ready()
       wow.TypeCommodityQuantity(ah, 2)
       OpenWithX()
-      Q.StepBy(5)
+      P.StepBy(5)
       assert.is_true(wow.PressKey("PAD2"))
       assert.is_false(Q.IsOpen())
       assert.equal(2, Box():GetQuantity())
@@ -1182,10 +917,10 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
     it("the mouse Cancel and Okay buttons also bring the prompt back", function()
       Ready()
       OpenWithX()
-      Q.GetFrame().cancelButton:Click()
+      P.GetFrame().cancelButton:Click()
       AssertReady()
       OpenWithX()
-      Q.GetFrame().okayButton:Click()
+      P.GetFrame().okayButton:Click()
       AssertReady()
     end)
 
@@ -1194,7 +929,7 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
       wow.ReleaseKey("PAD3")
       assert.is_false(Q.IsOpen())
       OpenWithX()
-      Q.StepBy(2)
+      P.StepBy(2)
       wow.ReleaseKey("PAD1")
       assert.is_true(Q.IsOpen())
       wow.ReleaseKey("PAD2")
@@ -1209,7 +944,7 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
       Ready()
       wow.TypeCommodityQuantity(ah, 3)
       OpenWithX()
-      Q.StepBy(6)
+      P.StepBy(6)
     end
 
     local function AssertClosedUnchanged()
@@ -1305,13 +1040,19 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
       assert.is_not_nil(tabs)
       assert.not_equal(mine, tabs)
       OpenWithX()
-      assert.equal(mine, OwnerOf("PAD1", "SofaboundAHQuantity_A"))
-      Q.Close()
+      -- The open picker's keys are QuantityPicker's, on an owner of its own (spec 027 T2).
+      local picker = OwnerOf("PAD1", "SofaboundQuantityPicker_A")
+      assert.is_not_nil(picker)
+      assert.not_equal(mine, picker)
+      assert.not_equal(tabs, picker)
+      assert.is_nil(OwnerOf("PAD3", "SofaboundAHQuantity_X"))
+      P.Close()
       panel.BuyDisplay.BuyButton:Click()
       local buy = OwnerOf("PAD1", "SofaboundAHBuyConfirmA")
       assert.is_not_nil(buy)
       assert.not_equal(mine, buy)
       assert.not_equal(tabs, buy)
+      assert.not_equal(picker, buy)
       ah.BuyDialog:Hide()
       AssertReady()
       assert.is_not_nil(OwnerOf("PADLSHOULDER", "SofaboundTabIndicators_AuctionHouseLeft"))
@@ -1342,13 +1083,50 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
       assert.equal(ACTION.X, Action("PAD3"))
     end)
 
-    it("a mode change while the editor is shown drops the old keys", function()
+    -- Changed on purpose in spec 027 T2 (spec Behavior 4, user decision 2026-12-05): spec 020 kept the
+    -- open picker with its keys dropped while the ring editor was shown; now the editor closes it as
+    -- Cancel.
+    for what, evaluate in pairs({
+      poll = function() Poll() end,
+      ["an event"] = function() wow.FireCommodityResults(ah, "updated") end,
+    }) do
+      it("the ring editor shown closes the open picker as Cancel (on " .. what .. "); X comes back after it",
+        function()
+        Ready()
+        wow.TypeCommodityQuantity(ah, 3)
+        OpenWithX()
+        P.StepBy(5)
+        assert.is_true(ns.TabSwitch.IsPaused("AuctionHouse"))
+        local editorUp = true
+        ns.RingEditor.IsShown = function() return editorUp end
+        local editor = _G.CreateFrame("Frame")
+        _G.SetOverrideBindingClick(editor, true, "PAD3", "SofaboundRingEditorKey_X", "LeftButton")
+        evaluate()
+        assert.is_false(Q.IsOpen())
+        assert.is_false(P.IsOpen())
+        assert.equal(3, Box():GetQuantity())
+        for _, key in ipairs({ "PAD1", "PAD2", "PADDLEFT", "PADDRIGHT", "PADLSHOULDER", "PADRSHOULDER" }) do
+          assert.is_nil(Action(key):find("SofaboundQuantityPicker_", 1, true), key)
+        end
+        assert.is_false(ns.TabSwitch.IsPaused("AuctionHouse"))
+        assert.is_false(Footer():IsShown())
+        assert.equal("CLICK SofaboundRingEditorKey_X:LeftButton", Action("PAD3"))
+        Poll()
+        assert.is_false(Footer():IsShown())
+        editorUp = false
+        _G.ClearOverrideBindings(editor)
+        Poll()
+        AssertReady()
+        assert.same({}, wow.blocked)
+      end)
+    end
+
+    it("X does nothing while the ring editor is shown (X still ours from before it opened)", function()
       Ready()
-      OpenWithX()
       ns.RingEditor.IsShown = function() return true end
-      wow.SetGamepadFocus(nil, false)
+      wow.PressKey("PAD3")
       assert.is_false(Q.IsOpen())
-      assert.not_equal(ACTION.A, Action("PAD1"))
+      assert.is_nil(P.GetFrame())
     end)
 
     it("stops polling once unbound", function()
@@ -1365,8 +1143,9 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
   -- Spec 020 T7: stepping keys, hold repeat, bumper pause, picker footer, supply updates
   -------------------------------------------------------------------------
   describe("stepping keys (spec 020 T7, AC11)", function()
-    local LEFT, RIGHT = "CLICK SofaboundAHQuantity_Left:LeftButton", "CLICK SofaboundAHQuantity_Right:LeftButton"
-    local LB, RB = "CLICK SofaboundAHQuantity_LB:LeftButton", "CLICK SofaboundAHQuantity_RB:LeftButton"
+    local LEFT = "CLICK SofaboundQuantityPicker_Left:LeftButton"
+    local RIGHT = "CLICK SofaboundQuantityPicker_Right:LeftButton"
+    local LB, RB = "CLICK SofaboundQuantityPicker_LB:LeftButton", "CLICK SofaboundQuantityPicker_RB:LeftButton"
 
     --- Advances time in 0.1 s client frames.
     local function Frames(n)
@@ -1385,7 +1164,7 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
       assert.equal(LB, Action("PADLSHOULDER"))
       assert.equal(RB, Action("PADRSHOULDER"))
       for _, suffix in ipairs({ "Left", "Right", "LB", "RB" }) do
-        local button = _G["SofaboundAHQuantity_" .. suffix]
+        local button = _G["SofaboundQuantityPicker_" .. suffix]
         assert.same({ 1, 1 }, { button:GetSize() })
         assert.equal(0, button:GetAlpha())
         assert.is_false(button:IsMouseEnabled())
@@ -1400,42 +1179,42 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
     it("a D-pad tap steps by 1 on the press, clamped to 1...max with no wrap", function()
       Ready(3)
       OpenWithX()
-      assert.equal(1, Q.GetValue())
+      assert.equal(1, P.GetValue())
       assert.is_true(wow.KeyDown("PADDRIGHT"))
-      assert.equal(2, Q.GetValue())
+      assert.equal(2, P.GetValue())
       wow.ReleaseKey("PADDRIGHT")
       wow.PressKey("PADDRIGHT")
       wow.PressKey("PADDRIGHT")
-      assert.equal(3, Q.GetValue())
+      assert.equal(3, P.GetValue())
       wow.PressKey("PADDLEFT")
-      assert.equal(2, Q.GetValue())
+      assert.equal(2, P.GetValue())
       wow.PressKey("PADDLEFT")
       wow.PressKey("PADDLEFT")
-      assert.equal(1, Q.GetValue())
-      assert.is_false(Q.GetFrame().leftArrow:IsEnabled())
-      assert.is_true(Q.GetFrame().rightArrow:IsEnabled())
+      assert.equal(1, P.GetValue())
+      assert.is_false(P.GetFrame().leftArrow:IsEnabled())
+      assert.is_true(P.GetFrame().rightArrow:IsEnabled())
     end)
 
     it("holding repeats: first at 0.4 s, then every 0.1 s, by 10 once held 1.5 s; release stops", function()
       Ready(1000)
       OpenWithX()
       wow.KeyDown("PADDRIGHT")
-      assert.equal(2, Q.GetValue())
+      assert.equal(2, P.GetValue())
       Frames(3) -- 0.3 s
-      assert.equal(2, Q.GetValue())
+      assert.equal(2, P.GetValue())
       Frames(1) -- 0.4 s: the first repeat
-      assert.equal(3, Q.GetValue())
+      assert.equal(3, P.GetValue())
       Frames(1) -- 0.5 s
-      assert.equal(4, Q.GetValue())
+      assert.equal(4, P.GetValue())
       Frames(9) -- 1.4 s
-      assert.equal(13, Q.GetValue())
+      assert.equal(13, P.GetValue())
       Frames(1) -- 1.5 s: steps of 10 from now on
-      assert.equal(23, Q.GetValue())
+      assert.equal(23, P.GetValue())
       Frames(2)
-      assert.equal(43, Q.GetValue())
+      assert.equal(43, P.GetValue())
       wow.ReleaseKey("PADDRIGHT")
       Frames(10)
-      assert.equal(43, Q.GetValue())
+      assert.equal(43, P.GetValue())
     end)
 
     it("a long frame catches up on the repeats it missed", function()
@@ -1443,7 +1222,7 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
       OpenWithX()
       wow.KeyDown("PADDRIGHT")
       wow.AdvanceTime(0.7) -- repeats due at 0.4, 0.5, 0.6 and 0.7
-      assert.equal(6, Q.GetValue())
+      assert.equal(6, P.GetValue())
     end)
 
     it("holding left counts down and stops at 1", function()
@@ -1451,9 +1230,9 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
       wow.TypeCommodityQuantity(ah, 5)
       OpenWithX()
       wow.KeyDown("PADDLEFT")
-      assert.equal(4, Q.GetValue())
+      assert.equal(4, P.GetValue())
       Frames(20)
-      assert.equal(1, Q.GetValue())
+      assert.equal(1, P.GetValue())
       wow.ReleaseKey("PADDLEFT")
     end)
 
@@ -1464,13 +1243,13 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
       wow.KeyDown("PADDRIGHT")
       Frames(2)
       wow.KeyDown("PADDLEFT")
-      assert.equal(50, Q.GetValue())
+      assert.equal(50, P.GetValue())
       wow.ReleaseKey("PADDRIGHT")
       Frames(4) -- left's first repeat at 0.4 s
-      assert.equal(49, Q.GetValue())
+      assert.equal(49, P.GetValue())
       wow.ReleaseKey("PADDLEFT")
       Frames(5)
-      assert.equal(49, Q.GetValue())
+      assert.equal(49, P.GetValue())
     end)
 
     it("a release without a press does nothing", function()
@@ -1478,39 +1257,39 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
       OpenWithX()
       wow.ReleaseKey("PADDRIGHT")
       wow.ReleaseKey("PADRSHOULDER")
-      assert.equal(1, Q.GetValue())
+      assert.equal(1, P.GetValue())
     end)
 
     it("LB/RB step by 10 per press, clamped with no wrap; the arrows disable at the ends", function()
       Ready(25)
       OpenWithX()
       wow.PressKey("PADRSHOULDER")
-      assert.equal(11, Q.GetValue())
+      assert.equal(11, P.GetValue())
       wow.PressKey("PADRSHOULDER")
-      assert.equal(21, Q.GetValue())
+      assert.equal(21, P.GetValue())
       wow.PressKey("PADRSHOULDER")
-      assert.equal(25, Q.GetValue())
-      assert.is_false(Q.GetFrame().rightArrow:IsEnabled())
-      assert.equal("25", Q.GetFrame().amount:GetText())
+      assert.equal(25, P.GetValue())
+      assert.is_false(P.GetFrame().rightArrow:IsEnabled())
+      assert.equal("25", P.GetFrame().amount:GetText())
       wow.PressKey("PADLSHOULDER")
-      assert.equal(15, Q.GetValue())
+      assert.equal(15, P.GetValue())
       wow.PressKey("PADLSHOULDER")
       wow.PressKey("PADLSHOULDER")
-      assert.equal(1, Q.GetValue())
-      assert.is_false(Q.GetFrame().leftArrow:IsEnabled())
-      assert.is_true(Q.GetFrame().rightArrow:IsEnabled())
+      assert.equal(1, P.GetValue())
+      assert.is_false(P.GetFrame().leftArrow:IsEnabled())
+      assert.is_true(P.GetFrame().rightArrow:IsEnabled())
     end)
 
     it("max 1: both arrows disabled, every step stays at 1, and A applies 1", function()
       Ready(1)
       wow.TypeCommodityQuantity(ah, 1)
       OpenWithX()
-      assert.is_false(Q.GetFrame().leftArrow:IsEnabled())
-      assert.is_false(Q.GetFrame().rightArrow:IsEnabled())
+      assert.is_false(P.GetFrame().leftArrow:IsEnabled())
+      assert.is_false(P.GetFrame().rightArrow:IsEnabled())
       wow.PressKey("PADDRIGHT")
       wow.PressKey("PADRSHOULDER")
       wow.PressKey("PADLSHOULDER")
-      assert.equal(1, Q.GetValue())
+      assert.equal(1, P.GetValue())
       assert.is_true(wow.PressKey("PAD1"))
       assert.is_false(Q.IsOpen())
       assert.equal(1, Box():GetQuantity())
@@ -1550,7 +1329,7 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
         Poll()
         OpenWithX()
         Frames(10)
-        assert.equal(1, Q.GetValue())
+        assert.equal(1, P.GetValue())
       end
 
       local paths = {
@@ -1573,7 +1352,7 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
         ["the Buy dialog opens"] = function() panel.BuyDisplay.BuyButton:Click() end,
         ["B cancels"] = function() wow.PressKey("PAD2") end,
         ["A applies"] = function() wow.PressKey("PAD1"); Box().InputBox:SetNumber(1) end,
-        ["the mouse Cancel"] = function() Q.GetFrame().cancelButton:Click() end,
+        ["the mouse Cancel"] = function() P.GetFrame().cancelButton:Click() end,
         ["the supply drops to 0"] = function()
           wow.SetCommoditySupply(ah, 0, 30)
           wow.FireCommodityResults(ah, "updated")
@@ -1586,16 +1365,35 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
         end)
       end
 
-      it("when another owner (the ring editor) takes the key while it's held", function()
+      it("when another owner takes the key while it's held; the picker stays open", function()
         Ready(1000)
+        OpenWithX()
+        wow.KeyDown("PADDRIGHT")
+        local other = _G.CreateFrame("Frame")
+        _G.SetOverrideBindingClick(other, true, "PADDRIGHT", "SomeoneElse", "LeftButton")
+        Frames(1)
+        assert.equal(2, P.GetValue())
+        _G.ClearOverrideBindings(other)
+        Frames(10)
+        assert.equal(2, P.GetValue())
+        assert.is_true(Q.IsOpen())
+      end)
+
+      -- Changed on purpose in spec 027 T2 (spec Behavior 4): the ring editor now closes the picker as
+      -- Cancel instead of only taking the key.
+      it("when the ring editor opens: the picker closes as Cancel and no repeat follows", function()
+        Ready(1000)
+        wow.TypeCommodityQuantity(ah, 4)
         OpenWithX()
         wow.KeyDown("PADDRIGHT")
         ns.RingEditor.IsShown = function() return true end
         local editor = _G.CreateFrame("Frame")
         _G.SetOverrideBindingClick(editor, true, "PADDRIGHT", "SofaboundRingEditorKey_Right", "LeftButton")
         Frames(10)
-        assert.equal(2, Q.GetValue())
-        assert.is_true(Q.IsOpen())
+        assert.is_false(Q.IsOpen())
+        assert.is_nil(P.GetValue())
+        assert.equal(4, Box():GetQuantity())
+        assert.same({}, wow.blocked)
       end)
     end)
   end)
@@ -1625,7 +1423,7 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
       local selected = ah.selectedTab
       wow.PressBumper("RIGHT")
       assert.equal(selected, ah.selectedTab)
-      assert.equal(11, Q.GetValue())
+      assert.equal(11, P.GetValue())
       wow.PressKey("PAD2")
       assert.is_false(ns.TabSwitch.IsPaused("AuctionHouse"))
       assert.equal("CLICK " .. TAB_LEFT .. ":LeftButton", Action("PADLSHOULDER"))
@@ -1663,8 +1461,12 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
         wow.SetCommoditySupply(ah, 0, 30)
         wow.FireCommodityResults(ah, "updated")
       end,
-      ["the mouse Okay"] = function() Q.GetFrame().okayButton:Click() end,
-      ["Close()"] = function() Q.Close() end,
+      ["the mouse Okay"] = function() P.GetFrame().okayButton:Click() end,
+      ["Close()"] = function() P.Close() end,
+      ["the ring editor opens"] = function() -- spec 027 T2: closes as Cancel
+        ns.RingEditor.IsShown = function() return true end
+        Poll()
+      end,
     }
     for what, closeIt in pairs(closePaths) do
       -- (The Buy dialog then pauses the bumpers for spec 006 under its own source.)
@@ -1712,7 +1514,7 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
   end)
 
   describe("picker footer (spec 020 T7, AC13)", function()
-    local PICKER_FOOTER = "SofaboundAHQuantityFooter"
+    local PICKER_FOOTER = "SofaboundQuantityPickerFooter"
     local function PickerFooter() return _G[PICKER_FOOTER] end
     local function Labels()
       local labels = {}
@@ -1726,8 +1528,8 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
       assert.is_nil(PickerFooter())
       OpenWithX()
       local footer = PickerFooter()
-      assert.equal(Q.GetFrame(), footer.parent)
-      assert.same({ "TOP", Q.GetFrame(), "BOTTOM", 0, 0 }, { footer:GetPoint(1) })
+      assert.equal(P.GetFrame(), footer.parent)
+      assert.same({ "TOP", P.GetFrame(), "BOTTOM", 0, 0 }, { footer:GetPoint(1) })
       assert.is_true(footer:IsVisible())
       assert.same({ "Amount", PLUS_MINUS_10, "Okay", "Cancel" }, Labels())
       for _, prompt in ipairs(footer.prompts) do assert.is_true(prompt.icon.lookEnabled) end
@@ -1775,16 +1577,21 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
       assert.equal("B", prompts[4].icon.label:GetText())
     end)
 
-    it("is hidden while the ring editor holds the keys, and back after", function()
+    -- Changed on purpose in spec 027 T2 (spec Behavior 4): the editor closes the picker as Cancel, so
+    -- its footer goes with it and the (X) Quantity prompt comes back once the editor has closed.
+    it("goes with the picker when the ring editor closes it as Cancel; the prompt is back after", function()
       Ready()
       OpenWithX()
       local editorUp = true
       ns.RingEditor.IsShown = function() return editorUp end
       Poll()
+      assert.is_false(Q.IsOpen())
       assert.is_false(PickerFooter():IsShown())
+      assert.is_false(Footer():IsShown())
       editorUp = false
       Poll()
-      assert.is_true(PickerFooter():IsVisible())
+      assert.is_false(PickerFooter():IsShown())
+      AssertReady()
     end)
 
     it("is a plain, mouse-off frame", function()
@@ -1815,13 +1622,13 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
       Ready(20)
       wow.TypeCommodityQuantity(ah, 15)
       OpenWithX()
-      assert.equal(15, Q.GetValue())
+      assert.equal(15, P.GetValue())
       wow.SetCommoditySupply(ah, 10, 30)
       wow.FireCommodityResults(ah, "updated")
       assert.is_true(Q.IsOpen())
-      assert.equal(10, Q.GetMax())
-      assert.equal(10, Q.GetValue())
-      assert.is_false(Q.GetFrame().rightArrow:IsEnabled())
+      assert.equal(10, P.GetMax())
+      assert.equal(10, P.GetValue())
+      assert.is_false(P.GetFrame().rightArrow:IsEnabled())
       assert.equal(15, Box():GetQuantity()) -- Blizzard's box untouched until A
     end)
 
@@ -1829,13 +1636,13 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
       Ready(5)
       OpenWithX()
       wow.PressKey("PADRSHOULDER")
-      assert.equal(5, Q.GetValue())
+      assert.equal(5, P.GetValue())
       wow.SetCommoditySupply(ah, 50, 30)
       wow.FireCommodityResults(ah, "received")
       Poll()
-      assert.equal(50, Q.GetMax())
-      assert.equal(5, Q.GetValue())
-      assert.is_true(Q.GetFrame().rightArrow:IsEnabled())
+      assert.equal(50, P.GetMax())
+      assert.equal(5, P.GetValue())
+      assert.is_true(P.GetFrame().rightArrow:IsEnabled())
     end)
 
     it("supply 0 closes the picker without applying, and the prompt hides", function()
@@ -1867,7 +1674,7 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
         end
         Poll()
         assert.is_true(Q.IsOpen(), answer)
-        assert.equal(20, Q.GetMax(), answer)
+        assert.equal(20, P.GetMax(), answer)
       end
     end)
 
@@ -1877,8 +1684,8 @@ describe("AHQuantityPicker prompt and bindings (spec 020 T6)", function()
       OpenWithX()
       wow.SetCommoditySupply(ah, 7, 30)
       Poll()
-      assert.equal(7, Q.GetMax())
-      assert.equal(7, Q.GetValue())
+      assert.equal(7, P.GetMax())
+      assert.equal(7, P.GetValue())
     end)
   end)
 end)

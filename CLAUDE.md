@@ -151,6 +151,13 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
 - `SetScrollFrameForFrame(CommunitiesFrame, <chat>.MessageFrame)` (a ScrollingMessageFrame) from
   addon code out of combat scrolled guild chat with the right stick, D-pad in step, no taint
   (spec 022). Registering a plain ScrollFrame (guild info text, MOTD) is still untested in game.
+- `SmartNavigation:HideCursor(true)` and `SmartNavigation:ShowCursor(false)` (both
+  `SecureHelper`-wrapped) from insecure `/run` and `C_Timer` callbacks, out of combat, AH open
+  (2026-12-06, spec 027 F1 probe): no errors. Hide removed the yellow arrow and it stayed hidden (10 s,
+  Buy tab updating) until a D-pad press or a focus change (e.g. opening chat) brought it back on the
+  selected button; Show brought it back. With our picker open it stayed hidden through the picker's
+  own bindings, but unbound D-pad up/down still moved the AH's cursor and redrew it. Bags and a
+  gamepad spell flyout were clean afterwards. In combat: untested.
 - Scrolling a Blizzard ScrollBox from addon code (`SetScrollPercentage`) leaves smart navigation
   out of step: the D-pad cursor got stuck on a column header (spec 021, rev 1). Let Blizzard scroll.
 
