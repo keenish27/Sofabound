@@ -18,6 +18,9 @@ It targets World of Warcraft: Forever (interface 16001).
 - **Quantity picker on the Sell tab.** On the Auction House Sell tab, press X to open the same
   quantity picker as when buying, change how many to post with the D-pad, LB and RB, and press A.
   Then post with Blizzard's Post button.
+- **Picker looks like Blizzard's.** When buying or selling, the quantity picker now glows like
+  Blizzard's own quantity popup for splitting a stack, and Blizzard's yellow arrow is hidden while
+  it's open. When it closes, the arrow comes back on the button you were on.
 
 ## New in 0.9.2
 
@@ -65,9 +68,9 @@ It targets World of Warcraft: Forever (interface 16001).
   Communities windows.
 - **Auction House buy confirmation.** When the Auction House Buy dialog is open, press A to buy
   or B to cancel. You can turn this off in the settings.
-- **Auction House quantity picker.** When buying a commodity, press X to open a picker, change
-  the amount with the D-pad, LB and RB, and press A to set it. You can turn this off in the
-  settings.
+- **Auction House quantity picker.** When buying a commodity, or on the Sell tab, press X to open a
+  picker, change the amount with the D-pad, LB and RB, and press A to set it. You can turn this
+  off in the settings.
 - **Right-stick scrolling.** In the Auction House and Communities windows, the right stick scrolls
   the list or text your cursor is in, or the main one otherwise. You can turn it off for all
   windows or for each window in the settings.
