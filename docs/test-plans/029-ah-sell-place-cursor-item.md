@@ -127,3 +127,34 @@ from `OnUpdate`, or how the controller cursor behaves. This run checks those.
 
 ## Results
 
+
+### 2026-12-07, commit 51b7856 (0.9.3, untagged)
+
+| Step | Result | Notes |
+|---|---|---|
+| A1 | P | |
+| A2 | P | |
+| A3 | P | |
+| A4 | P | |
+| A5 | P | |
+| A6 | P | |
+| B1 | P | |
+| B2 | P | |
+| B3 | P | |
+| B4 | P | |
+| C1 | P | |
+| C2 | P | |
+| C3 | D | The user reports WoW Tokens aren't in WoW Forever, so the token case can be ignored. The unloaded-item case wasn't reported separately. |
+| C4 | U | Not reported. |
+| D1 | P | |
+| D2 | P | |
+| D3 | P | |
+| D4 | U | Mouse with gamepad style off. |
+| D5 | D | Combat at the AH. |
+| D6 | U | Blocking dialogs (buy confirmation, quantity picker). |
+| E1 | P | |
+| E2 | P | |
+| E3 | P | |
+| F1 | P | |
+
+No failures reported, so there is nothing to fix in this run. Still open: C4, D4, D6 untested; C3 and D5 deferred.
