@@ -5207,8 +5207,8 @@ describe("wow_stubs Auction House lists and smart navigation (spec 021 T2)", fun
       local nav = wow.MakeSmartNavigation()
       assert.has_error(function() nav:SelectButton(CreateFrame("Button")) end)
       assert.has_error(function() nav:SetRightStickScrollingEnabled(true) end)
-      assert.has_error(function() nav:SetTargetButtonForFrame({}, {}) end)
-      assert.same({ "SelectButton", "SetRightStickScrollingEnabled", "SetTargetButtonForFrame" },
+      assert.has_error(function() nav:SelectFirstButton() end)
+      assert.same({ "SelectButton", "SetRightStickScrollingEnabled", "SelectFirstButton" },
         wow.smartNavigationCalls)
       assert.has_error(function() nav.rightStickScrolling = true end)
       assert.has_error(function() nav.x = 1 end)

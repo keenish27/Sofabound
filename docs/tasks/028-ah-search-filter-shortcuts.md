@@ -3,7 +3,7 @@ Spec: docs/specs/028-ah-search-filter-shortcuts.md
 
 | Task | Title | Depends on | Sensitive | Status |
 |---|---|---|---|---|
-| T1 | Add the AHSearchShortcuts module (conditions, Select/Start bindings, cursor moves, icons, combat) | none | yes | todo |
+| T1 | Add the AHSearchShortcuts module (conditions, Select/Start bindings, cursor moves, icons, combat) | none | yes | done |
 | T2 | Add the "Search and Filter shortcuts" checkbox and the 0.9.3 notes | T1 | yes | todo |
 
 T1 adds `AHSearchShortcuts.lua` to the TOC with its saved setting (default on, merged from
