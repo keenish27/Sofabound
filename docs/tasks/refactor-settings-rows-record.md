@@ -17,5 +17,4 @@
   adds none.
 - Open nits: header lines 33-35 wrap unevenly (comment only); the upvalue test needs LuaJIT (errors rather
   than pending on PUC Lua 5.1; the tooling is LuaJIT).
-- Unverified: in game. Check: open Options > AddOns > Sofabound out of combat; rows, order, tooltips and
-  toggling each AH row look and behave as before.
+- In game (user, 2026-12-07, out of combat): the checkboxes turned their features on and off as expected.
