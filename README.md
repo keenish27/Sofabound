@@ -21,6 +21,10 @@ It targets World of Warcraft: Forever (interface 16001).
 - **Picker looks like Blizzard's.** When buying or selling, the quantity picker now glows like
   Blizzard's own quantity popup for splitting a stack, and Blizzard's yellow arrow is hidden while
   it's open. When it closes, the arrow comes back on the button you were on.
+- **Search and Filter shortcuts.** On the Auction House Buy tab with a controller, press Select
+  to jump to the search box and type straight away, or Start to move the cursor to Filter, then
+  press A to open it. Select and Start icons beside them show when the shortcuts work. They're on
+  by default: turn off "Search and Filter shortcuts" in the settings if you don't want them.
 
 ## New in 0.9.2
 
