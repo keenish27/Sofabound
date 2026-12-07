@@ -2784,3 +2784,33 @@ describe("flick checkbox (spec 026 T1, AC1)", function()
     AssertNoPage()
   end)
 end)
+
+-- Refactor (settings rows as data): Lua 5.1, the WoW client and LuaJIT allow 60 upvalues per function;
+-- over that, Settings.lua doesn't load at all. Simple on/off rows are data in SIMPLE_ROWS so adding one
+-- doesn't grow Build. This fails while there's still room, so the next feature isn't the one that breaks.
+describe("Settings.lua upvalues", function()
+  local LIMIT, HEADROOM = 60, 10
+
+  it("compiles, and every function in it stays at least " .. HEADROOM .. " under the upvalue limit", function()
+    local chunk, err = loadfile("Sofabound/Settings.lua")
+    assert(chunk, "Settings.lua doesn't compile (over " .. LIMIT .. " upvalues?): " .. tostring(err))
+    local util = require("jit.util")
+    local checked = 0
+    local function Walk(fn)
+      local info = util.funcinfo(fn)
+      checked = checked + 1
+      assert(info.upvalues <= LIMIT - HEADROOM, "the function at Settings.lua:" .. tostring(info.linedefined)
+        .. " has " .. info.upvalues .. " upvalues (limit " .. LIMIT .. "): move rows into SIMPLE_ROWS or "
+        .. "lookups into a helper")
+      local index = -1
+      local constant = util.funck(fn, index)
+      while constant ~= nil do
+        if type(constant) == "proto" then Walk(constant) end
+        index = index - 1
+        constant = util.funck(fn, index)
+      end
+    end
+    Walk(chunk)
+    assert.is_true(checked > 20) -- it really walked the nested functions
+  end)
+end)
