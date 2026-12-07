@@ -25,6 +25,7 @@ AHQuantityPicker.lua
 StickScroll.lua
 StickScrollWindows.lua
 AHSearchShortcuts.lua
+AHSellPlace.lua
 CameraHold.xml
 CameraHold.lua
 RingMath.lua

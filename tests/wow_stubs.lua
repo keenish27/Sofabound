@@ -142,8 +142,9 @@ local INSTALLED = {
   -- Spec 009 additions to the macro fakes (only after M.InstallMacros()).
   "C_Macro", "DeleteMacro",
   -- Cursor clearing and the error frame (spec 016; always installed) and the gamepad action bar
-  -- slot API (only after M.InstallActionBar()).
-  "ClearCursor", "UIErrorsFrame", "RED_FONT_COLOR",
+  -- slot API (only after M.InstallActionBar()). C_Cursor.GetCursorItem (spec 029; always installed,
+  -- driven by M.SetCursorItem).
+  "ClearCursor", "UIErrorsFrame", "RED_FONT_COLOR", "C_Cursor",
   "C_GamepadUI", "C_ActionBar", "PlaceAction", "PickupAction", "GetActionInfo",
   -- Name lookups for flyout, outfit and equipment set slots (only after M.InstallActionBar()).
   "GetFlyoutInfo", "C_Flyout", "C_TransmogOutfitInfo", "C_EquipmentSet",
@@ -3024,9 +3025,13 @@ local function SameAction(a, b)
   return a ~= nil and b ~= nil and a.type == b.type and a.id == b.id
 end
 
+--- Also clears the item C_Cursor.GetCursorItem reports (spec 029), unless a test set
+--  M.clearCursorKeepsItem (a cursor that stays loaded), and logs the call in M.ahSearchCalls too.
 local function ClearCursor()
   LogAction("ClearCursor")
+  if M.ahSearchCalls then M.ahSearchCalls[#M.ahSearchCalls + 1] = { method = "ClearCursor", inCombat = M.inCombat } end
   M.cursor = nil
+  if not M.clearCursorKeepsItem then M.cursorItem = nil end
 end
 
 local function PlaceAction(slot)
@@ -3357,6 +3362,7 @@ function M.Reset()
   M.smartNavigationScrollCalls = {}
   M.smartNavigationCursorCalls = {}
   M.smartNavigationTargetCalls, M.ahSearchCalls = {}, {}
+  M.cursorItem, M.clearCursorKeepsItem, M.cursorItemRaises = nil, false, false
   smartNavState = nil
   M.gamepadBar, M.gameTooltip, M.wrapTainted, M.cvarsLoaded = nil, nil, false, false
   restrictionState, M.restrictionReads, M.restrictionRaises = nil, {}, false
@@ -3455,6 +3461,16 @@ function M.Reset()
     end,
   }
   _G.ClearCursor = ClearCursor
+  -- CursorDocumentation.lua:11-19: C_Cursor.GetCursorItem() -> the cursor's ItemLocation, or nothing
+  -- (MayReturnNothing). Driven by M.SetCursorItem; M.cursorItemRaises makes it raise. Each call is
+  -- logged in M.ahSearchCalls (spec 029).
+  _G.C_Cursor = {
+    GetCursorItem = function()
+      M.ahSearchCalls[#M.ahSearchCalls + 1] = { method = "GetCursorItem", inCombat = M.inCombat }
+      if M.cursorItemRaises then error("GetCursorItem: raised for the test", 2) end
+      return M.cursorItem
+    end,
+  }
   _G.GetCursorInfo = GetCursorInfo
   _G.GetCursorPosition = function() return M.cursorX, M.cursorY end
   InstallCVars()
@@ -4271,9 +4287,14 @@ local SELL_MODES = { CommoditiesSellFrame = "CommoditiesSell", ItemSellFrame = "
 --- An ItemLocation stand-in for `count` of item `itemID` in the bags: IsValid() is true; `stackCount`
 --  (C_Item.GetStackCount's answer for the stack put on the panel) defaults to `count`. The default
 --  GetAvailablePostCount answers `count`; tests change it with M.SetSellCount or replace the answer.
-function M.NewItemLocation(itemID, count, stackCount)
-  local item = { itemID = itemID, count = count, stackCount = stackCount or count }
-  function item.IsValid() return true end
+--  Spec 029, for the fake SetPostItem (M.MakeSellPlacement): optional `opts` = { kind = "commodity" |
+--  "item" (default) | "token", status = "unknown" (no item data yet), sellable = false (what Blizzard's
+--  own sellability check would say), valid = false (IsValid() false) }, kept as fields.
+function M.NewItemLocation(itemID, count, stackCount, opts)
+  opts = opts or {}
+  local item = { itemID = itemID, count = count, stackCount = stackCount or count, kind = opts.kind or "item",
+    status = opts.status, sellable = opts.sellable, valid = opts.valid }
+  function item.IsValid() return item.valid ~= false end
   return item
 end
 
@@ -4444,6 +4465,97 @@ function M.SetSellItem(ah, kind, count, itemID, stackCount)
   ah:SetDisplayMode(kind == "commodity" and "CommoditiesSell" or "ItemSell")
   panel:SetItem(item)
   return item
+end
+
+---------------------------------------------------------------------------
+-- Placing on the Sell tab (spec 029; opt-in through M.MakeSellPlacement(ah) after M.MakeSellFrames(ah)).
+-- Written from the export's behaviour, not copied. Paths are under Blizzard_AuctionHouseUI/Shared/:
+--   * Frame.lua:603-606: IsListingAuctions() is true in the ItemSell, CommoditiesSell and WoWTokenSell
+--     display modes only.
+--   * Frame.lua:541-553: a sell mode goes to the panel holding an item, item panel first, then commodity,
+--     then token; :584-588 with :376-386: the token mode selects the Sell tab too.
+--   * Frame.xml:154-159, WoWTokenFrame.lua:241-255: ah.WoWTokenSellFrame (not hidden in XML, but every
+--     display-mode change hides the panels of other modes, Frame.lua:563-576, so it's hidden outside the
+--     WoWTokenSell mode) whose GetItem() is its item display's location (the object it was given). It has
+--     no price box.
+--   * SellFrame.xml:73-81 and Blizzard_MoneyFrame/Shared/MoneyInputFrame.xml:33-70: each price panel's
+--     PriceInput.MoneyInputFrame holds the EditBoxes GoldBox, SilverBox and CopperBox. SetFocus on any of
+--     them is logged in M.ahSearchCalls (then focuses the box).
+--   * Frame.lua:608-630, SetPostItem(loc): nothing when the location isn't valid (a nil one raises, as
+--     Blizzard's `itemLocation:IsValid()` would), Blizzard's own check says it can't be sold (the fake
+--     reads loc.sellable directly, not through the recorded C_AuctionHouse, so M.auctionHouseAPIReads
+--     still records only Sofabound's reads; the error that check shows isn't modelled) or the multisell
+--     frame is shown; nothing when the item data isn't loaded (loc.status "unknown", :613-616: before
+--     ClearPostItem, so an older item stays in the slot). Else ClearPostItem (:632-637: all three panels
+--     lose their item), the mode for the location's kind, and that panel gets the same `loc` object
+--     (SellFrame.lua:385 stores it). Each call is logged in M.ahSearchCalls as { method = "SetPostItem",
+--     frame = ah, arg = loc, placed = <bool> }.
+--   * Frame.lua:448-466: hiding the AH also clears the token panel (ClearPostItem).
+---------------------------------------------------------------------------
+--- Adds the placement pieces above to `ah` (from M.MakeAuctionHouse + M.MakeSellFrames). Returns the
+--  token panel.
+function M.MakeSellPlacement(ah)
+  assert(type(ah) == "table" and ah.CommoditiesSellFrame, "MakeSellPlacement: call MakeSellFrames first")
+  local LISTING = { ItemSell = true, CommoditiesSell = true, WoWTokenSell = true }
+  local commodities, items = ah.CommoditiesSellFrame, ah.ItemSellFrame
+  local token = _G.CreateFrame("Frame", nil, ah)
+  token:Hide()
+  token.ItemDisplay = _G.CreateFrame("Button", nil, token)
+  function token:SetItem(loc) self.ItemDisplay.itemLocation = loc end
+  function token:GetItem() return self.ItemDisplay.itemLocation end
+  ah.WoWTokenSellFrame = token
+  for _, panel in ipairs({ commodities, items }) do
+    local money = _G.CreateFrame("Frame", nil, panel.PriceInput)
+    panel.PriceInput.MoneyInputFrame = money
+    for _, key in ipairs({ "GoldBox", "SilverBox", "CopperBox" }) do
+      local box = _G.CreateFrame("EditBox", nil, money)
+      local focus = box.SetFocus
+      function box:SetFocus(...)
+        M.ahSearchCalls[#M.ahSearchCalls + 1] = { method = "SetFocus", frame = self, inCombat = M.inCombat }
+        return focus(self, ...)
+      end
+      money[key] = box
+    end
+  end
+  local setMode = ah.SetDisplayMode
+  function ah:SetDisplayMode(mode)
+    if LISTING[mode] then
+      if items:GetItem() then
+        mode = "ItemSell"
+      elseif commodities:GetItem() then
+        mode = "CommoditiesSell"
+      elseif token:GetItem() then
+        mode = "WoWTokenSell"
+      end
+    end
+    setMode(self, mode)
+    if self.displayMode == "WoWTokenSell" then self.selectedTab = 2 end
+    token:SetShown(self.displayMode == "WoWTokenSell")
+  end
+  function ah:IsListingAuctions() return LISTING[self.displayMode] == true end
+  local PANEL_FOR = { commodity = { commodities, "CommoditiesSell" }, item = { items, "ItemSell" },
+    token = { token, "WoWTokenSell" } }
+  function ah:SetPostItem(loc)
+    local call = { method = "SetPostItem", frame = self, arg = loc, placed = false, inCombat = M.inCombat }
+    M.ahSearchCalls[#M.ahSearchCalls + 1] = call
+    if not loc:IsValid() or loc.sellable == false or _G.AuctionHouseMultisellProgressFrame:IsShown() then return end
+    if loc.status == "unknown" then return end
+    token:SetItem(nil)
+    commodities:SetItem(nil)
+    items:SetItem(nil)
+    local target = PANEL_FOR[loc.kind] or PANEL_FOR.item
+    self:SetDisplayMode(target[2])
+    target[1]:SetItem(loc)
+    call.placed = true
+  end
+  ah:HookScript("OnHide", function() token:SetItem(nil) end)
+  return token
+end
+
+--- Puts `loc` (an item location from M.NewItemLocation) on the cursor as C_Cursor.GetCursorItem reports
+--  it; nil empties it. ClearCursor clears it. (GetCursorInfo's cursor, M.cursor, is separate.)
+function M.SetCursorItem(loc)
+  M.cursorItem = loc
 end
 
 --- The bags now hold `count` of `panel`'s item (same item location object; no event fires).

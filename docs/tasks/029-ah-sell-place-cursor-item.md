@@ -3,7 +3,7 @@ Spec: docs/specs/029-ah-sell-place-cursor-item.md
 
 | Task | Title | Depends on | Sensitive | Status |
 |---|---|---|---|---|
-| T1 | Add the AHSellPlace module (transition tracking, placing, cursor to the gold box, combat, static checks) | none | yes | todo |
+| T1 | Add the AHSellPlace module (transition tracking, placing, cursor to the gold box, combat, static checks) | none | yes | done |
 | T2 | Add the "Place cursor item on Sell" checkbox and the 0.9.3 notes | T1 | yes | todo |
 
 T1 adds `AHSellPlace.lua` to the TOC with its saved setting (default on, merged from `ns.DB_DEFAULTS`),
