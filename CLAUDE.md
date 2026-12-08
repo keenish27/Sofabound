@@ -184,6 +184,11 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
   2026-12-07, spec 028 R3) gave "Interface action failed" and then a `ForceTaint_Strong` blocked-action
   popup while using the menu. Never open Blizzard menus from addon code: move the cursor to the
   button and let the player press A.
+- Emotes (2026-12-08, spec 030 probe): insecure `C_ChatInfo.PerformEmote(token)` from the `PostClick` of a
+  `SecureActionButtonTemplate` button pressed by a macro `/click` played the emote out of **and in combat**
+  (DANCE, CHEER, and the voice emote CHARGE), with no failed-action message, blocked-action event or Lua
+  error. Blizzard's `EmoteList`, `TextEmoteSpeechList` and `EMOTEn_TOKEN` / `EMOTEn_CMD1` globals are
+  readable by addons after login, and `SetTexture(3750314)` draws the radial's emote icon.
 - Scrolling a Blizzard ScrollBox from addon code (`SetScrollPercentage`) leaves smart navigation
   out of step: the D-pad cursor got stuck on a column header (spec 021, rev 1). Let Blizzard scroll.
 
