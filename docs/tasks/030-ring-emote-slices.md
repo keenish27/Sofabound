@@ -23,6 +23,9 @@ The TOC is already 0.9.4 (set by the dead-target fix, `CHANGELOG.md` has an unda
 task changes the TOC version; T3 checks it, adds the CHANGELOG line and the README section. There is
 no separate release task.
 
+UI review: T1 and T3 are `UI: yes` (ui-designer reviews them against the spec's `## Design`); T2 is
+`UI: no`.
+
 T1 is `Sensitive: no`: it changes saved-slice validation and display code only (no secure frames,
 snippets, combat-locked calls, migrations or Blizzard frames). T2 changes the secure snippets and the
 insecure PostClicks of the secure ring and flick buttons. T3 is insecure editor UI (including the

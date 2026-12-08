@@ -54,6 +54,64 @@ animations) and `TextEmoteSpeechList` (about 30 tokens with sounds, plus the pla
    name. An emote slice is never greyed (no cooldown, always usable).
 7. **No new setting, no new slash command.**
 
+## Design
+(From the ui-designer review, 2026-12-08; accepted by the user.)
+
+**Layout**
+- **Emotes tab:** the seventh top tab, after Toys, anchored off Toys' right edge like the others. Tab
+  art, padding (-6), minimum width (40), maximum width (96), the x = 64 start and the "Add slice" title
+  (`GameFontNormal`) don't change.
+- **Wider window:** while the Add slice picker is open, the editor is 664 px wide and its picker panel
+  448 px. It stays anchored `"TOP"` to `UIParent`'s centre, with x offset +32 while wide, so the left
+  edge, ring list, grid and Back button stay put and only the right edge moves out. The template's
+  title, close X and the centred footer shift 32 px right with it (Blizzard's Group Finder changes width
+  per tab the same way, `Blizzard_GroupFinder/Mainline/PVEFrame.lua:125-128`). The slot picker, browse
+  mode and the confirm panel stay 600 px. Closing and reopening the editor always gives 600 px.
+- **Rows:** the same 28 px rows; the name column gains 64 px. The scroll bar stays at the list's right
+  edge; the empty line is centred in the wider list.
+
+**Art**
+- **Emote icon:** file ID 3750314 (`SetTexture` with a number) on every emote row, editor slot, ring
+  slice, flyout button and the ring's action-bar icon. Blizzard's gamepad radial uses it for its emotes
+  (`Blizzard_Gamepad/UI/Radials/GamepadRadial.lua:430-468`); P3 confirmed it draws. It's a file ID, not
+  an atlas, so no `HasAtlas` fallback.
+- **Tabs:** `PanelTopTabButtonTemplate` as for the other six, flat-label fallback unchanged except its
+  cell width (below). `GameFontNormalSmall` closed, `GameFontHighlightSmall` open.
+- **Rows:** name in `GameFontHighlightSmall`, no count text. A token already in the ring is shown at
+  alpha 0.4 like other kinds. The empty line is `GameFontHighlight`.
+- **Never greyed:** emote slices are never desaturated or dimmed for cooldown or usability, in or out
+  of combat.
+
+**Wording**
+- Tab label **"Emotes"** (other tabs use literal English labels). Empty line **"No emotes to show."**
+- Display names follow Behavior 3 ("Dance", "Wave"), the radial's look.
+- Tooltip: the name only, through the existing `ShowName` path. No new errors: duplicate and full-ring
+  refusals keep their existing text.
+
+**Controller**
+- Same order as other tabs. LB/RB change tabs without wrapping: RB stops on Emotes, LB from Emotes goes
+  to Toys. D-pad moves through rows with the picker's existing focus band and arrow.
+- A adds the focused emote and returns to browse with the new slot focused. B goes back and narrows the
+  window to 600.
+- Footer on Emotes: A "Add" (unavailable on a dim row or an empty tab), B "Back", LB "Previous tab",
+  RB "Next tab" (unavailable).
+
+**States**
+- **Empty:** neither Blizzard list is a table → "No emotes to show.", no rows, A unavailable.
+- **Disabled:** a token already in the ring is dim; A unavailable on it.
+- **Combat:** the editor stays out-of-combat only. Rings play emotes in combat; never greyed there.
+- **Gamepad UI off:** no footer or focus arrow, as today. The mouse clicks tabs and rows, with the same
+  mouse-over band as other tabs.
+
+**Ring and flyout**
+- Ring style: icon plus label (`RingDisplay`, `GameFontNormal`, 2 lines), so same-icon emotes are told
+  apart.
+- Flyout style: icons only; the aimed slice's tooltip names it (as Blizzard's gamepad flyout does).
+- Editor slots: icon plus a one-line name (`GameFontHighlightSmall`), cut off like long item names.
+
+**Stays the same:** tab template and sizes, row height and count, disabled alpha, focus look, footer
+keys, Back button, confirm panel, slot picker, Style, and the window's height change.
+
 ## Data & SavedVariables
 - Saved slice: `{ kind = "emote", id = "<TOKEN>" }` in the existing ring records (`SofaboundCharDB.rings.list`,
   per character, no new keys). For kind `"emote"` only, `id` is a string: 1–32 characters, `A–Z` and `0–9` only. Every
@@ -149,6 +207,10 @@ None. (The emote itself is Blizzard's normal emote, seen by nearby players.)
   is open**, growing to the right so the left edge and ring list stay put; Back/B returns it to 600 px.
 - **README "New in 0.9.4":** a line for emote slices **and** a line for the ring dead-target fix (rings
   open near a lootable corpse), which is already in `CHANGELOG.md`.
+- **UI review choices (ui-designer, 2026-12-08):** keep Behavior 3's names ("Dance"; voice emotes may
+  read "Healme", "Forthealliance"), not "/healme". Accept identical emote icons in flyout style: the
+  tooltip names the aimed slice. The flat fallback tabs shrink to 52 px cells so seven fit the 448 px
+  picker (64 + 364 = 428).
 - Rings are per character (`SofaboundCharDB.rings.list`), so the account-wide faction-cheer case can't
   happen; the swap is still built.
 
