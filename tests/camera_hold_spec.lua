@@ -686,18 +686,21 @@ describe("Ring.lua's secure snippets (spec 023)", function()
   -- marked below, they're as they were before it (commit 6c538e3). The mount summon fix (2026-11-30) also
   -- changed PRE_CLICK_SNIPPET, and spec 025 removed PAGE_SNIPPET and paging's parts of PRE_CLICK_SNIPPET,
   -- CLOSE_SNIPPET and CLOSE_ALL_SNIPPET. Spec 026 added FLICK_SNIPPET and changed CLOSE_ALL_SNIPPET and
-  -- PRE_CLICK_SNIPPET (its F1 changed FLICK_SNIPPET again, and F4/F5 both); ring_spec.lua checks exactly how.
+  -- PRE_CLICK_SNIPPET (its F1 changed FLICK_SNIPPET again, and F4/F5 both). Spec 030 T2 added `emote-token` to
+  -- PRE_CLICK_SNIPPET and FLICK_SNIPPET. ring_spec.lua checks exactly how.
   local SNIPPETS = {
     HIDE_SNIPPET = { 280, 4158425973 },
     CLOSE_ALL_SNIPPET = { 393, 3518999013 }, -- spec 026 (spec 025: { 182, 3968794004 })
     CLOSE_SNIPPET = { 208, 2323997937 }, -- spec 025
     STATE_SNIPPET = { 70, 3910961196 },
-    -- Spec 026 F5 (T2: { 2759, 992953080 }; item 7, which also added the next two: { 2383, 2102705690 }).
-    PRE_CLICK_SNIPPET = { 3041, 1319619108 },
+    -- Spec 030 T2 (026 F5: { 3041, 1319619108 }; 026 T2: { 2759, 992953080 }; item 7, which also added the
+    -- next two: { 2383, 2102705690 }).
+    PRE_CLICK_SNIPPET = { 3222, 2028594098 },
     BAR_PRE_SNIPPET = { 158, 2256433630 },
     BAR_POST_SNIPPET = { 131, 724658305 },
     CLOSE_CLICK_SNIPPET = { 80, 1225317359 },
-    FLICK_SNIPPET = { 4003, 263099617 }, -- spec 026 F4/F5 (F1: { 2837, 1695609357 }; T2: { 2176, 1020354895 })
+    -- Spec 030 T2 (026 F4/F5: { 4003, 263099617 }; F1: { 2837, 1695609357 }; T2: { 2176, 1020354895 }).
+    FLICK_SNIPPET = { 4144, 3475655586 },
   }
 
   it("haven't changed, and there are no others", function()

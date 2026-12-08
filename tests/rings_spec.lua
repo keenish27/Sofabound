@@ -1127,6 +1127,65 @@ describe("Rings: several rings (spec 011 T4)", function()
       assert.equal(8, #changes)
     end)
 
+    describe("emote slices (spec 030)", function()
+      before_each(function()
+        wow.InstallEmotes()
+        ns.RingEmotes.ResetCache()
+      end)
+
+      after_each(function()
+        ns.RingEmotes.ResetCache()
+      end)
+
+      it("saves { kind = emote, id = token } and says Added Dance", function()
+        local ok, message = Rings.AddEntry(one, "emote", "DANCE")
+        assert.is_true(ok)
+        assert.equal("Added Dance to Ring 1 (slice 1).", message)
+        assert.same({ { kind = "emote", id = "DANCE" } }, SofaboundCharDB.rings.list[1].slices)
+        assert.same({ one }, changes)
+      end)
+
+      it("refuses a duplicate, saving nothing more", function()
+        assert.is_true((Rings.AddEntry(one, "emote", "DANCE")))
+        local before = Copy(SofaboundCharDB)
+        assert.same({ false, "Dance is already in Ring 1." }, { Rings.AddEntry(one, "emote", "DANCE") })
+        assert.same(before, SofaboundCharDB)
+      end)
+
+      it("refuses junk tokens and a string ID for any other kind", function()
+        local before = Copy(SofaboundCharDB)
+        for _, id in ipairs({ "dance", "", string.rep("A", 33), "A B", 5, true }) do
+          assert.same({ false, "Couldn't add that." }, { Rings.AddEntry(one, "emote", id) }, tostring(id))
+        end
+        for _, kind in ipairs({ "item", "spell", "mount", "pet", "toy" }) do
+          assert.same({ false, "Couldn't add that." }, { Rings.AddEntry(one, kind, "DANCE") }, kind)
+        end
+        assert.same({ false, "Couldn't add that." }, { Rings.AddEntry(one, "emote", nil) })
+        assert.same(before, SofaboundCharDB)
+        assert.same({}, changes)
+      end)
+
+      it("accepts a token that isn't in Blizzard's lists", function()
+        local ok, message = Rings.AddEntry(one, "emote", "GONE")
+        assert.is_true(ok)
+        assert.equal("Added Gone to Ring 1 (slice 1).", message)
+      end)
+
+      it("refuses a ninth slice", function()
+        for i = 1, 8 do assert.is_true((Rings.AddEntry(one, "emote", "E" .. i))) end
+        local before = Copy(SofaboundCharDB)
+        assert.same({ false, "Ring 1 is full (8 slices). Remove one first." },
+          { Rings.AddEntry(one, "emote", "DANCE") })
+        assert.same(before, SofaboundCharDB)
+      end)
+
+      it("gives the ring macro the emote icon when slice 1 is an emote", function()
+        assert.is_true((Rings.AddEntry(one, "emote", "DANCE")))
+        assert.equal(3750314, Rings.WantedIcon(SofaboundCharDB.rings.list[1]))
+        assert.equal(3750314, wow.macros.character[1].icon)
+      end)
+    end)
+
     it("refuses garbage, a ring that isn't registered, and combat", function()
       local before = Copy(SofaboundCharDB)
       local garbage = { { "bogus", 1 }, { "mount", 1 }, { "pet", 0 }, { "toy", "5" }, { "item", "101" },

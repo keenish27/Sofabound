@@ -2334,7 +2334,8 @@ describe("RingEditor window art (spec 013 T1)", function()
       AssertInside(inset, { 0, 0, fw, fh })
       for _, slot in ipairs(W().slots) do AssertInside(slot, window) end
       for _, button in ipairs(W().buttons) do AssertInside(button, window) end
-      AssertInside(W().picker, window)
+      -- The Add slice picker is 64 px wider than the grid's side; the window widens by 64 while it's open.
+      AssertInside(W().picker, { 0, -60, fw + 64, fh - 60 })
       AssertInside(W().confirm, window)
     end)
 
@@ -2841,9 +2842,10 @@ describe("RingEditor window art (spec 013 T1)", function()
           assert.equal(Editor.EMPTY_TEXTS[tab], W().picker.empty:GetText())
         end
         assert.same({ "No usable items in your bags.", "No spells to add.", "No professions learned.",
-          "No mounts collected.", "No pets collected.", "No toys to show." },
+          "No mounts collected.", "No pets collected.", "No toys to show.", "No emotes to show." },
           { Editor.EMPTY_TEXTS.items, Editor.EMPTY_TEXTS.spells, Editor.EMPTY_TEXTS.professions,
-            Editor.EMPTY_TEXTS.mounts, Editor.EMPTY_TEXTS.pets, Editor.EMPTY_TEXTS.toys })
+            Editor.EMPTY_TEXTS.mounts, Editor.EMPTY_TEXTS.pets, Editor.EMPTY_TEXTS.toys,
+            Editor.EMPTY_TEXTS.emotes })
       end)
 
       it("adding from Mounts, Pets, Toys and Professions saves the slice and returns to browse", function()
@@ -2880,6 +2882,80 @@ describe("RingEditor window art (spec 013 T1)", function()
         assert.equal(1, #Saved(1).slices)
       end)
 
+      describe("Emotes tab (spec 030 T3)", function()
+        local function WithEmotes(slices, opts)
+          OpenPicker(slices or {}, nil, function() wow.InstallEmotes(opts) end)
+          GoTo("emotes")
+        end
+        local function RowNames()
+          local out = {}
+          for _, row in ipairs(W().picker.rows) do
+            if row:IsShown() then out[#out + 1] = row.name:GetText() end
+          end
+          return out
+        end
+
+        it("shows one row per emote with the emote icon, sorted by display name", function()
+          WithEmotes()
+          assert.same({ "Bow", "Charge", "Cheer", "Dance", "Forthealliance", "Wave" }, RowNames())
+          for _, row in ipairs(W().picker.rows) do
+            if row:IsShown() then assert.equal(3750314, row.icon:GetTexture()) end
+          end
+          assert.is_false(W().picker.empty:IsShown())
+        end)
+
+        it("with neither list a table shows 'No emotes to show.' and no rows", function()
+          WithEmotes({}, { emoteList = "x", speechList = false })
+          assert.same({}, RowNames())
+          assert.is_true(W().picker.empty:IsShown())
+          assert.equal("No emotes to show.", W().picker.empty:GetText())
+          Press("PAD1")
+          assert.equal("picker", State().mode)
+          assert.equal(0, #Saved(1).slices)
+        end)
+
+        it("A on Dance saves the token, returns to browse with the slot focused, and it shows icon and name",
+          function()
+          WithEmotes()
+          Press("PADDDOWN", "PADDDOWN", "PADDDOWN")
+          Press("PAD1")
+          assert.equal("browse", State().mode)
+          assert.same({ kind = "emote", id = "DANCE" }, Saved(1).slices[1])
+          assert.equal(1, State().slot)
+          assert.equal(3750314, W().slots[1].icon:GetTexture())
+          assert.equal("Dance", W().slots[1].name:GetText())
+        end)
+
+        it("reopening the tab shows Dance dimmed, and A on it does nothing", function()
+          WithEmotes({ { kind = "emote", id = "DANCE" } })
+          local rows = W().picker.rows
+          assert.same({ "Bow", "Charge", "Cheer", "Dance", "Forthealliance", "Wave" }, RowNames())
+          assert.equal(0.4, rows[4].name:GetAlpha())
+          assert.equal(1, rows[1].name:GetAlpha())
+          Press("PADDDOWN", "PADDDOWN", "PADDDOWN")
+          Press("PAD1")
+          assert.equal("picker", State().mode)
+          assert.equal(1, #Saved(1).slices)
+        end)
+
+        it("a full ring refuses as for other kinds", function()
+          WithEmotes()
+          for i = 1, 8 do Saved(1).slices[i] = { kind = "item", id = 300 + i } end
+          Press("PAD1")
+          assert.equal(8, #Saved(1).slices)
+          for _, slice in ipairs(Saved(1).slices) do assert.equal("item", slice.kind) end
+        end)
+
+        it("flat fallback tabs are 52 px cells, so seven end inside the 448 px picker", function()
+          OpenPickerOnEmpty({ "PanelTopTabButtonTemplate" })
+          local picker = W().picker
+          for _, tab in ipairs(picker.tabs) do assert.equal(52, tab:GetWidth()) end
+          local _, _, _, x = picker.items:GetPoint(1)
+          assert.equal(64, x)
+          assert.is_true(x + 7 * 52 <= picker:GetWidth())
+        end)
+      end)
+
       it("the Toys note shows under the tabs only while RingPicker.Note has text", function()
         OpenPickerOnEmpty()
         Collections()
@@ -2891,6 +2967,7 @@ describe("RingEditor window art (spec 013 T1)", function()
           GoTo(tab)
           assert.equal(tab == "toys", NoteShown(), tab)
         end
+        GoTo("toys")
         assert.equal(NOTE, picker.note:GetText())
         -- the rows sit one row lower, and the last row slot is gone
         local _, _, _, _, y1 = picker.rows[1]:GetPoint(1)
@@ -3005,7 +3082,7 @@ describe("RingEditor window art (spec 013 T1)", function()
         assert.is_true(picker.items:IsVisible())
       end)
 
-      it("are six, in RingPicker.TABS order, with the Items, Spells, Professions, Mounts, Pets, Toys labels", function()
+      it("are seven, in RingPicker.TABS order, labelled Items to Emotes", function()
         OpenPickerOnEmpty()
         local picker = W().picker
         assert.same(ns.RingPicker.TABS, ns.RingEditorState.PICKER_TABS)
@@ -3014,7 +3091,7 @@ describe("RingEditor window art (spec 013 T1)", function()
           assert.equal(ns.RingPicker.TABS[i], tab.pickerTab)
           labels[i] = tab.Text:GetText()
         end
-        assert.same({ "Items", "Spells", "Professions", "Mounts", "Pets", "Toys" }, labels)
+        assert.same({ "Items", "Spells", "Professions", "Mounts", "Pets", "Toys", "Emotes" }, labels)
       end)
 
       it("fit: no overlap, each starts at or past the previous right edge, the last ends inside the picker", function()
@@ -3035,9 +3112,12 @@ describe("RingEditor window art (spec 013 T1)", function()
           assert.is_true(tab:GetWidth() >= 40)
         end
         assert.is_true(prevRight <= picker:GetWidth())
+        -- Spec 030: at the stub's 6 px per character the seven tabs end at 418 of the 448 px picker.
+        assert.equal(448, picker:GetWidth())
+        assert.is_true(prevRight <= 418)
       end)
 
-      it("RB walks every tab to Toys and stops, LB walks back to Items and stops", function()
+      it("RB walks every tab to Emotes and stops, LB walks back to Items and stops", function()
         OpenPickerOnEmpty()
         local picker = W().picker
         local order = ns.RingPicker.TABS
@@ -3048,7 +3128,7 @@ describe("RingEditor window art (spec 013 T1)", function()
           assert.is_true(DrawnClosed(picker.tabs[i - 1]))
         end
         Press("PADRSHOULDER")
-        assert.equal("toys", State().pickerTab)
+        assert.equal("emotes", State().pickerTab)
         for _ = #order - 1, 1, -1 do Press("PADLSHOULDER") end
         assert.equal("items", State().pickerTab)
         Press("PADLSHOULDER")
@@ -3065,12 +3145,12 @@ describe("RingEditor window art (spec 013 T1)", function()
         end
         wow.inCombat = true
         picker.items:Click()
-        assert.equal("toys", State().pickerTab)
+        assert.equal("emotes", State().pickerTab)
         wow.inCombat = false
         Press("PAD2")
         picker.items:Click()
         assert.equal("browse", State().mode)
-        assert.equal("toys", State().pickerTab)
+        assert.equal("emotes", State().pickerTab)
       end)
 
       it("draw only the open tab selected: open, RB, LB and a mouse click on Spells", function()

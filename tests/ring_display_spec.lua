@@ -1628,6 +1628,82 @@ describe("RingDisplay (spec 008 T6)", function()
     end)
   end)
 
+  describe("emote slices (spec 030 T1, AC8)", function()
+    before_each(function()
+      wow.InstallEmotes()
+      ns.RingEmotes.ResetCache()
+    end)
+
+    after_each(function()
+      ns.RingEmotes.ResetCache()
+    end)
+
+    it("EntryInfo gives the name, the emote icon and never-greyed fields", function()
+      local info = RingDisplay.EntryInfo({ kind = "emote", id = "DANCE" })
+      assert.same({
+        kind = "emote", id = "DANCE", name = "Dance", displayName = "Dance", icon = 3750314,
+        known = true, usable = true, onCooldown = false, cooldownSecret = false,
+      }, info)
+      assert.is_false(RingDisplay.IsGreyed(info))
+    end)
+
+    it("EntryInfo uses the fallback name for a token Blizzard doesn't list", function()
+      assert.equal("Gone", RingDisplay.EntryInfo({ kind = "emote", id = "GONE" }).name)
+    end)
+
+    it("EntryInfo is nil for an invalid token and without RingEmotes", function()
+      for _, id in ipairs({ "dance", "", 5, string.rep("A", 33), true }) do
+        assert.is_nil(RingDisplay.EntryInfo({ kind = "emote", id = id }), tostring(id))
+      end
+      assert.is_nil(RingDisplay.EntryInfo({ kind = "emote" }))
+      local saved = ns.RingEmotes
+      ns.RingEmotes = nil
+      assert.is_nil(RingDisplay.EntryInfo({ kind = "emote", id = "DANCE" }))
+      ns.RingEmotes = saved
+      assert.is_nil(RingDisplay.EntryInfo({ kind = "item", id = "DANCE" }))
+    end)
+
+    it("a ring built from attributes keeps the string ID and draws the emote like any entry", function()
+      local ring = NewRing("1", { { kind = "item", id = BREAD } })
+      local b = ring.button
+      b:SetAttribute("slice-count", 2)
+      b:SetAttribute("slice-1-kind", "emote")
+      b:SetAttribute("slice-1-id", "DANCE")
+      b:SetAttribute("slice-2-kind", "item")
+      b:SetAttribute("slice-2-id", BREAD)
+      assert.is_true(RingDisplay.Layout(ring))
+      assert.same({ { kind = "emote", id = "DANCE" }, { kind = "item", id = BREAD } },
+        ring.display.entries)
+      RingDisplay.Update(ring)
+      local d = ring.display
+      assert.equal("Dance", d.infos[1].name)
+      assert.equal(3750314, d.slices[1].icon:GetTexture())
+      assert.is_false(d.slices[1].greyed)
+    end)
+
+    -- Spec 030 T2: Ring.SetSlices now writes emote slices to the button.
+    it("a ring built by SetSlices shows the emote's icon and name, never greyed, in and out of combat (T2)",
+      function()
+      local ring = NewRing("1", { { kind = "emote", id = "DANCE" }, { kind = "item", id = BREAD },
+        { kind = "emote", id = "GONE" } })
+      assert.same({ { kind = "emote", id = "DANCE" }, { kind = "item", id = BREAD }, { kind = "emote", id = "GONE" } },
+        ring.display.entries)
+      for _, combat in ipairs({ false, true }) do
+        wow.inCombat = combat
+        RingDisplay.Update(ring)
+        local d = ring.display
+        assert.same({ "Dance", "Gone" }, { d.infos[1].name, d.infos[3].name })
+        local labels = LabelTexts(d)
+        assert.same({ "Dance", "Gone" }, { labels[1], labels[3] })
+        for _, i in ipairs({ 1, 3 }) do
+          assert.equal(3750314, d.slices[i].icon:GetTexture())
+          assert.is_false(d.slices[i].greyed)
+        end
+      end
+      assert.same({}, wow.errors)
+    end)
+  end)
+
   describe("ReadCooldown", function()
     it("applies the GCD rule", function()
       local R = RingDisplay.ReadCooldown

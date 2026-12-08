@@ -402,8 +402,27 @@ local ENTRY_READERS = {
 -- when collected and not hidden for this character, usable per isUsable, and `active` while it's
 -- being ridden (then it's never greyed, in combat too); a pet is known and usable when an owned
 -- summonable pet of the species exists; a toy is known when PlayerHasToy says so and usable unless
--- C_ToyBox.IsToyUsable says false. Safe in combat. Returns nil for anything that isn't a valid slice.
+-- C_ToyBox.IsToyUsable says false. Spec 030: an emote's ID is a token string; its info is
+-- { kind, id, name, displayName, icon = RingEmotes.ICON, known = true, usable = true,
+-- onCooldown = false, cooldownSecret = false } from RingEmotes (looked up at call time; with no
+-- module the name rule can't run, so it's nil), no API calls. Safe in combat. Returns nil for
+-- anything that isn't a valid slice.
+local function EmoteInfo(slice)
+  local emotes = ns.RingEmotes
+  if not emotes or not RingData.IsValidEmoteToken(slice.id) then
+    return nil
+  end
+  local name = emotes.DisplayName(slice.id)
+  return {
+    kind = "emote", id = slice.id, name = name, displayName = name, icon = emotes.ICON,
+    known = true, usable = true, onCooldown = false, cooldownSecret = false,
+  }
+end
+
 function RingDisplay.EntryInfo(slice)
+  if type(slice) == "table" and slice.kind == "emote" then
+    return EmoteInfo(slice)
+  end
   local reader = type(slice) == "table" and type(slice.kind) == "string" and ENTRY_READERS[slice.kind]
   if not reader then
     return nil
@@ -704,7 +723,9 @@ local function ButtonEntries(button)
     end
     local kind = button:GetAttribute("slice-" .. i .. "-kind")
     local id = button:GetAttribute("slice-" .. i .. "-id")
-    entries[i] = { kind = type(kind) == "string" and kind or nil, id = tonumber(id) }
+    -- An emote's ID is a token string (spec 030); every other kind's is a number.
+    entries[i] = { kind = type(kind) == "string" and kind or nil,
+      id = kind == "emote" and id or tonumber(id) }
   end
   return entries
 end

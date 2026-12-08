@@ -145,7 +145,7 @@ describe("RingData", function()
 
   describe("collection kinds (spec 015 AC7)", function()
     it("lists every slice kind", function()
-      assert.same({ "item", "spell", "mount", "pet", "toy" }, RD.KINDS)
+      assert.same({ "item", "spell", "mount", "pet", "toy", "emote" }, RD.KINDS)
       for _, kind in ipairs(RD.KINDS) do assert.is_true(RD.IsValidKind(kind), kind) end
       for _, kind in ipairs({ "macro", "equipset", "Mount", "", 5, {} }) do
         assert.is_false(RD.IsValidKind(kind), tostring(kind))
@@ -724,6 +724,79 @@ describe("RingData", function()
       } } } } })
       assert.same({ list = { { id = "1", slices = { { kind = "spell", id = 9 } } } } },
         SofaboundCharDB.rings)
+    end)
+  end)
+  describe("emote slices (spec 030)", function()
+    it("IsValidEmoteToken checks length and characters and never raises", function()
+      for _, ok in ipairs({ "A", "DANCE", "B2", "0", string.rep("Z", 32) }) do
+        assert.is_true(RD.IsValidEmoteToken(ok), ok)
+      end
+      for _, bad in ipairs({ "", string.rep("Z", 33), "dance", "Dance", "A B", "A_B", "A-B", "\195\169" }) do
+        assert.is_false(RD.IsValidEmoteToken(bad), bad)
+      end
+      for _, bad in ipairs({ 5, true, {}, function() end }) do
+        assert.is_false(RD.IsValidEmoteToken(bad))
+      end
+      assert.is_false(RD.IsValidEmoteToken(nil))
+      assert.equal(32, RD.MAX_EMOTE_TOKEN_LENGTH)
+    end)
+
+    it("IsValidSliceID takes a token for emote and a whole number for every other kind", function()
+      assert.is_true(RD.IsValidSliceID("emote", "DANCE"))
+      assert.is_false(RD.IsValidSliceID("emote", 5))
+      assert.is_false(RD.IsValidSliceID("emote", "dance"))
+      for _, kind in ipairs({ "item", "spell", "mount", "pet", "toy" }) do
+        assert.is_true(RD.IsValidSliceID(kind, 5), kind)
+        assert.is_false(RD.IsValidSliceID(kind, "DANCE"), kind)
+        assert.is_false(RD.IsValidSliceID(kind, "5"), kind)
+        assert.is_false(RD.IsValidSliceID(kind, 0), kind)
+        assert.is_false(RD.IsValidSliceID(kind, 1.5), kind)
+      end
+      assert.is_false(RD.IsValidSliceID("bogus", 5))
+      assert.is_false(RD.IsValidSliceID(nil, "DANCE"))
+      assert.is_true(RD.IsValidKind("emote"))
+    end)
+
+    it("Normalize keeps emote slices in order and drops junk IDs (AC5)", function()
+      local rings = { list = { { id = "1", slices = {
+        { kind = "item", id = 5 }, { kind = "emote", id = "DANCE" }, { kind = "emote", id = 7 },
+        { kind = "emote", id = "dance" }, { kind = "emote", id = "" },
+        { kind = "emote", id = string.rep("A", 33) }, { kind = "spell", id = "DANCE" },
+        { kind = "item", id = "5" }, { kind = "emote", id = "WAVE" },
+      } } } }
+      local _, usable = RD.Normalize(rings)
+      assert.same({ { kind = "item", id = 5 }, { kind = "emote", id = "DANCE" },
+        { kind = "emote", id = "WAVE" } }, usable[1].slices)
+    end)
+
+    it("AddSlice accepts a token, refuses junk, a duplicate and a full ring", function()
+      local record = { slices = {} }
+      assert.is_true(RD.AddSlice(record, "emote", "DANCE"))
+      assert.same({ { kind = "emote", id = "DANCE" } }, record.slices)
+      for _, bad in ipairs({ "dance", "", 5, string.rep("A", 33) }) do
+        local ok, why = RD.AddSlice(record, "emote", bad)
+        assert.is_false(ok)
+        assert.equal("badentry", why)
+      end
+      local ok, why = RD.AddSlice(record, "item", "DANCE")
+      assert.is_false(ok)
+      assert.equal("badentry", why)
+      ok, why = RD.AddSlice(record, "emote", "DANCE")
+      assert.is_false(ok)
+      assert.equal("duplicate", why)
+      -- Kind and ID are compared together: the number 5 and an item 5 don't collide with a token.
+      assert.is_true(RD.AddSlice(record, "item", 5))
+      for i = 1, 6 do assert.is_true(RD.AddSlice(record, "emote", "E" .. i)) end
+      ok, why = RD.AddSlice(record, "emote", "LAST")
+      assert.is_false(ok)
+      assert.equal("full", why)
+      assert.equal(8, #record.slices)
+    end)
+
+    it("IsGreyed is false for an emote whatever the other fields say", function()
+      assert.is_false(RD.IsGreyed({ kind = "emote" }))
+      assert.is_false(RD.IsGreyed({ kind = "emote", known = false, usable = false, onCooldown = true }))
+      assert.is_false(RD.IsGreyed({ kind = "emote", count = 0 }))
     end)
   end)
 end)

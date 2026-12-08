@@ -408,6 +408,38 @@ describe("RingFlyout (spec 023 T5)", function()
       assert.same({ "5", "none", "none", "none", "none" }, counts)
     end)
 
+    -- Spec 030 T2: Ring.SetSlices now writes emote slices to the button.
+    it("an emote slice built by SetSlices shows the emote icon, no count, never greyed, and its name to the "
+      .. "tooltip (spec 030 T2)", function()
+      wow.InstallEmotes()
+      ns.RingEmotes.ResetCache()
+      local names = {}
+      ns.RingFlyoutTooltip = {
+        SelectionChanged = function(_, info) names[#names + 1] = info and info.name or "nil" end,
+        DataUpdated = function() end, Hidden = function() end,
+      }
+      local ring, flyout = NewRing({ { kind = "emote", id = "DANCE" }, { kind = "item", id = BREAD } })
+      for _, combat in ipairs({ false, true }) do
+        wow.inCombat = combat
+        Tap()
+        RingDisplay.Update(ring)
+        local entry = flyout.entries[1]
+        assert.equal(3750314, entry.icon:GetTexture())
+        assert.is_false(entry.count:IsShown())
+        assert.is_false(entry.greyed)
+        assert.is_false(entry.icon:IsDesaturated())
+        assert.equal(3750314, flyout.center.icon:GetTexture())
+        AimAt(1)
+        Poll()
+        wow.PressKey("PAD2")
+        Center()
+      end
+      assert.same({ "Dance", "Dance" }, names) -- once per session (a close tells Hidden)
+      ns.RingEmotes.ResetCache()
+      assert.same({}, wow.errors)
+      assert.same({}, wow.blocked)
+    end)
+
     it("greys an entry that can't be used and shows its cooldown", function()
       wow.spells[HEAL].cooldown = { startTime = 50, duration = 8, isEnabled = true, isActive = true,
         modRate = 1, isOnGCD = false }

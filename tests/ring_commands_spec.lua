@@ -395,6 +395,14 @@ describe("/sofa ring commands (spec 008 T8)", function()
       assert.same({}, wow.blocked)
     end)
 
+    it("list shows an emote slice by its display name and kind (spec 030)", function()
+      wow.InstallEmotes()
+      ns.RingEmotes.ResetCache()
+      Slices()[#Slices() + 1] = { kind = "emote", id = "DANCE" }
+      Has(Run("1 list"), "  4. Dance (emote)")
+      ns.RingEmotes.ResetCache()
+    end)
+
     it("list on an empty ring prints the empty message (AC16)", function()
       Run("clear")
       assert.equal(ns.NAME_COLORED .. ": " .. EMPTY, Run("1 list"))

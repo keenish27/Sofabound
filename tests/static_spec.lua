@@ -51,10 +51,10 @@ local PET_SUMMON = "SummonPetByGUID"
 local PET_SUMMON_FILE = "Ring.lua"
 local MOUNT_SUMMON = "SummonByID"
 local MOUNT_SUMMON_FILE = "Ring.lua"
--- Spec 026 T2: the only callers of Ring.lua's three pick functions (SummonPickedPet, SummonPickedMount
--- and DismountPickedMount), each with exactly this call once: the ring button's PostClick (its own
--- edge: the functions do nothing on a down click) and the flick button's (always the release edge,
--- because a mislabeled release is a down click).
+-- Spec 026 T2: the only callers of Ring.lua's pick functions (SummonPickedPet, SummonPickedMount,
+-- DismountPickedMount and, spec 030 T2, PerformPickedEmote), each with exactly this call once: the
+-- ring button's PostClick (its own edge: the functions do nothing on a down click) and the flick
+-- button's (always the release edge, because a mislabeled release is a down click).
 local PICK_CALLERS = {
   { "local function OnPostClick(ring, _, down)", "(button, down)" },
   { "local function OnFlickPostClick(flick)", "(flick, false)" },
@@ -401,8 +401,9 @@ describe("static checks (spec 008)", function()
     end
     -- RingMath, RingBarLayout, RingFlyoutLayout, RingPress, RingData, RingCommands, RingEditorState, RingDisplay,
     -- RingFlyoutTooltip, RingFlyout, Ring, RingBarWatch, Rings, RingFlick, RingBarActions, RingFlyoutButton,
-    -- RingPicker, RingBarPicker, RingEditor, RingEditorAddPicker, RingEditorPlace, RingEditorDrag, RingEditorStyle
-    assert.equal(23, count)
+    -- RingPicker, RingBarPicker, RingEditor, RingEditorAddPicker, RingEditorPlace, RingEditorDrag,
+    -- RingEditorStyle, RingEmotes
+    assert.equal(24, count)
   end)
 
   it("AC15: no file touches Blizzard's controller menu or binding groups", function()
@@ -621,6 +622,71 @@ end
     assert.is_true(seen, "Ring.lua is in the TOC")
   end)
 
+  -- Spec 030 T2: the emote call, in and out of combat (P1 passed in game). The whole function, so a
+  -- second argument, a moved or missing check, or an attribute write fails.
+  local PERFORM_EMOTE_BODY = [[
+function Ring.PerformPickedEmote(button, down)
+  if down then
+    return false
+  end
+  local token = button:GetAttribute("emote-token")
+  if not RingData.IsValidEmoteToken(token) then
+    return false
+  end
+  token = PlayerEmoteToken(token)
+  local chat = _G.C_ChatInfo
+  local perform = type(chat) == "table" and chat.PerformEmote
+  if type(perform) ~= "function" then
+    return false
+  end
+  pcall(perform, token)
+  return true
+end
+]]
+  -- The faction swap it calls: only reads, and keeps the read token unless PlayerToken gives a valid one.
+  local PLAYER_EMOTE_TOKEN_BODY = [[
+local function PlayerEmoteToken(token)
+  local emotes = ns.RingEmotes
+  if type(emotes) ~= "table" or type(emotes.PlayerToken) ~= "function" then
+    return token
+  end
+  local ok, swapped = pcall(emotes.PlayerToken, token)
+  if ok and RingData.IsValidEmoteToken(swapped) then
+    return swapped
+  end
+  return token
+end
+]]
+
+  it("PerformEmote and C_ChatInfo are used once, in Ring.lua's PerformPickedEmote, which only the two "
+    .. "PostClicks call (spec 030 T2)", function()
+    local seen = false
+    for _, file in ipairs(files) do
+      local text = Read(file)
+      local code = text:gsub("%-%-[^\n]*", "")
+      local _, performs = code:gsub("PerformEmote", "")
+      local _, chats = code:gsub("C_ChatInfo", "")
+      local _, named = code:gsub("PerformPickedEmote", "")
+      if file == MOUNT_SUMMON_FILE then
+        seen = true
+        local body = FunctionBody(text, "function Ring.PerformPickedEmote(button, down)")
+        assert.equal(PERFORM_EMOTE_BODY, body)
+        assert.equal(PLAYER_EMOTE_TOKEN_BODY, FunctionBody(text, "local function PlayerEmoteToken(token)"))
+        -- PerformEmote and C_ChatInfo once each, both inside that function ("PerformPickedEmote" is
+        -- another name: the frontier keeps it out).
+        local _, apiUses = code:gsub("%f[%w_]PerformEmote%f[^%w_]", "")
+        assert.same({ 1, 1 }, { apiUses, chats })
+        assert.equal(1, select(2, body:gsub("chat%.PerformEmote%f[^%w_]", "")))
+        assert.equal(1, select(2, body:gsub("_G%.C_ChatInfo%f[^%w_]", "")))
+        assert.is_nil(PickCallUse(text, "PerformPickedEmote"))
+        assert.equal(2, select(2, code:gsub("PlayerEmoteToken", "")), "its definition and one call")
+      else
+        assert.same({ 0, 0, 0 }, { performs, chats, named }, file)
+      end
+    end
+    assert.is_true(seen, "Ring.lua is in the TOC")
+  end)
+
   it("SummonPickedPet is named only in Ring.lua, and only the two PostClicks call it", function()
     for _, file in ipairs(files) do
       local text = Read(file)
@@ -635,7 +701,8 @@ end
   -- Spec 026 T2: the flick PostClick is allowed as a caller, and nothing else is.
   it("the pick call check flags any other caller, a missing or changed call, and a moved definition", function()
     local text = Read(MOUNT_SUMMON_FILE)
-    for _, name in ipairs({ "SummonPickedPet", "SummonPickedMount", "DismountPickedMount" }) do
+    for _, name in ipairs({ "SummonPickedPet", "SummonPickedMount", "DismountPickedMount",
+      "PerformPickedEmote" }) do
       assert.is_nil(PickCallUse(text, name), name)
       local bads = {
         text .. "\nRing." .. name .. "(x, false)\n",
@@ -986,6 +1053,69 @@ end
     for _, other in ipairs({ SMART_NAV_FILE, SMART_NAV_CURSOR_FILE, "Core.lua", false }) do
       assert.equal("SmartNavigation",
         BlizzardIdentifierUse("  SmartNavigation:SetTargetButtonForFrame(ah, nil)", other or nil), tostring(other))
+    end
+  end)
+
+  -- Spec 030: Blizzard's emote globals are read only. Code (comments dropped) may not assign to
+  -- EmoteList, TextEmoteSpeechList, MAXEMOTEINDEX or an EMOTEn_TOKEN / EMOTEn_CMD1 global, and may not
+  -- hand EmoteList or TextEmoteSpeechList to a sort, insert, remove or wipe.
+  local function EmoteGlobalUse(text)
+    local code = text:gsub("%-%-[^\n]*", "")
+    local names = { "EmoteList", "TextEmoteSpeechList", "MAXEMOTEINDEX" }
+    for _, name in ipairs(names) do
+      local from = 1
+      while true do
+        local first, last = code:find("%f[%w_]" .. name .. "%f[^%w_]", from)
+        if not first then break end
+        local rest = code:sub(last + 1, last + 80):match("^[^\n]*")
+        if rest:match("^%s*=[^=]") or rest:match("^%s*%[[^%]]*%]%s*=[^=]") then
+          return "assigns " .. name
+        end
+        from = last + 1
+      end
+    end
+    for line in code:gmatch("[^\n]+") do
+      if line:match("%f[%w_]EMOTE%d+_TOKEN%s*=[^=]") or line:match("%f[%w_]EMOTE%d+_CMD1%s*=[^=]") then
+        return "assigns an EMOTEn global"
+      end
+      if line:match("_G%s*%[[^%]]*EMOTE[^%]]*%]%s*=[^=]") or line:match("rawset%s*%(%s*_G%s*,[^,]*EMOTE") then
+        return "assigns a built EMOTEn global"
+      end
+      for _, name in ipairs({ "EmoteList", "TextEmoteSpeechList" }) do
+        for _, call in ipairs({ "table%.sort", "table%.insert", "table%.remove", "table%.wipe", "table_sort",
+          "table_insert", "table_remove", "tinsert", "tremove", "wipe" }) do
+          if line:match("%f[%w_]" .. call .. "%s*%(%s*[%w_%.]-%f[%w_]" .. name .. "%f[^%w_]") then
+            return "changes " .. name .. " with " .. call
+          end
+        end
+      end
+    end
+    return nil
+  end
+
+  it("spec 030: no file writes to Blizzard's emote globals or changes their tables", function()
+    for _, file in ipairs(files) do
+      local found = EmoteGlobalUse(Read(file))
+      assert.is_nil(found, file .. " " .. tostring(found))
+    end
+    for _, bad in ipairs({
+      "EmoteList = {}", "_G.EmoteList = x", "TextEmoteSpeechList = nil", "MAXEMOTEINDEX = 5",
+      "EmoteList[3] = 'X'", "_G.TextEmoteSpeechList[#_G.TextEmoteSpeechList + 1] = 'X'",
+      "EMOTE5_TOKEN = 'X'", "_G.EMOTE5_CMD1 = 'x'", '_G["EMOTE" .. i .. "_TOKEN"] = x',
+      'rawset(_G, "EMOTE" .. i .. "_CMD1", x)',
+      "table.sort(EmoteList)", "table.sort(_G.TextEmoteSpeechList, f)", "table.insert(EmoteList, 'X')",
+      "table.remove( TextEmoteSpeechList, 1)", "tinsert(_G.EmoteList, 'X')", "tremove(EmoteList)",
+      "table_sort(EmoteList)", "wipe(TextEmoteSpeechList)",
+    }) do
+      assert.is_truthy(EmoteGlobalUse(bad), bad)
+    end
+    for _, fine in ipairs({
+      "local list = _G.EmoteList", "if EmoteList == nil then end", "for i, t in ipairs(_G.EmoteList) do end",
+      "-- EmoteList = {}", "AddList(out, seen, _G.EmoteList)", "local x = EMOTE5_TOKEN",
+      "if _G.MAXEMOTEINDEX ~= 5 then end",
+      "table.sort(out)", "table.insert(out, _G.EmoteList[1])",
+    }) do
+      assert.is_nil(EmoteGlobalUse(fine), fine)
     end
   end)
 
@@ -3510,6 +3640,10 @@ end]=]
     },
     ["RingDisplay.lua"] = { "  local api = _G[space]", "  local color = _G[name]" },
     ["RingEditor.lua"] = { '    ns.RingBarLayout.Text(_G, "BACK", "Back"))' },
+    ["RingEmotes.lua"] = { -- spec 030: the walk over Blizzard's EMOTEn globals, read only
+      '    local token = PlainString(_G["EMOTE" .. i .. "_TOKEN"])',
+      '      local name = NameFromCommand(_G["EMOTE" .. i .. "_CMD1"])',
+    },
     ["RingEditorPlace.lua"] = {
       "    Internal.Print(ns.RingBarLayout.PlacedText(ring.id, page, slot, _G))",
       "    Internal.Print(ns.RingBarLayout.RemovedText(ringID, action.page, action.slot, _G))",

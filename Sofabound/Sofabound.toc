@@ -33,6 +33,7 @@ RingBarLayout.lua
 RingFlyoutLayout.lua
 RingPress.lua
 RingData.lua
+RingEmotes.lua
 RingCommands.lua
 RingEditorState.lua
 RingDisplay.lua

@@ -48,10 +48,11 @@
 --  * Rings' on/off and availability changes tell RingFlick.lua (spec 026): RefreshFlick calls
 --    RingFlick.Refresh (looked up at call time, under xpcall) at the end of the applied path of
 --    Rings.SettingsChanged, at the end of Init once rings are ready, and in TurnOff.
---  * Slice kinds (spec 015): item, spell, mount, pet and toy. A pet's GUID is resolved when a ring
---    is built (Ring.lua's SliceAction), so Rings.RefreshActions rebuilds a ring when it changes
---    (pet journal events): out of combat only, and only rings whose actions differ (a rebuild
---    closes an open ring); in combat it marks them for PLAYER_REGEN_ENABLED.
+--  * Slice kinds (spec 015, 030): item, spell, mount, pet, toy and emote (a token string ID).
+--    A pet's GUID is resolved when a ring is built (Ring.lua's SliceAction), so Rings.RefreshActions
+--    rebuilds a ring when it changes (pet journal events): out of combat only, and only rings whose
+--    actions differ (a rebuild closes an open ring); in combat it marks them for
+--    PLAYER_REGEN_ENABLED.
 --  * No window check (spec 025 removed spec 008's): open UI panels, UISpecialFrames frames, bags and
 --    the world map don't close a ring, in or out of combat, like Blizzard's controller flyout. The
 --    old check closed every ring whenever any such window was showing, not when one opened, so a
@@ -892,8 +893,20 @@ local function ResolveToy(id)
   return { kind = "toy", id = id, name = CollectionName("toy", id) }
 end
 
+-- Spec 030: an emote is checked only for a valid token (a token Blizzard no longer lists still
+-- works). Its name is RingEmotes' display name.
+local function ResolveEmote(token)
+  local emotes = ns.RingEmotes
+  if not RingData.IsValidEmoteToken(token) or not emotes then
+    return nil, "Couldn't add that."
+  end
+  return { kind = "emote", id = token, name = emotes.DisplayName(token) }
+end
+
 local function ResolveEntry(entry)
-  if entry.kind == "item" then
+  if entry.kind == "emote" then
+    return ResolveEmote(entry.id)
+  elseif entry.kind == "item" then
     return ResolveItem(entry.id)
   elseif entry.kind == "spell" then
     return ResolveSpell(entry.id)
@@ -1361,13 +1374,14 @@ end
 
 --- Adds an item (`kind` "item", checked with C_Item.GetItemInfoInstant), a known spell ("spell"), a
 -- collected mount ("mount", id = mountID), an owned pet ("pet", id = speciesID) or an owned toy
--- ("toy", id = item ID) to the ring, with `/sofa ring add`'s rules and texts. Returns ok, message.
+-- ("toy", id = item ID) to the ring, with `/sofa ring add`'s rules and texts. An emote ("emote",
+-- id = a token string such as "DANCE", spec 030) is the only kind with a string ID. Returns ok, message.
 function Rings.AddEntry(ring, kind, id)
   local why = RingRefusal(ring)
   if why then
     return false, why
   end
-  if not RingData.IsValidKind(kind) or type(id) ~= "number" or id ~= id then
+  if not RingData.IsValidSliceID(kind, id) then
     return false, "Couldn't add that."
   end
   local resolved, failed = ResolveEntry({ kind = kind, id = id })

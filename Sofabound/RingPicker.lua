@@ -13,6 +13,10 @@
 -- id = itemID). Note(tab) is the text a tab shows when the list is incomplete on purpose
 -- (the Toys tab while the Toy Box filters hide owned toys).
 --
+-- Spec 030 adds Emotes (kind "emote", id = the token string): one row per token of Blizzard's
+-- EmoteList and TextEmoteSpeechList, which it reads only through ns.RingEmotes (looked up at call time;
+-- missing gives an empty list), each with RingEmotes.ICON and its display name, sorted by name.
+--
 -- Rules:
 --  * Every Blizzard API is looked up at call time and called under pcall; a missing one gives an
 --    empty list, never an error.
@@ -46,7 +50,7 @@ local FALLBACK_TYPE_SPELL = 1
 local MAX_BAG_FALLBACK = 4
 local MAX_LINE_ITEMS = 2000 -- sanity cap on one skill line's item count
 
-RingPicker.TABS = { "items", "spells", "professions", "mounts", "pets", "toys" }
+RingPicker.TABS = { "items", "spells", "professions", "mounts", "pets", "toys", "emotes" }
 RingPicker.TOY_FILTER_NOTE = "Some toys are hidden by your Toy Box filters (Collections \226\134\146 Toys)."
 local MAX_TOYS = 5000 -- sanity cap on the filtered toy list
 local MAX_MOUNTS = 5000
@@ -402,8 +406,24 @@ function RingPicker.Note(tab)
   return nil
 end
 
+--- Emote rows (spec 030): one per token ns.RingEmotes.Tokens() gives, sorted by display name.
+function RingPicker.Emotes(slices)
+  local byID = {}
+  local emotes = ns.RingEmotes
+  local tokens = type(emotes) == "table" and type(emotes.Tokens) == "function" and emotes.Tokens()
+  if type(tokens) == "table" then
+    for _, token in ipairs(tokens) do
+      if not byID[token] then
+        byID[token] = { kind = "emote", id = token, name = emotes.DisplayName(token), icon = emotes.ICON }
+      end
+    end
+  end
+  return Finish(byID, "emote", TakenSet(slices))
+end
+
 local LISTS = {
   spells = "Spells", professions = "Professions", mounts = "Mounts", pets = "Pets", toys = "Toys",
+  emotes = "Emotes",
 }
 
 --- The rows for a picker tab (one of RingPicker.TABS; anything else gives the Items list).

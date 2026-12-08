@@ -6640,3 +6640,92 @@ describe("wow_stubs GameTooltip (spec 023 T6)", function()
     has(Read("Blizzard_ActionBar/Shared/ActionButton.lua"), "if ( GameTooltip:GetOwner() == self ) then")
   end)
 end)
+
+describe("wow_stubs emotes and UnitFactionGroup (spec 030)", function()
+  before_each(function() wow.Reset() end)
+
+  it("installs no emote globals until asked, and Reset removes them", function()
+    assert.is_nil(_G.EmoteList)
+    wow.InstallEmotes()
+    assert.same({ "WAVE", "DANCE", "BOW" }, _G.EmoteList)
+    assert.equal("DANCE", _G.TextEmoteSpeechList[3])
+    assert.equal(628, _G.MAXEMOTEINDEX)
+    assert.equal("DANCE", _G.EMOTE10_TOKEN)
+    assert.equal("/dance", _G.EMOTE10_CMD1)
+    assert.equal("FORTHEALLIANCE", _G.EMOTE454_TOKEN)
+    wow.Reset()
+    assert.is_nil(_G.EmoteList)
+    assert.is_nil(_G.TextEmoteSpeechList)
+    assert.is_nil(_G.MAXEMOTEINDEX)
+    assert.is_nil(_G.EMOTE10_TOKEN)
+    assert.is_nil(_G.EMOTE10_CMD1)
+  end)
+
+  it("lets a test override or remove each part", function()
+    wow.InstallEmotes({
+      emoteList = "nope", speechList = false, max = "x", tokens = { [5] = "HI" }, commands = false,
+    })
+    assert.equal("nope", _G.EmoteList)
+    assert.is_nil(_G.TextEmoteSpeechList)
+    assert.equal("x", _G.MAXEMOTEINDEX)
+    assert.equal("HI", _G.EMOTE5_TOKEN)
+    assert.is_nil(_G.EMOTE10_TOKEN)
+    assert.is_nil(_G.EMOTE5_CMD1)
+  end)
+
+  it("answers UnitFactionGroup for the player from wow.playerFaction", function()
+    assert.equal("Alliance", (_G.UnitFactionGroup("player")))
+    wow.playerFaction = "Horde"
+    local tag, localized = _G.UnitFactionGroup("player")
+    assert.equal("Horde", tag)
+    assert.equal("Horde", localized)
+    assert.is_nil(_G.UnitFactionGroup("target"))
+    wow.Reset()
+    assert.equal("Alliance", (_G.UnitFactionGroup("player")))
+  end)
+
+  it("records each C_ChatInfo.PerformEmote call's arguments, count, combat and secure state", function()
+    assert.is_true(_G.C_ChatInfo.PerformEmote("DANCE"))
+    wow.inCombat = true
+    wow.performEmoteResult = false -- restricted
+    assert.is_false(_G.C_ChatInfo.PerformEmote("CHEER", nil))
+    _G.C_ChatInfo.PerformEmote("WAVE", "Target", true)
+    -- A trailing nil isn't in `args`, but `n` counts it.
+    assert.same({
+      { args = { "DANCE" }, n = 1, inCombat = false, secure = false },
+      { args = { "CHEER" }, n = 2, inCombat = true, secure = false },
+      { args = { "WAVE", "Target", true }, n = 3, inCombat = true, secure = false },
+    }, wow.emotePerforms)
+    assert.is_nil(_G.C_ChatInfo.SendChatMessage) -- only PerformEmote is faked
+    wow.Reset()
+    assert.same({}, wow.emotePerforms)
+    assert.is_true(wow.performEmoteResult)
+    assert.is_function(_G.C_ChatInfo.PerformEmote)
+  end)
+
+  it("records a PerformEmote call made inside secure code as secure", function()
+    local button = CreateFrame("Button", "SofaboundStubEmoteTest", UIParent, "SecureActionButtonTemplate")
+    local header = CreateFrame("Frame", nil, UIParent, "SecureHandlerStateTemplate")
+    SecureHandlerWrapScript(button, "OnClick", header, "return false")
+    button:SetScript("PostClick", function() _G.C_ChatInfo.PerformEmote("DANCE") end)
+    button:Click()
+    assert.equal(1, #wow.emotePerforms)
+    assert.is_false(wow.emotePerforms[1].secure) -- PostClick is insecure
+  end)
+
+  it("matches PerformEmote in the export's API documentation", function()
+    if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+    local f = assert(io.open(wow.BlizzardUIPath()
+      .. "/Blizzard_APIDocumentationGenerated/ChatInfoDocumentation.lua", "r"))
+    local text = f:read("*a")
+    f:close()
+    local at = assert(text:find('Name = "PerformEmote",', 1, true), "PerformEmote missing in export")
+    local entry = text:sub(at, (text:find('Name = "RegisterAddonMessagePrefix"', at, true)))
+    for _, needle in ipairs({ "HasRestrictions = true",
+      '{ Name = "emoteName", Type = "cstring", Nilable = false }',
+      '{ Name = "targetName", Type = "cstring", Nilable = true }',
+      '{ Name = "success", Type = "bool", Nilable = false }' }) do
+      assert.is_truthy(entry:find(needle, 1, true), "missing in export: " .. needle)
+    end
+  end)
+end)

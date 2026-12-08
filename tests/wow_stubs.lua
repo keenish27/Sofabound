@@ -72,6 +72,8 @@
 --   wow.petSummons        -- C_PetJournal.SummonPetByGUID calls: { guid, inCombat, secure } (spec 015 T6)
 --   wow.mountSummons      -- C_MountJournal.SummonByID calls: { mountID, inCombat, secure }
 --   wow.dismounts         -- Dismount() calls: { inCombat, secure }
+--   wow.emotePerforms     -- C_ChatInfo.PerformEmote calls: { args = { ... }, n, inCombat, secure } (spec 030);
+--                         -- wow.performEmoteResult is what it returns (default true)
 --   wow.spellbook.lines[1] = { name = "General", items = { { spellID = 5, name = "Heal" } } }
 --   wow.InstallMacros()       -- macro API fakes incl. C_Macro.GetSelectedMacroIcon and DeleteMacro
 --                             -- (wow.macros, wow.cursor, wow.FillAccountMacros(n), wow.FillCharacterMacros(n))
@@ -115,7 +117,7 @@ local INSTALLED = {
   "NORMAL_FONT_COLOR", "DISABLED_FONT_COLOR",
   -- Never installed, because their values aren't in the export. Tests set them, and Reset clears them.
   "HIGHLIGHT_FONT_COLOR", "VERY_LIGHT_GRAY_COLOR", "GAMEPAD_SMARTNAV_CURSOR_COLOR",
-  "issecretvalue", "GetTime", "GetBuildInfo", "UnitName", "hooksecurefunc",
+  "issecretvalue", "UnitFactionGroup", "C_ChatInfo", "GetTime", "GetBuildInfo", "UnitName", "hooksecurefunc",
   "wipe", "strsplit", "strtrim", "tinsert", "tremove", "C_Timer", "C_AddOns", "UIParent",
   -- Atlas lookup and the Buy dialog button-text globals (spec 007).
   "C_Texture", "AUCTION_HOUSE_DIALOG_BUY_NOW", "CANCEL", "OKAY",
@@ -3345,8 +3347,51 @@ local function InstallCVars()
   }
 end
 
+-- Opt-in emote globals (spec 030), written from Blizzard_ChatFrameBase/Mainline/ChatEmoteConstants.lua:
+-- EmoteList (line 2) and TextEmoteSpeechList (line 28) are arrays of upper-case tokens (the second
+-- gets the player's faction cheer appended at load, lines 53-58), the EMOTEn_TOKEN globals sit at
+-- non-contiguous indices (EMOTE454_TOKEN = "FORTHEALLIANCE", 455 = "FORTHEHORDE", lines 306-307), and
+-- MAXEMOTEINDEX (line 323) is one above the highest index. The EMOTEn_CMD1 globals ("/dance") come
+-- from GlobalStrings, which the export doesn't hold. The lists here are a short made-up subset; the
+-- indices other than 454/455 are made up. Each part can be overridden: opts.emoteList,
+-- opts.speechList, opts.max (MAXEMOTEINDEX), opts.tokens / opts.commands ({ [index] = value }); a
+-- value of false removes that global. Reset removes everything this installs.
+function M.InstallEmotes(opts)
+  opts = opts or {}
+  local function pick(key, default)
+    local v = opts[key]
+    if v == false then return nil end
+    if v == nil then return default end
+    return v
+  end
+  M.emoteGlobals = M.emoteGlobals or {}
+  local function set(name, value)
+    _G[name] = value
+    M.emoteGlobals[name] = true
+  end
+  set("EmoteList", pick("emoteList", { "WAVE", "DANCE", "BOW" }))
+  set("TextEmoteSpeechList", pick("speechList", { "CHEER", "CHARGE", "DANCE", "FORTHEALLIANCE" }))
+  set("MAXEMOTEINDEX", pick("max", 628))
+  local tokens = pick("tokens", {
+    [10] = "DANCE", [20] = "WAVE", [30] = "CHEER", [454] = "FORTHEALLIANCE", [455] = "FORTHEHORDE",
+  })
+  local commands = pick("commands", {
+    [10] = "/dance", [20] = "/wave", [30] = "/cheer", [454] = "/forthealliance",
+    [455] = "/forthehorde",
+  })
+  for index, token in pairs(tokens or {}) do
+    set("EMOTE" .. index .. "_TOKEN", token or nil)
+  end
+  for index, command in pairs(commands or {}) do
+    set("EMOTE" .. index .. "_CMD1", command or nil)
+  end
+end
+
 function M.Reset()
   for _, name in ipairs(INSTALLED) do _G[name] = nil end
+  for name in pairs(M.emoteGlobals or {}) do _G[name] = nil end
+  M.emoteGlobals = {}
+  M.playerFaction = "Alliance"
   table.wipe = nil -- installed by InstallGamepadUI
   for _, name in ipairs(namedGlobals) do _G[name] = nil end
   namedGlobals = {}
@@ -3369,6 +3414,7 @@ function M.Reset()
   M.toyDefaultFilters = true
   M.professions, M.professionInfo, M.collectionWrites, M.petSummons = {}, {}, {}, {}
   M.mountSummons, M.dismounts = {}, {}
+  M.emotePerforms, M.performEmoteResult = {}, true
   M.cursorX, M.cursorY, M.mouseDown, M.mouseOver = 0, 0, {}, {}
   M.keysDown, M.keyReads = {}, {}
   M.cvars, M.cvarDefaults, M.cvarSets = {}, { GamePadStickAxisButtons = "0" }, {}
@@ -3463,6 +3509,27 @@ function M.Reset()
   _G.SlashCmdList = {}
   _G.InCombatLockdown = function() return M.inCombat end
   _G.issecretvalue = function() return false end
+  -- UnitFactionGroup(unit [, checkDisplayRace]) returns the faction tag and its localized name
+  -- (Blizzard_APIDocumentationGenerated/UnitDocumentation.lua:1206-1221); ChatFrameMenuButton.lua:104
+  -- calls it with "player". Only "player" is faked (nil otherwise). wow.playerFaction picks the answer
+  -- ("Alliance", "Horde" or "Neutral"; nil gives no result).
+  _G.UnitFactionGroup = function(unit)
+    if unit ~= "player" then return nil end
+    return M.playerFaction, M.playerFaction
+  end
+  -- C_ChatInfo.PerformEmote(emoteName [, targetName, suppressMoveError]) returns success, a bool
+  -- (Blizzard_APIDocumentationGenerated/ChatInfoDocumentation.lua:450-467; HasRestrictions, so it
+  -- answers false when restricted). Not blocked in combat or from insecure code (spec 030 P1, in game).
+  -- Each call is recorded with all its arguments and their count (select("#", ...), so a trailing nil
+  -- counts), whether combat was on, and whether it ran in secure code; it returns wow.performEmoteResult.
+  -- Only PerformEmote is faked.
+  _G.C_ChatInfo = {
+    PerformEmote = function(...)
+      M.emotePerforms[#M.emotePerforms + 1] = { args = { ... }, n = select("#", ...), inCombat = M.inCombat,
+        secure = secureDepth > 0 }
+      return M.performEmoteResult
+    end,
+  }
   -- Blizzard colour objects (used with :GetRGB(), e.g. Blizzard_SharedXML EventEditBox.lua,
   -- UIDropDownMenu.lua). The export doesn't define the values; these are the usual gold and grey.
   local function Color(r, g, b)
