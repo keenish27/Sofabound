@@ -146,3 +146,7 @@ flick buttons. This run checks those.
   left out the ID. The per-ring list (`/sofa ring list <id>`) prints "N. Dance (emote)" in the unit
   tests (`tests/ring_commands_spec.lua`). Not a code issue: the step is corrected above and **D5 is
   untested again**.
+
+### 2026-12-08 retest, commit 224082a (0.9.4 in progress)
+
+- **D5 passed:** `/sofa ring list <id>` printed the emote slice as expected.
