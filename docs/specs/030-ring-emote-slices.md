@@ -1,6 +1,6 @@
 # 030: Emote slices in rings
 
-Status: Approved (2026-12-08)
+Status: Built (2026-12-08)
 Client: 16001
 Version bump: patch (0.9.3 → 0.9.4) (user decision 2026-12-08)
 
