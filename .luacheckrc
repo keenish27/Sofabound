@@ -176,6 +176,14 @@ read_globals = {
   "PlaySound",
   -- Dismount(): PlayerScriptDocumentation.lua, what /dismount calls. Only in Ring.lua, read at call time.
   "Dismount",
+  -- Emote globals (spec 030): read only, at call time, only in RingEmotes.lua (and its readers).
+  -- EmoteList and TextEmoteSpeechList: Blizzard_ChatFrameBase/Mainline/ChatEmoteConstants.lua:2 and 28;
+  -- MAXEMOTEINDEX: same file, line 323. The EMOTEn_TOKEN / EMOTEn_CMD1 names are read through _G with
+  -- a built key, so they aren't listed. UnitFactionGroup("player"): ChatFrameMenuButton.lua:104.
+  "EmoteList",
+  "TextEmoteSpeechList",
+  "MAXEMOTEINDEX",
+  "UnitFactionGroup",
   -- PlayerHasToy(itemID): Blizzard_Collections/Classic/Blizzard_ToyBox.lua (spec 015), read at call time.
   "PlayerHasToy",
   -- RegisterStateDriver: closes rings on death/vehicle/pet battle from secure code (spec 008).

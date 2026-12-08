@@ -3,7 +3,7 @@ Spec: docs/specs/030-ring-emote-slices.md
 
 | Task | Title | Depends on | Sensitive | Status |
 |---|---|---|---|---|
-| T1 | Add the emote slice kind: saved data, names, display and adding | none | no | todo |
+| T1 | Add the emote slice kind: saved data, names, display and adding | none | no | done |
 | T2 | Play a picked emote from the ring and flick buttons | T1 | yes | todo |
 | T3 | Add the Emotes tab to the Add slice picker, and the 0.9.4 notes | T2 | no | todo |
 

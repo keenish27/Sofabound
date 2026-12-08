@@ -2,8 +2,9 @@
 -- multi-ring rules (8 rings max, free IDs, move/swap slices, record removal), slice edits and
 -- the "grey" decision. Everything is keyed by ring ID, never by "the ring".
 -- Slice kinds (RingData.KINDS): "item" and "spell" (spec 008), "mount" (mountID), "pet" (battle
--- pet speciesID) and "toy" (item ID) (spec 015). A saved slice is { kind, id } with a positive
--- integer ID; anything else is dropped on load.
+-- pet speciesID) and "toy" (item ID) (spec 015), and "emote" (spec 030). A saved slice is
+-- { kind, id } with a positive integer ID; for "emote" only, the ID is a token string (1-32
+-- characters, A-Z and 0-9). Anything else is dropped on load.
 -- Macro-icon rules (spec 009): what counts as a valid saved `macroIcon`, what counts as the
 -- question mark, and whether a macro's current icon is Sofabound's to change.
 -- Styles (spec 023): a ring opens as "ring" or "flyout". The account's main style
@@ -143,7 +144,7 @@ local function IsPositiveInteger(v)
 end
 
 --- Every slice kind a saved slice may have, in display order (spec 015 adds mount, pet, toy).
-RingData.KINDS = { "item", "spell", "mount", "pet", "toy" }
+RingData.KINDS = { "item", "spell", "mount", "pet", "toy", "emote" }
 local VALID_KINDS = {}
 for _, kind in ipairs(RingData.KINDS) do
   VALID_KINDS[kind] = true
@@ -156,8 +157,27 @@ end
 --- True for a kind a saved slice may have (see RingData.KINDS).
 RingData.IsValidKind = IsValidKind
 
+RingData.MAX_EMOTE_TOKEN_LENGTH = 32
+
+--- True for an emote token: a string of 1-32 upper-case letters and digits. Never raises.
+function RingData.IsValidEmoteToken(v)
+  return type(v) == "string" and #v >= 1 and #v <= RingData.MAX_EMOTE_TOKEN_LENGTH
+    and string_match(v, "^[A-Z0-9]+$") ~= nil
+end
+
+--- True when `id` is a valid ID for `kind`: a token for "emote", else a positive whole number.
+function RingData.IsValidSliceID(kind, id)
+  if not IsValidKind(kind) then
+    return false
+  end
+  if kind == "emote" then
+    return RingData.IsValidEmoteToken(id)
+  end
+  return IsPositiveInteger(id)
+end
+
 local function IsValidSlice(slice)
-  return type(slice) == "table" and IsValidKind(slice.kind) and IsPositiveInteger(slice.id)
+  return type(slice) == "table" and RingData.IsValidSliceID(slice.kind, slice.id)
 end
 
 -- Keeps valid slices in order (max 8) and compacts the list. Replaces a non-table list.
@@ -336,7 +356,7 @@ local function HasSlices(record)
 end
 
 function RingData.AddSlice(record, kind, id)
-  if not HasSlices(record) or not IsValidKind(kind) or not IsPositiveInteger(id) then
+  if not HasSlices(record) or not RingData.IsValidSliceID(kind, id) then
     return false, "badentry"
   end
   local slices = record.slices
@@ -411,10 +431,13 @@ local KNOWN_USABLE_KINDS = { spell = true, mount = true, pet = true, toy = true 
 
 --- entry = { kind, count, known, usable, active, onCooldown }. A real cooldown greys any kind. An
 -- item is greyed with no count; a spell, mount, pet or toy when not known or not usable, except the
--- active mount (like Blizzard's action bar). Any other kind is greyed.
+-- active mount (like Blizzard's action bar). An emote is never greyed. Any other kind is greyed.
 function RingData.IsGreyed(entry)
   if type(entry) ~= "table" then
     return true
+  end
+  if entry.kind == "emote" then
+    return false -- no cooldown to read, always usable (spec 030)
   end
   if entry.onCooldown then
     return true
