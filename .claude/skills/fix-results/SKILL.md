@@ -54,6 +54,7 @@ In an unattended run, don't wait for an answer during step 4. Set the issue to `
   - Spec: <sections and ACs, by name>
   - Depends on: none | F#
   - Sensitive: yes | no (if unsure, yes)
+  - UI: yes | no
   - Status: todo
   - Cause: <the worker fills this in, with the evidence>
   - Do / Tests / Read first: <the worker fills these in>
@@ -77,7 +78,8 @@ on this run's list whose dependencies are all `fixed` or `confirmed`. Check usag
 
 1. Set it to `in_progress`. Find the cause by reading only what you need, in the code, the spec and the
    Blizzard export. Fill in `Cause`, `Do`, `Tests` and `Read first`. Say what's proven and what's
-   only likely. Set `Sensitive: yes` if it meets the rules in `.claude/agents/task-planner.md`.
+   only likely. Set `Sensitive: yes` if it meets the rules in `.claude/agents/task-planner.md`, and `UI: yes` if
+   the fix changes how something looks or reads (art, layout, strings, focus, footer prompts).
 2. **Stop and set `needs-user` if:**
    - the cause or fix depends on unproven client behavior. Follow that section of CLAUDE.md, and
      write the smallest in-game test in the issue file. **Never build a fix on a guess.** Don't

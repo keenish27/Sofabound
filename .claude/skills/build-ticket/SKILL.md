@@ -1,6 +1,6 @@
 ---
 name: build-ticket
-description: Orchestrate the Sofabound agent pipeline for one spec - plan tasks, run lua-coder, code-reviewer, security-reviewer and addon-tester in order with review loops, using new sessions between tasks when needed. Use when the user says /build-ticket NNN or asks to build/implement an approved spec.
+description: Orchestrate the Sofabound agent pipeline for one spec - plan tasks, run lua-coder, code-reviewer, security-reviewer, ui-designer and addon-tester in order with review loops, using new sessions between tasks when needed. Use when the user says /build-ticket NNN or asks to build/implement an approved spec.
 ---
 
 # Build ticket
@@ -33,6 +33,10 @@ with the question and stop, unless step 2 says other tasks can continue.
   accepted by the user`, or `failed` with the design changed. If not, stop and list the in-game
   tests needed. If the spec has no such section (specs up to 023), check the design against CLAUDE.md
   yourself and ask the user about anything unproven.
+- **Design:** if the spec says `Major UI change: yes`, its `## Design` section must be filled in
+  (from ui-designer, `/spec` step 4). If it's missing or says "None", stop and suggest finishing it
+  with `/spec`. Specs without a `Major UI change:` line (up to 030) skip this check; their tasks get a
+  design review as `review-rules.md` says for items with no `UI` line.
 - If `~/.luarocks/bin/busted`, `luacheck` or the Blizzard export is missing, tell the user. Tasks
   can't be verified without them, so don't start an unattended run. An attended run can continue if
   the user agrees, but its tasks can't be recorded as verified.
@@ -140,7 +144,7 @@ If any task is still `blocked` or `needs-user`, skip steps 3 and 4, and leave th
 The coordinator reports, or the session doing the work if it's attended or a backup run. Read only
 what you need from the statuses, records and test plan. Tell the user:
 - Tasks: done / blocked / needs-user (with why, and any `wip/` branch).
-- Review rounds per task, and leftover nits.
+- Review rounds per task (and which had a design review), and leftover nits.
 - Tester verdict and a short AC summary; say plainly which checks did not run.
 - Path to the manual test plan in `docs/test-plans/`, and how to install the addon
   (per "Installing" in CLAUDE.md: delete the installed `Sofabound/`, then copy it in;

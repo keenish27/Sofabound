@@ -25,9 +25,9 @@ The index:
 # Tasks for NNN: <Title>
 Spec: docs/specs/NNN-slug.md
 
-| Task | Title | Depends on | Sensitive | Status |
-|---|---|---|---|---|
-| T1 | <imperative title> | none | yes | todo |
+| Task | Title | Depends on | Sensitive | UI | Status |
+|---|---|---|---|---|---|
+| T1 | <imperative title> | none | yes | no | todo |
 
 ## Shared decisions
 <only what several tasks need, with a heading for each topic>
@@ -49,6 +49,7 @@ Each task file:
 - Acceptance: <which spec ACs this satisfies, and how to verify>
 - Tests: <unit tests the coder should add in tests/>
 - Sensitive: no | yes (<which: secure frames, combat lockdown, SavedVariables migration, addon messaging, import strings>)
+- UI: no | yes (<which parts of the spec's Design section this task builds>)
 ```
 
 ## Rules
@@ -69,6 +70,12 @@ Each task file:
     tasks get only a code review. Also mark `yes` any task that changes shipped code
     (`Sofabound/`) hooking, binding to or clicking Blizzard frames, or changes how
     Blizzard UI is driven. Mark `no` for test-only, tooling, docs and pure-text changes.
+- Set `UI: yes` on any task that builds part of the spec's `## Design` section: art, layout,
+  visible strings, focus order or footer prompts. Those tasks also get a **design review** by
+  ui-designer. Mark `no` for logic, secure flows, tests and tooling, and for every task when the
+  spec says `Major UI change: no` or has no Design section. Cite the Design parts in `Spec:` and
+  `Read first:`. If a task mixes UI with a lot of non-UI work, prefer splitting it so the design
+  review stays small.
 - Within those limits, prefer fewer, fuller tasks: every task pays a fixed review cost.
   Don't split out a task that only moves or renames code unless it really reduces risk.
 - **Unproven client behavior:** check the spec's section (see CLAUDE.md). If a row isn't settled,

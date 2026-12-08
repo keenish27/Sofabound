@@ -20,6 +20,8 @@ snapshots, checkpoints and focused reviews.
    - `Sensitive: yes` → **code-reviewer** and **security-reviewer**.
    - `Sensitive: no` → **code-reviewer**. Add a security review if it flags something
      security-relevant, or if the changes turn out to touch something sensitive.
+   - `UI: yes` → also **ui-designer** in review mode, with the spec's `## Design` section. Items
+     with no `UI` line (older tasks, fixes) get one only if they change how something looks or reads.
 4. **Decide** (below). Before completing an item, run `.claude/scripts/check.sh`. Exit 0 is a pass.
    Exit 1 is a blocker. Exit 2 (pending tests) isn't verified: follow CLAUDE.md "Tooling".
    A failure found here goes through the same loop as a finding.
@@ -39,6 +41,9 @@ Reviewers label each finding `code`, `test` or `risk`.
   - Deliberately disguised or indirect code getting past a text check never blocks. Human review
     covers that.
   - If this pass changes anything under `Sofabound/`, it needs the full re-review above.
+- **`spec` findings** (ui-designer: the Design section is wrong or incomplete): ask the user and
+  update the spec. Don't send them to lua-coder until the user has decided. In an unattended run,
+  the item is `needs-user`.
 - **`risk` findings** (unproven client behavior): follow "Unproven client behavior" in CLAUDE.md.
   Don't build anything that depends on it until it's tested or the user accepts the risk.
 - **Nits and low findings:** record them, don't loop.
@@ -64,7 +69,8 @@ Take a new snapshot. Start from `git diff <last reviewed> <new>`, which includes
 - **Targeted check:** check the named findings and that the fixes didn't weaken other tests.
 
 ## Models
-Defaults are in `.claude/agents/`: opus for task-planner, code-reviewer and security-reviewer;
+Defaults are in `.claude/agents/`: opus for task-planner, code-reviewer, security-reviewer and
+ui-designer;
 sonnet for lua-coder and addon-tester. Change **lua-coder's** model only in these cases, and say so:
 - `Sensitive: yes` → `opus` for every round.
 - The item failed review twice (any model) → `fable` for the third round, the last one before `blocked`.
@@ -86,6 +92,7 @@ When an item completes, write its record in **its own file**, so later agents do
 - Review rounds: N (<one line per round: what was flagged and fixed>)
 - Coder model: <model, and why if it isn't the default>
 - Security: PASS (<findings fixed, or "no findings">) | not needed (Sensitive: no)
+- Design: APPROVE (<findings fixed, or "no findings">) | not needed (UI: no)
 - Tests: <added/updated>, luacheck clean, busted N passing, N pending
 - Open nits: <unfixed nits and low findings, or "none">
 - Unverified: <anything only checkable in game, or "none">
