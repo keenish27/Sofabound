@@ -59,7 +59,8 @@
 --                             -- for each .xml file in the TOC (opts.skipFiles = { [file] = true } skips one)
 --   wow.missingInheritedMakesPlain -- true: a template whose parent is missing makes a plain frame
 --   wow.inputTransitions      -- frames that joined InputUtil's list (must stay empty)
---   wow.SetMacroConditions({ dead = true })  -- macro conditions that state drivers evaluate
+--   wow.SetMacroConditions({ combat = true, ["@player"] = { dead = true } }) -- macro conditions that state
+--                             -- drivers evaluate; a bare unit condition (dead, exists, ...) is the target's
 --   wow.items[123] = { name = "Bread", icon = 1, count = 5 }   -- C_Item data (see M.items)
 --   wow.spells[456] = { name = "Heal", icon = 2, known = true, usable = true, subtext = "Rank 2" } -- C_Spell data
 --   wow.bags[0] = { size = 16, [1] = 123 }  -- C_Container bag contents (item IDs by slot)
@@ -208,7 +209,7 @@ M.actionButtonUseKeyDown = true -- the ActionButtonUseKeyDown CVar (used when us
 M.wraps = {}            -- every SecureHandlerWrapScript: { frame, script, header, pre, post }
 M.secureActions = {}    -- item/spell/toy secure actions that fired: { type, value, button, down, inCombat }
 M.gamepadState = nil    -- what GetGamePadState / C_GamePad.GetDeviceMappedState return (nil = no controller)
-M.macroConditions = {}  -- macro conditions state drivers read, e.g. { dead = true } (see M.SetMacroConditions)
+M.macroConditions = {}  -- macro conditions state drivers read, e.g. { combat = true } (see M.SetMacroConditions)
 M.drivers = {}          -- registered state drivers, oldest first: { frame, state, values }
 M.stickConfigNames = { [0] = "Movement", [1] = "Camera" } -- C_GamePad.StickIndexToConfigName by 0-based index
 -- Item data C_Item reads, by item ID: { name, icon, count, cached, cooldown = { start, duration, enable } }.
@@ -2055,26 +2056,41 @@ local function SecureHandlerSetFrameRef(frame, label, ref)
 end
 
 -- Macro conditions the fake knows by name (tests set them true in M.macroConditions); any other
--- name raises, so a typo in a driver string can't pass silently.
+-- name raises, so a typo in a driver string can't pass silently. "unit" marks a condition about a unit.
+-- Like the client, a group with no `@unit` (or `target=unit`) checks "target": `[dead]` means the
+-- target is dead. Tests set the target's in M.macroConditions itself and another unit's in a
+-- sub-table, e.g. { ["@player"] = { dead = true } }. The target's only go at the top level: an
+-- ["@target"] sub-table is never read.
 local KNOWN_CONDITIONS = {
-  dead = true, vehicleui = true, petbattle = true, combat = true, mounted = true, flying = true,
-  stealth = true, harm = true, help = true, exists = true, swimming = true, indoors = true,
+  dead = "unit", vehicleui = true, petbattle = true, combat = true, mounted = true, flying = true,
+  stealth = true, harm = "unit", help = "unit", exists = "unit", swimming = true, indoors = true,
   outdoors = true, form = true, stance = true, bonusbar = true, possessbar = true, overridebar = true,
 }
 
-local function ConditionHolds(text)
-  local name = text:match("^%s*(%a+)")
-  if not name then error("bad macro condition: " .. text, 0) end
-  local conditions = M.macroConditions
-  if KNOWN_CONDITIONS[name] or conditions[name] ~= nil then return conditions[name] and true or false end
-  local base = name:match("^no(%a+)$")
-  if base and (KNOWN_CONDITIONS[base] or conditions[base] ~= nil) then return not conditions[base] end
-  error("unknown macro condition: " .. name, 0)
+local function ConditionHolds(text, unit)
+  local written = text:match("^%s*(%a+)")
+  if not written then error("bad macro condition: " .. text, 0) end
+  local conditions, name, negated = M.macroConditions, written, false
+  local base = written:match("^no(%a+)$")
+  if base and not KNOWN_CONDITIONS[written] and conditions[written] == nil then name, negated = base, true end
+  if not KNOWN_CONDITIONS[name] and conditions[name] == nil then error("unknown macro condition: " .. written, 0) end
+  if KNOWN_CONDITIONS[name] == "unit" and unit ~= "target" then conditions = conditions["@" .. unit] or {} end
+  return (conditions[name] and true or false) ~= negated
 end
 
 local function GroupHolds(group)
+  -- The unit a condition item names (`@player` or `target=player`), or nil when it's a condition.
+  local function UnitOf(condition)
+    return condition:match("^%s*@(%w+)%s*$") or condition:match("^%s*target%s*=%s*(%w+)%s*$")
+  end
+  local unit = "target"
   for condition in (group .. ","):gmatch("([^,]*),") do
-    if condition:match("%S") and not ConditionHolds(condition) then return false end
+    unit = UnitOf(condition) or unit
+  end
+  for condition in (group .. ","):gmatch("([^,]*),") do
+    if condition:match("%S") and not UnitOf(condition) and not ConditionHolds(condition, unit) then
+      return false
+    end
   end
   return true
 end

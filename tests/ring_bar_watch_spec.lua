@@ -441,7 +441,7 @@ for _, real in ipairs({ false, true }) do
           local button = Button("Right", "PAD4")
           local clears
           button.macro = { function()
-            wow.SetMacroConditions({ dead = true })
+            wow.SetMacroConditions({ ["@player"] = { dead = true } })
             wow.overrideCalls = {}
           end }
           Open("1")
@@ -673,7 +673,7 @@ for _, real in ipairs({ false, true }) do
           function() Press("Left", "PAD3") end,   -- a watched button
           function() Press("Left", "PADDUP") end, -- the second tap
           function() Press("Left", "PADDDOWN") end, -- another ring
-          function() wow.SetMacroConditions({ dead = true }) wow.SetMacroConditions({}) end,
+          function() wow.SetMacroConditions({ ["@player"] = { dead = true } }) wow.SetMacroConditions({}) end,
           function() Ring.CloseAll() end,
         }) do
           Load({ style = style, real = real })

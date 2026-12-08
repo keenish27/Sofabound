@@ -2045,7 +2045,7 @@ describe("RingFlyout (spec 023 T5)", function()
       end },
       { "a cinematic", function() wow.FireEvent("CINEMATIC_START") end },
       { "a movie", function() wow.FireEvent("PLAY_MOVIE") end },
-      { "death", function() wow.SetMacroConditions({ dead = true }) end, combat = true },
+      { "death", function() wow.SetMacroConditions({ ["@player"] = { dead = true } }) end, combat = true },
       { "a vehicle", function() wow.SetMacroConditions({ vehicleui = true }) end, combat = true },
       { "a pet battle", function() wow.SetMacroConditions({ petbattle = true }) end, combat = true },
       { "rings turned off", function()

@@ -109,7 +109,7 @@ describe("Ring (spec 008 T5)", function()
       assert.equal(1, #wow.drivers)
       assert.equal(header, wow.drivers[1].frame)
       assert.equal("ringblock", wow.drivers[1].state)
-      assert.equal("[dead][vehicleui][petbattle] block; open", wow.drivers[1].values)
+      assert.equal("[@player,dead][vehicleui][petbattle] block; open", wow.drivers[1].values)
       assert.equal("open", header:GetAttribute("state-ringblock"))
       -- 2 per ring (spec 025 removed the 2 page buttons), and each of the four flick buttons' once (spec 026
       -- F5).
@@ -1036,7 +1036,7 @@ describe("Ring (spec 008 T5)", function()
       Ring.SetEnabled(true)
       b:SetAttribute("retired", nil)
       b:SetAttribute("slice-count", 1)
-      wow.SetMacroConditions({ dead = true })
+      wow.SetMacroConditions({ ["@player"] = { dead = true } })
       b:SetAttribute("pet-guid", "BattlePet-0-B")
       Tap()
       assert.is_false(ring:IsOpen())
@@ -1169,7 +1169,7 @@ describe("Ring (spec 008 T5)", function()
         function() Ring.SetEnabled(false) end,
         function() b:SetAttribute("retired", true) end,
         function() b:SetAttribute("slice-count", 0) end,
-        function() wow.SetMacroConditions({ dead = true }) end,
+        function() wow.SetMacroConditions({ ["@player"] = { dead = true } }) end,
       }) do
         Ring.SetEnabled(true)
         b:SetAttribute("retired", nil)
@@ -1370,12 +1370,16 @@ describe("Ring (spec 008 T5)", function()
   end)
 
   describe("state driver (AC11)", function()
-    for _, condition in ipairs({ "dead", "vehicleui", "petbattle" }) do
-      it(condition .. " closes an open ring in combat and blocks opening", function()
+    for _, case in ipairs({
+      { "dead", { ["@player"] = { dead = true } } },
+      { "vehicleui", { vehicleui = true } },
+      { "petbattle", { petbattle = true } },
+    }) do
+      it(case[1] .. " closes an open ring in combat and blocks opening", function()
         local ring = NewRing("1", THREE)
         Tap()
         wow.inCombat = true
-        wow.SetMacroConditions({ [condition] = true })
+        wow.SetMacroConditions(case[2])
         assert.is_false(ring:IsOpen())
         assert.is_false(PAD2Bound(ring.frame))
         Tap()
@@ -1387,6 +1391,19 @@ describe("Ring (spec 008 T5)", function()
         assert.same({}, wow.blocked)
       end)
     end
+
+    it("a dead target (a lootable corpse) neither closes an open ring nor blocks opening", function()
+      local ring = NewRing("1", THREE)
+      Tap()
+      wow.inCombat = true
+      wow.SetMacroConditions({ dead = true, exists = true })
+      assert.is_true(ring:IsOpen())
+      Tap() -- second tap: closes as usual
+      assert.is_false(ring:IsOpen())
+      Tap()
+      assert.is_true(ring:IsOpen())
+      assert.same({}, wow.blocked)
+    end)
   end)
 
   describe("enabled switch (AC12)", function()
@@ -1476,7 +1493,7 @@ describe("Ring (spec 008 T5)", function()
 
     it("prints nothing while the state driver blocks rings", function()
       NewRing("1")
-      wow.SetMacroConditions({ dead = true })
+      wow.SetMacroConditions({ ["@player"] = { dead = true } })
       Tap()
       assert.equal(0, ChatContains("is empty"))
     end)
@@ -1610,7 +1627,7 @@ describe("Ring (spec 008 T5)", function()
     it("the state driver's block closes it", function()
       local ring = NewRing("1", THREE)
       Tap()
-      wow.SetMacroConditions({ dead = true })
+      wow.SetMacroConditions({ ["@player"] = { dead = true } })
       AssertClosed(ring)
     end)
   end)
@@ -1779,7 +1796,7 @@ describe("Ring (spec 008 T5)", function()
         function() wow.PressKey("PAD2") end,
         function() ring:Close() end,
         function() Ring.CloseAll() end,
-        function() wow.SetMacroConditions({ dead = true }) end,
+        function() wow.SetMacroConditions({ ["@player"] = { dead = true } }) end,
       }
       for _, close in ipairs(closers) do
         wow.SetMacroConditions({})
@@ -1828,7 +1845,7 @@ describe("Ring (spec 008 T5)", function()
       ring:SetSlices(THREE)
       ring:Close()
       Ring.CloseAll()
-      wow.SetMacroConditions({ dead = true })
+      wow.SetMacroConditions({ ["@player"] = { dead = true } })
       assert.is_false(Held())
       assert.is_true(wow.FireGamePadStick("Camera", 1, 0))
     end)
@@ -2124,7 +2141,7 @@ describe("Ring (spec 008 T5)", function()
       { "B", function() assert.is_true(wow.PressKey("PAD2")) end },
       { "close button", function() assert.is_true(wow.RunClickCommand("SofaboundRingA_Close LeftButton true")) end },
       { "centered tap", function() Center(); Tap("SofaboundRingA") end },
-      { "state driver dead", function() wow.SetMacroConditions({ dead = true }) end },
+      { "state driver dead", function() wow.SetMacroConditions({ ["@player"] = { dead = true } }) end },
       { "CloseAll", function() assert.is_true(Ring.CloseAll()) end },
       { "SetSlices on the opener", function() assert.is_true(a:SetSlices(Entries(2, 100))) end },
       { "Close on the opener", function() assert.is_true(a:Close()) end },
@@ -2246,7 +2263,7 @@ describe("Ring (spec 008 T5)", function()
       Ring.SetEnabled(false)
       Tap("SofaboundRingFood")
       Ring.SetEnabled(true)
-      wow.SetMacroConditions({ dead = true })
+      wow.SetMacroConditions({ ["@player"] = { dead = true } })
       Tap("SofaboundRingFood")
       wow.SetMacroConditions({})
       Tap()

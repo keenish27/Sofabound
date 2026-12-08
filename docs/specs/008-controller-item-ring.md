@@ -92,7 +92,8 @@ the ring code.
   etc.; the task picks a practical signal such as `UIParent` special-frame visibility or the
   relevant open events) and on death, entering a vehicle, a pet battle, or a cinematic.
 - In combat: insecure code can't hide a protected frame. Death, vehicle and pet battle close
-  it through a secure state driver (`RegisterStateDriver` with `[dead][vehicleui][petbattle]`,
+  it through a secure state driver (`RegisterStateDriver` with `[@player,dead][vehicleui][petbattle]`;
+  a bare `[dead]` checks the target, which blocked rings near a lootable corpse until 2026-12-08,
   or the task's equivalent). Window-open and cinematic closing wait: B or a second tap still
   close it, and anything still pending closes at `PLAYER_REGEN_ENABLED`.
 - Logout/reload: the ring starts closed.

@@ -472,10 +472,10 @@ describe("RingFlick (spec 026 T1)", function()
         assert.is_true(wow.ReleaseKey("PADRSTICKUP"))
       end, true },
       { "B", function() assert.is_true(wow.PressKey("PAD2")) end, true },
-      { "state driver", function() wow.SetMacroConditions({ dead = true }) end, true },
+      { "state driver", function() wow.SetMacroConditions({ ["@player"] = { dead = true } }) end, true },
       { "state driver with the UI hidden (Alt-Z)", function()
         _G.UIParent:Hide()
-        wow.SetMacroConditions({ dead = true })
+        wow.SetMacroConditions({ ["@player"] = { dead = true } })
       end, true },
       { "CloseAll", function(ns) assert.is_true(ns.Ring.CloseAll()) end },
       { "SetSlices", function(ns) assert.is_true(ns.Rings.Get("1"):SetSlices(THREE)) end },

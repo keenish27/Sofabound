@@ -162,7 +162,8 @@ ns.Ring = Ring
 Ring.FALLBACK_STICK_INDEX = 2 -- the right stick on a standard pad when the lookup fails
 Ring.MAX_STICKS = 8           -- how far the stick-name lookup looks without a stickCount
 Ring.FRAME_SIZE = 320
-Ring.STATE_DRIVER = "[dead][vehicleui][petbattle] block; open"
+-- `@player`: a bare [dead] checks the target, so a dead mob still targeted after a kill blocked rings.
+Ring.STATE_DRIVER = "[@player,dead][vehicleui][petbattle] block; open"
 Ring.CAMERA_STICK_NAME = "Camera" -- the stick config name the camera follows
 Ring.CAMERA_HOLD_MAX = 0.5 -- seconds the camera stays held after a ring closes, at most
 -- Spec 026 F5: the four flick buttons' global names, one per stick key, by the mouse-button name the

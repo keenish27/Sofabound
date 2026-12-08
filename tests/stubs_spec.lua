@@ -2421,6 +2421,20 @@ describe("wow_stubs secure handlers (spec 008)", function()
         "unknown macro condition: nonsense")
     end)
 
+    it("unit conditions check the target unless @unit or target=unit names another unit", function()
+      local header = Header()
+      _G.RegisterStateDriver(header, "s", "[@player,dead] me; [target=focus,nodead] focus; [dead] t; none")
+      assert.equal("focus", header:GetAttribute("state-s")) -- nodead holds for a unit with nothing set
+      wow.SetMacroConditions({ dead = true, ["@focus"] = { dead = true } })
+      assert.equal("t", header:GetAttribute("state-s"))
+      wow.SetMacroConditions({ ["@player"] = { dead = true } })
+      assert.equal("me", header:GetAttribute("state-s"))
+      wow.SetMacroConditions({ ["@focus"] = { dead = true }, combat = true })
+      assert.equal("none", header:GetAttribute("state-s"))
+      assert.has_error(function() _G.RegisterStateDriver(Header(), "x", "[@player,nonsense] a; b") end,
+        "unknown macro condition: nonsense")
+    end)
+
     it("changes the state in combat from secure code, with nothing blocked", function()
       local header = Header()
       header:SetAttribute("_onstate-s", "self:Hide()")
