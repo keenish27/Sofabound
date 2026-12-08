@@ -115,7 +115,9 @@ flick buttons. This run checks those.
   only.
 - **D4** (AC8) The ring's action-bar icon (the macro/button on your bar) shows the emote face when an
   emote is the first slice. Expected: the icon matches. Mark U if you don't use the ring's bar button.
-- **D5** (AC8) `/sofa ring list` prints the emote as "N. Dance (emote)".
+- **D5** (AC8) `/sofa ring list <id>` (the ID of a ring with an emote slice, e.g. `/sofa ring list 1`)
+  prints the emote as "N. Dance (emote)". Plain `/sofa ring list` with no ID only prints each ring's
+  slice count.
 
 ## E. Saved data and regressions
 
@@ -133,3 +135,14 @@ flick buttons. This run checks those.
 
 ## Results
 
+
+### 2026-12-08, commit 9871195 (0.9.4 in progress)
+
+- **Passed:** A1–A8, B1–B8, C1–C3, C5, D1–D4, E1, E2.
+- **Untested:** C4, E3 (both optional or not forceable in game, as the plan allows), F1 (not reported;
+  checked by the addon-tester).
+- **D5 failed as written:** `/sofa ring list` printed only "Ring 1: 8 slices", "Ring 2: 3 slices",
+  "Ring 3: 4 slices" (screenshot). This is the command's intended output with no ring ID; the step
+  left out the ID. The per-ring list (`/sofa ring list <id>`) prints "N. Dance (emote)" in the unit
+  tests (`tests/ring_commands_spec.lua`). Not a code issue: the step is corrected above and **D5 is
+  untested again**.
