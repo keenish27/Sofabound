@@ -31,6 +31,10 @@ Checklist of things to pin down:
 - **Trigger**: how the feature is reached — slash command, keybind, minimap button,
   game event, UI frame, addon message.
 - **Behavior**: step-by-step what happens, including what the player sees.
+- **Major UI change?** Yes if the spec adds or reworks a window, frame, ring or slice art, picker,
+  options page control, footer prompts or controller focus behavior. Logic-only changes, and small
+  edits to existing UI (a new string, one more footer prompt in an existing style), are no. Say which
+  and why in the spec; the user can overrule it. Yes means step 4.
 - **Data**: what is saved (SavedVariables vs SavedVariablesPerCharacter), defaults,
   and what happens to existing saved data on upgrade.
 - **Combat**: must it work in combat? (Protected actions and secure frames are
@@ -56,10 +60,13 @@ Save to `docs/specs/NNN-short-slug.md`, where NNN is the next free 3-digit numbe
 Status: Draft | Approved
 Client: <Interface version>
 Version bump: minor | patch | none (X.Y.Z → X.Y.Z)
+Major UI change: yes | no (<why>)
 
 ## Goal
 ## User stories
 ## Behavior
+## Design
+<from the ui-designer (step 4) when Major UI change is yes; otherwise "None">
 ## Data & SavedVariables
 ## Events / APIs involved
 ## Combat & taint considerations
@@ -79,7 +86,19 @@ the user (date). If there's nothing to list, write "None" and what the design re
 Every acceptance criterion must be checkable by the tester agent (via unit tests against
 WoW API stubs, or as a written in-game manual check).
 
-## 4. Test the risks first
+## 4. Design (major UI changes only)
+
+Skip this when `Major UI change: no`. Otherwise run **ui-designer** in consult mode with the spec
+path, any screenshots the user gave, and their art or wording preferences. Do it before step 5: the
+design can add Blizzard templates, Settings controls or focus behavior that need an in-game test.
+
+- Show the user the proposal in a few lines, and ask about its choices (AskUserQuestion,
+  recommended option first).
+- Put the agreed design in `## Design`, update Behavior and the acceptance criteria to match (e.g.
+  focus order, footer prompts per state), and add its rows to "Unproven client behavior".
+- If the user changes the design a lot later, run the designer again on the changed parts.
+
+## 5. Test the risks first
 
 Do this **before approval and planning**, while a change of design is still cheap. For each
 `untested` row, follow "Unproven client behavior" in CLAUDE.md. Give the user all the tests as one
@@ -89,7 +108,7 @@ fails, change the design with the user, and test anything new it depends on.
 If the user will test later, save the spec, the tests and the next step, then suggest continuing in a
 new session, so this one isn't re-cached.
 
-## 5. Confirm
+## 6. Confirm
 
 Show the user a short summary and ask whether to mark it Approved. Never approve it while a row
 is `untested` or `failed` with the design unchanged. Once approved, suggest running

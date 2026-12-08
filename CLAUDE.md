@@ -310,17 +310,21 @@ what the in-game test finds. The last two use new sessions automatically and run
   the full log when it doesn't.
 - Save cost with less repeated work, **not weaker models or reviews**.
 - **Security review on `Sensitive: yes` tasks, and whenever something security-relevant is found.**
-  Everything gets a code review.
+  **Design review on `UI: yes` tasks.** Everything gets a code review.
 - Coders check test stubs against the Blizzard export before handing in.
 
 1. **/spec** (skill, main session) — interviews the user, writes `docs/specs/NNN-*.md`, and has
-   risky client behavior tested before approval.
+   risky client behavior tested before approval. For a **major UI change** (new or reworked window,
+   frame, ring art, picker, options control, footer or focus behavior) it first runs
+   **ui-designer** (consult) to write the spec's `## Design` section in Blizzard's Forever style,
+   so anything the design adds is in the in-game tests.
 2. **task-planner** — spec → a task index and one file per task.
 3. For each task, one at a time in dependency order:
    1. **lua-coder** — implements the task + unit tests.
-   2. **code-reviewer** (always) and **security-reviewer** (`Sensitive: yes` tasks, or if
-      something security-relevant is found): run in parallel, read-only, new agents per task.
-   3. If either requests changes → back to **lua-coder** with the findings. At most 3 review rounds
+   2. **code-reviewer** (always), **security-reviewer** (`Sensitive: yes` tasks, or if
+      something security-relevant is found) and **ui-designer** (review, `UI: yes` tasks): run in
+      parallel, read-only, new agents per task.
+   3. If any reviewer requests changes → back to **lua-coder** with the findings. At most 3 review rounds
       in total, then the task is blocked and needs the user.
 4. **addon-tester** — verifies the whole spec's acceptance criteria, writes the manual
    in-game test plan.
