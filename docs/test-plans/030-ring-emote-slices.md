@@ -150,3 +150,4 @@ flick buttons. This run checks those.
 ### 2026-12-08 retest, commit 224082a (0.9.4 in progress)
 
 - **D5 passed:** `/sofa ring list <id>` printed the emote slice as expected.
+- **F1 passed** (reported 2026-12-08).
