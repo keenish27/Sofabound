@@ -98,7 +98,7 @@ for _, style in ipairs({ "ring", "flyout" }) do
 
       it("a second tap, B and the state driver start the hold after closing", function()
         for _, close in ipairs({ Tap, function() wow.PressKey("PAD2") end,
-          function() wow.SetMacroConditions({ dead = true }) end }) do
+          function() wow.SetMacroConditions({ ["@player"] = { dead = true } }) end }) do
           wow.SetMacroConditions({})
           Center()
           Tap()

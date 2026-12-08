@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.9.4
+- Rings and flyouts now open when you stand near a dead enemy you can loot. Before, they wouldn't open, and an open one closed, while a dead enemy was still your target: you had to loot everything or walk away first. They still close when you die.
+
 ## 0.9.3 — 2026-12-07
 - You can now use a ring or flyout entry by flicking the right stick: push it toward the entry and let go, in and out of combat. Quick flicks work too. Tapping the ring's button again still works. While you hold the stick, the highlight shows the entry that letting go will use, and B closes the ring without using anything. If you roll the stick round the edge, the highlight follows it through sides and corners, and letting go uses the entry it shows. It's on by default; turn off "Use ring entries by flicking the right stick" in the settings if you don't want it.
 - To read the stick, Sofabound turns on the game's GamePadStickAxisButtons setting only while a ring or flyout is open, and puts your own value back when it closes. So Blizzard's gamepad spell flyout and the camera work as usual the rest of the time. If the stick is already pushed when a ring opens, let go and push again.

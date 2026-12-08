@@ -261,7 +261,7 @@ describe("flick button (spec 026 T2)", function()
       { "B", function() assert.is_true(wow.PressKey("PAD2")) end, true },
       { "close button", function() wow.RunClickCommand("SofaboundRingA_Close LeftButton true") end, true },
       { "centered tap", function() Center(); Tap("SofaboundRingA") end, true },
-      { "state driver", function() wow.SetMacroConditions({ dead = true }) end, true },
+      { "state driver", function() wow.SetMacroConditions({ ["@player"] = { dead = true } }) end, true },
       { "CloseAll", function() assert.is_true(Ring.CloseAll()) end },
       { "SetSlices", function() assert.is_true(a:SetSlices(THREE)) end },
       { "Close", function() assert.is_true(a:Close()) end },

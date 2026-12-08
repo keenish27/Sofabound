@@ -43,6 +43,11 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
   Blizzard's setup for both **checkbox and button** rows calls `SmartNavigation_*` setters, which
   `SecureHelper.lua` refuses in combat. Removing "Edit rings" alone won't stop it. No fix has been
   chosen, and how well the page works with the controller in combat is untested.
+- Macro conditions in `RegisterStateDriver` (2026-12-08, fix/ring-dead-target): a bare `[dead]` checks the
+  **target**, so the ring block driver fired with a dead mob targeted after a kill. With
+  `[@player,dead][vehicleui][petbattle]` rings open with a dead mob or dead friendly player targeted (seen by
+  the user, out of combat). Closing on the player's death with that string is untested (risk accepted
+  2026-12-08). Always give unit conditions an explicit `@unit` in drivers.
 - "Interface action failed because of an AddOn" shows only **once per load** (export,
   `Blizzard_ChatFrameBase/Mainline/ChatFrameUtilOverrides.lua`), so not seeing it again proves
   nothing: `/reload` before each try. `SecureHelper.lua`, `SmartNavigation.lua` and
