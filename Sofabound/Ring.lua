@@ -56,7 +56,7 @@
 -- the box while another is held). A lost release uses nothing and leaves the ring open. A secure
 -- action button acts only on the edge `useOnKeyDown` names (Blizzard's SecureTemplates.lua), so the
 -- snippet sets it to the event's edge before letting the click run. Each flick button's PostClick
--- handles pets and mounts like the ring button's, on either edge.
+-- handles pets, mounts and emotes like the ring button's, on either edge.
 --
 -- Retire and reuse (spec 011): ring:Retire() closes the ring, clears its slices and sets the
 -- `retired` attribute on its button (the open snippet refuses it). The instance keeps its
@@ -81,8 +81,8 @@
 --    a snippet. It never writes
 --    attributes or bindings. It's set once, when the header is made (out of combat).
 --  * In combat only the restricted environment changes anything: the snippets below set `open`,
---    `type`, `item`, `spell`, `toy`, `pet-guid`, `mount-id` (and clear `macro` and `macrotext`),
---    `opener-index` and `session`, show/hide ring frames, and bind or unbind B; the flick snippet sets
+--    `type`, `item`, `spell`, `toy`, `pet-guid`, `mount-id`, `emote-token` (and clear `macro` and
+--    `macrotext`), `opener-index` and `session`, show/hide ring frames, and bind or unbind B; the flick snippet sets
 --    the same action attributes and `useOnKeyDown` on the flick button it runs on, and `flick-aim` and
 --    `flick-key-*` on the header; and the open snippet binds the four stick keys.
 --    Insecure code sets attributes and framerefs only out of combat; every insecure API returns
@@ -102,6 +102,13 @@
 --  * In combat a mount pick never summons. If the picked mount is the active one, PostClick calls
 --    the global Dismount() instead (what /dismount calls); the user says a mount on the action
 --    bar can dismount in combat too. Checked in game with a temporary hook, with no errors (2026-11-30).
+--  * Emotes (spec 030) work the same way, but in combat too: the snippet clears `type` and stores the
+--    token in `emote-token`, and PostClick calls C_ChatInfo.PerformEmote with it (the player's own
+--    faction cheer swapped in, ns.RingEmotes.PlayerToken), in and out of combat. In game (spec 030 P1,
+--    2026-12-08) an insecure PerformEmote from the PostClick of a macro-pressed secure button played the
+--    emote in and out of combat with no errors or blocked actions. A secure `/emote` macro text can't
+--    be used (macro text doesn't run on a button a macro pressed, as for pets). Its result is ignored
+--    and nothing is printed. This is the only C_ChatInfo call in the addon.
 --  * One binding owner per session: the header. Unless `bars-watched` is set, the open snippet binds
 --    PAD2 (the opener's close button) on the header, which is never hidden. While `flick-enabled` is
 --    set, it also binds the four stick keys there (each to its flick button). The close-all snippet
@@ -109,11 +116,11 @@
 --    or a flick), the close button, a centered tap, a watched press, spec 025's button presses (CloseAll),
 --    the state driver, CloseAll, SetSlices, Close or Retire on the ring in the session, and opening a
 --    ring.
---  * Flick pets and mounts: each flick button's insecure PostClick (set once at creation, out of
---    combat) summons or dismounts exactly like the ring button's, but on either edge, because a
---    mislabeled release is a down click. The snippet clears `pet-guid` and `mount-id` on every event
---    it gets, so a value there comes only from this click's pick. It never writes attributes, opens
---    the editor or prints.
+--  * Flick pets, mounts and emotes: each flick button's insecure PostClick (set once at creation, out
+--    of combat) summons, dismounts or performs exactly like the ring button's, but on either edge,
+--    because a mislabeled release is a down click. The snippet clears `pet-guid`, `mount-id` and
+--    `emote-token` on every event it gets, so a value there comes only from this click's pick. It
+--    never writes attributes, opens the editor or prints.
 --  * Insecure code never shows a ring frame. It hides one only by running the close snippets
 --    through SecureHandlerExecute, out of combat.
 --  * One shared header (SecureHandlerStateTemplate) holds every ring's frameref, the
@@ -257,9 +264,9 @@ local FLICK_KEY_SLOT = {
 -- apply). STICK_TEXT reads the camera stick into locals `x` and `y` (0, 0 without one) and sets locals
 -- `dead` and `fallback`. CLEAR_TEXT clears every action attribute but `type` on self. ACTION_TEXT
 -- sets self's action from locals `kind` and `value` (a slice's `slice-N-type` and `slice-N-value`):
--- item/spell/toy set `type` and the attribute of that name; pet and mount clear `type` (no secure
--- action) and set `pet-guid` or `mount-id`, which the insecure PostClick reads; anything else clears
--- `type`.
+-- item/spell/toy set `type` and the attribute of that name; pet, mount and emote clear `type` (no
+-- secure action) and set `pet-guid`, `mount-id` or `emote-token` (spec 030), which the insecure
+-- PostClick reads; anything else clears `type`.
 local STICK_TEXT = [[
 local x, y = 0, 0
 local dead = ]] .. tostring(RingMath.DEAD_ZONE) .. "\n" .. [[
@@ -281,6 +288,7 @@ self:SetAttribute("macro", nil)
 self:SetAttribute("macrotext", nil)
 self:SetAttribute("pet-guid", nil)
 self:SetAttribute("mount-id", nil)
+self:SetAttribute("emote-token", nil)
 ]]
 
 local ACTION_TEXT = [[
@@ -293,6 +301,9 @@ elseif kind == "pet" then
 elseif kind == "mount" then
   self:SetAttribute("type", nil)
   self:SetAttribute("mount-id", value)
+elseif kind == "emote" then
+  self:SetAttribute("type", nil)
+  self:SetAttribute("emote-token", value)
 else
   self:SetAttribute("type", nil)
 end
@@ -307,18 +318,19 @@ end
 -- stick, set this button's action for it (or clear type), close the session, and let the click
 -- run. A slot past this ring's slice-count is empty and takes the dead-zone path: type cleared,
 -- ring closed (spec 010). Before choosing it clears every action attribute a slice may have set
--- (item, spell, toy, macro, macrotext, pet-guid and mount-id), so a previous slice's value never
--- leaks (spec 015).
+-- (item, spell, toy, macro, macrotext, pet-guid, mount-id and emote-token), so a previous slice's
+-- value never leaks (spec 015, spec 030).
 -- Then ACTION_TEXT sets the action. A nil value (a pet that couldn't be resolved) leaves the
 -- attribute nil, and neither Blizzard's secure actions nor the PostClick do anything for a nil
--- attribute. The open path clears `type`, `pet-guid` and `mount-id` too: PostClick runs after every
--- click, a cancelled one included.
+-- attribute. The open path clears `type`, `pet-guid`, `mount-id` and `emote-token` too: PostClick
+-- runs after every click, a cancelled one included.
 Ring.PRE_CLICK_SNIPPET = [[
 if down then return false end
 if not self:GetAttribute("open") then
   self:SetAttribute("type", nil)
   self:SetAttribute("pet-guid", nil)
   self:SetAttribute("mount-id", nil)
+  self:SetAttribute("emote-token", nil)
   if self:GetAttribute("retired") then return false end
   if not owner:GetAttribute("rings-enabled") then return false end
   if owner:GetAttribute("state-ringblock") == "block" then return false end
@@ -366,7 +378,7 @@ owner:RunAttribute("_ring-close", self:GetAttribute("ring-index"))
 -- through the stick bindings the open snippet makes, each key on its own button (F5). On every event, in
 -- this order (see the file header for why):
 --  1. Clear every action attribute on self, so a cancelled click does nothing and its PostClick
---     summons nothing. Any other `button`, or one that isn't self's `flick-key`, cancels.
+--     summons or performs nothing. Any other `button`, or one that isn't self's `flick-key`, cancels.
 --  2. Read the camera stick like the second tap. Past the dead zone, the slot it points at is this
 --     event's aim; inside it, the last `flick-aim` is kept (a straight flick's release already reads the
 --     center). Except at a push (a DOWN for a key not marked; F1): the key firing proves the stick is
@@ -534,12 +546,14 @@ end
 
 -- Insecure PostClick of each flick button (spec 026; set once, out of combat). After a flick that
 -- picked a pet or mount it summons it out of combat, or in combat dismounts from it if it's the active
--- mount, through the ring button's own functions. It passes `false` (the release edge) whatever the
--- click's edge: a mislabeled release is a down click, and the snippet clears `pet-guid` and
--- `mount-id` on every event, so a value there always comes from this click's pick. After a cancelled
--- click both are nil and nothing happens. It never writes attributes, opens the editor or prints.
+-- mount, and after one that picked an emote it performs it, in and out of combat (spec 030), through
+-- the ring button's own functions. It passes `false` (the release edge) whatever the click's edge: a
+-- mislabeled release is a down click, and the snippet clears `pet-guid`, `mount-id` and `emote-token`
+-- on every event, so a value there always comes from this click's pick. After a cancelled click all
+-- three are nil and nothing happens. It never writes attributes, opens the editor or prints.
 local function OnFlickPostClick(flick)
-  if Ring.SummonPickedPet(flick, false) or Ring.SummonPickedMount(flick, false) then
+  if Ring.SummonPickedPet(flick, false) or Ring.SummonPickedMount(flick, false)
+      or Ring.PerformPickedEmote(flick, false) then
     return
   end
   Ring.DismountPickedMount(flick, false)
@@ -692,14 +706,17 @@ local ACTION_BUILDERS = {
   -- No secure action: the snippet puts the GUID in `pet-guid` and PostClick summons it (spec 015
   -- T6). Nil value: the click does nothing.
   pet = function(id) return "pet", PetGUID(id) end,
+  -- No secure action: the snippet puts the token in `emote-token` and PostClick performs it (spec 030).
+  emote = function(id) return "emote", id end,
 }
 
 --- Action attributes (`type`, value) for one saved slice ({ kind, id }), or nil for an invalid
 -- slice. Every valid slice gets a type, even when its value can't be resolved right now (a pet
 -- species with no owned pet: value nil), so slot N always holds saved slice N (spec 010 fixed
--- slots). Read only; safe any time.
+-- slots). The ID is checked by RingData.IsValidSliceID: an emote's is its token, every other
+-- kind's a positive whole number (spec 030). Read only; safe any time.
 local function SliceAction(slice)
-  if type(slice) ~= "table" or not IsPositiveInteger(slice.id) then
+  if type(slice) ~= "table" or not RingData.IsValidSliceID(slice.kind, slice.id) then
     return nil
   end
   local build = type(slice.kind) == "string" and ACTION_BUILDERS[slice.kind]
@@ -1024,9 +1041,50 @@ function Ring.DismountPickedMount(button, down)
   return true
 end
 
+-- The token to perform: the player's own faction cheer for either faction's (ns.RingEmotes.PlayerToken,
+-- looked up at call time, under pcall). A missing module, a failure or an invalid result keeps `token`.
+local function PlayerEmoteToken(token)
+  local emotes = ns.RingEmotes
+  if type(emotes) ~= "table" or type(emotes.PlayerToken) ~= "function" then
+    return token
+  end
+  local ok, swapped = pcall(emotes.PlayerToken, token)
+  if ok and RingData.IsValidEmoteToken(swapped) then
+    return swapped
+  end
+  return token
+end
+
+--- Insecure, from the ring button's PostClick (and the flick button's, as above), in and out of
+-- combat (spec 030 P1 passed in game in both): performs the emote the snippet picked on this up click
+-- (the button's `emote-token`, re-checked with RingData.IsValidEmoteToken, the faction cheer swapped
+-- to the player's own) with C_ChatInfo.PerformEmote, looked up at call time and called under pcall
+-- with the token as its only argument. Its result (false when restricted) is ignored and nothing is
+-- printed. Nothing on a down click or without a valid token; no attribute writes. The snippet clears
+-- `emote-token` on every click it runs for, as it does `pet-guid`. Returns whether it called the API
+-- (for tests).
+function Ring.PerformPickedEmote(button, down)
+  if down then
+    return false
+  end
+  local token = button:GetAttribute("emote-token")
+  if not RingData.IsValidEmoteToken(token) then
+    return false
+  end
+  token = PlayerEmoteToken(token)
+  local chat = _G.C_ChatInfo
+  local perform = type(chat) == "table" and chat.PerformEmote
+  if type(perform) ~= "function" then
+    return false
+  end
+  pcall(perform, token)
+  return true
+end
+
 --- Insecure, after the click (up clicks only, once per tap): a pick of a pet or mount slice summons
 -- it (Ring.SummonPickedPet, Ring.SummonPickedMount), or in combat dismounts from the picked mount
--- (Ring.DismountPickedMount). A tap on an empty ring that the snippet refused opens the editor on
+-- (Ring.DismountPickedMount), and a pick of an emote slice performs it, in and out of combat
+-- (Ring.PerformPickedEmote, spec 030). A tap on an empty ring that the snippet refused opens the editor on
 -- that ring out of combat (ns.RingEditor, looked up at call time), or prints the empty-ring message
 -- in combat or without an editor. Nothing protected happens here; the editor's own Open refuses in
 -- combat too. A retired, disabled, blocked or open ring does nothing.
@@ -1036,7 +1094,7 @@ local function OnPostClick(ring, _, down)
   end
   local button = ring.button
   if Ring.SummonPickedPet(button, down) or Ring.SummonPickedMount(button, down)
-      or Ring.DismountPickedMount(button, down) then
+      or Ring.DismountPickedMount(button, down) or Ring.PerformPickedEmote(button, down) then
     return
   end
   if ring.retired or button:GetAttribute("retired") or button:GetAttribute("open")

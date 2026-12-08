@@ -1680,6 +1680,28 @@ describe("RingDisplay (spec 008 T6)", function()
       assert.equal(3750314, d.slices[1].icon:GetTexture())
       assert.is_false(d.slices[1].greyed)
     end)
+
+    -- Spec 030 T2: Ring.SetSlices now writes emote slices to the button.
+    it("a ring built by SetSlices shows the emote's icon and name, never greyed, in and out of combat (T2)",
+      function()
+      local ring = NewRing("1", { { kind = "emote", id = "DANCE" }, { kind = "item", id = BREAD },
+        { kind = "emote", id = "GONE" } })
+      assert.same({ { kind = "emote", id = "DANCE" }, { kind = "item", id = BREAD }, { kind = "emote", id = "GONE" } },
+        ring.display.entries)
+      for _, combat in ipairs({ false, true }) do
+        wow.inCombat = combat
+        RingDisplay.Update(ring)
+        local d = ring.display
+        assert.same({ "Dance", "Gone" }, { d.infos[1].name, d.infos[3].name })
+        local labels = LabelTexts(d)
+        assert.same({ "Dance", "Gone" }, { labels[1], labels[3] })
+        for _, i in ipairs({ 1, 3 }) do
+          assert.equal(3750314, d.slices[i].icon:GetTexture())
+          assert.is_false(d.slices[i].greyed)
+        end
+      end
+      assert.same({}, wow.errors)
+    end)
   end)
 
   describe("ReadCooldown", function()

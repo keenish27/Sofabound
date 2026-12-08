@@ -20,6 +20,9 @@ read_globals = {
   "AUCTION_HOUSE_DIALOG_BUY_NOW",
   "bit",
   "C_AddOns",
+  -- C_ChatInfo.PerformEmote(token) (ChatInfoDocumentation.lua: HasRestrictions, returns success): plays an
+  -- emote slice (spec 030). Only Ring.lua's Ring.PerformPickedEmote uses it, looked up through _G at call
+  -- time and called under pcall with one argument (tests/static_spec.lua).
   "C_ChatInfo",
   -- C_AuctionHouse.MakeItemKey / HasSearchResults / GetCommoditySearchResultsQuantity: the quantity
   -- picker's results check and maximum on the buy panel (spec 020 T6), and GetAvailablePostCount:

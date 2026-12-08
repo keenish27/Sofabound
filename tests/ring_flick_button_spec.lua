@@ -14,7 +14,8 @@ local KEYS = { UP = "PADRSTICKUP", DOWN = "PADRSTICKDOWN", LEFT = "PADRSTICKLEFT
 local MOUSE = { PADRSTICKUP = "KeyUp", PADRSTICKDOWN = "KeyDown", PADRSTICKLEFT = "KeyLeft",
   PADRSTICKRIGHT = "KeyRight" }
 local STATE = { "flick-aim", "flick-key-KeyUp", "flick-key-KeyDown", "flick-key-KeyLeft", "flick-key-KeyRight" }
-local ACTION_ATTRS = { "type", "item", "spell", "toy", "macro", "macrotext", "pet-guid", "mount-id" }
+local ACTION_ATTRS = { "type", "item", "spell", "toy", "macro", "macrotext", "pet-guid", "mount-id",
+  "emote-token" }
 local THREE = { { kind = "item", id = 111 }, { kind = "spell", id = 222 }, { kind = "item", id = 333 } }
 local MOUNT, PET, TOY = 7, 40, 54452
 
@@ -83,6 +84,13 @@ end
 local function Used()
   local list = {}
   for i, action in ipairs(wow.secureActions) do list[i] = { action.type, action.value, action.down } end
+  return list
+end
+
+-- The emote tokens PerformEmote was given, each call's whole argument list (spec 030 T2).
+local function Performed()
+  local list = {}
+  for i, call in ipairs(wow.emotePerforms) do list[i] = { n = call.n, args = call.args } end
   return list
 end
 
@@ -714,6 +722,67 @@ describe("flick button (spec 026 T2)", function()
           assert.same({}, wow.secureActions)
         end)
 
+        it("an emote slice sets emote-token, clears type and is performed once (spec 030 T2)", function()
+          NewRing("1", { { kind = "spell", id = 222 }, { kind = "emote", id = "DANCE" } })
+          wow.inCombat = combat
+          local flick = Flick("RIGHT")
+          Tap()
+          AimAt(2)
+          Down("RIGHT")
+          assert.same({}, Performed()) -- a push performs nothing
+          Center()
+          Write(flick, "type", "spell") -- cleared by the release's own event
+          Up("RIGHT")
+          assert.is_nil(flick:GetAttribute("type"))
+          assert.equal("DANCE", flick:GetAttribute("emote-token"))
+          assert.is_nil(flick:GetAttribute("pet-guid"))
+          assert.is_nil(flick:GetAttribute("mount-id"))
+          assert.same({ { n = 1, args = { "DANCE" } } }, Performed())
+          assert.equal(combat, wow.emotePerforms[1].inCombat)
+          assert.is_false(wow.emotePerforms[1].secure)
+          assert.same({}, wow.secureActions)
+          -- The next flick, at the spell, clears emote-token first and performs nothing.
+          Tap()
+          AimAt(1)
+          Down("UP")
+          assert.is_nil(Flick("UP"):GetAttribute("emote-token"))
+          Center()
+          Up("UP")
+          assert.same({ { "spell", 222, false } }, Used())
+          assert.equal(1, #wow.emotePerforms)
+        end)
+
+        it("every flick event clears a stale emote-token first; a push, a cancel or an empty slot performs "
+          .. "nothing (spec 030 T2)", function()
+          NewRing("1", { { kind = "emote", id = "DANCE" } })
+          wow.inCombat = combat
+          local flick = Flick("UP")
+          Tap()
+          Write(flick, "emote-token", "WAVE")
+          AimAt(1)
+          Down("UP") -- a push
+          assert.is_nil(flick:GetAttribute("emote-token"))
+          Write(flick, "emote-token", "WAVE")
+          AimAt(2)
+          Up("UP") -- still pushed: cancelled
+          assert.is_nil(flick:GetAttribute("emote-token"))
+          Write(Flick("KeyLeft"), "emote-token", "WAVE")
+          Flick("KeyLeft"):Click("KeyUp", false) -- not its own key: cancelled
+          assert.is_nil(Flick("KeyLeft"):GetAttribute("emote-token"))
+          Center()
+          assert.is_true(wow.PressKey("PAD2"))
+          -- An empty slot (5, past the one slice): the ring stays open, nothing performed.
+          Tap()
+          Write(Flick("DOWN"), "emote-token", "WAVE")
+          AimAt(5)
+          Down("DOWN")
+          Center()
+          Up("DOWN")
+          assert.is_nil(Flick("DOWN"):GetAttribute("emote-token"))
+          assert.same({}, Performed())
+          assert.same({}, wow.secureActions)
+        end)
+
         it("a previous use's attributes never leak into a cancelled click", function()
           NewRing("1", { { kind = "spell", id = 222 }, { kind = "pet", id = PET } })
           wow.inCombat = combat
@@ -805,6 +874,24 @@ describe("flick button (spec 026 T2)", function()
         assert.same({}, wow.chat)
       end)
 
+      for _, combat in ipairs({ false, true }) do
+        it("performs a picked emote once, combat = " .. tostring(combat) .. ", on " .. edge .. " (spec 030 T2)",
+          function()
+          NewRing("1", { { kind = "emote", id = "DANCE" }, { kind = "mount", id = MOUNT } })
+          local calls = WatchPostClick()
+          wow.inCombat = combat
+          FlickAt(1, mislabeled)
+          assert.same({ { n = 1, args = { "DANCE" } } }, Performed())
+          assert.same({ { n = 1, args = { "DANCE" }, inCombat = combat, secure = false } }, wow.emotePerforms)
+          assert.equal(2, calls()) -- the push and the release
+          assert.same({}, wow.petSummons)
+          assert.same({}, wow.mountSummons)
+          assert.same({}, wow.dismounts)
+          assert.equal(0, editorOpens)
+          assert.same({}, wow.chat)
+        end)
+      end
+
       it("in combat dismounts only from the active picked mount, on " .. edge, function()
         wow.mounts[8] = { name = "Other", spellID = 5, icon = 1, isCollected = true, isUsable = true }
         NewRing("1", { { kind = "mount", id = MOUNT }, { kind = "mount", id = 8 }, { kind = "pet", id = PET } })
@@ -824,7 +911,7 @@ describe("flick button (spec 026 T2)", function()
     end
 
     it("does nothing after a cancelled click, in or out of combat", function()
-      NewRing("1", { { kind = "pet", id = PET }, { kind = "mount", id = MOUNT } })
+      NewRing("1", { { kind = "pet", id = PET }, { kind = "mount", id = MOUNT }, { kind = "emote", id = "DANCE" } })
       local calls = WatchPostClick()
       for _, combat in ipairs({ false, true }) do
         wow.inCombat = combat
@@ -832,6 +919,7 @@ describe("flick button (spec 026 T2)", function()
         Tap()
         Write(Flick(), "pet-guid", "BattlePet-0-B") -- stale: the next event clears it first
         Write(Flick(), "mount-id", MOUNT)
+        Write(Flick(), "emote-token", "DANCE")
         AimAt(1)
         Down("UP") -- a push
         AimAt(2)
@@ -840,6 +928,7 @@ describe("flick button (spec 026 T2)", function()
         assert.is_true(wow.PressKey("PAD2"))
       end
       assert.equal(4, calls())
+      assert.same({}, wow.emotePerforms)
       assert.same({}, wow.petSummons)
       assert.same({}, wow.mountSummons)
       assert.same({}, wow.dismounts)
@@ -1201,7 +1290,7 @@ describe("flick button (spec 026 T2)", function()
       local actionAt = pre:find('self:SetAttribute("item", nil)\n', 1, true)
       local actionEnd = select(2, pre:find('else\n  self:SetAttribute("type", nil)\nend\n', 1, true))
       local action = pre:sub(actionAt, actionEnd)
-      local clear = action:sub(1, select(2, action:find('self:SetAttribute("mount-id", nil)\n', 1, true)))
+      local clear = action:sub(1, select(2, action:find('self:SetAttribute("emote-token", nil)\n', 1, true)))
       local set = action:sub(#clear + 1)
       assert.equal(1, select(2, text:gsub(clear:gsub("%p", "%%%0"), "")))
       assert.equal(1, select(2, text:gsub(set:gsub("%p", "%%%0"), "")))
@@ -1299,6 +1388,26 @@ describe("flick with Blizzard's SecureHandlers.lua (spec 026 T2)", function()
       Down("RIGHT") -- RIGHT's release as a DOWN: DOWN still held
       Down("DOWN") -- DOWN's, the last
       assert.same({ { "item", "item:111", false }, { "spell", 222, false }, { "item", "item:333", true } }, Used())
+      assert.is_false(ring:IsOpen())
+      AssertReset()
+      assert.same({}, wow.blocked)
+      assert.same({}, wow.errors)
+    end)
+
+    it("an emote flick performs once (spec 030 T2), combat = " .. tostring(combat), function()
+      if not wow.HasBlizzardUI() then return pending(wow.BLIZZARD_UI_MISSING) end
+      Setup({ load = { beforeLoad = function() assert(wow.UseRealSecureHandlers()) end } })
+      local ring = NewRing("1", { { kind = "item", id = 111 }, { kind = "emote", id = "DANCE" } })
+      wow.inCombat = combat
+      Tap()
+      AimAt(2)
+      Down("RIGHT")
+      Center()
+      Up("RIGHT")
+      assert.same({ { n = 1, args = { "DANCE" }, inCombat = combat, secure = false } }, wow.emotePerforms)
+      assert.equal("DANCE", Flick("RIGHT"):GetAttribute("emote-token"))
+      assert.is_nil(Flick("RIGHT"):GetAttribute("type"))
+      assert.same({}, Used())
       assert.is_false(ring:IsOpen())
       AssertReset()
       assert.same({}, wow.blocked)

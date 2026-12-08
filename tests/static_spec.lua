@@ -51,10 +51,10 @@ local PET_SUMMON = "SummonPetByGUID"
 local PET_SUMMON_FILE = "Ring.lua"
 local MOUNT_SUMMON = "SummonByID"
 local MOUNT_SUMMON_FILE = "Ring.lua"
--- Spec 026 T2: the only callers of Ring.lua's three pick functions (SummonPickedPet, SummonPickedMount
--- and DismountPickedMount), each with exactly this call once: the ring button's PostClick (its own
--- edge: the functions do nothing on a down click) and the flick button's (always the release edge,
--- because a mislabeled release is a down click).
+-- Spec 026 T2: the only callers of Ring.lua's pick functions (SummonPickedPet, SummonPickedMount,
+-- DismountPickedMount and, spec 030 T2, PerformPickedEmote), each with exactly this call once: the
+-- ring button's PostClick (its own edge: the functions do nothing on a down click) and the flick
+-- button's (always the release edge, because a mislabeled release is a down click).
 local PICK_CALLERS = {
   { "local function OnPostClick(ring, _, down)", "(button, down)" },
   { "local function OnFlickPostClick(flick)", "(flick, false)" },
@@ -622,6 +622,71 @@ end
     assert.is_true(seen, "Ring.lua is in the TOC")
   end)
 
+  -- Spec 030 T2: the emote call, in and out of combat (P1 passed in game). The whole function, so a
+  -- second argument, a moved or missing check, or an attribute write fails.
+  local PERFORM_EMOTE_BODY = [[
+function Ring.PerformPickedEmote(button, down)
+  if down then
+    return false
+  end
+  local token = button:GetAttribute("emote-token")
+  if not RingData.IsValidEmoteToken(token) then
+    return false
+  end
+  token = PlayerEmoteToken(token)
+  local chat = _G.C_ChatInfo
+  local perform = type(chat) == "table" and chat.PerformEmote
+  if type(perform) ~= "function" then
+    return false
+  end
+  pcall(perform, token)
+  return true
+end
+]]
+  -- The faction swap it calls: only reads, and keeps the read token unless PlayerToken gives a valid one.
+  local PLAYER_EMOTE_TOKEN_BODY = [[
+local function PlayerEmoteToken(token)
+  local emotes = ns.RingEmotes
+  if type(emotes) ~= "table" or type(emotes.PlayerToken) ~= "function" then
+    return token
+  end
+  local ok, swapped = pcall(emotes.PlayerToken, token)
+  if ok and RingData.IsValidEmoteToken(swapped) then
+    return swapped
+  end
+  return token
+end
+]]
+
+  it("PerformEmote and C_ChatInfo are used once, in Ring.lua's PerformPickedEmote, which only the two "
+    .. "PostClicks call (spec 030 T2)", function()
+    local seen = false
+    for _, file in ipairs(files) do
+      local text = Read(file)
+      local code = text:gsub("%-%-[^\n]*", "")
+      local _, performs = code:gsub("PerformEmote", "")
+      local _, chats = code:gsub("C_ChatInfo", "")
+      local _, named = code:gsub("PerformPickedEmote", "")
+      if file == MOUNT_SUMMON_FILE then
+        seen = true
+        local body = FunctionBody(text, "function Ring.PerformPickedEmote(button, down)")
+        assert.equal(PERFORM_EMOTE_BODY, body)
+        assert.equal(PLAYER_EMOTE_TOKEN_BODY, FunctionBody(text, "local function PlayerEmoteToken(token)"))
+        -- PerformEmote and C_ChatInfo once each, both inside that function ("PerformPickedEmote" is
+        -- another name: the frontier keeps it out).
+        local _, apiUses = code:gsub("%f[%w_]PerformEmote%f[^%w_]", "")
+        assert.same({ 1, 1 }, { apiUses, chats })
+        assert.equal(1, select(2, body:gsub("chat%.PerformEmote%f[^%w_]", "")))
+        assert.equal(1, select(2, body:gsub("_G%.C_ChatInfo%f[^%w_]", "")))
+        assert.is_nil(PickCallUse(text, "PerformPickedEmote"))
+        assert.equal(2, select(2, code:gsub("PlayerEmoteToken", "")), "its definition and one call")
+      else
+        assert.same({ 0, 0, 0 }, { performs, chats, named }, file)
+      end
+    end
+    assert.is_true(seen, "Ring.lua is in the TOC")
+  end)
+
   it("SummonPickedPet is named only in Ring.lua, and only the two PostClicks call it", function()
     for _, file in ipairs(files) do
       local text = Read(file)
@@ -636,7 +701,8 @@ end
   -- Spec 026 T2: the flick PostClick is allowed as a caller, and nothing else is.
   it("the pick call check flags any other caller, a missing or changed call, and a moved definition", function()
     local text = Read(MOUNT_SUMMON_FILE)
-    for _, name in ipairs({ "SummonPickedPet", "SummonPickedMount", "DismountPickedMount" }) do
+    for _, name in ipairs({ "SummonPickedPet", "SummonPickedMount", "DismountPickedMount",
+      "PerformPickedEmote" }) do
       assert.is_nil(PickCallUse(text, name), name)
       local bads = {
         text .. "\nRing." .. name .. "(x, false)\n",

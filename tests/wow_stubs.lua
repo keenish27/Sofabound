@@ -72,6 +72,8 @@
 --   wow.petSummons        -- C_PetJournal.SummonPetByGUID calls: { guid, inCombat, secure } (spec 015 T6)
 --   wow.mountSummons      -- C_MountJournal.SummonByID calls: { mountID, inCombat, secure }
 --   wow.dismounts         -- Dismount() calls: { inCombat, secure }
+--   wow.emotePerforms     -- C_ChatInfo.PerformEmote calls: { args = { ... }, n, inCombat, secure } (spec 030);
+--                         -- wow.performEmoteResult is what it returns (default true)
 --   wow.spellbook.lines[1] = { name = "General", items = { { spellID = 5, name = "Heal" } } }
 --   wow.InstallMacros()       -- macro API fakes incl. C_Macro.GetSelectedMacroIcon and DeleteMacro
 --                             -- (wow.macros, wow.cursor, wow.FillAccountMacros(n), wow.FillCharacterMacros(n))
@@ -115,7 +117,7 @@ local INSTALLED = {
   "NORMAL_FONT_COLOR", "DISABLED_FONT_COLOR",
   -- Never installed, because their values aren't in the export. Tests set them, and Reset clears them.
   "HIGHLIGHT_FONT_COLOR", "VERY_LIGHT_GRAY_COLOR", "GAMEPAD_SMARTNAV_CURSOR_COLOR",
-  "issecretvalue", "UnitFactionGroup", "GetTime", "GetBuildInfo", "UnitName", "hooksecurefunc",
+  "issecretvalue", "UnitFactionGroup", "C_ChatInfo", "GetTime", "GetBuildInfo", "UnitName", "hooksecurefunc",
   "wipe", "strsplit", "strtrim", "tinsert", "tremove", "C_Timer", "C_AddOns", "UIParent",
   -- Atlas lookup and the Buy dialog button-text globals (spec 007).
   "C_Texture", "AUCTION_HOUSE_DIALOG_BUY_NOW", "CANCEL", "OKAY",
@@ -3412,6 +3414,7 @@ function M.Reset()
   M.toyDefaultFilters = true
   M.professions, M.professionInfo, M.collectionWrites, M.petSummons = {}, {}, {}, {}
   M.mountSummons, M.dismounts = {}, {}
+  M.emotePerforms, M.performEmoteResult = {}, true
   M.cursorX, M.cursorY, M.mouseDown, M.mouseOver = 0, 0, {}, {}
   M.keysDown, M.keyReads = {}, {}
   M.cvars, M.cvarDefaults, M.cvarSets = {}, { GamePadStickAxisButtons = "0" }, {}
@@ -3514,6 +3517,19 @@ function M.Reset()
     if unit ~= "player" then return nil end
     return M.playerFaction, M.playerFaction
   end
+  -- C_ChatInfo.PerformEmote(emoteName [, targetName, suppressMoveError]) returns success, a bool
+  -- (Blizzard_APIDocumentationGenerated/ChatInfoDocumentation.lua:450-467; HasRestrictions, so it
+  -- answers false when restricted). Not blocked in combat or from insecure code (spec 030 P1, in game).
+  -- Each call is recorded with all its arguments and their count (select("#", ...), so a trailing nil
+  -- counts), whether combat was on, and whether it ran in secure code; it returns wow.performEmoteResult.
+  -- Only PerformEmote is faked.
+  _G.C_ChatInfo = {
+    PerformEmote = function(...)
+      M.emotePerforms[#M.emotePerforms + 1] = { args = { ... }, n = select("#", ...), inCombat = M.inCombat,
+        secure = secureDepth > 0 }
+      return M.performEmoteResult
+    end,
+  }
   -- Blizzard colour objects (used with :GetRGB(), e.g. Blizzard_SharedXML EventEditBox.lua,
   -- UIDropDownMenu.lua). The export doesn't define the values; these are the usual gold and grey.
   local function Color(r, g, b)

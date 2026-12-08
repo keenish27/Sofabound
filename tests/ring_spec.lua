@@ -358,18 +358,21 @@ describe("Ring (spec 008 T5)", function()
     -- CLOSE_ALL_SNIPPET (see the tests below for exactly how); its F1 changed FLICK_SNIPPET's aim at a push.
     -- F4/F5 bound each stick key to its own flick button (PRE_CLICK_SNIPPET) and changed FLICK_SNIPPET: the
     -- `flick-key` check, the aim from the held keys far out, and the release only with no other key held.
+    -- Spec 030 T2 added `emote-token` to PRE_CLICK_SNIPPET and FLICK_SNIPPET (cleared with the other
+    -- action attributes, set by an emote slice; see the tests below for exactly how).
     -- The others are as they were before spec 023.
     local FINGERPRINTS = {
       HIDE_SNIPPET = { 280, 682066349 },
       CLOSE_ALL_SNIPPET = { 393, 77260199 }, -- spec 026
       CLOSE_SNIPPET = { 208, 482138221 },
       STATE_SNIPPET = { 70, 810292874 },
-      PRE_CLICK_SNIPPET = { 3041, 836785075 }, -- spec 026 F5 (T2: { 2759, 840129743 })
+      PRE_CLICK_SNIPPET = { 3222, 380847749 }, -- spec 030 T2 (026 F5: { 3041, 836785075 })
       BAR_PRE_SNIPPET = { 158, 633202665 },
       BAR_POST_SNIPPET = { 131, 621954591 },
       CLOSE_CLICK_SNIPPET = { 80, 60310876 },
       -- Spec 026; F1 added the push aim rule (Behavior 4.2): { 2837, 990478502 }; F4/F5 as above.
-      FLICK_SNIPPET = { 4003, 288203772 },
+      -- Spec 030 T2: { 4144, 481733848 } (F4/F5: { 4003, 288203772 }).
+      FLICK_SNIPPET = { 4144, 481733848 },
     }
 
     local function Fingerprint(text)
@@ -410,6 +413,26 @@ describe("Ring (spec 008 T5)", function()
       .. '      owner:SetBindingClick(true, "PADRSTICKRIGHT", flickRight, "KeyRight")\n'
       .. '    end\n'
       .. '  end\n'
+    -- Spec 030 T2: the emote lines, in CLEAR_TEXT, the open path and ACTION_TEXT.
+    local EMOTE_CLEAR = 'self:SetAttribute("emote-token", nil)\n'
+    local EMOTE_SET = 'elseif kind == "emote" then\n  self:SetAttribute("type", nil)\n'
+      .. '  self:SetAttribute("emote-token", value)\n'
+    local function UndoEmote(text, openPath)
+      if openPath then
+        text = Undo(text, '  self:SetAttribute("mount-id", nil)\n  ' .. EMOTE_CLEAR,
+          '  self:SetAttribute("mount-id", nil)\n')
+      end
+      text = Undo(text, 'self:SetAttribute("mount-id", nil)\n' .. EMOTE_CLEAR, 'self:SetAttribute("mount-id", nil)\n')
+      text = Undo(text, '  self:SetAttribute("mount-id", value)\n' .. EMOTE_SET,
+        '  self:SetAttribute("mount-id", value)\n')
+      assert.is_nil(text:find("emote", 1, true))
+      return text
+    end
+
+    it("PRE_CLICK_SNIPPET and FLICK_SNIPPET only gained the emote lines (spec 030 T2)", function()
+      assert.same({ 3041, 836785075 }, Fingerprint(UndoEmote(Ring.PRE_CLICK_SNIPPET, true)))
+      assert.same({ 4003, 288203772 }, Fingerprint(UndoEmote(Ring.FLICK_SNIPPET, false)))
+    end)
 
     it("CLOSE_SNIPPET and CLOSE_ALL_SNIPPET only lost `shown-index` (spec 025), and CLOSE_ALL_SNIPPET only "
       .. "gained the flick state's reset (spec 026)", function()
@@ -427,7 +450,7 @@ describe("Ring (spec 008 T5)", function()
 
     it("PRE_CLICK_SNIPPET only changed in paging, mounts, how it binds B, numbering the session and the "
       .. "stick bindings", function()
-      local text = Ring.PRE_CLICK_SNIPPET
+      local text = UndoEmote(Ring.PRE_CLICK_SNIPPET, true) -- spec 030 T2, checked above
       local function Replace(new, old)
         text = Undo(text, new, old)
       end
@@ -612,15 +635,15 @@ describe("Ring (spec 008 T5)", function()
     local KINDS = {
       { kind = "item", id = 111 }, { kind = "spell", id = 222 }, { kind = "mount", id = 7 },
       { kind = "pet", id = 40 }, { kind = "toy", id = 54452 }, { kind = "item", id = 333 },
-      { kind = "spell", id = 444 }, { kind = "item", id = 555 },
+      { kind = "emote", id = "DANCE" }, { kind = "item", id = 555 }, -- emote: spec 030 T2
     }
     -- What each slot's tap leaves on the button: its type, and the attribute holding the value.
     local USED = {
       { "item", "item", "item:111" }, { "spell", "spell", 222 }, { nil, "mount-id", 7 },
       { nil, "pet-guid", "BattlePet-0-A" }, { "toy", "toy", 54452 }, { "item", "item", "item:333" },
-      { "spell", "spell", 444 }, { "item", "item", "item:555" },
+      { nil, "emote-token", "DANCE" }, { "item", "item", "item:555" },
     }
-    local ATTRS = { "item", "spell", "toy", "macro", "macrotext", "pet-guid", "mount-id" }
+    local ATTRS = { "item", "spell", "toy", "macro", "macrotext", "pet-guid", "mount-id", "emote-token" }
 
     before_each(function()
       wow.mounts[7] = { name = "Swift Palomino", spellID = 23227, icon = 3001, isUsable = true, isCollected = true }
@@ -644,7 +667,7 @@ describe("Ring (spec 008 T5)", function()
       assert.equal(style == "flyout", display.flyout.root:IsVisible(), label)
       aim()
       wow.RunOnUpdate(0.1)
-      wow.secureActions, wow.petSummons, wow.mountSummons = {}, {}, {}
+      wow.secureActions, wow.petSummons, wow.mountSummons, wow.emotePerforms = {}, {}, {}, {}
       Tap()
       want = want or {}
       assert.equal(want[1], button:GetAttribute("type"), label)
@@ -659,6 +682,13 @@ describe("Ring (spec 008 T5)", function()
       if ran == 1 then assert.equal(want[3], wow.secureActions[1].value, label) end
       assert.equal(want[2] == "pet-guid" and not wow.inCombat and 1 or 0, #wow.petSummons, label)
       assert.equal(want[2] == "mount-id" and not wow.inCombat and 1 or 0, #wow.mountSummons, label)
+      -- Emotes are performed in combat too (spec 030 T2), with the token as the only argument.
+      if want[2] == "emote-token" then
+        assert.same({ { args = { want[3] }, n = 1, inCombat = wow.inCombat, secure = false } }, wow.emotePerforms,
+          label)
+      else
+        assert.same({}, wow.emotePerforms, label)
+      end
       assert.is_false(ring:IsOpen(), label)
       assert.is_false(PAD2Bound(), label)
     end
@@ -791,7 +821,7 @@ describe("Ring (spec 008 T5)", function()
 
   describe("collection slices (spec 015 T2, AC8)", function()
     local MOUNT, PET, TOY = 7, 40, 54452
-    local ACTION_ATTRS = { "item", "spell", "toy", "macro", "macrotext", "pet-guid", "mount-id" }
+    local ACTION_ATTRS = { "item", "spell", "toy", "macro", "macrotext", "pet-guid", "mount-id", "emote-token" }
 
     before_each(function()
       wow.mounts[MOUNT] = { name = "Swift Palomino", spellID = 23227, icon = 3001, isUsable = true,
@@ -939,7 +969,7 @@ describe("Ring (spec 008 T5)", function()
       for _, name in ipairs(ACTION_ATTRS) do assert.is_nil(ring.button:GetAttribute(name), name) end
     end)
 
-    it("the snippet clears every action attribute, pet-guid and mount-id included", function()
+    it("the snippet clears every action attribute, pet-guid, mount-id and emote-token included", function()
       local text = Ring.PRE_CLICK_SNIPPET
       for _, name in ipairs(ACTION_ATTRS) do
         assert.is_truthy(text:find('self:SetAttribute("' .. name .. '", nil)', 1, true), name)
@@ -1367,6 +1397,256 @@ describe("Ring (spec 008 T5)", function()
       assert.same({}, wow.secureActions)
     end)
 
+  end)
+
+  -- Spec 030 T2: emote slices have no secure action. The snippet clears `type` and puts the token in
+  -- `emote-token`; the ring button's insecure PostClick performs it with C_ChatInfo.PerformEmote, in and
+  -- out of combat (spec 030 P1).
+  describe("emote slices (spec 030 T2, AC6)", function()
+    local MOUNT, PET = 7, 40
+
+    before_each(function()
+      wow.mounts[MOUNT] = { name = "Swift Palomino", spellID = 23227, icon = 3001, isUsable = true,
+        isCollected = true }
+      wow.petSpecies[PET] = { name = "Bombay Cat", icon = 3002 }
+      wow.pets = { { guid = "BattlePet-0-B", speciesID = PET } }
+    end)
+
+    after_each(function()
+      assert.same({}, wow.errors)
+      assert.same({}, wow.blocked)
+    end)
+
+    local function Slot(button, n)
+      local p = "slice-" .. n .. "-"
+      return { button:GetAttribute(p .. "type"), button:GetAttribute(p .. "value"),
+        button:GetAttribute(p .. "kind"), button:GetAttribute(p .. "id") }
+    end
+    -- Each PerformEmote call's arguments and their count.
+    local function Performed()
+      local list = {}
+      for i, call in ipairs(wow.emotePerforms) do list[i] = { n = call.n, args = call.args } end
+      return list
+    end
+    local function PickSlot(slot)
+      Tap()
+      AimAt(slot)
+      Tap()
+    end
+    -- Wraps the ring button's PostClick to check it writes no attribute on the button or the header, and
+    -- counts its calls.
+    local function WatchPostClick(ring)
+      local calls = 0
+      local function Snapshot()
+        local all = { header = {}, button = {} }
+        for k, v in pairs(Ring.GetHeader().attributes) do all.header[k] = v end
+        for k, v in pairs(ring.button.attributes) do all.button[k] = v end
+        return all
+      end
+      local post = ring.button.scripts.PostClick
+      ring.button.scripts.PostClick = function(...)
+        local before = Snapshot()
+        post(...)
+        calls = calls + 1
+        assert.same(before, Snapshot())
+      end
+      return function() return calls end
+    end
+
+    it("SliceAction gives emote and the token; junk tokens and string IDs of other kinds give nil", function()
+      assert.same({ "emote", "DANCE" }, { Ring.SliceAction({ kind = "emote", id = "DANCE" }) })
+      assert.same({ "emote", "FORTHEHORDE" }, { Ring.SliceAction({ kind = "emote", id = "FORTHEHORDE" }) })
+      local max = string.rep("A", 32)
+      assert.same({ "emote", max }, { Ring.SliceAction({ kind = "emote", id = max }) })
+      for i, bad in ipairs({
+        { kind = "emote", id = "dance" }, { kind = "emote", id = "Dance" }, { kind = "emote", id = "" },
+        { kind = "emote", id = string.rep("A", 33) }, { kind = "emote", id = "DA NCE" },
+        { kind = "emote", id = "/DANCE" }, { kind = "emote", id = 5 }, { kind = "emote", id = true },
+        { kind = "emote" }, { kind = "item", id = "111" }, { kind = "spell", id = "DANCE" },
+        { kind = "mount", id = "7" }, { kind = "pet", id = "40" }, { kind = "toy", id = "DANCE" },
+        { kind = "EMOTE", id = "DANCE" },
+      }) do
+        assert.is_nil(Ring.SliceAction(bad), "bad " .. i)
+      end
+      -- Numeric IDs are checked as before.
+      assert.same({ "spell", 6 }, { Ring.SliceAction({ kind = "spell", id = 6 }) })
+      assert.is_nil(Ring.SliceAction({ kind = "spell", id = 1.5 }))
+    end)
+
+    it("SetSlices writes type emote, the token as value and ID, kind emote; ActionsDiffer sees it", function()
+      local slices = { { kind = "item", id = 111 }, { kind = "emote", id = "DANCE" }, { kind = "emote", id = "x" },
+        { kind = "emote", id = "WAVE" } }
+      local ring = NewRing("1", slices)
+      local b = ring.button
+      assert.equal(3, b:GetAttribute("slice-count")) -- the junk token is skipped
+      assert.same({ "emote", "DANCE", "emote", "DANCE" }, Slot(b, 2))
+      assert.same({ "emote", "WAVE", "emote", "WAVE" }, Slot(b, 3))
+      assert.same({}, Slot(b, 4))
+      assert.is_false(ring:ActionsDiffer(slices))
+      assert.is_true(ring:ActionsDiffer({ slices[1], { kind = "emote", id = "CHEER" }, slices[4] }))
+      assert.same({}, wow.emotePerforms)
+    end)
+
+    for _, combat in ipairs({ false, true }) do
+      it("a second tap on an emote slot clears type, sets emote-token and performs once, combat = "
+        .. tostring(combat), function()
+        local ring = NewRing("1", { { kind = "spell", id = 222 }, { kind = "emote", id = "DANCE" } })
+        local b = ring.button
+        local calls = WatchPostClick(ring)
+        Tap()
+        assert.same({}, wow.emotePerforms) -- the open tap performs nothing
+        wow.inCombat = combat
+        b.attributes.type = "spell" -- left from an earlier pick (written raw: in combat too)
+        AimAt(2)
+        Tap()
+        assert.is_nil(b:GetAttribute("type"))
+        assert.equal("DANCE", b:GetAttribute("emote-token"))
+        assert.same({ { args = { "DANCE" }, n = 1, inCombat = combat, secure = false } }, wow.emotePerforms)
+        assert.same({}, wow.secureActions)
+        assert.is_false(ring:IsOpen())
+        assert.equal(2, calls())
+        assert.same({}, wow.chat)
+        assert.same({}, wow.petSummons)
+        assert.same({}, wow.mountSummons)
+        assert.same({}, wow.dismounts)
+        -- Opening again clears emote-token and performs nothing more.
+        Tap()
+        assert.is_nil(b:GetAttribute("emote-token"))
+        assert.equal(1, #wow.emotePerforms)
+      end)
+
+      it("another slot, an empty slot, the dead zone and the open tap clear a stale emote-token and perform "
+        .. "nothing, combat = " .. tostring(combat), function()
+        local ring = NewRing("1", { { kind = "spell", id = 222 }, { kind = "pet", id = PET },
+          { kind = "mount", id = MOUNT }, { kind = "emote", id = "DANCE" } })
+        local b = ring.button
+        wow.inCombat = combat
+        local function Stale() b.attributes["emote-token"] = "WAVE" end
+        Stale()
+        Tap() -- the open tap
+        assert.is_true(ring:IsOpen())
+        assert.is_nil(b:GetAttribute("emote-token"))
+        for _, aim in ipairs({ function() AimAt(1) end, function() AimAt(2) end, function() AimAt(3) end,
+          function() AimAt(6) end, Center, function() Aim(0, 0.49) end }) do
+          if not ring:IsOpen() then Tap() end
+          Stale()
+          aim()
+          Tap()
+          assert.is_nil(b:GetAttribute("emote-token"))
+        end
+        assert.same({}, wow.emotePerforms)
+        assert.same({}, wow.chat)
+      end)
+    end
+
+    it("a refused open tap (disabled, retired, blocked or empty) clears emote-token and performs nothing", function()
+      local ring = NewRing("1", { { kind = "emote", id = "DANCE" } })
+      local b = ring.button
+      for i, setup in ipairs({
+        function() Ring.SetEnabled(false) end,
+        function() b:SetAttribute("retired", true) end,
+        function() b:SetAttribute("slice-count", 0) end,
+        function() wow.SetMacroConditions({ ["@player"] = { dead = true } }) end,
+      }) do
+        Ring.SetEnabled(true)
+        b:SetAttribute("retired", nil)
+        b:SetAttribute("slice-count", 1)
+        setup()
+        b:SetAttribute("emote-token", "DANCE")
+        Tap()
+        assert.is_false(ring:IsOpen(), "case " .. i)
+        assert.is_nil(b:GetAttribute("emote-token"), "case " .. i)
+      end
+      assert.same({}, wow.emotePerforms)
+    end)
+
+    it("a down click performs nothing", function()
+      local ring = NewRing("1", { { kind = "emote", id = "DANCE" } })
+      ring.button:SetAttribute("emote-token", "DANCE")
+      assert.is_true(wow.RunClickCommand("SofaboundRing1 LeftButton true"))
+      assert.is_false(Ring.PerformPickedEmote(ring.button, true))
+      assert.same({}, wow.emotePerforms)
+    end)
+
+    it("a bad or missing emote-token is never passed to the API", function()
+      local b = NewRing("1", {}).button
+      for _, token in ipairs({ "dance", "Dance", "", string.rep("A", 33), "DA NCE", "DANCE\n/run x", 5, true }) do
+        b:SetAttribute("emote-token", token)
+        assert.is_false(Ring.PerformPickedEmote(b, false), tostring(token))
+      end
+      b:SetAttribute("emote-token", nil)
+      assert.is_false(Ring.PerformPickedEmote(b, false))
+      assert.same({}, wow.emotePerforms)
+      b:SetAttribute("emote-token", "WAVE")
+      assert.is_true(Ring.PerformPickedEmote(b, false))
+      assert.same({ { n = 1, args = { "WAVE" } } }, Performed())
+    end)
+
+    it("no C_ChatInfo, no PerformEmote, or a raising one gives no Lua error", function()
+      NewRing("1", { { kind = "emote", id = "DANCE" } })
+      local chat = _G.C_ChatInfo
+      _G.C_ChatInfo = { PerformEmote = "x" }
+      PickSlot(1)
+      _G.C_ChatInfo = {}
+      PickSlot(1)
+      local raised = 0
+      _G.C_ChatInfo = { PerformEmote = function() raised = raised + 1 error("boom") end }
+      PickSlot(1)
+      assert.equal(1, raised)
+      _G.C_ChatInfo = nil
+      PickSlot(1)
+      _G.C_ChatInfo = chat
+      assert.same({}, wow.emotePerforms)
+      assert.same({}, wow.chat)
+    end)
+
+    it("a faction cheer is swapped to the player's own faction's token", function()
+      local ring = NewRing("1", { { kind = "emote", id = "FORTHEHORDE" }, { kind = "emote", id = "FORTHEALLIANCE" } })
+      PickSlot(1)
+      wow.playerFaction = "Horde"
+      PickSlot(2)
+      PickSlot(1)
+      wow.playerFaction = "Neutral"
+      PickSlot(2)
+      assert.same({ { n = 1, args = { "FORTHEALLIANCE" } }, { n = 1, args = { "FORTHEHORDE" } },
+        { n = 1, args = { "FORTHEHORDE" } }, { n = 1, args = { "FORTHEALLIANCE" } } }, Performed())
+      -- The button keeps the saved token; only the call is swapped.
+      assert.equal("FORTHEALLIANCE", ring.button:GetAttribute("emote-token"))
+    end)
+
+    it("a raising, missing or junk-returning PlayerToken passes the read token", function()
+      local ring = NewRing("1", { { kind = "emote", id = "FORTHEHORDE" } })
+      local emotes = ns.RingEmotes
+      local b = ring.button
+      b:SetAttribute("emote-token", "FORTHEHORDE")
+      ns.RingEmotes = { PlayerToken = function() error("boom") end }
+      assert.is_true(Ring.PerformPickedEmote(b, false))
+      ns.RingEmotes = { PlayerToken = function() return "forthealliance" end }
+      assert.is_true(Ring.PerformPickedEmote(b, false))
+      ns.RingEmotes = { PlayerToken = function() return nil end }
+      assert.is_true(Ring.PerformPickedEmote(b, false))
+      ns.RingEmotes = {}
+      assert.is_true(Ring.PerformPickedEmote(b, false))
+      ns.RingEmotes = nil
+      PickSlot(1)
+      ns.RingEmotes = emotes
+      local all = {}
+      for i = 1, 5 do all[i] = { n = 1, args = { "FORTHEHORDE" } } end
+      assert.same(all, Performed())
+    end)
+
+    it("a restricted result (false) prints nothing and writes nothing", function()
+      local ring = NewRing("1", { { kind = "emote", id = "DANCE" } })
+      local calls = WatchPostClick(ring)
+      wow.performEmoteResult = false
+      for _, combat in ipairs({ false, true }) do
+        wow.inCombat = combat
+        PickSlot(1)
+      end
+      assert.equal(2, #wow.emotePerforms)
+      assert.equal(4, calls())
+      assert.same({}, wow.chat)
+    end)
   end)
 
   describe("state driver (AC11)", function()
