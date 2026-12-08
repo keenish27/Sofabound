@@ -27,8 +27,8 @@
 -- The Add slice picker (spec 011 T8, spec 015) lives in RingEditorAddPicker.lua.
 -- The Place on action bar slot picker (spec 016) lives in RingEditorPlace.lua.
 -- Both are drawn over the slot grid and load right after this file. While either is open the window
--- is one button row taller and a red Back button (frame.backButton, unnamed) sits bottom-left of the
--- right panel: a click does what B does there.
+-- is one button row taller (the Add slice picker also 64 px wider, spec 030) and a red Back button
+-- (frame.backButton, unnamed) sits bottom-left of the right panel: a click does what B does there.
 -- Mouse drag and drop (spec 018) lives in RingEditorDrag.lua (loads after RingEditorPlace.lua); this
 -- file only calls out to it from the slot and tab scripts (drops, slice drags, ring tab drags),
 -- OnMouseClick, the drawing, CreateWindow, RingEditor.Handle and OnHide (both stop a mouse slice
@@ -227,6 +227,9 @@ local TAB_W, TAB_H, TAB_GAP = 164, 30, 4
 local TAB_X, TAB_Y = INSET_X + INSET_PAD, INSET_Y - INSET_PAD
 local GRID_X, GRID_Y, SLOT_SIZE, SLOT_GAP = 200, INSET_Y - INSET_PAD, 88, 8
 local ICON_SIZE = 40
+-- The Add slice picker's seven tabs need 64 px more than the grid's right side has (spec 030), so the
+-- window is this much wider while that picker is open.
+local PICKER_EXTRA_W = 64
 -- Stock red-button height. Widths are per button and add up (with BUTTON_GAP gaps) to the grid's
 -- width, so "Place on action bar" fits on one line. The Style row (spec 023, RingEditorStyle.lua) sits
 -- at STYLE_ROW_Y, where the buttons used to be, and the buttons sit 36 below it (the row's 26 and a
@@ -663,16 +666,26 @@ local function DrawFooter(rings, refreshLook)
 end
 
 -- The window is one button row taller while the Add slice picker or the slot picker is open, so the
--- Back button sits below the picker (Blizzard's layout). It is anchored by its top edge (set once in
+-- Back button sits below the picker (Blizzard's layout). The Add slice picker also makes it
+-- PICKER_EXTRA_W wider (seven tabs, spec 030): the window is anchored by one TOP point, moved half the
+-- extra to the right, so the left edge, ring list and grid stay put and only the right edge moves out
+-- (the title, close X and footer follow the centre). The height is anchored by the top edge (set in
 -- CreateWindow), so only the height changes. The footer hangs from the window's bottom and follows;
 -- the tab inset's height follows too (its top-left stays put).
-local function DrawWindowSize(tall, backShown)
+local function DrawWindowSize(tall, backShown, wide)
   tall = tall and true or false
+  wide = wide and true or false
   if frame.tall ~= tall then
     frame.tall = tall
     local extra = tall and (BUTTON_H + 10) or 0
     frame:SetHeight(HEIGHT + extra)
     frame.tabInset:SetHeight(INSET_H + extra)
+  end
+  if frame.wide ~= wide then
+    frame.wide = wide
+    frame:SetWidth(wide and (WIDTH + PICKER_EXTRA_W) or WIDTH)
+    frame:ClearAllPoints()
+    frame:SetPoint("TOP", frame.anchorParent, "CENTER", wide and PICKER_EXTRA_W / 2 or 0, HEIGHT / 2)
   end
   frame.backButton:SetShown(backShown)
 end
@@ -787,7 +800,8 @@ local function Draw(rings, refreshLook)
   end
   local pickerOpen = state.mode == "picker" or (placing and true or false)
   DrawWindowSize(ring ~= nil and pickerOpen,
-    ring ~= nil and not renaming and (state.mode == "picker" or state.mode == "place"))
+    ring ~= nil and not renaming and (state.mode == "picker" or state.mode == "place"),
+    ring ~= nil and state.mode == "picker")
   DrawFooter(rings, refreshLook)
   DrawFocusLooks() -- last: every control has been shown or hidden
 end
@@ -1121,6 +1135,7 @@ Internal.NewCell = NewCell
 Internal.SetColor = SetColor
 Internal.ACTIONS = ACTIONS
 Internal.WIDTH, Internal.GRID_X, Internal.GRID_Y = WIDTH, GRID_X, GRID_Y
+Internal.PICKER_WIDTH = WIDTH - GRID_X - 16 + PICKER_EXTRA_W
 Internal.SLOT_SIZE, Internal.SLOT_GAP = SLOT_SIZE, SLOT_GAP
 Internal.CELL_COLOR, Internal.SELECTED_COLOR = CELL_COLOR, SELECTED_COLOR
 -- Focus and mouse-over looks (spec 024, see "Focus and mouse-over looks" above).
@@ -1531,6 +1546,7 @@ local function CreateWindow()
   frame = NewFromTemplate("Frame", EDITOR_NAME, parent, WINDOW_TEMPLATE)
   frame:Hide()
   frame:SetSize(WIDTH, HEIGHT)
+  frame.anchorParent = parent
   frame:SetPoint("TOP", parent, "CENTER", 0, HEIGHT / 2) -- by the top edge: a taller window grows down
   frame:SetFrameStrata("DIALOG")
   frame:SetClampedToScreen(true)

@@ -4,6 +4,15 @@ Sofabound makes World of Warcraft: Forever easier to play from the couch with a 
 
 It targets World of Warcraft: Forever (interface 16001).
 
+## New in 0.9.4
+
+- **Emotes on rings.** The ring editor's Add slice picker has a new Emotes tab, after Toys. Pick
+  Dance, Wave, Cheer and the rest, and use them from a ring by tapping again or flicking, in and
+  out of combat. They play at your target, as `/dance` would. If you go back to 0.9.3 or older,
+  your rings lose their emote slices.
+- **Rings near a dead enemy.** Rings and flyouts now open when you stand near a dead enemy you can
+  loot, and they still close when you die.
+
 ## New in 0.9.3
 
 - **Flick to use.** Push the right stick toward an entry in an open ring or flyout and let go to
@@ -40,19 +49,6 @@ It targets World of Warcraft: Forever (interface 16001).
 - **No paging in rings.** LB and RB no longer page between rings. They still page between rings
   in the ring editor.
 
-## New in 0.9.1
-
-- **Blizzard's focus arrow in the ring editor.** With Enable Gamepad UI (Beta) on (Options,
-  Gamepad), Blizzard's yellow arrow points at the control you're on, as in Blizzard's own menus.
-  Rows also get a faint gray band, slots the gold glow, and the red buttons their usual mouse-over
-  look. The Style row has only its arrow.
-- **With Gamepad UI off,** the editor shows no controller focus art, and the Style list highlights
-  the choice under the mouse the way Blizzard's settings lists do.
-- **Solid Style list outline.** With Gamepad UI on, the open Style list's gold outline is solid,
-  like Blizzard's own lists, and follows your focus color setting (not the opacity).
-- **Mouse-over.** In both modes, pointing at a slot shows the gold glow, and pointing at a row
-  shows the gray band.
-
 ## What it does
 
 - **Tab cycling with the bumpers.** Press LB and RB to switch tabs in the Auction House and
@@ -66,7 +62,7 @@ It targets World of Warcraft: Forever (interface 16001).
   the list or text your cursor is in, or the main one otherwise. You can turn it off for all
   windows or for each window in the settings.
 - **Controller item rings.** A ring has 8 slices. Each can hold an item, spell, mount, battle pet,
-  toy or profession. Open it as a radial menu shaped like Blizzard's Start-button menu, or as a
+  toy, profession or emote. Open it as a radial menu shaped like Blizzard's Start-button menu, or as a
   flyout around the button you tapped. If the ring's macro isn't on a controller action bar
   button, the flyout opens in the middle of the screen. Tap the ring's action bar button to open
   it, aim with the right stick, then tap again to use that slice, or just let go of the stick to
@@ -105,6 +101,10 @@ The settings are also under Options, AddOns, Sofabound.
 - While a ring or flyout is open, the left stick still moves your character. Pressing a button on
   your main controller action bars closes the ring and normally still does its usual action. LT
   and RT on their own don't close rings.
+- In the ring editor with Enable Gamepad UI (Beta) on (Options, Gamepad), Blizzard's yellow arrow
+  points at the control you're on. With it off, the editor shows no controller focus art.
+- While the Add slice picker is open, the ring editor is wider so all seven tabs fit. Press LB and RB
+  to switch tabs.
 - To dismount, pick the mount you're riding in a ring, even in combat. It shows the same glowing
   icon as on your action bar.
 - On the editor's "Style" row, press Left or Right to change the ring's style, or A to choose it

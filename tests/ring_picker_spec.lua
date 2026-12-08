@@ -488,9 +488,65 @@ describe("RingPicker (spec 011 T8)", function()
     end)
   end)
 
-  it("TABS lists the six tabs and Rows dispatches every one", function()
+  describe("Emotes (spec 030)", function()
+    local function SetUp(opts)
+      Init()
+      wow.InstallEmotes(opts)
+    end
+
+    it("one row per token of both lists, duplicates dropped, sorted by display name, with the emote icon",
+      function()
+      SetUp()
+      local rows = Picker.Emotes({})
+      -- Display names come from the CMD1 globals or the capitalised token: Bow, Charge, Cheer, Dance,
+      -- Forthealliance, Wave.
+      assert.same({ "Bow", "Charge", "Cheer", "Dance", "Forthealliance", "Wave" }, Names(rows))
+      for _, row in ipairs(rows) do
+        assert.equal("emote", row.kind)
+        assert.equal(3750314, row.icon)
+        assert.is_false(row.disabled)
+      end
+      assert.same({ "BOW", "CHARGE", "CHEER", "DANCE", "FORTHEALLIANCE", "WAVE" },
+        (function() local t = {} for i, r in ipairs(rows) do t[i] = r.id end return t end)())
+    end)
+
+    it("sorts by the display name, not the token, ignoring case", function()
+      SetUp({ emoteList = { "AAA", "BBB" }, speechList = { "CCC" }, tokens = { [1] = "AAA", [2] = "BBB", [3] = "CCC" },
+        commands = { [1] = "/zulu", [2] = "/alpha", [3] = "/Mike" }, max = 10 })
+      assert.same({ "Alpha", "Mike", "Zulu" }, Names(Picker.Emotes({})))
+    end)
+
+    it("a token already in the ring is disabled", function()
+      SetUp()
+      local rows = Picker.Emotes({ { kind = "emote", id = "DANCE" }, { kind = "item", id = 1 } })
+      for _, row in ipairs(rows) do assert.equal(row.id == "DANCE", row.disabled, row.id) end
+    end)
+
+    it("gives no rows when neither list is a table, or RingEmotes is missing", function()
+      SetUp({ emoteList = "no", speechList = 5 })
+      assert.same({}, Picker.Emotes({}))
+      SetUp()
+      ns.RingEmotes = nil
+      assert.same({}, Picker.Emotes({}))
+    end)
+
+    it("leaves Blizzard's tables unchanged and Rows routes to it", function()
+      SetUp()
+      local list, speech = { unpack(_G.EmoteList) }, { unpack(_G.TextEmoteSpeechList) }
+      assert.same({ "Bow", "Charge", "Cheer", "Dance", "Forthealliance", "Wave" }, Names(Picker.Rows("emotes", {})))
+      assert.same(list, _G.EmoteList)
+      assert.same(speech, _G.TextEmoteSpeechList)
+    end)
+
+    it("TABS ends with emotes", function()
+      Init()
+      assert.equal("emotes", Picker.TABS[#Picker.TABS])
+    end)
+  end)
+
+  it("TABS lists the seven tabs and Rows dispatches every one", function()
     Init()
-    assert.same({ "items", "spells", "professions", "mounts", "pets", "toys" }, Picker.TABS)
+    assert.same({ "items", "spells", "professions", "mounts", "pets", "toys", "emotes" }, Picker.TABS)
     wow.items[10] = { name = "Potion", icon = 1, spell = true }
     wow.bags[0] = { size = 1, 10 }
     wow.spellbook.lines = { { items = { { spellID = 1, name = "Smite" } } } }
@@ -507,6 +563,7 @@ describe("RingPicker (spec 011 T8)", function()
     assert.same({ "Horse" }, Names(Picker.Rows("mounts", {})))
     assert.same({ "Cat" }, Names(Picker.Rows("pets", {})))
     assert.same({ "Whistle" }, Names(Picker.Rows("toys", {})))
+    assert.same({}, Names(Picker.Rows("emotes", {})))
     assert.same({ "Potion" }, Names(Picker.Rows("whatever", {})))
     assert.same({}, wow.collectionWrites)
   end)

@@ -5,7 +5,7 @@
 -- (selected ring index or nil), slot (focused slot 1..8; the move target in move mode), button (1..4),
 -- styleColumn (1..4, spec 023),
 -- mode ("browse"|"move"|"picker"|"confirm"|"styleList", and the slot picker's two), held (slot being
--- moved), pickerTab ("items"|"spells"|"professions"|"mounts"|"pets"|"toys"), row (focused picker row).
+-- moved), pickerTab ("items"|"spells"|"professions"|"mounts"|"pets"|"toys"|"emotes"), row (focused picker row).
 -- Slot picker (spec 016): mode "place" (the gamepad bar grid) and "placeConfirm" (Replace X with
 -- Ring N?, kept apart from "confirm" so B goes back to the picker). Fields placePage (1..3),
 -- placeSlot (page-unit ID 1..32) and placeReturn ({ area, tab, slot, button } where Y was pressed,
@@ -57,7 +57,7 @@ RingEditorState.PROMPT_KEYS = KEYS
 
 -- The picker's tabs, in order (the same list as RingPicker.TABS; RingPicker loads after this file,
 -- and a test checks they match). LB/RB step through them without wrap.
-local PICKER_TABS = { "items", "spells", "professions", "mounts", "pets", "toys" }
+local PICKER_TABS = { "items", "spells", "professions", "mounts", "pets", "toys", "emotes" }
 RingEditorState.PICKER_TABS = PICKER_TABS
 
 local function PickerTabIndex(name)

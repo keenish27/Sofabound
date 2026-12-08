@@ -1,6 +1,6 @@
 -- The ring editor's Add slice picker (spec 011 T8, spec 015; moved out of RingEditor.lua by spec
 -- 017). It is a panel over the slot grid, drawn while the editor state's mode is "picker". It has
--- six tabs (Items, Spells, Professions, Mounts, Pets, Toys; spec 015), opened with LB/RB (no wrap)
+-- seven tabs (Items, Spells, Professions, Mounts, Pets, Toys; spec 015; Emotes, spec 030), opened with LB/RB (no wrap)
 -- or a mouse click. Its rows come from RingPicker, are built when the picker opens or its tab
 -- changes, and again when a bag, spell, item-data or collection event arrives (RingEditor.lua
 -- coalesces those events to one redraw per frame and calls RebuildAddPickerRows). A rebuild keeps
@@ -56,7 +56,7 @@ local RingEditorState = ns.RingEditorState
 local RingEditor = ns.RingEditor
 local Internal = ns.RingEditorInternal
 
--- The picker's six tabs: Blizzard's top tab (Blizzard_SharedXML/Mainline/
+-- The picker's seven tabs: Blizzard's top tab (Blizzard_SharedXML/Mainline/
 -- SharedUIPanelTemplates.xml and .lua: PanelTopTabButtonTemplate = PanelTabButtonTemplate +
 -- PanelTopTabButtonMixin). It adds itself to picker.Tabs, resizes on show from the picker's
 -- tabPadding / minTabWidth / maxTabWidth, shows its own mouse-over highlight, and has an inactive
@@ -80,25 +80,29 @@ RingEditor.EMPTY_TEXTS = {
   mounts = "No mounts collected.",
   pets = "No pets collected.",
   toys = "No toys to show.",
+  emotes = "No emotes to show.",
 }
 RingEditor.PICKER_TAB_LABELS = {
   items = "Items", spells = "Spells", professions = "Professions", mounts = "Mounts",
-  pets = "Pets", toys = "Toys",
+  pets = "Pets", toys = "Toys", emotes = "Emotes",
 }
 RingEditor.PICKER_TITLE = "Add slice"
 
 -- Layout (pixels), against the editor's WIDTH, GRID_X and GRID_Y.
 local PICKER_ROWS, PICKER_ROW_H = 8, 28
 local PICKER_HEADER_H = 44
-local PICKER_ROW_W = Internal.WIDTH - Internal.GRID_X - 16 -- the list's whole width, bar room included
+-- The list's whole width, bar room included (the picker is 448 wide, spec 030).
+local PICKER_ROW_W = Internal.PICKER_WIDTH
 local PICKER_WIDGETS = PICKER_ROWS + 1 -- a half-scrolled list shows a part of one more row
 local PICKER_TAB_Y = 8 -- the top tabs' distance below the picker's top edge
--- Six tabs share the picker's 384 px beside its title (about 60 px). Each tab is its text plus 20
+-- Seven tabs share the picker's 448 px beside its title (about 60 px). Each tab is its text plus 20
 -- px of border art; tabPadding -6 trims that to 14 and the minimum is 40, so at the stub's sizes
--- the row is 292 px, and with real fonts (Professions is the widest word) about 300 px. The first
--- starts at PICKER_TAB_X; the others hang off the previous tab's right edge, so they can't overlap
--- whatever width the client gives them. The tab font stays GameFontNormalSmall / HighlightSmall.
+-- the row is 354 px and ends at 418, and with real fonts (Professions is the widest word) about the
+-- same. The first starts at PICKER_TAB_X; the others hang off the previous tab's right edge, so they
+-- can't overlap whatever width the client gives them. The flat fallback cells are 52 px wide (64 +
+-- 7 x 52 = 428). The tab font stays GameFontNormalSmall / HighlightSmall.
 local PICKER_TAB_X = 64
+local FLAT_TAB_W = 52
 local PICKER_TAB_PADDING, PICKER_TAB_MIN_W, PICKER_TAB_MAX_W = -6, 40, 96
 local PICKER_NOTE_H = PICKER_ROW_H -- the outside-filter note takes the height of one row
 local PICKER_NAME_W = PICKER_ROW_W - ns.ScrollList.RESERVED - PICKER_ROW_H - 4 - 40
@@ -362,7 +366,7 @@ local function NewPickerRow(i)
   return row
 end
 
---- A picker tab (one of the six): a PanelTopTabButtonTemplate top tab (mouse-over highlight from the
+--- A picker tab (one of the seven): a PanelTopTabButtonTemplate top tab (mouse-over highlight from the
 -- template; no controller focus, LB/RB switch tabs), or the flat label when the template is missing
 -- or lacks what is drawn here. `selected` is the overlay that shows the open tab (the flat label's
 -- own, or the template's MiddleActive art, which SetPickerTabSelected shows with the rest of its set).
@@ -385,7 +389,7 @@ local function NewPickerTab(text, previous)
     return tab
   end
   tab:Hide() -- may have applied some art
-  tab = Internal.NewCell(picker, 56, 24)
+  tab = Internal.NewCell(picker, FLAT_TAB_W, 24)
   AnchorPickerTab(tab, previous, -16)
   tab.templated = false
   tab.selected = tab:CreateTexture(nil, "BORDER")
@@ -424,7 +428,7 @@ local function NewPicker()
   local frame = Internal.Frame()
   picker = CreateFrame("Frame", nil, frame)
   picker:SetPoint("TOPLEFT", frame, "TOPLEFT", Internal.GRID_X, Internal.GRID_Y)
-  picker:SetSize(Internal.WIDTH - Internal.GRID_X - 16, PICKER_HEADER_H + PICKER_ROWS * PICKER_ROW_H)
+  picker:SetSize(PICKER_ROW_W, PICKER_HEADER_H + PICKER_ROWS * PICKER_ROW_H)
   picker.title = picker:CreateFontString(nil, "ARTWORK", "GameFontNormal")
   picker.title:SetPoint("TOPLEFT", picker, "TOPLEFT", 4, -4)
   picker.title:SetText(RingEditor.PICKER_TITLE)

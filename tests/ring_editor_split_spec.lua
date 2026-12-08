@@ -121,7 +121,7 @@ describe("ring editor split (spec 017)", function()
       assert.equal("picker", State().mode)
       Press("PADRSHOULDER", "PADRSHOULDER", "PADRSHOULDER", "PADRSHOULDER", "PADRSHOULDER")
       Press("PADLSHOULDER", "PADLSHOULDER", "PADLSHOULDER", "PADLSHOULDER", "PADLSHOULDER")
-      for _, name in ipairs({ "items", "spells", "professions", "mounts", "pets", "toys" }) do
+      for _, name in ipairs({ "items", "spells", "professions", "mounts", "pets", "toys", "emotes" }) do
         ns.RingEditor.SelectPickerTab(name)
       end
       Press("PAD2") -- B closes the picker

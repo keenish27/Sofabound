@@ -73,7 +73,7 @@ describe("Add slice picker scrolling (spec 020 T3)", function()
   it("shrinks the rows for the bar and keeps names inside", function()
     OpenPicker(3)
     local row = W().picker.rows[1]
-    assert.equal(384 - ns.ScrollList.RESERVED, row:GetWidth())
+    assert.equal(448 - ns.ScrollList.RESERVED, row:GetWidth())
     assert.is_true(row.name:GetWidth() < row:GetWidth())
   end)
 

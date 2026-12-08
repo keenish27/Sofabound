@@ -5,7 +5,7 @@ Spec: docs/specs/030-ring-emote-slices.md
 |---|---|---|---|---|
 | T1 | Add the emote slice kind: saved data, names, display and adding | none | no | done |
 | T2 | Play a picked emote from the ring and flick buttons | T1 | yes | done |
-| T3 | Add the Emotes tab to the Add slice picker, and the 0.9.4 notes | T2 | no | todo |
+| T3 | Add the Emotes tab to the Add slice picker, and the 0.9.4 notes | T2 | no | done |
 
 T1 makes kind `"emote"` a valid saved slice with a string token ID, adds `RingEmotes.lua` (names, the
 token list, the faction swap), and teaches every display path (flyout, tooltip, editor slots, the
