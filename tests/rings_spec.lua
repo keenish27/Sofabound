@@ -699,7 +699,7 @@ describe("Rings (spec 008 T7)", function()
     end
 
     it("a real redraw in combat changes the count text with nothing blocked", function()
-      wow.items[111] = { name = "Bread", icon = 1, count = 5 }
+      wow.items[111] = { spell = true, name = "Bread", icon = 1, count = 5 }
       wow.SetStick(STICK, 0, 0)
       Tap()
       EnterCombat()
@@ -899,7 +899,7 @@ describe("Rings: several rings (spec 011 T4)", function()
   end
 
   local function Items()
-    for id = 101, 109 do wow.items[id] = { name = "Thing" .. id, icon = 5000 + id, count = 1 } end
+    for id = 101, 109 do wow.items[id] = { spell = true, name = "Thing" .. id, icon = 5000 + id, count = 1 } end
     wow.spells[900] = { name = "Renew", icon = 9, known = true, usable = true }
     wow.spells[902] = { name = "Smite", icon = 11, known = false, usable = false }
   end
@@ -1398,7 +1398,7 @@ describe("Rings: delete and rename (spec 011 T5)", function()
     Rings = ns.Rings
     changes = {}
     Rings.OnChange(function(ring) changes[#changes + 1] = ring end)
-    for id = 101, 109 do wow.items[id] = { name = "Thing" .. id, icon = 5000 + id, count = 1 } end
+    for id = 101, 109 do wow.items[id] = { spell = true, name = "Thing" .. id, icon = 5000 + id, count = 1 } end
     return ns
   end
 
@@ -2271,13 +2271,13 @@ describe("Rings: adding mounts, pets and toys (spec 015 T3)", function()
     wow.inCombat = true
     assert.equal(Rings.COMBAT_TEXT, Say("add mount Nope"))
     wow.inCombat = false
-    for id = 101, 108 do wow.items[id] = { name = "T" .. id, icon = 1, count = 1 } end
+    for id = 101, 108 do wow.items[id] = { spell = true, name = "T" .. id, icon = 1, count = 1 } end
     for id = 101, 108 do assert.is_true((Rings.AddEntry(ring, "item", id))) end
     assert.equal("Ring 1 is full (8 slices). Remove one first.", Say("add toy 54452"))
   end)
 
   it("unprefixed add is unchanged and a missing API gives a message, not an error", function()
-    wow.items[101] = { name = "Mount Thing", icon = 1, count = 1 }
+    wow.items[101] = { spell = true, name = "Mount Thing", icon = 1, count = 1 }
     assert.equal("Added Mount Thing to Ring 1 (slice 1).", Say("add 101"))
     _G.C_MountJournal = nil
     assert.equal("That isn't a mount.", Say("add mount |Hspell:23227|h[x]|h"))
@@ -2393,7 +2393,7 @@ describe("Rings: styles (spec 023 T1)", function()
     Rings = ns.Rings
     changes = {}
     Rings.OnChange(function(ring) changes[#changes + 1] = ring end)
-    for id = 101, 109 do wow.items[id] = { name = "Thing" .. id, icon = 5000 + id, count = 1 } end
+    for id = 101, 109 do wow.items[id] = { spell = true, name = "Thing" .. id, icon = 5000 + id, count = 1 } end
     wow.SetStick(STICK, 0, 0)
   end
 
@@ -2991,5 +2991,96 @@ describe("Rings: styles (spec 023 T1)", function()
         end
       end)
     end
+  end)
+end)
+
+-- 032 F1 (spec 018 Behavior 1.6): the shared no-use rule for drops and `add`.
+describe("Rings.ItemHasNoUse (032 F1)", function()
+  local ns, Rings
+  local LINEN, POTION, TOY = 2589, 13446, 54452
+
+  before_each(function()
+    ns = wow.LoadAndInit()
+    Rings = ns.Rings
+    wow.items[LINEN] = { name = "Linen Cloth", icon = 1, count = 20 }
+    wow.items[POTION] = { name = "Major Healing Potion", icon = 2, count = 1, spell = "Healing Potion" }
+    wow.items[TOY] = { name = "Toy Train Set", icon = 3 }
+    wow.toys[TOY] = { name = "Toy Train Set", icon = 3, owned = true }
+  end)
+
+  after_each(function() _G.issecretvalue = function() return false end end)
+
+  it("is true only for a loaded, non-toy item with no item spell", function()
+    assert.is_true(Rings.ItemHasNoUse(LINEN))
+    assert.is_false(Rings.ItemHasNoUse(POTION))
+    assert.is_false(Rings.ItemHasNoUse(TOY)) -- an owned toy with no item spell
+    wow.toys[TOY].owned = false
+    assert.is_true(Rings.ItemHasNoUse(TOY)) -- a toy not owned is just an item
+  end)
+
+  it("an unloaded item (no name) is never no-use, and nothing is requested by the check", function()
+    wow.items[LINEN].cached = false
+    assert.is_false(Rings.ItemHasNoUse(LINEN))
+    assert.same({}, wow.itemLoadRequests)
+  end)
+
+  it("bad arguments are never no-use", function()
+    assert.is_false(Rings.ItemHasNoUse(nil))
+    for _, v in ipairs({ "2589", "item:2589", {}, true }) do
+      assert.is_false(Rings.ItemHasNoUse(v))
+    end
+  end)
+
+  it("a missing or raising GetItemSpell or GetItemNameByID means can't tell (not refused)", function()
+    local real = C_Item.GetItemSpell
+    C_Item.GetItemSpell = nil
+    assert.is_false(Rings.ItemHasNoUse(LINEN))
+    C_Item.GetItemSpell = function() error("boom") end
+    assert.is_false(Rings.ItemHasNoUse(LINEN))
+    C_Item.GetItemSpell = real
+    local realName = C_Item.GetItemNameByID
+    C_Item.GetItemNameByID = function() error("boom") end
+    assert.is_false(Rings.ItemHasNoUse(LINEN))
+    C_Item.GetItemNameByID = nil
+    assert.is_false(Rings.ItemHasNoUse(LINEN))
+    C_Item.GetItemNameByID = realName
+    assert.is_true(Rings.ItemHasNoUse(LINEN))
+  end)
+
+  it("a missing, raising or secret PlayerHasToy means can't tell (not refused)", function()
+    _G.PlayerHasToy = nil
+    assert.is_false(Rings.ItemHasNoUse(LINEN))
+    _G.PlayerHasToy = function() error("boom") end
+    assert.is_false(Rings.ItemHasNoUse(LINEN))
+    _G.PlayerHasToy = function() return "SECRET" end
+    _G.issecretvalue = function(v) return v == "SECRET" end
+    assert.is_false(Rings.ItemHasNoUse(LINEN))
+  end)
+
+  it("a secret name or item ID means can't tell; a secret spell counts as a use", function()
+    wow.items[LINEN].name = "SECRET"
+    _G.issecretvalue = function(v) return v == "SECRET" end
+    assert.is_false(Rings.ItemHasNoUse(LINEN))
+    wow.items[LINEN].name = "Linen Cloth"
+    _G.issecretvalue = function(v) return v == LINEN end
+    assert.is_false(Rings.ItemHasNoUse(LINEN))
+    wow.items[LINEN].spell = "SECRET"
+    _G.issecretvalue = function(v) return v == "SECRET" end
+    assert.is_false(Rings.ItemHasNoUse(LINEN))
+  end)
+
+  it("AddEntry refuses a no-use item with the item's name, after the ring refusals", function()
+    local ok, ring = Rings.Create()
+    assert.is_true(ok)
+    local refused, message = Rings.AddEntry(ring, "item", LINEN)
+    assert.is_false(refused)
+    assert.equal("Rings can't hold Linen Cloth.", message)
+    assert.same({}, ring.record.slices)
+    wow.inCombat = true
+    assert.equal(Rings.COMBAT_TEXT, select(2, Rings.AddEntry(ring, "item", LINEN)))
+    wow.inCombat = false
+    assert.equal(Rings.NO_SUCH_RING_TEXT, select(2, Rings.AddEntry({}, "item", LINEN)))
+    assert.is_true((Rings.AddEntry(ring, "item", POTION)))
+    assert.is_true((Rings.AddEntry(ring, "toy", TOY)))
   end)
 end)

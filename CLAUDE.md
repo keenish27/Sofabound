@@ -198,6 +198,13 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
   Blizzard's red "You can't do that in combat" (A5; no other messages reported).
   `C_Item.GetItemInfoInstant(id)`'s 4th return is the equip location: `INVTYPE_TRINKET` for a trinket,
   `INVTYPE_NON_EQUIP_IGNORE` (not `""`) for the Hearthstone.
+- Item data loading (2026-12-09, 032 F1 probe P1, out of combat, cold start, `/run`): an item not loaded
+  yet gives **no name and no spell** (`C_Item.GetItemNameByID` and `C_Item.GetItemSpell` both nil). After
+  `C_Item.RequestLoadItemDataByID` (and after a `/reload`), on-use items give both (Major Healing Potion,
+  Noggenfogger Elixir) and a no-use item (Linen Cloth) gives a name and no spell. No on-use item ever
+  gave a name without a spell. A bag item picked up onto the cursor without hovering it first was
+  **already loaded** (`GetCursorInfo` item, name and spell at once). So "name known, no spell" means no
+  use; a missing name means not loaded yet.
 - Red error text (2026-12-08, spec 032 R1, `/run`, out of and in combat):
   `UIErrorsFrame:AddExternalErrorMessage(text)` from addon code showed red text in the error area; a
   repeat flashed the same line instead of stacking; no Lua errors, failed-action messages or blocked

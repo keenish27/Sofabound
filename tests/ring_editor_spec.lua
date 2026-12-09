@@ -774,10 +774,10 @@ describe("RingEditor (spec 011 T7)", function()
       Press("PADDRIGHT", "PADDRIGHT", "PAD1")
       assert.equal("picker", State().mode)
       ns.charDB.rings.list[1].slices = { Item(111), Item(222), Item(333), Item(1), Item(2), Item(3), Item(4) }
-      wow.items[1] = { name = "A", icon = 1 }
+      wow.items[1] = { spell = true, name = "A", icon = 1 }
       Run("ring 1 add 222") -- refused (duplicate): nothing changes, picker stays
       assert.equal("picker", State().mode)
-      wow.items[5] = { name = "E", icon = 5 }
+      wow.items[5] = { spell = true, name = "E", icon = 5 }
       Run("ring 1 add 5")
       assert.equal("browse", State().mode)
     end)

@@ -217,9 +217,9 @@ describe("RingFlyout (spec 023 T5)", function()
     Ring, RingDisplay, RingFlyout = ns.Ring, ns.RingDisplay, ns.RingFlyout
     Ring.RefreshStickIndex()
     Center()
-    for i = 1, 8 do wow.items[1000 + i] = { name = "Item" .. i, icon = 7000 + i, count = i } end
-    wow.items[BREAD] = { name = "Bread", icon = 1001, count = 5 }
-    wow.items[WATER] = { name = "Water", icon = 1004, count = 0 }
+    for i = 1, 8 do wow.items[1000 + i] = { spell = true, name = "Item" .. i, icon = 7000 + i, count = i } end
+    wow.items[BREAD] = { spell = true, name = "Bread", icon = 1001, count = 5 }
+    wow.items[WATER] = { spell = true, name = "Water", icon = 1004, count = 0 }
     wow.spells[HEAL] = { name = "Heal", icon = 2002, known = true, usable = true }
     wow.mounts[MOUNT] = { name = "Swift Palomino", spellID = 23227, icon = 3001, isUsable = true,
       isCollected = true }
@@ -476,7 +476,7 @@ describe("RingFlyout (spec 023 T5)", function()
       } })
       RingDisplay = ns.RingDisplay
       local flyout = ns.Rings.Get("1").display.flyout
-      wow.items[BREAD] = { name = "Bread", icon = 1001, count = 5 }
+      wow.items[BREAD] = { spell = true, name = "Bread", icon = 1001, count = 5 }
       Tap()
       wow.inCombat = true
       local count = 5
@@ -1863,8 +1863,8 @@ describe("RingFlyout (spec 023 T5)", function()
         SofaboundCharDB = { rings = { list = rings } },
       }, beforeLoad = function()
         Know("circular", "square")
-        wow.items[BREAD] = { name = "Bread", icon = 1001, count = 5 }
-        wow.items[WATER] = { name = "Water", icon = 1004, count = 1 }
+        wow.items[BREAD] = { spell = true, name = "Bread", icon = 1001, count = 5 }
+        wow.items[WATER] = { spell = true, name = "Water", icon = 1004, count = 1 }
         wow.spells[HEAL] = { name = "Heal", icon = 2002, known = true, usable = true }
         wow.mounts[MOUNT] = { name = "Swift Palomino", spellID = 23227, icon = 3001, isUsable = true,
           isCollected = true }

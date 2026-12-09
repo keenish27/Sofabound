@@ -212,9 +212,9 @@ describe("/sofa ring commands (spec 008 T8)", function()
 
   before_each(function()
     Init()
-    wow.items[111] = { name = "Conjured Bread", icon = 1, count = 5 }
-    wow.items[222] = { name = "Healing Potion", icon = 2, count = 3 }
-    wow.items[333] = { name = "Hearthstone", icon = 3, count = 1 }
+    wow.items[111] = { spell = true, name = "Conjured Bread", icon = 1, count = 5 }
+    wow.items[222] = { spell = true, name = "Healing Potion", icon = 2, count = 3 }
+    wow.items[333] = { spell = true, name = "Hearthstone", icon = 3, count = 1 }
     wow.spells[900] = { name = "Renew", icon = 9, known = true, usable = true }
     wow.spells[901] = { name = "Hearthstone", icon = 10, known = true, usable = true }
     wow.spells[902] = { name = "Smite", icon = 11, known = false, usable = false }
@@ -246,10 +246,10 @@ describe("/sofa ring commands (spec 008 T8)", function()
     it("adds by item link, item:ID, number, spell link, bag item name and spell name", function()
       Has(Run("add |cffffffff|Hitem:111::::|h[Conjured Bread]|h|r"), "Added Conjured Bread to Ring 1 (slice 1).")
       Has(Run("add item:222"), "Added Healing Potion to Ring 1 (slice 2).")
-      wow.items[444] = { name = "Linen Bandage", icon = 4, count = 2 }
+      wow.items[444] = { spell = true, name = "Linen Bandage", icon = 4, count = 2 }
       Has(Run("add 444"), "(slice 3)")
       Has(Run("add |cff71d5ff|Hspell:900|h[Renew]|h|r"), "Added Renew to Ring 1 (slice 4).")
-      wow.items[555] = { name = "Flask", icon = 5, count = 1 }
+      wow.items[555] = { spell = true, name = "Flask", icon = 5, count = 1 }
       wow.bags[1] = { size = 4, [2] = 555 }
       Has(Run("add flask"), "Added Flask to Ring 1 (slice 5).")
       wow.spells[903] = { name = "Power Word: Fortitude", icon = 12, known = true, usable = true }
@@ -271,11 +271,18 @@ describe("/sofa ring commands (spec 008 T8)", function()
       assert.same({ { kind = "spell", id = 901 } }, Slices())
     end)
 
-    it("an uncached item by ID is added with an item:<id> name and its data requested", function()
-      wow.items[666] = { name = "Mystery", icon = 6, count = 1, cached = false }
-      Has(Run("add 666"), "Added item:666 to Ring 1 (slice 1).")
-      assert.same({ { kind = "item", id = 666 } }, Slices())
+    it("an uncached item by ID requests its data and is added once it loads (032 F1)", function()
+      wow.items[666] = { spell = true, name = "Mystery", icon = 6, count = 1, cached = false }
+      assert.equal("", Run("add 666"))
+      assert.same({}, Slices())
       assert.truthy(table.concat(wow.itemLoadRequests, ","):find("666", 1, true))
+      wow.items[666].cached = true
+      local mark = #wow.chat
+      wow.FireEvent("GET_ITEM_INFO_RECEIVED", 666, true)
+      wow.FireEvent("ITEM_DATA_LOAD_RESULT", 666, true)
+      assert.equal(mark + 1, #wow.chat) -- one line for the two load events
+      Has(wow.chat[#wow.chat], "Added Mystery to Ring 1 (slice 1).")
+      assert.same({ { kind = "item", id = 666 } }, Slices())
     end)
 
     it("every change updates the button attributes", function()
@@ -302,10 +309,10 @@ describe("/sofa ring commands (spec 008 T8)", function()
     end)
 
     it("refuses a 9th entry", function()
-      for id = 1001, 1008 do wow.items[id] = { name = "Thing" .. id, icon = 1, count = 1 } end
+      for id = 1001, 1008 do wow.items[id] = { spell = true, name = "Thing" .. id, icon = 1, count = 1 } end
       for id = 1001, 1008 do Run("add " .. id) end
       assert.equal(8, #Slices())
-      wow.items[1009] = { name = "Ninth", icon = 1, count = 1 }
+      wow.items[1009] = { spell = true, name = "Ninth", icon = 1, count = 1 }
       local before = Copy(SofaboundCharDB)
       Has(Run("add 1009"), "Ring 1 is full (8 slices). Remove one first.")
       Has(Run("add 1001"), "already in Ring 1") -- a duplicate is reported before full
@@ -315,7 +322,7 @@ describe("/sofa ring commands (spec 008 T8)", function()
 
     it("refuses an unknown name, suggesting a retry while bag items load", function()
       AssertRefused("add Moonberry Juice", "Nothing called \"Moonberry Juice\" is in your bags or spellbook.")
-      wow.items[777] = { name = "Moonberry Juice", icon = 7, count = 1, cached = false }
+      wow.items[777] = { spell = true, name = "Moonberry Juice", icon = 7, count = 1, cached = false }
       wow.bags[3] = { size = 4, [1] = 777 }
       local before = Copy(SofaboundCharDB)
       Has(Run("add Moonberry Juice"), "try again in a moment")
@@ -350,6 +357,250 @@ describe("/sofa ring commands (spec 008 T8)", function()
       assert.same(before, SofaboundCharDB)
       assert.same({}, wow.blocked)
       assert.same({}, wow.macroCalls)
+    end)
+  end)
+
+  -- 032 F1 (spec 018 Behavior 1.6): items with no use are refused; an unloaded item waits for its data.
+  describe("items with no use (032 F1)", function()
+    local LINEN = 2589
+    local function Events(id, success)
+      local mark = #wow.chat
+      wow.FireEvent("GET_ITEM_INFO_RECEIVED", id, success)
+      wow.FireEvent("ITEM_DATA_LOAD_RESULT", id, success)
+      local out = {}
+      for i = mark + 1, #wow.chat do out[#out + 1] = wow.chat[i] end
+      return out
+    end
+
+    before_each(function()
+      wow.items[LINEN] = { name = "Linen Cloth", icon = 7, count = 20 }
+      wow.bags[1] = { size = 4, [1] = LINEN }
+    end)
+
+    it("refuses a loaded no-use item by ID, link, item:ID and bag name, in chat, ring unchanged", function()
+      Run("add 111")
+      local before = Copy(SofaboundCharDB)
+      local attrs = Attrs()
+      for _, text in ipairs({ "add 2589", "add item:2589", "add |cffffffff|Hitem:2589::::|h[Linen Cloth]|h|r",
+        "add linen cloth" }) do
+        Has(Run(text), "Rings can't hold Linen Cloth.")
+      end
+      assert.same(before, SofaboundCharDB)
+      assert.same(attrs, Attrs())
+      assert.same({}, wow.uiErrors) -- slash refusals stay in chat (spec 032 AC9)
+    end)
+
+    it("adds an on-use item and an owned toy with no item spell", function()
+      Has(Run("add 222"), "Added Healing Potion to Ring 1 (slice 1).")
+      wow.toys[LINEN] = { name = "Linen Cloth", icon = 7, owned = true }
+      Has(Run("add toy 2589"), "(slice 2)")
+      Has(Run("add 2589"), "Added Linen Cloth to Ring 1 (slice 3).") -- an owned toy isn't "no use"
+    end)
+
+    it("ring refusals still win over the no-use check (combat)", function()
+      wow.inCombat = true
+      Has(Run("add 2589"), COMBAT)
+      Has(Run("add linen cloth"), COMBAT)
+      assert.same({}, Slices())
+    end)
+
+    it("ring refusals win over waiting for an unloaded item (nothing pending)", function()
+      wow.items[LINEN].cached = false
+      wow.inCombat = true
+      Has(Run("add 2589"), COMBAT)
+      wow.inCombat = false
+      wow.items[LINEN].cached = true
+      assert.same({}, Events(LINEN, true))
+    end)
+
+    it("an unloaded no-use item is refused once it loads, ring unchanged", function()
+      wow.items[LINEN].cached = false
+      assert.equal("", Run("add 2589"))
+      wow.items[LINEN].cached = true
+      local out = Events(LINEN, true)
+      assert.equal(1, #out)
+      Has(out[1], "Rings can't hold Linen Cloth.")
+      assert.same({}, Slices())
+    end)
+
+    it("a load event for a different item does nothing", function()
+      wow.items[666] = { spell = true, name = "Mystery", icon = 6, count = 1, cached = false }
+      Run("add 666")
+      assert.same({}, Events(LINEN, true))
+      assert.same({}, Slices())
+      wow.items[666].cached = true
+      assert.equal(1, #Events(666, true))
+      assert.same({ { kind = "item", id = 666 } }, Slices())
+    end)
+
+    it("a failed load prints the unknown-item text and adds nothing", function()
+      wow.items[666] = { spell = true, name = "Mystery", icon = 6, count = 1, cached = false }
+      Run("add 666")
+      local out = Events(666, false)
+      assert.equal(1, #out)
+      Has(out[1], "No item with ID 666 exists.")
+      assert.same({}, Slices())
+    end)
+
+    it("the ring deleted while waiting gives the normal refusal", function()
+      wow.items[666] = { spell = true, name = "Mystery", icon = 6, count = 1, cached = false }
+      Run("add 666")
+      assert.is_true((ns.Rings.Delete("1")))
+      wow.items[666].cached = true
+      local out = Events(666, true)
+      assert.equal(1, #out)
+      Has(out[1], "That ring no longer exists.")
+    end)
+
+    it("combat when the item loads gives the combat refusal", function()
+      wow.items[666] = { spell = true, name = "Mystery", icon = 6, count = 1, cached = false }
+      Run("add 666")
+      wow.inCombat = true
+      wow.items[666].cached = true
+      local out = Events(666, true)
+      assert.equal(1, #out)
+      Has(out[1], COMBAT)
+      assert.same({}, Slices())
+    end)
+
+    it("the same command twice while waiting gives one result line", function()
+      wow.items[666] = { spell = true, name = "Mystery", icon = 6, count = 1, cached = false }
+      assert.equal("", Run("add 666"))
+      assert.equal("", Run("add item:666"))
+      wow.items[666].cached = true
+      local out = Events(666, true)
+      assert.equal(1, #out)
+      Has(out[1], "Added Mystery")
+      assert.same({ { kind = "item", id = 666 } }, Slices())
+    end)
+
+    -- 032 F1 round 2 (Do 3a): C_Timer polls finish a waiting add even if no load event ever fires.
+    describe("polls while waiting (Do 3a)", function()
+      local function Advance(seconds)
+        local mark = #wow.chat
+        wow.AdvanceTime(seconds)
+        local out = {}
+        for i = mark + 1, #wow.chat do out[#out + 1] = wow.chat[i] end
+        return out
+      end
+
+      before_each(function()
+        wow.items[666] = { spell = true, name = "Mystery", icon = 6, count = 1, cached = false }
+      end)
+
+      it("a poll that sees the name adds an on-use item with no event, then the polls stop", function()
+        assert.equal("", Run("add 666"))
+        assert.same({}, Advance(1)) -- still unloaded: nothing yet
+        assert.same({}, Slices())
+        wow.items[666].cached = true
+        local out = Advance(1)
+        assert.equal(1, #out)
+        Has(out[1], "Added Mystery to Ring 1 (slice 1).")
+        assert.same({ { kind = "item", id = 666 } }, Slices())
+        assert.equal(0, #wow.timers) -- nothing left queued
+        assert.same({}, Advance(20))
+        assert.same({}, Events(666, true)) -- a late event finds nothing
+      end)
+
+      it("a poll that sees the name refuses a no-use item", function()
+        wow.items[LINEN].cached = false
+        assert.equal("", Run("add 2589"))
+        wow.items[LINEN].cached = true
+        local out = Advance(1)
+        assert.equal(1, #out)
+        Has(out[1], "Rings can't hold Linen Cloth.")
+        assert.same({}, Slices())
+        assert.equal(0, #wow.timers)
+      end)
+
+      it("event first, then polls: one line, and the queued poll ends the chain", function()
+        Run("add 666")
+        wow.items[666].cached = true
+        assert.equal(1, #Events(666, true))
+        assert.same({}, Advance(15))
+        assert.same({ { kind = "item", id = 666 } }, Slices())
+        assert.equal(0, #wow.timers)
+      end)
+
+      it("poll first, then the events: one line", function()
+        Run("add 666")
+        wow.items[666].cached = true
+        assert.equal(1, #Advance(1))
+        assert.same({}, Events(666, true))
+        assert.same({ { kind = "item", id = 666 } }, Slices())
+      end)
+
+      it("polls running out with the item still unloaded add it unchecked, with its message", function()
+        assert.equal("", Run("add 666"))
+        local seconds = ns.Rings.ITEM_POLL_SECONDS * ns.Rings.ITEM_POLL_COUNT
+        assert.is_true(seconds >= 5 and seconds <= 15) -- about 10 s
+        assert.same({}, Advance(seconds - ns.Rings.ITEM_POLL_SECONDS))
+        assert.same({}, Slices())
+        local out = Advance(ns.Rings.ITEM_POLL_SECONDS)
+        assert.equal(1, #out)
+        Has(out[1], "Added item:666 to Ring 1 (slice 1).")
+        assert.same({ { kind = "item", id = 666 } }, Slices())
+        assert.equal(0, #wow.timers)
+      end)
+
+      it("an unloaded no-use item is added when the polls run out (it can't be checked)", function()
+        wow.items[LINEN].cached = false
+        Run("add 2589")
+        local out = Advance(ns.Rings.ITEM_POLL_SECONDS * ns.Rings.ITEM_POLL_COUNT)
+        assert.equal(1, #out)
+        Has(out[1], "Added item:2589")
+        assert.same({ { kind = "item", id = LINEN } }, Slices())
+      end)
+
+      it("one poll chain for several waiting adds, each finished once", function()
+        wow.items[777] = { spell = true, name = "Riddle", icon = 8, count = 1, cached = false }
+        Run("add 666")
+        Run("add 666")
+        assert.equal(1, #wow.timers)
+        wow.AdvanceTime(0.5)
+        Run("add 777")
+        assert.equal(1, #wow.timers)
+        wow.items[777].cached = true
+        local out = Advance(0.5)
+        assert.equal(1, #out)
+        Has(out[1], "Added Riddle")
+        out = Advance(30)
+        assert.equal(1, #out)
+        Has(out[1], "Added item:666")
+        assert.equal(2, #Slices())
+        assert.equal(0, #wow.timers)
+      end)
+
+      it("ring refusals at the poll still print (ring deleted)", function()
+        Run("add 666")
+        assert.is_true((ns.Rings.Delete("1")))
+        wow.items[666].cached = true
+        local out = Advance(1)
+        assert.equal(1, #out)
+        Has(out[1], "That ring no longer exists.")
+      end)
+
+      it("without C_Timer, nothing is polled and the events still finish the add", function()
+        _G.C_Timer = nil
+        assert.equal("", Run("add 666"))
+        assert.equal(0, #wow.timers)
+        wow.items[666].cached = true
+        local out = Events(666, true)
+        assert.equal(1, #out)
+        Has(out[1], "Added Mystery")
+        assert.same({ { kind = "item", id = 666 } }, Slices())
+      end)
+    end)
+
+    it("no-use item slices already saved load and stay", function()
+      Init({ { kind = "item", id = 111 }, { kind = "item", id = LINEN } })
+      wow.items[LINEN] = { name = "Linen Cloth", icon = 7, count = 20 }
+      wow.items[222] = { spell = true, name = "Healing Potion", icon = 2, count = 3 }
+      assert.same({ { kind = "item", id = 111 }, { kind = "item", id = LINEN } }, Slices())
+      Has(Run("1 list"), "  2. Linen Cloth (item)")
+      assert.same({ "item", "item:" .. LINEN }, Attrs()[2])
+      Has(Run("add 222"), "(slice 3)")
+      assert.equal(LINEN, Slices()[2].id)
     end)
   end)
 
@@ -481,8 +732,8 @@ describe("/sofa ring commands (spec 008 T8)", function()
         { id = "1", slices = {} }, { id = "Food", slices = { { kind = "item", id = 111 } } },
       } } } }
       ns = wow.LoadAndInit({ savedVariables = saved })
-      wow.items[111] = { name = "Conjured Bread", icon = 1, count = 5 }
-      wow.items[222] = { name = "Healing Potion", icon = 2, count = 3 }
+      wow.items[111] = { spell = true, name = "Conjured Bread", icon = 1, count = 5 }
+      wow.items[222] = { spell = true, name = "Healing Potion", icon = 2, count = 3 }
       Has(Run("Food list"), "  1. Conjured Bread (item)")
       Has(Run("food add 222"), "Added Healing Potion to Ring Food (slice 2).")
       assert.same({ { kind = "item", id = 111 }, { kind = "item", id = 222 } },
@@ -1069,7 +1320,7 @@ describe("/sofa ring commands (spec 008 T8)", function()
         assert.equal(134400, Macro().icon)
         wow.Reset()
         Init()
-        wow.items[111] = { name = "Conjured Bread", icon = 5001, count = 5 }
+        wow.items[111] = { spell = true, name = "Conjured Bread", icon = 5001, count = 5 }
         _G.issecretvalue = function(v) return v == 5001 end
         Run("add 111")
         Run("macro")
@@ -1085,9 +1336,9 @@ describe("/sofa ring commands (spec 008 T8)", function()
       for i, id in ipairs(ids) do list[i] = { id = id, slices = (extra and extra[id]) or {} } end
       ns = wow.LoadAndInit({ savedVariables = { SofaboundCharDB = { rings = { list = list } } } })
       wow.InstallMacros()
-      wow.items[111] = { name = "Conjured Bread", icon = 1, count = 5 }
-      wow.items[222] = { name = "Healing Potion", icon = 2, count = 3 }
-      wow.items[333] = { name = "Linen Bandage", icon = 3, count = 3 }
+      wow.items[111] = { spell = true, name = "Conjured Bread", icon = 1, count = 5 }
+      wow.items[222] = { spell = true, name = "Healing Potion", icon = 2, count = 3 }
+      wow.items[333] = { spell = true, name = "Linen Bandage", icon = 3, count = 3 }
     end
 
     local function Saved() return SofaboundCharDB.rings.list end
@@ -1295,7 +1546,7 @@ describe("/sofa ring commands (spec 008 T8)", function()
       local slices = { { kind = "item", id = 111 } }
       local saved = { SofaboundCharDB = { rings = { list = { { id = "1", slices = slices } } } } }
       ns = wow.LoadAndInit({ savedVariables = saved, beforeLoad = function() _G.SecureHandlerWrapScript = nil end })
-      wow.items[111] = { name = "Conjured Bread", icon = 1, count = 5 }
+      wow.items[111] = { spell = true, name = "Conjured Bread", icon = 1, count = 5 }
       local before = Copy(SofaboundCharDB)
       Has(Run("add 222"), ns.Rings.UNAVAILABLE_TEXT)
       Has(Run("list"), "Ring 1: 1 slice")

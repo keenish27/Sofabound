@@ -26,7 +26,9 @@
 --   * What the cursor holds is mapped by SliceFromCursor. Toy and pet lookups (PlayerHasToy,
 --     C_PetJournal.GetPetInfoByPetID) are read at call time under pcall; an error, a missing API or a
 --     secret value counts as unknown. Nothing a ring can hold: CANT_HOLD_TEXT is shown in red and the
---     cursor is left alone.
+--     cursor is left alone. That includes an item with no use (Rings.ItemHasNoUse, spec 018
+--     Behavior 1.6 as changed by 032 F1): not an owned toy, data loaded and no item spell. Toys are
+--     never checked, and an item whose data isn't loaded yet (no name) is accepted.
 --   * Rings.AddEntry adds at the end (a filled slot is never replaced). Added: ClearCursor, focus
 --     on the new slice, redraw, no chat line (as the Add picker). Refused: its message is shown in
 --     red and the cursor is left alone.
@@ -216,11 +218,12 @@ end
 --- Adds what the cursor holds (`cursorType, a, b, c`) to `ring`, by the drop rules in the header.
 local function AddFromCursor(ring, cursorType, a, b, c)
   local kind, id = RingEditorDrag.SliceFromCursor(LOOKUPS, cursorType, a, b, c)
-  if not kind then
+  local rings = Internal.Rings()
+  if not kind or (kind == "item" and type(rings.ItemHasNoUse) == "function" and rings.ItemHasNoUse(id)) then
     Internal.ShowError(RingEditorDrag.CANT_HOLD_TEXT)
     return
   end
-  local ok, message = Internal.Rings().AddEntry(ring, kind, id)
+  local ok, message = rings.AddEntry(ring, kind, id)
   if not ok then
     Internal.ShowError(message)
     return

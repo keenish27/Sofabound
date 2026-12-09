@@ -36,8 +36,9 @@ R1 (`UIErrorsFrame:AddExternalErrorMessage` out of and in combat) already passed
 - Controller, Gamepad UI on (mouse drag steps also work with it on). Open the editor with `/sofa rings`.
 - A **full ring** (8 slices). Make one if you don't have one.
 - A second ring with free slots, holding one item you can drag again (a potion from your bags, say).
-- Something a ring can't hold to drag, such as a quest item, a reagent that isn't usable, or whatever the
-  cursor can carry that rings reject. Mark U if you can't find one.
+- Something a ring can't hold to drag: since 032 F1 that includes any bag item with **no use** (a white item
+  with no use, a sword with no on-use ability, Linen Cloth, a quest key), as well as non-items (a macro from
+  `/macro`, money). Also an **on-use** item (potion, food, bandage) that the second ring doesn't hold yet.
 - A training dummy or low-level mob for combat steps.
 - Keep the chat window visible so you can see that nothing new appears there.
 
@@ -52,8 +53,9 @@ R1 (`UIErrorsFrame:AddExternalErrorMessage` out of and in combat) already passed
 - **A3** (AC10, AC3) Put the cursor item back. Pick up an item the second ring **already holds** and drop it
   on that ring's tab. Expected: red "... is already in <ring>." at the top, nothing new in chat, cursor keeps
   the item.
-- **A4** (AC10, AC3) Pick up something the ring can't hold and drop it on the editor. Expected: red "Rings
-  can't hold that.", nothing in chat, cursor keeps it. Mark U if you have no such item.
+- **A4** (AC10, AC3; reworded by F1) Pick up a bag item with **no use** (a white item with no use, a sword
+  with no on-use ability, or a quest key) and drop it on the second ring's tab and on its slot area. Expected
+  each time: red "Rings can't hold that.", nothing in chat, the cursor keeps the item, the ring doesn't change.
 - **A5** (AC10) Drop an item the ring **can** hold onto the second ring (with free slots). Expected: the slice
   appears, **nothing red**, and **nothing new in chat**. (No editor path prints "Added ..." in chat; this is by
   design, so the absence is the pass.)
@@ -97,6 +99,21 @@ Most of these refusals can't be reached in game (the unit tests cover them). Do 
 ## D. Regression (AC9)
 
 - **D1** (AC9) `/sofa ring add <name>` to the full ring. Expected: the refusal prints in **chat**, nothing red.
+- **D3** (F1) `/sofa ring <second ring> add 2589` (Linen Cloth), then `add` with a no-use bag item's **name**,
+  then `add` with that item's link (Shift-click it into the command). Expected each time: one chat line
+  "Rings can't hold <item name>.", nothing red, the ring doesn't change.
+- **D4** (F1) `/sofa ring <second ring> add` an on-use item **by name** from your bags. Expected: "Added <name> to
+  <ring> (slice N)." in chat, and the slice appears. (Remove it afterwards if you like.)
+- **D5** (F1, cold start) Quit the game fully, launch it, log in, and don't hover any items. Type
+  `/sofa ring <second ring> add 3387` (Limited Invulnerability Potion: an on-use item ID you haven't seen on
+  this computer; probe P1 already loaded 13446 and 8529, so they may be cached now). Expected: within a few
+  seconds, **exactly one** line "Added Limited Invulnerability Potion to <ring> (slice N)." and the slice appears; no second line afterwards. Note roughly how
+  long it took. Optionally, in the same session, `add` the ID of a **no-use** item you've never seen (for
+  example `2592`, Wool Cloth, if it's new to you). Expected: one line "Rings can't hold <name>.". Fail: no line
+  at all after 15 seconds, or two lines. (If an item never loads, after about 10 seconds it's added as
+  "Added item:<id> ...", the old behaviour; note it if you see that.)
+- **D6** (F1) Existing slices: a ring that already held a no-use item before this fix still shows it after
+  `/reload`, and `/sofa ring list` lists it.
 - **D2** Abilities still cast and Escape closes windows normally after the red lines. No Lua errors, no
   "Interface action failed" (except the known combat Options one), no blocked-action popup during the session.
 
@@ -132,3 +149,9 @@ Most of these refusals can't be reached in game (the unit tests cover them). Do 
 | D1 | Pass | |
 | D2 | Pass | |
 | E1 | Pass | |
+
+### Retest after F1 (fixed 2026-12-09, not yet confirmed in game)
+
+F1 changed which items rings accept (spec 018 Behavior 1.6). These steps are **untested again**: A4 (reworded),
+A5 (an on-use drop is still accepted, nothing in chat), A1 and A3 (drop refusals still win, cursor kept), D1, and
+the new D3, D4, D5, D6. `/reload` is fine between steps, except D5 needs a full cold start.

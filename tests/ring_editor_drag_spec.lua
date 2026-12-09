@@ -89,7 +89,7 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
     for id, name in pairs({ [111] = "Conjured Bread", [222] = "Healing Potion", [333] = "Linen Bandage",
         [444] = "Wool Cloth", [555] = "Silk Cloth", [666] = "Mageweave", [777] = "Runecloth",
         [888] = "Felcloth", [999] = "Mooncloth" }) do
-      wow.items[id] = { name = name, icon = id, count = 1 }
+      wow.items[id] = { spell = true, name = name, icon = id, count = 1 }
     end
     wow.spells[SPELL] = { name = "Renew", icon = 9, known = true, usable = true }
     wow.mounts[MOUNT] = { name = "Swift Palomino", spellID = 23227, icon = 3001, isUsable = true,
@@ -221,7 +221,7 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
     end)
 
     it("an uncached item is added by its id; the redraw after its data arrives shows its name", function()
-      wow.items[123] = { name = "Mystery", icon = 1234, count = 1, cached = false }
+      wow.items[123] = { spell = true, name = "Mystery", icon = 1234, count = 1, cached = false }
       wow.SetCursor("item", 123)
       wow.ReceiveDrag(W().slots[1])
       assert.same({ { "item", 111 }, { "item", 123 } }, Slices(1))
@@ -229,6 +229,48 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
       wow.FireEvent("GET_ITEM_INFO_RECEIVED", 123, true)
       wow.AdvanceTime(0)
       assert.equal("Mystery", W().slots[2].name:GetText())
+    end)
+
+    -- 032 F1 (spec 018 Behavior 1.6): an item with no use is refused like anything a ring can't hold.
+    it("a loaded item with no use shows the can't-hold text in red, stays on the cursor, ring unchanged",
+      function()
+      wow.items[2589] = { name = "Linen Cloth", icon = 2589, count = 20 }
+      local before = Copy(SofaboundCharDB)
+      wow.SetCursor("item", 2589)
+      assert.is_true(wow.ReceiveDrag(W().slots[1]))
+      assert.equal(1, ErrCount(CANT))
+      assert.equal(0, #wow.chat)
+      assert.equal(0, Cleared())
+      assert.same({ "item", 2589 }, { GetCursorInfo() })
+      assert.same(before, SofaboundCharDB)
+      NextFrame()
+      W().slots[3]:Click() -- a click drop is refused the same way
+      assert.equal(2, ErrCount(CANT))
+      assert.same({ { "item", 111 } }, Slices(1))
+      assert.equal("browse", State().mode) -- no Add picker
+    end)
+
+    it("an owned toy with no item spell is still added as a toy (toys aren't checked)", function()
+      assert.is_nil(wow.items[TOY].spell)
+      wow.SetCursor("item", TOY)
+      wow.ReceiveDrag(W().slots[1])
+      assert.same({ { "item", 111 }, { "toy", TOY } }, Slices(1))
+      assert.equal(0, #wow.uiErrors)
+    end)
+
+    it("a dropped item with no use whose data isn't loaded (no name) is added", function()
+      wow.items[2589] = { name = "Linen Cloth", icon = 2589, count = 20, cached = false }
+      wow.SetCursor("item", 2589)
+      wow.ReceiveDrag(W().slots[1])
+      assert.same({ { "item", 111 }, { "item", 2589 } }, Slices(1))
+      assert.equal(1, Cleared())
+    end)
+
+    it("an on-use item is added (the item spell decides)", function()
+      wow.items[2589] = { name = "Linen Cloth", icon = 2589, count = 20, spell = "Use" }
+      wow.SetCursor("item", 2589)
+      wow.ReceiveDrag(W().slots[1])
+      assert.same({ { "item", 111 }, { "item", 2589 } }, Slices(1))
     end)
 
     it("a raising PlayerHasToy counts as not a toy (added as an item)", function()
@@ -510,7 +552,7 @@ describe("RingEditorDrag slice drags (spec 018 T3)", function()
     ns = wow.LoadAndInit({ savedVariables = { SofaboundCharDB = { rings = { list = list } } } })
     for id, name in pairs({ [111] = "Conjured Bread", [222] = "Healing Potion", [333] = "Linen Bandage",
         [444] = "Wool Cloth" }) do
-      wow.items[id] = { name = name, icon = id, count = 1 }
+      wow.items[id] = { spell = true, name = name, icon = id, count = 1 }
     end
     Editor, Drag = ns.RingEditor, ns.RingEditorDrag
     assert.is_true(Editor.Open())
@@ -935,7 +977,7 @@ describe("RingEditorDrag ring tab drags (spec 018 T4)", function()
     local list = { { id = "1", slices = { { kind = "item", id = 111 } } }, { id = "2", slices = {} } }
     ns = wow.LoadAndInit({ savedVariables = { SofaboundCharDB = { rings = { list = list } } } })
     if withMacros ~= false then wow.InstallMacros() end
-    wow.items[111] = { name = "Conjured Bread", icon = 111, count = 1 }
+    wow.items[111] = { spell = true, name = "Conjured Bread", icon = 111, count = 1 }
     Editor, Drag = ns.RingEditor, ns.RingEditorDrag
     assert.is_true(Editor.Open())
     wow.chat, wow.actionCalls = {}, {}
@@ -1212,7 +1254,7 @@ describe("RingEditor Back button (spec 018 T5)", function()
     opts = opts or {}
     local list = opts.list or { { id = "1", slices = { { kind = "item", id = 111 } } }, { id = "2", slices = {} } }
     ns = wow.LoadAndInit({ savedVariables = { SofaboundCharDB = { rings = { list = list } } } })
-    wow.items[111] = { name = "Conjured Bread", icon = 111, count = 1 }
+    wow.items[111] = { spell = true, name = "Conjured Bread", icon = 111, count = 1 }
     wow.items[222] = { name = "Healing Potion", icon = 222, count = 1, spell = "Heal" }
     wow.items[111].spell = true
     wow.bags[0] = { size = 2, 111, 222 }
@@ -1519,7 +1561,7 @@ describe("RingEditorDrag and the Style row (spec 023 T4)", function()
       { id = "2", slices = {} } }
     ns = wow.LoadAndInit({ savedVariables = { SofaboundCharDB = { rings = { list = list } } } })
     for id, name in pairs({ [111] = "Conjured Bread", [222] = "Healing Potion", [333] = "Linen Bandage" }) do
-      wow.items[id] = { name = name, icon = id, count = 1 }
+      wow.items[id] = { spell = true, name = name, icon = id, count = 1 }
     end
     Editor, Drag = ns.RingEditor, ns.RingEditorDrag
     assert.is_true(Editor.Open())
@@ -1594,7 +1636,7 @@ describe("RingEditorDrag with the focus and mouse-over looks (spec 024 T3)", fun
       { id = "2", slices = {} } }
     ns = wow.LoadAndInit({ savedVariables = { SofaboundCharDB = { rings = { list = list } } } })
     for id, name in pairs({ [111] = "Conjured Bread", [222] = "Healing Potion", [333] = "Linen Bandage" }) do
-      wow.items[id] = { name = name, icon = id, count = 1 }
+      wow.items[id] = { spell = true, name = name, icon = id, count = 1 }
     end
     wow.InstallGamepadUI()
     wow.SetInputStyle("Gamepad")

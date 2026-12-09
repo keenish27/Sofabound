@@ -63,9 +63,9 @@ describe("RingEditorStyle (spec 023 T4)", function()
     local saved = { SofaboundCharDB = { rings = { list = Copy(list) } } }
     if opts.main then saved.SofaboundDB = { rings = { style = opts.main } } end
     ns = wow.LoadAndInit({ savedVariables = saved })
-    wow.items[111] = { name = "Conjured Bread", icon = 1001, count = 5 }
-    wow.items[222] = { name = "Healing Potion", icon = 1002, count = 3 }
-    wow.items[333] = { name = "Linen Bandage", icon = 1003, count = 3 }
+    wow.items[111] = { spell = true, name = "Conjured Bread", icon = 1001, count = 5 }
+    wow.items[222] = { spell = true, name = "Healing Potion", icon = 1002, count = 3 }
+    wow.items[333] = { spell = true, name = "Linen Bandage", icon = 1003, count = 3 }
     wow.InstallGamepadUI()
     wow.SetInputStyle("Gamepad")
     if opts.bar then
