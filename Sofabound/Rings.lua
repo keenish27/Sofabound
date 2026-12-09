@@ -664,6 +664,10 @@ end
 -- so an unknown event can't break the file.
 pcall(ns.RegisterEvent, "SPELL_DATA_LOAD_RESULT", UpdateOpenRings)
 pcall(ns.RegisterEvent, "SPELL_TEXT_UPDATE", UpdateOpenRings)
+-- Spec 031: a worn item's count (C_Item.GetItemCount counts worn items) can change with no bag change
+-- (the item is destroyed, say), and then only PLAYER_EQUIPMENT_CHANGED fires
+-- (PaperDollInfoDocumentation.lua:384-386). Under pcall so an event Forever lacks can't break the file.
+pcall(ns.RegisterEvent, "PLAYER_EQUIPMENT_CHANGED", UpdateOpenRings)
 -- Collections (spec 015; event names from the export's mount journal, pet journal info, toy box
 -- info and skill info API documentation). Each under pcall so an event Forever lacks can't break the file.
 for _, event in ipairs({ "PET_JOURNAL_LIST_UPDATE", "COMPANION_LEARNED", "COMPANION_UNLEARNED",

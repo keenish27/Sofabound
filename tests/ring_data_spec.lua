@@ -254,6 +254,23 @@ describe("RingData", function()
     end)
   end)
 
+  describe("IsGearEquipLoc (spec 031 AC2a)", function()
+    it("is true for equip locations that are gear", function()
+      for _, loc in ipairs({ "INVTYPE_TRINKET", "INVTYPE_FINGER", "INVTYPE_HEAD", "INVTYPE_WEAPON",
+        "INVTYPE_FOO" }) do
+        assert.is_true(RD.IsGearEquipLoc(loc), loc)
+      end
+    end)
+
+    it("is false for empty, non-equip, bag, quiver, ammo and non-strings", function()
+      for _, loc in ipairs({ "", "INVTYPE_NON_EQUIP_IGNORE", "INVTYPE_BAG", "INVTYPE_QUIVER", "INVTYPE_AMMO",
+        5, {}, true }) do
+        assert.is_false(RD.IsGearEquipLoc(loc), tostring(loc))
+      end
+      assert.is_false(RD.IsGearEquipLoc(nil))
+    end)
+  end)
+
   describe("IsGreyed", function()
     it("greys items with no count, unknown or unusable spells, and cooldowns", function()
       assert.is_true(RD.IsGreyed({ kind = "item", count = 0 }))

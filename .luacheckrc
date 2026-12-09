@@ -172,6 +172,13 @@ read_globals = {
   "GAMEPAD_SMARTNAV_CURSOR_COLOR",
   -- NUM_BAG_SLOTS: last bag index for the `/sofa ring add <name>` bag scan (spec 008); fallback 4.
   "NUM_BAG_SLOTS",
+  -- Worn gear for the picker's Gear list (spec 031, RingPicker.lua only; read at call time, called under
+  -- pcall). GetInventoryItemID("player", slot): an old global, called like this in the export's
+  -- Blizzard_BoostTutorial/Blizzard_TutorialLogic.lua:1149. INVSLOT_FIRST_EQUIPPED / INVSLOT_LAST_EQUIPPED
+  -- (1 and 19): Blizzard_FrameXMLBase/Constants.lua:136 and :155; 1..19 is the fallback.
+  "GetInventoryItemID",
+  "INVSLOT_FIRST_EQUIPPED",
+  "INVSLOT_LAST_EQUIPPED",
   "OKAY", -- footer label fallback (spec 007, see AUCTION_HOUSE_DIALOG_BUY_NOW)
   "PickupMacro",
   -- PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON): the ring editor's Style row stepper sound (spec

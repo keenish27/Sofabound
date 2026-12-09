@@ -119,9 +119,11 @@ describe("ring editor split (spec 017)", function()
       ns.RingEditor.Open()
       Press("PADDDOWN", "PAD1", "PADDRIGHT", "PAD1") -- select Food, then A on its empty slot 1
       assert.equal("picker", State().mode)
-      Press("PADRSHOULDER", "PADRSHOULDER", "PADRSHOULDER", "PADRSHOULDER", "PADRSHOULDER")
-      Press("PADLSHOULDER", "PADLSHOULDER", "PADLSHOULDER", "PADLSHOULDER", "PADLSHOULDER")
-      for _, name in ipairs({ "items", "spells", "professions", "mounts", "pets", "toys", "emotes" }) do
+      Press("PADRSHOULDER", "PADRSHOULDER", "PADRSHOULDER", "PADRSHOULDER", "PADRSHOULDER", "PADRSHOULDER",
+        "PADRSHOULDER")
+      Press("PADLSHOULDER", "PADLSHOULDER", "PADLSHOULDER", "PADLSHOULDER", "PADLSHOULDER", "PADLSHOULDER",
+        "PADLSHOULDER")
+      for _, name in ipairs({ "items", "gear", "spells", "professions", "mounts", "pets", "toys", "emotes" }) do
         ns.RingEditor.SelectPickerTab(name)
       end
       Press("PAD2") -- B closes the picker

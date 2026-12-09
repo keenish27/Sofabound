@@ -10,6 +10,10 @@ It targets World of Warcraft: Forever (interface 16001).
   Dance, Wave, Cheer and the rest, and use them from a ring by tapping again or flicking, in and
   out of combat. They play at your target, as `/dance` would. If you go back to 0.9.3 or older,
   your rings lose their emote slices.
+- **Gear on rings.** The Add slice picker has a new Gear tab, second after Items. It lists all your
+  gear that has a "Use:" effect, worn or in your bags, so worn trinkets can go on a ring. Picking a
+  worn item's slice uses it, and picking one you aren't wearing puts it on. The Items tab no longer
+  lists gear.
 - **Rings near a dead enemy.** Rings and flyouts now open when you stand near a dead enemy you can
   loot, and they still close when you die.
 
@@ -62,14 +66,15 @@ It targets World of Warcraft: Forever (interface 16001).
   the list or text your cursor is in, or the main one otherwise. You can turn it off for all
   windows or for each window in the settings.
 - **Controller item rings.** A ring has 8 slices. Each can hold an item, spell, mount, battle pet,
-  toy, profession or emote. Open it as a radial menu shaped like Blizzard's Start-button menu, or as a
-  flyout around the button you tapped. If the ring's macro isn't on a controller action bar
-  button, the flyout opens in the middle of the screen. Tap the ring's action bar button to open
-  it, aim with the right stick, then tap again to use that slice, or just let go of the stick to
-  use it. B normally closes the ring and also does its usual action.
+  toy, profession, emote or on-use gear. Open it as a radial menu shaped like Blizzard's
+  Start-button menu, or as a flyout around the button you tapped. If the ring's macro isn't on a
+  controller action bar button, the flyout opens in the middle of the screen. Tap the ring's
+  action bar button to open it, aim with the right stick, then tap again to use that slice, or just
+  let go of the stick to use it. B normally closes the ring and also does its usual action.
 - **Ring editor.** Keep up to 8 rings and build them with the controller or the mouse. You can
   also drag items, spells and collections straight onto a slice, and place a ring's macro on an
-  action bar from the editor.
+  action bar from the editor. On-use gear, worn or in your bags, is on the Add slice picker's Gear
+  tab, and it's no longer on Items. Picking gear you aren't wearing puts it on.
 
 ## Install
 
@@ -103,8 +108,8 @@ The settings are also under Options, AddOns, Sofabound.
   and RT on their own don't close rings.
 - In the ring editor with Enable Gamepad UI (Beta) on (Options, Gamepad), Blizzard's yellow arrow
   points at the control you're on. With it off, the editor shows no controller focus art.
-- While the Add slice picker is open, the ring editor is wider so all seven tabs fit. Press LB and RB
-  to switch tabs.
+- While the Add slice picker is open, the ring editor is wider so all eight tabs fit. Press LB and
+  RB to switch tabs.
 - To dismount, pick the mount you're riding in a ring, even in combat. It shows the same glowing
   icon as on your action bar.
 - On the editor's "Style" row, press Left or Right to change the ring's style, or A to choose it

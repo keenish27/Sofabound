@@ -140,7 +140,8 @@ local INSTALLED = {
   "GetProfessionInfo",
   -- Bags (spec 008 T8; always installed, empty by default) and the macro API (only after
   -- M.InstallMacros()).
-  "C_Container", "NUM_BAG_SLOTS", "Constants", "CreateMacro", "EditMacro", "GetMacroIndexByName",
+  "C_Container", "NUM_BAG_SLOTS", "GetInventoryItemID", "INVSLOT_FIRST_EQUIPPED", "INVSLOT_LAST_EQUIPPED",
+  "Constants", "CreateMacro", "EditMacro", "GetMacroIndexByName",
   "GetMacroInfo", "GetNumMacros", "PickupMacro",
   -- Spec 009 additions to the macro fakes (only after M.InstallMacros()).
   "C_Macro", "DeleteMacro",
@@ -244,6 +245,8 @@ M.itemLoadRequests = {} -- item IDs passed to C_Item.RequestLoadItemDataByID, in
 M.spells = {}
 -- Bag contents C_Container reads: M.bags[bagIndex] = { size = <slots>, [slot] = itemID }.
 M.bags = {}
+-- Worn gear GetInventoryItemID reads (spec 031): M.inventory[slot] = itemID. Reset clears it.
+M.inventory = {}
 -- Spell book C_SpellBook reads (spec 011 T8): M.spellbook = { lines = { { name, shouldHide, offSpecID,
 -- items = { { spellID, name, icon, itemType = "spell"|"futurespell"|"petaction"|"flyout", isPassive,
 -- isOffSpec } } } } }. Slot indexes run on across lines (itemIndexOffset = items before the line).
@@ -2437,11 +2440,12 @@ local function NewCItem()
     end,
     -- itemID, itemType, itemSubType, itemEquipLoc, icon, classID, subClassID (MayReturnNothing).
     -- Needs no cache: answers for every item in M.items, cached or not; nothing for others.
+    -- The 4th return is the entry's `equipLoc` (spec 031; "" by default, e.g. "INVTYPE_TRINKET").
     GetItemInfoInstant = function(itemInfo)
       local id = ItemID(itemInfo)
       local item = id and M.items[id]
       if not item then return end
-      return id, "", "", "", item.icon or 134400, 0, 0
+      return id, "", "", item.equipLoc or "", item.icon or 134400, 0, 0
     end,
   }
 end
@@ -3408,6 +3412,7 @@ function M.Reset()
   M.wraps, M.secureActions, M.gamepadState, M.macroConditions, M.drivers = {}, {}, nil, {}, {}
   M.stickConfigNames = { [0] = "Movement", [1] = "Camera" }
   M.items, M.itemLoadRequests, M.spells = {}, {}, {}
+  M.inventory = {}
   M.spellLoadRequests = {}
   M.spellbook = { lines = {} }
   M.mounts, M.pets, M.petSpecies, M.toys, M.toyFilter = {}, {}, {}, {}, {}
@@ -3479,6 +3484,16 @@ function M.Reset()
   _G.C_Container = NewCContainer()
   -- Constants.lua: NUM_BAG_SLOTS = Constants.InventoryConstants.NumBagSlots (4 on Mainline).
   _G.NUM_BAG_SLOTS = 4
+  -- Constants.lua:136-155 (INVSLOT_FIRST_EQUIPPED = INVSLOT_HEAD = 1, INVSLOT_LAST_EQUIPPED =
+  -- INVSLOT_TABARD = 19). Tests may change them; Reset sets them again.
+  _G.INVSLOT_FIRST_EQUIPPED, _G.INVSLOT_LAST_EQUIPPED = 1, 19
+  -- GetInventoryItemID(unit, slot) returns the item ID worn in the slot, nil when empty (an old global,
+  -- not in the generated docs; Blizzard_TutorialLogic.lua:1149 calls it with "player"). Only "player" is
+  -- faked: wow.inventory[slot].
+  _G.GetInventoryItemID = function(unit, slot)
+    if unit ~= "player" then return nil end
+    return M.inventory[slot]
+  end
   -- Like UIParentPanelManager.lua: GetUIPanel answers only for the five area keys (nil for any
   -- other key) with the frame occupying that area, or nil when the area is empty.
   _G.GetUIPanel = function(key)

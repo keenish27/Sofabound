@@ -227,9 +227,9 @@ local TAB_W, TAB_H, TAB_GAP = 164, 30, 4
 local TAB_X, TAB_Y = INSET_X + INSET_PAD, INSET_Y - INSET_PAD
 local GRID_X, GRID_Y, SLOT_SIZE, SLOT_GAP = 200, INSET_Y - INSET_PAD, 88, 8
 local ICON_SIZE = 40
--- The Add slice picker's seven tabs need 64 px more than the grid's right side has (spec 030), so the
--- window is this much wider while that picker is open.
-local PICKER_EXTRA_W = 64
+-- The Add slice picker's eight tabs need 96 px more than the grid's right side has (spec 031, was 64
+-- for seven tabs in spec 030), so the window is this much wider while that picker is open.
+local PICKER_EXTRA_W = 96
 -- Stock red-button height. Widths are per button and add up (with BUTTON_GAP gaps) to the grid's
 -- width, so "Place on action bar" fits on one line. The Style row (spec 023, RingEditorStyle.lua) sits
 -- at STYLE_ROW_Y, where the buttons used to be, and the buttons sit 36 below it (the row's 26 and a
@@ -667,7 +667,7 @@ end
 
 -- The window is one button row taller while the Add slice picker or the slot picker is open, so the
 -- Back button sits below the picker (Blizzard's layout). The Add slice picker also makes it
--- PICKER_EXTRA_W wider (seven tabs, spec 030): the window is anchored by one TOP point, moved half the
+-- PICKER_EXTRA_W wider (eight tabs, spec 031): the window is anchored by one TOP point, moved half the
 -- extra to the right, so the left edge, ring list and grid stay put and only the right edge moves out
 -- (the title, close X and footer follow the centre). The height is anchored by the top edge (set in
 -- CreateWindow), so only the height changes. The footer hangs from the window's bottom and follows;
@@ -1708,6 +1708,9 @@ for _, event in ipairs({ "NEW_MOUNT_ADDED", "MOUNT_JOURNAL_USABILITY_CHANGED", "
   pcall(ns.RegisterEvent, event, RefreshShown)
 end
 pcall(ns.RegisterEvent, "ITEM_DATA_LOAD_RESULT", RefreshShown)
+-- Worn gear changed (PaperDollInfoDocumentation.lua in the export): rebuilds an open Gear tab's rows
+-- (spec 031).
+pcall(ns.RegisterEvent, "PLAYER_EQUIPMENT_CHANGED", RefreshShown)
 -- Spell rank text arriving after a load request (SpellDocumentation.lua); unverified on Forever.
 pcall(ns.RegisterEvent, "SPELL_DATA_LOAD_RESULT", RefreshShown)
 pcall(ns.RegisterEvent, "SPELL_TEXT_UPDATE", RefreshShown)

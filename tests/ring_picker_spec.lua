@@ -97,6 +97,153 @@ describe("RingPicker (spec 011 T8)", function()
       _G.issecretvalue = nil
       assert.equal(1, #rows)
     end)
+
+    it("leaves gear out, with no load request for it (spec 031 AC2b)", function()
+      Init()
+      wow.items[10] = { name = "Potion", icon = 1, spell = true }
+      wow.items[11] = { name = "Trinket", icon = 1, spell = true, equipLoc = "INVTYPE_TRINKET" }
+      wow.items[12] = { name = "Hearthstone", icon = 1, spell = true, equipLoc = "INVTYPE_NON_EQUIP_IGNORE" }
+      wow.items[13] = { name = "Bag", icon = 1, spell = true, equipLoc = "INVTYPE_BAG" }
+      wow.items[14] = { name = "Unseen", icon = 1, spell = true, cached = false, equipLoc = "INVTYPE_HEAD" }
+      wow.bags[0] = { size = 5, 10, 11, 12, 13, 14 }
+      assert.same({ "Bag", "Hearthstone", "Potion" }, Names(Picker.Items({})))
+      assert.same({}, wow.itemLoadRequests)
+    end)
+  end)
+
+  describe("Gear (spec 031)", function()
+    before_each(function()
+      wow.Reset()
+      Init()
+    end)
+
+    local function Trinket(id, name, extra)
+      local item = { name = name, icon = 600 + id, spell = true, equipLoc = "INVTYPE_TRINKET" }
+      for k, v in pairs(extra or {}) do item[k] = v end
+      wow.items[id] = item
+    end
+
+    it("a worn on-use trinket is one item row", function()
+      Trinket(20, "Charm", { count = 1 })
+      wow.inventory[13] = 20
+      local rows = Picker.Gear({})
+      assert.equal(1, #rows)
+      assert.equal("item", rows[1].kind)
+      assert.equal(20, rows[1].id)
+      assert.equal("Charm", rows[1].name)
+      assert.equal(620, rows[1].icon)
+      assert.equal(1, rows[1].count)
+      assert.is_false(rows[1].disabled)
+    end)
+
+    it("worn passive gear and empty slots aren't listed", function()
+      wow.items[21] = { name = "Helm", icon = 1, equipLoc = "INVTYPE_HEAD" }
+      wow.inventory[1] = 21
+      assert.same({}, Picker.Gear({}))
+    end)
+
+    it("lists on-use bag gear, not potions, Hearthstone-like items or on-use bags", function()
+      Trinket(20, "Charm")
+      wow.items[10] = { name = "Potion", icon = 1, spell = true }
+      wow.items[12] = { name = "Hearthstone", icon = 1, spell = true, equipLoc = "INVTYPE_NON_EQUIP_IGNORE" }
+      wow.items[13] = { name = "Bag", icon = 1, spell = true, equipLoc = "INVTYPE_BAG" }
+      wow.items[14] = { name = "Plain Boots", icon = 1, equipLoc = "INVTYPE_FEET" }
+      wow.bags[0] = { size = 5, 20, 10, 12, 13, 14 }
+      assert.same({ "Charm" }, Names(Picker.Gear({})))
+    end)
+
+    it("one row per ID: worn in two slots plus two stacked in bags counts 4", function()
+      Trinket(20, "Band")
+      wow.inventory[11], wow.inventory[12] = 20, 20
+      wow.bags[0] = { size = 1, 20, stacks = { 2 } }
+      local rows = Picker.Gear({})
+      assert.equal(1, #rows)
+      assert.equal(4, rows[1].count)
+    end)
+
+    it("sorts by name; uncached worn and bag items are placeholders sorted last, one request each", function()
+      Trinket(20, "Zed")
+      Trinket(21, "Alpha")
+      Trinket(22, "Unknown worn", { cached = false })
+      Trinket(23, "Unknown bag", { cached = false })
+      wow.inventory[13], wow.inventory[14] = 20, 22
+      wow.bags[0] = { size = 2, 21, 23 }
+      local rows = Picker.Gear({})
+      assert.same({ "Alpha", "Zed", "item:22", "item:23" }, Names(rows))
+      assert.is_true(rows[3].loading)
+      assert.is_true(rows[4].loading)
+      assert.equal(ns.RingDisplay.QUESTION_MARK, rows[3].icon)
+      assert.same({ 23, 22 }, wow.itemLoadRequests)
+    end)
+
+    it("an item already in the ring as kind item is disabled; a spell with that number isn't", function()
+      Trinket(20, "Charm")
+      Trinket(21, "Idol")
+      wow.inventory[13], wow.inventory[14] = 20, 21
+      local rows = Picker.Gear({ { kind = "item", id = 20 }, { kind = "spell", id = 21 } })
+      assert.is_true(rows[1].disabled)
+      assert.is_false(rows[2].disabled)
+    end)
+
+    it("INVSLOT_* missing or junk falls back to slots 1..19", function()
+      Trinket(20, "In nineteen")
+      Trinket(21, "In twenty")
+      wow.inventory[19], wow.inventory[20] = 20, 21
+      local cases = { { nil, nil }, { "1", "19" }, { 19, 1 }, { 1, 99 }, { 0.5, 19 }, { -1, 19 } }
+      for _, case in ipairs(cases) do
+        _G.INVSLOT_FIRST_EQUIPPED, _G.INVSLOT_LAST_EQUIPPED = case[1], case[2]
+        assert.same({ "In nineteen" }, Names(Picker.Gear({})))
+      end
+      _G.INVSLOT_FIRST_EQUIPPED, _G.INVSLOT_LAST_EQUIPPED = 1, 25
+      assert.same({ "In nineteen", "In twenty" }, Names(Picker.Gear({})))
+    end)
+
+    it("a missing or raising GetInventoryItemID gives the bag gear only, no error", function()
+      Trinket(20, "Charm")
+      Trinket(21, "Idol")
+      wow.inventory[13] = 20
+      wow.bags[0] = { size = 1, 21 }
+      _G.GetInventoryItemID = nil
+      assert.same({ "Idol" }, Names(Picker.Gear({})))
+      _G.GetInventoryItemID = function() error("boom") end
+      assert.same({ "Idol" }, Names(Picker.Gear({})))
+    end)
+
+    it("a missing GetItemInfoInstant gives no bag gear; worn items are still listed", function()
+      Trinket(20, "Charm")
+      Trinket(21, "Idol")
+      wow.inventory[13] = 20
+      wow.bags[0] = { size = 1, 21 }
+      _G.C_Item.GetItemInfoInstant = nil
+      assert.same({ "Charm" }, Names(Picker.Gear({})))
+    end)
+
+    it("a secret equip location counts as not gear", function()
+      Trinket(21, "Idol")
+      wow.bags[0] = { size = 1, 21 }
+      _G.issecretvalue = function(v) return v == "INVTYPE_TRINKET" end
+      assert.same({}, Picker.Gear({}))
+      assert.same({ "Idol" }, Names(Picker.Items({})))
+    end)
+
+    it("Rows('gear') routes to Gear and Gear is the second tab", function()
+      Trinket(20, "Charm")
+      wow.inventory[13] = 20
+      assert.same({ "Charm" }, Names(Picker.Rows("gear", {})))
+      assert.same({ "items", "gear", "spells", "professions", "mounts", "pets", "toys", "emotes" }, Picker.TABS)
+    end)
+
+    it("Note('gear') is always GEAR_NOTE; other tabs have no note without a filter", function()
+      assert.equal("Only gear with a Use: effect is listed. Using gear you aren't wearing equips it.",
+        Picker.GEAR_NOTE)
+      assert.equal(Picker.GEAR_NOTE, Picker.Note("gear"))
+      Trinket(20, "Charm")
+      wow.inventory[13] = 20
+      assert.equal(Picker.GEAR_NOTE, Picker.Note("gear"))
+      for _, tab in ipairs({ "items", "spells", "professions", "mounts", "pets", "emotes" }) do
+        assert.is_nil(Picker.Note(tab))
+      end
+    end)
   end)
 
   describe("Spells (AC8)", function()
@@ -544,9 +691,9 @@ describe("RingPicker (spec 011 T8)", function()
     end)
   end)
 
-  it("TABS lists the seven tabs and Rows dispatches every one", function()
+  it("TABS lists the eight tabs and Rows dispatches every one", function()
     Init()
-    assert.same({ "items", "spells", "professions", "mounts", "pets", "toys", "emotes" }, Picker.TABS)
+    assert.same({ "items", "gear", "spells", "professions", "mounts", "pets", "toys", "emotes" }, Picker.TABS)
     wow.items[10] = { name = "Potion", icon = 1, spell = true }
     wow.bags[0] = { size = 1, 10 }
     wow.spellbook.lines = { { items = { { spellID = 1, name = "Smite" } } } }

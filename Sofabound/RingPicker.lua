@@ -10,19 +10,25 @@
 -- book items, saved as kind "spell", in profession order then book order), Mounts (collected, not
 -- hidden; kind "mount", id = mountID), Pets (one row per owned, summonable species; kind "pet",
 -- id = speciesID) and Toys (owned toys in the Toy Box's current filtered list; kind "toy",
--- id = itemID). Note(tab) is the text a tab shows when the list is incomplete on purpose
--- (the Toys tab while the Toy Box filters hide owned toys).
+-- id = itemID). Note(tab) is the text a tab shows under its list: a warning when the list is incomplete
+-- on purpose (the Toys tab while the Toy Box filters hide owned toys), and always on Gear (spec 031).
 --
 -- Spec 030 adds Emotes (kind "emote", id = the token string): one row per token of Blizzard's
 -- EmoteList and TextEmoteSpeechList, which it reads only through ns.RingEmotes (looked up at call time;
 -- missing gives an empty list), each with RingEmotes.ICON and its display name, sorted by name.
 --
+-- Spec 031 adds Gear (kind "item"): the items the player wears plus bag items that count as gear
+-- (RingData.IsGearEquipLoc, rule 2), each with a use effect, one row per item ID. count = stacks in
+-- bags + 1 for each worn slot holding it. Items no longer lists gear; saved slices aren't touched.
+--
 -- Rules:
 --  * Every Blizzard API is looked up at call time and called under pcall; a missing one gives an
 --    empty list, never an error.
 --  * Items: bags 0..NUM_BAG_SLOTS (C_Container.GetContainerItemInfo), one row per item ID with
---    the stack counts added up. An item is usable when C_Item.GetItemSpell(id) returns a spell
---    (it has a use effect; "usable right now" would hide a potion on cooldown). An item whose name
+--    the stack counts added up. Gear (RingData.IsGearEquipLoc on the item's equip location) is left
+--    out, before any name lookup, so it gets no load request here.
+--    An item is usable when C_Item.GetItemSpell(id) returns a spell (it has a
+--    use effect; "usable right now" would hide a potion on cooldown). An item whose name
 --    isn't cached gets a load request and a placeholder row, and is re-checked when the editor
 --    sees GET_ITEM_INFO_RECEIVED / ITEM_DATA_LOAD_RESULT. Placeholders sort last.
 --  * Spells: spell book skill lines (not hidden, not off-spec) in the player bank, items of type
@@ -38,6 +44,7 @@ local _, ns = ...
 local type, pcall, tonumber, tostring, ipairs, pairs =
   type, pcall, tonumber, tostring, ipairs, pairs
 local table_sort, string_lower = table.sort, string.lower
+local math_floor, select = math.floor, select
 local _G = _G
 -- Enum, NUM_BAG_SLOTS, issecretvalue and the C_ tables are read at call time.
 
@@ -50,7 +57,7 @@ local FALLBACK_TYPE_SPELL = 1
 local MAX_BAG_FALLBACK = 4
 local MAX_LINE_ITEMS = 2000 -- sanity cap on one skill line's item count
 
-RingPicker.TABS = { "items", "spells", "professions", "mounts", "pets", "toys", "emotes" }
+RingPicker.TABS = { "items", "gear", "spells", "professions", "mounts", "pets", "toys", "emotes" }
 RingPicker.TOY_FILTER_NOTE = "Some toys are hidden by your Toy Box filters (Collections \226\134\146 Toys)."
 local MAX_TOYS = 5000 -- sanity cap on the filtered toy list
 local MAX_MOUNTS = 5000
@@ -167,20 +174,63 @@ local function AddItem(byID, skip, id, count, icon)
   }
 end
 
---- Usable bag items (see the header), sorted by name with placeholders last. `slices` is the
--- ring's saved slice list; rows already in it are `disabled`.
-function RingPicker.Items(slices)
-  local byID, skip = {}, {}
+-- Whether an item is gear (spec 031 rule 2), from the 4th return of GetItemInfoInstant (works uncached).
+-- A missing API, no answer, a non-string or a secret counts as not gear.
+local function IsGearItem(id)
+  local equipLoc = select(4, CallAPI("C_Item", "GetItemInfoInstant", id))
+  if not PlainString(equipLoc) then return false end
+  return ns.RingData.IsGearEquipLoc(equipLoc)
+end
+
+-- Scans the bags; `keep(id)` picks which items are added.
+local function ScanBags(byID, skip, keep)
   for bag = 0, BagLast() do
     local numSlots = tonumber(CallAPI("C_Container", "GetContainerNumSlots", bag)) or 0
     for slot = 1, numSlots do
       local info = CallAPI("C_Container", "GetContainerItemInfo", bag, slot)
       if type(info) == "table" then
         local id, count, icon = ItemRow(info)
-        if id then AddItem(byID, skip, id, count, icon) end
+        if id and keep(id) then AddItem(byID, skip, id, count, icon) end
       end
     end
   end
+end
+
+local function NotGear(id) return not IsGearItem(id) end
+
+--- Usable bag items that aren't gear (see the header), sorted by name with placeholders last.
+-- `slices` is the ring's saved slice list; rows already in it are `disabled`.
+function RingPicker.Items(slices)
+  local byID, skip = {}, {}
+  ScanBags(byID, skip, NotGear)
+  return Finish(byID, "item", TakenSet(slices))
+end
+
+-- Worn slots to read (spec 031): INVSLOT_FIRST_EQUIPPED..INVSLOT_LAST_EQUIPPED when both are plain
+-- whole numbers with 0 <= first <= last <= 30, otherwise 1..19.
+local function WornSlotRange()
+  local first, last = _G.INVSLOT_FIRST_EQUIPPED, _G.INVSLOT_LAST_EQUIPPED
+  if PlainNumber(first) and PlainNumber(last) and first == math_floor(first) and last == math_floor(last)
+    and first >= 0 and first <= last and last <= 30 then
+    return first, last
+  end
+  return 1, 19
+end
+
+local function AddWornItems(byID, skip)
+  local first, last = WornSlotRange()
+  for slot = first, last do
+    local read = _G.GetInventoryItemID
+    local id = type(read) == "function" and PassResults(pcall(read, "player", slot)) or nil
+    if PlainNumber(id) and id > 0 then AddItem(byID, skip, id, 1, nil) end
+  end
+end
+
+--- Gear rows (spec 031): bag gear with a use effect, then the worn slots; one row per item ID.
+function RingPicker.Gear(slices)
+  local byID, skip = {}, {}
+  ScanBags(byID, skip, IsGearItem)
+  AddWornItems(byID, skip)
   return Finish(byID, "item", TakenSet(slices))
 end
 
@@ -391,8 +441,13 @@ function RingPicker.ToyFilterHiding()
   return learned ~= nil and shown < learned
 end
 
--- Per-tab "this list is incomplete on purpose" checks: tab -> function returning the note or nil.
+-- Gear's note (spec 031) is a permanent explainer of what the list holds and what picking an unworn item
+-- does, so it always shows, unlike Toys' warning, which shows only while a filter hides toys.
+RingPicker.GEAR_NOTE = "Only gear with a Use: effect is listed. Using gear you aren't wearing equips it."
+
+-- Per-tab notes: tab -> function returning the note or nil.
 local NOTES = {
+  gear = function() return RingPicker.GEAR_NOTE end,
   toys = function()
     if RingPicker.ToyFilterHiding() then return RingPicker.TOY_FILTER_NOTE end
     return nil
@@ -422,7 +477,7 @@ function RingPicker.Emotes(slices)
 end
 
 local LISTS = {
-  spells = "Spells", professions = "Professions", mounts = "Mounts", pets = "Pets", toys = "Toys",
+  gear = "Gear", spells = "Spells", professions = "Professions", mounts = "Mounts", pets = "Pets", toys = "Toys",
   emotes = "Emotes",
 }
 

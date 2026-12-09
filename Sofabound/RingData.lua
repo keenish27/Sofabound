@@ -5,6 +5,7 @@
 -- pet speciesID) and "toy" (item ID) (spec 015), and "emote" (spec 030). A saved slice is
 -- { kind, id } with a positive integer ID; for "emote" only, the ID is a token string (1-32
 -- characters, A-Z and 0-9). Anything else is dropped on load.
+-- Gear rule (spec 031): IsGearEquipLoc says whether an item's equip location makes it gear.
 -- Macro-icon rules (spec 009): what counts as a valid saved `macroIcon`, what counts as the
 -- question mark, and whether a macro's current icon is Sofabound's to change.
 -- Styles (spec 023): a ring opens as "ring" or "flyout". The account's main style
@@ -21,6 +22,18 @@ local string_lower, string_match, string_find = string.lower, string.match, stri
 
 local RingData = {}
 ns.RingData = RingData
+
+-- Gear rule (spec 031, rule 2): an item is gear when its equip location (the 4th return of
+-- C_Item.GetItemInfoInstant) is a non-empty string other than these four. NON_EQUIP_IGNORE is what
+-- the Hearthstone and similar items report; BAG, QUIVER and AMMO are on-use containers and ammo that
+-- stay on the Items list. Callers pass plain, non-secret values (RingPicker checks for secrets first).
+local NOT_GEAR_LOCS = {
+  INVTYPE_NON_EQUIP_IGNORE = true, INVTYPE_BAG = true, INVTYPE_QUIVER = true, INVTYPE_AMMO = true,
+}
+
+function RingData.IsGearEquipLoc(equipLoc)
+  return type(equipLoc) == "string" and equipLoc ~= "" and not NOT_GEAR_LOCS[equipLoc]
+end
 
 RingData.DEFAULT_ID = "1"
 RingData.MAX_SLICES = 8

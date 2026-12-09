@@ -189,6 +189,19 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
   (DANCE, CHEER, and the voice emote CHARGE), with no failed-action message, blocked-action event or Lua
   error. Blizzard's `EmoteList`, `TextEmoteSpeechList` and `EMOTEn_TOKEN` / `EMOTEn_CMD1` globals are
   readable by addons after login, and `SetTexture(3750314)` draws the radial's emote icon.
+- Worn gear (2026-12-08, spec 031, out of combat): `GetInventoryItemID("player", 13)` returns the worn
+  trinket's ID, `C_Item.GetItemSpell(id)` returns its use spell, and `C_Item.GetItemCount(id)` counts the
+  worn item (1 with none in bags). A ring item slice (`type = "item"`, `item = "item:<id>"`) uses the
+  **worn** on-use trinket. Picking the slice of a trinket that's in bags **equips** it, even on cooldown.
+  In combat (spec 031 in-game test A1/A2), the worn trinket's slice used it by second tap and by flick,
+  with no errors or blocked actions. Picking the slice of on-use gear in **bags** in combat gives
+  Blizzard's red "You can't do that in combat" (A5; no other messages reported).
+  `C_Item.GetItemInfoInstant(id)`'s 4th return is the equip location: `INVTYPE_TRINKET` for a trinket,
+  `INVTYPE_NON_EQUIP_IGNORE` (not `""`) for the Hearthstone.
+- Red error text (2026-12-08, spec 032 R1, `/run`, out of and in combat):
+  `UIErrorsFrame:AddExternalErrorMessage(text)` from addon code showed red text in the error area; a
+  repeat flashed the same line instead of stacking; no Lua errors, failed-action messages or blocked
+  actions, and abilities still cast afterwards.
 - Scrolling a Blizzard ScrollBox from addon code (`SetScrollPercentage`) leaves smart navigation
   out of step: the D-pad cursor got stuck on a column header (spec 021, rev 1). Let Blizzard scroll.
 
