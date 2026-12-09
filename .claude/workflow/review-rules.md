@@ -46,6 +46,8 @@ Reviewers label each finding `code`, `test` or `risk`.
   the item is `needs-user`.
 - **`risk` findings** (unproven client behavior): follow "Unproven client behavior" in CLAUDE.md.
   Don't build anything that depends on it until it's tested or the user accepts the risk.
+- **`conflict` findings** (ui-designer: an existing Sofabound pattern differs from Blizzard's): don't
+  loop. Put them in the record's `Pattern conflicts` line and in the final report for the user.
 - **Nits and low findings:** record them, don't loop.
 - **At most 3 review rounds in total**, test-only checks included. If something that must be
   fixed is still open after round 3, the item is `blocked`. Never mark it done to stay within the limit.
@@ -95,6 +97,7 @@ When an item completes, write its record in **its own file**, so later agents do
 - Design: APPROVE (<findings fixed, or "no findings">) | not needed (UI: no)
 - Tests: <added/updated>, luacheck clean, busted N passing, N pending
 - Open nits: <unfixed nits and low findings, or "none">
+- Pattern conflicts: <ui-designer `conflict` findings for the user, or "none">
 - Unverified: <anything only checkable in game, or "none">
 - Carry to <item ID, test plan or release>: <one short note per line, or "none">
 ```

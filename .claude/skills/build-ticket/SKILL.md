@@ -144,7 +144,8 @@ If any task is still `blocked` or `needs-user`, skip steps 3 and 4, and leave th
 The coordinator reports, or the session doing the work if it's attended or a backup run. Read only
 what you need from the statuses, records and test plan. Tell the user:
 - Tasks: done / blocked / needs-user (with why, and any `wip/` branch).
-- Review rounds per task (and which had a design review), and leftover nits.
+- Review rounds per task (and which had a design review), leftover nits, and any pattern conflicts
+  the designer raised (Sofabound vs Blizzard) for the user to decide.
 - Tester verdict and a short AC summary; say plainly which checks did not run.
 - Path to the manual test plan in `docs/test-plans/`, and how to install the addon
   (per "Installing" in CLAUDE.md: delete the installed `Sofabound/`, then copy it in;
