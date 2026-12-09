@@ -19,6 +19,9 @@ It targets World of Warcraft: Forever (interface 16001).
 - **Ring editor messages.** When the ring editor can't do something (a full ring, an item a ring
   can't hold, Place on action bar in combat), it now says so in red at the top of the screen, like
   Blizzard's own errors, instead of in chat. What it did still shows in chat.
+- **Only items with a use.** Rings no longer accept items with no use, including keys, whether
+  you drag them onto the ring editor or add them with `/sofa ring add`. Items already on your
+  rings stay.
 
 ## New in 0.9.3
 
@@ -76,9 +79,10 @@ It targets World of Warcraft: Forever (interface 16001).
   let go of the stick to use it. B normally closes the ring and also does its usual action.
 - **Ring editor.** Keep up to 8 rings and build them with the controller or the mouse. You can
   also drag items, spells and collections straight onto a slice, and place a ring's macro on an
-  action bar from the editor. On-use gear, worn or in your bags, is on the Add slice picker's Gear
-  tab, and it's no longer on Items. Picking gear you aren't wearing puts it on. When the editor
-  can't do something, it says so in red at the top of the screen. What it did shows in chat.
+  action bar from the editor. Rings only hold items with a use. On-use gear, worn or in your bags,
+  is on the Add slice picker's Gear tab, and it's no longer on Items. Picking gear you aren't
+  wearing puts it on. When the editor can't do something, it says so in red at the top of the
+  screen. What it did shows in chat.
 
 ## Install
 
