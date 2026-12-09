@@ -124,6 +124,15 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
     end
     return n
   end
+  -- Red refusals (spec 032): how many red lines hold `text`; also checks none of them is in chat.
+  local function ErrCount(text)
+    assert.equal(0, ChatCount(text))
+    local n = 0
+    for _, e in ipairs(wow.uiErrors) do
+      if e.external and e.text:find(text, 1, true) then n = n + 1 end
+    end
+    return n
+  end
   -- The next release happens a frame later (the one-drop-per-release guard keys on GetTime).
   local function NextFrame() wow.AdvanceTime(0.02) end
 
@@ -166,10 +175,11 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
       assert.equal(4, Cleared())
     end)
 
-    it("AC3: a macro on the cursor prints the can't-hold text and stays on the cursor", function()
+    it("AC3: a macro on the cursor shows the can't-hold text in red and stays on the cursor", function()
       wow.SetCursor("macro", 3)
       assert.is_true(wow.ReceiveDrag(W().slots[1]))
-      assert.equal(1, ChatCount(CANT))
+      assert.equal(1, ErrCount(CANT))
+      assert.equal(0, #wow.chat)
       assert.equal(0, Cleared())
       assert.same({ "macro", 3 }, { GetCursorInfo() })
       assert.same({ { "item", 111 } }, Slices(1))
@@ -181,7 +191,7 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
         wow.SetCursor(t, 1)
         W().slots[2]:Click()
       end
-      assert.equal(6, ChatCount(CANT))
+      assert.equal(6, ErrCount(CANT))
       assert.equal(0, Cleared())
       assert.equal("browse", State().mode) -- no Add picker
     end)
@@ -189,7 +199,7 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
     it("AC4: a duplicate prints AddEntry's message and leaves the cursor alone", function()
       wow.SetCursor("item", 111)
       wow.ReceiveDrag(W().slots[1])
-      assert.equal(1, ChatCount("Conjured Bread is already in Ring 1."))
+      assert.equal(1, ErrCount("Conjured Bread is already in Ring 1."))
       assert.equal(0, Cleared())
       assert.same({ "item", 111 }, { GetCursorInfo() })
     end)
@@ -204,7 +214,8 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
       NextFrame()
       wow.SetCursor("item", 999)
       wow.ReceiveDrag(W().slots[8])
-      assert.equal(1, ChatCount("Ring 1 is full (8 slices). Remove one first."))
+      assert.equal(1, ErrCount("Ring 1 is full (8 slices). Remove one first."))
+      assert.equal(0, #wow.chat)
       assert.same({ "item", 999 }, { GetCursorInfo() })
       assert.equal(7, Cleared())
     end)
@@ -239,12 +250,12 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
       _G.C_PetJournal = nil
       wow.SetCursor("battlepet", "BattlePet-0-A")
       wow.ReceiveDrag(W().slots[1])
-      assert.equal(1, ChatCount(CANT))
+      assert.equal(1, ErrCount(CANT))
       assert.equal(0, Cleared())
       NextFrame()
       _G.C_PetJournal = { GetPetInfoByPetID = function() error("boom") end }
       wow.ReceiveDrag(W().slots[1])
-      assert.equal(2, ChatCount(CANT))
+      assert.equal(2, ErrCount(CANT))
       assert.same({ { "item", 111 } }, Slices(1))
     end)
 
@@ -260,7 +271,7 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
       wow.SetCursor("macro", 3)
       W().slots[5]:Click()
       assert.equal("browse", State().mode)
-      assert.equal(1, ChatCount(CANT))
+      assert.equal(1, ErrCount(CANT))
       NextFrame()
       wow.SetCursor("item", 222)
       W().slots[5]:Click()
@@ -277,17 +288,17 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
       wow.SetCursor("macro", 3)
       wow.ReceiveDrag(W().slots[1])
       W().slots[1]:Click()
-      assert.equal(1, ChatCount(CANT))
+      assert.equal(1, ErrCount(CANT))
       NextFrame()
       W().slots[1]:Click() -- the next release prints again
-      assert.equal(2, ChatCount(CANT))
+      assert.equal(2, ErrCount(CANT))
     end)
 
     it("one release firing both scripts, the other order: a refused add prints once", function()
       wow.SetCursor("item", 111)
       W().slots[1]:Click()
       wow.ReceiveDrag(W().slots[1])
-      assert.equal(1, ChatCount("is already in Ring 1."))
+      assert.equal(1, ErrCount("is already in Ring 1."))
     end)
 
     it("one release firing both scripts after an accepted drop: no Add picker, one add", function()
@@ -339,7 +350,7 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
       wow.SetCursor("money", 100)
       wow.ReceiveDrag(area)
       wow.MouseUp(area)
-      assert.equal(1, ChatCount(CANT))
+      assert.equal(1, ErrCount(CANT))
     end)
 
     it("hides while the Add picker covers the grid", function()
@@ -368,7 +379,7 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
       wow.SetCursor("item", 333)
       wow.ReceiveDrag(W().tabs[2])
       assert.equal(2, State().selected)
-      assert.equal(1, ChatCount("Linen Bandage is already in Ring 2."))
+      assert.equal(1, ErrCount("Linen Bandage is already in Ring 2."))
       assert.equal(0, Cleared())
     end)
 
@@ -381,7 +392,7 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
       wow.SetCursor("item", 222)
       W().tabs[2]:Click()
       assert.equal(2, State().selected)
-      assert.equal(1, ChatCount("Ring 2 is full (8 slices). Remove one first."))
+      assert.equal(1, ErrCount("Ring 2 is full (8 slices). Remove one first."))
       assert.same({ "item", 222 }, { GetCursorInfo() })
     end)
 
@@ -590,8 +601,20 @@ describe("RingEditorDrag slice drags (spec 018 T3)", function()
       EndOver(1) -- over nothing of the editor
       assert.same({ 222, 333 }, Ids())
       assert.same({ "Removed Conjured Bread from Ring 1." }, Chat())
+      assert.same({}, wow.uiErrors) -- a success is chat only (spec 032 AC4)
       assert.equal("Healing Potion", Slot(1).name:GetText())
       assert.is_false(PointerShown())
+    end)
+
+    it("AC4 (spec 032): outside the window with RemoveSlot refusing is red with no chat line", function()
+      ns.Rings.RemoveSlot = function() return false, "No remove." end
+      Start(1)
+      EndOver(1) -- over nothing of the editor
+      assert.same({}, Chat())
+      assert.equal(1, #wow.uiErrors)
+      assert.equal("No remove.", wow.uiErrors[1].text)
+      assert.is_true(wow.uiErrors[1].external)
+      assert.same({ 111, 222, 333 }, Ids())
     end)
 
     it("AC8: over the footer counts as outside", function()
@@ -940,6 +963,24 @@ describe("RingEditorDrag ring tab drags (spec 018 T4)", function()
     local s = State()
     return { s.selected, s.area, s.tab, s.slot }
   end
+  -- The red refusals (spec 032), as texts.
+  local function Errors()
+    local out = {}
+    for n, e in ipairs(wow.uiErrors) do
+      assert.is_true(e.external)
+      out[n] = e.text
+    end
+    return out
+  end
+  -- Runs `fn` with ShowError and ns.Print logged in call order; returns the log.
+  local function CallLog(fn)
+    local log, showError, print = {}, ns.RingBarActions.ShowError, ns.Print
+    ns.RingBarActions.ShowError = function(text) log[#log + 1] = "red:" .. text end
+    ns.Print = function(text) log[#log + 1] = "chat:" .. text end
+    fn()
+    ns.RingBarActions.ShowError, ns.Print = showError, print
+    return log
+  end
 
   before_each(function() Init() end)
 
@@ -978,7 +1019,8 @@ describe("RingEditorDrag ring tab drags (spec 018 T4)", function()
     wow.FillCharacterMacros(30)
     local before = Focus()
     wow.DragStart(Tab(2)) -- runs the script; nothing starts
-    assert.same({ ns.Rings.CHAR_MACROS_FULL_TEXT }, Chat())
+    assert.same({}, Chat())
+    assert.same({ ns.Rings.CHAR_MACROS_FULL_TEXT }, Errors())
     assert.equal(0, Calls("PickupMacro"))
     assert.is_nil(GetCursorInfo())
     assert.same(before, Focus())
@@ -988,13 +1030,29 @@ describe("RingEditorDrag ring tab drags (spec 018 T4)", function()
     wow.macros.account[1] = { name = MacroName("1"), icon = 1, body = "", perCharacter = false }
     assert.is_true(wow.DragStart(Tab(1)))
     assert.same({ ns.Rings.OldAccountMacroText(MacroName("1")) }, Chat())
+    assert.same({}, wow.uiErrors)
     assert.equal(1, Calls("PickupMacro"))
+  end)
+
+  it("AC6 (spec 032): a refusal with a note shows the red refusal first, then the chat note", function()
+    ns.Rings.EnsureMacro = function() return nil, "Macros full.", "Old note." end
+    local log = CallLog(function() wow.DragStart(Tab(1)) end)
+    assert.same({ "red:Macros full.", "chat:Old note." }, log)
+    assert.equal(0, Calls("PickupMacro"))
+    assert.is_nil(GetCursorInfo())
+  end)
+
+  it("AC6 (spec 032): a success with a note puts the note in chat and nothing red", function()
+    ns.Rings.EnsureMacro = function() return 5, nil, "Old note." end
+    local log = CallLog(function() wow.DragStart(Tab(1)) end)
+    assert.same({ "chat:Old note." }, log)
   end)
 
   it("AC11: without the macro API, prints the refusal and picks up nothing", function()
     Init(false)
     wow.DragStart(Tab(1)) -- runs the script; nothing starts
-    assert.same({ ns.Rings.NO_MACROS_TEXT }, Chat())
+    assert.same({}, Chat())
+    assert.same({ ns.Rings.NO_MACROS_TEXT }, Errors())
     assert.equal(0, Calls("PickupMacro"))
     assert.is_nil(GetCursorInfo())
   end)
@@ -1107,11 +1165,12 @@ describe("RingEditorDrag ring tab drags (spec 018 T4)", function()
       wow.DragStop(Tab(2))
       NextFrame()
       wow.ReceiveDrag(Tab(2))
-      assert.same({ "Rings can't hold that." }, Chat())
+      assert.same({ "Rings can't hold that." }, Errors())
+      assert.same({}, Chat())
       assert.equal(2, State().selected) -- a drop on a tab selects it (T2 rule)
       NextFrame()
       wow.ReceiveDrag(W().slots[1])
-      assert.same({ "Rings can't hold that.", "Rings can't hold that." }, Chat())
+      assert.same({ "Rings can't hold that.", "Rings can't hold that." }, Errors())
       assert.same({ "macro", index }, { GetCursorInfo() })
       assert.equal(0, Calls("ClearCursor"))
     end)
@@ -1119,7 +1178,7 @@ describe("RingEditorDrag ring tab drags (spec 018 T4)", function()
     it("released over another tab: a normal drop there", function()
       wow.DragStart(Tab(1))
       wow.ReceiveDrag(Tab(2))
-      assert.same({ "Rings can't hold that." }, Chat())
+      assert.same({ "Rings can't hold that." }, Errors())
       assert.equal(2, State().selected)
     end)
 
@@ -1129,7 +1188,7 @@ describe("RingEditorDrag ring tab drags (spec 018 T4)", function()
       wow.macros.character[#wow.macros.character + 1] = { name = "Other", icon = 1, body = "", perCharacter = true }
       wow.SetCursor("macro", MacroIndex("2") + 1)
       wow.ReceiveDrag(Tab(2))
-      assert.same({ "Rings can't hold that." }, Chat())
+      assert.same({ "Rings can't hold that." }, Errors())
     end)
   end)
 

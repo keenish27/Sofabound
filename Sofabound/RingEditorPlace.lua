@@ -7,9 +7,10 @@
 -- Remove (out of combat, never on a locked slot); this file never puts a macro on the cursor (spec
 -- 011's cursor drop is gone; `/sofa ring macro` keeps its own, in Rings.lua, and a mouse drag of a
 -- ring tab has one, in RingEditorDrag.lua, spec 018). Refusals and failures
--- go to UIErrorsFrame in red (RingBarActions.ShowError), successes to chat. ACTIONBAR_SLOT_CHANGED
+-- go to UIErrorsFrame in red (RingBarActions.ShowError, also the combat, unavailable, macro refusals and
+-- the macro-gone line; spec 032), successes and notes to chat. ACTIONBAR_SLOT_CHANGED
 -- and UPDATE_MACROS redraw the shown page (RingEditor.lua coalesces them like the other events and
--- calls RefreshPlace) keeping the focus; when the ring's macro is gone the picker closes with a chat
+-- calls RefreshPlace) keeping the focus; when the ring's macro is gone the picker closes with a red
 -- line. A successful place closes the picker and returns the focus to where Y was pressed
 -- (RingEditorState.ClosePlace). No code in Sofabound calls, hooks or reads Blizzard's gamepad
 -- action bar edit frame, its binding utility or the gamepad mode manager: calling the edit frame
@@ -43,7 +44,7 @@ local askName      -- the escaped name of the action a replace confirm is about
 
 local function State() return Internal.State() end
 
---- The chat line when the ring's macro went away while the slot picker was open.
+--- The red refusal (spec 032) when the ring's macro went away while the slot picker was open.
 function RingEditor.MACRO_GONE_TEXT(ring)
   return "The " .. ring.names.macro .. " macro no longer exists. Press Place on action bar to make it again."
 end
@@ -138,7 +139,7 @@ local function PlaceTarget(rings)
   local index = FindPlaceMacro(ring)
   if not index then
     Internal.ToBrowse()
-    Internal.Print(RingEditor.MACRO_GONE_TEXT(ring))
+    Internal.ShowError(RingEditor.MACRO_GONE_TEXT(ring))
     return nil
   end
   macroIndex = index
@@ -162,16 +163,16 @@ local function Place(ring)
   if not ring then return end
   local rings = Internal.Rings()
   if InCombatLockdown() then
-    Internal.Print(rings.COMBAT_TEXT)
+    Internal.ShowError(rings.COMBAT_TEXT)
     return
   end
   if not ns.RingBarActions.Available() then
-    Internal.Print(ns.RingBarActions.UNAVAILABLE_TEXT)
+    Internal.ShowError(ns.RingBarActions.UNAVAILABLE_TEXT)
     return
   end
   local index, message, note = rings.EnsureMacro(ring)
   if not index then
-    Internal.Print(message)
+    Internal.ShowError(message)
     Internal.Print(note)
     return
   end
