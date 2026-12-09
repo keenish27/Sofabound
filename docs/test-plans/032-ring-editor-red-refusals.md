@@ -54,7 +54,8 @@ R1 (`UIErrorsFrame:AddExternalErrorMessage` out of and in combat) already passed
   on that ring's tab. Expected: red "... is already in <ring>." at the top, nothing new in chat, cursor keeps
   the item.
 - **A4** (AC10, AC3; reworded by F1) Pick up a bag item with **no use** (a white item with no use, a sword
-  with no on-use ability, or a quest key) and drop it on the second ring's tab and on its slot area. Expected
+  with no on-use ability) and drop it on the second ring's tab and on its slot area. **Then do the same with a
+  key from the keyring** (e.g. the Krol'dok Compound Key; F2). Expected
   each time: red "Rings can't hold that.", nothing in chat, the cursor keeps the item, the ring doesn't change.
 - **A5** (AC10) Drop an item the ring **can** hold onto the second ring (with free slots). Expected: the slice
   appears, **nothing red**, and **nothing new in chat**. (No editor path prints "Added ..." in chat; this is by
@@ -112,6 +113,9 @@ Most of these refusals can't be reached in game (the unit tests cover them). Do 
   example `2592`, Wool Cloth, if it's new to you). Expected: one line "Rings can't hold <name>.". Fail: no line
   at all after 15 seconds, or two lines. (If an item never loads, after about 10 seconds it's added as
   "Added item:<id> ...", the old behaviour; note it if you see that.)
+- **D7** (F2) `/sofa ring <second ring> add` with the keyring key's **link** (Shift-click it into the command).
+  Expected: one chat line "Rings can't hold <key name>.", nothing red, the ring doesn't change. Then open the
+  editor's Add picker, Items tab: no key is listed, and on-use items (potions) still are.
 - **D6** (F1) Existing slices: a ring that already held a no-use item before this fix still shows it after
   `/reload`, and `/sofa ring list` lists it.
 - **D2** Abilities still cast and Escape closes windows normally after the red lines. No Lua errors, no
@@ -173,3 +177,9 @@ the new D3, D4, D5, D6. `/reload` is fine between steps, except D5 needs a full 
 
 Not retested this round (still untested): A2, B5, C3. A6, B1-B4, C1, C2, C4-C6, E1 passed on 4f6c800 and
 weren't affected by F1.
+
+### Retest after F2 (fixed 2026-12-09, not yet confirmed in game)
+
+F2 added keys (item class Key) to the items rings refuse. These steps are **untested again**: A4 (now with the
+keyring key as well), A5 (an on-use drop is still accepted, nothing in chat), D3, D4 and the new D7. `/reload` is
+fine between steps.

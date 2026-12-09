@@ -273,6 +273,25 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
       assert.same({ { "item", 111 }, { "item", 2589 } }, Slices(1))
     end)
 
+    -- 032 F2 (C1, K1): a key carries a hidden use spell ("Opening") but rings refuse it.
+    it("a loaded key with a hidden use spell is refused in red, stays on the cursor, ring unchanged",
+      function()
+      wow.items[267089] = { name = "Krol'dok Compound Key", icon = 1, count = 1, spell = "Opening",
+        classID = 13 }
+      local before = Copy(SofaboundCharDB)
+      wow.SetCursor("item", 267089)
+      assert.is_true(wow.ReceiveDrag(W().slots[1]))
+      assert.equal(1, ErrCount(CANT))
+      assert.equal(0, #wow.chat)
+      assert.equal(0, Cleared())
+      assert.same({ "item", 267089 }, { GetCursorInfo() })
+      assert.same(before, SofaboundCharDB)
+      NextFrame()
+      wow.ReceiveDrag(W().tabs[2]) -- a ring tab refuses it the same way
+      assert.equal(2, ErrCount(CANT))
+      assert.same({}, Slices(2))
+    end)
+
     it("a raising PlayerHasToy counts as not a toy (added as an item)", function()
       _G.PlayerHasToy = function() error("boom") end
       wow.SetCursor("item", TOY)

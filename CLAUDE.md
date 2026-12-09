@@ -205,6 +205,10 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
   gave a name without a spell. A bag item picked up onto the cursor without hovering it first was
   **already loaded** (`GetCursorInfo` item, name and spell at once). So "name known, no spell" means no
   use; a missing name means not loaded yet.
+- Keys (2026-12-09, 032 F2 check C1, out of combat): a key picked up from the **keyring** gives `GetCursorInfo`
+  `"item", <itemID>`, is loaded, and `C_Item.GetItemSpell` returns a **hidden** spell ("Opening", 3366) that its
+  tooltip doesn't show. `select(6, C_Item.GetItemInfoInstant(id))` gives class 13 (Key). So "has an item spell"
+  doesn't mean "has a use" for keys; check the class.
 - Red error text (2026-12-08, spec 032 R1, `/run`, out of and in combat):
   `UIErrorsFrame:AddExternalErrorMessage(text)` from addon code showed red text in the error area; a
   repeat flashed the same line instead of stacking; no Lua errors, failed-action messages or blocked

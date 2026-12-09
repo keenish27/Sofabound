@@ -604,6 +604,63 @@ describe("/sofa ring commands (spec 008 T8)", function()
     end)
   end)
 
+  -- 032 F2 (C1, K1): a key has a hidden use spell ("Opening") but is refused like a no-use item.
+  describe("keys (032 F2)", function()
+    local KEY = 267089
+    local function Events(id, success)
+      local mark = #wow.chat
+      wow.FireEvent("GET_ITEM_INFO_RECEIVED", id, success)
+      wow.FireEvent("ITEM_DATA_LOAD_RESULT", id, success)
+      local out = {}
+      for i = mark + 1, #wow.chat do out[#out + 1] = wow.chat[i] end
+      return out
+    end
+
+    before_each(function()
+      wow.items[KEY] = { name = "Krol'dok Compound Key", icon = 7, count = 1, spell = "Opening", classID = 13 }
+      wow.bags[1] = { size = 4, [1] = KEY }
+    end)
+
+    it("refuses a loaded key by ID, link, item:ID and bag name, in chat, ring unchanged", function()
+      Run("add 111")
+      local before = Copy(SofaboundCharDB)
+      local attrs = Attrs()
+      for _, text in ipairs({ "add 267089", "add item:267089",
+        "add |cffffffff|Hitem:267089::::|h[Krol'dok Compound Key]|h|r", "add krol'dok compound key" }) do
+        Has(Run(text), "Rings can't hold Krol'dok Compound Key.")
+      end
+      assert.same(before, SofaboundCharDB)
+      assert.same(attrs, Attrs())
+      assert.same({}, wow.uiErrors)
+    end)
+
+    it("an unloaded key by ID waits silently, then is refused once it loads (event)", function()
+      wow.items[KEY].cached = false
+      assert.equal("", Run("add 267089"))
+      wow.items[KEY].cached = true
+      local out = Events(KEY, true)
+      assert.equal(1, #out)
+      Has(out[1], "Rings can't hold Krol'dok Compound Key.")
+      assert.same({}, Slices())
+    end)
+
+    it("an unloaded key by ID is refused by a poll once it loads", function()
+      wow.items[KEY].cached = false
+      assert.equal("", Run("add 267089"))
+      wow.items[KEY].cached = true
+      local mark = #wow.chat
+      wow.AdvanceTime(ns.Rings.ITEM_POLL_SECONDS)
+      assert.equal(mark + 1, #wow.chat)
+      Has(wow.chat[mark + 1], "Rings can't hold Krol'dok Compound Key.")
+      assert.same({}, Slices())
+    end)
+
+    it("an on-use class 0 item is still added", function()
+      wow.items[KEY].classID = 0
+      Has(Run("add 267089"), "Added Krol'dok Compound Key to Ring 1 (slice 1).")
+    end)
+  end)
+
   describe("remove, clear and list (AC9, AC16)", function()
     before_each(function()
       Run("add 111")

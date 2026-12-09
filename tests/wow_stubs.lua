@@ -2443,11 +2443,17 @@ local function NewCItem()
     -- itemID, itemType, itemSubType, itemEquipLoc, icon, classID, subClassID (MayReturnNothing).
     -- Needs no cache: answers for every item in M.items, cached or not; nothing for others.
     -- The 4th return is the entry's `equipLoc` (spec 031; "" by default, e.g. "INVTYPE_TRINKET").
+    -- The 6th and 7th are its `classID` and `subClassID` (032 F2; 0 by default, Consumable; a key is
+    -- classID 13, Enum.ItemClass.Key in ItemConstantsDocumentation.lua). A function `classID` is called
+    -- (to make it raise or return junk).
     GetItemInfoInstant = function(itemInfo)
       local id = ItemID(itemInfo)
       local item = id and M.items[id]
       if not item then return end
-      return id, "", "", item.equipLoc or "", item.icon or 134400, 0, 0
+      local classID = item.classID
+      if type(classID) == "function" then classID = classID() end
+      if classID == nil then classID = 0 end
+      return id, "", "", item.equipLoc or "", item.icon or 134400, classID, item.subClassID or 0
     end,
   }
 end

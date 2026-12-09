@@ -55,7 +55,9 @@ starts are ignored and the cursor is left as it was. The editor is never open in
    focus moves to the new slice (as after an Add picker add).
 6. Items are accepted only if they have a use, by the Add picker's "usable items" rule (spec 016's
    Items tab, spec 031 rule 3): an item is refused when it isn't a toy and `C_Item.GetItemSpell(id)`
-   returns no spell. The refusal is the same as for any other thing a ring can't hold: red
+   returns no spell. Keys (item class Key, `Enum.ItemClass.Key` = 13 from `C_Item.GetItemInfoInstant`)
+   are refused too, even though the client gives them a hidden "Opening" spell (032 F2 check C1); the Add
+   picker leaves them out the same way. The refusal is the same as for any other thing a ring can't hold: red
    `Rings can't hold that.` (spec 032), nothing in chat, and the item stays on the cursor. Owned toys
    are always accepted. `/sofa ring add <item>` refuses the same items (in chat, as slash command output
    does). An item whose data isn't loaded yet is checked as soon as it loads: `/sofa ring add` requests
@@ -63,7 +65,7 @@ starts are ignored and the cursor is left as it was. The editor is never open in
    about 10 seconds, it's added as before. (An item on the cursor from the bags is already loaded, 032 F1
    probe P1; a dropped item or an Add picker row with no name yet is accepted as before.) Slices already
    in a ring are left as they are. (Changed 2026-12-09 by 032 F1; before, any item was accepted and was
-   meant to be shown greyed when it had no use.)
+   meant to be shown greyed when it had no use. Keys added 2026-12-09 by 032 F2.)
 
 ### 2. Rearrange slices (slice → slot)
 1. Left-drag a filled slot of the selected ring to start a **slice drag**. Empty slots don't

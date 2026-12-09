@@ -3084,3 +3084,97 @@ describe("Rings.ItemHasNoUse (032 F1)", function()
     assert.is_true((Rings.AddEntry(ring, "toy", TOY)))
   end)
 end)
+
+-- 032 F2 (C1, user decision K1): keys carry a hidden use spell ("Opening"), so a loaded item of class
+-- Key (Enum.ItemClass.Key, 13) counts as no use too.
+describe("Rings.ItemHasNoUse keys (032 F2)", function()
+  local ns, Rings
+  local KEY, POTION, TOY = 267089, 13446, 54452
+
+  before_each(function()
+    ns = wow.LoadAndInit()
+    Rings = ns.Rings
+    wow.items[KEY] = { name = "Krol'dok Compound Key", icon = 1, count = 1, spell = "Opening", classID = 13 }
+    wow.items[POTION] = { name = "Major Healing Potion", icon = 2, count = 1, spell = "Healing Potion" }
+    wow.items[TOY] = { name = "Toy Train Set", icon = 3, spell = "Use", classID = 13 }
+    wow.toys[TOY] = { name = "Toy Train Set", icon = 3, owned = true }
+  end)
+
+  after_each(function()
+    _G.issecretvalue = function() return false end
+    _G.Enum = nil
+  end)
+
+  it("a loaded key with a use spell is no use; an on-use class 0 item isn't", function()
+    assert.is_true(Rings.IsKeyItem(KEY))
+    assert.is_true(Rings.ItemHasNoUse(KEY))
+    assert.is_false(Rings.IsKeyItem(POTION))
+    assert.is_false(Rings.ItemHasNoUse(POTION))
+  end)
+
+  it("an owned toy is never refused, even with class Key", function()
+    assert.is_false(Rings.ItemHasNoUse(TOY))
+  end)
+
+  it("an unloaded key is never no use (checked only once the name is known)", function()
+    wow.items[KEY].cached = false
+    assert.is_false(Rings.ItemHasNoUse(KEY))
+  end)
+
+  it("uses 13 when Enum.ItemClass is missing, and Enum.ItemClass.Key when it's a plain number", function()
+    _G.Enum = nil
+    assert.is_true(Rings.ItemHasNoUse(KEY))
+    _G.Enum = { ItemClass = { Key = 99 } }
+    assert.is_false(Rings.ItemHasNoUse(KEY))
+    wow.items[KEY].classID = 99
+    assert.is_true(Rings.ItemHasNoUse(KEY))
+    _G.Enum = { ItemClass = { Key = "13" } } -- not a number: the fallback
+    assert.is_false(Rings.ItemHasNoUse(KEY))
+    wow.items[KEY].classID = 13
+    assert.is_true(Rings.ItemHasNoUse(KEY))
+    _G.Enum = { ItemClass = { Key = "SECRET" } }
+    _G.issecretvalue = function(v) return v == "SECRET" end
+    assert.is_true(Rings.ItemHasNoUse(KEY))
+  end)
+
+  it("a missing, raising, junk or secret class read means not a key (the spell rule decides)", function()
+    local real = C_Item.GetItemInfoInstant
+    C_Item.GetItemInfoInstant = nil
+    assert.is_false(Rings.ItemHasNoUse(KEY))
+    C_Item.GetItemInfoInstant = function() error("boom") end
+    assert.is_false(Rings.ItemHasNoUse(KEY))
+    C_Item.GetItemInfoInstant = function() end -- no answer
+    assert.is_false(Rings.ItemHasNoUse(KEY))
+    C_Item.GetItemInfoInstant = real
+    wow.items[KEY].classID = "13"
+    assert.is_false(Rings.ItemHasNoUse(KEY))
+    wow.items[KEY].classID = function() return "SECRET" end
+    _G.issecretvalue = function(v) return v == "SECRET" end
+    assert.is_false(Rings.ItemHasNoUse(KEY))
+    wow.items[KEY].spell = nil -- no spell: refused by the spell rule as before
+    assert.is_true(Rings.ItemHasNoUse(KEY))
+  end)
+
+  it("AddEntry refuses a loaded key with its name and leaves the ring unchanged", function()
+    local ok, ring = Rings.Create()
+    assert.is_true(ok)
+    local added, message = Rings.AddEntry(ring, "item", KEY)
+    assert.is_false(added)
+    assert.equal("Rings can't hold Krol'dok Compound Key.", message)
+    assert.same({}, ring.record.slices)
+    assert.is_true((Rings.AddEntry(ring, "item", POTION)))
+  end)
+end)
+
+-- 032 F2 Do 4: key slices saved before the fix aren't removed or hidden.
+describe("existing key slices (032 F2)", function()
+  it("load and stay in the ring", function()
+    local KEY = 267089
+    local ns = wow.LoadAndInit({ savedVariables = { SofaboundCharDB = { rings = { list = {
+      { id = "1", slices = { { kind = "item", id = KEY } } } } } } } })
+    wow.items[KEY] = { name = "Krol'dok Compound Key", icon = 1, count = 1, spell = "Opening", classID = 13 }
+    local ring = ns.Rings.Get("1")
+    assert.same({ { kind = "item", id = KEY } }, ring.record.slices)
+    assert.same({ { kind = "item", id = KEY } }, SofaboundCharDB.rings.list[1].slices)
+  end)
+end)

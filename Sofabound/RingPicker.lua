@@ -28,7 +28,8 @@
 --    the stack counts added up. Gear (RingData.IsGearEquipLoc on the item's equip location) is left
 --    out, before any name lookup, so it gets no load request here.
 --    An item is usable when C_Item.GetItemSpell(id) returns a spell (it has a
---    use effect; "usable right now" would hide a potion on cooldown). An item whose name
+--    use effect; "usable right now" would hide a potion on cooldown) and it isn't a key
+--    (Rings.IsKeyItem, 032 F2: keys carry a hidden use spell; rings refuse them). An item whose name
 --    isn't cached gets a load request and a placeholder row, and is re-checked when the editor
 --    sees GET_ITEM_INFO_RECEIVED / ITEM_DATA_LOAD_RESULT. Placeholders sort last.
 --  * Spells: spell book skill lines (not hidden, not off-spec) in the player bank, items of type
@@ -145,7 +146,16 @@ local function ItemRow(info)
   return id, count, info.iconFileID
 end
 
--- Adds one bag stack. `skip[id]` remembers items without a use effect so they're looked up once.
+-- Whether a loaded item is a key (032 F2: keys carry a hidden use spell), through the rings' own rule
+-- (Rings.IsKeyItem) so the picker and drops agree; false when Rings isn't there.
+local function IsKey(id)
+  local rings = ns.Rings
+  local isKey = type(rings) == "table" and rings.IsKeyItem
+  return type(isKey) == "function" and isKey(id) == true
+end
+
+-- Adds one bag stack. `skip[id]` remembers items without a use effect (or keys) so they're looked up
+-- once.
 local function AddItem(byID, skip, id, count, icon)
   local row = byID[id]
   if row then
@@ -157,7 +167,7 @@ local function AddItem(byID, skip, id, count, icon)
   local loading = not PlainString(name)
   if loading then
     CallAPI("C_Item", "RequestLoadItemDataByID", id)
-  elseif CallAPI("C_Item", "GetItemSpell", id) == nil then
+  elseif CallAPI("C_Item", "GetItemSpell", id) == nil or IsKey(id) then
     skip[id] = true
     return
   end

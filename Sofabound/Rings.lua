@@ -100,8 +100,10 @@
 --    the editor's picks) are untrusted: the pure parser (RingCommands.lua) classifies chat text,
 --    item IDs are checked with C_Item.GetItemInfoInstant and spells must be known before
 --    anything is saved. An item with no use is refused (Rings.ItemHasNoUse, 032 F1; after the ring
---    refusals), and `add <item>` with an item whose data isn't loaded waits for it (WaitForItem:
---    load events, or C_Timer polls for about 10 s and then added unchecked).
+--    refusals). A loaded key (item class Key) counts as no use too: the client gives keys a hidden
+--    use spell ("Opening", seen in game 032 F2), so GetItemSpell alone can't tell them apart.
+--    `add <item>` with an item whose data isn't loaded waits for it (WaitForItem: load events,
+--    or C_Timer polls for about 10 s and then added unchecked).
 --    Slices already saved are never checked again.
 --  * The macro only ever contains `/click <ring button name>` and is a character macro (spec
 --    009). Macro APIs are looked up at call time; when one is missing only `/sofa ring macro` and
@@ -754,11 +756,41 @@ local function ReadItemSpell(itemID)
   return true, spellName, spellID
 end
 
---- Whether a ring refuses `itemID` for having no use (spec 018 Behavior 1.6, changed by 032 F1; the
--- Add picker's "usable items" rule, spec 031 rule 3). True only when the player doesn't own it as a
--- toy, its data is loaded (C_Item.GetItemNameByID gives a plain string) and C_Item.GetItemSpell gives
--- nothing. An unloaded item (probe P1: no name and no spell until it loads), a missing API, a raise or
--- a secret means "can't tell": false, not refused.
+-- Enum.ItemClass.Key's value in the export (ItemConstantsDocumentation.lua), used when Enum lacks it.
+Rings.FALLBACK_ITEM_CLASS_KEY = 13
+
+local function PlainNumber(value)
+  return type(value) == "number" and not IsSecret(value)
+end
+
+--- Whether `itemID` is of item class Key (032 F2): the 6th return of C_Item.GetItemInfoInstant equals
+-- Enum.ItemClass.Key, read at call time (FALLBACK_ITEM_CLASS_KEY when Enum, ItemClass or Key is
+-- missing or not a plain number). A missing API, a raise, no answer, a non-number or a secret class
+-- means "not a key". Also used by the Add picker (RingPicker.lua), so the two lists agree.
+function Rings.IsKeyItem(itemID)
+  if not PlainNumber(itemID) then
+    return false
+  end
+  local classID = select(6, CallAPI("C_Item", "GetItemInfoInstant", itemID))
+  if not PlainNumber(classID) then
+    return false
+  end
+  local enum = _G.Enum
+  local classes = type(enum) == "table" and enum.ItemClass
+  local key = type(classes) == "table" and classes.Key
+  if not PlainNumber(key) then
+    key = Rings.FALLBACK_ITEM_CLASS_KEY
+  end
+  return classID == key
+end
+
+--- Whether a ring refuses `itemID` for having no use (spec 018 Behavior 1.6, changed by 032 F1 and
+-- F2). True only when the player doesn't own it as a toy, its data is loaded
+-- (C_Item.GetItemNameByID gives a plain string), and then either C_Item.GetItemSpell gives nothing or
+-- the item is a key (Rings.IsKeyItem: keys carry a hidden use spell, 032 F2). An unloaded item
+-- (probe P1: no name and no spell until it loads), a missing API, a raise or a secret means "can't
+-- tell": false, not refused. Keys are checked only once the name is known, so a refusal always has a
+-- name and `add <id>` of an unloaded key waits for its data like any other item.
 function Rings.ItemHasNoUse(itemID)
   if type(itemID) ~= "number" or IsSecret(itemID) or OwnsToy(itemID) ~= false then
     return false
@@ -766,6 +798,9 @@ function Rings.ItemHasNoUse(itemID)
   local name = CallAPI("C_Item", "GetItemNameByID", itemID)
   if not IsPlainString(name) or name == "" then
     return false
+  end
+  if Rings.IsKeyItem(itemID) then
+    return true
   end
   local read, spellName, spellID = ReadItemSpell(itemID)
   return read and spellName == nil and spellID == nil
