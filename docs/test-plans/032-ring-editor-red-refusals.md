@@ -155,3 +155,21 @@ Most of these refusals can't be reached in game (the unit tests cover them). Do 
 F1 changed which items rings accept (spec 018 Behavior 1.6). These steps are **untested again**: A4 (reworded),
 A5 (an on-use drop is still accepted, nothing in chat), A1 and A3 (drop refusals still win, cursor kept), D1, and
 the new D3, D4, D5, D6. `/reload` is fine between steps, except D5 needs a full cold start.
+
+### 2026-12-09, retest after F1, branch spec/032-ring-editor-red-refusals at 31f157a (0.9.4 in progress)
+
+| Step | Result | Notes |
+|---|---|---|
+| A1 | Pass | |
+| A3 | Pass | |
+| A4 | **Partial** (F2) | Refused as expected for a sword with no on-use ability and a gorilla fang. A quest key (Krol'dok Compound Key) **was accepted** when dropped on the editor. Its tooltip shows no "Use:" line. It is kept in the keyring, not only the bags. |
+| A5 | Pass | |
+| D1 | Pass | |
+| D2 | Pass | |
+| D3 | Pass | |
+| D4 | Pass | |
+| D5 | Pass | Time to load not reported. |
+| D6 | Pass | |
+
+Not retested this round (still untested): A2, B5, C3. A6, B1-B4, C1, C2, C4-C6, E1 passed on 4f6c800 and
+weren't affected by F1.
