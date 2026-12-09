@@ -930,6 +930,18 @@ describe("RingDisplay (spec 008 T6)", function()
       assert.same({ true }, GreyedFor({ { kind = "item", id = 999 } }))
     end)
 
+    it("a worn item (client count 1, none in bags) shows 1 and isn't greyed (spec 031 AC5)", function()
+      wow.items[777] = { name = "Charm", icon = 9, spell = true, equipLoc = "INVTYPE_TRINKET", count = 1 }
+      wow.inventory[13] = 777
+      local info = RingDisplay.EntryInfo({ kind = "item", id = 777 })
+      assert.equal(1, info.count)
+      assert.is_false(RingDisplay.IsGreyed(info))
+      greyRings = greyRings + 1
+      local ring = NewRing("G" .. greyRings, { { kind = "item", id = 777 } })
+      assert.is_false(ring.display.slices[1].greyed)
+      assert.equal("1", ring.display.slices[1].count:GetText())
+    end)
+
     it("greys an unknown spell and an unusable spell", function()
       wow.spells[HEAL].known = false
       wow.spells[SHIELD].usable = false

@@ -3085,6 +3085,27 @@ describe("wow_stubs bags, lookups and macros (spec 008 T8)", function()
       assert.equal(0, select("#", C_Item.GetItemInfoInstant(6)))
     end)
 
+    it("GetItemInfoInstant's 4th return is the entry's equipLoc, empty by default (spec 031)", function()
+      wow.items[5] = { name = "Bread", icon = 77 }
+      wow.items[6] = { name = "Charm", icon = 78, equipLoc = "INVTYPE_TRINKET" }
+      assert.equal("", select(4, C_Item.GetItemInfoInstant(5)))
+      assert.equal("INVTYPE_TRINKET", select(4, C_Item.GetItemInfoInstant(6)))
+      assert.equal(78, select(5, C_Item.GetItemInfoInstant(6)))
+    end)
+
+    it("GetInventoryItemID answers from wow.inventory for the player; Reset clears it (spec 031)", function()
+      wow.inventory[13] = 5
+      assert.equal(5, GetInventoryItemID("player", 13))
+      assert.is_nil(GetInventoryItemID("player", 14))
+      assert.is_nil(GetInventoryItemID("target", 13))
+      assert.equal(1, INVSLOT_FIRST_EQUIPPED)
+      assert.equal(19, INVSLOT_LAST_EQUIPPED)
+      _G.INVSLOT_LAST_EQUIPPED = 5
+      wow.Reset()
+      assert.same({}, wow.inventory)
+      assert.equal(19, INVSLOT_LAST_EQUIPPED)
+    end)
+
     it("GetSpellIDForSpellIdentifier takes IDs, links and case-insensitive names", function()
       wow.spells[7] = { name = "Renew" }
       wow.spells[3] = { name = "Renew" }
@@ -3242,6 +3263,11 @@ describe("wow_stubs bags, lookups and macros (spec 008 T8)", function()
     has(instant, "MayReturnNothing = true")
     has(instant, 'Name = "itemID", Type = "number"')
     has(instant, 'Name = "icon", Type = "fileID"')
+    -- The 4th return is the equip location (spec 031), right before the icon.
+    has(instant, 'Name = "itemEquipLoc", Type = "cstring", Nilable = false },\n\t\t\t\t{ Name = "icon"')
+    local constants = Read("Blizzard_FrameXMLBase/Constants.lua")
+    has(constants, "INVSLOT_HEAD \t\t= 1; INVSLOT_FIRST_EQUIPPED = INVSLOT_HEAD;")
+    has(constants, "INVSLOT_LAST_EQUIPPED = INVSLOT_TABARD;")
     local spellID = after(Read(docs .. "SpellDocumentation.lua"), 'Name = "GetSpellIDForSpellIdentifier",', 900)
     has(spellID, "MayReturnNothing = true")
     has(spellID, 'Name = "spellID", Type = "number"')

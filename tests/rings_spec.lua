@@ -677,7 +677,7 @@ describe("Rings (spec 008 T7)", function()
 
   describe("display updates", function()
     local EVENTS = { "BAG_UPDATE_DELAYED", "SPELL_UPDATE_COOLDOWN", "BAG_UPDATE_COOLDOWN", "SPELLS_CHANGED",
-      "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT" }
+      "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT", "PLAYER_EQUIPMENT_CHANGED" }
 
     for _, event in ipairs(EVENTS) do
       it(event .. " redraws open rings only, in and out of combat", function()
