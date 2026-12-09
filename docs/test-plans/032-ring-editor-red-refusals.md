@@ -107,3 +107,28 @@ Most of these refusals can't be reached in game (the unit tests cover them). Do 
 
 ## Results
 
+
+### 2026-12-09, branch spec/032-ring-editor-red-refusals at 4f6c800 (0.9.4 in progress)
+
+| Step | Result | Notes |
+|---|---|---|
+| A1 | Pass | |
+| A2 | Pass | |
+| A3 | Pass | |
+| A4 | **Fail** (F1) | The editor accepted items that have no use: a sword with no on-use ability, a white (common) item with no use, and a quest key. No "Rings can't hold that." refusal was reported. |
+| A5 | Pass | |
+| A6 | Pass | |
+| B1 | Pass | |
+| B2 | Pass | |
+| B3 | Pass | |
+| B4 | Pass | |
+| B5 | Untested | Not enough macros to fill the character macro slots. |
+| C1 | Pass | |
+| C2 | Pass | |
+| C3 | Untested | The tester couldn't find an Options setting that waits for Apply (every one they tried applied before leaving the window). |
+| C4 | Pass | |
+| C5 | Pass | |
+| C6 | Pass | |
+| D1 | Pass | |
+| D2 | Pass | |
+| E1 | Pass | |
