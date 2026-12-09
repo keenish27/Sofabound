@@ -1,6 +1,6 @@
 # 032: Ring editor refusals as Blizzard's red error text
 
-Status: Approved
+Status: Built
 Client: 16001
 Version bump: none (joins the unreleased 0.9.4, with specs 030 and 031; user decision 2026-12-08)
 Major UI change: no (no new or reworked frame, art, focus or footer: only where existing refusal
