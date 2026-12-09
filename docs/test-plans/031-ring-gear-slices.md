@@ -123,3 +123,33 @@ reloads).
 
 ## Results
 
+
+### 2026-12-08, build 216f578 (0.9.4 in progress), reported by the user
+
+No failures. No Lua errors, "Interface action failed" or blocked-action popups were reported.
+
+| Step | Result | Seen |
+|---|---|---|
+| A1 | P | Worn trinket used in combat by second tap |
+| A2 | P | Worn trinket used in combat by flick |
+| A3 | P | |
+| A4 | P | |
+| A5 | Recorded (record-only step) | In combat, picking the slice of an on-use item in bags gave Blizzard's red error text "You can't do that in combat". No other messages were reported |
+| A6 | U | No second on-use item to test with |
+| B1 | P | |
+| B2 | P (partial) | Non-gear items aren't listed on Gear. Whether a passive trinket is left out wasn't checked (no passive trinket to test with) |
+| B3 | P | |
+| B4 | P | |
+| B5 | P | |
+| B6 | U | No duplicate item |
+| B7 | P | |
+| B8 | P | |
+| B9 | U | No loading placeholders were seen (data likely already cached) |
+| C1 | P | |
+| C2 | P | 3440×1440, UI scale 100% |
+| C3 | U (partial) | Rows start one row lower (seen). 7 visible rows and the scroll bar position weren't checked: only 2 items listed |
+| C4 | P | |
+| C5 | P | |
+| D1 | P | |
+| D2 | P | |
+| D3 | P | |

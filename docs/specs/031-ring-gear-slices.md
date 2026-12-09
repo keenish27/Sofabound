@@ -51,8 +51,8 @@ food. After this spec the Items tab lists no gear.
    (user decision 2026-12-08).
 7. **Using.** Unchanged item slice behavior: the ring button's `type = "item"`, `item = "item:<id>"`
    (Ring.lua). For a worn item this uses it, in and out of combat (probe G2). For gear in bags, the client
-   equips it, even on cooldown (G3, out of combat); in combat, what the client does is untested and the
-   addon adds nothing.
+   equips it, even on cooldown (G3, out of combat); in combat, the client refuses with its red "You can't do that in combat"
+   (in-game test A5) and the addon adds nothing.
 8. **Display.** Unchanged item slice display (icon, name, cooldown swipe, greyed with a count of 0).
    `C_Item.GetItemCount(id)` counts worn items (G1 passed), so a worn item's slice shows "1" and isn't
    greyed.
@@ -164,9 +164,9 @@ overlapping, the last tab's art inside the picker, the Gear note on one line ins
 | Behavior the design needs | Why it's uncertain | Smallest in-game test (pass/fail) | Result |
 |---|---|---|---|
 | G1: `GetInventoryItemID("player", 13)` returns a worn trinket's ID; `C_Item.GetItemSpell(id)` returns a spell for an on-use trinket and nil for a passive one; `C_Item.GetItemCount(id)` is 1 for a worn item with none in bags | Inventory APIs aren't confirmed on Forever; whether `GetItemCount` counts worn items decides whether the slice is greyed | Test steps 1–2 | passed (2026-12-08, user): worn trinket in slot 13 gave its ID; `GetItemSpell` printed a name and spell ID; `GetItemCount` printed 1 with none in bags. The passive-trinket nil case wasn't tried (it's the Items tab's existing test) |
-| G2: A ring item slice (`type = "item"`, `item = "item:<id>"`) uses the **worn** on-use item, out of and in combat, picked by second tap and by flick, with no failed-action message, blocked-action event or Lua error, and the slice shows its cooldown afterwards | Only bag items have been used from rings so far | Test steps 3–6 | out of combat passed (2026-12-08, user): the worn trinket's slice wasn't greyed and picking it used the trinket. **In combat: risk accepted by the user (2026-12-08)**, untested because the trinket has a 10-minute cooldown. Flick not reported separately |
+| G2: A ring item slice (`type = "item"`, `item = "item:<id>"`) uses the **worn** on-use item, out of and in combat, picked by second tap and by flick, with no failed-action message, blocked-action event or Lua error, and the slice shows its cooldown afterwards | Only bag items have been used from rings so far | Test steps 3–6 | out of combat passed (2026-12-08, user): the worn trinket's slice wasn't greyed and picking it used the trinket. **In combat: risk accepted by the user (2026-12-08)**; then seen in the in-game test (2026-12-08, A1/A2): used in combat by second tap and by flick, clean |
 | G4: `C_Item.GetItemInfoInstant(id)`'s 4th return is the equip location (e.g. `INVTYPE_TRINKET`) for gear and something rule 2 excludes for a non-gear item like a Hearthstone | Only its 1st return has been used; rule 2 depends on the 4th | Test step 8 | passed (2026-12-08, user): trinket 280766 gave `INVTYPE_TRINKET`; Hearthstone 6948 gave `INVTYPE_NON_EQUIP_IGNORE` (not `""`), which rule 2 already excludes. Unit tests cover both `""` and `INVTYPE_NON_EQUIP_IGNORE` |
-| G3 (record only): picking an on-use trinket slice when it's in **bags** (not worn) | Blizzard's "use" on unworn gear equips it; in combat that should be refused. The design keeps today's Items tab behavior either way, but the README should say what happens | Test step 7 | seen (2026-12-08, user, out of combat): picking the slice of a trinket taken off into bags **equips it**, even while it's on cooldown. In combat: untested. README says so (AC7) |
+| G3 (record only): picking an on-use trinket slice when it's in **bags** (not worn) | Blizzard's "use" on unworn gear equips it; in combat that should be refused. The design keeps today's Items tab behavior either way, but the README should say what happens | Test step 7 | seen (2026-12-08, user, out of combat): picking the slice of a trinket taken off into bags **equips it**, even while it's on cooldown. In combat (2026-12-08, in-game test A5): Blizzard's red error "You can't do that in combat", no other messages reported. README says so (AC7) |
 
 ### In-game test (no probe addon: uses the installed Sofabound and chat commands)
 Needs an on-use trinket (e.g. a PvP insignia or any "Use:" trinket) and, ideally, a passive one.
