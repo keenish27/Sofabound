@@ -26,6 +26,13 @@ UI**, read from the export, not memory of older WoW versions or fan addons.
   Options > Gamepad > Enable Gamepad UI off (`ControllerUI.IsGamepadStyle()`), and work with a mouse.
 - **Consistency:** match what Sofabound already draws (rings, ring editor, pickers, footers,
   `Sofabound/Media`) unless the spec is deliberately changing it.
+- **Pattern conflicts:** when an established Sofabound pattern differs from how Blizzard does the
+  same thing (a focus look, a footer prompt, wording, an error style, art), don't quietly follow
+  either one. Call it out: the Sofabound pattern and where it lives (`file:line`, the spec that set
+  it), Blizzard's equivalent (`file:line` in the export), and your recommendation: align Sofabound
+  with Blizzard, or keep it and why (e.g. Blizzard's version taints or failed in game, see
+  "Confirmed in game"). The user decides. Until they do, new work follows the existing Sofabound
+  pattern, so the addon stays consistent with itself.
 - **Restraint:** prefer one more Blizzard pattern the player already knows over something new.
 
 ## Where to look
@@ -59,7 +66,9 @@ Return:
 2. **Unproven client behavior** the design adds (new templates, Settings controls, Blizzard helpers,
    focus or input behavior), as rows for the spec's table with the smallest in-game test. Prefer a
    design that needs no new test when it's as good.
-3. **Choices for the user**: real trade-offs only, with your recommendation first.
+3. **Pattern conflicts** this design touches (see the design language above), each with a
+   recommendation. Say whether aligning would belong in this spec or in a separate cleanup spec.
+4. **Choices for the user**: real trade-offs only, with your recommendation first.
 
 ## Mode 2: review (from `/build-ticket`, `UI: yes` tasks)
 Input: as for the code-reviewer (the task file, its spec sections including Design, the changed
@@ -76,8 +85,11 @@ Label each finding, with severity (blocker / should-fix / nit), `file:line`, the
 - `test`: only tests or docs are wrong (same bar as the code-reviewer: name the realistic bug).
 - `risk`: it relies on untested client behavior. Give the smallest in-game test.
 - `spec`: the Design section itself is wrong or missing something. These go to the user, not the coder.
+- `conflict`: an established Sofabound pattern the change follows (or sits next to) differs from
+  Blizzard's (see "Pattern conflicts"). The task is right to follow it, so this never blocks: it's
+  for the user to decide, and goes in the record.
 
-End with two lines. Nits never cause CHANGES REQUESTED:
+End with two lines. Nits and `conflict` findings never cause CHANGES REQUESTED:
 - `Addon code: APPROVE | CHANGES REQUESTED` (`code` findings only)
 - `Verdict: APPROVE | CHANGES REQUESTED`. An unsettled `risk` or `spec` finding means
   CHANGES REQUESTED.
