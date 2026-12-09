@@ -73,7 +73,7 @@ describe("Add slice picker scrolling (spec 020 T3)", function()
   it("shrinks the rows for the bar and keeps names inside", function()
     OpenPicker(3)
     local row = W().picker.rows[1]
-    assert.equal(448 - ns.ScrollList.RESERVED, row:GetWidth())
+    assert.equal(480 - ns.ScrollList.RESERVED, row:GetWidth())
     assert.is_true(row.name:GetWidth() < row:GetWidth())
   end)
 
@@ -270,6 +270,24 @@ describe("Add slice picker scrolling (spec 020 T3)", function()
     end)
   end)
 
+  describe("note (Gear tab)", function()
+    it("starts the list one row lower, like Toys", function()
+      OpenPicker(0)
+      for i = 1, 12 do
+        wow.items[600 + i] = { name = string.format("Gear%02d", i), icon = i, spell = true,
+          equipLoc = "INVTYPE_TRINKET", count = 1 }
+      end
+      wow.inventory[13] = 601
+      wow.FireEvent("PLAYER_EQUIPMENT_CHANGED")
+      wow.AdvanceTime(0)
+      W().picker.gear:Click()
+      assert.is_true(W().picker.note:IsShown())
+      local _, _, _, _, cy = Clip():GetPoint(1)
+      assert.equal(-72, cy)
+      assert.equal(1, #ShownRows())
+    end)
+  end)
+
   describe("every tab", function()
     local function Setup()
       OpenPicker(12)
@@ -375,7 +393,7 @@ describe("Add slice picker scrolling (spec 020 T3)", function()
     it("a tab switch starts at the top", function()
       OpenPicker(20)
       for _ = 1, 12 do Press("PADDDOWN") end
-      Press("PADRSHOULDER")
+      W().picker.spells:Click() -- Gear (next tab) has a note, which moves the rows down
       assert.equal(1, State().row)
       assert.equal(-44, RowY(W().picker.rows[1]))
     end)
@@ -867,7 +885,7 @@ describe("Add slice arrow and band while scrolling (spec 024 T2)", function()
     for i = 1, 12 do wow.mounts[i] = { name = "Mount" .. i, spellID = 300 + i, icon = i, isCollected = true } end
     wow.FireEvent("NEW_MOUNT_ADDED")
     wow.AdvanceTime(0)
-    for _, tab in ipairs({ "items", "spells", "professions", "mounts", "pets", "toys" }) do
+    for _, tab in ipairs({ "items", "gear", "spells", "professions", "mounts", "pets", "toys" }) do
       W().picker[tab]:Click()
       assert.equal(tab, State().pickerTab)
       local target = ArrowOn()
@@ -889,7 +907,7 @@ describe("Add slice arrow and band while scrolling (spec 024 T2)", function()
     assert.equal(1, row.band:GetAlpha() / 0.15)
     -- LB/RB change the tab the same way.
     Press("PADRSHOULDER")
-    assert.equal("spells", State().pickerTab)
+    assert.equal("gear", State().pickerTab)
     assert.is_nil(ArrowOn())
     Press("PADLSHOULDER")
     assert.equal(W().picker.rows[1], ArrowOn())

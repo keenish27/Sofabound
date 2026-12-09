@@ -226,11 +226,23 @@ describe("RingPicker (spec 011 T8)", function()
       assert.same({ "Idol" }, Names(Picker.Items({})))
     end)
 
-    it("Rows('gear') routes to Gear and TABS is unchanged", function()
+    it("Rows('gear') routes to Gear and Gear is the second tab", function()
       Trinket(20, "Charm")
       wow.inventory[13] = 20
       assert.same({ "Charm" }, Names(Picker.Rows("gear", {})))
-      assert.same({ "items", "spells", "professions", "mounts", "pets", "toys", "emotes" }, Picker.TABS)
+      assert.same({ "items", "gear", "spells", "professions", "mounts", "pets", "toys", "emotes" }, Picker.TABS)
+    end)
+
+    it("Note('gear') is always GEAR_NOTE; other tabs have no note without a filter", function()
+      assert.equal("Only gear with a Use: effect is listed. Using gear you aren't wearing equips it.",
+        Picker.GEAR_NOTE)
+      assert.equal(Picker.GEAR_NOTE, Picker.Note("gear"))
+      Trinket(20, "Charm")
+      wow.inventory[13] = 20
+      assert.equal(Picker.GEAR_NOTE, Picker.Note("gear"))
+      for _, tab in ipairs({ "items", "spells", "professions", "mounts", "pets", "emotes" }) do
+        assert.is_nil(Picker.Note(tab))
+      end
     end)
   end)
 
@@ -679,9 +691,9 @@ describe("RingPicker (spec 011 T8)", function()
     end)
   end)
 
-  it("TABS lists the seven tabs and Rows dispatches every one", function()
+  it("TABS lists the eight tabs and Rows dispatches every one", function()
     Init()
-    assert.same({ "items", "spells", "professions", "mounts", "pets", "toys", "emotes" }, Picker.TABS)
+    assert.same({ "items", "gear", "spells", "professions", "mounts", "pets", "toys", "emotes" }, Picker.TABS)
     wow.items[10] = { name = "Potion", icon = 1, spell = true }
     wow.bags[0] = { size = 1, 10 }
     wow.spellbook.lines = { { items = { { spellID = 1, name = "Smite" } } } }

@@ -10,8 +10,8 @@
 -- book items, saved as kind "spell", in profession order then book order), Mounts (collected, not
 -- hidden; kind "mount", id = mountID), Pets (one row per owned, summonable species; kind "pet",
 -- id = speciesID) and Toys (owned toys in the Toy Box's current filtered list; kind "toy",
--- id = itemID). Note(tab) is the text a tab shows when the list is incomplete on purpose
--- (the Toys tab while the Toy Box filters hide owned toys).
+-- id = itemID). Note(tab) is the text a tab shows under its list: a warning when the list is incomplete
+-- on purpose (the Toys tab while the Toy Box filters hide owned toys), and always on Gear (spec 031).
 --
 -- Spec 030 adds Emotes (kind "emote", id = the token string): one row per token of Blizzard's
 -- EmoteList and TextEmoteSpeechList, which it reads only through ns.RingEmotes (looked up at call time;
@@ -57,7 +57,7 @@ local FALLBACK_TYPE_SPELL = 1
 local MAX_BAG_FALLBACK = 4
 local MAX_LINE_ITEMS = 2000 -- sanity cap on one skill line's item count
 
-RingPicker.TABS = { "items", "spells", "professions", "mounts", "pets", "toys", "emotes" }
+RingPicker.TABS = { "items", "gear", "spells", "professions", "mounts", "pets", "toys", "emotes" }
 RingPicker.TOY_FILTER_NOTE = "Some toys are hidden by your Toy Box filters (Collections \226\134\146 Toys)."
 local MAX_TOYS = 5000 -- sanity cap on the filtered toy list
 local MAX_MOUNTS = 5000
@@ -441,8 +441,13 @@ function RingPicker.ToyFilterHiding()
   return learned ~= nil and shown < learned
 end
 
--- Per-tab "this list is incomplete on purpose" checks: tab -> function returning the note or nil.
+-- Gear's note (spec 031) is a permanent explainer of what the list holds and what picking an unworn item
+-- does, so it always shows, unlike Toys' warning, which shows only while a filter hides toys.
+RingPicker.GEAR_NOTE = "Only gear with a Use: effect is listed. Using gear you aren't wearing equips it."
+
+-- Per-tab notes: tab -> function returning the note or nil.
 local NOTES = {
+  gear = function() return RingPicker.GEAR_NOTE end,
   toys = function()
     if RingPicker.ToyFilterHiding() then return RingPicker.TOY_FILTER_NOTE end
     return nil

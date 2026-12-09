@@ -4,7 +4,7 @@ Spec: docs/specs/031-ring-gear-slices.md
 | Task | Title | Depends on | Sensitive | UI | Status |
 |---|---|---|---|---|---|
 | T1 | Add the gear rule, the Gear list and the gear-free Items list | none | no | no | done |
-| T2 | Add the Gear tab to the Add slice picker, widen it, and the 0.9.4 notes | T1 | no | yes | todo |
+| T2 | Add the Gear tab to the Add slice picker, widen it, and the 0.9.4 notes | T1 | no | yes | done |
 
 T1 is the data side, in `RingData` and `RingPicker` plus the stubs: rule 2 as a pure function, the
 `RingPicker.Gear` list (worn and bag gear with a use effect), the Items list without gear, and an

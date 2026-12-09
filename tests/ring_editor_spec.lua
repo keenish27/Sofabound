@@ -785,7 +785,7 @@ describe("RingEditor (spec 011 T7)", function()
         wow.InstallGamepadUI()
         wow.spellbook.lines = { { items = { { spellID = 8, name = "Renew", icon = 2002 } } } }
         Editor.Open()
-        Press("PADDRIGHT", "PAD1", "PADRSHOULDER") -- empty slot 1: picker, Spells tab
+        Press("PADDRIGHT", "PAD1", "PADRSHOULDER", "PADRSHOULDER") -- empty slot 1: picker, Spells tab
         assert.equal("picker", State().mode)
         assert.equal("Renew", W().picker.rows[1].name:GetText())
         assert.same({ 8 }, wow.spellLoadRequests)
@@ -1040,9 +1040,9 @@ describe("RingEditor (spec 011 T7)", function()
       assert.equal("item:222", ns.Rings.Get("1").button:GetAttribute("slice-2-value"))
     end)
 
-    it("RB shows the Spells tab and adding a spell saves it", function()
+    it("RB twice shows the Spells tab and adding a spell saves it", function()
       PickerSetup({})
-      Press("PAD1", "PADRSHOULDER")
+      Press("PAD1", "PADRSHOULDER", "PADRSHOULDER")
       assert.equal("spells", State().pickerTab)
       assert.same({ "Renew", "Smite" }, RowTexts())
       assert.is_true(W().picker.spells.selected:IsShown())
@@ -1059,7 +1059,7 @@ describe("RingEditor (spec 011 T7)", function()
       assert.equal("items", State().pickerTab)
       assert.equal(2, State().row)
       Press("PADRSHOULDER")
-      assert.equal("spells", State().pickerTab)
+      assert.equal("gear", State().pickerTab)
       assert.equal(1, State().row)
     end)
 
@@ -1136,11 +1136,188 @@ describe("RingEditor (spec 011 T7)", function()
 
     it("SPELLS_CHANGED refreshes the Spells tab", function()
       PickerSetup({})
-      Press("PAD1", "PADRSHOULDER")
+      Press("PAD1", "PADRSHOULDER", "PADRSHOULDER")
       wow.spellbook.lines[1].items[#wow.spellbook.lines[1].items + 1] = { spellID = 9, name = "Aaa Bolt" }
       wow.FireEvent("SPELLS_CHANGED")
       wow.AdvanceTime(0)
       assert.same({ "Aaa Bolt", "Renew", "Smite" }, RowTexts())
+    end)
+
+    describe("Gear tab (spec 031 T2)", function()
+      local GEAR_EMPTY = "No usable gear to show."
+      local function Gear(id, name, extra)
+        local item = { name = name, icon = 700 + id, spell = true, equipLoc = "INVTYPE_TRINKET", count = 1 }
+        for k, v in pairs(extra or {}) do item[k] = v end
+        wow.items[id] = item
+      end
+      -- Items, Spells and the rest come from PickerSetup, which resets the stubs, so the gear is set by
+      -- `setup`, called after it.
+      local function ToGear(slices, setup)
+        PickerSetup(slices)
+        if setup then setup() end
+        Press("PAD1", "PADRSHOULDER")
+        assert.equal("gear", State().pickerTab)
+      end
+      local function RowCounts()
+        local out = {}
+        for _, row in ipairs(W().picker.rows) do
+          if Shown(row) then out[#out + 1] = row.count:GetText() end
+        end
+        return out
+      end
+      local function FocusedID()
+        local row = W().picker.rows[State().row]
+        return row and row.name:GetText()
+      end
+
+      it("shows icon, name and count: empty for one, the number for three", function()
+        ToGear({}, function()
+          Gear(20, "Charm")
+          Gear(21, "Stack Ring", { count = 3, equipLoc = "INVTYPE_FINGER" })
+          wow.inventory[13] = 20
+          wow.bags[0] = { size = 4, 21, 21, 21 }
+        end)
+        assert.same({ "Charm", "Stack Ring" }, RowTexts())
+        assert.equal(720, W().picker.rows[1].icon:GetTexture())
+        assert.same({ "", "3" }, RowCounts())
+      end)
+
+      it("with no gear: the empty line, no rows, and A is unavailable", function()
+        ToGear({})
+        assert.same({}, RowTexts())
+        assert.is_true(W().picker.empty:IsShown())
+        assert.equal(GEAR_EMPTY, W().picker.empty:GetText())
+        assert.equal(Editor.EMPTY_TEXTS.gear, GEAR_EMPTY)
+        Press("PAD1")
+        assert.equal("picker", State().mode)
+        assert.same({}, SavedIDs(1))
+      end)
+
+      it("shows the gear note, the empty tab included", function()
+        ToGear({})
+        assert.is_true(W().picker.note:IsShown())
+        assert.equal(ns.RingPicker.GEAR_NOTE, W().picker.note:GetText())
+        Gear(20, "Charm")
+        wow.inventory[13] = 20
+        wow.FireEvent("PLAYER_EQUIPMENT_CHANGED", 13)
+        wow.AdvanceTime(0)
+        assert.is_true(W().picker.note:IsShown())
+        assert.equal(ns.RingPicker.GEAR_NOTE, W().picker.note:GetText())
+      end)
+
+      it("the footer on Gear shows A Add, B Back, LB and RB", function()
+        ToGear({}, function()
+          Gear(20, "Charm")
+          wow.inventory[13] = 20
+        end)
+        wow.SetInputStyle("Gamepad")
+        wow.FireEvent("GAME_PAD_ACTIVE_CHANGED", true)
+        assert.same({
+          { 1, "Add", true }, { 2, "Back", true }, { 5, "Previous tab", true }, { 6, "Next tab", true },
+        }, FooterLabels())
+      end)
+
+      it("a mouse click on the tab opens Gear", function()
+        PickerSetup({})
+        Press("PAD1")
+        W().picker.gear:Click()
+        assert.equal("gear", State().pickerTab)
+      end)
+
+      it("A on a worn trinket saves an item slice, focuses the new slot and shows it", function()
+        ToGear({}, function()
+          Gear(20, "Charm")
+          wow.inventory[13] = 20
+        end)
+        Press("PAD1")
+        assert.equal("browse", State().mode)
+        assert.same({ { kind = "item", id = 20 } }, Saved(1).slices)
+        assert.equal(1, State().slot)
+        assert.equal("Charm", W().slots[1].name:GetText())
+        assert.equal(720, W().slots[1].icon:GetTexture())
+      end)
+
+      it("reopening Gear shows that row dim, and A on it refuses", function()
+        ToGear({}, function()
+          Gear(20, "Charm")
+          wow.inventory[13] = 20
+        end)
+        Press("PAD1")
+        Press("PADDRIGHT", "PAD1", "PADRSHOULDER")
+        assert.equal("gear", State().pickerTab)
+        assert.equal(0.4, W().picker.rows[1].name:GetAlpha())
+        Press("PAD1")
+        assert.equal("picker", State().mode)
+        assert.equal(1, #Saved(1).slices)
+      end)
+
+      it("an item added earlier from Items (same ID) is dim on Gear", function()
+        PickerSetup({ Item(20) })
+        Gear(20, "Charm")
+        wow.inventory[13] = 20
+        Press("PADDRIGHT", "PAD1", "PADRSHOULDER")
+        assert.same({ "Charm" }, RowTexts())
+        assert.equal(0.4, W().picker.rows[1].name:GetAlpha())
+      end)
+
+      it("a full ring refuses as for other kinds", function()
+        local slices = {}
+        for i = 1, 7 do slices[i] = Item(300 + i) end
+        PickerSetup(slices)
+        Gear(20, "Charm")
+        wow.inventory[13] = 20
+        Press("PADDRIGHT", "PADDRIGHT", "PADDRIGHT", "PADDDOWN") -- slot 8 (four columns)
+        assert.equal(8, State().slot)
+        Press("PAD1", "PADRSHOULDER") -- slot 8 is empty: the picker, then Gear
+        assert.equal("picker", State().mode)
+        assert.equal("gear", State().pickerTab)
+        Saved(1).slices[8] = Item(308) -- the ring fills up while the picker is open
+        Press("PAD1")
+        assert.equal(8, #Saved(1).slices)
+        for _, slice in ipairs(Saved(1).slices) do assert.is_not.equal(20, slice.id) end
+      end)
+
+      it("PLAYER_EQUIPMENT_CHANGED and BAG_UPDATE_DELAYED rebuild the rows and keep focus on the item", function()
+        ToGear({}, function()
+          Gear(20, "Charm")
+          Gear(21, "Brooch")
+          wow.inventory[13] = 20
+          wow.inventory[14] = 21
+        end)
+        assert.same({ "Brooch", "Charm" }, RowTexts())
+        Press("PADDDOWN")
+        assert.equal("Charm", FocusedID())
+        Gear(22, "Anklet")
+        wow.inventory[15] = 22
+        wow.FireEvent("PLAYER_EQUIPMENT_CHANGED", 15)
+        wow.AdvanceTime(0)
+        assert.same({ "Anklet", "Brooch", "Charm" }, RowTexts())
+        assert.equal("Charm", FocusedID())
+        assert.equal(3, State().row)
+        Gear(23, "Bauble")
+        wow.inventory[16] = 23
+        wow.FireEvent("BAG_UPDATE_DELAYED")
+        wow.AdvanceTime(0)
+        assert.same({ "Anklet", "Bauble", "Brooch", "Charm" }, RowTexts())
+        assert.equal("Charm", FocusedID())
+      end)
+
+      it("a focused item that is gone puts the focus on row 1", function()
+        ToGear({}, function()
+          Gear(20, "Charm")
+          Gear(21, "Brooch")
+          wow.inventory[13] = 20
+          wow.inventory[14] = 21
+        end)
+        Press("PADDDOWN")
+        assert.equal("Charm", FocusedID())
+        wow.inventory[13] = nil
+        wow.FireEvent("PLAYER_EQUIPMENT_CHANGED", 13)
+        wow.AdvanceTime(0)
+        assert.same({ "Brooch" }, RowTexts())
+        assert.equal(1, State().row)
+        assert.equal("Brooch", FocusedID())
+      end)
     end)
 
     it("many item events in one frame queue one redraw", function()
@@ -1209,7 +1386,7 @@ describe("RingEditor (spec 011 T7)", function()
     it("no override call outside the editor's own owner during a picker session (AC21)", function()
       PickerSetup({})
       local mark = #wow.overrideCalls
-      Press("PAD1", "PADRSHOULDER", "PADDDOWN", "PAD1")
+      Press("PAD1", "PADRSHOULDER", "PADRSHOULDER", "PADDDOWN", "PAD1")
       assert.same({}, wow.bindingCalls)
       for i = mark + 1, #wow.overrideCalls do
         assert.equal(Owner(), wow.overrideCalls[i].owner)
@@ -2334,8 +2511,8 @@ describe("RingEditor window art (spec 013 T1)", function()
       AssertInside(inset, { 0, 0, fw, fh })
       for _, slot in ipairs(W().slots) do AssertInside(slot, window) end
       for _, button in ipairs(W().buttons) do AssertInside(button, window) end
-      -- The Add slice picker is 64 px wider than the grid's side; the window widens by 64 while it's open.
-      AssertInside(W().picker, { 0, -60, fw + 64, fh - 60 })
+      -- The Add slice picker is 96 px wider than the grid's side; the window widens by 96 while it's open.
+      AssertInside(W().picker, { 0, -60, fw + 96, fh - 60 })
       AssertInside(W().confirm, window)
     end)
 
@@ -2946,17 +3123,17 @@ describe("RingEditor window art (spec 013 T1)", function()
           for _, slice in ipairs(Saved(1).slices) do assert.equal("item", slice.kind) end
         end)
 
-        it("flat fallback tabs are 52 px cells, so seven end inside the 448 px picker", function()
+        it("flat fallback tabs are 50 px cells, so eight end inside the 480 px picker", function()
           OpenPickerOnEmpty({ "PanelTopTabButtonTemplate" })
           local picker = W().picker
-          for _, tab in ipairs(picker.tabs) do assert.equal(52, tab:GetWidth()) end
+          for _, tab in ipairs(picker.tabs) do assert.equal(50, tab:GetWidth()) end
           local _, _, _, x = picker.items:GetPoint(1)
           assert.equal(64, x)
-          assert.is_true(x + 7 * 52 <= picker:GetWidth())
+          assert.is_true(x + 8 * 50 <= picker:GetWidth())
         end)
       end)
 
-      it("the Toys note shows under the tabs only while RingPicker.Note has text", function()
+      it("the note shows on Toys under a filter, and always on Gear", function()
         OpenPickerOnEmpty()
         Collections()
         wow.toyDefaultFilters = false
@@ -2965,7 +3142,7 @@ describe("RingEditor window art (spec 013 T1)", function()
         local picker = W().picker
         for _, tab in ipairs(ns.RingPicker.TABS) do
           GoTo(tab)
-          assert.equal(tab == "toys", NoteShown(), tab)
+          assert.equal(tab == "toys" or tab == "gear", NoteShown(), tab)
         end
         GoTo("toys")
         assert.equal(NOTE, picker.note:GetText())
@@ -3082,7 +3259,7 @@ describe("RingEditor window art (spec 013 T1)", function()
         assert.is_true(picker.items:IsVisible())
       end)
 
-      it("are seven, in RingPicker.TABS order, labelled Items to Emotes", function()
+      it("are eight, in RingPicker.TABS order, labelled Items, Gear to Emotes", function()
         OpenPickerOnEmpty()
         local picker = W().picker
         assert.same(ns.RingPicker.TABS, ns.RingEditorState.PICKER_TABS)
@@ -3091,7 +3268,7 @@ describe("RingEditor window art (spec 013 T1)", function()
           assert.equal(ns.RingPicker.TABS[i], tab.pickerTab)
           labels[i] = tab.Text:GetText()
         end
-        assert.same({ "Items", "Spells", "Professions", "Mounts", "Pets", "Toys", "Emotes" }, labels)
+        assert.same({ "Items", "Gear", "Spells", "Professions", "Mounts", "Pets", "Toys", "Emotes" }, labels)
       end)
 
       it("fit: no overlap, each starts at or past the previous right edge, the last ends inside the picker", function()
@@ -3112,9 +3289,9 @@ describe("RingEditor window art (spec 013 T1)", function()
           assert.is_true(tab:GetWidth() >= 40)
         end
         assert.is_true(prevRight <= picker:GetWidth())
-        -- Spec 030: at the stub's 6 px per character the seven tabs end at 418 of the 448 px picker.
-        assert.equal(448, picker:GetWidth())
-        assert.is_true(prevRight <= 418)
+        -- Spec 031: at the stub's 6 px per character the eight tabs end at 458 of the 480 px picker.
+        assert.equal(480, picker:GetWidth())
+        assert.is_true(prevRight <= 458)
       end)
 
       it("RB walks every tab to Emotes and stops, LB walks back to Items and stops", function()
@@ -3153,24 +3330,24 @@ describe("RingEditor window art (spec 013 T1)", function()
         assert.equal("emotes", State().pickerTab)
       end)
 
-      it("draw only the open tab selected: open, RB, LB and a mouse click on Spells", function()
+      it("draw only the open tab selected: open, RB, LB and a mouse click on Gear", function()
         OpenPickerOnEmpty()
         local picker = W().picker
         assert.is_true(DrawnOpen(picker.items))
-        assert.is_true(DrawnClosed(picker.spells))
+        assert.is_true(DrawnClosed(picker.gear))
         assert.is_true(picker.items.selected:IsShown())
         assert.equal("GameFontHighlightSmall", picker.items.normalFont)
-        assert.equal("GameFontNormalSmall", picker.spells.normalFont)
+        assert.equal("GameFontNormalSmall", picker.gear.normalFont)
         Press("PADRSHOULDER")
-        assert.equal("spells", State().pickerTab)
+        assert.equal("gear", State().pickerTab)
         assert.is_true(DrawnClosed(picker.items))
-        assert.is_true(DrawnOpen(picker.spells))
+        assert.is_true(DrawnOpen(picker.gear))
         Press("PADLSHOULDER")
         assert.is_true(DrawnOpen(picker.items))
-        assert.is_true(DrawnClosed(picker.spells))
-        picker.spells:Click()
-        assert.equal("spells", State().pickerTab)
-        assert.is_true(DrawnOpen(picker.spells))
+        assert.is_true(DrawnClosed(picker.gear))
+        picker.gear:Click()
+        assert.equal("gear", State().pickerTab)
+        assert.is_true(DrawnOpen(picker.gear))
         assert.is_true(DrawnClosed(picker.items))
         picker.items:Click()
         assert.equal("items", State().pickerTab)
@@ -3188,16 +3365,16 @@ describe("RingEditor window art (spec 013 T1)", function()
           return n
         end
         assert.equal(0, Highlights(picker.items))
-        assert.equal(3, Highlights(picker.spells))
+        assert.equal(3, Highlights(picker.gear))
         Press("PADRSHOULDER")
         assert.equal(3, Highlights(picker.items))
-        assert.equal(0, Highlights(picker.spells))
+        assert.equal(0, Highlights(picker.gear))
         Press("PADLSHOULDER")
         assert.equal(0, Highlights(picker.items))
-        assert.equal(3, Highlights(picker.spells))
-        picker.spells:Click()
+        assert.equal(3, Highlights(picker.gear))
+        picker.gear:Click()
         assert.equal(3, Highlights(picker.items))
-        assert.equal(0, Highlights(picker.spells))
+        assert.equal(0, Highlights(picker.gear))
       end)
 
       it("the open tab text sits at the top-tab selected offset, a closed one at the other", function()
@@ -3208,21 +3385,21 @@ describe("RingEditor window art (spec 013 T1)", function()
           return tab.Text.points[1][5]
         end
         assert.equal(-4, TextY(picker.items))
-        assert.equal(-8, TextY(picker.spells))
+        assert.equal(-8, TextY(picker.gear))
       end)
 
       it("PanelTopTabButtonTemplate missing: flat labels, the open one marked, tabs still switch", function()
         OpenPickerOnEmpty({ "PanelTopTabButtonTemplate" })
         local picker = W().picker
-        for _, tab in ipairs({ picker.items, picker.spells }) do
+        for _, tab in ipairs({ picker.items, picker.gear }) do
           assert.is_nil(tab.template)
           assert.is_false(tab.templated)
         end
         assert.is_nil(picker.Tabs)
         assert.is_true(picker.items.selected:IsShown())
-        assert.is_false(picker.spells.selected:IsShown())
+        assert.is_false(picker.gear.selected:IsShown())
         Press("PADRSHOULDER")
-        assert.is_true(picker.spells.selected:IsShown())
+        assert.is_true(picker.gear.selected:IsShown())
         assert.is_false(picker.items.selected:IsShown())
         picker.items:Click()
         assert.equal("items", State().pickerTab)
@@ -3856,10 +4033,14 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
       end
       ToPicker()
       assert.same({ "picker" }, VisibleArrows())
-      for _, key in ipairs({ "PADDDOWN", "PADRSHOULDER", "PADLSHOULDER", "PADDUP" }) do
+      for _, key in ipairs({ "PADDDOWN", "PADDUP" }) do
         Press(key)
         assert.same({ "picker" }, VisibleArrows())
       end
+      W().picker.spells:Click() -- (Gear has no rows in this setup, so the click skips it)
+      assert.same({ "picker" }, VisibleArrows())
+      Press("PADDDOWN")
+      assert.same({ "picker" }, VisibleArrows())
       Press("PAD2")
       AtMostOneArrow()
     end)
@@ -4046,7 +4227,7 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
         assert.same({ 1, 2 }, TabBands())
         ToPicker()
         assert.equal(W().picker.rows[1], PickerArrowOn())
-        Press("PADRSHOULDER")
+        W().picker.spells:Click()
         assert.equal(W().picker.rows[1], PickerArrowOn())
         Editor.Close()
         AllClear(template)

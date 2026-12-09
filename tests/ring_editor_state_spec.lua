@@ -413,8 +413,8 @@ describe("RingEditorState", function()
       assert.equal("items", st.pickerTab)
     end)
 
-    it("RB steps through the seven tabs, LB steps back, neither wraps", function()
-      local order = { "spells", "professions", "mounts", "pets", "toys", "emotes" }
+    it("RB steps through the eight tabs, LB steps back, neither wraps", function()
+      local order = { "gear", "spells", "professions", "mounts", "pets", "toys", "emotes" }
       for _, tab in ipairs(order) do
         assert.same({ name = "pickerTab", tab = tab }, press("RB"))
         assert.equal(tab, st.pickerTab)
@@ -434,6 +434,11 @@ describe("RingEditorState", function()
       assert.equal(2, st.row)
       press("RB")
       assert.equal(1, st.row)
+    end)
+
+    it("SetPickerTab accepts gear", function()
+      assert.same({ name = "pickerTab", tab = "gear" }, S.SetPickerTab(st, "gear"))
+      assert.equal("gear", st.pickerTab)
     end)
 
     it("SetPickerTab accepts emotes", function()
@@ -653,7 +658,7 @@ describe("RingEditorState", function()
       p = prompts()
       check(p, "LB", "Previous tab", true)
       check(p, "RB", "Next tab", true)
-      for _ = 1, 5 do press("RB") end
+      for _ = 1, 6 do press("RB") end
       assert.equal("emotes", st.pickerTab)
       p = prompts()
       check(p, "LB", "Previous tab", true)
