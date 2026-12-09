@@ -189,6 +189,13 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
   (DANCE, CHEER, and the voice emote CHARGE), with no failed-action message, blocked-action event or Lua
   error. Blizzard's `EmoteList`, `TextEmoteSpeechList` and `EMOTEn_TOKEN` / `EMOTEn_CMD1` globals are
   readable by addons after login, and `SetTexture(3750314)` draws the radial's emote icon.
+- Worn gear (2026-12-08, spec 031, out of combat): `GetInventoryItemID("player", 13)` returns the worn
+  trinket's ID, `C_Item.GetItemSpell(id)` returns its use spell, and `C_Item.GetItemCount(id)` counts the
+  worn item (1 with none in bags). A ring item slice (`type = "item"`, `item = "item:<id>"`) uses the
+  **worn** on-use trinket. Picking the slice of a trinket that's in bags **equips** it, even on cooldown.
+  Using a worn item from a ring in combat is untested (risk accepted 2026-12-08).
+  `C_Item.GetItemInfoInstant(id)`'s 4th return is the equip location: `INVTYPE_TRINKET` for a trinket,
+  `INVTYPE_NON_EQUIP_IGNORE` (not `""`) for the Hearthstone.
 - Scrolling a Blizzard ScrollBox from addon code (`SetScrollPercentage`) leaves smart navigation
   out of step: the D-pad cursor got stuck on a column header (spec 021, rev 1). Let Blizzard scroll.
 
