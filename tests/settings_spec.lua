@@ -1821,16 +1821,23 @@ describe("Edit rings button (spec 011 T10, AC1)", function()
     assert.is_true(ns.RingEditor.IsShown())
   end)
 
-  it("with unapplied Options changes: asks to apply or cancel, hides nothing, opens nothing", function()
+  -- Spec 032 AC7: one red line (AddExternalErrorMessage) with `text`, nothing in chat, nothing opened,
+  -- and a shown Options window left shown.
+  local function AssertRefused(ns, text)
+    assert.same({ { text = text, r = 1, g = 0.125, b = 0.125, a = 1, external = true } }, wow.uiErrors)
+    assert.same({}, wow.chat)
+    assert.is_false(ns.RingEditor.IsShown())
+    assert.is_true(_G.SettingsPanel:IsShown())
+    assert.same({}, wow.uiPanelCalls)
+    assert.equal(0, wow.settingsPanelHides)
+  end
+
+  it("with unapplied Options changes: asks to apply or cancel in red, hides nothing, opens nothing", function()
     local ns = EditInit()
     _G.SettingsPanel:Show()
     _G.SettingsPanel.unapplied = true
     Button().Click()
-    assert.is_true(ChatContains("Apply or cancel your Options changes first."))
-    assert.is_true(_G.SettingsPanel:IsShown())
-    assert.same({}, wow.uiPanelCalls)
-    assert.equal(0, wow.settingsPanelHides)
-    assert.is_false(ns.RingEditor.IsShown())
+    AssertRefused(ns, "Apply or cancel your Options changes first.")
   end)
 
   it("unapplied changes don't matter when the Options window is hidden", function()
@@ -1840,23 +1847,71 @@ describe("Edit rings button (spec 011 T10, AC1)", function()
     assert.is_true(ns.RingEditor.IsShown())
   end)
 
-  it("in combat prints the combat text, leaves the Options window and opens nothing", function()
+  it("in combat shows the combat text red, leaves the Options window and opens nothing", function()
     local ns = EditInit()
     _G.SettingsPanel:Show()
     wow.inCombat = true
     Button().Click()
-    assert.is_true(ChatContains(COMBAT))
-    assert.is_true(_G.SettingsPanel:IsShown())
-    assert.same({}, wow.uiPanelCalls)
-    assert.is_false(ns.RingEditor.IsShown())
+    AssertRefused(ns, COMBAT)
     assert.same({}, wow.blocked)
   end)
 
-  it("with rings off, the click says why and opens nothing", function()
-    local ns = EditInit({ savedVariables = { SofaboundDB = { rings = { enabled = false } } } })
+  it("in combat calls nothing but ShowError: no Options window, Refusal or Open calls (spec 032)", function()
+    local ns = EditInit()
+    _G.SettingsPanel:Show()
+    wow.inCombat = true
+    local touched = {}
+    local function Trap(name) return function() touched[#touched + 1] = name end end
+    _G.SettingsPanel.IsShown = Trap("IsShown")
+    _G.SettingsPanel.HasUnappliedSettings = Trap("HasUnappliedSettings")
+    ns.RingEditor.Refusal = Trap("Refusal")
+    ns.RingEditor.Open = Trap("Open")
+    local shown = {}
+    local show = ns.RingBarActions.ShowError
+    ns.RingBarActions.ShowError = function(text)
+      shown[#shown + 1] = text
+      return show(text)
+    end
     Button().Click()
-    assert.is_true(ChatContains(ns.Rings.OFF_TEXT))
+    assert.same({}, touched)
+    assert.same({ COMBAT }, shown)
+    assert.same({}, wow.chat)
+  end)
+
+  it("in combat without RingBarActions, the combat text falls back to chat", function()
+    local ns = EditInit()
+    _G.SettingsPanel:Show()
+    wow.inCombat = true
+    ns.RingBarActions = nil
+    Button().Click()
+    assert.is_true(ChatContains(COMBAT))
+    assert.same({}, wow.uiErrors)
     assert.is_false(ns.RingEditor.IsShown())
+    assert.is_true(_G.SettingsPanel:IsShown())
+  end)
+
+  it("with rings off, the click says why in red, leaves Options open and opens nothing (spec 032)", function()
+    local ns = EditInit({ savedVariables = { SofaboundDB = { rings = { enabled = false } } } })
+    _G.SettingsPanel:Show()
+    Button().Click()
+    AssertRefused(ns, ns.Rings.OFF_TEXT)
+  end)
+
+  it("with rings unavailable, the click says why in red, leaves Options open and opens nothing", function()
+    local ns = EditInit()
+    _G.SettingsPanel:Show()
+    ns.Rings.IsAvailable = function() return false end
+    Button().Click()
+    AssertRefused(ns, ns.Rings.UNAVAILABLE_TEXT)
+  end)
+
+  it("a successful open shows nothing red and prints nothing", function()
+    local ns = EditInit()
+    _G.SettingsPanel:Show()
+    Button().Click()
+    assert.is_true(ns.RingEditor.IsShown())
+    assert.same({}, wow.uiErrors)
+    assert.same({}, wow.chat)
   end)
 
   it("without CreateSettingsButtonInitializer: no button, the page still registers", function()

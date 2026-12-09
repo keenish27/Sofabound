@@ -4982,3 +4982,61 @@ describe("flick static checks (spec 026 T2, F5)", function()
     end
   end)
 end)
+
+describe("UIErrorsFrame static checks (spec 032)", function()
+  -- Only RingBarActions.ShowError may name the shared error frame, and only with these lines: call-only
+  -- use of AddExternalErrorMessage, else AddMessage, each guarded (no hooks, field writes, suppression).
+  local OWNER = "RingBarActions.lua"
+  local LISTED = {
+    "  local frame, color = UIErrorsFrame, RED_FONT_COLOR",
+    "  if type(frame) == \"table\" then",
+    "    if Fn(frame.AddExternalErrorMessage) then",
+    "      local ok = pcall(function() frame:AddExternalErrorMessage(text) end)",
+    "    if Fn(frame.AddMessage) and type(color) == \"table\" and Fn(color.GetRGB) then",
+    "      local ok = pcall(function() frame:AddMessage(text, color:GetRGB()) end)",
+  }
+  local BANNED = { "UIErrorsMixin", "SetMessagesSuppressed", "SuppressMessagesThisFrame",
+    "TryFlashingExistingMessage", "CheckAddMessage" }
+
+  --- The first disallowed use of the error frame in `file`'s `text`, or nil.
+  local function ErrorFrameUse(file, text)
+    local code, _, values = ReadCode(file, text)
+    for _, value in ipairs(values) do
+      if value:find("UIErrorsFrame", 1, true) then return value end
+    end
+    for _, name in ipairs(BANNED) do
+      if code:find(name, 1, true) then return name end
+    end
+    if file == OWNER then
+      local rest, missing = TakeLines(code, LISTED)
+      if not rest then return missing end
+      code = rest:gsub("%f[%w_]frame%f[^%w_]", "UIErrorsFrame")
+    end
+    return LineWith(code, "%f[%w_]UIErrorsFrame%f[^%w_]")
+  end
+
+  it("only RingBarActions.ShowError names UIErrorsFrame, with its listed calls only", function()
+    for file, text in pairs(AddonFiles()) do
+      assert.is_nil(ErrorFrameUse(file, text), file)
+    end
+  end)
+
+  it("flags another use anywhere, and a missing or extra use in RingBarActions.lua", function()
+    local real = Read(OWNER)
+    local bads = { "UIErrorsFrame:AddMessage(\"x\")", "hooksecurefunc(UIErrorsFrame, \"AddMessage\", f)",
+      "UIErrorsFrame.flag = true", "local f = _G[\"UIErrors\" .. \"Frame\"]", "x:SetMessagesSuppressed(true)",
+      "y:CheckAddMessage(\"x\")" }
+    for _, bad in ipairs(bads) do
+      assert.is_truthy(ErrorFrameUse("RingEditor.lua", Read("RingEditor.lua") .. "\n" .. bad .. "\n"), bad)
+      assert.is_truthy(ErrorFrameUse(OWNER, real .. "\n" .. bad .. "\n"), bad)
+    end
+    assert.is_truthy(ErrorFrameUse(OWNER, real .. "\nframe.flag = true\n"))
+    local code = ReadCode(OWNER, real)
+    for _, line in ipairs(LISTED) do
+      local at, stop = code:find("\n" .. line .. "\n", 1, true)
+      assert.truthy(at, line)
+      assert.equal("missing: " .. line, ErrorFrameUse(OWNER, code:sub(1, at) .. code:sub(stop)))
+    end
+    assert.is_nil(ErrorFrameUse("RingEditor.lua", "-- UIErrorsFrame in a comment\nlocal x = 1\n"))
+  end)
+end)

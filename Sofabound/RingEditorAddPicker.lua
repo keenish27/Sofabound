@@ -8,8 +8,8 @@
 -- the focused row by kind and id.
 -- When RingPicker.Note(tab) has text (the Toys tab under a Toy Box filter, and always the Gear tab's
 -- explainer), one dim line shows under the tabs and the rows sit one row lower (the last row
--- slot is dropped); it is never a row. Adding goes through Rings.AddEntry; a refusal prints and
--- keeps the picker.
+-- slot is dropped); it is never a row. Adding goes through Rings.AddEntry; a refusal shows red
+-- (Internal.ShowError, spec 032) and keeps the picker.
 --
 -- Scrolling (spec 020): the rows are children of a ScrollList's clip frame (ScrollList.lua owns all
 -- the scroll maths, the bar and the mouse scroll). The list position is a pixel offset, so a row can
@@ -303,7 +303,7 @@ function ACTIONS.pickerAdd(action, rings)
     RingEditorState.FocusSlot(state, Internal.SliceCount(ring))
     return
   end
-  Internal.Print(message)
+  Internal.ShowError(message)
   -- Stay in the picker, on the same tab and row (the state left it for browse).
   state.mode = "picker"
   RebuildPickerRows(ring)

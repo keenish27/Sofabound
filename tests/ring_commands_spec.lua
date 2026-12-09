@@ -310,6 +310,7 @@ describe("/sofa ring commands (spec 008 T8)", function()
       Has(Run("add 1009"), "Ring 1 is full (8 slices). Remove one first.")
       Has(Run("add 1001"), "already in Ring 1") -- a duplicate is reported before full
       assert.same(before, SofaboundCharDB)
+      assert.same({}, wow.uiErrors) -- spec 032 AC9: slash refusals stay in chat, nothing red
     end)
 
     it("refuses an unknown name, suggesting a retry while bag items load", function()

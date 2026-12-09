@@ -28,8 +28,8 @@
 --  * With the list closed, Left and Right (or a click on an arrow) step Default -> Ring -> Flyout
 --    with no wrap through RingData.StepStyle and save through Rings.SetStyle for the selected ring. A step that can't
 --    move, or a refused one (combat, retired ring), saves nothing and plays no sound. A refusal
---    prints its message. A successful step plays Blizzard's stepper sound if the game has it. The
---    control only shows the saved style: Draw sets it every time.
+--    shows its message red (Internal.ShowError, spec 032). A successful step plays Blizzard's stepper
+--    sound if the game has it. The control only shows the saved style: Draw sets it every time.
 --  * A ring on Default has no saved style (nil), and the control's values are never nil. So Default is
 --    DEFAULT_VALUE in the control. It must never reach RingData or Rings, which use nil.
 --  * Default shows the style it resolves to, "Default (Ring)" or "Default (Flyout)", read from
@@ -224,7 +224,7 @@ end
 local function Save(ring, style)
   local ok, message = Internal.Rings().SetStyle(ring, style)
   if not ok then
-    Internal.Print(message)
+    Internal.ShowError(message)
     return
   end
   PlayStepSound()

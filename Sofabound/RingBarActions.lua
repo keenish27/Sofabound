@@ -18,10 +18,12 @@
 --    ring tab (spec 018, RingEditorDrag.lua), which leaves the drop to Blizzard's bars.
 --  * Blizzard's gamepad bar updates itself from ACTIONBAR_SLOT_CHANGED, which the client fires;
 --    Sofabound fires nothing.
---  * UIErrorsFrame is only written to with AddMessage (read-only use of a shared frame, no hooks).
+--  * UIErrorsFrame is only called with AddExternalErrorMessage, else AddMessage (spec 032): no hooks,
+--    no field writes, no other methods. This file is the only one that names it.
 --  * Every client API is looked up at call time and called under pcall where it can raise. Values
 --    that may be secret (issecretvalue) are never compared or concatenated: they count as unknown.
---  * No chat output here except ShowError's fallback; the editor (T5) prints results.
+--  * No chat output here except ShowError's fallback. The editor prints its results to chat, and it
+--    and the Options "Edit rings" button send their refusals to ShowError (spec 032).
 local _, ns = ...
 
 local type, pcall, string_sub = type, pcall, string.sub
@@ -435,14 +437,22 @@ function RingBarActions.Remove(page, id)
   return false, info.ringID, RingBarActions.REMOVE_FAILED_TEXT
 end
 
---- A refusal or failure the way Blizzard's edit mode shows one: red text in UIErrorsFrame, else a
---  chat line when the frame or the colour is missing.
+--- A refusal or failure the way Blizzard's UI shows one: red text in UIErrorsFrame. First through
+--  AddExternalErrorMessage, Blizzard's own path for UI-side errors (red, and a repeat of the same text
+--  flashes the existing line instead of stacking a copy; spec 032), else red AddMessage (spec 016),
+--  else a chat line. Each call is guarded; an error falls through to the next. A non-string does nothing.
 function RingBarActions.ShowError(text)
   if type(text) ~= "string" then return end
   local frame, color = UIErrorsFrame, RED_FONT_COLOR
-  if type(frame) == "table" and Fn(frame.AddMessage) and type(color) == "table" and Fn(color.GetRGB) then
-    local ok = pcall(function() frame:AddMessage(text, color:GetRGB()) end)
-    if ok then return end
+  if type(frame) == "table" then
+    if Fn(frame.AddExternalErrorMessage) then
+      local ok = pcall(function() frame:AddExternalErrorMessage(text) end)
+      if ok then return end
+    end
+    if Fn(frame.AddMessage) and type(color) == "table" and Fn(color.GetRGB) then
+      local ok = pcall(function() frame:AddMessage(text, color:GetRGB()) end)
+      if ok then return end
+    end
   end
   ns.Print(text)
 end

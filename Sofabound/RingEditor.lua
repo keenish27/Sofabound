@@ -46,6 +46,10 @@
 -- mean A and B. Any change to the ring a confirm or rename is for (by record and key) closes it.
 -- The PAD override bindings are not touched while the box has focus.
 --
+-- Messages (spec 032): a refusal from an edit (a false from a Rings.* call) goes to ShowError, red text
+-- through RingBarActions.ShowError; successes and notes go to chat through Print. The rename box's
+-- refusal stays in the panel, and Open's refusal stays in chat (it also serves the slash commands).
+--
 -- Focus and mouse-over looks (spec 024): in controller mode (ControllerUI.IsGamepadStyle, asked at every
 -- draw), the window's one focus arrow (ChoiceBox's pointer, a child of the window) points at the
 -- focused control: a ring row or "Add ring" (over the window's border, with the gray band from
@@ -354,6 +358,18 @@ end
 
 local function Print(message)
   if message ~= nil then ns.Print(message) end
+end
+
+--- A refusal from the editor (spec 032): red text through RingBarActions.ShowError (read at call
+-- time), else chat. A nil message does nothing, as with Print.
+local function ShowError(message)
+  if message == nil then return end
+  local actions = ns.RingBarActions
+  if type(actions) == "table" and type(actions.ShowError) == "function" then
+    actions.ShowError(message)
+  else
+    Print(message)
+  end
 end
 
 --- Closes the rename box (no change). Safe when it isn't open.
@@ -879,7 +895,7 @@ end
 function ACTIONS.createRing()
   local ok, result = Rings().Create()
   if not ok then
-    Print(result)
+    ShowError(result)
     return
   end
   local rings = LiveRings()
@@ -901,7 +917,7 @@ function ACTIONS.swap(action, rings)
   if ok then
     RingEditorState.FocusSlot(state, action.b)
   else
-    Print(message)
+    ShowError(message)
   end
 end
 
@@ -911,7 +927,7 @@ function ACTIONS.moveToEnd(action, rings)
   if action.from ~= last then
     local ok, message = Rings().MoveSlot(ring, action.from, last)
     if not ok then
-      Print(message)
+      ShowError(message)
       return
     end
   end
@@ -924,7 +940,7 @@ end
 
 function ACTIONS.remove(action, rings)
   local ok, message = Rings().RemoveSlot(SelectedRing(rings), action.slot)
-  if not ok then Print(message) end
+  if not ok then ShowError(message) end
 end
 
 function ACTIONS.close()
@@ -964,13 +980,15 @@ function ACTIONS.confirm(_, rings)
   if not ring then return end
   if kind == "clear" then
     local ok, message = Rings().ClearRing(ring)
-    if not ok then Print(message) end
+    if not ok then ShowError(message) end
   elseif kind == "delete" then
     -- The ring's tab goes; Sync then selects the next ring, or the previous, or none.
     local ok, message = Rings().Delete(ring.id)
-    Print(message)
     if ok then
+      Print(message)
       state.area, state.tab = "tabs", state.selected or 1
+    else
+      ShowError(message)
     end
   end
 end
@@ -1128,6 +1146,7 @@ Internal.Sync = Sync
 Internal.ToBrowse = ToBrowse
 Internal.SetModeTarget = SetModeTarget
 Internal.Print = Print
+Internal.ShowError = ShowError
 Internal.RunAction = RunAction
 Internal.HideRightPanel = HideRightPanel
 Internal.NewArt = NewArt
@@ -1592,8 +1611,13 @@ local function Refusal()
   return nil
 end
 
+--- Why the editor can't open now (combat, rings off, rings unavailable), or nil. The Options "Edit
+-- rings" button checks it first, so it can show the reason red and leave Options open (spec 032).
+RingEditor.Refusal = Refusal
+
 --- Opens the editor on ring `id` (case-insensitive; the first ring when nil or unknown). Out of
--- combat only, with rings on and available; otherwise prints why. Closes any open ring first.
+-- combat only, with rings on and available; otherwise prints why to chat (slash commands and an empty
+-- ring's click; spec 032 keeps them in chat). Closes any open ring first.
 -- Returns true when the editor is shown.
 function RingEditor.Open(id)
   local why = Refusal()

@@ -3,7 +3,7 @@ Spec: docs/specs/032-ring-editor-red-refusals.md
 
 | Task | Title | Depends on | Sensitive | UI | Status |
 |---|---|---|---|---|---|
-| T1 | Route ShowError through AddExternalErrorMessage and turn the editor's own and the Options button's refusals red | none | yes | no | todo |
+| T1 | Route ShowError through AddExternalErrorMessage and turn the editor's own and the Options button's refusals red | none | yes | no | done |
 | T2 | Turn the drag, drop and Place on action bar refusals red, pin the remaining chat lines, and add the 0.9.4 notes | T1 | no | no | todo |
 
 T1 changes `RingBarActions.ShowError` (the only code that writes to `UIErrorsFrame`), adds
