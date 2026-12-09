@@ -4419,11 +4419,26 @@ describe("wow_stubs gamepad action bar slots (spec 016 T2)", function()
     assert.same({ { text = "Bad.", r = 1, g = 0.125, b = 0.125 } }, wow.uiErrors)
   end)
 
+  it("UIErrorsFrame:AddExternalErrorMessage records every call in RED_FONT_COLOR, alpha 1 (spec 032)", function()
+    _G.UIErrorsFrame:AddExternalErrorMessage("Full.")
+    _G.UIErrorsFrame:AddExternalErrorMessage("Full.")
+    local entry = { text = "Full.", r = 1, g = 0.125, b = 0.125, a = 1, external = true }
+    -- No flashing modelled: a repeat is a second entry, so tests can count calls.
+    assert.same({ entry, entry }, wow.uiErrors)
+    -- The colour is read when called.
+    local saved = _G.RED_FONT_COLOR
+    _G.RED_FONT_COLOR = { GetRGB = function() return 0.5, 0, 0 end }
+    _G.UIErrorsFrame:AddExternalErrorMessage("Other.")
+    _G.RED_FONT_COLOR = saved
+    assert.same({ text = "Other.", r = 0.5, g = 0, b = 0, a = 1, external = true }, wow.uiErrors[3])
+  end)
+
   it("Reset clears slots, calls, errors and settings and removes the slot API", function()
     wow.InstallActionBar()
     wow.actions[1] = { type = "spell", id = 1 }
     ClearCursor()
     _G.UIErrorsFrame:AddMessage("x")
+    _G.UIErrorsFrame:AddExternalErrorMessage("y")
     wow.gamepadFirstSlot, wow.placeActionFails = 1, true
     wow.invalidActionSlots[3] = true
     wow.Reset()
@@ -4505,8 +4520,14 @@ describe("wow_stubs gamepad action bar slots (spec 016 T2)", function()
     has(util, "UIErrorsFrame:AddMessage(GAMEPAD_BIND_FAILURE_INVALID_STANDARD_SLOT, RED_FONT_COLOR:GetRGB());")
     -- UIErrorsFrame is a MessageFrame (AddMessage(text, r, g, b, a, messageType)).
     has(Read("Blizzard_UIErrorsFrame/Mainline/UIErrorsFrame.xml"), '<MessageFrame name="UIErrorsFrame"')
-    has(Read("Blizzard_UIErrorsFrame/Mainline/UIErrorsFrame.lua"),
-      "self:AddMessage(message, r, g, b, 1.0, messageType);")
+    local errors = Read("Blizzard_UIErrorsFrame/Mainline/UIErrorsFrame.lua")
+    has(errors, "self:AddMessage(message, r, g, b, 1.0, messageType);")
+    -- AddExternalErrorMessage (spec 032): RED_FONT_COLOR at alpha 1.0 through CheckAddMessage, which
+    -- ends in AddMessage unless messages are suppressed.
+    has(errors, "function UIErrorsMixin:AddExternalErrorMessage(message)\n\tAddExternalMessage(self, message, "
+      .. "RED_FONT_COLOR);")
+    has(errors, "local r, g, b = color:GetRGB();\n\t\tself:CheckAddMessage(message, r, g, b, 1.0, LE_GAME_ERR_SYSTEM);")
+    has(errors, "if not self:GetMessagesSuppressed() then\n\t\tself:AddMessage(...);")
   end)
 
   it("InstallActionBar adds the flyout, outfit and equipment set name lookups; Reset removes them", function()

@@ -4982,3 +4982,160 @@ describe("flick static checks (spec 026 T2, F5)", function()
     end
   end)
 end)
+
+describe("UIErrorsFrame static checks (spec 032)", function()
+  -- Only RingBarActions.ShowError may name the shared error frame, and only with these lines: call-only
+  -- use of AddExternalErrorMessage, else AddMessage, each guarded (no hooks, field writes, suppression).
+  local OWNER = "RingBarActions.lua"
+  local LISTED = {
+    "  local frame, color = UIErrorsFrame, RED_FONT_COLOR",
+    "  if type(frame) == \"table\" then",
+    "    if Fn(frame.AddExternalErrorMessage) then",
+    "      local ok = pcall(function() frame:AddExternalErrorMessage(text) end)",
+    "    if Fn(frame.AddMessage) and type(color) == \"table\" and Fn(color.GetRGB) then",
+    "      local ok = pcall(function() frame:AddMessage(text, color:GetRGB()) end)",
+  }
+  local BANNED = { "UIErrorsMixin", "SetMessagesSuppressed", "SuppressMessagesThisFrame",
+    "TryFlashingExistingMessage", "CheckAddMessage" }
+
+  --- The first disallowed use of the error frame in `file`'s `text`, or nil.
+  local function ErrorFrameUse(file, text)
+    local code, _, values = ReadCode(file, text)
+    for _, value in ipairs(values) do
+      if value:find("UIErrorsFrame", 1, true) then return value end
+    end
+    for _, name in ipairs(BANNED) do
+      if code:find(name, 1, true) then return name end
+    end
+    if file == OWNER then
+      local rest, missing = TakeLines(code, LISTED)
+      if not rest then return missing end
+      code = rest:gsub("%f[%w_]frame%f[^%w_]", "UIErrorsFrame")
+    end
+    return LineWith(code, "%f[%w_]UIErrorsFrame%f[^%w_]")
+  end
+
+  it("only RingBarActions.ShowError names UIErrorsFrame, with its listed calls only", function()
+    for file, text in pairs(AddonFiles()) do
+      assert.is_nil(ErrorFrameUse(file, text), file)
+    end
+  end)
+
+  it("flags another use anywhere, and a missing or extra use in RingBarActions.lua", function()
+    local real = Read(OWNER)
+    local bads = { "UIErrorsFrame:AddMessage(\"x\")", "hooksecurefunc(UIErrorsFrame, \"AddMessage\", f)",
+      "UIErrorsFrame.flag = true", "local f = _G[\"UIErrors\" .. \"Frame\"]", "x:SetMessagesSuppressed(true)",
+      "y:CheckAddMessage(\"x\")" }
+    for _, bad in ipairs(bads) do
+      assert.is_truthy(ErrorFrameUse("RingEditor.lua", Read("RingEditor.lua") .. "\n" .. bad .. "\n"), bad)
+      assert.is_truthy(ErrorFrameUse(OWNER, real .. "\n" .. bad .. "\n"), bad)
+    end
+    assert.is_truthy(ErrorFrameUse(OWNER, real .. "\nframe.flag = true\n"))
+    local code = ReadCode(OWNER, real)
+    for _, line in ipairs(LISTED) do
+      local at, stop = code:find("\n" .. line .. "\n", 1, true)
+      assert.truthy(at, line)
+      assert.equal("missing: " .. line, ErrorFrameUse(OWNER, code:sub(1, at) .. code:sub(stop)))
+    end
+    assert.is_nil(ErrorFrameUse("RingEditor.lua", "-- UIErrorsFrame in a comment\nlocal x = 1\n"))
+  end)
+end)
+
+describe("ring editor chat lines (spec 032 AC8)", function()
+  -- Every line in an editor file that calls Print(, ns.Print( or Internal.Print( is pinned here, so a new
+  -- chat call (a refusal that should be red) or a removed one fails this test. The remaining ones are
+  -- successes, notes or slash output. Refusals go to ShowError (see RingEditor.lua's "Messages" rule).
+  local PINNED = {
+    ["RingEditor.lua"] = {
+      "if message ~= nil then ns.Print(message) end", -- the Print helper's own body
+      "Print(message)", -- ShowError's fallback when RingBarActions.ShowError isn't there
+      "Print(message)", -- Delete success ("Deleted ...")
+      "Print(message)", -- rename success ("Renamed ...")
+      "Print(why)", -- Open's chat refusal (slash and empty-ring click)
+    },
+    ["RingEditorAddPicker.lua"] = {},
+    ["RingEditorPlace.lua"] = {
+      "Internal.Print(note)", -- the old account macro note, on a refusal (after the red line)
+      "Internal.Print(note)", -- the same note on success
+      "Internal.Print(ns.RingBarLayout.PlacedText(ring.id, page, slot, _G))", -- success
+      "if ring then Internal.Print(ns.RingBarLayout.AlreadyText(ring.id)) end", -- information
+      "Internal.Print(ns.RingBarLayout.RemovedText(ringID, action.page, action.slot, _G))", -- success
+    },
+    ["RingEditorDrag.lua"] = {
+      "if ok then Internal.Print(message) else Internal.ShowError(message) end", -- drag-out: success only
+      "Internal.Print(note)", -- the old account macro note, on a refusal (after the red line)
+      "Internal.Print(note)", -- the same note on success
+    },
+    ["RingEditorStyle.lua"] = {},
+  }
+  -- Settings.lua: the lines that may call ns.Print (none of them is in OnEditRings).
+  local SETTINGS_PRINTS = {
+    "ns.Print(text)", -- the "Edit rings" button's ShowError fallback
+    'ns.Print("The settings page isn\'t available on this client.")', -- slash output
+    'ns.Print("Settings can be opened after combat.")', -- slash output
+  }
+
+  --- The trimmed code lines of `text` that call a Print function, skipping comments and the helper's
+  -- definition, sorted.
+  local function PrintLines(text)
+    local out = {}
+    for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+      local trimmed = line:match("^%s*(.-)%s*$")
+      if trimmed:sub(1, 2) ~= "--" and trimmed:find("%f[%w_]Print%(")
+          and not trimmed:find("^local function Print%(") then
+        out[#out + 1] = trimmed
+      end
+    end
+    table.sort(out)
+    return out
+  end
+
+  --- Whether `text`'s print lines are exactly `list` (sorted copy compared); nil if so, else a message.
+  local function Mismatch(text, list)
+    local want = {}
+    for i, line in ipairs(list) do want[i] = line end
+    table.sort(want)
+    local got = PrintLines(text)
+    if #got ~= #want then return "expected " .. #want .. " chat calls, found " .. #got end
+    for i = 1, #got do
+      if got[i] ~= want[i] then return "unlisted: " .. got[i] end
+    end
+    return nil
+  end
+
+  --- The text of the Settings.lua function OnEditRings.
+  local function EditRingsBody(text)
+    local from = text:find("local function OnEditRings()", 1, true)
+    local stop = from and text:find("\nend\n", from, true)
+    return from and stop and text:sub(from, stop) or ""
+  end
+
+  it("each editor file's chat calls are exactly the pinned successes, notes and slash output", function()
+    for file, list in pairs(PINNED) do
+      assert.is_nil(Mismatch(Read(file), list), file)
+    end
+  end)
+
+  it("fails on a planted extra chat call and on a removed one", function()
+    local text = Read("RingEditorDrag.lua")
+    local list = PINNED["RingEditorDrag.lua"]
+    assert.is_nil(Mismatch(text, list))
+    assert.is_truthy(Mismatch(text .. "\n  Internal.Print(message)\n", list))
+    assert.is_truthy(Mismatch(text .. "\n  ns.Print(\"x\")\n", list))
+    assert.is_truthy(Mismatch(text .. "\n  Print(why)\n", list))
+    assert.is_truthy(Mismatch(text:gsub("\n    Internal.Print%(note%)", "", 1), list))
+    assert.is_nil(Mismatch(text .. "\n  -- Internal.Print(message)\n", list)) -- a comment is fine
+    assert.is_truthy(Mismatch("", list))
+  end)
+
+  it("the Options Edit rings button has no chat call of its own, and Settings.lua's are pinned", function()
+    local text = Read("Settings.lua")
+    local body = EditRingsBody(text)
+    assert.truthy(body:find("ShowError(", 1, true))
+    assert.same({}, PrintLines(body))
+    assert.is_nil(Mismatch(text, SETTINGS_PRINTS))
+    assert.is_truthy(Mismatch(text, {}))
+    local planted = text:gsub("(local function OnEditRings%(%)\n)", "%1  ns.Print(why)\n", 1)
+    assert.is_truthy(#PrintLines(EditRingsBody(planted)) > 0)
+  end)
+end)

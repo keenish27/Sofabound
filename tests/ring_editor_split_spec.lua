@@ -64,7 +64,8 @@ for _, name in ipairs(GLOBAL_NAMES) do
 end
 
 -- Every ns.RingEditor field of 0.7.5 and its type (spec 017 AC6), less ROW_HOVER_ATLAS and FOCUS_ROW_ATLAS
--- (removed by spec 024: the rows' old mouse-over art and the old blue focus art).
+-- (removed by spec 024: the rows' old mouse-over art and the old blue focus art), plus Refusal
+-- (spec 032: the Options "Edit rings" button checks it before hiding Options).
 local API = {
   ADD_RING_TEXT = "string", BINDINGS = "table", BUTTON_LABELS = "table",
   BUTTON_TEMPLATE = "string", BUTTON_WIDTHS = "table", CANCEL_LABEL = "string",
@@ -76,7 +77,7 @@ local API = {
   MACRO_GONE_TEXT = "function", NAME = "string", NO_ITEMS_TEXT = "string",
   NO_SPELLS_TEXT = "string", NewFromTemplate = "function", Open = "function",
   PICKER_TAB_LABELS = "table", PICKER_TAB_TEMPLATE = "string", PICKER_TITLE = "string",
-  POLL_INTERVAL = "number", RENAME_LABEL = "string",
+  POLL_INTERVAL = "number", RENAME_LABEL = "string", Refusal = "function",
   ROW_SELECTED_ATLAS = "string", Refresh = "function", SLOT_BACKGROUND_ATLAS = "string",
   SLOT_BORDER_ATLAS = "string", SelectPickerTab = "function", SetArt = "function",
   TITLE = "string", WINDOW_TEMPLATE = "string", Close = "function",

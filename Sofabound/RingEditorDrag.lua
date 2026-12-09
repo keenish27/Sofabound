@@ -1,4 +1,5 @@
--- Mouse drag and drop in the ring editor (spec 018). This file holds: drops from the game's cursor
+-- Mouse drag and drop in the ring editor (spec 018). Refusals show in red (spec 032, through
+-- Internal.ShowError); successes and notes stay in chat. This file holds: drops from the game's cursor
 -- onto slots, the slot area and ring tabs (T2); slice drags inside the editor (swap, move to the
 -- end, remove off the window; T3); and a ring tab drag that puts the ring's macro on the cursor (the
 -- one cursor path, T4). The rules it follows:
@@ -24,16 +25,18 @@
 --     a drop or a click there with something on the cursor does nothing and leaves the cursor alone.
 --   * What the cursor holds is mapped by SliceFromCursor. Toy and pet lookups (PlayerHasToy,
 --     C_PetJournal.GetPetInfoByPetID) are read at call time under pcall; an error, a missing API or a
---     secret value counts as unknown. Nothing a ring can hold: CANT_HOLD_TEXT is printed and the
---     cursor is left alone.
+--     secret value counts as unknown. Nothing a ring can hold: CANT_HOLD_TEXT is shown in red and the
+--     cursor is left alone. That includes an item with no use (Rings.ItemHasNoUse, spec 018
+--     Behavior 1.6 as changed by 032 F1): not an owned toy, data loaded and no item spell. Toys are
+--     never checked, and an item whose data isn't loaded yet (no name) is accepted.
 --   * Rings.AddEntry adds at the end (a filled slot is never replaced). Added: ClearCursor, focus
---     on the new slice, redraw, no chat line (as the Add picker). Refused: its message is printed
---     and the cursor is left alone.
+--     on the new slice, redraw, no chat line (as the Add picker). Refused: its message is shown in
+--     red and the cursor is left alone.
 --   * One release, one drop. The stub can't tell whether the client fires both OnReceiveDrag and
 --     OnClick (or OnMouseUp) on one release (Blizzard's mail attachment button wires both to the
 --     same toggle, which hints it doesn't, but that's unconfirmed). So a second drop on the same
 --     target within the same frame (same GetTime value; GetTime is fixed for the whole frame) is
---     swallowed: a refused drop prints once, and the click after an accepted drop (cursor now
+--     swallowed: a refused drop shows once, and the click after an accepted drop (cursor now
 --     empty) doesn't go on to open the Add picker. To check in game.
 --   * The Style row's open list (spec 023) isn't browse mode, so drops and drag starts do nothing
 --     then. A click that closes the list calls BlockRelease, so if the same release (same GetTime
@@ -49,9 +52,9 @@
 --   * another slot holding a slice: the editor's swap action; an empty slot: its move-to-end action
 --     (the controller move's rules and focus);
 --   * its own slot, or the window anywhere else (tabs, buttons, background): nothing;
---   * outside the window: Rings.RemoveSlot, its message printed. The controller footer hangs below
---     the window, so it counts as outside. IsMouseOver tests the rectangle only, so another window
---     drawn over the editor's rectangle counts as inside.
+--   * outside the window: Rings.RemoveSlot, its message in chat (red when it refuses). The controller
+--     footer hangs below the window, so it counts as outside. IsMouseOver tests the rectangle only,
+--     so another window drawn over the editor's rectangle counts as inside.
 --   * A click the client may send on that same release is swallowed (as for drops).
 -- Cancelled with no change (icon hidden, held look gone; a later OnDragStop does nothing): a
 -- right-click (IsMouseButtonDown polled in the icon's OnUpdate; unverified in game), anything that
@@ -66,7 +69,7 @@
 -- may run, no slice drag runs and the game cursor is empty) puts that ring's macro on the game
 -- cursor, for mouse drags only (spec 018 Behavior 3.4, overriding spec 016 step 2 for this case):
 --   * The macro is created or updated exactly as Place on action bar does (Rings.EnsureMacro, its
---     message and note printed the same way). It can't be made: nothing goes on the cursor.
+--     refusal red, note in chat, as Place does). It can't be made: nothing goes on the cursor.
 --   * Then PickUpRingMacro puts it on the cursor, the editor's only cursor path and the one macro
 --     pickup in the editor files. No chat line. Blizzard's own action bars take the drop; no
 --     Blizzard frame is called, hooked or named here, and nothing of the gamepad bar's edit UI is.
@@ -215,13 +218,14 @@ end
 --- Adds what the cursor holds (`cursorType, a, b, c`) to `ring`, by the drop rules in the header.
 local function AddFromCursor(ring, cursorType, a, b, c)
   local kind, id = RingEditorDrag.SliceFromCursor(LOOKUPS, cursorType, a, b, c)
-  if not kind then
-    Internal.Print(RingEditorDrag.CANT_HOLD_TEXT)
+  local rings = Internal.Rings()
+  if not kind or (kind == "item" and type(rings.ItemHasNoUse) == "function" and rings.ItemHasNoUse(id)) then
+    Internal.ShowError(RingEditorDrag.CANT_HOLD_TEXT)
     return
   end
-  local ok, message = Internal.Rings().AddEntry(ring, kind, id)
+  local ok, message = rings.AddEntry(ring, kind, id)
   if not ok then
-    Internal.Print(message)
+    Internal.ShowError(message)
     return
   end
   local clear = ClearCursor
@@ -466,9 +470,9 @@ local function ApplySliceDrop(rings, ring, from)
   local frame = Internal.Frame()
   if frame and frame:IsMouseOver() then return end -- tabs, buttons, background: no change
   -- Outside the window (the footer hangs below it, so it counts as outside): remove, as X does,
-  -- and print RemoveSlot's message either way.
-  local _, message = Internal.Rings().RemoveSlot(ring, from)
-  Internal.Print(message)
+  -- and show RemoveSlot's message: chat for the success, red for a refusal (spec 032).
+  local ok, message = Internal.Rings().RemoveSlot(ring, from)
+  if ok then Internal.Print(message) else Internal.ShowError(message) end
 end
 
 --- OnDragStop on the source slot: ends the slice drag by the rules in the header (swap, move to the
@@ -502,12 +506,12 @@ function RingEditorDrag.Pointer() return pointer end
 local tabDrag = nil
 
 --- Creates or updates `ring`'s character macro as Place on action bar does (Rings.EnsureMacro: its
--- message and note printed the same way) and puts it on the game cursor. Returns the macro index,
+-- refusal red, note in chat, as Place does) and puts it on the game cursor. Returns the macro index,
 -- or nil when nothing went on the cursor. The editor's only cursor path (spec 018 Behavior 3.4).
 local function PickUpRingMacro(ring)
   local index, message, note = Internal.Rings().EnsureMacro(ring)
   if not index then
-    Internal.Print(message)
+    Internal.ShowError(message)
     Internal.Print(note)
     return nil
   end

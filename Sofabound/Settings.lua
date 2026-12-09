@@ -34,10 +34,12 @@
 --    the stick master and every window child, OnRingsChanged, OnStyleChanged, OnFlickChanged), the
 --    flyout checkbox's GetFlyoutDefault
 --    and SetFlyoutDefault (see below) and
---    the "Edit rings" button's click (OnEditRings: refuses in combat; with unapplied Options
---    changes it asks the player to apply or cancel them and opens nothing, since hiding would drop
---    them; else hides the Options window and calls RingEditor.Open(), which does its own
---    off/unavailable checks). The predicates only read.
+--    the "Edit rings" button's click (OnEditRings: refuses in combat, calling nothing but the red
+--    ShowError; with unapplied Options changes it asks the player to apply or cancel them and opens
+--    nothing, since hiding would drop them; then it checks RingEditor.Refusal() (rings off or
+--    unavailable) and refuses with Options left open; else hides the Options window and calls
+--    RingEditor.Open(). Its refusals show red through RingBarActions.ShowError, chat only if that's
+--    missing (spec 032); /sofa rings still prints its refusals to chat). The predicates only read.
 --    OnChanged only calls TabSwitch.SettingsChanged(), a simple row's onChanged only calls its own
 --    module's SettingsChanged() (e.g. AHSellPlace.SettingsChanged()), OnStickScrollChanged only calls
 --    StickScroll.SettingsChanged(), OnRingsChanged only calls Rings.SettingsChanged(),
@@ -245,23 +247,40 @@ local function SetFlyoutDefault(value)
   end
 end
 
---- Click handler of the "Edit rings" button (Blizzard calls it from its Options window).
+--- A refusal from the "Edit rings" button (spec 032): red text through RingBarActions.ShowError (read
+-- at call time), else chat.
+local function ShowError(text)
+  local actions = ns.RingBarActions
+  if type(actions) == "table" and type(actions.ShowError) == "function" then
+    actions.ShowError(text)
+  else
+    ns.Print(text)
+  end
+end
+
+--- Click handler of the "Edit rings" button (Blizzard calls it from its Options window). In combat it
+-- calls nothing but ShowError. Every refusal leaves the Options window open.
 local function OnEditRings()
   if InCombatLockdown() then
-    ns.Print(ns.Rings.COMBAT_TEXT)
+    ShowError(ns.Rings.COMBAT_TEXT)
     return
   end
   local panel = SettingsPanel
-  if type(panel) == "table" and type(HideUIPanel) == "function" and type(panel.IsShown) == "function"
-    and panel:IsShown() then
-    -- Blizzard's own Close asks about unapplied changes; hiding the panel would drop them silently.
-    if type(panel.HasUnappliedSettings) == "function" and panel:HasUnappliedSettings() then
-      ns.Print(UNAPPLIED_TEXT)
-      return
-    end
-    HideUIPanel(panel)
+  local shown = type(panel) == "table" and type(HideUIPanel) == "function" and type(panel.IsShown) == "function"
+    and panel:IsShown()
+  -- Blizzard's own Close asks about unapplied changes; hiding the panel would drop them silently.
+  if shown and type(panel.HasUnappliedSettings) == "function" and panel:HasUnappliedSettings() then
+    ShowError(UNAPPLIED_TEXT)
+    return
   end
-  ns.RingEditor.Open()
+  local editor = ns.RingEditor
+  local why = editor.Refusal()
+  if why then
+    ShowError(why)
+    return
+  end
+  if shown then HideUIPanel(panel) end
+  editor.Open()
 end
 
 ---------------------------------------------------------------------------

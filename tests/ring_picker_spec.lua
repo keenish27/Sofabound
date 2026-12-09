@@ -109,6 +109,30 @@ describe("RingPicker (spec 011 T8)", function()
       assert.same({ "Bag", "Hearthstone", "Potion" }, Names(Picker.Items({})))
       assert.same({}, wow.itemLoadRequests)
     end)
+
+    -- 032 F2: a key has a hidden use spell ("Opening") but rings refuse it, so the picker leaves it out.
+    it("leaves a loaded key in bags out; an on-use potion and an unloaded key's placeholder stay", function()
+      Init()
+      wow.items[10] = { name = "Potion", icon = 1, spell = true }
+      wow.items[11] = { name = "Krol'dok Compound Key", icon = 1, spell = "Opening", classID = 13 }
+      wow.items[12] = { name = "Other Key", icon = 1, spell = "Opening", classID = 13, cached = false }
+      wow.bags[0] = { size = 3, 10, 11, 12 }
+      assert.same({ "Potion", "item:12" }, Names(Picker.Items({})))
+      wow.items[12].cached = true -- once loaded it drops out like a no-use item
+      assert.same({ "Potion" }, Names(Picker.Items({})))
+    end)
+
+    it("lists a key-class item when the class can't be read, and without Rings", function()
+      Init()
+      wow.items[11] = { name = "Krol'dok Compound Key", icon = 1, spell = "Opening", classID = 13 }
+      wow.bags[0] = { size = 1, 11 }
+      local real = C_Item.GetItemInfoInstant
+      C_Item.GetItemInfoInstant = function() error("boom") end
+      assert.same({ "Krol'dok Compound Key" }, Names(Picker.Items({})))
+      C_Item.GetItemInfoInstant = real
+      ns.Rings = nil
+      assert.same({ "Krol'dok Compound Key" }, Names(Picker.Items({})))
+    end)
   end)
 
   describe("Gear (spec 031)", function()

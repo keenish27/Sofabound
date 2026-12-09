@@ -53,6 +53,13 @@ local function ChatCount(text)
   return n
 end
 
+-- Spec 032: `text` is the one red line (AddExternalErrorMessage) and isn't in chat.
+local function AssertRed(text)
+  assert.equal(1, #wow.uiErrors)
+  assert.same({ text = text, r = 1, g = 0.125, b = 0.125, a = 1, external = true }, wow.uiErrors[1])
+  assert.equal(0, ChatCount(text))
+end
+
 local function Owner() return Editor.GetOwner() end
 local function W() return Editor.GetWidgets() end
 local function State() return Editor.GetState() end
@@ -203,6 +210,7 @@ describe("RingEditor (spec 011 T7)", function()
       Run("rings")
       Run("ring")
       assert.equal(2, ChatCount(COMBAT))
+      assert.same({}, wow.uiErrors) -- spec 032 AC7: slash refusals stay in chat
       assert.is_false(Editor.IsShown())
       assert.same({}, wow.overrideCalls)
       assert.same({}, wow.blocked)
@@ -212,6 +220,9 @@ describe("RingEditor (spec 011 T7)", function()
       Init({ "1" }, nil, { off = true })
       assert.is_false(Editor.Open())
       assert.equal(1, ChatCount(OFF))
+      Run("rings")
+      assert.equal(2, ChatCount(OFF))
+      assert.same({}, wow.uiErrors) -- spec 032 AC7
       assert.truthy(OFF:find("/sofa settings", 1, true))
       assert.is_false(Editor.IsShown())
     end)
@@ -222,6 +233,25 @@ describe("RingEditor (spec 011 T7)", function()
       ns = wow.LoadAddon()
       ns.RingEditor.Open()
       assert.equal(1, ChatCount(ns.Rings.UNAVAILABLE_TEXT))
+      SlashCmdList.SOFABOUND("rings")
+      assert.equal(2, ChatCount(ns.Rings.UNAVAILABLE_TEXT))
+      assert.same({}, wow.uiErrors) -- spec 032 AC7
+      assert.is_false(ns.RingEditor.IsShown())
+    end)
+
+    it("Refusal() gives Open's reason (combat, off, unavailable) and nil when it can open (spec 032)", function()
+      Init({ "1" })
+      assert.is_nil(Editor.Refusal())
+      wow.inCombat = true
+      assert.equal(COMBAT, Editor.Refusal())
+      wow.inCombat = false
+      Init({ "1" }, nil, { off = true })
+      assert.equal(OFF, Editor.Refusal())
+      ns = wow.LoadAddon()
+      assert.equal(ns.Rings.UNAVAILABLE_TEXT, ns.RingEditor.Refusal())
+      -- Only asking: nothing shown, printed or opened.
+      assert.same({}, wow.chat)
+      assert.same({}, wow.uiErrors)
       assert.is_false(ns.RingEditor.IsShown())
     end)
 
@@ -400,6 +430,15 @@ describe("RingEditor (spec 011 T7)", function()
       assert.equal(8, State().selected)
       assert.equal(0, ChatCount("You already have 8 rings."))
       assert.equal(8, #SofaboundCharDB.rings.list)
+    end)
+
+    it("a New ring refusal shows red and prints nothing (spec 032 AC4)", function()
+      Init({})
+      Editor.Open()
+      ns.Rings.Create = function() return false, ns.Rings.MAX_RINGS_TEXT end
+      Press("PAD1")
+      AssertRed("You already have 8 rings.")
+      assert.same({ "Add ring" }, ShownTabs())
     end)
 
     it("clicking the hidden ninth tab creates nothing and prints nothing", function()
@@ -606,6 +645,34 @@ describe("RingEditor (spec 011 T7)", function()
       assert.is_true(W().slots[3].plus:IsShown())
     end)
 
+    it("a swap refusal shows red and prints nothing (spec 032 AC4)", function()
+      ns.Rings.SwapSlots = function() return false, "No swap." end
+      Press("PAD1", "PADDRIGHT", "PADDRIGHT", "PAD1")
+      AssertRed("No swap.")
+      assert.same({ 111, 222, 333 }, SavedIDs(1))
+    end)
+
+    it("a move-to-end refusal shows red and prints nothing (spec 032 AC4)", function()
+      ns.Rings.MoveSlot = function() return false, "No move." end
+      Press("PADDRIGHT", "PAD1", "PADDDOWN", "PAD1")
+      AssertRed("No move.")
+      assert.same({ 111, 222, 333 }, SavedIDs(1))
+    end)
+
+    it("a remove refusal shows red and prints nothing (spec 032 AC4)", function()
+      ns.Rings.RemoveSlot = function() return false, "No remove." end
+      Press("PADDRIGHT", "PAD3")
+      AssertRed("No remove.")
+      assert.same({ 111, 222, 333 }, SavedIDs(1))
+    end)
+
+    it("successful swap, move and remove show nothing red (spec 032)", function()
+      Press("PAD1", "PADDRIGHT", "PAD1")
+      Press("PAD1", "PADDDOWN", "PAD1")
+      Press("PAD3")
+      assert.same({}, wow.uiErrors)
+    end)
+
     it("a mouse click on slot 3 acts like A (picks it up), a click on slot 1 drops there", function()
       W().slots[3]:Click()
       assert.equal("move", State().mode)
@@ -707,10 +774,10 @@ describe("RingEditor (spec 011 T7)", function()
       Press("PADDRIGHT", "PADDRIGHT", "PAD1")
       assert.equal("picker", State().mode)
       ns.charDB.rings.list[1].slices = { Item(111), Item(222), Item(333), Item(1), Item(2), Item(3), Item(4) }
-      wow.items[1] = { name = "A", icon = 1 }
+      wow.items[1] = { spell = true, name = "A", icon = 1 }
       Run("ring 1 add 222") -- refused (duplicate): nothing changes, picker stays
       assert.equal("picker", State().mode)
-      wow.items[5] = { name = "E", icon = 5 }
+      wow.items[5] = { spell = true, name = "E", icon = 5 }
       Run("ring 1 add 5")
       assert.equal("browse", State().mode)
     end)
@@ -1073,14 +1140,36 @@ describe("RingEditor (spec 011 T7)", function()
       assert.is_false(W().picker:IsShown())
     end)
 
-    it("a refusal (the item vanished from the game data) stays in the picker with a message", function()
+    it("a refusal (the item vanished from the game data) stays in the picker, red (spec 032 AC2)", function()
       PickerSetup({})
       Press("PAD1")
       wow.items[111] = nil -- C_Item.GetItemInfoInstant now knows nothing of it
       Press("PAD1")
       assert.equal("picker", State().mode)
-      assert.equal(1, ChatCount("No item with ID 111 exists."))
+      AssertRed("No item with ID 111 exists.")
       assert.same({}, SavedIDs(1))
+    end)
+
+    it("an AddEntry refusal shows red and keeps the picker on the same tab and row (spec 032 AC2)", function()
+      PickerSetup({})
+      Press("PAD1", "PADDDOWN")
+      local tab, row = State().pickerTab, State().row
+      assert.equal(2, row)
+      ns.Rings.AddEntry = function() return false, "Nope." end
+      Press("PAD1")
+      AssertRed("Nope.")
+      assert.equal("picker", State().mode)
+      assert.is_true(W().picker:IsShown())
+      assert.equal(tab, State().pickerTab)
+      assert.equal(row, State().row)
+      assert.same({}, SavedIDs(1))
+    end)
+
+    it("a successful add shows nothing red (spec 032 AC2)", function()
+      PickerSetup({})
+      Press("PAD1", "PAD1")
+      assert.same({ 111 }, SavedIDs(1))
+      assert.same({}, wow.uiErrors)
     end)
 
     it("a full ring doesn't open the picker", function()
@@ -1441,6 +1530,15 @@ describe("RingEditor (spec 011 T7)", function()
         assert.equal("item:111", ns.Rings.Get("1").button:GetAttribute("slice-1-value"))
       end)
 
+      it("a ClearRing refusal shows red and prints nothing (spec 032 AC4)", function()
+        Setup({ "1" }, { ["1"] = { Item(111), Item(222) } })
+        ns.Rings.ClearRing = function() return false, "No clear." end
+        ToButton(1)
+        Press("PAD1", "PAD1")
+        AssertRed("No clear.")
+        assert.same({ 111, 222 }, SavedIDs(1))
+      end)
+
       it("A empties it: saved data and attributes", function()
         Setup({ "1" }, { ["1"] = { Item(111), Item(222) } })
         ToButton(1)
@@ -1533,6 +1631,25 @@ describe("RingEditor (spec 011 T7)", function()
         assert.equal("tabs", State().area)
         assert.equal("browse", State().mode)
         assert.is_false(Confirm():IsShown())
+      end)
+
+      it("a Delete refusal shows red and prints nothing (spec 032 AC4)", function()
+        Setup({ "1", "Food" })
+        ns.Rings.Delete = function() return false, "No delete." end
+        ToButton(2)
+        Press("PAD1", "PAD1")
+        AssertRed("No delete.")
+        assert.is_not_nil(SofaboundCharDB.rings.list[1])
+        assert.equal(2, #SofaboundCharDB.rings.list)
+      end)
+
+      it("a successful Delete prints Deleted … to chat and shows nothing red (spec 032 AC4)", function()
+        Setup({ "1", "Food" })
+        ToButton(2)
+        Press("PAD1", "PAD1")
+        assert.is_nil(ns.Rings.Get("1"))
+        assert.equal(1, ChatCount("Deleted Ring 1"))
+        assert.same({}, wow.uiErrors)
       end)
 
       it("deleting the last tab selects the previous ring", function()
@@ -1853,7 +1970,7 @@ describe("RingEditor (spec 011 T7)", function()
       it("C_GamepadUI missing: the unavailable line, no macro, nothing opens", function()
         Setup({ noBar = true })
         Press("PAD4")
-        assert.equal(1, ChatCount(UNAVAILABLE))
+        AssertRed(UNAVAILABLE)
         assert.same({}, wow.macros.character)
         assert.equal("browse", State().mode)
         assert.is_false(Shown(Bar()))
@@ -1864,19 +1981,38 @@ describe("RingEditor (spec 011 T7)", function()
         Setup()
         wow.FillCharacterMacros(30)
         Press("PAD4")
-        assert.equal(1, ChatCount(SLOTS_FULL))
+        AssertRed(SLOTS_FULL)
         assert.equal("browse", State().mode)
         assert.is_false(Shown(Bar()))
         AssertStillOpen()
       end)
 
-      it("EnsureMacro failing: its message and note are printed, nothing opens", function()
+      it("EnsureMacro failing: its message is red, its note stays in chat, nothing opens", function()
         Setup()
         ns.Rings.EnsureMacro = function() return nil, "Macro trouble.", "A note." end
         Press("PAD4")
-        assert.equal(1, ChatCount("Macro trouble."))
+        AssertRed("Macro trouble.")
         assert.equal(1, ChatCount("A note."))
         assert.equal("browse", State().mode)
+      end)
+
+      it("EnsureMacro failing without a note: red only, no chat line", function()
+        Setup()
+        ns.Rings.EnsureMacro = function() return nil, "Macro trouble." end
+        Press("PAD4")
+        AssertRed("Macro trouble.")
+        assert.same({}, wow.chat)
+      end)
+
+      it("EnsureMacro failing with a note: the red refusal comes before the chat note", function()
+        Setup()
+        ns.Rings.EnsureMacro = function() return nil, "Macro trouble.", "A note." end
+        local log, showError, print = {}, ns.RingBarActions.ShowError, ns.Print
+        ns.RingBarActions.ShowError = function(text) log[#log + 1] = "red:" .. text end
+        ns.Print = function(text) log[#log + 1] = "chat:" .. text end
+        Press("PAD4")
+        ns.RingBarActions.ShowError, ns.Print = showError, print
+        assert.same({ "red:Macro trouble.", "chat:A note." }, log)
       end)
 
       it("an old account macro with the ring's name is mentioned, the picker opens for the character macro", function()
@@ -1898,6 +2034,15 @@ describe("RingEditor (spec 011 T7)", function()
         assert.same({}, wow.macros.character)
         assert.equal("browse", State().mode)
         assert.same({}, wow.blocked)
+      end)
+
+      it("the place action itself in combat: the combat text is red, no macro, no picker", function()
+        Setup()
+        wow.inCombat = true
+        ns.RingEditorInternal.RunAction({ name = "place", ringIndex = 1 }, ns.RingEditorInternal.LiveRings())
+        AssertRed(ns.Rings.COMBAT_TEXT)
+        assert.same({}, wow.macros.character)
+        assert.equal("browse", State().mode)
       end)
 
       it("Y acts on the release of a press the editor got", function()
@@ -2261,7 +2406,7 @@ describe("RingEditor (spec 011 T7)", function()
         Flush()
         assert.equal("browse", State().mode)
         assert.is_false(Shown(Bar()))
-        assert.equal(1, ChatCount("The " .. MacroName("1") .. " macro no longer exists."))
+        AssertRed("The " .. MacroName("1") .. " macro no longer exists. Press Place on action bar to make it again.")
         AssertStillOpen()
       end)
 
@@ -2272,7 +2417,9 @@ describe("RingEditor (spec 011 T7)", function()
         Press("PAD1")
         assert.equal("browse", State().mode)
         assert.equal(0, Calls())
-        assert.equal(1, ChatCount("macro no longer exists."))
+        assert.equal(1, #wow.uiErrors)
+        assert.is_truthy(wow.uiErrors[1].text:find("macro no longer exists.", 1, true))
+        assert.equal(0, ChatCount("macro no longer exists."))
       end)
 
       it("a change to the ring from outside closes the picker", function()

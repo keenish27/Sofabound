@@ -63,9 +63,9 @@ describe("RingEditorStyle (spec 023 T4)", function()
     local saved = { SofaboundCharDB = { rings = { list = Copy(list) } } }
     if opts.main then saved.SofaboundDB = { rings = { style = opts.main } } end
     ns = wow.LoadAndInit({ savedVariables = saved })
-    wow.items[111] = { name = "Conjured Bread", icon = 1001, count = 5 }
-    wow.items[222] = { name = "Healing Potion", icon = 1002, count = 3 }
-    wow.items[333] = { name = "Linen Bandage", icon = 1003, count = 3 }
+    wow.items[111] = { spell = true, name = "Conjured Bread", icon = 1001, count = 5 }
+    wow.items[222] = { spell = true, name = "Healing Potion", icon = 1002, count = 3 }
+    wow.items[333] = { spell = true, name = "Linen Bandage", icon = 1003, count = 3 }
     wow.InstallGamepadUI()
     wow.SetInputStyle("Gamepad")
     if opts.bar then
@@ -116,6 +116,15 @@ describe("RingEditorStyle (spec 023 T4)", function()
   local function Chat()
     local out = {}
     for n, line in ipairs(wow.chat) do out[n] = (line:gsub("^.-|r: ", "")) end
+    return out
+  end
+  -- Spec 032: the red lines (AddExternalErrorMessage only) by text.
+  local function Red()
+    local out = {}
+    for n, entry in ipairs(wow.uiErrors) do
+      assert.is_true(entry.external)
+      out[n] = entry.text
+    end
     return out
   end
   local function SoundIDs()
@@ -302,7 +311,8 @@ describe("RingEditorStyle (spec 023 T4)", function()
       Init({ list = { { id = "1", slices = {}, style = "ring" } } })
       ns.Rings.SetStyle = function() return false, "Refused for the test." end
       Row().next:Click()
-      assert.same({ "Refused for the test." }, Chat())
+      assert.same({ "Refused for the test." }, Red()) -- spec 032 AC5: red, not chat
+      assert.same({}, Chat())
       assert.equal("Ring", Text())
       assert.equal("ring", Control().value)
       assert.is_true(Row().next:IsEnabled())
@@ -459,6 +469,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
       Press("PADDRIGHT", "PADDRIGHT") -- past the end
       assert.same(before, Snap())
       assert.equal("style", State().area) -- never leaves the row
+      assert.same({}, Red()) -- spec 032: a saved step shows nothing red
       for _, call in ipairs(calls) do
         assert.equal("1", call.id)
         assert.equal(2, call.n)
@@ -505,7 +516,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
       assert.is_nil(Saved(1).style)
     end)
 
-    it("a refused step prints the message, plays no sound and saves nothing", function()
+    it("a refused step shows the message red, plays no sound and saves nothing", function()
       Init()
       ToRow()
       ns.Rings.SetStyle = function(...)
@@ -515,7 +526,8 @@ describe("RingEditorStyle (spec 023 T4)", function()
       local before = Snap()
       Press("PADDRIGHT")
       local after = Snap()
-      assert.same({ "Refused for the test." }, Chat())
+      assert.same({ "Refused for the test." }, Red()) -- spec 032 AC5: red, not chat
+      assert.same({}, Chat())
       assert.same({}, wow.sounds)
       assert.is_nil(Saved(1).style)
       assert.equal(1, #calls)
@@ -523,7 +535,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
       assert.same(before, after)
     end)
 
-    it("the real Rings.SetStyle's refusal text reaches the chat and nothing is saved or played", function()
+    it("the real Rings.SetStyle's refusal text shows red and nothing is saved or played", function()
       Init()
       ToRow()
       local real = ns.Rings.SetStyle
@@ -532,7 +544,8 @@ describe("RingEditorStyle (spec 023 T4)", function()
         return real({ key = "gone", record = ring.record, names = ring.names }, style)
       end
       Press("PADDRIGHT")
-      assert.same({ ns.Rings.NO_SUCH_RING_TEXT }, Chat())
+      assert.same({ ns.Rings.NO_SUCH_RING_TEXT }, Red()) -- spec 032 AC5: red, not chat
+      assert.same({}, Chat())
       assert.same({}, wow.sounds)
       assert.is_nil(Saved(1).style)
       assert.equal(1, #calls)
@@ -1437,13 +1450,14 @@ describe("RingEditorStyle (spec 023 T4)", function()
           end
         end)
 
-        it("with a " .. name .. ": a refused save prints its message, plays nothing and closes it", function()
+        it("with a " .. name .. ": a refused save shows its message red, plays nothing and closes it", function()
           Open(Own("ring"))
           local real = ns.Rings.SetStyle
           ns.Rings.SetStyle = function() return false, "Refused for the test." end
           Pick("flyout")
           ns.Rings.SetStyle = real
-          assert.same({ "Refused for the test." }, Chat())
+          assert.same({ "Refused for the test." }, Red()) -- spec 032 AC5: red, not chat
+          assert.same({}, Chat())
           assert.same({}, wow.sounds)
           assert.equal("ring", Saved(1).style)
           assert.equal("Ring", Text())

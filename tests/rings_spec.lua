@@ -699,7 +699,7 @@ describe("Rings (spec 008 T7)", function()
     end
 
     it("a real redraw in combat changes the count text with nothing blocked", function()
-      wow.items[111] = { name = "Bread", icon = 1, count = 5 }
+      wow.items[111] = { spell = true, name = "Bread", icon = 1, count = 5 }
       wow.SetStick(STICK, 0, 0)
       Tap()
       EnterCombat()
@@ -899,7 +899,7 @@ describe("Rings: several rings (spec 011 T4)", function()
   end
 
   local function Items()
-    for id = 101, 109 do wow.items[id] = { name = "Thing" .. id, icon = 5000 + id, count = 1 } end
+    for id = 101, 109 do wow.items[id] = { spell = true, name = "Thing" .. id, icon = 5000 + id, count = 1 } end
     wow.spells[900] = { name = "Renew", icon = 9, known = true, usable = true }
     wow.spells[902] = { name = "Smite", icon = 11, known = false, usable = false }
   end
@@ -1398,7 +1398,7 @@ describe("Rings: delete and rename (spec 011 T5)", function()
     Rings = ns.Rings
     changes = {}
     Rings.OnChange(function(ring) changes[#changes + 1] = ring end)
-    for id = 101, 109 do wow.items[id] = { name = "Thing" .. id, icon = 5000 + id, count = 1 } end
+    for id = 101, 109 do wow.items[id] = { spell = true, name = "Thing" .. id, icon = 5000 + id, count = 1 } end
     return ns
   end
 
@@ -2271,13 +2271,13 @@ describe("Rings: adding mounts, pets and toys (spec 015 T3)", function()
     wow.inCombat = true
     assert.equal(Rings.COMBAT_TEXT, Say("add mount Nope"))
     wow.inCombat = false
-    for id = 101, 108 do wow.items[id] = { name = "T" .. id, icon = 1, count = 1 } end
+    for id = 101, 108 do wow.items[id] = { spell = true, name = "T" .. id, icon = 1, count = 1 } end
     for id = 101, 108 do assert.is_true((Rings.AddEntry(ring, "item", id))) end
     assert.equal("Ring 1 is full (8 slices). Remove one first.", Say("add toy 54452"))
   end)
 
   it("unprefixed add is unchanged and a missing API gives a message, not an error", function()
-    wow.items[101] = { name = "Mount Thing", icon = 1, count = 1 }
+    wow.items[101] = { spell = true, name = "Mount Thing", icon = 1, count = 1 }
     assert.equal("Added Mount Thing to Ring 1 (slice 1).", Say("add 101"))
     _G.C_MountJournal = nil
     assert.equal("That isn't a mount.", Say("add mount |Hspell:23227|h[x]|h"))
@@ -2393,7 +2393,7 @@ describe("Rings: styles (spec 023 T1)", function()
     Rings = ns.Rings
     changes = {}
     Rings.OnChange(function(ring) changes[#changes + 1] = ring end)
-    for id = 101, 109 do wow.items[id] = { name = "Thing" .. id, icon = 5000 + id, count = 1 } end
+    for id = 101, 109 do wow.items[id] = { spell = true, name = "Thing" .. id, icon = 5000 + id, count = 1 } end
     wow.SetStick(STICK, 0, 0)
   end
 
@@ -2991,5 +2991,190 @@ describe("Rings: styles (spec 023 T1)", function()
         end
       end)
     end
+  end)
+end)
+
+-- 032 F1 (spec 018 Behavior 1.6): the shared no-use rule for drops and `add`.
+describe("Rings.ItemHasNoUse (032 F1)", function()
+  local ns, Rings
+  local LINEN, POTION, TOY = 2589, 13446, 54452
+
+  before_each(function()
+    ns = wow.LoadAndInit()
+    Rings = ns.Rings
+    wow.items[LINEN] = { name = "Linen Cloth", icon = 1, count = 20 }
+    wow.items[POTION] = { name = "Major Healing Potion", icon = 2, count = 1, spell = "Healing Potion" }
+    wow.items[TOY] = { name = "Toy Train Set", icon = 3 }
+    wow.toys[TOY] = { name = "Toy Train Set", icon = 3, owned = true }
+  end)
+
+  after_each(function() _G.issecretvalue = function() return false end end)
+
+  it("is true only for a loaded, non-toy item with no item spell", function()
+    assert.is_true(Rings.ItemHasNoUse(LINEN))
+    assert.is_false(Rings.ItemHasNoUse(POTION))
+    assert.is_false(Rings.ItemHasNoUse(TOY)) -- an owned toy with no item spell
+    wow.toys[TOY].owned = false
+    assert.is_true(Rings.ItemHasNoUse(TOY)) -- a toy not owned is just an item
+  end)
+
+  it("an unloaded item (no name) is never no-use, and nothing is requested by the check", function()
+    wow.items[LINEN].cached = false
+    assert.is_false(Rings.ItemHasNoUse(LINEN))
+    assert.same({}, wow.itemLoadRequests)
+  end)
+
+  it("bad arguments are never no-use", function()
+    assert.is_false(Rings.ItemHasNoUse(nil))
+    for _, v in ipairs({ "2589", "item:2589", {}, true }) do
+      assert.is_false(Rings.ItemHasNoUse(v))
+    end
+  end)
+
+  it("a missing or raising GetItemSpell or GetItemNameByID means can't tell (not refused)", function()
+    local real = C_Item.GetItemSpell
+    C_Item.GetItemSpell = nil
+    assert.is_false(Rings.ItemHasNoUse(LINEN))
+    C_Item.GetItemSpell = function() error("boom") end
+    assert.is_false(Rings.ItemHasNoUse(LINEN))
+    C_Item.GetItemSpell = real
+    local realName = C_Item.GetItemNameByID
+    C_Item.GetItemNameByID = function() error("boom") end
+    assert.is_false(Rings.ItemHasNoUse(LINEN))
+    C_Item.GetItemNameByID = nil
+    assert.is_false(Rings.ItemHasNoUse(LINEN))
+    C_Item.GetItemNameByID = realName
+    assert.is_true(Rings.ItemHasNoUse(LINEN))
+  end)
+
+  it("a missing, raising or secret PlayerHasToy means can't tell (not refused)", function()
+    _G.PlayerHasToy = nil
+    assert.is_false(Rings.ItemHasNoUse(LINEN))
+    _G.PlayerHasToy = function() error("boom") end
+    assert.is_false(Rings.ItemHasNoUse(LINEN))
+    _G.PlayerHasToy = function() return "SECRET" end
+    _G.issecretvalue = function(v) return v == "SECRET" end
+    assert.is_false(Rings.ItemHasNoUse(LINEN))
+  end)
+
+  it("a secret name or item ID means can't tell; a secret spell counts as a use", function()
+    wow.items[LINEN].name = "SECRET"
+    _G.issecretvalue = function(v) return v == "SECRET" end
+    assert.is_false(Rings.ItemHasNoUse(LINEN))
+    wow.items[LINEN].name = "Linen Cloth"
+    _G.issecretvalue = function(v) return v == LINEN end
+    assert.is_false(Rings.ItemHasNoUse(LINEN))
+    wow.items[LINEN].spell = "SECRET"
+    _G.issecretvalue = function(v) return v == "SECRET" end
+    assert.is_false(Rings.ItemHasNoUse(LINEN))
+  end)
+
+  it("AddEntry refuses a no-use item with the item's name, after the ring refusals", function()
+    local ok, ring = Rings.Create()
+    assert.is_true(ok)
+    local refused, message = Rings.AddEntry(ring, "item", LINEN)
+    assert.is_false(refused)
+    assert.equal("Rings can't hold Linen Cloth.", message)
+    assert.same({}, ring.record.slices)
+    wow.inCombat = true
+    assert.equal(Rings.COMBAT_TEXT, select(2, Rings.AddEntry(ring, "item", LINEN)))
+    wow.inCombat = false
+    assert.equal(Rings.NO_SUCH_RING_TEXT, select(2, Rings.AddEntry({}, "item", LINEN)))
+    assert.is_true((Rings.AddEntry(ring, "item", POTION)))
+    assert.is_true((Rings.AddEntry(ring, "toy", TOY)))
+  end)
+end)
+
+-- 032 F2 (C1, user decision K1): keys carry a hidden use spell ("Opening"), so a loaded item of class
+-- Key (Enum.ItemClass.Key, 13) counts as no use too.
+describe("Rings.ItemHasNoUse keys (032 F2)", function()
+  local ns, Rings
+  local KEY, POTION, TOY = 267089, 13446, 54452
+
+  before_each(function()
+    ns = wow.LoadAndInit()
+    Rings = ns.Rings
+    wow.items[KEY] = { name = "Krol'dok Compound Key", icon = 1, count = 1, spell = "Opening", classID = 13 }
+    wow.items[POTION] = { name = "Major Healing Potion", icon = 2, count = 1, spell = "Healing Potion" }
+    wow.items[TOY] = { name = "Toy Train Set", icon = 3, spell = "Use", classID = 13 }
+    wow.toys[TOY] = { name = "Toy Train Set", icon = 3, owned = true }
+  end)
+
+  after_each(function()
+    _G.issecretvalue = function() return false end
+    _G.Enum = nil
+  end)
+
+  it("a loaded key with a use spell is no use; an on-use class 0 item isn't", function()
+    assert.is_true(Rings.IsKeyItem(KEY))
+    assert.is_true(Rings.ItemHasNoUse(KEY))
+    assert.is_false(Rings.IsKeyItem(POTION))
+    assert.is_false(Rings.ItemHasNoUse(POTION))
+  end)
+
+  it("an owned toy is never refused, even with class Key", function()
+    assert.is_false(Rings.ItemHasNoUse(TOY))
+  end)
+
+  it("an unloaded key is never no use (checked only once the name is known)", function()
+    wow.items[KEY].cached = false
+    assert.is_false(Rings.ItemHasNoUse(KEY))
+  end)
+
+  it("uses 13 when Enum.ItemClass is missing, and Enum.ItemClass.Key when it's a plain number", function()
+    _G.Enum = nil
+    assert.is_true(Rings.ItemHasNoUse(KEY))
+    _G.Enum = { ItemClass = { Key = 99 } }
+    assert.is_false(Rings.ItemHasNoUse(KEY))
+    wow.items[KEY].classID = 99
+    assert.is_true(Rings.ItemHasNoUse(KEY))
+    _G.Enum = { ItemClass = { Key = "13" } } -- not a number: the fallback
+    assert.is_false(Rings.ItemHasNoUse(KEY))
+    wow.items[KEY].classID = 13
+    assert.is_true(Rings.ItemHasNoUse(KEY))
+    _G.Enum = { ItemClass = { Key = "SECRET" } }
+    _G.issecretvalue = function(v) return v == "SECRET" end
+    assert.is_true(Rings.ItemHasNoUse(KEY))
+  end)
+
+  it("a missing, raising, junk or secret class read means not a key (the spell rule decides)", function()
+    local real = C_Item.GetItemInfoInstant
+    C_Item.GetItemInfoInstant = nil
+    assert.is_false(Rings.ItemHasNoUse(KEY))
+    C_Item.GetItemInfoInstant = function() error("boom") end
+    assert.is_false(Rings.ItemHasNoUse(KEY))
+    C_Item.GetItemInfoInstant = function() end -- no answer
+    assert.is_false(Rings.ItemHasNoUse(KEY))
+    C_Item.GetItemInfoInstant = real
+    wow.items[KEY].classID = "13"
+    assert.is_false(Rings.ItemHasNoUse(KEY))
+    wow.items[KEY].classID = function() return "SECRET" end
+    _G.issecretvalue = function(v) return v == "SECRET" end
+    assert.is_false(Rings.ItemHasNoUse(KEY))
+    wow.items[KEY].spell = nil -- no spell: refused by the spell rule as before
+    assert.is_true(Rings.ItemHasNoUse(KEY))
+  end)
+
+  it("AddEntry refuses a loaded key with its name and leaves the ring unchanged", function()
+    local ok, ring = Rings.Create()
+    assert.is_true(ok)
+    local added, message = Rings.AddEntry(ring, "item", KEY)
+    assert.is_false(added)
+    assert.equal("Rings can't hold Krol'dok Compound Key.", message)
+    assert.same({}, ring.record.slices)
+    assert.is_true((Rings.AddEntry(ring, "item", POTION)))
+  end)
+end)
+
+-- 032 F2 Do 4: key slices saved before the fix aren't removed or hidden.
+describe("existing key slices (032 F2)", function()
+  it("load and stay in the ring", function()
+    local KEY = 267089
+    local ns = wow.LoadAndInit({ savedVariables = { SofaboundCharDB = { rings = { list = {
+      { id = "1", slices = { { kind = "item", id = KEY } } } } } } } })
+    wow.items[KEY] = { name = "Krol'dok Compound Key", icon = 1, count = 1, spell = "Opening", classID = 13 }
+    local ring = ns.Rings.Get("1")
+    assert.same({ { kind = "item", id = KEY } }, ring.record.slices)
+    assert.same({ { kind = "item", id = KEY } }, SofaboundCharDB.rings.list[1].slices)
   end)
 end)

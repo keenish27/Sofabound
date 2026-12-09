@@ -750,32 +750,62 @@ describe("RingBarActions (spec 016 T2)", function()
     end)
   end)
 
-  describe("ShowError (AC16)", function()
-    it("adds red text to UIErrorsFrame", function()
+  describe("ShowError (spec 016 AC16, spec 032 AC1)", function()
+    local RED = { text = "Nope.", r = 1, g = 0.125, b = 0.125, a = 1, external = true }
+
+    it("adds red text through AddExternalErrorMessage", function()
+      A.ShowError("Nope.")
+      assert.same({ RED }, wow.uiErrors)
+      assert.same({}, wow.chat)
+    end)
+
+    it("falls back to red AddMessage without AddExternalErrorMessage", function()
+      _G.UIErrorsFrame.AddExternalErrorMessage = nil
       A.ShowError("Nope.")
       assert.same({ { text = "Nope.", r = 1, g = 0.125, b = 0.125 } }, wow.uiErrors)
       assert.same({}, wow.chat)
     end)
 
-    it("falls back to chat without the frame, the colour, or when AddMessage raises", function()
-      _G.UIErrorsFrame = nil
-      A.ShowError("One.")
-      assert.truthy(wow.chat[1]:find("One.", 1, true))
-      wow.Reset()
-      ns = wow.LoadAndInit()
-      _G.RED_FONT_COLOR = nil
-      ns.RingBarActions.ShowError("Two.")
-      _G.RED_FONT_COLOR = { GetRGB = function() return 1, 0, 0 end }
-      _G.UIErrorsFrame = { AddMessage = function() error("boom") end }
-      ns.RingBarActions.ShowError("Three.")
-      assert.equal(2, #wow.chat)
-      assert.truthy(wow.chat[1]:find("Two.", 1, true))
-      assert.truthy(wow.chat[2]:find("Three.", 1, true))
+    it("falls back to red AddMessage when AddExternalErrorMessage raises", function()
+      _G.UIErrorsFrame.AddExternalErrorMessage = function() error("boom") end
+      A.ShowError("Nope.")
+      assert.same({ { text = "Nope.", r = 1, g = 0.125, b = 0.125 } }, wow.uiErrors)
+      assert.same({}, wow.chat)
     end)
 
-    it("ignores a non-string", function()
+    it("falls back to chat when both methods raise", function()
+      _G.UIErrorsFrame = {
+        AddExternalErrorMessage = function() error("boom") end,
+        AddMessage = function() error("boom") end,
+      }
+      A.ShowError("Both.")
+      assert.equal(1, #wow.chat)
+      assert.truthy(wow.chat[1]:find("Both.", 1, true))
+    end)
+
+    it("falls back to chat without the frame, with a non-table frame, or with no colour for AddMessage", function()
+      _G.UIErrorsFrame = nil
+      A.ShowError("One.")
+      _G.UIErrorsFrame = "frame"
+      A.ShowError("Two.")
+      _G.UIErrorsFrame = { AddMessage = function() error("not reached") end }
+      _G.RED_FONT_COLOR = nil
+      A.ShowError("Three.")
+      assert.equal(3, #wow.chat)
+      assert.truthy(wow.chat[1]:find("One.", 1, true))
+      assert.truthy(wow.chat[2]:find("Two.", 1, true))
+      assert.truthy(wow.chat[3]:find("Three.", 1, true))
+      assert.same({}, wow.uiErrors)
+    end)
+
+    it("ignores a non-string, also with no UIErrorsFrame", function()
       A.ShowError(nil)
       A.ShowError(5)
+      A.ShowError({ "x" })
+      _G.UIErrorsFrame = nil
+      A.ShowError(nil)
+      A.ShowError(5)
+      A.ShowError({ "x" })
       assert.same({}, wow.uiErrors)
       assert.same({}, wow.chat)
     end)

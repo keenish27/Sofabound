@@ -99,7 +99,12 @@
 --    ring:SetSlices; a rebuild that can't run is marked for PLAYER_REGEN_ENABLED. Chat input (and
 --    the editor's picks) are untrusted: the pure parser (RingCommands.lua) classifies chat text,
 --    item IDs are checked with C_Item.GetItemInfoInstant and spells must be known before
---    anything is saved.
+--    anything is saved. An item with no use is refused (Rings.ItemHasNoUse, 032 F1; after the ring
+--    refusals). A loaded key (item class Key) counts as no use too: the client gives keys a hidden
+--    use spell ("Opening", seen in game 032 F2), so GetItemSpell alone can't tell them apart.
+--    `add <item>` with an item whose data isn't loaded waits for it (WaitForItem: load events,
+--    or C_Timer polls for about 10 s and then added unchecked).
+--    Slices already saved are never checked again.
 --  * The macro only ever contains `/click <ring button name>` and is a character macro (spec
 --    009). Macro APIs are looked up at call time; when one is missing only `/sofa ring macro` and
 --    the editor's Place say so. Both create or update the macro through Rings.EnsureMacro (spec 011
@@ -689,6 +694,9 @@ Rings.COMBAT_TEXT = "Can't change rings in combat."
 Rings.MAX_RINGS_TEXT = "You already have " .. RingData.MAX_RINGS .. " rings."
 Rings.NO_SUCH_RING_TEXT = "That ring no longer exists."
 Rings.NO_RINGS_TEXT = "You have no rings. Create one with /sofa ring new or /sofa rings."
+function Rings.UNKNOWN_ITEM_TEXT(id)
+  return "No item with ID " .. id .. " exists."
+end
 Rings.NO_MACROS_TEXT = "Macros aren't available on this client."
 Rings.CHAR_MACROS_FULL_TEXT = "All character macro slots are full. Delete one and try again."
 Rings.MACRO_FAILED_TEXT = "Couldn't create the macro. Try again out of combat."
@@ -718,6 +726,89 @@ end
 
 local function IsPlainString(value)
   return type(value) == "string" and not IsSecret(value)
+end
+
+-- Whether `itemID` is an owned toy: nil when PlayerHasToy is missing, raises or gives a secret.
+local function OwnsToy(itemID)
+  local has = _G.PlayerHasToy
+  if type(has) ~= "function" then
+    return nil
+  end
+  local ok, owned = pcall(has, itemID)
+  if not ok or IsSecret(owned) then
+    return nil
+  end
+  return owned == true
+end
+
+-- C_Item.GetItemSpell's two returns, after true; false when the API is missing or raises (CallAPI
+-- can't tell a raise from "no spell").
+local function ReadItemSpell(itemID)
+  local api = _G.C_Item
+  local fn = type(api) == "table" and api.GetItemSpell
+  if type(fn) ~= "function" then
+    return false
+  end
+  local ok, spellName, spellID = pcall(fn, itemID)
+  if not ok then
+    return false
+  end
+  return true, spellName, spellID
+end
+
+-- Enum.ItemClass.Key's value in the export (ItemConstantsDocumentation.lua), used when Enum lacks it.
+Rings.FALLBACK_ITEM_CLASS_KEY = 13
+
+local function PlainNumber(value)
+  return type(value) == "number" and not IsSecret(value)
+end
+
+--- Whether `itemID` is of item class Key (032 F2): the 6th return of C_Item.GetItemInfoInstant equals
+-- Enum.ItemClass.Key, read at call time (FALLBACK_ITEM_CLASS_KEY when Enum, ItemClass or Key is
+-- missing or not a plain number). A missing API, a raise, no answer, a non-number or a secret class
+-- means "not a key". Also used by the Add picker (RingPicker.lua), so the two lists agree.
+function Rings.IsKeyItem(itemID)
+  if not PlainNumber(itemID) then
+    return false
+  end
+  local classID = select(6, CallAPI("C_Item", "GetItemInfoInstant", itemID))
+  if not PlainNumber(classID) then
+    return false
+  end
+  local enum = _G.Enum
+  local classes = type(enum) == "table" and enum.ItemClass
+  local key = type(classes) == "table" and classes.Key
+  if not PlainNumber(key) then
+    key = Rings.FALLBACK_ITEM_CLASS_KEY
+  end
+  return classID == key
+end
+
+--- Whether a ring refuses `itemID` for having no use (spec 018 Behavior 1.6, changed by 032 F1 and
+-- F2). True only when the player doesn't own it as a toy, its data is loaded
+-- (C_Item.GetItemNameByID gives a plain string), and then either C_Item.GetItemSpell gives nothing or
+-- the item is a key (Rings.IsKeyItem: keys carry a hidden use spell, 032 F2). An unloaded item
+-- (probe P1: no name and no spell until it loads), a missing API, a raise or a secret means "can't
+-- tell": false, not refused. Keys are checked only once the name is known, so a refusal always has a
+-- name and `add <id>` of an unloaded key waits for its data like any other item.
+function Rings.ItemHasNoUse(itemID)
+  if type(itemID) ~= "number" or IsSecret(itemID) or OwnsToy(itemID) ~= false then
+    return false
+  end
+  local name = CallAPI("C_Item", "GetItemNameByID", itemID)
+  if not IsPlainString(name) or name == "" then
+    return false
+  end
+  if Rings.IsKeyItem(itemID) then
+    return true
+  end
+  local read, spellName, spellID = ReadItemSpell(itemID)
+  return read and spellName == nil and spellID == nil
+end
+
+--- The chat refusal for an item with no use (`name` is the client's item name).
+function Rings.CANT_HOLD_ITEM_TEXT(name)
+  return "Rings can't hold " .. name .. "."
 end
 
 -- Player-typed text echoed to chat: `|` doubled so it can't start an escape sequence.
@@ -769,7 +860,7 @@ end
 local function ResolveItem(id)
   local itemID = CallAPI("C_Item", "GetItemInfoInstant", id)
   if type(itemID) ~= "number" or itemID <= 0 then
-    return nil, "No item with ID " .. id .. " exists."
+    return nil, Rings.UNKNOWN_ITEM_TEXT(id)
   end
   local name = CallAPI("C_Item", "GetItemNameByID", itemID)
   if not IsPlainString(name) then
@@ -1366,6 +1457,9 @@ local ADD_REFUSALS = {
 
 -- Saves an already resolved { kind, id, name } into the ring (callers did the ring checks).
 local function AddResolved(ring, resolved)
+  if resolved.kind == "item" and Rings.ItemHasNoUse(resolved.id) then
+    return false, Rings.CANT_HOLD_ITEM_TEXT(resolved.name)
+  end
   local display = ring.names.display
   local ok, reason = RingData.AddSlice(ring.record, resolved.kind, resolved.id)
   if not ok then
@@ -1379,7 +1473,8 @@ end
 --- Adds an item (`kind` "item", checked with C_Item.GetItemInfoInstant), a known spell ("spell"), a
 -- collected mount ("mount", id = mountID), an owned pet ("pet", id = speciesID) or an owned toy
 -- ("toy", id = item ID) to the ring, with `/sofa ring add`'s rules and texts. An emote ("emote",
--- id = a token string such as "DANCE", spec 030) is the only kind with a string ID. Returns ok, message.
+-- id = a token string such as "DANCE", spec 030) is the only kind with a string ID. An item with no
+-- use is refused (Rings.ItemHasNoUse); one whose data isn't loaded is added. Returns ok, message.
 function Rings.AddEntry(ring, kind, id)
   local why = RingRefusal(ring)
   if why then
@@ -1394,6 +1489,124 @@ function Rings.AddEntry(ring, kind, id)
   end
   return AddResolved(ring, resolved)
 end
+
+---------------------------------------------------------------------------
+-- `add <item>` with an item whose data isn't loaded yet (032 F1, probe P1: it has no name and no
+-- spell until it loads, so the no-use rule can't be checked). The data is requested, nothing is
+-- printed yet, and { ring ID, item ID } waits here (one per ring and item, not saved: a reload drops
+-- it, silently). GET_ITEM_INFO_RECEIVED or ITEM_DATA_LOAD_RESULT for the item runs the add again
+-- through Rings.AddEntry and prints its message once; a failed load prints the unknown-item text.
+-- Whether those events fire on Forever after RequestLoadItemDataByID is unconfirmed (P1 only saw the
+-- data by polling), so a C_Timer.After chain also checks every ITEM_POLL_SECONDS while anything waits:
+-- a poll that sees the name finishes the add the same way, and after ITEM_POLL_COUNT polls the add
+-- goes ahead unloaded, through Rings.AddEntry as before 032 F1 (not refused, since it can't be
+-- checked), so the command is never silent. Event or poll, whichever comes first, prints once.
+-- C_Timer is read at call time; without it only the events finish an add.
+---------------------------------------------------------------------------
+Rings.ITEM_POLL_SECONDS = 1
+Rings.ITEM_POLL_COUNT = 10
+
+local pendingItemAdds = {} -- { ringID, key, itemID, polls }, in request order
+local polling = false -- a poll is queued
+local SchedulePoll -- forward
+
+local function IsPendingItemAdd(key, itemID)
+  for _, pending in ipairs(pendingItemAdds) do
+    if pending.key == key and pending.itemID == itemID then
+      return true
+    end
+  end
+  return false
+end
+
+-- True when `id` is a real item whose name isn't loaded: its data is requested and the add waits
+-- (a repeat while it waits prints nothing either). False when the add can run now.
+local function WaitForItem(ring, id)
+  if not RingData.IsValidSliceID("item", id) then
+    return false
+  end
+  local itemID = CallAPI("C_Item", "GetItemInfoInstant", id)
+  if type(itemID) ~= "number" or IsSecret(itemID) or itemID <= 0 then
+    return false
+  end
+  if IsPlainString(CallAPI("C_Item", "GetItemNameByID", itemID)) then
+    return false
+  end
+  CallAPI("C_Item", "RequestLoadItemDataByID", itemID)
+  if not IsPendingItemAdd(ring.key, itemID) then
+    pendingItemAdds[#pendingItemAdds + 1] = {
+      ringID = ring.id, key = ring.key, itemID = itemID, polls = Rings.ITEM_POLL_COUNT,
+    }
+  end
+  SchedulePoll()
+  return true
+end
+
+-- Runs a waiting add again (its data loaded, or the polls ran out) and prints its message.
+local function FinishItemAdd(pending)
+  local _, message = Rings.AddEntry(Rings.Get(pending.ringID), "item", pending.itemID)
+  ns.Print(message)
+end
+
+-- One poll: finishes each waiting add whose name is now loaded, or whose polls ran out.
+local function PollPendingItems()
+  polling = false
+  local due, kept = {}, {}
+  for _, pending in ipairs(pendingItemAdds) do
+    pending.polls = pending.polls - 1
+    if pending.polls <= 0 or IsPlainString(CallAPI("C_Item", "GetItemNameByID", pending.itemID)) then
+      due[#due + 1] = pending
+    else
+      kept[#kept + 1] = pending
+    end
+  end
+  pendingItemAdds = kept
+  for _, pending in ipairs(due) do
+    FinishItemAdd(pending)
+  end
+  SchedulePoll()
+end
+
+-- Queues the next poll while anything waits (one at a time); nothing without C_Timer.
+SchedulePoll = function()
+  local after = C_Timer and C_Timer.After
+  if polling or #pendingItemAdds == 0 or type(after) ~= "function" then
+    return
+  end
+  polling = true
+  after(Rings.ITEM_POLL_SECONDS, PollPendingItems)
+end
+
+-- The pending adds for `itemID`, taken out of the list (so the second load event finds none).
+local function TakePendingItemAdds(itemID)
+  local taken, kept = {}, {}
+  for _, pending in ipairs(pendingItemAdds) do
+    if pending.itemID == itemID then
+      taken[#taken + 1] = pending
+    else
+      kept[#kept + 1] = pending
+    end
+  end
+  pendingItemAdds = kept
+  return taken
+end
+
+local function OnItemLoaded(itemID, success)
+  if #pendingItemAdds == 0 or type(itemID) ~= "number" or IsSecret(itemID) then
+    return
+  end
+  local failed = success == false
+  for _, pending in ipairs(TakePendingItemAdds(itemID)) do
+    if failed then
+      ns.Print(Rings.UNKNOWN_ITEM_TEXT(itemID))
+    else
+      FinishItemAdd(pending)
+    end
+  end
+end
+
+ns.RegisterEvent("GET_ITEM_INFO_RECEIVED", OnItemLoaded)
+ns.RegisterEvent("ITEM_DATA_LOAD_RESULT", OnItemLoaded)
 
 -- The "no such slice" text for a ring with `count` slices.
 local function NoSuchSlice(display, count)
@@ -1719,6 +1932,8 @@ local function Add(ring, rest)
     else
       message = why
     end
+  elseif entry.kind == "item" and not RingRefusal(ring) and WaitForItem(ring, entry.id) then
+    return -- printed once the item's data loads (see WaitForItem)
   else
     _, message = Rings.AddEntry(ring, entry.kind, entry.id)
   end

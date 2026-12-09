@@ -1,6 +1,6 @@
 # 032: Ring editor refusals as Blizzard's red error text
 
-Status: Approved
+Status: Built
 Client: 16001
 Version bump: none (joins the unreleased 0.9.4, with specs 030 and 031; user decision 2026-12-08)
 Major UI change: no (no new or reworked frame, art, focus or footer: only where existing refusal
@@ -146,10 +146,12 @@ None.
   slash output (code review checks the list).
 - [ ] AC9: `Rings.lua`'s public functions are unchanged; `/sofa ring add` to a full ring still prints
   its refusal in chat (unit test).
-- [ ] AC10 (in game): out of combat, add to a full ring with the picker, drop an item the ring can't
-  hold, and try New ring at the ring limit: each shows red text at the top of the screen and nothing
-  new in chat; adding a slice successfully still prints "Added …" in chat. Holding A on the full-ring
-  refusal flashes one line. No Lua errors or failed-action messages.
+- [ ] AC10 (in game): out of combat, drag an item onto a full ring's tab, drag onto a ring an item it
+  already holds, and drop an item the ring can't hold: each shows red text at the top of the screen and
+  nothing new in chat; adding a slice successfully still prints "Added …" in chat. Dropping onto the
+  full ring again at once flashes one line rather than stacking. No Lua errors or failed-action
+  messages. (Changed 2026-12-08, user decision: the picker on a full ring, dimmed rows and New ring at
+  the ring limit can't be reached in game; their refusals stay covered by unit tests.)
 - [ ] AC11 (in game): in combat, `/sofa rings` prints the combat refusal in chat; Options > AddOns >
   Sofabound > Edit rings in combat shows it red (the separate Options-page failed-action message may
   also appear: note it, don't fail this on it).
@@ -158,3 +160,7 @@ None.
 ## Open questions
 
 None.
+
+Decided 2026-12-08 (user, during task planning): when rings are off or unavailable, the Options "Edit
+rings" button **leaves Options open** and shows the reason in red above it, instead of closing Options
+first. AC10's in-game steps use reachable refusals (see AC10).
