@@ -183,3 +183,15 @@ weren't affected by F1.
 F2 added keys (item class Key) to the items rings refuse. These steps are **untested again**: A4 (now with the
 keyring key as well), A5 (an on-use drop is still accepted, nothing in chat), D3, D4 and the new D7. `/reload` is
 fine between steps.
+
+### 2026-12-09, retest after F2, branch spec/032-ring-editor-red-refusals at faa6bb6 (0.9.4 in progress)
+
+| Step | Result | Notes |
+|---|---|---|
+| A4 | Pass | |
+| A5 | Pass | |
+| D3 | Pass | |
+| D4 | Pass | |
+| D7 | Pass | |
+
+F1 and F2 confirmed in game. Still untested: A2, B5, C3.
