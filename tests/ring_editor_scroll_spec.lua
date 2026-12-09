@@ -278,13 +278,16 @@ describe("Add slice picker scrolling (spec 020 T3)", function()
           equipLoc = "INVTYPE_TRINKET", count = 1 }
       end
       wow.inventory[13] = 601
-      wow.FireEvent("PLAYER_EQUIPMENT_CHANGED")
+      wow.bags[0] = { size = 11 }
+      for i = 2, 12 do wow.bags[0][i - 1] = 600 + i end
+      wow.FireEvent("BAG_UPDATE_DELAYED")
       wow.AdvanceTime(0)
       W().picker.gear:Click()
       assert.is_true(W().picker.note:IsShown())
       local _, _, _, _, cy = Clip():GetPoint(1)
       assert.equal(-72, cy)
-      assert.equal(1, #ShownRows())
+      assert.equal(7, #ShownRows())
+      assert.is_true(Bar():IsShown())
     end)
   end)
 

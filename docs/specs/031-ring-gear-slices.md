@@ -1,6 +1,6 @@
 # 031: On-use gear slices in rings
 
-Status: Approved (2026-12-08)
+Status: Built (2026-12-08)
 Client: 16001
 Version bump: none: joins 0.9.4 with spec 030 (user decision 2026-12-08; 0.9.4 isn't released yet)
 Major UI change: yes (an eighth tab in the ring editor's Add slice picker, which already needed a

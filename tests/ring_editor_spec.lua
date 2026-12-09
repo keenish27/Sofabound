@@ -1260,7 +1260,7 @@ describe("RingEditor (spec 011 T7)", function()
         assert.equal(0.4, W().picker.rows[1].name:GetAlpha())
       end)
 
-      it("a full ring refuses as for other kinds", function()
+      it("a ring filling up behind the open picker adds no gear slice", function()
         local slices = {}
         for i = 1, 7 do slices[i] = Item(300 + i) end
         PickerSetup(slices)
