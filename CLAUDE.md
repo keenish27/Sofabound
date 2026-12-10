@@ -213,6 +213,20 @@ Use modern-client APIs and docs, not Classic/vanilla addon guides.
   `UIErrorsFrame:AddExternalErrorMessage(text)` from addon code showed red text in the error area; a
   repeat flashed the same line instead of stacking; no Lua errors, failed-action messages or blocked
   actions, and abilities still cast afterwards.
+- Gamepad action bar keys (2026-12-10, spec 033 probe P8-P11, out of combat): `GAMEPADACTIONBUTTON1..8`
+  are `PADDLEFT`, `PADDUP`, `PADDRIGHT`, `PADDDOWN`, `PAD3`, `PAD4`, `PAD2`, `PAD1`. Addon
+  `SetOverrideBindingClick` on those keys to plain insecure buttons caught every press with no trigger,
+  LT, RT and LT+RT held; nothing cast, jumped or targeted. Blizzard's real bar still switched bars with
+  the triggers, and the player's usual paging still worked. Reading
+  `GamepadMainActionBarFrame.PageUnit:GetActiveBar():GetActionButtonByIndex(n):GetID()` and
+  `PageUnit:GetCurrentPage()` gave the right storage slot (Top face buttons read 0) with no errors;
+  casting in combat was clean afterwards.
+- Moving bar actions from addon code (2026-12-10, spec 033 P12/P13): `PickupAction`, saving
+  `GetCursorInfo()`, `ClearCursor`, then re-picking by type (`C_Spell.PickupSpell(info[4])`,
+  `C_Item.PickupItem(info[2])`, `PickupMacro(info[2])`) and `PlaceAction` moved a spell, an item and a
+  macro cleanly. A mount on the bar gives cursor type `mount` (mount ID, then a number), which
+  Blizzard's edit frame can't re-pick either. In a `PLAYER_REGEN_DISABLED` handler `InCombatLockdown()`
+  is still false, and re-pick + `PlaceAction` there worked.
 - Scrolling a Blizzard ScrollBox from addon code (`SetScrollPercentage`) leaves smart navigation
   out of step: the D-pad cursor got stuck on a column header (spec 021, rev 1). Let Blizzard scroll.
 

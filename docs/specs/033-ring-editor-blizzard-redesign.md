@@ -1,10 +1,10 @@
 # 033: Ring editor and pickers in Blizzard's Forever design language
 
-Status: Draft
+Status: Approved (2026-12-10)
 Client: 16001
 Version bump: patch (0.9.4 → 0.9.5) (user decision, 2026-12-09)
 Major UI change: yes (reworks the ring editor window, its ring list, slot grid, buttons, the Add slice
-picker, the Place on Action Bar picker, the confirm and rename panels, focus looks and footer prompts)
+picker, the Place on Action Bar flow and its info panel, the confirm and rename panels, focus looks and footer prompts)
 
 ## Goal
 
@@ -19,9 +19,10 @@ Raised by the user on 2026-12-09: today's editor doesn't fit Blizzard's look or 
   window has them.
 - As a controller player, adding a slice works like browsing the Mount Journal: icon side tabs for the
   categories (LB/RB), big rows, and the slot I'm filling still visible beside the list.
-- As a controller player, placing a ring on my gamepad action bar shows all four bars beside the
-  editor, labelled with my controller's trigger icons, with LB/RB for the three pages and no slots
-  overlapping.
+- As a controller player, I place a ring the way the spellbook places a spell: press Y, then hold a
+  trigger and press the slot's button on my real gamepad action bar. Whatever was there is held, so I
+  can put it on another slot, unbind it, or cancel everything.
+- As a mouse player, I drag a ring card onto any action bar, as I drag spells from the spellbook.
 - As any player, renaming, clearing and deleting never cover the slot grid.
 
 ## Behavior
@@ -39,17 +40,19 @@ and an earlier one disagree about looks, layout, focus or footer wording, this s
    window, which opens on the left with its popup docked right.)
 3. Left: ring list as **Equipment Manager set cards**, then **New Ring** at the bottom of the list
    (hidden at 8 rings, spec 012). Right: a **header** (ring icon, name, slot count), the **4×2 slot
-   grid**, the **Style row**, and a **bottom strip**: Delete, Clear at bottom left; Change Name,
-   Place on Action Bar at bottom right. The red **Back** button is removed.
+   grid**, the **Style row**, and a **bottom strip**: Delete, Clear at bottom left; Change Name
+   at bottom right. The red **Back** button and the **Place on Action Bar** button are removed
+   (placing starts from Y, like the spellbook's footer prompt; user decision, 2026-12-10).
 4. Empty slots show only the slot background and grey "Empty" (`EMPTY`): no "+", and no slot numbers
    on any slot.
 
 ### Docked popup
-5. Rename, the Delete / Clear confirms, the Add slice picker and the Place on Action Bar picker each
+5. Rename, the Delete / Clear confirms, the Add slice picker and the Place info panel each
    open in **one popup docked to the editor's right edge**, one at a time. Nothing is drawn over the
    slot grid any more.
 6. While a popup is open the editor's contents are dimmed. The one control it's about stays bright
-   with its gold glow: the target slot (Add), the selected ring card (Place, Rename, Delete, Clear).
+   with its gold glow: the target slot (Add), the selected ring card (Place, Rename, Delete, Clear). While placing, B and X
+   act only as behaviors 19 and 20 say; a mouse click on the dimmed editor does what B does there.
 7. B (or the popup's Cancel / No) closes the popup and returns focus to where it was opened. A mouse
    click on the dimmed editor closes the popup like B, except: the close X closes everything, and a
    drop (a release or click while carrying something, spec 018) onto a slot or a ring card closes the
@@ -92,29 +95,59 @@ and an earlier one disagree about looks, layout, focus or footer wording, this s
 14. A adds the row: the popup closes and focus goes to the new slot. Any other refusal also stays on
     the row. No search box (user decision, 2026-12-09).
 
-### Place on Action Bar picker (in the popup; spec 016's layout, re-spaced; keeps its rules)
-User decision (2026-12-09): the first place-picker mockup ("A"), all four bars at once; not the
-one-bar-at-a-time variant.
-15. Opens as today (Y on a card or slot, or the button; out of combat; macro made or updated first),
-    on the **first page that already holds the ring**, else Page 1 (spec 016).
-16. **Pages:** three page tabs across the top, the shown page selected, with the LB and RB key icons
-    either side (Gamepad UI on only, dimmed at either end). LB/RB change page only, **without
-    wrapping**; the focus keeps its slot ID (today's `SetPlacePage`). The mouse clicks a tab.
-17. **Bars:** all four bars in a vertical list, in Blizzard's order Top, LT, RT, LT+RT, each labelled
-    at the left with the controller's own key icons (`ControllerUI.LookupAtlas`: LT, RT, LT+RT) and
-    "Top" for the bar with no modifier, as spec 016. Each bar has a D-pad diamond (square slots) and a
-    face-button diamond (round slots). **No slot overlaps another**, and no bar overlaps the next.
-    The focused bar gets Blizzard's row focus art (`gamepad-actionbar-focus-bg-section`, today's).
-18. D-pad moves among the slots as today (spec 016's focus model, unchanged). No bar side tabs.
-19. Under the bars, the **info line**: "Page 1 · LT · D-pad Up — <action or Empty>" (spec 016's line).
-20. Locked slots (spec 016: Top face buttons, and any slot Blizzard won't let you change) are drawn
-    as today: desaturated, Blizzard's lock art and action icon. Slots holding this ring keep
-    `gamepad-actionbar-slot-frame-select`.
-21. A places; X removes this ring from the focused slot; B or the popup's Cancel closes. A page change
-    plays `SOUNDKIT.IG_CHARACTER_INFO_TAB`, from LB/RB or a click alike.
-22. An occupied slot asks first: the replace question and Yes / No sit **in place of the info line**,
-    with the bars still visible; A / Yes replaces, B / No returns to the same slot (spec 016's restore).
-    A successful place closes the popup and returns focus to where Y was pressed (spec 016).
+### Place on Action Bar (Blizzard's bind flow on the real bar; replaces spec 016's slot picker)
+User decisions (2026-12-10): place the way Blizzard's spellbook and Macro window do on the gamepad
+action bar. The player holds a trigger and presses the slot's button on Blizzard's **real** bar. A
+replaced action is held, as in Blizzard's flow. Mouse players drag the ring card onto a bar. This
+replaces the place-picker mockups A to D and spec 016's on-screen slot grid. Blizzard's own edit frame
+stays off limits (calling `GamepadActionBarEditFrame:BindMacro` tainted it, spec 011). Sofabound copies
+its flow with its own frames and never draws on, over, or in place of Blizzard's bar.
+15. **Start:** Y on a card or slot (footer prompt "Place on Action Bar"), out of combat. There is no
+    Place on Action Bar button. The macro is made or updated first (spec 009 rules, refusal red). If
+    Blizzard's gamepad action bar isn't in use (Gamepad UI off, so `RingBarActions.Available()` is
+    false), Y gives a red refusal that says to drag the ring card onto a bar instead, and nothing opens.
+16. **Mouse:** dragging a ring card puts its macro on the cursor and the game takes the drop on any
+    action bar (spec 018's ring drag, unchanged). There's no click path to place.
+17. **Placing:** the docked popup becomes the **Place info panel** (Design). The editor stays open,
+    dimmed, with the selected card glowing, and its D-pad focus is paused. Sofabound override-binds
+    the 8 keys of `GAMEPADACTIONBUTTON1..8` (looked up with `GetBindingKey`) to its own plain buttons
+    while placing, and frees them when placing ends. The triggers, the shoulders and Blizzard's page
+    key stay unbound, so holding LT, RT or both switches Blizzard's real bar as in play, and the page
+    key still pages it (probes P10, P11).
+18. **A press** of one of the 8 keys, read at the press:
+    - The slot is the button at that index on the bar Blizzard shows as active
+      (`GamepadMainActionBarFrame.PageUnit:GetActiveBar()`, read only; its button's `GetID()` is the
+      storage slot, probe P9). If that read fails, Sofabound works it out from the held triggers
+      (`IsKeyDown`) and the shown page with `RingBarLayout.StorageSlot`.
+    - **Locked slot** (storage 0 or rejected by `C_GamepadUI.IsValidGamepadActionStorageSlotIndex`,
+      e.g. the Top bar's face buttons, or an override, vehicle or possess bar): with no trigger held,
+      B and X do their footer actions (below); any other locked press gives spec 016's locked refusal
+      in red. Nothing is placed.
+    - **Empty slot:** the held thing (the ring at first) goes there. If that was the ring, placing ends
+      as a success: spec 016's "placed" chat line, the popup closes, focus returns to where Y was
+      pressed. If it was a held action, Blizzard's flow ends the same way, with no chat line.
+    - **Occupied slot:** the held thing goes there and the old action becomes **held**: the panel
+      shows it (Holding state). Blizzard's order: pick the old action up, record its cursor info,
+      clear the cursor, place, re-pick the old action by type later (spell, item, macro, pet action,
+      flyout, equipment set, as Blizzard's table, `ActionBarEditFrame.lua:917-925`). A type Sofabound
+      can't re-pick (a mount: cursor type `mount`, P12; any other type outside that list) gives a red
+      refusal, and the slot is left as it was.
+    - **Slot already holding this ring** while placing the ring: the ring there is picked up and held
+      instead. So the player can move it (place it elsewhere) or remove it (X Unbind). This is
+      Blizzard's edit-mode pick-up, and it replaces spec 016's X Remove.
+19. **Holding** (an action or the ring is held, nothing on the game cursor): trigger + button places it
+    as in 18, and an occupied target hands the next action over, chain-style, as Blizzard does.
+    **X** (no trigger) = **Unbind**: the held thing is dropped and is now on no slot. Placing ends,
+    the popup closes, and the chat line says what was unbound (the ring: spec 016's "removed" line).
+    **B** (no trigger) = **Cancel**: every change since Y is undone in reverse order, so the bar is as
+    it was before Y. Placing ends.
+20. **B** with nothing held = **Back**: placing ends with nothing changed.
+21. Escape, Alt-Z, the close X or the editor closing for any other reason while holding does what
+    Cancel does, out of combat. **Combat starting while holding:** the restore runs from the
+    `PLAYER_REGEN_DISABLED` handler, before lockdown (probe P13). If it can't run, the held action
+    stays off the bar and a red line names it. Blizzard's own flow drops a held action on close too.
+22. Sounds and messages: refusals red (spec 032); success and unbind lines in chat (spec 016's
+    lines). Sounds are in the Design.
 
 ### Rename and confirms (in the popup)
 23. Rename: header "Enter a name for this ring" style text, the `InputBoxTemplate` box (8 letters or
@@ -167,8 +200,7 @@ when it wouldn't fit (ChoiceBox's rule).
 **Bottom strip** `UIPanelButtonTemplate`, 22 tall, the template's own GameFontNormal / Highlight /
 Disable (`Blizzard_SharedXML/SecureUIPanelTemplates.xml:82-84`). Width: text width + 40, at least 80
 (Blizzard's fit rule, computed by us). Spacing like the Macro window (`Blizzard_MacroUI.xml:213-240`):
-Delete at BOTTOMLEFT (4, 4), Clear 2 px right of it; Place on Action Bar at BOTTOMRIGHT (-5, 4),
-Change Name 2 px left of it.
+Delete at BOTTOMLEFT (4, 4), Clear 2 px right of it; Change Name at BOTTOMRIGHT (-5, 4).
 
 **Docked popup** one Sofabound frame, child of the editor, TOPLEFT to the editor's TOPRIGHT (0, 0;
 Blizzard's gear popup uses y 5, tune in game). Look: black 0.8 colour texture inset 7 px
@@ -178,8 +210,7 @@ and `_macropopup-bottom` tiled across, `!macropopup-left` and `!macropopup-right
 bottom-right `macropopup-bottomright` when the popup has buttons, else `macropopup-bottomright-nobuttons`.
 **No Blizzard template is inherited** (`SelectionFrameTemplate` is border-only, adds `frameLevel="500"`
 and `setAllPoints`, and its buttons call global handlers). Sizes: Add picker 360 wide plus side tabs
-overhanging about 50 (about 410 in all), full editor height; Place picker 360 wide, full editor height
-(the mockup's 360×420 drawn against the old 420 px editor); Rename 360×~120; Yes/No confirm
+overhanging about 50 (about 410 in all), full editor height; Place info panel 360 wide, full editor height; Rename 360×~120; Yes/No confirm
 360×~110. Dim: black 0.45 plain texture over the editor's contents, under the popup; the control the
 popup is about drawn above it.
 
@@ -196,10 +227,10 @@ popup is about drawn above it.
   icon's bottom right in `NumberFontNormal`, only above 1.
 - Cancel (`CANCEL`) 78×22 at BOTTOMRIGHT (-11, 13).
 - Side tabs, copying Forever's Collections tabs: container at the popup's TOPRIGHT
-  (`Blizzard_Collections/Camelot/Blizzard_CollectionsTabs.xml:13-19`); first tab at y -60, each next
+  (`Blizzard_Collections/Camelot/Blizzard_CollectionsTabs.xml:13-19`); first tab at y -32, each next
   2 px below (`Blizzard_Collections/Shared/Blizzard_Collections.lua:128, 134`); size from the atlas,
   width × (height − 5) (`SharedUIPanelTemplates.lua:311-320`). Plain frames: `common-sidetab`,
-  selected `common-sidetab-selected`, mouse-over `common-sidetab-hover` (HIGHLIGHT layer). Icon 50×50,
+  selected `common-sidetab-selected`, mouse-over `common-sidetab-hover` (HIGHLIGHT layer). Tabs draw at **scale 0.8** (P3 failed at full size; user decision 2026-12-10): 44×44 each, 2 px gap → about 46 px pitch, so 32 + 8 × 46 + 26 = 426 ≤ 448, LB icon in the 32 px above the first tab. Icon 50×50 (40 at that scale),
   texcoords 0.03125–0.96875, masked by `common-sidetab-mask`, centred (-4, 0)
   (`SharedUIPanelTemplates.xml:1008-1053`). Tooltip with `GameTooltip`, ANCHOR_RIGHT (-4, -4).
   Icon moves (+1, -1) while pressed. A category change, from a click or LB/RB, plays
@@ -220,33 +251,32 @@ popup is about drawn above it.
   | Toys (`TOY_BOX`) | `Interface/ICONS/INV_SideTab_ToyBox_c60` | `Blizzard_Collections.lua:78` |
   | Emotes | file ID 3750314 | confirmed in game (spec 030) |
 
-**Place on Action Bar picker** (the user's local mockup "A", `RingBarPicker` re-spaced)
-- Header: "Place Ring <ring>" centred at y -16 in `GameFontNormalLarge`; a one-line hint ("Pick a
-  button on your gamepad action bar") centred at y -40 in `GameFontHighlightSmall`.
-- Page tabs at y -58, centred: three plain buttons with Blizzard's HUD page-tracker art,
-  `gamepad-actionbar-numericalpage-N-normal` / `-selected` (`Blizzard_GamepadActionBars/PageUnit.lua:54-60`).
-  These are the atlases `RingBarPicker` already uses for its 1-2-3 tabs, so no new art. **Not**
-  `PanelTopTabButtonTemplate`, which the mockup's legend named: spec 033 drops that template, and
-  Blizzard's own page numbers are the matching art for gamepad pages. LB / RB key icons
-  (`ControllerUI.NewKeyIcon`, 26 px) either side of the three.
-- `InsetFrameTemplate` panel from (12, -84) to the info line, 336 wide. Four bar rows, 72 px apart,
-  starting about 8 px inside the panel. Each row: the label at x 6 (key icons, 26 px glyphs as today's
-  `GLYPH_SIZE` allows, or "Top" in `GameFontNormal`), then the D-pad diamond and the face diamond.
-- Slots 22 px (today's size), spaced a full slot apart so nothing overlaps: inside a 74×66 diamond,
-  left (0, 22), up (26, 0), right (52, 22), down (26, 44). D-pad diamond at x 110, face diamond at
-  x 220 within the row. (Today's diamonds are 78×44 with up/down 11 px apart and touching slots; the
-  user asked that slots never overlap.) Row height 66 plus a 6 px gap.
-- Slot art: today's `RingBarPicker` atlases unchanged (`gamepad-actionbar-*`, `CircleMask` /
-  `SquareMask`, lock and permabound art). Focused row `gamepad-actionbar-focus-bg-section`; focused
-  slot Blizzard's focus glow plus the arrow.
-- Info line centred under the panel at about y -390 in `GameFontHighlight` (today's).
-- Replace confirm: the info line's place shows the question ("Replace <action> with <ring>?" or
-  spec 016's existing wording) in `GameFontNormal` and the place in `GameFontHighlightSmall`, with Yes /
-  No 90×22 under it; the panel and bars stay. If it doesn't fit under the panel, the panel shrinks by
-  the confirm's height while it shows (coder's choice, recorded).
-- Cancel (`CANCEL`) 78×22 at BOTTOMRIGHT (-11, 13), as in the Add picker; a click does what B does.
-  The info line and the replace confirm sit above it.
-- A page change, from a click or LB/RB, plays `SOUNDKIT.IG_CHARACTER_INFO_TAB`.
+**Place info panel** (ui-designer, 2026-12-10; modelled on Blizzard's bind panel,
+`GamepadActionBarEditBindingsInfoFrameTemplate`, `Blizzard_GamepadActionBars/ActionBarEditFrame.xml:31-72`;
+no grid, nothing drawn on or over Blizzard's bar). Shown in the docked popup, 360 wide, full editor
+height, `macropopup-bottomright` corner. It keeps the popup's `macropopup-*` look rather than
+Blizzard's `DialogBorderTemplate` + glow, which would mean inheriting templates (off limits). No
+`gamepad-uiframediamondmetal-focus-small` glow: the bright ring card already shows what it's about.
+- Header: `GAMEPAD_EDIT_FRAME_BIND_INFO_FRAME_TITLE` centred at y -16 in `GameFontNormalLarge`
+  (fallback "Place on Action Bar"). On Forever it reads "Bind to Action Bar" (P7); the instruction reads "Press the button combination you want to use for:", with the ring's name under it.
+- Instruction: `GAMEPAD_EDIT_FRAME_BIND_INFO_FRAME_BIND_INSTRUCTION` in `GameFontNormalLarge`, white
+  (`WHITE_FONT_COLOR`), centred at y -50, 320 wide, wrapping (Blizzard's TOP y -50). Fallback "Hold LT,
+  RT or both, then press a button." If P7 shows its wording doesn't suit a ring, use the fallback.
+- Action: name in `GameFontNormalLarge2`, centred at y -150, 320 wide, one line, ellipsis; under it,
+  10 px down, a bare 40×40 icon (Blizzard's `.xml:57-67`). Placing the ring: the ring's icon and
+  "Ring <ID>". Holding: the held action's icon and name (`RingBarActions`' existing lookups); the
+  header and instruction stay, as Blizzard's `UpdateActionDisplay` does.
+- Status line (holding only): 10 px under the icon, `GameFontHighlightSmall`, centred, 320 wide:
+  "Ring <ID> is placed. Place this action somewhere else or unbind it." (new; Blizzard's flow never
+  starts by placing something else). When the ring itself was picked up: "Place Ring <ID> somewhere
+  else or unbind it."
+- Buttons (mouse, and Gamepad UI off): Cancel (`CANCEL`) 78×22 at BOTTOMRIGHT (-11, 13), a click does
+  what B does; while holding, Unbind (`FRAME_ACTION_UNBIND`, fallback "Unbind") 78×22, 4 px left of
+  Cancel, a click does what X does.
+- No "Page N" line: Blizzard's bind panel has none, and the real bar shows its own page numbers.
+  (Whether they show while a trigger is held goes in the test plan.)
+- No sound for placing or unbinding: nothing in `Blizzard_GamepadActionBars` plays one. Popup buttons
+  keep `GS_TITLE_OPTION_OK`.
 
 **Rename** header in `GameFontHighlightSmall` at (24, -21) (the icon popup's header position); the
 `InputBoxTemplate` box under it; Okay / Cancel 78×22 at `SelectionFrameTemplate`'s positions
@@ -269,15 +299,16 @@ popup is about drawn above it.
 | Row hover / focus | `PetList-ButtonHighlight` (`Blizzard_MountCollection.xml:183`) | ChoiceBox band |
 | In-ring row | icon desaturated at alpha 0.25, name `GameFontDisable`, "In Ring" `GameFontDisableSmall` (Blizzard's uncollected mount) | — |
 | Side tabs | `common-sidetab`, `-selected`, `-hover`, `-mask` | flat 44×44 cells, gold edge when selected, no mask |
-| Page tabs | `gamepad-actionbar-numericalpage-1..3-normal` / `-selected` (already used by `RingBarPicker`) | today's flat tabs with "1" "2" "3" |
 | Popup | `macropopup-*`, black 0.8 background | `InsetFrameTemplate` panel over the black background |
 | Focus arrow | `gamepad-largecursor-white` (unchanged) | as today |
 
 **Removed:** `auctionhouse-nav-button-select` on ring rows, the "+" on slots and on Add ring, slot
-numbers, `PanelTopTabButtonTemplate` picker tabs, `HELD_COLOR`, the Back button, `PICKER_EXTRA_W`.
+numbers, `PanelTopTabButtonTemplate` picker tabs, `HELD_COLOR`, the Back button, `PICKER_EXTRA_W`, the
+Place on Action Bar button, and all of `RingBarPicker`'s art (`gamepad-actionbar-numericalpage-*`,
+`-focus-bg-section`, `-slot-frame-select`, lock and permabound art, `CircleMask` / `SquareMask`, bar
+label glyphs).
 
-**Sounds:** a category change (Add picker side tabs, click or LB/RB) `SOUNDKIT.UI_TOYBOX_TABS`; a
-page change (Place picker, click or LB/RB) `SOUNDKIT.IG_CHARACTER_INFO_TAB`; the editor shows with
+**Sounds:** a category change (Add picker side tabs, click or LB/RB) `SOUNDKIT.UI_TOYBOX_TABS`; placing and unbinding play none (as Blizzard); the editor shows with
 `SOUNDKIT.IG_CHARACTER_INFO_OPEN` and hides with `SOUNDKIT.IG_CHARACTER_INFO_CLOSE`, as the Macro
 window (`Blizzard_MacroUI/Blizzard_MacroUI.lua:113, 123`); the popup shows with
 `SOUNDKIT.IG_CHARACTER_INFO_OPEN` (`Blizzard_MacroUI/Blizzard_MacroIconSelector.lua:11`), with no
@@ -290,11 +321,13 @@ extra close sound when the editor's own close hides it; popup Okay / Cancel / Ye
 |---|---|
 | Title "Sofabound Rings" | new, Title Case like Blizzard titles |
 | "New Ring" | new, copies New Set (`PAPERDOLL_NEWEQUIPMENTSET`) |
-| Slot count | copies the form of `MACROFRAME_CHAR_LIMIT` (probe P5), else "5 of 8 slots" |
+| Slot count | "5/8 Slots Used", the form of `MACROFRAME_CHAR_LIMIT` ("%d/255 Characters Used", P5) |
 | "Empty" | `EMPTY` |
 | "Delete" | `DELETE` |
-| "Clear", "Change Name", "Place on Action Bar", "In Ring", "Add a slice to <ring>", "Place Ring <ring>" | new (Change Name copies `CHANGE_MACRO_NAME_ICON`) |
-| Rename header | copies the form of `MACRO_POPUP_TEXT` (probe P5), e.g. "Enter Ring Name (1-8 Letters or Digits):" |
+| "Clear", "Change Name", "Place on Action Bar" (footer Y label only), "In Ring", "Add a slice to <ring>", "Ring <ID>", the held status lines | new (Change Name copies `CHANGE_MACRO_NAME_ICON`) |
+| Place panel header, instruction | `GAMEPAD_EDIT_FRAME_BIND_INFO_FRAME_TITLE`, `GAMEPAD_EDIT_FRAME_BIND_INFO_FRAME_BIND_INSTRUCTION` (probe P7) |
+| Placing footer, Unbind button | `FRAME_ACTION_BACK`, `FRAME_ACTION_UNBIND`, `FRAME_ACTION_CANCEL` (Blizzard's `bindingModeFooter`, `ActionBarEditFrame.lua:157-179`, minus its Y "Edit Action Bar"; probe P7) |
+| Rename header | "Enter Ring Name (Max 8 Letters or Digits):", the form of `MACRO_POPUP_TEXT` ("Enter Macro Name (Max 16 Characters):", P5) |
 | Okay / Cancel / Yes / No | `OKAY` / `CANCEL` / `YES` / `NO` |
 | Side tab tooltips, category titles | `MOUNTS`, `PET_JOURNAL`, `TOY_BOX` for Mounts, Pets, Toys (Forever's Collections tab tooltips, `Blizzard_Collections/Camelot/Blizzard_CollectionsTabs.xml:21-34`); today's `PICKER_TAB_LABELS` for the other five |
 | Bar names | `GAMEPAD_ACTION_BAR_*_DISPLAY_NAME` via `RingBarLayout` (today's) |
@@ -311,15 +344,15 @@ Every Blizzard global falls back to English through `RingBarLayout.Text`, as tod
 - Slots: 4×2. Left from column 1 goes to the selected card. Down from row 2 goes to Style (column
   remembered). Up from row 1 does nothing.
 - Style: Up back to the slot it came from; Down to Change Name; Left/Right step the style.
-- Bottom strip: Delete → Clear → Change Name → Place on Action Bar, no wrap. Left from Delete goes to the
-  selected card. Up from Delete or Clear to the list's last entry; Up from Change Name or Place to Style. `RingEditorState`'s button order
-  becomes `{ delete, clear, rename, place }`.
+- Bottom strip: Delete → Clear → Change Name, no wrap. Left from Delete goes to the
+  selected card. Up from Delete or Clear to the list's last entry; Up from Change Name to Style. `RingEditorState`'s button order
+  becomes `{ delete, clear, rename }`.
 
 **Focus look (Gamepad UI on):** card: arrow + `-OutfitCard-Hover` held; New Ring: arrow + tertiary
 `-hover` held; slot: arrow + `-Mouseover` (unchanged); Style: its pointer (unchanged); bottom
-button: arrow + `LockHighlight` (unchanged); picker row: arrow + `PetList-ButtonHighlight` held; Place
-slot: arrow + Blizzard's focus glow and row focus art (today's `RingBarPicker`). Side tabs, page tabs and
-popup buttons take no focus: LB/RB, A and B do their work.
+button: arrow + `LockHighlight` (unchanged); picker row: arrow + `PetList-ButtonHighlight` held. While placing
+nothing in Sofabound takes focus and no arrow shows: Blizzard's real bar is where the player looks.
+Side tabs and popup buttons take no focus: LB/RB, A and B do their work.
 
 **Footer** (`ControllerUI.NewFooter`, under the editor as today). "LB/RB" is one combined prompt as
 QuantityPicker draws it, enabled when either direction can move. Prompts draw in the footer's fixed
@@ -327,18 +360,19 @@ order A, B, X, Y, LB/RB; the table only says which ones show.
 
 | State | Footer |
 |---|---|
-| Browse, on a card | A Select · Y Place · B Close · LB/RB Ring |
+| Browse, on a card | A Select · Y Place on Action Bar · B Close · LB/RB Ring |
 | Browse, on New Ring | A New Ring · B Close · LB/RB Ring |
-| Browse, on a filled slot | A Move · X Remove · Y Place · B Back · LB/RB Ring |
-| Browse, on an empty slot | A Add (dimmed when full) · Y Place · B Back · LB/RB Ring |
-| Browse, on Style | A Select · Y Place · B Back · LB/RB Ring |
-| Browse, on a button | A Select (dimmed on Clear for an empty ring) · Y Place · B Back · LB/RB Ring |
+| Browse, on a filled slot | A Move · X Remove · Y Place on Action Bar · B Back · LB/RB Ring |
+| Browse, on an empty slot | A Add (dimmed when full) · Y Place on Action Bar · B Back · LB/RB Ring |
+| Browse, on Style | A Select · Y Place on Action Bar · B Back · LB/RB Ring |
+| Browse, on a button | A Select (dimmed on Clear for an empty ring) · Y Place on Action Bar · B Back · LB/RB Ring |
 | Move | A Swap / Move to End / Cancel · B Cancel |
 | Style list | A Select · B Cancel (unchanged) |
 | Add picker | A Add (enabled on greyed rows too) · B Back · LB/RB Category |
-| Place picker | A Place · X Remove · LB/RB Page · B Back |
+| Placing (nothing held) | B Back (`FRAME_ACTION_BACK`) |
+| Holding | X Unbind (`FRAME_ACTION_UNBIND`) · B Cancel (`FRAME_ACTION_CANCEL`) |
 | Rename | A Okay · B Cancel |
-| Delete / Clear / Replace confirm | A Yes · B No |
+| Delete / Clear confirm | A Yes · B No |
 
 ### States
 - **No rings:** list shows only New Ring; no header, grid, Style row or bottom buttons; the hint is
@@ -351,7 +385,7 @@ order A, B, X, Y, LB/RB; the table only says which ones show.
   as today. The right stick doesn't scroll the Add list (ScrollList attaches it in the gamepad style
   only); the mouse wheel and the bar do.
 - **Mouse, both modes:** hover shows card `-Hover`, New Ring `-hover` / `-pressed`, slot `-Mouseover`,
-  row `PetList-ButtonHighlight`, side tab `-hover` + tooltip, page number highlight, red buttons their
+  row `PetList-ButtonHighlight`, side tab `-hover` + tooltip, red buttons their
   own. Clicks do what A does. Dragging a card still puts its macro on the cursor.
 
 ## Data & SavedVariables
@@ -360,7 +394,12 @@ None new. The last-used Add category stays as it is stored today. No migration.
 
 ## Events / APIs involved
 
-No new events. New reads: `EMPTY`, `DELETE`, `OKAY`, `CANCEL`, `YES`, `NO`, `MACROFRAME_CHAR_LIMIT`,
+New events: none beyond `PLAYER_REGEN_DISABLED` (already used). Place flow APIs: `GetBindingKey`,
+`SetOverrideBindingClick` / `ClearOverrideBindings` (as today), `IsKeyDown`, `GetActionInfo`,
+`GetCursorInfo`, `ClearCursor`, `PickupAction`, `PlaceAction`, the type pickups listed under Combat,
+`C_GamepadUI.IsValidGamepadActionStorageSlotIndex`, and reads of `GamepadMainActionBarFrame` (P9).
+Removed: `RingBarPicker.lua` and the slot grid's view code (spec 016's layout and rules in
+`RingBarLayout` / `RingBarActions` stay where still used). New reads: `EMPTY`, `DELETE`, `OKAY`, `CANCEL`, `YES`, `NO`, `MACROFRAME_CHAR_LIMIT`,
 `MACRO_POPUP_TEXT`, `PAPERDOLL_NEWEQUIPMENTSET`, `SOUNDKIT`, `PlaySound`, `GameTooltip`, font objects
 `GameFontGreen`, `GameFontNormalLeft`, `GameFontDisableSmall`, `NumberFontNormal`. Each new global is
 added to `.luacheckrc` and stubbed in `tests/wow_stubs.lua` after checking the export. Templates stay
@@ -373,29 +412,74 @@ Unchanged from specs 011, 013, 016 and 024: the editor works out of combat only 
 `PLAYER_REGEN_DISABLED` (popup included, as its child); all frames are plain and unprotected; keys only
 through the existing override bindings; no Blizzard gamepad frame manager, binding groups, smart
 navigation or `GamepadActionBarEditFrame`; no `UIPanelWindows`, `ShowUIPanel` or `HideUIPanel`.
+**Placing (behaviors 15-21) adds one input path:** while placing, out of combat only, Sofabound
+override-binds the keys of `GAMEPADACTIONBUTTON1..8` to its own plain insecure buttons (the same
+`SetOverrideBindingClick` route as the editor's keys; it must outrank Blizzard's bar bindings, probe P8).
+It frees them when placing ends, on every path. It only **reads** Blizzard's main bar:
+`GamepadMainActionBarFrame.PageUnit:GetActiveBar()` and that bar's `GetActionButtonByIndex(n):GetID()`
+(P9). It never calls a method that writes, never hides, shows, pages, hooks or parents to it, and
+never touches `GamepadActionBarEditFrame`, `GamepadMode` binding groups or
+`SetOverrideAllowLeftRightModifiers`. Placing uses only `ClearCursor`, `PickupAction`, `PlaceAction`,
+`GetCursorInfo` and the type pickups (`C_Spell.PickupSpell`, `C_Item.PickupItem`, `PickupMacro`,
+`C_SpellBook.PickupSpellBookItem`, `C_EquipmentSet.PickupEquipmentSet`), all blocked in combat. So a
+combat start ends placing, with the restore tried from `PLAYER_REGEN_DISABLED` (P13). No addon
+`OnGamePadButtonDown` handler is used (CLAUDE.md: it blocks play input).
 No new template is inherited: the popup copies `SelectionFrameTemplate`'s look with plain textures,
 and the side tabs copy `SidePanelTabButtonTemplate`'s look the same way. In-game signal: no
 "Interface action failed", no blocked-action events, no Lua errors, with `/reload` before each try.
 
 ## Unproven client behavior
 
-All rows are art, strings and screen fit: no new taint, input or combat path. The design relies on
-the confirmed behavior of today's editor (plain frames, override bindings, atlases on plain textures,
-`ControllerUI.LookupAtlas` for PAD keys and the triggers, as `RingBarPicker` already does).
+P1-P7 are art, strings and screen fit. P8-P13 cover the new Place flow's input, reads and combat
+edge (user decision, 2026-12-10). The rest relies on the confirmed behavior of today's editor (plain
+frames, override bindings, atlases on plain textures, `ControllerUI.LookupAtlas`), on `PlaceAction` /
+`PickupAction` out of combat (spec 016, shipped), on `IsKeyDown("PADLTRIGGER")` etc. (spec 025), and on
+the ring card's cursor drag (spec 018, shipped).
 
 | Behavior the design needs | Why it's uncertain | Smallest in-game test (pass/fail) | Result |
 |---|---|---|---|
-| P1: every atlas named exists, and its size (side tab height decides P3) | names read from the export; sizes not in it | probe `/sbp033 atlas`: prints each atlas's width×height or MISSING. Pass: none missing | untested |
-| P2: the 8 Add tab icon files draw | `INV_Misc_Book_09` isn't in the export | probe `/sbp033 show`: a throwaway frame with the 8 tab icons. Pass: each shows its art (not green or black) | untested |
-| P3: 8 side tabs fit the 448 px height | depends on P1's `common-sidetab` height | arithmetic: 60 + 8 × (h − 5 + 2) + 26 (the RB icon below the last tab) ≤ 448, with the LB icon fitting above the first tab. Fail: start the tabs higher or change the height, decided before approval | untested |
-| P4: editor + popup (about 1050 px) fit at the user's UI scale | screen width in UI units unknown | `/sbp033 width`: prints `UIParent:GetWidth()`. Pass: ≥ 1110 | untested |
-| P5: Blizzard strings' exact forms | wording copied from globals | `/sbp033 strings`: prints `EMPTY`, `DELETE`, `OKAY`, `CANCEL`, `YES`, `NO`, `MACROFRAME_CHAR_LIMIT`, `MACRO_POPUP_TEXT`, `PAPERDOLL_NEWEQUIPMENTSET`, `CHANGE_MACRO_NAME_ICON`, `MOUNTS`, `PET_JOURNAL`, `TOY_BOX`. Pass: all non-nil; their forms go in the Wording table | untested |
-| P6: font objects exist | not used by Sofabound before | `/sbp033 strings` also prints whether `GameFontGreen`, `GameFontNormalLeft`, `GameFontDisableSmall`, `NumberFontNormal` exist. Pass: all true | untested |
-| P7: the re-spaced Place picker (four bars, 22 px slots a full slot apart, page tabs with LB/RB icons) fits the 360 px popup and reads clearly | new spacing; the user found the first draft crammed | `/sbp033 show` also draws one bar row (label glyph, two diamonds) at real size and the 3 page tabs with LB/RB icons. Pass: user judges it readable (screenshot) | untested |
+| P1: every atlas named exists, and its size (side tab height decides P3) | names read from the export; sizes not in it | probe `/sbp033 atlas`: prints each atlas's width×height or MISSING. Pass: none missing | passed (2026-12-10): none missing; `common-sidetab` 55×60, `macropopup-bottomright` 174×39, OutfitCard 162×49, PetList rows 209×46, IconFrame 46×45 |
+| P2: the 8 Add tab icon files draw | `INV_Misc_Book_09` isn't in the export | probe `/sbp033 show`: a throwaway frame with the 8 tab icons. Pass: each shows its art (not green or black) | passed (2026-12-10, screenshot): all 8 icons draw, Spells book included |
+| P3: 8 side tabs fit the 448 px height | depends on P1's `common-sidetab` height | arithmetic: 60 + 8 × (h − 5 + 2) + 26 (the RB icon below the last tab) ≤ 448, with the LB icon fitting above the first tab. Fail: start the tabs higher or change the height, decided before approval | failed (2026-12-10): 60 + 8 × 57 + 26 = 542 > 448. Design changed: tabs at scale 0.8 from y -32 (426 px), user decision 2026-12-10 |
+| P4: editor + popup (about 1050 px) fit at the user's UI scale | screen width in UI units unknown | `/sbp033 width`: prints `UIParent:GetWidth()`. Pass: ≥ 1110 | passed (2026-12-10): UIParent 2867 × 1200, effective scale 0.64 |
+| P5: Blizzard strings' exact forms | wording copied from globals | `/sbp033 strings`: prints `EMPTY`, `DELETE`, `OKAY`, `CANCEL`, `YES`, `NO`, `MACROFRAME_CHAR_LIMIT`, `MACRO_POPUP_TEXT`, `PAPERDOLL_NEWEQUIPMENTSET`, `CHANGE_MACRO_NAME_ICON`, `MOUNTS`, `PET_JOURNAL`, `TOY_BOX`. Pass: all non-nil; their forms go in the Wording table | passed (2026-12-10): all non-nil; forms in the Wording table |
+| P6: font objects exist | not used by Sofabound before | `/sbp033 strings` also prints whether `GameFontGreen`, `GameFontNormalLeft`, `GameFontDisableSmall`, `NumberFontNormal` exist. Pass: all true | passed (2026-12-10): all true (and `GameFontNormalLarge2`, P7) |
+| P7: the Place info panel's strings and font exist, and the instruction suits a ring | read from the export; the instruction may say "ability" | `/sbp033 strings` also prints `GAMEPAD_EDIT_FRAME_BIND_INFO_FRAME_TITLE`, `GAMEPAD_EDIT_FRAME_BIND_INFO_FRAME_BIND_INSTRUCTION`, `FRAME_ACTION_BACK`, `FRAME_ACTION_UNBIND`, `FRAME_ACTION_CANCEL`, and whether `GameFontNormalLarge2` exists. Pass: all non-nil; the user reads the instruction (else the fallback) | passed (2026-12-10): all non-nil; header "Bind to Action Bar", instruction "Press the button combination you want to use for:", Back / Unbind / Cancel |
+| P8: override bindings on the 8 `GAMEPADACTIONBUTTON` keys catch presses with no trigger, LT, RT and LT+RT held: the probe button's OnClick runs and the slot's ability does **not** fire | Blizzard's bar keys sit in `GamepadModeInGameCore` binding context; never overridden by an addon before. Spec 004 only covered bumpers | `/sbp033 place`: binds the 8 keys, prints key + held triggers per press; user presses each with each trigger combo. Pass: every press printed, no casts, jumps or errors. Then `/sbp033 place off`, and the Escape menu, the spellbook's own place and a cast in combat all work (no failed-action message, `/reload` first) | passed (2026-12-10): all 8 keys (D-pad 1-4 = `PADDLEFT/UP/RIGHT/DOWN`, 5-8 = `PAD3/PAD4/PAD2/PAD1`) printed once per press with no trigger, LT, RT and LT+RT; nothing cast, no jump or target. After `place off`, combat casting worked with no issues (user) |
+| P9: reading `GamepadMainActionBarFrame.PageUnit:GetActiveBar():GetActionButtonByIndex(n):GetID()` from that OnClick gives the right storage slot | read-only use of a Blizzard mixin, new | same run prints the read slot beside `RingBarLayout.StorageSlot(page, id)`'s answer. Pass: they match for all 4 bars on 2 pages, no errors. Fail: use the trigger-and-page fallback only | passed (2026-12-10): reads worked with no errors; Top face = slot 0 (locked), Top D-pad 181-184, LT 185-192, RT 193-200, LT+RT 201-208 on page 1; matched the bar in the user's spot checks. A mount on the bar reads `summonmount` (see P12); flyouts read `flyout` |
+| P10: with the probe's bindings on, holding LT / RT / both still switches Blizzard's real bar on screen | the triggers aren't bound, but untested with face/D-pad overrides | same run, user watches the bar. Pass: the bar switches as in play | passed (2026-12-10): the real bar visibly switched with LT, RT and both held while bound |
+| P11: Blizzard's page key still pages the real bar with the probe's bindings on, and P9's read follows it | the page key's binding is Blizzard's (`CycleActionBarPageButton`), which key it is isn't known; LB+D-pad paging (Shortcuts bar) uses D-pad keys we override | same run, user pages the bar their usual way, then presses a slot. Pass: page changes and the printed slot is on the new page. Fail: add a Sofabound page key while placing (design change) | passed (2026-12-10): paging the usual way while bound worked; user: "yes the name changed" (the printed page/bar followed the new page) |
+| P12: hold and re-pick: `PickupAction` on a filled slot, `GetCursorInfo` saved, `ClearCursor`, re-pick by type, `PlaceAction` on another slot | Blizzard does it, but never tested from addon code; mount and toy types on Forever's bar unknown | `/sbp033 hold <slot> <slot>` for a spell, an item, a macro, a mount and a toy on the bar. Pass: each moves, the probe prints each cursor type; types not in Blizzard's list are recorded (they get the refusal) | passed (2026-12-10) for spell (cursor `spell, 43, spell, 5573`), item (`item, 3827`) and macro (`macro, 121`): each moved to an empty slot and back, cursor empty between. A mount reads `mount, 2923, 108`, isn't in Blizzard's list, and was put straight back (so mounts get the red refusal). Toy: not tested (no toy to hand); it either re-picks as `item` or gets the same safe refusal; toy risk accepted by the user (2026-12-10) |
+| P13: `PlaceAction` called from a `PLAYER_REGEN_DISABLED` handler (before lockdown) works | the event fires as combat starts; untested for `PlaceAction` | `/sbp033 regen <slot>`: arms a one-shot that places a held spell back on entering combat. Pass: the spell is back on the bar, no failed-action message. Fail: keep the red "held action lost" line, no restore | passed (2026-12-10): in `PLAYER_REGEN_DISABLED`, `InCombatLockdown()` was false and the re-pick + `PlaceAction` put Divine Protection back, no failed-action message |
 
 The look as a whole (edge tiling, focus art on cards and rows, the dim, mouse states) is checked in
 the final in-game test, not by a probe. The probe is a throwaway `SofaboundProbe033` addon kept
-outside the repo; install only when the user asks, remove after the results are recorded.
+outside the repo; install only when the user asks, remove after the results are recorded. The
+P8-P13 parts are in the same probe (`/sbp033 place`, `hold`, `regen`, written 2026-12-10).
+
+**Probe steps** (Gamepad UI on, out of combat unless a step says otherwise; close Sofabound's editor
+and every ring first; `/reload` before each numbered step, since "Interface action failed" shows
+only once per load):
+1. P1-P7: `/sbp033 atlas`, `/sbp033 strings`, `/sbp033 width`, `/sbp033 show` (screenshot), `/sbp033 hide`.
+2. P8-P11: `/sbp033 place`. Press each of the 8 bar buttons (A, B, X, Y, D-pad) with no trigger,
+   then with LT, RT and LT+RT held, watching the bar. Then change the bar's page your usual way and
+   press a few again. Then `/sbp033 place off`.
+   - P8 passes if every press prints a line and nothing casts, jumps or targets. Fails if a press
+     casts, or prints nothing.
+   - P9 passes if each printed slot's action matches the icon on that slot of the bar you saw. Fails
+     on a read-failed line or a mismatch.
+   - P10 passes if the bar switched while the triggers were held.
+   - P11 passes if the page changed and the printed page and slot followed it.
+   - After `place off`: open the Escape menu, place a spell from the spellbook Blizzard's way, and
+     cast in combat. Any failed-action or blocked message fails P8.
+3. P12: note slot numbers from step 2. For a spell, an item, a macro, a mount and a toy on the bar:
+   `/sbp033 hold <its slot> <an empty slot>`. Each prints its cursor type and pass/fail; a type
+   outside Blizzard's list is put straight back and printed (record it). Move each back with the
+   printed command.
+4. P13: `/sbp033 regen <a slot with a spell>`, then enter combat (attack something). Pass: "P13 pass"
+   and the spell is back, with no failed-action message.
+
+Remove afterwards: delete `Interface/AddOns/SofaboundProbe033/` (or turn it off in the AddOns list).
 
 ## Addon communication
 
@@ -410,8 +494,17 @@ None.
 - Clicking another ring card while a popup is open: the click closes the popup only. A click or
   release on a card while carrying something counts as a drop: the popup closes, then the ring is
   selected and the item added (behavior 8). New Ring takes no drops.
-- Place picker: ring on several bars or pages (each marked with the select frame); macro deleted
-  while open (closes with the red line, spec 016); all slots of a bar locked (Top face): A dimmed there.
+- Placing: the ring already on other slots or pages is fine; pressing one of them picks it up
+  (behavior 18). Macro deleted while placing: placing ends as Cancel, with spec 016's red line.
+  Held action's spell unlearned or item gone before it's placed: the re-pick fails, a red line names
+  it, and it counts as unbound. Pet dismissed while a pet action is held: as Blizzard, red line, unbound.
+- Placing with no trigger held on a Top-bar D-pad slot: places there (that bar has no modifier).
+  The Top bar's face buttons are locked, so A and Y give the locked refusal, and B and X are the
+  footer keys.
+- The main bar's page changes while placing (Blizzard's page key): the next press uses the shown
+  page. A vehicle, possess or override bar showing: presses are locked (red refusal).
+- The player opens another window (bags, game menu) while placing: the editor's existing rules
+  apply. If the editor hides, placing ends as Cancel.
 - Gamepad UI switched while open: not supported (it reloads the UI, CLAUDE.md).
 - Alt-Z closes the editor and popup (CLAUDE.md); nothing expects them back.
 - UI scale changes: the editor stays clamped; if the popup would go off screen (P4 failing on another
@@ -424,6 +517,11 @@ None.
 - A search box in the Add picker (user decision, 2026-12-09; no confirmed controller text entry).
 - Restyling the ring itself, the flyout, the AH windows, the Settings page or the footer component.
 - Saving the window position, or dragging the window.
+- An on-screen slot grid or any drawing on Blizzard's bar while placing (user decision, 2026-12-10).
+- A mouse click path to place (mouse players drag), and Blizzard's "Edit Action Bars" mode for
+  moving other actions without a ring (Blizzard's spellbook already has it).
+- Hiding Blizzard's bar and drawing a copy (considered 2026-12-10; hiding a frame of secure buttons
+  from addon code risks taint, and the copy would have to track Blizzard's layout).
 - New ring features, slice types or keys; changing what any key does beyond the footer wording above.
 - Inheriting `SelectionFrameTemplate`, `SidePanelTabButtonTemplate` or any Blizzard popup template.
 
@@ -437,26 +535,40 @@ Unit tests (stubs) unless marked in game.
   `GameFontNormalLeft`), the selected card in `-Selected`, and New Ring at the inset's bottom; New Ring
   hidden at 8 rings; 8 cards fit with no scrolling.
 - [ ] AC3: Empty slots show `EMPTY` and no "+"; no slot shows a number; filled slots show icon and name.
-- [ ] AC4: The bottom strip has Delete, Clear at bottom left and Change Name, Place on Action Bar at
-  bottom right, in the template's normal fonts, widths by the fit rule; no Back button exists.
+- [ ] AC4: The bottom strip has Delete, Clear at bottom left and Change Name at bottom right, in the
+  template's normal fonts, widths by the fit rule; no Back or Place on Action Bar button exists.
 - [ ] AC5: Rename, Delete, Clear, Add and Place each open in the one docked popup (TOPLEFT on the
   editor's TOPRIGHT), one at a time; nothing is shown over the slot grid; the dim is shown with the
   right control above it; B, Cancel/No, and a click on the dimmed editor close the popup and restore
   focus; the close X closes everything; a drop onto a slot or a ring card closes the popup and lands
   (a card drop selects that ring, then adds; New Ring takes no drop); Escape closes the whole editor.
-  The Add and Place pickers each have a Cancel that does what B does.
+  The Add picker has a Cancel that does what B does.
 - [ ] AC6: Add picker: 8 side tabs in the stated order with the stated icons and tooltips (`MOUNTS`,
   `PET_JOURNAL`, `TOY_BOX` for three of them); LB above the first tab and RB below the last (gamepad
   style only, dimmed at the ends); header "Add a slice to <ring>"; LB/RB step without wrap; row
   backgrounds stop at the list's content width; rows 46 px with the Mount Journal layout; in-ring rows greyed with "In Ring" and A on
   them gives the red duplicate refusal and keeps the row; A on another row adds, closes the popup and
   focuses the new slot.
-- [ ] AC7: Place picker: opens on the first page holding the ring, else Page 1; shows all four bars
-  (Top, LT, RT, LT+RT) with their labels; no two slot rectangles overlap and no row overlaps the next
-  (unit test of the rects); LB/RB change page without wrap, keeping the slot ID; no bar side tabs exist;
-  locked slots drawn and refused as in spec 016; the replace confirm shows in place of the info line
-  with the bars still shown, and No returns to the same slot; place, remove and macro rules unchanged
-  (spec 016 tests still pass).
+- [ ] AC7: Place flow (unit tests with stubbed bar reads and pickups):
+  - a. Y on a card or slot, out of combat, makes or updates the macro and starts placing; with the bar
+    unavailable it gives the red drag hint and starts nothing; in combat it does nothing.
+  - b. While placing, exactly the 8 `GAMEPADACTIONBUTTON` keys are override-bound to Sofabound buttons.
+    They're freed on every exit (place done, Unbind, Cancel, Back, Escape, close X, combat, editor hide).
+  - c. A press resolves the slot from the active bar's button `GetID()`, else from held triggers + page.
+    Locked or invalid slots never reach `PickupAction` / `PlaceAction` and give the red refusal, except
+    B / X with no trigger, which do their footer actions.
+  - d. Empty slot: the ring is placed (`ClearCursor` → `PickupMacro` → `PlaceAction` → `ClearCursor`), the
+    "placed" line prints, the popup closes, and focus returns to where Y was pressed.
+  - e. Occupied slot: the ring is placed and the old action is held with the cursor empty; the panel shows
+    it; placing it on an occupied slot holds the next one; an unsupported type is refused and the slot
+    is unchanged.
+  - f. A slot already holding this ring: the ring is picked up and held.
+  - g. X while holding drops the held thing (the ring: the "removed" line); B while holding undoes every
+    change since Y in reverse; B with nothing held ends with no change.
+  - h. Escape / close X while holding = Cancel; `PLAYER_REGEN_DISABLED` while holding tries the restore,
+    and on failure shows the red lost line.
+  - i. No code path calls, hooks or names `GamepadActionBarEditFrame`, writes to `GamepadMainActionBarFrame`
+    or uses an `OnGamePadButtonDown` script (static test).
 - [ ] AC8: Move mode: the held slot (and a mouse-dragged slice) shows desaturated with
   `UI-HUD-ActionBar-IconFrame-Down`; no green tint texture exists.
 - [ ] AC9: Focus map and footer prompts match the Controller tables for every state (unit tests on
@@ -473,9 +585,12 @@ Unit tests (stubs) unless marked in game.
   at 0, 1, 7 and 8 rings with long names.
 - [ ] AC13 (in game): Add picker looks like the Mount Journal with Collections side tabs; the target
   slot glows while the rest is dimmed; tooltips show on tab mouse-over.
-- [ ] AC14 (in game): Place picker shows Blizzard's page numbers with LB/RB icons, all four bars in a
-  list with the controller's own trigger icons as labels, no overlapping slots, and the replace
-  question under the bars; placing, replacing and removing work with controller and mouse.
+- [ ] AC14 (in game): Y opens the Place info panel; holding LT, RT and LT+RT switches Blizzard's real
+  bar, and the slot's button places the ring there without using the ability. Replacing a spell holds
+  it, and it can be placed elsewhere, unbound (X) or cancelled (B, bar back as before). Pressing a slot
+  with the ring picks it up; X removes it. Paging with Blizzard's page key works while placing.
+  Dragging a ring card with the mouse onto a gamepad bar and a normal bar places it. Afterwards the
+  bar casts normally.
 - [ ] AC15 (in game): With Gamepad UI on, each focused control shows the arrow and its own highlight
   and the footer matches each state; with it off, no footer, arrow or key icons, and mouse-over shows
   each control's own highlight.
@@ -488,10 +603,11 @@ Unit tests (stubs) unless marked in game.
   new card, no popup (unit tests).
 - [ ] AC18: Sounds: editor show / hide play `IG_CHARACTER_INFO_OPEN` / `_CLOSE`; a popup's show plays
   `IG_CHARACTER_INFO_OPEN` with no extra close sound when the editor closes it; an Add category change
-  plays `UI_TOYBOX_TABS` and a Place page change `IG_CHARACTER_INFO_TAB`, from a click or LB/RB alike
+  plays `UI_TOYBOX_TABS`, from a click or LB/RB alike; Place sounds as the Design
   (unit tests with a `PlaySound` stub).
 
 ## Open questions
 
-- None open with the user. Probe results (P1–P7) may change sizes, the Spells tab icon, the slot count
-  and rename wording; record them here and in the Design.
+- Probe results (P1-P13) may change sizes, the Spells tab icon, the slot count, rename wording and
+  the Place flow (P8/P10/P11 failing would need a design change with the user); record them here
+  and in the Design.
