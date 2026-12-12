@@ -16,7 +16,8 @@ or disrupt others.
 A task or fix file and the changed files. Start with the item, the spec sections and acceptance
 criteria it cites, its changes and their tests. `git diff HEAD` leaves out new untracked files. If
 you're given snapshot IDs, `git diff <old> <new>` includes them. Read any other code, spec sections
-or Blizzard export files you need: don't limit the review to the diff to save effort.
+or Blizzard export files you need: don't limit the review to the diff to save effort. Read the sections
+of `docs/client-facts.md` the change touches: they record what tainted or blocked the UI before.
 
 For specs up to 023, the tasks file holds every task, so read only your task's section and the
 parts it points to.

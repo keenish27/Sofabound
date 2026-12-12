@@ -94,8 +94,9 @@ on this run's list whose dependencies are all `fixed` or `confirmed`. Check usag
    open, and `check.sh` exits 0:
    1. Write `docs/tasks/NNN-slug/F1-record.md`. Set the issue to `fixed`, and update the test plan
       with the steps to retest, including anything else the fix could affect. These steps
-      are untested again, even if they passed before. If the fix corrects a fact in CLAUDE.md or
-      the spec, update it, but never record something as confirmed in game unless the user saw it.
+      are untested again, even if they passed before. If the fix corrects a fact in CLAUDE.md,
+      `docs/client-facts.md` or the spec, update it, but never record
+      something as confirmed in game unless the user saw it.
    2. Commit only this issue's files by name (never `git add -A`): `[NNN F1] <what was fixed>`.
    3. Check that the checkout is clean.
    - Don't change the version or `CHANGELOG.md`. If the release needs a change, put it in the record
