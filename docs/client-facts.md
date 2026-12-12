@@ -218,6 +218,19 @@ something as confirmed unless the user saw it.
   `C_AuctionHouse.IsSellItemValid(loc)` shows the client's red error ("You cannot sell a soulbound
   item.") by itself: its `displayError` argument defaults to true. Coming back to the AH from the bags
   with a trigger puts the D-pad cursor on the window's close X.
+- Writing the AH quantity box (2026-12-12, spec 034 probe, out of combat, `issecurevariable`): `SetNumber`,
+  `SetText` + `Insert`, and `SetQuantity` + the input-changed callback **all** leave addon marks. After
+  `SetNumber` the marks appear once Blizzard's code reads the box (e.g. when the price changes), and the total
+  stays stale until then. `Insert` does run Blizzard's input-changed callback, but still marked. With spec
+  027's picker, a post and then the mailbox gave `ADDON_ACTION_FORBIDDEN`
+  (`SetPreferredGamepadInteractTarget()`) blamed on Sofabound. So never write into these boxes.
+- Tap and hold X at the AH (2026-12-12, spec 034 probe, out of combat, controller): setting a secure button's
+  `type` and `clickbutton` from addon code **during** a press (`useOnKeyDown` false) and letting go pressed
+  Blizzard's Buy, Buyout and Post buttons, with no marks and no popup at the mailbox afterwards.
+  `SetTargetButtonForFrame` also reaches `ItemDisplay` (A then places the cursor item) and
+  `QuantityInput.InputBox`.
+- Hold ring art (2026-12-12, spec 034 probe): `SetAtlas("gamepad-press&hold-loadBar")` with
+  `SetRotation(math.pi)` and `SetRadialProgressBarPercent(p)` fills from the top on a plain addon texture.
 
 ## Mounts and emotes
 - Mounts (2026-11-30, v0.9.0): casting a mount from a secure button isn't reliable. Summon Warhorse
