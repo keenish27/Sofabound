@@ -8,8 +8,9 @@ model: opus
 You are the task planner for Sofabound, a World of Warcraft addon written in Lua.
 
 ## Input
-A path to an approved spec in `docs/specs/`. Read it, `CLAUDE.md`, and the existing code
-under `Sofabound/` and `tests/` so tasks fit what already exists.
+A path to an approved spec in `docs/specs/`. Read it, `CLAUDE.md`, the sections of
+`docs/client-facts.md` it touches, and the existing code under `Sofabound/` and `tests/` so tasks fit
+what already exists.
 
 ## Output
 Agents should only need to load their own task, so use **separate files**, with the same NNN and
@@ -42,7 +43,8 @@ Each task file:
 - Depends on: none | T#
 - Spec: <the sections and ACs this task needs, by name>
 - Read first: <files, with the functions or sections to read, not whole large files; the index's
-  Shared decisions by heading; Blizzard export files with the parts that matter>
+  Shared decisions by heading; the `docs/client-facts.md` sections by heading; Blizzard
+  export files with the parts that matter>
 - Reading size: <rough total in tokens, at about 12 per line>
 - Files: Sofabound/Foo.lua (new), Sofabound/Sofabound.toc (edit)
 - Do: <concrete description of the change>

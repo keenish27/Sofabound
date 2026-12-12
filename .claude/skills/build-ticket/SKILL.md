@@ -31,8 +31,8 @@ with the question and stop, unless step 2 says other tasks can continue.
   partly built stays `Approved`. If it's `Built`, stop: in-game problems go to `/fix-results`.
 - **Unproven client behavior:** every row in that section of the spec must be `passed`, `risk
   accepted by the user`, or `failed` with the design changed. If not, stop and list the in-game
-  tests needed. If the spec has no such section (specs up to 023), check the design against CLAUDE.md
-  yourself and ask the user about anything unproven.
+  tests needed. If the spec has no such section (specs up to 023), check the design against
+  `docs/client-facts.md` yourself and ask the user about anything unproven.
 - **Design:** if the spec says `Major UI change: yes`, its `## Design` section must be filled in
   (from ui-designer, `/spec` step 4). If it's missing or says "None", stop and suggest finishing it
   with `/spec`. Specs without a `Major UI change:` line (up to 030) skip this check; their tasks get a
