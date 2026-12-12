@@ -79,8 +79,8 @@ and an earlier one disagree about looks, layout, focus or footer wording, this s
      uses LT/RT for switching frames (`Blizzard_GamepadSharedUtility/FrameControlsManager.lua:183-184`).
 
 ### Add slice picker (in the popup)
-10. Opens from A (or a click) on an empty slot, on the last category used, focused on the first row
-    that can be added (as today).
+10. Opens from A (or a click) on an empty slot, on the last category used since the editor opened (Items the first
+    time; user decision, 2026-12-12), focused on the first row that can be added.
 11. **Categories** are icon side tabs down the popup's right edge, top to bottom: Items, Gear, Spells,
     Professions, Mounts, Pets, Toys, Emotes. LB/RB step through them **without wrapping**; the mouse
     clicks a tab; each tab's name is its tooltip. The LB key icon sits centred above the first
@@ -141,6 +141,9 @@ its flow with its own frames and never draws on, over, or in place of Blizzard's
     as in 18, and an occupied target hands the next action over, chain-style, as Blizzard does.
     **X** (no trigger) = **Unbind**: the held thing is dropped and is now on no slot. Placing ends,
     the panel closes, the editor returns, and the chat line says what was unbound (the ring: spec 016's "removed" line).
+    X refuses the two actions Blizzard's flow won't unbind, in red (`ERR_GAMEPAD_CANNOT_CLEAR_ACTION`),
+    and they stay held: a pet action while `PetHasActionBar()`, and the hunter aspects flyout (ID 253)
+    (`ActionBindingUtil.lua:293-308`; user decision, 2026-12-12).
     **B** (no trigger) = **Cancel**: every change since Y is undone in reverse order, so the bar is as
     it was before Y. Placing ends.
 20. **B** with nothing held = **Back**: placing ends with nothing changed.
@@ -414,7 +417,8 @@ order A, B, X, Y, LB/RB; the table only says which ones show.
 
 ## Data & SavedVariables
 
-None new. The last-used Add category stays as it is stored today. No migration.
+None new, and no migration. The last-used Add category is kept in memory only, until the editor closes
+(user decision, 2026-12-12: today's picker always opens on Items and stores nothing).
 
 ## Events / APIs involved
 
@@ -446,7 +450,8 @@ editor, which is hidden while placing. It only **reads** Blizzard's main bar:
 never touches `GamepadActionBarEditFrame`, `GamepadMode` binding groups or
 `SetOverrideAllowLeftRightModifiers`. Placing uses only `ClearCursor`, `PickupAction`, `PlaceAction`,
 `GetCursorInfo` and the type pickups (`C_Spell.PickupSpell`, `C_Item.PickupItem`, `PickupMacro`,
-`C_SpellBook.PickupSpellBookItem`, `C_EquipmentSet.PickupEquipmentSet`), all blocked in combat. So a
+`C_SpellBook.PickupSpellBookItem`, `C_EquipmentSet.PickupEquipmentSet` with its ID from
+`C_EquipmentSet.GetEquipmentSetID`), all blocked in combat. So a
 combat start ends placing, with the restore tried from `PLAYER_REGEN_DISABLED` (P13). No addon
 `OnGamePadButtonDown` handler is used (CLAUDE.md: it blocks play input).
 No new template is inherited: the popup copies `SelectionFrameTemplate`'s look with plain textures,
@@ -477,6 +482,7 @@ the ring card's cursor drag (spec 018, shipped).
 | P11: Blizzard's page key still pages the real bar with the probe's bindings on, and P9's read follows it | the page key's binding is Blizzard's (`CycleActionBarPageButton`), which key it is isn't known; LB+D-pad paging (Shortcuts bar) uses D-pad keys we override | same run, user pages the bar their usual way, then presses a slot. Pass: page changes and the printed slot is on the new page. Fail: add a Sofabound page key while placing (design change) | passed (2026-12-10): paging the usual way while bound worked; user: "yes the name changed" (the printed page/bar followed the new page) |
 | P12: hold and re-pick: `PickupAction` on a filled slot, `GetCursorInfo` saved, `ClearCursor`, re-pick by type, `PlaceAction` on another slot | Blizzard does it, but never tested from addon code; mount and toy types on Forever's bar unknown | `/sbp033 hold <slot> <slot>` for a spell, an item, a macro, a mount and a toy on the bar. Pass: each moves, the probe prints each cursor type; types not in Blizzard's list are recorded (they get the refusal) | passed (2026-12-10) for spell (cursor `spell, 43, spell, 5573`), item (`item, 3827`) and macro (`macro, 121`): each moved to an empty slot and back, cursor empty between. A mount reads `mount, 2923, 108`, isn't in Blizzard's list, and was put straight back (so mounts get the red refusal). Toy: not tested (no toy to hand); it either re-picks as `item` or gets the same safe refusal; toy risk accepted by the user (2026-12-10) |
 | P13: `PlaceAction` called from a `PLAYER_REGEN_DISABLED` handler (before lockdown) works | the event fires as combat starts; untested for `PlaceAction` | `/sbp033 regen <slot>`: arms a one-shot that places a held spell back on entering combat. Pass: the spell is back on the bar, no failed-action message. Fail: keep the red "held action lost" line, no restore | passed (2026-12-10): in `PLAYER_REGEN_DISABLED`, `InCombatLockdown()` was false and the re-pick + `PlaceAction` put Divine Protection back, no failed-action message |
+| P14: re-pick a pet action, a flyout and an equipment set by type, then `PlaceAction` (behavior 18) | P12 only covered spell, item and macro; the calls are read from the export | `/sbp033 hold <slot> <slot>` for each (the probe needs a `petaction` row first). Pass: each moves, the cursor is empty between, no errors or failed-action message | not tested; risk accepted by the user (2026-12-12). Check all three in the final in-game test |
 
 The look was checked in game on 2026-12-12 with `SofaboundMockup033`, a non-functional preview kept outside
 the repo: the user approved it after three rounds of changes (button padding, Place panel, focus glow,
@@ -536,7 +542,9 @@ None.
 - Gamepad UI switched while open: not supported (it reloads the UI, CLAUDE.md).
 - Alt-Z closes the editor and popup (CLAUDE.md); nothing expects them back.
 - UI scale changes: the editor stays clamped; if the popup would go off screen (P4 failing on another
-  setup), the editor's left offset shrinks so the pair stays on screen.
+  setup), the editor's left offset shrinks, down to its left edge at the screen's left edge.
+  On a screen narrower than the pair (under about 1050), the popup stays on screen and overlaps the
+  editor's right side (user decision, 2026-12-12).
 - Long ring and item names: cut within their card, slot, row or header.
 - A missing atlas or font on a future build: fallbacks above; editor still opens and works.
 
@@ -591,7 +599,8 @@ Unit tests (stubs) unless marked in game.
     it; placing it on an occupied slot holds the next one; an unsupported type is refused and the slot
     is unchanged.
   - f. A slot already holding this ring: the ring is picked up and held.
-  - g. X while holding drops the held thing (the ring: the "removed" line); B while holding undoes every
+  - g. X while holding drops the held thing (the ring: the "removed" line), except a pet action while the
+    pet bar is up and flyout 253, which get the red refusal and stay held; B while holding undoes every
     change since Y in reverse; B with nothing held ends with no change.
   - h. Escape while holding = Cancel, and the editor stays closed; `PLAYER_REGEN_DISABLED` while holding tries the restore,
     and on failure shows the red lost line.
