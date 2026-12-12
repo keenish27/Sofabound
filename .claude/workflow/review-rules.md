@@ -6,6 +6,7 @@ snapshots, checkpoints and focused reviews.
 
 ## What to give each agent
 - The item file, the spec sections and acceptance criteria it cites, and its `Read first` list.
+- The `docs/client-facts.md` sections it touches, by heading.
 - Relevant `Carry to` notes, copied from earlier records. Don't send whole records.
 - Reviewers also get the changed files. For re-reviews, see "Re-reviews" below.
 - The Blizzard export path, when behavior must be checked.

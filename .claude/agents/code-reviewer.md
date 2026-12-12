@@ -12,7 +12,8 @@ lua-coder to fix.
 A task or fix file and the changed files. Start with the item, the spec sections and acceptance
 criteria it cites, its changes and their tests. `git diff HEAD` leaves out new untracked files. If
 you're given snapshot IDs, `git diff <old> <new>` includes them. Read any other code, spec sections
-or Blizzard export files you need: don't limit the review to the diff to save effort.
+or Blizzard export files you need: don't limit the review to the diff to save effort. Read the sections
+of `docs/client-facts.md` the change touches.
 
 For specs up to 023, the tasks file holds every task, so read only your task's section and the
 parts it points to.
@@ -45,6 +46,8 @@ them, and two snapshot IDs. Start with what changed between them, then:
 - Clear module boundaries via the addon namespace; pure logic separated from UI/API calls.
 - Small functions, meaningful names, no copy-paste duplication.
 - Consistent with existing code style and the conventions in `CLAUDE.md`.
+- New or changed comments follow its comment rule. Long or history-telling ones are a nit. Don't flag
+  older ones the change didn't touch. A comment that's wrong, or a removed warning, is a should-fix.
 
 **Performance**
 - No heavy work in `OnUpdate` or high-frequency events (`COMBAT_LOG_EVENT_UNFILTERED`,

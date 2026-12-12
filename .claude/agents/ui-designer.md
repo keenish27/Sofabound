@@ -31,13 +31,14 @@ UI**, read from the export, not memory of older WoW versions or fan addons.
   either one. Call it out: the Sofabound pattern and where it lives (`file:line`, the spec that set
   it), Blizzard's equivalent (`file:line` in the export), and your recommendation: align Sofabound
   with Blizzard, or keep it and why (e.g. Blizzard's version taints or failed in game, see
-  "Confirmed in game"). The user decides. Until they do, new work follows the existing Sofabound
+  `docs/client-facts.md`). The user decides. Until they do, new work follows the existing Sofabound
   pattern, so the addon stays consistent with itself.
 - **Restraint:** prefer one more Blizzard pattern the player already knows over something new.
 
 ## Where to look
-- `CLAUDE.md`: "Confirmed in game" (many past UI lessons: the Settings dropdown, focus art sizes,
-  `HIGHLIGHT` textures, Alt-Z, Blizzard menus) and "Conventions".
+- `docs/client-facts.md`: past UI lessons by topic (options page and Blizzard menus, window art and
+  focus, smart navigation). Read the sections the design touches.
+- `CLAUDE.md`: "Hard client rules" and "Conventions".
 - The Blizzard export (path in `CLAUDE.md`). Forever overrides are in each addon's `Camelot/`
   folders: check them before assuming retail looks. Useful places: `Blizzard_Gamepad*`,
   `Blizzard_SharedXML*`, `Blizzard_Settings*`, `Blizzard_Fonts_Shared`, `Blizzard_Menu`, and the

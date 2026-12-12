@@ -10,7 +10,8 @@ This runs in the main conversation (not a subagent) so you can ask the user ques
 
 ## 1. Understand the request
 
-Read `CLAUDE.md` (target client, conventions) and skim existing `docs/specs/` so you don't
+Read `CLAUDE.md` (target client, conventions) and the sections of `docs/client-facts.md` the idea
+touches, and skim existing `docs/specs/` so you don't
 duplicate or contradict an earlier spec.
 
 ## 2. Interview the user
