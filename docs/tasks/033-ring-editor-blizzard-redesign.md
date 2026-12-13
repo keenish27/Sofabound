@@ -5,7 +5,7 @@ Spec: docs/specs/033-ring-editor-blizzard-redesign.md
 |---|---|---|---|---|---|
 | T1 | Add the bar reader, the hold and re-pick calls and the placing session | none | yes | no | done |
 | T2 | Add the shared art and tooltip helpers and build the Place panel | none | yes | yes | done |
-| T3 | Switch Place to the new flow and remove the slot picker | T1, T2 | yes | yes | needs-user |
+| T3 | Switch Place to the new flow and remove the slot picker | T1, T2 | yes | yes | todo |
 | T4 | Change the focus map and the footer prompts | T3 | no | yes | todo |
 | T5 | Resize and move the window, add the header, bottom strip, sounds and focus glow | T2, T4 | no | yes | todo |
 | T6 | Draw the ring cards, New Ring, the slot grid and the held look | T5 | no | yes | todo |
@@ -199,6 +199,9 @@ Notes for the test plan:
   failed-action or blocked-action message. Afterwards Escape and a cast in combat work. A red "can't be moved" line
   with the slot unchanged means the re-pick doesn't work for that type: record it. Also dismiss the pet while
   its action is held. Add the results to `docs/client-facts.md`.
+- Loading screen while holding (spec row P15, untested, risk accepted): hold a replaced spell, then take a portal,
+  hearthstone or instance entrance. After loading the spell is on its slot, is still there after a `/reload`, and there's no
+  failed-action message or Lua error. If it fails, undo after `PLAYER_ENTERING_WORLD` or repeat the red line there.
 - Escape, Alt-Z and a loading screen while holding run the undo from the panel's `OnHide` or an event.
   P13 showed `PlaceAction` works from an event with no key press, but these three paths weren't tried.
 - A held macro after another macro was made or deleted. A stance bar showing while placing.
