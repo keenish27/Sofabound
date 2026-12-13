@@ -125,8 +125,9 @@ off. The spec's rule is "Gamepad UI off". So Y starts placing only when
 | An undo or re-pick failed | "Couldn't put <name> back on your action bar." | red |
 | X drops another action | "Unbound <name>." | chat |
 | X on an action Blizzard won't unbind | `ERR_GAMEPAD_CANNOT_CLEAR_ACTION`, else "That action can't be unbound." | red |
+| The ring's macro is gone while placing (user, 2026-12-12) | "The <macro> macro no longer exists. Place the ring again to make a new one." | red |
 
-The macro-gone line and every other refusal keep today's text.
+Every other refusal keeps today's text.
 
 ### Window geometry (T5-T8)
 - One anchor: the window's TOPLEFT to the parent's CENTER, x = -offset, y = `HEIGHT / 2`. `offset` is

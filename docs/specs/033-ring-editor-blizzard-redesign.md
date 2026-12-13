@@ -530,7 +530,9 @@ None.
   release on a card while carrying something counts as a drop: the popup closes, then the ring is
   selected and the item added (behavior 8). New Ring takes no drops.
 - Placing: the ring already on other slots or pages is fine; pressing one of them picks it up
-  (behavior 18). Macro deleted while placing: placing ends as Cancel, with spec 016's red line.
+  (behavior 18). Macro deleted while placing: placing ends as Cancel, with the
+  red line "The <macro> macro no longer exists. Place the ring again to make a new one." (reworded from
+  spec 016's, which names a removed button; user decision, 2026-12-12).
   Held action's spell unlearned or item gone before it's placed: the re-pick fails, a red line names
   it, and it counts as unbound. Pet dismissed while a pet action is held: as Blizzard, red line, unbound.
 - Placing with no trigger held on a Top-bar D-pad slot: places there (that bar has no modifier).
