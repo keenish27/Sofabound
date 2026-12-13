@@ -28,6 +28,23 @@ README.md is updated in **T9**. No task changes the TOC version or `CHANGELOG.md
 ## Shared decisions
 Design choices within the spec, which always comes first. Names are fixed unless a task says otherwise.
 
+### For coders: before handing in (T3 onward; user decision, 2026-12-12)
+Both must-fix findings in T3's first review were misses of these two checks:
+- **Who else uses it:** for every function, field or event whose behavior you change, including when a value is true or
+  nil, search `Sofabound/` for each use and check it still works. `RingEditor.IsShown()` turned false while placing,
+  which let other modules take the controller keys. Add a test where another module depends on the change.
+- **Removed tests:** for every test you delete or weaken (`git diff HEAD -- tests`), check whether the addon still does
+  what it covered. If it does, keep or replace the test.
+
+Report both in your hand-in: the uses you checked, and each test removed with why.
+
+### For coders: what to load (T3 onward; user decision, 2026-12-12)
+Aim for under about 200k tokens in total. T3's coder reached 366k, much of it long stretches of test files.
+- `tests/wow_stubs.lua`, `tests/static_spec.lua`, `tests/ring_editor_spec.lua` and `tests/ring_editor_style_spec.lua` are
+  very large: search them first (`grep -n` for the function or the `describe`/`it` line), then read only those parts.
+- While working, run only the spec files you're changing, and run `.claude/scripts/check.sh` before handing in.
+- This is about order, not a limit: **read anything you need to be sure**, and never skip a check to save tokens.
+
 ### Files
 | File | What | From |
 |---|---|---|
