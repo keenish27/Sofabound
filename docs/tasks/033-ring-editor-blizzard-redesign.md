@@ -7,7 +7,7 @@ Spec: docs/specs/033-ring-editor-blizzard-redesign.md
 | T2 | Add the shared art and tooltip helpers and build the Place panel | none | yes | yes | done |
 | T3 | Switch Place to the new flow and remove the slot picker | T1, T2 | yes | yes | done |
 | T4 | Change the focus map and the footer prompts | T3 | no | yes | done |
-| T5 | Resize and move the window, add the header, bottom strip, sounds and focus glow | T2, T4 | no | yes | todo |
+| T5 | Resize and move the window, add the header, bottom strip, sounds and focus glow | T2, T4 | no | yes | done |
 | T6 | Draw the ring cards, New Ring, the slot grid and the held look | T5 | no | yes | todo |
 | T7 | Add the docked popup and move Rename, Delete and Clear into it | T6 | no | yes | todo |
 | T8 | Move the Add slice picker into the popup with side tabs | T7 | no | yes | todo |
@@ -244,3 +244,7 @@ Notes for the test plan:
 - Open a ring with the mouse while placing: it closes at once and the panel stays.
 - Delete the ring's macro while placing: the long red line is readable and not cut off.
 - From T4: the footer on a filled slot, its longest row, fits under the editor. LB / RB shows as one prompt with both icons.
+- From T5, with a controller: focus a ring card, then Delete, Clear and Change Name. The whole arrow shows over the border and
+  glow, in gold, black and blue. With the confirm, Rename or Style list open, no arrow shows over it, and it returns on cancel.
+- The editor glow's bottom edge doesn't spoil the footer's top edge or icons (they overlap by 10 px).
+- The header's icon, name and count look level, and a long name is cut with an ellipsis.

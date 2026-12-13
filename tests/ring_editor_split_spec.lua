@@ -76,10 +76,11 @@ end
 
 -- Every ns.RingEditor field of 0.7.5 and its type (spec 017 AC6), less ROW_HOVER_ATLAS and FOCUS_ROW_ATLAS
 -- (removed by spec 024: the rows' old mouse-over art and the old blue focus art), plus Refusal
--- (spec 032: the Options "Edit rings" button checks it before hiding Options).
+-- (spec 032: the Options "Edit rings" button checks it before hiding Options), less BUTTON_WIDTHS
+-- (spec 033: the bottom strip's buttons fit their text).
 local API = {
   ADD_RING_TEXT = "string", BINDINGS = "table", BUTTON_LABELS = "table",
-  BUTTON_TEMPLATE = "string", BUTTON_WIDTHS = "table", CANCEL_LABEL = "string",
+  BUTTON_TEMPLATE = "string", CANCEL_LABEL = "string",
   CONFIRM_LABEL = "string", ConfirmText = "function", EMPTY_TEXTS = "table",
   FALLBACK_PORTRAIT_ICON = "string", FOCUS_SLOT_ATLAS = "string",
   GetFrame = "function", GetOwner = "function", GetState = "function", GetWidgets = "function",

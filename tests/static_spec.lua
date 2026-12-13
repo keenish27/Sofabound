@@ -3735,7 +3735,10 @@ end]=]
       '  return Layout.Text(_G, "ERR_GAMEPAD_CANNOT_CLEAR_ACTION", RingBarActions.CANT_UNBIND_FALLBACK)',
     },
     ["RingDisplay.lua"] = { "  local api = _G[space]", "  local color = _G[name]" },
-    ["RingEditor.lua"] = { '    ns.RingBarLayout.Text(_G, "BACK", "Back"))' },
+    ["RingEditor.lua"] = { -- Blizzard's BACK and DELETE labels, read only
+      '  local back = NewRedButton(frame, nil, BUTTON_H, ns.RingBarLayout.Text(_G, "BACK", "Back"))',
+      '  local label = name == "delete" and ns.RingBarLayout.Text(_G, "DELETE", RingEditor.BUTTON_LABELS.delete)',
+    },
     ["RingEmotes.lua"] = { -- spec 030: the walk over Blizzard's EMOTEn globals, read only
       '    local token = PlainString(_G["EMOTE" .. i .. "_TOKEN"])',
       '      local name = NameFromCommand(_G["EMOTE" .. i .. "_CMD1"])',

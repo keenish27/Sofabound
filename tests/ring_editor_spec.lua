@@ -407,7 +407,7 @@ describe("RingEditor (spec 011 T7)", function()
       Editor.Open()
       assert.same({ "Add ring" }, ShownTabs())
       assert.is_true(Shown(W().hint))
-      assert.equal("Add a ring to get started.", W().hint:GetText())
+      assert.equal("You have no rings. Choose New Ring to make one.", W().hint:GetText())
       for _, slot in ipairs(W().slots) do assert.is_false(Shown(slot)) end
       for _, button in ipairs(W().buttons) do assert.is_false(Shown(button)) end
     end)
@@ -714,9 +714,9 @@ describe("RingEditor (spec 011 T7)", function()
       Editor.Refresh()
       assert.equal(W().buttons[3], ArrowOn())
       assert.is_true(W().buttons[3].highlightLocked)
-      assert.equal("Delete ring", W().buttons[1].label:GetText())
-      assert.equal("Clear ring", W().buttons[2].label:GetText())
-      assert.equal("Rename", W().buttons[3].label:GetText())
+      assert.equal("Delete", W().buttons[1].label:GetText())
+      assert.equal("Clear", W().buttons[2].label:GetText())
+      assert.equal("Change Name", W().buttons[3].label:GetText())
       assert.is_nil(W().buttons[4]) -- Y places; there is no Place button
     end)
   end)
@@ -1922,15 +1922,15 @@ describe("RingEditor window art (spec 013 T1)", function()
       assert.equal("ButtonFrameTemplate", Frame().template)
       assert.equal(Editor.WINDOW_TEMPLATE, Frame().template)
       assert.is_true(Frame().templated)
-      assert.equal("Sofabound rings", Frame().TitleContainer.TitleText:GetText())
+      assert.equal("Sofabound Rings", Frame().TitleContainer.TitleText:GetText())
       assert.equal(_G.SofaboundRing_EditorTitleText, Frame():GetTitleText())
     end)
 
-    it("keeps the name, parent, top-edge anchor (spec 018 T5), DIALOG strata, clamping, mouse, no dragging", function()
+    it("keeps the name, parent, DIALOG strata, clamping, mouse, no dragging; one left anchor", function()
       local f = Frame()
       assert.equal(_G.SofaboundRing_Editor, f)
       assert.equal(_G.UIParent, f:GetParent())
-      assert.same({ "TOP", _G.UIParent, "CENTER", 0, 176 }, { f:GetPoint(1) })
+      assert.same({ "TOPLEFT", _G.UIParent, "CENTER", -525, 228 }, { f:GetPoint(1) })
       assert.equal(1, f:GetNumPoints())
       assert.equal("DIALOG", f:GetFrameStrata())
       assert.is_true(f:IsClampedToScreen())
@@ -2029,15 +2029,22 @@ describe("RingEditor window art (spec 013 T1)", function()
       assert.equal(8, #ShownTabs())
       local inset = Frame().tabInset
       local ix, iy, iw, ih = Box(inset)
-      assert.is_true(iy <= -60, "inset below the title bar")
+      assert.is_true(iy <= -58, "inset below the title bar")
       for i = 1, 8 do AssertInside(W().tabs[i], { ix, iy, iw, ih }) end
       local fw, fh = Frame():GetSize()
-      local window = { 0, -60, fw, fh - 60 }
+      local window = { 0, -58, fw, fh - 58 }
       AssertInside(inset, { 0, 0, fw, fh })
       for _, slot in ipairs(W().slots) do AssertInside(slot, window) end
-      for _, button in ipairs(W().buttons) do AssertInside(button, window) end
-      -- The Add slice picker is 96 px wider than the grid's side; the window widens by 96 while it's open.
-      AssertInside(W().picker, { 0, -60, fw + 96, fh - 60 })
+      -- The bottom strip sits below the list inset, inside the window (anchored to the bottom).
+      local strip = { 10, 10, fw - 21 }
+      for i, button in ipairs(W().buttons) do
+        local bw, bh = button:GetSize()
+        local left = ({ strip[1], strip[1] + W().buttons[1]:GetWidth() + 2, fw - 11 - bw })[i]
+        assert.is_true(left >= 0 and left + bw <= fw, "button inside the width")
+        assert.is_true(-fh + strip[2] + bh <= iy - ih, "button below the list inset")
+      end
+      -- The old Add slice picker is 72 px wider than the right pane; the window widens by 72 while it's open.
+      AssertInside(W().picker, { 0, -58, fw + 72, fh - 58 })
       AssertInside(W().confirm, window)
     end)
 
@@ -2295,15 +2302,12 @@ describe("RingEditor window art (spec 013 T1)", function()
         assert.equal("ARTWORK", slot.icon.layer)
       end)
 
-      it("panel buttons sit side by side inside the grid span (376 px) with 4 px gaps", function()
-        local buttons = W().buttons
-        local x0 = buttons[1].points[1][4]
-        local right = x0
-        for _, button in ipairs(buttons) do
-          assert.equal(right, button.points[1][4])
-          right = right + button:GetWidth() + 4
-        end
-        assert.is_true(right - 4 - x0 <= 4 * 88 + 3 * 8)
+      it("the bottom strip: Delete bottom left, Clear 2 px right of it, Change Name bottom right", function()
+        local frame, buttons = Frame(), W().buttons
+        assert.same({ "BOTTOMLEFT", frame, "BOTTOMLEFT", 10, 10 }, { buttons[1]:GetPoint(1) })
+        assert.same({ "BOTTOMLEFT", buttons[1], "BOTTOMRIGHT", 2, 0 }, { buttons[2]:GetPoint(1) })
+        assert.same({ "BOTTOMRIGHT", frame, "BOTTOMRIGHT", -11, 10 }, { buttons[3]:GetPoint(1) })
+        for _, button in ipairs(buttons) do assert.equal(1, button:GetNumPoints()) end
       end)
 
       it("panel buttons are UIPanelButtonTemplate buttons with their label text", function()
@@ -2315,9 +2319,14 @@ describe("RingEditor window art (spec 013 T1)", function()
           assert.equal(button.Text, button.label)
           assert.is_true(button.label:GetWidth() < button:GetWidth())
           assert.equal(2, button.label:GetMaxLines())
-          assert.equal(Editor.BUTTON_WIDTHS[name], button:GetWidth())
-          assert.equal(26, button:GetHeight())
-          assert.equal(Editor.BUTTON_WIDTHS[name] - 8, button.label:GetWidth())
+          -- Text plus 40, at least 80 (the stub measures 6 px a character).
+          local textWidth = 6 * #Editor.BUTTON_LABELS[name]
+          assert.equal(math.max(80, textWidth + 40), button:GetWidth())
+          assert.equal(22, button:GetHeight())
+          assert.equal(button:GetWidth() - 8, button.label:GetWidth())
+          -- The template's own fonts, never overridden.
+          assert.same({ "GameFontNormal", "GameFontHighlight", "GameFontDisable" },
+            { button.normalFont, button.highlightFont, button.disabledFont })
           -- Spec 024: no focus texture of its own; the focus look locks the template's mouse-over art.
           assert.is_nil(button.focus)
           assert.is_nil(button.band)
@@ -3252,6 +3261,7 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
     wow.bags[0] = { size = 4, 111, 222, 333 }
     wow.spells[7] = { name = "Smite", icon = 2001, known = true }
     wow.spellbook.lines = { { items = { { spellID = 7, name = "Smite", icon = 2001 } } } }
+    wow.knownAtlases["gamepad-uiframemetal-largeportrait-focus"] = true -- the window glow
     if opts.gamepad ~= false then wow.SetInputStyle("Gamepad") end
     if opts.before then opts.before() end
     assert.is_true(Editor.Open())
@@ -3381,13 +3391,14 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
   end)
 
   describe("position, level and mouse", function()
-    it("ring rows: the window's child, 27 left of the row, one level above the border (500)", function()
+    it("ring rows: the window's child, 27 left of the row, one level above the glow (505) and border (500)", function()
       Setup()
       local arrow, tab = W().arrow, W().tabs[1]
       assert.equal(Frame(), arrow:GetParent())
       assert.same({ "LEFT", tab, "LEFT", -27, 0 }, { arrow:GetPoint(1) })
       assert.equal(500, Frame().NineSlice:GetFrameLevel())
-      assert.equal(501, arrow:GetFrameLevel())
+      assert.equal(505, Frame().glow:GetFrameLevel())
+      assert.equal(506, arrow:GetFrameLevel())
       assert.is_false(arrow:IsMouseEnabled())
       assert.is_nil(arrow.name)
     end)
@@ -3397,7 +3408,7 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
       local frame, tabs = Frame(), W().tabs
       for i, tab in ipairs(tabs) do
         assert.same({ 164, 30 }, { tab:GetSize() })
-        assert.same({ "TOPLEFT", frame, "TOPLEFT", 10, -64 - (i - 1) * 34 }, { tab:GetPoint(1) })
+        assert.same({ "TOPLEFT", frame, "TOPLEFT", 12, -62 - (i - 1) * 34 }, { tab:GetPoint(1) })
         assert.equal(frame:GetFrameLevel() + 1, tab:GetFrameLevel())
       end
       assert.equal(500, frame.NineSlice:GetFrameLevel())
@@ -3415,6 +3426,14 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
       assert.is_table(Frame().NineSlice)
       assert.equal(W().tabs[1], ArrowOn())
       assert.equal(Frame().NineSlice:GetFrameLevel() + 1, W().arrow:GetFrameLevel())
+    end)
+
+    it("the glow's atlas missing: one above the border (it draws nothing to cover)", function()
+      Setup({ before = function() wow.knownAtlases["gamepad-uiframemetal-largeportrait-focus"] = nil end })
+      assert.is_table(Frame().glow)
+      assert.is_nil(Frame().glow.texture)
+      assert.equal(W().tabs[1], ArrowOn())
+      assert.equal(501, W().arrow:GetFrameLevel())
     end)
 
     it("no border (the window template missing): four levels above the window", function()
@@ -4054,7 +4073,7 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
             assert.same(on and { i } or {}, Locks(), i)
             if on then
               assert.same({ "LEFT", buttons[i], "LEFT", -22, 0 }, { W().arrow:GetPoint(1) })
-              assert.equal(Level() + 4, W().arrow:GetFrameLevel(), i)
+              assert.equal(506, W().arrow:GetFrameLevel(), i)
             end
             local before = LockCalls()
             Editor.Refresh()
@@ -4288,29 +4307,49 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
         Setup()
         local before = Snapshot()
         local arrow = W().arrow
-        assert.equal(501, arrow:GetFrameLevel())
+        assert.equal(506, arrow:GetFrameLevel())
         ToSlots()
         assert.equal(Level() + 4, arrow:GetFrameLevel())
         Press("PADDDOWN", "PADDDOWN", "PADDDOWN")
         assert.equal(W().buttons[3], ArrowOn())
-        assert.equal(Level() + 4, arrow:GetFrameLevel())
+        assert.equal(506, arrow:GetFrameLevel())
         Press("PADDLEFT")
         local buttons, clear = W().buttons, W().buttons[2]
-        -- Above the button before it and Clear ring's cover; below the confirm panel's art, the panel and
-        -- the Style list.
+        -- Above the buttons, Clear ring's cover, the border and the glow.
         assert.is_true(arrow:GetFrameLevel() > clear:GetFrameLevel())
         assert.is_true(arrow:GetFrameLevel() > clear.cover:GetFrameLevel())
         for _, button in ipairs(buttons) do assert.is_true(arrow:GetFrameLevel() > button:GetFrameLevel()) end
-        assert.is_true(arrow:GetFrameLevel() < W().confirm.art:GetFrameLevel())
-        assert.is_true(arrow:GetFrameLevel() < W().confirm:GetFrameLevel())
-        assert.is_true(arrow:GetFrameLevel() < W().style.control.list:GetFrameLevel())
+        assert.is_true(arrow:GetFrameLevel() > Frame().NineSlice:GetFrameLevel())
+        assert.is_true(arrow:GetFrameLevel() > Frame().glow:GetFrameLevel())
         assert.is_false(arrow:IsMouseEnabled())
         Press("PADDLEFT", "PADDLEFT")
         assert.equal("tabs", State().area)
-        assert.equal(501, arrow:GetFrameLevel())
+        assert.equal(506, arrow:GetFrameLevel())
         Press("PADDRIGHT")
         assert.equal(Level() + 4, arrow:GetFrameLevel())
         assert.same(before, Snapshot()) -- nothing else moved or changed level
+      end)
+
+      it("no arrow shows while the confirm panel, the rename box or the Style list is open", function()
+        Setup()
+        ToButton(2) -- Delete: the arrow sits above the confirm panel's level
+        assert.equal(W().buttons[1], ArrowOn())
+        assert.is_true(W().arrow:GetFrameLevel() > W().confirm:GetFrameLevel())
+        W().buttons[1]:Click()
+        assert.equal("confirm", State().mode)
+        assert.is_nil(ArrowOn())
+        W().confirm.cancel:Click()
+        assert.equal(W().buttons[1], ArrowOn())
+        Press("PADDRIGHT", "PADDRIGHT")
+        assert.equal(W().buttons[3], ArrowOn())
+        Press("PAD1")
+        assert.is_true(Editor.IsRenaming())
+        assert.is_nil(ArrowOn())
+        Press("PAD2")
+        assert.is_false(Editor.IsRenaming())
+        W().style.box:Click()
+        assert.equal("styleList", State().mode)
+        assert.is_nil(ArrowOn())
       end)
 
       it("clicks on the controls the arrow overlaps, and on both kinds of cover, still work", function()

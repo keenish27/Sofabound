@@ -1,9 +1,9 @@
--- Drawing helpers the ring editor's windows share (spec 033, "Art table" and "Focus glow"). No state:
+-- Drawing and sound helpers the ring editor's windows share (spec 033, "Art table" and "Focus glow"). No state:
 -- the caller passes the atlas names, and only plain Sofabound frames and textures are made.
 -- Needs ControllerUI.lua and ChoiceBox.lua.
 local _, ns = ...
 
-local pairs, max = pairs, math.max
+local pairs, type, pcall, max = pairs, type, pcall, math.max
 local CreateFrame = CreateFrame
 
 local ControllerUI, ChoiceBox = ns.ControllerUI, ns.ChoiceBox
@@ -106,4 +106,16 @@ function RingEditorArt.ShowGlow(glow, shown)
   end
   glow.texture:SetVertexColor(ChoiceBox.FocusColor())
   glow:Show()
+end
+
+--- A bottom-strip button's width: its text plus 40, at least 80 (Blizzard's fit rule).
+function RingEditorArt.ButtonWidth(textWidth)
+  return max(80, (type(textWidth) == "number" and textWidth or 0) + 40)
+end
+
+--- Plays the SOUNDKIT sound called `name`. Does nothing without PlaySound or that sound, and never raises.
+function RingEditorArt.PlaySound(name)
+  local play, kit = PlaySound, SOUNDKIT
+  local id = type(kit) == "table" and kit[name] or nil
+  if type(play) == "function" and id ~= nil then pcall(play, id) end
 end

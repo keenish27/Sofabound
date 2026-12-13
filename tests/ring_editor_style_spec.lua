@@ -197,33 +197,31 @@ describe("RingEditorStyle (spec 023 T4)", function()
       assert.equal(made, #wow.frames) -- nor does using the list make any
     end)
 
-    it("sits at y -260 where the buttons were, and the buttons are 36 lower, inside the window", function()
+    it("sits at (216, -312), 416 wide, above the bottom strip, inside the window (spec 033)", function()
       Init()
       local _, rel, relPoint, x, y = Row():GetPoint(1)
       assert.equal(Editor.GetFrame(), rel)
       assert.equal("TOPLEFT", relPoint)
-      assert.same({ 200, -260 }, { x, y })
+      assert.same({ 216, -312 }, { x, y })
       assert.equal(26, Row():GetHeight())
-      assert.equal(376, Row():GetWidth()) -- as wide as the slot grid
-      for i, button in ipairs(W().buttons) do
-        local _, _, _, bx, by = button:GetPoint(1)
-        assert.equal(-296, by, i)
-        assert.is_true(bx >= 200, i)
-      end
-      -- Above the bottom of the tab inset (-336), and the window keeps its height.
-      assert.is_true(-296 - W().buttons[1]:GetHeight() >= -336)
-      assert.equal(352, Editor.GetFrame():GetHeight())
+      assert.equal(416, Row():GetWidth()) -- as wide as the slot grid's inset
+      -- Above the strip's top edge (the window's height less 10 and the button's 22).
+      assert.is_true(-312 - Row():GetHeight() >= -(456 - 10 - 22))
+      assert.equal(456, Editor.GetFrame():GetHeight())
     end)
 
-    it("doesn't overlap the drop area, the slots or the panel buttons", function()
+    it("doesn't overlap the drop area or the bottom strip", function()
       Init()
       local drop = ns.RingEditorDrag.DropArea()
       local _, _, _, _, dropTop = drop:GetPoint(1)
       local dropBottom = dropTop - drop:GetHeight()
       local rowTop = select(5, Row():GetPoint(1))
-      assert.is_true(rowTop < dropBottom, "the row starts below the drop area")
-      assert.is_true(rowTop - Row():GetHeight() > select(5, W().buttons[1]:GetPoint(1)),
-        "the buttons start below the row")
+      assert.is_true(rowTop <= dropBottom, "the row starts at or below the drop area")
+      local frameHeight = Editor.GetFrame():GetHeight()
+      for _, button in ipairs(W().buttons) do
+        assert.is_true(rowTop - Row():GetHeight() >= -(frameHeight - 10 - button:GetHeight()),
+          "the strip starts below the row")
+      end
     end)
 
     it("has the label, a clickable value box wide enough for the longest text, and two arrows", function()
@@ -329,13 +327,13 @@ describe("RingEditorStyle (spec 023 T4)", function()
       for i, slot in ipairs(W().slots) do Below(slot, "slot " .. i) end
       for i, button in ipairs(W().buttons) do Below(button, "button " .. i) end
       for _, part in ipairs({ Row().pointer, Row().box, Row().back, Row().next }) do Below(part, "row") end
-      -- Spec 024 T3: the window's arrow on a slot or button, also after it was on a ring row (where it's
-      -- above the window's border, far from the list, and it's hidden while the list is open).
+      -- The window's arrow on a slot, also after it was on a ring row or button (above the border and glow,
+      -- and hidden while the list is open).
       for _, area in ipairs({ "slots", "tabs", "buttons", "tabs", "slots" }) do
         State().area = area
         Editor.Refresh()
         assert.is_true(W().arrow:IsVisible(), area)
-        if area ~= "tabs" then Below(W().arrow, "arrow on " .. area) end
+        if area == "slots" then Below(W().arrow, "arrow on " .. area) end
       end
     end)
   end)
@@ -931,10 +929,10 @@ describe("RingEditorStyle (spec 023 T4)", function()
       assert.equal(row.back, row.back.cover.allPoints) -- so it doesn't reach the cover either
       local _, rowBottom, _, rowHeight = Rect(row)
       assert.equal(rowBottom + rowHeight / 2, bottom + height / 2)
-      -- With the label as wide as the stubs' 6 pixels per character makes it, there are 52 pixels left.
+      -- With the label as wide as the stubs' 6 pixels per character makes it, there are 92 pixels left.
       local _, labelRow, _, labelX = row.label:GetPoint(1)
       assert.equal(row, labelRow)
-      assert.equal(52, right - (Rect(row) + labelX + row.label:GetStringWidth()))
+      assert.equal(92, right - (Rect(row) + labelX + row.label:GetStringWidth()))
     end)
 
     it("without the pointer's art, it's gold text at the same place, and it still moves", function()
@@ -2104,7 +2102,8 @@ describe("RingEditorStyle (spec 023 T4)", function()
             assert.equal("slots", State().area)
             assert.same(saved, SofaboundCharDB)
             assert.same({}, calls)
-            assert.same({}, wow.sounds)
+            -- No style sound: only the editor's own close (840) and open (839) sounds.
+            assert.same({ 840, 839 }, SoundIDs())
           end)
         end
       end
@@ -2285,20 +2284,34 @@ describe("RingEditorStyle (spec 023 T4)", function()
       assert.equal("ring", Highlight())
     end)
 
-    it("opens above the box in the editor's real layout, inside the window", function()
+    it("opens below the box in the editor's real layout, inside the window", function()
       Init()
       local window, box, list = Editor.GetFrame(), Row().box, List()
       box.GetRect, window.GetRect = Rect, Rect
       ToRow()
       Press("PAD1")
       CheckOpen()
-      local windowLeft, windowBottom, windowWidth, windowHeight = Rect(window)
-      local boxLeft, boxBottom, _, boxHeight = Rect(box)
+      local windowLeft, windowBottom, windowWidth = Rect(window)
+      local boxLeft, boxBottom = Rect(box)
       local left, bottom, width, height = Rect(list)
+      assert.is_true(boxBottom - height >= windowBottom, "below the box, it fits inside the window")
+      assert.same({ boxLeft, boxBottom - height }, { left, bottom }) -- below, touching the box
+      assert.is_true(left >= windowLeft and left + width <= windowLeft + windowWidth)
+    end)
+
+    it("opens above the box when the window is too short for it below", function()
+      Init()
+      local window, box, list = Editor.GetFrame(), Row().box, List()
+      box.GetRect, window.GetRect = Rect, Rect
+      window:SetHeight(350) -- the box's bottom edge is then 12 px above the window's
+      ToRow()
+      Press("PAD1")
+      CheckOpen()
+      local _, windowBottom = Rect(window)
+      local boxLeft, boxBottom, _, boxHeight = Rect(box)
+      local left, bottom, _, height = Rect(list)
       assert.is_true(boxBottom - height < windowBottom, "below the box, it would go past the window")
       assert.same({ boxLeft, boxBottom + boxHeight }, { left, bottom }) -- above, touching the box
-      assert.is_true(bottom + height <= windowBottom + windowHeight)
-      assert.is_true(left >= windowLeft and left + width <= windowLeft + windowWidth)
     end)
 
     it("works with all its art missing", function()

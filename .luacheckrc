@@ -191,8 +191,9 @@ read_globals = {
   "PetHasActionBar",
   "OKAY", -- footer label fallback (spec 007, see AUCTION_HOUSE_DIALOG_BUY_NOW)
   "PickupMacro",
-  -- PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON): the ring editor's Style row stepper sound (spec
-  -- 023, RingEditorStyle.lua only). Both are read at call time and checked to exist.
+  -- PlaySound(SOUNDKIT.<name>): the ring editor's sounds, only in RingEditorArt.lua (the Style row's
+  -- IG_MAINMENU_OPTION_CHECKBOX_ON, the window's IG_CHARACTER_INFO_OPEN and _CLOSE). Both are read at
+  -- call time and checked to exist.
   "PlaySound",
   -- Dismount(): PlayerScriptDocumentation.lua, what /dismount calls. Only in Ring.lua, read at call time.
   "Dismount",

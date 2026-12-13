@@ -268,8 +268,8 @@ end
 ---------------------------------------------------------------------------
 --- Makes the slot area on the editor window (once; RingEditor.lua's CreateWindow calls it). It is
 -- an unnamed, mouse-enabled frame at the window's own frame level, so the slots (one level up) stay
--- on top; it covers the grid and half a gap around it, not the tabs or the panel buttons. Shown
--- only while the slot grid is (ShowDropArea).
+-- on top; it covers the grid and half a gap around it (not under it), not the ring list or the bottom
+-- strip. Shown only while the slot grid is (ShowDropArea).
 function RingEditorDrag.NewDropArea()
   local frame = Internal.Frame()
   if dropArea or not frame then return dropArea end
@@ -278,8 +278,9 @@ function RingEditorDrag.NewDropArea()
   local pad = gap / 2
   dropArea = CreateFrame("Frame", nil, frame)
   dropArea:SetFrameLevel(frame:GetFrameLevel())
-  dropArea:SetPoint("TOPLEFT", frame, "TOPLEFT", Internal.GRID_X - pad, Internal.GRID_Y + pad)
-  dropArea:SetSize(cols * size + (cols - 1) * gap + 2 * pad, rows * size + (rows - 1) * gap + 2 * pad)
+  dropArea:SetPoint("TOPLEFT", frame, "TOPLEFT", Internal.CELL_X - pad, Internal.CELL_Y + pad)
+  -- No padding under the cells: the Style row starts right under them.
+  dropArea:SetSize(cols * size + (cols - 1) * gap + 2 * pad, rows * size + (rows - 1) * gap + pad)
   dropArea:EnableMouse(true)
   dropArea:SetScript("OnReceiveDrag", function() RingEditorDrag.Drop("area") end)
   dropArea:SetScript("OnMouseUp", function(_, button)

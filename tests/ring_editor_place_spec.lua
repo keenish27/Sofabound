@@ -819,7 +819,7 @@ describe("placing a ring (spec 033 T3)", function()
     end)
   end)
 
-  it("a whole session never saves a binding, plays a sound, writes to the bar or touches the edit frame", function()
+  it("a whole session saves no binding, writes nothing to the bar, never touches the edit frame", function()
     local touches, EDIT = {}, "GamepadActionBar" .. "EditFrame"
     local function Record(_, key) touches[#touches + 1] = tostring(key) end
     _G[EDIT] = setmetatable({}, { __index = Record, __newindex = Record })
@@ -834,7 +834,12 @@ describe("placing a ring (spec 033 T3)", function()
     assert.same({}, wow.gamepadBar.writes)
     assert.same({}, wow.uiPanelCalls)
     assert.same({}, wow.blocked)
-    assert.same({}, wow.sounds)
+    -- Only the editor's own open sound as it returns; placing and unbinding play none (spec 033).
+    assert.same({ 839 }, (function()
+      local ids = {}
+      for n, sound in ipairs(wow.sounds) do ids[n] = sound.id end
+      return ids
+    end)())
     for _, name in ipairs({ EDIT, "SaveBindings", "SetBinding", "SetBindingClick" }) do _G[name] = nil end
   end)
 

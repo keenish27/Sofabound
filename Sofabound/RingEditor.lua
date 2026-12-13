@@ -1,7 +1,7 @@
--- The ring editor window (spec 011): one tab per ring on the left (then "Add ring", only below
--- the ring limit), the selected ring's 8 slots as a 4x2 grid on the right (slot 1 top left,
--- numbers shown), three panel buttons (Delete, Clear, Rename)
--- under the grid, and a controller footer. The focus model and the controller map live in
+-- The ring editor window (spec 011, 033): one tab per ring on the left (then "Add ring", only below
+-- the ring limit), a header (the ring's icon, name and slot count) over the selected ring's 8 slots as
+-- a 4x2 grid on the right, the Style row, a bottom strip (Delete, Clear, Change Name) and a controller
+-- footer. The focus model and the controller map live in
 -- RingEditorState.lua (pure); this file only draws that state and runs the actions it returns.
 -- Every edit goes through the Rings edit API (Rings.lua), which holds the combat and macro rules.
 --
@@ -18,16 +18,15 @@
 --  * SofaboundRing_EditorFooter: the footer (ControllerUI.NewFooter).
 --
 -- The Style row (spec 023: Default, Ring or Flyout for the selected ring) lives in
--- RingEditorStyle.lua. It sits between the slot grid and the panel buttons (the buttons are 36 pixels
--- lower than before), is hidden by HideRightPanel like the grid, and sends its mouse clicks through
--- OnMouseClick: "style" (an arrow, with the step) and "styleBox", and "styleChoice" (a list row, with
--- its value) and "styleBlocked" (a disabled arrow), which only come while its list is open. Mode
--- "styleList" means the list is open. ToBrowse and MatchStyleList keep the two in step. SetModeTarget
--- holds its ring, so the list closes when that ring changes, as a picker does.
+-- RingEditorStyle.lua. It sits under the slot grid, is hidden by HideRightPanel like the grid, and
+-- sends its mouse clicks through OnMouseClick: "style" (an arrow, with the step) and "styleBox", and
+-- "styleChoice" (a list row, with its value) and "styleBlocked" (a disabled arrow), which only come while
+-- its list is open. Mode "styleList" means the list is open. ToBrowse and MatchStyleList keep the two in
+-- step. SetModeTarget holds its ring, so the list closes when that ring changes, as a picker does.
 -- The Add slice picker (spec 011 T8, spec 015) lives in RingEditorAddPicker.lua.
--- It's drawn over the slot grid and loads right after this file. While it's open the window is one button
--- row taller and 96 px wider, and a red Back button (frame.backButton, unnamed) sits bottom-left of the
--- right panel: a click does what B does there.
+-- It's drawn over the slot grid and loads right after this file. While it's open the window is PICKER_EXTRA_W
+-- wider (its right edge moves; the left edge is the anchor), and a red Back button (frame.backButton,
+-- unnamed) sits bottom-left of the right pane: a click does what B does there. Both go in spec 033 T8.
 -- Placing a ring on the action bar (spec 033) lives in RingEditorPlace.lua. It hides this window, which
 -- keeps its ring and focus (HideForPlacing, ShowAfterPlacing).
 -- Mouse drag and drop (spec 018) lives in RingEditorDrag.lua (loads after RingEditorPlace.lua); this
@@ -64,7 +63,7 @@
 --
 -- Window art (spec 013): the window inherits ButtonFrameTemplate (Blizzard_SharedXML/Mainline/
 -- SharedUIPanelTemplates.xml), an insecure display template: metal border, title bar ("Sofabound
--- rings" through the template's SetTitle), a round portrait showing the selected ring's icon, and
+-- Rings" through the template's SetTitle), a round portrait showing the selected ring's icon, and
 -- the template's close button. The ring tabs sit on an InsetFrameTemplate panel of our own; the
 -- template's full-size Inset is hidden. Checked in the export (the whole OnLoad chain of the
 -- template and its children): PortraitFrameMixin and TitledPanelMixin (PortraitFrame.lua) have no
@@ -120,6 +119,7 @@ local InCombatLockdown, CreateFrame = InCombatLockdown, CreateFrame
 local RingEditorState = ns.RingEditorState
 local ControllerUI = ns.ControllerUI
 local ChoiceBox = ns.ChoiceBox
+local RingEditorArt = ns.RingEditorArt
 
 local RingEditor = {}
 ns.RingEditor = RingEditor
@@ -129,13 +129,14 @@ ns.RingEditorInternal = Internal
 local EDITOR_NAME = "SofaboundRing_Editor"
 local FOOTER_NAME = "SofaboundRing_EditorFooter"
 RingEditor.NAME = EDITOR_NAME
-RingEditor.HINT_TEXT = "Add a ring to get started."
+RingEditor.HINT_TEXT = "You have no rings. Choose New Ring to make one."
 RingEditor.ADD_RING_TEXT = "Add ring"
 RingEditor.CONFIRM_LABEL = "Confirm"
 RingEditor.CANCEL_LABEL = "Cancel"
 RingEditor.RENAME_LABEL = "Rename"
+-- The bottom strip's labels; delete is Blizzard's DELETE where the client has it (see ButtonLabel).
 RingEditor.BUTTON_LABELS = {
-  clear = "Clear ring", delete = "Delete ring", rename = "Rename",
+  clear = "Clear", delete = "Delete", rename = "Change Name",
 }
 
 -- Controller key -> the state key it sends, and the bound button's name suffix.
@@ -177,16 +178,13 @@ local FALLBACK_PORTRAIT_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 RingEditor.WINDOW_TEMPLATE = WINDOW_TEMPLATE
 RingEditor.INSET_TEMPLATE = INSET_TEMPLATE
 RingEditor.FALLBACK_PORTRAIT_ICON = FALLBACK_PORTRAIT_ICON
-RingEditor.TITLE = "Sofabound rings"
--- The panel buttons (Delete ring, Clear ring, Rename): the red Blizzard button.
+RingEditor.TITLE = "Sofabound Rings"
+-- The bottom strip's buttons (Delete, Clear, Change Name) and the Back button: the red Blizzard button.
 -- Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml (UIPanelButtonTemplate, an insecure
 -- Button: UIPanelButtonNoTooltipTemplate in Blizzard_SharedXML/SecureUIPanelTemplates.xml plus
 -- UIPanelButtonMixin, whose only scripts are OnEnter/OnLeave tooltips).
 local BUTTON_TEMPLATE = "UIPanelButtonTemplate"
--- Fonts for the panel buttons' normal, mouse-over and disabled states (the buttons are narrow, so the
--- small size): Blizzard_Fonts_Shared/Shared/FontStyles.xml.
-local BUTTON_FONT, BUTTON_FONT_HIGHLIGHT, BUTTON_FONT_DISABLED =
-  "GameFontNormalSmall", "GameFontHighlightSmall", "GameFontDisableSmall"
+-- The template's own fonts (GameFontNormal, GameFontHighlight, GameFontDisable) are kept.
 -- List-row art (ring tabs): the selected row of Blizzard's list buttons.
 -- Blizzard_ProfessionsCustomerOrders/Blizzard_ProfessionsCustomerOrdersRecipeCategoryList.xml
 -- (SelectedTexture; drawn with alphaMode ADD).
@@ -220,40 +218,48 @@ RingEditor.SLOT_BACKGROUND_ATLAS = SLOT_BACKGROUND_ATLAS
 RingEditor.SLOT_BORDER_ATLAS = SLOT_BORDER_ATLAS
 RingEditor.FOCUS_SLOT_ATLAS = FOCUS_SLOT_ATLAS
 
--- Layout (pixels). Start values; tuned in game. ButtonFrameTemplate's title bar and portrait take
--- the top 60 pixels (the template's own Inset starts at y -60), so content starts below that.
-local WIDTH, HEIGHT = 600, 352
-local INSET_X, INSET_Y, INSET_PAD = 6, -60, 4
+-- Layout (pixels, from the window's top left). ButtonFrameTemplate's title bar and portrait take the top
+-- 58 pixels; the right pane starts at GRID_X.
+local WIDTH, HEIGHT = 640, 456
+local INSET_X, INSET_Y, INSET_W, INSET_H = 8, -58, 200, 358
 local TAB_W, TAB_H, TAB_GAP = 164, 30, 4
-local TAB_X, TAB_Y = INSET_X + INSET_PAD, INSET_Y - INSET_PAD
-local GRID_X, GRID_Y, SLOT_SIZE, SLOT_GAP = 200, INSET_Y - INSET_PAD, 88, 8
+local TAB_X, TAB_Y = INSET_X + 4, INSET_Y - 4 -- the rows sit 4 px inside the list inset
+-- The slot grid's inset corner, for panels and the Style row; the cells start inside it at CELL_X, CELL_Y.
+local GRID_X, GRID_Y, GRID_W = 216, -120, 416
+local CELL_X, CELL_Y, SLOT_SIZE, SLOT_GAP = 224, -128, 88, 8
 local ICON_SIZE = 40
--- The Add slice picker's eight tabs need 96 px more than the grid's right side has (spec 031, was 64
--- for seven tabs in spec 030), so the window is this much wider while that picker is open.
-local PICKER_EXTRA_W = 96
--- Stock red-button height; widths are per button. The Style row (spec 023, RingEditorStyle.lua) sits
--- at STYLE_ROW_Y, where the buttons used to be, and the buttons sit 36 below it (the row's 26 and a
--- gap of 10), still above the bottom of the tab inset, so the window doesn't grow.
-Internal.STYLE_ROW_Y = GRID_Y - 2 * SLOT_SIZE - SLOT_GAP - 12
-local BUTTON_Y, BUTTON_H, BUTTON_GAP = Internal.STYLE_ROW_Y - 36, 26, SLOT_GAP / 2
-local BUTTON_WIDTHS = { clear = 82, delete = 82, rename = 72 }
-RingEditor.BUTTON_WIDTHS = BUTTON_WIDTHS
+-- The old Add slice picker is this much wider than the right pane, so the window widens while it's open.
+-- Temporary: spec 033 T8 moves the picker into the popup.
+local PICKER_EXTRA_W = 72
+Internal.STYLE_ROW_Y = -312
+local BUTTON_H = 22 -- the bottom strip's buttons
+local WINDOW = {
+  -- Icon in slot art, name and slot count.
+  header = { iconX = 216, iconY = -64, iconSize = 44, nameX = 274, nameY = -68, nameW = 340, countGap = 4,
+    countFormat = "%d/%d Slots Used", nameFont = "GameFontNormalLarge", countFont = "GameFontHighlightSmall" },
+  -- Delete and Clear from the left, Change Name from the right.
+  strip = { bottom = 10, gap = 2, left = 10, right = -11 },
+  -- The Macro window's (Blizzard_MacroUI.lua:113, 123); the frame's own OnShow and OnHide run only when
+  -- its shown state changes.
+  sounds = { open = "IG_CHARACTER_INFO_OPEN", close = "IG_CHARACTER_INFO_CLOSE" },
+  -- Around the border: level 505 against the border's 500.
+  hintFont = "GameFontHighlight",
+  glow = { atlas = "gamepad-uiframemetal-largeportrait-focus", scale = 0.5,
+    left = -20, top = 24, right = 14, bottom = -14, level = 505 },
+}
 -- Seconds between checks that the editor still owns its keys while bound.
 local POLL_INTERVAL = 0.2
 RingEditor.POLL_INTERVAL = POLL_INTERVAL
 local TAB_COUNT = 9 -- MAX_RINGS ring tabs + the Add ring tab (shown only below the limit)
 -- At most MAX_RINGS (8) tabs show at once (8 rings, or up to 7 and Add ring): the inset fits 8 rows.
-local INSET_ROWS = 8
-local INSET_W = TAB_W + 2 * INSET_PAD
-local INSET_H = INSET_ROWS * TAB_H + (INSET_ROWS - 1) * TAB_GAP + 2 * INSET_PAD
 local CONFIRM_PAD = 8  -- the confirm panel's content sits this far inside its Blizzard border
 -- The focus arrow (spec 024): its art's left edge at rest is ROW_ARROW_X from a row's left edge (ring
 -- rows, "Add ring" and Add slice rows), SLOT_ARROW_X from a slot's icon, and BUTTON_ARROW_X from a panel
--- button's left edge (Blizzard's default), centered on its target. On ring rows it's one frame level
--- above the window's border (NineSlice), so it shows over the border past the window's left edge. On
--- slots and buttons, and with no usable border, it's ARROW_LEVEL_OFFSET above the window: above the
--- controls (+1) and the Clear ring cover (+2), below the confirm panel's art (+5), the panel (+6) and the
--- Style list (+21).
+-- button's left edge (Blizzard's default), centered on its target. On ring rows and buttons it's above
+-- the window's border (NineSlice) and focus glow, so it shows over them at the window's edge; it only
+-- targets them in browse mode, so no popup is open under it. On slots, and with no usable border, it's
+-- ARROW_LEVEL_OFFSET above the window: above the controls (+1) and the Clear ring cover (+2), below the
+-- confirm panel's art (+5), the panel (+6) and the Style list (+21).
 local ROW_ARROW_X = -27
 local SLOT_ARROW_X = -29
 local BUTTON_ARROW_X = -22
@@ -662,25 +668,26 @@ local function DrawFooter(rings, refreshLook)
   ControllerUI.SetFooterPrompts(footer, prompts, refreshLook)
 end
 
--- The window is one button row taller while the Add slice picker is open, so the Back button sits below
--- the picker, and PICKER_EXTRA_W wider for its tabs. It's anchored by one TOP point, moved half the extra
--- to the right, so only the right and bottom edges move.
-local function DrawWindowSize(tall, backShown, wide)
-  tall = tall and true or false
+-- The window is PICKER_EXTRA_W wider while the old Add slice picker is open. Its TOPLEFT is the anchor, so
+-- only the right edge moves. Temporary: spec 033 T8 removes this and the Back button.
+local function DrawWindowSize(backShown, wide)
   wide = wide and true or false
-  if frame.tall ~= tall then
-    frame.tall = tall
-    local extra = tall and (BUTTON_H + 10) or 0
-    frame:SetHeight(HEIGHT + extra)
-    frame.tabInset:SetHeight(INSET_H + extra)
-  end
   if frame.wide ~= wide then
     frame.wide = wide
     frame:SetWidth(wide and (WIDTH + PICKER_EXTRA_W) or WIDTH)
-    frame:ClearAllPoints()
-    frame:SetPoint("TOP", frame.anchorParent, "CENTER", wide and PICKER_EXTRA_W / 2 or 0, HEIGHT / 2)
   end
   frame.backButton:SetShown(backShown)
+end
+
+--- The header: the selected ring's icon in slot art, its name on one line and "n/8 Slots Used". Hidden
+-- with no ring.
+local function DrawHeader(ring)
+  local header = frame.header
+  header:SetShown(ring ~= nil)
+  if not ring then return end
+  header.icon:SetTexture(Rings().WantedIcon(ring.record))
+  header.name:SetText(ring.names.display)
+  header.count:SetText(string.format(WINDOW.header.countFormat, SliceCount(ring), RingEditorState.SLOTS))
 end
 
 --- The window control the focus arrow points at, from the state alone, or nil: the control, the arrow's
@@ -698,18 +705,24 @@ local function FocusedControl()
     return slot, SLOT_ARROW_X, false, slot and slot.icon
   elseif browse and state.area == "buttons" then
     local button = panelButtons[state.button]
-    return button, BUTTON_ARROW_X, false, button
+    return button, BUTTON_ARROW_X, true, button
   end
   return nil
 end
 
---- The window arrow's frame level: one above the border's own level (500 in Blizzard's XML), else the
--- level above the controls. The border is read, never changed. A template that wasn't usable can still
--- have left its border, so this checks the border itself, not frame.templated.
+--- The window arrow's frame level: over the border, one above the higher of the border's level (500 in
+-- Blizzard's XML) and the focus glow's when the glow has art; else the level above the controls. The
+-- border is read, never changed. A template that wasn't usable can still have left its border, so this
+-- checks the border itself, not frame.templated.
 local function ArrowLevel(overBorder)
   local border = overBorder and frame.NineSlice
   if type(border) == "table" and type(border.GetFrameLevel) == "function" then
     local level = border:GetFrameLevel()
+    local glow = frame.glow
+    if type(level) == "number" and glow and glow.texture then
+      local glowLevel = glow:GetFrameLevel()
+      if type(glowLevel) == "number" and glowLevel > level then level = glowLevel end
+    end
     if type(level) == "number" then return level + 1 end
   end
   return (frame:GetFrameLevel() or 0) + ARROW_LEVEL_OFFSET
@@ -745,6 +758,9 @@ local function DrawFocusLooks()
     arrow:SetFrameLevel(ArrowLevel(overBorder))
   end
   ChoiceBox.ShowPointer(arrow, target ~= nil)
+  if frame.glow then
+    RingEditorArt.ShowGlow(frame.glow, frame:IsVisible() and ControllerUI.IsGamepadStyle())
+  end
 end
 
 --- Clears every focus and mouse-over look in the window and the Add slice picker (arrows, bands, glows,
@@ -752,6 +768,7 @@ end
 -- OnHide or OnLeave.
 local function ClearLooks()
   ChoiceBox.ShowPointer(frame.focusArrow, false)
+  if frame.glow then frame.glow:Hide() end
   for _, tab in ipairs(tabs) do ClearLook(tab, DrawBand) end
   for _, slot in ipairs(slots) do ClearLook(slot, DrawGlow) end
   for _, button in ipairs(panelButtons) do ClearLook(button, DrawButtonLook) end
@@ -782,8 +799,9 @@ local function Draw(rings, refreshLook)
     HideRightPanel()
     hint:SetShown(#rings == 0)
   end
+  DrawHeader(ring)
   local pickerOpen = ring ~= nil and state.mode == "picker"
-  DrawWindowSize(pickerOpen, pickerOpen and not renaming, pickerOpen)
+  DrawWindowSize(pickerOpen and not renaming, pickerOpen)
   DrawFooter(rings, refreshLook)
   DrawFocusLooks() -- last: every control has been shown or hidden
 end
@@ -1097,7 +1115,7 @@ Internal.Frame = function() return frame end
 Internal.Slots = function() return slots end
 Internal.Context = Context
 Internal.OnMouseClick = OnMouseClick
-Internal.GRID_WIDTH = RingEditorState.COLUMNS * SLOT_SIZE + (RingEditorState.COLUMNS - 1) * SLOT_GAP
+Internal.GRID_WIDTH = GRID_W
 Internal.Rings = Rings
 Internal.LiveRings = LiveRings
 Internal.SelectedRing = SelectedRing
@@ -1115,6 +1133,7 @@ Internal.NewCell = NewCell
 Internal.SetColor = SetColor
 Internal.ACTIONS = ACTIONS
 Internal.WIDTH, Internal.GRID_X, Internal.GRID_Y = WIDTH, GRID_X, GRID_Y
+Internal.CELL_X, Internal.CELL_Y = CELL_X, CELL_Y
 Internal.PICKER_WIDTH = WIDTH - GRID_X - 16 + PICKER_EXTRA_W
 Internal.SLOT_SIZE, Internal.SLOT_GAP = SLOT_SIZE, SLOT_GAP
 Internal.CELL_COLOR, Internal.SELECTED_COLOR = CELL_COLOR, SELECTED_COLOR
@@ -1174,8 +1193,8 @@ local function NewSlot(n)
   local slot = CreateFrame("Button", nil, frame)
   slot:SetSize(SLOT_SIZE, SLOT_SIZE)
   local col, row = (n - 1) % RingEditorState.COLUMNS, math.floor((n - 1) / RingEditorState.COLUMNS)
-  slot:SetPoint("TOPLEFT", frame, "TOPLEFT", GRID_X + col * (SLOT_SIZE + SLOT_GAP),
-    GRID_Y - row * (SLOT_SIZE + SLOT_GAP))
+  slot:SetPoint("TOPLEFT", frame, "TOPLEFT", CELL_X + col * (SLOT_SIZE + SLOT_GAP),
+    CELL_Y - row * (SLOT_SIZE + SLOT_GAP))
   slot.bg = slot:CreateTexture(nil, "BACKGROUND")
   slot.bg:SetAllPoints()
   SetColor(slot.bg, CELL_COLOR)
@@ -1211,43 +1230,49 @@ local function NewSlot(n)
   return slot
 end
 
--- A red button is a UIPanelButtonTemplate button (its own mouse-over and disabled art, and its own
+-- A red button is a UIPanelButtonTemplate button (its own fonts, mouse-over and disabled art, and its own
 -- scripts, which are never replaced or run from here); `label` is its text. With the template missing
--- it is the flat cell. Used by the panel buttons, the confirm panel's buttons and the Back button. It
--- has no focus art: NewPanelButton adds the panel buttons' focus look.
+-- it is the flat cell. A nil `width` fits the text (RingEditorArt.ButtonWidth). Used by the panel buttons,
+-- the confirm panel's buttons and the Back button. It has no focus art: NewPanelButton adds the panel
+-- buttons' focus look.
 local function NewRedButton(parent, width, height, text)
   local button = NewFromTemplate("Button", nil, parent, BUTTON_TEMPLATE)
   local label = button.templated and type(button.GetFontString) == "function" and button:GetFontString()
   if label then
+    button:SetText(text)
+    width = width or RingEditorArt.ButtonWidth(label:GetStringWidth())
     button:SetSize(width, height)
-    button:SetNormalFontObject(BUTTON_FONT)
-    button:SetHighlightFontObject(BUTTON_FONT_HIGHLIGHT)
-    button:SetDisabledFontObject(BUTTON_FONT_DISABLED)
     button.label = label
     -- The template's ButtonText has no width limit: keep long labels inside the button.
     label:SetWidth(width - 8)
     label:SetMaxLines(2)
-    button:SetText(text)
   else
     -- Not usable: drop it (it may have applied some art) for today's flat cell.
     button:Hide()
-    button = NewCell(parent, width, height)
-    button.label = button:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    button = NewCell(parent, width or 0, height)
+    button.label = button:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     button.label:SetPoint("CENTER", button, "CENTER", 0, 0)
-    button.label:SetWidth(width - 4)
     button.label:SetText(text)
+    width = width or RingEditorArt.ButtonWidth(button.label:GetStringWidth())
+    button:SetWidth(width)
+    button.label:SetWidth(width - 4)
     button.templated = false
   end
   return button
 end
 
-local panelButtonX = GRID_X
 local function NewPanelButton(i, name)
-  if i == 1 then panelButtonX = GRID_X end
-  local width = BUTTON_WIDTHS[name]
-  local button = NewRedButton(frame, width, BUTTON_H, RingEditor.BUTTON_LABELS[name])
-  button:SetPoint("TOPLEFT", frame, "TOPLEFT", panelButtonX, BUTTON_Y)
-  panelButtonX = panelButtonX + width + BUTTON_GAP
+  local label = name == "delete" and ns.RingBarLayout.Text(_G, "DELETE", RingEditor.BUTTON_LABELS.delete)
+    or RingEditor.BUTTON_LABELS[name]
+  local button = NewRedButton(frame, nil, BUTTON_H, label)
+  local strip = WINDOW.strip
+  if i == #RingEditorState.BUTTONS then
+    button:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", strip.right, strip.bottom)
+  elseif panelButtons[i - 1] then
+    button:SetPoint("BOTTOMLEFT", panelButtons[i - 1], "BOTTOMRIGHT", strip.gap, 0)
+  else
+    button:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", strip.left, strip.bottom)
+  end
   button.buttonName = name
   -- The flat button's focus look (DrawButtonLook): the gray band, over its background and under its
   -- label. The template's button uses its own mouse-over art instead.
@@ -1440,8 +1465,8 @@ local function DisarmTemplate()
   frame.templated = false
 end
 
---- The panel behind the ring tabs: InsetFrameTemplate, or a plain frame with a flat background.
--- At the window's own frame level, so the tabs (children of the window) draw above it.
+--- The ring list's panel: InsetFrameTemplate, or a plain frame with a flat background. At the
+-- window's own frame level, so the tabs (children of the window) draw above it.
 local function NewTabInset()
   local inset = NewFromTemplate("Frame", nil, frame, INSET_TEMPLATE)
   inset:SetPoint("TOPLEFT", frame, "TOPLEFT", INSET_X, INSET_Y)
@@ -1455,9 +1480,39 @@ local function NewTabInset()
   frame.tabInset = inset
 end
 
+--- The header's frame: a mouse-off child holding the icon in slot art, the name and the slot count.
+local function NewHeader()
+  local at = WINDOW.header
+  local header = CreateFrame("Frame", nil, frame)
+  header:EnableMouse(false)
+  header:SetSize(at.nameX - at.iconX + at.nameW, at.iconSize)
+  header:SetPoint("TOPLEFT", frame, "TOPLEFT", at.iconX, at.iconY)
+  header.background = NewArt(header, "BACKGROUND", SLOT_BACKGROUND_ATLAS, CELL_COLOR)
+  header.icon = header:CreateTexture(nil, "ARTWORK")
+  header.icon:SetSize(at.iconSize, at.iconSize)
+  header.icon:SetPoint("TOPLEFT", header, "TOPLEFT", 0, 0)
+  header.border = NewArt(header, "OVERLAY", SLOT_BORDER_ATLAS, CLEAR_COLOR)
+  for _, art in ipairs({ header.background, header.border }) do
+    art:SetPoint("TOPLEFT", header.icon, "TOPLEFT", -SLOT_ART_PAD, SLOT_ART_PAD)
+    art:SetPoint("BOTTOMRIGHT", header.icon, "BOTTOMRIGHT", SLOT_ART_PAD, -SLOT_ART_PAD)
+  end
+  header.name = header:CreateFontString(nil, "ARTWORK", at.nameFont)
+  header.name:SetPoint("TOPLEFT", frame, "TOPLEFT", at.nameX, at.nameY)
+  header.name:SetWidth(at.nameW)
+  header.name:SetMaxLines(1)
+  header.name:SetJustifyH("LEFT")
+  header.count = header:CreateFontString(nil, "ARTWORK", at.countFont)
+  header.count:SetPoint("TOPLEFT", header.name, "BOTTOMLEFT", 0, -at.countGap)
+  header.count:SetJustifyH("LEFT")
+  header:Hide()
+  frame.header = header
+end
+
 local function NewHint()
-  hint = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-  hint:SetPoint("CENTER", frame, "TOPLEFT", GRID_X + 2 * (SLOT_SIZE + SLOT_GAP), GRID_Y - SLOT_SIZE)
+  hint = frame:CreateFontString(nil, "ARTWORK", WINDOW.hintFont)
+  -- The right pane's centre: the grid inset's width, the list inset's height.
+  hint:SetPoint("CENTER", frame, "TOPLEFT", GRID_X + GRID_W / 2, INSET_Y - INSET_H / 2)
+  hint:SetWidth(GRID_W - 16)
   hint:SetText(RingEditor.HINT_TEXT)
   hint:Hide()
 end
@@ -1475,6 +1530,14 @@ local function AddToSpecialFrames(name)
 end
 Internal.AddToSpecialFrames = AddToSpecialFrames
 
+-- Not made when the window has no border (the flat fallback).
+local function NewFocusGlow()
+  local border = frame.NineSlice
+  if frame.templated and type(border) == "table" and type(border.GetFrameLevel) == "function" then
+    frame.glow = RingEditorArt.NewFocusGlow(frame, border, WINDOW.glow)
+  end
+end
+
 local function ClearPressed()
   pressed.B, pressed.Y = nil, nil
 end
@@ -1482,6 +1545,7 @@ end
 --- Also after Alt-Z, when the window comes back with no redraw: the focus look comes back only on a
 -- visible control that still has the focus.
 local function OnShow()
+  RingEditorArt.PlaySound(WINDOW.sounds.open)
   ClearPressed()
   Bind()
   DrawFocusLooks()
@@ -1493,6 +1557,7 @@ end
 -- error is raised again at the end. The state keeps its area, tab, slot, button and selected ring:
 -- ShowAfterPlacing relies on that.
 local function OnHide()
+  RingEditorArt.PlaySound(WINDOW.sounds.close)
   ns.RingEditorDrag.StopSliceDrag() -- no change (spec 018)
   ClearPressed()
   Unbind()
@@ -1507,9 +1572,8 @@ end
 -- The mouse way out of the Add picker: a click does what B does there (RingEditor.Handle("B")).
 -- Unnamed, not in panelButtons, never focused; shown by Draw. Label read once, here.
 local function NewBackButton()
-  local back = NewRedButton(frame, BUTTON_WIDTHS.rename, BUTTON_H,
-    ns.RingBarLayout.Text(_G, "BACK", "Back"))
-  back:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", GRID_X, 16)
+  local back = NewRedButton(frame, nil, BUTTON_H, ns.RingBarLayout.Text(_G, "BACK", "Back"))
+  back:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", GRID_X, WINDOW.strip.bottom)
   back:SetScript("OnClick", function()
     if frame:IsShown() and not InCombatLockdown() and not renaming and state.mode == "picker" then
       RingEditor.Handle("B")
@@ -1519,13 +1583,24 @@ local function NewBackButton()
   frame.backButton = back
 end
 
+--- Puts the window's top left left of the screen's centre, or at the screen's left edge on a narrower
+-- screen. Worked out from the parent's width at each open.
+local function PlaceWindow()
+  local parent = frame.anchorParent
+  local width = parent and parent:GetWidth()
+  local offset = (WIDTH + 410) / 2 -- the 410 px popup fits beside the window
+  if type(width) == "number" and width > 0 and width / 2 < offset then offset = width / 2 end
+  frame:ClearAllPoints()
+  frame:SetPoint("TOPLEFT", parent, "CENTER", -offset, HEIGHT / 2)
+end
+
 local function CreateWindow()
   local parent = type(UIParent) == "table" and UIParent or nil
   frame = NewFromTemplate("Frame", EDITOR_NAME, parent, WINDOW_TEMPLATE)
   frame:Hide()
   frame:SetSize(WIDTH, HEIGHT)
   frame.anchorParent = parent
-  frame:SetPoint("TOP", parent, "CENTER", 0, HEIGHT / 2) -- by the top edge: a taller window grows down
+  PlaceWindow()
   frame:SetFrameStrata("DIALOG")
   frame:SetClampedToScreen(true)
   frame:EnableMouse(true)
@@ -1535,7 +1610,9 @@ local function CreateWindow()
     DisarmTemplate()
     NewWindowArt()
   end
+  NewFocusGlow()
   NewTabInset()
+  NewHeader()
   NewHint()
   ns.RingEditorDrag.NewDropArea() -- behind the slots (spec 018)
   for i = 1, TAB_COUNT do tabs[i] = NewTab(i) end
@@ -1587,6 +1664,7 @@ function RingEditor.Open(id)
   ns.Ring.CloseAll()
   if not frame then CreateWindow() end
   if not frame:IsShown() then state = RingEditorState.New() end
+  PlaceWindow()
   CloseRename()
   ToBrowse()
   local rings = LiveRings()
