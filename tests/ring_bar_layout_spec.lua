@@ -101,6 +101,56 @@ describe("RingBarLayout (spec 016 T1)", function()
     end)
   end)
 
+  describe("FromStorageSlot (spec 033)", function()
+    it("undoes StorageSlot for every bindable ID on every page", function()
+      for _, first in ipairs({ 1, 157 }) do
+        for page = 1, 3 do
+          for _, id in ipairs(Bindable()) do
+            assert.same({ page, id }, { L.FromStorageSlot(L.StorageSlot(page, id, first), first) })
+          end
+        end
+      end
+    end)
+
+    it("is nil for 0, slots outside the standard pages and bad input", function()
+      for _, slot in ipairs({ 0, -1, 156, 241, 1000, 157.5, "157", 0 / 0, math.huge }) do
+        assert.is_nil(L.FromStorageSlot(slot, 157), tostring(slot))
+      end
+      assert.is_nil(L.FromStorageSlot(nil, 157))
+      assert.is_nil(L.FromStorageSlot(157, nil))
+      assert.is_nil(L.FromStorageSlot(157, "157"))
+    end)
+
+    it("never answers a reserved ID", function()
+      for slot = 157, 240 do
+        local _, id = L.FromStorageSlot(slot, 157)
+        assert.is_true(L.IsBindableID(id))
+      end
+    end)
+
+    it("takes constants from the caller", function()
+      local c = L.Constants({ NUM_STANDARD_PAGES_PER_GAMEPAD_ACTION_BAR_PAGE_UNIT = 4 })
+      assert.same({ 4, 1 }, { L.FromStorageSlot(241, 157, c) })
+    end)
+  end)
+
+  describe("IDFromTriggers (spec 033)", function()
+    it("picks the bar from the held triggers, for all 8 buttons", function()
+      for index = 1, 8 do
+        assert.equal(index, L.IDFromTriggers(index, false, false))
+        assert.equal(index, L.IDFromTriggers(index)) -- IsKeyDown can answer nil
+        assert.equal(index + 8, L.IDFromTriggers(index, true, false))
+        assert.equal(index + 16, L.IDFromTriggers(index, false, true))
+        assert.equal(index + 24, L.IDFromTriggers(index, true, true))
+      end
+    end)
+
+    it("is nil for a bad index", function()
+      for _, index in ipairs({ 0, 9, 1.5, "1", -1 }) do assert.is_nil(L.IDFromTriggers(index, true, true)) end
+      assert.is_nil(L.IDFromTriggers(nil))
+    end)
+  end)
+
   describe("IsBindableID / IsPlaceable (AC2a)", function()
     it("allows 1-32 except 5-8", function()
       for id = 1, 32 do
@@ -254,6 +304,19 @@ describe("RingBarLayout (spec 016 T1)", function()
       assert.equal("Ring 3 is already on that slot.", L.AlreadyText("3"))
       assert.equal("Ring 3 placed on Page 1 \194\183 LT \194\183 D-pad Up.", L.PlacedText("3", 1, 10, {}))
       assert.equal("Removed Ring 3 from Page 1 \194\183 LT \194\183 D-pad Up.", L.RemovedText("3", 1, 10, {}))
+    end)
+  end)
+
+  describe("held action lines (spec 033)", function()
+    it("name each action, with | doubled", function()
+      assert.equal("Couldn't put Bite back on your action bar.", L.NotPutBackText({ "Bite" }))
+      assert.equal("Couldn't put Bite, a||cb back on your action bar.", L.NotPutBackText({ "Bite", "a|cb" }))
+      assert.equal("Couldn't put 100%s back on your action bar.", L.NotPutBackText({ "100%s" }))
+    end)
+
+    it("the failure line uses Blizzard's, else names the action", function()
+      assert.equal("Couldn't place a||cb on that slot.", L.ActionFailureText("a|cb", {}))
+      assert.equal("No.", L.ActionFailureText("Bite", { GAMEPAD_BIND_FAILURE_GENERIC_FAIL = "No." }))
     end)
   end)
 

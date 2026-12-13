@@ -4297,6 +4297,8 @@ describe("wow_stubs gamepad action bar slots (spec 016 T2)", function()
     wow.InstallActionBar()
     local gui = _G.C_GamepadUI
     assert.equal(FIRST, gui.GetFirstGamepadActionStorageSlotIndex())
+    assert.equal(11, gui.GetFirstGamepadPetActionStorageSlotIndex())
+    assert.is_false(gui.IsValidGamepadActionStorageSlotIndex(11))
     assert.is_true(gui.IsValidGamepadActionStorageSlotIndex(FIRST))
     assert.is_true(gui.IsValidGamepadActionStorageSlotIndex(FIRST + 83))
     assert.is_false(gui.IsValidGamepadActionStorageSlotIndex(FIRST + 84))
@@ -4475,6 +4477,8 @@ describe("wow_stubs gamepad action bar slots (spec 016 T2)", function()
     has(gui, 'Namespace = "C_GamepadUI"')
     has(after(gui, 'Name = "GetFirstGamepadActionStorageSlotIndex",', 300),
       'Name = "firstGamepadActionStorageSlotIndex", Type = "luaIndex", Nilable = false')
+    has(after(gui, 'Name = "GetFirstGamepadPetActionStorageSlotIndex",', 300),
+      'Name = "firstGamepadPetActionStorageSlotID", Type = "luaIndex", Nilable = false')
     local valid = after(gui, 'Name = "IsValidGamepadActionStorageSlotIndex",', 500)
     has(valid, 'Name = "gamepadActionStorageSlotIndex", Type = "luaIndex", Nilable = false')
     has(valid, 'Name = "isValid", Type = "bool", Nilable = false')
@@ -4713,6 +4717,90 @@ describe("wow_stubs cursor and drag helpers (spec 018 T1)", function()
   it("GetCursorInfo gives a spell from an action slot the client's shape (slot, 'spell', spellID)", function()
     wow.cursor = { kind = "spell", id = 2061 }
     assert.same({ "spell", 0, "spell", 2061 }, { _G.GetCursorInfo() })
+  end)
+
+  it("a pet action, flyout and equipment set give the returns Blizzard's edit frame reads (spec 033)", function()
+    wow.InstallActionBar()
+    wow.spellbook = { lines = { { items = { { spellID = 100, name = "Fireball" },
+      { spellID = 84, name = "Blessings", icon = 7, itemType = "flyout" } } } },
+      pet = { { spellID = 900, name = "Bite", icon = 8 } } }
+    wow.equipmentSets[3] = { name = "Tank", icon = 9 }
+    wow.actions[157] = { type = "spell", id = 900, subType = "pet" }
+    assert.same({ "spell", 900, "pet" }, { _G.GetActionInfo(157) })
+    _G.PickupAction(157)
+    assert.same({ "petaction", 900, 1 }, { _G.GetCursorInfo() })
+    _G.PlaceAction(158)
+    assert.same({ "spell", 900, "pet" }, { _G.GetActionInfo(158) })
+    assert.is_nil(_G.GetCursorInfo())
+    wow.spellbook.pet = {} -- the pet doesn't know it any more: slot 0
+    _G.PickupAction(158)
+    assert.same({ "petaction", 900, 0 }, { _G.GetCursorInfo() })
+    _G.ClearCursor()
+
+    _G.C_SpellBook.PickupSpellBookItem(2, 0)
+    assert.same({ "flyout", 84, nil, 2 }, { _G.GetCursorInfo() })
+    _G.C_SpellBook.PickupSpellBookItem(1, 0)
+    assert.equal("spell", (_G.GetCursorInfo()))
+    _G.C_EquipmentSet.PickupEquipmentSet(_G.C_EquipmentSet.GetEquipmentSetID("Tank"))
+    assert.same({ "equipmentset", "Tank" }, { _G.GetCursorInfo() })
+    assert.equal(0, select("#", _G.C_EquipmentSet.GetEquipmentSetID("Heal")))
+    _G.ClearCursor()
+    _G.C_SpellBook.PickupSpellBookItem(9, 1)
+    assert.is_nil(_G.GetCursorInfo())
+
+    wow.inCombat = true
+    _G.C_EquipmentSet.PickupEquipmentSet(3)
+    assert.is_nil(_G.GetCursorInfo())
+    assert.equal(1, #wow.blocked)
+    wow.inCombat = false
+    assert.is_false(_G.PetHasActionBar())
+    wow.Reset()
+    assert.is_nil(_G.PetHasActionBar)
+  end)
+
+  it("the pet bank answers pet actions in GetSpellBookItemInfo (spec 033)", function()
+    wow.spellbook.pet = { { spellID = 900, name = "Bite", icon = 8 } }
+    local info = _G.C_SpellBook.GetSpellBookItemInfo(1, 1)
+    assert.same({ 900, 3, "Bite", 8 }, { info.actionID, info.itemType, info.name, info.iconID })
+    assert.equal(0, select("#", _G.C_SpellBook.GetSpellBookItemInfo(2, 1)))
+  end)
+
+  it("the export matches the spec 033 cursor and bar read fakes", function()
+    if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+    local function has(file, needle)
+      local f = assert(io.open(wow.BlizzardUIPath() .. "/" .. file, "r"))
+      local text = f:read("*a"):gsub("\r\n", "\n")
+      f:close()
+      assert.is_truthy(text:find(needle, 1, true), "missing in " .. file .. ": " .. needle)
+    end
+    local edit = "Blizzard_GamepadActionBars/ActionBarEditFrame.lua"
+    has(edit, "local spellBookSlotIndex = selectedActionInfo[3];\n"
+      .. "\tself:DisplaySpellBookItem(spellBookSlotIndex, Enum.SpellBookSpellBank.Pet);")
+    has(edit, "local spellBookSlotIndex = selectedActionInfo[4];\n"
+      .. "\tself:DisplaySpellBookItem(spellBookSlotIndex, Enum.SpellBookSpellBank.Player);")
+    has(edit, 'if (prePlacementSlotActionType == "spell" and prePlacementSlotInfo[3] == "pet") then')
+    has(edit, 'selectedActionInfo[1] == "petaction" and selectedActionInfo[3] == 0')
+    has(edit, "C_EquipmentSet.PickupEquipmentSet, equipmentSetID")
+    local util = "Blizzard_GamepadActionBars/ActionBindingUtil.lua"
+    has(util, 'if actionType == "petaction" and PetHasActionBar() then\n\t\treturn ERR_GAMEPAD_CANNOT_CLEAR_ACTION;')
+    has(util, "local flyoutID = selectedActionInfo[2];\n\t\tlocal HUNTER_ASPECT_FLYOUT_ID = 253;")
+    has(util, "not AreTableContentsEqual(prePlacementCursorInfo, postPlacementCursorInfo)")
+    local docs = "Blizzard_APIDocumentationGenerated/"
+    has(docs .. "SpellBookDocumentation.lua", 'Name = "PickupSpellBookItem"')
+    has(docs .. "SpellDocumentation.lua", 'Name = "PickupSpell"')
+    has(docs .. "ItemDocumentation.lua", 'Name = "PickupItem"')
+    has(docs .. "EquipmentManagerDocumentation.lua", 'Name = "PickupEquipmentSet"')
+    has(docs .. "EquipmentManagerDocumentation.lua",
+      'Name = "GetEquipmentSetID",\n\t\t\tType = "Function",\n\t\t\tMayReturnNothing = true,')
+    has(docs .. "SpellBookConstantsDocumentation.lua", 'Name = "Pet", Type = "SpellBookSpellBank", EnumValue = 1')
+    local unit, bar = "Blizzard_GamepadActionBars/PageUnit.lua", "Blizzard_GamepadActionBars/ActionBar.lua"
+    has(unit, "PageUnitMixin:GetActiveBar()\n\treturn self.activeBar;")
+    has(unit, "PageUnitMixin:GetCurrentPage()\n\treturn self.PageTracker.currentPage;")
+    has(bar, "GetActionButtonByIndex(inIndex)\n\treturn self.actionButtons[inIndex];")
+    has(bar, "self.actionButtons[NUM_SLOTS_PER_GAMEPAD_ACTION_BAR_GROUP + i] = rightGroupButton;")
+    has("Blizzard_GamepadActionBars/ActionBarButton.lua", "self:SetID(storageId or 0);")
+    has("Blizzard_GamepadActionBars/PossessBar.lua",
+      "self.actionButtons[i]:SetID(startingGamepadPetActionIndex + i - 1);")
   end)
 
   it("pointer reads are settable and reset", function()
@@ -6080,6 +6168,29 @@ describe("wow_stubs region geometry, button state and gamepad action bars (spec 
         assert.equal(point, #bar.buttons.Top.Left[1].points)
         assert.is_true(button:IsVisible())
       end
+    end)
+
+    it("AllowBarReads lets only RingBarReader's four methods through, with the page's slots (spec 033)", function()
+      local bar = wow.MakeGamepadActionBar()
+      wow.AllowBarReads()
+      local unit = _G.GamepadMainActionBarFrame.PageUnit
+      assert.equal(1, unit:GetCurrentPage())
+      assert.equal(bar.proxies[bar.bars.Top], unit:GetActiveBar())
+      assert.equal(bar.proxies[bar.buttons.Top.Right[1]], unit:GetActiveBar():GetActionButtonByIndex(5))
+      assert.equal(157, unit:GetActiveBar():GetActionButtonByIndex(1):GetID())
+      assert.equal(0, unit:GetActiveBar():GetActionButtonByIndex(5):GetID())
+      assert.is_nil(unit:GetActiveBar():GetActionButtonByIndex(9))
+      wow.SetGamepadActiveBar("Bottom")
+      wow.SetGamepadPage(3)
+      assert.equal(240, unit:GetActiveBar():GetActionButtonByIndex(8):GetID())
+      wow.SetGamepadPage(4) -- the special page leaves the standard bars' slots alone
+      assert.equal(4, unit:GetCurrentPage())
+      assert.equal(240, unit:GetActiveBar():GetActionButtonByIndex(8):GetID())
+      wow.SetGamepadActiveBar("Possess")
+      for index = 1, 8 do assert.equal(10 + index, unit:GetActiveBar():GetActionButtonByIndex(index):GetID()) end
+      assert.same({}, wow.GamepadActionBarProblems())
+      assert.has_error(function() unit:SetCurrentPage(2) end)
+      assert.has_error(function() unit:GetActiveBar():ShowHighlight() end)
     end)
 
     it("allows only four widget methods through another frame, and logs them", function()

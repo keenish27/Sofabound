@@ -152,7 +152,7 @@ local INSTALLED = {
   "ClearCursor", "UIErrorsFrame", "RED_FONT_COLOR", "C_Cursor",
   "C_GamepadUI", "C_ActionBar", "PlaceAction", "PickupAction", "GetActionInfo",
   -- Name lookups for flyout, outfit and equipment set slots (only after M.InstallActionBar()).
-  "GetFlyoutInfo", "C_Flyout", "C_TransmogOutfitInfo", "C_EquipmentSet",
+  "GetFlyoutInfo", "C_Flyout", "C_TransmogOutfitInfo", "C_EquipmentSet", "PetHasActionBar",
   -- Window-open signals the rings read (spec 008; always installed, all closed by default).
   -- WorldMapFrame is absent unless a test creates a frame with that name.
   "GetUIPanel", "UISpecialFrames", "IsAnyBagOpen",
@@ -251,6 +251,7 @@ M.inventory = {}
 -- Spell book C_SpellBook reads (spec 011 T8): M.spellbook = { lines = { { name, shouldHide, offSpecID,
 -- items = { { spellID, name, icon, itemType = "spell"|"futurespell"|"petaction"|"flyout", isPassive,
 -- isOffSpec } } } } }. Slot indexes run on across lines (itemIndexOffset = items before the line).
+-- M.spellbook.pet = { { spellID = <pet action ID>, name, icon } } is the pet bank (spec 033).
 M.spellbook = { lines = {} }
 -- Collections and professions (spec 015; see the Collections section below).
 M.mounts, M.pets, M.petSpecies, M.toys, M.toyFilter = {}, {}, {}, {}, {}
@@ -297,8 +298,11 @@ M.actionCalls = {}  -- every ClearCursor/PickupMacro/PlaceAction/PickupAction: {
 M.uiErrors = {}     -- every UIErrorsFrame:AddMessage { text, r, g, b, a } and AddExternalErrorMessage
                     -- { text, r, g, b, a = 1, external = true } (spec 032)
 M.gamepadFirstSlot = 157
+-- The possess bar's first slot number. Assumed: the export doesn't give the number, only that it's 1 or more.
+M.gamepadFirstPetSlot = 11
 M.invalidActionSlots = {} -- storage slots IsValidGamepadActionStorageSlotIndex rejects
 M.placeActionFails = false -- true: PlaceAction does nothing (a client-side refusal)
+M.petHasActionBar = false -- what PetHasActionBar answers (spec 033)
 
 -- Atlas names C_Texture.GetAtlasInfo knows (tests add or remove names); Reset restores the default.
 local FOOTER_ATLASES = { "gamepad-footer-slot-bg", "gamepad-footer-slot-frameneutral" }
@@ -2543,10 +2547,18 @@ local function NewCSpellBook()
         specID = line.specID, offSpecID = line.offSpecID,
       }
     end,
-    -- SpellBookItemInfo (MayReturnNothing): player bank is Enum.SpellBookSpellBank.Player (0);
-    -- other banks have nothing here. isPassive/isOffSpec are always booleans.
+    -- SpellBookItemInfo (MayReturnNothing): Enum.SpellBookSpellBank.Player is 0, Pet is 1 (only pet
+    -- actions are modeled there). isPassive/isOffSpec are always booleans. actionID is the flyout ID
+    -- for a flyout and the pet action ID for a pet action.
     GetSpellBookItemInfo = function(slot, bank)
-      if bank ~= 0 or type(slot) ~= "number" then return end
+      if type(slot) ~= "number" then return end
+      if bank == 1 then
+        local item = (M.spellbook.pet or {})[slot]
+        if not item then return end
+        return { actionID = item.spellID, itemType = SPELLBOOK_TYPES.petaction, name = item.name or "", subName = "",
+          iconID = item.icon or 134400, isPassive = false, isOffSpec = false }
+      end
+      if bank ~= 0 then return end
       local seen = 0
       for index, line in ipairs(M.spellbook.lines) do
         for _, item in ipairs(line.items or {}) do
@@ -3037,8 +3049,33 @@ local function ActionBlocked(kind, slot)
   return true
 end
 
--- The cursor form of a slot's action, and the slot form of the cursor's.
+-- The spell book slot holding the pet action or flyout `id`, or 0 (Blizzard's edit frame reads a pet
+-- action the pet doesn't know as slot 0: ActionBarEditFrame.lua:663-664).
+function M.BookSlot(id, bank)
+  if bank == 1 then
+    for slot, item in ipairs(M.spellbook.pet or {}) do
+      if item.spellID == id then return slot end
+    end
+    return 0
+  end
+  local slot = 0
+  for _, line in ipairs(M.spellbook.lines) do
+    for _, item in ipairs(line.items or {}) do
+      slot = slot + 1
+      if item.itemType == "flyout" and item.spellID == id then return slot end
+    end
+  end
+  return 0
+end
+
+-- The cursor form of a slot's action, and the slot form of the cursor's. A pet action's slot reads
+-- "spell", ID, "pet" and its cursor "petaction" (ActionBarEditFrame.lua:760-763, :883).
 local function CursorFromAction(action)
+  if action.type == "spell" and action.subType == "pet" then
+    return { kind = "petaction", id = action.id, texture = action.texture, bookSlot = M.BookSlot(action.id, 1) }
+  elseif action.type == "flyout" then
+    return { kind = "flyout", id = action.id, texture = action.texture, bookSlot = M.BookSlot(action.id, 0) }
+  end
   if action.type == "macro" then
     local macro = MacroAt(action.id)
     return { kind = "macro", index = action.id, name = macro and macro.name or nil }
@@ -3048,6 +3085,9 @@ end
 
 local function ActionFromCursor(cursor)
   if cursor.kind == "macro" then return { type = "macro", id = cursor.index } end
+  if cursor.kind == "petaction" then
+    return { type = "spell", id = cursor.id, texture = cursor.texture, subType = "pet" }
+  end
   return { type = cursor.kind, id = cursor.id, texture = cursor.texture, subType = cursor.subType }
 end
 
@@ -3150,7 +3190,50 @@ local function InstallActionNameLookups()
       if not e then return end
       return e.name, e.icon or 0, id, false, 0, 0, 0, 0, 0
     end,
+    -- equipmentSetID; nothing for an unknown name (EquipmentManagerDocumentation.lua:103-117).
+    GetEquipmentSetID = function(name)
+      for id, e in pairs(M.equipmentSets) do
+        if e.name == name then return id end
+      end
+    end,
   }
+end
+
+-- The pickups that put an action on the cursor by type (spec 033), and PetHasActionBar:
+--  * C_Spell.PickupSpell(spellIdentifier) (SpellDocumentation.lua:997), C_Item.PickupItem(itemInfo)
+--    (ItemDocumentation.lua:1678), C_SpellBook.PickupSpellBookItem(slot, bank)
+--    (SpellBookDocumentation.lua:773-782), C_EquipmentSet.PickupEquipmentSet(equipmentSetID)
+--    (EquipmentManagerDocumentation.lua:246-254). None returns anything.
+--  * Assumed, since the export doesn't say: an unknown spell, item, slot or set leaves the cursor as it
+--    was, and in combat they're blocked like PlaceAction.
+function M.InstallActionPickups()
+  local function Pick(kind, arg, bank, cursor)
+    LogAction(kind, arg)
+    M.actionCalls[#M.actionCalls].bank = bank
+    if not ActionBlocked(kind, arg) and cursor then M.cursor = cursor end
+  end
+  _G.C_Spell.PickupSpell = function(id)
+    local spell = M.spells[id]
+    Pick("PickupSpell", id, nil, spell and { kind = "spell", id = id, texture = spell.icon })
+  end
+  _G.C_Item.PickupItem = function(id)
+    local item = M.items[id]
+    Pick("PickupItem", id, nil, item and { kind = "item", id = id, texture = item.icon })
+  end
+  _G.C_SpellBook.PickupSpellBookItem = function(slot, bank)
+    local info = _G.C_SpellBook.GetSpellBookItemInfo(slot, bank)
+    local kind = info and ({ "spell", "spell", "petaction", "flyout" })[info.itemType]
+    Pick("PickupSpellBookItem", slot, bank,
+      kind and { kind = kind, id = info.actionID, texture = info.iconID, bookSlot = slot })
+  end
+  _G.C_EquipmentSet.PickupEquipmentSet = function(id)
+    local set = M.equipmentSets[id]
+    Pick("PickupEquipmentSet", id, nil, set and { kind = "equipmentset", id = set.name, texture = set.icon })
+  end
+  _G.PetHasActionBar = function() return M.petHasActionBar end
+  _G.Enum = _G.Enum or {}
+  -- SpellBookConstantsDocumentation.lua:35-44.
+  _G.Enum.SpellBookSpellBank = _G.Enum.SpellBookSpellBank or { Player = 0, Pet = 1 }
 end
 
 --- Installs the gamepad action bar slot API (not installed by Reset: the default is "C_GamepadUI
@@ -3168,7 +3251,9 @@ function M.InstallActionBar()
   _G.C_GamepadUI = {
     -- firstGamepadActionStorageSlotIndex (luaIndex, not Nilable).
     GetFirstGamepadActionStorageSlotIndex = function() return M.gamepadFirstSlot end,
-    -- isValid (bool, not Nilable).
+    -- firstGamepadPetActionStorageSlotID (luaIndex, not Nilable).
+    GetFirstGamepadPetActionStorageSlotIndex = function() return M.gamepadFirstPetSlot end,
+    -- isValid (bool, not Nilable). That it rejects pet slot numbers is assumed; nobody has checked.
     IsValidGamepadActionStorageSlotIndex = function(slot)
       if type(slot) ~= "number" then return false end
       local first = M.gamepadFirstSlot
@@ -3182,6 +3267,7 @@ function M.InstallActionBar()
   -- The global GetActionTexture is a deprecation fallback on 12.x (not installed).
   _G.C_ActionBar = { GetActionTexture = GetActionTexture, GetActionText = GetActionText }
   InstallActionNameLookups()
+  M.InstallActionPickups()
 end
 
 ---------------------------------------------------------------------------
@@ -3206,6 +3292,9 @@ M.settingsUI = NewSettingsUI()
 -- Stub: M.SetCursor(type, ...) puts exactly those returns on the cursor. A cursor that
 -- PickupMacro / PlaceAction / PickupAction made (M.cursor without `info`) reads "macro", index or
 -- kind, id as before. Nothing on the cursor: no returns (like the client).
+-- Spec 033's three types are known only from how Blizzard's edit frame reads them, not from the client
+-- (ActionBarEditFrame.lua:883-900): "petaction", pet action ID, pet spell book slot; "flyout", flyout
+-- ID, (3rd not read there, so nil here), player spell book slot; "equipmentset", the set's name.
 local function GetCursorInfo()
   local cursor = M.cursor
   if not cursor then return end
@@ -3214,6 +3303,8 @@ local function GetCursorInfo()
   -- A spell: the 2nd return is a slot number (0 here, the stub has no spellbook slot), the spellID
   -- the 4th (SharedUIPanelTemplates.lua:1946-1964).
   if cursor.kind == "spell" then return "spell", 0, "spell", cursor.id end
+  if cursor.kind == "petaction" then return "petaction", cursor.id, cursor.bookSlot end
+  if cursor.kind == "flyout" then return "flyout", cursor.id, nil, cursor.bookSlot end
   return cursor.kind, cursor.id
 end
 
@@ -3443,7 +3534,7 @@ function M.Reset()
   restrictionState, M.restrictionReads, M.restrictionRaises = nil, {}, false
   M.bags, M.macros, M.macroCalls, M.cursor = {}, { account = {}, character = {} }, {}, nil
   M.actions, M.actionCalls, M.uiErrors, M.invalidActionSlots = {}, {}, {}, {}
-  M.gamepadFirstSlot, M.placeActionFails = 157, false
+  M.gamepadFirstSlot, M.gamepadFirstPetSlot, M.placeActionFails, M.petHasActionBar = 157, 11, false, false
   M.flyouts, M.outfits, M.equipmentSets = {}, {}, {}
   M.uiPanels, M.bagsOpen = {}, false
   M.uiPanelCalls, M.settingsPanelHides = {}, 0
@@ -5300,6 +5391,7 @@ end
 --     invalid, raise, or return a method that does.
 --   reads, writes, calls: the keys Sofabound read, wrote or called.
 --   widgetCalls, widgetFaults: see M.GAMEPAD_BAR.Widget.
+--   readCalls: the read methods called (see M.AllowBarReads).
 -- M.AddGamepadClicks() adds the clicks.
 ---------------------------------------------------------------------------
 M.GAMEPAD_BAR = {
@@ -5335,6 +5427,13 @@ function M.GAMEPAD_BAR.NewProxy(state, raw)
       if fault then return fault() end
       local value = raw[key]
       if type(value) ~= "function" then return value end
+      if state.readMethods and state.readMethods[key] then
+        return function(self, ...)
+          assert(self == proxy, key .. ": call it as a method")
+          state.readCalls[#state.readCalls + 1] = key
+          return value(raw, ...)
+        end
+      end
       if M.GAMEPAD_BAR.methods[key] then
         return function(self)
           assert(self == proxy, key .. ": call it as a method")
@@ -5425,6 +5524,55 @@ function M.MakeGamepadActionBar()
   state.unit.activeBar = state.proxies[state.bars.Top]
   M.gamepadBar = state
   return state
+end
+
+--- Lets Sofabound call the four read methods RingBarReader.lua uses (spec 033); they raise otherwise.
+--  Written from the export; nothing is copied:
+--   * PageUnit:GetActiveBar() is its activeBar (PageUnit.lua:542), GetCurrentPage() the page tracker's
+--     page, 1-4 (:454), and a bar's GetActionButtonByIndex(i) its button i, 1-4 on the left side and 5-8
+--     on the right, nil for another index (ActionBar.lua:7-17, :296).
+--   * A button's GetID() is its storage slot for the page, 0 when it has none (ActionBarButton.lua:1093).
+--     The reserved face buttons have none (ActionBindingUtil.lua:88-98). A stance bar's buttons have
+--     their own eight slots in a row, whatever the page (StanceBar.lua:49-65), and the possess bar's have
+--     pet slot numbers, also in a row (PossessBar.lua:56-59).
+--  Only standard pages change the IDs (PageUnit.lua:386-404). Tests give the stance bar IDs themselves.
+function M.AllowBarReads()
+  local state = assert(M.gamepadBar, "AllowBarReads: call MakeGamepadActionBar first")
+  state.readCalls = {}
+  state.readMethods = { GetActiveBar = true, GetCurrentPage = true, GetActionButtonByIndex = true, GetID = true }
+  state.unit.GetActiveBar = function(self) return self.activeBar end
+  state.unit.GetCurrentPage = function() return state.page end
+  for name, bar in pairs(state.bars) do
+    bar.GetActionButtonByIndex = function(_, index)
+      if index < 1 or index > 8 then return nil end
+      local side = state.buttons[name][index > 4 and "Right" or "Left"]
+      return state.proxies[side[(index - 1) % 4 + 1]]
+    end
+    for _, side in pairs(state.buttons[name]) do
+      for _, button in ipairs(side) do button.id = 0 end
+    end
+  end
+  for index = 1, 8 do
+    state.buttons.Possess[index > 4 and "Right" or "Left"][(index - 1) % 4 + 1].id = M.gamepadFirstPetSlot + index - 1
+  end
+  M.SetGamepadPage(1)
+end
+
+--- Pages the fake bar (after AllowBarReads).
+function M.SetGamepadPage(page)
+  local state = M.gamepadBar
+  state.page = page
+  if page > 3 then return end
+  for index, name in ipairs(M.GAMEPAD_BAR.order) do
+    for group, sideName in ipairs({ "Left", "Right" }) do
+      for i, button in ipairs(state.buttons[name][sideName]) do
+        local id = (index - 1) * 8 + (group - 1) * 4 + i
+        local reserved = id >= 5 and id <= 8
+        button.id = reserved and 0 or M.gamepadFirstSlot + 28 * (page - 1) + id - 1 - (id > 8 and 4 or 0)
+        button.action = button.id
+      end
+    end
+  end
 end
 
 --- Makes the named bar the active one (nil: no active bar).

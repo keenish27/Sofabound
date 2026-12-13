@@ -23,7 +23,8 @@
 --     ActionBarEditFrame.lua (SetupNonBindableActionArt).
 local _, ns = ...
 
-local type, pairs, floor, abs, tostring = type, pairs, math.floor, math.abs, tostring
+local type, pairs, ipairs, tostring = type, pairs, ipairs, tostring
+local floor, abs, concat = math.floor, math.abs, table.concat
 
 local RingBarLayout = {}
 ns.RingBarLayout = RingBarLayout
@@ -83,6 +84,20 @@ function RingBarLayout.StorageSlot(page, id, first, consts)
   local slot = first + consts.pageableSlots * (page - 1) + (id - 1) - consts.reserved * (page - 1)
   if id >= FIRST_RESERVED then slot = slot - consts.reserved end
   return slot
+end
+
+--- The page and page-unit slot ID of a storage slot, or nil for one outside the standard pages (a
+--  stance bar's, say). Undoes StorageSlot.
+function RingBarLayout.FromStorageSlot(slot, first, consts)
+  consts = Consts(consts)
+  if not IsInt(slot) or not IsInt(first) then return nil end
+  local perPage = consts.pageableSlots - consts.reserved
+  local offset = slot - first
+  local page = floor(offset / perPage) + 1
+  if page < 1 or page > consts.standardPages then return nil end
+  local id = offset % perPage + 1
+  if id >= FIRST_RESERVED then id = id + consts.reserved end
+  return page, id
 end
 
 --- Bindable, has a storage slot, and the client accepts that storage slot (callback). No callback
@@ -147,6 +162,15 @@ function RingBarLayout.Describe(id)
     shape = d.shape, x = floor(within / 4) * 4 + slot.x, y = (bar - 1) * 4 + slot.y }
 end
 
+--- The page-unit slot ID of button `index` (1-8) on the bar the held triggers pick, or nil for a bad
+--  index.
+function RingBarLayout.IDFromTriggers(index, left, right)
+  if not IsInt(index) or index < 1 or index > 8 then return nil end
+  local bar = 1
+  if left and right then bar = 4 elseif left then bar = 2 elseif right then bar = 3 end
+  return RingBarLayout.BARS[bar].first + index - 1
+end
+
 ---------------------------------------------------------------------------------------------------
 -- Wording
 
@@ -165,6 +189,8 @@ RingBarLayout.TEXT = {
   REMOVED = "Removed Ring %s from %s.",
   ALREADY = "Ring %s is already on that slot.",
   FAILURE = "Couldn't place Ring %s on that slot.",
+  ACTION_FAILURE = "Couldn't place %s on that slot.",
+  NOT_PUT_BACK = "Couldn't put %s back on your action bar.",
   INVALID_SLOT = "That slot can't be changed.",
   LOCKED = "Blizzard doesn't allow changing %s (%s).",
   SEPARATOR = " \194\183 ", -- middle dot
@@ -233,6 +259,24 @@ function RingBarLayout.AlreadyText(ringID) return RingBarLayout.TEXT.ALREADY:for
 function RingBarLayout.FailureText(ringID, globals)
   return RingBarLayout.Text(globals, "GAMEPAD_BIND_FAILURE_GENERIC_FAIL",
     RingBarLayout.TEXT.FAILURE:format(tostring(ringID)))
+end
+
+--- An action's name for a message: "|" doubled, so it can't start a colour or link code.
+function RingBarLayout.EscapeName(name)
+  return (tostring(name):gsub("|", "||"))
+end
+
+--- FailureText for an action that isn't a ring.
+function RingBarLayout.ActionFailureText(name, globals)
+  return RingBarLayout.Text(globals, "GAMEPAD_BIND_FAILURE_GENERIC_FAIL",
+    RingBarLayout.TEXT.ACTION_FAILURE:format(RingBarLayout.EscapeName(name)))
+end
+
+--- The line for actions that are off the bar now, by name: `{ "Bite", "Growl" }`.
+function RingBarLayout.NotPutBackText(names)
+  local shown = {}
+  for i, name in ipairs(names) do shown[i] = RingBarLayout.EscapeName(name) end
+  return RingBarLayout.TEXT.NOT_PUT_BACK:format(concat(shown, ", "))
 end
 
 function RingBarLayout.InvalidSlotText(globals)

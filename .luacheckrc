@@ -75,6 +75,8 @@ read_globals = {
   "C_ToyBoxInfo",
   "C_Spell",
   -- C_SpellBook.IsSpellKnown: greys ring slices for unknown spells (spec 008); read at call time.
+  -- PickupSpellBookItem(slot, bank) and GetSpellBookItemInfo(slot, bank) (SpellBookDocumentation.lua):
+  -- pick a held pet action or flyout up again, and name it (spec 033, RingBarActions.lua).
   "C_SpellBook",
   -- C_Texture.GetAtlasInfo: footer background check (spec 007); checked to be a function before use.
   "C_Texture",
@@ -109,9 +111,10 @@ read_globals = {
   "Enum",
   "EventRegistry",
   -- GamepadMainActionBarFrame: Blizzard's gamepad action bars (Blizzard_GamepadActionBars/
-  -- MainActionBarFrame.xml:3). Only two files name it (spec 023), and tests/static_spec.lua bans
-  -- everything else: RingFlyoutButton.lua finds the tapped button with guarded reads, and
-  -- RingBarWatch.lua wraps the clicks of the 32 buttons on the four main bars.
+  -- MainActionBarFrame.xml:3). Only three files name it, and tests/static_spec.lua bans everything
+  -- else: RingFlyoutButton.lua finds the tapped button with guarded reads (spec 023), RingBarWatch.lua
+  -- wraps the clicks of the 32 buttons on the four main bars (spec 023), and RingBarReader.lua reads
+  -- the active bar's storage slots and the page (spec 033).
   "GamepadMainActionBarFrame",
   "GamepadMode",
   -- GameTooltip (Blizzard_GameTooltip/Mainline/GameTooltip.xml:249) and GameTooltip_SetDefaultAnchor
@@ -179,6 +182,9 @@ read_globals = {
   "GetInventoryItemID",
   "INVSLOT_FIRST_EQUIPPED",
   "INVSLOT_LAST_EQUIPPED",
+  -- PetHasActionBar(): not in the generated docs; Blizzard_GamepadActionBars/ActionBindingUtil.lua:295
+  -- checks it before a pet action is unbound. Only in RingBarActions.lua (spec 033), under pcall.
+  "PetHasActionBar",
   "OKAY", -- footer label fallback (spec 007, see AUCTION_HOUSE_DIALOG_BUY_NOW)
   "PickupMacro",
   -- PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON): the ring editor's Style row stepper sound (spec
@@ -229,7 +235,8 @@ read_globals = {
   -- SettingsPanel: Blizzard's Options window, read (IsShown) and hidden by the "Edit rings" button
   -- (spec 011). Only Settings.lua names it.
   "SettingsPanel",
-  -- Cursor and pointer reads for mouse drag and drop (spec 018), only in RingEditorDrag.lua:
+  -- Cursor and pointer reads for mouse drag and drop (spec 018), only in RingEditorDrag.lua, except
+  -- GetCursorInfo, which RingBarActions.lua also reads to hold an action (spec 033):
   -- GetCursorInfo (GameCursorDocumentation.lua:74; the returns follow Blizzard's own readers,
   -- SharedUIPanelTemplates.lua:1946-1964), GetCursorPosition and IsMouseButtonDown
   -- (InputDocumentation.lua:30, :185).
@@ -241,8 +248,9 @@ read_globals = {
   "tinsert",
   "tremove",
   "UIParent",
-  -- Gamepad action bar slots for the ring slot picker (spec 016), only in RingBarActions.lua:
-  -- C_GamepadUI.GetFirstGamepadActionStorageSlotIndex / IsValidGamepadActionStorageSlotIndex
+  -- Gamepad action bar slots (specs 016, 033), only in RingBarActions.lua:
+  -- C_GamepadUI.GetFirstGamepadActionStorageSlotIndex / IsValidGamepadActionStorageSlotIndex /
+  -- GetFirstGamepadPetActionStorageSlotIndex
   -- (GamepadUIDocumentation.lua), C_ActionBar.GetActionTexture / GetActionText (ActionBarFrameDocumentation.lua; the
   -- plain global is only a deprecation fallback, Blizzard_DeprecatedActionBar), ClearCursor
   -- (GameCursorDocumentation.lua). PlaceAction / PickupAction / GetActionInfo aren't in the generated
@@ -265,6 +273,8 @@ read_globals = {
   -- C_Flyout.GetFlyoutInfo (FlyoutDocumentation.lua) as fallback, C_TransmogOutfitInfo.GetOutfitInfo
   -- (TransmogOutfitInfoDocumentation.lua), C_EquipmentSet.GetEquipmentSetInfo
   -- (EquipmentManagerDocumentation.lua). All checked to be functions at call time and pcalled.
+  -- C_EquipmentSet.GetEquipmentSetID(name) and PickupEquipmentSet(setID) (same docs) pick a held set
+  -- up again (spec 033).
   "C_EquipmentSet",
   "C_Flyout",
   "C_TransmogOutfitInfo",

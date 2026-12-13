@@ -402,8 +402,8 @@ describe("static checks (spec 008)", function()
     -- RingMath, RingBarLayout, RingFlyoutLayout, RingPress, RingData, RingCommands, RingEditorState, RingDisplay,
     -- RingFlyoutTooltip, RingFlyout, Ring, RingBarWatch, Rings, RingFlick, RingBarActions, RingFlyoutButton,
     -- RingPicker, RingBarPicker, RingEditor, RingEditorAddPicker, RingEditorPlace, RingEditorDrag,
-    -- RingEditorStyle, RingEmotes
-    assert.equal(24, count)
+    -- RingEditorStyle, RingEmotes, RingBarReader, RingPlaceSession
+    assert.equal(26, count)
   end)
 
   it("AC15: no file touches Blizzard's controller menu or binding groups", function()
@@ -833,11 +833,12 @@ end
     end
   end)
 
-  it("AC11 (spec 016): PlaceAction and PickupAction are named only in RingBarActions.lua", function()
+  it("AC11 (spec 016), spec 033: the action and type pickups are named only in RingBarActions.lua", function()
     for _, file in ipairs(files) do
       if file ~= BAR_ACTIONS then
         local text = Read(file)
-        for _, word in ipairs({ "PlaceAction", "PickupAction" }) do
+        for _, word in ipairs({ "PlaceAction", "PickupAction", "PickupSpell", "PickupItem", "PickupSpellBookItem",
+          "PickupEquipmentSet" }) do
           -- Bare names (frontier), so an alias like `local place = PlaceAction` is caught too.
           assert.is_nil(text:find("%f[%w_]" .. word .. "%f[^%w_]"), file .. " names " .. word)
         end
@@ -851,8 +852,8 @@ end
   -- Spec 016 closed the editor's cursor path; spec 018 Behavior 3.4 brings it back for mouse drags
   -- of a ring tab only: exactly one PickupMacro( call, inside RingEditorDrag.lua's PickUpRingMacro,
   -- and the name nowhere else in that file.
-  it("AC1/AC11 (spec 016), Behavior 3.4 (spec 018): PickupMacro only in RingBarActions.Place, "
-      .. "/sofa ring macro and the ring tab drag", function()
+  it("AC1/AC11 (spec 016), Behavior 3.4 (spec 018): PickupMacro only in RingBarActions.Place and its "
+      .. "re-pick (spec 033), /sofa ring macro and the ring tab drag", function()
     local sawDrag = false
     for _, file in ipairs(files) do
       local text = Read(file)
@@ -872,9 +873,17 @@ end
         local place = FunctionBody(text, "function RingBarActions.Place(")
         assert.truthy(place, "RingBarActions.Place not found")
         assert.truthy(place:find("PickupMacro(", 1, true), "Place doesn't pick up the macro")
-        local at = text:find(place, 1, true)
-        local outside = text:sub(1, at - 1) .. text:sub(at + #place)
-        assert.is_nil(outside:find("PickupMacro", 1, true), "RingBarActions.lua names PickupMacro outside Place")
+        local repick = FunctionBody(text, "local function RepickMacro(thing)")
+        assert.truthy(repick, "RingBarActions.lua RepickMacro not found")
+        local _, inside = repick:gsub("PickupMacro", "")
+        assert.equal(1, inside, "RepickMacro names PickupMacro once")
+        local outside = text
+        for _, body in ipairs({ place, repick }) do
+          local at = outside:find(body, 1, true)
+          outside = outside:sub(1, at - 1) .. outside:sub(at + #body)
+        end
+        assert.is_nil(outside:find("PickupMacro", 1, true),
+          "RingBarActions.lua names PickupMacro outside Place and RepickMacro")
       elseif file == "Rings.lua" then
         local macro = FunctionBody(text, "local function Macro(ring)")
         assert.truthy(macro, "Rings.lua Macro() not found")
@@ -1686,7 +1695,9 @@ end
 
 -- What to do when a check fails, added to its message.
 local CHECK_HELP = {
-  BarFrameUse = "only BAR_READER and BAR_WATCHER may name Blizzard's bar frame. Review against spec 023 (AC17).",
+  BarFrameUse = "only BAR_READER, BAR_WATCHER and SLOT_READER may name Blizzard's bar frame. Review against "
+    .. "spec 023 (AC17) and spec 033 (AC7 i).",
+  SlotReaderUse = "see the SLOT_READER lists. Review against spec 033 (AC7 i) before changing them.",
   BarReaderUse = "see the READER lists. Review against spec 023 (AC17) before changing them or READER_COPY.",
   BarWatcherUse = "see the WATCHER lists. Review against spec 023 (AC30) before changing them or WATCHER_COPY.",
   WrapUse = "wrapping is only allowed in WATCHER_WRAP, WATCHER_CHECK, OWN_WRAPS and WRAP_API_CHECK, each once. "
@@ -1886,17 +1897,19 @@ end)
 local BAR_FRAME = "GamepadMainActionBarFrame"
 local BAR_READER = "RingFlyoutButton.lua"
 local BAR_WATCHER = "RingBarWatch.lua"
+local SLOT_READER = "RingBarReader.lua" -- spec 033
+local BAR_FILES = { [BAR_READER] = true, [BAR_WATCHER] = true, [SLOT_READER] = true }
 
 --- The first name in `text` (the contents of `file`) that reaches Blizzard's gamepad action bar
 --  frame, or nil. It matches, comments included, every whole identifier that starts with BAR_FRAME
---  (so its named children and its mixin too). BAR_READER and BAR_WATCHER may use the exact name only.
---  What they do with it is checked separately (BarReaderUse, BarWatcherUse). Blizzard's file
+--  (so its named children and its mixin too). BAR_FILES may use the exact name only. What they do
+--  with it is checked separately (BarReaderUse, BarWatcherUse, SlotReaderUse). Blizzard's file
 --  MainActionBarFrame.xml doesn't start with it, so a comment may cite it.
 local function BarFrameUse(file, text)
   -- The text as it is, then its code, for names that are joined or use escapes.
   local all = text .. "\n" .. ReadCode(file, text)
   for name in all:gmatch("%f[%w_]" .. BAR_FRAME .. "[%w_]*") do
-    if (file ~= BAR_READER and file ~= BAR_WATCHER) or name ~= BAR_FRAME then return name end
+    if not BAR_FILES[file] or name ~= BAR_FRAME then return name end
   end
   return nil
 end
@@ -2622,6 +2635,49 @@ local function BarWatcherUse(text)
   return nil
 end
 
+-- What SLOT_READER may use (spec 033 AC7 i): the field and the four methods it reads, each string this
+-- many times, then every identifier, then every line that isn't a comparison or a new local inside a
+-- function but has "=" or "[".
+local SLOT_READER_STRINGS = { PageUnit = 2, GetActiveBar = 1, GetActionButtonByIndex = 1, GetID = 1,
+  GetCurrentPage = 1, ["function"] = 2, table = 1, number = 2 }
+local SLOT_READER_NAMES = WordSet([[local function return if then end or and not nil true
+  type pcall issecretvalue GamepadMainActionBarFrame ns RingBarReader ActiveSlot Page BUTTONS
+  IsSecret ReadKey Field Call Number _ value check owner key ok method arg index unit bar button]])
+local SLOT_READER_LINES = { "local _, ns = args", "local type, pcall = type, pcall", "local RingBarReader = {}",
+  "ns.RingBarReader = RingBarReader", "local BUTTONS = 8",
+  "local function ReadKey(owner, key) return owner[key] end" }
+
+--- The first thing in `text` (SLOT_READER's contents) that spec 033 doesn't allow, or nil. Every other
+--  method, hook, write, page change or kept value needs a name, string or line that isn't listed.
+--  Like BarWatcherUse, it reads words, not values. The runtime tests check what comes back.
+local function SlotReaderUse(text)
+  local code, bad = ReaderCode(text)
+  if not code then return bad end
+  if code:find("['\\]") then return "another kind of string" end
+  local count = {}
+  for value in code:gmatch('"([^"\n]*)"') do count[value] = (count[value] or 0) + 1 end
+  for value, times in pairs(count) do
+    if SLOT_READER_STRINGS[value] ~= times then return value end
+  end
+  code = "\n" .. code:gsub('"[^"\n]*"', '""'):gsub("%.%.%.", "args"):gsub(" +\n", "\n") .. "\n"
+  for _, line in ipairs(SLOT_READER_LINES) do
+    local at, stop = code:find("\n" .. line .. "\n", 1, true)
+    if not at then return "missing: " .. line end
+    code = code:sub(1, at) .. code:sub(stop)
+  end
+  if code:find("..", 1, true) then return "joined strings" end
+  local other = code:match("[:%[{]")
+  if other then return other end
+  for name in code:gmatch("[%a_][%w_]*") do
+    if not SLOT_READER_NAMES[name] then return name end
+  end
+  for line in code:gmatch("[^\n]+") do
+    local plain = line:gsub("[=~<>]=", "")
+    if plain:find("=", 1, true) and not plain:find("^ +local [%w_, ]+ =[^=]*$") then return line end
+  end
+  return nil
+end
+
 describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
   local function AllFiles()
     local all = { "Sofabound.toc" }
@@ -2629,10 +2685,24 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
     return all
   end
 
-  it("only two files name Blizzard's gamepad action bar frame, comments and TOC included", function()
+  it("only three files name Blizzard's gamepad action bar frame, comments and TOC included", function()
     AssertClean("BarFrameUse", BarFrameUse, AddonFiles())
     assert.truthy(Read(BAR_READER):find(BAR_FRAME, 1, true))
     assert.truthy(Read(BAR_WATCHER):find(BAR_FRAME, 1, true))
+    assert.truthy(Read(SLOT_READER):find(BAR_FRAME, 1, true))
+  end)
+
+  it("RingBarReader.lua makes only its four reads (spec 033 AC7 i)", function()
+    local text = Read(SLOT_READER)
+    AssertClean("SlotReaderUse", function(_, code) return SlotReaderUse(code) end, { [SLOT_READER] = text })
+    for _, bad in ipairs({ "unit.activeBar = nil", "  unit.x = bar", 'Call(unit, "SetCurrentPage", 2)',
+      'Call(button, "Hide")', 'Call(unit, "GetActiveBar")', "bar:Hide()", "bar.Hide(bar)", "local kept",
+      "local kept = " .. BAR_FRAME, "RingBarReader.unit = unit", 'hooksecurefunc(unit, "GetActiveBar", check)',
+      "RingBarReader[1] = unit", "Number({ unit })", "Call(unit, 'Hide')", "CreateFrame()", "_G.x = unit",
+      'Call(unit, "Get" .. "Parent")', "value = bar" }) do
+      assert.is_truthy(SlotReaderUse(text .. "\n" .. bad .. "\n"), bad)
+    end
+    assert.is_nil(SlotReaderUse(text .. "\n-- unit:Hide() is never called\n"))
   end)
 
   it("the bar frame check flags the name everywhere else, and longer names there too", function()
@@ -3633,6 +3703,9 @@ end]=]
       "  if Layout.IsBindableID(id) then return Layout.InvalidSlotText(_G) end",
       "  return Layout.LockedText(id, _G) or Layout.InvalidSlotText(_G)",
       "  return false, Layout.FailureText(ringID, _G)",
+      "  if thing.ringID then return Layout.FailureText(thing.ringID, _G) end",
+      "  return Layout.ActionFailureText(thing.name, _G)",
+      '  return Layout.Text(_G, "ERR_GAMEPAD_CANNOT_CLEAR_ACTION", RingBarActions.CANT_UNBIND_FALLBACK)',
     },
     ["RingBarPicker.lua"] = {
       "  return { locked = true, lockedName = Layout.LockedName(id, _G) }",
@@ -3707,6 +3780,7 @@ end]=]
       BarFrameUse = { BarFrameUse, "x(" .. BAR_FRAME .. ")", BAR_FRAME },
       BarReaderUse = { function(_, text) return BarReaderUse(text) end, "-- x", "missing line: " },
       BarWatcherUse = { function(_, text) return BarWatcherUse(text) end, "-- x", "missing: " },
+      SlotReaderUse = { function(_, text) return SlotReaderUse(text) end, "-- x", "missing: " },
       WrapUse = { WrapUse, "f:UnwrapScript()", "UnwrapScript" },
       NameUse = { NameUse, "ns.Ring.WatchBars()", "ns.Ring.WatchBars()" },
       AliasUse = { AliasUse, "local r = ns.Ring", "Ring" },

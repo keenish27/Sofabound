@@ -3,7 +3,7 @@ Spec: docs/specs/033-ring-editor-blizzard-redesign.md
 
 | Task | Title | Depends on | Sensitive | UI | Status |
 |---|---|---|---|---|---|
-| T1 | Add the bar reader, the hold and re-pick calls and the placing session | none | yes | no | todo |
+| T1 | Add the bar reader, the hold and re-pick calls and the placing session | none | yes | no | done |
 | T2 | Add the shared art and tooltip helpers and build the Place panel | none | yes | yes | todo |
 | T3 | Switch Place to the new flow and remove the slot picker | T1, T2 | yes | yes | todo |
 | T4 | Change the focus map and the footer prompts | T3 | no | yes | todo |
@@ -60,7 +60,7 @@ TOC order: `RingBarReader` after `RingBarLayout`; `RingPlaceSession` after `Ring
   standard pages. It's only for the chat labels, which already fall back to "that slot".
 
 ### Held things (T1, T3)
-- A held thing is a table of plain values: `{ kind, arg, id, name, icon, ringID }`. `kind` is the cursor type,
+- A held thing is a table of plain values: `{ kind, arg, id, name, icon, ringID, body }`. `kind` is the cursor type,
   `arg` what the re-pick needs, `id` what the re-picked cursor is checked against. Never a frame or a function.
 - By type, from the saved `info = { GetCursorInfo() }` (Blizzard's table: `ActionBarEditFrame.lua:871-923`):
 
@@ -89,8 +89,8 @@ TOC order: `RingBarReader` after `RingBarLayout`; `RingPlaceSession` after `Ring
   `gone`. Spells have no `id` check: a spell that replaces another might come back with a different ID.
 - **No silent loss.** `gone` when placing: the red line names the action and it counts as unbound (spec "Edge
   cases"). On Cancel, Escape or combat: the red line names each action that couldn't be put back.
-- Macros are sorted by name, so an index can move. Save the macro's name too, and before a re-pick find the
-  index again by name if the name at the saved index differs.
+- Macros are sorted by name, so an index can move. Save the macro's name and body (`body`) too, and before a re-pick find the
+  index again by name and body if the macro at the saved index differs (names can repeat).
 - `PlaceAction`, `PickupAction` and the type pickups stay in `RingBarActions.lua`.
 
 ### The undo log (T1)
@@ -204,3 +204,10 @@ Notes for the test plan:
 - A held macro after another macro was made or deleted. A stance bar showing while placing.
 - Opening bags while placing: the panel stays and the 8 keys still place.
 - Whether Blizzard's page numbers show while a trigger is held (Design "Place panel").
+- From T1, out of combat, once normally and once in a stance or form that swaps the bar, RECORD:
+  `/dump C_GamepadUI.GetFirstGamepadActionStorageSlotIndex(), C_GamepadUI.GetFirstGamepadPetActionStorageSlotIndex(), C_GamepadUI.GetFirstGamepadActionBarStorageSlotIndexForActiveStance(), C_GamepadUI.IsValidGamepadActionStorageSlotIndex(C_GamepadUI.GetFirstGamepadPetActionStorageSlotIndex())`.
+  Expected: the stance number is above the first, and the 8 pet numbers overlap no gamepad slot. Then place a ring on the
+  stance bar. A red "can't be changed" line there means a range assumption is wrong; nothing is lost.
+- With a possess bar showing, all 8 buttons refuse (B and X with no trigger do their footer actions) and the bar is unchanged.
+- A slot whose macro no longer exists is refused (Blizzard clears it and places).
+- Cancel after moving a spell that is on two slots.
