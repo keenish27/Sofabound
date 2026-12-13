@@ -5,7 +5,7 @@ Spec: docs/specs/033-ring-editor-blizzard-redesign.md
 |---|---|---|---|---|---|
 | T1 | Add the bar reader, the hold and re-pick calls and the placing session | none | yes | no | done |
 | T2 | Add the shared art and tooltip helpers and build the Place panel | none | yes | yes | done |
-| T3 | Switch Place to the new flow and remove the slot picker | T1, T2 | yes | yes | todo |
+| T3 | Switch Place to the new flow and remove the slot picker | T1, T2 | yes | yes | needs-user |
 | T4 | Change the focus map and the footer prompts | T3 | no | yes | todo |
 | T5 | Resize and move the window, add the header, bottom strip, sounds and focus glow | T2, T4 | no | yes | todo |
 | T6 | Draw the ring cards, New Ring, the slot grid and the held look | T5 | no | yes | todo |
