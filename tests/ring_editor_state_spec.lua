@@ -755,17 +755,6 @@ describe("RingEditorState", function()
       assert.equal("emotes", st.pickerTab)
       check(prompts(), "LB", "Category", true)
     end)
-
-    it("confirm", function()
-      S.SetSelected(st, 1)
-      st.area = "buttons"
-      st.button = 1
-      press("A")
-      local p = prompts()
-      check(p, "A", "Confirm", true)
-      check(p, "B", "Cancel", true)
-      check(p, "Y")
-    end)
   end)
 
   -- Spec 023 T4: the Style row between the slot grid and the panel buttons.

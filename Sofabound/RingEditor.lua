@@ -35,16 +35,16 @@
 -- drag first).
 -- ns.RingEditorInternal (made below) is the private table the editor files share: it is not part of
 -- the public RingEditor API, and only RingEditor.lua, RingEditorAddPicker.lua, RingEditorPlace.lua,
--- RingEditorDrag.lua and RingEditorStyle.lua use it (plus the spec 017 tests).
+-- RingEditorDrag.lua, RingEditorList.lua, RingEditorPopup.lua and RingEditorStyle.lua use it (plus the spec
+-- 017 tests).
 --
--- The confirm panel (spec 011 T9) is Sofabound's own (no StaticPopup), drawn over the slot grid
--- while the state's mode is "confirm" (Clear ring, Delete ring): text, A = confirm, B = cancel, and
--- two mouse buttons that do the same. Clear on an empty ring does nothing. The rename box is the
--- same panel with an EditBox (max 8 letters, prefilled with the ID): A or Enter renames through
--- Rings.Rename, B or Escape closes it. A refusal shows in the panel and keeps the box open. Rename is
--- a flag here, not a state mode (RingEditorState stays unchanged); while it is open the keys only
--- mean A and B. Any change to the ring a confirm or rename is for (by record and key) closes it.
--- The PAD override bindings are not touched while the box has focus.
+-- The Clear / Delete confirm and the rename box (spec 011 T9, 033 T7) are Sofabound's own (no StaticPopup), in
+-- the docked popup (RingEditorPopup.lua) while the state's mode is "confirm" or `renaming` is set: A = Yes /
+-- Okay, B = No / Cancel, and two mouse buttons that do the same. Clear on an empty ring does nothing. The
+-- rename box (max 8 letters, prefilled with the ID): A or Enter renames through Rings.Rename, B or Escape
+-- closes it. A refusal shows in the popup and keeps the box open. Rename is a flag here, not a state mode;
+-- while it is open the keys only mean A and B. Any change to the ring a confirm or rename is for (by record
+-- and key) closes it. The PAD override bindings are not touched while the box has focus.
 --
 -- Messages (spec 032): a refusal from an edit (a false from a Rings.* call) goes to ShowError, red text
 -- through RingBarActions.ShowError; successes and notes go to chat through Print. The rename box's
@@ -118,6 +118,7 @@ local InCombatLockdown, CreateFrame = InCombatLockdown, CreateFrame
 
 local RingEditorState = ns.RingEditorState
 local ControllerUI = ns.ControllerUI
+local RingBarLayout = ns.RingBarLayout
 local ChoiceBox = ns.ChoiceBox
 local RingEditorArt = ns.RingEditorArt
 
@@ -130,9 +131,6 @@ local EDITOR_NAME = "SofaboundRing_Editor"
 local FOOTER_NAME = "SofaboundRing_EditorFooter"
 RingEditor.NAME = EDITOR_NAME
 RingEditor.HINT_TEXT = "You have no rings. Choose New Ring to make one."
-RingEditor.CONFIRM_LABEL = "Confirm"
-RingEditor.CANCEL_LABEL = "Cancel"
-RingEditor.RENAME_LABEL = "Rename"
 -- The bottom strip's labels; delete is Blizzard's DELETE where the client has it (see ButtonLabel).
 RingEditor.BUTTON_LABELS = {
   clear = "Clear", delete = "Delete", rename = "Change Name",
@@ -244,14 +242,13 @@ local WINDOW = {
 -- Seconds between checks that the editor still owns its keys while bound.
 local POLL_INTERVAL = 0.2
 RingEditor.POLL_INTERVAL = POLL_INTERVAL
-local CONFIRM_PAD = 8  -- the confirm panel's content sits this far inside its Blizzard border
 -- The focus arrow (spec 024): its art's left edge at rest is ROW_ARROW_X from a row's left edge (ring
 -- cards and Add slice rows), SLOT_ARROW_X from a slot's icon, and BUTTON_ARROW_X from a panel
 -- button's left edge (Blizzard's default), centered on its target. On ring cards and buttons it's above
 -- the window's border (NineSlice) and focus glow, so it shows over them at the window's edge; it only
 -- targets them in browse mode, so no popup is open under it. On slots, and with no usable border, it's
 -- ARROW_LEVEL_OFFSET above the window: above the controls (+1) and the Clear ring cover (+2), below the
--- confirm panel's art (+5), the panel (+6) and the Style list (+21).
+-- Style list (+21).
 local ROW_ARROW_X = -27
 local SLOT_ARROW_X = -29
 local BUTTON_ARROW_X = -22
@@ -264,14 +261,14 @@ local CLEAR_COLOR = { 0, 0, 0, 0 } -- a missing border atlas draws nothing
 local SLOT_ART_PAD = 2 -- slot background and border extend this far past the icon
 
 local state = RingEditorState.New()
-local frame, owner, pollFrame, footer, hint, confirmPanel
+local frame, owner, pollFrame, footer, hint
 local refreshQueued = false  -- an event-driven redraw is waiting for the next frame
 local slots, panelButtons = {}, {}
 local bound = false          -- the keys are bound on `owner`
 local unbindPending = false  -- the window hid in lockdown; clear the keys at PLAYER_REGEN_ENABLED
 local selectedRecord = nil   -- the saved record of the selected ring (survives a rename)
 local modeRecord, modeKey = nil, nil -- the ring a move/picker/confirm/Style list is for (record and key)
-local confirmKind = nil      -- "clear" or "delete" while the confirm panel is open
+local confirmKind = nil      -- "clear" or "delete" while that confirm is open
 local renaming = false       -- the rename box is open
 local renameRecord, renameKey = nil, nil -- the ring it is for
 local pressed = {}           -- B/Y pressed while the editor was shown (they act on that release)
@@ -357,7 +354,8 @@ end
 
 --- Closes the rename box (no change). Safe when it isn't open.
 local function CloseRename()
-  if confirmPanel and confirmPanel.editBox then confirmPanel.editBox:ClearFocus() end
+  local rename = ns.RingEditorPopup.Rename()
+  if rename then rename.editBox:ClearFocus() end
   renaming, renameRecord, renameKey = false, nil, nil
 end
 
@@ -567,9 +565,8 @@ local function DrawButtons(ring)
   end
 end
 
---- Hides the slots, panel buttons and Style row (a picker, confirm panel or the rename box replaces
--- them, or no ring is selected). Their focus looks and the slots' hover go with them, whether or not the
--- client runs their OnHide.
+--- Hides the slots, panel buttons and Style row (the old Add picker replaces them, or no ring is selected).
+-- Their focus looks and the slots' hover go with them, whether or not the client runs their OnHide.
 local function HideRightPanel()
   ns.RingEditorDrag.ShowDropArea(false)
   if frame.gridInset then frame.gridInset:Hide() end
@@ -595,39 +592,44 @@ function RingEditor.ConfirmText(kind, ring)
   return "Remove every slice from " .. names.display .. "?"
 end
 
---- Sets a red button's text: SetText on the template's button, the label of the flat fallback.
-local function SetButtonText(button, text)
-  if button.templated then button:SetText(text) else button.label:SetText(text) end
-end
-
-local function DrawConfirm(ring)
-  HideRightPanel()
+--- Shows the popup for the open Rename or confirm, with the selected ring's card above the dim.
+local function DrawPopup(ring)
+  local Popup = ns.RingEditorPopup
   if renaming then
-    confirmPanel.text:SetText("Rename " .. ring.names.display .. " to (1-8 letters or digits):")
-    SetButtonText(confirmPanel.ok, RingEditor.RENAME_LABEL)
-    confirmPanel.editBox:Show()
+    Popup.Open("rename")
   else
-    confirmPanel.text:SetText(RingEditor.ConfirmText(confirmKind, ring))
-    confirmPanel.message:SetText("")
-    SetButtonText(confirmPanel.ok, RingEditor.CONFIRM_LABEL)
-    confirmPanel.editBox:Hide()
+    Popup.Confirm().text:SetText(RingEditor.ConfirmText(confirmKind, ring))
+    Popup.Open("confirm")
   end
-  confirmPanel:Show()
+  Popup.SetRaised(ns.RingEditorList.Cards()[state.selected])
 end
 
-local function RenamePrompts()
+local function Word(entry) return RingBarLayout.Text(_G, entry[1], entry[2]) end
+
+local function PopupPrompts(okay, cancel)
   return {
-    { key = "A", label = RingEditor.RENAME_LABEL, enabled = true },
-    { key = "B", label = RingEditor.CANCEL_LABEL, enabled = true },
+    { key = "A", label = Word(okay), enabled = true },
+    { key = "B", label = Word(cancel), enabled = true },
   }
 end
+
+-- The footer's labels for the popups are the popup buttons' globals.
+local function RenamePrompts() return PopupPrompts({ "OKAY", "Okay" }, { "CANCEL", "Cancel" }) end
+local function ConfirmFooter() return PopupPrompts({ "YES", "Yes" }, { "NO", "No" }) end
 
 local function DrawFooter(rings, refreshLook)
   if not ControllerUI.IsGamepadStyle() then
     ControllerUI.HideFooter(footer)
     return
   end
-  local prompts = renaming and RenamePrompts() or RingEditorState.Prompts(state, Context(rings))
+  local prompts
+  if renaming then
+    prompts = RenamePrompts()
+  elseif state.mode == "confirm" then
+    prompts = ConfirmFooter()
+  else
+    prompts = RingEditorState.Prompts(state, Context(rings))
+  end
   ControllerUI.SetFooterPrompts(footer, prompts, refreshLook)
 end
 
@@ -692,13 +694,13 @@ local function ArrowLevel(overBorder)
 end
 
 --- Draws the window's focus looks: the arrow and the focused control's band, glow or button lock. They
--- show only with the window visible, in controller mode, with the rename box closed, on the control
+-- show only with the window visible, in controller mode, with no popup open, on the control
 -- FocusedControl gives, and only while that control is visible. Otherwise the arrow is hidden and
 -- stopped. Moving it to another control doesn't restart its movement, and neither does a redraw with
 -- the same focus. Runs after the buttons' SetEnabled, so a lock follows Clear ring turning on or off.
 local function DrawFocusLooks()
   local target, x, overBorder, anchor
-  if frame:IsVisible() and not renaming and ControllerUI.IsGamepadStyle() then
+  if frame:IsVisible() and not ns.RingEditorPopup.IsOpen() and ControllerUI.IsGamepadStyle() then
     target, x, overBorder, anchor = FocusedControl()
     if target and not target:IsVisible() then target = nil end
   end
@@ -718,9 +720,10 @@ local function DrawFocusLooks()
     arrow:SetFrameLevel(ArrowLevel(overBorder))
   end
   ChoiceBox.ShowPointer(arrow, target ~= nil)
-  if frame.glow then
-    RingEditorArt.ShowGlow(frame.glow, frame:IsVisible() and ControllerUI.IsGamepadStyle())
-  end
+  -- One window has the glow: the popup while it's open, else the editor.
+  local focused = frame:IsVisible() and ControllerUI.IsGamepadStyle()
+  if frame.glow then RingEditorArt.ShowGlow(frame.glow, focused and not ns.RingEditorPopup.IsOpen()) end
+  ns.RingEditorPopup.DrawGlow(focused)
 end
 
 --- Clears every focus and mouse-over look in the window and the Add slice picker (arrows, bands, glows,
@@ -743,13 +746,9 @@ local function Draw(rings, refreshLook)
   local addPicker = Internal.AddPickerFrame()
   if addPicker and (state.mode ~= "picker" or not ring) then addPicker:Hide() end
   local confirming = ring and (renaming or (state.mode == "confirm" and confirmKind))
-  if confirmPanel and not confirming then confirmPanel:Hide() end
   if ring and state.mode == "picker" then
     hint:Hide()
     Internal.DrawAddPicker()
-  elseif confirming then
-    hint:Hide()
-    DrawConfirm(ring)
   elseif ring then
     hint:Hide()
     DrawSlots(ring)
@@ -759,6 +758,7 @@ local function Draw(rings, refreshLook)
     HideRightPanel()
     hint:SetShown(#rings == 0)
   end
+  if confirming then DrawPopup(ring) else ns.RingEditorPopup.Close() end
   DrawHeader(ring)
   local pickerOpen = ring ~= nil and state.mode == "picker"
   DrawWindowSize(pickerOpen and not renaming, pickerOpen)
@@ -779,6 +779,11 @@ local function MatchStyleList()
   end
 end
 
+--- Puts the focus on the selected ring's card. Only right once Sync has settled the selection.
+local function FocusCard()
+  state.area, state.tab = "tabs", state.selected or 1
+end
+
 --- Follows the selected record to its new index (a rename keeps the record), clamps the focus,
 -- and drops a move/picker/confirm/Style list whose ring changed, went away or (picker) filled up.
 local function Sync(rings)
@@ -794,6 +799,7 @@ local function Sync(rings)
   selectedRecord = ring and ring.record or nil
   if renaming and (not ring or ring.record ~= renameRecord or ring.key ~= renameKey) then
     CloseRename()
+    FocusCard()
   end
   if state.mode == "browse" then
     SetModeTarget(nil)
@@ -802,7 +808,9 @@ local function Sync(rings)
   end
   if not ring or ring.record ~= modeRecord or ring.key ~= modeKey
       or (state.mode == "picker" and SliceCount(ring) >= RingEditorState.SLOTS) then
+    local wasConfirm = state.mode == "confirm"
     ToBrowse()
+    if wasConfirm then FocusCard() end
   end
 end
 
@@ -818,9 +826,21 @@ end
 -- Rings.OnChange listener: must never raise (a raise would cut the slash command's message).
 local function OnRingsChanged(ring)
   if not frame or not frame:IsShown() then return end
-  if state.mode ~= "browse" and type(ring) == "table"
-      and (ns.Ring.IsRetired(ring) or ring.record == modeRecord or ring.key == modeKey) then
-    ToBrowse()
+  if type(ring) == "table" then
+    local retired, closed = ns.Ring.IsRetired(ring), false
+    if state.mode ~= "browse" and (retired or ring.record == modeRecord or ring.key == modeKey) then
+      closed = state.mode == "confirm"
+      ToBrowse()
+    end
+    -- Any change to the ring being renamed (its icon too) closes the box.
+    if renaming and (ring.record == renameRecord or ring.key == renameKey) then
+      CloseRename()
+      closed = true
+    end
+    if closed then
+      Sync(LiveRings()) -- first: deleting the last ring moves the selection
+      FocusCard()
+    end
   end
   RingEditor.Refresh()
 end
@@ -892,12 +912,13 @@ end
 -- Clear, Delete and Rename (T9). The state has already switched to confirm mode for clear and
 -- delete (the state ignores Clear on an empty ring).
 local function OpenRename(ring)
+  local rename = ns.RingEditorPopup.Rename()
   renaming, renameRecord, renameKey = true, ring.record, ring.key
-  confirmPanel.message:SetText("")
-  confirmPanel.editBox:SetText(ring.id)
-  confirmPanel:Show()
-  confirmPanel.editBox:Show()
-  confirmPanel.editBox:SetFocus()
+  rename.message:SetText("")
+  rename.editBox:SetText(ring.id)
+  ns.RingEditorPopup.Open("rename")
+  rename.editBox:Show()
+  rename.editBox:SetFocus()
 end
 
 function ACTIONS.pressButton(action, rings)
@@ -926,7 +947,7 @@ function ACTIONS.confirm(_, rings)
     local ok, message = Rings().Delete(ring.id)
     if ok then
       Print(message)
-      state.area, state.tab = "tabs", state.selected or 1
+      state.area, state.tab = "tabs", state.selected or 1 -- the card now selected, else New Ring
     else
       ShowError(message)
     end
@@ -946,12 +967,14 @@ local function SubmitRename(rings)
     CloseRename()
     return
   end
-  local ok, message = Rings().Rename(ring.id, Trim(confirmPanel.editBox:GetText()))
+  local rename = ns.RingEditorPopup.Rename()
+  local ok, message = Rings().Rename(ring.id, Trim(rename.editBox:GetText()))
   if ok then
     CloseRename()
     Print(message)
+    state.area, state.button = "buttons", #RingEditorState.BUTTONS -- back on Change Name
   else
-    confirmPanel.message:SetText(message or "")
+    rename.message:SetText(message or "")
   end
 end
 
@@ -975,6 +998,9 @@ function RingEditor.Handle(input)
   if not frame or not frame:IsShown() or InCombatLockdown() then return end
   local rings = LiveRings()
   Sync(rings)
+  if (renaming or state.mode == "confirm") and (input == "A" or input == "B") then
+    ns.RingEditorPopup.PlayButtonSound() -- the buttons' sound, from a click or a key
+  end
   if renaming then
     RenameInput(input, rings)
     RingEditor.Refresh()
@@ -994,7 +1020,10 @@ end
 -- the Add picker". With the Style row's list open, every click goes to RingEditorStyle.ListClick
 -- first, so none is a drop.
 local function OnMouseClick(area, index)
-  if not frame or not frame:IsShown() or InCombatLockdown() or renaming then return end
+  if not frame or not frame:IsShown() or InCombatLockdown() then return end
+  -- The raised card (and, with the Add popup, its slot) is above the dim: its click is the dim's.
+  if (area == "tabs" or area == "slots") and ns.RingEditorPopup.Absorb(area, index) then return end
+  if renaming then return end
   if state.mode == "styleList" then
     ns.RingEditorStyle.ListClick(area, index)
     return
@@ -1031,10 +1060,18 @@ local function OnMouseClick(area, index)
   RingEditor.Handle("A")
 end
 
---- A mouse click on the confirm panel's buttons, or Enter in the rename box: acts like A or B.
+--- A mouse click on the popup's buttons, or Enter in the rename box: acts like A or B.
 local function OnConfirmClick(input)
   if not frame or not frame:IsShown() or InCombatLockdown() then return end
   if state.mode == "confirm" or renaming then RingEditor.Handle(input) end
+end
+
+--- Closes the open popup like B, with no sound (a click on the dimmed editor). The focus stays where it
+-- was, so it is back where the popup was opened from.
+local function ClosePopup()
+  CloseRename()
+  ToBrowse()
+  RingEditor.Refresh()
 end
 
 ---------------------------------------------------------------------------
@@ -1064,8 +1101,8 @@ local function NewCell(parent, width, height)
 end
 
 ---------------------------------------------------------------------------
--- The private table shared with RingEditorAddPicker.lua, RingEditorPlace.lua, RingEditorDrag.lua and
--- RingEditorStyle.lua (loaded right after this file)
+-- The private table shared with RingEditorAddPicker.lua, RingEditorPlace.lua, RingEditorDrag.lua,
+-- RingEditorList.lua, RingEditorPopup.lua and RingEditorStyle.lua (loaded right after this file)
 ---------------------------------------------------------------------------
 -- Changing values (the state is replaced on Open, the window is made on the first Open, the mode
 -- target changes all the time) are read through functions, never copied by the other files. The
@@ -1090,6 +1127,8 @@ Internal.RunAction = RunAction
 Internal.HideRightPanel = HideRightPanel
 Internal.NewArt = NewArt
 Internal.NewCell = NewCell
+Internal.OnPopupButton = OnConfirmClick
+Internal.ClosePopup = ClosePopup
 Internal.SetColor = SetColor
 Internal.ACTIONS = ACTIONS
 Internal.WIDTH, Internal.GRID_X, Internal.GRID_Y = WIDTH, GRID_X, GRID_Y
@@ -1162,7 +1201,7 @@ end
 -- A red button is a UIPanelButtonTemplate button (its own fonts, mouse-over and disabled art, and its own
 -- scripts, which are never replaced or run from here); `label` is its text. With the template missing
 -- it is the flat cell. A nil `width` fits the text (RingEditorArt.ButtonWidth). Used by the panel buttons,
--- the confirm panel's buttons and the Back button. It has no focus art: NewPanelButton adds the panel
+-- the popup's buttons and the Back button. It has no focus art: NewPanelButton adds the panel
 -- buttons' focus look.
 local function NewRedButton(parent, width, height, text)
   local button = NewFromTemplate("Button", nil, parent, BUTTON_TEMPLATE)
@@ -1189,6 +1228,8 @@ local function NewRedButton(parent, width, height, text)
   end
   return button
 end
+
+Internal.NewRedButton = NewRedButton
 
 local function NewPanelButton(i, name)
   local label = name == "delete" and ns.RingBarLayout.Text(_G, "DELETE", RingEditor.BUTTON_LABELS.delete)
@@ -1221,87 +1262,6 @@ local function NewPanelButton(i, name)
     button.cover = cover
   end
   return button
-end
-
-local CONFIRM_W, CONFIRM_BUTTON_W = WIDTH - GRID_X - 16, 120
-local CONFIRM_TEXT_W = CONFIRM_W - 2 * CONFIRM_PAD
-local EDIT_H, EDIT_H_FLAT = 20, 26 -- the template's border art is 20 high
-
-local function NewConfirmButton(x, input, text)
-  local button = NewRedButton(confirmPanel, CONFIRM_BUTTON_W, 28, text)
-  button:SetPoint("TOPLEFT", confirmPanel, "TOPLEFT", x, -150)
-  button:SetScript("OnClick", function() OnConfirmClick(input) end)
-  return button
-end
-
--- The rename box. The Blizzard template keeps its own Tab, focus-highlight scripts and Escape (clear
--- focus), but Escape, Enter and text changes are replaced with ours (SetScript replaces; the
--- Escape one also clears the focus, through CloseRename). Without the template: a plain EditBox
--- with a font (it can't hold text without one) and a flat background.
-local function NewEditBox()
-  local box = NewFromTemplate("EditBox", nil, confirmPanel, INPUT_TEMPLATE)
-  box:SetAutoFocus(false)
-  box:SetMultiLine(false)
-  box:SetMaxLetters(ns.RingData.MAX_ID_LENGTH)
-  if box.templated then
-    -- The border art's left edge sticks out 5 pixels to the left of the box.
-    box:SetSize(160, EDIT_H)
-    box:SetPoint("TOPLEFT", confirmPanel, "TOPLEFT", CONFIRM_PAD + 5, -64)
-  else
-    box:SetSize(160, EDIT_H_FLAT)
-    box:SetPoint("TOPLEFT", confirmPanel, "TOPLEFT", CONFIRM_PAD, -64)
-    box:SetFontObject("GameFontHighlight")
-    local bg = box:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    SetColor(bg, CELL_COLOR)
-  end
-  box:SetScript("OnTextChanged", function(_, userInput)
-    if userInput then confirmPanel.message:SetText("") end
-  end)
-  box:SetScript("OnEnterPressed", function() OnConfirmClick("A") end)
-  box:SetScript("OnEscapePressed", function() OnConfirmClick("B") end)
-  box:Hide()
-  return box
-end
-
---- The panel art behind the confirm text: InsetFrameTemplate, or a flat background. One frame level
--- below the panel, so the panel's own text (drawn at its level) shows above it.
-local function NewConfirmArt()
-  local art = NewFromTemplate("Frame", nil, confirmPanel, INSET_TEMPLATE)
-  art:SetAllPoints()
-  art:SetFrameLevel(math.max(0, confirmPanel:GetFrameLevel() - 1))
-  if not art.templated then
-    art.bg = art:CreateTexture(nil, "BACKGROUND")
-    art.bg:SetAllPoints()
-    SetColor(art.bg, CELL_COLOR)
-  end
-  confirmPanel.art = art
-end
-
--- The confirm panel sits this many levels above the window: over the window's controls and focus arrow.
-local CONFIRM_LEVEL_OFFSET = 6
-
--- The Clear/Delete confirm and the rename box: one panel over the grid.
-local function NewConfirmPanel()
-  confirmPanel = CreateFrame("Frame", nil, frame)
-  -- Set before its children exist, so they are made above it (parent + 1).
-  confirmPanel:SetFrameLevel((frame:GetFrameLevel() or 0) + CONFIRM_LEVEL_OFFSET)
-  confirmPanel:SetPoint("TOPLEFT", frame, "TOPLEFT", GRID_X, GRID_Y)
-  confirmPanel:SetSize(CONFIRM_W, 200)
-  confirmPanel:EnableMouse(true)
-  NewConfirmArt()
-  confirmPanel.text = confirmPanel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-  confirmPanel.text:SetPoint("TOPLEFT", confirmPanel, "TOPLEFT", CONFIRM_PAD, -CONFIRM_PAD)
-  confirmPanel.text:SetWidth(CONFIRM_TEXT_W)
-  confirmPanel.text:SetJustifyH("LEFT")
-  confirmPanel.message = confirmPanel:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-  confirmPanel.message:SetPoint("TOPLEFT", confirmPanel, "TOPLEFT", CONFIRM_PAD, -98)
-  confirmPanel.message:SetWidth(CONFIRM_TEXT_W)
-  confirmPanel.message:SetJustifyH("LEFT")
-  confirmPanel.editBox = NewEditBox()
-  confirmPanel.ok = NewConfirmButton(CONFIRM_PAD, "A", RingEditor.CONFIRM_LABEL)
-  confirmPanel.cancel = NewConfirmButton(CONFIRM_PAD + CONFIRM_BUTTON_W + 8, "B", RingEditor.CANCEL_LABEL)
-  confirmPanel:Hide()
 end
 
 local function NewKeyButtons()
@@ -1491,6 +1451,7 @@ local function OnHide()
   ClearPressed()
   Unbind()
   CloseRename()
+  ns.RingEditorPopup.Close() -- no sound: hiding the editor closes it
   local ok, message = pcall(ToBrowse)
   if not ok then pcall(Internal.ResetAddPicker) end
   if footer then ControllerUI.HideFooter(footer) end
@@ -1551,7 +1512,7 @@ local function CreateWindow()
   for i, name in ipairs(RingEditorState.BUTTONS) do panelButtons[i] = NewPanelButton(i, name) end
   Internal.NewAddPicker()
   ns.RingEditorStyle.Create()
-  NewConfirmPanel()
+  ns.RingEditorPopup.Create(frame)
   NewBackButton()
   NewKeyButtons()
   footer = ControllerUI.NewFooter(FOOTER_NAME, frame, FOOTER_KEYS)
@@ -1647,7 +1608,8 @@ function RingEditor.GetWidgets()
   return {
     tabs = ns.RingEditorList.Cards(), newRing = ns.RingEditorList.NewRing(), slots = slots,
     buttons = panelButtons, hint = hint, footer = footer,
-    picker = Internal.AddPickerFrame(), confirm = confirmPanel,
+    picker = Internal.AddPickerFrame(), confirm = ns.RingEditorPopup.Confirm(),
+    rename = ns.RingEditorPopup.Rename(), popup = ns.RingEditorPopup.Frame(), dim = ns.RingEditorPopup.Dim(),
     back = frame and frame.backButton, style = ns.RingEditorStyle.Row(),
     arrow = frame and frame.focusArrow, pickerArrow = Internal.AddPickerArrow(),
   }

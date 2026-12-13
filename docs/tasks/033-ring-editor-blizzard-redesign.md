@@ -9,7 +9,7 @@ Spec: docs/specs/033-ring-editor-blizzard-redesign.md
 | T4 | Change the focus map and the footer prompts | T3 | no | yes | done |
 | T5 | Resize and move the window, add the header, bottom strip, sounds and focus glow | T2, T4 | no | yes | done |
 | T6 | Draw the ring cards, New Ring, the slot grid and the held look | T5 | no | yes | done |
-| T7 | Add the docked popup and move Rename, Delete and Clear into it | T6 | no | yes | todo |
+| T7 | Add the docked popup and move Rename, Delete and Clear into it | T6 | no | yes | done |
 | T8 | Move the Add slice picker into the popup with side tabs | T7 | no | yes | todo |
 | T9 | Draw the Mount Journal rows and "In Ring", and update the README | T8 | no | yes | todo |
 
@@ -254,3 +254,11 @@ Notes for the test plan:
   under it, and there's no double border (the normal frame stays under the pressed one).
 - The focus arrow lines up between the last card and New Ring, and on slots doesn't cover the name in the cell to its left.
 - A two-line slot name stays inside its cell in both rows.
+- From T7: with Rename, Delete and Clear each open, drag-release and click-drop an item over a slot, another card, New Ring and
+  a gap. It lands once on the slot or card, and not at all elsewhere. The bright selected card takes clicks like the dim.
+- Delete confirm with an 8-character name: the question clears Yes / No. Centred Yes / No looks right over the corner art.
+- Rename to a name whose macro is taken: both red lines are readable above the buttons (about a pixel apart).
+- The selected card is bright over the dim, with no cut edge against the next card.
+- Narrow screen or large UI scale: the popup stays on screen over the editor's right side, and B, Cancel / No and Escape work
+  with the close X covered.
+- With Rename open, delete another ring by slash command, if chat can be used: the typed name stays and the bright card follows.

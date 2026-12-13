@@ -4,7 +4,8 @@
 -- end, remove off the window; T3); and a ring tab drag that puts the ring's macro on the cursor (the
 -- one cursor path, T4). The rules it follows:
 --   * Browse mode only, out of combat, never while the rename box is open (CanDrag). Anything else
---     ignores a drop or a drag start and leaves the cursor as it was, with nothing printed.
+--     ignores a drop or a drag start and leaves the cursor as it was, with nothing printed. Except a
+--     popup (spec 033): a drop on a slot or card closes it first (RingEditorPopup.Absorb), then lands.
 --   * Insecure frames only: no secure or action-button templates, no key bindings, nothing of
 --     Blizzard's controller state.
 --   * A slice is never put on the game cursor, so it can't land on an action bar or in a bag. Only a
@@ -236,8 +237,9 @@ end
 --- A drop on a slot (`area` "slots", `index` its number), a ring tab ("tabs", its index) or the
 -- slot area ("area"). Returns true when it was a drop (handled, refused, or ignored on "New Ring"
 -- or on a release that BlockRelease covers), so a click stops there; false when nothing was on the
--- cursor or drops can't run now.
+-- cursor or drops can't run now. With a popup open the popup closes first, then the drop lands (spec 033).
 function RingEditorDrag.Drop(area, index)
+  if ns.RingEditorPopup.IsOpen() then return ns.RingEditorPopup.Absorb(area, index) end
   if not CanDrag() then return false end
   if blockedRelease ~= nil and blockedRelease == Now() then return true end
   local target = area .. ":" .. tostring(index)

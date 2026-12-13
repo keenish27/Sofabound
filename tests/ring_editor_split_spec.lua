@@ -78,11 +78,11 @@ end
 -- (removed by spec 024: the rows' old mouse-over art and the old blue focus art), plus Refusal
 -- (spec 032: the Options "Edit rings" button checks it before hiding Options), less BUTTON_WIDTHS
 -- (spec 033: the bottom strip's buttons fit their text), less ADD_RING_TEXT and ROW_SELECTED_ATLAS and plus
--- SLOT_DOWN_ATLAS (spec 033 T6).
+-- SLOT_DOWN_ATLAS (spec 033 T6), less CANCEL_LABEL, CONFIRM_LABEL and RENAME_LABEL (spec 033 T7: the popup's
+-- own Okay / Cancel / Yes / No).
 local API = {
   BINDINGS = "table", BUTTON_LABELS = "table",
-  BUTTON_TEMPLATE = "string", CANCEL_LABEL = "string",
-  CONFIRM_LABEL = "string", ConfirmText = "function", EMPTY_TEXTS = "table",
+  BUTTON_TEMPLATE = "string", ConfirmText = "function", EMPTY_TEXTS = "table",
   FALLBACK_PORTRAIT_ICON = "string", FOCUS_SLOT_ATLAS = "string",
   GetFrame = "function", GetOwner = "function", GetState = "function", GetWidgets = "function",
   HINT_TEXT = "string", Handle = "function", INPUT_TEMPLATE = "string",
@@ -90,7 +90,7 @@ local API = {
   MACRO_GONE_TEXT = "function", NAME = "string", NO_ITEMS_TEXT = "string",
   NO_SPELLS_TEXT = "string", NewFromTemplate = "function", Open = "function",
   PICKER_TAB_LABELS = "table", PICKER_TAB_TEMPLATE = "string", PICKER_TITLE = "string",
-  POLL_INTERVAL = "number", RENAME_LABEL = "string", Refusal = "function",
+  POLL_INTERVAL = "number", Refusal = "function",
   Refresh = "function", SLOT_BACKGROUND_ATLAS = "string", SLOT_DOWN_ATLAS = "string",
   SLOT_BORDER_ATLAS = "string", SelectPickerTab = "function", SetArt = "function",
   TITLE = "string", WINDOW_TEMPLATE = "string", Close = "function",

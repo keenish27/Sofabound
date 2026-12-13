@@ -3738,9 +3738,10 @@ function M.Reset()
   -- one is MayReturnNothing (it can return nothing); the stub returns success and a handle, which
   -- nothing in Sofabound reads. Every call is recorded
   -- as { id, inCombat } in M.sounds, so tests can count the sounds a click played.
-  -- :36-37 of the same file: IG_CHARACTER_INFO_OPEN = 839, IG_CHARACTER_INFO_CLOSE = 840.
+  -- :36-37 of the same file: IG_CHARACTER_INFO_OPEN = 839, IG_CHARACTER_INFO_CLOSE = 840; :7:
+  -- GS_TITLE_OPTION_OK = 798 (the docked popup's buttons, SecureUIPanelTemplates.lua:107-117).
   _G.SOUNDKIT = { IG_MAINMENU_OPTION_CHECKBOX_ON = 856, IG_CHARACTER_INFO_OPEN = 839,
-    IG_CHARACTER_INFO_CLOSE = 840 }
+    IG_CHARACTER_INFO_CLOSE = 840, GS_TITLE_OPTION_OK = 798 }
   _G.PlaySound = function(soundKitID)
     assert(type(soundKitID) == "number", "PlaySound: soundKitID must be a number")
     M.sounds[#M.sounds + 1] = { id = soundKitID, inCombat = M.inCombat }

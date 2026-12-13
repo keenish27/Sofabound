@@ -181,7 +181,9 @@ describe("RingEditor (spec 011 T7)", function()
     -- Spec 033 T2: then the Place panel, and the placing code that shows it.
     -- Spec 033 T6: the ring list follows the pickers.
     assert.equal(pos["RingEditorAddPicker.lua"] + 1, pos["RingEditorList.lua"])
-    assert.equal(pos["RingEditorList.lua"] + 1, pos["RingEditorPlacePanel.lua"])
+    -- Spec 033 T7: the docked popup follows the list.
+    assert.equal(pos["RingEditorList.lua"] + 1, pos["RingEditorPopup.lua"])
+    assert.equal(pos["RingEditorPopup.lua"] + 1, pos["RingEditorPlacePanel.lua"])
     assert.equal(pos["RingEditorPlacePanel.lua"] + 1, pos["RingEditorPlace.lua"])
     -- Spec 018 T1: the mouse drag and drop file follows the pickers.
     assert.equal(pos["RingEditorPlace.lua"] + 1, pos["RingEditorDrag.lua"])
@@ -190,7 +192,7 @@ describe("RingEditor (spec 011 T7)", function()
     assert.equal(pos["RingEditorStyle.lua"] + 1, pos["Settings.lua"])
     for _, file in ipairs({ "RingEditorAddPicker.lua", "RingEditorPlace.lua", "RingEditorDrag.lua",
         "RingEditorStyle.lua", "RingEditorArt.lua", "RingEditorTooltip.lua", "RingEditorPlacePanel.lua",
-        "RingEditorList.lua" }) do
+        "RingEditorList.lua", "RingEditorPopup.lua" }) do
       local first
       for line in io.lines("Sofabound/" .. file) do
         if line:find("^local ") then
@@ -822,8 +824,8 @@ describe("RingEditor (spec 011 T7)", function()
       assert.equal("confirm", State().mode)
       Run("ring 1 rename One")
       assert.equal("browse", State().mode)
-      assert.equal("buttons", State().area)
-      Press("PADDLEFT", "PAD1") -- Delete ring -> confirm
+      assert.equal("tabs", State().area) -- an outside change: the focus goes to the ring's card
+      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN", "PADDLEFT", "PADDLEFT", "PAD1") -- Delete ring -> confirm
       assert.equal("confirm", State().mode)
       Run("ring One delete")
       assert.equal("browse", State().mode)
@@ -1601,6 +1603,7 @@ describe("RingEditor (spec 011 T7)", function()
     end
 
     local function Confirm() return W().confirm end
+    local function Rename() return W().rename end
 
     describe("Clear ring", function()
       it("shows the confirm and B leaves the ring unchanged", function()
@@ -1610,7 +1613,7 @@ describe("RingEditor (spec 011 T7)", function()
         assert.equal("confirm", State().mode)
         assert.is_true(Confirm():IsShown())
         assert.equal("Remove every slice from Ring 1?", Confirm().text:GetText())
-        assert.is_false(Shown(W().slots[1]))
+        assert.is_true(Shown(W().slots[1])) -- the grid stays behind the dim
         Press("PAD2")
         assert.equal("browse", State().mode)
         assert.is_false(Confirm():IsShown())
@@ -1765,7 +1768,7 @@ describe("RingEditor (spec 011 T7)", function()
 
     describe("Rename", function()
       local function Type(text)
-        local box = Confirm().editBox
+        local box = Rename().editBox
         box:SetText(text)
         return box
       end
@@ -1775,13 +1778,13 @@ describe("RingEditor (spec 011 T7)", function()
         ToButton(3)
         Press("PAD1")
         assert.is_true(Editor.IsRenaming())
-        assert.is_true(Confirm():IsShown())
-        local box = Confirm().editBox
+        assert.is_true(Rename():IsShown())
+        local box = Rename().editBox
         assert.is_true(box:IsShown())
         assert.is_true(box:HasFocus())
         assert.equal("1", box:GetText())
         assert.equal(8, box:GetMaxLetters())
-        assert.is_false(Shown(W().slots[1]))
+        assert.is_true(Shown(W().slots[1])) -- the grid stays behind the dim
       end)
 
       it("Enter renames: the tab shows the new name, stays selected, the macro is renamed", function()
@@ -1792,7 +1795,7 @@ describe("RingEditor (spec 011 T7)", function()
         local box = Type("Food")
         box.scripts.OnEnterPressed(box)
         assert.is_false(Editor.IsRenaming())
-        assert.is_false(Confirm():IsShown())
+        assert.is_false(Rename():IsShown())
         assert.equal("Ring Food", W().tabs[1].label:GetText())
         assert.equal(1, State().selected)
         assert.equal("Food", Saved(1).id)
@@ -1817,11 +1820,11 @@ describe("RingEditor (spec 011 T7)", function()
         Press("PAD1")
         local box = Type("bad id")
         box.scripts.OnEnterPressed(box)
-        assert.equal(ID_RULES, Confirm().message:GetText())
+        assert.equal(ID_RULES, Rename().message:GetText())
         box.scripts.OnTextChanged(box, false)
-        assert.equal(ID_RULES, Confirm().message:GetText())
+        assert.equal(ID_RULES, Rename().message:GetText())
         box.scripts.OnTextChanged(box, true)
-        assert.equal("", Confirm().message:GetText())
+        assert.equal("", Rename().message:GetText())
         box:SetText("  Food  ")
         box.scripts.OnEnterPressed(box)
         assert.equal("Food", Saved(1).id)
@@ -1834,9 +1837,9 @@ describe("RingEditor (spec 011 T7)", function()
         local box = Type("bad id")
         box.scripts.OnEnterPressed(box)
         assert.is_true(Editor.IsRenaming())
-        assert.is_true(Confirm():IsShown())
+        assert.is_true(Rename():IsShown())
         assert.is_true(box:HasFocus())
-        assert.equal(ID_RULES, Confirm().message:GetText())
+        assert.equal(ID_RULES, Rename().message:GetText())
         assert.equal("1", Saved(1).id)
         assert.equal("Ring 1", W().tabs[1].label:GetText())
       end)
@@ -1849,13 +1852,13 @@ describe("RingEditor (spec 011 T7)", function()
         local box = Type("Food")
         box.scripts.OnEnterPressed(box)
         assert.is_true(Editor.IsRenaming())
-        assert.equal(ns.Rings.RENAME_MACRO_TAKEN_TEXT("Food"), Confirm().message:GetText())
+        assert.equal(ns.Rings.RENAME_MACRO_TAKEN_TEXT("Food"), Rename().message:GetText())
         assert.equal("Ring 1", W().tabs[1].label:GetText())
         assert.equal("1", Saved(1).id)
         assert.same({}, wow.macroCalls)
         Press("PAD2")
         assert.is_false(Editor.IsRenaming())
-        assert.is_false(Confirm():IsShown())
+        assert.is_false(Rename():IsShown())
       end)
 
       it("Escape in the box and B close it with nothing changed", function()
@@ -1894,7 +1897,7 @@ describe("RingEditor (spec 011 T7)", function()
         assert.equal("1", Saved(1).id)
         LeaveCombat()
         Editor.Open()
-        assert.is_false(Confirm():IsShown())
+        assert.is_false(Rename():IsShown())
         assert.is_false(Editor.IsRenaming())
       end)
 
@@ -1908,16 +1911,16 @@ describe("RingEditor (spec 011 T7)", function()
         assert.is_true(Editor.IsRenaming())
         Run("ring 1 rename One")
         assert.is_false(Editor.IsRenaming())
-        assert.is_false(Confirm():IsShown())
+        assert.is_false(Rename():IsShown())
       end)
 
-      it("the footer shows Rename and Cancel while the box is open", function()
+      it("the footer shows Okay and Cancel while the box is open", function()
         Setup({ "1" })
         wow.SetInputStyle("Gamepad")
         wow.FireEvent("GAME_PAD_ACTIVE_CHANGED", true)
         ToButton(3)
         Press("PAD1")
-        assert.same({ { 1, "Rename", true }, { 2, "Cancel", true } }, FooterLabels())
+        assert.same({ { 1, "Okay", true }, { 2, "Cancel", true } }, FooterLabels())
         Press("PAD2")
         assert.equal("Select", FooterLabels()[1][2])
       end)
@@ -2063,7 +2066,6 @@ describe("RingEditor window art (spec 013 T1)", function()
       end
       -- The old Add slice picker is 72 px wider than the right pane; the window widens by 72 while it's open.
       AssertInside(W().picker, { 0, -58, fw + 72, fh - 58 })
-      AssertInside(W().confirm, window)
     end)
 
     -- The bottom of a card, and the top and bottom of New Ring, as y offsets from the window's top.
@@ -2657,6 +2659,7 @@ describe("RingEditor window art (spec 013 T1)", function()
       for _ = BUTTON_AT[n], 2 do Press("PADDLEFT") end
     end
     local function Confirm() return W().confirm end
+    local function Rename() return W().rename end
 
     describe("collection tabs (spec 015 T5)", function()
       local NOTE = "Some toys are hidden by your Toy Box filters (Collections \226\134\146 Toys)."
@@ -3158,7 +3161,7 @@ describe("RingEditor window art (spec 013 T1)", function()
       end)
     end)
 
-    describe("confirm panel (AC4)", function()
+    describe("confirm buttons (spec 033 T7)", function()
       local function OpenConfirm(missing)
         Open({ Item(111) }, missing)
         ToButton(1)
@@ -3166,24 +3169,22 @@ describe("RingEditor window art (spec 013 T1)", function()
         assert.equal("confirm", State().mode)
       end
 
-      it("sits on an inset behind its text and has red Confirm and Cancel buttons", function()
+      it("has red Yes and No buttons, 78 x 22", function()
         OpenConfirm()
         local panel = Confirm()
-        assert.equal("InsetFrameTemplate", panel.art.template)
-        assert.is_true(panel.art.templated)
-        assert.is_true(panel.art.frameLevel < panel.frameLevel)
         for _, button in ipairs({ panel.ok, panel.cancel }) do
           assert.equal("UIPanelButtonTemplate", button.template)
           assert.is_true(button.templated)
           assert.is_false(button.protected == true)
           assert.is_true(button.label:GetWidth() < button:GetWidth())
+          assert.same({ 78, 22 }, { button:GetSize() })
         end
-        assert.equal("Confirm", panel.ok.label:GetText())
-        assert.equal("Confirm", panel.ok:GetText())
-        assert.equal("Cancel", panel.cancel.label:GetText())
+        assert.equal("Yes", panel.ok.label:GetText())
+        assert.equal("Yes", panel.ok:GetText())
+        assert.equal("No", panel.cancel.label:GetText())
       end)
 
-      it("the buttons behave as before: Cancel closes, Confirm acts; A and B too", function()
+      it("the buttons behave as before: No closes, Yes acts; A and B too", function()
         OpenConfirm()
         Confirm().cancel:Click()
         assert.equal("browse", State().mode)
@@ -3197,26 +3198,24 @@ describe("RingEditor window art (spec 013 T1)", function()
         assert.same({}, SavedIDs(1))
       end)
 
-      it("the Rename label goes on the same button and Confirm comes back", function()
+      it("Rename has Okay and Cancel on its own buttons", function()
         Open({ Item(111) })
         ToButton(3)
         Press("PAD1")
         assert.is_true(Editor.IsRenaming())
-        assert.equal("Rename", Confirm().ok.label:GetText())
-        assert.equal("Rename", Confirm().ok:GetText())
+        assert.equal("Okay", W().rename.ok.label:GetText())
+        assert.equal("Cancel", W().rename.cancel.label:GetText())
         Press("PAD2", "PADDLEFT", "PADDLEFT", "PAD1")
         assert.equal("confirm", State().mode)
-        assert.equal("Confirm", Confirm().ok.label:GetText())
+        assert.equal("Yes", Confirm().ok.label:GetText())
       end)
 
-      it("UIPanelButtonTemplate and InsetFrameTemplate missing: flat buttons and panel, same behavior", function()
-        OpenConfirm({ "UIPanelButtonTemplate", "InsetFrameTemplate" })
+      it("UIPanelButtonTemplate missing: flat buttons, same behavior", function()
+        OpenConfirm({ "UIPanelButtonTemplate" })
         local panel = Confirm()
-        assert.is_false(panel.art.templated)
-        assert.is_not_nil(panel.art.bg)
         assert.is_false(panel.ok.templated)
-        assert.equal("Confirm", panel.ok.label:GetText())
-        assert.equal("Cancel", panel.cancel.label:GetText())
+        assert.equal("Yes", panel.ok.label:GetText())
+        assert.equal("No", panel.cancel.label:GetText())
         panel.cancel:Click()
         assert.equal("browse", State().mode)
         Press("PAD1")
@@ -3231,7 +3230,7 @@ describe("RingEditor window art (spec 013 T1)", function()
         ToButton(3)
         Press("PAD1")
         assert.is_true(Editor.IsRenaming())
-        return Confirm().editBox
+        return Rename().editBox
       end
 
       it("is an InputBoxTemplate box with max letters, the ID prefilled and the focus", function()
@@ -3260,7 +3259,7 @@ describe("RingEditor window art (spec 013 T1)", function()
         -- Escape closes the box, clears the focus, and leaves the ring alone.
         ToButton(3)
         Press("PAD1")
-        local again = Confirm().editBox
+        local again = Rename().editBox
         again:SetText("Other")
         again.scripts.OnEscapePressed(again)
         assert.is_false(Editor.IsRenaming())
@@ -3270,12 +3269,12 @@ describe("RingEditor window art (spec 013 T1)", function()
         -- A user edit clears the message; a script edit does not.
         ToButton(3)
         Press("PAD1")
-        local third = Confirm().editBox
-        Confirm().message:SetText("Too long")
+        local third = Rename().editBox
+        Rename().message:SetText("Too long")
         third.scripts.OnTextChanged(third, false)
-        assert.equal("Too long", Confirm().message:GetText())
+        assert.equal("Too long", Rename().message:GetText())
         third.scripts.OnTextChanged(third, true)
-        assert.equal("", Confirm().message:GetText())
+        assert.equal("", Rename().message:GetText())
       end)
 
       it("A renames and B closes, as before; the template's focus scripts stay", function()
@@ -3285,7 +3284,7 @@ describe("RingEditor window art (spec 013 T1)", function()
         assert.is_not_nil(ns.Rings.Get("Bread"))
         ToButton(3)
         Press("PAD1")
-        local second = Confirm().editBox
+        local second = Rename().editBox
         assert.is_function(second.scripts.OnTabPressed)
         assert.is_function(second.scripts.OnEditFocusGained)
         Press("PAD2")
@@ -3307,7 +3306,7 @@ describe("RingEditor window art (spec 013 T1)", function()
         assert.is_not_nil(ns.Rings.Get("Food"))
         ToButton(3)
         Press("PAD1")
-        Confirm().editBox.scripts.OnEscapePressed(Confirm().editBox)
+        Rename().editBox.scripts.OnEscapePressed(Rename().editBox)
         assert.is_false(Editor.IsRenaming())
       end)
     end)
@@ -3559,7 +3558,7 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
       assert.equal(frame:GetFrameLevel() + 1, W().newRing:GetFrameLevel())
       assert.equal(500, frame.NineSlice:GetFrameLevel())
       assert.equal(frame:GetFrameLevel(), frame.tabInset:GetFrameLevel())
-      assert.equal(frame:GetFrameLevel() + 6, W().confirm:GetFrameLevel())
+      assert.equal(520, W().popup:GetFrameLevel())
       assert.equal(frame:GetFrameLevel() + 1, W().picker:GetFrameLevel())
       for _, slot in ipairs(W().slots) do assert.equal(frame:GetFrameLevel() + 1, slot:GetFrameLevel()) end
     end)
@@ -4346,7 +4345,7 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
           Press("PAD1")
           assert.is_true(IsOpen(), label)
           assert.same({}, Locks(), label)
-          assert.is_false(buttons[BUTTON_AT[i]]:IsShown(), label)
+          assert.is_true(buttons[BUTTON_AT[i]]:IsShown(), label) -- behind the dim
           assert.is_nil(ArrowOn(), label)
           Editor.Refresh()
           assert.same({}, Locks(), label)
@@ -4481,8 +4480,8 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
         for n, slot in ipairs(W().slots) do Add(slot, "slot" .. n) end
         for i, button in ipairs(W().buttons) do Add(button, "button" .. i) end
         Add(W().buttons[2].cover, "cover")
-        Add(W().confirm, "confirm")
-        Add(W().confirm.art, "confirmArt")
+        Add(W().popup, "popup")
+        Add(W().dim, "dim")
         Add(W().style.control.list, "styleList")
         Add(Frame().NineSlice, "border")
         return out
@@ -4518,9 +4517,9 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
 
       it("no arrow shows while the confirm panel, the rename box or the Style list is open", function()
         Setup()
-        ToButton(2) -- Delete: the arrow sits above the confirm panel's level
+        ToButton(2) -- Delete: the arrow is under the popup's level
         assert.equal(W().buttons[1], ArrowOn())
-        assert.is_true(W().arrow:GetFrameLevel() > W().confirm:GetFrameLevel())
+        assert.is_true(W().arrow:GetFrameLevel() < W().popup:GetFrameLevel())
         W().buttons[1]:Click()
         assert.equal("confirm", State().mode)
         assert.is_nil(ArrowOn())
@@ -4724,9 +4723,10 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
           UIParent:Hide()
           AllLooksClear("Alt-Z " .. i)
           UIParent:Show()
-          assert.is_false(W().buttons[BUTTON_AT[i]]:IsVisible(), i)
-          assert.is_nil(ArrowOn(), i)
-          assert.same({}, Locks(), i)
+          -- The popup is closed, and the focus kept on the button comes back with its look.
+          assert.is_false(W().popup:IsShown(), i)
+          assert.equal(W().buttons[BUTTON_AT[i]], ArrowOn(), i)
+          assert.same({ BUTTON_AT[i] }, Locks(), i)
           AtMostOneArrow(i)
         end
       end)

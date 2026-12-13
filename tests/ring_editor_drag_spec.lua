@@ -509,15 +509,18 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
       AssertIgnored({ W().tabs[1] })
     end)
 
-    it("in the Clear and Delete confirms", function()
-      W().buttons[1]:Click() -- Clear ring
-      assert.equal("confirm", State().mode)
-      AssertIgnored({ W().tabs[1] })
-      W().confirm.cancel:Click()
-      W().buttons[2]:Click() -- Delete ring
-      assert.equal("confirm", State().mode)
-      AssertIgnored({ W().tabs[1] })
-    end)
+    -- Spec 033 T7: a popup closes first, then the drop lands (the full set is in ring_editor_popup_spec.lua).
+    for button, label in pairs({ [1] = "Clear", [2] = "Delete" }) do
+      it("in the " .. label .. " confirm: the popup closes, then it lands", function()
+        W().buttons[button]:Click()
+        assert.equal("confirm", State().mode)
+        wow.SetCursor("item", 222)
+        assert.is_true(ns.RingEditorDrag.Drop("slots", 1))
+        assert.equal("browse", State().mode)
+        assert.is_false(W().confirm:IsShown())
+        assert.same({ { "item", 111 }, { "item", 222 } }, Slices(1))
+      end)
+    end
 
     it("during a controller move", function()
       State().area, State().slot = "slots", 1
@@ -530,10 +533,13 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
       assert.equal(0, Cleared())
     end)
 
-    it("while renaming", function()
+    it("while renaming: the popup closes, then it lands", function()
       W().buttons[3]:Click() -- Rename
       assert.is_true(Editor.IsRenaming())
-      AssertIgnored({ W().tabs[1], W().slots[1], ns.RingEditorDrag.DropArea() })
+      wow.SetCursor("item", 222)
+      assert.is_true(ns.RingEditorDrag.Drop("tabs", 1))
+      assert.is_false(Editor.IsRenaming())
+      assert.same({ { "item", 111 }, { "item", 222 } }, Slices(1))
     end)
 
     it("in combat and with the editor hidden", function()

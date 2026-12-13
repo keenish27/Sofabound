@@ -346,12 +346,13 @@ describe("RingEditorStyle (spec 023 T4)", function()
       assert.is_true(Shown(Row()))
     end)
 
-    it("is hidden, with no effect from a click, under every picker, confirm and the rename box", function()
+    it("is hidden under the picker, and no click has an effect under a confirm or the rename box", function()
       Init({ bar = true })
       wow.actions[ns.RingBarActions.StorageSlot(1, 1)] = { type = "spell", id = SPELL, texture = 999 }
-      local function Covered(open, close, label)
+      -- The Add picker hides the row; a confirm or the rename box leaves it behind the dim (spec 033 T7).
+      local function Covered(open, close, label, behindDim)
         open()
-        assert.is_false(Shown(Row()), label .. ": hidden")
+        assert.equal(behindDim == true, Shown(Row()), label .. ": hidden")
         local before = Snap()
         Row().next:Click()
         Row().back:Click()
@@ -371,9 +372,9 @@ describe("RingEditorStyle (spec 023 T4)", function()
         State().area, State().button = "buttons", n
         Editor.Handle("A")
       end
-      Covered(function() ToButton(2) end, function() Press("PAD2") end, "clear confirm")
-      Covered(function() ToButton(1) end, function() Press("PAD2") end, "delete confirm")
-      Covered(function() ToButton(3) end, function() Press("PAD2") end, "rename box")
+      Covered(function() ToButton(2) end, function() Press("PAD2") end, "clear confirm", true)
+      Covered(function() ToButton(1) end, function() Press("PAD2") end, "delete confirm", true)
+      Covered(function() ToButton(3) end, function() Press("PAD2") end, "rename box", true)
       assert.is_false(Editor.IsRenaming())
     end)
 

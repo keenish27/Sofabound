@@ -435,19 +435,14 @@ local function PickerPrompts(state, c, out)
   out[5] = Item("LB", "Category", index > 1 or index < #PICKER_TABS)
 end
 
-local function ConfirmPrompts(_, _, out)
-  out[1] = Item("A", "Confirm", true)
-  out[2] = Item("B", "Cancel", true)
-end
-
 local function StyleListPrompts(_, _, out)
   out[1] = Item("A", "Select", true)
   out[2] = Item("B", "Cancel", true)
 end
 
+-- No confirm here: the editor labels it with the popup buttons' words.
 local PROMPTS = {
-  browse = BrowsePrompts, move = MovePrompts, picker = PickerPrompts, confirm = ConfirmPrompts,
-  styleList = StyleListPrompts,
+  browse = BrowsePrompts, move = MovePrompts, picker = PickerPrompts, styleList = StyleListPrompts,
 }
 
 function RingEditorState.Prompts(state, ctx)
