@@ -25,11 +25,6 @@ Temporary states between commits of this branch, all meant:
 
 README.md is updated in **T9**. No task changes the TOC version or `CHANGELOG.md`: the release step does.
 
-**For the session running the build, right after T3 is committed and before T4 starts** (user decision, 2026-12-12): the
-line numbers in T4-T9's `Read first` lists are stale, because the spec gained lines and T3 moves code and tests. Replace
-them with names (spec headings, behavior and AC numbers, functions, `describe`/`it` names), checked against the current
-files. Change nothing else in those tasks. Commit as `[033] Replace stale line references in T4-T9`, then delete this note.
-
 ## Shared decisions
 Design choices within the spec, which always comes first. Names are fixed unless a task says otherwise.
 
