@@ -6464,6 +6464,49 @@ describe("wow_stubs flyout widgets (spec 023 T5)", function()
   end)
 end)
 
+describe("wow_stubs GetBindingKey and CloseSpecialWindows (spec 033)", function()
+  before_each(function() wow.Reset() end)
+
+  it("GetBindingKey answers the command's keys, nothing for an unbound one, and is reset", function()
+    assert.equal("PADDLEFT", GetBindingKey("GAMEPADACTIONBUTTON1", 1))
+    assert.equal("PAD1", GetBindingKey("GAMEPADACTIONBUTTON8", 1))
+    wow.bindingKeys.GAMEPADACTIONBUTTON8 = { "PAD1", "PAD5" }
+    assert.same({ "PAD1", "PAD5" }, { GetBindingKey("GAMEPADACTIONBUTTON8") })
+    wow.bindingKeys.GAMEPADACTIONBUTTON8 = nil
+    assert.equal(0, select("#", GetBindingKey("GAMEPADACTIONBUTTON8")))
+    assert.has_error(function() GetBindingKey(1) end)
+    wow.Reset()
+    assert.equal("PAD1", GetBindingKey("GAMEPADACTIONBUTTON8"))
+  end)
+
+  it("CloseSpecialWindows hides the listed shown frames, also under a hidden parent", function()
+    local parent = CreateFrame("Frame", nil, UIParent)
+    local listed = CreateFrame("Frame", "TestListedFrame", parent)
+    local other = CreateFrame("Frame", "TestOtherFrame", UIParent)
+    table.insert(UISpecialFrames, "TestListedFrame")
+    parent:Hide()
+    assert.is_true(wow.CloseSpecialWindows())
+    assert.is_false(listed:IsShown())
+    assert.is_true(other:IsShown())
+    assert.is_false(wow.CloseSpecialWindows())
+  end)
+
+  it("the export calls GetBindingKey and closes special windows as the stubs say", function()
+    if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+    local function Has(file, needle)
+      local f = assert(io.open(wow.BlizzardUIPath() .. "/" .. file, "r"))
+      local text = f:read("*a")
+      f:close()
+      assert.is_truthy(text:find(needle, 1, true), "missing in export: " .. needle)
+    end
+    Has("Blizzard_GamepadActionBars/ActionBarEditFrame.lua", "GetBindingKey(binding, 1)")
+    for i = 1, 8 do Has("Blizzard_GamepadActionBars/Bindings.xml", 'name="GAMEPADACTIONBUTTON' .. i .. '"') end
+    local manager = "Blizzard_UIParentPanelManager/Shared/UIParentPanelManager.lua"
+    Has(manager, "function CloseSpecialWindows()")
+    Has(manager, "for index, value in pairs(UISpecialFrames) do")
+  end)
+end)
+
 describe("wow_stubs IsKeyDown (spec 023)", function()
   before_each(function() wow.Reset() end)
 

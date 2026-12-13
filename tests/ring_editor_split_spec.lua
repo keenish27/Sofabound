@@ -1,6 +1,6 @@
 -- Spec 017: the ring editor's pickers live in their own files. These tests pin what must not change
--- by the split: the global frame names, the public ns.RingEditor API and (T2) opening the two
--- pickers in any order.
+-- by the split: the global frame names, the public ns.RingEditor API and (T2) using the Add picker and
+-- Place in any order.
 local wow = require("tests.wow_stubs")
 
 local SPELL = 5
@@ -53,6 +53,17 @@ local GLOBAL_NAMES = {
   "SofaboundRing_Editor_Up",
   "SofaboundRing_Editor_X",
   "SofaboundRing_Editor_Y",
+  -- Placing (spec 033).
+  "SofaboundRing_PlaceFooter",
+  "SofaboundRing_PlacePanel",
+  "SofaboundRing_Place_1",
+  "SofaboundRing_Place_2",
+  "SofaboundRing_Place_3",
+  "SofaboundRing_Place_4",
+  "SofaboundRing_Place_5",
+  "SofaboundRing_Place_6",
+  "SofaboundRing_Place_7",
+  "SofaboundRing_Place_8",
 }
 
 -- The ones of those that are frames (CreateFrame with a name).
@@ -98,6 +109,8 @@ describe("ring editor split (spec 017)", function()
     wow.SetInputStyle("Gamepad")
     wow.InstallMacros()
     wow.InstallActionBar()
+    wow.MakeGamepadActionBar()
+    wow.AllowBarReads()
     wow.spells[SPELL] = { name = "Fireball", icon = 999, known = true, usable = true }
   end
 
@@ -107,14 +120,15 @@ describe("ring editor split (spec 017)", function()
     it("creates no editor frame or global at load (the pickers' files included)", function()
       Setup()
       for key in pairs(GlobalNames()) do
-        assert.is_falsy(key:find("^SofaboundRing_Editor"), key)
+        assert.is_falsy(key:find("^SofaboundRing_Editor") or key:find("^SofaboundRing_Place"), key)
       end
       for _, frame in ipairs(wow.frames) do
-        assert.is_falsy(type(frame.name) == "string" and frame.name:find("^SofaboundRing_Editor"))
+        assert.is_falsy(type(frame.name) == "string" and (frame.name:find("^SofaboundRing_Editor")
+          or frame.name:find("^SofaboundRing_Place")))
       end
     end)
 
-    it("opening the editor and both pickers creates exactly the 0.7.5 names", function()
+    it("the editor, the Add picker and placing create exactly the listed names", function()
       Setup()
       local before, framesBefore = GlobalNames(), #wow.frames
       ns.RingEditor.Open()
@@ -130,16 +144,10 @@ describe("ring editor split (spec 017)", function()
       Press("PAD2") -- B closes the picker
       assert.equal("browse", State().mode)
       Press("PAD4") -- Y: Place on action bar
-      assert.equal("place", State().mode)
-      Press("PADRSHOULDER", "PADLSHOULDER") -- change pages
-      wow.actions[ns.RingBarActions.StorageSlot(State().placePage, State().placeSlot)] =
-        { type = "spell", id = SPELL, texture = 999 }
-      wow.FireEvent("ACTIONBAR_SLOT_CHANGED")
-      wow.AdvanceTime(0)
-      Press("PAD1") -- A on a used slot: the replace confirm
-      assert.equal("placeConfirm", State().mode)
-      Press("PAD2", "PAD2") -- cancel the confirm, close the picker
-      assert.equal("browse", State().mode)
+      assert.is_true(_G.SofaboundRing_PlacePanel:IsShown())
+      wow.actions[ns.RingBarActions.StorageSlot(1, 1)] = { type = "spell", id = SPELL, texture = 999 }
+      Press("PADDLEFT", "PAD2") -- hold the spell, then cancel
+      assert.is_true(ns.RingEditor.GetFrame():IsShown())
       ns.RingEditor.Close()
       assert.same(GLOBAL_NAMES, Sorted(Added(before, GlobalNames())))
       local named = {}
@@ -151,13 +159,14 @@ describe("ring editor split (spec 017)", function()
     end)
   end)
 
-  describe("opening the pickers in any order (spec 017 T2 edge case)", function()
-    -- Whether each picker shows, against the state's mode.
-    local function AssertShown(mode)
-      local widgets = ns.RingEditor.GetWidgets()
-      assert.equal(mode, State().mode)
-      assert.equal(mode == "picker", widgets.picker:IsShown())
-      assert.equal(mode == "place", widgets.barPicker:IsShown())
+  describe("the Add picker and Place in any order (spec 017 T2 edge case)", function()
+    -- `what`: "browse", "picker" or "place".
+    local function AssertShown(what)
+      assert.equal(what == "picker" and "picker" or "browse", State().mode)
+      assert.equal(what == "picker", ns.RingEditor.GetWidgets().picker:IsShown())
+      assert.equal(what ~= "place", ns.RingEditor.GetFrame():IsShown())
+      local panel = _G.SofaboundRing_PlacePanel
+      assert.equal(what == "place", panel ~= nil and panel:IsShown())
     end
 
     local function PlacedCount()
@@ -168,7 +177,7 @@ describe("ring editor split (spec 017)", function()
       return n
     end
 
-    it("Add, Place, Add, Place twice, then a place on an empty slot: no errors, the 0.7.5 names", function()
+    it("Add, Place, Add, Place twice, then a place on an empty slot: no errors, the listed names", function()
       Setup()
       local before, framesBefore = GlobalNames(), #wow.frames
       ns.RingEditor.Open()
@@ -193,11 +202,9 @@ describe("ring editor split (spec 017)", function()
         AddThenPlace()
         if round == 1 then Back() end
       end
-      -- Still in the slot picker: A places on the focused (empty) slot.
-      local page, slot = State().placePage, State().placeSlot
-      local storage = ns.RingBarActions.StorageSlot(page, slot)
+      local storage = ns.RingBarActions.StorageSlot(1, 1)
       assert.is_nil(wow.actions[storage])
-      Press("PAD1")
+      Press("PADDLEFT")
       AssertShown("browse")
       assert.equal("macro", wow.actions[storage].type)
       assert.equal(1, PlacedCount())

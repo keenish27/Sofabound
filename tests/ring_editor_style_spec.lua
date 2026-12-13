@@ -53,7 +53,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
   -- Rings "1" (two slices) and "2" (empty) unless opts.list; opts.main is the saved main style;
   -- opts.missing lists atlases to leave unknown (true: all nine); opts.noOpen skips Editor.Open;
   -- opts.noOtherArt leaves the box's states, the list's art and the pointer's art unknown; opts.bar
-  -- installs the macro and action bar fakes (the slot picker).
+  -- installs the macro and action bar fakes (placing).
   local function Init(opts)
     opts = opts or {}
     local list = opts.list or {
@@ -368,11 +368,6 @@ describe("RingEditorStyle (spec 023 T4)", function()
       Covered(function() Press("PADDRIGHT", "PADDRIGHT") ; State().slot = 3; Press("PAD1") end,
         function() Press("PAD2") end, "add picker")
       assert.equal("browse", State().mode)
-      -- Slot picker, then its replace confirm.
-      Covered(function() Press("PADDLEFT", "PADDLEFT", "PAD4") end, function() Press("PAD2") end, "slot picker")
-      assert.equal("browse", State().mode)
-      Covered(function() Press("PAD4", "PAD1") end, function() Press("PAD2", "PAD2") end, "replace confirm")
-      assert.equal("browse", State().mode)
       -- Clear and Delete confirms, the rename box.
       local function ToButton(n)
         State().area, State().button = "buttons", n
@@ -665,7 +660,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
       assert.same({}, calls)
     end)
 
-    it("Y opens the slot picker and B returns to the row; LB and RB keep the focus on it", function()
+    it("Y starts placing and B returns to the row; LB and RB keep the focus on it", function()
       Init({ bar = true })
       ToRow()
       Press("PADDDOWN", "PADDUP", "PADRSHOULDER")
@@ -673,10 +668,10 @@ describe("RingEditorStyle (spec 023 T4)", function()
       assert.equal(2, State().selected)
       local column = State().styleColumn
       Press("PAD4")
-      assert.equal("place", State().mode)
+      assert.is_false(Editor.GetFrame():IsShown())
       assert.is_false(Shown(Row()))
       Press("PAD2")
-      assert.equal("browse", State().mode)
+      assert.is_true(Editor.GetFrame():IsShown())
       assert.equal("style", State().area)
       assert.equal(column, State().styleColumn)
       assert.is_true(Shown(Row()))
@@ -1178,7 +1173,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
       function()
         local HIDES = {
           ["the row"] = function() ns.RingEditorStyle.Hide() end,
-          ["a picker"] = function() Press("PAD4") end,
+          ["placing"] = function() Press("PAD4") end,
           ["the editor"] = function() Editor.Close() end,
           ["the whole UI"] = function() UIParent:Hide() end,
           combat = function() wow.FireEvent("PLAYER_REGEN_DISABLED") end,

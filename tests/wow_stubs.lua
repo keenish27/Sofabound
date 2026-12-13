@@ -129,7 +129,7 @@ local INSTALLED = {
   "C_InputInterfaceStyle", "Enum", "PanelTemplates_GetSelectedTab", "GlueTemplates_GetSelectedTab",
   "InGlue", "SmartNavigation_MarkFrameIgnored", "GAMEPAD_SHOULDER_LEFT", "GAMEPAD_SHOULDER_RIGHT",
   -- Override bindings (always installed) and input icons (only after M.InstallInputIcons()).
-  "SetOverrideBindingClick", "ClearOverrideBindings", "GetBindingAction",
+  "SetOverrideBindingClick", "ClearOverrideBindings", "GetBindingAction", "GetBindingKey",
   -- Secure handlers, state drivers and gamepad state (spec 008; always installed).
   "C_GamePad", "SecureHandlerWrapScript", "SecureHandlerExecute", "SecureHandlerSetFrameRef",
   "RegisterStateDriver", "UnregisterStateDriver",
@@ -272,6 +272,8 @@ M.cursor = nil
 M.cursorX, M.cursorY, M.mouseDown, M.mouseOver = 0, 0, {}, {}
 M.keysDown = {} -- the keys IsKeyDown reports down (name -> true; set with M.SetKeyDown)
 M.keyReads = {} -- every IsKeyDown call: { key, excludeBindingState, inCombat }
+-- The keys of each binding command, for GetBindingKey: command -> { key1, key2 }.
+M.bindingKeys = {}
 M.cvars, M.cvarDefaults = {}, {} -- CVar values / defaults by name, strings (see InstallCVars)
 M.cvarSets = {} -- C_CVar.SetCVar calls: { name, value, inCombat }
 M.sounds = {} -- every PlaySound call: { id, inCombat } (spec 023 T4, see the install in Reset)
@@ -3366,6 +3368,37 @@ function M.SetKeyDown(key, down)
   M.keysDown[key] = down and true or nil
 end
 
+--- GetBindingKey(command, mode, context) -> key1, key2; nothing when the command has no key. Not in the
+--  export's generated docs: written from how Blizzard calls it, with 1 for the one gamepad key
+--  (ActionBarEditFrame.lua:95) and with nil for two (Blizzard_Keybindings.lua:105). The stub ignores the last
+--  two arguments. The 8 action bar defaults are what the spec 033 probe read (docs/client-facts.md).
+function M.GetBindingKey(command)
+  assert(type(command) == "string", "GetBindingKey: command must be a string")
+  return unpack(M.bindingKeys[command] or {})
+end
+
+function M.DefaultBindingKeys()
+  local keys = {}
+  for i, key in ipairs({ "PADDLEFT", "PADDUP", "PADDRIGHT", "PADDDOWN", "PAD3", "PAD4", "PAD2", "PAD1" }) do
+    keys["GAMEPADACTIONBUTTON" .. i] = { key }
+  end
+  return keys
+end
+
+--- What Blizzard's Escape handling does (CloseSpecialWindows, UIParentPanelManager.lua:1106-1116): hides
+--  every frame named in UISpecialFrames whose own shown flag is set. Returns whether there was one.
+function M.CloseSpecialWindows()
+  local found = false
+  for _, name in pairs(_G.UISpecialFrames) do
+    local frame = _G[name]
+    if frame and frame:IsShown() then
+      frame:Hide()
+      found = true
+    end
+  end
+  return found
+end
+
 --- Names the frames the pointer is over (none when called with no args).
 function M.SetMouseOver(...)
   M.mouseOver = {}
@@ -3716,6 +3749,8 @@ function M.Reset()
     return M.mouseDown[button] == true
   end
   _G.IsKeyDown = M.IsKeyDown
+  M.bindingKeys = M.DefaultBindingKeys()
+  _G.GetBindingKey = M.GetBindingKey
   _G.DISABLED_FONT_COLOR = Color(0.5, 0.5, 0.5)
   _G.GetTime = function() return M.time end
   _G.GetBuildInfo = function() return "1.60.1", "00000", "Jan 1 2026", 16001 end

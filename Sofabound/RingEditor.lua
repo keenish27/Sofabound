@@ -25,10 +25,11 @@
 -- "styleList" means the list is open. ToBrowse and MatchStyleList keep the two in step. SetModeTarget
 -- holds its ring, so the list closes when that ring changes, as a picker does.
 -- The Add slice picker (spec 011 T8, spec 015) lives in RingEditorAddPicker.lua.
--- The Place on action bar slot picker (spec 016) lives in RingEditorPlace.lua.
--- Both are drawn over the slot grid and load right after this file. While either is open the window
--- is one button row taller (the Add slice picker also 64 px wider, spec 030) and a red Back button
--- (frame.backButton, unnamed) sits bottom-left of the right panel: a click does what B does there.
+-- It's drawn over the slot grid and loads right after this file. While it's open the window is one button
+-- row taller and 96 px wider, and a red Back button (frame.backButton, unnamed) sits bottom-left of the
+-- right panel: a click does what B does there.
+-- Placing a ring on the action bar (spec 033) lives in RingEditorPlace.lua. It hides this window, which
+-- keeps its ring and focus (HideForPlacing, ShowAfterPlacing).
 -- Mouse drag and drop (spec 018) lives in RingEditorDrag.lua (loads after RingEditorPlace.lua); this
 -- file only calls out to it from the slot and tab scripts (drops, slice drags, ring tab drags),
 -- OnMouseClick, the drawing, CreateWindow, RingEditor.Handle and OnHide (both stop a mouse slice
@@ -100,7 +101,7 @@
 --  * The editor works out of combat only. Open refuses in combat; PLAYER_REGEN_DISABLED hides the
 --    window at once (an unprotected frame; the handler runs before lockdown starts, so the clear is
 --    still allowed). If lockdown has already started, the clear waits for PLAYER_REGEN_ENABLED and
---    the bound buttons do nothing meanwhile. Every close drops move/picker/confirm/place/list state; edits
+--    the bound buttons do nothing meanwhile. Every close drops move/picker/confirm/list state; edits
 --    only happen in a completed action, so nothing half-done is saved.
 --  * Escape: the window's name is added once to UISpecialFrames, so Blizzard's Escape handling
 --    hides it. That's fine for an unprotected frame (the protected ring frames are never added).
@@ -108,9 +109,6 @@
 --    Blizzard's gamepad action bar. On that path it only closes open rings (Ring.CloseAll), shows
 --    this frame and sets its own override bindings: no UI panel calls, no Settings panel, no
 --    Blizzard binding state.
---  * Place on action bar (spec 016; Y or the Place button): its rules (combat, taint, placing only
---    through RingBarActions, never touching Blizzard's gamepad action bar edit frame) are in
---    RingEditorPlace.lua's header.
 --  * Rings are read from Rings.All() each time (never kept across a change) and retired instances
 --    are skipped. The selection follows the saved record table, so a rename keeps it.
 local _, ns = ...
@@ -320,15 +318,12 @@ end
 
 local function Context(rings)
   local picking = state.mode == "picker"
-  local placing = Internal.IsPlacing()
   return {
     ringCount = #rings,
     filled = SliceCount(SelectedRing(rings)),
     maxRings = ns.RingData.MAX_RINGS,
     rowCount = picking and Internal.AddPickerRowCount() or 0,
     rowDisabled = picking and Internal.AddPickerRowDisabled or nil,
-    placeable = placing and Internal.PlaceableSlot or nil,
-    slotState = placing and Internal.PlaceSlotState or nil,
   }
 end
 
@@ -343,16 +338,10 @@ local function SetModeTarget(ring)
 end
 
 local function ToBrowse()
-  if Internal.IsPlacing() then
-    -- Back to where Y was pressed (the slot picker saved it).
-    RingEditorState.ClosePlace(state)
-  elseif state.mode ~= "browse" then
-    RingEditorState.SetMode(state, "browse")
-  end
+  if state.mode ~= "browse" then RingEditorState.SetMode(state, "browse") end
   SetModeTarget(nil)
   confirmKind = nil
   Internal.CloseStyleList()
-  Internal.ResetPlace()
   Internal.ResetAddPicker()
 end
 
@@ -646,16 +635,11 @@ local function SetButtonText(button, text)
 end
 
 local function DrawConfirm(ring)
-  if not Internal.IsPlacing() then HideRightPanel() end
+  HideRightPanel()
   if renaming then
     confirmPanel.text:SetText("Rename " .. ring.names.display .. " to (1-8 letters or digits):")
     SetButtonText(confirmPanel.ok, RingEditor.RENAME_LABEL)
     confirmPanel.editBox:Show()
-  elseif state.mode == "placeConfirm" then
-    confirmPanel.text:SetText(ns.RingBarLayout.ReplaceText(Internal.PlaceAskName(), ring.id))
-    confirmPanel.message:SetText("")
-    SetButtonText(confirmPanel.ok, RingEditor.CONFIRM_LABEL)
-    confirmPanel.editBox:Hide()
   else
     confirmPanel.text:SetText(RingEditor.ConfirmText(confirmKind, ring))
     confirmPanel.message:SetText("")
@@ -681,13 +665,9 @@ local function DrawFooter(rings, refreshLook)
   ControllerUI.SetFooterPrompts(footer, prompts, refreshLook)
 end
 
--- The window is one button row taller while the Add slice picker or the slot picker is open, so the
--- Back button sits below the picker (Blizzard's layout). The Add slice picker also makes it
--- PICKER_EXTRA_W wider (eight tabs, spec 031): the window is anchored by one TOP point, moved half the
--- extra to the right, so the left edge, ring list and grid stay put and only the right edge moves out
--- (the title, close X and footer follow the centre). The height is anchored by the top edge (set in
--- CreateWindow), so only the height changes. The footer hangs from the window's bottom and follows;
--- the tab inset's height follows too (its top-left stays put).
+-- The window is one button row taller while the Add slice picker is open, so the Back button sits below
+-- the picker, and PICKER_EXTRA_W wider for its tabs. It's anchored by one TOP point, moved half the extra
+-- to the right, so only the right and bottom edges move.
 local function DrawWindowSize(tall, backShown, wide)
   tall = tall and true or false
   wide = wide and true or false
@@ -788,20 +768,11 @@ local function Draw(rings, refreshLook)
   local ring = SelectedRing(rings)
   local addPicker = Internal.AddPickerFrame()
   if addPicker and (state.mode ~= "picker" or not ring) then addPicker:Hide() end
-  local placePicker = Internal.PlacePickerFrame()
-  local placing = ring and Internal.IsPlacing()
-  if placePicker and not placing then placePicker:Hide() end
-  local confirming = ring and (renaming or (state.mode == "confirm" and confirmKind)
-    or state.mode == "placeConfirm")
+  local confirming = ring and (renaming or (state.mode == "confirm" and confirmKind))
   if confirmPanel and not confirming then confirmPanel:Hide() end
   if ring and state.mode == "picker" then
     hint:Hide()
     Internal.DrawAddPicker()
-  elseif placing then
-    hint:Hide()
-    Internal.DrawPlace(ring)
-    -- The replace confirm sits over the picker (the panel's frame level is above it).
-    if confirming then DrawConfirm(ring) end
   elseif confirming then
     hint:Hide()
     DrawConfirm(ring)
@@ -814,10 +785,8 @@ local function Draw(rings, refreshLook)
     HideRightPanel()
     hint:SetShown(#rings == 0)
   end
-  local pickerOpen = state.mode == "picker" or (placing and true or false)
-  DrawWindowSize(ring ~= nil and pickerOpen,
-    ring ~= nil and not renaming and (state.mode == "picker" or state.mode == "place"),
-    ring ~= nil and state.mode == "picker")
+  local pickerOpen = ring ~= nil and state.mode == "picker"
+  DrawWindowSize(pickerOpen, pickerOpen and not renaming, pickerOpen)
   DrawFooter(rings, refreshLook)
   DrawFocusLooks() -- last: every control has been shown or hidden
 end
@@ -859,8 +828,6 @@ local function Sync(rings)
   if not ring or ring.record ~= modeRecord or ring.key ~= modeKey
       or (state.mode == "picker" and SliceCount(ring) >= RingEditorState.SLOTS) then
     ToBrowse()
-    -- Leaving the slot picker restores the focus saved when it opened: keep it in range.
-    RingEditorState.Clamp(state, Context(rings))
   end
 end
 
@@ -969,7 +936,7 @@ function ACTIONS.pressButton(action, rings)
   elseif button == "rename" then
     OpenRename(ring)
   elseif button == "place" then
-    Internal.OpenPlace(ring)
+    Internal.StartPlacing(ring)
   end
 end
 
@@ -1094,7 +1061,7 @@ end
 --- A mouse click on the confirm panel's buttons, or Enter in the rename box: acts like A or B.
 local function OnConfirmClick(input)
   if not frame or not frame:IsShown() or InCombatLockdown() then return end
-  if state.mode == "confirm" or state.mode == "placeConfirm" or renaming then RingEditor.Handle(input) end
+  if state.mode == "confirm" or renaming then RingEditor.Handle(input) end
 end
 
 ---------------------------------------------------------------------------
@@ -1133,8 +1100,6 @@ end
 Internal.State = function() return state end
 Internal.Frame = function() return frame end
 Internal.Slots = function() return slots end
-Internal.ModeTarget = function() return modeRecord, modeKey end
-Internal.ClearConfirmKind = function() confirmKind = nil end
 Internal.Context = Context
 Internal.OnMouseClick = OnMouseClick
 Internal.GRID_WIDTH = RingEditorState.COLUMNS * SLOT_SIZE + (RingEditorState.COLUMNS - 1) * SLOT_GAP
@@ -1145,6 +1110,7 @@ Internal.SliceCount = SliceCount
 Internal.Sync = Sync
 Internal.ToBrowse = ToBrowse
 Internal.SetModeTarget = SetModeTarget
+Internal.ModeTarget = function() return modeRecord, modeKey end -- for tests
 Internal.Print = Print
 Internal.ShowError = ShowError
 Internal.RunAction = RunAction
@@ -1363,11 +1329,10 @@ local function NewConfirmArt()
   confirmPanel.art = art
 end
 
--- The confirm panel sits this many levels above the window, so it draws over the slot picker
--- (picker +1, its rows +2, its slot buttons +3) when it asks before replacing a slot.
+-- The confirm panel sits this many levels above the window: over the window's controls and focus arrow.
 local CONFIRM_LEVEL_OFFSET = 6
 
--- The Clear/Delete confirm, the replace confirm and the rename box: one panel over the grid.
+-- The Clear/Delete confirm and the rename box: one panel over the grid.
 local function NewConfirmPanel()
   confirmPanel = CreateFrame("Frame", nil, frame)
   -- Set before its children exist, so they are made above it (parent + 1).
@@ -1502,16 +1467,18 @@ local function NewHint()
   hint:Hide()
 end
 
--- Escape: Blizzard's CloseSpecialWindows hides every shown frame named in UISpecialFrames.
-local function AddToSpecialFrames()
+-- Escape: Blizzard's CloseSpecialWindows hides every shown frame named in UISpecialFrames. Adds `name`
+-- once. Only for unprotected frames.
+local function AddToSpecialFrames(name)
   local list = UISpecialFrames
   if type(list) ~= "table" then return end
-  for _, name in ipairs(list) do
-    if name == EDITOR_NAME then return end
+  for _, listed in ipairs(list) do
+    if listed == name then return end
   end
-  -- The one write into a Blizzard table in this file (the documented way to get Escape).
-  list[#list + 1] = EDITOR_NAME -- luacheck: ignore 122
+  -- The one write into a Blizzard table in the editor files (the documented way to get Escape).
+  list[#list + 1] = name -- luacheck: ignore 122
 end
+Internal.AddToSpecialFrames = AddToSpecialFrames
 
 local function ClearPressed()
   pressed.B, pressed.Y = nil, nil
@@ -1527,32 +1494,29 @@ local function OnShow()
 end
 
 --- Also runs when only a parent hides (Alt-Z). Every look is cleared last, even if ToBrowse raises (it
--- closes the Style list, which redraws its pointer): then the two pickers are still reset too, and the
--- error is raised again at the end.
+-- closes the Style list, which redraws its pointer): then the Add picker is still reset too, and the
+-- error is raised again at the end. The state keeps its area, tab, slot, button and selected ring:
+-- ShowAfterPlacing relies on that.
 local function OnHide()
   ns.RingEditorDrag.StopSliceDrag() -- no change (spec 018)
   ClearPressed()
   Unbind()
   CloseRename()
   local ok, message = pcall(ToBrowse)
-  if not ok then
-    pcall(Internal.ResetPlace)
-    pcall(Internal.ResetAddPicker)
-  end
+  if not ok then pcall(Internal.ResetAddPicker) end
   if footer then ControllerUI.HideFooter(footer) end
   ClearLooks()
   if not ok then error(message, 0) end
 end
 
--- The mouse way out of the two pickers: a click does what B does there (RingEditor.Handle("B")).
+-- The mouse way out of the Add picker: a click does what B does there (RingEditor.Handle("B")).
 -- Unnamed, not in panelButtons, never focused; shown by Draw. Label read once, here.
 local function NewBackButton()
   local back = NewRedButton(frame, BUTTON_WIDTHS.rename, BUTTON_H,
     ns.RingBarLayout.Text(_G, "BACK", "Back"))
   back:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", GRID_X, 16)
   back:SetScript("OnClick", function()
-    if frame:IsShown() and not InCombatLockdown() and not renaming
-        and (state.mode == "picker" or state.mode == "place") then
+    if frame:IsShown() and not InCombatLockdown() and not renaming and state.mode == "picker" then
       RingEditor.Handle("B")
     end
   end)
@@ -1583,7 +1547,6 @@ local function CreateWindow()
   for n = 1, RingEditorState.SLOTS do slots[n] = NewSlot(n) end
   for i, name in ipairs(RingEditorState.BUTTONS) do panelButtons[i] = NewPanelButton(i, name) end
   Internal.NewAddPicker()
-  Internal.NewPlacePicker()
   ns.RingEditorStyle.Create()
   NewConfirmPanel()
   NewBackButton()
@@ -1596,7 +1559,7 @@ local function CreateWindow()
   frame.focusArrow = ChoiceBox.NewPointer(frame, "LEFT")
   frame:SetScript("OnShow", OnShow)
   frame:SetScript("OnHide", OnHide)
-  AddToSpecialFrames()
+  AddToSpecialFrames(EDITOR_NAME)
 end
 
 ---------------------------------------------------------------------------
@@ -1617,7 +1580,7 @@ RingEditor.Refusal = Refusal
 
 --- Opens the editor on ring `id` (case-insensitive; the first ring when nil or unknown). Out of
 -- combat only, with rings on and available; otherwise prints why to chat (slash commands and an empty
--- ring's click; spec 032 keeps them in chat). Closes any open ring first.
+-- ring's click; spec 032 keeps them in chat). Closes any open ring first, and cancels placing.
 -- Returns true when the editor is shown.
 function RingEditor.Open(id)
   local why = Refusal()
@@ -1625,6 +1588,7 @@ function RingEditor.Open(id)
     Print(why)
     return false
   end
+  Internal.ClosePlacing()
   ns.Ring.CloseAll()
   if not frame then CreateWindow() end
   if not frame:IsShown() then state = RingEditorState.New() end
@@ -1640,15 +1604,35 @@ function RingEditor.Open(id)
   return true
 end
 
---- Hides the editor (its OnHide clears the bindings and drops any move/picker/confirm/Style list).
+--- Hides the editor (its OnHide clears the bindings and drops any move/picker/confirm/Style list). While
+-- a ring is being placed, cancels that instead. Combat, a loading screen and turning rings off come here.
 function RingEditor.Close()
+  Internal.ClosePlacing()
   if frame and frame:IsShown() then frame:Hide() end
+end
+
+--- Hides the editor while a ring is being placed. Not a close: the ring and the focus are kept.
+function Internal.HideForPlacing()
+  frame:Hide()
+end
+
+--- Shows the editor again as HideForPlacing left it. Open would start over on a new state.
+function Internal.ShowAfterPlacing()
+  if InCombatLockdown() then return end
+  frame:Show()
+  RingEditor.Refresh(true)
 end
 
 function RingEditor.IsRenaming() return renaming end
 
-function RingEditor.IsShown()
+function Internal.IsWindowShown()
   return frame ~= nil and frame:IsShown() and true or false
+end
+
+--- Also true while placing a ring, when the window is hidden: other modules leave the controller keys
+-- alone while this is true.
+function RingEditor.IsShown()
+  return Internal.IsWindowShown() or Internal.IsPlacing()
 end
 
 --- Test and T8-T10 helpers: the window, the binding owner and the focus state (read only).
@@ -1658,7 +1642,7 @@ function RingEditor.GetState() return state end
 function RingEditor.GetWidgets()
   return {
     tabs = tabs, slots = slots, buttons = panelButtons, hint = hint, footer = footer,
-    picker = Internal.AddPickerFrame(), confirm = confirmPanel, barPicker = Internal.PlacePickerFrame(),
+    picker = Internal.AddPickerFrame(), confirm = confirmPanel,
     back = frame and frame.backButton, style = ns.RingEditorStyle.Row(),
     arrow = frame and frame.focusArrow, pickerArrow = Internal.AddPickerArrow(),
   }
@@ -1676,7 +1660,7 @@ local function OnLoadingScreen()
 end
 
 local function OnRegenEnabled()
-  if unbindPending and not InCombatLockdown() and not RingEditor.IsShown() then Unbind() end
+  if unbindPending and not InCombatLockdown() and not Internal.IsWindowShown() then Unbind() end
 end
 
 local function RefreshLook()
@@ -1687,21 +1671,17 @@ end
 -- each would redraw everything. They only queue a redraw for the next frame; one redraw runs.
 local function FlushQueued()
   refreshQueued = false
-  if not RingEditor.IsShown() then return end
+  if not Internal.IsWindowShown() then return end
   if state.mode == "picker" then
     local rings = LiveRings()
     Sync(rings)
     if state.mode == "picker" then Internal.RebuildAddPickerRows(SelectedRing(rings)) end
-  elseif Internal.IsPlacing() then
-    local rings = LiveRings()
-    Sync(rings)
-    if Internal.IsPlacing() then Internal.RefreshPlace(rings) end
   end
   RingEditor.Refresh()
 end
 
 local function RefreshShown()
-  if refreshQueued or not RingEditor.IsShown() then return end
+  if refreshQueued or not Internal.IsWindowShown() then return end
   local after = C_Timer and C_Timer.After
   if type(after) ~= "function" then
     FlushQueued()
@@ -1738,10 +1718,6 @@ pcall(ns.RegisterEvent, "PLAYER_EQUIPMENT_CHANGED", RefreshShown)
 -- Spell rank text arriving after a load request (SpellDocumentation.lua); unverified on Forever.
 pcall(ns.RegisterEvent, "SPELL_DATA_LOAD_RESULT", RefreshShown)
 pcall(ns.RegisterEvent, "SPELL_TEXT_UPDATE", RefreshShown)
--- The slot picker's page (spec 016): a slot changed, or a macro's name or icon
--- (ActionBarFrameDocumentation.lua, UIMacrosDocumentation.lua in the export's generated docs).
-pcall(ns.RegisterEvent, "ACTIONBAR_SLOT_CHANGED", RefreshShown)
-pcall(ns.RegisterEvent, "UPDATE_MACROS", RefreshShown)
 -- In the export's generated docs (LoadingScreenDocumentation.lua, InputDocumentation.lua);
 -- unverified on Forever, so an unknown event must not break the rest of the file.
 pcall(ns.RegisterEvent, "LOADING_SCREEN_ENABLED", OnLoadingScreen)

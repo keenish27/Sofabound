@@ -127,6 +127,9 @@ read_globals = {
   -- generated API docs; AHBuyConfirm (spec 006) and the ring editor's key poll (spec 011) check it
   -- is a function before calling it.
   "GetBindingAction",
+  -- GetBindingKey(command, 1): not in the generated docs; ActionBarEditFrame.lua:95 calls it like this.
+  -- The keys of the 8 gamepad action buttons (spec 033, RingEditorPlace.lua only), under pcall.
+  "GetBindingKey",
   "GetBuildInfo",
   -- GetCVarNumberOrDefault(name) (Blizzard_SharedXMLBase/CvarUtil.lua, the reader Blizzard's
   -- smart navigation uses) and GetCVar(name) (CVarDocumentation.lua) as its fallback: ScrollList's
@@ -159,8 +162,9 @@ read_globals = {
   "InputDeviceIconVariant",
   "GAMEPAD_STICK_RIGHT_VERTICAL",
   -- IsKeyDown(key) (InputDocumentation.lua:115; the result can be nil): closes an open ring after
-  -- another controller button is released (spec 023). Only Rings.lua uses it, and only out of combat
-  -- for RingPress.KEYS. Read at call time, checked to be a function and called under pcall.
+  -- another controller button is released (spec 023, Rings.lua, for RingPress.KEYS), and tells which
+  -- triggers are held at a press while placing a ring (spec 033, RingEditorPlace.lua). Only those two use
+  -- it, out of combat. Read at call time, checked to be a function and called under pcall.
   "IsKeyDown",
   "issecretvalue",
   -- Blizzard colour objects; the ring labels read them through _G at call time (spec 014).
@@ -267,7 +271,7 @@ read_globals = {
   "PlaceAction",
   "RED_FONT_COLOR",
   "UIErrorsFrame",
-  -- Picker info line names for flyout, outfit and equipment set slots (spec 016 fix), only in
+  -- Names for flyout, outfit and equipment set slots (spec 016 fix), only in
   -- RingBarActions.lua, read only: the global GetFlyoutInfo (Blizzard's action bars call it:
   -- Blizzard_ActionBar/Shared/SpellFlyout.lua, Blizzard_GamepadActionBars/ActionBarButton.lua) with
   -- C_Flyout.GetFlyoutInfo (FlyoutDocumentation.lua) as fallback, C_TransmogOutfitInfo.GetOutfitInfo
@@ -279,9 +283,9 @@ read_globals = {
   "C_Flyout",
   "C_TransmogOutfitInfo",
   "GetFlyoutInfo",
-  -- UISpecialFrames: Blizzard's list of Escape-closable frame names. Only the ring editor uses it: it
-  -- adds its own unprotected window's name once, for Escape (spec 011). No ring frame is ever added,
-  -- and it no longer closes rings (spec 025).
+  -- UISpecialFrames: Blizzard's list of Escape-closable frame names. Only RingEditor.lua uses it: it adds
+  -- the names of the editor's window (spec 011) and the Place panel (spec 033), once each. Both are
+  -- unprotected. No ring frame is ever added, and it no longer closes rings (spec 025).
   "UISpecialFrames",
   "UnitName",
   "wipe",

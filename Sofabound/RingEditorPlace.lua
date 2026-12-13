@@ -1,333 +1,303 @@
--- The ring editor's Place on action bar slot picker (spec 016; moved out of RingEditor.lua by spec
--- 017). Y or the Place button opens it: out of combat, with the gamepad action bar API present
--- (RingBarActions.Available), Rings.EnsureMacro creates or updates the ring's character macro and
--- the slot picker opens in the editor (state modes "place" and "placeConfirm"): RingBarPicker draws
--- Blizzard's gamepad bar layout over the slot grid, the replace confirm reuses the editor's confirm
--- panel (drawn above the picker). Placing and removing go only through RingBarActions.Place /
--- Remove (out of combat, never on a locked slot); this file never puts a macro on the cursor (spec
--- 011's cursor drop is gone; `/sofa ring macro` keeps its own, in Rings.lua, and a mouse drag of a
--- ring tab has one, in RingEditorDrag.lua, spec 018). Refusals and failures
--- go to UIErrorsFrame in red (RingBarActions.ShowError, also the combat, unavailable, macro refusals and
--- the macro-gone line; spec 032), successes and notes to chat. ACTIONBAR_SLOT_CHANGED
--- and UPDATE_MACROS redraw the shown page (RingEditor.lua coalesces them like the other events and
--- calls RefreshPlace) keeping the focus; when the ring's macro is gone the picker closes with a red
--- line. A successful place closes the picker and returns the focus to where Y was pressed
--- (RingEditorState.ClosePlace). No code in Sofabound calls, hooks or reads Blizzard's gamepad
--- action bar edit frame, its binding utility or the gamepad mode manager: calling the edit frame
--- from addon code tainted its exit path (spec 011 AC15), so there is no exception to CLAUDE.md's
--- controller-state rule.
+-- Placing a ring on the action bar (spec 033): hides the editor, shows the Place panel and binds the 8
+-- action bar buttons until placing ends. RingPlaceSession decides what a press does.
 --
--- This file shares the editor's internals through ns.RingEditorInternal (made by RingEditor.lua,
--- which loads first; only RingEditor.lua, RingEditorAddPicker.lua, RingEditorPlace.lua,
--- RingEditorDrag.lua and RingEditorStyle.lua use it).
--- It adds functions to that table and to ns.RingEditor at load time, and reads the editor's
--- changing values (state, window frame, the mode target) through the table's accessors at call
--- time, never copied.
---
--- The rules of RingEditor.lua apply here too: the picker works out of combat only (Place and every
--- action check InCombatLockdown; mouse clicks are ignored in combat, while the editor is hidden,
--- while the rename box is open and outside place mode), it is made of insecure frames only
--- (RingBarPicker's widget; no secure or action-button template), and it never touches key bindings.
+-- Rules for this file:
+--  * No protected call in combat. Combat and a loading screen end placing through RingEditor.Close.
+--  * Only the 8 keys are bound, on an owner of its own. Every ending frees them, at
+--    PLAYER_REGEN_ENABLED when lockdown has already started.
+--  * Every ending puts the bar back, or names in red what it couldn't, except after a placement or an
+--    unbind.
+--  * Blizzard's gamepad edit frame taints when an addon drives it, so it's never used.
 local _, ns = ...
 
-local type, pcall = type, pcall
-local InCombatLockdown = InCombatLockdown
--- GetMacroInfo, Constants and issecretvalue are read at call time.
+local type, pcall, ipairs = type, pcall, ipairs
+local InCombatLockdown, CreateFrame = InCombatLockdown, CreateFrame
+-- GetBindingKey, GetBindingAction, IsKeyDown, issecretvalue and C_Timer are read at call time.
 
-local RingEditorState = ns.RingEditorState
-local RingEditor = ns.RingEditor
-local Internal = ns.RingEditorInternal
+local RingEditor, Internal = ns.RingEditor, ns.RingEditorInternal
+local Panel, Actions, Layout = ns.RingEditorPlacePanel, ns.RingBarActions, ns.RingBarLayout
+local ShowError = Internal.ShowError
 
-local widget       -- the RingBarPicker widget, made by NewBarPicker
-local macroIndex   -- the ring's macro index while the picker is open
-local askName      -- the escaped name of the action a replace confirm is about
+local PANEL_NAME = "SofaboundRing_PlacePanel"
+local BUTTON_NAME = "SofaboundRing_Place_"
+local COMMAND = "GAMEPADACTIONBUTTON"
+-- Blizzard's own keys for the 8 commands, for one that has none (docs/client-facts.md).
+local DEFAULT_KEYS = { "PADDLEFT", "PADDUP", "PADDRIGHT", "PADDDOWN", "PAD3", "PAD4", "PAD2", "PAD1" }
+local BACK_KEY, UNBIND_KEY = "PAD2", "PAD3" -- B and X, as the panel's footer shows them
+local POLL_INTERVAL = 0.2
+local DRAG_HINT = "Drag the ring onto an action bar to place it."
 
-local function State() return Internal.State() end
+-- The endings. All but "placed" and "unbound" undo. All but "closed" bring the editor back.
+local PLACED, UNBOUND, CANCELLED, CLOSED = "placed", "unbound", "cancelled", "closed"
 
---- The red refusal (spec 032) when the ring's macro went away while the slot picker was open.
+local placing             -- { ring, thing, session, keys } while a ring is being placed
+local owner               -- owns the override bindings, and polls them
+local unbindPending = false
+local macroCheckQueued = false
+
+--- The red line when the ring's macro went away while placing.
 function RingEditor.MACRO_GONE_TEXT(ring)
-  return "The " .. ring.names.macro .. " macro no longer exists. Press Place on action bar to make it again."
-end
-
-local function IsPlacing()
-  local state = State()
-  return state.mode == "place" or state.mode == "placeConfirm"
-end
-
--- The slot picker's callbacks for RingEditorState (spec 016): whether a slot can take a ring, and
--- what it holds ("empty", "thisRing", "otherRing", "other", "locked").
-local function PlaceableSlot(page, id)
-  return ns.RingBarActions.IsPlaceable(page, id)
-end
-
-local function PlaceSlotState(page, id)
-  local info = ns.RingBarActions.SlotInfo(page, id, macroIndex)
-  if type(info) ~= "table" or info.locked then return "locked" end
-  if info.empty then return "empty" end
-  if info.isThisRing then return "thisRing" end
-  if info.ringID then return "otherRing" end
-  return "other"
+  return "The " .. ring.names.macro .. " macro no longer exists. Place the ring again to make a new one."
 end
 
 ---------------------------------------------------------------------------
--- Drawing
+-- The 8 keys
 ---------------------------------------------------------------------------
--- What every slot of the shown page holds, for ns.RingBarPicker.Draw.
-local function PlaceView(ring)
-  local state = State()
-  local page = state.placePage or 1
-  local slotInfo = {}
-  for id = 1, ns.RingBarLayout.MAX_ID do
-    slotInfo[id] = ns.RingBarActions.SlotInfo(page, id, macroIndex)
-  end
-  return { ringID = ring.id, page = page, focus = state.placeSlot, slots = slotInfo,
-    gamepad = ns.ControllerUI.IsGamepadStyle() }
-end
-
-local function DrawPlace(ring)
-  Internal.HideRightPanel()
-  ns.RingBarPicker.Draw(widget, PlaceView(ring))
-  widget:Show()
-end
-
----------------------------------------------------------------------------
--- The ring's macro
----------------------------------------------------------------------------
-local function MacroNameAt(index)
-  local getMacro = GetMacroInfo
-  if type(getMacro) ~= "function" or type(index) ~= "number" then return nil end
-  local ok, name = pcall(getMacro, index)
+-- `f(...)`'s first result, or nil when it's missing, raises or answers a secret.
+local function Call(f, ...)
+  if type(f) ~= "function" then return nil end
+  local ok, value = pcall(f, ...)
   local isSecret = issecretvalue
-  if not ok or (type(isSecret) == "function" and isSecret(name)) or type(name) ~= "string" then return nil end
-  return name
+  if not ok or (type(isSecret) == "function" and isSecret(value)) then return nil end
+  return value
 end
 
--- The character macro range (spec 009): after the account macros.
-local function CharacterMacroRange()
-  local consts = type(Constants) == "table" and Constants.MacroConsts or nil
-  local function Limit(key, fallback)
-    local value = type(consts) == "table" and consts[key] or nil
-    return type(value) == "number" and value >= 1 and value or fallback
+local function ReadKeys()
+  local keys = {}
+  for i, default in ipairs(DEFAULT_KEYS) do
+    local key = Call(GetBindingKey, COMMAND .. i, 1)
+    keys[i] = type(key) == "string" and key ~= "" and key or default
   end
-  local rings = Internal.Rings()
-  local first = Limit("MAX_ACCOUNT_MACROS", rings.MACRO_FALLBACK_MAX) + 1
-  return first, first + Limit("MAX_CHARACTER_MACROS", rings.MACRO_CHAR_FALLBACK_MAX) - 1
+  return keys
 end
 
---- The ring's macro index now (macro indexes move when other macros are made or deleted: macros
--- are sorted by name), or nil when the macro is gone. EnsureMacro isn't run again.
-local function FindPlaceMacro(ring)
-  local name = ring.names.macro
-  if MacroNameAt(macroIndex) == name then return macroIndex end
-  local first, last = CharacterMacroRange()
-  for index = first, last do
-    if MacroNameAt(index) == name then return index end
+local function BindKeys()
+  ClearOverrideBindings(owner)
+  for i, key in ipairs(placing.keys) do
+    SetOverrideBindingClick(owner, true, key, BUTTON_NAME .. i, "LeftButton")
   end
-  return nil
 end
 
---- The ring the slot picker is for, while it is still the selected ring (same record and key), out of
--- combat, and its macro still exists. Otherwise closes the picker (with the macro line when the
--- macro is gone) and returns nil.
-local function PlaceTarget(rings)
-  local ring = Internal.SelectedRing(rings)
-  local modeRecord, modeKey = Internal.ModeTarget()
-  if not IsPlacing() or InCombatLockdown() or not ring or ring.record ~= modeRecord or ring.key ~= modeKey then
-    Internal.ToBrowse()
-    return nil
+local function FreeKeys()
+  if not owner then return end
+  owner:SetScript("OnUpdate", nil)
+  unbindPending = InCombatLockdown() and true or false
+  if not unbindPending then ClearOverrideBindings(owner) end
+end
+
+-- False when other UI took one of the keys: the last owner to set a key wins.
+local function OwnsKeys()
+  if type(GetBindingAction) ~= "function" then return true end
+  for i, key in ipairs(placing.keys) do
+    if GetBindingAction(key, true) ~= "CLICK " .. BUTTON_NAME .. i .. ":LeftButton" then return false end
   end
-  local index = FindPlaceMacro(ring)
-  if not index then
-    Internal.ToBrowse()
-    Internal.ShowError(RingEditor.MACRO_GONE_TEXT(ring))
-    return nil
-  end
-  macroIndex = index
-  return ring
+  return true
+end
+
+local function Poll(self, elapsed)
+  self.since = self.since + (type(elapsed) == "number" and elapsed or 0)
+  if self.since < POLL_INTERVAL then return end
+  self.since = 0
+  if not placing or InCombatLockdown() then return end
+  if not OwnsKeys() then BindKeys() end
+end
+
+local function HoldKeys()
+  unbindPending = false
+  BindKeys()
+  owner.since = 0
+  owner:SetScript("OnUpdate", Poll)
 end
 
 ---------------------------------------------------------------------------
--- Actions (from RingEditorState.Handle)
+-- Ending
 ---------------------------------------------------------------------------
--- The slot to focus when the picker opens on `page`: the first slot there holding this ring's
--- macro, else the first placeable one (else slot 1).
-local function StartSlot(page)
-  for id = 1, ns.RingBarLayout.MAX_ID do
-    local info = ns.RingBarActions.SlotInfo(page, id, macroIndex)
-    if type(info) == "table" and info.isThisRing then return id end
-  end
-  return ns.RingBarLayout.FirstPlaceable(function(id) return ns.RingBarActions.IsPlaceable(page, id) end) or 1
+-- Puts the bar back. Returns the names of what's still off it. Nothing can be put back in lockdown.
+local function Restore(session)
+  if not InCombatLockdown() then return session:Undo() end
+  local held = session:Held()
+  return held and { Layout.ThingName(held) } or {}
 end
 
-local function Place(ring)
-  if not ring then return end
+-- Ends placing once: `placing` is dropped first, since hiding the panel calls this again.
+local function EndPlacing(reason)
+  local run = placing
+  if not run then return end
+  placing = nil
+  FreeKeys()
+  local lost = (reason == PLACED or reason == UNBOUND) and {} or Restore(run.session)
+  Panel.Hide()
+  if #lost > 0 then ShowError(Layout.NotPutBackText(lost)) end
+  if reason ~= CLOSED then Internal.ShowAfterPlacing() end
+end
+
+--- Cancels placing, if a ring is being placed, and leaves the editor hidden.
+function Internal.ClosePlacing() EndPlacing(CLOSED) end
+
+function Internal.IsPlacing() return placing ~= nil end
+
+-- False once the ring is deleted or renamed. The ID, not the key: a rename can change only its case.
+local function RingIsLive()
+  for _, ring in ipairs(Internal.LiveRings()) do
+    if ring.record == placing.ring.record and ring.id == placing.ring.id then return true end
+  end
+  return false
+end
+
+-- Cancels when the ring or its macro is gone. Returns true while placing goes on.
+local function CheckRing()
+  if not placing then return false end
+  local ring = placing.ring
+  if not RingIsLive() then
+    EndPlacing(CANCELLED)
+  elseif not Actions.HasMacro(placing.thing) then
+    EndPlacing(CANCELLED)
+    ShowError(RingEditor.MACRO_GONE_TEXT(ring))
+  end
+  return placing ~= nil
+end
+
+---------------------------------------------------------------------------
+-- A press
+---------------------------------------------------------------------------
+local function Draw()
+  local ring, held = placing.ring, placing.session:Held()
+  local heldRing = placing.session:IsThisRing(held)
+  local view = { ringID = ring.id, holding = held ~= nil, heldRing = heldRing }
+  if held and not heldRing then
+    view.icon, view.name = held.icon, Layout.ThingName(held)
+    if held.kind == "spell" or held.kind == "item" then view.tooltip = { kind = held.kind, id = held.arg } end
+  else
+    view.icon = Internal.Rings().WantedIcon(ring.record)
+  end
+  return Panel.Draw(view)
+end
+
+-- The chat line for the ring: `text` is Layout.PlacedText or RemovedText.
+local function PrintRing(text, ring, slot)
+  local page, id = Actions.PageAndID(slot)
+  Internal.Print(text(ring.id, page, id, _G))
+end
+
+local function Unbind()
+  local session, ring = placing.session, placing.ring
+  local thing, from = session:Unbind()
+  if not thing then
+    ShowError(from) -- Blizzard doesn't let this one be unbound
+    return
+  end
+  EndPlacing(UNBOUND)
+  if session:IsThisRing(thing) then
+    PrintRing(Layout.RemovedText, ring, from)
+  else
+    Internal.Print(Layout.UnboundText(thing))
+  end
+end
+
+local function PressSlot(slot)
+  local session, ring = placing.session, placing.ring
+  local result, text = session:Press(slot)
+  if not placing then return end
+  if result == "refused" then
+    ShowError(text)
+    if session:IsOver() then EndPlacing(UNBOUND) end -- the held action is gone
+  elseif result == "placedRing" then
+    EndPlacing(PLACED)
+    PrintRing(Layout.PlacedText, ring, slot)
+  elseif result == "placedAction" then
+    EndPlacing(PLACED)
+  else
+    Draw()
+  end
+end
+
+local function PressKey(index)
+  if not placing or InCombatLockdown() or not CheckRing() then return end
+  local left, right = Call(IsKeyDown, "PADLTRIGGER") == true, Call(IsKeyDown, "PADRTRIGGER") == true
+  local key, noTrigger = placing.keys[index], not (left or right)
+  local slot, refusal = Actions.ResolvePress(index, left, right)
+  if slot then
+    PressSlot(slot)
+  elseif noTrigger and key == BACK_KEY then
+    EndPlacing(CANCELLED)
+  elseif noTrigger and key == UNBIND_KEY and placing.session:Held() then
+    Unbind()
+  else
+    ShowError(refusal)
+  end
+end
+
+---------------------------------------------------------------------------
+-- Starting
+---------------------------------------------------------------------------
+local function CreateKeyButtons()
+  owner = CreateFrame("Frame", nil, UIParent)
+  owner:EnableMouse(false)
+  for i in ipairs(DEFAULT_KEYS) do
+    local button = CreateFrame("Button", BUTTON_NAME .. i, owner)
+    button:SetSize(1, 1)
+    button:SetAlpha(0)
+    button:EnableMouse(false)
+    button:RegisterForClicks("AnyDown")
+    button:SetScript("OnClick", function() PressKey(i) end)
+  end
+  Panel.SetOnHide(Internal.ClosePlacing)
+  Internal.AddToSpecialFrames(PANEL_NAME)
+end
+
+-- The ring's macro as a held thing, or nil after the refusal is shown.
+local function MacroThing(ring)
   local rings = Internal.Rings()
-  if InCombatLockdown() then
-    Internal.ShowError(rings.COMBAT_TEXT)
-    return
-  end
-  if not ns.RingBarActions.Available() then
-    Internal.ShowError(ns.RingBarActions.UNAVAILABLE_TEXT)
-    return
-  end
   local index, message, note = rings.EnsureMacro(ring)
-  if not index then
-    Internal.ShowError(message)
-    Internal.Print(note)
-    return
-  end
+  local thing = index and Actions.RingThing(index)
+  if not thing then ShowError(message or rings.MACRO_FAILED_TEXT) end
   Internal.Print(note)
-  Internal.SetModeTarget(ring)
-  Internal.ClearConfirmKind()
-  askName = nil
-  macroIndex = index
-  local page = ns.RingBarActions.FirstPageWithRing(index)
-  RingEditorState.OpenPlace(State(), page, StartSlot(page))
+  return thing
 end
 
-local ACTIONS = Internal.ACTIONS
-
-function ACTIONS.place(action, rings)
-  Place(rings[action.ringIndex] or Internal.SelectedRing(rings))
-end
-
--- Places the ring on (page, slot). Success: a chat line and back to the editor where Y was pressed.
--- Failure: the red error line, the picker stays.
-local function PlaceOn(rings, page, slot)
-  local ring = PlaceTarget(rings)
-  if not ring then return end
-  local ok, text = ns.RingBarActions.Place(macroIndex, page, slot)
-  if ok then
-    Internal.Print(ns.RingBarLayout.PlacedText(ring.id, page, slot, _G))
-    Internal.ToBrowse()
-  else
-    State().mode = "place"
-    ns.RingBarActions.ShowError(text)
-  end
-end
-
-function ACTIONS.placeSlot(action, rings)
-  PlaceOn(rings, action.page, action.slot)
-end
-
-function ACTIONS.placeConfirmed(action, rings)
-  askName = nil
-  PlaceOn(rings, action.page, action.slot)
-end
-
--- The state has switched to placeConfirm: keep the name for the confirm text.
-function ACTIONS.placeAsk(action, rings)
-  if not PlaceTarget(rings) then return end
-  local info = ns.RingBarActions.SlotInfo(action.page, action.slot, macroIndex)
-  askName = type(info) == "table" and ns.RingBarPicker.EscapeName(info.name) or nil
-end
-
--- B in the replace confirm (placeCancel): back to the picker, nothing changes. Assigned rather than
--- declared so no file spells the Auction House dialog's method name (ah_buy_confirm_spec AC8).
-ACTIONS["placeCancel"] = function()
-  askName = nil
-end
-
-function ACTIONS.placeAlready(_, rings)
-  local ring = PlaceTarget(rings)
-  if ring then Internal.Print(ns.RingBarLayout.AlreadyText(ring.id)) end
-end
-
-function ACTIONS.removeSlot(action, rings)
-  if not PlaceTarget(rings) then return end
-  local ok, ringID, text = ns.RingBarActions.Remove(action.page, action.slot)
-  if ok then
-    Internal.Print(ns.RingBarLayout.RemovedText(ringID, action.page, action.slot, _G))
-  else
-    ns.RingBarActions.ShowError(text)
-  end
-end
-
-function ACTIONS.placePage(_, rings)
-  PlaceTarget(rings)
-end
-
--- B in the picker: the state already restored the editor focus.
-function ACTIONS.closePlace()
-  Internal.ToBrowse()
-end
-
----------------------------------------------------------------------------
--- Mouse clicks
----------------------------------------------------------------------------
-local function CanClickPlace()
-  local frame = Internal.Frame()
-  return frame ~= nil and frame:IsShown() and not InCombatLockdown() and not RingEditor.IsRenaming()
-    and State().mode == "place"
-end
-
---- A mouse click on a slot of the slot picker (spec 016): focus it and act like A. A locked slot
--- shows Blizzard's refusal in red and does nothing else (no action API call).
-local function OnBarSlotClick(page, id)
-  if not CanClickPlace() then return end
-  if not ns.RingBarActions.IsPlaceable(page, id) then
-    local text
-    if ns.RingBarLayout.IsBindableID(id) then
-      text = ns.RingBarLayout.InvalidSlotText(_G) -- a slot the client rejects
-    else
-      text = ns.RingBarLayout.LockedText(id, _G) -- Interact / Inspect / Back / Jump
-    end
-    ns.RingBarActions.ShowError(text)
+--- Starts placing `ring` on the action bar. Does nothing in combat.
+function Internal.StartPlacing(ring)
+  if not ring or placing or InCombatLockdown() then return end
+  if not (Actions.Available() and ns.ControllerUI.IsGamepadStyle()) then
+    ShowError(DRAG_HINT)
     return
   end
-  RingEditorState.SetPlaceSlot(State(), page, id)
-  RingEditor.Handle("A")
+  local thing = MacroThing(ring)
+  if not thing then return end
+  if not owner then CreateKeyButtons() end
+  local run = { ring = ring, thing = thing, session = ns.RingPlaceSession.New(Actions, thing), keys = ReadKeys() }
+  placing = run
+  Draw()
+  Internal.HideForPlacing()
+  Panel.Show()
+  -- Other addons' hooks on the panel or its tooltip can end placing already.
+  if placing == run then HoldKeys() end
 end
 
---- A mouse click on a page tab of the slot picker: show that page.
-local function OnBarTabClick(page)
-  if not CanClickPlace() then return end
-  local rings = Internal.LiveRings()
-  Internal.Sync(rings)
-  local state = State()
-  if state.mode ~= "place" then return end
-  local action = RingEditorState.SetPlacePage(state, page, Internal.Context(rings))
-  if action then Internal.RunAction(action, rings) end
-  RingEditor.Refresh()
-end
-
----------------------------------------------------------------------------
--- Frames (created with the editor window, on its first Open)
----------------------------------------------------------------------------
--- RingBarPicker's widget over the slot grid, the same place as the Add slice picker (384 x 230 fits
--- the right panel above the footer).
-local function NewBarPicker()
-  local frame = Internal.Frame()
-  widget = ns.RingBarPicker.New(frame, { onSlotClick = OnBarSlotClick, onTabClick = OnBarTabClick })
-  widget:SetPoint("TOPLEFT", frame, "TOPLEFT", Internal.GRID_X, Internal.GRID_Y)
-  widget:Hide()
-end
-
--- After an action bar or macro event: close the picker when the ring or its macro is gone, else keep
--- the focus (moved to the nearest placeable slot if the focused one turned locked).
-local function RefreshPlace(rings)
-  if not PlaceTarget(rings) then return end
-  local state = State()
-  local page = state.placePage or 1
-  local function placeable(id) return ns.RingBarActions.IsPlaceable(page, id) end
-  if not placeable(state.placeSlot) then
-    state.placeSlot = ns.RingBarLayout.Nearest(state.placeSlot, placeable) or state.placeSlot
-  end
+function Internal.ACTIONS.place(action, rings)
+  Internal.StartPlacing(rings[action.ringIndex] or Internal.SelectedRing(rings))
 end
 
 ---------------------------------------------------------------------------
--- What RingEditor.lua calls
+-- Events
 ---------------------------------------------------------------------------
-Internal.IsPlacing = IsPlacing
-Internal.PlaceableSlot = PlaceableSlot
-Internal.PlaceSlotState = PlaceSlotState
-Internal.NewPlacePicker = NewBarPicker
-Internal.PlacePickerFrame = function() return widget end
-Internal.DrawPlace = DrawPlace
-Internal.PlaceAskName = function() return askName end
-Internal.RefreshPlace = RefreshPlace
-Internal.OpenPlace = Place
---- Drops the macro index and the replace confirm's name (the editor left the slot picker).
-Internal.ResetPlace = function()
-  macroIndex, askName = nil, nil
+-- UPDATE_MACROS can come in the middle of an edit or a rename, so the macro is checked on the next frame.
+local function OnMacrosChanged()
+  if not placing or macroCheckQueued then return end
+  macroCheckQueued = true
+  C_Timer.After(0, function()
+    macroCheckQueued = false
+    if not InCombatLockdown() then CheckRing() end
+  end)
 end
+
+local function Redraw()
+  if placing then Draw() end
+end
+
+ns.OnInitialize(function()
+  local rings = Internal.Rings()
+  if not rings then return end
+  -- Under pcall: an error here would stop the ring's own edit.
+  rings.OnChange(function()
+    if placing and not RingIsLive() then pcall(EndPlacing, CANCELLED) end
+  end)
+end)
+
+ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
+  if unbindPending and not InCombatLockdown() then FreeKeys() end
+end)
+ns.RegisterEvent("GAME_PAD_ACTIVE_CHANGED", Redraw)
+-- Both under pcall, so an event Forever lacks can't break the file.
+pcall(ns.RegisterEvent, "INPUT_DEVICE_INTERFACE_TRANSITION", Redraw)
+pcall(ns.RegisterEvent, "UPDATE_MACROS", OnMacrosChanged)

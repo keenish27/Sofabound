@@ -40,7 +40,11 @@ function Session:End()
   return log
 end
 
-local function LostText(names) return ns.RingBarLayout.NotPutBackText(names) end
+local function LostText(...)
+  local names = {}
+  for i, thing in ipairs({ ... }) do names[i] = ns.RingBarLayout.ThingName(thing) end
+  return ns.RingBarLayout.NotPutBackText(names)
+end
 
 -- A held action that can't be picked up again counts as unbound. A ring that can't is different: its
 -- macro is gone, and the caller cancels with Undo, so the log must stay.
@@ -64,7 +68,7 @@ function Session:PressEmpty(slot, moving)
   end
   if self:IsLost(why) then
     self:End()
-    return "refused", LostText({ moving.name })
+    return "refused", LostText(moving)
   end
   return "refused", text
 end
@@ -81,11 +85,12 @@ function Session:PressOccupied(slot, moving)
   local back = self.ops.PutOn(old, slot)
   if self:IsLost(why) then
     self:End()
-    return "refused", LostText(back and { moving.name } or { moving.name, old.name })
+    if back then return "refused", LostText(moving) end
+    return "refused", LostText(moving, old)
   end
   if back then return "refused", text end
   self:Log(slot, old) -- it's off its slot now, so Undo tries once more
-  return "refused", LostText({ old.name })
+  return "refused", LostText(old)
 end
 
 --- A press on a valid storage slot. Returns what happened, and the text when refused:
@@ -126,7 +131,7 @@ function Session:Undo()
     if not before then
       self.ops.Empty(slot)
     elseif not self.ops.PutOn(before, slot) then
-      lost[slot] = before.name
+      lost[slot] = ns.RingBarLayout.ThingName(before)
     end
   end
   local names = {}

@@ -24,9 +24,7 @@ RingBarActions.UNAVAILABLE_TEXT = "The gamepad action bar isn't available."
 -- Placeholder for a slot whose action name is uncached, secret or of a type without a name lookup.
 RingBarActions.UNKNOWN_FALLBACK = "Unknown"
 RingBarActions.COMBAT_FALLBACK = "You can't do that while in combat."
-RingBarActions.NOT_RING_MACRO_TEXT = "That macro isn't a Sofabound ring macro."
 RingBarActions.REMOVE_FAILED_TEXT = "Couldn't remove that ring from the slot."
-RingBarActions.NOT_A_RING_SLOT_TEXT = "That slot doesn't hold a ring."
 RingBarActions.CANT_MOVE_TEXT = "That action can't be moved. Nothing changed."
 RingBarActions.CANT_UNBIND_FALLBACK = "That action can't be unbound."
 
@@ -57,7 +55,7 @@ local function Consts()
   return Layout.Constants(type(c) == "table" and c.GamepadActionBarConstants or nil)
 end
 
---- True when the client has everything Place and Remove need.
+--- True when the client has everything placing needs.
 function RingBarActions.Available()
   return GamepadUI() ~= nil and Fn(PlaceAction) ~= nil and Fn(PickupAction) ~= nil and Fn(ClearCursor) ~= nil
     and Fn(GetActionInfo) ~= nil
@@ -84,6 +82,14 @@ local function FirstPetSlot(gui)
   return ok and Plain(first, "number") or nil
 end
 
+--- The page and page-unit slot ID of a storage slot, for the chat labels, or nil for one outside the
+--  standard pages (a stance bar's).
+function RingBarActions.PageAndID(slot)
+  local gui = GamepadUI()
+  if not gui then return nil end
+  return Layout.FromStorageSlot(slot, FirstSlot(gui), Consts())
+end
+
 --- The storage slot for a standard page and page-unit slot ID, or nil (reserved ID, bad input, no
 --  C_GamepadUI or no first slot from the client).
 function RingBarActions.StorageSlot(page, id)
@@ -93,20 +99,6 @@ function RingBarActions.StorageSlot(page, id)
   local first = FirstSlot(gui)
   if not first then return nil end
   return Layout.StorageSlot(page, id, first, Consts())
-end
-
---- Bindable ID, a storage slot, and the client accepts that storage slot.
-function RingBarActions.IsPlaceable(page, id)
-  if not Layout.IsBindableID(id) then return false end
-  local gui = GamepadUI()
-  if not gui then return false end
-  return Layout.IsPlaceable(page, id, FirstSlot(gui), IsValidSlot, Consts())
-end
-
--- The storage slot when (page, id) is placeable, else nil.
-local function PlaceableSlot(page, id)
-  if not RingBarActions.IsPlaceable(page, id) then return nil end
-  return RingBarActions.StorageSlot(page, id)
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -307,14 +299,6 @@ end
 
 local function ActionName(read) return KnownName(read) or UnknownName() end
 
--- True when the read slot holds the macro `macroName` (index `macroIndex`): by name, and by index too
--- when the slot's index can be trusted (see ReadSlot).
-local function IsMacro(read, macroIndex, macroName)
-  if not read or read.actionType ~= "macro" or type(macroName) ~= "string" then return false end
-  if read.macroName ~= macroName then return false end
-  return read.macroIndex == nil or read.macroIndex == macroIndex
-end
-
 -- C_ActionBar.GetActionTexture: the plain global is only a deprecation fallback on 12.x clients
 -- (Blizzard_DeprecatedActionBar, behind a CVar); Blizzard's own action buttons call the C_ form.
 local function Texture(slot)
@@ -324,50 +308,6 @@ local function Texture(slot)
   local ok, icon = pcall(getTexture, slot)
   if not ok then return nil end
   return icon -- may be secret: only ever passed on to a texture widget
-end
-
-local function LockedInfo(id)
-  local info = Layout.Describe(id)
-  return { locked = true, lockedName = Layout.LockedName(id, _G), button = info.buttonText }
-end
-
---- What a slot holds. A locked slot: `{ locked = true, lockedName, button }` (nothing is read). A
---  placeable one: `{ empty, actionType, actionID, subType, macroIndex, icon, name, isThisRing, ringID,
---  storageSlot }`; `name` is nil when empty, a placeholder when uncached or secret. Macros are known
---  by name (see ReadSlot): `ringID` is set for a Sofabound ring macro name; `isThisRing` when the
---  name is the one of the macro at `ringMacroIndex` (and the slot's index matches, when trusted).
---  nil for an ID outside 1-32.
-function RingBarActions.SlotInfo(page, id, ringMacroIndex)
-  if not Layout.Describe(id) then return nil end
-  local slot = PlaceableSlot(page, id)
-  if not slot then return LockedInfo(id) end
-  local read = ReadSlot(slot)
-  local out = { storageSlot = slot, empty = read == nil, isThisRing = false }
-  out.icon = Texture(slot)
-  if out.empty then return out end
-  if read.secret then
-    out.name = ActionName({})
-    return out
-  end
-  out.actionType, out.actionID, out.subType, out.macroIndex = read.actionType, read.actionID, read.subType,
-    read.macroIndex
-  out.name = ActionName(read)
-  if read.actionType == "macro" then
-    out.ringID = RingBarActions.RingIDFromMacroName(read.macroName)
-    if out.ringID and type(ringMacroIndex) == "number" then
-      out.isThisRing = IsMacro(read, ringMacroIndex, MacroName(ringMacroIndex))
-    end
-  end
-  return out
-end
-
---- The first standard page holding the macro at `macroIndex` (a ring macro), else 1.
-function RingBarActions.FirstPageWithRing(macroIndex)
-  if type(macroIndex) ~= "number" then return 1 end
-  return Layout.FirstPageWith(Consts().standardPages, function(page, id)
-    local info = RingBarActions.SlotInfo(page, id, macroIndex)
-    return info ~= nil and info.isThisRing == true
-  end)
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -390,53 +330,6 @@ end
 local function DropCursor()
   local clear = Fn(ClearCursor)
   if clear then pcall(clear) end
-end
-
-local function HoldsMacro(slot, macroIndex, macroName)
-  return IsMacro(ReadSlot(slot), macroIndex, macroName)
-end
-
---- Places the ring macro at `macroIndex` on (page, id). Returns `true` or `false, text` (the text
---  says why: combat, unavailable, locked slot, not a ring macro, or the failure line). Prints nothing.
-function RingBarActions.Place(macroIndex, page, id)
-  if InCombat() then return false, CombatText() end
-  if not RingBarActions.Available() or not Fn(PickupMacro) then return false, RingBarActions.UNAVAILABLE_TEXT end
-  if not Layout.IsBindableID(id) then return false, LockedRefusal(id) end
-  if type(macroIndex) ~= "number" then return false, RingBarActions.NOT_RING_MACRO_TEXT end
-  local macroName = MacroName(macroIndex)
-  local ringID = RingBarActions.RingIDFromMacroName(macroName)
-  if not ringID then return false, RingBarActions.NOT_RING_MACRO_TEXT end
-  local slot = PlaceableSlot(page, id)
-  if not slot then return false, LockedRefusal(id) end
-  local ok = pcall(function()
-    ClearCursor()
-    PickupMacro(macroIndex)
-    PlaceAction(slot)
-    ClearCursor()
-  end)
-  if ok and HoldsMacro(slot, macroIndex, macroName) then return true end
-  DropCursor()
-  return false, Layout.FailureText(ringID, _G)
-end
-
---- Removes a Sofabound ring macro from (page, id). Returns `true, ringID` on success, else
---  `false, ringID or nil, text` (combat, unavailable, locked, not a ring slot, or it stayed).
-function RingBarActions.Remove(page, id)
-  if InCombat() then return false, nil, CombatText() end
-  if not RingBarActions.Available() then return false, nil, RingBarActions.UNAVAILABLE_TEXT end
-  if not Layout.IsBindableID(id) then return false, nil, LockedRefusal(id) end
-  local info = RingBarActions.SlotInfo(page, id)
-  if not info or info.locked then return false, nil, LockedRefusal(id) end
-  if not info.ringID then return false, nil, RingBarActions.NOT_A_RING_SLOT_TEXT end
-  local slot = info.storageSlot
-  local ok = pcall(function()
-    ClearCursor()
-    PickupAction(slot)
-    ClearCursor()
-  end)
-  if ok and not HoldsMacro(slot, info.macroIndex, info.name) then return true, info.ringID end
-  DropCursor()
-  return false, info.ringID, RingBarActions.REMOVE_FAILED_TEXT
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -641,6 +534,9 @@ function RingBarActions.RingThing(macroIndex)
     ringID = ringID }
 end
 
+--- True while a held macro still exists, at any index.
+function RingBarActions.HasMacro(thing) return MacroIndex(thing) ~= nil end
+
 --- The storage slot of a press on button `index` (1-8), or nil and the refusal's text when it's locked.
 --  Blizzard's active bar decides. The held triggers and the page are only used when it can't be read.
 function RingBarActions.ResolvePress(index, left, right)
@@ -681,7 +577,10 @@ function RingBarActions.TakeOff(slot)
     DropCursor()
     return thing
   end
-  if not PutBack(slot) then return nil, Layout.NotPutBackText({ thing and thing.name or ActionName(read) }) end
+  if not PutBack(slot) then
+    local off = thing or { name = ActionName(read), ringID = RingBarActions.RingIDFromMacroName(read.macroName) }
+    return nil, Layout.NotPutBackText({ Layout.ThingName(off) })
+  end
   if not thing or not Repick(thing) then return nil, RingBarActions.CANT_MOVE_TEXT end
   DropCursor()
   pcall(PickupAction, slot)

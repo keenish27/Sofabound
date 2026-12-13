@@ -201,7 +201,15 @@ describe("RingPlaceSession (spec 033 T1)", function()
       gone["SB Ring Food"] = true
       assert.same({ "refused", "failed text" }, { session:Press(2) })
       assert.is_false(session:IsOver())
-      assert.same({ "SB Ring Food" }, session:Undo())
+      assert.same({ "Ring Food" }, session:Undo())
+    end)
+
+    it("another ring that's lost while held is named by its ID", function()
+      bar = { [1] = Thing("SB Ring Two", "Two") }
+      assert.equal("holding", session:Press(1))
+      gone["SB Ring Two"] = true
+      assert.same({ "refused", "Couldn't put Ring Two back on your action bar." }, { session:Press(2) })
+      assert.is_true(session:IsOver())
     end)
 
     it("Cancel names every action that can't go back, once each", function()

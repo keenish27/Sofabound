@@ -509,19 +509,6 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
       AssertIgnored({ W().tabs[1] })
     end)
 
-    it("in the place picker and its replace confirm", function()
-      wow.InstallGamepadUI()
-      wow.InstallMacros()
-      wow.InstallActionBar()
-      wow.actions[ns.RingBarActions.StorageSlot(1, 1)] = { type = "spell", id = SPELL, texture = 9 }
-      wow.PressKey("PAD4") -- Y: Place on action bar
-      assert.equal("place", State().mode)
-      AssertIgnored({ W().tabs[1] })
-      wow.PressKey("PAD1") -- A on a slot holding a spell asks first
-      assert.equal("placeConfirm", State().mode)
-      AssertIgnored({ W().tabs[1] })
-    end)
-
     it("in the Clear and Delete confirms", function()
       W().buttons[1]:Click() -- Clear ring
       assert.equal("confirm", State().mode)
@@ -952,20 +939,6 @@ describe("RingEditorDrag slice drags (spec 018 T3)", function()
       AssertNoStart(1)
     end)
 
-    it("in the place picker and its replace confirm", function()
-      wow.InstallGamepadUI()
-      wow.InstallMacros()
-      wow.InstallActionBar()
-      wow.actions[ns.RingBarActions.StorageSlot(1, 1)] = { type = "item", id = 111, texture = 111 }
-      wow.PressKey("PAD4")
-      assert.equal("place", State().mode)
-      assert.is_false(Drag.StartSliceDrag(1))
-      wow.PressKey("PAD1")
-      assert.equal("placeConfirm", State().mode)
-      assert.is_false(Drag.StartSliceDrag(1))
-      assert.is_false(Drag.IsDraggingSlice())
-    end)
-
     it("during a controller move", function()
       State().area, State().slot = "slots", 1
       wow.PressKey("PAD1")
@@ -1167,22 +1140,6 @@ describe("RingEditorDrag ring tab drags (spec 018 T4)", function()
       AssertNoStart()
     end)
 
-    it("in the place picker and its replace confirm", function()
-      wow.InstallGamepadUI()
-      wow.InstallActionBar()
-      wow.actions[ns.RingBarActions.StorageSlot(1, 1)] = { type = "item", id = 111, texture = 111 }
-      wow.PressKey("PAD4")
-      assert.equal("place", State().mode)
-      -- The place picker made ring 1's macro; a tab drag must not pick it up.
-      wow.chat, wow.actionCalls = {}, {}
-      assert.is_false(Drag.StartTabDrag(1))
-      wow.PressKey("PAD1")
-      assert.equal("placeConfirm", State().mode)
-      wow.actionCalls = {}
-      assert.is_false(Drag.StartTabDrag(1))
-      assert.equal(0, Calls("PickupMacro"))
-    end)
-
     it("during a controller move", function()
       State().area, State().slot = "slots", 1
       wow.PressKey("PAD1")
@@ -1253,18 +1210,19 @@ describe("RingEditorDrag ring tab drags (spec 018 T4)", function()
     end)
   end)
 
-  it("AC13: a plain click on a ring tab still selects it; Y still opens the slot picker", function()
+  it("AC13: a plain click on a ring tab still selects it; Y still starts placing", function()
     Tab(2):Click()
     assert.equal(2, State().selected)
     assert.same({}, wow.actionCalls)
     wow.InstallGamepadUI()
+    wow.SetInputStyle("Gamepad")
     wow.InstallActionBar()
     wow.PressKey("PAD4")
-    assert.equal("place", State().mode)
+    assert.is_true(_G.SofaboundRing_PlacePanel:IsShown())
   end)
 end)
 
--- Spec 018 T5: the Back button of the two pickers, and the window height that makes room for it.
+-- Spec 018 T5: the Back button of the Add picker, and the window height that makes room for it.
 describe("RingEditor Back button (spec 018 T5)", function()
   local ns, Editor
   local TALL, NORMAL = 352 + 26 + 10, 352
@@ -1295,10 +1253,9 @@ describe("RingEditor Back button (spec 018 T5)", function()
   end
   local function Snapshot()
     local st = State()
-    local back = st.placeReturn
     return {
       area = st.area, tab = st.tab, slot = st.slot, button = st.button, selected = st.selected,
-      mode = st.mode, back = back and { back.area, back.tab, back.slot, back.button } or false,
+      mode = st.mode,
     }
   end
   local function AssertBrowseAndNormal()
@@ -1386,81 +1343,6 @@ describe("RingEditor Back button (spec 018 T5)", function()
         return Snapshot()
       end
       assert.same(Run1(false), Run1(true))
-    end)
-  end)
-
-  describe("slot picker", function()
-    -- Opens it from: "tab" (Y on a tab), "slot" (Y on a slot), "button" (the Place button).
-    local function Open(from)
-      Init()
-      if from == "tab" then
-        State().area = "tabs"
-        wow.PressKey("PAD4")
-      elseif from == "slot" then
-        State().area, State().slot = "slots", 3
-        wow.PressKey("PAD4")
-      else
-        W().buttons[ButtonIndex("place")]:Click()
-      end
-      assert.equal("place", State().mode)
-    end
-
-    local function Copy(t)
-      local out = {}
-      for k, v in pairs(t) do out[k] = type(v) == "table" and Copy(v) or v end
-      return out
-    end
-
-    for _, from in ipairs({ "tab", "slot", "button" }) do
-      it("taller with Back shown; Back restores the focus like PAD2 (opened from " .. from .. ")", function()
-        local function Run1(useBack)
-          Open(from)
-          assert.equal(TALL, Frame():GetHeight())
-          assert.equal(600, Frame():GetWidth()) -- taller, but not wider (spec 030)
-          assert.same({ "TOP", _G.UIParent, "CENTER", 0, 176 }, { Frame():GetPoint(1) })
-          assert.is_true(W().back:IsShown())
-          local pickerBottom = Top(W().barPicker) - W().barPicker:GetHeight()
-          assert.is_true(-(TALL - select(5, W().back:GetPoint(1)) - 26) < pickerBottom)
-          local actions, calls = Copy(wow.actions), Copy(wow.actionCalls)
-          if useBack then W().back:Click() else wow.PressKey("PAD2") end
-          assert.same(actions, wow.actions)
-          assert.same(calls, wow.actionCalls)
-          assert.is_nil(State().placeReturn)
-          return Snapshot()
-        end
-        local viaPad = Run1(false)
-        local viaBack = Run1(true)
-        assert.same(viaPad, viaBack)
-        AssertBrowseAndNormal()
-      end)
-    end
-
-    it("Back stays hidden in the replace confirm, and a click there does nothing", function()
-      Open("tab")
-      wow.actions[ns.RingBarActions.StorageSlot(1, 1)] = { type = "spell", id = 1, texture = 9 }
-      wow.PressKey("PAD1")
-      assert.equal("placeConfirm", State().mode)
-      assert.is_false(W().back:IsShown())
-      assert.equal(TALL, Frame():GetHeight())
-      W().back:Click()
-      assert.equal("placeConfirm", State().mode)
-      wow.PressKey("PAD2")
-      assert.equal("place", State().mode)
-      assert.is_true(W().back:IsShown())
-    end)
-
-    it("a successful place ends at normal height with Back hidden", function()
-      Open("tab")
-      wow.PressKey("PAD1") -- an empty slot: places the ring's macro
-      AssertBrowseAndNormal()
-    end)
-
-    it("Escape (the window hiding) from the picker: browse, and the next Open is normal", function()
-      Open("tab")
-      Frame():Hide()
-      assert.equal("browse", State().mode)
-      assert.is_true(Editor.Open())
-      AssertBrowseAndNormal()
     end)
   end)
 

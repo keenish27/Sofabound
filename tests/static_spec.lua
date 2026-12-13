@@ -401,10 +401,10 @@ describe("static checks (spec 008)", function()
     end
     -- RingMath, RingBarLayout, RingFlyoutLayout, RingPress, RingData, RingCommands, RingEditorState, RingDisplay,
     -- RingFlyoutTooltip, RingFlyout, Ring, RingBarWatch, Rings, RingFlick, RingBarActions, RingFlyoutButton,
-    -- RingPicker, RingBarPicker, RingEditor, RingEditorAddPicker, RingEditorPlace, RingEditorDrag,
+    -- RingPicker, RingEditor, RingEditorAddPicker, RingEditorPlace, RingEditorDrag,
     -- RingEditorStyle, RingEmotes, RingBarReader, RingPlaceSession, RingEditorArt, RingEditorTooltip,
     -- RingEditorPlacePanel
-    assert.equal(29, count)
+    assert.equal(28, count)
   end)
 
   it("AC15: no file touches Blizzard's controller menu or binding groups", function()
@@ -818,19 +818,9 @@ end
     end
   end)
 
-  -- Spec 016 AC15: the picker reuses Blizzard's gamepad bar art by atlas name only, in one table.
-  it("AC15 (spec 016): gamepad bar atlas names live only in RingBarPicker.lua's ART table", function()
+  it("no file names a gamepad bar atlas (the slot picker that used them is gone, spec 033)", function()
     for _, file in ipairs(files) do
-      local text = Read(file)
-      if file == "RingBarPicker.lua" then
-        local art = text:match("local ART = (%b{})")
-        assert.is_truthy(art, "RingBarPicker.lua has no ART table")
-        local outside = text:gsub("local ART = %b{}", "")
-        assert.is_nil(outside:find("gamepad-actionbar", 1, true), "atlas name outside the ART table")
-        assert.is_nil(text:find("SetAtlas%(%s*[\"']"), "SetAtlas with a string literal")
-      else
-        assert.is_nil(text:find("gamepad-actionbar", 1, true), file .. " names a gamepad bar atlas")
-      end
+      assert.is_nil(Read(file):find("gamepad-actionbar", 1, true), file .. " names a gamepad bar atlas")
     end
   end)
 
@@ -846,15 +836,15 @@ end
       end
     end
     local text = Read(BAR_ACTIONS)
-    assert.truthy(text:find("PlaceAction(", 1, true))
-    assert.truthy(text:find("PickupAction(", 1, true))
+    assert.truthy(text:find("pcall(PlaceAction, ", 1, true))
+    assert.truthy(text:find("pcall(PickupAction, ", 1, true))
   end)
 
   -- Spec 016 closed the editor's cursor path; spec 018 Behavior 3.4 brings it back for mouse drags
   -- of a ring tab only: exactly one PickupMacro( call, inside RingEditorDrag.lua's PickUpRingMacro,
   -- and the name nowhere else in that file.
-  it("AC1/AC11 (spec 016), Behavior 3.4 (spec 018): PickupMacro only in RingBarActions.Place and its "
-      .. "re-pick (spec 033), /sofa ring macro and the ring tab drag", function()
+  it("Behavior 3.4 (spec 018), spec 033: PickupMacro only in RingBarActions' re-pick, /sofa ring macro and "
+      .. "the ring tab drag", function()
     local sawDrag = false
     for _, file in ipairs(files) do
       local text = Read(file)
@@ -871,20 +861,14 @@ end
         assert.is_nil(outside:find("PickupMacro", 1, true),
           "RingEditorDrag.lua names PickupMacro outside PickUpRingMacro")
       elseif file == BAR_ACTIONS then
-        local place = FunctionBody(text, "function RingBarActions.Place(")
-        assert.truthy(place, "RingBarActions.Place not found")
-        assert.truthy(place:find("PickupMacro(", 1, true), "Place doesn't pick up the macro")
         local repick = FunctionBody(text, "local function RepickMacro(thing)")
         assert.truthy(repick, "RingBarActions.lua RepickMacro not found")
         local _, inside = repick:gsub("PickupMacro", "")
         assert.equal(1, inside, "RepickMacro names PickupMacro once")
-        local outside = text
-        for _, body in ipairs({ place, repick }) do
-          local at = outside:find(body, 1, true)
-          outside = outside:sub(1, at - 1) .. outside:sub(at + #body)
-        end
+        local at = text:find(repick, 1, true)
+        local outside = text:sub(1, at - 1) .. text:sub(at + #repick)
         assert.is_nil(outside:find("PickupMacro", 1, true),
-          "RingBarActions.lua names PickupMacro outside Place and RepickMacro")
+          "RingBarActions.lua names PickupMacro outside RepickMacro")
       elseif file == "Rings.lua" then
         local macro = FunctionBody(text, "local function Macro(ring)")
         assert.truthy(macro, "Rings.lua Macro() not found")
@@ -2098,9 +2082,8 @@ local TOOLTIP_TYPE_CHECK = 'frame:GetObjectType() == "GameTooltip"'
 --- The first name in `file`'s code (comments removed) that reaches the shared tooltip, or nil: any
 --  whole identifier that starts with TOOLTIP, in strings too. TOOLTIP_FILE may use TOOLTIP and
 --  TOOLTIP_ANCHOR, and EDITOR_TOOLTIP_FILE only TOOLTIP (TooltipFileUse checks how). No other file may use
---  either. It only checks text, so
---  a name built at runtime (_G["Game" .. "Tooltip"]) and code StripComments hides get past it and
---  need review.
+--  either. It only checks text, so a name built at runtime (_G["Game" .. "Tooltip"]) and code
+--  StripComments hides get past it and need review.
 local function TooltipUse(file, text)
   local code = StripComments(text)
   for name in code:gmatch("%f[%w_]" .. TOOLTIP .. "[%w_]*") do
@@ -3744,18 +3727,12 @@ end]=]
     },
     ["RingBarActions.lua"] = {
       '  return Layout.Text(_G, "UNKNOWN", RingBarActions.UNKNOWN_FALLBACK)',
-      "  return { locked = true, lockedName = Layout.LockedName(id, _G), button = info.buttonText }",
       'local function CombatText() return Layout.Text(_G, "ERR_NOT_IN_COMBAT", RingBarActions.COMBAT_FALLBACK) end',
       "  if Layout.IsBindableID(id) then return Layout.InvalidSlotText(_G) end",
       "  return Layout.LockedText(id, _G) or Layout.InvalidSlotText(_G)",
-      "  return false, Layout.FailureText(ringID, _G)",
       "  if thing.ringID then return Layout.FailureText(thing.ringID, _G) end",
       "  return Layout.ActionFailureText(thing.name, _G)",
       '  return Layout.Text(_G, "ERR_GAMEPAD_CANNOT_CLEAR_ACTION", RingBarActions.CANT_UNBIND_FALLBACK)',
-    },
-    ["RingBarPicker.lua"] = {
-      "  return { locked = true, lockedName = Layout.LockedName(id, _G) }",
-      '  return Layout.InfoLine(page, focus, RingBarPicker.EscapeName(name), _G) or ""',
     },
     ["RingDisplay.lua"] = { "  local api = _G[space]", "  local color = _G[name]" },
     ["RingEditor.lua"] = { '    ns.RingBarLayout.Text(_G, "BACK", "Back"))' },
@@ -3764,10 +3741,7 @@ end]=]
       '      local name = NameFromCommand(_G["EMOTE" .. i .. "_CMD1"])',
     },
     ["RingEditorPlace.lua"] = {
-      "    Internal.Print(ns.RingBarLayout.PlacedText(ring.id, page, slot, _G))",
-      "    Internal.Print(ns.RingBarLayout.RemovedText(ringID, action.page, action.slot, _G))",
-      "      text = ns.RingBarLayout.InvalidSlotText(_G)",
-      "      text = ns.RingBarLayout.LockedText(id, _G)",
+      "  Internal.Print(text(ring.id, page, id, _G))",
     },
     ["RingEditorPlacePanel.lua"] = { -- spec 033: Blizzard's dialog and footer text
       "local function Text(entry) return RingBarLayout.Text(_G, entry[1], entry[2]) end" },
@@ -5179,11 +5153,9 @@ describe("ring editor chat lines (spec 032 AC8)", function()
     },
     ["RingEditorAddPicker.lua"] = {},
     ["RingEditorPlace.lua"] = {
-      "Internal.Print(note)", -- the old account macro note, on a refusal (after the red line)
-      "Internal.Print(note)", -- the same note on success
-      "Internal.Print(ns.RingBarLayout.PlacedText(ring.id, page, slot, _G))", -- success
-      "if ring then Internal.Print(ns.RingBarLayout.AlreadyText(ring.id)) end", -- information
-      "Internal.Print(ns.RingBarLayout.RemovedText(ringID, action.page, action.slot, _G))", -- success
+      "Internal.Print(note)", -- the old account macro note (after any red line)
+      "Internal.Print(text(ring.id, page, id, _G))", -- the ring was placed or unbound
+      "Internal.Print(Layout.UnboundText(thing))", -- another held action was unbound
     },
     ["RingEditorDrag.lua"] = {
       "if ok then Internal.Print(message) else Internal.ShowError(message) end", -- drag-out: success only

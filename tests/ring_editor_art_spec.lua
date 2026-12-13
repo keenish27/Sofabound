@@ -205,6 +205,14 @@ describe("RingEditorTooltip (spec 033 T2)", function()
     Tooltip.Hide(owner)
     assert.same({ "SetOwner", "ClearAllPoints", "SetPoint" }, Names())
     tip.answers.GetOwner = nil
+    -- A secret owner is never compared, even when it's this owner.
+    tip.Take(owner, "Ours")
+    _G.issecretvalue = function(value) return value == SECRET or value == owner end
+    Tooltip.Hide(owner)
+    assert.equal("Ours", tip.text)
+    _G.issecretvalue = function(value) return value == SECRET end
+    Tooltip.Hide(owner)
+    assert.is_nil(tip.text)
     tip.answers.SetSpellByID = function() return SECRET end
     assert.is_false(Tooltip.ShowAction(owner, "spell", 5))
   end)

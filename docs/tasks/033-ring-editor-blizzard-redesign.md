@@ -5,7 +5,7 @@ Spec: docs/specs/033-ring-editor-blizzard-redesign.md
 |---|---|---|---|---|---|
 | T1 | Add the bar reader, the hold and re-pick calls and the placing session | none | yes | no | done |
 | T2 | Add the shared art and tooltip helpers and build the Place panel | none | yes | yes | done |
-| T3 | Switch Place to the new flow and remove the slot picker | T1, T2 | yes | yes | todo |
+| T3 | Switch Place to the new flow and remove the slot picker | T1, T2 | yes | yes | done |
 | T4 | Change the focus map and the footer prompts | T3 | no | yes | todo |
 | T5 | Resize and move the window, add the header, bottom strip, sounds and focus glow | T2, T4 | no | yes | todo |
 | T6 | Draw the ring cards, New Ring, the slot grid and the held look | T5 | no | yes | todo |
@@ -242,3 +242,8 @@ Notes for the test plan:
   normal tooltips, no Lua error or failed-action message. Record it in `docs/client-facts.md`.
 - The Place panel's look: both backgrounds textured, not flat black; the title box's glow over the top border with no seam;
   the panel grows downwards with its footer; the glow in gold, black and blue; a long name cut inside the border.
+- From T3: `/reload`, and separately log out, while holding a replaced action. RECORD where the action ends up (the undo
+  doesn't handle either).
+- With the AH Buy dialog, then the quantity picker, open behind the Place panel: only the panel's B and X act.
+- Open a ring with the mouse while placing: it closes at once and the panel stays.
+- Delete the ring's macro while placing: the long red line is readable and not cut off.

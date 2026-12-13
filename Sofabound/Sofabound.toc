@@ -45,9 +45,9 @@ RingBarWatch.lua
 Rings.lua
 RingFlick.lua
 RingBarActions.lua
+RingPlaceSession.lua
 RingFlyoutButton.lua
 RingPicker.lua
-RingBarPicker.lua
 RingEditorArt.lua
 RingEditorTooltip.lua
 RingEditor.lua
@@ -57,4 +57,3 @@ RingEditorPlace.lua
 RingEditorDrag.lua
 RingEditorStyle.lua
 Settings.lua
-RingPlaceSession.lua
