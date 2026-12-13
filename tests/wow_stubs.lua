@@ -312,6 +312,7 @@ local function DefaultAtlases()
   return set
 end
 M.knownAtlases = DefaultAtlases()
+M.missingTextures = {} -- texture paths SetTexture answers false for (path -> true)
 
 local timerSeq = 0
 local bindingSeq = 0 -- order of SetOverrideBindingClick calls (same-priority ties: last set wins)
@@ -584,11 +585,22 @@ function Texture:SetColorTexture(r, g, b, a)
   self.colorTexture = { r, g, b, a }
   self.atlas, self.texture = nil, nil
 end
---- Like the client's SetTexture(fileID or path): records it (nil clears it).
-function Texture:SetTexture(texture)
+--- SetTexture(fileID or path[, wrapModeHorizontal[, wrapModeVertical]]) -> success
+--  (SimpleTextureBaseAPIDocumentation.lua:604-620): records them like SetAtlas (nil clears the texture).
+--  False only for a path in M.missingTextures; when the client answers false isn't in the docs.
+function Texture:SetTexture(texture, wrapModeHorizontal, wrapModeVertical)
   self.texture = texture
+  self.wrapHorizontal, self.wrapVertical = wrapModeHorizontal, wrapModeVertical
   self.atlas, self.colorTexture = nil, nil
+  return not (texture ~= nil and M.missingTextures[texture])
 end
+--- SetHorizTile(tiling) / SetVertTile(tiling) (SimpleTextureBaseAPIDocumentation.lua:451, :647) and
+--  their getters: recorded, default false. Blizzard's border code sets them before SetAtlas
+--  (Blizzard_SharedXML/NineSlice.lua, SetupPieceVisuals), so here SetAtlas keeps them.
+function Texture:SetHorizTile(tiling) self.horizTile = tiling and true or false end
+function Texture:SetVertTile(tiling) self.vertTile = tiling and true or false end
+function Texture:GetHorizTile() return self.horizTile == true end
+function Texture:GetVertTile() return self.vertTile == true end
 function Texture:GetTexture() return self.texture end
 --- SetTexCoord(left, right, top, bottom) (SimpleTextureBaseAPIDocumentation.lua:580). The docs name
 --  the last two "bottom, top", but the client takes them in the XML TexCoords order (top, bottom),
@@ -646,6 +658,11 @@ function FontString:GetText() return self.text end
 function FontString:GetStringWidth()
   if type(self.text) ~= "string" then return 0 end
   return 6 * #self.text
+end
+--- GetStringHeight (SimpleFontStringAPIDocumentation.lua:325): one line of 12 here, 0 for no text. Fonts
+--  and wrapping aren't modeled.
+function FontString:GetStringHeight()
+  return self:GetStringWidth() > 0 and 12 or 0
 end
 function FontString:SetMaxLines(n) self.maxLines = n end
 function FontString:GetMaxLines() return self.maxLines or 0 end
@@ -3507,7 +3524,7 @@ function M.Reset()
   M.auctionHouseAPIReads, M.auctionHouseFunctions, M.shownPopups = {}, {}, {}
   M.clubAPIReads = {}
   M.settingsUI = NewSettingsUI()
-  M.knownAtlases = DefaultAtlases()
+  M.knownAtlases, M.missingTextures = DefaultAtlases(), {}
   M.wraps, M.secureActions, M.gamepadState, M.macroConditions, M.drivers = {}, {}, nil, {}, {}
   M.stickConfigNames = { [0] = "Movement", [1] = "Camera" }
   M.items, M.itemLoadRequests, M.spells = {}, {}, {}
@@ -5729,6 +5746,9 @@ end
 --     callback stops one (:283-286), it returns false after clearing the old lines and doesn't hide the
 --     tooltip. On an error, ProcessInfo returns nil (:241-243). SetItemByID, SetToyByItemID and
 --     SetCompanionPet refuse secret arguments from addon code (:457-473, TooltipInfoDocumentation.lua).
+--   * SetOwner(owner, "ANCHOR_NONE"), ClearAllPoints and SetPoint(point, frame, relativePoint, x, y), as
+--     Blizzard's own callers use them (SharedTooltipTemplates.lua:34-35, Blizzard_GamepadActionBars/
+--     ActionBarEditFrame.lua:183-187, :209). They aren't in the generated docs. Only ANCHOR_NONE is modeled.
 --   * SetText(text): a string, or a secret from addon code (FrameAPITooltipDocumentation.lua:120-137).
 -- The export doesn't show how the client itself behaves in these cases, so the stub assumes:
 --   * Hide clears the owner, as spec 023's plan says. QuestBlobDataProvider.lua:195 relies on it.
@@ -5840,6 +5860,14 @@ function M.GAME_TOOLTIP.Method(state, key)
       assert(secret or type(text) == "string", "SetText: text must be a string")
       state.text = text
     end)
+  elseif key == "SetOwner" then
+    return Method(function(_, owner, anchor)
+      assert(type(owner) == "table", "SetOwner: needs a frame")
+      assert(anchor == "ANCHOR_NONE", "SetOwner: only ANCHOR_NONE is modeled")
+      T.SetOwner(state, owner)
+    end)
+  elseif key == "ClearAllPoints" or key == "SetPoint" then
+    return Method(function(_, ...) state.raw[key](state.raw, ...) end)
   elseif key == "Show" then
     return Method(function() T.Show(state) end)
   elseif key == "Hide" then

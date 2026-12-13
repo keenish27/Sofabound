@@ -4,7 +4,7 @@ Spec: docs/specs/033-ring-editor-blizzard-redesign.md
 | Task | Title | Depends on | Sensitive | UI | Status |
 |---|---|---|---|---|---|
 | T1 | Add the bar reader, the hold and re-pick calls and the placing session | none | yes | no | done |
-| T2 | Add the shared art and tooltip helpers and build the Place panel | none | yes | yes | todo |
+| T2 | Add the shared art and tooltip helpers and build the Place panel | none | yes | yes | done |
 | T3 | Switch Place to the new flow and remove the slot picker | T1, T2 | yes | yes | todo |
 | T4 | Change the focus map and the footer prompts | T3 | no | yes | todo |
 | T5 | Resize and move the window, add the header, bottom strip, sounds and focus glow | T2, T4 | no | yes | todo |
@@ -211,3 +211,8 @@ Notes for the test plan:
 - With a possess bar showing, all 8 buttons refuse (B and X with no trigger do their footer actions) and the bar is unchanged.
 - A slot whose macro no longer exists is refused (Blizzard clears it and places).
 - Cancel after moving a spell that is on two slots.
+- From T2, the Place panel: hold a spell, then an item. The tooltip sits at the panel's top right. End by B, X, Escape,
+  Alt-Z and combat: no tooltip stays. Then hover a bag item, a unit and an action button, and use the bar in combat:
+  normal tooltips, no Lua error or failed-action message. Record it in `docs/client-facts.md`.
+- The Place panel's look: both backgrounds textured, not flat black; the title box's glow over the top border with no seam;
+  the panel grows downwards with its footer; the glow in gold, black and blue; a long name cut inside the border.

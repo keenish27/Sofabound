@@ -155,18 +155,22 @@ describe("RingEditor (spec 011 T7)", function()
     assert.equal(pos["RingFlyoutButton.lua"] + 1, pos["RingPicker.lua"])
     -- Spec 016 T4: RingBarPicker.lua sits between RingPicker.lua and RingEditor.lua.
     assert.equal(pos["RingPicker.lua"] + 1, pos["RingBarPicker.lua"])
-    assert.equal(pos["RingBarPicker.lua"] + 1, pos["RingEditor.lua"])
+    -- Spec 033 T2: the shared art and tooltip helpers come just before RingEditor.lua.
+    assert.equal(pos["RingBarPicker.lua"] + 1, pos["RingEditorArt.lua"])
+    assert.equal(pos["RingEditorArt.lua"] + 1, pos["RingEditorTooltip.lua"])
+    assert.equal(pos["RingEditorTooltip.lua"] + 1, pos["RingEditor.lua"])
     -- Spec 017 T1: the Add slice picker's file follows RingEditor.lua.
     assert.equal(pos["RingEditor.lua"] + 1, pos["RingEditorAddPicker.lua"])
-    -- Spec 017 T2: the Place on action bar picker's file follows it.
-    assert.equal(pos["RingEditorAddPicker.lua"] + 1, pos["RingEditorPlace.lua"])
+    -- Spec 033 T2: then the Place panel, and the placing code that shows it.
+    assert.equal(pos["RingEditorAddPicker.lua"] + 1, pos["RingEditorPlacePanel.lua"])
+    assert.equal(pos["RingEditorPlacePanel.lua"] + 1, pos["RingEditorPlace.lua"])
     -- Spec 018 T1: the mouse drag and drop file follows the pickers.
     assert.equal(pos["RingEditorPlace.lua"] + 1, pos["RingEditorDrag.lua"])
     -- Spec 023 T4: the Style row's file follows the drag file.
     assert.equal(pos["RingEditorDrag.lua"] + 1, pos["RingEditorStyle.lua"])
     assert.equal(pos["RingEditorStyle.lua"] + 1, pos["Settings.lua"])
     for _, file in ipairs({ "RingEditorAddPicker.lua", "RingEditorPlace.lua", "RingEditorDrag.lua",
-        "RingEditorStyle.lua" }) do
+        "RingEditorStyle.lua", "RingEditorArt.lua", "RingEditorTooltip.lua", "RingEditorPlacePanel.lua" }) do
       local first
       for line in io.lines("Sofabound/" .. file) do
         if line:find("^local ") then

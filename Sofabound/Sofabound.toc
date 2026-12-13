@@ -48,8 +48,11 @@ RingBarActions.lua
 RingFlyoutButton.lua
 RingPicker.lua
 RingBarPicker.lua
+RingEditorArt.lua
+RingEditorTooltip.lua
 RingEditor.lua
 RingEditorAddPicker.lua
+RingEditorPlacePanel.lua
 RingEditorPlace.lua
 RingEditorDrag.lua
 RingEditorStyle.lua

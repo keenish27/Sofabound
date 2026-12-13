@@ -298,6 +298,11 @@ local function ReadSetting(name)
   return tonumber(value)
 end
 
+--- The player's focus color, read now: OutlineColor for the one setting this file reads.
+function ChoiceBox.FocusColor()
+  return ChoiceBox.OutlineColor(ReadSetting("GamepadFocusStateColor"))
+end
+
 ---------------------------------------------------------------------------
 -- The pointer (see the top of this file)
 ---------------------------------------------------------------------------
@@ -653,7 +658,7 @@ end
 
 --- Gives the outline the color the player has set. It's always solid (024 F1).
 local function ColorOutline(outline)
-  local r, g, b = ChoiceBox.OutlineColor(ReadSetting("GamepadFocusStateColor"))
+  local r, g, b = ChoiceBox.FocusColor()
   outline:SetAlpha(1)
   if outline.art then
     outline.art:SetVertexColor(r, g, b)
