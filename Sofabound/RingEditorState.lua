@@ -2,20 +2,22 @@
 -- only draws this state and runs the actions it returns.
 --
 -- State fields: area ("tabs"|"slots"|"style"|"buttons"), tab (focused tab index), selected
--- (selected ring index or nil), slot (focused slot 1..8; the move target in move mode), button (1..4),
+-- (selected ring index or nil), slot (focused slot 1..8; the move target in move mode), button (1..3),
 -- styleColumn (1..4, spec 023),
 -- mode ("browse"|"move"|"picker"|"confirm"|"styleList"), held (slot being moved),
 -- pickerTab ("items"|"gear"|"spells"|"professions"|"mounts"|"pets"|"toys"|"emotes"), row (focused picker row).
 -- Placing a ring isn't a mode: the editor is hidden meanwhile (RingEditorPlace.lua).
 --
--- The Style row (spec 023) sits between the slot grid and the panel buttons: area "style".
--- Down from a bottom-row slot enters it with styleColumn = slot - 4; Up from panel button b enters it
--- with styleColumn = b. From the row, Down focuses button styleColumn and Up focuses slot
--- 4 + styleColumn, so the two ways in and out match and turning back returns to where the player
--- came from. Left and Right always return `{ name = "stepStyle", step = -1 or 1 }` and never leave
+-- The area "tabs" is the ring list (cards, then New Ring). The Style row (spec 023) sits between the
+-- slot grid and the bottom strip (Delete, Clear, Change Name): area "style".
+-- Down from a bottom-row slot enters it with styleColumn = slot - 4, and Up leaves to slot
+-- 4 + styleColumn. Down from the row goes to Change Name and Up from Change Name comes back, with
+-- the column kept. Left and Right always return `{ name = "stepStyle", step = -1 or 1 }` and never leave
 -- the row (the frame decides whether the step can move and saves it). A returns openStyleList, X does
 -- nothing, B goes back to the tabs, Y and LB/RB work as in the rest of browse. Move mode keeps its
 -- own two-row grid and can't reach the row. FocusStyle is the mouse's way in.
+-- The list: Down from its last entry goes to Delete (a ring selected), Right goes to the remembered
+-- column in row 1. Up from Delete or Clear goes to the list's last entry.
 --
 -- Mode "styleList" is the row's open list. The area stays "style". Up and Down return
 -- `{ name = "moveStyleHighlight", step = -1 or 1 }`, A chooseStyle and B closeStyleList. Every other
@@ -27,9 +29,9 @@
 -- confirm; every other mode action returns to browse, except the list's (see above). The frame can
 -- override with SetMode.
 --
--- Prompts(state, ctx) returns an array of six entries for A, B, X, Y, LB, RB. An entry is
--- `{ key, label, enabled }`, or nil when the key means nothing in that mode (so iterate 1..6,
--- don't use #).
+-- Prompts(state, ctx) returns an array of five entries for A, B, X, Y and the LB/RB pair (key "LB",
+-- enabled when either direction can move). An entry is `{ key, label, enabled }`, or nil when the key
+-- means nothing in that mode (so iterate 1..5, don't use #).
 local _, ns = ...
 
 local type, floor, ipairs = type, math.floor, ipairs
@@ -39,12 +41,12 @@ ns.RingEditorState = RingEditorState
 
 local SLOTS = 8
 local COLS = 4
-local BUTTONS = { "clear", "delete", "rename", "place" }
+local BUTTONS = { "delete", "clear", "rename" }
 RingEditorState.SLOTS = SLOTS
 RingEditorState.COLUMNS = COLS
 RingEditorState.BUTTONS = BUTTONS
 
-local KEYS = { "A", "B", "X", "Y", "LB", "RB" }
+local KEYS = { "A", "B", "X", "Y", "LB" }
 RingEditorState.PROMPT_KEYS = KEYS
 
 -- The picker's tabs, in order (the same list as RingPicker.TABS; RingPicker loads after this file,
@@ -73,7 +75,6 @@ local function Context(ctx)
     filled = floor(Num(ctx.filled, 0)),
     maxRings = floor(Num(ctx.maxRings, 8)),
     rowCount = floor(Num(ctx.rowCount, 0)),
-    rowDisabled = type(ctx.rowDisabled) == "function" and ctx.rowDisabled or nil,
   }
 end
 
@@ -166,9 +167,17 @@ local function TabsKey(state, key, c)
   if key == "UP" then
     state.tab = Clamp(state.tab - 1, 1, last)
   elseif key == "DOWN" then
-    state.tab = Clamp(state.tab + 1, 1, last)
+    if state.tab >= last and state.selected then
+      state.area = "buttons"
+      state.button = 1
+    else
+      state.tab = Clamp(state.tab + 1, 1, last)
+    end
   elseif key == "RIGHT" then
-    if state.selected then state.area = "slots" end
+    if state.selected then
+      state.area = "slots"
+      state.slot = (state.slot - 1) % COLS + 1
+    end
   elseif key == "A" then
     if c.ringCount <= 0 or (HasAddTab(c) and state.tab == c.ringCount + 1) then
       return { name = "createRing" }
@@ -219,7 +228,7 @@ local function StyleKey(state, key)
     state.slot = COLS + state.styleColumn
   elseif key == "DOWN" then
     state.area = "buttons"
-    state.button = state.styleColumn
+    state.button = #BUTTONS
   elseif key == "LEFT" then
     return { name = "stepStyle", step = -1 }
   elseif key == "RIGHT" then
@@ -241,14 +250,12 @@ local function StyleListKey(_, key)
   end
 end
 
---- Mouse focus on the Style row (a click on its box or one of its arrows). The column comes from where the
--- focus is now: the slot's column, the button's number, or the stored column from anything else.
+--- Mouse focus on the Style row (a click on its box or one of its arrows). The column comes from the
+-- slot's column when a slot has the focus, else the stored column.
 function RingEditorState.FocusStyle(state)
   if type(state) ~= "table" then return end
   if state.area == "slots" then
     state.styleColumn = Clamp(floor(Num(state.slot, 1) - 1) % COLS + 1, 1, COLS)
-  elseif state.area == "buttons" then
-    state.styleColumn = Clamp(floor(Num(state.button, 1)), 1, COLS)
   else
     state.styleColumn = Clamp(floor(Num(state.styleColumn, 1)), 1, COLS)
   end
@@ -257,8 +264,12 @@ end
 
 local function ButtonsKey(state, key, c)
   if key == "UP" then
-    state.area = "style"
-    state.styleColumn = state.button
+    if state.button == #BUTTONS then
+      state.area = "style"
+    else
+      state.area = "tabs"
+      state.tab = RingEditorState.TabCount(c)
+    end
   elseif key == "LEFT" then
     if state.button == 1 then BackToTabs(state) else state.button = state.button - 1 end
   elseif key == "RIGHT" then
@@ -317,10 +328,6 @@ local function MoveKey(state, key, c)
   end
 end
 
-local function RowDisabled(c, row)
-  return c.rowDisabled ~= nil and c.rowDisabled(row) and true or false
-end
-
 --- Opens picker tab `name` (row back to 1). Returns the pickerTab action, or nil when `name` is not
 -- a tab or is already open. The mouse clicks on the tabs use this; LB/RB step through it.
 function RingEditorState.SetPickerTab(state, name)
@@ -342,7 +349,7 @@ local function PickerKey(state, key, c)
   elseif key == "DOWN" then
     state.row = Clamp(state.row + 1, 1, c.rowCount > 0 and c.rowCount or 1)
   elseif key == "A" then
-    if c.rowCount < 1 or state.row > c.rowCount or RowDisabled(c, state.row) then return end
+    if c.rowCount < 1 or state.row > c.rowCount then return end
     local row = state.row
     RingEditorState.SetMode(state, "browse")
     return { name = "pickerAdd", row = row }
@@ -382,9 +389,11 @@ local function Item(key, label, enabled)
   return { key = key, label = label, enabled = enabled and true or false }
 end
 
+local PLACE_LABEL = "Place on Action Bar"
+
 local function BumperPrompts(state, c, out)
-  out[5] = Item("LB", "Previous", state.selected ~= nil and state.selected > 1)
-  out[6] = Item("RB", "Next", state.selected ~= nil and state.selected < c.ringCount)
+  local sel = state.selected
+  out[5] = Item("LB", "Ring", sel ~= nil and (sel > 1 or sel < c.ringCount))
 end
 
 local function BrowsePrompts(state, c, out)
@@ -392,24 +401,24 @@ local function BrowsePrompts(state, c, out)
   BumperPrompts(state, c, out)
   if state.area == "tabs" then
     local onRing = not (HasAddTab(c) and state.tab > c.ringCount)
-    out[1] = Item("A", onRing and "Select" or "Add ring", true)
-    out[4] = Item("Y", "Place", onRing)
+    out[1] = Item("A", onRing and "Select" or "New Ring", true)
+    if onRing then out[4] = Item("Y", PLACE_LABEL, true) end
   elseif state.area == "slots" then
     local filled = state.slot <= c.filled
     out[1] = Item("A", filled and "Move" or "Add", filled or c.filled < SLOTS)
-    out[3] = Item("X", "Remove", filled)
-    out[4] = Item("Y", "Place", state.selected ~= nil)
+    if filled then out[3] = Item("X", "Remove", true) end
+    out[4] = Item("Y", PLACE_LABEL, state.selected ~= nil)
   elseif state.area == "style" then
     out[1] = Item("A", "Select", true)
-    out[4] = Item("Y", "Place", state.selected ~= nil)
+    out[4] = Item("Y", PLACE_LABEL, state.selected ~= nil)
   else
-    out[1] = Item("A", "Press", not (BUTTONS[state.button] == "clear" and c.filled == 0))
-    out[4] = Item("Y", "Place", state.selected ~= nil)
+    out[1] = Item("A", "Select", not (BUTTONS[state.button] == "clear" and c.filled == 0))
+    out[4] = Item("Y", PLACE_LABEL, state.selected ~= nil)
   end
 end
 
 local function MovePrompts(state, c, out)
-  local label = "Move to end"
+  local label = "Move to End"
   if state.slot == state.held then
     label = "Cancel"
   elseif state.slot <= c.filled then
@@ -420,12 +429,10 @@ local function MovePrompts(state, c, out)
 end
 
 local function PickerPrompts(state, c, out)
-  local canAdd = c.rowCount > 0 and state.row <= c.rowCount and not RowDisabled(c, state.row)
-  out[1] = Item("A", "Add", canAdd)
+  out[1] = Item("A", "Add", c.rowCount > 0 and state.row <= c.rowCount)
   out[2] = Item("B", "Back", true)
   local index = PickerTabIndex(state.pickerTab) or 1
-  out[5] = Item("LB", "Previous tab", index > 1)
-  out[6] = Item("RB", "Next tab", index < #PICKER_TABS)
+  out[5] = Item("LB", "Category", index > 1 or index < #PICKER_TABS)
 end
 
 local function ConfirmPrompts(_, _, out)

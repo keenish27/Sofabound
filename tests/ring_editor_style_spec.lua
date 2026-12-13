@@ -171,7 +171,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
       assert.is_true(#wow.frames > before)
       local row = Row()
       assert.is_table(row)
-      local clearCover = W().buttons[1].cover
+      local clearCover = W().buttons[2].cover
       local parts = { row, row.back, row.next, row.box, row.pointer, row.back.cover, row.next.cover,
         row.control.list, row.control.list.outline, row.control.list.pointer, clearCover }
       for _, listRow in ipairs(row.control.list.rows) do parts[#parts + 1] = listRow end
@@ -373,8 +373,8 @@ describe("RingEditorStyle (spec 023 T4)", function()
         State().area, State().button = "buttons", n
         Editor.Handle("A")
       end
-      Covered(function() ToButton(1) end, function() Press("PAD2") end, "clear confirm")
-      Covered(function() ToButton(2) end, function() Press("PAD2") end, "delete confirm")
+      Covered(function() ToButton(2) end, function() Press("PAD2") end, "clear confirm")
+      Covered(function() ToButton(1) end, function() Press("PAD2") end, "delete confirm")
       Covered(function() ToButton(3) end, function() Press("PAD2") end, "rename box")
       assert.is_false(Editor.IsRenaming())
     end)
@@ -590,7 +590,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
   end)
 
   describe("focus and the real keys (AC4)", function()
-    it("Down from every bottom-row slot reaches the row, then the button Down would have reached", function()
+    it("Down from every bottom-row slot reaches the row, then Change Name", function()
       for slot = 5, 8 do
         Init()
         State().area, State().slot = "slots", slot
@@ -603,28 +603,29 @@ describe("RingEditorStyle (spec 023 T4)", function()
         assert.is_false(W().arrow:IsVisible(), slot) -- one arrow: the row's
         Press("PADDDOWN")
         assert.equal("buttons", State().area, slot)
-        assert.equal(slot - 4, State().button, slot)
+        assert.equal(3, State().button, slot)
+        assert.equal(slot - 4, State().styleColumn, slot)
         assert.is_false(Pointing(), slot)
-        assert.is_true(W().buttons[slot - 4].highlightLocked, slot)
-        assert.equal(W().buttons[slot - 4], select(2, W().arrow:GetPoint(1)), slot)
+        assert.is_true(W().buttons[3].highlightLocked, slot)
+        assert.equal(W().buttons[3], select(2, W().arrow:GetPoint(1)), slot)
       end
     end)
 
-    it("Up from every panel button reaches the row, then the slot Up would have reached", function()
-      for button = 1, 4 do
+    it("Up from Change Name reaches the row at the kept column, then the slot Up would have reached", function()
+      for column = 1, 4 do
         Init()
-        State().area, State().button = "buttons", button
+        State().area, State().button, State().styleColumn = "buttons", 3, column
         Editor.Refresh()
         Press("PADDUP")
-        assert.equal("style", State().area, button)
-        assert.equal(button, State().styleColumn, button)
-        assert.is_true(Pointing(), button)
+        assert.equal("style", State().area, column)
+        assert.equal(column, State().styleColumn, column)
+        assert.is_true(Pointing(), column)
         Press("PADDUP")
-        assert.equal("slots", State().area, button)
-        assert.equal(4 + button, State().slot, button)
-        assert.is_true(W().slots[4 + button].focus:IsShown(), button)
-        assert.equal(W().slots[4 + button].icon, select(2, W().arrow:GetPoint(1)), button)
-        assert.is_false(Pointing(), button)
+        assert.equal("slots", State().area, column)
+        assert.equal(4 + column, State().slot, column)
+        assert.is_true(W().slots[4 + column].focus:IsShown(), column)
+        assert.equal(W().slots[4 + column].icon, select(2, W().arrow:GetPoint(1)), column)
+        assert.is_false(Pointing(), column)
       end
     end)
 
@@ -719,7 +720,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
           end
           return shown
         end
-        local onRow = { [1] = "Select", [2] = "Back", [4] = "Place", [5] = "Previous", [6] = "Next" }
+        local onRow = { [1] = "Select", [2] = "Back", [4] = "Place on Action Bar", [5] = "Ring" }
         assert.same(onRow, Footer())
         Press("PAD1")
         assert.same({ "Select", "Cancel" }, Footer())
@@ -746,14 +747,14 @@ describe("RingEditorStyle (spec 023 T4)", function()
       assert.equal("Default (Ring)", Text())
     end)
 
-    it("takes the column from the focus: the slot's column, the button's number, else the stored one", function()
+    it("takes the column from the focus: the slot's column, else the stored one (never a button's)", function()
       Init()
       State().area, State().slot = "slots", 7
       Row().next:Click()
       assert.same({ "style", 3 }, { State().area, State().styleColumn })
-      State().area, State().button = "buttons", 2
+      State().area, State().button, State().styleColumn = "buttons", 2, 4
       Row().next:Click()
-      assert.same({ "style", 2 }, { State().area, State().styleColumn })
+      assert.same({ "style", 4 }, { State().area, State().styleColumn })
       State().area, State().tab = "tabs", 1
       State().styleColumn = 4
       Row().back:Click()
@@ -1587,7 +1588,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
         local targets = {}
         for i = 1, 3 do targets["tab " .. i] = function() return W().tabs[i] end end -- 3 is Add ring
         for n = 1, 8 do targets["slot " .. n] = function() return W().slots[n] end end
-        for i = 1, 4 do targets["button " .. i] = function() return W().buttons[i] end end
+        for i = 1, 3 do targets["button " .. i] = function() return W().buttons[i] end end
         for label, Target in pairs(targets) do
           for _, item in ipairs({ false, true }) do
             Open({ bar = true })
@@ -1621,7 +1622,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
 
       it("the disabled Clear button closes it too, through a cover that's only there with the list open", function()
         Open(Own(nil)) -- ring 1 is empty
-        local clear = W().buttons[1]
+        local clear = W().buttons[2]
         assert.is_false(clear:IsEnabled())
         clear:Click() -- the client sends it nothing
         CheckOpen()
@@ -1647,8 +1648,8 @@ describe("RingEditorStyle (spec 023 T4)", function()
         assert.same(before, Snap())
         -- It's enabled with a slice in the ring, so there's no cover.
         Open()
-        assert.is_true(W().buttons[1]:IsEnabled())
-        assert.is_false(W().buttons[1].cover:IsShown())
+        assert.is_true(W().buttons[2]:IsEnabled())
+        assert.is_false(W().buttons[2].cover:IsShown())
       end)
 
       it("a click on the drop area or the list's own background leaves it open", function()

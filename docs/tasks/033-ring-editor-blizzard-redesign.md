@@ -6,7 +6,7 @@ Spec: docs/specs/033-ring-editor-blizzard-redesign.md
 | T1 | Add the bar reader, the hold and re-pick calls and the placing session | none | yes | no | done |
 | T2 | Add the shared art and tooltip helpers and build the Place panel | none | yes | yes | done |
 | T3 | Switch Place to the new flow and remove the slot picker | T1, T2 | yes | yes | done |
-| T4 | Change the focus map and the footer prompts | T3 | no | yes | todo |
+| T4 | Change the focus map and the footer prompts | T3 | no | yes | done |
 | T5 | Resize and move the window, add the header, bottom strip, sounds and focus glow | T2, T4 | no | yes | todo |
 | T6 | Draw the ring cards, New Ring, the slot grid and the held look | T5 | no | yes | todo |
 | T7 | Add the docked popup and move Rename, Delete and Clear into it | T6 | no | yes | todo |
@@ -22,6 +22,7 @@ Temporary states between commits of this branch, all meant:
 - T5-T7: the old Add picker (top tabs, drawn over the grid) still widens the window and keeps the Back
   button. T8 removes both, so **AC1's "never changes size" holds only from T8**.
 - T5: the old ring rows and slots sit in the new window. T6 redraws them.
+- T4-T6: the footer says "New Ring" while the row still says "Add ring". T6 changes the row.
 
 README.md is updated in **T9**. No task changes the TOC version or `CHANGELOG.md`: the release step does.
 
@@ -242,3 +243,4 @@ Notes for the test plan:
 - With the AH Buy dialog, then the quantity picker, open behind the Place panel: only the panel's B and X act.
 - Open a ring with the mouse while placing: it closes at once and the panel stays.
 - Delete the ring's macro while placing: the long red line is readable and not cut off.
+- From T4: the footer on a filled slot, its longest row, fits under the editor. LB / RB shows as one prompt with both icons.

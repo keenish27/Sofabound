@@ -1,6 +1,6 @@
 -- The ring editor window (spec 011): one tab per ring on the left (then "Add ring", only below
 -- the ring limit), the selected ring's 8 slots as a 4x2 grid on the right (slot 1 top left,
--- numbers shown), four panel buttons
+-- numbers shown), three panel buttons (Delete, Clear, Rename)
 -- under the grid, and a controller footer. The focus model and the controller map live in
 -- RingEditorState.lua (pure); this file only draws that state and runs the actions it returns.
 -- Every edit goes through the Rings edit API (Rings.lua), which holds the combat and macro rules.
@@ -135,7 +135,7 @@ RingEditor.CONFIRM_LABEL = "Confirm"
 RingEditor.CANCEL_LABEL = "Cancel"
 RingEditor.RENAME_LABEL = "Rename"
 RingEditor.BUTTON_LABELS = {
-  clear = "Clear ring", delete = "Delete ring", rename = "Rename", place = "Place on action bar",
+  clear = "Clear ring", delete = "Delete ring", rename = "Rename",
 }
 
 -- Controller key -> the state key it sends, and the bound button's name suffix.
@@ -153,14 +153,13 @@ local BINDINGS = {
 }
 RingEditor.BINDINGS = BINDINGS
 
--- Footer keys, in RingEditorState.PROMPT_KEYS order (A, B, X, Y, LB, RB).
+-- Footer keys, in RingEditorState.PROMPT_KEYS order (A, B, X, Y, LB/RB as one prompt).
 local FOOTER_KEYS = {
   { bindingKey = "PAD1", fallbackText = "A" },
   { bindingKey = "PAD2", fallbackText = "B" },
   { bindingKey = "PAD3", fallbackText = "X" },
   { bindingKey = "PAD4", fallbackText = "Y" },
-  { bindingKey = "PADLSHOULDER", fallbackText = "LB" },
-  { bindingKey = "PADRSHOULDER", fallbackText = "RB" },
+  { bindingKey = "PADLSHOULDER", fallbackText = "LB", bindingKey2 = "PADRSHOULDER", fallbackText2 = "RB" },
 }
 
 -- Blizzard art (spec 013). Every template, atlas and texture this file uses, with where it was
@@ -179,7 +178,7 @@ RingEditor.WINDOW_TEMPLATE = WINDOW_TEMPLATE
 RingEditor.INSET_TEMPLATE = INSET_TEMPLATE
 RingEditor.FALLBACK_PORTRAIT_ICON = FALLBACK_PORTRAIT_ICON
 RingEditor.TITLE = "Sofabound rings"
--- The panel buttons (Clear ring, Delete ring, Rename, Place on action bar): the red Blizzard button.
+-- The panel buttons (Delete ring, Clear ring, Rename): the red Blizzard button.
 -- Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml (UIPanelButtonTemplate, an insecure
 -- Button: UIPanelButtonNoTooltipTemplate in Blizzard_SharedXML/SecureUIPanelTemplates.xml plus
 -- UIPanelButtonMixin, whose only scripts are OnEnter/OnLeave tooltips).
@@ -232,13 +231,12 @@ local ICON_SIZE = 40
 -- The Add slice picker's eight tabs need 96 px more than the grid's right side has (spec 031, was 64
 -- for seven tabs in spec 030), so the window is this much wider while that picker is open.
 local PICKER_EXTRA_W = 96
--- Stock red-button height. Widths are per button and add up (with BUTTON_GAP gaps) to the grid's
--- width, so "Place on action bar" fits on one line. The Style row (spec 023, RingEditorStyle.lua) sits
+-- Stock red-button height; widths are per button. The Style row (spec 023, RingEditorStyle.lua) sits
 -- at STYLE_ROW_Y, where the buttons used to be, and the buttons sit 36 below it (the row's 26 and a
 -- gap of 10), still above the bottom of the tab inset, so the window doesn't grow.
 Internal.STYLE_ROW_Y = GRID_Y - 2 * SLOT_SIZE - SLOT_GAP - 12
 local BUTTON_Y, BUTTON_H, BUTTON_GAP = Internal.STYLE_ROW_Y - 36, 26, SLOT_GAP / 2
-local BUTTON_WIDTHS = { clear = 82, delete = 82, rename = 72, place = 128 }
+local BUTTON_WIDTHS = { clear = 82, delete = 82, rename = 72 }
 RingEditor.BUTTON_WIDTHS = BUTTON_WIDTHS
 -- Seconds between checks that the editor still owns its keys while bound.
 local POLL_INTERVAL = 0.2
@@ -323,7 +321,6 @@ local function Context(rings)
     filled = SliceCount(SelectedRing(rings)),
     maxRings = ns.RingData.MAX_RINGS,
     rowCount = picking and Internal.AddPickerRowCount() or 0,
-    rowDisabled = picking and Internal.AddPickerRowDisabled or nil,
   }
 end
 
@@ -935,8 +932,6 @@ function ACTIONS.pressButton(action, rings)
     SetModeTarget(ring)
   elseif button == "rename" then
     OpenRename(ring)
-  elseif button == "place" then
-    Internal.StartPlacing(ring)
   end
 end
 

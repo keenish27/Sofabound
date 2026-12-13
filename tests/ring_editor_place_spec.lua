@@ -138,22 +138,20 @@ describe("placing a ring (spec 033 T3)", function()
   end)
 
   describe("starting", function()
-    it("Y or the button starts placing the ring from anywhere, and B brings the same focus back", function()
+    it("Y starts placing the ring from anywhere, and B brings the same focus back", function()
       local FOCUS = {
         ["a card"] = { {}, "1" },
         ["another card"] = { { "PADDDOWN" }, "Food" },
         ["a slot"] = { { "PADDRIGHT", "PADDRIGHT" }, "1" },
         ["the Style row"] = { { "PADDRIGHT", "PADDRIGHT", "PADDDOWN", "PADDDOWN" }, "1" },
         ["a button"] = { { "PADDRIGHT", "PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN" }, "1" },
-        ["the Place button"] = { { "PADDRIGHT", "PADDRIGHT", "PADDRIGHT", "PADDRIGHT", "PADDDOWN", "PADDDOWN",
-          "PADDDOWN" }, "1", "PAD1" },
       }
       for label, case in pairs(FOCUS) do
         Editor.Close()
         Editor.Open()
         Press(unpack(case[1]))
         local state = State()
-        Press(case[3] or "PAD4")
+        Press("PAD4")
         assert.is_true(IsPlacing(), label)
         assert.is_truthy(Panel().actionName:GetText():find(case[2], 1, true), label)
         local before = { state.area, state.tab, state.slot, state.button, state.styleColumn }

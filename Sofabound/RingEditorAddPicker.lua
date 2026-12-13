@@ -144,11 +144,6 @@ local function RebuildPickerRows(ring)
   end
 end
 
-local function PickerRowDisabled(i)
-  local row = pickerRows[i]
-  return row ~= nil and row.disabled == true
-end
-
 ---------------------------------------------------------------------------
 -- Drawing
 ---------------------------------------------------------------------------
@@ -480,7 +475,6 @@ Internal.NewAddPicker = NewPicker
 Internal.DrawAddPicker = DrawPicker
 Internal.AddPickerFrame = function() return picker end
 Internal.AddPickerRowCount = function() return #pickerRows end
-Internal.AddPickerRowDisabled = PickerRowDisabled
 Internal.RebuildAddPickerRows = RebuildPickerRows
 Internal.AddPickerArrow = function() return picker and picker.arrow end
 Internal.ClearAddPickerLooks = ClearPickerLooks
