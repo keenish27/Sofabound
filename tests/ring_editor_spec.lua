@@ -7,6 +7,13 @@ local QUESTION_MARK_ICON = 134400
 -- Spec 024: the gray band and the focus arrow's white and gold art (ChoiceBox.lua).
 local BAND_ATLAS = "common-dropdown-customize-mouseover"
 local ARROW_ATLAS, ARROW_GOLD_ATLAS = "gamepad-largecursor-white", "gamepad-largecursor"
+-- Spec 033 T6: the ring cards, New Ring and the held slot (PaperDollFrame.xml, ActionButtonTemplate.xml).
+local CARD_ART, CARD_HOVER, CARD_SELECTED = "UI-Character-Info-OutfitCard", "UI-Character-Info-OutfitCard-Hover",
+  "UI-Character-Info-OutfitCard-Selected"
+local CARD_ICON_FRAME, NEW_RING_ADD = "UI-Character-Info-OutfitIcon-Frame", "UI-Character-Info-Icon-Add"
+local NEW_RING_ART = { normal = "common-button-tertiary-normal", hover = "common-button-tertiary-hover",
+  pressed = "common-button-tertiary-pressed", disabled = "common-button-tertiary-disabled" }
+local SLOT_DOWN = "UI-HUD-ActionBar-IconFrame-Down"
 
 local function Copy(value)
   if type(value) ~= "table" then return value end
@@ -101,6 +108,7 @@ local function ShownTabs()
   for _, tab in ipairs(W().tabs) do
     if Shown(tab) then out[#out + 1] = tab.label:GetText() end
   end
+  if Shown(W().newRing) then out[#out + 1] = "New Ring" end
   return out
 end
 
@@ -171,7 +179,9 @@ describe("RingEditor (spec 011 T7)", function()
     -- Spec 017 T1: the Add slice picker's file follows RingEditor.lua.
     assert.equal(pos["RingEditor.lua"] + 1, pos["RingEditorAddPicker.lua"])
     -- Spec 033 T2: then the Place panel, and the placing code that shows it.
-    assert.equal(pos["RingEditorAddPicker.lua"] + 1, pos["RingEditorPlacePanel.lua"])
+    -- Spec 033 T6: the ring list follows the pickers.
+    assert.equal(pos["RingEditorAddPicker.lua"] + 1, pos["RingEditorList.lua"])
+    assert.equal(pos["RingEditorList.lua"] + 1, pos["RingEditorPlacePanel.lua"])
     assert.equal(pos["RingEditorPlacePanel.lua"] + 1, pos["RingEditorPlace.lua"])
     -- Spec 018 T1: the mouse drag and drop file follows the pickers.
     assert.equal(pos["RingEditorPlace.lua"] + 1, pos["RingEditorDrag.lua"])
@@ -179,7 +189,8 @@ describe("RingEditor (spec 011 T7)", function()
     assert.equal(pos["RingEditorDrag.lua"] + 1, pos["RingEditorStyle.lua"])
     assert.equal(pos["RingEditorStyle.lua"] + 1, pos["Settings.lua"])
     for _, file in ipairs({ "RingEditorAddPicker.lua", "RingEditorPlace.lua", "RingEditorDrag.lua",
-        "RingEditorStyle.lua", "RingEditorArt.lua", "RingEditorTooltip.lua", "RingEditorPlacePanel.lua" }) do
+        "RingEditorStyle.lua", "RingEditorArt.lua", "RingEditorTooltip.lua", "RingEditorPlacePanel.lua",
+        "RingEditorList.lua" }) do
       local first
       for line in io.lines("Sofabound/" .. file) do
         if line:find("^local ") then
@@ -402,26 +413,26 @@ describe("RingEditor (spec 011 T7)", function()
   end)
 
   describe("no rings (AC3, AC5)", function()
-    it("shows only the Add ring tab and the hint", function()
+    it("shows only New Ring and the hint", function()
       Init({})
       Editor.Open()
-      assert.same({ "Add ring" }, ShownTabs())
+      assert.same({ "New Ring" }, ShownTabs())
       assert.is_true(Shown(W().hint))
       assert.equal("You have no rings. Choose New Ring to make one.", W().hint:GetText())
       for _, slot in ipairs(W().slots) do assert.is_false(Shown(slot)) end
       for _, button in ipairs(W().buttons) do assert.is_false(Shown(button)) end
     end)
 
-    it("A on Add ring creates ring 1 and selects and focuses its tab", function()
+    it("A on New Ring creates ring 1 and selects and focuses its card", function()
       Init({})
       wow.InstallGamepadUI()
       wow.SetInputStyle("Gamepad")
       Editor.Open()
-      assert.equal(W().tabs[1], ArrowOn()) -- Add ring, with no rings (spec 024)
-      assert.same({ 1 }, TabBands())
+      assert.equal(W().newRing, ArrowOn()) -- New Ring, with no rings (spec 024)
+      assert.same({}, TabBands())
       Press("PAD1")
       assert.equal("1", Saved(1).id)
-      assert.same({ "Ring 1", "Add ring" }, ShownTabs())
+      assert.same({ "Ring 1", "New Ring" }, ShownTabs())
       assert.equal(1, State().selected)
       assert.equal(1, State().tab)
       assert.equal("tabs", State().area)
@@ -432,7 +443,7 @@ describe("RingEditor (spec 011 T7)", function()
       assert.is_true(Shown(W().slots[1]))
     end)
 
-    it("with 8 rings there is no Add ring tab; Down stops on ring 8 and A only selects", function()
+    it("with 8 rings there is no New Ring; Down stops on ring 8 and A only selects", function()
       Init({ "1", "2", "3", "4", "5", "6", "7", "8" })
       Editor.Open()
       assert.same({ "Ring 1", "Ring 2", "Ring 3", "Ring 4", "Ring 5", "Ring 6", "Ring 7",
@@ -451,30 +462,31 @@ describe("RingEditor (spec 011 T7)", function()
       ns.Rings.Create = function() return false, ns.Rings.MAX_RINGS_TEXT end
       Press("PAD1")
       AssertRed("You already have 8 rings.")
-      assert.same({ "Add ring" }, ShownTabs())
+      assert.same({ "New Ring" }, ShownTabs())
     end)
 
-    it("clicking the hidden ninth tab creates nothing and prints nothing", function()
+    it("clicking the hidden New Ring creates nothing and prints nothing", function()
       Init({ "1", "2", "3", "4", "5", "6", "7", "8" })
       Editor.Open()
-      W().tabs[9]:Click()
+      assert.is_false(Shown(W().newRing))
+      W().newRing:Click()
       assert.equal(8, #SofaboundCharDB.rings.list)
       assert.equal(0, ChatCount("You already have 8 rings."))
       assert.equal(8, #ShownTabs())
     end)
 
-    it("shows Add ring last with 1 and with 7 rings", function()
+    it("shows New Ring last with 1 and with 7 rings", function()
       Init({ "1" })
       Editor.Open()
-      assert.same({ "Ring 1", "Add ring" }, ShownTabs())
+      assert.same({ "Ring 1", "New Ring" }, ShownTabs())
       Init({ "1", "2", "3", "4", "5", "6", "7" })
       Editor.Open()
       local tabs = ShownTabs()
       assert.equal(8, #tabs)
-      assert.equal("Add ring", tabs[8])
+      assert.equal("New Ring", tabs[8])
     end)
 
-    it("creating the 8th ring from the editor hides Add ring and focuses the new ring", function()
+    it("creating the 8th ring from the editor hides New Ring and focuses the new ring", function()
       Init({ "1", "2", "3", "4", "5", "6", "7" })
       wow.InstallGamepadUI()
       wow.SetInputStyle("Gamepad")
@@ -484,15 +496,15 @@ describe("RingEditor (spec 011 T7)", function()
       Press("PAD1")
       assert.equal(8, #SofaboundCharDB.rings.list)
       assert.equal(8, #ShownTabs())
-      assert.not_equal("Add ring", ShownTabs()[8])
+      assert.not_equal("New Ring", ShownTabs()[8])
       assert.equal(8, State().selected)
       assert.equal(8, State().tab)
       assert.equal(W().tabs[8], ArrowOn())
       assert.same({ 8 }, TabBands())
-      assert.is_false(Shown(W().tabs[9]))
+      assert.is_false(Shown(W().newRing))
     end)
 
-    it("/sofa ring new as the 8th ring hides Add ring and keeps focus on a shown tab", function()
+    it("/sofa ring new as the 8th ring hides New Ring and keeps focus on a shown tab", function()
       Init({ "1", "2", "3", "4", "5", "6", "7" })
       Editor.Open()
       Run("ring new")
@@ -502,7 +514,7 @@ describe("RingEditor (spec 011 T7)", function()
       assert.is_true(Shown(W().tabs[State().tab]))
     end)
 
-    it("an editor delete at 8 rings brings Add ring back as the last tab", function()
+    it("an editor delete at 8 rings brings New Ring back below the cards", function()
       Init({ "1", "2", "3", "4", "5", "6", "7", "8" })
       wow.InstallGamepadUI()
       wow.InstallMacros()
@@ -513,16 +525,16 @@ describe("RingEditor (spec 011 T7)", function()
       assert.equal(7, #SofaboundCharDB.rings.list)
       local tabs = ShownTabs()
       assert.equal(8, #tabs)
-      assert.equal("Add ring", tabs[8])
+      assert.equal("New Ring", tabs[8])
     end)
 
-    it("a slash delete at 8 rings with the editor open brings Add ring back", function()
+    it("a slash delete at 8 rings with the editor open brings New Ring back", function()
       Init({ "1", "2", "3", "4", "5", "6", "7", "8" })
       Editor.Open()
       Run("ring 3 delete")
       local tabs = ShownTabs()
       assert.equal(8, #tabs)
-      assert.equal("Add ring", tabs[8])
+      assert.equal("New Ring", tabs[8])
       assert.is_true(State().tab <= 8)
     end)
   end)
@@ -533,13 +545,12 @@ describe("RingEditor (spec 011 T7)", function()
       Editor.Open()
     end)
 
-    it("show Ring <ID> and the slot-1 icon (question mark when empty), then Add ring", function()
-      assert.same({ "Ring 1", "Ring Food", "Ring Gear", "Add ring" }, ShownTabs())
+    it("show Ring <ID> and the slot-1 icon (question mark when empty), then New Ring", function()
+      assert.same({ "Ring 1", "Ring Food", "Ring Gear", "New Ring" }, ShownTabs())
       local tabs = W().tabs
       assert.equal(QUESTION_MARK_ICON, tabs[1].icon:GetTexture())
       assert.equal(1002, tabs[2].icon:GetTexture())
-      assert.is_true(tabs[4].plus:IsShown())
-      assert.is_false(tabs[4].icon:IsShown())
+      assert.equal("New Ring", W().newRing.label:GetText())
     end)
 
     it("D-pad moves the focus, A selects, with no wrap", function()
@@ -556,7 +567,7 @@ describe("RingEditor (spec 011 T7)", function()
       assert.equal(3, State().selected)
       assert.is_true(W().tabs[3].selected:IsShown())
       Press("PADDDOWN")
-      assert.equal(4, State().tab) -- the Add ring tab is the last
+      assert.equal(4, State().tab) -- New Ring is the last
       Press("PADDDOWN")
       assert.same({ "buttons", 1 }, { State().area, State().button }) -- then Delete (ring 3 is selected)
     end)
@@ -577,22 +588,22 @@ describe("RingEditor (spec 011 T7)", function()
     it("a mouse click on a tab selects it", function()
       W().tabs[3]:Click()
       assert.equal(3, State().selected)
-      W().tabs[4]:Click() -- Add ring: the lowest free number
+      W().newRing:Click() -- New Ring: the lowest free number
       assert.equal("2", Saved(4).id)
       assert.equal(4, State().selected)
     end)
   end)
 
   describe("slots (AC7)", function()
-    it("8 slots in spec 010 order with numbers; filled show icon and name, empty show the plus", function()
+    it("8 slots in spec 010 order, no numbers; filled show icon and name, empty show \"Empty\"", function()
       Init({ "1" }, { ["1"] = { Item(111), Item(222) } })
       Editor.Open()
       local slots = W().slots
       assert.equal(8, #slots)
       for n, slot in ipairs(slots) do
         assert.is_true(Shown(slot))
-        assert.equal(tostring(n), slot.number:GetText())
-        assert.is_true(slot.number:IsShown())
+        assert.is_nil(slot.number, n)
+        assert.is_nil(slot.plus, n)
       end
       -- 4x2 grid: slot 1 top left, 2..4 to its right, 5..8 the row below.
       local _, _, _, x1, y1 = slots[1]:GetPoint(1)
@@ -604,11 +615,15 @@ describe("RingEditor (spec 011 T7)", function()
       assert.is_true(y5 < y1)
       assert.equal(1001, slots[1].icon:GetTexture())
       assert.equal("Conjured Bread", slots[1].name:GetText())
-      assert.is_false(slots[1].plus:IsShown())
+      assert.is_false(slots[1].empty:IsShown())
+      assert.is_true(slots[1].artBorder:IsShown())
       assert.equal("Healing Potion", slots[2].name:GetText())
       for n = 3, 8 do
-        assert.is_true(slots[n].plus:IsShown())
+        assert.is_true(slots[n].empty:IsShown())
+        assert.equal("Empty", slots[n].empty:GetText())
         assert.is_false(slots[n].icon:IsShown())
+        assert.is_false(slots[n].artBorder:IsShown()) -- no icon frame on an empty slot
+        assert.equal("", slots[n].name:GetText())
       end
     end)
   end)
@@ -622,7 +637,7 @@ describe("RingEditor (spec 011 T7)", function()
 
     it("A on slot 1, right twice, A swaps slots 1 and 3 and focus follows the slice", function()
       Press("PAD1")
-      assert.is_true(W().slots[1].held:IsShown())
+      assert.is_true(W().slots[1].down:IsShown())
       Press("PADDRIGHT", "PADDRIGHT", "PAD1")
       assert.same({ 333, 222, 111 }, SavedIDs(1))
       local button = ns.Rings.Get("1").button
@@ -630,7 +645,8 @@ describe("RingEditor (spec 011 T7)", function()
       assert.equal("item:111", button:GetAttribute("slice-3-value"))
       assert.equal("browse", State().mode)
       assert.equal(3, State().slot)
-      assert.is_false(W().slots[1].held:IsShown())
+      assert.is_false(W().slots[1].down:IsShown())
+      assert.is_false(W().slots[1].icon:IsDesaturated())
     end)
 
     it("dropping slot 2 on an empty slot moves it to the end", function()
@@ -657,7 +673,7 @@ describe("RingEditor (spec 011 T7)", function()
       Press("PADDRIGHT", "PAD3")
       assert.same({ 111, 333 }, SavedIDs(1))
       assert.equal("Linen Bandage", W().slots[2].name:GetText())
-      assert.is_true(W().slots[3].plus:IsShown())
+      assert.is_true(W().slots[3].empty:IsShown())
     end)
 
     it("a swap refusal shows red and prints nothing (spec 032 AC4)", function()
@@ -730,7 +746,7 @@ describe("RingEditor (spec 011 T7)", function()
       Run("ring 1 clear")
       assert.equal(1, ChatCount("Ring 1 is now empty."))
       assert.equal("browse", State().mode)
-      for _, slot in ipairs(W().slots) do assert.is_true(slot.plus:IsShown()) end
+      for _, slot in ipairs(W().slots) do assert.is_true(slot.empty:IsShown()) end
       assert.equal(QUESTION_MARK_ICON, W().tabs[1].icon:GetTexture())
     end)
 
@@ -738,7 +754,7 @@ describe("RingEditor (spec 011 T7)", function()
       Init({ "1", "Food" })
       Editor.Open("Food")
       Run("ring Food delete")
-      assert.same({ "Ring 1", "Add ring" }, ShownTabs())
+      assert.same({ "Ring 1", "New Ring" }, ShownTabs())
       assert.equal(1, State().selected)
     end)
 
@@ -772,7 +788,7 @@ describe("RingEditor (spec 011 T7)", function()
       Init({ "1", "Food" })
       Editor.Open("Food")
       Run("ring Food rename Snack")
-      assert.same({ "Ring 1", "Ring Snack", "Add ring" }, ShownTabs())
+      assert.same({ "Ring 1", "Ring Snack", "New Ring" }, ShownTabs())
       assert.equal(2, State().selected)
     end)
 
@@ -1741,7 +1757,9 @@ describe("RingEditor (spec 011 T7)", function()
         assert.is_true(W().hint:IsShown())
         assert.is_false(Confirm():IsShown())
         assert.equal("tabs", State().area)
-        assert.equal(Editor.ADD_RING_TEXT, W().tabs[1].label:GetText())
+        assert.is_true(Shown(W().newRing))
+        assert.is_false(Shown(W().tabs[1]))
+        assert.equal(1, State().tab) -- focus is on New Ring, the only entry
       end)
     end)
 
@@ -2023,7 +2041,7 @@ describe("RingEditor window art (spec 013 T1)", function()
       assert.is_true(y <= by and y - h >= by - bh, "y out of the box")
     end
 
-    it("8 tabs fit inside the tab inset; content sits below the title bar and inside the window", function()
+    it("8 cards fit inside the list inset; content sits below the title bar and inside the window", function()
       Init({ "1", "2", "3", "4", "5", "6", "7", "8" })
       Editor.Open()
       assert.equal(8, #ShownTabs())
@@ -2048,12 +2066,39 @@ describe("RingEditor window art (spec 013 T1)", function()
       AssertInside(W().confirm, window)
     end)
 
-    it("7 rings + Add ring fit inside the inset", function()
+    -- The bottom of a card, and the top and bottom of New Ring, as y offsets from the window's top.
+    local function NewRingSpan()
+      local _, inset, _, _, up = W().newRing:GetPoint(1)
+      local _, iy, _, ih = Box(inset)
+      local bottom = iy - ih + up
+      return bottom + W().newRing:GetHeight(), bottom
+    end
+
+    it("7 rings + New Ring fit inside the inset without overlapping", function()
       Init({ "1", "2", "3", "4", "5", "6", "7" })
       Editor.Open()
       assert.equal(8, #ShownTabs())
       local ix, iy, iw, ih = Box(Frame().tabInset)
-      for i = 1, 8 do AssertInside(W().tabs[i], { ix, iy, iw, ih }) end
+      for i = 1, 7 do AssertInside(W().tabs[i], { ix, iy, iw, ih }) end
+      local _, y, _, h = Box(W().tabs[7])
+      local top, bottom = NewRingSpan()
+      assert.is_true(y - h >= top, "the last card ends above New Ring")
+      assert.is_true(bottom >= iy - ih)
+      assert.is_true(W().newRing:GetWidth() <= iw)
+    end)
+
+    it("8 rings: the cards fit the inset, one below the other", function()
+      Init({ "1", "2", "3", "4", "5", "6", "7", "8" })
+      Editor.Open()
+      local ix, iy, iw, ih = Box(Frame().tabInset)
+      local lastBottom
+      for i = 1, 8 do
+        AssertInside(W().tabs[i], { ix, iy, iw, ih })
+        local _, y, _, h = Box(W().tabs[i])
+        if lastBottom then assert.equal(lastBottom, y) end -- no gap
+        lastBottom = y - h
+      end
+      assert.is_false(Shown(W().newRing))
     end)
   end)
 
@@ -2113,7 +2158,7 @@ describe("RingEditor window art (spec 013 T1)", function()
   describe("a missing template (AC7, window kinds)", function()
     local function AssertWorks()
       assert.is_true(Editor.Open())
-      assert.same({ "Ring 1", "Add ring" }, ShownTabs())
+      assert.same({ "Ring 1", "New Ring" }, ShownTabs())
       assert.equal("Conjured Bread", W().slots[1].name:GetText())
       assert.is_true(Shown(W().slots[1]))
       -- Controller keys: into the slots, pick up, cancel, back to the tabs.
@@ -2208,16 +2253,21 @@ describe("RingEditor window art (spec 013 T1)", function()
 
     local function AddAllAtlases()
       wow.knownAtlases["search-highlight"] = true -- known, but no longer used (spec 024)
-      for _, name in ipairs({ "ROW_SELECTED_ATLAS",
-          "SLOT_BACKGROUND_ATLAS", "SLOT_BORDER_ATLAS", "FOCUS_SLOT_ATLAS" }) do
+      for _, name in ipairs({ "SLOT_BACKGROUND_ATLAS", "SLOT_BORDER_ATLAS", "FOCUS_SLOT_ATLAS", "SLOT_DOWN_ATLAS" }) do
         wow.knownAtlases[Editor[name]] = true
+      end
+      for _, atlas in ipairs({ CARD_ART, CARD_HOVER, CARD_SELECTED, CARD_ICON_FRAME, NEW_RING_ADD,
+          NEW_RING_ART.normal, NEW_RING_ART.hover, NEW_RING_ART.pressed, NEW_RING_ART.disabled }) do
+        wow.knownAtlases[atlas] = true
       end
       for _, atlas in ipairs({ BAND_ATLAS, ARROW_ATLAS, ARROW_GOLD_ATLAS }) do wow.knownAtlases[atlas] = true end
       _G.GAMEPAD_SMARTNAV_CURSOR_COLOR = { GetRGB = function() return 1, 1, 0 end } -- made up
     end
 
     it("the art names are the ones found in the export", function()
-      assert.equal("auctionhouse-nav-button-select", Editor.ROW_SELECTED_ATLAS)
+      assert.is_nil(Editor.ROW_SELECTED_ATLAS) -- the rows' selected art is gone (spec 033 T6)
+      assert.is_nil(Editor.ADD_RING_TEXT)
+      assert.equal(SLOT_DOWN, Editor.SLOT_DOWN_ATLAS)
       assert.is_nil(Editor.ROW_HOVER_ATLAS) -- the rows' mouse-over is the gray band now (spec 024)
       assert.is_nil(Editor.FOCUS_ROW_ATLAS) -- the blue focus highlight is gone (spec 024)
       assert.equal("UI-HUD-ActionBar-IconFrame-Background", Editor.SLOT_BACKGROUND_ATLAS)
@@ -2235,8 +2285,15 @@ describe("RingEditor window art (spec 013 T1)", function()
         f:close()
         assert.is_truthy(text:find(needle, 1, true), file .. ": " .. needle)
       end
-      Has("Blizzard_ProfessionsCustomerOrders/Blizzard_ProfessionsCustomerOrdersRecipeCategoryList.xml",
-        'atlas="' .. Editor.ROW_SELECTED_ATLAS .. '"')
+      for _, atlas in ipairs({ CARD_ART, CARD_HOVER, CARD_SELECTED, CARD_ICON_FRAME }) do
+        Has("Blizzard_UIPanels_Game/Camelot/PaperDollFrame.xml", 'atlas="' .. atlas .. '"')
+      end
+      Has("Blizzard_UIPanels_Game/Camelot/PaperDollFrame.xml", 'atlas="' .. NEW_RING_ADD .. '"')
+      Has("Blizzard_UIPanels_Game/Camelot/PaperDollFrame.lua", NEW_RING_ART.pressed)
+      Has("Blizzard_UIPanels_Game/Camelot/PaperDollFrame.lua", NEW_RING_ART.hover)
+      Has("Blizzard_UIPanels_Game/Camelot/PaperDollFrame.lua", NEW_RING_ART.disabled)
+      Has("Blizzard_UIPanels_Game/Camelot/PaperDollFrame.lua", NEW_RING_ART.normal)
+      Has("Blizzard_ActionBar/Mainline/ActionButtonTemplate.xml", 'atlas="' .. SLOT_DOWN .. '"')
       Has("Blizzard_ActionBar/Mainline/ActionButtonTemplate.xml",
         'atlas="' .. Editor.SLOT_BACKGROUND_ATLAS .. '"')
       Has("Blizzard_ProfessionsTemplates/Blizzard_ProfessionsTemplates.xml",
@@ -2255,26 +2312,82 @@ describe("RingEditor window art (spec 013 T1)", function()
         assert.is_true(Editor.Open())
       end)
 
-      it("tabs: the selected-row art and one gray band for focus and mouse-over; labels are one line", function()
-        local tab = W().tabs[1]
-        local atlases = AtlasesOn(tab)
-        assert.equal("BORDER", atlases[Editor.ROW_SELECTED_ATLAS])
-        assert.equal("BACKGROUND", atlases[BAND_ATLAS])
+      it("cards: the set-card art, hover above selected, the icon and its frame outside the art", function()
+        local card = W().tabs[1]
+        local atlases = AtlasesOn(card)
+        for _, atlas in ipairs({ CARD_ART, CARD_HOVER, CARD_SELECTED }) do
+          assert.equal("BACKGROUND", atlases[atlas], atlas)
+        end
+        assert.equal("ARTWORK", atlases[CARD_ICON_FRAME])
         assert.is_nil(atlases["search-highlight"])
-        assert.is_nil(atlases["auctionhouse-nav-button-highlight"])
-        for _, texture in ipairs(tab.textures) do assert.is_not.equal("HIGHLIGHT", texture.layer) end
-        assert.is_nil(tab.focus)
-        assert.is_nil(tab.hover)
-        -- Under the selected border, the icon, the plus sign and the text; normal blend, at 0.15.
-        assert.equal(BAND_ATLAS, tab.band:GetAtlas())
-        assert.equal(0.15, tab.band:GetAlpha())
-        assert.is_nil(tab.band.blendMode)
-        assert.equal(tab, tab.band.allPoints)
-        for _, region in ipairs({ tab.icon, tab.plus, tab.label }) do assert.equal("ARTWORK", region.layer) end
-        assert.equal("Button", tab:GetObjectType())
-        assert.is_nil(tab.template)
-        assert.equal(1, tab.label:GetMaxLines())
-        assert.is_true(tab.label:GetWidth() < tab:GetWidth())
+        assert.is_nil(atlases["auctionhouse-nav-button-select"])
+        assert.is_nil(card.focus)
+        assert.is_nil(card.plus)
+        assert.equal(CARD_HOVER, card.band:GetAtlas())
+        assert.equal(CARD_ART, card.art:GetAtlas())
+        assert.equal(CARD_SELECTED, card.selected:GetAtlas())
+        assert.is_true(card.selected.sublevel > card.art.sublevel)
+        assert.is_true(card.band.sublevel > card.selected.sublevel) -- hover over selected
+        for _, art in ipairs({ card.art, card.selected, card.band }) do
+          assert.same({ 152, 49 }, { art:GetSize() })
+          assert.same({ "TOPLEFT", card, "TOPLEFT", 42, 0 }, { art:GetPoint(1) })
+        end
+        assert.same({ 194, 44 }, { card:GetSize() })
+        -- The icon and its frame sit left of the card art (x 42).
+        assert.same({ 36, 36 }, { card.icon:GetSize() })
+        assert.same({ "LEFT", card, "LEFT", 4, 0 }, { card.icon:GetPoint(1) })
+        assert.is_true(4 + 36 < 42)
+        assert.equal(card.icon, card.iconFrame.points[1][2])
+        assert.is_true(card.iconFrame.useAtlasSize)
+        assert.equal("ARTWORK", card.icon.layer)
+        assert.is_true(card.icon.sublevel < card.iconFrame.sublevel)
+        assert.equal("GameFontNormalLeft", card.label.template)
+        assert.equal(2, card.label:GetMaxLines())
+        assert.equal(98, card.label:GetWidth())
+        assert.same({ "LEFT", card, "LEFT", 55, 0 }, { card.label:GetPoint(1) })
+        assert.equal("Button", card:GetObjectType())
+        assert.is_nil(card.template)
+        assert.is_false(card.hovered == true)
+      end)
+
+      it("cards stack from the list inset's top with no gap", function()
+        for i, card in ipairs(W().tabs) do
+          assert.same({ "TOPLEFT", Editor.GetFrame(), "TOPLEFT", 11, -61 - (i - 1) * 44 }, { card:GetPoint(1) })
+        end
+      end)
+
+      it("New Ring: its art follows normal, hover, pressed and disabled, with the add icon and green text", function()
+        local button = W().newRing
+        assert.equal(NEW_RING_ART.normal, button.stateArt:GetAtlas())
+        assert.same({ 180, 34 }, { button:GetSize() })
+        assert.same({ "BOTTOM", Editor.GetFrame().tabInset, "BOTTOM", 0, 6 }, { button:GetPoint(1) })
+        assert.equal(NEW_RING_ADD, button.add:GetAtlas())
+        assert.is_true(button.add:IsShown())
+        assert.same({ "LEFT", button, "LEFT", 13, 0 }, { button.add:GetPoint(1) })
+        assert.equal("GameFontGreen", button.label.template)
+        assert.same({ "LEFT", button, "LEFT", 35, 0 }, { button.label:GetPoint(1) })
+        assert.equal("New Ring", button.label:GetText())
+        button:GetScript("OnEnter")(button)
+        assert.equal(NEW_RING_ART.hover, button.stateArt:GetAtlas())
+        button:GetScript("OnMouseDown")(button)
+        assert.equal(NEW_RING_ART.pressed, button.stateArt:GetAtlas())
+        button:GetScript("OnMouseUp")(button)
+        assert.equal(NEW_RING_ART.hover, button.stateArt:GetAtlas())
+        button:GetScript("OnLeave")(button)
+        assert.equal(NEW_RING_ART.normal, button.stateArt:GetAtlas())
+        button:Disable()
+        button:GetScript("OnEnter")(button)
+        assert.equal(NEW_RING_ART.disabled, button.stateArt:GetAtlas())
+      end)
+
+      it("New Ring takes no drag: it can't be dragged, and a drop on it does nothing", function()
+        local button = W().newRing
+        assert.is_nil(button:GetScript("OnDragStart"))
+        assert.is_nil(button:GetScript("OnDragStop"))
+        wow.SetCursor("item", 111)
+        wow.ReceiveDrag(button)
+        assert.equal(2, #SofaboundCharDB.rings.list)
+        assert.same({ "item", 111 }, { GetCursorInfo() })
       end)
 
       it("slots: plain buttons with the slot background and border art around the icon", function()
@@ -2297,9 +2410,32 @@ describe("RingEditor window art (spec 013 T1)", function()
         -- The art is anchored around the icon, the border above it.
         assert.equal(slot.icon, slot.artBorder.points[1][2])
         assert.equal("OVERLAY", slot.artBorder.layer)
-        assert.equal("BORDER", slot.held.layer)
-        assert.is_true(slot.held.sublevel > (slot.artBackground.sublevel or 0))
+        assert.is_nil(slot.held) -- no tint (spec 033 T6)
+        assert.is_nil(slot.bg) -- no dark cell background
+        assert.equal(SLOT_DOWN, slot.down:GetAtlas())
+        assert.equal("OVERLAY", slot.down.layer)
+        assert.is_true(slot.down.sublevel > (slot.artBorder.sublevel or 0))
+        assert.is_true(slot.focus.sublevel > slot.down.sublevel)
+        assert.is_false(slot.down:IsShown())
         assert.equal("ARTWORK", slot.icon.layer)
+        assert.same({ 96, 84 }, { slot:GetSize() })
+        assert.same({ 44, 44 }, { slot.icon:GetSize() })
+        assert.equal(2, slot.name:GetMaxLines())
+        assert.equal(92, slot.name:GetWidth())
+        assert.equal("GameFontDisableSmall", slot.empty.template)
+      end)
+
+      it("slots sit at a 102 x 86 pitch from (224, -128), inside the grid inset", function()
+        local frame = Editor.GetFrame()
+        for n, slot in ipairs(W().slots) do
+          local col, row = (n - 1) % 4, math.floor((n - 1) / 4)
+          assert.same({ "TOPLEFT", frame, "TOPLEFT", 224 + col * 102, -128 - row * 86 }, { slot:GetPoint(1) })
+        end
+        local inset = frame.gridInset
+        assert.same({ "TOPLEFT", frame, "TOPLEFT", 216, -120 }, { inset:GetPoint(1) })
+        assert.same({ 416, 180 }, { inset:GetSize() })
+        assert.equal("InsetFrameTemplate", inset.template)
+        assert.is_true(Shown(inset))
       end)
 
       it("the bottom strip: Delete bottom left, Clear 2 px right of it, Change Name bottom right", function()
@@ -2358,11 +2494,14 @@ describe("RingEditor window art (spec 013 T1)", function()
         assert.equal("move", State().mode)
         local slot = W().slots[1]
         assert.is_true(slot.focus:IsShown())
-        assert.is_true(slot.held:IsShown())
-        assert.is_nil(slot.held:GetAtlas())
-        assert.same({ 0.2, 0.8, 0.2, 0.45 }, slot.held.colorTexture)
+        assert.is_true(slot.down:IsShown())
+        assert.is_true(slot.icon:IsDesaturated())
+        assert.is_not.equal(slot.focus:GetAtlas(), slot.down:GetAtlas())
+        assert.equal(slot.focus.layer, slot.down.layer)
+        assert.is_true(slot.focus.sublevel > slot.down.sublevel)
         assert.is_false(W().slots[2].focus:IsShown())
-        assert.is_false(W().slots[2].held:IsShown())
+        assert.is_false(W().slots[2].down:IsShown())
+        assert.is_false(W().slots[2].icon:IsDesaturated())
       end)
 
       it("focus shows on exactly the focused panel button", function()
@@ -3266,15 +3405,18 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
     if opts.before then opts.before() end
     assert.is_true(Editor.Open())
   end
+  local function KnowNewRingArt()
+    for _, atlas in pairs(NEW_RING_ART) do wow.knownAtlases[atlas] = true end
+  end
   -- From the ring list: open the picker on ring 1's first empty slot (slot 2).
   local function ToPicker()
     Press("PADDRIGHT", "PADDRIGHT", "PAD1")
     assert.equal("picker", State().mode)
   end
 
-  describe("ring rows and Add ring", function()
+  describe("ring cards and New Ring", function()
     it("controller mode: focused, selected, both and neither", function()
-      Setup()
+      Setup({ before = KnowNewRingArt })
       local tabs = W().tabs
       -- Ring 1: focused and selected. All three looks show.
       assert.equal(tabs[1], ArrowOn())
@@ -3293,11 +3435,14 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
       assert.is_true(tabs[2].selected:IsShown())
       assert.is_false(tabs[1].selected:IsShown())
       assert.is_false(tabs[1].band:IsShown())
-      -- Add ring (with some rings) is the last row.
+      -- New Ring (with some rings) is the last entry: the arrow and its hover art, and no card band.
       Press("PADDDOWN")
-      assert.equal("Add ring", tabs[4].label:GetText())
-      assert.equal(tabs[4], ArrowOn())
-      assert.same({ 4 }, TabBands())
+      assert.equal("New Ring", W().newRing.label:GetText())
+      assert.equal(W().newRing, ArrowOn())
+      assert.same({}, TabBands())
+      assert.equal("common-button-tertiary-hover", W().newRing.stateArt:GetAtlas())
+      Press("PADDUP")
+      assert.equal("common-button-tertiary-normal", W().newRing.stateArt:GetAtlas())
       AtMostOneArrow()
     end)
 
@@ -3313,7 +3458,7 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
       Press("PAD1")
       assert.equal(2, State().selected)
       assert.is_true(tabs[2].selected:IsShown())
-      Press("PADDDOWN", "PADDDOWN", "PAD1") -- A on Add ring creates a ring
+      Press("PADDDOWN", "PADDDOWN", "PAD1") -- A on New Ring creates a ring
       assert.equal(4, #SofaboundCharDB.rings.list)
       assert.is_nil(ArrowOn())
       assert.same({}, TabBands())
@@ -3339,13 +3484,13 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
       assert.same({ 1 }, TabBands())
     end)
 
-    it("the last of 8 rings works like the others, with Add ring hidden", function()
+    it("the last of 8 rings works like the others, with New Ring hidden", function()
       Setup({ ids = { "1", "2", "3", "4", "5", "6", "7", "8" }, contents = {} })
       for _ = 1, 7 do Press("PADDDOWN") end
       assert.equal(8, State().tab)
       assert.equal(W().tabs[8], ArrowOn())
       assert.same({ 8 }, TabBands())
-      assert.is_false(W().tabs[9]:IsShown())
+      assert.is_false(W().newRing:IsShown())
     end)
 
     it("the arrow follows the focus after a delete, a rename, a slash command and a click", function()
@@ -3407,10 +3552,11 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
       Setup()
       local frame, tabs = Frame(), W().tabs
       for i, tab in ipairs(tabs) do
-        assert.same({ 164, 30 }, { tab:GetSize() })
-        assert.same({ "TOPLEFT", frame, "TOPLEFT", 12, -62 - (i - 1) * 34 }, { tab:GetPoint(1) })
+        assert.same({ 194, 44 }, { tab:GetSize() })
+        assert.same({ "TOPLEFT", frame, "TOPLEFT", 11, -61 - (i - 1) * 44 }, { tab:GetPoint(1) })
         assert.equal(frame:GetFrameLevel() + 1, tab:GetFrameLevel())
       end
+      assert.equal(frame:GetFrameLevel() + 1, W().newRing:GetFrameLevel())
       assert.equal(500, frame.NineSlice:GetFrameLevel())
       assert.equal(frame:GetFrameLevel(), frame.tabInset:GetFrameLevel())
       assert.equal(frame:GetFrameLevel() + 6, W().confirm:GetFrameLevel())
@@ -3515,19 +3661,33 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
       end)
     end
 
-    it("a ring row hidden by fewer rings loses its hover, with no OnLeave or OnHide", function()
+    it("a ring card hidden by fewer rings loses its hover, with no OnLeave or OnHide", function()
       Setup()
-      local add = W().tabs[4]
-      Fire(add, "OnEnter")
-      assert.same({ 1, 4 }, TabBands())
-      add.scripts.OnHide = nil
+      local gear = W().tabs[3]
+      Fire(gear, "OnEnter")
+      assert.same({ 1, 3 }, TabBands())
+      gear.scripts.OnHide = nil
       Run("ring Gear delete")
+      assert.is_false(gear:IsShown())
+      assert.is_nil(gear.hovered)
+      assert.is_false(gear.band:IsShown())
+      Run("ring new")
+      assert.is_true(gear:IsShown())
+      assert.same({ 1 }, TabBands())
+    end)
+
+    it("New Ring hidden by the 8th ring loses its hover and press, with no OnLeave or OnHide", function()
+      Setup({ ids = { "1", "2", "3", "4", "5", "6", "7" }, contents = {}, before = KnowNewRingArt })
+      local add = W().newRing
+      Fire(add, "OnEnter")
+      Fire(add, "OnMouseDown")
+      assert.equal("common-button-tertiary-pressed", add.stateArt:GetAtlas())
+      add.scripts.OnHide = nil
+      Run("ring new")
       assert.is_false(add:IsShown())
       assert.is_nil(add.hovered)
-      assert.is_false(add.band:IsShown())
-      Run("ring new")
-      assert.is_true(add:IsShown())
-      assert.same({ 1 }, TabBands())
+      assert.is_nil(add.pressed)
+      assert.equal("common-button-tertiary-normal", add.stateArt:GetAtlas())
     end)
 
     it("an Add slice row hidden by a shorter list loses its hover, with no OnLeave or OnHide", function()
@@ -3780,14 +3940,39 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
       end)
     end
 
-    it("the selected border's atlas and its flat fallback don't change", function()
-      Setup({ before = function() wow.knownAtlases[Editor.ROW_SELECTED_ATLAS] = true end })
-      local tab = W().tabs[1]
-      assert.equal(Editor.ROW_SELECTED_ATLAS, tab.selected:GetAtlas())
-      assert.equal("ADD", tab.selected.blendMode)
-      assert.equal("BORDER", tab.selected.layer)
+    it("the card's art and its flat fallbacks (spec 033 T6)", function()
+      Setup({ before = function()
+        for _, atlas in ipairs({ CARD_ART, CARD_HOVER, CARD_SELECTED, CARD_ICON_FRAME }) do
+          wow.knownAtlases[atlas] = true
+        end
+      end })
+      local card = W().tabs[1]
+      assert.same({ CARD_ART, CARD_SELECTED, CARD_HOVER, CARD_ICON_FRAME },
+        { card.art:GetAtlas(), card.selected:GetAtlas(), card.band:GetAtlas(), card.iconFrame:GetAtlas() })
       Setup()
-      assert.same({ 1, 1, 1, 0.12 }, W().tabs[1].selected.colorTexture)
+      card = W().tabs[1]
+      assert.same({ 0, 0, 0, 0.5 }, card.art.colorTexture)
+      assert.same({ 1, 1, 1, 0.12 }, card.selected.colorTexture)
+      assert.is_nil(card.band:GetAtlas())
+      assert.equal(0.15, card.band:GetAlpha()) -- the gray band
+      assert.same({ 0, 0, 0, 0 }, card.iconFrame.colorTexture) -- no frame: nothing is drawn
+    end)
+
+    it("New Ring without the tertiary art is a flat cell with the same text; without the add icon, text only",
+      function()
+      Setup()
+      local add = W().newRing
+      assert.is_nil(add.stateArt:GetAtlas())
+      assert.same({ 0, 0, 0, 0.5 }, add.stateArt.colorTexture)
+      assert.is_false(add.add:IsShown())
+      assert.equal("New Ring", add.label:GetText())
+      Fire(add, "OnEnter")
+      assert.same({ 0.15, 0.15, 0.15, 0.6 }, add.stateArt.colorTexture)
+      Fire(add, "OnMouseDown")
+      assert.same({ 0, 0, 0, 0.8 }, add.stateArt.colorTexture)
+      Setup({ before = function() wow.knownAtlases[NEW_RING_ART.normal] = true end })
+      assert.equal(NEW_RING_ART.normal, W().newRing.stateArt:GetAtlas())
+      assert.is_false(W().newRing.add:IsShown()) -- the icon is missing: text only
     end)
   end)
 
@@ -3960,26 +4145,27 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
           local slots = W().slots
           Press("PADDRIGHT", "PAD1")
           assert.equal("move", State().mode)
-          -- The target is the held slot: the arrow and glow with the green tint and 0.5 alpha.
+          -- The target is the held slot: the arrow and glow over the desaturated icon and pressed frame.
           assert.equal(on and slots[1].icon or nil, ArrowOn())
           assert.same(on and { 1 } or {}, Glows())
-          assert.is_true(slots[1].held:IsShown())
-          assert.equal(0.5, slots[1].icon:GetAlpha())
+          assert.is_true(slots[1].down:IsShown())
+          assert.is_true(slots[1].icon:IsDesaturated())
           Press("PADDRIGHT")
           assert.equal(2, State().slot)
           assert.equal(on and slots[2].icon or nil, ArrowOn())
           assert.same(on and { 2 } or {}, Glows())
-          assert.is_true(slots[1].held:IsShown())
-          assert.is_false(slots[2].held:IsShown())
-          assert.equal(0.5, slots[1].icon:GetAlpha())
-          assert.equal(1, slots[2].icon:GetAlpha())
+          assert.is_true(slots[1].down:IsShown())
+          assert.is_false(slots[2].down:IsShown())
+          assert.is_true(slots[1].icon:IsDesaturated())
+          assert.is_false(slots[2].icon:IsDesaturated())
           -- Hover on the held slot: the glow, never a second one.
           Fire(slots[1], "OnEnter")
           assert.same(on and { 1, 2 } or { 1 }, Glows())
           assert.equal(1, GlowTextures(slots[1]))
           Press("PAD2")
           assert.equal("browse", State().mode)
-          assert.is_false(slots[1].held:IsShown())
+          assert.is_false(slots[1].down:IsShown())
+          assert.is_false(slots[1].icon:IsDesaturated())
         end)
       end
 

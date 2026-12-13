@@ -403,8 +403,8 @@ describe("static checks (spec 008)", function()
     -- RingFlyoutTooltip, RingFlyout, Ring, RingBarWatch, Rings, RingFlick, RingBarActions, RingFlyoutButton,
     -- RingPicker, RingEditor, RingEditorAddPicker, RingEditorPlace, RingEditorDrag,
     -- RingEditorStyle, RingEmotes, RingBarReader, RingPlaceSession, RingEditorArt, RingEditorTooltip,
-    -- RingEditorPlacePanel
-    assert.equal(28, count)
+    -- RingEditorPlacePanel, RingEditorList
+    assert.equal(29, count)
   end)
 
   it("AC15: no file touches Blizzard's controller menu or binding groups", function()
@@ -3174,7 +3174,8 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
         assert.is_nil(found, file .. " names " .. tostring(found))
       end
     end
-    assert.equal(9, checked) -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel
+    -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, List
+    assert.equal(10, checked)
   end)
 
   -- Spec 024 AC19: the rows' old mouse-over art. Plain text, comments included.
@@ -3189,7 +3190,8 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
         assert.is_false(NavHighlightUse(Read(file)), file)
       end
     end
-    assert.equal(9, checked) -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel
+    -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, List
+    assert.equal(10, checked)
   end)
 
   it("the old mouse-over art check catches the name in code and comments", function()
@@ -3735,7 +3737,8 @@ end]=]
       '  return Layout.Text(_G, "ERR_GAMEPAD_CANNOT_CLEAR_ACTION", RingBarActions.CANT_UNBIND_FALLBACK)',
     },
     ["RingDisplay.lua"] = { "  local api = _G[space]", "  local color = _G[name]" },
-    ["RingEditor.lua"] = { -- Blizzard's BACK and DELETE labels, read only
+    ["RingEditor.lua"] = { -- Blizzard's BACK, DELETE and EMPTY labels, read only
+      '  slot.empty:SetText(ns.RingBarLayout.Text(_G, "EMPTY", "Empty"))',
       '  local back = NewRedButton(frame, nil, BUTTON_H, ns.RingBarLayout.Text(_G, "BACK", "Back"))',
       '  local label = name == "delete" and ns.RingBarLayout.Text(_G, "DELETE", RingEditor.BUTTON_LABELS.delete)',
     },
@@ -4743,8 +4746,8 @@ describe("ring editor focus art static checks (spec 024 AC14)", function()
 
   it("no editor file or the arrow's code uses Blizzard's cursor, glow or focus code, or the old art", function()
     local files = Files()
-    -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, and ChoiceBox
-    assert.equal(10, #files)
+    -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, List, and ChoiceBox
+    assert.equal(11, #files)
     for _, file in ipairs(files) do
       local found = FocusArtUse(file, Read(file))
       assert.is_nil(found, file .. " uses " .. tostring(found))
@@ -4770,7 +4773,7 @@ describe("ring editor focus art static checks (spec 024 AC14)", function()
       assert.is_truthy(text:find("ChoiceBox.ShowPointer(", 1, true), file)
     end
     for _, file in ipairs({ "RingEditorState.lua", "RingEditorPlace.lua", "RingEditorDrag.lua",
-      "RingEditorArt.lua", "RingEditorTooltip.lua", "RingEditorPlacePanel.lua" }) do
+      "RingEditorArt.lua", "RingEditorTooltip.lua", "RingEditorPlacePanel.lua", "RingEditorList.lua" }) do
       local other = ReadCode(file, Read(file))
       assert.is_nil(other:find("NewPointer", 1, true), file)
       assert.is_nil(other:find("ShowPointer", 1, true), file)
@@ -5169,6 +5172,7 @@ describe("ring editor chat lines (spec 032 AC8)", function()
     ["RingEditorArt.lua"] = {},
     ["RingEditorTooltip.lua"] = {},
     ["RingEditorPlacePanel.lua"] = {},
+    ["RingEditorList.lua"] = {},
   }
   -- Settings.lua: the lines that may call ns.Print (none of them is in OnEditRings).
   local SETTINGS_PRINTS = {

@@ -216,7 +216,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
       local _, _, _, _, dropTop = drop:GetPoint(1)
       local dropBottom = dropTop - drop:GetHeight()
       local rowTop = select(5, Row():GetPoint(1))
-      assert.is_true(rowTop <= dropBottom, "the row starts at or below the drop area")
+      assert.is_true(rowTop < dropBottom, "the row starts below the drop area")
       local frameHeight = Editor.GetFrame():GetHeight()
       for _, button in ipairs(W().buttons) do
         assert.is_true(rowTop - Row():GetHeight() >= -(frameHeight - 10 - button:GetHeight()),
@@ -1510,7 +1510,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
         Row().box:Click()
         CheckOpen()
         assert.is_nil(State().held)
-        assert.is_false(W().slots[1].held:IsShown())
+        assert.is_false(W().slots[1].down:IsShown())
         assert.same(slices, Saved(1).slices)
       end)
 
@@ -1584,7 +1584,8 @@ describe("RingEditorStyle (spec 023 T4)", function()
 
       it("a click on any tab, slot or panel button only closes it", function()
         local targets = {}
-        for i = 1, 3 do targets["tab " .. i] = function() return W().tabs[i] end end -- 3 is Add ring
+        for i = 1, 2 do targets["tab " .. i] = function() return W().tabs[i] end end
+        targets["New Ring"] = function() return W().newRing end
         for n = 1, 8 do targets["slot " .. n] = function() return W().slots[n] end end
         for i = 1, 3 do targets["button " .. i] = function() return W().buttons[i] end end
         for label, Target in pairs(targets) do
@@ -1608,9 +1609,10 @@ describe("RingEditorStyle (spec 023 T4)", function()
           local list = {}
           for i = 1, count do list[i] = { id = tostring(i), slices = {} } end
           Open({ list = list })
-          local last = W().tabs[count < 8 and count + 1 or count]
+          local last = count < 8 and W().newRing or W().tabs[count]
           assert.is_true(last:IsVisible())
-          assert.is_false(W().tabs[count + 2 > 9 and 9 or count + 2]:IsVisible())
+          local after = count < 8 and W().tabs[count + 1] or W().newRing
+          assert.is_false(after:IsVisible())
           last:Click()
           assert.equal(count, #SofaboundCharDB.rings.list)
           assert.equal(1, State().selected)
@@ -1896,7 +1898,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
         assert.same(macros, wow.macros)
         wow.SetCursor("item", 333)
         before = Snap()
-        for _, target in ipairs({ W().slots[1], W().slots[8], W().tabs[1], W().tabs[2], W().tabs[3],
+        for _, target in ipairs({ W().slots[1], W().slots[8], W().tabs[1], W().tabs[2], W().newRing,
           ns.RingEditorDrag.DropArea() }) do
           assert.is_true(wow.ReceiveDrag(target))
           assert.same(before, Snap())
@@ -1912,7 +1914,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
         ["an empty slot"] = function() return W().slots[5] end,
         ["the ring's tab"] = function() return W().tabs[1] end,
         ["another tab"] = function() return W().tabs[2] end,
-        ["Add ring"] = function() return W().tabs[3] end,
+        ["New Ring"] = function() return W().newRing end,
       }
       for label, Target in pairs(TARGETS) do
         for _, order in ipairs({ "click first", "drop first" }) do
@@ -1980,7 +1982,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
         Press("PAD1")
         assert.is_false(ns.RingEditorDrag.IsDraggingSlice())
         CheckOpen()
-        assert.is_false(W().slots[1].held:IsShown())
+        assert.is_false(W().slots[1].down:IsShown())
         wow.AdvanceTime(1)
       end
 

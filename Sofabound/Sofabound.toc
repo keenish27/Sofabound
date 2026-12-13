@@ -52,6 +52,7 @@ RingEditorArt.lua
 RingEditorTooltip.lua
 RingEditor.lua
 RingEditorAddPicker.lua
+RingEditorList.lua
 RingEditorPlacePanel.lua
 RingEditorPlace.lua
 RingEditorDrag.lua

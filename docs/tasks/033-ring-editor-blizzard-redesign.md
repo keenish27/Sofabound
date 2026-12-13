@@ -8,7 +8,7 @@ Spec: docs/specs/033-ring-editor-blizzard-redesign.md
 | T3 | Switch Place to the new flow and remove the slot picker | T1, T2 | yes | yes | done |
 | T4 | Change the focus map and the footer prompts | T3 | no | yes | done |
 | T5 | Resize and move the window, add the header, bottom strip, sounds and focus glow | T2, T4 | no | yes | done |
-| T6 | Draw the ring cards, New Ring, the slot grid and the held look | T5 | no | yes | todo |
+| T6 | Draw the ring cards, New Ring, the slot grid and the held look | T5 | no | yes | done |
 | T7 | Add the docked popup and move Rename, Delete and Clear into it | T6 | no | yes | todo |
 | T8 | Move the Add slice picker into the popup with side tabs | T7 | no | yes | todo |
 | T9 | Draw the Mount Journal rows and "In Ring", and update the README | T8 | no | yes | todo |
@@ -248,3 +248,9 @@ Notes for the test plan:
   glow, in gold, black and blue. With the confirm, Rename or Style list open, no arrow shows over it, and it returns on cancel.
 - The editor glow's bottom edge doesn't spoil the footer's top edge or icons (they overlap by 10 px).
 - The header's icon, name and count look level, and a long name is cut with an ellipsis.
+- From T6, with 8 rings: the last card's art passes the inset's bottom border by 2 px. Look at it normal, hovered and selected.
+- Hover and select a middle card: no cut edge or seam where its art overlaps the next card by 5 px.
+- Start a move and stay on the slot, then repeat with a mouse slice drag: the gold glow is clear, the pressed frame is readable
+  under it, and there's no double border (the normal frame stays under the pressed one).
+- The focus arrow lines up between the last card and New Ring, and on slots doesn't cover the name in the cell to its left.
+- A two-line slot name stays inside its cell in both rows.

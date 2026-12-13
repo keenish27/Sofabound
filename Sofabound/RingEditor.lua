@@ -1,7 +1,7 @@
--- The ring editor window (spec 011, 033): one tab per ring on the left (then "Add ring", only below
--- the ring limit), a header (the ring's icon, name and slot count) over the selected ring's 8 slots as
--- a 4x2 grid on the right, the Style row, a bottom strip (Delete, Clear, Change Name) and a controller
--- footer. The focus model and the controller map live in
+-- The ring editor window (spec 011, 033): a card per ring on the left (then New Ring, only below the ring
+-- limit; RingEditorList.lua), a header (the ring's icon, name and slot count) over the selected ring's 8
+-- slots as a 4x2 grid on the right, the Style row, a bottom strip (Delete, Clear, Change Name) and a
+-- controller footer. The focus model and the controller map live in
 -- RingEditorState.lua (pure); this file only draws that state and runs the actions it returns.
 -- Every edit goes through the Rings edit API (Rings.lua), which holds the combat and macro rules.
 --
@@ -30,7 +30,7 @@
 -- Placing a ring on the action bar (spec 033) lives in RingEditorPlace.lua. It hides this window, which
 -- keeps its ring and focus (HideForPlacing, ShowAfterPlacing).
 -- Mouse drag and drop (spec 018) lives in RingEditorDrag.lua (loads after RingEditorPlace.lua); this
--- file only calls out to it from the slot and tab scripts (drops, slice drags, ring tab drags),
+-- file only calls out to it from the slot scripts (drops, slice drags),
 -- OnMouseClick, the drawing, CreateWindow, RingEditor.Handle and OnHide (both stop a mouse slice
 -- drag first).
 -- ns.RingEditorInternal (made below) is the private table the editor files share: it is not part of
@@ -52,11 +52,11 @@
 --
 -- Focus and mouse-over looks (spec 024): in controller mode (ControllerUI.IsGamepadStyle, asked at every
 -- draw), the window's one focus arrow (ChoiceBox's pointer, a child of the window) points at the
--- focused control: a ring row or "Add ring" (over the window's border, with the gray band from
--- ChoiceBox.NewBand), a slot's icon (with the slot's gold glow; in move mode, the target slot) or a
+-- focused control: a ring card or New Ring (over the window's border, with the card's hover art), a
+-- slot's icon (with the slot's gold glow; in move mode, the target slot) or a
 -- panel button (with its own mouse-over look, through LockHighlight; the flat button shows the band).
 -- With Gamepad UI off there's no focus look, but the focus and the keys work the same. The mouse shows
--- the same band on the row it's over, and the same glow on the slot it's over, in both modes. The Add
+-- the same look on the card it's over, and the same glow on the slot it's over, in both modes. The Add
 -- slice picker has its own arrow (RingEditorAddPicker.lua), and the Style row has its own
 -- (RingEditorStyle.lua). The Confirm, Cancel and Back buttons and the picker tabs have no focus look.
 -- No Blizzard cursor, smart navigation or focus code is used, and only the arrows' frame levels are set.
@@ -112,7 +112,7 @@
 --    are skipped. The selection follows the saved record table, so a rename keeps it.
 local _, ns = ...
 
-local type, ipairs, pcall, tostring, error = type, ipairs, pcall, tostring, error
+local type, ipairs, pcall, error = type, ipairs, pcall, error
 local InCombatLockdown, CreateFrame = InCombatLockdown, CreateFrame
 -- UIParent and UISpecialFrames are read at call time.
 
@@ -130,7 +130,6 @@ local EDITOR_NAME = "SofaboundRing_Editor"
 local FOOTER_NAME = "SofaboundRing_EditorFooter"
 RingEditor.NAME = EDITOR_NAME
 RingEditor.HINT_TEXT = "You have no rings. Choose New Ring to make one."
-RingEditor.ADD_RING_TEXT = "Add ring"
 RingEditor.CONFIRM_LABEL = "Confirm"
 RingEditor.CANCEL_LABEL = "Cancel"
 RingEditor.RENAME_LABEL = "Rename"
@@ -185,49 +184,44 @@ RingEditor.TITLE = "Sofabound Rings"
 -- UIPanelButtonMixin, whose only scripts are OnEnter/OnLeave tooltips).
 local BUTTON_TEMPLATE = "UIPanelButtonTemplate"
 -- The template's own fonts (GameFontNormal, GameFontHighlight, GameFontDisable) are kept.
--- List-row art (ring tabs): the selected row of Blizzard's list buttons.
--- Blizzard_ProfessionsCustomerOrders/Blizzard_ProfessionsCustomerOrdersRecipeCategoryList.xml
--- (SelectedTexture; drawn with alphaMode ADD).
-local ROW_SELECTED_ATLAS = "auctionhouse-nav-button-select"
--- Focus and mouse-over on the list rows (ring tabs, "Add ring" and Add slice rows, spec 024): one gray
--- band (ChoiceBox.NewBand: "common-dropdown-customize-mouseover" at 0.15, Blizzard_Menu/
--- MenuTemplates.lua:422, :489) and, in controller mode, the focus arrow (ChoiceBox.NewPointer, the art
--- of Blizzard_GamepadSmartNavigation/SmartNavigation.xml). See "Focus and mouse-over looks" below.
+-- Focus and mouse-over on the Add slice rows (spec 024): one gray band (ChoiceBox.NewBand:
+-- "common-dropdown-customize-mouseover" at 0.15, Blizzard_Menu/MenuTemplates.lua:422, :489) and, in
+-- controller mode, the focus arrow (ChoiceBox.NewPointer, the art of Blizzard_GamepadSmartNavigation/
+-- SmartNavigation.xml). The ring cards use their own hover art instead (RingEditorList.lua).
 -- Focus on the red panel buttons (spec 024): the arrow and the button's own mouse-over art, locked on
 -- with LockHighlight (SimpleFrameAPIDocumentation.lua; the template's HighlightTexture,
 -- UIPanelButtonHighlightTexture in Blizzard_SharedXML/SecureUIPanelTemplates.xml). The flat button
 -- (no template) shows the gray band instead.
 -- Slot art (plain textures, never ActionButtonTemplate): the action button's empty slot background
 -- (Blizzard_ActionBar/Mainline/ActionButtonTemplate.xml, SlotBackground), the icon frame drawn over
--- the icon (Blizzard_ProfessionsTemplates/Blizzard_ProfessionsTemplates.xml, NormalTexture), and the
--- frame's mouse-over glow, used for a slot's focus and mouse-over (same file, HighlightTexture; ADD).
+-- the icon (Blizzard_ProfessionsTemplates/Blizzard_ProfessionsTemplates.xml, NormalTexture), the
+-- frame's mouse-over glow, used for a slot's focus and mouse-over (same file, HighlightTexture; ADD), and
+-- the pressed frame (ActionButtonTemplate.xml, PushedTexture) for a held slot.
 local SLOT_BACKGROUND_ATLAS = "UI-HUD-ActionBar-IconFrame-Background"
 local SLOT_BORDER_ATLAS = "UI-HUD-ActionBar-IconFrame"
 local FOCUS_SLOT_ATLAS = "UI-HUD-ActionBar-IconFrame-Mouseover"
+local SLOT_DOWN_ATLAS = "UI-HUD-ActionBar-IconFrame-Down"
 -- The rename box: the standard Blizzard edit box, Blizzard_SharedXML/Shared/InputBox/
 -- InputBoxTemplates.xml (InputBoxTemplate = InputBoxScriptTemplate + InputBoxVisualTemplate: border
 -- atlases Left/Middle/Right, ChatFontNormal, scripts for Tab, Escape and the focus highlight).
 local INPUT_TEMPLATE = "InputBoxTemplate"
--- The held look in move mode stays the flat green tint (HELD_COLOR below, no Blizzard atlas): it
--- must differ from the gold focus glow and the white selected row, and a green tint over the slot
--- does that on any client.
 RingEditor.BUTTON_TEMPLATE = BUTTON_TEMPLATE
 RingEditor.INPUT_TEMPLATE = INPUT_TEMPLATE
-RingEditor.ROW_SELECTED_ATLAS = ROW_SELECTED_ATLAS
 RingEditor.SLOT_BACKGROUND_ATLAS = SLOT_BACKGROUND_ATLAS
 RingEditor.SLOT_BORDER_ATLAS = SLOT_BORDER_ATLAS
 RingEditor.FOCUS_SLOT_ATLAS = FOCUS_SLOT_ATLAS
+RingEditor.SLOT_DOWN_ATLAS = SLOT_DOWN_ATLAS
 
 -- Layout (pixels, from the window's top left). ButtonFrameTemplate's title bar and portrait take the top
 -- 58 pixels; the right pane starts at GRID_X.
 local WIDTH, HEIGHT = 640, 456
 local INSET_X, INSET_Y, INSET_W, INSET_H = 8, -58, 200, 358
-local TAB_W, TAB_H, TAB_GAP = 164, 30, 4
-local TAB_X, TAB_Y = INSET_X + 4, INSET_Y - 4 -- the rows sit 4 px inside the list inset
 -- The slot grid's inset corner, for panels and the Style row; the cells start inside it at CELL_X, CELL_Y.
-local GRID_X, GRID_Y, GRID_W = 216, -120, 416
-local CELL_X, CELL_Y, SLOT_SIZE, SLOT_GAP = 224, -128, 88, 8
-local ICON_SIZE = 40
+local GRID_X, GRID_Y, GRID_W, GRID_H = 216, -120, 416, 180
+local CELL_X, CELL_Y = 224, -128
+-- A slot: the cell, its pitch, the icon from the cell's top, and the name (up to 2 lines) under it.
+local SLOT = { w = 96, h = 84, pitchX = 102, pitchY = 86, icon = 44, iconTop = 6, nameTop = 56, nameW = 92,
+  nameFont = "GameFontHighlightSmall", emptyFont = "GameFontDisableSmall" }
 -- The old Add slice picker is this much wider than the right pane, so the window widens while it's open.
 -- Temporary: spec 033 T8 moves the picker into the popup.
 local PICKER_EXTRA_W = 72
@@ -242,20 +236,18 @@ local WINDOW = {
   -- The Macro window's (Blizzard_MacroUI.lua:113, 123); the frame's own OnShow and OnHide run only when
   -- its shown state changes.
   sounds = { open = "IG_CHARACTER_INFO_OPEN", close = "IG_CHARACTER_INFO_CLOSE" },
-  -- Around the border: level 505 against the border's 500.
   hintFont = "GameFontHighlight",
+  -- Around the border: level 505 against the border's 500.
   glow = { atlas = "gamepad-uiframemetal-largeportrait-focus", scale = 0.5,
     left = -20, top = 24, right = 14, bottom = -14, level = 505 },
 }
 -- Seconds between checks that the editor still owns its keys while bound.
 local POLL_INTERVAL = 0.2
 RingEditor.POLL_INTERVAL = POLL_INTERVAL
-local TAB_COUNT = 9 -- MAX_RINGS ring tabs + the Add ring tab (shown only below the limit)
--- At most MAX_RINGS (8) tabs show at once (8 rings, or up to 7 and Add ring): the inset fits 8 rows.
 local CONFIRM_PAD = 8  -- the confirm panel's content sits this far inside its Blizzard border
 -- The focus arrow (spec 024): its art's left edge at rest is ROW_ARROW_X from a row's left edge (ring
--- rows, "Add ring" and Add slice rows), SLOT_ARROW_X from a slot's icon, and BUTTON_ARROW_X from a panel
--- button's left edge (Blizzard's default), centered on its target. On ring rows and buttons it's above
+-- cards and Add slice rows), SLOT_ARROW_X from a slot's icon, and BUTTON_ARROW_X from a panel
+-- button's left edge (Blizzard's default), centered on its target. On ring cards and buttons it's above
 -- the window's border (NineSlice) and focus glow, so it shows over them at the window's edge; it only
 -- targets them in browse mode, so no popup is open under it. On slots, and with no usable border, it's
 -- ARROW_LEVEL_OFFSET above the window: above the controls (+1) and the Clear ring cover (+2), below the
@@ -267,7 +259,6 @@ local ARROW_LEVEL_OFFSET = 4
 
 local FOCUS_COLOR = { 1, 0.82, 0, 0.35 }
 local SELECTED_COLOR = { 1, 1, 1, 0.12 }
-local HELD_COLOR = { 0.2, 0.8, 0.2, 0.45 }
 local CELL_COLOR = { 0, 0, 0, 0.5 }
 local CLEAR_COLOR = { 0, 0, 0, 0 } -- a missing border atlas draws nothing
 local SLOT_ART_PAD = 2 -- slot background and border extend this far past the icon
@@ -275,7 +266,7 @@ local SLOT_ART_PAD = 2 -- slot background and border extend this far past the ic
 local state = RingEditorState.New()
 local frame, owner, pollFrame, footer, hint, confirmPanel
 local refreshQueued = false  -- an event-driven redraw is waiting for the next frame
-local tabs, slots, panelButtons = {}, {}, {}
+local slots, panelButtons = {}, {}
 local bound = false          -- the keys are bound on `owner`
 local unbindPending = false  -- the window hid in lockdown; clear the keys at PLAYER_REGEN_ENABLED
 local selectedRecord = nil   -- the saved record of the selected ring (survives a rename)
@@ -535,58 +526,29 @@ local function DrawPortrait(rings)
   frame:SetPortraitToAsset(ring and Rings().WantedIcon(ring.record) or FALLBACK_PORTRAIT_ICON)
 end
 
---- The tabs' text, icons and selected border. Their focus look is drawn by DrawFocusLooks.
-local function DrawTabs(rings)
-  local count = #rings
-  local shown = RingEditorState.TabCount(Context(rings))
-  local wanted = Rings().WantedIcon
-  for i, tab in ipairs(tabs) do
-    if i <= count then
-      tab.label:SetText(rings[i].names.display)
-      tab.icon:SetTexture(wanted(rings[i].record))
-      tab.icon:Show()
-      tab.plus:Hide()
-      tab:Show()
-    elseif i == count + 1 and i <= shown then
-      tab.label:SetText(RingEditor.ADD_RING_TEXT)
-      tab.icon:Hide()
-      tab.plus:Show()
-      tab:Show()
-    else
-      tab:Hide()
-      ClearHover(tab, DrawBand) -- whether or not the client runs its OnHide (e.g. fewer rings)
-    end
-    tab.selected:SetShown(i <= count and i == state.selected)
-  end
-end
-
-local function DrawSlot(slot, n, slice)
-  slot.number:SetText(tostring(n))
+--- A slot's content: the icon and name of its slice, or "Empty" and no icon frame.
+local function DrawSlot(slot, slice)
   local info = slice and ns.RingDisplay.EntryInfo(slice)
   if info then
     slot.icon:SetTexture(info.icon)
-    slot.icon:Show()
-    slot.name:SetText(info.displayName or info.name)
-    slot.name:Show()
-    slot.plus:Hide()
-  else
-    slot.icon:Hide()
-    slot.name:SetText("")
-    slot.name:Hide()
-    slot.plus:Show()
   end
+  slot.icon:SetShown(info ~= nil)
+  slot.artBorder:SetShown(info ~= nil)
+  slot.name:SetText(info and (info.displayName or info.name) or "")
+  slot.empty:SetShown(info == nil)
 end
 
---- The slots' content and held tint. Their glow is drawn by DrawFocusLooks (and their hover).
+--- The slots' content and held look. Their glow is drawn by DrawFocusLooks (and their hover).
 local function DrawSlots(ring)
   local slices = ring.record.slices
   local moving = state.mode == "move"
   local dragged = ns.RingEditorDrag.HeldSlot(ring) -- a mouse slice drag (spec 018)
+  frame.gridInset:Show()
   for n, slot in ipairs(slots) do
-    DrawSlot(slot, n, slices[n])
+    DrawSlot(slot, slices[n])
     local held = (moving and state.held == n) or dragged == n
-    slot.held:SetShown(held)
-    slot.icon:SetAlpha(held and 0.5 or 1)
+    slot.icon:SetDesaturated(held)
+    slot.down:SetShown(held)
     slot:Show()
   end
   ns.RingEditorDrag.ShowDropArea(true)
@@ -610,6 +572,7 @@ end
 -- client runs their OnHide.
 local function HideRightPanel()
   ns.RingEditorDrag.ShowDropArea(false)
+  if frame.gridInset then frame.gridInset:Hide() end
   for _, slot in ipairs(slots) do
     slot:Hide()
     ClearLook(slot, DrawGlow)
@@ -692,14 +655,14 @@ end
 
 --- The window control the focus arrow points at, from the state alone, or nil: the control, the arrow's
 -- x from its anchor's left edge, whether the arrow goes over the window's border, and the region it's
--- anchored to. Ring rows and "Add ring" (browse mode, area "tabs"), slots (browse mode, area "slots",
+-- anchored to. Ring cards and New Ring (browse mode, area "tabs"), slots (browse mode, area "slots",
 -- and the target slot in move mode; anchored to the icon, which an empty slot hides, so the caller
 -- checks the slot is visible), and panel buttons (browse mode, area "buttons").
 local function FocusedControl()
   local browse = state.mode == "browse"
   if browse and state.area == "tabs" then
-    local tab = tabs[state.tab]
-    return tab, ROW_ARROW_X, true, tab
+    local card, x = ns.RingEditorList.Control(state.tab, #LiveRings())
+    return card, x, true, card
   elseif state.mode == "move" or (browse and state.area == "slots") then
     local slot = slots[state.slot]
     return slot, SLOT_ARROW_X, false, slot and slot.icon
@@ -739,10 +702,7 @@ local function DrawFocusLooks()
     target, x, overBorder, anchor = FocusedControl()
     if target and not target:IsVisible() then target = nil end
   end
-  for _, tab in ipairs(tabs) do
-    tab.focusLook = tab == target or nil
-    DrawBand(tab)
-  end
+  ns.RingEditorList.SetFocus(target)
   for _, slot in ipairs(slots) do
     slot.focusLook = slot == target or nil
     DrawGlow(slot)
@@ -769,7 +729,7 @@ end
 local function ClearLooks()
   ChoiceBox.ShowPointer(frame.focusArrow, false)
   if frame.glow then frame.glow:Hide() end
-  for _, tab in ipairs(tabs) do ClearLook(tab, DrawBand) end
+  ns.RingEditorList.ClearLooks()
   for _, slot in ipairs(slots) do ClearLook(slot, DrawGlow) end
   for _, button in ipairs(panelButtons) do ClearLook(button, DrawButtonLook) end
   Internal.ClearAddPickerLooks()
@@ -777,7 +737,7 @@ local function ClearLooks()
 end
 
 local function Draw(rings, refreshLook)
-  DrawTabs(rings)
+  ns.RingEditorList.Draw(rings, state.selected, Context(rings))
   DrawPortrait(rings)
   local ring = SelectedRing(rings)
   local addPicker = Internal.AddPickerFrame()
@@ -824,7 +784,7 @@ end
 local function Sync(rings)
   local index = IndexOfRecord(rings, selectedRecord)
   if index and index ~= state.selected then
-    -- Focus on the selected tab moves with it (else a delete above could leave it on Add ring).
+    -- Focus on the selected tab moves with it (else a delete above could leave it on New Ring).
     if state.area ~= "tabs" or state.tab == state.selected then state.tab = index end
     state.selected = index
   end
@@ -1135,7 +1095,9 @@ Internal.ACTIONS = ACTIONS
 Internal.WIDTH, Internal.GRID_X, Internal.GRID_Y = WIDTH, GRID_X, GRID_Y
 Internal.CELL_X, Internal.CELL_Y = CELL_X, CELL_Y
 Internal.PICKER_WIDTH = WIDTH - GRID_X - 16 + PICKER_EXTRA_W
-Internal.SLOT_SIZE, Internal.SLOT_GAP = SLOT_SIZE, SLOT_GAP
+Internal.SLOT = SLOT
+Internal.INSET_X, Internal.INSET_Y = INSET_X, INSET_Y
+Internal.SetArt = SetArt
 Internal.CELL_COLOR, Internal.SELECTED_COLOR = CELL_COLOR, SELECTED_COLOR
 -- Focus and mouse-over looks (spec 024, see "Focus and mouse-over looks" above).
 Internal.ROW_ARROW_X = ROW_ARROW_X
@@ -1144,84 +1106,51 @@ Internal.AddHover = AddHover
 Internal.ClearHover = ClearHover
 Internal.ClearLook = ClearLook
 
--- A ring tab is a list row on the tab inset (which supplies the background): the gray band for focus
--- and mouse-over (BACKGROUND, so under the selected border, icon, plus sign and text), and the
--- selected-row border, which shows with the band. The label is one line, as wide as the row's text
--- area (the name is cut, not wrapped).
-local function NewTab(i)
-  local tab = CreateFrame("Button", nil, frame)
-  tab:SetSize(TAB_W, TAB_H)
-  tab:SetPoint("TOPLEFT", frame, "TOPLEFT", TAB_X, TAB_Y - (i - 1) * (TAB_H + TAB_GAP))
-  tab.band = ChoiceBox.NewBand(tab, "BACKGROUND")
-  tab.selected = NewArt(tab, "BORDER", ROW_SELECTED_ATLAS, SELECTED_COLOR, true)
-  tab.selected:SetAllPoints()
-  tab.selected:Hide()
-  AddHover(tab, DrawBand)
-  tab.icon = tab:CreateTexture(nil, "ARTWORK")
-  tab.icon:SetSize(TAB_H - 6, TAB_H - 6)
-  tab.icon:SetPoint("LEFT", tab, "LEFT", 3, 0)
-  tab.plus = tab:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-  tab.plus:SetPoint("CENTER", tab.icon, "CENTER", 0, 0)
-  tab.plus:SetText("+")
-  tab.label = tab:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-  tab.label:SetPoint("LEFT", tab, "LEFT", TAB_H + 4, 0)
-  tab.label:SetWidth(TAB_W - TAB_H - 8)
-  tab.label:SetMaxLines(1)
-  tab.label:SetJustifyH("LEFT")
-  tab:SetScript("OnClick", function() OnMouseClick("tabs", i) end)
-  tab:SetScript("OnReceiveDrag", function() ns.RingEditorDrag.Drop("tabs", i) end)
-  tab:RegisterForDrag("LeftButton") -- a ring tab drag puts its macro on the cursor (spec 018)
-  tab:SetScript("OnDragStart", function() ns.RingEditorDrag.StartTabDrag(i) end)
-  tab:SetScript("OnDragStop", function() ns.RingEditorDrag.EndTabDrag(i) end)
-  return tab
-end
-
 --- A slot's gold glow (`slot.focus`), for its focus and its mouse-over: the icon frame's mouse-over
 -- art, drawn ADD, hugging the icon like the border (flat FOCUS_COLOR when the atlas is missing).
 local function NewSlotGlow(slot)
   slot.focus = NewArt(slot, "OVERLAY", FOCUS_SLOT_ATLAS, FOCUS_COLOR, true)
   slot.focus:SetPoint("TOPLEFT", slot.icon, "TOPLEFT", -SLOT_ART_PAD, SLOT_ART_PAD)
   slot.focus:SetPoint("BOTTOMRIGHT", slot.icon, "BOTTOMRIGHT", SLOT_ART_PAD, -SLOT_ART_PAD)
+  slot.focus:SetDrawLayer("OVERLAY", 2) -- above slot.down so a held slot keeps its glow
   slot.focus:Hide()
 end
 
+local function NewSlotText(slot)
+  slot.name = slot:CreateFontString(nil, "ARTWORK", SLOT.nameFont)
+  slot.name:SetPoint("TOP", slot, "TOP", 0, -SLOT.nameTop)
+  slot.name:SetWidth(SLOT.nameW)
+  slot.name:SetMaxLines(2)
+  slot.name:SetJustifyV("TOP")
+  slot.empty = slot:CreateFontString(nil, "ARTWORK", SLOT.emptyFont)
+  slot.empty:SetPoint("TOP", slot, "TOP", 0, -SLOT.nameTop)
+  slot.empty:SetText(ns.RingBarLayout.Text(_G, "EMPTY", "Empty"))
+end
+
 -- A slot is a plain Button (no action-button template) with Blizzard slot art around its icon: the
--- empty-slot background under it and the icon frame over it, plus a dim backdrop for the whole cell
--- so the name reads. Focus and mouse-over are the frame's glow around the icon only (one texture, so
--- they never stack; the whole slot is the hover area); held stays the green tint.
+-- empty-slot background under it and the icon frame over it (not on an empty slot). Focus and mouse-over
+-- are the frame's glow around the icon only (one texture, so they never stack; the whole cell is the hover
+-- area). A held slot shows the pressed frame over its desaturated icon.
 local function NewSlot(n)
   local slot = CreateFrame("Button", nil, frame)
-  slot:SetSize(SLOT_SIZE, SLOT_SIZE)
+  slot:SetSize(SLOT.w, SLOT.h)
   local col, row = (n - 1) % RingEditorState.COLUMNS, math.floor((n - 1) / RingEditorState.COLUMNS)
-  slot:SetPoint("TOPLEFT", frame, "TOPLEFT", CELL_X + col * (SLOT_SIZE + SLOT_GAP),
-    CELL_Y - row * (SLOT_SIZE + SLOT_GAP))
-  slot.bg = slot:CreateTexture(nil, "BACKGROUND")
-  slot.bg:SetAllPoints()
-  SetColor(slot.bg, CELL_COLOR)
-  slot.held = slot:CreateTexture(nil, "BORDER", nil, 1) -- above the slot art
-  slot.held:SetAllPoints()
-  SetColor(slot.held, HELD_COLOR)
-  slot.held:Hide()
+  slot:SetPoint("TOPLEFT", frame, "TOPLEFT", CELL_X + col * SLOT.pitchX, CELL_Y - row * SLOT.pitchY)
   slot.icon = slot:CreateTexture(nil, "ARTWORK")
-  slot.icon:SetSize(ICON_SIZE, ICON_SIZE)
-  slot.icon:SetPoint("TOP", slot, "TOP", 0, -14)
+  slot.icon:SetSize(SLOT.icon, SLOT.icon)
+  slot.icon:SetPoint("TOP", slot, "TOP", 0, -SLOT.iconTop)
   slot.artBackground = NewArt(slot, "BORDER", SLOT_BACKGROUND_ATLAS, CELL_COLOR)
   slot.artBorder = NewArt(slot, "OVERLAY", SLOT_BORDER_ATLAS, CLEAR_COLOR)
-  for _, art in ipairs({ slot.artBackground, slot.artBorder }) do
+  slot.down = NewArt(slot, "OVERLAY", SLOT_DOWN_ATLAS, CLEAR_COLOR)
+  slot.down:SetDrawLayer("OVERLAY", 1)
+  slot.down:Hide()
+  for _, art in ipairs({ slot.artBackground, slot.artBorder, slot.down }) do
     art:SetPoint("TOPLEFT", slot.icon, "TOPLEFT", -SLOT_ART_PAD, SLOT_ART_PAD)
     art:SetPoint("BOTTOMRIGHT", slot.icon, "BOTTOMRIGHT", SLOT_ART_PAD, -SLOT_ART_PAD)
   end
   NewSlotGlow(slot)
   AddHover(slot, DrawGlow)
-  slot.number = slot:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  slot.number:SetPoint("TOPLEFT", slot, "TOPLEFT", 4, -4)
-  slot.plus = slot:CreateFontString(nil, "ARTWORK", "GameFontNormalHuge")
-  slot.plus:SetPoint("CENTER", slot.icon, "CENTER", 0, 0)
-  slot.plus:SetText("+")
-  slot.name = slot:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-  slot.name:SetPoint("BOTTOM", slot, "BOTTOM", 0, 6)
-  slot.name:SetWidth(SLOT_SIZE - 6)
-  slot.name:SetMaxLines(1)
+  NewSlotText(slot)
   slot:SetScript("OnClick", function() OnMouseClick("slots", n) end)
   slot:SetScript("OnReceiveDrag", function() ns.RingEditorDrag.Drop("slots", n) end)
   slot:RegisterForDrag("LeftButton")
@@ -1465,19 +1394,19 @@ local function DisarmTemplate()
   frame.templated = false
 end
 
---- The ring list's panel: InsetFrameTemplate, or a plain frame with a flat background. At the
--- window's own frame level, so the tabs (children of the window) draw above it.
-local function NewTabInset()
+--- A panel: InsetFrameTemplate, or a plain frame with a flat background. At the window's own frame level,
+-- so the controls (children of the window) draw above it.
+local function NewInset(x, y, width, height)
   local inset = NewFromTemplate("Frame", nil, frame, INSET_TEMPLATE)
-  inset:SetPoint("TOPLEFT", frame, "TOPLEFT", INSET_X, INSET_Y)
-  inset:SetSize(INSET_W, INSET_H)
+  inset:SetPoint("TOPLEFT", frame, "TOPLEFT", x, y)
+  inset:SetSize(width, height)
   inset:SetFrameLevel(frame:GetFrameLevel())
   if not inset.templated then
     inset.bg = inset:CreateTexture(nil, "BACKGROUND")
     inset.bg:SetAllPoints()
     SetColor(inset.bg, CELL_COLOR)
   end
-  frame.tabInset = inset
+  return inset
 end
 
 --- The header's frame: a mouse-off child holding the icon in slot art, the name and the slot count.
@@ -1611,11 +1540,13 @@ local function CreateWindow()
     NewWindowArt()
   end
   NewFocusGlow()
-  NewTabInset()
+  frame.tabInset = NewInset(INSET_X, INSET_Y, INSET_W, INSET_H)
+  frame.gridInset = NewInset(GRID_X, GRID_Y, GRID_W, GRID_H)
+  frame.gridInset:Hide()
   NewHeader()
   NewHint()
   ns.RingEditorDrag.NewDropArea() -- behind the slots (spec 018)
-  for i = 1, TAB_COUNT do tabs[i] = NewTab(i) end
+  ns.RingEditorList.Create()
   for n = 1, RingEditorState.SLOTS do slots[n] = NewSlot(n) end
   for i, name in ipairs(RingEditorState.BUTTONS) do panelButtons[i] = NewPanelButton(i, name) end
   Internal.NewAddPicker()
@@ -1714,7 +1645,8 @@ function RingEditor.GetOwner() return owner end
 function RingEditor.GetState() return state end
 function RingEditor.GetWidgets()
   return {
-    tabs = tabs, slots = slots, buttons = panelButtons, hint = hint, footer = footer,
+    tabs = ns.RingEditorList.Cards(), newRing = ns.RingEditorList.NewRing(), slots = slots,
+    buttons = panelButtons, hint = hint, footer = footer,
     picker = Internal.AddPickerFrame(), confirm = confirmPanel,
     back = frame and frame.backButton, style = ns.RingEditorStyle.Row(),
     arrow = frame and frame.focusArrow, pickerArrow = Internal.AddPickerArrow(),

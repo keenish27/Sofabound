@@ -110,12 +110,12 @@ function RingEditorState.FocusSlot(state, n)
   state.slot = Clamp(floor(Num(n, 1)), 1, SLOTS)
 end
 
--- The Add ring tab is the last tab, and only below the ring limit (spec 012).
+-- The New Ring tab is the last tab, and only below the ring limit (spec 012).
 local function HasAddTab(c)
   return c.ringCount < c.maxRings
 end
 
---- Number of tabs shown: the rings, plus Add ring below the limit; at least 1.
+--- Number of tabs shown: the rings, plus New Ring below the limit; at least 1.
 function RingEditorState.TabCount(ctx)
   local c = Context(ctx)
   local count = HasAddTab(c) and c.ringCount + 1 or c.ringCount
