@@ -2,7 +2,7 @@
 
 Status: Approved (2026-12-10; look revised and approved by the user from an in-game mockup, 2026-12-12)
 Client: 16001
-Version bump: patch (0.9.4 → 0.9.5) (user decision, 2026-12-09)
+Version bump: minor (0.9.4 → 0.10.0) (user decision, 2026-12-13; was patch to 0.9.5)
 Major UI change: yes (reworks the ring editor window, its ring list, slot grid, buttons, the Add slice
 picker, the Place on Action Bar flow and its Place panel, the confirm and rename panels, focus looks and footer prompts)
 
