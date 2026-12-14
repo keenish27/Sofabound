@@ -5442,9 +5442,11 @@ end
 --   * GamepadMainActionBarFrame (also a UIParent field) and its PageUnit: MainActionBarFrame.xml:3,
 --     :12. It starts hidden (hidden="true"); the fake starts shown, as with a controller in use.
 --   * PageUnit's Top/Left/Right/BottomCenteredAnchor, each with a shown Bar, and the hidden
---     PossessBar and StanceBar on the top anchor: ActionBarTemplates.xml:597-703. (The target bars
---     and everything else on the frames aren't modeled.) Each Bar has Left and Right with
---     ActionButton1 to 4 (CheckButtons): :151-298. A bar's buttons are always shown (ActionBar.lua:24-25).
+--     PossessBar and StanceBar on the top anchor: ActionBarTemplates.xml:597-703. The hidden Shortcuts
+--     bar is PageUnit.ShortcutsActionBar (MainActionBarFrame.xml:81; its later move to the top anchor
+--     isn't modeled). The target bars and everything else on the frames aren't modeled. Each Bar has
+--     Left and Right with ActionButton1 to 4 (CheckButtons): :151-298. A bar's buttons are always
+--     shown (ActionBar.lua:24-25).
 --   * activeBar is the frame of the active bar, the top one with no trigger held: PageUnit.lua:527-528,
 --     :586-594. Blizzard's GetActiveBar returns the same field.
 --   * activeButtonShape: "Square" on the left side, "Circle" on the right (ActionBarButton.lua:125-129;
@@ -5461,7 +5463,7 @@ end
 -- and raises, in or out of combat, and so is any write (hooksecurefunc on a frame writes to it).
 -- Returns (and stores in M.gamepadBar):
 --   root, unit, bars[name], sides[name][side], buttons[name][side][1-4]: the real stub frames, for
---     tests to change. name is Top, Left, Right, Bottom, Stance or Possess; side is Left or Right.
+--     tests to change. name is Top, Left, Right, Bottom, Stance, Possess or Shortcuts; side is Left or Right.
 --     Set button.action, :SetButtonState(), .stubCenter and .effectiveScale, and :Hide() a button or bar.
 --   proxies[frame]: the frame Sofabound sees. A test that sets a field holding a frame uses this.
 --   frame.faults[key] = fn: a proxy read of `key` returns fn() instead, so it can be nil, secret,
@@ -5598,6 +5600,10 @@ function M.MakeGamepadActionBar()
       B.NewBar(state, "Stance", anchor, "StanceBar"):Hide()
     end
   end
+  B.NewBar(state, "Shortcuts", state.unit, "ShortcutsActionBar"):Hide()
+  for _, side in pairs(state.buttons.Shortcuts) do
+    for _, button in ipairs(side) do button.action = 0 end
+  end
   state.unit.activeBar = state.proxies[state.bars.Top]
   M.gamepadBar = state
   return state
@@ -5611,7 +5617,8 @@ end
 --   * A button's GetID() is its storage slot for the page, 0 when it has none (ActionBarButton.lua:1093).
 --     The reserved face buttons have none (ActionBindingUtil.lua:88-98). A stance bar's buttons have
 --     their own eight slots in a row, whatever the page (StanceBar.lua:49-65), and the possess bar's have
---     pet slot numbers, also in a row (PossessBar.lua:56-59).
+--     pet slot numbers, also in a row (PossessBar.lua:56-59). The Shortcuts bar's are all 0
+--     (StaticOverrideActionBar.lua:5-8).
 --  Only standard pages change the IDs (PageUnit.lua:386-404). Tests give the stance bar IDs themselves.
 function M.AllowBarReads()
   local state = assert(M.gamepadBar, "AllowBarReads: call MakeGamepadActionBar first")

@@ -56,6 +56,52 @@ describe("RingBarReader (spec 033 T1)", function()
     assert.equal(4, R.Page())
   end)
 
+  it("IsShortcutsActive is true only while that bar is the active one, in combat too", function()
+    for name in pairs(bar.bars) do
+      wow.SetGamepadActiveBar(name)
+      assert.equal(name == "Shortcuts", R.IsShortcutsActive(), name)
+    end
+    wow.SetGamepadActiveBar("Shortcuts")
+    wow.inCombat = true
+    assert.is_true(R.IsShortcutsActive())
+  end)
+
+  it("IsShortcutsActive is false when a part is missing, raises, or is secret or something else", function()
+    wow.SetGamepadActiveBar("Shortcuts")
+    local secret, shortcuts = {}, bar.proxies[bar.bars.Shortcuts]
+    _G.issecretvalue = function(value) return value == secret end
+    local function Returns(value) return function() return value end end
+    local BAD = { missing = Returns(nil), raises = Raise, secret = Returns(secret), text = Returns("x"),
+      off = Returns(false) }
+    for _, part in ipairs({ { bar.root, "PageUnit" }, { bar.unit, "ShortcutsActionBar" },
+      { bar.unit, "GetActiveBar" } }) do
+      for what, fault in pairs(BAD) do
+        part[1].faults[part[2]] = fault
+        assert.is_false(R.IsShortcutsActive(), part[2] .. " " .. what)
+      end
+      part[1].faults[part[2]] = nil
+      assert.is_true(R.IsShortcutsActive())
+    end
+    for what, answer in pairs(BAD) do
+      bar.unit.faults.GetActiveBar = Returns(answer)
+      assert.is_false(R.IsShortcutsActive(), "answer " .. what)
+      bar.unit.faults.ShortcutsActionBar = answer ~= Raise and answer or nil -- both bad, and equal
+      assert.is_false(R.IsShortcutsActive(), "both " .. what)
+      bar.unit.faults.ShortcutsActionBar = nil
+    end
+    bar.unit.faults.GetActiveBar = nil
+    -- A secret frame isn't compared, even when both reads give the same one.
+    _G.issecretvalue = function(value) return value == shortcuts end
+    assert.is_false(R.IsShortcutsActive())
+    _G.issecretvalue = nil
+    for _, frame in ipairs({ "text", 5, false }) do
+      _G.GamepadMainActionBarFrame = frame
+      assert.is_false(R.IsShortcutsActive())
+    end
+    _G.GamepadMainActionBarFrame = nil
+    assert.is_false(R.IsShortcutsActive())
+  end)
+
   it("is nil for a bad index, with nothing read", function()
     bar.reads = {}
     for _, index in ipairs({ 0, 9, 1.5, "1", -1 }) do assert.is_nil(R.ActiveSlot(index)) end
@@ -103,9 +149,10 @@ describe("RingBarReader (spec 033 T1)", function()
     bar.readCalls = {}
     R.ActiveSlot(2)
     R.Page()
-    assert.same({ "GetActiveBar", "GetActionButtonByIndex", "GetID", "GetCurrentPage" }, bar.readCalls)
+    R.IsShortcutsActive()
+    assert.same({ "GetActiveBar", "GetActionButtonByIndex", "GetID", "GetCurrentPage", "GetActiveBar" }, bar.readCalls)
     for key, value in pairs(R) do assert.equal("function", type(value), key) end
-    for _, fn in ipairs({ R.ActiveSlot, R.Page }) do
+    for _, fn in ipairs({ R.ActiveSlot, R.Page, R.IsShortcutsActive }) do
       for i = 1, 20 do
         local name, value = debug.getupvalue(fn, i)
         if not name then break end

@@ -167,7 +167,8 @@ Gamepad UI on, out of combat. **Spell S** must be a spell you can spare. `/reloa
   with **B Back**. Both backgrounds are textured (not flat black); the title box's glow is over the top border with no
   seam; a long name is cut inside the border. Check the glow in gold, black and blue.
 - **D2 (ESSENTIAL, AC14)** Hold LT, then RT, then both. Expected: Blizzard's real bar switches as in play. Do Blizzard's
-  page numbers show while a trigger is held? **RECORD.** Page the bar with your usual page key: it changes page.
+  page numbers show while a trigger is held? **RECORD.** Let go of the triggers, hold **LB+RB** and press
+  **D-pad right**, then **D-pad left**: the bar changes page each time, with no red line and nothing placed.
 - **D3 (ESSENTIAL, AC7, AC14)** Press an **empty** slot's button (hold a trigger if needed). Expected: the ring is placed,
   the ability does **not** fire, chat says "Ring <ID> placed on <bar and slot>.", the panel closes, the editor returns,
   and focus returns to where Y was pressed. Close the editor. Cast normally from that bar: works.
@@ -401,3 +402,18 @@ the screen. The steps above describe it. **Untested again, after installing the 
 | B4 | P / U | **Delete P:** the dialog looked and worked as expected. **Clear U:** not mentioned |
 | C7 | P / F | **Gear and Toys P:** both notes can be read. **Toys F:** an empty box shows between "Collections" and "Toys" (screenshot), see F5 |
 | F2 probe | P | Steps 1 to 5 and 7 passed, over three runs: see `F2.md` |
+
+**F2 fixed 2026-12-14, not yet confirmed in game. Untested again, after installing the fix and `/reload`.** Gamepad UI on,
+out of combat, in this order:
+
+| Step | Result | What to check |
+|---|---|---|
+| D2 | U | The whole step. LB+RB with D-pad left and right changes the page, with no red line and nothing placed |
+| D2, held | U | While placing, hold LB+RB, press and **hold** D-pad right, let go of LB+RB, then of D-pad right: one page change, nothing placed, and no bar button looks stuck |
+| D2, others | U | While placing, hold LB+RB and press D-pad up, then A: a red line each time (the two texts differ; A's names Jump), and nothing else happens (no quest list, no focus target) |
+| D3, new page | U | While placing, page with LB+RB and D-pad right, let go of everything, then press **D-pad left** on an empty slot: the ring goes on the **new page**, and the ability doesn't fire. Y again, page again, and do the same with **D-pad right** |
+| D3 | U | The whole step. Afterwards, with the editor closed, LB+RB paging and D-pad abilities work as in play |
+| D4 | U | The whole step. Also page with LB+RB while S is held, then place S on an empty slot of the new page |
+| D5 | U | Replace S, page with LB+RB, then press B: S is back on the page it came from |
+| D10 | U | The whole step: the Top bar's face buttons are still refused, and a Top bar D-pad slot with no trigger places |
+| E4, held | U | While placing and holding LB+RB, get into combat: the panel closes, and in combat the D-pad abilities and LB+RB paging work, with no "Interface action failed" or blocked-action message. `/reload` before this one |

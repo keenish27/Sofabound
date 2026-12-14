@@ -119,9 +119,13 @@ its flow with its own frames and never draws on, over, or in place of Blizzard's
     the window's place are kept. The editor comes back when placing ends by a placement, X or B; after
     Escape, Alt-Z or combat it stays closed. Sofabound override-binds
     the 8 keys of `GAMEPADACTIONBUTTON1..8` (looked up with `GetBindingKey`) to its own plain buttons
-    while placing, and frees them when placing ends. The triggers, the shoulders and Blizzard's page
-    key stay unbound, so holding LT, RT or both switches Blizzard's real bar as in play, and the page
-    key still pages it (probes P10, P11).
+    while placing, and frees them when placing ends. The triggers and the shoulders stay unbound, so
+    holding LT, RT or both switches Blizzard's real bar as in play (probe P10). Blizzard pages the bar
+    with LB+RB and D-pad left or right, which are two of the 8 keys. So they're let go while Blizzard's
+    Shortcuts bar (LB+RB) is the active bar, and taken back once it isn't and both are up (probe P11,
+    F2). The other 6 stay bound. There they count as locked slots, except that B and X keep their footer
+    actions (18). Read from the export, not seen in game: while a stance bar replaces the Top bar, it stays the
+    active bar with LB+RB held, so D-pad left and right act on its slots and don't page, in play too.
 18. **A press** of one of the 8 keys, read at the press:
     - The slot is the button at that index on the bar Blizzard shows as active
       (`GamepadMainActionBarFrame.PageUnit:GetActiveBar()`, read only; its button's `GetID()` is the
@@ -504,7 +508,7 @@ the ring card's cursor drag (spec 018, shipped).
 | P8: override bindings on the 8 `GAMEPADACTIONBUTTON` keys catch presses with no trigger, LT, RT and LT+RT held: the probe button's OnClick runs and the slot's ability does **not** fire | Blizzard's bar keys sit in `GamepadModeInGameCore` binding context; never overridden by an addon before. Spec 004 only covered bumpers | `/sbp033 place`: binds the 8 keys, prints key + held triggers per press; user presses each with each trigger combo. Pass: every press printed, no casts, jumps or errors. Then `/sbp033 place off`, and the Escape menu, the spellbook's own place and a cast in combat all work (no failed-action message, `/reload` first) | passed (2026-12-10): all 8 keys (D-pad 1-4 = `PADDLEFT/UP/RIGHT/DOWN`, 5-8 = `PAD3/PAD4/PAD2/PAD1`) printed once per press with no trigger, LT, RT and LT+RT; nothing cast, no jump or target. After `place off`, combat casting worked with no issues (user) |
 | P9: reading `GamepadMainActionBarFrame.PageUnit:GetActiveBar():GetActionButtonByIndex(n):GetID()` from that OnClick gives the right storage slot | read-only use of a Blizzard mixin, new | same run prints the read slot beside `RingBarLayout.StorageSlot(page, id)`'s answer. Pass: they match for all 4 bars on 2 pages, no errors. Fail: use the trigger-and-page fallback only | passed (2026-12-10): reads worked with no errors; Top face = slot 0 (locked), Top D-pad 181-184, LT 185-192, RT 193-200, LT+RT 201-208 on page 1; matched the bar in the user's spot checks. A mount on the bar reads `summonmount` (see P12); flyouts read `flyout` |
 | P10: with the probe's bindings on, holding LT / RT / both still switches Blizzard's real bar on screen | the triggers aren't bound, but untested with face/D-pad overrides | same run, user watches the bar. Pass: the bar switches as in play | passed (2026-12-10): the real bar visibly switched with LT, RT and both held while bound |
-| P11: Blizzard's page key still pages the real bar with the probe's bindings on, and P9's read follows it | the page key's binding is Blizzard's (`CycleActionBarPageButton`), which key it is isn't known; LB+D-pad paging (Shortcuts bar) uses D-pad keys we override | same run, user pages the bar their usual way, then presses a slot. Pass: page changes and the printed slot is on the new page. Fail: add a Sofabound page key while placing (design change) | passed (2026-12-10): paging the usual way while bound worked; user: "yes the name changed" (the printed page/bar followed the new page) |
+| P11: Blizzard's page key still pages the real bar with the probe's bindings on, and P9's read follows it | the page key's binding is Blizzard's (`CycleActionBarPageButton`), which key it is isn't known; LB+D-pad paging (Shortcuts bar) uses D-pad keys we override | same run, user pages the bar their usual way, then presses a slot. Pass: page changes and the printed slot is on the new page. Fail: add a Sofabound page key while placing (design change) | **corrected 2026-12-14: failed as tested.** Recorded as passed on 2026-12-10 from the user's "yes the name changed"; how they paged wasn't recorded, and it was probably the Shortcuts bar's name showing. In v0.10.0, LB+RB with D-pad left or right gave a red error while the 8 keys were bound (F2). A second probe (2026-12-14) **passed** with D-pad left and right let go while the Shortcuts bar is active: the bar paged (1 to 2, 2 to 3, 3 to 2), and the two keys were caught again after being taken back (on page 1 only). The design uses that instead of a Sofabound page key |
 | P12: hold and re-pick: `PickupAction` on a filled slot, `GetCursorInfo` saved, `ClearCursor`, re-pick by type, `PlaceAction` on another slot | Blizzard does it, but never tested from addon code; mount and toy types on Forever's bar unknown | `/sbp033 hold <slot> <slot>` for a spell, an item, a macro, a mount and a toy on the bar. Pass: each moves, the probe prints each cursor type; types not in Blizzard's list are recorded (they get the refusal) | passed (2026-12-10) for spell (cursor `spell, 43, spell, 5573`), item (`item, 3827`) and macro (`macro, 121`): each moved to an empty slot and back, cursor empty between. A mount reads `mount, 2923, 108`, isn't in Blizzard's list, and was put straight back (so mounts get the red refusal). Toy: not tested (no toy to hand); it either re-picks as `item` or gets the same safe refusal; toy risk accepted by the user (2026-12-10) |
 | P13: `PlaceAction` called from a `PLAYER_REGEN_DISABLED` handler (before lockdown) works | the event fires as combat starts; untested for `PlaceAction` | `/sbp033 regen <slot>`: arms a one-shot that places a held spell back on entering combat. Pass: the spell is back on the bar, no failed-action message. Fail: keep the red "held action lost" line, no restore | passed (2026-12-10): in `PLAYER_REGEN_DISABLED`, `InCombatLockdown()` was false and the re-pick + `PlaceAction` put Divine Protection back, no failed-action message |
 | P14: re-pick a pet action, a flyout and an equipment set by type, then `PlaceAction` (behavior 18) | P12 only covered spell, item and macro; the calls are read from the export | `/sbp033 hold <slot> <slot>` for each (the probe needs a `petaction` row first). Pass: each moves, the cursor is empty between, no errors or failed-action message | not tested; risk accepted by the user (2026-12-12). Check all three in the final in-game test |
@@ -565,7 +569,7 @@ None.
 - Placing with no trigger held on a Top-bar D-pad slot: places there (that bar has no modifier).
   The Top bar's face buttons are locked, so A and Y give the locked refusal, and B and X are the
   footer keys.
-- The main bar's page changes while placing (Blizzard's page key): the next press uses the shown
+- The main bar's page changes while placing (LB+RB and D-pad left or right): the next press uses the shown
   page. A vehicle, possess or override bar showing: presses are locked (red refusal).
 - The player opens another window (bags, game menu) while placing: the panel stays.
   If anything hides the panel, placing ends as Cancel.
@@ -621,8 +625,9 @@ Unit tests (stubs) unless marked in game.
 - [ ] AC7: Place flow (unit tests with stubbed bar reads and pickups):
   - a. Y on a card or slot, out of combat, makes or updates the macro and hides the editor, shows the Place panel and starts placing; with the bar
     unavailable it gives the red drag hint and starts nothing; in combat it does nothing.
-  - b. While placing, exactly the 8 `GAMEPADACTIONBUTTON` keys are override-bound to Sofabound buttons.
-    They're freed on every exit (place done, Unbind, Cancel, Back, Escape, combat, panel hide).
+  - b. While placing, exactly the 8 `GAMEPADACTIONBUTTON` keys are override-bound to Sofabound buttons,
+    except that keys 1 and 3 (D-pad left and right) are let go while Blizzard's Shortcuts bar is active and
+    taken back once it isn't and both are up (behavior 17). They're freed on every exit (place done, Unbind, Cancel, Back, Escape, combat, panel hide).
   - c. A press resolves the slot from the active bar's button `GetID()`, else from held triggers + page.
     Locked or invalid slots never reach `PickupAction` / `PlaceAction` and give the red refusal, except
     B / X with no trigger, which do their footer actions.
@@ -658,7 +663,7 @@ Unit tests (stubs) unless marked in game.
 - [ ] AC14 (in game): Y hides the editor and opens the Place panel, which looks like the spellbook's bind dialog; holding LT, RT and LT+RT switches Blizzard's real
   bar, and the slot's button places the ring there without using the ability. Replacing a spell holds
   it, and it can be placed elsewhere, unbound (X) or cancelled (B, bar back as before). Pressing a slot
-  with the ring picks it up; X removes it. Paging with Blizzard's page key works while placing.
+  with the ring picks it up; X removes it. Paging with LB+RB and D-pad left or right works while placing.
   Dragging a ring card with the mouse onto a gamepad bar and a normal bar places it. Afterwards the
   bar casts normally.
 - [ ] AC15 (in game): With Gamepad UI on, the window with focus (editor, docked popup, centred dialog or Place panel) has the gold

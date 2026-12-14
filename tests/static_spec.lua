@@ -2636,14 +2636,14 @@ local function BarWatcherUse(text)
   return nil
 end
 
--- What SLOT_READER may use (spec 033 AC7 i): the field and the four methods it reads, each string this
+-- What SLOT_READER may use (spec 033 AC7 i): the two fields and the four methods it reads, each string this
 -- many times, then every identifier, then every line that isn't a comparison or a new local inside a
 -- function but has "=" or "[".
-local SLOT_READER_STRINGS = { PageUnit = 2, GetActiveBar = 1, GetActionButtonByIndex = 1, GetID = 1,
-  GetCurrentPage = 1, ["function"] = 2, table = 1, number = 2 }
+local SLOT_READER_STRINGS = { PageUnit = 3, ShortcutsActionBar = 1, GetActiveBar = 2, GetActionButtonByIndex = 1,
+  GetID = 1, GetCurrentPage = 1, ["function"] = 2, table = 2, number = 2 }
 local SLOT_READER_NAMES = WordSet([[local function return if then end or and not nil true
-  type pcall issecretvalue GamepadMainActionBarFrame ns RingBarReader ActiveSlot Page BUTTONS
-  IsSecret ReadKey Field Call Number _ value check owner key ok method arg index unit bar button]])
+  type pcall issecretvalue GamepadMainActionBarFrame ns RingBarReader ActiveSlot Page IsShortcutsActive
+  BUTTONS  IsSecret ReadKey Field Call Number _ value check owner key ok method arg index unit bar button]])
 local SLOT_READER_LINES = { "local _, ns = args", "local type, pcall = type, pcall", "local RingBarReader = {}",
   "ns.RingBarReader = RingBarReader", "local BUTTONS = 8",
   "local function ReadKey(owner, key) return owner[key] end" }
@@ -2693,11 +2693,12 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
     assert.truthy(Read(SLOT_READER):find(BAR_FRAME, 1, true))
   end)
 
-  it("RingBarReader.lua makes only its four reads (spec 033 AC7 i)", function()
+  it("RingBarReader.lua reads only its two fields and four methods (spec 033 AC7 i)", function()
     local text = Read(SLOT_READER)
     AssertClean("SlotReaderUse", function(_, code) return SlotReaderUse(code) end, { [SLOT_READER] = text })
     for _, bad in ipairs({ "unit.activeBar = nil", "  unit.x = bar", 'Call(unit, "SetCurrentPage", 2)',
-      'Call(button, "Hide")', 'Call(unit, "GetActiveBar")', "bar:Hide()", "bar.Hide(bar)", "local kept",
+      'Call(button, "Hide")', 'Call(unit, "GetActiveBar")', 'Field(unit, "ShortcutsActionBar")', "return bar, kept",
+      'Call(unit, "NextActionBarPage")', "bar:Hide()", "bar.Hide(bar)", "local kept",
       "local kept = " .. BAR_FRAME, "RingBarReader.unit = unit", 'hooksecurefunc(unit, "GetActiveBar", check)',
       "RingBarReader[1] = unit", "Number({ unit })", "Call(unit, 'Hide')", "CreateFrame()", "_G.x = unit",
       'Call(unit, "Get" .. "Parent")', "value = bar" }) do

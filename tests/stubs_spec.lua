@@ -6206,6 +6206,10 @@ describe("wow_stubs region geometry, button state and gamepad action bars (spec 
       wow.SetGamepadPage(4) -- the special page leaves the standard bars' slots alone
       assert.equal(4, unit:GetCurrentPage())
       assert.equal(240, unit:GetActiveBar():GetActionButtonByIndex(8):GetID())
+      assert.not_equal(unit.ShortcutsActionBar, unit:GetActiveBar())
+      wow.SetGamepadActiveBar("Shortcuts") -- LB+RB
+      assert.equal(unit.ShortcutsActionBar, unit:GetActiveBar())
+      for index = 1, 8 do assert.equal(0, unit:GetActiveBar():GetActionButtonByIndex(index):GetID()) end
       wow.SetGamepadActiveBar("Possess")
       for index = 1, 8 do assert.equal(10 + index, unit:GetActiveBar():GetActionButtonByIndex(index):GetID()) end
       assert.same({}, wow.GamepadActionBarProblems())
@@ -6304,6 +6308,12 @@ describe("wow_stubs region geometry, button state and gamepad action bars (spec 
       has(main, '<Frame name="GamepadMainActionBarFrame"')
       has(main, 'parentKey="GamepadMainActionBarFrame" parent="UIParent"')
       has(main, 'parentKey="PageUnit" inherits="GamepadActionBarPageUnitTemplate"')
+      local shortcuts = main:sub(has(main, 'parentKey="ShortcutsActionBar"')):match("^[^>]*")
+      has(shortcuts, 'inherits="GamepadActionBarTemplate"')
+      has(shortcuts, 'hidden="true"')
+      local static = Read(G .. "TargetActionBars/StaticOverrideActionBar.lua")
+      has(static, 'actionButton:SetAttribute("action", 0);\n\tactionButton:SetID(0);')
+      has(static, "self.pagingUnitOwner:ActionBarModKeyDownStateCheck();")
       local xml = Read(G .. "ActionBarTemplates.xml")
       local unit = xml:sub(has(xml, '<Frame name="GamepadActionBarPageUnitTemplate"'))
       for _, name in ipairs({ "Top", "Left", "Right", "Bottom" }) do

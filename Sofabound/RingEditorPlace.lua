@@ -5,17 +5,20 @@
 --  * No protected call in combat. Combat and a loading screen end placing through RingEditor.Close.
 --  * Only the 8 keys are bound, on an owner of its own. Every ending frees them, at
 --    PLAYER_REGEN_ENABLED when lockdown has already started.
+--  * Keys 1 and 3 are let go while Blizzard's Shortcuts bar is active: there they page the bar. Never
+--    page it from here, which could taint it.
 --  * Every ending puts the bar back, or names in red what it couldn't, except after a placement or an
 --    unbind.
 --  * Blizzard's gamepad edit frame taints when an addon drives it, so it's never used.
 local _, ns = ...
 
-local type, pcall, ipairs = type, pcall, ipairs
+local type, pcall, ipairs, pairs = type, pcall, ipairs, pairs
 local InCombatLockdown, CreateFrame = InCombatLockdown, CreateFrame
 -- GetBindingKey, GetBindingAction, IsKeyDown, issecretvalue and C_Timer are read at call time.
 
 local RingEditor, Internal = ns.RingEditor, ns.RingEditorInternal
 local Panel, Actions, Layout = ns.RingEditorPlacePanel, ns.RingBarActions, ns.RingBarLayout
+local Reader = ns.RingBarReader
 local ShowError = Internal.ShowError
 
 local PANEL_NAME = "SofaboundRing_PlacePanel"
@@ -24,13 +27,14 @@ local COMMAND = "GAMEPADACTIONBUTTON"
 -- Blizzard's own keys for the 8 commands, for one that has none (docs/client-facts.md).
 local DEFAULT_KEYS = { "PADDLEFT", "PADDUP", "PADDRIGHT", "PADDDOWN", "PAD3", "PAD4", "PAD2", "PAD1" }
 local BACK_KEY, UNBIND_KEY = "PAD2", "PAD3" -- B and X, as the panel's footer shows them
+local PAGE_KEYS = { [1] = true, [3] = true } -- D-pad left and right
 local POLL_INTERVAL = 0.2
 local DRAG_HINT = "Drag the ring onto an action bar to place it."
 
 -- The endings. All but "placed" and "unbound" undo. All but "closed" bring the editor back.
 local PLACED, UNBOUND, CANCELLED, CLOSED = "placed", "unbound", "cancelled", "closed"
 
-local placing             -- { ring, thing, session, keys } while a ring is being placed
+local placing             -- { ring, thing, session, keys, pageKeysFree } while a ring is being placed
 local owner               -- owns the override bindings, and polls them
 local unbindPending = false
 local macroCheckQueued = false
@@ -61,10 +65,22 @@ local function ReadKeys()
   return keys
 end
 
+local function IsLetGo(index) return placing.pageKeysFree and PAGE_KEYS[index] == true end
+
+-- Once let go, both must be up before they're taken back, so Blizzard gets the release of its press.
+local function WantPageKeysFree()
+  if Reader.IsShortcutsActive() then return true end
+  if not placing.pageKeysFree then return false end
+  for index in pairs(PAGE_KEYS) do
+    if Call(IsKeyDown, placing.keys[index]) == true then return true end
+  end
+  return false
+end
+
 local function BindKeys()
   ClearOverrideBindings(owner)
   for i, key in ipairs(placing.keys) do
-    SetOverrideBindingClick(owner, true, key, BUTTON_NAME .. i, "LeftButton")
+    if not IsLetGo(i) then SetOverrideBindingClick(owner, true, key, BUTTON_NAME .. i, "LeftButton") end
   end
 end
 
@@ -75,25 +91,34 @@ local function FreeKeys()
   if not unbindPending then ClearOverrideBindings(owner) end
 end
 
--- False when other UI took one of the keys: the last owner to set a key wins.
+-- False when other UI took a key that isn't let go: the last owner to set a key wins.
 local function OwnsKeys()
   if type(GetBindingAction) ~= "function" then return true end
   for i, key in ipairs(placing.keys) do
-    if GetBindingAction(key, true) ~= "CLICK " .. BUTTON_NAME .. i .. ":LeftButton" then return false end
+    if not IsLetGo(i) and GetBindingAction(key, true) ~= "CLICK " .. BUTTON_NAME .. i .. ":LeftButton" then
+      return false
+    end
   end
   return true
 end
 
 local function Poll(self, elapsed)
+  if not placing or InCombatLockdown() then return end
+  -- Every frame, so a quick LB+RB and D-pad press reaches Blizzard.
+  local free = WantPageKeysFree()
+  if free ~= placing.pageKeysFree then
+    placing.pageKeysFree = free
+    BindKeys()
+  end
   self.since = self.since + (type(elapsed) == "number" and elapsed or 0)
   if self.since < POLL_INTERVAL then return end
   self.since = 0
-  if not placing or InCombatLockdown() then return end
   if not OwnsKeys() then BindKeys() end
 end
 
 local function HoldKeys()
   unbindPending = false
+  placing.pageKeysFree = WantPageKeysFree()
   BindKeys()
   owner.since = 0
   owner:SetScript("OnUpdate", Poll)
@@ -255,7 +280,8 @@ function Internal.StartPlacing(ring)
   local thing = MacroThing(ring)
   if not thing then return end
   if not owner then CreateKeyButtons() end
-  local run = { ring = ring, thing = thing, session = ns.RingPlaceSession.New(Actions, thing), keys = ReadKeys() }
+  local run = { ring = ring, thing = thing, session = ns.RingPlaceSession.New(Actions, thing), keys = ReadKeys(),
+    pageKeysFree = false }
   placing = run
   Draw()
   Internal.HideForPlacing()

@@ -1,6 +1,7 @@
--- Reads which storage slot Blizzard's gamepad bar shows for a button, and the bar page (spec 033).
+-- Reads which storage slot Blizzard's gamepad bar shows for a button, the bar page, and whether the
+-- Shortcuts bar is the active one (spec 033).
 -- Read only: the four methods named below are the only ones called, each under pcall. No Blizzard
--- frame is kept or leaves this file, only plain numbers (tests/static_spec.lua checks this).
+-- frame is kept or leaves this file, only plain numbers and booleans (tests/static_spec.lua checks this).
 local _, ns = ...
 
 local type, pcall = type, pcall
@@ -53,4 +54,11 @@ end
 function RingBarReader.Page()
   local unit = Field(GamepadMainActionBarFrame, "PageUnit")
   return Number(Call(unit, "GetCurrentPage"))
+end
+
+--- True while Blizzard's Shortcuts bar (LB+RB) is the active bar. False when that can't be read.
+function RingBarReader.IsShortcutsActive()
+  local unit = Field(GamepadMainActionBarFrame, "PageUnit")
+  local bar = Field(unit, "ShortcutsActionBar")
+  return type(bar) == "table" and Call(unit, "GetActiveBar") == bar
 end

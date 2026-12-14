@@ -315,6 +315,193 @@ describe("placing a ring (spec 033 T3)", function()
     end)
   end)
 
+  -- Only who has the keys: the stubs can't show that Blizzard then pages the bar.
+  describe("keys 1 and 3 with Blizzard's Shortcuts bar (033 F2)", function()
+    local FRAME = 0.016
+    local LEFT, RIGHT = KEYS[1], KEYS[3]
+
+    -- The other 6 are always on their buttons; 1 and 3 only when they aren't let go.
+    local function AssertKeys(letGo, label)
+      for i, key in ipairs(KEYS) do
+        local expected = "CLICK SofaboundRing_Place_" .. i .. ":LeftButton"
+        if letGo and (i == 1 or i == 3) then expected = "" end
+        assert.equal(expected, GetBindingAction(key, true), (label or "") .. key)
+      end
+      assert.same({}, wow.blocked)
+    end
+
+    local function ShowBar(name)
+      wow.SetGamepadActiveBar(name)
+      wow.AdvanceTime(FRAME)
+    end
+
+    it("are let go on the next frame, and taken back on the next once it's gone", function()
+      Press("PAD4")
+      for _ = 1, 3 do
+        AssertKeys(false)
+        ShowBar("Shortcuts")
+        AssertKeys(true)
+        local calls = #wow.overrideCalls
+        for _ = 1, 40 do wow.AdvanceTime(FRAME) end -- nothing is bound again while it stays
+        assert.equal(calls, #wow.overrideCalls)
+        AssertKeys(true)
+        ShowBar("Top")
+      end
+      assert.same({}, wow.uiErrors)
+      assert.same({}, wow.actionCalls)
+      Press("PADDLEFT")
+      assert.equal("macro", wow.actions[Slot(1, 1)].type)
+      AssertEnded(true)
+    end)
+
+    it("are taken back only when both are up", function()
+      Press("PAD4")
+      for _, held in ipairs({ { LEFT }, { RIGHT }, { LEFT, RIGHT } }) do
+        ShowBar("Shortcuts")
+        for _, key in ipairs(held) do wow.SetKeyDown(key, true) end
+        ShowBar("Top")
+        wow.AdvanceTime(1)
+        for _, key in ipairs(held) do
+          AssertKeys(true, "held: ")
+          wow.SetKeyDown(key, false)
+          wow.AdvanceTime(FRAME)
+        end
+        AssertKeys(false)
+      end
+    end)
+
+    it("a key held down doesn't let them go by itself, and the player's own keys are used", function()
+      wow.bindingKeys.GAMEPADACTIONBUTTON1 = { "PADPADDLE1" }
+      Press("PAD4")
+      wow.SetKeyDown("PADPADDLE1", true)
+      wow.AdvanceTime(1)
+      assert.equal("CLICK SofaboundRing_Place_1:LeftButton", GetBindingAction("PADPADDLE1", true))
+      ShowBar("Shortcuts")
+      assert.equal("", GetBindingAction("PADPADDLE1", true))
+      wow.SetKeyDown(LEFT, true) -- not one of the 8 now
+      ShowBar("Top")
+      assert.equal("", GetBindingAction("PADPADDLE1", true))
+      wow.SetKeyDown("PADPADDLE1", false)
+      wow.AdvanceTime(FRAME)
+      assert.equal("CLICK SofaboundRing_Place_1:LeftButton", GetBindingAction("PADPADDLE1", true))
+    end)
+
+    it("the other 6 are refused there, and nothing is placed", function()
+      Press("PAD4")
+      ShowBar("Shortcuts")
+      for i, key in ipairs({ "PADDUP", "PADDDOWN", "PAD3", "PAD4", "PAD1" }) do
+        Press(key)
+        assert.equal(i, #wow.uiErrors, key)
+      end
+      assert.is_false(wow.PressKey(LEFT))
+      assert.is_false(wow.PressKey(RIGHT))
+      assert.equal(5, #wow.uiErrors)
+      assert.same({}, wow.actionCalls)
+      assert.is_true(IsPlacing())
+    end)
+
+    it("every other bar keeps all 8, also LB+RB with a trigger, where the trigger's bar is active", function()
+      Press("PAD4")
+      for _, key in ipairs({ "PADLSHOULDER", "PADRSHOULDER" }) do wow.SetKeyDown(key, true) end
+      for _, name in ipairs({ "Left", "Right", "Bottom", "Stance", "Possess", "Top" }) do
+        ShowBar(name)
+        AssertKeys(false, name .. " ")
+      end
+      ShowBar(nil)
+      AssertKeys(false)
+      ShowBar("Shortcuts")
+      ShowBar("Left") -- a trigger pressed while LB+RB are held
+      AssertKeys(false)
+    end)
+
+    it("another owner taking one of the 6 doesn't bring them back, and taking those two is left alone", function()
+      Press("PAD4")
+      ShowBar("Shortcuts")
+      local other = CreateFrame("Button", "TestOther", UIParent)
+      SetOverrideBindingClick(other, true, "PAD1", "TestOther", "LeftButton")
+      wow.AdvanceTime(0.25)
+      AssertKeys(true)
+      SetOverrideBindingClick(other, true, LEFT, "TestOther", "LeftButton")
+      local calls = #wow.overrideCalls
+      wow.AdvanceTime(1)
+      assert.equal(calls, #wow.overrideCalls)
+      ShowBar("Top")
+      AssertKeys(false)
+    end)
+
+    it("starting with that bar already active never binds them", function()
+      wow.SetGamepadActiveBar("Shortcuts")
+      wow.overrideCalls = {}
+      Press("PAD4")
+      AssertKeys(true)
+      for _, call in ipairs(wow.overrideCalls) do
+        assert.is_true(call.button == nil or not call.button:find("^SofaboundRing_Place_[13]$"), call.button)
+      end
+      ShowBar("Top")
+      AssertKeys(false)
+    end)
+
+    it("keys that can't be read count as up", function()
+      Press("PAD4")
+      ShowBar("Shortcuts")
+      _G.IsKeyDown = function() error("boom") end
+      ShowBar("Top")
+      AssertKeys(false)
+    end)
+
+    it("an ending while they're let go frees the rest, and the next start has all 8", function()
+      local ENDINGS = {
+        ["B"] = { function() Press("PAD2") end, true },
+        ["Escape"] = { function() assert.is_true(wow.CloseSpecialWindows()) end, false },
+        ["combat"] = { function() EnterCombat() end, false },
+        ["the panel hidden"] = { function() Panel():Hide() end, false },
+      }
+      for label, case in pairs(ENDINGS) do
+        Press("PAD4")
+        ShowBar("Shortcuts")
+        wow.SetKeyDown(RIGHT, true)
+        wow.AdvanceTime(FRAME)
+        AssertKeys(true, label .. " ")
+        case[1]()
+        AssertEnded(case[2])
+        wow.SetGamepadActiveBar("Top")
+        wow.AdvanceTime(1)
+        assert.is_nil(Owner(), label)
+        if wow.inCombat then LeaveCombat() end
+        if not case[2] then Editor.Open() end
+        Press("PAD4") -- D-pad right is still held
+        AssertKeys(false, label .. " ")
+        wow.AdvanceTime(FRAME)
+        AssertKeys(false, label .. " ")
+        wow.SetKeyDown(RIGHT, false)
+        Press("PAD2")
+        AssertEnded(true)
+      end
+    end)
+
+    it("lockdown: no binding call until it ends, then all are free", function()
+      for _, change in ipairs({ { "Top", "Shortcuts" }, { "Shortcuts", "Top" } }) do
+        Press("PAD4")
+        ShowBar(change[1])
+        wow.inCombat = true
+        local calls = #wow.overrideCalls
+        ShowBar(change[2]) -- lockdown before the event
+        wow.AdvanceTime(1)
+        EnterCombat()
+        wow.AdvanceTime(1)
+        assert.equal(calls, #wow.overrideCalls)
+        assert.same({}, wow.blocked)
+        LeaveCombat()
+        AssertEnded(false)
+        wow.SetGamepadActiveBar("Top")
+        Editor.Open()
+        Press("PAD4")
+        AssertKeys(false)
+        Press("PAD2")
+      end
+    end)
+  end)
+
   -- They leave the controller keys alone while RingEditor.IsShown() is true.
   describe("other modules while placing", function()
     local function KeyAction(key) return GetBindingAction(key, true) end
