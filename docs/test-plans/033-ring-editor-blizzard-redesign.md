@@ -323,7 +323,7 @@ The new order is also part of C5, D1 and D4, which haven't been tested yet.
 
 | Step | Result | Seen |
 |---|---|---|
-| A11 | U | Not mentioned in this report. The only F1 retest left |
+| A11 | P | Reported later the same day. All of F1 is now confirmed |
 | A12 | P | |
 | B2 | P | Works, but the Rename card "looks off": see F4 |
 | B4 | P | Works, but the user wants a centred confirmation, not a side card: see F4 |
@@ -334,12 +334,12 @@ The new order is also part of C5, D1 and D4, which haven't been tested yet.
 | D1 | P | |
 | D2 | F | The triggers switch the bar as expected. Pressing LB+RB with D-pad left or right to change action bars gives "Attempted to bind to an invalid gamepad slot" |
 | D3, D4, D5, D6, D7 | P | |
-| D8 | P | The user's comment mentions mounts and toys, but not whether a toy was tried or what it did. The toy part is still not recorded |
+| D8 | P | Mounts only. No toy was tried: risk accepted by the user (2026-12-14) |
 | D9 | U | No pet with actions. Risk accepted by the user (2026-12-14): fix it if a bug is found |
 | D10 | P | B doesn't refuse, because it cancels. The user is fine with that, and it's what the spec says |
-| D11 | U | The command didn't run: it was cut off in chat ("')' expected near '<eof>'"), so no numbers were read. No character with a stance or form bar. Use the shorter commands below |
+| D11 | U | The command didn't run: it was cut off in chat ("')' expected near '<eof>'"), so no numbers were read. No character with a stance or form bar: risk accepted by the user for now (2026-12-14), to be tested when there is one. Use the shorter commands below |
 | D12 | P | Quantity picker not tested (a later spec removes it) |
-| D13 | P | The user thinks it was tested and passed, but wasn't sure what the step asked |
+| D13 | P | Confirmed after the step was explained |
 | D14, D15, D16 | P | |
 | D17 | P | `/reload` while holding: the held action was back on the bar, in the slot it was picked up from. Logging out wasn't mentioned |
 | D18, D19 | P | |
@@ -351,8 +351,8 @@ The new order is also part of C5, D1 and D4, which haven't been tested yet.
 | G1 | P | D-pad and buttons "kind of work", and it's hard to tell what is selected. The user expects that with the Gamepad UI off |
 | G2, G3 | P | |
 | H1 | P | |
-| H2 | U | No screen resolution under 1050 wide to choose on the user's laptop |
-| I1 | U | Not mentioned. Needs a stance or form bar, like D11 |
+| H2 | P / U | **On-screen part P:** at 2560x1600 with UI scale 115% (the slider's maximum) and the Add slice picker open, the editor, popup, all 8 tabs, both key icons and the footer are on screen (screenshot). **Overlap part U:** the popup sits beside the editor, so it never had to move over it. That screen is about 1068 UI units wide and the two need about 1050, so this can't be reached on the user's laptop |
+| I1 | U | Needs a stance or form bar: same as D11 |
 | I2 | P | |
 | I3 | U | |
 
@@ -362,8 +362,6 @@ The new order is also part of C5, D1 and D4, which haven't been tested yet.
 2. `/dump C_GamepadUI.GetFirstGamepadPetActionStorageSlotIndex()`
 3. `/dump C_GamepadUI.GetFirstGamepadActionBarStorageSlotIndexForActiveStance()`
 4. `/dump C_GamepadUI.IsValidGamepadActionStorageSlotIndex(N)`, with N the number from 2
-
-**H2 without a smaller resolution:** raise the UI scale slider instead.
 
 **F3 fixed 2026-12-14, not yet confirmed in game. Untested again, after installing the fix and `/reload`:**
 
