@@ -56,6 +56,7 @@ them, and two snapshot IDs. Start with what changed between them, then:
 
 **Tests**
 - Tests cover the logic and edge cases, and actually assert behavior.
+- A test that repeats what another already covers is a nit, never a reason for another round.
 
 ## Output
 A list of findings, most severe first, each with: severity (blocker / should-fix / nit),

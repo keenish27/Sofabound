@@ -14,7 +14,7 @@ The WoW client can't be run here, so verification has two layers:
 ## Input
 A spec ID. Read the whole spec and the tasks file's acceptance criteria map. From the records in
 `docs/tasks/NNN-slug/`, read the `Unverified`, `Open nits` and `Carry to` notes, and anything else you
-need. Check every criterion against the code and tests. For specs up to 023, records are in the
+need. A record leaves out lines with nothing to report. Check every criterion against the code and tests. For specs up to 023, records are in the
 tasks file itself.
 
 ## Steps
@@ -25,12 +25,15 @@ tasks file itself.
    `CHANGELOG.md` (a mismatch is a FAIL).
 3. **Unit tests**: use the result from step 1. If you add or change tests, run the script again. For each acceptance criterion that can be
    tested without the client, make sure a test exists; write missing ones in `tests/`
-   (you may extend `tests/wow_stubs.lua`). Only edit test files and stubs, never addon
+   (you may extend `tests/wow_stubs.lua`). Add a case to an existing test before writing a similar new
+   one, and don't repeat what a test already covers. Only edit test files and stubs, never addon
    code — report bugs instead.
 4. **Manual checklist**: write `docs/test-plans/NNN-short-slug.md` with numbered steps
    the user performs in game (`/reload`, slash commands, entering combat, zoning,
    relogging, grouping), each with an ID (e.g. A3), the expected result and the AC it covers.
-   Put the riskiest steps first. Keep it short enough to do in one sitting, and end with an empty
+   Put the riskiest steps first. Keep it short enough to do in one sitting: aim for about **100 lines**,
+   and point to the spec instead of repeating it. Go over when a step would be unclear, and never drop a
+   safety check, an `Unverified` item or a `Carry to` note to meet the target. End with an empty
    `## Results` section, which `/fix-results` fills in.
 
 Install steps follow "Installing" in `CLAUDE.md` (delete, then copy). Follow "Sensitive
