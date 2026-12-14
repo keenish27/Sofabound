@@ -57,7 +57,7 @@ In an unattended run, don't wait for an answer during step 4. Set the issue to `
   # NNN F1: <the problem, in the player's words>
   - Test steps: <IDs>
   - Expected / seen: <from the plan and the user's report>
-  - Spec: <sections and ACs, by name>
+  - Spec: <sections and ACs, by heading and AC number>
   - Depends on: none | F#
   - Sensitive: yes | no (if unsure, yes)
   - UI: yes | no
@@ -85,7 +85,9 @@ Pick an `in_progress` or `in_review` issue first (check the run file), then the 
 on this run's list whose dependencies are all `fixed` or `confirmed`. Check usage before starting.
 
 1. Set it to `in_progress`. Find the cause by reading only what you need, in the code, the spec and the
-   Blizzard export. Fill in `Cause`, `Do`, `Tests` and `Read first`. Say what's proven and what's
+   Blizzard export. Fill in `Cause`, `Do`, `Tests` and `Read first`. Cite functions, headings and the exact
+   `describe`/`it` names of tests to change, not line numbers (Blizzard export lines are fine with the function
+   name), and don't repeat the spec. Say what's proven and what's
    only likely. Set `Sensitive: yes` if it meets the rules in `.claude/agents/task-planner.md`, and `UI: yes` if
    the fix changes how something looks or reads (art, layout, strings, focus, footer prompts).
 2. **Stop and set `needs-user` if:**

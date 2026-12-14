@@ -84,6 +84,10 @@ the user (date). If there's nothing to list, write "None" and what the design re
 ## Open questions
 ```
 
+Say each thing once, and describe what the player sees. Technical decisions belong in the task files, unless the
+user made them or the design depends on them. Cite headings, AC numbers and function names, not line numbers (Blizzard
+export lines are fine with the function name). Replace an answered open question with the decision, in one line.
+
 Every acceptance criterion must be checkable by the tester agent (via unit tests against
 WoW API stubs, or as a written in-game manual check).
 
@@ -105,6 +109,10 @@ Do this **before approval and planning**, while a change of design is still chea
 `untested` row, follow "Unproven client behavior" in CLAUDE.md. Give the user all the tests as one
 short checklist. Keep the spec as Draft until every row has been tested or its risk accepted. If one
 fails, change the design with the user, and test anything new it depends on.
+
+**Once a row is settled,** shrink its result to one line: what was tested, the result and the date. First move any
+details other specs need to `docs/client-facts.md`. Keep accepted risks, and anything still to check in
+game. Never shorten acceptance criteria, design measurements, safety rules or the reasons behind decisions.
 
 If the user will test later, save the spec, the tests and the next step, then suggest continuing in a
 new session, so this one isn't re-cached.

@@ -41,10 +41,11 @@ Each task file:
 ```markdown
 # NNN T1: <imperative title>
 - Depends on: none | T#
-- Spec: <the sections and ACs this task needs, by name>
-- Read first: <files, with the functions or sections to read, not whole large files; the index's
-  Shared decisions by heading; the `docs/client-facts.md` sections by heading; Blizzard
-  export files with the parts that matter>
+- Spec: <the sections and ACs this task needs, by heading and AC number>
+- Read first: <files, with the functions or sections to read by name, not whole large files; the index's
+  Shared decisions by heading; the `docs/client-facts.md` sections by heading; Blizzard export files with
+  the function names, plus line numbers if useful; the exact `describe`/`it` names of the tests to change, and
+  the helpers and stubs to use>
 - Reading size: <rough total in tokens, at about 12 per line, including the test and stub sections to change>
 - Files: Sofabound/Foo.lua (new), Sofabound/Sofabound.toc (edit)
 - Do: <concrete description of the change>
@@ -54,6 +55,14 @@ Each task file:
 - Sensitive: no | yes (<which: secure frames, combat lockdown, SavedVariables migration, addon messaging, import strings>)
 - UI: no | yes (<which parts of the spec's Design section this task builds>)
 ```
+
+## What goes where
+- **Say each thing once.** The spec says what the player sees. The index holds technical decisions that several
+  tasks share. A task says where to make the change, and anything not covered by those two. Point to the rest.
+- **Cite names, not line numbers:** headings, AC numbers, functions and test names. Line numbers go stale when an
+  earlier task or a spec edit moves the file. Only Blizzard export files may have them, with the function name.
+- **Once a gap or question is answered,** replace it with the decision in one line.
+- Keep acceptance criteria, design measurements, safety rules and the reasons behind decisions in full.
 
 ## Length
 Targets, not limits: about **80 lines** for the index of a spec with up to 3 tasks, and **60 lines** for a task file.
