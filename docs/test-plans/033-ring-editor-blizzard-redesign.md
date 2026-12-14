@@ -400,4 +400,4 @@ the screen. The steps above describe it. **Untested again, after installing the 
 | B2 | P | The Rename dialog looked and worked as expected. Invalid and taken names weren't mentioned |
 | B4 | P / U | **Delete P:** the dialog looked and worked as expected. **Clear U:** not mentioned |
 | C7 | P / F | **Gear and Toys P:** both notes can be read. **Toys F:** an empty box shows between "Collections" and "Toys" (screenshot), see F5 |
-| F2 probe | partly | Steps 1 to 4 passed. Step 5's look and step 7 weren't reported: see `F2.md` |
+| F2 probe | P | Steps 1 to 5 and 7 passed, over three runs: see `F2.md` |
