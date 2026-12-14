@@ -45,7 +45,7 @@ Each task file:
 - Read first: <files, with the functions or sections to read, not whole large files; the index's
   Shared decisions by heading; the `docs/client-facts.md` sections by heading; Blizzard
   export files with the parts that matter>
-- Reading size: <rough total in tokens, at about 12 per line>
+- Reading size: <rough total in tokens, at about 12 per line, including the test and stub sections to change>
 - Files: Sofabound/Foo.lua (new), Sofabound/Sofabound.toc (edit)
 - Do: <concrete description of the change>
 - Acceptance: <which spec ACs this satisfies, and how to verify>
@@ -65,9 +65,13 @@ Targets, not limits: about **80 lines** for the index of a spec with up to 3 tas
 - Each task should be completable in one focused coding pass (roughly < 200 lines of addon code
   changed, plus its tests).
 - **Size tasks by how much an agent has to load, too.** Aim to keep the coder under about **200k
-  tokens** in total, including code, edits, test output and fixes. As a guide, split a task if its
-  reading size is over about 60k tokens (around 5,000 lines), or if it combines work that could be
-  coded and reviewed separately, such as new art and a new secure flow. If a task can't be split
+  tokens** in total, including code, edits, test output and fixes. Runs often reach several times the
+  reading size, so count the test and stub sections a task must change too. As a guide, split a task if:
+  - its reading size is over about 40k tokens (around 3,300 lines), or
+  - it combines work that could be coded and reviewed separately, such as new art and a new secure flow, or
+  - it both adds a new flow and removes an old one, if the addon still works in between.
+
+  If a task can't be split
   safely, keep it together and say why in its file. Never leave out reading an agent needs to make
   it look smaller.
 - Order tasks so each leaves the addon loadable (TOC + files consistent).

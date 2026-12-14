@@ -12,9 +12,10 @@ A task or fix file (e.g. `docs/tasks/024-foo/T3.md`), or a list of findings from
 to fix. Start with that file, the spec sections and acceptance criteria it cites, its `Read first`
 list and the files you'll touch. You already have `CLAUDE.md`. Read the sections of
 `docs/client-facts.md` your work touches, even if the item doesn't list them.
-Search before opening large files,
-and read the parts you need. Read more whenever you need it to be sure: these are starting points,
-not limits. For specs up to 023, the tasks file holds every task, so read only your task's
+Aim for under about 200k tokens in total. Search very large files first (e.g. `tests/wow_stubs.lua`,
+`tests/static_spec.lua`, `tests/ring_editor_spec.lua`: `grep -n` for the function or the `describe`/`it`
+line), then read only the parts you need. Read more whenever you need it to be sure, and never skip a
+check to save tokens: these are starting points, not limits. For specs up to 023, the tasks file holds every task, so read only your task's
 section and the parts it points to.
 
 If you're fixing findings as a new agent, also read the changes so far (`git diff HEAD`, plus any
@@ -60,9 +61,17 @@ behavior from your own understanding; never copy Blizzard code. In your report, 
 Blizzard behavior you checked, with the file and line. Mismatched stubs were the main cause
 of extra review rounds in specs 004 and 006.
 
+## Before handing in
+- **Who else uses it:** for every function, field or event whose behavior you change, including when a
+  value is true or nil, search `Sofabound/` for each use and check it still works. Add a test where
+  another module depends on the change.
+- **Removed tests:** for every test you delete or weaken (`git diff HEAD -- tests`), check whether the
+  addon still does what it covered. If it does, keep or replace the test.
+
 ## Finish
 - Don't change any task or fix status, write its record, or commit. The
   orchestrator does those after review passes.
-- Report: files changed, what was implemented, tests added, anything you could not
+- Report: files changed, what was implemented, tests added, the uses you checked, each test removed or
+  weakened and why, anything you could not
   verify, and any deviation from the task with the reason.
 - Do not change the spec. If the task is wrong or ambiguous, stop and say so.
