@@ -45,17 +45,21 @@ with the question and stop, unless step 2 says other tasks can continue.
 - **Branch**: the branch is `spec/<spec file name without .md>`, e.g. `spec/001-bag-sorter`.
   - Already on it → continue (this is a resume).
   - It exists → switch to it. Doesn't exist → create it from `main`.
-  - **Any uncommitted changes, except this spec's own file → stop and ask the user**, unless
+  - **Any uncommitted changes, except this spec's own file and its task index and task files → stop and ask the user**, unless
     "Resuming" in `sessions.md` shows they belong to this run. Never stash or discard them yourself.
   - Never run the build on `main`.
 
 ## 1. Plan
-If `docs/tasks/NNN-*.md` doesn't exist, run **task-planner** with the spec path.
+`/spec` may have already written the task files for a small spec. If `docs/tasks/NNN-*.md` doesn't exist, run
+**task-planner** with the spec path.
 - If it reports Gaps or Questions for the user, ask the user (AskUserQuestion), update
   the spec with the answers, and rerun task-planner. Don't guess answers. If a gap is
   unproven client behavior, stop until it's been tested in game.
 - Show the user the task list (titles + dependency order) in a few lines.
 - Commit the spec, task index and task files: `[NNN] Add spec and task plan`.
+
+If the tasks already exist but aren't committed, check that each file the index lists is there, show the user
+the task list, and commit them the same way. If one is missing, ask the user.
 
 If the tasks already exist, read only the statuses, and skip those that are `done`. If the user has
 settled a `blocked` or `needs-user` task (with an answer or an in-game result), save that in the

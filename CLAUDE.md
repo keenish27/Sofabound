@@ -120,7 +120,7 @@ Sofabound/            addon folder (copied into Interface/AddOns/)
   *.lua
 tests/                 busted unit tests; wow_stubs.lua fakes the WoW API
 docs/specs/            NNN-slug.md   requirements (from /spec)
-docs/tasks/            NNN-slug.md   task index and statuses (from task-planner)
+docs/tasks/            NNN-slug.md   task index and statuses (from task-planner or /spec)
                        NNN-slug/     one file per task or fix, plus its record
                        (specs up to 023 have one file for everything: leave them as they are)
 docs/test-plans/       NNN-slug.md   manual in-game checklists and results
@@ -133,7 +133,7 @@ docs/client-facts.md   what the client was seen to do in game, by topic
 ## Pipeline
 
 The main session orchestrates; subagents can't call each other or talk to the user.
-`/spec` covers step 1, `/build-ticket NNN` runs steps 2–4, and `/fix-results NNN <results>` fixes
+`/spec` covers step 1 (and step 2 for small specs), `/build-ticket NNN` runs steps 2–4, and `/fix-results NNN <results>` fixes
 what the in-game test finds. The last two run unattended where they can, and start worker sessions for
 larger runs (add `attended` to turn that off). The details are in `.claude/workflow/review-rules.md` and
 `.claude/workflow/sessions.md`. Read those only when running a skill that uses them.
@@ -166,7 +166,9 @@ larger runs (add `attended` to turn that off). The details are in `.claude/workf
    frame, ring art, picker, options control, footer or focus behavior) it first runs
    **ui-designer** (consult) to write the spec's `## Design` section in Blizzard's Forever style,
    so anything the design adds is in the in-game tests.
-2. **task-planner** — spec → a task index and one file per task.
+2. **task-planner** — spec → a task index and one file per task. For 1 or 2 tasks, `/spec` writes
+   these itself after approval, by the planner's rules. The planner still does specs with 3 or more tasks, a major
+   UI change or a new secure flow, or when the `/spec` session is above about 150k tokens.
 3. For each task, one at a time in dependency order:
    1. **lua-coder** — implements the task + unit tests.
    2. **code-reviewer** (always), **security-reviewer** (`Sensitive: yes` tasks, or if

@@ -112,5 +112,23 @@ new session, so this one isn't re-cached.
 ## 6. Confirm
 
 Show the user a short summary and ask whether to mark it Approved. Never approve it while a row
-is `untested` or `failed` with the design unchanged. Once approved, suggest running
-`/build-ticket NNN` in a **new** session.
+is `untested` or `failed` with the design unchanged.
+
+## 7. Plan small specs
+
+Once approved, write the task files here if the spec needs only **1 or 2 tasks**. Read
+`.claude/agents/task-planner.md`, and follow its format and rules, including task size and the `Sensitive` and
+`UI` lines. Read the code the tasks touch, as the planner would.
+
+**Leave planning to task-planner** (`/build-ticket` runs it) if any of these is true:
+- the spec needs 3 or more tasks, or you're not sure how to split it
+- `Major UI change: yes`
+- it adds a new secure flow
+- this session is above about 150k tokens (`mcp__ccd_session_mgmt__get_usage`, loaded with ToolSearch). If you
+  can't tell, use the planner.
+
+Before saving, check that every acceptance criterion maps to a task, and that no client behavior the
+tasks need is unsettled. If either check fails, or the spec is ambiguous, settle it with the user first. Don't
+save a partial plan: `/build-ticket` skips planning when task files exist.
+
+Then suggest running `/build-ticket NNN` in a **new** session.
