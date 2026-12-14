@@ -267,3 +267,41 @@ Turn Enable Gamepad UI (Beta) off in the options and let the UI reload, then `/s
 ## Results
 
 (To be filled in by `/fix-results`. Record the step ID, P/F/D/U, and for RECORD and FACTS steps the exact output.)
+
+### 2026-12-14, version 0.10.0, reported by the user (partial: A1 to C4)
+
+No failures reported. Testing stopped after C4. **C5 onward is untested**, to be continued later.
+
+| Step | Result | Seen |
+|---|---|---|
+| A1 | P | |
+| A2 | P | |
+| A3 | P | |
+| A4 | P | |
+| A5 | P | No ellipsis seen on the header name: ring names stop at 8 characters, which is too short to be cut. That part can't be tested. |
+| A6 | P | |
+| A7 | P | |
+| A8 | P | |
+| A9 | P | |
+| A10 | P | |
+| A11 | P | Filled slot: A Move, B Back, X Remove, Y Place on Action Bar, LB/RB Ring. Empty slot: A Add, B Back, Y Place on Action Bar, LB/RB Ring. This is the spec's order. The user asked whether Blizzard would use it: see below. |
+| A12 | P | |
+| A13 | P | |
+| A14 | P | |
+| B1 | P | |
+| B2 | P | |
+| B3 | P | |
+| B4 | P | |
+| B5 | P | |
+| B6 | P | |
+| B7 | P | |
+| B8 | P | |
+| C1 | P | |
+| C2 | P | |
+| C3 | P | |
+| C4 | P | |
+
+**Footer order (A11), open question, not a failure.** Blizzard's shared footer always draws its prompts in one fixed
+order: A, X, Y, D-pad, menu buttons, LB, RB, sticks, triggers, then **B last** (`KEYS_IN_SORT_ORDER` in
+`Blizzard_GamepadSharedUtility/PromptedBindings/PromptedBindingFooter.lua`, read in the export). The spec's order is A, B,
+X, Y, LB/RB. Matching Blizzard would change the spec, so it waits for the user's decision.
