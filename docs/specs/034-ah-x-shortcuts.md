@@ -190,7 +190,8 @@ None.
 
 ## Edge cases
 - A slot that already holds an item: Blizzard swaps it onto the cursor. The cursor still moves to the price.
-- WoW Token sell panel: no jump to a price and no X (not tested, no quantity).
+- WoW Token sell panel: no jump to a price and no X. WoW Tokens aren't in Forever (user, 2026-12-14), so this can't come
+  up or be tested. The user accepts the untested jump to its slot.
 - Gear buy panel with no auction selected, the player's own auction, a bid-only auction, or not enough gold:
   Blizzard disables Buyout, so holding does nothing.
 - A quantity box being typed in: X keeps working and types nothing.

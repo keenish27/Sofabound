@@ -77,10 +77,9 @@ small wrapper run under `pcall`, only out of combat and with the Combat addon re
 ## Notes for the test plan
 - `/reload` before each taint check, because the failed-action message shows once per load (client-facts, "General").
 - Let go of X exactly as a popup opens, as combat starts, and after switching tabs with X held: nothing is pressed.
-- Place an item into a slot that already holds one, and arrive on Sell with a WoW Token in the slot, if available.
+- Place an item into a slot that already holds one.
+- No WoW Token tests: tokens aren't in Forever (user, 2026-12-14).
 - Open the ring editor over the AH and close it: X comes back.
-- Sell slot jump: with an item on the cursor, arrive on Sell with the WoW Token panel showing. The cursor goes to its slot, and
-  placing a token moves nothing else (T1, untested in game).
 
 ## Gaps
 None. U1 to U7 passed in game. U8 (cancelling in `PreClick`) is a risk the user accepted on 2026-12-14.
