@@ -138,7 +138,7 @@ them while away. The app's default setting only covers sessions the user starts.
 
 ## Usage limits
 Check before each item and before each agent. These are starting values: adjust them after real runs.
-- **5-hour limit 70% used, or weekly limit 90% used:** don't start another item.
+- **5-hour limit 70% used, or weekly limit 95% used:** don't start another item.
 - **5-hour limit 85% used, or weekly limit 95% used:** don't start another agent. Let any that are
   running finish, then save a checkpoint.
 - **Usage can't be read:** in an unattended run, finish the current item, then pause.
