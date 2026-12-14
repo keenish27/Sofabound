@@ -208,7 +208,7 @@ Gamepad UI on, out of combat. **Spell S** must be a spell you can spare. `/reloa
 - **D18 (AC16, ESSENTIAL)** After D: `/reload` once, then Escape menu, Blizzard's spellbook place, and a cast in combat all
   work with no "Interface action failed".
 
-- **D19 (AC7)** Open a ring **with the mouse** (click its card or a slot, or a ring from the ring menu) while placing: the
+- **D19 (AC7)** Open a ring **with the mouse** (click a placed ring macro on an action bar) while placing: the
   ring closes at once and the Place panel stays, still placing.
 
 ## E. Ways placing ends: Escape, Alt-Z, loading screen, combat (reload before each) (AC7, P13, P15)
