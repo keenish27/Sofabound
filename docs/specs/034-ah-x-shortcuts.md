@@ -2,7 +2,7 @@
 
 Status: Approved
 Client: 16001
-Version bump: minor (0.9.4 → 0.10.0)
+Version bump: none (shares the unreleased 0.10.0 with spec 033, user decision 2026-12-14; AC14 adds this spec's lines)
 Major UI change: yes (new tap/hold prompt with hold progress; replaces the quantity picker's footer and popup)
 
 ## Goal
@@ -183,6 +183,7 @@ footer (spec 007), the Select and Start icons (028) and the bumper icons (004) d
 | U5: No popup after the AH, then the mailbox | The bug itself | Mailbox open 30 s, close, walk 30 s | passed (2026-12-12, two runs: mailbox open 25 s and 21 s, closed, then 4 s and 6 s before `/reload`; no popup or blocked action. Earlier popups came 23 s after opening and 1 s after closing. The longer walk is in AC10) |
 | U6: Hold X on gear presses Buyout, and its popup and purchase stay clean | Different panel and a StaticPopup | Probe: select a cheap gear auction, hold X; popup opens; cancel, repeat, accept; then U5 | passed (2026-12-12: nothing with no auction selected or on a tap; popup opened for the chosen auction, cancelled, then bought; 0 marks) |
 | U7: A plain addon texture draws Blizzard's hold ring (`SetAtlas`, `SetRotation`, `SetRadialProgressBarPercent`) | Sofabound has never used the radial calls; Blizzard uses an XML animation | Probe: the ring fills clockwise from the top while X is held. Fail: an error, no ring, or always full. Fallback: words only | passed (2026-12-12: filled from the top, as expected by the user; all six atlases found) |
+| U8: Clearing `type` in `PreClick` on the release stops the secure click | The U3 probe's `PreClick` ran on each release, but its cancel step was never seen in game | Probe: arm a hold, clear `type` in `PreClick`, let go; nothing is pressed | risk accepted by the user (2026-12-14): matters only if something changes in the last frame before the release |
 
 ## Addon communication
 None.
@@ -221,7 +222,8 @@ None.
 - [ ] AC12 (unit): With a ring atlas or the radial call missing, the prompts draw without a ring and without an error.
 - [ ] AC13 (in game): The footer sits below the window on all four panels, covers no tab, bumper icon or Blizzard
   control, and reads well from the couch. The ring fills around the hold prompt's X icon, like Blizzard's.
-- [ ] AC14 (docs): README (New in 0.10.0, What it does, Controller tips), CHANGELOG and `docs/client-facts.md`
+- [ ] AC14 (docs): README (the existing New in 0.10.0 section, What it does, Controller tips), the existing
+  0.10.0 entry in CHANGELOG and `docs/client-facts.md`
   updated; specs 020, 027 and 029 note what this spec replaces.
 
 ## Open questions
