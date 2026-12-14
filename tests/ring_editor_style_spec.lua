@@ -346,10 +346,10 @@ describe("RingEditorStyle (spec 023 T4)", function()
       assert.is_true(Shown(Row()))
     end)
 
-    it("is hidden under the picker, and no click has an effect under a confirm or the rename box", function()
+    it("stays behind the dim under the picker, a confirm or the rename box, and no click has an effect", function()
       Init({ bar = true })
       wow.actions[ns.RingBarActions.StorageSlot(1, 1)] = { type = "spell", id = SPELL, texture = 999 }
-      -- The Add picker hides the row; a confirm or the rename box leaves it behind the dim (spec 033 T7).
+      -- The Add picker, a confirm and the rename box leave it behind the dim (spec 033 T7, T8).
       local function Covered(open, close, label, behindDim)
         open()
         assert.equal(behindDim == true, Shown(Row()), label .. ": hidden")
@@ -365,7 +365,7 @@ describe("RingEditorStyle (spec 023 T4)", function()
       end
       -- Add slice picker: A on the first empty slot.
       Covered(function() Press("PADDRIGHT", "PADDRIGHT") ; State().slot = 3; Press("PAD1") end,
-        function() Press("PAD2") end, "add picker")
+        function() Press("PAD2") end, "add picker", true)
       assert.equal("browse", State().mode)
       -- Clear and Delete confirms, the rename box.
       local function ToButton(n)
@@ -1037,38 +1037,26 @@ describe("RingEditorStyle (spec 023 T4)", function()
         assert.same({ C, { 0, 0 } }, { Look(Row().next) })
       end)
 
-      it("hiding the row mid-press (the editor closing or a picker opening) clears both arrows", function()
+      it("hiding the row mid-press (the editor closing) clears both arrows", function()
         Init()
-        for _, how in ipairs({ "close", "picker" }) do
-          local next = Row().next
-          Fire(next, "OnEnter")
-          Fire(next, "OnMouseDown")
-          if how == "close" then
-            Editor.Close()
-          else
-            Press("PADDRIGHT", "PADDRIGHT")
-            State().slot = 3
-            Press("PAD1")
-            assert.equal("picker", State().mode)
-          end
-          assert.is_false(Shown(Row()))
-          assert.is_nil(next.over, how)
-          assert.is_nil(next.down, how)
-          assert.same({ 0, 0 }, select(2, Look(next)), how)
-          assert.equal(C, next.bg:GetAtlas(), how)
-          if how == "close" then assert.is_true(Editor.Open()) else Press("PAD2") end
-          assert.equal(C, Row().next.bg:GetAtlas(), how)
-        end
+        local next = Row().next
+        Fire(next, "OnEnter")
+        Fire(next, "OnMouseDown")
+        Editor.Close()
+        assert.is_false(Shown(Row()))
+        assert.is_nil(next.over)
+        assert.is_nil(next.down)
+        assert.same({ 0, 0 }, select(2, Look(next)))
+        assert.equal(C, next.bg:GetAtlas())
+        assert.is_true(Editor.Open())
+        assert.equal(C, Row().next.bg:GetAtlas())
       end)
 
       it("hiding the row clears the state even if the client never runs the arrows' OnHide", function()
-        Init()
+        Init({ list = { { id = "1", slices = {} } } })
         for _, arrow in ipairs({ Row().back, Row().next }) do arrow.scripts.OnHide = nil end
         Row().next.over, Row().next.down = true, true
-        Press("PADDRIGHT", "PADDRIGHT")
-        State().slot = 3
-        Press("PAD1") -- the Add picker hides the row through HideRightPanel
-        assert.equal("picker", State().mode)
+        assert.is_true(ns.Rings.Delete("1")) -- no ring: HideRightPanel hides the row
         assert.is_false(Shown(Row()))
         assert.is_nil(Row().next.over)
         assert.is_nil(Row().next.down)

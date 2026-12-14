@@ -3737,10 +3737,9 @@ end]=]
       '  return Layout.Text(_G, "ERR_GAMEPAD_CANNOT_CLEAR_ACTION", RingBarActions.CANT_UNBIND_FALLBACK)',
     },
     ["RingDisplay.lua"] = { "  local api = _G[space]", "  local color = _G[name]" },
-    ["RingEditor.lua"] = { -- Blizzard's BACK, DELETE, EMPTY, OKAY, CANCEL, YES and NO labels, read only
+    ["RingEditor.lua"] = { -- Blizzard's DELETE, EMPTY, OKAY, CANCEL, YES and NO labels, read only
       "local function Word(entry) return RingBarLayout.Text(_G, entry[1], entry[2]) end",
       '  slot.empty:SetText(ns.RingBarLayout.Text(_G, "EMPTY", "Empty"))',
-      '  local back = NewRedButton(frame, nil, BUTTON_H, ns.RingBarLayout.Text(_G, "BACK", "Back"))',
       '  local label = name == "delete" and ns.RingBarLayout.Text(_G, "DELETE", RingEditor.BUTTON_LABELS.delete)',
     },
     ["RingEmotes.lua"] = { -- spec 030: the walk over Blizzard's EMOTEn globals, read only
@@ -3752,6 +3751,8 @@ end]=]
     },
     ["RingEditorPlacePanel.lua"] = { -- spec 033: Blizzard's dialog and footer text
       "local function Text(entry) return RingBarLayout.Text(_G, entry[1], entry[2]) end" },
+    ["RingEditorAddPicker.lua"] = { -- spec 033 T8: Forever's MOUNTS, PET_JOURNAL and TOY_BOX tab names, read only
+      "  if TAB_GLOBALS[name] then return ns.RingBarLayout.Text(_G, TAB_GLOBALS[name], fallback) end" },
     ["RingEditorPopup.lua"] = { -- spec 033: Blizzard's OKAY, CANCEL, YES and NO labels
       "local function Text(name, fallback) return RingBarLayout.Text(_G, name, fallback) end" },
     ["RingEditorStyle.lua"] = { '  return ns.RingBarLayout.Text(_G, "DEFAULT", "Default")' },
@@ -4768,7 +4769,7 @@ describe("ring editor focus art static checks (spec 024 AC14)", function()
     assert.is_truthy(TakeLines(code, FOCUS_ART_LINES[FOCUS_ART_FILE]))
     -- The window's, the Add slice picker's and the Style row's arrows.
     for file, made in pairs({ ["RingEditor.lua"] = "frame.focusArrow = ChoiceBox.NewPointer(frame, \"LEFT\")",
-        ["RingEditorAddPicker.lua"] = "picker.arrow = ns.ChoiceBox.NewPointer(picker, \"LEFT\")",
+        ["RingEditorAddPicker.lua"] = "content.arrow = ChoiceBox.NewPointer(content, \"LEFT\")",
         ["RingEditorStyle.lua"] = "row.pointer = ChoiceBox.NewPointer(row, \"RIGHT\")" }) do
       local text = ReadCode(file, Read(file))
       assert.equal(1, select(2, text:gsub("NewPointer%(", "")), file)

@@ -768,6 +768,13 @@ function Frame:SetToplevel(toplevel)
 end
 function Frame:IsToplevel() return self.toplevel == true end
 function Frame:IsClampedToScreen() return self.clamped == true end
+--- SetClampRectInsets(left, right, top, bottom) / GetClampRectInsets: a negative left or a positive
+--  right, top extends the clamp rectangle outward (Blizzard_Console_AutoComplete.xml:125). Only recorded.
+function Frame:SetClampRectInsets(left, right, top, bottom) self.clampInsets = { left, right, top, bottom } end
+function Frame:GetClampRectInsets()
+  local insets = self.clampInsets or { 0, 0, 0, 0 }
+  return insets[1], insets[2], insets[3], insets[4]
+end
 --- RegisterForDrag(buttons...) (SimpleFrameAPIDocumentation.lua:1054): records the buttons; a later
 --  call replaces the list (the client does too). OnDragStart only fires for a registered button.
 function Frame:RegisterForDrag(...)
@@ -783,6 +790,13 @@ end
 --- GetEffectiveScale (SimpleRegionAPIDocumentation.lua:38, SimpleFrameAPIDocumentation.lua:381): a
 --  number; 1 unless a test sets frame.effectiveScale.
 function Frame:GetEffectiveScale() return self.effectiveScale or 1 end
+--- SetScale(scale) and GetScale (SimpleRegionAPIDocumentation.lua:179, :52): recorded only, like the texture's.
+--  The client scales the frame's size and its anchor offsets; the stub has no geometry.
+function Frame:SetScale(scale)
+  assert(type(scale) == "number" and scale > 0, "SetScale: scale must be above 0")
+  self.scale = scale
+end
+function Frame:GetScale() return self.scale or 1 end
 --- Like the client: isProtected, isProtectedExplicitly (both true for a secure-template frame).
 --  A test sets frame.implicitlyProtected for one that's only protected through another frame.
 function Frame:IsProtected()
@@ -3604,7 +3618,10 @@ function M.Reset()
   _G.C_Texture = {
     -- nil for an unknown atlas, like the client (MayReturnNothing).
     GetAtlasInfo = function(atlas)
-      if M.knownAtlases[atlas] then return { width = 64, height = 64 } end
+      local known = M.knownAtlases[atlas]
+      -- A test can give an atlas its own size: knownAtlases[name] = { width = w, height = h }.
+      if type(known) == "table" then return { width = known.width, height = known.height } end
+      if known then return { width = 64, height = 64 } end
     end,
   }
   _G.AUCTION_HOUSE_DIALOG_BUY_NOW, _G.CANCEL, _G.OKAY = "Buy Now", "Cancel", "Okay"
@@ -3740,8 +3757,9 @@ function M.Reset()
   -- as { id, inCombat } in M.sounds, so tests can count the sounds a click played.
   -- :36-37 of the same file: IG_CHARACTER_INFO_OPEN = 839, IG_CHARACTER_INFO_CLOSE = 840; :7:
   -- GS_TITLE_OPTION_OK = 798 (the docked popup's buttons, SecureUIPanelTemplates.lua:107-117).
+  -- UI_TOYBOX_TABS = 43938 (SoundKitConstants.lua:153; the Add picker's side tabs).
   _G.SOUNDKIT = { IG_MAINMENU_OPTION_CHECKBOX_ON = 856, IG_CHARACTER_INFO_OPEN = 839,
-    IG_CHARACTER_INFO_CLOSE = 840, GS_TITLE_OPTION_OK = 798 }
+    IG_CHARACTER_INFO_CLOSE = 840, GS_TITLE_OPTION_OK = 798, UI_TOYBOX_TABS = 43938 }
   _G.PlaySound = function(soundKitID)
     assert(type(soundKitID) == "number", "PlaySound: soundKitID must be a number")
     M.sounds[#M.sounds + 1] = { id = soundKitID, inCombat = M.inCombat }

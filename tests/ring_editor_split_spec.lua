@@ -79,7 +79,8 @@ end
 -- (spec 032: the Options "Edit rings" button checks it before hiding Options), less BUTTON_WIDTHS
 -- (spec 033: the bottom strip's buttons fit their text), less ADD_RING_TEXT and ROW_SELECTED_ATLAS and plus
 -- SLOT_DOWN_ATLAS (spec 033 T6), less CANCEL_LABEL, CONFIRM_LABEL and RENAME_LABEL (spec 033 T7: the popup's
--- own Okay / Cancel / Yes / No).
+-- own Okay / Cancel / Yes / No), less PICKER_TAB_TEMPLATE and PICKER_TITLE and plus PickerTabLabel (spec 033 T8:
+-- the Add picker's tabs are side tabs, named by PickerTabLabel).
 local API = {
   BINDINGS = "table", BUTTON_LABELS = "table",
   BUTTON_TEMPLATE = "string", ConfirmText = "function", EMPTY_TEXTS = "table",
@@ -89,7 +90,7 @@ local API = {
   INSET_TEMPLATE = "string", IsRenaming = "function", IsShown = "function",
   MACRO_GONE_TEXT = "function", NAME = "string", NO_ITEMS_TEXT = "string",
   NO_SPELLS_TEXT = "string", NewFromTemplate = "function", Open = "function",
-  PICKER_TAB_LABELS = "table", PICKER_TAB_TEMPLATE = "string", PICKER_TITLE = "string",
+  PICKER_TAB_LABELS = "table", PickerTabLabel = "function",
   POLL_INTERVAL = "number", Refusal = "function",
   Refresh = "function", SLOT_BACKGROUND_ATLAS = "string", SLOT_DOWN_ATLAS = "string",
   SLOT_BORDER_ATLAS = "string", SelectPickerTab = "function", SetArt = "function",

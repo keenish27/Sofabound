@@ -539,11 +539,14 @@ describe("RingEditorState", function()
       assert.same({ name = "pickerTab", tab = "items" }, S.SetPickerTab(st, "items"))
     end)
 
-    it("reopening the picker starts on items again", function()
+    it("a new state starts on items, and reopening the picker keeps the last category (spec 033 T8)", function()
+      assert.equal("items", S.New().pickerTab)
       press("RB")
       press("B")
+      st.row = 5
       S.SetMode(st, "picker")
-      assert.equal("items", st.pickerTab)
+      assert.equal("gear", st.pickerTab)
+      assert.equal(1, st.row)
     end)
 
     it("X does nothing", function()

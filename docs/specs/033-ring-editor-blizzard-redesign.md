@@ -237,12 +237,13 @@ popup is about drawn above it.
 - Header: category name centred at y -16 in `GameFontNormalLarge`; "Add a slice to <ring>" centred
   at y -40 in `GameFontHighlightSmall`. (Slot numbers no longer show, so the subheading doesn't name
   one.)
-- Optional note line (`RingPicker.Note`): one line in `GameFontDisableSmall` under the header; the
-  list moves down by its height.
+- Optional note (`RingPicker.Note`): up to two lines in `GameFontDisableSmall` under the header, in a
+  fixed 26 px; the list moves down by that height (user decision, 2026-12-13: the Gear note needs two).
 - List: `InsetFrameTemplate` from (12, -58) to (-12, 44) from the bottom right, today's ScrollList
-  inside, bar on the right. Rows copy `MountListButtonTemplate` (`Blizzard_Collections/Mainline/Blizzard_MountCollection.xml:80-128`):
+  inside, 3 px in on every side so it clears the inset's border, as in the approved mockup (user
+  decision, 2026-12-13), bar on the right. Rows copy `MountListButtonTemplate` (`Blizzard_Collections/Mainline/Blizzard_MountCollection.xml:80-128`):
   46 tall; 38 px icon at the left, outside the background; `PetList-ButtonBackground` from 42 px to
-  the list's content width (the inset minus `ScrollList.RESERVED`), never under the scroll bar; name in `GameFontNormal` 10 px after the icon, up to 2 lines; stack count on the
+  the list's content width (the inset minus those 6 px and `ScrollList.RESERVED`), never under the scroll bar; name in `GameFontNormal` 10 px after the icon, up to 2 lines; stack count on the
   icon's bottom right in `NumberFontNormal`, only above 1.
 - Cancel (`CANCEL`) 78×22 at BOTTOMRIGHT (-11, 13).
 - Side tabs, copying Forever's Collections tabs: container at the popup's TOPRIGHT

@@ -93,10 +93,8 @@ end
 
 function RingEditorState.SetMode(state, mode)
   state.mode = mode
-  if mode == "picker" then
-    state.row = 1
-    state.pickerTab = "items"
-  end
+  -- pickerTab stays: the picker opens on the last category used since the editor opened.
+  if mode == "picker" then state.row = 1 end
   if mode ~= "move" then state.held = nil end
 end
 

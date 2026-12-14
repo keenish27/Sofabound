@@ -18,15 +18,13 @@
 --  * SofaboundRing_EditorFooter: the footer (ControllerUI.NewFooter).
 --
 -- The Style row (spec 023: Default, Ring or Flyout for the selected ring) lives in
--- RingEditorStyle.lua. It sits under the slot grid, is hidden by HideRightPanel like the grid, and
+-- RingEditorStyle.lua. It sits under the slot grid, is hidden by HideRightPanel (no ring) like the grid, and
 -- sends its mouse clicks through OnMouseClick: "style" (an arrow, with the step) and "styleBox", and
 -- "styleChoice" (a list row, with its value) and "styleBlocked" (a disabled arrow), which only come while
 -- its list is open. Mode "styleList" means the list is open. ToBrowse and MatchStyleList keep the two in
 -- step. SetModeTarget holds its ring, so the list closes when that ring changes, as a picker does.
--- The Add slice picker (spec 011 T8, spec 015) lives in RingEditorAddPicker.lua.
--- It's drawn over the slot grid and loads right after this file. While it's open the window is PICKER_EXTRA_W
--- wider (its right edge moves; the left edge is the anchor), and a red Back button (frame.backButton,
--- unnamed) sits bottom-left of the right pane: a click does what B does there. Both go in spec 033 T8.
+-- The Add slice picker (spec 011 T8, spec 015, 033 T8) lives in RingEditorAddPicker.lua. It is the docked
+-- popup's "add" content, so the window never changes size, and the target slot is raised above the dim.
 -- Placing a ring on the action bar (spec 033) lives in RingEditorPlace.lua. It hides this window, which
 -- keeps its ring and focus (HideForPlacing, ShowAfterPlacing).
 -- Mouse drag and drop (spec 018) lives in RingEditorDrag.lua (loads after RingEditorPlace.lua); this
@@ -58,7 +56,7 @@
 -- With Gamepad UI off there's no focus look, but the focus and the keys work the same. The mouse shows
 -- the same look on the card it's over, and the same glow on the slot it's over, in both modes. The Add
 -- slice picker has its own arrow (RingEditorAddPicker.lua), and the Style row has its own
--- (RingEditorStyle.lua). The Confirm, Cancel and Back buttons and the picker tabs have no focus look.
+-- (RingEditorStyle.lua). The popup's buttons and the picker's side tabs have no focus look.
 -- No Blizzard cursor, smart navigation or focus code is used, and only the arrows' frame levels are set.
 --
 -- Window art (spec 013): the window inherits ButtonFrameTemplate (Blizzard_SharedXML/Mainline/
@@ -176,7 +174,7 @@ RingEditor.WINDOW_TEMPLATE = WINDOW_TEMPLATE
 RingEditor.INSET_TEMPLATE = INSET_TEMPLATE
 RingEditor.FALLBACK_PORTRAIT_ICON = FALLBACK_PORTRAIT_ICON
 RingEditor.TITLE = "Sofabound Rings"
--- The bottom strip's buttons (Delete, Clear, Change Name) and the Back button: the red Blizzard button.
+-- The bottom strip's buttons (Delete, Clear, Change Name) and the popup's buttons: the red Blizzard button.
 -- Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml (UIPanelButtonTemplate, an insecure
 -- Button: UIPanelButtonNoTooltipTemplate in Blizzard_SharedXML/SecureUIPanelTemplates.xml plus
 -- UIPanelButtonMixin, whose only scripts are OnEnter/OnLeave tooltips).
@@ -214,15 +212,12 @@ RingEditor.SLOT_DOWN_ATLAS = SLOT_DOWN_ATLAS
 -- 58 pixels; the right pane starts at GRID_X.
 local WIDTH, HEIGHT = 640, 456
 local INSET_X, INSET_Y, INSET_W, INSET_H = 8, -58, 200, 358
--- The slot grid's inset corner, for panels and the Style row; the cells start inside it at CELL_X, CELL_Y.
+-- The slot grid's inset corner (the Style row shares its left edge); the cells start inside it at CELL_X, CELL_Y.
 local GRID_X, GRID_Y, GRID_W, GRID_H = 216, -120, 416, 180
 local CELL_X, CELL_Y = 224, -128
 -- A slot: the cell, its pitch, the icon from the cell's top, and the name (up to 2 lines) under it.
 local SLOT = { w = 96, h = 84, pitchX = 102, pitchY = 86, icon = 44, iconTop = 6, nameTop = 56, nameW = 92,
   nameFont = "GameFontHighlightSmall", emptyFont = "GameFontDisableSmall" }
--- The old Add slice picker is this much wider than the right pane, so the window widens while it's open.
--- Temporary: spec 033 T8 moves the picker into the popup.
-local PICKER_EXTRA_W = 72
 Internal.STYLE_ROW_Y = -312
 local BUTTON_H = 22 -- the bottom strip's buttons
 local WINDOW = {
@@ -471,9 +466,10 @@ local function DrawBand(row)
   row.band:SetShown((row.focusLook or row.hovered) and true or false)
 end
 
---- Shows a slot's gold glow for its focus look or its hover.
+--- Shows a slot's gold glow for its focus look, its hover, or being the Add picker's target (state, so
+-- Gamepad UI off keeps it).
 local function DrawGlow(slot)
-  slot.focus:SetShown((slot.focusLook or slot.hovered) and true or false)
+  slot.focus:SetShown((slot.focusLook or slot.hovered or slot.targeted) and true or false)
 end
 
 --- A panel button's focus look: locked on while it has the focus look and is enabled (a disabled Clear
@@ -547,6 +543,8 @@ local function DrawSlots(ring)
     local held = (moving and state.held == n) or dragged == n
     slot.icon:SetDesaturated(held)
     slot.down:SetShown(held)
+    slot.targeted = (state.mode == "picker" and state.slot == n) or nil
+    DrawGlow(slot)
     slot:Show()
   end
   ns.RingEditorDrag.ShowDropArea(true)
@@ -565,13 +563,14 @@ local function DrawButtons(ring)
   end
 end
 
---- Hides the slots, panel buttons and Style row (the old Add picker replaces them, or no ring is selected).
+--- Hides the slots, panel buttons and Style row (no ring is selected).
 -- Their focus looks and the slots' hover go with them, whether or not the client runs their OnHide.
 local function HideRightPanel()
   ns.RingEditorDrag.ShowDropArea(false)
   if frame.gridInset then frame.gridInset:Hide() end
   for _, slot in ipairs(slots) do
     slot:Hide()
+    slot.targeted = nil
     ClearLook(slot, DrawGlow)
   end
   for _, button in ipairs(panelButtons) do
@@ -592,7 +591,8 @@ function RingEditor.ConfirmText(kind, ring)
   return "Remove every slice from " .. names.display .. "?"
 end
 
---- Shows the popup for the open Rename or confirm, with the selected ring's card above the dim.
+--- Shows the popup for the open Rename or confirm, with the selected ring's card above the dim. (The Add
+-- picker's popup is opened by RingEditorAddPicker.lua, with its target slot above the dim.)
 local function DrawPopup(ring)
   local Popup = ns.RingEditorPopup
   if renaming then
@@ -631,17 +631,6 @@ local function DrawFooter(rings, refreshLook)
     prompts = RingEditorState.Prompts(state, Context(rings))
   end
   ControllerUI.SetFooterPrompts(footer, prompts, refreshLook)
-end
-
--- The window is PICKER_EXTRA_W wider while the old Add slice picker is open. Its TOPLEFT is the anchor, so
--- only the right edge moves. Temporary: spec 033 T8 removes this and the Back button.
-local function DrawWindowSize(backShown, wide)
-  wide = wide and true or false
-  if frame.wide ~= wide then
-    frame.wide = wide
-    frame:SetWidth(wide and (WIDTH + PICKER_EXTRA_W) or WIDTH)
-  end
-  frame.backButton:SetShown(backShown)
 end
 
 --- The header: the selected ring's icon in slot art, its name on one line and "n/8 Slots Used". Hidden
@@ -733,7 +722,10 @@ local function ClearLooks()
   ChoiceBox.ShowPointer(frame.focusArrow, false)
   if frame.glow then frame.glow:Hide() end
   ns.RingEditorList.ClearLooks()
-  for _, slot in ipairs(slots) do ClearLook(slot, DrawGlow) end
+  for _, slot in ipairs(slots) do
+    slot.targeted = nil
+    ClearLook(slot, DrawGlow)
+  end
   for _, button in ipairs(panelButtons) do ClearLook(button, DrawButtonLook) end
   Internal.ClearAddPickerLooks()
   ns.RingEditorStyle.StopPointer()
@@ -743,13 +735,8 @@ local function Draw(rings, refreshLook)
   ns.RingEditorList.Draw(rings, state.selected, Context(rings))
   DrawPortrait(rings)
   local ring = SelectedRing(rings)
-  local addPicker = Internal.AddPickerFrame()
-  if addPicker and (state.mode ~= "picker" or not ring) then addPicker:Hide() end
   local confirming = ring and (renaming or (state.mode == "confirm" and confirmKind))
-  if ring and state.mode == "picker" then
-    hint:Hide()
-    Internal.DrawAddPicker()
-  elseif ring then
+  if ring then
     hint:Hide()
     DrawSlots(ring)
     DrawButtons(ring)
@@ -758,10 +745,14 @@ local function Draw(rings, refreshLook)
     HideRightPanel()
     hint:SetShown(#rings == 0)
   end
-  if confirming then DrawPopup(ring) else ns.RingEditorPopup.Close() end
+  if ring and state.mode == "picker" then
+    Internal.DrawAddPicker(ring)
+  elseif confirming then
+    DrawPopup(ring)
+  else
+    ns.RingEditorPopup.Close()
+  end
   DrawHeader(ring)
-  local pickerOpen = ring ~= nil and state.mode == "picker"
-  DrawWindowSize(pickerOpen and not renaming, pickerOpen)
   DrawFooter(rings, refreshLook)
   DrawFocusLooks() -- last: every control has been shown or hidden
 end
@@ -808,9 +799,9 @@ local function Sync(rings)
   end
   if not ring or ring.record ~= modeRecord or ring.key ~= modeKey
       or (state.mode == "picker" and SliceCount(ring) >= RingEditorState.SLOTS) then
-    local wasConfirm = state.mode == "confirm"
+    local wasPopup = state.mode == "confirm" or state.mode == "picker"
     ToBrowse()
-    if wasConfirm then FocusCard() end
+    if wasPopup then FocusCard() end
   end
 end
 
@@ -829,7 +820,7 @@ local function OnRingsChanged(ring)
   if type(ring) == "table" then
     local retired, closed = ns.Ring.IsRetired(ring), false
     if state.mode ~= "browse" and (retired or ring.record == modeRecord or ring.key == modeKey) then
-      closed = state.mode == "confirm"
+      closed = state.mode == "confirm" or state.mode == "picker"
       ToBrowse()
     end
     -- Any change to the ring being renamed (its icon too) closes the box.
@@ -998,8 +989,10 @@ function RingEditor.Handle(input)
   if not frame or not frame:IsShown() or InCombatLockdown() then return end
   local rings = LiveRings()
   Sync(rings)
-  if (renaming or state.mode == "confirm") and (input == "A" or input == "B") then
-    ns.RingEditorPopup.PlayButtonSound() -- the buttons' sound, from a click or a key
+  -- The popup buttons' sound, from a click or a key. The Add picker has only Cancel (B).
+  if (input == "A" or input == "B") and (renaming or state.mode == "confirm"
+      or (state.mode == "picker" and input == "B")) then
+    ns.RingEditorPopup.PlayButtonSound()
   end
   if renaming then
     RenameInput(input, rings)
@@ -1063,7 +1056,7 @@ end
 --- A mouse click on the popup's buttons, or Enter in the rename box: acts like A or B.
 local function OnConfirmClick(input)
   if not frame or not frame:IsShown() or InCombatLockdown() then return end
-  if state.mode == "confirm" or renaming then RingEditor.Handle(input) end
+  if state.mode == "confirm" or state.mode == "picker" or renaming then RingEditor.Handle(input) end
 end
 
 --- Closes the open popup like B, with no sound (a click on the dimmed editor). The focus stays where it
@@ -1089,8 +1082,7 @@ end
 RingEditor.NewFromTemplate = NewFromTemplate -- for tests (and T2/T3)
 
 --- The flat cell of spec 011: a dark background, with no focus art. The fallback builder for the red
--- buttons (panel, confirm and Back buttons) when the button template is missing, and for the Add slice
--- tabs when theirs is.
+-- buttons when the button template is missing.
 local function NewCell(parent, width, height)
   local cell = CreateFrame("Button", nil, parent)
   cell:SetSize(width, height)
@@ -1124,16 +1116,14 @@ Internal.ModeTarget = function() return modeRecord, modeKey end -- for tests
 Internal.Print = Print
 Internal.ShowError = ShowError
 Internal.RunAction = RunAction
-Internal.HideRightPanel = HideRightPanel
 Internal.NewArt = NewArt
 Internal.NewCell = NewCell
 Internal.OnPopupButton = OnConfirmClick
 Internal.ClosePopup = ClosePopup
 Internal.SetColor = SetColor
 Internal.ACTIONS = ACTIONS
-Internal.WIDTH, Internal.GRID_X, Internal.GRID_Y = WIDTH, GRID_X, GRID_Y
+Internal.WIDTH, Internal.HEIGHT, Internal.GRID_X, Internal.GRID_Y = WIDTH, HEIGHT, GRID_X, GRID_Y
 Internal.CELL_X, Internal.CELL_Y = CELL_X, CELL_Y
-Internal.PICKER_WIDTH = WIDTH - GRID_X - 16 + PICKER_EXTRA_W
 Internal.SLOT = SLOT
 Internal.INSET_X, Internal.INSET_Y = INSET_X, INSET_Y
 Internal.SetArt = SetArt
@@ -1200,8 +1190,8 @@ end
 
 -- A red button is a UIPanelButtonTemplate button (its own fonts, mouse-over and disabled art, and its own
 -- scripts, which are never replaced or run from here); `label` is its text. With the template missing
--- it is the flat cell. A nil `width` fits the text (RingEditorArt.ButtonWidth). Used by the panel buttons,
--- the popup's buttons and the Back button. It has no focus art: NewPanelButton adds the panel
+-- it is the flat cell. A nil `width` fits the text (RingEditorArt.ButtonWidth). Used by the panel buttons
+-- and the popup's buttons. It has no focus art: NewPanelButton adds the panel
 -- buttons' focus look.
 local function NewRedButton(parent, width, height, text)
   local button = NewFromTemplate("Button", nil, parent, BUTTON_TEMPLATE)
@@ -1459,20 +1449,6 @@ local function OnHide()
   if not ok then error(message, 0) end
 end
 
--- The mouse way out of the Add picker: a click does what B does there (RingEditor.Handle("B")).
--- Unnamed, not in panelButtons, never focused; shown by Draw. Label read once, here.
-local function NewBackButton()
-  local back = NewRedButton(frame, nil, BUTTON_H, ns.RingBarLayout.Text(_G, "BACK", "Back"))
-  back:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", GRID_X, WINDOW.strip.bottom)
-  back:SetScript("OnClick", function()
-    if frame:IsShown() and not InCombatLockdown() and not renaming and state.mode == "picker" then
-      RingEditor.Handle("B")
-    end
-  end)
-  back:Hide()
-  frame.backButton = back
-end
-
 --- Puts the window's top left left of the screen's centre, or at the screen's left edge on a narrower
 -- screen. Worked out from the parent's width at each open.
 local function PlaceWindow()
@@ -1510,10 +1486,9 @@ local function CreateWindow()
   ns.RingEditorList.Create()
   for n = 1, RingEditorState.SLOTS do slots[n] = NewSlot(n) end
   for i, name in ipairs(RingEditorState.BUTTONS) do panelButtons[i] = NewPanelButton(i, name) end
-  Internal.NewAddPicker()
   ns.RingEditorStyle.Create()
   ns.RingEditorPopup.Create(frame)
-  NewBackButton()
+  Internal.NewAddPicker() -- on the popup's "add" content
   NewKeyButtons()
   footer = ControllerUI.NewFooter(FOOTER_NAME, frame, FOOTER_KEYS)
   footer:ClearAllPoints()
@@ -1610,7 +1585,7 @@ function RingEditor.GetWidgets()
     buttons = panelButtons, hint = hint, footer = footer,
     picker = Internal.AddPickerFrame(), confirm = ns.RingEditorPopup.Confirm(),
     rename = ns.RingEditorPopup.Rename(), popup = ns.RingEditorPopup.Frame(), dim = ns.RingEditorPopup.Dim(),
-    back = frame and frame.backButton, style = ns.RingEditorStyle.Row(),
+    style = ns.RingEditorStyle.Row(),
     arrow = frame and frame.focusArrow, pickerArrow = Internal.AddPickerArrow(),
   }
 end

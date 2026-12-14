@@ -10,7 +10,7 @@ Spec: docs/specs/033-ring-editor-blizzard-redesign.md
 | T5 | Resize and move the window, add the header, bottom strip, sounds and focus glow | T2, T4 | no | yes | done |
 | T6 | Draw the ring cards, New Ring, the slot grid and the held look | T5 | no | yes | done |
 | T7 | Add the docked popup and move Rename, Delete and Clear into it | T6 | no | yes | done |
-| T8 | Move the Add slice picker into the popup with side tabs | T7 | no | yes | todo |
+| T8 | Move the Add slice picker into the popup with side tabs | T7 | no | yes | done |
 | T9 | Draw the Mount Journal rows and "In Ring", and update the README | T8 | no | yes | todo |
 
 Why this order: Place comes first, because the old slot picker uses the confirm panel, the taller window
@@ -262,3 +262,11 @@ Notes for the test plan:
 - Narrow screen or large UI scale: the popup stays on screen over the editor's right side, and B, Cancel / No and Escape work
   with the close X covered.
 - With Rename open, delete another ring by slash command, if chat can be used: the typed name stays and the bright card follows.
+- From T8: the Add popup's title clears the top border. The Gear note's two lines aren't cut off and clear the subtitle and the list.
+- The rows, the scroll bar and its arrows clear the inset's border, with the note (Gear, Toys) and without.
+- Side tabs touch the popup's right border with no gap, and the mask cuts the icons cleanly. The LB and RB icons clear the first and last
+  tabs and look centred on them.
+- The focus arrow shows whole over the popup's left border and glow, in gold, black and blue.
+- Narrow screen or large UI scale: all 8 side tabs and both key icons stay on screen. Opening Rename afterwards puts the popup back
+  in its normal place.
+- A side tab's tooltip sits at the tab's top right, like Blizzard's Collections tabs.

@@ -1,5 +1,6 @@
--- The editor's docked popup (spec 033, Design "Docked popup"): Rename and the confirms. Plain frames, no
--- Blizzard template. A dim over the editor takes every click and closes the popup like B.
+-- The editor's docked popup (spec 033, Design "Docked popup"): Rename, the confirms and the Add slice
+-- picker's frame (RingEditorAddPicker.lua fills it). Plain frames, no Blizzard template. A dim over the
+-- editor takes every click and closes the popup like B.
 local _, ns = ...
 
 local ipairs, pairs = ipairs, pairs
@@ -28,8 +29,11 @@ local DIM = { color = { 0, 0, 0, 0.45 }, left = 5, top = -58, right = -5, bottom
 -- Measured in game (spec 033, "Focus glow").
 local GLOW = { atlas = "gamepad-uiframemetal-focus", scale = 0.5, left = -7, top = 3, right = 6, bottom = -3 }
 local KINDS = {
-  rename = { width = 360, height = 124, buttons = true },
-  confirm = { width = 360, height = 110, buttons = true },
+  rename = { width = 360, height = 124, buttons = true, overhang = 0 },
+  confirm = { width = 360, height = 110, buttons = true, overhang = 0 },
+  -- overhang: room kept on screen for the side tabs outside the popup's right edge. They take 39 px (44 less the
+  -- 5 inside); 50 leaves some to spare and makes PlaceWindow's 410 (360 + 50).
+  add = { width = 360, height = Internal.HEIGHT, buttons = true, overhang = 50 }, -- the editor's full height
 }
 -- IG_CHARACTER_INFO_OPEN as the Macro window's icon popup (Blizzard_MacroIconSelector.lua:11).
 local SOUNDS = { open = "IG_CHARACTER_INFO_OPEN", button = "GS_TITLE_OPTION_OK" }
@@ -180,12 +184,19 @@ local function NewConfirm()
   return content
 end
 
+local function NewAdd()
+  local content = NewContent()
+  content.cancel = NewButton(content, Text("CANCEL", "Cancel"), "B")
+  content.cancel:SetPoint("BOTTOMRIGHT", content, "BOTTOMRIGHT", BUTTON.right, BUTTON.bottom)
+  return content
+end
+
 --- Makes the popup, the dim and the contents on the editor window (once; CreateWindow calls it).
 function RingEditorPopup.Create(editor)
   if popup then return end
   NewPopup(editor)
   NewDim(editor)
-  contents.rename, contents.confirm = NewRename(), NewConfirm()
+  contents.rename, contents.confirm, contents.add = NewRename(), NewConfirm(), NewAdd()
 end
 
 ---------------------------------------------------------------------------
@@ -215,6 +226,7 @@ function RingEditorPopup.Open(kind, width, height, hasButtons)
   end
   current = kind
   popup:SetSize(width or spec.width, height or spec.height)
+  popup:SetClampRectInsets(0, spec.overhang, 0, 0)
   if hasButtons == nil then hasButtons = spec.buttons end
   DrawCorner(hasButtons)
   content:Show()
@@ -273,3 +285,4 @@ function RingEditorPopup.Frame() return popup end
 function RingEditorPopup.Dim() return dim end
 function RingEditorPopup.Rename() return contents.rename end
 function RingEditorPopup.Confirm() return contents.confirm end
+function RingEditorPopup.Add() return contents.add end
