@@ -92,30 +92,35 @@ real bar, or taint. This run checks those. AC1-AC11 and AC17-AC19 are covered by
   is left. Clear (Yes): focus stays on Clear, now disabled, with A dimmed in the footer.
 
 - **A14 (AC15)** With the Delete or Clear confirm, Rename, or the Style list open, **no focus arrow shows over it**
-  (over the popup or the list); it returns to the focused control when you cancel.
+  (over the dialog or the list); it returns to the focused control when you cancel.
 
-## B. Docked popup: Rename, Delete, Clear (reload) (AC5, AC12, AC15, AC17)
+## B. Centred dialog: Rename, Delete, Clear (reload) (AC5, AC12, AC15, AC17)
 
-- **B1 (L, ESSENTIAL, AC5)** `/reload`. Select a ring and A on **Change Name**. Expected: one popup docked to the
-  editor's right edge (macropopup-style border, black background), the editor's contents dimmed, the **selected card
-  bright** with its gold glow, the popup with the focus glow instead of the editor. Header "Enter Ring Name (Max 8
-  Letters or Digits):", a prefilled box, **Okay** and **Cancel**. Nothing is drawn over the slot grid. The editor stays
-  640 wide and doesn't move.
-- **B2 (AC5, AC9)** Footer shows A Okay, B Cancel. Type a new name (letters/digits) and press A or Okay: renamed, popup
-  closes, focus returns to **Change Name**. Try an invalid name and a name whose macro is taken: both red lines readable
-  above the buttons (about a pixel apart, not overlapping).
-- **B3 (AC5, ESSENTIAL)** Open Rename again and close it with: B, the popup's Cancel, a mouse click on the dimmed editor,
-  Escape (closes the **whole editor**), and the close X (closes everything). B, Cancel and the dim click return focus to
-  where it was opened.
-- **B4 (L, AC5)** Delete: A on Delete. Question text, **Yes / No** centred, with an 8-character ring name the question
-  clears Yes / No, and the centred Yes / No pair looks right over the popup's corner art. Yes deletes (focus per A13); No/B closes with focus back. Clear on a ring: same, and Clear on an empty
-  ring is disabled.
+- **B1 (L, ESSENTIAL, AC5)** `/reload`. Select a ring and A on **Change Name**. Expected: a dialog in the middle of the
+  screen that looks like Blizzard's own popups (diamond metal border, dark background), with the gold glow around it and
+  none around the editor. The editor's contents are dimmed and the **selected card is bright**. In order, all centred:
+  "Enter Ring Name (Max 8 Letters or Digits):" on one line, the prefilled box, **Accept** and **Cancel**. It covers part of
+  the slots. The editor doesn't move or change size.
+- **B2 (AC5, AC9)** Footer **under the dialog**, centred: A Accept, B Cancel; no second footer under the editor. Type a new
+  name (letters/digits) and press A or Accept: renamed, the dialog closes, focus returns to **Change Name**. Try an invalid
+  name and a name whose macro is taken: each red message is centred between the box and the buttons, on two lines at most,
+  touching neither, and the dialog doesn't change size. The footer is easy to read over the dimmed editor.
+- **B3 (AC5, AC18, ESSENTIAL)** Open Rename again and close it with: B, the dialog's Cancel, a mouse click on the dimmed
+  editor, and the close X (closes everything). Then press Escape with the cursor in the box: it should close only Rename.
+  **RECORD** if it closes the whole editor instead. With Delete open, Escape closes the **whole editor**. B, Cancel and the dim click return focus
+  to where it was opened. A click on the dialog itself does nothing. Sounds: Blizzard's popup open and close sounds, and
+  none from the buttons.
+- **B4 (L, AC5)** Delete: A on Delete. The same dialog, shorter: the question centred and not cut off with an 8-character
+  ring name, then **Yes / No**. Footer under it: A Yes, B No. Yes deletes (focus per A13); No or B closes with focus back.
+  Clear: the same, with its one-line question looking centred. Clear on an empty ring is disabled.
 - **B5 (L)** The bright selected card has no cut edge against the next card; the bright card takes clicks like the dim ones.
 - **B6 (AC5)** With Rename, Delete and Clear each open, drag an item from your bags (or a ring card) with the mouse and
-  release over: a slot, another card, New Ring, and a gap. Expected: it lands **once** on the slot or card (popup closes
+  release over: a slot the dialog doesn't cover (column 1), another card, New Ring, and a gap. Expected: it lands **once** on the slot or card (dialog closes
   first; a card drop selects that ring, then adds), and **not at all** on New Ring or the gap. Repeat with click-drop
-  (click to pick up, click to drop).
-- **B7 (AC15)** The focus arrow shows whole over the popup's left border and glow, in gold, black and blue.
+  (click to pick up, click to drop). Release over the dialog: nothing lands, the dialog stays open and you still hold the
+  item.
+- **B7 (AC15)** In the Add slice picker, the focus arrow on a row shows whole over the popup's left border and glow. With
+  Rename and Delete open, the dialog's glow has no gap to its border. Check both in gold, black and blue.
 - **B8 (AC5, optional)** With Rename open, delete another ring by slash command (if chat can be used): the typed name
   stays and the bright card follows the selected ring.
 
@@ -226,7 +231,7 @@ Gamepad UI on, out of combat. **Spell S** must be a spell you can spare. `/reloa
   closes, S is restored to its slot from the combat-start event, **no** failed-action message; if the restore can't run, a
   red line names S. Leave combat: the editor stays closed. **RECORD.**
 - **E5 (AC16)** Open the editor in combat (`/sofa rings` while fighting): refused, nothing opens. Open the editor and a
-  popup (Rename, Add, Delete), then enter combat: the editor and popup close, no Lua error.
+  popup (Rename, Add, Delete), then enter combat: the editor and the popup or dialog close, no Lua error.
 
 ## F. Mouse (reload) (AC14, AC16, AC5)
 
@@ -243,7 +248,8 @@ Turn Enable Gamepad UI (Beta) off in the options and let the UI reload, then `/s
 
 - **G1 (ESSENTIAL, AC15)** No footer, no focus glow, no focus arrow, no LB/RB icons anywhere (editor, picker, tabs).
   The keys still work (D-pad, A, B). The target slot's glow and the selected card stay. Mouse-over shows each control's own
-  highlight. Everything works with the mouse.
+  highlight. Everything works with the mouse. Rename and Delete show the centred dialog with no footer or glow, and A, B and
+  the mouse work.
 - **G2 (ESSENTIAL, AC7)** Press **Y** on a card. Expected: a **red** "Drag the ring onto an action bar to place it." and
   nothing opens. Drag a ring card onto a normal bar: places.
 - **G3 (AC6)** The Add picker works by mouse; the right stick doesn't scroll its list (the wheel and the bar do).
@@ -251,12 +257,12 @@ Turn Enable Gamepad UI (Beta) off in the options and let the UI reload, then `/s
 
 ## H. Screen and scale (AC12)
 
-- **H1 (L, ESSENTIAL, AC12)** At your usual UI scale: the editor plus the popup (about 1050 px) fit on screen. Open Rename
-  and the Add picker: all of both on screen.
+- **H1 (L, ESSENTIAL, AC12)** At your usual UI scale: the editor plus the Add slice popup (about 1050 px) fit on screen.
+  Open Rename: the dialog is in the middle of the screen, with it and its footer fully visible.
 - **H2 (L, ESSENTIAL, AC12)** Narrow display or large UI scale (UI scale slider up, or a window under about 1050 wide):
   the editor stops at the screen's left edge and the popup **stays on screen over the editor's right side**. All 8 side tabs
-  and both key icons stay on screen. B, Cancel / No and Escape work with the close X covered. Opening Rename afterwards
-  puts the popup back in its normal place when it fits. Restore your scale.
+  and both key icons stay on screen. B, Cancel / No and Escape work with the close X covered. Rename and
+  Delete still open in the middle of the screen, with the footer visible and the selected card not covered. Restore your scale.
 
 ## I. Optional classes and leftovers
 
@@ -370,3 +376,17 @@ The new order is also part of C5, D1 and D4, which haven't been tested yet.
 | C7 | U | Gear: both lines of the note sit under the border line, with a small gap, and don't touch the list. Toys: the same, with a Toy Box filter on (Collections, Toys) so its note shows; it may take one line or two. Say if the grey is still hard to read |
 | C1 | U | Header only: unchanged on Items. Go from Gear to Spells and back: the list moves up over the border line, then down again, with no gap and no note left behind |
 | C8 | U | On Gear or Toys with the note showing, scroll to the last row and back: the last row shows in full and rows are cut cleanly at the list's edges |
+
+**F4 changed the design (2026-12-14), not yet confirmed in game.** Rename, Delete and Clear now share one dialog centred on
+the screen. The steps above describe it. **Untested again, after installing the fix and `/reload`:**
+
+| Step | Result | What to check |
+|---|---|---|
+| A13 | U | Focus after Delete and Clear |
+| A14 | U | No focus arrow over the dialog |
+| B1, B2, B3, B4, B5, B6, B7, B8 | U | All of group B, with the new text |
+| C1, C9 | U | Quick check: the Add slice picker still opens beside the editor, and closes as before |
+| D1 | U | Quick look: the Place panel's border, background, title box and both glows look as before (its art code is now shared) |
+| E5 | U | Combat closes the editor with Rename, Delete or Add open |
+| G1 | U | Gamepad UI off: the dialog has no footer or glow, and the keys and mouse work |
+| H1, H2 | U | The dialog and its footer are on screen, and the selected card isn't covered |

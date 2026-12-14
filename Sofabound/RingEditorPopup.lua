@@ -1,6 +1,7 @@
--- The editor's docked popup (spec 033, Design "Docked popup"): Rename, the confirms and the Add slice
--- picker's frame (RingEditorAddPicker.lua fills it). Plain frames, no Blizzard template. A dim over the
--- editor takes every click and closes the popup like B.
+-- The editor's two popups (spec 033, Design "Docked popup" and "Centred dialog"): the docked Add slice
+-- picker's frame (RingEditorAddPicker.lua fills it), and the centred dialog for Rename, Delete and Clear.
+-- Plain frames, no Blizzard template, never StaticPopup_Show. One is open at a time. A dim over the
+-- editor takes every click and closes it like B.
 local _, ns = ...
 
 local ipairs, pairs = ipairs, pairs
@@ -28,29 +29,45 @@ local LEVELS = { dim = 510, raised = 511, popup = 520 }
 local DIM = { color = { 0, 0, 0, 0.45 }, left = 5, top = -58, right = -5, bottom = 5 }
 -- Measured in game (spec 033, "Focus glow").
 local GLOW = { atlas = "gamepad-uiframemetal-focus", scale = 0.5, left = -7, top = 3, right = 6, bottom = -3 }
+-- IG_MAINMENU_OPEN / _CLOSE as Blizzard's popups (GameDialog.lua:758, :769).
 local KINDS = {
-  rename = { width = 360, height = 124, buttons = true, overhang = 0 },
-  confirm = { width = 360, height = 110, buttons = true, overhang = 0 },
+  rename = { dialog = true, width = 320, height = 136, open = "IG_MAINMENU_OPEN", close = "IG_MAINMENU_CLOSE" },
+  confirm = { dialog = true, width = 320, height = 110, open = "IG_MAINMENU_OPEN", close = "IG_MAINMENU_CLOSE" },
   -- overhang: room kept on screen for the side tabs outside the popup's right edge. They take 39 px (44 less the
   -- 5 inside); 50 leaves some to spare and makes PlaceWindow's 410 (360 + 50).
-  add = { width = 360, height = Internal.HEIGHT, buttons = true, overhang = 50 }, -- the editor's full height
+  add = { width = 360, height = Internal.HEIGHT, buttons = true, overhang = 50, -- the editor's full height
+    open = "IG_CHARACTER_INFO_OPEN" }, -- as the Macro window's icon popup (Blizzard_MacroIconSelector.lua:11)
 }
--- IG_CHARACTER_INFO_OPEN as the Macro window's icon popup (Blizzard_MacroIconSelector.lua:11).
-local SOUNDS = { open = "IG_CHARACTER_INFO_OPEN", button = "GS_TITLE_OPTION_OK" }
+local BUTTON_SOUND = "GS_TITLE_OPTION_OK"
+-- Accept / Cancel and Yes / No, as Blizzard's RENAME_PET and CONFIRM_DELETE_EQUIPMENT_SET.
+local LABELS = {
+  rename = { { "ACCEPT", "Accept" }, { "CANCEL", "Cancel" } },
+  confirm = { { "YES", "Yes" }, { "NO", "No" } },
+}
+local DIALOG_FOOTER = "SofaboundRing_DialogFooter"
+local FOOTER_KEYS = { { bindingKey = "PAD1", fallbackText = "A" }, { bindingKey = "PAD2", fallbackText = "B" } }
 
-local BUTTON = { w = 78, h = 22, right = -11, bottom = 13, gap = 2 }
-local RENAME = { headerX = 24, headerY = -21, headerFont = "GameFontHighlightSmall", boxY = -40, boxW = 182,
-  boxH = 20, boxHFlat = 22, messageY = -64, messageW = 312, messageFont = "GameFontRedSmall",
+local BUTTON = { w = 78, h = 22, right = -11, bottom = 13 }
+local DIALOG_BUTTON = { w = 120, h = 22, x = 65, bottom = 16 }
+local TEXT_W, TEXT_TOP = 290, -16
+local RENAME = { headerFont = "GameFontHighlight", boxY = -38, boxX = 97, boxW = 131, boxH = 20, boxHFlat = 22,
+  messageY = -64, messageH = 26, messageFont = "GameFontRedSmall",
   header = "Enter Ring Name (Max 8 Letters or Digits):" }
-local CONFIRM = { textTop = -22, textW = 320, textFont = "GameFontHighlight", buttonBottom = 13, buttonGap = 4 }
+local CONFIRM = { textH = 48, textFont = "GameFontHighlight" }
 local CELL_COLOR = { 0, 0, 0, 0.5 }
 
-local popup, dim
+local popup, dialog, dim
 local contents = {}   -- kind -> its content frame
 local current = nil   -- the kind shown, or nil
 local raised = nil    -- { control, level } while a control is drawn above the dim
 
 local function Text(name, fallback) return RingBarLayout.Text(_G, name, fallback) end
+
+--- The labels of the OK and cancel buttons of a dialog kind.
+local function Labels(kind)
+  local pair = LABELS[kind]
+  return Text(pair[1][1], pair[1][2]), Text(pair[2][1], pair[2][2])
+end
 
 ---------------------------------------------------------------------------
 -- Making it
@@ -74,10 +91,37 @@ local function NewPopup(editor)
   popup:Hide()
 end
 
+local function NewDialog(editor)
+  dialog = CreateFrame("Frame", nil, editor)
+  dialog:SetFrameStrata("DIALOG")
+  dialog:SetFrameLevel(LEVELS.popup) -- before the children, so they are made above it
+  dialog:SetPoint("CENTER", editor.anchorParent or editor, "CENTER", 0, 0)
+  dialog:SetClampedToScreen(true)
+  dialog:EnableMouse(true)
+  Art.DecorateDialog(dialog, Art.DIALOG_BACKGROUND_DARK)
+  dialog.footer = ControllerUI.NewFooter(DIALOG_FOOTER, dialog, FOOTER_KEYS)
+  dialog.footer:ClearAllPoints()
+  dialog.footer:SetPoint("TOP", dialog, "BOTTOM", 0, -4)
+  -- Also runs when only a parent hides (Alt-Z).
+  dialog:SetScript("OnHide", function()
+    ControllerUI.HideFooter(dialog.footer)
+    Art.ShowGlow(dialog.glow, false)
+  end)
+  dialog:Hide()
+end
+
+--- The frame that is open, or nil.
+local function OpenFrame()
+  local spec = current and KINDS[current]
+  if not spec then return nil end
+  return spec.dialog and dialog or popup
+end
+
 --- The slot or ring card (New Ring included) under the pointer, as a drop target, or nil.
 local function UnderPointer()
-  -- Where the popup overlaps a cell, the popup is what was released on.
-  if popup and popup:IsMouseOver() then return nil end
+  -- Where the open popup overlaps a cell, it is what was released on. A hidden one never blocks.
+  local open = OpenFrame()
+  if open and open:IsVisible() and open:IsMouseOver() then return nil end
   for i, card in ipairs(ns.RingEditorList.Cards()) do
     if card:IsVisible() and card:IsMouseOver() then return "tabs", i end
   end
@@ -111,16 +155,16 @@ local function NewDim(editor)
   dim:Hide()
 end
 
-local function NewContent()
-  local content = CreateFrame("Frame", nil, popup)
-  content:SetAllPoints(popup)
+local function NewContent(parent)
+  local content = CreateFrame("Frame", nil, parent)
+  content:SetAllPoints(parent)
   content:Hide()
   return content
 end
 
---- A red button that acts as `input` ("A" or "B") in the editor.
-local function NewButton(parent, text, input)
-  local button = Internal.NewRedButton(parent, BUTTON.w, BUTTON.h, text)
+--- A red button of `size` that acts as `input` ("A" or "B") in the editor.
+local function NewButton(parent, text, input, size)
+  local button = Internal.NewRedButton(parent, size.w, size.h, text)
   button:SetScript("OnClick", function() Internal.OnPopupButton(input) end)
   return button
 end
@@ -136,10 +180,10 @@ local function NewEditBox(content)
   if box.templated then
     -- The border art's left edge sticks out 5 pixels to the left of the box.
     box:SetSize(RENAME.boxW, RENAME.boxH)
-    box:SetPoint("TOPLEFT", content, "TOPLEFT", RENAME.headerX + 5, RENAME.boxY)
+    box:SetPoint("TOPLEFT", content, "TOPLEFT", RENAME.boxX, RENAME.boxY)
   else
     box:SetSize(RENAME.boxW, RENAME.boxHFlat)
-    box:SetPoint("TOPLEFT", content, "TOPLEFT", RENAME.headerX, RENAME.boxY)
+    box:SetPoint("TOPLEFT", content, "TOPLEFT", RENAME.boxX - 3, RENAME.boxY)
     box:SetFontObject("GameFontHighlight")
     local bg = box:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
@@ -154,47 +198,54 @@ local function NewEditBox(content)
   return box
 end
 
+local function NewDialogButtons(content, kind)
+  local okText, cancelText = Labels(kind)
+  content.ok = NewButton(content, okText, "A", DIALOG_BUTTON)
+  content.ok:SetPoint("BOTTOM", content, "BOTTOM", -DIALOG_BUTTON.x, DIALOG_BUTTON.bottom)
+  content.cancel = NewButton(content, cancelText, "B", DIALOG_BUTTON)
+  content.cancel:SetPoint("BOTTOM", content, "BOTTOM", DIALOG_BUTTON.x, DIALOG_BUTTON.bottom)
+end
+
 local function NewRename()
-  local content = NewContent()
+  local content = NewContent(dialog)
   content.header = content:CreateFontString(nil, "ARTWORK", RENAME.headerFont)
-  content.header:SetPoint("TOPLEFT", content, "TOPLEFT", RENAME.headerX, RENAME.headerY)
+  content.header:SetPoint("TOP", content, "TOP", 0, TEXT_TOP)
+  content.header:SetWidth(TEXT_W)
+  content.header:SetJustifyH("CENTER")
   content.header:SetText(RENAME.header)
   content.message = content:CreateFontString(nil, "ARTWORK", RENAME.messageFont)
-  content.message:SetPoint("TOPLEFT", content, "TOPLEFT", RENAME.headerX, RENAME.messageY)
-  content.message:SetWidth(RENAME.messageW)
-  content.message:SetJustifyH("LEFT")
+  content.message:SetPoint("TOP", content, "TOP", 0, RENAME.messageY)
+  content.message:SetSize(TEXT_W, RENAME.messageH)
+  content.message:SetJustifyH("CENTER")
+  content.message:SetJustifyV("TOP")
   content.editBox = NewEditBox(content)
-  content.cancel = NewButton(content, Text("CANCEL", "Cancel"), "B")
-  content.cancel:SetPoint("BOTTOMRIGHT", content, "BOTTOMRIGHT", BUTTON.right, BUTTON.bottom)
-  content.ok = NewButton(content, Text("OKAY", "Okay"), "A")
-  content.ok:SetPoint("RIGHT", content.cancel, "LEFT", -BUTTON.gap, 0)
+  NewDialogButtons(content, "rename")
   return content
 end
 
 local function NewConfirm()
-  local content = NewContent()
+  local content = NewContent(dialog)
   content.text = content:CreateFontString(nil, "ARTWORK", CONFIRM.textFont)
-  content.text:SetPoint("TOP", content, "TOP", 0, CONFIRM.textTop)
-  content.text:SetWidth(CONFIRM.textW)
+  content.text:SetPoint("TOP", content, "TOP", 0, TEXT_TOP)
+  content.text:SetSize(TEXT_W, CONFIRM.textH)
   content.text:SetJustifyH("CENTER")
-  content.ok = NewButton(content, Text("YES", "Yes"), "A")
-  content.ok:SetPoint("BOTTOM", content, "BOTTOM", -(BUTTON.w + CONFIRM.buttonGap) / 2, CONFIRM.buttonBottom)
-  content.cancel = NewButton(content, Text("NO", "No"), "B")
-  content.cancel:SetPoint("BOTTOM", content, "BOTTOM", (BUTTON.w + CONFIRM.buttonGap) / 2, CONFIRM.buttonBottom)
+  content.text:SetJustifyV("MIDDLE")
+  NewDialogButtons(content, "confirm")
   return content
 end
 
 local function NewAdd()
-  local content = NewContent()
-  content.cancel = NewButton(content, Text("CANCEL", "Cancel"), "B")
+  local content = NewContent(popup)
+  content.cancel = NewButton(content, Text("CANCEL", "Cancel"), "B", BUTTON)
   content.cancel:SetPoint("BOTTOMRIGHT", content, "BOTTOMRIGHT", BUTTON.right, BUTTON.bottom)
   return content
 end
 
---- Makes the popup, the dim and the contents on the editor window (once; CreateWindow calls it).
+--- Makes the popup, the dialog, the dim and the contents on the editor window (once; CreateWindow calls it).
 function RingEditorPopup.Create(editor)
   if popup then return end
   NewPopup(editor)
+  NewDialog(editor)
   NewDim(editor)
   contents.rename, contents.confirm, contents.add = NewRename(), NewConfirm(), NewAdd()
 end
@@ -214,9 +265,9 @@ local function DrawCorner(hasButtons)
   if pieces and ControllerUI.HasAtlas(atlas) then pieces.bottomRight:SetAtlas(atlas, true) end
 end
 
---- Shows the popup with the content of `kind`, at `width` x `height` (a kind's own size when nil), and the
--- dim. One kind at a time: another is hidden. Plays the show sound only when it was closed. Returns false
--- with no such kind.
+--- Shows the popup or dialog with the content of `kind`, at `width` x `height` (a kind's own size when nil;
+-- the popup's only), and the dim. One kind at a time: another is hidden. Plays the show sound only when
+-- nothing was open. Returns false with no such kind.
 function RingEditorPopup.Open(kind, width, height, hasButtons)
   local spec, content = KINDS[kind], contents[kind]
   if not (popup and spec and content) then return false end
@@ -224,27 +275,37 @@ function RingEditorPopup.Open(kind, width, height, hasButtons)
   for other, frame in pairs(contents) do
     if other ~= kind then frame:Hide() end
   end
+  local shown, other = popup, dialog
+  if spec.dialog then shown, other = dialog, popup end
+  other:Hide()
   current = kind
-  popup:SetSize(width or spec.width, height or spec.height)
-  popup:SetClampRectInsets(0, spec.overhang, 0, 0)
-  if hasButtons == nil then hasButtons = spec.buttons end
-  DrawCorner(hasButtons)
+  shown:SetSize(width or spec.width, height or spec.height)
+  if not spec.dialog then
+    popup:SetClampRectInsets(0, spec.overhang, 0, 0)
+    DrawCorner(hasButtons == nil and spec.buttons or hasButtons)
+  end
   content:Show()
   dim:Show()
-  popup:Show()
-  if not wasOpen then Art.PlaySound(SOUNDS.open) end
+  shown:Show()
+  if not wasOpen then Art.PlaySound(spec.open) end
   return true
 end
 
---- Hides the popup and the dim, puts the raised control back and turns the glow off. No sound. Safe when closed.
-function RingEditorPopup.Close()
+--- Hides the popup, the dialog and the dim, puts the raised control back and turns the glows off. Plays the
+-- dialog's close sound when it was open, unless `silent` (the whole editor hiding). Safe when closed.
+function RingEditorPopup.Close(silent)
   if not popup then return end
+  local spec = current and KINDS[current]
   current = nil
   for _, content in pairs(contents) do content:Hide() end
   popup:Hide()
+  dialog:Hide()
   dim:Hide()
   RestoreRaised()
   Art.ShowGlow(popup.glow, false)
+  Art.ShowGlow(dialog.glow, false)
+  ControllerUI.HideFooter(dialog.footer)
+  if spec and spec.close and not silent then Art.PlaySound(spec.close) end
 end
 
 --- Draws `control` above the dim while a popup is open (its level goes back when the popup closes).
@@ -257,9 +318,33 @@ function RingEditorPopup.SetRaised(control)
   end
 end
 
---- The popup's glow: on while it's open and `focused` (the editor shown in the gamepad style).
+--- The open window's glow: on while it's open and `focused` (the editor shown in the gamepad style).
+-- Only one window has it.
 function RingEditorPopup.DrawGlow(focused)
-  if popup then Art.ShowGlow(popup.glow, focused and current ~= nil) end
+  if not popup then return end
+  local spec = current and KINDS[current]
+  local dialogOpen = spec ~= nil and spec.dialog == true
+  Art.ShowGlow(popup.glow, focused and current ~= nil and not dialogOpen)
+  Art.ShowGlow(dialog.glow, focused and dialogOpen)
+end
+
+--- The dialog's own footer: `items` (A and B prompts, as ControllerUI.SetFooterPrompts) while the dialog is
+-- open, else hidden. Pass nil with Gamepad UI off.
+function RingEditorPopup.DrawFooter(items, refreshLook)
+  if not dialog then return end
+  if items and RingEditorPopup.IsDialog() then
+    ControllerUI.SetFooterPrompts(dialog.footer, items, refreshLook)
+  else
+    ControllerUI.HideFooter(dialog.footer)
+  end
+end
+
+--- The A and B prompts for the open dialog kind (Accept / Cancel or Yes / No), or nil.
+function RingEditorPopup.FooterItems()
+  local kind = current
+  if not (kind and LABELS[kind]) then return nil end
+  local okText, cancelText = Labels(kind)
+  return { { label = okText, enabled = true }, { label = cancelText, enabled = true } }
 end
 
 --- A click or release on the dimmed editor (or on the raised control) over `area` and `index`: closes the
@@ -276,12 +361,16 @@ function RingEditorPopup.Absorb(area, index)
   return true
 end
 
---- The sound of a popup button, for the editor's A and B while one is open (mouse or controller).
-function RingEditorPopup.PlayButtonSound() Art.PlaySound(SOUNDS.button) end
+--- The Add picker's Cancel sound (mouse or controller). The dialog's buttons play none.
+function RingEditorPopup.PlayButtonSound() Art.PlaySound(BUTTON_SOUND) end
 
 function RingEditorPopup.IsOpen() return current ~= nil end
+--- Whether the centred dialog (Rename, Delete, Clear) is the one open.
+function RingEditorPopup.IsDialog() return current ~= nil and KINDS[current].dialog == true end
 function RingEditorPopup.Kind() return current end
 function RingEditorPopup.Frame() return popup end
+function RingEditorPopup.Dialog() return dialog end
+function RingEditorPopup.DialogFooter() return dialog and dialog.footer end
 function RingEditorPopup.Dim() return dim end
 function RingEditorPopup.Rename() return contents.rename end
 function RingEditorPopup.Confirm() return contents.confirm end

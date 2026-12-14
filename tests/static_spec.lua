@@ -3737,8 +3737,7 @@ end]=]
       '  return Layout.Text(_G, "ERR_GAMEPAD_CANNOT_CLEAR_ACTION", RingBarActions.CANT_UNBIND_FALLBACK)',
     },
     ["RingDisplay.lua"] = { "  local api = _G[space]", "  local color = _G[name]" },
-    ["RingEditor.lua"] = { -- Blizzard's DELETE, EMPTY, OKAY, CANCEL, YES and NO labels, read only
-      "local function Word(entry) return RingBarLayout.Text(_G, entry[1], entry[2]) end",
+    ["RingEditor.lua"] = { -- Blizzard's DELETE and EMPTY labels, read only
       '  slot.empty:SetText(ns.RingBarLayout.Text(_G, "EMPTY", "Empty"))',
       '  local label = name == "delete" and ns.RingBarLayout.Text(_G, "DELETE", RingEditor.BUTTON_LABELS.delete)',
     },

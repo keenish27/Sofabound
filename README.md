@@ -8,8 +8,9 @@ It targets World of Warcraft: Forever (interface 16001).
 
 - **A new ring editor look.** The editor now looks like Blizzard's Macro window: your rings are
   cards on the left, with New Ring below them, and the selected ring's icon, name and slots are on
-  the right. The window stays the same size and sits left of centre, so Change Name, Delete,
-  Clear and the Add slice picker open in one popup beside it instead of covering the slots.
+  the right. The window stays the same size and sits left of centre, so the Add slice picker opens
+  beside it instead of covering the slots. Change Name, Delete and Clear ask in a dialog in the
+  middle of the screen, like Blizzard's own.
 - **Place with Y on your real action bar.** Press Y on a ring to place its macro, the way
   Blizzard's spellbook places a spell: hold a trigger and press the button you want on your
   gamepad action bar. It needs Enable Gamepad UI (Beta) on. If a slot already has an action,

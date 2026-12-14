@@ -121,7 +121,7 @@ local INSTALLED = {
   "issecretvalue", "UnitFactionGroup", "C_ChatInfo", "GetTime", "GetBuildInfo", "UnitName", "hooksecurefunc",
   "wipe", "strsplit", "strtrim", "tinsert", "tremove", "C_Timer", "C_AddOns", "UIParent",
   -- Atlas lookup and the Buy dialog button-text globals (spec 007).
-  "C_Texture", "AUCTION_HOUSE_DIALOG_BUY_NOW", "CANCEL", "OKAY",
+  "C_Texture", "AUCTION_HOUSE_DIALOG_BUY_NOW", "CANCEL", "OKAY", "ACCEPT",
   "SofaboundDB", "SofaboundCharDB", "SLASH_SOFABOUND1", "SLASH_SOFABOUND2",
   -- Controller UI; only present after M.InstallGamepadUI(). The two mixins are defined by
   -- Blizzard's TabIndicators.lua when it's loaded from the export.
@@ -3625,6 +3625,8 @@ function M.Reset()
     end,
   }
   _G.AUCTION_HOUSE_DIALOG_BUY_NOW, _G.CANCEL, _G.OKAY = "Buy Now", "Cancel", "Okay"
+  -- ACCEPT: a global the export reads (GameDialogDefs.lua:149); its text is localized, so "Accept" is a stand-in.
+  _G.ACCEPT = "Accept"
   -- The buy panel's quantity label (Blizzard_AuctionHouseCommoditiesBuyFrame.xml labelText). Its text
   -- isn't in the export, so it's unset by default (Sofabound's "Quantity" fallback); tests set it.
   _G.AUCTION_HOUSE_QUANTITY_LABEL = nil
@@ -3758,8 +3760,10 @@ function M.Reset()
   -- :36-37 of the same file: IG_CHARACTER_INFO_OPEN = 839, IG_CHARACTER_INFO_CLOSE = 840; :7:
   -- GS_TITLE_OPTION_OK = 798 (the docked popup's buttons, SecureUIPanelTemplates.lua:107-117).
   -- UI_TOYBOX_TABS = 43938 (SoundKitConstants.lua:153; the Add picker's side tabs).
+  -- IG_MAINMENU_OPEN = 850, IG_MAINMENU_CLOSE = 851 (:42-43; the centred dialog, GameDialog.lua:758, :769).
   _G.SOUNDKIT = { IG_MAINMENU_OPTION_CHECKBOX_ON = 856, IG_CHARACTER_INFO_OPEN = 839,
-    IG_CHARACTER_INFO_CLOSE = 840, GS_TITLE_OPTION_OK = 798, UI_TOYBOX_TABS = 43938 }
+    IG_CHARACTER_INFO_CLOSE = 840, GS_TITLE_OPTION_OK = 798, UI_TOYBOX_TABS = 43938,
+    IG_MAINMENU_OPEN = 850, IG_MAINMENU_CLOSE = 851 }
   _G.PlaySound = function(soundKitID)
     assert(type(soundKitID) == "number", "PlaySound: soundKitID must be a number")
     M.sounds[#M.sounds + 1] = { id = soundKitID, inCombat = M.inCombat }

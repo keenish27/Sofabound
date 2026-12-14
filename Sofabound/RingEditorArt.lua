@@ -1,5 +1,5 @@
 -- Drawing and sound helpers the ring editor's windows share (spec 033, "Art table" and "Focus glow"). No state:
--- the caller passes the atlas names, and only plain Sofabound frames and textures are made.
+-- it holds the shared dialog border, backgrounds and glow, and only plain Sofabound frames and textures are made.
 -- Needs ControllerUI.lua and ChoiceBox.lua.
 local _, ns = ...
 
@@ -76,6 +76,46 @@ function RingEditorArt.NewFallback(frame)
   local color = fallback.color
   art.black:SetColorTexture(color[1], color[2], color[3], color[4])
   return art
+end
+
+-- The look of Blizzard's dialog window, shared by the Place panel and the centred dialog:
+-- NineSliceLayouts.lua:157-167 for the border, SharedUIPanelTemplates.xml:510-521 for the glow's offsets.
+RingEditorArt.DIALOG_BORDER = {
+  topLeft = "UI-Frame-DiamondMetal-CornerTopLeft", topRight = "UI-Frame-DiamondMetal-CornerTopRight",
+  bottomLeft = "UI-Frame-DiamondMetal-CornerBottomLeft", bottomRight = "UI-Frame-DiamondMetal-CornerBottomRight",
+  top = "_UI-Frame-DiamondMetal-EdgeTop", bottom = "_UI-Frame-DiamondMetal-EdgeBottom",
+  left = "!UI-Frame-DiamondMetal-EdgeLeft", right = "!UI-Frame-DiamondMetal-EdgeRight",
+}
+RingEditorArt.DIALOG_BACKGROUND = "Interface\\DialogFrame\\UI-DialogBox-Background"
+RingEditorArt.DIALOG_BACKGROUND_DARK = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark"
+RingEditorArt.DIALOG_GLOW = { atlas = "gamepad-uiframediamondmetal-focus-small", scale = 1, left = -6, top = 6,
+  right = 6, bottom = -6 }
+local DIALOG_BACKGROUND_INSET, DIALOG_BACKGROUND_SUBLEVEL = 7, -5
+
+--- Tiled, inset from the border. Black if the client says the file isn't there.
+local function NewDialogBackground(box, file)
+  local background = box:CreateTexture(nil, "BACKGROUND", nil, DIALOG_BACKGROUND_SUBLEVEL)
+  background:SetPoint("TOPLEFT", box, "TOPLEFT", DIALOG_BACKGROUND_INSET, -DIALOG_BACKGROUND_INSET)
+  background:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -DIALOG_BACKGROUND_INSET, DIALOG_BACKGROUND_INSET)
+  background:SetHorizTile(true)
+  background:SetVertTile(true)
+  if background:SetTexture(file, "REPEAT", "REPEAT") == false then
+    local color = RingEditorArt.FALLBACK.color
+    background:SetColorTexture(color[1], color[2], color[3], color[4])
+  end
+  return background
+end
+
+--- The dialog border, the background `file` and the glow (`box.border`, `.background` or `.fallback`,
+--  `.glow`) on `box`. With any border atlas missing, the fallback panel stands in for border and background.
+function RingEditorArt.DecorateDialog(box, file)
+  box.border = RingEditorArt.NewBorder(box, RingEditorArt.DIALOG_BORDER)
+  if box.border then
+    box.background = NewDialogBackground(box, file)
+  else
+    box.fallback = RingEditorArt.NewFallback(box)
+  end
+  box.glow = RingEditorArt.NewFocusGlow(box, box, RingEditorArt.DIALOG_GLOW)
 end
 
 --- A hidden, mouse-off focus glow under `parent`, placed around `anchor`. `spec` has `atlas`, `scale`

@@ -15,7 +15,7 @@
 --    collide with a ring button (SofaboundRing<ID>, letters and digits only) either.
 --  * SofaboundRing_Editor_A, _B, _X, _Y, _LB, _RB, _Up, _Down, _Left, _Right: plain (insecure,
 --    unprotected) buttons that the controller keys click; 1x1, transparent, mouse-disabled.
---  * SofaboundRing_EditorFooter: the footer (ControllerUI.NewFooter).
+--  * SofaboundRing_EditorFooter, SofaboundRing_DialogFooter: the footers (ControllerUI.NewFooter).
 --
 -- The Style row (spec 023: Default, Ring or Flyout for the selected ring) lives in
 -- RingEditorStyle.lua. It sits under the slot grid, is hidden by HideRightPanel (no ring) like the grid, and
@@ -36,9 +36,9 @@
 -- RingEditorDrag.lua, RingEditorList.lua, RingEditorPopup.lua and RingEditorStyle.lua use it (plus the spec
 -- 017 tests).
 --
--- The Clear / Delete confirm and the rename box (spec 011 T9, 033 T7) are Sofabound's own (no StaticPopup), in
--- the docked popup (RingEditorPopup.lua) while the state's mode is "confirm" or `renaming` is set: A = Yes /
--- Okay, B = No / Cancel, and two mouse buttons that do the same. Clear on an empty ring does nothing. The
+-- The Clear / Delete confirm and the rename box (spec 011 T9, 033 T7, F4) are Sofabound's own (no StaticPopup),
+-- in the centred dialog (RingEditorPopup.lua) while the state's mode is "confirm" or `renaming` is set: A = Yes /
+-- Accept, B = No / Cancel, and two mouse buttons that do the same. Clear on an empty ring does nothing. The
 -- rename box (max 8 letters, prefilled with the ID): A or Enter renames through Rings.Rename, B or Escape
 -- closes it. A refusal shows in the popup and keeps the box open. Rename is a flag here, not a state mode;
 -- while it is open the keys only mean A and B. Any change to the ring a confirm or rename is for (by record
@@ -116,7 +116,6 @@ local InCombatLockdown, CreateFrame = InCombatLockdown, CreateFrame
 
 local RingEditorState = ns.RingEditorState
 local ControllerUI = ns.ControllerUI
-local RingBarLayout = ns.RingBarLayout
 local ChoiceBox = ns.ChoiceBox
 local RingEditorArt = ns.RingEditorArt
 
@@ -592,8 +591,8 @@ function RingEditor.ConfirmText(kind, ring)
   return "Remove every slice from " .. names.display .. "?"
 end
 
---- Shows the popup for the open Rename or confirm, with the selected ring's card above the dim. (The Add
--- picker's popup is opened by RingEditorAddPicker.lua, with its target slot above the dim.)
+--- Shows the centred dialog for the open Rename or confirm, with the selected ring's card above the dim. (The
+-- Add picker's popup is opened by RingEditorAddPicker.lua, with its target slot above the dim.)
 local function DrawPopup(ring)
   local Popup = ns.RingEditorPopup
   if renaming then
@@ -605,34 +604,21 @@ local function DrawPopup(ring)
   Popup.SetRaised(ns.RingEditorList.Cards()[state.selected])
 end
 
-local function Word(entry) return RingBarLayout.Text(_G, entry[1], entry[2]) end
-
-local function PopupPrompts(okay, cancel)
-  return {
-    { key = "A", label = Word(okay), enabled = true },
-    nil, nil, nil,
-    { key = "B", label = Word(cancel), enabled = true },
-  }
-end
-
--- The footer's labels for the popups are the popup buttons' globals.
-local function RenamePrompts() return PopupPrompts({ "OKAY", "Okay" }, { "CANCEL", "Cancel" }) end
-local function ConfirmFooter() return PopupPrompts({ "YES", "Yes" }, { "NO", "No" }) end
-
 local function DrawFooter(rings, refreshLook)
+  local Popup = ns.RingEditorPopup
   if not ControllerUI.IsGamepadStyle() then
     ControllerUI.HideFooter(footer)
+    Popup.DrawFooter(nil)
     return
   end
-  local prompts
-  if renaming then
-    prompts = RenamePrompts()
-  elseif state.mode == "confirm" then
-    prompts = ConfirmFooter()
-  else
-    prompts = RingEditorState.Prompts(state, Context(rings))
+  if Popup.IsDialog() then
+    -- The dialog has its own footer under it; the editor's is hidden meanwhile.
+    ControllerUI.HideFooter(footer)
+    Popup.DrawFooter(Popup.FooterItems(), refreshLook)
+    return
   end
-  ControllerUI.SetFooterPrompts(footer, prompts, refreshLook)
+  Popup.DrawFooter(nil)
+  ControllerUI.SetFooterPrompts(footer, RingEditorState.Prompts(state, Context(rings)), refreshLook)
 end
 
 --- The header: the selected ring's icon in slot art, its name on one line and "n/8 Slots Used". Hidden
@@ -991,9 +977,8 @@ function RingEditor.Handle(input)
   if not frame or not frame:IsShown() or InCombatLockdown() then return end
   local rings = LiveRings()
   Sync(rings)
-  -- The popup buttons' sound, from a click or a key. The Add picker has only Cancel (B).
-  if (input == "A" or input == "B") and (renaming or state.mode == "confirm"
-      or (state.mode == "picker" and input == "B")) then
+  -- The Add picker's Cancel sound, from a click or a key. The dialog's buttons play none.
+  if input == "B" and state.mode == "picker" and not renaming then
     ns.RingEditorPopup.PlayButtonSound()
   end
   if renaming then
@@ -1061,8 +1046,8 @@ local function OnConfirmClick(input)
   if state.mode == "confirm" or state.mode == "picker" or renaming then RingEditor.Handle(input) end
 end
 
---- Closes the open popup like B, with no sound (a click on the dimmed editor). The focus stays where it
--- was, so it is back where the popup was opened from.
+--- Closes the open popup like B, without the Add picker's Cancel sound (a click on the dimmed editor).
+-- The dialog still plays its close sound. The focus stays where it was.
 local function ClosePopup()
   CloseRename()
   ToBrowse()
@@ -1443,7 +1428,7 @@ local function OnHide()
   ClearPressed()
   Unbind()
   CloseRename()
-  ns.RingEditorPopup.Close() -- no sound: hiding the editor closes it
+  ns.RingEditorPopup.Close(true) -- no close sound: hiding the editor closes it
   local ok, message = pcall(ToBrowse)
   if not ok then pcall(Internal.ResetAddPicker) end
   if footer then ControllerUI.HideFooter(footer) end
@@ -1587,6 +1572,7 @@ function RingEditor.GetWidgets()
     buttons = panelButtons, hint = hint, footer = footer,
     picker = Internal.AddPickerFrame(), confirm = ns.RingEditorPopup.Confirm(),
     rename = ns.RingEditorPopup.Rename(), popup = ns.RingEditorPopup.Frame(), dim = ns.RingEditorPopup.Dim(),
+    dialog = ns.RingEditorPopup.Dialog(), dialogFooter = ns.RingEditorPopup.DialogFooter(),
     style = ns.RingEditorStyle.Row(),
     arrow = frame and frame.focusArrow, pickerArrow = Internal.AddPickerArrow(),
   }
