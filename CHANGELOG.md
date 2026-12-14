@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.0 — 2026-12-13
+- The ring editor has a new look, like Blizzard's Macro window: your rings are cards on the left with New Ring below them, and the selected ring's icon, name and slots are on the right. The Add slice picker now opens beside the editor instead of covering the slots, and Change Name, Delete and Clear ask in a dialog in the middle of the screen, like Blizzard's own.
+- Press Y on a ring to place its macro on your real gamepad action bar, like Blizzard's spellbook: hold a trigger and press the button you want. It needs Enable Gamepad UI (Beta) on. If that slot already has an action, you hold it, so you can put it on another slot. To unbind it instead, let go of the trigger and press X, or press B to undo all your changes. The editor hides while you place and comes back when you're done. With a mouse, drag the ring card onto any action bar.
+- The Add slice picker's categories are now icon tabs down the popup's edge: LB and RB step through them. Rows look like Mount Journal rows, and one already in the ring is greyed and says "In Ring".
+
 ## 0.9.4 — 2026-12-09
 - Rings and flyouts now open when you stand near a dead enemy you can loot. Before, they wouldn't open, and an open one closed, while a dead enemy was still your target: you had to loot everything or walk away first. They still close when you die.
 - You can now put emotes on a ring: the ring editor's Add slice picker has a new Emotes tab, after Toys, with the emotes from Blizzard's chat menus. Pick the slice by tapping again or flicking, in and out of combat, and the emote plays at your target, like `/dance`. The ring editor is wider while the Add slice picker is open, so all its tabs fit. If you go back to 0.9.3 or older, your rings lose their emote slices.

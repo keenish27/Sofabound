@@ -7,6 +7,13 @@ local QUESTION_MARK_ICON = 134400
 -- Spec 024: the gray band and the focus arrow's white and gold art (ChoiceBox.lua).
 local BAND_ATLAS = "common-dropdown-customize-mouseover"
 local ARROW_ATLAS, ARROW_GOLD_ATLAS = "gamepad-largecursor-white", "gamepad-largecursor"
+-- Spec 033 T6: the ring cards, New Ring and the held slot (PaperDollFrame.xml, ActionButtonTemplate.xml).
+local CARD_ART, CARD_HOVER, CARD_SELECTED = "UI-Character-Info-OutfitCard", "UI-Character-Info-OutfitCard-Hover",
+  "UI-Character-Info-OutfitCard-Selected"
+local CARD_ICON_FRAME, NEW_RING_ADD = "UI-Character-Info-OutfitIcon-Frame", "UI-Character-Info-Icon-Add"
+local NEW_RING_ART = { normal = "common-button-tertiary-normal", hover = "common-button-tertiary-hover",
+  pressed = "common-button-tertiary-pressed", disabled = "common-button-tertiary-disabled" }
+local SLOT_DOWN = "UI-HUD-ActionBar-IconFrame-Down"
 
 local function Copy(value)
   if type(value) ~= "table" then return value end
@@ -16,6 +23,10 @@ local function Copy(value)
 end
 
 local function Item(id) return { kind = "item", id = id } end
+
+-- The panels' buttons in focus order are Delete, Clear, Change Name. Tests that name a button by
+-- `n` use 1 Clear, 2 Delete, 3 Rename; BUTTON_AT[n] is its place in the focus order.
+local BUTTON_AT = { 2, 1, 3 }
 
 local ns, Editor
 
@@ -53,11 +64,18 @@ local function ChatCount(text)
   return n
 end
 
--- Spec 032: `text` is the one red line (AddExternalErrorMessage) and isn't in chat.
 local function AssertRed(text)
   assert.equal(1, #wow.uiErrors)
   assert.same({ text = text, r = 1, g = 0.125, b = 0.125, a = 1, external = true }, wow.uiErrors[1])
   assert.equal(0, ChatCount(text))
+end
+
+-- Spec 033: A on a row already in the ring gives Rings.AddEntry's red duplicate refusal and nothing else.
+local function AssertDuplicateRed(name)
+  assert.equal(1, #wow.uiErrors)
+  assert.is_truthy(wow.uiErrors[1].text:find(name .. " is already in ", 1, true), wow.uiErrors[1].text)
+  assert.is_true(wow.uiErrors[1].external)
+  wow.uiErrors = {}
 end
 
 local function Owner() return Editor.GetOwner() end
@@ -90,6 +108,7 @@ local function ShownTabs()
   for _, tab in ipairs(W().tabs) do
     if Shown(tab) then out[#out + 1] = tab.label:GetText() end
   end
+  if Shown(W().newRing) then out[#out + 1] = "New Ring" end
   return out
 end
 
@@ -147,26 +166,33 @@ describe("RingEditor (spec 011 T7)", function()
   it("loads after Rings.lua (and RingPicker.lua) and before Settings.lua", function()
     local pos = {}
     for i, f in ipairs(wow.TocFiles()) do pos[f] = i end
-    -- Spec 016 T2 and spec 023 T2: RingBarActions.lua, then RingFlyoutButton.lua, sit between
-    -- Rings.lua and RingPicker.lua (spec 026 T1: after RingFlick.lua, which follows Rings.lua).
+    -- Spec 033 T3: RingPlaceSession.lua follows RingBarActions.lua; RingEditorPlace.lua uses both.
     assert.equal(pos["Rings.lua"] + 1, pos["RingFlick.lua"])
     assert.equal(pos["RingFlick.lua"] + 1, pos["RingBarActions.lua"])
-    assert.equal(pos["RingBarActions.lua"] + 1, pos["RingFlyoutButton.lua"])
+    assert.equal(pos["RingBarActions.lua"] + 1, pos["RingPlaceSession.lua"])
+    assert.equal(pos["RingPlaceSession.lua"] + 1, pos["RingFlyoutButton.lua"])
     assert.equal(pos["RingFlyoutButton.lua"] + 1, pos["RingPicker.lua"])
-    -- Spec 016 T4: RingBarPicker.lua sits between RingPicker.lua and RingEditor.lua.
-    assert.equal(pos["RingPicker.lua"] + 1, pos["RingBarPicker.lua"])
-    assert.equal(pos["RingBarPicker.lua"] + 1, pos["RingEditor.lua"])
+    -- Spec 033 T2: the shared art and tooltip helpers come just before RingEditor.lua.
+    assert.equal(pos["RingPicker.lua"] + 1, pos["RingEditorArt.lua"])
+    assert.equal(pos["RingEditorArt.lua"] + 1, pos["RingEditorTooltip.lua"])
+    assert.equal(pos["RingEditorTooltip.lua"] + 1, pos["RingEditor.lua"])
     -- Spec 017 T1: the Add slice picker's file follows RingEditor.lua.
     assert.equal(pos["RingEditor.lua"] + 1, pos["RingEditorAddPicker.lua"])
-    -- Spec 017 T2: the Place on action bar picker's file follows it.
-    assert.equal(pos["RingEditorAddPicker.lua"] + 1, pos["RingEditorPlace.lua"])
+    -- Spec 033 T2: then the Place panel, and the placing code that shows it.
+    -- Spec 033 T6: the ring list follows the pickers.
+    assert.equal(pos["RingEditorAddPicker.lua"] + 1, pos["RingEditorList.lua"])
+    -- Spec 033 T7: the docked popup follows the list.
+    assert.equal(pos["RingEditorList.lua"] + 1, pos["RingEditorPopup.lua"])
+    assert.equal(pos["RingEditorPopup.lua"] + 1, pos["RingEditorPlacePanel.lua"])
+    assert.equal(pos["RingEditorPlacePanel.lua"] + 1, pos["RingEditorPlace.lua"])
     -- Spec 018 T1: the mouse drag and drop file follows the pickers.
     assert.equal(pos["RingEditorPlace.lua"] + 1, pos["RingEditorDrag.lua"])
     -- Spec 023 T4: the Style row's file follows the drag file.
     assert.equal(pos["RingEditorDrag.lua"] + 1, pos["RingEditorStyle.lua"])
     assert.equal(pos["RingEditorStyle.lua"] + 1, pos["Settings.lua"])
     for _, file in ipairs({ "RingEditorAddPicker.lua", "RingEditorPlace.lua", "RingEditorDrag.lua",
-        "RingEditorStyle.lua" }) do
+        "RingEditorStyle.lua", "RingEditorArt.lua", "RingEditorTooltip.lua", "RingEditorPlacePanel.lua",
+        "RingEditorList.lua", "RingEditorPopup.lua" }) do
       local first
       for line in io.lines("Sofabound/" .. file) do
         if line:find("^local ") then
@@ -389,26 +415,26 @@ describe("RingEditor (spec 011 T7)", function()
   end)
 
   describe("no rings (AC3, AC5)", function()
-    it("shows only the Add ring tab and the hint", function()
+    it("shows only New Ring and the hint", function()
       Init({})
       Editor.Open()
-      assert.same({ "Add ring" }, ShownTabs())
+      assert.same({ "New Ring" }, ShownTabs())
       assert.is_true(Shown(W().hint))
-      assert.equal("Add a ring to get started.", W().hint:GetText())
+      assert.equal("You have no rings. Choose New Ring to make one.", W().hint:GetText())
       for _, slot in ipairs(W().slots) do assert.is_false(Shown(slot)) end
       for _, button in ipairs(W().buttons) do assert.is_false(Shown(button)) end
     end)
 
-    it("A on Add ring creates ring 1 and selects and focuses its tab", function()
+    it("A on New Ring creates ring 1 and selects and focuses its card", function()
       Init({})
       wow.InstallGamepadUI()
       wow.SetInputStyle("Gamepad")
       Editor.Open()
-      assert.equal(W().tabs[1], ArrowOn()) -- Add ring, with no rings (spec 024)
-      assert.same({ 1 }, TabBands())
+      assert.equal(W().newRing, ArrowOn()) -- New Ring, with no rings (spec 024)
+      assert.same({}, TabBands())
       Press("PAD1")
       assert.equal("1", Saved(1).id)
-      assert.same({ "Ring 1", "Add ring" }, ShownTabs())
+      assert.same({ "Ring 1", "New Ring" }, ShownTabs())
       assert.equal(1, State().selected)
       assert.equal(1, State().tab)
       assert.equal("tabs", State().area)
@@ -419,12 +445,12 @@ describe("RingEditor (spec 011 T7)", function()
       assert.is_true(Shown(W().slots[1]))
     end)
 
-    it("with 8 rings there is no Add ring tab; Down stops on ring 8 and A only selects", function()
+    it("with 8 rings there is no New Ring; Down stops on ring 8 and A only selects", function()
       Init({ "1", "2", "3", "4", "5", "6", "7", "8" })
       Editor.Open()
       assert.same({ "Ring 1", "Ring 2", "Ring 3", "Ring 4", "Ring 5", "Ring 6", "Ring 7",
         "Ring 8" }, ShownTabs())
-      for _ = 1, 10 do Press("PADDDOWN") end
+      for _ = 1, 7 do Press("PADDDOWN") end
       assert.equal(8, State().tab)
       Press("PAD1")
       assert.equal(8, State().selected)
@@ -438,30 +464,31 @@ describe("RingEditor (spec 011 T7)", function()
       ns.Rings.Create = function() return false, ns.Rings.MAX_RINGS_TEXT end
       Press("PAD1")
       AssertRed("You already have 8 rings.")
-      assert.same({ "Add ring" }, ShownTabs())
+      assert.same({ "New Ring" }, ShownTabs())
     end)
 
-    it("clicking the hidden ninth tab creates nothing and prints nothing", function()
+    it("clicking the hidden New Ring creates nothing and prints nothing", function()
       Init({ "1", "2", "3", "4", "5", "6", "7", "8" })
       Editor.Open()
-      W().tabs[9]:Click()
+      assert.is_false(Shown(W().newRing))
+      W().newRing:Click()
       assert.equal(8, #SofaboundCharDB.rings.list)
       assert.equal(0, ChatCount("You already have 8 rings."))
       assert.equal(8, #ShownTabs())
     end)
 
-    it("shows Add ring last with 1 and with 7 rings", function()
+    it("shows New Ring last with 1 and with 7 rings", function()
       Init({ "1" })
       Editor.Open()
-      assert.same({ "Ring 1", "Add ring" }, ShownTabs())
+      assert.same({ "Ring 1", "New Ring" }, ShownTabs())
       Init({ "1", "2", "3", "4", "5", "6", "7" })
       Editor.Open()
       local tabs = ShownTabs()
       assert.equal(8, #tabs)
-      assert.equal("Add ring", tabs[8])
+      assert.equal("New Ring", tabs[8])
     end)
 
-    it("creating the 8th ring from the editor hides Add ring and focuses the new ring", function()
+    it("creating the 8th ring from the editor hides New Ring and focuses the new ring", function()
       Init({ "1", "2", "3", "4", "5", "6", "7" })
       wow.InstallGamepadUI()
       wow.SetInputStyle("Gamepad")
@@ -471,15 +498,15 @@ describe("RingEditor (spec 011 T7)", function()
       Press("PAD1")
       assert.equal(8, #SofaboundCharDB.rings.list)
       assert.equal(8, #ShownTabs())
-      assert.not_equal("Add ring", ShownTabs()[8])
+      assert.not_equal("New Ring", ShownTabs()[8])
       assert.equal(8, State().selected)
       assert.equal(8, State().tab)
       assert.equal(W().tabs[8], ArrowOn())
       assert.same({ 8 }, TabBands())
-      assert.is_false(Shown(W().tabs[9]))
+      assert.is_false(Shown(W().newRing))
     end)
 
-    it("/sofa ring new as the 8th ring hides Add ring and keeps focus on a shown tab", function()
+    it("/sofa ring new as the 8th ring hides New Ring and keeps focus on a shown tab", function()
       Init({ "1", "2", "3", "4", "5", "6", "7" })
       Editor.Open()
       Run("ring new")
@@ -489,27 +516,27 @@ describe("RingEditor (spec 011 T7)", function()
       assert.is_true(Shown(W().tabs[State().tab]))
     end)
 
-    it("an editor delete at 8 rings brings Add ring back as the last tab", function()
+    it("an editor delete at 8 rings brings New Ring back below the cards", function()
       Init({ "1", "2", "3", "4", "5", "6", "7", "8" })
       wow.InstallGamepadUI()
       wow.InstallMacros()
       Editor.Open()
       Press("PAD1") -- select ring 1
-      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN", "PADDRIGHT") -- delete button
+      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN", "PADDLEFT", "PADDLEFT") -- delete button
       Press("PAD1", "PAD1")
       assert.equal(7, #SofaboundCharDB.rings.list)
       local tabs = ShownTabs()
       assert.equal(8, #tabs)
-      assert.equal("Add ring", tabs[8])
+      assert.equal("New Ring", tabs[8])
     end)
 
-    it("a slash delete at 8 rings with the editor open brings Add ring back", function()
+    it("a slash delete at 8 rings with the editor open brings New Ring back", function()
       Init({ "1", "2", "3", "4", "5", "6", "7", "8" })
       Editor.Open()
       Run("ring 3 delete")
       local tabs = ShownTabs()
       assert.equal(8, #tabs)
-      assert.equal("Add ring", tabs[8])
+      assert.equal("New Ring", tabs[8])
       assert.is_true(State().tab <= 8)
     end)
   end)
@@ -520,13 +547,12 @@ describe("RingEditor (spec 011 T7)", function()
       Editor.Open()
     end)
 
-    it("show Ring <ID> and the slot-1 icon (question mark when empty), then Add ring", function()
-      assert.same({ "Ring 1", "Ring Food", "Ring Gear", "Add ring" }, ShownTabs())
+    it("show Ring <ID> and the slot-1 icon (question mark when empty), then New Ring", function()
+      assert.same({ "Ring 1", "Ring Food", "Ring Gear", "New Ring" }, ShownTabs())
       local tabs = W().tabs
       assert.equal(QUESTION_MARK_ICON, tabs[1].icon:GetTexture())
       assert.equal(1002, tabs[2].icon:GetTexture())
-      assert.is_true(tabs[4].plus:IsShown())
-      assert.is_false(tabs[4].icon:IsShown())
+      assert.equal("New Ring", W().newRing.label:GetText())
     end)
 
     it("D-pad moves the focus, A selects, with no wrap", function()
@@ -542,8 +568,10 @@ describe("RingEditor (spec 011 T7)", function()
       Press("PAD1")
       assert.equal(3, State().selected)
       assert.is_true(W().tabs[3].selected:IsShown())
-      Press("PADDDOWN", "PADDDOWN", "PADDDOWN")
-      assert.equal(4, State().tab) -- the Add ring tab is the last
+      Press("PADDDOWN")
+      assert.equal(4, State().tab) -- New Ring is the last
+      Press("PADDDOWN")
+      assert.same({ "buttons", 1 }, { State().area, State().button }) -- then Delete (ring 3 is selected)
     end)
 
     it("LB/RB select the previous/next ring with no wrap", function()
@@ -562,22 +590,22 @@ describe("RingEditor (spec 011 T7)", function()
     it("a mouse click on a tab selects it", function()
       W().tabs[3]:Click()
       assert.equal(3, State().selected)
-      W().tabs[4]:Click() -- Add ring: the lowest free number
+      W().newRing:Click() -- New Ring: the lowest free number
       assert.equal("2", Saved(4).id)
       assert.equal(4, State().selected)
     end)
   end)
 
   describe("slots (AC7)", function()
-    it("8 slots in spec 010 order with numbers; filled show icon and name, empty show the plus", function()
+    it("8 slots in spec 010 order, no numbers; filled show icon and name, empty show \"Empty\"", function()
       Init({ "1" }, { ["1"] = { Item(111), Item(222) } })
       Editor.Open()
       local slots = W().slots
       assert.equal(8, #slots)
       for n, slot in ipairs(slots) do
         assert.is_true(Shown(slot))
-        assert.equal(tostring(n), slot.number:GetText())
-        assert.is_true(slot.number:IsShown())
+        assert.is_nil(slot.number, n)
+        assert.is_nil(slot.plus, n)
       end
       -- 4x2 grid: slot 1 top left, 2..4 to its right, 5..8 the row below.
       local _, _, _, x1, y1 = slots[1]:GetPoint(1)
@@ -589,11 +617,15 @@ describe("RingEditor (spec 011 T7)", function()
       assert.is_true(y5 < y1)
       assert.equal(1001, slots[1].icon:GetTexture())
       assert.equal("Conjured Bread", slots[1].name:GetText())
-      assert.is_false(slots[1].plus:IsShown())
+      assert.is_false(slots[1].empty:IsShown())
+      assert.is_true(slots[1].artBorder:IsShown())
       assert.equal("Healing Potion", slots[2].name:GetText())
       for n = 3, 8 do
-        assert.is_true(slots[n].plus:IsShown())
+        assert.is_true(slots[n].empty:IsShown())
+        assert.equal("Empty", slots[n].empty:GetText())
         assert.is_false(slots[n].icon:IsShown())
+        assert.is_false(slots[n].artBorder:IsShown()) -- no icon frame on an empty slot
+        assert.equal("", slots[n].name:GetText())
       end
     end)
   end)
@@ -607,7 +639,7 @@ describe("RingEditor (spec 011 T7)", function()
 
     it("A on slot 1, right twice, A swaps slots 1 and 3 and focus follows the slice", function()
       Press("PAD1")
-      assert.is_true(W().slots[1].held:IsShown())
+      assert.is_true(W().slots[1].down:IsShown())
       Press("PADDRIGHT", "PADDRIGHT", "PAD1")
       assert.same({ 333, 222, 111 }, SavedIDs(1))
       local button = ns.Rings.Get("1").button
@@ -615,7 +647,8 @@ describe("RingEditor (spec 011 T7)", function()
       assert.equal("item:111", button:GetAttribute("slice-3-value"))
       assert.equal("browse", State().mode)
       assert.equal(3, State().slot)
-      assert.is_false(W().slots[1].held:IsShown())
+      assert.is_false(W().slots[1].down:IsShown())
+      assert.is_false(W().slots[1].icon:IsDesaturated())
     end)
 
     it("dropping slot 2 on an empty slot moves it to the end", function()
@@ -642,7 +675,7 @@ describe("RingEditor (spec 011 T7)", function()
       Press("PADDRIGHT", "PAD3")
       assert.same({ 111, 333 }, SavedIDs(1))
       assert.equal("Linen Bandage", W().slots[2].name:GetText())
-      assert.is_true(W().slots[3].plus:IsShown())
+      assert.is_true(W().slots[3].empty:IsShown())
     end)
 
     it("a swap refusal shows red and prints nothing (spec 032 AC4)", function()
@@ -693,14 +726,16 @@ describe("RingEditor (spec 011 T7)", function()
       assert.equal("style", State().area)
       Press("PADDDOWN")
       assert.equal("buttons", State().area)
-      assert.equal(1, State().button)
+      assert.equal(3, State().button) -- Change Name
       wow.InstallGamepadUI()
       wow.SetInputStyle("Gamepad") -- spec 024: the focus look shows in controller mode only
       Editor.Refresh()
-      assert.equal(W().buttons[1], ArrowOn())
-      assert.is_true(W().buttons[1].highlightLocked)
-      assert.equal("Clear ring", W().buttons[1].label:GetText())
-      assert.equal("Place on action bar", W().buttons[4].label:GetText())
+      assert.equal(W().buttons[3], ArrowOn())
+      assert.is_true(W().buttons[3].highlightLocked)
+      assert.equal("Delete", W().buttons[1].label:GetText())
+      assert.equal("Clear", W().buttons[2].label:GetText())
+      assert.equal("Change Name", W().buttons[3].label:GetText())
+      assert.is_nil(W().buttons[4]) -- Y places; there is no Place button
     end)
   end)
 
@@ -713,7 +748,7 @@ describe("RingEditor (spec 011 T7)", function()
       Run("ring 1 clear")
       assert.equal(1, ChatCount("Ring 1 is now empty."))
       assert.equal("browse", State().mode)
-      for _, slot in ipairs(W().slots) do assert.is_true(slot.plus:IsShown()) end
+      for _, slot in ipairs(W().slots) do assert.is_true(slot.empty:IsShown()) end
       assert.equal(QUESTION_MARK_ICON, W().tabs[1].icon:GetTexture())
     end)
 
@@ -721,7 +756,7 @@ describe("RingEditor (spec 011 T7)", function()
       Init({ "1", "Food" })
       Editor.Open("Food")
       Run("ring Food delete")
-      assert.same({ "Ring 1", "Add ring" }, ShownTabs())
+      assert.same({ "Ring 1", "New Ring" }, ShownTabs())
       assert.equal(1, State().selected)
     end)
 
@@ -755,7 +790,7 @@ describe("RingEditor (spec 011 T7)", function()
       Init({ "1", "Food" })
       Editor.Open("Food")
       Run("ring Food rename Snack")
-      assert.same({ "Ring 1", "Ring Snack", "Add ring" }, ShownTabs())
+      assert.same({ "Ring 1", "Ring Snack", "New Ring" }, ShownTabs())
       assert.equal(2, State().selected)
     end)
 
@@ -785,12 +820,12 @@ describe("RingEditor (spec 011 T7)", function()
     it("confirm mode drops to browse when its ring is renamed or deleted", function()
       Init({ "1", "Food" }, { ["1"] = { Item(111) } })
       Editor.Open()
-      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN", "PAD1") -- Clear ring button -> confirm
+      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN", "PADDLEFT", "PAD1") -- Clear ring button -> confirm
       assert.equal("confirm", State().mode)
       Run("ring 1 rename One")
       assert.equal("browse", State().mode)
-      assert.equal("buttons", State().area)
-      Press("PADDRIGHT", "PAD1") -- Delete ring -> confirm
+      assert.equal("tabs", State().area) -- an outside change: the focus goes to the ring's card
+      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN", "PADDLEFT", "PADDLEFT", "PAD1") -- Delete ring -> confirm
       assert.equal("confirm", State().mode)
       Run("ring One delete")
       assert.equal("browse", State().mode)
@@ -883,14 +918,40 @@ describe("RingEditor (spec 011 T7)", function()
       Editor.Open()
       local footer = W().footer
       assert.is_true(footer:IsShown())
-      -- Tabs, ring 1 selected: A Select, B Close, Y Place, LB disabled (first ring), RB enabled.
+      -- Tabs, ring 1 selected: A Select, Y Place on Action Bar, LB/RB Ring, B Close.
       assert.same({
-        { 1, "Select", true }, { 2, "Close", true }, { 4, "Place", true },
-        { 5, "Previous", false }, { 6, "Next", true },
+        { 1, "Select", true }, { 3, "Place on Action Bar", true }, { 4, "Ring", true },
+        { 5, "Close", true },
       }, FooterLabels())
-      Press("PADDRIGHT", "PADDRIGHT") -- slot 2 (empty): X Remove disabled
-      local labels = FooterLabels()
-      assert.same({ 3, "Remove", false }, labels[3])
+      Press("PADDRIGHT", "PADDRIGHT") -- slot 2 (empty): no X prompt
+      assert.same({
+        { 1, "Add", true }, { 3, "Place on Action Bar", true }, { 4, "Ring", true }, { 5, "Back", true },
+      }, FooterLabels())
+    end)
+
+    -- Blizzard's order is A, X, Y, LB/RB, B (spec 033 F1): read it from where the icons are drawn.
+    local function DrawnKeys()
+      local drawn = {}
+      for _, prompt in ipairs(W().footer.prompts) do
+        if prompt.icon:IsShown() then
+          drawn[#drawn + 1] = { x = select(4, prompt.icon:GetPoint(1)), key = prompt.icon.bindingKey }
+        end
+      end
+      table.sort(drawn, function(a, b) return a.x < b.x end)
+      local keys = {}
+      for i, d in ipairs(drawn) do keys[i] = d.key end
+      return keys
+    end
+
+    it("draws A, X, Y, LB, B left to right on a filled slot and A, Y, LB, B on an empty one", function()
+      Init({ "1", "Food" }, { ["1"] = { Item(111) } })
+      wow.InstallGamepadUI()
+      wow.SetInputStyle("Gamepad")
+      Editor.Open()
+      Press("PADDRIGHT") -- slot 1 holds an item
+      assert.same({ "PAD1", "PAD3", "PAD4", "PADLSHOULDER", "PAD2" }, DrawnKeys())
+      Press("PADDRIGHT") -- slot 2 is empty
+      assert.same({ "PAD1", "PAD4", "PADLSHOULDER", "PAD2" }, DrawnKeys())
     end)
 
     it("mouse-and-keyboard style hides the footer; a style change shows it on the next event", function()
@@ -984,9 +1045,9 @@ describe("RingEditor (spec 011 T7)", function()
       _G.SetBindingClick = function() forbidden = forbidden + 1 end
       local mark = #wow.overrideCalls
       Editor.Open()
-      -- Down, Down, Down reach button 2 through the Style row (spec 023); A opens its confirmation.
+      -- Down x3 reach Change Name through the Style row, Left reaches Clear (spec 023); A opens its confirmation.
       for _, key in ipairs({ "PADDDOWN", "PADDUP", "PADRSHOULDER", "PADLSHOULDER", "PADDRIGHT", "PAD1",
-        "PADDRIGHT", "PAD1", "PAD3", "PAD4", "PADDDOWN", "PADDDOWN", "PADDDOWN", "PAD1" }) do
+        "PADDRIGHT", "PAD1", "PAD3", "PAD4", "PADDDOWN", "PADDDOWN", "PADDDOWN", "PADDLEFT", "PAD1" }) do
         Press(key)
       end
       assert.equal("confirm", State().mode)
@@ -1049,50 +1110,105 @@ describe("RingEditor (spec 011 T7)", function()
       return out
     end
 
-    it("A on an empty slot opens the picker: Items first, rows with names, grid hidden", function()
+    it("A on an empty slot opens the picker: Items first, rows with names, the grid still shown (spec 033)", function()
       PickerSetup({ Item(111) })
       Press("PADDDOWN") -- no-op row? stay on slot 1 area
       Press("PADDRIGHT", "PAD1") -- slot 2 is empty
       assert.equal("picker", State().mode)
       assert.equal("items", State().pickerTab)
       assert.is_true(W().picker:IsShown())
+      assert.equal("add", ns.RingEditorPopup.Kind())
       assert.same({ "Conjured Bread", "Healing Potion" }, RowTexts())
-      assert.is_false(Shown(W().slots[1]))
-      assert.is_false(Shown(W().buttons[1]))
-      assert.is_true(W().picker.items.selected:IsShown())
+      assert.is_true(Shown(W().slots[1]))
+      assert.is_true(Shown(W().buttons[1]))
+      assert.is_true(W().picker.items.selectedTexture:IsShown())
+      assert.equal(2, State().row) -- the first row not already in the ring
     end)
 
-    it("an item already in the ring is dimmed and A on it does nothing", function()
+    it("an item already in the ring is dimmed and A on it shows the red duplicate refusal and keeps the row", function()
       PickerSetup({ Item(111) })
       Press("PADDRIGHT", "PAD1")
       local first = W().picker.rows[1]
-      assert.equal(0.4, first.name:GetAlpha())
-      assert.equal(1, W().picker.rows[2].name:GetAlpha())
+      assert.is_true(first.inRing:IsShown())
+      assert.is_false(W().picker.rows[2].inRing:IsShown())
+      assert.equal(2, State().row) -- opens on the first row that can be added
+      Press("PADDUP")
       Press("PAD1")
       assert.equal("picker", State().mode)
+      assert.equal(1, State().row)
+      assert.equal("items", State().pickerTab)
       assert.same({ 111 }, SavedIDs(1))
+      AssertDuplicateRed("Conjured Bread")
+      Press("PAD1") -- again: the same refusal, still nothing added
+      AssertDuplicateRed("Conjured Bread")
+      assert.same({ 111 }, SavedIDs(1))
+    end)
+
+    it("the footer's A Add stays enabled on that dimmed row", function()
+      PickerSetup({ Item(111) })
+      wow.SetInputStyle("Gamepad")
+      Press("PADDRIGHT", "PAD1")
+      wow.FireEvent("GAME_PAD_ACTIVE_CHANGED", true)
+      assert.is_true(W().picker.rows[1].inRing:IsShown())
+      assert.same({ 1, "Add", true }, FooterLabels()[1])
+    end)
+
+    it("the footer shows one LB / RB prompt with both icons", function()
+      Init({ "1", "Food" })
+      wow.InstallGamepadUI()
+      wow.SetInputStyle("Gamepad")
+      Editor.Open()
+      local prompt = W().footer.prompts[4]
+      assert.is_table(prompt.icon2)
+      assert.is_true(prompt.icon:IsShown())
+      assert.is_true(prompt.icon2:IsShown())
+      assert.is_true(prompt.divider:IsShown())
+      assert.equal("Ring", prompt.text:GetText())
+      assert.is_nil(W().footer.prompts[6])
+      local shown = 0
+      for _, p in ipairs(W().footer.prompts) do if p.icon:IsShown() then shown = shown + 1 end end
+      assert.equal(4, shown) -- A, B and Y on a card (no X), and the one LB / RB
     end)
 
     it("UP/DOWN move the focus highlight and scroll to keep it visible", function()
       PickerSetup({})
       local list = {}
-      for i = 1, 12 do
+      for i = 1, 20 do
         wow.items[500 + i] = { name = string.format("Item %02d", i), icon = 1, spell = true }
         list[i] = 500 + i
       end
-      wow.bags[0] = { size = 12, unpack(list) }
+      wow.bags[0] = { size = 20, unpack(list) }
       wow.SetInputStyle("Gamepad")
       Press("PAD1")
-      assert.equal(8, #RowTexts())
+      assert.equal(8, #RowTexts()) -- the 348 px list shows 7 rows and a part of the 8th
       assert.equal(W().picker.rows[1], PickerArrowOn())
       assert.is_true(W().picker.rows[1].band:IsShown())
-      for _ = 1, 10 do Press("PADDDOWN") end
-      assert.equal(11, State().row)
-      assert.equal("Item 11", W().picker.rows[8].name:GetText())
+      for _ = 1, 15 do Press("PADDDOWN") end
+      assert.equal(16, State().row)
+      assert.equal("Item 09", W().picker.rows[1].name:GetText()) -- scrolled 388 px
+      assert.equal("Item 16", W().picker.rows[8].name:GetText())
       assert.equal(W().picker.rows[8], PickerArrowOn())
       assert.is_true(W().picker.rows[8].band:IsShown())
       assert.is_false(W().picker.rows[1].band:IsShown())
-      assert.equal("Item 04", W().picker.rows[1].name:GetText())
+    end)
+
+    it("A on a scrolled-down row already in the ring keeps the row, the tab and the scroll position", function()
+      PickerSetup({ { kind = "item", id = 516 } })
+      local list = {}
+      for i = 1, 20 do
+        wow.items[500 + i] = { name = string.format("Item %02d", i), icon = 1, spell = true }
+        list[i] = 500 + i
+      end
+      wow.bags[0] = { size = 20, unpack(list) }
+      Press("PADDRIGHT", "PAD1")
+      for _ = 1, 15 do Press("PADDDOWN") end
+      assert.equal(16, State().row)
+      assert.equal("Item 09", W().picker.rows[1].name:GetText()) -- scrolled
+      Press("PAD1")
+      AssertDuplicateRed("Item 16")
+      assert.same({ "picker", "items", 16 }, { State().mode, State().pickerTab, State().row })
+      assert.equal("Item 09", W().picker.rows[1].name:GetText())
+      assert.equal(1, #Saved(1).slices)
     end)
 
     it("A on a row adds it, closes the picker and focuses the new slot (AC9)", function()
@@ -1112,8 +1228,8 @@ describe("RingEditor (spec 011 T7)", function()
       Press("PAD1", "PADRSHOULDER", "PADRSHOULDER")
       assert.equal("spells", State().pickerTab)
       assert.same({ "Renew", "Smite" }, RowTexts())
-      assert.is_true(W().picker.spells.selected:IsShown())
-      assert.is_false(W().picker.items.selected:IsShown())
+      assert.is_true(W().picker.spells.selectedTexture:IsShown())
+      assert.is_false(W().picker.items.selectedTexture:IsShown())
       Press("PADDDOWN", "PAD1")
       assert.equal("spell", Saved(1).slices[1].kind)
       assert.equal(7, Saved(1).slices[1].id)
@@ -1192,7 +1308,7 @@ describe("RingEditor (spec 011 T7)", function()
       Press("PADDRIGHT", "PAD1")
       wow.FireEvent("GAME_PAD_ACTIVE_CHANGED", true)
       assert.same({
-        { 1, "Add", false }, { 2, "Back", true }, { 5, "Previous tab", false }, { 6, "Next tab", true },
+        { 1, "Add", true }, { 4, "Category", true }, { 5, "Back", true },
       }, FooterLabels())
       Press("PADDDOWN")
       assert.same({ 1, "Add", true }, FooterLabels()[1])
@@ -1302,7 +1418,7 @@ describe("RingEditor (spec 011 T7)", function()
         wow.SetInputStyle("Gamepad")
         wow.FireEvent("GAME_PAD_ACTIVE_CHANGED", true)
         assert.same({
-          { 1, "Add", true }, { 2, "Back", true }, { 5, "Previous tab", true }, { 6, "Next tab", true },
+          { 1, "Add", true }, { 4, "Category", true }, { 5, "Back", true },
         }, FooterLabels())
       end)
 
@@ -1332,12 +1448,13 @@ describe("RingEditor (spec 011 T7)", function()
           wow.inventory[13] = 20
         end)
         Press("PAD1")
-        Press("PADDRIGHT", "PAD1", "PADRSHOULDER")
+        Press("PADDRIGHT", "PAD1") -- opens on Gear again: the last category used
         assert.equal("gear", State().pickerTab)
-        assert.equal(0.4, W().picker.rows[1].name:GetAlpha())
+        assert.is_true(W().picker.rows[1].inRing:IsShown())
         Press("PAD1")
         assert.equal("picker", State().mode)
         assert.equal(1, #Saved(1).slices)
+        assert.equal(1, #wow.uiErrors)
       end)
 
       it("an item added earlier from Items (same ID) is dim on Gear", function()
@@ -1346,7 +1463,7 @@ describe("RingEditor (spec 011 T7)", function()
         wow.inventory[13] = 20
         Press("PADDRIGHT", "PAD1", "PADRSHOULDER")
         assert.same({ "Charm" }, RowTexts())
-        assert.equal(0.4, W().picker.rows[1].name:GetAlpha())
+        assert.is_true(W().picker.rows[1].inRing:IsShown())
       end)
 
       it("a ring filling up behind the open picker adds no gear slice", function()
@@ -1445,11 +1562,13 @@ describe("RingEditor (spec 011 T7)", function()
       assert.is_false(W().picker:IsShown())
     end)
 
-    it("a mouse click on a row adds it; a click on a dimmed row does nothing", function()
+    it("a mouse click on a row adds it; a click on a dimmed row gives the red refusal and adds nothing", function()
       PickerSetup({ Item(111) })
       Press("PADDRIGHT", "PAD1")
       W().picker.rows[1]:Click()
       assert.equal("picker", State().mode)
+      assert.equal(1, State().row)
+      AssertDuplicateRed("Conjured Bread")
       W().picker.rows[2]:Click()
       assert.same({ 111, 222 }, SavedIDs(1))
       assert.equal("browse", State().mode)
@@ -1508,11 +1627,12 @@ describe("RingEditor (spec 011 T7)", function()
 
     -- Focus button `n` (1 clear, 2 delete, 3 rename) of the selected ring.
     local function ToButton(n)
-      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN")
-      for _ = 2, n do Press("PADDRIGHT") end
+      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN") -- lands on Change Name
+      for _ = BUTTON_AT[n], 2 do Press("PADDLEFT") end
     end
 
     local function Confirm() return W().confirm end
+    local function Rename() return W().rename end
 
     describe("Clear ring", function()
       it("shows the confirm and B leaves the ring unchanged", function()
@@ -1522,7 +1642,7 @@ describe("RingEditor (spec 011 T7)", function()
         assert.equal("confirm", State().mode)
         assert.is_true(Confirm():IsShown())
         assert.equal("Remove every slice from Ring 1?", Confirm().text:GetText())
-        assert.is_false(Shown(W().slots[1]))
+        assert.is_true(Shown(W().slots[1])) -- the grid stays behind the dim
         Press("PAD2")
         assert.equal("browse", State().mode)
         assert.is_false(Confirm():IsShown())
@@ -1570,10 +1690,10 @@ describe("RingEditor (spec 011 T7)", function()
         assert.equal("browse", State().mode)
         assert.is_false(Confirm():IsShown())
         assert.equal(0, changes)
-        assert.is_false(W().buttons[1]:IsEnabled())
+        assert.is_false(W().buttons[2]:IsEnabled())
         wow.SetInputStyle("Gamepad")
         wow.FireEvent("GAME_PAD_ACTIVE_CHANGED", true)
-        assert.same({ 1, "Press", false }, FooterLabels()[1])
+        assert.same({ 1, "Select", false }, FooterLabels()[1])
       end)
 
       it("a change to the ring from outside closes the confirm with nothing cleared", function()
@@ -1669,13 +1789,15 @@ describe("RingEditor (spec 011 T7)", function()
         assert.is_true(W().hint:IsShown())
         assert.is_false(Confirm():IsShown())
         assert.equal("tabs", State().area)
-        assert.equal(Editor.ADD_RING_TEXT, W().tabs[1].label:GetText())
+        assert.is_true(Shown(W().newRing))
+        assert.is_false(Shown(W().tabs[1]))
+        assert.equal(1, State().tab) -- focus is on New Ring, the only entry
       end)
     end)
 
     describe("Rename", function()
       local function Type(text)
-        local box = Confirm().editBox
+        local box = Rename().editBox
         box:SetText(text)
         return box
       end
@@ -1685,13 +1807,13 @@ describe("RingEditor (spec 011 T7)", function()
         ToButton(3)
         Press("PAD1")
         assert.is_true(Editor.IsRenaming())
-        assert.is_true(Confirm():IsShown())
-        local box = Confirm().editBox
+        assert.is_true(Rename():IsShown())
+        local box = Rename().editBox
         assert.is_true(box:IsShown())
         assert.is_true(box:HasFocus())
         assert.equal("1", box:GetText())
         assert.equal(8, box:GetMaxLetters())
-        assert.is_false(Shown(W().slots[1]))
+        assert.is_true(Shown(W().slots[1])) -- the grid stays behind the dim
       end)
 
       it("Enter renames: the tab shows the new name, stays selected, the macro is renamed", function()
@@ -1702,7 +1824,7 @@ describe("RingEditor (spec 011 T7)", function()
         local box = Type("Food")
         box.scripts.OnEnterPressed(box)
         assert.is_false(Editor.IsRenaming())
-        assert.is_false(Confirm():IsShown())
+        assert.is_false(Rename():IsShown())
         assert.equal("Ring Food", W().tabs[1].label:GetText())
         assert.equal(1, State().selected)
         assert.equal("Food", Saved(1).id)
@@ -1727,11 +1849,11 @@ describe("RingEditor (spec 011 T7)", function()
         Press("PAD1")
         local box = Type("bad id")
         box.scripts.OnEnterPressed(box)
-        assert.equal(ID_RULES, Confirm().message:GetText())
+        assert.equal(ID_RULES, Rename().message:GetText())
         box.scripts.OnTextChanged(box, false)
-        assert.equal(ID_RULES, Confirm().message:GetText())
+        assert.equal(ID_RULES, Rename().message:GetText())
         box.scripts.OnTextChanged(box, true)
-        assert.equal("", Confirm().message:GetText())
+        assert.equal("", Rename().message:GetText())
         box:SetText("  Food  ")
         box.scripts.OnEnterPressed(box)
         assert.equal("Food", Saved(1).id)
@@ -1744,9 +1866,9 @@ describe("RingEditor (spec 011 T7)", function()
         local box = Type("bad id")
         box.scripts.OnEnterPressed(box)
         assert.is_true(Editor.IsRenaming())
-        assert.is_true(Confirm():IsShown())
+        assert.is_true(Rename():IsShown())
         assert.is_true(box:HasFocus())
-        assert.equal(ID_RULES, Confirm().message:GetText())
+        assert.equal(ID_RULES, Rename().message:GetText())
         assert.equal("1", Saved(1).id)
         assert.equal("Ring 1", W().tabs[1].label:GetText())
       end)
@@ -1759,13 +1881,13 @@ describe("RingEditor (spec 011 T7)", function()
         local box = Type("Food")
         box.scripts.OnEnterPressed(box)
         assert.is_true(Editor.IsRenaming())
-        assert.equal(ns.Rings.RENAME_MACRO_TAKEN_TEXT("Food"), Confirm().message:GetText())
+        assert.equal(ns.Rings.RENAME_MACRO_TAKEN_TEXT("Food"), Rename().message:GetText())
         assert.equal("Ring 1", W().tabs[1].label:GetText())
         assert.equal("1", Saved(1).id)
         assert.same({}, wow.macroCalls)
         Press("PAD2")
         assert.is_false(Editor.IsRenaming())
-        assert.is_false(Confirm():IsShown())
+        assert.is_false(Rename():IsShown())
       end)
 
       it("Escape in the box and B close it with nothing changed", function()
@@ -1804,7 +1926,7 @@ describe("RingEditor (spec 011 T7)", function()
         assert.equal("1", Saved(1).id)
         LeaveCombat()
         Editor.Open()
-        assert.is_false(Confirm():IsShown())
+        assert.is_false(Rename():IsShown())
         assert.is_false(Editor.IsRenaming())
       end)
 
@@ -1818,716 +1940,27 @@ describe("RingEditor (spec 011 T7)", function()
         assert.is_true(Editor.IsRenaming())
         Run("ring 1 rename One")
         assert.is_false(Editor.IsRenaming())
-        assert.is_false(Confirm():IsShown())
+        assert.is_false(Rename():IsShown())
       end)
 
-      it("the footer shows Rename and Cancel while the box is open", function()
+      it("the dialog's footer shows Accept and Cancel while the box is open, and the editor's is hidden", function()
         Setup({ "1" })
         wow.SetInputStyle("Gamepad")
         wow.FireEvent("GAME_PAD_ACTIVE_CHANGED", true)
         ToButton(3)
         Press("PAD1")
-        assert.same({ { 1, "Rename", true }, { 2, "Cancel", true } }, FooterLabels())
+        local footer = W().dialogFooter
+        assert.is_true(footer:IsShown())
+        assert.is_false(W().footer:IsShown())
+        assert.equal("Accept", footer.prompts[1].text:GetText())
+        assert.equal("Cancel", footer.prompts[2].text:GetText())
         Press("PAD2")
-        assert.equal("Press", FooterLabels()[1][2])
+        assert.is_false(footer:IsShown())
+        assert.equal("Select", FooterLabels()[1][2])
       end)
     end)
   end)
 
-  describe("Place on action bar: the slot picker (spec 016 T5)", function()
-    local SLOTS_FULL = "All character macro slots are full. Delete one and try again."
-    local UNAVAILABLE = "The gamepad action bar isn't available."
-    local EDIT_FRAME = "GamepadActionBarEditFrame"
-    local DOT = " \194\183 "
-    local SPELL = 5
-
-    local function MacroName(id) return ns.RingData.Names(id).macro end
-    local function MacroIndex(id) return _G.GetMacroIndexByName(MacroName(id)) end
-    local function Storage(page, id) return ns.RingBarActions.StorageSlot(page, id) end
-    local function Label(page, bar, button) return "Page " .. page .. DOT .. bar .. DOT .. button end
-    local function Bar() return W().barPicker end
-    local function Macro(id) return { type = "macro", id = MacroIndex(id) } end
-    local function PutSpell(page, id)
-      wow.actions[Storage(page, id)] = { type = "spell", id = SPELL, texture = 999 }
-    end
-    -- Both rings' macros are made first: the stub keeps a macro slot by index, and macros are
-    -- sorted by name, so making one later would shift the index an earlier slot points at.
-    local function PutRing(ringID, page, id)
-      ns.Rings.EnsureMacro(ns.Rings.Get("1"))
-      ns.Rings.EnsureMacro(ns.Rings.Get("Food"))
-      wow.actions[Storage(page, id)] = Macro(ringID)
-    end
-    local function Calls(kind)
-      local n = 0
-      for _, call in ipairs(wow.actionCalls) do
-        if kind == nil or call.kind == kind then n = n + 1 end
-      end
-      return n
-    end
-    local function Flush()
-      wow.AdvanceTime(0)
-    end
-
-    -- A stand-in for Blizzard's gamepad action bar edit frame that records every read and write
-    -- of any field (Sofabound must never touch it: spec 011 AC15, spec 016 AC11).
-    local touches
-    local function InstallSpyEditFrame()
-      touches = {}
-      local function record(what) touches[#touches + 1] = what end
-      _G[EDIT_FRAME] = setmetatable({}, {
-        __index = function(_, key)
-          record(tostring(key))
-          return function() record(tostring(key) .. "()") end
-        end,
-        __newindex = function(_, key) record(tostring(key) .. "=") end,
-      })
-    end
-
-    after_each(function() _G[EDIT_FRAME] = nil end)
-
-    -- Rings 1 (one slice) and Food; controller style unless opts.style; macro and action bar API
-    -- (unless opts.noBar); a spell Blizzard knows by name; the spy frame.
-    local function Setup(opts)
-      opts = opts or {}
-      Init({ "1", "Food" }, { ["1"] = { Item(111) } })
-      wow.InstallGamepadUI()
-      wow.SetInputStyle(opts.style or "Gamepad")
-      wow.InstallMacros()
-      if not opts.noBar then wow.InstallActionBar() end
-      wow.spells[SPELL] = { name = "Fireball", icon = 999, known = true, usable = true }
-      InstallSpyEditFrame()
-      Editor.Open()
-    end
-
-    local function AssertStillOpen()
-      assert.is_true(Editor.IsShown())
-      assert.is_true(Bound())
-    end
-
-    local function AssertPicking(page, slot)
-      assert.equal("place", State().mode)
-      assert.equal(page, State().placePage)
-      assert.equal(slot, State().placeSlot)
-      assert.is_true(Shown(Bar()))
-    end
-
-    describe("opening (AC1, AC2, AC10)", function()
-      it("Y on the first tab creates the macro and opens the picker; nothing on the cursor", function()
-        Setup()
-        Press("PAD4")
-        assert.equal(MacroName("1"), wow.macros.character[1].name)
-        assert.equal("/click " .. ns.RingData.Names("1").button, wow.macros.character[1].body)
-        assert.is_true(MacroIndex("1") > 120) -- a character macro
-        AssertPicking(1, 1)
-        assert.equal("Place Ring 1", Bar().title:GetText())
-        for _, slot in ipairs(W().slots) do assert.is_false(Shown(slot)) end
-        for _, button in ipairs(W().buttons) do assert.is_false(Shown(button)) end
-        assert.is_false(Shown(W().confirm))
-        assert.is_nil(wow.cursor)
-        assert.equal(0, Calls())
-        assert.same({}, wow.chat)
-        AssertStillOpen()
-        assert.same({}, touches)
-        assert.same({}, wow.blocked)
-      end)
-
-      it("Y on another tab opens it for that ring", function()
-        Setup()
-        Press("PADDDOWN", "PAD4")
-        assert.equal(2, State().selected)
-        AssertPicking(1, 1)
-        assert.equal("Place Ring Food", Bar().title:GetText())
-        assert.equal(MacroName("Food"), wow.macros.character[1].name)
-      end)
-
-      it("Y on the slots opens it for the selected ring", function()
-        Setup()
-        Press("PADDDOWN", "PAD1", "PADDRIGHT")
-        assert.equal("slots", State().area)
-        Press("PAD4")
-        AssertPicking(1, 1)
-        assert.equal("Place Ring Food", Bar().title:GetText())
-      end)
-
-      it("the Place on action bar button (A) opens it", function()
-        Setup()
-        Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN", "PADDRIGHT", "PADDRIGHT", "PADDRIGHT")
-        assert.equal("buttons", State().area)
-        assert.equal(4, State().button)
-        Press("PAD1")
-        AssertPicking(1, 1)
-      end)
-
-      it("mouse-and-keyboard style: opens with no footer and no focus art, info line still shown", function()
-        Setup({ style = "Mkb" })
-        Press("PAD4")
-        AssertPicking(1, 1)
-        assert.is_false(Shown(W().footer))
-        assert.is_false(Bar().slots[1].select:IsShown())
-        assert.equal(Label(1, "Top", "D-pad Left") .. " \226\128\148 Empty", Bar().info:GetText())
-      end)
-
-      it("C_GamepadUI missing: the unavailable line, no macro, nothing opens", function()
-        Setup({ noBar = true })
-        Press("PAD4")
-        AssertRed(UNAVAILABLE)
-        assert.same({}, wow.macros.character)
-        assert.equal("browse", State().mode)
-        assert.is_false(Shown(Bar()))
-        AssertStillOpen()
-      end)
-
-      it("character macro slots full: spec 009's message, nothing opens", function()
-        Setup()
-        wow.FillCharacterMacros(30)
-        Press("PAD4")
-        AssertRed(SLOTS_FULL)
-        assert.equal("browse", State().mode)
-        assert.is_false(Shown(Bar()))
-        AssertStillOpen()
-      end)
-
-      it("EnsureMacro failing: its message is red, its note stays in chat, nothing opens", function()
-        Setup()
-        ns.Rings.EnsureMacro = function() return nil, "Macro trouble.", "A note." end
-        Press("PAD4")
-        AssertRed("Macro trouble.")
-        assert.equal(1, ChatCount("A note."))
-        assert.equal("browse", State().mode)
-      end)
-
-      it("EnsureMacro failing without a note: red only, no chat line", function()
-        Setup()
-        ns.Rings.EnsureMacro = function() return nil, "Macro trouble." end
-        Press("PAD4")
-        AssertRed("Macro trouble.")
-        assert.same({}, wow.chat)
-      end)
-
-      it("EnsureMacro failing with a note: the red refusal comes before the chat note", function()
-        Setup()
-        ns.Rings.EnsureMacro = function() return nil, "Macro trouble.", "A note." end
-        local log, showError, print = {}, ns.RingBarActions.ShowError, ns.Print
-        ns.RingBarActions.ShowError = function(text) log[#log + 1] = "red:" .. text end
-        ns.Print = function(text) log[#log + 1] = "chat:" .. text end
-        Press("PAD4")
-        ns.RingBarActions.ShowError, ns.Print = showError, print
-        assert.same({ "red:Macro trouble.", "chat:A note." }, log)
-      end)
-
-      it("an old account macro with the ring's name is mentioned, the picker opens for the character macro", function()
-        Setup()
-        wow.macros.account[1] = { name = MacroName("1"), icon = 1, body = "", perCharacter = false }
-        Press("PAD4")
-        assert.equal(1, ChatCount("An older account macro named " .. MacroName("1")))
-        AssertPicking(1, 1)
-        Press("PAD1")
-        local placed = wow.actions[Storage(1, 1)]
-        assert.equal("macro", placed.type)
-        assert.is_true(placed.id > 120)
-      end)
-
-      it("in combat: refused (no macro, no picker)", function()
-        Setup()
-        wow.inCombat = true
-        Press("PAD4")
-        assert.same({}, wow.macros.character)
-        assert.equal("browse", State().mode)
-        assert.same({}, wow.blocked)
-      end)
-
-      it("the place action itself in combat: the combat text is red, no macro, no picker", function()
-        Setup()
-        wow.inCombat = true
-        ns.RingEditorInternal.RunAction({ name = "place", ringIndex = 1 }, ns.RingEditorInternal.LiveRings())
-        AssertRed(ns.Rings.COMBAT_TEXT)
-        assert.same({}, wow.macros.character)
-        assert.equal("browse", State().mode)
-      end)
-
-      it("Y acts on the release of a press the editor got", function()
-        Setup()
-        wow.ReleaseKey("PAD4")
-        assert.equal("browse", State().mode)
-        assert.same({}, wow.macros.character)
-      end)
-
-      it("AC10: opens on the first page holding this ring's macro, focused on it", function()
-        Setup()
-        PutRing("1", 2, 14)
-        PutRing("1", 3, 2)
-        Press("PAD4")
-        AssertPicking(2, 14)
-        assert.is_true(Bar().slots[14].glow:IsShown())
-      end)
-
-      it("AC10: another ring's macro doesn't count; page 1 then", function()
-        Setup()
-        PutRing("Food", 2, 14)
-        Press("PAD4")
-        AssertPicking(1, 1)
-      end)
-
-      it("AC2a: opening focuses the first placeable slot when slot 1 is rejected", function()
-        Setup()
-        wow.invalidActionSlots[Storage(1, 1)] = true
-        Press("PAD4")
-        AssertPicking(1, 2)
-      end)
-    end)
-
-    describe("drawing (AC2, AC3)", function()
-      it("shows the page's slots, icons, this ring's highlight and the info line", function()
-        Setup()
-        PutSpell(1, 2)
-        PutRing("1", 1, 3)
-        Press("PAD4")
-        assert.equal(1, State().placePage)
-        assert.equal(3, State().placeSlot) -- this ring's slot on page 1
-        local slots = Bar().slots
-        assert.equal(999, slots[2].icon:GetTexture())
-        assert.is_true(slots[2].icon:IsShown())
-        assert.is_false(slots[2].glow:IsShown())
-        assert.is_true(slots[3].glow:IsShown())
-        assert.is_false(slots[4].icon:IsShown()) -- empty
-        assert.is_true(slots[5].lock:IsShown()) -- Interact, locked
-        assert.equal(Label(1, "Top", "D-pad Right") .. " \226\128\148 " .. MacroName("1"), Bar().info:GetText())
-        Press("PADDUP")
-        assert.equal(Label(1, "Top", "D-pad Up") .. " \226\128\148 Fireball", Bar().info:GetText())
-      end)
-
-      it("the page tab and rows follow LB / RB", function()
-        Setup()
-        PutSpell(2, 1)
-        Press("PAD4", "PADRSHOULDER")
-        AssertPicking(2, 1)
-        assert.equal(999, Bar().slots[1].icon:GetTexture())
-        assert.equal(2, Bar().page)
-      end)
-    end)
-
-    describe("focus and the footer (AC5)", function()
-      it("D-pad skips locked slots; LB/RB keep the slot ID, no wrap", function()
-        Setup()
-        Press("PAD4")
-        Press("PADDRIGHT", "PADDRIGHT") -- Top D-pad Right (3), then past the locked face buttons
-        assert.is_true(ns.RingBarActions.IsPlaceable(1, State().placeSlot))
-        assert.is_true(State().placeSlot ~= 3 and State().placeSlot > 8)
-        local id = State().placeSlot
-        Press("PADLSHOULDER")
-        AssertPicking(1, id)
-        Press("PADRSHOULDER", "PADRSHOULDER", "PADRSHOULDER")
-        AssertPicking(3, id)
-      end)
-
-      it("footer prompts: Place / Back / Remove / pages, enabled per slot", function()
-        Setup()
-        PutRing("Food", 1, 2)
-        Press("PAD4")
-        assert.same({ { 1, "Place", true }, { 2, "Back", true }, { 3, "Remove", false },
-          { 5, "Previous page", false }, { 6, "Next page", true } }, FooterLabels())
-        Press("PADDUP")
-        assert.equal(2, State().placeSlot)
-        assert.same({ 3, "Remove", true }, FooterLabels()[3])
-      end)
-
-      it("B returns the focus to where Y was pressed (tabs, slots, button)", function()
-        Setup()
-        Press("PADDDOWN", "PAD4", "PADRSHOULDER", "PAD2")
-        assert.equal("browse", State().mode)
-        assert.equal("tabs", State().area)
-        assert.equal(2, State().tab)
-        assert.is_false(Shown(Bar()))
-        assert.is_true(Shown(W().slots[1]))
-        Press("PADDUP", "PAD1", "PADDRIGHT", "PADDRIGHT", "PAD4", "PAD2")
-        assert.equal("slots", State().area)
-        assert.equal(2, State().slot)
-        -- Slot 2, down to slot 6, down to the Style row, down to button 2 (spec 023).
-        Press("PADDDOWN", "PADDDOWN", "PADDDOWN", "PADDRIGHT", "PADDRIGHT", "PAD1", "PAD2")
-        assert.equal("buttons", State().area)
-        assert.equal(4, State().button)
-        AssertStillOpen()
-      end)
-    end)
-
-    describe("placing (AC6, AC7, AC16)", function()
-      it("A on an empty slot places the macro, prints, closes the picker", function()
-        Setup()
-        Press("PAD4", "PAD1")
-        assert.same(Macro("1"), wow.actions[Storage(1, 1)])
-        assert.equal(1, ChatCount("Ring 1 placed on " .. Label(1, "Top", "D-pad Left") .. "."))
-        assert.equal("browse", State().mode)
-        assert.equal("tabs", State().area)
-        assert.is_false(Shown(Bar()))
-        assert.is_nil(wow.cursor)
-        assert.same({}, wow.uiErrors)
-        AssertStillOpen()
-      end)
-
-      it("places on page 2 LT D-pad with the controller only (AC12 path)", function()
-        Setup()
-        Press("PAD4", "PADRSHOULDER", "PADDDOWN")
-        AssertPicking(2, 4) -- Top D-pad Down
-        Press("PADDDOWN")
-        AssertPicking(2, 10) -- LT D-pad Up
-        Press("PAD1")
-        assert.same(Macro("1"), wow.actions[Storage(2, 10)])
-        assert.equal(1, ChatCount("Ring 1 placed on " .. Label(2, "LT", "D-pad Up") .. "."))
-      end)
-
-      it("Blizzard's bar names are used when the client has them", function()
-        Setup()
-        _G.GAMEPAD_ACTION_BAR_TOP_DISPLAY_NAME = "Main bar"
-        Press("PAD4", "PAD1")
-        _G.GAMEPAD_ACTION_BAR_TOP_DISPLAY_NAME = nil
-        assert.equal(1, ChatCount("Ring 1 placed on " .. Label(1, "Main bar", "D-pad Left") .. "."))
-      end)
-
-      it("A on a spell asks first; A replaces it and the spell itself is untouched", function()
-        Setup()
-        PutSpell(1, 1)
-        Press("PAD4", "PAD1")
-        assert.equal("placeConfirm", State().mode)
-        assert.is_true(Shown(W().confirm))
-        assert.is_true(Shown(Bar())) -- the confirm is drawn over the picker
-        assert.is_true(W().confirm:GetFrameLevel() > Bar().slots[1]:GetFrameLevel())
-        assert.equal("Replace Fireball with Ring 1?", W().confirm.text:GetText())
-        assert.same({ { 1, "Confirm", true }, { 2, "Cancel", true } }, FooterLabels())
-        assert.equal(0, Calls())
-        Press("PAD1")
-        assert.same(Macro("1"), wow.actions[Storage(1, 1)])
-        assert.equal("Fireball", wow.spells[SPELL].name)
-        assert.is_nil(wow.cursor)
-        assert.equal("browse", State().mode)
-        assert.is_false(Shown(W().confirm))
-        assert.equal(1, ChatCount("Ring 1 placed on"))
-      end)
-
-      it("B in the replace confirm changes nothing and keeps the picker on the same slot", function()
-        Setup()
-        PutSpell(1, 1)
-        Press("PAD4", "PAD1", "PAD2")
-        AssertPicking(1, 1)
-        assert.is_false(Shown(W().confirm))
-        assert.equal("spell", wow.actions[Storage(1, 1)].type)
-        assert.equal(0, Calls())
-      end)
-
-      it("another ring's macro also asks first", function()
-        Setup()
-        PutRing("Food", 1, 1)
-        Press("PAD4", "PAD1")
-        assert.equal("placeConfirm", State().mode)
-        assert.equal("Replace " .. MacroName("Food") .. " with Ring 1?", W().confirm.text:GetText())
-      end)
-
-      it("a player macro name with | codes is escaped in the confirm text", function()
-        Setup()
-        wow.macros.account[1] = { name = "Hi|cffff0000", icon = 1, body = "", perCharacter = false }
-        wow.actions[Storage(1, 1)] = { type = "macro", id = 1 }
-        Press("PAD4", "PAD1")
-        assert.equal("Replace Hi||cffff0000 with Ring 1?", W().confirm.text:GetText())
-      end)
-
-      it("A on this ring's slot: already there, nothing changes", function()
-        Setup()
-        PutRing("1", 1, 1)
-        Press("PAD4", "PAD1")
-        assert.equal(1, ChatCount("Ring 1 is already on that slot."))
-        AssertPicking(1, 1)
-        assert.equal(0, Calls())
-      end)
-
-      it("a failed place shows Sofabound's red line (or Blizzard's), keeps the picker, clears the cursor", function()
-        Setup()
-        wow.placeActionFails = true
-        Press("PAD4", "PAD1")
-        AssertPicking(1, 1)
-        assert.is_nil(wow.actions[Storage(1, 1)])
-        assert.is_nil(wow.cursor)
-        assert.equal(1, #wow.uiErrors)
-        assert.equal("Couldn't place Ring 1 on that slot.", wow.uiErrors[1].text)
-        assert.same({ 1, 0.125, 0.125 }, { wow.uiErrors[1].r, wow.uiErrors[1].g, wow.uiErrors[1].b })
-        assert.equal(0, ChatCount("placed"))
-        _G.GAMEPAD_BIND_FAILURE_GENERIC_FAIL = "Blizzard failure."
-        Press("PAD1")
-        _G.GAMEPAD_BIND_FAILURE_GENERIC_FAIL = nil
-        assert.equal("Blizzard failure.", wow.uiErrors[2].text)
-      end)
-    end)
-
-    describe("removing (AC8)", function()
-      it("X removes a ring macro, prints, the picker stays and redraws", function()
-        Setup()
-        PutRing("Food", 1, 1)
-        Press("PAD4", "PAD3")
-        assert.is_nil(wow.actions[Storage(1, 1)])
-        assert.equal(1, ChatCount("Removed Ring Food from " .. Label(1, "Top", "D-pad Left") .. "."))
-        AssertPicking(1, 1)
-        assert.is_false(Bar().slots[1].icon:IsShown())
-        assert.is_nil(wow.cursor)
-        assert.same({}, wow.uiErrors)
-      end)
-
-      it("X removes this ring too", function()
-        Setup()
-        PutRing("1", 1, 1)
-        Press("PAD4", "PAD3")
-        assert.is_nil(wow.actions[Storage(1, 1)])
-        assert.equal(1, ChatCount("Removed Ring 1 from"))
-      end)
-
-      it("X on a spell, another macro or an empty slot does nothing", function()
-        Setup()
-        PutSpell(1, 1)
-        wow.macros.account[1] = { name = "Mine", icon = 1, body = "", perCharacter = false }
-        wow.actions[Storage(1, 2)] = { type = "macro", id = 1 }
-        Press("PAD4", "PAD3", "PADDUP", "PAD3", "PADDRIGHT", "PAD3")
-        assert.equal(0, Calls())
-        assert.equal("spell", wow.actions[Storage(1, 1)].type)
-        assert.equal("macro", wow.actions[Storage(1, 2)].type)
-        assert.same({}, wow.chat)
-      end)
-    end)
-
-    describe("mouse (AC2a)", function()
-      it("a slot click acts like A on that slot", function()
-        Setup()
-        Press("PAD4")
-        Bar().slots[10]:Click()
-        assert.same(Macro("1"), wow.actions[Storage(1, 10)])
-        assert.equal("browse", State().mode)
-      end)
-
-      it("a click on a locked slot: Blizzard's refusal in red, no action API call", function()
-        Setup()
-        Press("PAD4")
-        Bar().slots[8]:Click()
-        assert.equal("Blizzard doesn't allow changing Jump (A).", wow.uiErrors[1].text)
-        assert.equal(1, wow.uiErrors[1].r)
-        _G.BINDING_NAME_JUMP = "Jump up"
-        Bar().slots[5]:Click()
-        _G.BINDING_NAME_JUMP = nil
-        assert.equal("Blizzard doesn't allow changing Interact (X).", wow.uiErrors[2].text)
-        AssertPicking(1, 1)
-        assert.equal(0, Calls())
-        assert.same({}, wow.chat)
-      end)
-
-      it("a click on a slot the client rejects: the invalid-slot line, no call", function()
-        Setup()
-        wow.invalidActionSlots[Storage(1, 10)] = true
-        Press("PAD4")
-        Bar().slots[10]:Click()
-        assert.equal("That slot can't be changed.", wow.uiErrors[1].text)
-        assert.equal(0, Calls())
-        AssertPicking(1, 1)
-      end)
-
-      it("a page tab click shows that page; slot clicks then use it", function()
-        Setup()
-        Press("PAD4")
-        Bar().tabs[3]:Click()
-        AssertPicking(3, 1)
-        Bar().slots[2]:Click()
-        assert.same(Macro("1"), wow.actions[Storage(3, 2)])
-      end)
-
-      it("clicks do nothing in the replace confirm, in combat or when not picking", function()
-        Setup()
-        Bar().slots[1]:Click()
-        Bar().tabs[2]:Click()
-        assert.equal("browse", State().mode)
-        PutSpell(1, 1)
-        Press("PAD4", "PAD1")
-        Bar().slots[2]:Click()
-        Bar().tabs[2]:Click()
-        assert.equal("placeConfirm", State().mode)
-        assert.equal(1, State().placePage)
-        assert.equal(0, Calls())
-      end)
-
-      it("the confirm panel's buttons confirm and cancel the replace", function()
-        Setup()
-        PutSpell(1, 1)
-        Press("PAD4", "PAD1")
-        W().confirm.cancel:Click()
-        AssertPicking(1, 1)
-        Press("PAD1")
-        W().confirm.ok:Click()
-        assert.same(Macro("1"), wow.actions[Storage(1, 1)])
-      end)
-    end)
-
-    describe("refresh, combat and the ring going away (AC9)", function()
-      it("ACTIONBAR_SLOT_CHANGED redraws the page and keeps the focus", function()
-        Setup()
-        Press("PAD4", "PADDUP")
-        assert.equal(2, State().placeSlot)
-        wow.actions[Storage(1, 2)] = { type = "spell", id = SPELL, texture = 999 }
-        wow.FireEvent("ACTIONBAR_SLOT_CHANGED", Storage(1, 2))
-        Flush()
-        AssertPicking(1, 2)
-        assert.equal(999, Bar().slots[2].icon:GetTexture())
-        assert.equal(Label(1, "Top", "D-pad Up") .. " \226\128\148 Fireball", Bar().info:GetText())
-      end)
-
-      it("a focused slot that turns locked moves the focus to the nearest placeable one", function()
-        Setup()
-        Press("PAD4")
-        wow.invalidActionSlots[Storage(1, 1)] = true
-        wow.FireEvent("ACTIONBAR_SLOT_CHANGED", Storage(1, 1))
-        Flush()
-        assert.equal("place", State().mode)
-        assert.is_true(ns.RingBarActions.IsPlaceable(1, State().placeSlot))
-      end)
-
-      it("UPDATE_MACROS with the macro moved (sorted after a new one) keeps the picker", function()
-        Setup()
-        PutRing("1", 1, 3)
-        Press("PAD4")
-        local before = MacroIndex("1")
-        _G.CreateMacro("AAA", 1, "", true)
-        assert.equal(before + 1, MacroIndex("1"))
-        wow.actions[Storage(1, 3)] = Macro("1")
-        wow.FireEvent("UPDATE_MACROS")
-        Flush()
-        AssertPicking(1, 3)
-        assert.is_true(Bar().slots[3].glow:IsShown())
-        Press("PAD1")
-        assert.equal(1, ChatCount("Ring 1 is already on that slot."))
-      end)
-
-      it("the ring's macro deleted while open: the picker closes with the macro line", function()
-        Setup()
-        Press("PAD4")
-        _G.DeleteMacro(MacroIndex("1"))
-        wow.FireEvent("UPDATE_MACROS")
-        Flush()
-        assert.equal("browse", State().mode)
-        assert.is_false(Shown(Bar()))
-        AssertRed("The " .. MacroName("1") .. " macro no longer exists. Press Place on action bar to make it again.")
-        AssertStillOpen()
-      end)
-
-      it("the macro renamed while open: A closes the picker instead of placing", function()
-        Setup()
-        Press("PAD4")
-        _G.EditMacro(MacroIndex("1"), "Other")
-        Press("PAD1")
-        assert.equal("browse", State().mode)
-        assert.equal(0, Calls())
-        assert.equal(1, #wow.uiErrors)
-        assert.is_truthy(wow.uiErrors[1].text:find("macro no longer exists.", 1, true))
-        assert.equal(0, ChatCount("macro no longer exists."))
-      end)
-
-      it("a change to the ring from outside closes the picker", function()
-        Setup()
-        Press("PAD4")
-        Run("ring clear 1")
-        assert.equal("browse", State().mode)
-        assert.is_false(Shown(Bar()))
-      end)
-
-      it("combat closes the editor, the picker and a pending confirm; nothing is placed", function()
-        Setup()
-        PutSpell(1, 1)
-        Press("PAD4", "PAD1")
-        assert.equal("placeConfirm", State().mode)
-        EnterCombat()
-        AssertClosed()
-        assert.equal("browse", State().mode)
-        assert.equal("spell", wow.actions[Storage(1, 1)].type)
-        assert.equal(0, Calls())
-        Press("PAD1")
-        assert.equal(0, Calls())
-        LeaveCombat()
-        Editor.Open()
-        assert.equal("browse", State().mode)
-        assert.is_false(Shown(Bar()))
-      end)
-
-      it("Escape (hiding the window) drops the picker", function()
-        Setup()
-        Press("PAD4")
-        Editor.GetFrame():Hide()
-        assert.equal("browse", State().mode)
-        Editor.Open()
-        assert.is_false(Shown(Bar()))
-      end)
-    end)
-
-    it("AC1: over a whole session, every macro pickup is part of the place sequence", function()
-      Setup()
-      PutSpell(1, 2)
-      PutRing("Food", 1, 3)
-      Press("PAD4", "PAD1") -- place on slot 1
-      Press("PAD4") -- reopen (now on slot 1, this ring)
-      Press("PADDUP", "PAD1", "PAD1") -- replace the spell
-      Press("PADDDOWN", "PAD4", "PADDRIGHT", "PAD3") -- remove Food
-      Press("PAD2")
-      Bar().slots[12]:Click() -- not picking: nothing
-      Press("PAD4")
-      Bar().slots[12]:Click()
-      local calls = wow.actionCalls
-      local pickups = 0
-      for i, call in ipairs(calls) do
-        if call.kind == "PickupMacro" then
-          pickups = pickups + 1
-          assert.equal("ClearCursor", calls[i - 1].kind)
-          assert.equal("PlaceAction", calls[i + 1].kind)
-          assert.equal("ClearCursor", calls[i + 2].kind)
-        end
-      end
-      assert.equal(3, pickups)
-      assert.is_nil(wow.cursor)
-      assert.same({}, wow.blocked)
-      assert.same({}, touches)
-    end)
-
-    it("AC15: nothing ever reaches Blizzard's edit frame, even when it exists", function()
-      Setup()
-      PutSpell(1, 2)
-      Press("PAD4", "PAD1")
-      Press("PADDDOWN", "PAD4", "PADDUP", "PAD1", "PAD1", "PAD4", "PAD3")
-      wow.inCombat = true
-      Press("PAD4")
-      wow.inCombat = false
-      Press("PAD2", "PAD2")
-      assert.same({}, touches)
-    end)
-
-    it("AC21: a session with the picker sets, saves and click-binds nothing, and touches no edit frame", function()
-      Setup()
-      local forbidden = 0
-      _G.SaveBindings = function() forbidden = forbidden + 1 end
-      _G.SetBinding = function() forbidden = forbidden + 1 end
-      _G.SetBindingClick = function() forbidden = forbidden + 1 end
-      local mark = #wow.overrideCalls
-      for _, key in ipairs({ "PADDDOWN", "PADDUP", "PADDRIGHT", "PAD1", "PAD2", "PAD2", "PAD4" }) do
-        Press(key)
-      end
-      Press("PADRSHOULDER", "PADDDOWN", "PAD1")
-      Press("PAD4", "PAD2", "PAD2")
-      AssertClosed()
-      assert.equal(0, forbidden)
-      assert.same({}, wow.bindingCalls)
-      assert.same({}, wow.blocked)
-      assert.same({}, wow.uiPanelCalls)
-      assert.same({}, touches)
-      assert.equal(1, ChatCount("placed on"))
-      local owner = Owner()
-      for i = mark + 1, #wow.overrideCalls do
-        local call = wow.overrideCalls[i]
-        if call.secure then
-          assert.is_true(call.kind == "clear" or call.kind == "clearkey")
-        else
-          assert.equal(owner, call.owner)
-        end
-      end
-    end)
-  end)
 end)
 
 describe("RingEditor window art (spec 013 T1)", function()
@@ -2544,15 +1977,15 @@ describe("RingEditor window art (spec 013 T1)", function()
       assert.equal("ButtonFrameTemplate", Frame().template)
       assert.equal(Editor.WINDOW_TEMPLATE, Frame().template)
       assert.is_true(Frame().templated)
-      assert.equal("Sofabound rings", Frame().TitleContainer.TitleText:GetText())
+      assert.equal("Sofabound Rings", Frame().TitleContainer.TitleText:GetText())
       assert.equal(_G.SofaboundRing_EditorTitleText, Frame():GetTitleText())
     end)
 
-    it("keeps the name, parent, top-edge anchor (spec 018 T5), DIALOG strata, clamping, mouse, no dragging", function()
+    it("keeps the name, parent, DIALOG strata, clamping, mouse, no dragging; one left anchor", function()
       local f = Frame()
       assert.equal(_G.SofaboundRing_Editor, f)
       assert.equal(_G.UIParent, f:GetParent())
-      assert.same({ "TOP", _G.UIParent, "CENTER", 0, 176 }, { f:GetPoint(1) })
+      assert.same({ "TOPLEFT", _G.UIParent, "CENTER", -525, 228 }, { f:GetPoint(1) })
       assert.equal(1, f:GetNumPoints())
       assert.equal("DIALOG", f:GetFrameStrata())
       assert.is_true(f:IsClampedToScreen())
@@ -2645,30 +2078,61 @@ describe("RingEditor window art (spec 013 T1)", function()
       assert.is_true(y <= by and y - h >= by - bh, "y out of the box")
     end
 
-    it("8 tabs fit inside the tab inset; content sits below the title bar and inside the window", function()
+    it("8 cards fit inside the list inset; content sits below the title bar and inside the window", function()
       Init({ "1", "2", "3", "4", "5", "6", "7", "8" })
       Editor.Open()
       assert.equal(8, #ShownTabs())
       local inset = Frame().tabInset
       local ix, iy, iw, ih = Box(inset)
-      assert.is_true(iy <= -60, "inset below the title bar")
+      assert.is_true(iy <= -58, "inset below the title bar")
       for i = 1, 8 do AssertInside(W().tabs[i], { ix, iy, iw, ih }) end
       local fw, fh = Frame():GetSize()
-      local window = { 0, -60, fw, fh - 60 }
+      local window = { 0, -58, fw, fh - 58 }
       AssertInside(inset, { 0, 0, fw, fh })
       for _, slot in ipairs(W().slots) do AssertInside(slot, window) end
-      for _, button in ipairs(W().buttons) do AssertInside(button, window) end
-      -- The Add slice picker is 96 px wider than the grid's side; the window widens by 96 while it's open.
-      AssertInside(W().picker, { 0, -60, fw + 96, fh - 60 })
-      AssertInside(W().confirm, window)
+      -- The bottom strip sits below the list inset, inside the window (anchored to the bottom).
+      local strip = { 10, 10, fw - 21 }
+      for i, button in ipairs(W().buttons) do
+        local bw, bh = button:GetSize()
+        local left = ({ strip[1], strip[1] + W().buttons[1]:GetWidth() + 2, fw - 11 - bw })[i]
+        assert.is_true(left >= 0 and left + bw <= fw, "button inside the width")
+        assert.is_true(-fh + strip[2] + bh <= iy - ih, "button below the list inset")
+      end
     end)
 
-    it("7 rings + Add ring fit inside the inset", function()
+    -- The bottom of a card, and the top and bottom of New Ring, as y offsets from the window's top.
+    local function NewRingSpan()
+      local _, inset, _, _, up = W().newRing:GetPoint(1)
+      local _, iy, _, ih = Box(inset)
+      local bottom = iy - ih + up
+      return bottom + W().newRing:GetHeight(), bottom
+    end
+
+    it("7 rings + New Ring fit inside the inset without overlapping", function()
       Init({ "1", "2", "3", "4", "5", "6", "7" })
       Editor.Open()
       assert.equal(8, #ShownTabs())
       local ix, iy, iw, ih = Box(Frame().tabInset)
-      for i = 1, 8 do AssertInside(W().tabs[i], { ix, iy, iw, ih }) end
+      for i = 1, 7 do AssertInside(W().tabs[i], { ix, iy, iw, ih }) end
+      local _, y, _, h = Box(W().tabs[7])
+      local top, bottom = NewRingSpan()
+      assert.is_true(y - h >= top, "the last card ends above New Ring")
+      assert.is_true(bottom >= iy - ih)
+      assert.is_true(W().newRing:GetWidth() <= iw)
+    end)
+
+    it("8 rings: the cards fit the inset, one below the other", function()
+      Init({ "1", "2", "3", "4", "5", "6", "7", "8" })
+      Editor.Open()
+      local ix, iy, iw, ih = Box(Frame().tabInset)
+      local lastBottom
+      for i = 1, 8 do
+        AssertInside(W().tabs[i], { ix, iy, iw, ih })
+        local _, y, _, h = Box(W().tabs[i])
+        if lastBottom then assert.equal(lastBottom, y) end -- no gap
+        lastBottom = y - h
+      end
+      assert.is_false(Shown(W().newRing))
     end)
   end)
 
@@ -2715,7 +2179,7 @@ describe("RingEditor window art (spec 013 T1)", function()
       Init({ "1" }, { ["1"] = { Item(111) } })
       Editor.Open()
       assert.equal(1001, Portrait())
-      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN", "PADDRIGHT", "PAD1") -- Delete ring
+      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN", "PADDLEFT", "PADDLEFT", "PAD1") -- Delete ring
       assert.equal("confirm", State().mode)
       Press("PAD1")
       assert.equal(0, #SofaboundCharDB.rings.list)
@@ -2728,7 +2192,7 @@ describe("RingEditor window art (spec 013 T1)", function()
   describe("a missing template (AC7, window kinds)", function()
     local function AssertWorks()
       assert.is_true(Editor.Open())
-      assert.same({ "Ring 1", "Add ring" }, ShownTabs())
+      assert.same({ "Ring 1", "New Ring" }, ShownTabs())
       assert.equal("Conjured Bread", W().slots[1].name:GetText())
       assert.is_true(Shown(W().slots[1]))
       -- Controller keys: into the slots, pick up, cancel, back to the tabs.
@@ -2809,8 +2273,8 @@ describe("RingEditor window art (spec 013 T1)", function()
     end
 
     local function ToButton(n)
-      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN")
-      for _ = 2, n do Press("PADDRIGHT") end
+      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN") -- lands on Change Name
+      for _ = BUTTON_AT[n], 2 do Press("PADDLEFT") end
     end
 
     local function AtlasesOn(region)
@@ -2823,16 +2287,21 @@ describe("RingEditor window art (spec 013 T1)", function()
 
     local function AddAllAtlases()
       wow.knownAtlases["search-highlight"] = true -- known, but no longer used (spec 024)
-      for _, name in ipairs({ "ROW_SELECTED_ATLAS",
-          "SLOT_BACKGROUND_ATLAS", "SLOT_BORDER_ATLAS", "FOCUS_SLOT_ATLAS" }) do
+      for _, name in ipairs({ "SLOT_BACKGROUND_ATLAS", "SLOT_BORDER_ATLAS", "FOCUS_SLOT_ATLAS", "SLOT_DOWN_ATLAS" }) do
         wow.knownAtlases[Editor[name]] = true
+      end
+      for _, atlas in ipairs({ CARD_ART, CARD_HOVER, CARD_SELECTED, CARD_ICON_FRAME, NEW_RING_ADD,
+          NEW_RING_ART.normal, NEW_RING_ART.hover, NEW_RING_ART.pressed, NEW_RING_ART.disabled }) do
+        wow.knownAtlases[atlas] = true
       end
       for _, atlas in ipairs({ BAND_ATLAS, ARROW_ATLAS, ARROW_GOLD_ATLAS }) do wow.knownAtlases[atlas] = true end
       _G.GAMEPAD_SMARTNAV_CURSOR_COLOR = { GetRGB = function() return 1, 1, 0 end } -- made up
     end
 
     it("the art names are the ones found in the export", function()
-      assert.equal("auctionhouse-nav-button-select", Editor.ROW_SELECTED_ATLAS)
+      assert.is_nil(Editor.ROW_SELECTED_ATLAS) -- the rows' selected art is gone (spec 033 T6)
+      assert.is_nil(Editor.ADD_RING_TEXT)
+      assert.equal(SLOT_DOWN, Editor.SLOT_DOWN_ATLAS)
       assert.is_nil(Editor.ROW_HOVER_ATLAS) -- the rows' mouse-over is the gray band now (spec 024)
       assert.is_nil(Editor.FOCUS_ROW_ATLAS) -- the blue focus highlight is gone (spec 024)
       assert.equal("UI-HUD-ActionBar-IconFrame-Background", Editor.SLOT_BACKGROUND_ATLAS)
@@ -2850,8 +2319,15 @@ describe("RingEditor window art (spec 013 T1)", function()
         f:close()
         assert.is_truthy(text:find(needle, 1, true), file .. ": " .. needle)
       end
-      Has("Blizzard_ProfessionsCustomerOrders/Blizzard_ProfessionsCustomerOrdersRecipeCategoryList.xml",
-        'atlas="' .. Editor.ROW_SELECTED_ATLAS .. '"')
+      for _, atlas in ipairs({ CARD_ART, CARD_HOVER, CARD_SELECTED, CARD_ICON_FRAME }) do
+        Has("Blizzard_UIPanels_Game/Camelot/PaperDollFrame.xml", 'atlas="' .. atlas .. '"')
+      end
+      Has("Blizzard_UIPanels_Game/Camelot/PaperDollFrame.xml", 'atlas="' .. NEW_RING_ADD .. '"')
+      Has("Blizzard_UIPanels_Game/Camelot/PaperDollFrame.lua", NEW_RING_ART.pressed)
+      Has("Blizzard_UIPanels_Game/Camelot/PaperDollFrame.lua", NEW_RING_ART.hover)
+      Has("Blizzard_UIPanels_Game/Camelot/PaperDollFrame.lua", NEW_RING_ART.disabled)
+      Has("Blizzard_UIPanels_Game/Camelot/PaperDollFrame.lua", NEW_RING_ART.normal)
+      Has("Blizzard_ActionBar/Mainline/ActionButtonTemplate.xml", 'atlas="' .. SLOT_DOWN .. '"')
       Has("Blizzard_ActionBar/Mainline/ActionButtonTemplate.xml",
         'atlas="' .. Editor.SLOT_BACKGROUND_ATLAS .. '"')
       Has("Blizzard_ProfessionsTemplates/Blizzard_ProfessionsTemplates.xml",
@@ -2870,26 +2346,82 @@ describe("RingEditor window art (spec 013 T1)", function()
         assert.is_true(Editor.Open())
       end)
 
-      it("tabs: the selected-row art and one gray band for focus and mouse-over; labels are one line", function()
-        local tab = W().tabs[1]
-        local atlases = AtlasesOn(tab)
-        assert.equal("BORDER", atlases[Editor.ROW_SELECTED_ATLAS])
-        assert.equal("BACKGROUND", atlases[BAND_ATLAS])
+      it("cards: the set-card art, hover above selected, the icon and its frame outside the art", function()
+        local card = W().tabs[1]
+        local atlases = AtlasesOn(card)
+        for _, atlas in ipairs({ CARD_ART, CARD_HOVER, CARD_SELECTED }) do
+          assert.equal("BACKGROUND", atlases[atlas], atlas)
+        end
+        assert.equal("ARTWORK", atlases[CARD_ICON_FRAME])
         assert.is_nil(atlases["search-highlight"])
-        assert.is_nil(atlases["auctionhouse-nav-button-highlight"])
-        for _, texture in ipairs(tab.textures) do assert.is_not.equal("HIGHLIGHT", texture.layer) end
-        assert.is_nil(tab.focus)
-        assert.is_nil(tab.hover)
-        -- Under the selected border, the icon, the plus sign and the text; normal blend, at 0.15.
-        assert.equal(BAND_ATLAS, tab.band:GetAtlas())
-        assert.equal(0.15, tab.band:GetAlpha())
-        assert.is_nil(tab.band.blendMode)
-        assert.equal(tab, tab.band.allPoints)
-        for _, region in ipairs({ tab.icon, tab.plus, tab.label }) do assert.equal("ARTWORK", region.layer) end
-        assert.equal("Button", tab:GetObjectType())
-        assert.is_nil(tab.template)
-        assert.equal(1, tab.label:GetMaxLines())
-        assert.is_true(tab.label:GetWidth() < tab:GetWidth())
+        assert.is_nil(atlases["auctionhouse-nav-button-select"])
+        assert.is_nil(card.focus)
+        assert.is_nil(card.plus)
+        assert.equal(CARD_HOVER, card.band:GetAtlas())
+        assert.equal(CARD_ART, card.art:GetAtlas())
+        assert.equal(CARD_SELECTED, card.selected:GetAtlas())
+        assert.is_true(card.selected.sublevel > card.art.sublevel)
+        assert.is_true(card.band.sublevel > card.selected.sublevel) -- hover over selected
+        for _, art in ipairs({ card.art, card.selected, card.band }) do
+          assert.same({ 152, 49 }, { art:GetSize() })
+          assert.same({ "TOPLEFT", card, "TOPLEFT", 42, 0 }, { art:GetPoint(1) })
+        end
+        assert.same({ 194, 44 }, { card:GetSize() })
+        -- The icon and its frame sit left of the card art (x 42).
+        assert.same({ 36, 36 }, { card.icon:GetSize() })
+        assert.same({ "LEFT", card, "LEFT", 4, 0 }, { card.icon:GetPoint(1) })
+        assert.is_true(4 + 36 < 42)
+        assert.equal(card.icon, card.iconFrame.points[1][2])
+        assert.is_true(card.iconFrame.useAtlasSize)
+        assert.equal("ARTWORK", card.icon.layer)
+        assert.is_true(card.icon.sublevel < card.iconFrame.sublevel)
+        assert.equal("GameFontNormalLeft", card.label.template)
+        assert.equal(2, card.label:GetMaxLines())
+        assert.equal(98, card.label:GetWidth())
+        assert.same({ "LEFT", card, "LEFT", 55, 0 }, { card.label:GetPoint(1) })
+        assert.equal("Button", card:GetObjectType())
+        assert.is_nil(card.template)
+        assert.is_false(card.hovered == true)
+      end)
+
+      it("cards stack from the list inset's top with no gap", function()
+        for i, card in ipairs(W().tabs) do
+          assert.same({ "TOPLEFT", Editor.GetFrame(), "TOPLEFT", 11, -61 - (i - 1) * 44 }, { card:GetPoint(1) })
+        end
+      end)
+
+      it("New Ring: its art follows normal, hover, pressed and disabled, with the add icon and green text", function()
+        local button = W().newRing
+        assert.equal(NEW_RING_ART.normal, button.stateArt:GetAtlas())
+        assert.same({ 180, 34 }, { button:GetSize() })
+        assert.same({ "BOTTOM", Editor.GetFrame().tabInset, "BOTTOM", 0, 6 }, { button:GetPoint(1) })
+        assert.equal(NEW_RING_ADD, button.add:GetAtlas())
+        assert.is_true(button.add:IsShown())
+        assert.same({ "LEFT", button, "LEFT", 13, 0 }, { button.add:GetPoint(1) })
+        assert.equal("GameFontGreen", button.label.template)
+        assert.same({ "LEFT", button, "LEFT", 35, 0 }, { button.label:GetPoint(1) })
+        assert.equal("New Ring", button.label:GetText())
+        button:GetScript("OnEnter")(button)
+        assert.equal(NEW_RING_ART.hover, button.stateArt:GetAtlas())
+        button:GetScript("OnMouseDown")(button)
+        assert.equal(NEW_RING_ART.pressed, button.stateArt:GetAtlas())
+        button:GetScript("OnMouseUp")(button)
+        assert.equal(NEW_RING_ART.hover, button.stateArt:GetAtlas())
+        button:GetScript("OnLeave")(button)
+        assert.equal(NEW_RING_ART.normal, button.stateArt:GetAtlas())
+        button:Disable()
+        button:GetScript("OnEnter")(button)
+        assert.equal(NEW_RING_ART.disabled, button.stateArt:GetAtlas())
+      end)
+
+      it("New Ring takes no drag: it can't be dragged, and a drop on it does nothing", function()
+        local button = W().newRing
+        assert.is_nil(button:GetScript("OnDragStart"))
+        assert.is_nil(button:GetScript("OnDragStop"))
+        wow.SetCursor("item", 111)
+        wow.ReceiveDrag(button)
+        assert.equal(2, #SofaboundCharDB.rings.list)
+        assert.same({ "item", 111 }, { GetCursorInfo() })
       end)
 
       it("slots: plain buttons with the slot background and border art around the icon", function()
@@ -2912,24 +2444,44 @@ describe("RingEditor window art (spec 013 T1)", function()
         -- The art is anchored around the icon, the border above it.
         assert.equal(slot.icon, slot.artBorder.points[1][2])
         assert.equal("OVERLAY", slot.artBorder.layer)
-        assert.equal("BORDER", slot.held.layer)
-        assert.is_true(slot.held.sublevel > (slot.artBackground.sublevel or 0))
+        assert.is_nil(slot.held) -- no tint (spec 033 T6)
+        assert.is_nil(slot.bg) -- no dark cell background
+        assert.equal(SLOT_DOWN, slot.down:GetAtlas())
+        assert.equal("OVERLAY", slot.down.layer)
+        assert.is_true(slot.down.sublevel > (slot.artBorder.sublevel or 0))
+        assert.is_true(slot.focus.sublevel > slot.down.sublevel)
+        assert.is_false(slot.down:IsShown())
         assert.equal("ARTWORK", slot.icon.layer)
+        assert.same({ 96, 84 }, { slot:GetSize() })
+        assert.same({ 44, 44 }, { slot.icon:GetSize() })
+        assert.equal(2, slot.name:GetMaxLines())
+        assert.equal(92, slot.name:GetWidth())
+        assert.equal("GameFontDisableSmall", slot.empty.template)
       end)
 
-      it("panel buttons sit side by side inside the grid span (376 px) with 4 px gaps", function()
-        local buttons = W().buttons
-        local x0 = buttons[1].points[1][4]
-        local right = x0
-        for _, button in ipairs(buttons) do
-          assert.equal(right, button.points[1][4])
-          right = right + button:GetWidth() + 4
+      it("slots sit at a 102 x 86 pitch from (224, -128), inside the grid inset", function()
+        local frame = Editor.GetFrame()
+        for n, slot in ipairs(W().slots) do
+          local col, row = (n - 1) % 4, math.floor((n - 1) / 4)
+          assert.same({ "TOPLEFT", frame, "TOPLEFT", 224 + col * 102, -128 - row * 86 }, { slot:GetPoint(1) })
         end
-        assert.is_true(right - 4 - x0 <= 4 * 88 + 3 * 8)
+        local inset = frame.gridInset
+        assert.same({ "TOPLEFT", frame, "TOPLEFT", 216, -120 }, { inset:GetPoint(1) })
+        assert.same({ 416, 180 }, { inset:GetSize() })
+        assert.equal("InsetFrameTemplate", inset.template)
+        assert.is_true(Shown(inset))
+      end)
+
+      it("the bottom strip: Delete bottom left, Clear 2 px right of it, Change Name bottom right", function()
+        local frame, buttons = Frame(), W().buttons
+        assert.same({ "BOTTOMLEFT", frame, "BOTTOMLEFT", 10, 10 }, { buttons[1]:GetPoint(1) })
+        assert.same({ "BOTTOMLEFT", buttons[1], "BOTTOMRIGHT", 2, 0 }, { buttons[2]:GetPoint(1) })
+        assert.same({ "BOTTOMRIGHT", frame, "BOTTOMRIGHT", -11, 10 }, { buttons[3]:GetPoint(1) })
+        for _, button in ipairs(buttons) do assert.equal(1, button:GetNumPoints()) end
       end)
 
       it("panel buttons are UIPanelButtonTemplate buttons with their label text", function()
-        for i, name in ipairs({ "clear", "delete", "rename", "place" }) do
+        for i, name in ipairs({ "delete", "clear", "rename" }) do
           local button = W().buttons[i]
           assert.equal("UIPanelButtonTemplate", button.template)
           assert.is_true(button.templated)
@@ -2937,9 +2489,14 @@ describe("RingEditor window art (spec 013 T1)", function()
           assert.equal(button.Text, button.label)
           assert.is_true(button.label:GetWidth() < button:GetWidth())
           assert.equal(2, button.label:GetMaxLines())
-          assert.equal(Editor.BUTTON_WIDTHS[name], button:GetWidth())
-          assert.equal(26, button:GetHeight())
-          assert.equal(Editor.BUTTON_WIDTHS[name] - 8, button.label:GetWidth())
+          -- Text plus 40, at least 80 (the stub measures 6 px a character).
+          local textWidth = 6 * #Editor.BUTTON_LABELS[name]
+          assert.equal(math.max(80, textWidth + 40), button:GetWidth())
+          assert.equal(22, button:GetHeight())
+          assert.equal(button:GetWidth() - 8, button.label:GetWidth())
+          -- The template's own fonts, never overridden.
+          assert.same({ "GameFontNormal", "GameFontHighlight", "GameFontDisable" },
+            { button.normalFont, button.highlightFont, button.disabledFont })
           -- Spec 024: no focus texture of its own; the focus look locks the template's mouse-over art.
           assert.is_nil(button.focus)
           assert.is_nil(button.band)
@@ -2971,19 +2528,22 @@ describe("RingEditor window art (spec 013 T1)", function()
         assert.equal("move", State().mode)
         local slot = W().slots[1]
         assert.is_true(slot.focus:IsShown())
-        assert.is_true(slot.held:IsShown())
-        assert.is_nil(slot.held:GetAtlas())
-        assert.same({ 0.2, 0.8, 0.2, 0.45 }, slot.held.colorTexture)
+        assert.is_true(slot.down:IsShown())
+        assert.is_true(slot.icon:IsDesaturated())
+        assert.is_not.equal(slot.focus:GetAtlas(), slot.down:GetAtlas())
+        assert.equal(slot.focus.layer, slot.down.layer)
+        assert.is_true(slot.focus.sublevel > slot.down.sublevel)
         assert.is_false(W().slots[2].focus:IsShown())
-        assert.is_false(W().slots[2].held:IsShown())
+        assert.is_false(W().slots[2].down:IsShown())
+        assert.is_false(W().slots[2].icon:IsDesaturated())
       end)
 
       it("focus shows on exactly the focused panel button", function()
         wow.SetInputStyle("Gamepad")
         ToButton(2)
-        assert.equal(W().buttons[2], ArrowOn())
+        assert.equal(W().buttons[1], ArrowOn())
         for i, button in ipairs(W().buttons) do
-          assert.equal(i == 2, button.highlightLocked == true, i)
+          assert.equal(i == 1, button.highlightLocked == true, i)
         end
       end)
     end)
@@ -2991,7 +2551,7 @@ describe("RingEditor window art (spec 013 T1)", function()
     describe("Clear on an empty ring (AC4)", function()
       it("is disabled, and mouse and controller A do nothing", function()
         Setup({ "1" }, {})
-        local clear = W().buttons[1]
+        local clear = W().buttons[2]
         assert.is_false(clear:IsEnabled())
         assert.equal("Interface\\Buttons\\UI-Panel-Button-Disabled", clear.Left:GetTexture())
         wow.SetInputStyle("Gamepad")
@@ -3005,12 +2565,12 @@ describe("RingEditor window art (spec 013 T1)", function()
         assert.equal("browse", State().mode)
         assert.is_false(W().confirm:IsShown())
         assert.equal(0, changes)
-        assert.is_true(W().buttons[2]:IsEnabled())
+        assert.is_true(W().buttons[1]:IsEnabled())
       end)
 
       it("is enabled on a filled ring and opens the confirm; disabled again once cleared", function()
         Setup({ "1" }, { ["1"] = { Item(111) } })
-        local clear = W().buttons[1]
+        local clear = W().buttons[2]
         assert.is_true(clear:IsEnabled())
         clear:Click()
         assert.equal("confirm", State().mode)
@@ -3020,11 +2580,11 @@ describe("RingEditor window art (spec 013 T1)", function()
 
       it("follows a switch between a filled and an empty ring", function()
         Setup({ "1", "2" }, { ["1"] = { Item(111) } })
-        assert.is_true(W().buttons[1]:IsEnabled())
+        assert.is_true(W().buttons[2]:IsEnabled())
         Press("PADRSHOULDER")
-        assert.is_false(W().buttons[1]:IsEnabled())
+        assert.is_false(W().buttons[2]:IsEnabled())
         Press("PADLSHOULDER")
-        assert.is_true(W().buttons[1]:IsEnabled())
+        assert.is_true(W().buttons[2]:IsEnabled())
       end)
     end)
 
@@ -3034,17 +2594,17 @@ describe("RingEditor window art (spec 013 T1)", function()
         wow.missingTemplates.UIPanelButtonTemplate = true
         wow.InstallGamepadUI()
         assert.is_true(Editor.Open())
-        for i, name in ipairs({ "clear", "delete", "rename", "place" }) do
+        for i, name in ipairs({ "delete", "clear", "rename" }) do
           local button = W().buttons[i]
           assert.is_nil(button.template)
           assert.is_false(button.templated)
           assert.equal(Editor.BUTTON_LABELS[name], button.label:GetText())
           assert.is_true(Shown(button))
         end
-        assert.is_true(W().buttons[1]:IsEnabled())
-        assert.equal(1, W().buttons[1].label:GetAlpha())
+        assert.is_true(W().buttons[2]:IsEnabled())
+        assert.equal(1, W().buttons[2].label:GetAlpha())
         -- Mouse: Delete opens its confirm, Cancel closes it.
-        W().buttons[2]:Click()
+        W().buttons[1]:Click()
         assert.equal("confirm", State().mode)
         W().confirm.cancel:Click()
         -- Controller A on Clear (a fresh open starts on the tabs).
@@ -3052,8 +2612,8 @@ describe("RingEditor window art (spec 013 T1)", function()
         assert.is_true(Editor.Open())
         wow.SetInputStyle("Gamepad")
         ToButton(1)
-        assert.equal(W().buttons[1], ArrowOn())
-        assert.is_true(W().buttons[1].band:IsShown()) -- the flat button's focus look: the gray band
+        assert.equal(W().buttons[2], ArrowOn())
+        assert.is_true(W().buttons[2].band:IsShown()) -- the flat button's focus look: the gray band
         Press("PAD1")
         assert.equal("confirm", State().mode)
         Press("PAD2")
@@ -3061,7 +2621,7 @@ describe("RingEditor window art (spec 013 T1)", function()
         Editor.Close()
         assert.is_true(Editor.Open())
         Press("PADRSHOULDER")
-        local clear = W().buttons[1]
+        local clear = W().buttons[2]
         assert.is_false(clear:IsEnabled())
         assert.equal(0.4, clear.label:GetAlpha())
         clear:Click()
@@ -3095,10 +2655,10 @@ describe("RingEditor window art (spec 013 T1)", function()
         Press("PADDRIGHT")
         assert.is_true(slot.focus:IsShown())
         assert.equal(slot.icon, ArrowOn())
-        Press("PADDDOWN", "PADDDOWN", "PADDDOWN") -- slot 5, the Style row, button 1
-        assert.is_nil(W().buttons[1].focus)
-        assert.equal(W().buttons[1], ArrowOn())
-        assert.is_true(W().buttons[1].highlightLocked)
+        Press("PADDDOWN", "PADDDOWN", "PADDDOWN") -- slot 5, the Style row, Change Name
+        assert.is_nil(W().buttons[3].focus)
+        assert.equal(W().buttons[3], ArrowOn())
+        assert.is_true(W().buttons[3].highlightLocked)
       end)
     end)
   end)
@@ -3127,13 +2687,14 @@ describe("RingEditor window art (spec 013 T1)", function()
     end
     local function OpenPickerOnEmpty(missing, before) OpenPicker({}, missing, before) end
     local function ToButton(n)
-      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN")
-      for _ = 2, n do Press("PADDRIGHT") end
+      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN") -- lands on Change Name
+      for _ = BUTTON_AT[n], 2 do Press("PADDLEFT") end
     end
     local function Confirm() return W().confirm end
+    local function Rename() return W().rename end
 
     describe("collection tabs (spec 015 T5)", function()
-      local NOTE = "Some toys are hidden by your Toy Box filters (Collections \226\134\146 Toys)."
+      local NOTE = "Some toys are hidden by your Toy Box filters (Collections > Toys)."
       local function Collections()
         wow.mounts[1] = { name = "Horse", spellID = 10, icon = 1, isCollected = true }
         wow.mounts[2] = { name = "Zebra", spellID = 20, icon = 2, isCollected = true }
@@ -3200,10 +2761,11 @@ describe("RingEditor window art (spec 013 T1)", function()
           for _, row in ipairs(W().picker.rows) do if row:IsShown() then out[#out + 1] = row.name:GetText() end end
           return out
         end)())
-        assert.equal(0.4, W().picker.rows[1].name:GetAlpha())
+        assert.is_true(W().picker.rows[1].inRing:IsShown())
         Press("PAD1")
         assert.equal("picker", State().mode)
         assert.equal(1, #Saved(1).slices)
+        assert.equal(1, #wow.uiErrors)
       end)
 
       describe("Emotes tab (spec 030 T3)", function()
@@ -3254,12 +2816,14 @@ describe("RingEditor window art (spec 013 T1)", function()
           WithEmotes({ { kind = "emote", id = "DANCE" } })
           local rows = W().picker.rows
           assert.same({ "Bow", "Charge", "Cheer", "Dance", "Forthealliance", "Wave" }, RowNames())
-          assert.equal(0.4, rows[4].name:GetAlpha())
-          assert.equal(1, rows[1].name:GetAlpha())
+          assert.is_true(rows[4].inRing:IsShown())
+          assert.is_false(rows[1].inRing:IsShown())
           Press("PADDDOWN", "PADDDOWN", "PADDDOWN")
           Press("PAD1")
           assert.equal("picker", State().mode)
+          assert.equal(4, State().row)
           assert.equal(1, #Saved(1).slices)
+          assert.equal(1, #wow.uiErrors)
         end)
 
         it("a full ring refuses as for other kinds", function()
@@ -3270,14 +2834,6 @@ describe("RingEditor window art (spec 013 T1)", function()
           for _, slice in ipairs(Saved(1).slices) do assert.equal("item", slice.kind) end
         end)
 
-        it("flat fallback tabs are 50 px cells, so eight end inside the 480 px picker", function()
-          OpenPickerOnEmpty({ "PanelTopTabButtonTemplate" })
-          local picker = W().picker
-          for _, tab in ipairs(picker.tabs) do assert.equal(50, tab:GetWidth()) end
-          local _, _, _, x = picker.items:GetPoint(1)
-          assert.equal(64, x)
-          assert.is_true(x + 8 * 50 <= picker:GetWidth())
-        end)
       end)
 
       it("the note shows on Toys under a filter, and always on Gear", function()
@@ -3293,16 +2849,13 @@ describe("RingEditor window art (spec 013 T1)", function()
         end
         GoTo("toys")
         assert.equal(NOTE, picker.note:GetText())
-        -- the rows sit one row lower, and the last row slot is gone
-        local _, _, _, _, y1 = picker.rows[1]:GetPoint(1)
-        assert.equal(-44 - 28, y1)
-        assert.is_true(picker.rows[1]:IsShown())
-        assert.is_false(picker.rows[8]:IsShown())
-        assert.equal(-44 - 28 - 20, select(5, picker.empty:GetPoint(1)))
+        -- the list inset starts one note lower, and the list is that much shorter
+        assert.equal(-96, select(5, picker.inset:GetPoint(1)))
+        assert.equal(310, picker.rows[1]:GetParent():GetHeight())
         Press("PADLSHOULDER")
         assert.is_false(NoteShown())
-        _, _, _, _, y1 = picker.rows[1]:GetPoint(1)
-        assert.equal(-44, y1)
+        assert.equal(-58, select(5, picker.inset:GetPoint(1)))
+        assert.equal(348, picker.rows[1]:GetParent():GetHeight())
       end)
 
       it("the note goes away on TOYS_UPDATED once the filters are default, and is never focusable", function()
@@ -3336,7 +2889,7 @@ describe("RingEditor window art (spec 013 T1)", function()
         OpenPickerOnEmpty()
         wow.toyDefaultFilters = false
         wow.toyFilter = {}
-        for i = 1, 12 do
+        for i = 1, 20 do
           wow.toys[200 + i] = { name = "Toy" .. string.format("%02d", i), icon = i, owned = true }
           wow.toyFilter[i] = 200 + i
         end
@@ -3344,15 +2897,17 @@ describe("RingEditor window art (spec 013 T1)", function()
         wow.AdvanceTime(0)
         GoTo("toys")
         assert.is_true(NoteShown())
-        for _ = 1, 9 do Press("PADDDOWN") end
-        assert.equal(10, State().row)
-        local focusedWidget
-        for i, widget in ipairs(W().picker.rows) do
-          if widget:IsShown() and widget.rowIndex == State().row then focusedWidget = i end
+        for _ = 1, 19 do Press("PADDDOWN") end
+        assert.equal(20, State().row)
+        local focused
+        for _, widget in ipairs(W().picker.rows) do
+          if widget:IsShown() and widget.rowIndex == State().row then focused = widget end
         end
-        assert.is_not_nil(focusedWidget)
-        assert.is_true(focusedWidget <= 7)
-        assert.is_false(W().picker.rows[8]:IsShown())
+        assert.is_not_nil(focused)
+        -- Fully inside the 310 px view the note leaves: its bottom is not below the clip's.
+        local y = select(5, focused:GetPoint(1))
+        assert.is_true(y - 46 >= -focused:GetParent():GetHeight())
+        assert.equal(310, focused:GetParent():GetHeight())
       end)
 
       it("each collection event rebuilds the open tab (next frame)", function()
@@ -3368,220 +2923,40 @@ describe("RingEditor window art (spec 013 T1)", function()
           wow.mounts[n + 10] = { name = "M" .. n, spellID = n, icon = n, isCollected = true }
           wow.FireEvent(event)
           wow.AdvanceTime(0)
-          local count = 0
-          for _, row in ipairs(W().picker.rows) do if row:IsShown() then count = count + 1 end end
-          assert.equal(math.min(n + 1, 8), count, event)
+          assert.equal(n + 1, ns.RingEditorInternal.AddPickerRowCount(), event)
+          local shown = 0
+          for _, row in ipairs(W().picker.rows) do if row:IsShown() then shown = shown + 1 end end
+          assert.equal(math.min(n + 1, 8), shown, event) -- the view holds 8 widgets' worth
           n = n + 1
         end
       end)
     end)
 
-    describe("picker tabs (AC5)", function()
-      local function DrawnOpen(tab)
-        return tab.LeftActive:IsShown() and tab.MiddleActive:IsShown() and tab.RightActive:IsShown()
-          and not tab.Left:IsShown() and not tab.Middle:IsShown() and not tab.Right:IsShown()
-      end
-      local function DrawnClosed(tab)
-        return not tab.LeftActive:IsShown() and not tab.MiddleActive:IsShown()
-          and not tab.RightActive:IsShown() and tab.Left:IsShown() and tab.Middle:IsShown()
-          and tab.Right:IsShown()
-      end
-
-      it("are PanelTopTabButtonTemplate top tabs on the picker, with the Items tab drawn open", function()
-        OpenPickerOnEmpty()
-        local picker = W().picker
-        for _, tab in ipairs(picker.tabs) do
-          assert.equal("PanelTopTabButtonTemplate", tab.template)
-          assert.is_true(tab.templated)
-          assert.is_true(tab.isTopTab)
-          assert.is_false(tab.protected == true)
-          assert.is_nil(tab.focus) -- no controller focus on picker tabs
-        end
-        assert.equal("Items", picker.items.Text:GetText())
-        assert.equal("Spells", picker.spells.Text:GetText())
-        assert.same(picker.tabs, picker.Tabs)
-        -- The template's OnShow resized them from the picker's fields.
-        assert.same({ padding = -6, minWidth = 40, maxWidth = 96 }, picker.items.resizedWith)
-        assert.is_true(picker.items:GetWidth() >= 40)
-        assert.is_true(picker.items:IsVisible())
-      end)
-
-      it("are eight, in RingPicker.TABS order, labelled Items, Gear to Emotes", function()
-        OpenPickerOnEmpty()
-        local picker = W().picker
-        assert.same(ns.RingPicker.TABS, ns.RingEditorState.PICKER_TABS)
-        local labels = {}
-        for i, tab in ipairs(picker.tabs) do
-          assert.equal(ns.RingPicker.TABS[i], tab.pickerTab)
-          labels[i] = tab.Text:GetText()
-        end
-        assert.same({ "Items", "Gear", "Spells", "Professions", "Mounts", "Pets", "Toys", "Emotes" }, labels)
-      end)
-
-      it("fit: no overlap, each starts at or past the previous right edge, the last ends inside the picker", function()
-        OpenPickerOnEmpty()
-        local picker = W().picker
-        local left, prevRight
-        for _, tab in ipairs(picker.tabs) do
-          local _, relativeTo, relativePoint, x = tab:GetPoint(1)
-          if relativeTo == picker then
-            left = x
-          else
-            assert.equal("TOPRIGHT", relativePoint)
-            assert.is_true(x >= 0)
-            left = prevRight + x
-          end
-          if prevRight then assert.is_true(left >= prevRight) end
-          prevRight = left + tab:GetWidth()
-          assert.is_true(tab:GetWidth() >= 40)
-        end
-        assert.is_true(prevRight <= picker:GetWidth())
-        -- Spec 031: at the stub's 6 px per character the eight tabs end at 458 of the 480 px picker.
-        assert.equal(480, picker:GetWidth())
-        assert.is_true(prevRight <= 458)
-      end)
-
-      it("RB walks every tab to Emotes and stops, LB walks back to Items and stops", function()
-        OpenPickerOnEmpty()
-        local picker = W().picker
-        local order = ns.RingPicker.TABS
-        for i = 2, #order do
-          Press("PADRSHOULDER")
-          assert.equal(order[i], State().pickerTab)
-          assert.is_true(DrawnOpen(picker.tabs[i]))
-          assert.is_true(DrawnClosed(picker.tabs[i - 1]))
-        end
-        Press("PADRSHOULDER")
-        assert.equal("emotes", State().pickerTab)
-        for _ = #order - 1, 1, -1 do Press("PADLSHOULDER") end
-        assert.equal("items", State().pickerTab)
-        Press("PADLSHOULDER")
-        assert.equal("items", State().pickerTab)
-      end)
-
-      it("a click opens each tab, and does nothing in combat or outside picker mode", function()
-        OpenPickerOnEmpty()
-        local picker = W().picker
-        for _, tab in ipairs(picker.tabs) do
-          tab:Click()
-          assert.equal(tab.pickerTab, State().pickerTab)
-          assert.is_true(DrawnOpen(tab))
-        end
-        wow.inCombat = true
-        picker.items:Click()
-        assert.equal("emotes", State().pickerTab)
-        wow.inCombat = false
-        Press("PAD2")
-        picker.items:Click()
-        assert.equal("browse", State().mode)
-        assert.equal("emotes", State().pickerTab)
-      end)
-
-      it("draw only the open tab selected: open, RB, LB and a mouse click on Gear", function()
-        OpenPickerOnEmpty()
-        local picker = W().picker
-        assert.is_true(DrawnOpen(picker.items))
-        assert.is_true(DrawnClosed(picker.gear))
-        assert.is_true(picker.items.selected:IsShown())
-        assert.equal("GameFontHighlightSmall", picker.items.normalFont)
-        assert.equal("GameFontNormalSmall", picker.gear.normalFont)
-        Press("PADRSHOULDER")
-        assert.equal("gear", State().pickerTab)
-        assert.is_true(DrawnClosed(picker.items))
-        assert.is_true(DrawnOpen(picker.gear))
-        Press("PADLSHOULDER")
-        assert.is_true(DrawnOpen(picker.items))
-        assert.is_true(DrawnClosed(picker.gear))
-        picker.gear:Click()
-        assert.equal("gear", State().pickerTab)
-        assert.is_true(DrawnOpen(picker.gear))
-        assert.is_true(DrawnClosed(picker.items))
-        picker.items:Click()
-        assert.equal("items", State().pickerTab)
-        assert.is_true(DrawnOpen(picker.items))
-      end)
-
-      it("the mouse-over art shows only on the closed tab, and flips with LB, RB and clicks", function()
-        OpenPickerOnEmpty()
-        local picker = W().picker
-        local function Highlights(tab)
-          local n = 0
-          for _, key in ipairs({ "LeftHighlight", "MiddleHighlight", "RightHighlight" }) do
-            if tab[key]:IsShown() then n = n + 1 end
-          end
-          return n
-        end
-        assert.equal(0, Highlights(picker.items))
-        assert.equal(3, Highlights(picker.gear))
-        Press("PADRSHOULDER")
-        assert.equal(3, Highlights(picker.items))
-        assert.equal(0, Highlights(picker.gear))
-        Press("PADLSHOULDER")
-        assert.equal(0, Highlights(picker.items))
-        assert.equal(3, Highlights(picker.gear))
-        picker.gear:Click()
-        assert.equal(3, Highlights(picker.items))
-        assert.equal(0, Highlights(picker.gear))
-      end)
-
-      it("the open tab text sits at the top-tab selected offset, a closed one at the other", function()
-        OpenPickerOnEmpty()
-        local picker = W().picker
-        local function TextY(tab)
-          assert.equal(1, #tab.Text.points) -- the template's CENTER anchor was replaced, not added to
-          return tab.Text.points[1][5]
-        end
-        assert.equal(-4, TextY(picker.items))
-        assert.equal(-8, TextY(picker.gear))
-      end)
-
-      it("PanelTopTabButtonTemplate missing: flat labels, the open one marked, tabs still switch", function()
-        OpenPickerOnEmpty({ "PanelTopTabButtonTemplate" })
-        local picker = W().picker
-        for _, tab in ipairs({ picker.items, picker.gear }) do
-          assert.is_nil(tab.template)
-          assert.is_false(tab.templated)
-        end
-        assert.is_nil(picker.Tabs)
-        assert.is_true(picker.items.selected:IsShown())
-        assert.is_false(picker.gear.selected:IsShown())
-        Press("PADRSHOULDER")
-        assert.is_true(picker.gear.selected:IsShown())
-        assert.is_false(picker.items.selected:IsShown())
-        picker.items:Click()
-        assert.equal("items", State().pickerTab)
-        assert.is_true(picker.items.selected:IsShown())
-        -- It still adds.
-        Press("PAD1")
-        assert.same({ 111 }, SavedIDs(1))
-      end)
-    end)
-
     describe("picker rows", function()
-      it("are list rows: dark backdrop, then one gray band for focus and mouse-over, only on the focused row",
+      it("are Mount Journal rows: background from 42 px, one highlight for focus and hover, on the focused row",
         function()
         OpenPickerOnEmpty(nil, function()
-          wow.knownAtlases[BAND_ATLAS] = true
-          wow.knownAtlases["search-highlight"] = true
+          wow.knownAtlases["PetList-ButtonBackground"] = true
+          wow.knownAtlases["PetList-ButtonHighlight"] = true
           wow.SetInputStyle("Gamepad")
         end)
         local rows = W().picker.rows
         for _, row in ipairs(rows) do
           assert.is_nil(row.focus)
           assert.is_nil(row.hover)
-          for _, texture in ipairs(row.textures) do
-            assert.is_not.equal("HIGHLIGHT", texture.layer)
-            assert.is_not.equal("search-highlight", texture:GetAtlas())
-            assert.is_not.equal("auctionhouse-nav-button-highlight", texture:GetAtlas())
-          end
-          -- Above the backdrop, under the icon, name and count; normal blend, at 0.15.
-          assert.equal(BAND_ATLAS, row.band:GetAtlas())
-          assert.equal(0.15, row.band:GetAlpha())
-          assert.is_nil(row.band.blendMode)
+          for _, texture in ipairs(row.textures) do assert.is_not.equal("HIGHLIGHT", texture.layer) end
+          assert.equal("PetList-ButtonBackground", row.bg:GetAtlas())
+          assert.equal("PetList-ButtonHighlight", row.band:GetAtlas())
+          assert.equal(1, row.band:GetAlpha())
           assert.equal("BACKGROUND", row.band.layer)
           assert.equal("BACKGROUND", row.bg.layer)
           assert.is_true(row.band.sublevel > (row.bg.sublevel or 0))
-          for _, region in ipairs({ row.icon, row.name, row.count }) do assert.equal("ARTWORK", region.layer) end
+          assert.same({ "TOPLEFT", row, "TOPLEFT", 42, 0 }, { row.bg:GetPoint(1) })
+          assert.same({ "BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 0 }, { row.bg:GetPoint(2) })
+          assert.same({ row.bg:GetPoint(1) }, { row.band:GetPoint(1) })
+          assert.same({ row.bg:GetPoint(2) }, { row.band:GetPoint(2) })
+          for _, region in ipairs({ row.name, row.count, row.inRing }) do assert.equal("OVERLAY", region.layer) end
+          assert.equal("ARTWORK", row.icon.layer)
         end
         assert.is_true(rows[1].band:IsShown())
         assert.is_false(rows[2].band:IsShown())
@@ -3592,29 +2967,97 @@ describe("RingEditor window art (spec 013 T1)", function()
         assert.equal(rows[2], PickerArrowOn())
       end)
 
-      it("a disabled row stays dimmed and gets the same full band and arrow when focused", function()
+      it("are 46 px tall with a 38 px icon outside the background, whose right end is the content width", function()
+        OpenPickerOnEmpty()
+        local row = W().picker.rows[1]
+        assert.same({ 317, 46 }, { row:GetSize() })
+        assert.same({ 38, 38 }, { row.icon:GetSize() })
+        assert.same({ "LEFT", row, "LEFT", 0, 0 }, { row.icon:GetPoint(1) })
+        assert.equal(row:GetWidth(), 317) -- the list's content width: it stops before the scroll bar
+        assert.equal("GameFontNormal", row.name.template)
+        assert.equal(2, row.name:GetMaxLines())
+        assert.equal(317 - 38 - 10 - 6, row.name:GetWidth())
+        assert.same({ "LEFT", row.icon, "RIGHT", 10, 1 }, { row.name:GetPoint(1) })
+        assert.same({ "BOTTOMRIGHT", row.icon, "BOTTOMRIGHT", -2, 2 }, { row.count:GetPoint(1) })
+      end)
+
+      it("show the count on the icon above 1 only", function()
+        OpenPickerOnEmpty()
+        wow.items[444] = { name = "Apple", icon = 1004, count = 1, spell = true }
+        wow.bags[0] = { size = 3, 111, 222, 444, stacks = { 5, 3, 1 } }
+        wow.FireEvent("BAG_UPDATE_DELAYED")
+        wow.AdvanceTime(0)
+        local counts = {}
+        for _, row in ipairs(W().picker.rows) do
+          if row:IsShown() then counts[row.name:GetText()] = row.count:GetText() end
+        end
+        assert.same({ Apple = "", ["Conjured Bread"] = "5", ["Healing Potion"] = "3" }, counts)
+        assert.equal("NumberFontNormal", W().picker.rows[1].count.template)
+      end)
+
+      it("a row in the ring is greyed, says In Ring at the right end and narrows its name", function()
+        OpenPicker({ Item(111) })
+        local row, other = W().picker.rows[1], W().picker.rows[2]
+        assert.is_true(row.icon.desaturated)
+        assert.equal(0.25, row.icon:GetAlpha())
+        assert.equal(0.25, row.count:GetAlpha())
+        assert.equal("GameFontDisable", row.name.fontObject)
+        assert.is_true(row.inRing:IsShown())
+        assert.equal("In Ring", row.inRing:GetText())
+        assert.equal("GameFontDisableSmall", row.inRing.template)
+        assert.same({ "RIGHT", row, "RIGHT", -10, 0 }, { row.inRing:GetPoint(1) })
+        assert.equal(317 - 38 - 10 - 6 - 50, row.name:GetWidth())
+        assert.is_false(other.icon.desaturated)
+        assert.equal(1, other.icon:GetAlpha())
+        assert.equal("GameFontNormal", other.name.fontObject)
+        assert.is_false(other.inRing:IsShown())
+        assert.equal(317 - 38 - 10 - 6, other.name:GetWidth())
+      end)
+
+      it("a widget that showed an in-ring row goes back to the normal look for the next row", function()
+        OpenPicker({ Item(111) })
+        local row = W().picker.rows[1]
+        assert.is_true(row.inRing:IsShown())
+        wow.bags[0] = { size = 1, 222 } -- Conjured Bread is gone: the same widget now shows a normal row
+        wow.FireEvent("BAG_UPDATE_DELAYED")
+        wow.AdvanceTime(0)
+        assert.equal("Healing Potion", row.name:GetText())
+        assert.is_false(row.icon.desaturated)
+        assert.equal(1, row.icon:GetAlpha())
+        assert.equal(1, row.count:GetAlpha())
+        assert.equal("GameFontNormal", row.name.fontObject)
+        assert.equal(317 - 38 - 10 - 6, row.name:GetWidth())
+        assert.is_false(row.inRing:IsShown())
+      end)
+
+      it("a row in the ring takes the focus and the same highlight and arrow, and A adds nothing", function()
         OpenPicker({ Item(111) }, nil, function() wow.SetInputStyle("Gamepad") end)
         local rows = W().picker.rows
+        assert.equal(2, State().row) -- it opens on the first row that can be added
+        Press("PADDUP")
         assert.equal(1, State().row)
         assert.is_true(rows[1].band:IsShown()) -- Conjured Bread is already in the ring
-        assert.equal(0.15, rows[1].band:GetAlpha())
-        assert.equal(1, rows[1]:GetAlpha())
         assert.equal(rows[1], PickerArrowOn())
-        assert.equal(0.4, rows[1].name:GetAlpha())
-        assert.equal(0.4, rows[1].icon:GetAlpha())
-        assert.equal(0.4, rows[1].count:GetAlpha())
-        assert.equal(1, rows[2].name:GetAlpha())
+        assert.is_true(rows[1].inRing:IsShown())
         Press("PAD1")
         assert.equal("picker", State().mode)
         assert.same({ 111 }, SavedIDs(1))
       end)
 
-      it("names are cut inside the row (one line, fixed width)", function()
-        OpenPickerOnEmpty()
+      it("the highlight falls back to the gray band and the background to the dark cell with atlases unknown",
+        function()
+        OpenPickerOnEmpty(nil, function()
+          wow.knownAtlases[BAND_ATLAS] = true
+          wow.SetInputStyle("Gamepad")
+        end)
         local row = W().picker.rows[1]
-        assert.equal(1, row.name:GetMaxLines())
-        assert.is_true(row.name:GetWidth() > 0)
-        assert.is_true(row.name:GetWidth() < row:GetWidth())
+        assert.is_nil(row.bg:GetAtlas())
+        assert.same({ 0, 0, 0, 0.5 }, row.bg.colorTexture)
+        assert.equal(BAND_ATLAS, row.band:GetAtlas())
+        assert.equal(0.15, row.band:GetAlpha())
+        assert.same({ "TOPLEFT", row, "TOPLEFT", 42, 0 }, { row.band:GetPoint(1) })
+        assert.is_true(row.band:IsShown())
+        assert.equal(row, PickerArrowOn())
       end)
 
       it("the band falls back to plain white at 0.15 with its atlas unknown, and the arrow to text", function()
@@ -3629,7 +3072,7 @@ describe("RingEditor window art (spec 013 T1)", function()
       end)
     end)
 
-    describe("confirm panel (AC4)", function()
+    describe("confirm buttons (spec 033 T7)", function()
       local function OpenConfirm(missing)
         Open({ Item(111) }, missing)
         ToButton(1)
@@ -3637,24 +3080,22 @@ describe("RingEditor window art (spec 013 T1)", function()
         assert.equal("confirm", State().mode)
       end
 
-      it("sits on an inset behind its text and has red Confirm and Cancel buttons", function()
+      it("has red Yes and No buttons, 120 x 22", function()
         OpenConfirm()
         local panel = Confirm()
-        assert.equal("InsetFrameTemplate", panel.art.template)
-        assert.is_true(panel.art.templated)
-        assert.is_true(panel.art.frameLevel < panel.frameLevel)
         for _, button in ipairs({ panel.ok, panel.cancel }) do
           assert.equal("UIPanelButtonTemplate", button.template)
           assert.is_true(button.templated)
           assert.is_false(button.protected == true)
           assert.is_true(button.label:GetWidth() < button:GetWidth())
+          assert.same({ 120, 22 }, { button:GetSize() })
         end
-        assert.equal("Confirm", panel.ok.label:GetText())
-        assert.equal("Confirm", panel.ok:GetText())
-        assert.equal("Cancel", panel.cancel.label:GetText())
+        assert.equal("Yes", panel.ok.label:GetText())
+        assert.equal("Yes", panel.ok:GetText())
+        assert.equal("No", panel.cancel.label:GetText())
       end)
 
-      it("the buttons behave as before: Cancel closes, Confirm acts; A and B too", function()
+      it("the buttons behave as before: No closes, Yes acts; A and B too", function()
         OpenConfirm()
         Confirm().cancel:Click()
         assert.equal("browse", State().mode)
@@ -3668,26 +3109,24 @@ describe("RingEditor window art (spec 013 T1)", function()
         assert.same({}, SavedIDs(1))
       end)
 
-      it("the Rename label goes on the same button and Confirm comes back", function()
+      it("Rename has Accept and Cancel on its own buttons", function()
         Open({ Item(111) })
         ToButton(3)
         Press("PAD1")
         assert.is_true(Editor.IsRenaming())
-        assert.equal("Rename", Confirm().ok.label:GetText())
-        assert.equal("Rename", Confirm().ok:GetText())
+        assert.equal("Accept", W().rename.ok.label:GetText())
+        assert.equal("Cancel", W().rename.cancel.label:GetText())
         Press("PAD2", "PADDLEFT", "PADDLEFT", "PAD1")
         assert.equal("confirm", State().mode)
-        assert.equal("Confirm", Confirm().ok.label:GetText())
+        assert.equal("Yes", Confirm().ok.label:GetText())
       end)
 
-      it("UIPanelButtonTemplate and InsetFrameTemplate missing: flat buttons and panel, same behavior", function()
-        OpenConfirm({ "UIPanelButtonTemplate", "InsetFrameTemplate" })
+      it("UIPanelButtonTemplate missing: flat buttons, same behavior", function()
+        OpenConfirm({ "UIPanelButtonTemplate" })
         local panel = Confirm()
-        assert.is_false(panel.art.templated)
-        assert.is_not_nil(panel.art.bg)
         assert.is_false(panel.ok.templated)
-        assert.equal("Confirm", panel.ok.label:GetText())
-        assert.equal("Cancel", panel.cancel.label:GetText())
+        assert.equal("Yes", panel.ok.label:GetText())
+        assert.equal("No", panel.cancel.label:GetText())
         panel.cancel:Click()
         assert.equal("browse", State().mode)
         Press("PAD1")
@@ -3702,7 +3141,7 @@ describe("RingEditor window art (spec 013 T1)", function()
         ToButton(3)
         Press("PAD1")
         assert.is_true(Editor.IsRenaming())
-        return Confirm().editBox
+        return Rename().editBox
       end
 
       it("is an InputBoxTemplate box with max letters, the ID prefilled and the focus", function()
@@ -3731,7 +3170,7 @@ describe("RingEditor window art (spec 013 T1)", function()
         -- Escape closes the box, clears the focus, and leaves the ring alone.
         ToButton(3)
         Press("PAD1")
-        local again = Confirm().editBox
+        local again = Rename().editBox
         again:SetText("Other")
         again.scripts.OnEscapePressed(again)
         assert.is_false(Editor.IsRenaming())
@@ -3741,12 +3180,12 @@ describe("RingEditor window art (spec 013 T1)", function()
         -- A user edit clears the message; a script edit does not.
         ToButton(3)
         Press("PAD1")
-        local third = Confirm().editBox
-        Confirm().message:SetText("Too long")
+        local third = Rename().editBox
+        Rename().message:SetText("Too long")
         third.scripts.OnTextChanged(third, false)
-        assert.equal("Too long", Confirm().message:GetText())
+        assert.equal("Too long", Rename().message:GetText())
         third.scripts.OnTextChanged(third, true)
-        assert.equal("", Confirm().message:GetText())
+        assert.equal("", Rename().message:GetText())
       end)
 
       it("A renames and B closes, as before; the template's focus scripts stay", function()
@@ -3756,7 +3195,7 @@ describe("RingEditor window art (spec 013 T1)", function()
         assert.is_not_nil(ns.Rings.Get("Bread"))
         ToButton(3)
         Press("PAD1")
-        local second = Confirm().editBox
+        local second = Rename().editBox
         assert.is_function(second.scripts.OnTabPressed)
         assert.is_function(second.scripts.OnEditFocusGained)
         Press("PAD2")
@@ -3778,7 +3217,7 @@ describe("RingEditor window art (spec 013 T1)", function()
         assert.is_not_nil(ns.Rings.Get("Food"))
         ToButton(3)
         Press("PAD1")
-        Confirm().editBox.scripts.OnEscapePressed(Confirm().editBox)
+        Rename().editBox.scripts.OnEscapePressed(Rename().editBox)
         assert.is_false(Editor.IsRenaming())
       end)
     end)
@@ -3871,19 +3310,25 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
     wow.bags[0] = { size = 4, 111, 222, 333 }
     wow.spells[7] = { name = "Smite", icon = 2001, known = true }
     wow.spellbook.lines = { { items = { { spellID = 7, name = "Smite", icon = 2001 } } } }
+    wow.knownAtlases["gamepad-uiframemetal-largeportrait-focus"] = true -- the window glow
     if opts.gamepad ~= false then wow.SetInputStyle("Gamepad") end
     if opts.before then opts.before() end
     assert.is_true(Editor.Open())
   end
-  -- From the ring list: open the picker on ring 1's first empty slot (slot 2).
+  local function KnowNewRingArt()
+    for _, atlas in pairs(NEW_RING_ART) do wow.knownAtlases[atlas] = true end
+  end
+  -- From the ring list: open the picker on ring 1's first empty slot (slot 2), then up to row 1 (it opens
+  -- on the first row that can be added, and Conjured Bread, row 1, is in ring 1).
   local function ToPicker()
     Press("PADDRIGHT", "PADDRIGHT", "PAD1")
     assert.equal("picker", State().mode)
+    Press("PADDUP")
   end
 
-  describe("ring rows and Add ring", function()
+  describe("ring cards and New Ring", function()
     it("controller mode: focused, selected, both and neither", function()
-      Setup()
+      Setup({ before = KnowNewRingArt })
       local tabs = W().tabs
       -- Ring 1: focused and selected. All three looks show.
       assert.equal(tabs[1], ArrowOn())
@@ -3902,11 +3347,14 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
       assert.is_true(tabs[2].selected:IsShown())
       assert.is_false(tabs[1].selected:IsShown())
       assert.is_false(tabs[1].band:IsShown())
-      -- Add ring (with some rings) is the last row.
+      -- New Ring (with some rings) is the last entry: the arrow and its hover art, and no card band.
       Press("PADDDOWN")
-      assert.equal("Add ring", tabs[4].label:GetText())
-      assert.equal(tabs[4], ArrowOn())
-      assert.same({ 4 }, TabBands())
+      assert.equal("New Ring", W().newRing.label:GetText())
+      assert.equal(W().newRing, ArrowOn())
+      assert.same({}, TabBands())
+      assert.equal("common-button-tertiary-hover", W().newRing.stateArt:GetAtlas())
+      Press("PADDUP")
+      assert.equal("common-button-tertiary-normal", W().newRing.stateArt:GetAtlas())
       AtMostOneArrow()
     end)
 
@@ -3922,7 +3370,7 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
       Press("PAD1")
       assert.equal(2, State().selected)
       assert.is_true(tabs[2].selected:IsShown())
-      Press("PADDDOWN", "PADDDOWN", "PAD1") -- A on Add ring creates a ring
+      Press("PADDDOWN", "PADDDOWN", "PAD1") -- A on New Ring creates a ring
       assert.equal(4, #SofaboundCharDB.rings.list)
       assert.is_nil(ArrowOn())
       assert.same({}, TabBands())
@@ -3948,13 +3396,13 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
       assert.same({ 1 }, TabBands())
     end)
 
-    it("the last of 8 rings works like the others, with Add ring hidden", function()
+    it("the last of 8 rings works like the others, with New Ring hidden", function()
       Setup({ ids = { "1", "2", "3", "4", "5", "6", "7", "8" }, contents = {} })
-      for _ = 1, 10 do Press("PADDDOWN") end
+      for _ = 1, 7 do Press("PADDDOWN") end
       assert.equal(8, State().tab)
       assert.equal(W().tabs[8], ArrowOn())
       assert.same({ 8 }, TabBands())
-      assert.is_false(W().tabs[9]:IsShown())
+      assert.is_false(W().newRing:IsShown())
     end)
 
     it("the arrow follows the focus after a delete, a rename, a slash command and a click", function()
@@ -3977,7 +3425,7 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
       assert.equal(tabs[1], ArrowOn())
       assert.same({ 1 }, TabBands())
       -- A delete from the editor itself (the confirm panel hides the arrow while it's open).
-      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN", "PADDRIGHT", "PAD1")
+      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN", "PADDLEFT", "PADDLEFT", "PAD1")
       assert.equal("confirm", State().mode)
       assert.is_nil(ArrowOn())
       Press("PAD1")
@@ -4000,13 +3448,14 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
   end)
 
   describe("position, level and mouse", function()
-    it("ring rows: the window's child, 27 left of the row, one level above the border (500)", function()
+    it("ring rows: the window's child, 27 left of the row, one level above the glow (505) and border (500)", function()
       Setup()
       local arrow, tab = W().arrow, W().tabs[1]
       assert.equal(Frame(), arrow:GetParent())
       assert.same({ "LEFT", tab, "LEFT", -27, 0 }, { arrow:GetPoint(1) })
       assert.equal(500, Frame().NineSlice:GetFrameLevel())
-      assert.equal(501, arrow:GetFrameLevel())
+      assert.equal(505, Frame().glow:GetFrameLevel())
+      assert.equal(506, arrow:GetFrameLevel())
       assert.is_false(arrow:IsMouseEnabled())
       assert.is_nil(arrow.name)
     end)
@@ -4015,14 +3464,15 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
       Setup()
       local frame, tabs = Frame(), W().tabs
       for i, tab in ipairs(tabs) do
-        assert.same({ 164, 30 }, { tab:GetSize() })
-        assert.same({ "TOPLEFT", frame, "TOPLEFT", 10, -64 - (i - 1) * 34 }, { tab:GetPoint(1) })
+        assert.same({ 194, 44 }, { tab:GetSize() })
+        assert.same({ "TOPLEFT", frame, "TOPLEFT", 11, -61 - (i - 1) * 44 }, { tab:GetPoint(1) })
         assert.equal(frame:GetFrameLevel() + 1, tab:GetFrameLevel())
       end
+      assert.equal(frame:GetFrameLevel() + 1, W().newRing:GetFrameLevel())
       assert.equal(500, frame.NineSlice:GetFrameLevel())
       assert.equal(frame:GetFrameLevel(), frame.tabInset:GetFrameLevel())
-      assert.equal(frame:GetFrameLevel() + 6, W().confirm:GetFrameLevel())
-      assert.equal(frame:GetFrameLevel() + 1, W().picker:GetFrameLevel())
+      assert.equal(520, W().popup:GetFrameLevel())
+      assert.equal(W().popup:GetFrameLevel() + 1, W().picker:GetFrameLevel()) -- the popup's content
       for _, slot in ipairs(W().slots) do assert.equal(frame:GetFrameLevel() + 1, slot:GetFrameLevel()) end
     end)
 
@@ -4034,6 +3484,14 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
       assert.is_table(Frame().NineSlice)
       assert.equal(W().tabs[1], ArrowOn())
       assert.equal(Frame().NineSlice:GetFrameLevel() + 1, W().arrow:GetFrameLevel())
+    end)
+
+    it("the glow's atlas missing: one above the border (it draws nothing to cover)", function()
+      Setup({ before = function() wow.knownAtlases["gamepad-uiframemetal-largeportrait-focus"] = nil end })
+      assert.is_table(Frame().glow)
+      assert.is_nil(Frame().glow.texture)
+      assert.equal(W().tabs[1], ArrowOn())
+      assert.equal(501, W().arrow:GetFrameLevel())
     end)
 
     it("no border (the window template missing): four levels above the window", function()
@@ -4115,19 +3573,33 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
       end)
     end
 
-    it("a ring row hidden by fewer rings loses its hover, with no OnLeave or OnHide", function()
+    it("a ring card hidden by fewer rings loses its hover, with no OnLeave or OnHide", function()
       Setup()
-      local add = W().tabs[4]
-      Fire(add, "OnEnter")
-      assert.same({ 1, 4 }, TabBands())
-      add.scripts.OnHide = nil
+      local gear = W().tabs[3]
+      Fire(gear, "OnEnter")
+      assert.same({ 1, 3 }, TabBands())
+      gear.scripts.OnHide = nil
       Run("ring Gear delete")
+      assert.is_false(gear:IsShown())
+      assert.is_nil(gear.hovered)
+      assert.is_false(gear.band:IsShown())
+      Run("ring new")
+      assert.is_true(gear:IsShown())
+      assert.same({ 1 }, TabBands())
+    end)
+
+    it("New Ring hidden by the 8th ring loses its hover and press, with no OnLeave or OnHide", function()
+      Setup({ ids = { "1", "2", "3", "4", "5", "6", "7" }, contents = {}, before = KnowNewRingArt })
+      local add = W().newRing
+      Fire(add, "OnEnter")
+      Fire(add, "OnMouseDown")
+      assert.equal("common-button-tertiary-pressed", add.stateArt:GetAtlas())
+      add.scripts.OnHide = nil
+      Run("ring new")
       assert.is_false(add:IsShown())
       assert.is_nil(add.hovered)
-      assert.is_false(add.band:IsShown())
-      Run("ring new")
-      assert.is_true(add:IsShown())
-      assert.same({ 1 }, TabBands())
+      assert.is_nil(add.pressed)
+      assert.equal("common-button-tertiary-normal", add.stateArt:GetAtlas())
     end)
 
     it("an Add slice row hidden by a shorter list loses its hover, with no OnLeave or OnHide", function()
@@ -4192,14 +3664,13 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
       AtMostOneArrow()
     end)
 
-    it("none over the slot picker, a confirm panel, the rename box or the open Style list", function()
+    it("none over a confirm panel, the rename box or the open Style list", function()
       Setup()
       local function Mode() return Editor.IsRenaming() and "rename" or State().mode end
       local cases = {
-        place = function() Press("PAD4") end,
-        confirm = function() Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN", "PAD1") end,
+        confirm = function() Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN", "PADDLEFT", "PAD1") end,
         rename = function()
-          Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN", "PADDRIGHT", "PADDRIGHT", "PAD1")
+          Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN", "PAD1")
         end,
         styleList = function() Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PAD1") end,
       }
@@ -4219,7 +3690,7 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
       end
     end)
 
-    it("never on the Back button or the picker tab labels", function()
+    it("never on the picker's side tabs", function()
       Setup()
       ToPicker()
       for _, key in ipairs({ "PADRSHOULDER", "PADRSHOULDER", "PADLSHOULDER", "PADDDOWN" }) do
@@ -4227,7 +3698,6 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
         local target = PickerArrowOn()
         if target then
           assert.is_number(target.rowIndex)
-          assert.not_equal(W().back, target)
           for _, tab in ipairs(W().picker.tabs) do assert.not_equal(tab, target) end
         end
       end
@@ -4303,7 +3773,8 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
       UIParent:Show()
       assert.equal("browse", State().mode)
       assert.is_nil(PickerArrowOn())
-      assert.is_nil(ArrowOn()) -- the focus is on the slots
+      -- The popup closed with the window; the focus is still on slot 2, which has its arrow back.
+      assert.equal(W().slots[2].icon, ArrowOn())
       assert.same({}, PickerBands())
       AtMostOneArrow()
     end)
@@ -4365,7 +3836,7 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
       end)
     end
 
-    for _, template in ipairs({ "ButtonFrameTemplate", "InsetFrameTemplate", "PanelTopTabButtonTemplate" }) do
+    for _, template in ipairs({ "ButtonFrameTemplate", "InsetFrameTemplate" }) do
       it(template .. " missing: no errors, and the looks still show", function()
         Setup({ before = function() wow.missingTemplates[template] = true end })
         assert.equal(W().tabs[1], ArrowOn())
@@ -4381,14 +3852,39 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
       end)
     end
 
-    it("the selected border's atlas and its flat fallback don't change", function()
-      Setup({ before = function() wow.knownAtlases[Editor.ROW_SELECTED_ATLAS] = true end })
-      local tab = W().tabs[1]
-      assert.equal(Editor.ROW_SELECTED_ATLAS, tab.selected:GetAtlas())
-      assert.equal("ADD", tab.selected.blendMode)
-      assert.equal("BORDER", tab.selected.layer)
+    it("the card's art and its flat fallbacks (spec 033 T6)", function()
+      Setup({ before = function()
+        for _, atlas in ipairs({ CARD_ART, CARD_HOVER, CARD_SELECTED, CARD_ICON_FRAME }) do
+          wow.knownAtlases[atlas] = true
+        end
+      end })
+      local card = W().tabs[1]
+      assert.same({ CARD_ART, CARD_SELECTED, CARD_HOVER, CARD_ICON_FRAME },
+        { card.art:GetAtlas(), card.selected:GetAtlas(), card.band:GetAtlas(), card.iconFrame:GetAtlas() })
       Setup()
-      assert.same({ 1, 1, 1, 0.12 }, W().tabs[1].selected.colorTexture)
+      card = W().tabs[1]
+      assert.same({ 0, 0, 0, 0.5 }, card.art.colorTexture)
+      assert.same({ 1, 1, 1, 0.12 }, card.selected.colorTexture)
+      assert.is_nil(card.band:GetAtlas())
+      assert.equal(0.15, card.band:GetAlpha()) -- the gray band
+      assert.same({ 0, 0, 0, 0 }, card.iconFrame.colorTexture) -- no frame: nothing is drawn
+    end)
+
+    it("New Ring without the tertiary art is a flat cell with the same text; without the add icon, text only",
+      function()
+      Setup()
+      local add = W().newRing
+      assert.is_nil(add.stateArt:GetAtlas())
+      assert.same({ 0, 0, 0, 0.5 }, add.stateArt.colorTexture)
+      assert.is_false(add.add:IsShown())
+      assert.equal("New Ring", add.label:GetText())
+      Fire(add, "OnEnter")
+      assert.same({ 0.15, 0.15, 0.15, 0.6 }, add.stateArt.colorTexture)
+      Fire(add, "OnMouseDown")
+      assert.same({ 0, 0, 0, 0.8 }, add.stateArt.colorTexture)
+      Setup({ before = function() wow.knownAtlases[NEW_RING_ART.normal] = true end })
+      assert.equal(NEW_RING_ART.normal, W().newRing.stateArt:GetAtlas())
+      assert.is_false(W().newRing.add:IsShown()) -- the icon is missing: text only
     end)
   end)
 
@@ -4450,10 +3946,10 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
     local function ToSlots() Press("PADDRIGHT") end
     -- From the ring list: slot 1, slot 5, the Style row, then button `n`.
     local function ToButton(n)
-      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN")
-      for _ = 2, n do Press("PADDRIGHT") end
+      Press("PADDRIGHT", "PADDDOWN", "PADDDOWN", "PADDDOWN") -- lands on Change Name
+      for _ = BUTTON_AT[n], 2 do Press("PADDLEFT") end
       assert.equal("buttons", State().area)
-      assert.equal(n, State().button)
+      assert.equal(BUTTON_AT[n], State().button)
     end
     local function Level() return Frame():GetFrameLevel() end
     -- Every arrow, band, glow, hover, lock and movement in the editor is off (with the Style row's
@@ -4561,26 +4057,27 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
           local slots = W().slots
           Press("PADDRIGHT", "PAD1")
           assert.equal("move", State().mode)
-          -- The target is the held slot: the arrow and glow with the green tint and 0.5 alpha.
+          -- The target is the held slot: the arrow and glow over the desaturated icon and pressed frame.
           assert.equal(on and slots[1].icon or nil, ArrowOn())
           assert.same(on and { 1 } or {}, Glows())
-          assert.is_true(slots[1].held:IsShown())
-          assert.equal(0.5, slots[1].icon:GetAlpha())
+          assert.is_true(slots[1].down:IsShown())
+          assert.is_true(slots[1].icon:IsDesaturated())
           Press("PADDRIGHT")
           assert.equal(2, State().slot)
           assert.equal(on and slots[2].icon or nil, ArrowOn())
           assert.same(on and { 2 } or {}, Glows())
-          assert.is_true(slots[1].held:IsShown())
-          assert.is_false(slots[2].held:IsShown())
-          assert.equal(0.5, slots[1].icon:GetAlpha())
-          assert.equal(1, slots[2].icon:GetAlpha())
+          assert.is_true(slots[1].down:IsShown())
+          assert.is_false(slots[2].down:IsShown())
+          assert.is_true(slots[1].icon:IsDesaturated())
+          assert.is_false(slots[2].icon:IsDesaturated())
           -- Hover on the held slot: the glow, never a second one.
           Fire(slots[1], "OnEnter")
           assert.same(on and { 1, 2 } or { 1 }, Glows())
           assert.equal(1, GlowTextures(slots[1]))
           Press("PAD2")
           assert.equal("browse", State().mode)
-          assert.is_false(slots[1].held:IsShown())
+          assert.is_false(slots[1].down:IsShown())
+          assert.is_false(slots[1].icon:IsDesaturated())
         end)
       end
 
@@ -4629,22 +4126,35 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
         assert.same({ 2 }, Glows()) -- the focus followed the slice to slot 2, which is also hovered
       end)
 
-      it("a slot hidden by a picker or panel loses its hover and glow, with no OnLeave or OnHide", function()
-        Setup()
+      it("a slot hidden with no ring selected loses its hover and glow, with no OnLeave or OnHide", function()
+        Setup({ ids = { "1" } })
         local slots = W().slots
         ToSlots()
         Fire(slots[4], "OnEnter")
         for _, slot in ipairs(slots) do slot.scripts.OnHide = nil end
-        Press("PADDRIGHT", "PAD1") -- slot 2 is empty: the Add slice picker
-        assert.equal("picker", State().mode)
+        assert.is_true(ns.Rings.Delete("1"))
         assert.is_false(slots[4]:IsShown())
         assert.is_nil(slots[4].hovered)
         assert.same({}, Glows())
-        assert.is_nil(slots[2].focusLook)
-        Press("PAD2")
-        assert.equal("browse", State().mode)
-        assert.same({ 2 }, Glows())
-        assert.equal(slots[2].icon, ArrowOn())
+        assert.is_nil(slots[1].focusLook)
+      end)
+
+      it("the Add picker keeps the slots shown, and its target slot has the glow with or without Gamepad UI",
+        function()
+        for _, on in ipairs({ true, false }) do
+          Setup({ gamepad = on })
+          ToSlots()
+          Press("PADDRIGHT", "PAD1") -- slot 2 is empty: the Add slice picker
+          assert.equal("picker", State().mode)
+          for _, slot in ipairs(W().slots) do assert.is_true(slot:IsShown()) end
+          assert.same({ 2 }, Glows())
+          assert.is_true(W().slots[2].targeted)
+          Press("PAD2")
+          assert.equal("browse", State().mode)
+          assert.is_nil(W().slots[2].targeted)
+          assert.same(on and { 2 } or {}, Glows())
+          Editor.Close()
+        end
       end)
 
       it("the glow keeps its art, blend, place and flat fallback", function()
@@ -4664,17 +4174,17 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
     describe("panel buttons", function()
       for _, style in ipairs(MOVED_STYLES) do
         local on = style == "Gamepad"
-        it("focused and unfocused, each of the four, and a redraw makes no lock call: " .. style, function()
+        it("focused and unfocused, each of the three, and a redraw makes no lock call: " .. style, function()
           Setup({ gamepad = on })
           local buttons = W().buttons
-          ToButton(1)
-          for i = 1, 4 do
+          ToButton(2) -- Delete, the first in focus order
+          for i = 1, 3 do
             if i > 1 then Press("PADDRIGHT") end
             assert.equal(on and buttons[i] or nil, ArrowOn(), i)
             assert.same(on and { i } or {}, Locks(), i)
             if on then
               assert.same({ "LEFT", buttons[i], "LEFT", -22, 0 }, { W().arrow:GetPoint(1) })
-              assert.equal(Level() + 4, W().arrow:GetFrameLevel(), i)
+              assert.equal(506, W().arrow:GetFrameLevel(), i)
             end
             local before = LockCalls()
             Editor.Refresh()
@@ -4683,10 +4193,10 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
             assert.same(before, LockCalls(), i)
           end
           if on then
-            -- One lock and one unlock each for 1-3; 4 is still locked.
-            assert.same({ { 1, 1 }, { 1, 1 }, { 1, 1 }, { 1, 0 } }, LockCalls())
+            -- Every lock was undone but the last button's, which is still locked.
+            for i, calls in ipairs(LockCalls()) do assert.equal(i == 3 and 1 or 0, calls[1] - calls[2], i) end
           else
-            assert.same({ { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 } }, LockCalls())
+            assert.same({ { 0, 0 }, { 0, 0 }, { 0, 0 } }, LockCalls())
           end
           -- Nothing ran the template's mouse scripts, and they're still the template's.
           for i, button in ipairs(buttons) do
@@ -4700,10 +4210,10 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
 
         it("Clear ring turning off and on while focused: " .. style, function()
           Setup({ gamepad = on })
-          local clear = W().buttons[1]
+          local clear = W().buttons[2]
           ToButton(1)
           assert.is_true(clear:IsEnabled())
-          assert.same(on and { 1 } or {}, Locks())
+          assert.same(on and { 2 } or {}, Locks())
           Run("ring 1 clear")
           wow.AdvanceTime(0)
           Editor.Refresh()
@@ -4711,13 +4221,13 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
           assert.is_false(clear:IsEnabled())
           assert.equal(on and clear or nil, ArrowOn()) -- disabled: only the arrow
           assert.same({}, Locks())
-          assert.same({ on and 1 or 0, on and 1 or 0 }, LockCalls()[1])
+          assert.same({ on and 1 or 0, on and 1 or 0 }, LockCalls()[2])
           Run("ring 1 add 111")
           wow.AdvanceTime(0)
           Editor.Refresh()
           assert.is_true(clear:IsEnabled())
-          assert.same(on and { 1 } or {}, Locks())
-          assert.same({ on and 2 or 0, on and 1 or 0 }, LockCalls()[1])
+          assert.same(on and { 2 } or {}, Locks())
+          assert.same({ on and 2 or 0, on and 1 or 0 }, LockCalls()[2])
           assert.equal("Interface\\Buttons\\UI-Panel-Button-Up", clear.Left:GetTexture()) -- its own look
         end)
       end
@@ -4725,25 +4235,25 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
       it("an unfocused, hovered button never gets an extra UnlockHighlight", function()
         Setup()
         local buttons = W().buttons
-        ToButton(2)
-        buttons[4].scripts.OnEnter(buttons[4]) -- the mouse over Place (its template's own script)
+        ToButton(1)
+        buttons[1].scripts.OnEnter(buttons[1]) -- the mouse over Delete (its template's own script)
         for _ = 1, 3 do
           Editor.Refresh()
           wow.FireEvent("BAG_UPDATE_DELAYED")
           wow.AdvanceTime(0)
         end
-        Press("PADDLEFT", "PADDRIGHT")
-        assert.same({ 0, 0 }, LockCalls()[4])
-        assert.is_nil(buttons[4].highlightLocked)
-        buttons[4].scripts.OnLeave(buttons[4])
-        assert.same({ 0, 0 }, LockCalls()[4])
+        Press("PADDRIGHT", "PADDLEFT")
+        assert.same({ 0, 0 }, LockCalls()[1])
+        assert.is_nil(buttons[1].highlightLocked)
+        buttons[1].scripts.OnLeave(buttons[1])
+        assert.same({ 0, 0 }, LockCalls()[1])
       end)
 
       it("moving the focus, opening a panel or picker and closing the editor unlock it", function()
         Setup()
         local buttons = W().buttons
-        ToButton(1)
-        Press("PADDLEFT") -- to the ring list
+        ToButton(2)
+        Press("PADDLEFT") -- Delete to the ring list
         assert.equal("tabs", State().area)
         assert.same({}, Locks())
         assert.same({ 1, 1 }, LockCalls()[1])
@@ -4751,35 +4261,34 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
           { 1, "confirm", function() return State().mode == "confirm" end },
           { 2, "confirm", function() return State().mode == "confirm" end },
           { 3, "rename", function() return Editor.IsRenaming() end },
-          { 4, "place", function() return State().mode == "place" end },
         }
         for _, case in ipairs(opens) do
           local i, label, IsOpen = case[1], case[2], case[3]
           Editor.Close()
           assert.is_true(Editor.Open())
           ToButton(i)
-          assert.same({ i }, Locks(), label)
+          assert.same({ BUTTON_AT[i] }, Locks(), label)
           Press("PAD1")
           assert.is_true(IsOpen(), label)
           assert.same({}, Locks(), label)
-          assert.is_false(buttons[i]:IsShown(), label)
+          assert.is_true(buttons[BUTTON_AT[i]]:IsShown(), label) -- behind the dim
           assert.is_nil(ArrowOn(), label)
           Editor.Refresh()
           assert.same({}, Locks(), label)
         end
-        -- Up to slot 6 (empty), then the Add slice picker: unlocked on the move, nothing locked after.
+        -- Up to slot 5 (empty), then the Add slice picker: unlocked on the move, nothing locked after.
         Editor.Close()
         assert.is_true(Editor.Open())
-        ToButton(2)
-        local calls = buttons[2].unlockHighlightCalls
+        ToButton(3)
+        local calls = buttons[3].unlockHighlightCalls
         Press("PADDUP", "PADDUP")
-        assert.same({ "slots", 6 }, { State().area, State().slot })
+        assert.same({ "slots", 5 }, { State().area, State().slot })
         assert.same({}, Locks())
-        assert.equal(calls + 1, buttons[2].unlockHighlightCalls)
+        assert.equal(calls + 1, buttons[3].unlockHighlightCalls)
         Press("PAD1")
         assert.equal("picker", State().mode)
         assert.same({}, Locks())
-        assert.equal(calls + 1, buttons[2].unlockHighlightCalls)
+        assert.equal(calls + 1, buttons[3].unlockHighlightCalls)
         -- Closing the editor while a button is focused unlocks it.
         Press("PAD2")
         Editor.Close()
@@ -4808,20 +4317,20 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
             assert.equal(button, button.band.allPoints, i)
           end
           ToButton(1)
-          assert.equal(on and buttons[1] or nil, ArrowOn(), style)
-          assert.same(on and { 1 } or {}, ButtonBands(), style)
-          Press("PADDRIGHT")
+          assert.equal(on and buttons[2] or nil, ArrowOn(), style)
           assert.same(on and { 2 } or {}, ButtonBands(), style)
+          Press("PADDRIGHT")
+          assert.same(on and { 3 } or {}, ButtonBands(), style)
           -- Disabled Clear (the empty ring Food): only the arrow.
           Press("PADRSHOULDER", "PADDLEFT")
           assert.equal(2, State().selected)
-          assert.equal(1, State().button)
-          assert.is_false(buttons[1]:IsEnabled())
-          assert.equal(on and buttons[1] or nil, ArrowOn(), style)
+          assert.equal(2, State().button)
+          assert.is_false(buttons[2]:IsEnabled())
+          assert.equal(on and buttons[2] or nil, ArrowOn(), style)
           assert.same({}, ButtonBands(), style)
-          assert.same({ { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 } }, LockCalls())
+          assert.same({ { 0, 0 }, { 0, 0 }, { 0, 0 } }, LockCalls())
           -- Clicks still work.
-          buttons[2]:Click()
+          buttons[1]:Click()
           assert.equal("confirm", State().mode)
           assert.same({}, ButtonBands())
           W().confirm.cancel:Click()
@@ -4834,16 +4343,20 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
 
     describe("other controls", function()
       for _, missing in ipairs({ false, true }) do
-        it("Confirm, Cancel, Back and the picker tabs have no focus art, arrow or lock"
+        it("Confirm, Cancel and the picker tabs have no focus art, arrow or lock"
             .. (missing and " (templates missing)" or ""), function()
           Setup({ before = function()
             if missing then
               wow.missingTemplates.UIPanelButtonTemplate = true
-              wow.missingTemplates.PanelTopTabButtonTemplate = true
+            else
+              for _, atlas in ipairs({ "common-sidetab", "common-sidetab-selected", "common-sidetab-hover",
+                  "common-sidetab-mask" }) do
+                wow.knownAtlases[atlas] = true
+              end
             end
           end })
-          local confirm, back, picker = W().confirm, W().back, W().picker
-          local others = { confirm.ok, confirm.cancel, back }
+          local confirm, picker = W().confirm, W().picker
+          local others = { confirm.ok, confirm.cancel, picker.cancel }
           for _, tab in ipairs(picker.tabs) do others[#others + 1] = tab end
           local function NoFocusArt(label)
             for i, control in ipairs(others) do
@@ -4858,8 +4371,8 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
             end
           end
           NoFocusArt("open")
-          -- The flat picker tabs keep `selected`.
-          for _, tab in ipairs(picker.tabs) do assert.is_table(tab.selected) end
+          -- The picker tabs show their open one through `selectedTexture`, with or without the art.
+          for _, tab in ipairs(picker.tabs) do assert.is_table(tab.selectedTexture) end
           -- Confirm and Cancel: shown, with their clicks.
           ToButton(2)
           Press("PAD1")
@@ -4868,25 +4381,18 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
           NoFocusArt("confirm")
           confirm.cancel:Click()
           assert.equal("browse", State().mode)
-          -- Back and the tabs in the Add slice picker, with their clicks.
-          Press("PADDLEFT", "PADDLEFT") -- Clear ring, then the ring list
+          -- Cancel and the tabs in the Add slice picker, with their clicks.
+          Press("PADDLEFT") -- Delete ring to the ring list
           assert.equal("tabs", State().area)
           ToPicker()
-          assert.is_true(back:IsVisible())
+          assert.is_true(picker.cancel:IsVisible())
           picker.spells:Click()
           assert.equal("spells", State().pickerTab)
-          if missing then assert.is_true(picker.spells.selected:IsShown()) end
+          assert.is_true(picker.spells.selectedTexture:IsShown())
           NoFocusArt("picker")
-          back:Click()
+          picker.cancel:Click()
           assert.equal("browse", State().mode)
-          NoFocusArt("back")
-          -- The Place on action bar picker: no window arrow or lock over it.
-          Press("PAD4")
-          assert.equal("place", State().mode)
-          assert.is_nil(ArrowOn())
-          assert.same({}, Locks())
-          assert.same({}, Glows())
-          NoFocusArt("place")
+          NoFocusArt("cancel")
         end)
       end
     end)
@@ -4903,9 +4409,9 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
         end
         for n, slot in ipairs(W().slots) do Add(slot, "slot" .. n) end
         for i, button in ipairs(W().buttons) do Add(button, "button" .. i) end
-        Add(W().buttons[1].cover, "cover")
-        Add(W().confirm, "confirm")
-        Add(W().confirm.art, "confirmArt")
+        Add(W().buttons[2].cover, "cover")
+        Add(W().popup, "popup")
+        Add(W().dim, "dim")
         Add(W().style.control.list, "styleList")
         Add(Frame().NineSlice, "border")
         return out
@@ -4916,36 +4422,56 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
         Setup()
         local before = Snapshot()
         local arrow = W().arrow
-        assert.equal(501, arrow:GetFrameLevel())
+        assert.equal(506, arrow:GetFrameLevel())
         ToSlots()
         assert.equal(Level() + 4, arrow:GetFrameLevel())
         Press("PADDDOWN", "PADDDOWN", "PADDDOWN")
-        assert.equal(W().buttons[1], ArrowOn())
-        assert.equal(Level() + 4, arrow:GetFrameLevel())
-        Press("PADDRIGHT")
-        local buttons, clear = W().buttons, W().buttons[1]
-        -- Above the button before it and Clear ring's cover; below the confirm panel's art, the panel and
-        -- the Style list.
+        assert.equal(W().buttons[3], ArrowOn())
+        assert.equal(506, arrow:GetFrameLevel())
+        Press("PADDLEFT")
+        local buttons, clear = W().buttons, W().buttons[2]
+        -- Above the buttons, Clear ring's cover, the border and the glow.
         assert.is_true(arrow:GetFrameLevel() > clear:GetFrameLevel())
         assert.is_true(arrow:GetFrameLevel() > clear.cover:GetFrameLevel())
         for _, button in ipairs(buttons) do assert.is_true(arrow:GetFrameLevel() > button:GetFrameLevel()) end
-        assert.is_true(arrow:GetFrameLevel() < W().confirm.art:GetFrameLevel())
-        assert.is_true(arrow:GetFrameLevel() < W().confirm:GetFrameLevel())
-        assert.is_true(arrow:GetFrameLevel() < W().style.control.list:GetFrameLevel())
+        assert.is_true(arrow:GetFrameLevel() > Frame().NineSlice:GetFrameLevel())
+        assert.is_true(arrow:GetFrameLevel() > Frame().glow:GetFrameLevel())
         assert.is_false(arrow:IsMouseEnabled())
         Press("PADDLEFT", "PADDLEFT")
         assert.equal("tabs", State().area)
-        assert.equal(501, arrow:GetFrameLevel())
+        assert.equal(506, arrow:GetFrameLevel())
         Press("PADDRIGHT")
         assert.equal(Level() + 4, arrow:GetFrameLevel())
         assert.same(before, Snapshot()) -- nothing else moved or changed level
       end)
 
+      it("no arrow shows while the confirm panel, the rename box or the Style list is open", function()
+        Setup()
+        ToButton(2) -- Delete: the arrow is under the popup's level
+        assert.equal(W().buttons[1], ArrowOn())
+        assert.is_true(W().arrow:GetFrameLevel() < W().popup:GetFrameLevel())
+        W().buttons[1]:Click()
+        assert.equal("confirm", State().mode)
+        assert.is_nil(ArrowOn())
+        W().confirm.cancel:Click()
+        assert.equal(W().buttons[1], ArrowOn())
+        Press("PADDRIGHT", "PADDRIGHT")
+        assert.equal(W().buttons[3], ArrowOn())
+        Press("PAD1")
+        assert.is_true(Editor.IsRenaming())
+        assert.is_nil(ArrowOn())
+        Press("PAD2")
+        assert.is_false(Editor.IsRenaming())
+        W().style.box:Click()
+        assert.equal("styleList", State().mode)
+        assert.is_nil(ArrowOn())
+      end)
+
       it("clicks on the controls the arrow overlaps, and on both kinds of cover, still work", function()
         Setup({ ids = { "1", "Food" } })
         local buttons = W().buttons
-        ToButton(3) -- the arrow overlaps the end of Delete ring
-        buttons[2]:Click()
+        ToButton(3) -- the arrow overlaps the end of Clear ring
+        buttons[1]:Click()
         assert.equal("confirm", State().mode)
         W().confirm.cancel:Click()
         -- A slot under the arrow's place: slot 2 is right of slot 1's arrow.
@@ -4956,8 +4482,8 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
         Press("PAD2")
         -- The disabled Clear ring's cover and the Style row's disabled arrow's cover close the list.
         Press("PADRSHOULDER")
-        assert.is_false(buttons[1]:IsEnabled())
-        for _, Cover in ipairs({ function() return buttons[1].cover end,
+        assert.is_false(buttons[2]:IsEnabled())
+        for _, Cover in ipairs({ function() return buttons[2].cover end,
             function() return W().style.control.back.cover end }) do
           W().style.box:Click()
           assert.equal("styleList", State().mode)
@@ -4972,7 +4498,7 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
     describe("the whole editor", function()
       for _, style in ipairs(MOVED_STYLES) do
         local on = style == "Gamepad"
-        it("every area, picker tab, move mode, panel, the rename box, slot picker and Style list: " .. style,
+        it("every area, picker tab, move mode, panel, the rename box and Style list: " .. style,
           function()
           Setup({ gamepad = on, contents = { ["1"] = { Item(111), Item(222) } } })
           local seen = {}
@@ -5013,9 +4539,7 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
             "PADDDOWN", "PAD1", "PAD2", -- button 3: the rename box
             "PADDLEFT", "PAD1", "PAD2", -- Delete ring's confirm
             "PADDLEFT", "PAD1", "PAD2", -- Clear ring's confirm
-            "PADDRIGHT", "PADDRIGHT", "PADDRIGHT", "PAD1", "PADDRIGHT", "PAD2", -- the slot picker
-            "PAD4", "PAD2", -- Y: the slot picker
-            "PADDLEFT", "PADDLEFT", "PADDLEFT", "PADDLEFT", -- back to the ring list
+            "PADDLEFT", -- back to the ring list
           }
           Step("open")
           for i, key in ipairs(steps) do
@@ -5024,7 +4548,7 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
           end
           assert.equal("tabs", State().area)
           for _, want in ipairs({ "tabs", "slots", "style", "buttons", "move", "picker", "styleList", "confirm",
-              "rename", "place" }) do
+              "rename" }) do
             assert.is_true(seen[want], want)
           end
           Editor.Close()
@@ -5114,24 +4638,25 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
         ToButton(2)
         UIParent:Hide()
         AllLooksClear("Alt-Z")
-        assert.same({ 1, 1 }, LockCalls()[2])
+        assert.same({ 1, 1 }, LockCalls()[1])
         UIParent:Show()
-        assert.equal(W().buttons[2], ArrowOn())
-        assert.same({ 2 }, Locks())
-        assert.same({ 2, 1 }, LockCalls()[2])
+        assert.equal(W().buttons[1], ArrowOn())
+        assert.same({ 1 }, Locks())
+        assert.same({ 2, 1 }, LockCalls()[1])
       end)
 
       it("Alt-Z after a button press opened a panel: no look comes back on the hidden button", function()
-        for _, i in ipairs({ 2, 3, 4 }) do
+        for _, i in ipairs({ 2, 3 }) do
           Setup()
           ToButton(i)
           Press("PAD1")
           UIParent:Hide()
           AllLooksClear("Alt-Z " .. i)
           UIParent:Show()
-          assert.is_false(W().buttons[i]:IsVisible(), i)
-          assert.is_nil(ArrowOn(), i)
-          assert.same({}, Locks(), i)
+          -- The popup is closed, and the focus kept on the button comes back with its look.
+          assert.is_false(W().popup:IsShown(), i)
+          assert.equal(W().buttons[BUTTON_AT[i]], ArrowOn(), i)
+          assert.same({ BUTTON_AT[i] }, Locks(), i)
           AtMostOneArrow(i)
         end
       end)
@@ -5199,18 +4724,18 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
           end
           -- The red buttons: the lock, or the flat band.
           Press("PADDDOWN", "PADDDOWN", "PADDDOWN")
-          local button = W().buttons[1]
+          local button = W().buttons[3]
           assert.equal(button, ArrowOn())
           if button.templated then
-            assert.same({ 1 }, Locks())
+            assert.same({ 3 }, Locks())
           else
-            assert.same({ 1 }, ButtonBands())
+            assert.same({ 3 }, ButtonBands())
             assert.equal((atlases and not gone.band) and BAND_ATLAS or nil, button.band:GetAtlas())
           end
-          -- Every area: the picker, the confirm panel, the rename box, the slot picker, the Style list.
-          Press("PAD1", "PAD2", "PADDRIGHT", "PADDRIGHT", "PAD1")
+          -- Every area: the picker, the confirm panel, the rename box, the Style list.
+          Press("PADDLEFT", "PAD1", "PAD2", "PADDRIGHT", "PAD1")
           assert.is_true(Editor.IsRenaming())
-          Press("PAD2", "PADDRIGHT", "PAD1", "PAD2", "PADDUP", "PAD1", "PAD2", "PADDUP", "PADDRIGHT", "PAD1")
+          Press("PAD2", "PADDUP", "PAD1", "PAD2", "PADDUP", "PADDRIGHT", "PAD1")
           assert.equal("picker", State().mode)
           assert.is_not_nil(PickerArrowOn())
           Press("PADRSHOULDER", "PAD2")

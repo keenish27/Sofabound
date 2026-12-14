@@ -1930,10 +1930,12 @@ describe("wow_stubs Auction House and key presses", function()
       assert.equal("Hi", button:GetText())
       local fs = button:CreateFontString()
       assert.equal(0, fs:GetStringWidth())
+      assert.equal(0, fs:GetStringHeight())
       fs:SetText("")
       assert.equal(0, fs:GetStringWidth())
       fs:SetText("Cancel")
       assert.equal(36, fs:GetStringWidth())
+      assert.equal(12, fs:GetStringHeight())
       local tex = button:CreateTexture()
       tex:SetAtlas("some-atlas", true)
       assert.equal("some-atlas", tex:GetAtlas())
@@ -2767,6 +2769,24 @@ describe("wow_stubs display and item/spell data (spec 008 T6)", function()
       assert.equal(0, t:GetRotation())
       t:SetRotation(1.5)
       assert.equal(1.5, t:GetRotation())
+    end)
+
+    it("record tiling and SetTexture's wrap modes, and answer false for a missing file (spec 033)", function()
+      local t = _G.CreateFrame("Frame"):CreateTexture()
+      assert.same({ false, false }, { t:GetHorizTile(), t:GetVertTile() })
+      t:SetHorizTile(true)
+      t:SetVertTile(true)
+      t:SetAtlas("a", true)
+      assert.same({ true, true }, { t:GetHorizTile(), t:GetVertTile() })
+      t:SetVertTile(false)
+      assert.is_false(t:GetVertTile())
+      assert.is_true(t:SetTexture("here", "REPEAT", "MIRROR"))
+      assert.same({ "REPEAT", "MIRROR" }, { t.wrapHorizontal, t.wrapVertical })
+      assert.is_true(t:SetTexture(nil))
+      wow.missingTextures.gone = true
+      assert.is_false(t:SetTexture("gone"))
+      wow.Reset()
+      assert.same({}, wow.missingTextures)
     end)
 
     it("an atlas, a file and a colour each replace the others", function()
@@ -4297,6 +4317,8 @@ describe("wow_stubs gamepad action bar slots (spec 016 T2)", function()
     wow.InstallActionBar()
     local gui = _G.C_GamepadUI
     assert.equal(FIRST, gui.GetFirstGamepadActionStorageSlotIndex())
+    assert.equal(11, gui.GetFirstGamepadPetActionStorageSlotIndex())
+    assert.is_false(gui.IsValidGamepadActionStorageSlotIndex(11))
     assert.is_true(gui.IsValidGamepadActionStorageSlotIndex(FIRST))
     assert.is_true(gui.IsValidGamepadActionStorageSlotIndex(FIRST + 83))
     assert.is_false(gui.IsValidGamepadActionStorageSlotIndex(FIRST + 84))
@@ -4475,6 +4497,8 @@ describe("wow_stubs gamepad action bar slots (spec 016 T2)", function()
     has(gui, 'Namespace = "C_GamepadUI"')
     has(after(gui, 'Name = "GetFirstGamepadActionStorageSlotIndex",', 300),
       'Name = "firstGamepadActionStorageSlotIndex", Type = "luaIndex", Nilable = false')
+    has(after(gui, 'Name = "GetFirstGamepadPetActionStorageSlotIndex",', 300),
+      'Name = "firstGamepadPetActionStorageSlotID", Type = "luaIndex", Nilable = false')
     local valid = after(gui, 'Name = "IsValidGamepadActionStorageSlotIndex",', 500)
     has(valid, 'Name = "gamepadActionStorageSlotIndex", Type = "luaIndex", Nilable = false')
     has(valid, 'Name = "isValid", Type = "bool", Nilable = false')
@@ -4713,6 +4737,90 @@ describe("wow_stubs cursor and drag helpers (spec 018 T1)", function()
   it("GetCursorInfo gives a spell from an action slot the client's shape (slot, 'spell', spellID)", function()
     wow.cursor = { kind = "spell", id = 2061 }
     assert.same({ "spell", 0, "spell", 2061 }, { _G.GetCursorInfo() })
+  end)
+
+  it("a pet action, flyout and equipment set give the returns Blizzard's edit frame reads (spec 033)", function()
+    wow.InstallActionBar()
+    wow.spellbook = { lines = { { items = { { spellID = 100, name = "Fireball" },
+      { spellID = 84, name = "Blessings", icon = 7, itemType = "flyout" } } } },
+      pet = { { spellID = 900, name = "Bite", icon = 8 } } }
+    wow.equipmentSets[3] = { name = "Tank", icon = 9 }
+    wow.actions[157] = { type = "spell", id = 900, subType = "pet" }
+    assert.same({ "spell", 900, "pet" }, { _G.GetActionInfo(157) })
+    _G.PickupAction(157)
+    assert.same({ "petaction", 900, 1 }, { _G.GetCursorInfo() })
+    _G.PlaceAction(158)
+    assert.same({ "spell", 900, "pet" }, { _G.GetActionInfo(158) })
+    assert.is_nil(_G.GetCursorInfo())
+    wow.spellbook.pet = {} -- the pet doesn't know it any more: slot 0
+    _G.PickupAction(158)
+    assert.same({ "petaction", 900, 0 }, { _G.GetCursorInfo() })
+    _G.ClearCursor()
+
+    _G.C_SpellBook.PickupSpellBookItem(2, 0)
+    assert.same({ "flyout", 84, nil, 2 }, { _G.GetCursorInfo() })
+    _G.C_SpellBook.PickupSpellBookItem(1, 0)
+    assert.equal("spell", (_G.GetCursorInfo()))
+    _G.C_EquipmentSet.PickupEquipmentSet(_G.C_EquipmentSet.GetEquipmentSetID("Tank"))
+    assert.same({ "equipmentset", "Tank" }, { _G.GetCursorInfo() })
+    assert.equal(0, select("#", _G.C_EquipmentSet.GetEquipmentSetID("Heal")))
+    _G.ClearCursor()
+    _G.C_SpellBook.PickupSpellBookItem(9, 1)
+    assert.is_nil(_G.GetCursorInfo())
+
+    wow.inCombat = true
+    _G.C_EquipmentSet.PickupEquipmentSet(3)
+    assert.is_nil(_G.GetCursorInfo())
+    assert.equal(1, #wow.blocked)
+    wow.inCombat = false
+    assert.is_false(_G.PetHasActionBar())
+    wow.Reset()
+    assert.is_nil(_G.PetHasActionBar)
+  end)
+
+  it("the pet bank answers pet actions in GetSpellBookItemInfo (spec 033)", function()
+    wow.spellbook.pet = { { spellID = 900, name = "Bite", icon = 8 } }
+    local info = _G.C_SpellBook.GetSpellBookItemInfo(1, 1)
+    assert.same({ 900, 3, "Bite", 8 }, { info.actionID, info.itemType, info.name, info.iconID })
+    assert.equal(0, select("#", _G.C_SpellBook.GetSpellBookItemInfo(2, 1)))
+  end)
+
+  it("the export matches the spec 033 cursor and bar read fakes", function()
+    if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+    local function has(file, needle)
+      local f = assert(io.open(wow.BlizzardUIPath() .. "/" .. file, "r"))
+      local text = f:read("*a"):gsub("\r\n", "\n")
+      f:close()
+      assert.is_truthy(text:find(needle, 1, true), "missing in " .. file .. ": " .. needle)
+    end
+    local edit = "Blizzard_GamepadActionBars/ActionBarEditFrame.lua"
+    has(edit, "local spellBookSlotIndex = selectedActionInfo[3];\n"
+      .. "\tself:DisplaySpellBookItem(spellBookSlotIndex, Enum.SpellBookSpellBank.Pet);")
+    has(edit, "local spellBookSlotIndex = selectedActionInfo[4];\n"
+      .. "\tself:DisplaySpellBookItem(spellBookSlotIndex, Enum.SpellBookSpellBank.Player);")
+    has(edit, 'if (prePlacementSlotActionType == "spell" and prePlacementSlotInfo[3] == "pet") then')
+    has(edit, 'selectedActionInfo[1] == "petaction" and selectedActionInfo[3] == 0')
+    has(edit, "C_EquipmentSet.PickupEquipmentSet, equipmentSetID")
+    local util = "Blizzard_GamepadActionBars/ActionBindingUtil.lua"
+    has(util, 'if actionType == "petaction" and PetHasActionBar() then\n\t\treturn ERR_GAMEPAD_CANNOT_CLEAR_ACTION;')
+    has(util, "local flyoutID = selectedActionInfo[2];\n\t\tlocal HUNTER_ASPECT_FLYOUT_ID = 253;")
+    has(util, "not AreTableContentsEqual(prePlacementCursorInfo, postPlacementCursorInfo)")
+    local docs = "Blizzard_APIDocumentationGenerated/"
+    has(docs .. "SpellBookDocumentation.lua", 'Name = "PickupSpellBookItem"')
+    has(docs .. "SpellDocumentation.lua", 'Name = "PickupSpell"')
+    has(docs .. "ItemDocumentation.lua", 'Name = "PickupItem"')
+    has(docs .. "EquipmentManagerDocumentation.lua", 'Name = "PickupEquipmentSet"')
+    has(docs .. "EquipmentManagerDocumentation.lua",
+      'Name = "GetEquipmentSetID",\n\t\t\tType = "Function",\n\t\t\tMayReturnNothing = true,')
+    has(docs .. "SpellBookConstantsDocumentation.lua", 'Name = "Pet", Type = "SpellBookSpellBank", EnumValue = 1')
+    local unit, bar = "Blizzard_GamepadActionBars/PageUnit.lua", "Blizzard_GamepadActionBars/ActionBar.lua"
+    has(unit, "PageUnitMixin:GetActiveBar()\n\treturn self.activeBar;")
+    has(unit, "PageUnitMixin:GetCurrentPage()\n\treturn self.PageTracker.currentPage;")
+    has(bar, "GetActionButtonByIndex(inIndex)\n\treturn self.actionButtons[inIndex];")
+    has(bar, "self.actionButtons[NUM_SLOTS_PER_GAMEPAD_ACTION_BAR_GROUP + i] = rightGroupButton;")
+    has("Blizzard_GamepadActionBars/ActionBarButton.lua", "self:SetID(storageId or 0);")
+    has("Blizzard_GamepadActionBars/PossessBar.lua",
+      "self.actionButtons[i]:SetID(startingGamepadPetActionIndex + i - 1);")
   end)
 
   it("pointer reads are settable and reset", function()
@@ -6082,6 +6190,33 @@ describe("wow_stubs region geometry, button state and gamepad action bars (spec 
       end
     end)
 
+    it("AllowBarReads lets only RingBarReader's four methods through, with the page's slots (spec 033)", function()
+      local bar = wow.MakeGamepadActionBar()
+      wow.AllowBarReads()
+      local unit = _G.GamepadMainActionBarFrame.PageUnit
+      assert.equal(1, unit:GetCurrentPage())
+      assert.equal(bar.proxies[bar.bars.Top], unit:GetActiveBar())
+      assert.equal(bar.proxies[bar.buttons.Top.Right[1]], unit:GetActiveBar():GetActionButtonByIndex(5))
+      assert.equal(157, unit:GetActiveBar():GetActionButtonByIndex(1):GetID())
+      assert.equal(0, unit:GetActiveBar():GetActionButtonByIndex(5):GetID())
+      assert.is_nil(unit:GetActiveBar():GetActionButtonByIndex(9))
+      wow.SetGamepadActiveBar("Bottom")
+      wow.SetGamepadPage(3)
+      assert.equal(240, unit:GetActiveBar():GetActionButtonByIndex(8):GetID())
+      wow.SetGamepadPage(4) -- the special page leaves the standard bars' slots alone
+      assert.equal(4, unit:GetCurrentPage())
+      assert.equal(240, unit:GetActiveBar():GetActionButtonByIndex(8):GetID())
+      assert.not_equal(unit.ShortcutsActionBar, unit:GetActiveBar())
+      wow.SetGamepadActiveBar("Shortcuts") -- LB+RB
+      assert.equal(unit.ShortcutsActionBar, unit:GetActiveBar())
+      for index = 1, 8 do assert.equal(0, unit:GetActiveBar():GetActionButtonByIndex(index):GetID()) end
+      wow.SetGamepadActiveBar("Possess")
+      for index = 1, 8 do assert.equal(10 + index, unit:GetActiveBar():GetActionButtonByIndex(index):GetID()) end
+      assert.same({}, wow.GamepadActionBarProblems())
+      assert.has_error(function() unit:SetCurrentPage(2) end)
+      assert.has_error(function() unit:GetActiveBar():ShowHighlight() end)
+    end)
+
     it("allows only four widget methods through another frame, and logs them", function()
       local bar = wow.MakeGamepadActionBar()
       local raw, other = bar.buttons.Top.Left[1], CreateFrame("Frame")
@@ -6173,6 +6308,12 @@ describe("wow_stubs region geometry, button state and gamepad action bars (spec 
       has(main, '<Frame name="GamepadMainActionBarFrame"')
       has(main, 'parentKey="GamepadMainActionBarFrame" parent="UIParent"')
       has(main, 'parentKey="PageUnit" inherits="GamepadActionBarPageUnitTemplate"')
+      local shortcuts = main:sub(has(main, 'parentKey="ShortcutsActionBar"')):match("^[^>]*")
+      has(shortcuts, 'inherits="GamepadActionBarTemplate"')
+      has(shortcuts, 'hidden="true"')
+      local static = Read(G .. "TargetActionBars/StaticOverrideActionBar.lua")
+      has(static, 'actionButton:SetAttribute("action", 0);\n\tactionButton:SetID(0);')
+      has(static, "self.pagingUnitOwner:ActionBarModKeyDownStateCheck();")
       local xml = Read(G .. "ActionBarTemplates.xml")
       local unit = xml:sub(has(xml, '<Frame name="GamepadActionBarPageUnitTemplate"'))
       for _, name in ipairs({ "Top", "Left", "Right", "Bottom" }) do
@@ -6333,6 +6474,49 @@ describe("wow_stubs flyout widgets (spec 023 T5)", function()
   end)
 end)
 
+describe("wow_stubs GetBindingKey and CloseSpecialWindows (spec 033)", function()
+  before_each(function() wow.Reset() end)
+
+  it("GetBindingKey answers the command's keys, nothing for an unbound one, and is reset", function()
+    assert.equal("PADDLEFT", GetBindingKey("GAMEPADACTIONBUTTON1", 1))
+    assert.equal("PAD1", GetBindingKey("GAMEPADACTIONBUTTON8", 1))
+    wow.bindingKeys.GAMEPADACTIONBUTTON8 = { "PAD1", "PAD5" }
+    assert.same({ "PAD1", "PAD5" }, { GetBindingKey("GAMEPADACTIONBUTTON8") })
+    wow.bindingKeys.GAMEPADACTIONBUTTON8 = nil
+    assert.equal(0, select("#", GetBindingKey("GAMEPADACTIONBUTTON8")))
+    assert.has_error(function() GetBindingKey(1) end)
+    wow.Reset()
+    assert.equal("PAD1", GetBindingKey("GAMEPADACTIONBUTTON8"))
+  end)
+
+  it("CloseSpecialWindows hides the listed shown frames, also under a hidden parent", function()
+    local parent = CreateFrame("Frame", nil, UIParent)
+    local listed = CreateFrame("Frame", "TestListedFrame", parent)
+    local other = CreateFrame("Frame", "TestOtherFrame", UIParent)
+    table.insert(UISpecialFrames, "TestListedFrame")
+    parent:Hide()
+    assert.is_true(wow.CloseSpecialWindows())
+    assert.is_false(listed:IsShown())
+    assert.is_true(other:IsShown())
+    assert.is_false(wow.CloseSpecialWindows())
+  end)
+
+  it("the export calls GetBindingKey and closes special windows as the stubs say", function()
+    if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+    local function Has(file, needle)
+      local f = assert(io.open(wow.BlizzardUIPath() .. "/" .. file, "r"))
+      local text = f:read("*a")
+      f:close()
+      assert.is_truthy(text:find(needle, 1, true), "missing in export: " .. needle)
+    end
+    Has("Blizzard_GamepadActionBars/ActionBarEditFrame.lua", "GetBindingKey(binding, 1)")
+    for i = 1, 8 do Has("Blizzard_GamepadActionBars/Bindings.xml", 'name="GAMEPADACTIONBUTTON' .. i .. '"') end
+    local manager = "Blizzard_UIParentPanelManager/Shared/UIParentPanelManager.lua"
+    Has(manager, "function CloseSpecialWindows()")
+    Has(manager, "for index, value in pairs(UISpecialFrames) do")
+  end)
+end)
+
 describe("wow_stubs IsKeyDown (spec 023)", function()
   before_each(function() wow.Reset() end)
 
@@ -6489,6 +6673,24 @@ describe("wow_stubs GameTooltip (spec 023 T6)", function()
     assert.has_error(function() GameTooltip_SetDefaultAnchor({}, owner) end)
   end)
 
+  it("SetOwner hides and clears it, and it can be placed with one point (spec 033)", function()
+    local owner = CreateFrame("Frame")
+    local tip = wow.MakeGameTooltip()
+    tip.Take({}, "Other")
+    GameTooltip:SetOwner(owner, "ANCHOR_NONE")
+    assert.equal(owner, GameTooltip:GetOwner())
+    assert.is_false(GameTooltip:IsShown())
+    assert.same({ nil, 0 }, { tip.text, tip.raw:GetNumPoints() })
+    tip.raw:SetPoint("TOP", UIParent)
+    GameTooltip:ClearAllPoints()
+    GameTooltip:SetPoint("TOPLEFT", owner, "TOPRIGHT", 5, -15)
+    assert.equal(1, tip.raw:GetNumPoints())
+    assert.same({ "TOPLEFT", owner, "TOPRIGHT", 5, -15 }, { tip.raw:GetPoint(1) })
+    assert.has_error(function() GameTooltip:SetOwner(nil, "ANCHOR_NONE") end)
+    assert.has_error(function() GameTooltip:SetOwner(owner, "ANCHOR_RIGHT") end)
+    assert.same({}, wow.GameTooltipProblems())
+  end)
+
   it("SetText needs text, Show needs an owner and text, and Hide clears the owner", function()
     local owner = CreateFrame("Frame")
     local tip = wow.MakeGameTooltip()
@@ -6616,12 +6818,12 @@ describe("wow_stubs GameTooltip (spec 023 T6)", function()
     for _, fn in ipairs({
       function() GameTooltip.UpdateTooltip = 1 end, function() hooksecurefunc(GameTooltip, "Show", print) end,
       function() GameTooltip:HookScript("OnHide", print) end, function() GameTooltip:SetScript("OnHide", nil) end,
-      function() GameTooltip:SetParent(nil) end, function() GameTooltip:SetPoint("TOP") end,
+      function() GameTooltip:SetParent(nil) end, function() GameTooltip:SetSize(1, 1) end,
     }) do
       assert.has_error(fn)
     end
     assert.same({ "wrote UpdateTooltip", "wrote Show", "called HookScript", "called SetScript", "called SetParent",
-      "called SetPoint" }, wow.GameTooltipProblems())
+      "called SetSize" }, wow.GameTooltipProblems())
     tip.writes, tip.badCalls = {}, {}
     rawset(GameTooltip, "x", 1)
     CreateFrame("Frame", nil, GameTooltip)
@@ -6685,6 +6887,9 @@ describe("wow_stubs GameTooltip (spec 023 T6)", function()
     assert.is_true(has(setText, 'SecretArguments = "AllowedWhenTainted"')
       < has(setText, '{ Name = "text", Type = "cstring", Nilable = false, ConditionalSecret = true }'))
     has(Read("Blizzard_ActionBar/Shared/ActionButton.lua"), "if ( GameTooltip:GetOwner() == self ) then")
+    local edit = Read("Blizzard_GamepadActionBars/ActionBarEditFrame.lua")
+    has(edit, 'tooltip:SetOwner(self, "ANCHOR_NONE");')
+    has(edit, 'tooltip:ClearAllPoints();\n\ttooltip:SetPoint("TOPLEFT", self.BindingInfoFrame, "TOPRIGHT", 5, -15);')
   end)
 end)
 

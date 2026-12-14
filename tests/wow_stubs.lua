@@ -121,7 +121,7 @@ local INSTALLED = {
   "issecretvalue", "UnitFactionGroup", "C_ChatInfo", "GetTime", "GetBuildInfo", "UnitName", "hooksecurefunc",
   "wipe", "strsplit", "strtrim", "tinsert", "tremove", "C_Timer", "C_AddOns", "UIParent",
   -- Atlas lookup and the Buy dialog button-text globals (spec 007).
-  "C_Texture", "AUCTION_HOUSE_DIALOG_BUY_NOW", "CANCEL", "OKAY",
+  "C_Texture", "AUCTION_HOUSE_DIALOG_BUY_NOW", "CANCEL", "OKAY", "ACCEPT",
   "SofaboundDB", "SofaboundCharDB", "SLASH_SOFABOUND1", "SLASH_SOFABOUND2",
   -- Controller UI; only present after M.InstallGamepadUI(). The two mixins are defined by
   -- Blizzard's TabIndicators.lua when it's loaded from the export.
@@ -129,7 +129,7 @@ local INSTALLED = {
   "C_InputInterfaceStyle", "Enum", "PanelTemplates_GetSelectedTab", "GlueTemplates_GetSelectedTab",
   "InGlue", "SmartNavigation_MarkFrameIgnored", "GAMEPAD_SHOULDER_LEFT", "GAMEPAD_SHOULDER_RIGHT",
   -- Override bindings (always installed) and input icons (only after M.InstallInputIcons()).
-  "SetOverrideBindingClick", "ClearOverrideBindings", "GetBindingAction",
+  "SetOverrideBindingClick", "ClearOverrideBindings", "GetBindingAction", "GetBindingKey",
   -- Secure handlers, state drivers and gamepad state (spec 008; always installed).
   "C_GamePad", "SecureHandlerWrapScript", "SecureHandlerExecute", "SecureHandlerSetFrameRef",
   "RegisterStateDriver", "UnregisterStateDriver",
@@ -152,7 +152,7 @@ local INSTALLED = {
   "ClearCursor", "UIErrorsFrame", "RED_FONT_COLOR", "C_Cursor",
   "C_GamepadUI", "C_ActionBar", "PlaceAction", "PickupAction", "GetActionInfo",
   -- Name lookups for flyout, outfit and equipment set slots (only after M.InstallActionBar()).
-  "GetFlyoutInfo", "C_Flyout", "C_TransmogOutfitInfo", "C_EquipmentSet",
+  "GetFlyoutInfo", "C_Flyout", "C_TransmogOutfitInfo", "C_EquipmentSet", "PetHasActionBar",
   -- Window-open signals the rings read (spec 008; always installed, all closed by default).
   -- WorldMapFrame is absent unless a test creates a frame with that name.
   "GetUIPanel", "UISpecialFrames", "IsAnyBagOpen",
@@ -251,6 +251,7 @@ M.inventory = {}
 -- Spell book C_SpellBook reads (spec 011 T8): M.spellbook = { lines = { { name, shouldHide, offSpecID,
 -- items = { { spellID, name, icon, itemType = "spell"|"futurespell"|"petaction"|"flyout", isPassive,
 -- isOffSpec } } } } }. Slot indexes run on across lines (itemIndexOffset = items before the line).
+-- M.spellbook.pet = { { spellID = <pet action ID>, name, icon } } is the pet bank (spec 033).
 M.spellbook = { lines = {} }
 -- Collections and professions (spec 015; see the Collections section below).
 M.mounts, M.pets, M.petSpecies, M.toys, M.toyFilter = {}, {}, {}, {}, {}
@@ -271,6 +272,8 @@ M.cursor = nil
 M.cursorX, M.cursorY, M.mouseDown, M.mouseOver = 0, 0, {}, {}
 M.keysDown = {} -- the keys IsKeyDown reports down (name -> true; set with M.SetKeyDown)
 M.keyReads = {} -- every IsKeyDown call: { key, excludeBindingState, inCombat }
+-- The keys of each binding command, for GetBindingKey: command -> { key1, key2 }.
+M.bindingKeys = {}
 M.cvars, M.cvarDefaults = {}, {} -- CVar values / defaults by name, strings (see InstallCVars)
 M.cvarSets = {} -- C_CVar.SetCVar calls: { name, value, inCombat }
 M.sounds = {} -- every PlaySound call: { id, inCombat } (spec 023 T4, see the install in Reset)
@@ -297,8 +300,11 @@ M.actionCalls = {}  -- every ClearCursor/PickupMacro/PlaceAction/PickupAction: {
 M.uiErrors = {}     -- every UIErrorsFrame:AddMessage { text, r, g, b, a } and AddExternalErrorMessage
                     -- { text, r, g, b, a = 1, external = true } (spec 032)
 M.gamepadFirstSlot = 157
+-- The possess bar's first slot number. Assumed: the export doesn't give the number, only that it's 1 or more.
+M.gamepadFirstPetSlot = 11
 M.invalidActionSlots = {} -- storage slots IsValidGamepadActionStorageSlotIndex rejects
 M.placeActionFails = false -- true: PlaceAction does nothing (a client-side refusal)
+M.petHasActionBar = false -- what PetHasActionBar answers (spec 033)
 
 -- Atlas names C_Texture.GetAtlasInfo knows (tests add or remove names); Reset restores the default.
 local FOOTER_ATLASES = { "gamepad-footer-slot-bg", "gamepad-footer-slot-frameneutral" }
@@ -308,6 +314,7 @@ local function DefaultAtlases()
   return set
 end
 M.knownAtlases = DefaultAtlases()
+M.missingTextures = {} -- texture paths SetTexture answers false for (path -> true)
 
 local timerSeq = 0
 local bindingSeq = 0 -- order of SetOverrideBindingClick calls (same-priority ties: last set wins)
@@ -580,11 +587,22 @@ function Texture:SetColorTexture(r, g, b, a)
   self.colorTexture = { r, g, b, a }
   self.atlas, self.texture = nil, nil
 end
---- Like the client's SetTexture(fileID or path): records it (nil clears it).
-function Texture:SetTexture(texture)
+--- SetTexture(fileID or path[, wrapModeHorizontal[, wrapModeVertical]]) -> success
+--  (SimpleTextureBaseAPIDocumentation.lua:604-620): records them like SetAtlas (nil clears the texture).
+--  False only for a path in M.missingTextures; when the client answers false isn't in the docs.
+function Texture:SetTexture(texture, wrapModeHorizontal, wrapModeVertical)
   self.texture = texture
+  self.wrapHorizontal, self.wrapVertical = wrapModeHorizontal, wrapModeVertical
   self.atlas, self.colorTexture = nil, nil
+  return not (texture ~= nil and M.missingTextures[texture])
 end
+--- SetHorizTile(tiling) / SetVertTile(tiling) (SimpleTextureBaseAPIDocumentation.lua:451, :647) and
+--  their getters: recorded, default false. Blizzard's border code sets them before SetAtlas
+--  (Blizzard_SharedXML/NineSlice.lua, SetupPieceVisuals), so here SetAtlas keeps them.
+function Texture:SetHorizTile(tiling) self.horizTile = tiling and true or false end
+function Texture:SetVertTile(tiling) self.vertTile = tiling and true or false end
+function Texture:GetHorizTile() return self.horizTile == true end
+function Texture:GetVertTile() return self.vertTile == true end
 function Texture:GetTexture() return self.texture end
 --- SetTexCoord(left, right, top, bottom) (SimpleTextureBaseAPIDocumentation.lua:580). The docs name
 --  the last two "bottom, top", but the client takes them in the XML TexCoords order (top, bottom),
@@ -642,6 +660,11 @@ function FontString:GetText() return self.text end
 function FontString:GetStringWidth()
   if type(self.text) ~= "string" then return 0 end
   return 6 * #self.text
+end
+--- GetStringHeight (SimpleFontStringAPIDocumentation.lua:325): one line of 12 here, 0 for no text. Fonts
+--  and wrapping aren't modeled.
+function FontString:GetStringHeight()
+  return self:GetStringWidth() > 0 and 12 or 0
 end
 function FontString:SetMaxLines(n) self.maxLines = n end
 function FontString:GetMaxLines() return self.maxLines or 0 end
@@ -745,6 +768,13 @@ function Frame:SetToplevel(toplevel)
 end
 function Frame:IsToplevel() return self.toplevel == true end
 function Frame:IsClampedToScreen() return self.clamped == true end
+--- SetClampRectInsets(left, right, top, bottom) / GetClampRectInsets: a negative left or a positive
+--  right, top extends the clamp rectangle outward (Blizzard_Console_AutoComplete.xml:125). Only recorded.
+function Frame:SetClampRectInsets(left, right, top, bottom) self.clampInsets = { left, right, top, bottom } end
+function Frame:GetClampRectInsets()
+  local insets = self.clampInsets or { 0, 0, 0, 0 }
+  return insets[1], insets[2], insets[3], insets[4]
+end
 --- RegisterForDrag(buttons...) (SimpleFrameAPIDocumentation.lua:1054): records the buttons; a later
 --  call replaces the list (the client does too). OnDragStart only fires for a registered button.
 function Frame:RegisterForDrag(...)
@@ -760,6 +790,13 @@ end
 --- GetEffectiveScale (SimpleRegionAPIDocumentation.lua:38, SimpleFrameAPIDocumentation.lua:381): a
 --  number; 1 unless a test sets frame.effectiveScale.
 function Frame:GetEffectiveScale() return self.effectiveScale or 1 end
+--- SetScale(scale) and GetScale (SimpleRegionAPIDocumentation.lua:179, :52): recorded only, like the texture's.
+--  The client scales the frame's size and its anchor offsets; the stub has no geometry.
+function Frame:SetScale(scale)
+  assert(type(scale) == "number" and scale > 0, "SetScale: scale must be above 0")
+  self.scale = scale
+end
+function Frame:GetScale() return self.scale or 1 end
 --- Like the client: isProtected, isProtectedExplicitly (both true for a secure-template frame).
 --  A test sets frame.implicitlyProtected for one that's only protected through another frame.
 function Frame:IsProtected()
@@ -2543,10 +2580,18 @@ local function NewCSpellBook()
         specID = line.specID, offSpecID = line.offSpecID,
       }
     end,
-    -- SpellBookItemInfo (MayReturnNothing): player bank is Enum.SpellBookSpellBank.Player (0);
-    -- other banks have nothing here. isPassive/isOffSpec are always booleans.
+    -- SpellBookItemInfo (MayReturnNothing): Enum.SpellBookSpellBank.Player is 0, Pet is 1 (only pet
+    -- actions are modeled there). isPassive/isOffSpec are always booleans. actionID is the flyout ID
+    -- for a flyout and the pet action ID for a pet action.
     GetSpellBookItemInfo = function(slot, bank)
-      if bank ~= 0 or type(slot) ~= "number" then return end
+      if type(slot) ~= "number" then return end
+      if bank == 1 then
+        local item = (M.spellbook.pet or {})[slot]
+        if not item then return end
+        return { actionID = item.spellID, itemType = SPELLBOOK_TYPES.petaction, name = item.name or "", subName = "",
+          iconID = item.icon or 134400, isPassive = false, isOffSpec = false }
+      end
+      if bank ~= 0 then return end
       local seen = 0
       for index, line in ipairs(M.spellbook.lines) do
         for _, item in ipairs(line.items or {}) do
@@ -3037,8 +3082,33 @@ local function ActionBlocked(kind, slot)
   return true
 end
 
--- The cursor form of a slot's action, and the slot form of the cursor's.
+-- The spell book slot holding the pet action or flyout `id`, or 0 (Blizzard's edit frame reads a pet
+-- action the pet doesn't know as slot 0: ActionBarEditFrame.lua:663-664).
+function M.BookSlot(id, bank)
+  if bank == 1 then
+    for slot, item in ipairs(M.spellbook.pet or {}) do
+      if item.spellID == id then return slot end
+    end
+    return 0
+  end
+  local slot = 0
+  for _, line in ipairs(M.spellbook.lines) do
+    for _, item in ipairs(line.items or {}) do
+      slot = slot + 1
+      if item.itemType == "flyout" and item.spellID == id then return slot end
+    end
+  end
+  return 0
+end
+
+-- The cursor form of a slot's action, and the slot form of the cursor's. A pet action's slot reads
+-- "spell", ID, "pet" and its cursor "petaction" (ActionBarEditFrame.lua:760-763, :883).
 local function CursorFromAction(action)
+  if action.type == "spell" and action.subType == "pet" then
+    return { kind = "petaction", id = action.id, texture = action.texture, bookSlot = M.BookSlot(action.id, 1) }
+  elseif action.type == "flyout" then
+    return { kind = "flyout", id = action.id, texture = action.texture, bookSlot = M.BookSlot(action.id, 0) }
+  end
   if action.type == "macro" then
     local macro = MacroAt(action.id)
     return { kind = "macro", index = action.id, name = macro and macro.name or nil }
@@ -3048,6 +3118,9 @@ end
 
 local function ActionFromCursor(cursor)
   if cursor.kind == "macro" then return { type = "macro", id = cursor.index } end
+  if cursor.kind == "petaction" then
+    return { type = "spell", id = cursor.id, texture = cursor.texture, subType = "pet" }
+  end
   return { type = cursor.kind, id = cursor.id, texture = cursor.texture, subType = cursor.subType }
 end
 
@@ -3150,7 +3223,50 @@ local function InstallActionNameLookups()
       if not e then return end
       return e.name, e.icon or 0, id, false, 0, 0, 0, 0, 0
     end,
+    -- equipmentSetID; nothing for an unknown name (EquipmentManagerDocumentation.lua:103-117).
+    GetEquipmentSetID = function(name)
+      for id, e in pairs(M.equipmentSets) do
+        if e.name == name then return id end
+      end
+    end,
   }
+end
+
+-- The pickups that put an action on the cursor by type (spec 033), and PetHasActionBar:
+--  * C_Spell.PickupSpell(spellIdentifier) (SpellDocumentation.lua:997), C_Item.PickupItem(itemInfo)
+--    (ItemDocumentation.lua:1678), C_SpellBook.PickupSpellBookItem(slot, bank)
+--    (SpellBookDocumentation.lua:773-782), C_EquipmentSet.PickupEquipmentSet(equipmentSetID)
+--    (EquipmentManagerDocumentation.lua:246-254). None returns anything.
+--  * Assumed, since the export doesn't say: an unknown spell, item, slot or set leaves the cursor as it
+--    was, and in combat they're blocked like PlaceAction.
+function M.InstallActionPickups()
+  local function Pick(kind, arg, bank, cursor)
+    LogAction(kind, arg)
+    M.actionCalls[#M.actionCalls].bank = bank
+    if not ActionBlocked(kind, arg) and cursor then M.cursor = cursor end
+  end
+  _G.C_Spell.PickupSpell = function(id)
+    local spell = M.spells[id]
+    Pick("PickupSpell", id, nil, spell and { kind = "spell", id = id, texture = spell.icon })
+  end
+  _G.C_Item.PickupItem = function(id)
+    local item = M.items[id]
+    Pick("PickupItem", id, nil, item and { kind = "item", id = id, texture = item.icon })
+  end
+  _G.C_SpellBook.PickupSpellBookItem = function(slot, bank)
+    local info = _G.C_SpellBook.GetSpellBookItemInfo(slot, bank)
+    local kind = info and ({ "spell", "spell", "petaction", "flyout" })[info.itemType]
+    Pick("PickupSpellBookItem", slot, bank,
+      kind and { kind = kind, id = info.actionID, texture = info.iconID, bookSlot = slot })
+  end
+  _G.C_EquipmentSet.PickupEquipmentSet = function(id)
+    local set = M.equipmentSets[id]
+    Pick("PickupEquipmentSet", id, nil, set and { kind = "equipmentset", id = set.name, texture = set.icon })
+  end
+  _G.PetHasActionBar = function() return M.petHasActionBar end
+  _G.Enum = _G.Enum or {}
+  -- SpellBookConstantsDocumentation.lua:35-44.
+  _G.Enum.SpellBookSpellBank = _G.Enum.SpellBookSpellBank or { Player = 0, Pet = 1 }
 end
 
 --- Installs the gamepad action bar slot API (not installed by Reset: the default is "C_GamepadUI
@@ -3168,7 +3284,9 @@ function M.InstallActionBar()
   _G.C_GamepadUI = {
     -- firstGamepadActionStorageSlotIndex (luaIndex, not Nilable).
     GetFirstGamepadActionStorageSlotIndex = function() return M.gamepadFirstSlot end,
-    -- isValid (bool, not Nilable).
+    -- firstGamepadPetActionStorageSlotID (luaIndex, not Nilable).
+    GetFirstGamepadPetActionStorageSlotIndex = function() return M.gamepadFirstPetSlot end,
+    -- isValid (bool, not Nilable). That it rejects pet slot numbers is assumed; nobody has checked.
     IsValidGamepadActionStorageSlotIndex = function(slot)
       if type(slot) ~= "number" then return false end
       local first = M.gamepadFirstSlot
@@ -3182,6 +3300,7 @@ function M.InstallActionBar()
   -- The global GetActionTexture is a deprecation fallback on 12.x (not installed).
   _G.C_ActionBar = { GetActionTexture = GetActionTexture, GetActionText = GetActionText }
   InstallActionNameLookups()
+  M.InstallActionPickups()
 end
 
 ---------------------------------------------------------------------------
@@ -3206,6 +3325,9 @@ M.settingsUI = NewSettingsUI()
 -- Stub: M.SetCursor(type, ...) puts exactly those returns on the cursor. A cursor that
 -- PickupMacro / PlaceAction / PickupAction made (M.cursor without `info`) reads "macro", index or
 -- kind, id as before. Nothing on the cursor: no returns (like the client).
+-- Spec 033's three types are known only from how Blizzard's edit frame reads them, not from the client
+-- (ActionBarEditFrame.lua:883-900): "petaction", pet action ID, pet spell book slot; "flyout", flyout
+-- ID, (3rd not read there, so nil here), player spell book slot; "equipmentset", the set's name.
 local function GetCursorInfo()
   local cursor = M.cursor
   if not cursor then return end
@@ -3214,6 +3336,8 @@ local function GetCursorInfo()
   -- A spell: the 2nd return is a slot number (0 here, the stub has no spellbook slot), the spellID
   -- the 4th (SharedUIPanelTemplates.lua:1946-1964).
   if cursor.kind == "spell" then return "spell", 0, "spell", cursor.id end
+  if cursor.kind == "petaction" then return "petaction", cursor.id, cursor.bookSlot end
+  if cursor.kind == "flyout" then return "flyout", cursor.id, nil, cursor.bookSlot end
   return cursor.kind, cursor.id
 end
 
@@ -3256,6 +3380,37 @@ end
 --  test chooses their order (see also M.KeyDown / M.ReleaseKey, which don't change this).
 function M.SetKeyDown(key, down)
   M.keysDown[key] = down and true or nil
+end
+
+--- GetBindingKey(command, mode, context) -> key1, key2; nothing when the command has no key. Not in the
+--  export's generated docs: written from how Blizzard calls it, with 1 for the one gamepad key
+--  (ActionBarEditFrame.lua:95) and with nil for two (Blizzard_Keybindings.lua:105). The stub ignores the last
+--  two arguments. The 8 action bar defaults are what the spec 033 probe read (docs/client-facts.md).
+function M.GetBindingKey(command)
+  assert(type(command) == "string", "GetBindingKey: command must be a string")
+  return unpack(M.bindingKeys[command] or {})
+end
+
+function M.DefaultBindingKeys()
+  local keys = {}
+  for i, key in ipairs({ "PADDLEFT", "PADDUP", "PADDRIGHT", "PADDDOWN", "PAD3", "PAD4", "PAD2", "PAD1" }) do
+    keys["GAMEPADACTIONBUTTON" .. i] = { key }
+  end
+  return keys
+end
+
+--- What Blizzard's Escape handling does (CloseSpecialWindows, UIParentPanelManager.lua:1106-1116): hides
+--  every frame named in UISpecialFrames whose own shown flag is set. Returns whether there was one.
+function M.CloseSpecialWindows()
+  local found = false
+  for _, name in pairs(_G.UISpecialFrames) do
+    local frame = _G[name]
+    if frame and frame:IsShown() then
+      frame:Hide()
+      found = true
+    end
+  end
+  return found
 end
 
 --- Names the frames the pointer is over (none when called with no args).
@@ -3416,7 +3571,7 @@ function M.Reset()
   M.auctionHouseAPIReads, M.auctionHouseFunctions, M.shownPopups = {}, {}, {}
   M.clubAPIReads = {}
   M.settingsUI = NewSettingsUI()
-  M.knownAtlases = DefaultAtlases()
+  M.knownAtlases, M.missingTextures = DefaultAtlases(), {}
   M.wraps, M.secureActions, M.gamepadState, M.macroConditions, M.drivers = {}, {}, nil, {}, {}
   M.stickConfigNames = { [0] = "Movement", [1] = "Camera" }
   M.items, M.itemLoadRequests, M.spells = {}, {}, {}
@@ -3443,7 +3598,7 @@ function M.Reset()
   restrictionState, M.restrictionReads, M.restrictionRaises = nil, {}, false
   M.bags, M.macros, M.macroCalls, M.cursor = {}, { account = {}, character = {} }, {}, nil
   M.actions, M.actionCalls, M.uiErrors, M.invalidActionSlots = {}, {}, {}, {}
-  M.gamepadFirstSlot, M.placeActionFails = 157, false
+  M.gamepadFirstSlot, M.gamepadFirstPetSlot, M.placeActionFails, M.petHasActionBar = 157, 11, false, false
   M.flyouts, M.outfits, M.equipmentSets = {}, {}, {}
   M.uiPanels, M.bagsOpen = {}, false
   M.uiPanelCalls, M.settingsPanelHides = {}, 0
@@ -3463,10 +3618,15 @@ function M.Reset()
   _G.C_Texture = {
     -- nil for an unknown atlas, like the client (MayReturnNothing).
     GetAtlasInfo = function(atlas)
-      if M.knownAtlases[atlas] then return { width = 64, height = 64 } end
+      local known = M.knownAtlases[atlas]
+      -- A test can give an atlas its own size: knownAtlases[name] = { width = w, height = h }.
+      if type(known) == "table" then return { width = known.width, height = known.height } end
+      if known then return { width = 64, height = 64 } end
     end,
   }
   _G.AUCTION_HOUSE_DIALOG_BUY_NOW, _G.CANCEL, _G.OKAY = "Buy Now", "Cancel", "Okay"
+  -- ACCEPT: a global the export reads (GameDialogDefs.lua:149); its text is localized, so "Accept" is a stand-in.
+  _G.ACCEPT = "Accept"
   -- The buy panel's quantity label (Blizzard_AuctionHouseCommoditiesBuyFrame.xml labelText). Its text
   -- isn't in the export, so it's unset by default (Sofabound's "Quantity" fallback); tests set it.
   _G.AUCTION_HOUSE_QUANTITY_LABEL = nil
@@ -3597,7 +3757,13 @@ function M.Reset()
   -- one is MayReturnNothing (it can return nothing); the stub returns success and a handle, which
   -- nothing in Sofabound reads. Every call is recorded
   -- as { id, inCombat } in M.sounds, so tests can count the sounds a click played.
-  _G.SOUNDKIT = { IG_MAINMENU_OPTION_CHECKBOX_ON = 856 }
+  -- :36-37 of the same file: IG_CHARACTER_INFO_OPEN = 839, IG_CHARACTER_INFO_CLOSE = 840; :7:
+  -- GS_TITLE_OPTION_OK = 798 (the docked popup's buttons, SecureUIPanelTemplates.lua:107-117).
+  -- UI_TOYBOX_TABS = 43938 (SoundKitConstants.lua:153; the Add picker's side tabs).
+  -- IG_MAINMENU_OPEN = 850, IG_MAINMENU_CLOSE = 851 (:42-43; the centred dialog, GameDialog.lua:758, :769).
+  _G.SOUNDKIT = { IG_MAINMENU_OPTION_CHECKBOX_ON = 856, IG_CHARACTER_INFO_OPEN = 839,
+    IG_CHARACTER_INFO_CLOSE = 840, GS_TITLE_OPTION_OK = 798, UI_TOYBOX_TABS = 43938,
+    IG_MAINMENU_OPEN = 850, IG_MAINMENU_CLOSE = 851 }
   _G.PlaySound = function(soundKitID)
     assert(type(soundKitID) == "number", "PlaySound: soundKitID must be a number")
     M.sounds[#M.sounds + 1] = { id = soundKitID, inCombat = M.inCombat }
@@ -3608,6 +3774,8 @@ function M.Reset()
     return M.mouseDown[button] == true
   end
   _G.IsKeyDown = M.IsKeyDown
+  M.bindingKeys = M.DefaultBindingKeys()
+  _G.GetBindingKey = M.GetBindingKey
   _G.DISABLED_FONT_COLOR = Color(0.5, 0.5, 0.5)
   _G.GetTime = function() return M.time end
   _G.GetBuildInfo = function() return "1.60.1", "00000", "Jan 1 2026", 16001 end
@@ -5274,9 +5442,11 @@ end
 --   * GamepadMainActionBarFrame (also a UIParent field) and its PageUnit: MainActionBarFrame.xml:3,
 --     :12. It starts hidden (hidden="true"); the fake starts shown, as with a controller in use.
 --   * PageUnit's Top/Left/Right/BottomCenteredAnchor, each with a shown Bar, and the hidden
---     PossessBar and StanceBar on the top anchor: ActionBarTemplates.xml:597-703. (The target bars
---     and everything else on the frames aren't modeled.) Each Bar has Left and Right with
---     ActionButton1 to 4 (CheckButtons): :151-298. A bar's buttons are always shown (ActionBar.lua:24-25).
+--     PossessBar and StanceBar on the top anchor: ActionBarTemplates.xml:597-703. The hidden Shortcuts
+--     bar is PageUnit.ShortcutsActionBar (MainActionBarFrame.xml:81; its later move to the top anchor
+--     isn't modeled). The target bars and everything else on the frames aren't modeled. Each Bar has
+--     Left and Right with ActionButton1 to 4 (CheckButtons): :151-298. A bar's buttons are always
+--     shown (ActionBar.lua:24-25).
 --   * activeBar is the frame of the active bar, the top one with no trigger held: PageUnit.lua:527-528,
 --     :586-594. Blizzard's GetActiveBar returns the same field.
 --   * activeButtonShape: "Square" on the left side, "Circle" on the right (ActionBarButton.lua:125-129;
@@ -5293,13 +5463,14 @@ end
 -- and raises, in or out of combat, and so is any write (hooksecurefunc on a frame writes to it).
 -- Returns (and stores in M.gamepadBar):
 --   root, unit, bars[name], sides[name][side], buttons[name][side][1-4]: the real stub frames, for
---     tests to change. name is Top, Left, Right, Bottom, Stance or Possess; side is Left or Right.
+--     tests to change. name is Top, Left, Right, Bottom, Stance, Possess or Shortcuts; side is Left or Right.
 --     Set button.action, :SetButtonState(), .stubCenter and .effectiveScale, and :Hide() a button or bar.
 --   proxies[frame]: the frame Sofabound sees. A test that sets a field holding a frame uses this.
 --   frame.faults[key] = fn: a proxy read of `key` returns fn() instead, so it can be nil, secret,
 --     invalid, raise, or return a method that does.
 --   reads, writes, calls: the keys Sofabound read, wrote or called.
 --   widgetCalls, widgetFaults: see M.GAMEPAD_BAR.Widget.
+--   readCalls: the read methods called (see M.AllowBarReads).
 -- M.AddGamepadClicks() adds the clicks.
 ---------------------------------------------------------------------------
 M.GAMEPAD_BAR = {
@@ -5335,6 +5506,13 @@ function M.GAMEPAD_BAR.NewProxy(state, raw)
       if fault then return fault() end
       local value = raw[key]
       if type(value) ~= "function" then return value end
+      if state.readMethods and state.readMethods[key] then
+        return function(self, ...)
+          assert(self == proxy, key .. ": call it as a method")
+          state.readCalls[#state.readCalls + 1] = key
+          return value(raw, ...)
+        end
+      end
       if M.GAMEPAD_BAR.methods[key] then
         return function(self)
           assert(self == proxy, key .. ": call it as a method")
@@ -5422,9 +5600,63 @@ function M.MakeGamepadActionBar()
       B.NewBar(state, "Stance", anchor, "StanceBar"):Hide()
     end
   end
+  B.NewBar(state, "Shortcuts", state.unit, "ShortcutsActionBar"):Hide()
+  for _, side in pairs(state.buttons.Shortcuts) do
+    for _, button in ipairs(side) do button.action = 0 end
+  end
   state.unit.activeBar = state.proxies[state.bars.Top]
   M.gamepadBar = state
   return state
+end
+
+--- Lets Sofabound call the four read methods RingBarReader.lua uses (spec 033); they raise otherwise.
+--  Written from the export; nothing is copied:
+--   * PageUnit:GetActiveBar() is its activeBar (PageUnit.lua:542), GetCurrentPage() the page tracker's
+--     page, 1-4 (:454), and a bar's GetActionButtonByIndex(i) its button i, 1-4 on the left side and 5-8
+--     on the right, nil for another index (ActionBar.lua:7-17, :296).
+--   * A button's GetID() is its storage slot for the page, 0 when it has none (ActionBarButton.lua:1093).
+--     The reserved face buttons have none (ActionBindingUtil.lua:88-98). A stance bar's buttons have
+--     their own eight slots in a row, whatever the page (StanceBar.lua:49-65), and the possess bar's have
+--     pet slot numbers, also in a row (PossessBar.lua:56-59). The Shortcuts bar's are all 0
+--     (StaticOverrideActionBar.lua:5-8).
+--  Only standard pages change the IDs (PageUnit.lua:386-404). Tests give the stance bar IDs themselves.
+function M.AllowBarReads()
+  local state = assert(M.gamepadBar, "AllowBarReads: call MakeGamepadActionBar first")
+  state.readCalls = {}
+  state.readMethods = { GetActiveBar = true, GetCurrentPage = true, GetActionButtonByIndex = true, GetID = true }
+  state.unit.GetActiveBar = function(self) return self.activeBar end
+  state.unit.GetCurrentPage = function() return state.page end
+  for name, bar in pairs(state.bars) do
+    bar.GetActionButtonByIndex = function(_, index)
+      if index < 1 or index > 8 then return nil end
+      local side = state.buttons[name][index > 4 and "Right" or "Left"]
+      return state.proxies[side[(index - 1) % 4 + 1]]
+    end
+    for _, side in pairs(state.buttons[name]) do
+      for _, button in ipairs(side) do button.id = 0 end
+    end
+  end
+  for index = 1, 8 do
+    state.buttons.Possess[index > 4 and "Right" or "Left"][(index - 1) % 4 + 1].id = M.gamepadFirstPetSlot + index - 1
+  end
+  M.SetGamepadPage(1)
+end
+
+--- Pages the fake bar (after AllowBarReads).
+function M.SetGamepadPage(page)
+  local state = M.gamepadBar
+  state.page = page
+  if page > 3 then return end
+  for index, name in ipairs(M.GAMEPAD_BAR.order) do
+    for group, sideName in ipairs({ "Left", "Right" }) do
+      for i, button in ipairs(state.buttons[name][sideName]) do
+        local id = (index - 1) * 8 + (group - 1) * 4 + i
+        local reserved = id >= 5 and id <= 8
+        button.id = reserved and 0 or M.gamepadFirstSlot + 28 * (page - 1) + id - 1 - (id > 8 and 4 or 0)
+        button.action = button.id
+      end
+    end
+  end
 end
 
 --- Makes the named bar the active one (nil: no active bar).
@@ -5581,6 +5813,9 @@ end
 --     callback stops one (:283-286), it returns false after clearing the old lines and doesn't hide the
 --     tooltip. On an error, ProcessInfo returns nil (:241-243). SetItemByID, SetToyByItemID and
 --     SetCompanionPet refuse secret arguments from addon code (:457-473, TooltipInfoDocumentation.lua).
+--   * SetOwner(owner, "ANCHOR_NONE"), ClearAllPoints and SetPoint(point, frame, relativePoint, x, y), as
+--     Blizzard's own callers use them (SharedTooltipTemplates.lua:34-35, Blizzard_GamepadActionBars/
+--     ActionBarEditFrame.lua:183-187, :209). They aren't in the generated docs. Only ANCHOR_NONE is modeled.
 --   * SetText(text): a string, or a secret from addon code (FrameAPITooltipDocumentation.lua:120-137).
 -- The export doesn't show how the client itself behaves in these cases, so the stub assumes:
 --   * Hide clears the owner, as spec 023's plan says. QuestBlobDataProvider.lua:195 relies on it.
@@ -5692,6 +5927,14 @@ function M.GAME_TOOLTIP.Method(state, key)
       assert(secret or type(text) == "string", "SetText: text must be a string")
       state.text = text
     end)
+  elseif key == "SetOwner" then
+    return Method(function(_, owner, anchor)
+      assert(type(owner) == "table", "SetOwner: needs a frame")
+      assert(anchor == "ANCHOR_NONE", "SetOwner: only ANCHOR_NONE is modeled")
+      T.SetOwner(state, owner)
+    end)
+  elseif key == "ClearAllPoints" or key == "SetPoint" then
+    return Method(function(_, ...) state.raw[key](state.raw, ...) end)
   elseif key == "Show" then
     return Method(function() T.Show(state) end)
   elseif key == "Hide" then

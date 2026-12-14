@@ -59,7 +59,7 @@ local MAX_BAG_FALLBACK = 4
 local MAX_LINE_ITEMS = 2000 -- sanity cap on one skill line's item count
 
 RingPicker.TABS = { "items", "gear", "spells", "professions", "mounts", "pets", "toys", "emotes" }
-RingPicker.TOY_FILTER_NOTE = "Some toys are hidden by your Toy Box filters (Collections \226\134\146 Toys)."
+RingPicker.TOY_FILTER_NOTE = "Some toys are hidden by your Toy Box filters (Collections > Toys)."
 local MAX_TOYS = 5000 -- sanity cap on the filtered toy list
 local MAX_MOUNTS = 5000
 local MAX_PETS = 5000

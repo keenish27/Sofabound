@@ -4,7 +4,8 @@
 -- end, remove off the window; T3); and a ring tab drag that puts the ring's macro on the cursor (the
 -- one cursor path, T4). The rules it follows:
 --   * Browse mode only, out of combat, never while the rename box is open (CanDrag). Anything else
---     ignores a drop or a drag start and leaves the cursor as it was, with nothing printed.
+--     ignores a drop or a drag start and leaves the cursor as it was, with nothing printed. Except a
+--     popup (spec 033): a drop on a slot or card closes it first (RingEditorPopup.Absorb), then lands.
 --   * Insecure frames only: no secure or action-button templates, no key bindings, nothing of
 --     Blizzard's controller state.
 --   * A slice is never put on the game cursor, so it can't land on an action bar or in a bag. Only a
@@ -21,7 +22,7 @@
 --   * The cursor is read with GetCursorInfo at call time. Empty: not a drop (a plain click goes on
 --     as before).
 --   * A slot or the slot area adds to the selected ring; a ring tab adds to that ring and selects it
---     first (also when the add is then refused, so the player sees why). "Add ring" is not a target:
+--     first (also when the add is then refused, so the player sees why). "New Ring" is not a target:
 --     a drop or a click there with something on the cursor does nothing and leaves the cursor alone.
 --   * What the cursor holds is mapped by SliceFromCursor. Toy and pet lookups (PlayerHasToy,
 --     C_PetJournal.GetPetInfoByPetID) are read at call time under pcall; an error, a missing API or a
@@ -65,10 +66,10 @@
 -- checks the slot's slice; the redraw checks the selected ring), and so does the left button found
 -- up without an OnDragStop, so a lost OnDragStop never leaves a drag stuck.
 --
--- Ring tab drags (T4). A left-drag on a ring's tab (OnDragStart; never "Add ring"; only when drags
+-- Ring tab drags (T4). A left-drag on a ring's tab (OnDragStart; never "New Ring"; only when drags
 -- may run, no slice drag runs and the game cursor is empty) puts that ring's macro on the game
 -- cursor, for mouse drags only (spec 018 Behavior 3.4, overriding spec 016 step 2 for this case):
---   * The macro is created or updated exactly as Place on action bar does (Rings.EnsureMacro, its
+--   * The macro is created or updated exactly as placing with Y does (Rings.EnsureMacro, its
 --     refusal red, note in chat, as Place does). It can't be made: nothing goes on the cursor.
 --   * Then PickUpRingMacro puts it on the cursor, the editor's only cursor path and the one macro
 --     pickup in the editor files. No chat line. Blizzard's own action bars take the drop; no
@@ -77,8 +78,8 @@
 --     to the same tab on that release (with the macro now on the cursor) is swallowed, so it neither
 --     selects the ring nor prints the can't-hold text. Dropping the macro on the editor later (any
 --     slot, the slot area, another tab) is a normal drop: the can't-hold text, cursor left alone.
---   * Clicking a tab still selects it; Y and the Place on action bar button still open the slot
---     picker (RingEditorPlace.lua); /sofa ring macro is unchanged.
+--   * Clicking a tab still selects it; Y still starts
+--     placing (RingEditorPlace.lua); /sofa ring macro is unchanged.
 --
 -- What GetCursorInfo returns: "item", itemID; "spell" with the spellID in the 4th return; "mount",
 -- mountID; "battlepet", petGUID (as Blizzard's own code reads them, SharedUIPanelTemplates.lua:
@@ -234,10 +235,11 @@ local function AddFromCursor(ring, cursorType, a, b, c)
 end
 
 --- A drop on a slot (`area` "slots", `index` its number), a ring tab ("tabs", its index) or the
--- slot area ("area"). Returns true when it was a drop (handled, refused, or ignored on "Add ring"
+-- slot area ("area"). Returns true when it was a drop (handled, refused, or ignored on "New Ring"
 -- or on a release that BlockRelease covers), so a click stops there; false when nothing was on the
--- cursor or drops can't run now.
+-- cursor or drops can't run now. With a popup open the popup closes first, then the drop lands (spec 033).
 function RingEditorDrag.Drop(area, index)
+  if ns.RingEditorPopup.IsOpen() then return ns.RingEditorPopup.Absorb(area, index) end
   if not CanDrag() then return false end
   if blockedRelease ~= nil and blockedRelease == Now() then return true end
   local target = area .. ":" .. tostring(index)
@@ -253,7 +255,7 @@ function RingEditorDrag.Drop(area, index)
   local rings = Internal.LiveRings()
   Internal.Sync(rings)
   if area == "tabs" and (type(index) ~= "number" or index < 1 or index > #rings) then
-    return true -- "Add ring" (or a hidden tab): not a drop target; the cursor stays as it is
+    return true -- "New Ring" (or a hidden tab): not a drop target; the cursor stays as it is
   end
   if area == "tabs" and OwnTabRelease(index, cursorType, a) then return true end
   if SameRelease(target) then return true end
@@ -268,18 +270,18 @@ end
 ---------------------------------------------------------------------------
 --- Makes the slot area on the editor window (once; RingEditor.lua's CreateWindow calls it). It is
 -- an unnamed, mouse-enabled frame at the window's own frame level, so the slots (one level up) stay
--- on top; it covers the grid and half a gap around it, not the tabs or the panel buttons. Shown
--- only while the slot grid is (ShowDropArea).
+-- on top; it covers the grid and a few pixels around it (not under it), not the ring list or the bottom
+-- strip. Shown only while the slot grid is (ShowDropArea).
 function RingEditorDrag.NewDropArea()
   local frame = Internal.Frame()
   if dropArea or not frame then return dropArea end
-  local size, gap, cols = Internal.SLOT_SIZE, Internal.SLOT_GAP, RingEditorState.COLUMNS
+  local slot, cols = Internal.SLOT, RingEditorState.COLUMNS
   local rows = RingEditorState.SLOTS / cols
-  local pad = gap / 2
+  local pad = 4
   dropArea = CreateFrame("Frame", nil, frame)
   dropArea:SetFrameLevel(frame:GetFrameLevel())
-  dropArea:SetPoint("TOPLEFT", frame, "TOPLEFT", Internal.GRID_X - pad, Internal.GRID_Y + pad)
-  dropArea:SetSize(cols * size + (cols - 1) * gap + 2 * pad, rows * size + (rows - 1) * gap + 2 * pad)
+  dropArea:SetPoint("TOPLEFT", frame, "TOPLEFT", Internal.CELL_X - pad, Internal.CELL_Y + pad)
+  dropArea:SetSize((cols - 1) * slot.pitchX + slot.w + 2 * pad, (rows - 1) * slot.pitchY + slot.h + 2 * pad)
   dropArea:EnableMouse(true)
   dropArea:SetScript("OnReceiveDrag", function() RingEditorDrag.Drop("area") end)
   dropArea:SetScript("OnMouseUp", function(_, button)
@@ -505,7 +507,7 @@ function RingEditorDrag.Pointer() return pointer end
 -- macro index, and GetTime() of the tab's OnDragStop (nil until then).
 local tabDrag = nil
 
---- Creates or updates `ring`'s character macro as Place on action bar does (Rings.EnsureMacro: its
+--- Creates or updates `ring`'s character macro as placing with Y does (Rings.EnsureMacro: its
 -- refusal red, note in chat, as Place does) and puts it on the game cursor. Returns the macro index,
 -- or nil when nothing went on the cursor. The editor's only cursor path (spec 018 Behavior 3.4).
 local function PickUpRingMacro(ring)
@@ -522,7 +524,7 @@ local function PickUpRingMacro(ring)
 end
 
 --- OnDragStart on ring tab `i`: when drags may run, no slice drag runs, the game cursor is empty and
--- `i` is a ring (never "Add ring"), puts that ring's macro on the cursor. The selected ring and the
+-- `i` is a ring (never "New Ring"), puts that ring's macro on the cursor. The selected ring and the
 -- focus don't change.
 function RingEditorDrag.StartTabDrag(i)
   if sliceDrag or not CanDrag() or ReadCursor() ~= nil then return false end

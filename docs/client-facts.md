@@ -132,16 +132,31 @@ something as confirmed unless the user saw it.
   are `PADDLEFT`, `PADDUP`, `PADDRIGHT`, `PADDDOWN`, `PAD3`, `PAD4`, `PAD2`, `PAD1`. Addon
   `SetOverrideBindingClick` on those keys to plain insecure buttons caught every press with no trigger,
   LT, RT and LT+RT held; nothing cast, jumped or targeted. Blizzard's real bar still switched bars with
-  the triggers, and the player's usual paging still worked. Reading
+  the triggers. LB+RB with D-pad left or right gave a red error while those two keys were bound (v0.10.0,
+  2026-12-14): from the code, the addon got the press and Blizzard couldn't page. See the next entry. Reading
   `GamepadMainActionBarFrame.PageUnit:GetActiveBar():GetActionButtonByIndex(n):GetID()` and
   `PageUnit:GetCurrentPage()` gave the right storage slot (Top face buttons read 0) with no errors;
   casting in combat was clean afterwards.
+- Letting override-bound bar keys go while LB+RB are held (2026-12-14, spec 033 F2 probe, out of combat): with the
+  8 keys bound as above, `PADDLEFT` and `PADDRIGHT` were let go once `PageUnit:GetActiveBar()` was
+  `PageUnit.ShortcutsActionBar` (what LB+RB shows), checked every frame. Blizzard's own binding then got the
+  presses and paged the bar, with LB+RB already held. `PADDUP` and `PAD1`, still bound, were caught (slot 0).
+  `PADDLEFT` and `PADDRIGHT` were taken back once that bar wasn't active and `IsKeyDown` was false for both,
+  also when LB+RB was let go before D-pad right: one page change, and no stuck button reported. After the
+  probe was off, paging worked, and so did D-pad abilities in combat, with no errors. Untested: pressing the
+  two keys on a new page after they were taken back, and Blizzard's setting that makes LB/RB toggles.
 - Moving bar actions from addon code (2026-12-10, spec 033 P12/P13): `PickupAction`, saving
   `GetCursorInfo()`, `ClearCursor`, then re-picking by type (`C_Spell.PickupSpell(info[4])`,
   `C_Item.PickupItem(info[2])`, `PickupMacro(info[2])`) and `PlaceAction` moved a spell, an item and a
   macro cleanly. A mount on the bar gives cursor type `mount` (mount ID, then a number), which
   Blizzard's edit frame can't re-pick either. In a `PLAYER_REGEN_DISABLED` handler `InCombatLockdown()`
   is still false, and re-pick + `PlaceAction` there worked.
+- Ending a placement while an action is held (2026-12-14, spec 033, v0.10.0): Escape and Alt-Z closed the
+  Place panel and left nothing held, and combat starting also passed. After a `/reload` while holding
+  a replaced action, that action was back in the slot it came from. Untested: logging out, a loading
+  screen, and pet actions, flyouts and equipment sets.
+- `/dump` of a long expression typed in chat is cut off and gives a Lua syntax error (2026-12-14, spec
+  033): use one short command per value.
 - Calling `GamepadActionBarEditFrame:BindMacro` from addon code **taints** Blizzard's gamepad
   action bar edit frame (spec 011, AC15): placing worked, but Escape afterwards gave "blocked
   from an action only available to the Blizzard UI". Never call, hook or name that frame.
@@ -179,6 +194,9 @@ something as confirmed unless the user saw it.
   No errors.
 - Alt-Z (hide UI) with the ring editor open **closes** the editor; it doesn't stay shown while the UI
   is hidden (2026-12-01, spec 024 A5). Don't design anything that expects a window to come back after Alt-Z.
+- The Unicode arrow (U+2192, `\226\134\146`) showed as an empty box in `GameFontDisableSmall` text
+  (2026-12-14, spec 033 F5, screenshot). Write `>` instead. The middle dot (spec 016) and `±` (specs 020, 027)
+  have been on screen with no problem reported. Other characters are untested.
 
 ## Smart navigation: D-pad cursor and scrolling
 - `SmartNavigation:SetScrollFrameForFrame(AuctionHouseFrame, <list>.ScrollBox)` called from addon

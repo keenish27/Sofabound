@@ -401,9 +401,10 @@ describe("static checks (spec 008)", function()
     end
     -- RingMath, RingBarLayout, RingFlyoutLayout, RingPress, RingData, RingCommands, RingEditorState, RingDisplay,
     -- RingFlyoutTooltip, RingFlyout, Ring, RingBarWatch, Rings, RingFlick, RingBarActions, RingFlyoutButton,
-    -- RingPicker, RingBarPicker, RingEditor, RingEditorAddPicker, RingEditorPlace, RingEditorDrag,
-    -- RingEditorStyle, RingEmotes
-    assert.equal(24, count)
+    -- RingPicker, RingEditor, RingEditorAddPicker, RingEditorPlace, RingEditorDrag,
+    -- RingEditorStyle, RingEmotes, RingBarReader, RingPlaceSession, RingEditorArt, RingEditorTooltip,
+    -- RingEditorPlacePanel, RingEditorList, RingEditorPopup
+    assert.equal(30, count)
   end)
 
   it("AC15: no file touches Blizzard's controller menu or binding groups", function()
@@ -817,42 +818,33 @@ end
     end
   end)
 
-  -- Spec 016 AC15: the picker reuses Blizzard's gamepad bar art by atlas name only, in one table.
-  it("AC15 (spec 016): gamepad bar atlas names live only in RingBarPicker.lua's ART table", function()
+  it("no file names a gamepad bar atlas (the slot picker that used them is gone, spec 033)", function()
     for _, file in ipairs(files) do
-      local text = Read(file)
-      if file == "RingBarPicker.lua" then
-        local art = text:match("local ART = (%b{})")
-        assert.is_truthy(art, "RingBarPicker.lua has no ART table")
-        local outside = text:gsub("local ART = %b{}", "")
-        assert.is_nil(outside:find("gamepad-actionbar", 1, true), "atlas name outside the ART table")
-        assert.is_nil(text:find("SetAtlas%(%s*[\"']"), "SetAtlas with a string literal")
-      else
-        assert.is_nil(text:find("gamepad-actionbar", 1, true), file .. " names a gamepad bar atlas")
-      end
+      assert.is_nil(Read(file):find("gamepad-actionbar", 1, true), file .. " names a gamepad bar atlas")
     end
   end)
 
-  it("AC11 (spec 016): PlaceAction and PickupAction are named only in RingBarActions.lua", function()
+  it("AC11 (spec 016), spec 033: the action and type pickups are named only in RingBarActions.lua", function()
     for _, file in ipairs(files) do
       if file ~= BAR_ACTIONS then
         local text = Read(file)
-        for _, word in ipairs({ "PlaceAction", "PickupAction" }) do
+        for _, word in ipairs({ "PlaceAction", "PickupAction", "PickupSpell", "PickupItem", "PickupSpellBookItem",
+          "PickupEquipmentSet" }) do
           -- Bare names (frontier), so an alias like `local place = PlaceAction` is caught too.
           assert.is_nil(text:find("%f[%w_]" .. word .. "%f[^%w_]"), file .. " names " .. word)
         end
       end
     end
     local text = Read(BAR_ACTIONS)
-    assert.truthy(text:find("PlaceAction(", 1, true))
-    assert.truthy(text:find("PickupAction(", 1, true))
+    assert.truthy(text:find("pcall(PlaceAction, ", 1, true))
+    assert.truthy(text:find("pcall(PickupAction, ", 1, true))
   end)
 
   -- Spec 016 closed the editor's cursor path; spec 018 Behavior 3.4 brings it back for mouse drags
   -- of a ring tab only: exactly one PickupMacro( call, inside RingEditorDrag.lua's PickUpRingMacro,
   -- and the name nowhere else in that file.
-  it("AC1/AC11 (spec 016), Behavior 3.4 (spec 018): PickupMacro only in RingBarActions.Place, "
-      .. "/sofa ring macro and the ring tab drag", function()
+  it("Behavior 3.4 (spec 018), spec 033: PickupMacro only in RingBarActions' re-pick, /sofa ring macro and "
+      .. "the ring tab drag", function()
     local sawDrag = false
     for _, file in ipairs(files) do
       local text = Read(file)
@@ -869,12 +861,14 @@ end
         assert.is_nil(outside:find("PickupMacro", 1, true),
           "RingEditorDrag.lua names PickupMacro outside PickUpRingMacro")
       elseif file == BAR_ACTIONS then
-        local place = FunctionBody(text, "function RingBarActions.Place(")
-        assert.truthy(place, "RingBarActions.Place not found")
-        assert.truthy(place:find("PickupMacro(", 1, true), "Place doesn't pick up the macro")
-        local at = text:find(place, 1, true)
-        local outside = text:sub(1, at - 1) .. text:sub(at + #place)
-        assert.is_nil(outside:find("PickupMacro", 1, true), "RingBarActions.lua names PickupMacro outside Place")
+        local repick = FunctionBody(text, "local function RepickMacro(thing)")
+        assert.truthy(repick, "RingBarActions.lua RepickMacro not found")
+        local _, inside = repick:gsub("PickupMacro", "")
+        assert.equal(1, inside, "RepickMacro names PickupMacro once")
+        local at = text:find(repick, 1, true)
+        local outside = text:sub(1, at - 1) .. text:sub(at + #repick)
+        assert.is_nil(outside:find("PickupMacro", 1, true),
+          "RingBarActions.lua names PickupMacro outside RepickMacro")
       elseif file == "Rings.lua" then
         local macro = FunctionBody(text, "local function Macro(ring)")
         assert.truthy(macro, "Rings.lua Macro() not found")
@@ -1686,7 +1680,9 @@ end
 
 -- What to do when a check fails, added to its message.
 local CHECK_HELP = {
-  BarFrameUse = "only BAR_READER and BAR_WATCHER may name Blizzard's bar frame. Review against spec 023 (AC17).",
+  BarFrameUse = "only BAR_READER, BAR_WATCHER and SLOT_READER may name Blizzard's bar frame. Review against "
+    .. "spec 023 (AC17) and spec 033 (AC7 i).",
+  SlotReaderUse = "see the SLOT_READER lists. Review against spec 033 (AC7 i) before changing them.",
   BarReaderUse = "see the READER lists. Review against spec 023 (AC17) before changing them or READER_COPY.",
   BarWatcherUse = "see the WATCHER lists. Review against spec 023 (AC30) before changing them or WATCHER_COPY.",
   WrapUse = "wrapping is only allowed in WATCHER_WRAP, WATCHER_CHECK, OWN_WRAPS and WRAP_API_CHECK, each once. "
@@ -1886,17 +1882,19 @@ end)
 local BAR_FRAME = "GamepadMainActionBarFrame"
 local BAR_READER = "RingFlyoutButton.lua"
 local BAR_WATCHER = "RingBarWatch.lua"
+local SLOT_READER = "RingBarReader.lua" -- spec 033
+local BAR_FILES = { [BAR_READER] = true, [BAR_WATCHER] = true, [SLOT_READER] = true }
 
 --- The first name in `text` (the contents of `file`) that reaches Blizzard's gamepad action bar
 --  frame, or nil. It matches, comments included, every whole identifier that starts with BAR_FRAME
---  (so its named children and its mixin too). BAR_READER and BAR_WATCHER may use the exact name only.
---  What they do with it is checked separately (BarReaderUse, BarWatcherUse). Blizzard's file
+--  (so its named children and its mixin too). BAR_FILES may use the exact name only. What they do
+--  with it is checked separately (BarReaderUse, BarWatcherUse, SlotReaderUse). Blizzard's file
 --  MainActionBarFrame.xml doesn't start with it, so a comment may cite it.
 local function BarFrameUse(file, text)
   -- The text as it is, then its code, for names that are joined or use escapes.
   local all = text .. "\n" .. ReadCode(file, text)
   for name in all:gmatch("%f[%w_]" .. BAR_FRAME .. "[%w_]*") do
-    if (file ~= BAR_READER and file ~= BAR_WATCHER) or name ~= BAR_FRAME then return name end
+    if not BAR_FILES[file] or name ~= BAR_FRAME then return name end
   end
   return nil
 end
@@ -2074,52 +2072,68 @@ local function FlyoutRootUse(text)
     or code:match("SetAllPoints%([^\n]*ring%.frame[^\n]*")
 end
 
--- Spec 023 T6: the shared tooltip.
+-- Spec 023 T6: the shared tooltip. Spec 033 adds a second file for the ring editor.
 local TOOLTIP = "GameTooltip"
-local TOOLTIP_FILE = "RingFlyoutTooltip.lua"
+local TOOLTIP_FILE, EDITOR_TOOLTIP_FILE = "RingFlyoutTooltip.lua", "RingEditorTooltip.lua"
 local TOOLTIP_ANCHOR = "GameTooltip_SetDefaultAnchor"
 -- The type check Rings.lua's window check had (spec 025 removed it). No file may have it now.
 local TOOLTIP_TYPE_CHECK = 'frame:GetObjectType() == "GameTooltip"'
 
 --- The first name in `file`'s code (comments removed) that reaches the shared tooltip, or nil: any
 --  whole identifier that starts with TOOLTIP, in strings too. TOOLTIP_FILE may use TOOLTIP and
---  TOOLTIP_ANCHOR (TooltipFileUse checks how). No other file may use either. It only checks text, so
---  a name built at runtime (_G["Game" .. "Tooltip"]) and code StripComments hides get past it and
---  need review.
+--  TOOLTIP_ANCHOR, and EDITOR_TOOLTIP_FILE only TOOLTIP (TooltipFileUse checks how). No other file may use
+--  either. It only checks text, so a name built at runtime (_G["Game" .. "Tooltip"]) and code
+--  StripComments hides get past it and need review.
 local function TooltipUse(file, text)
   local code = StripComments(text)
   for name in code:gmatch("%f[%w_]" .. TOOLTIP .. "[%w_]*") do
-    if file ~= TOOLTIP_FILE or (name ~= TOOLTIP and name ~= TOOLTIP_ANCHOR) then return name end
+    local allowed = (name == TOOLTIP and (file == TOOLTIP_FILE or file == EDITOR_TOOLTIP_FILE))
+      or (name == TOOLTIP_ANCHOR and file == TOOLTIP_FILE)
+    if not allowed then return name end
   end
   return nil
 end
 
--- Every string TOOLTIP_FILE may use, which limits the tooltip methods it can name.
-local TOOLTIP_STRINGS = { GetOwner = true, SetText = true, Show = true, Hide = true, SetItemByID = true,
-  SetSpellByID = true, SetMountBySpellID = true, SetToyByItemID = true, SetCompanionPet = true,
-  table = true, string = true, [""] = true }
--- The only lines that may name the tooltip, each used once.
-local TOOLTIP_LINES = { "  return GameTooltip[name](GameTooltip, ...)",
-  "  GameTooltip_SetDefaultAnchor(GameTooltip, root)" }
+-- What each tooltip file may use. `strings`: every string, which limits the tooltip methods it can name.
+-- `lines`: the only lines that may name the tooltip, each used once. `params`: its public functions'
+-- parameters, as a pattern.
+local TOOLTIP_RULES = {
+  [TOOLTIP_FILE] = {
+    strings = { GetOwner = true, SetText = true, Show = true, Hide = true, SetItemByID = true,
+      SetSpellByID = true, SetMountBySpellID = true, SetToyByItemID = true, SetCompanionPet = true,
+      table = true, string = true, [""] = true },
+    lines = { "  return GameTooltip[name](GameTooltip, ...)", "  GameTooltip_SetDefaultAnchor(GameTooltip, root)" },
+    params = "root,? ?%a*",
+  },
+  [EDITOR_TOOLTIP_FILE] = {
+    strings = { GetOwner = true, SetOwner = true, SetPoint = true, ClearAllPoints = true, SetText = true,
+      SetSpellByID = true, SetItemByID = true, Show = true, Hide = true, ANCHOR_NONE = true, TOPLEFT = true,
+      TOPRIGHT = true, number = true, string = true, [""] = true },
+    lines = { "  return GameTooltip[name](GameTooltip, ...)" },
+    params = "owner[%a, ]*",
+  },
+}
+local TOOLTIP_LINES = TOOLTIP_RULES[TOOLTIP_FILE].lines
 local TOOLTIP_BANNED = { "hooksecurefunc", "HookScript", "SetScript", "GetScript", "rawset", "setmetatable",
   "getmetatable", "CreateFrame", "TooltipDataProcessor", "UberTooltips", "GetCVar", "_G", "getfenv", "setfenv",
   "loadstring", "RunScript", "tinsert", "wipe" }
 
---- The first thing in `text` (TOOLTIP_FILE's contents) that spec 023 doesn't allow, or nil: a
---  TOOLTIP_BANNED word, a TOOLTIP_LINES line missing or used twice, another use of the tooltip, a
---  string that isn't in TOOLTIP_STRINGS or is joined or written another way, a method call with a
+--- The first thing in `text` (the contents of `file`, TOOLTIP_FILE by default) that spec 023 or 033 doesn't
+--  allow, or nil: a TOOLTIP_BANNED word, one of its `lines` missing or used twice, another use of the
+--  tooltip, a string that isn't in its `strings` or is joined or written another way, a method call with a
 --  colon, or a write to any field except adding the module to ns and defining its functions. Control
 --  characters and block comments, which could hide code, are refused. It only checks text, so these
 --  get past it and need review: a table changed by a function that isn't in TOOLTIP_BANNED, and a
 --  method name built at runtime (string.char(...) passed to CallTooltip).
-local function TooltipFileUse(text)
+local function TooltipFileUse(text, file)
+  local rules, module = TOOLTIP_RULES[file or TOOLTIP_FILE], (file or TOOLTIP_FILE):gsub("%.lua$", "")
   if text:find("[%z\1-\9\11-\31\127]") then return "control character" end
   if text:find("%-%-%[=*%[") then return "block comment" end
   local code = "\n" .. StripComments(text) .. "\n"
   for _, word in ipairs(TOOLTIP_BANNED) do
     if code:find("%f[%w_]" .. word .. "%f[^%w_]") then return word end
   end
-  for _, line in ipairs(TOOLTIP_LINES) do
+  for _, line in ipairs(rules.lines) do
     local at, stop = code:find("\n" .. line .. "\n", 1, true)
     if not at then return "missing: " .. line end
     code = code:sub(1, at) .. code:sub(stop)
@@ -2128,15 +2142,15 @@ local function TooltipFileUse(text)
   if use then return use end
   if code:find("'", 1, true) or code:find("\\", 1, true) or code:find("%[=*%[") then return "another kind of string" end
   for value in code:gmatch('"([^"\n]*)"') do
-    if not TOOLTIP_STRINGS[value] then return value end
+    if not rules.strings[value] then return value end
   end
   code = code:gsub("%.%.%.", "args")
   if code:find("..", 1, true) then return "joined strings" end
   code = code:gsub('"[^"\n]*"', '""')
   local call = code:match("[%w_%)%]]%s*:%s*[%a_][^\n]*")
   if call then return call end
-  code = code:gsub("\nns%.RingFlyoutTooltip = RingFlyoutTooltip\n", "\n", 1)
-  code = code:gsub("\nfunction RingFlyoutTooltip%.%a+%(root,? ?%a*%)\n", "\n")
+  code = code:gsub("\nns%." .. module .. " = " .. module .. "\n", "\n", 1)
+  code = code:gsub("\nfunction " .. module .. "%.%a+%(" .. rules.params .. "%)\n", "\n")
   -- Assignments to several targets: on one line, or on any number of lines with the spaces and
   -- newlines around each comma removed first.
   local joined = code:gsub("%s*,%s*", ",")
@@ -2622,6 +2636,49 @@ local function BarWatcherUse(text)
   return nil
 end
 
+-- What SLOT_READER may use (spec 033 AC7 i): the two fields and the four methods it reads, each string this
+-- many times, then every identifier, then every line that isn't a comparison or a new local inside a
+-- function but has "=" or "[".
+local SLOT_READER_STRINGS = { PageUnit = 3, ShortcutsActionBar = 1, GetActiveBar = 2, GetActionButtonByIndex = 1,
+  GetID = 1, GetCurrentPage = 1, ["function"] = 2, table = 2, number = 2 }
+local SLOT_READER_NAMES = WordSet([[local function return if then end or and not nil true
+  type pcall issecretvalue GamepadMainActionBarFrame ns RingBarReader ActiveSlot Page IsShortcutsActive
+  BUTTONS  IsSecret ReadKey Field Call Number _ value check owner key ok method arg index unit bar button]])
+local SLOT_READER_LINES = { "local _, ns = args", "local type, pcall = type, pcall", "local RingBarReader = {}",
+  "ns.RingBarReader = RingBarReader", "local BUTTONS = 8",
+  "local function ReadKey(owner, key) return owner[key] end" }
+
+--- The first thing in `text` (SLOT_READER's contents) that spec 033 doesn't allow, or nil. Every other
+--  method, hook, write, page change or kept value needs a name, string or line that isn't listed.
+--  Like BarWatcherUse, it reads words, not values. The runtime tests check what comes back.
+local function SlotReaderUse(text)
+  local code, bad = ReaderCode(text)
+  if not code then return bad end
+  if code:find("['\\]") then return "another kind of string" end
+  local count = {}
+  for value in code:gmatch('"([^"\n]*)"') do count[value] = (count[value] or 0) + 1 end
+  for value, times in pairs(count) do
+    if SLOT_READER_STRINGS[value] ~= times then return value end
+  end
+  code = "\n" .. code:gsub('"[^"\n]*"', '""'):gsub("%.%.%.", "args"):gsub(" +\n", "\n") .. "\n"
+  for _, line in ipairs(SLOT_READER_LINES) do
+    local at, stop = code:find("\n" .. line .. "\n", 1, true)
+    if not at then return "missing: " .. line end
+    code = code:sub(1, at) .. code:sub(stop)
+  end
+  if code:find("..", 1, true) then return "joined strings" end
+  local other = code:match("[:%[{]")
+  if other then return other end
+  for name in code:gmatch("[%a_][%w_]*") do
+    if not SLOT_READER_NAMES[name] then return name end
+  end
+  for line in code:gmatch("[^\n]+") do
+    local plain = line:gsub("[=~<>]=", "")
+    if plain:find("=", 1, true) and not plain:find("^ +local [%w_, ]+ =[^=]*$") then return line end
+  end
+  return nil
+end
+
 describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
   local function AllFiles()
     local all = { "Sofabound.toc" }
@@ -2629,10 +2686,25 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
     return all
   end
 
-  it("only two files name Blizzard's gamepad action bar frame, comments and TOC included", function()
+  it("only three files name Blizzard's gamepad action bar frame, comments and TOC included", function()
     AssertClean("BarFrameUse", BarFrameUse, AddonFiles())
     assert.truthy(Read(BAR_READER):find(BAR_FRAME, 1, true))
     assert.truthy(Read(BAR_WATCHER):find(BAR_FRAME, 1, true))
+    assert.truthy(Read(SLOT_READER):find(BAR_FRAME, 1, true))
+  end)
+
+  it("RingBarReader.lua reads only its two fields and four methods (spec 033 AC7 i)", function()
+    local text = Read(SLOT_READER)
+    AssertClean("SlotReaderUse", function(_, code) return SlotReaderUse(code) end, { [SLOT_READER] = text })
+    for _, bad in ipairs({ "unit.activeBar = nil", "  unit.x = bar", 'Call(unit, "SetCurrentPage", 2)',
+      'Call(button, "Hide")', 'Call(unit, "GetActiveBar")', 'Field(unit, "ShortcutsActionBar")', "return bar, kept",
+      'Call(unit, "NextActionBarPage")', "bar:Hide()", "bar.Hide(bar)", "local kept",
+      "local kept = " .. BAR_FRAME, "RingBarReader.unit = unit", 'hooksecurefunc(unit, "GetActiveBar", check)',
+      "RingBarReader[1] = unit", "Number({ unit })", "Call(unit, 'Hide')", "CreateFrame()", "_G.x = unit",
+      'Call(unit, "Get" .. "Parent")', "value = bar" }) do
+      assert.is_truthy(SlotReaderUse(text .. "\n" .. bad .. "\n"), bad)
+    end
+    assert.is_nil(SlotReaderUse(text .. "\n-- unit:Hide() is never called\n"))
   end)
 
   it("the bar frame check flags the name everywhere else, and longer names there too", function()
@@ -2992,7 +3064,7 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
     end
   end)
 
-  it("only RingFlyoutTooltip.lua uses the shared tooltip (T6; Rings.lua's type check went in spec 025)", function()
+  it("only RingFlyoutTooltip.lua and RingEditorTooltip.lua (spec 033) use the shared tooltip", function()
     for _, file in ipairs(AllFiles()) do
       local found = TooltipUse(file, Read(file))
       assert.is_nil(found, file .. " uses " .. tostring(found))
@@ -3000,13 +3072,16 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
     assert.is_nil(Read("Rings.lua"):find("GameTooltip", 1, true))
     local _, uses = StripComments(Read(TOOLTIP_FILE)):gsub("%f[%w_]GameTooltip%f[^%w_]", "")
     assert.equal(3, uses)
+    _, uses = StripComments(Read(EDITOR_TOOLTIP_FILE)):gsub("%f[%w_]GameTooltip%f[^%w_]", "")
+    assert.equal(2, uses)
   end)
 
   it("the tooltip check flags any use elsewhere, and other names there too", function()
     for _, bad in ipairs({ "GameTooltip:Hide()", "local t = GameTooltip", "_G.GameTooltip", '_G["GameTooltip"]',
       "x = _G['GameTooltip']", TOOLTIP_ANCHOR .. "(t, f)", "GameTooltip_Hide()", "GameTooltipTextLeft1:Hide()",
       'frame:GetObjectType() ~= "GameTooltip"' }) do
-      for _, file in ipairs({ "RingFlyout.lua", "Core.lua", "Rings.lua" }) do
+      for _, file in ipairs({ "RingFlyout.lua", "Core.lua", "Rings.lua", "RingEditor.lua",
+        "RingEditorPlacePanel.lua" }) do
         assert.is_truthy(TooltipUse(file, bad), file .. ": " .. bad)
         assert.is_truthy(TooltipUse(file, TOOLTIP_TYPE_CHECK .. "\n" .. bad), file .. ": " .. bad)
       end
@@ -3017,6 +3092,9 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
     assert.equal("GameTooltip_Hide", TooltipUse(TOOLTIP_FILE, "GameTooltip_Hide()"))
     assert.equal("GameTooltipTextLeft1", TooltipUse(TOOLTIP_FILE, "GameTooltipTextLeft1:Hide()"))
     assert.is_nil(TooltipUse(TOOLTIP_FILE, "GameTooltip[name](GameTooltip) " .. TOOLTIP_ANCHOR .. "(a, b)"))
+    assert.is_nil(TooltipUse(EDITOR_TOOLTIP_FILE, "GameTooltip[name](GameTooltip)"))
+    assert.equal(TOOLTIP_ANCHOR, TooltipUse(EDITOR_TOOLTIP_FILE, TOOLTIP_ANCHOR .. "(a, b)"))
+    assert.equal("GameTooltip_Hide", TooltipUse(EDITOR_TOOLTIP_FILE, "GameTooltip_Hide()"))
     for _, good in ipairs({ "-- GameTooltip:Hide()", "ns.RingFlyoutTooltip", "ItemRefTooltip", 'name:find("Tooltip$")',
       "MyGameTooltip" }) do
       assert.is_nil(TooltipUse("Core.lua", good), good)
@@ -3066,6 +3144,28 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
     end
   end)
 
+  it("RingEditorTooltip.lua only makes its listed calls, and never hooks, scripts or writes (spec 033)", function()
+    local text = Read(EDITOR_TOOLTIP_FILE)
+    local found = TooltipFileUse(text, EDITOR_TOOLTIP_FILE)
+    assert.is_nil(found, EDITOR_TOOLTIP_FILE .. ": " .. tostring(found))
+    local line = TOOLTIP_RULES[EDITOR_TOOLTIP_FILE].lines[1]
+    local at, stop = text:find("\n" .. line .. "\n", 1, true)
+    assert.equal("missing: " .. line, TooltipFileUse(text:sub(1, at) .. text:sub(stop), EDITOR_TOOLTIP_FILE))
+    -- Not vacuous: each listed method is used.
+    for _, name in ipairs({ "GetOwner", "SetOwner", "SetPoint", "ClearAllPoints", "SetText", "SetSpellByID",
+      "SetItemByID", "Show", "Hide" }) do
+      assert.is_truthy(text:find('"' .. name .. '"', 1, true), name)
+    end
+    for _, bad in ipairs({ line, 'pcall(CallTooltip, "SetScript")', 'pcall(CallTooltip, "HookScript")',
+      'pcall(CallTooltip, "ClearLines")', 'pcall(CallTooltip, "SetParent")', 'pcall(CallTooltip, "SetToyByItemID")',
+      'hooksecurefunc(GameTooltip, "Show", f)', "local t = GameTooltip", "GameTooltip.x = 1", "GameTooltip:Hide()",
+      "GameTooltip_SetDefaultAnchor(a, b)", "owner.x = 1", "owner[x] = 1", "owner:Hide()", "ns.Other = f",
+      "function RingFlyoutTooltip.Hidden(root)\nend", 'CreateFrame("Frame")', "rawset(owner, a, b)",
+      'pcall(CallTooltip, "Set" .. "Text")', "pcall(CallTooltip, 'SetText')" }) do
+      assert.is_truthy(TooltipFileUse(text .. "\n" .. bad .. "\n", EDITOR_TOOLTIP_FILE), bad)
+    end
+  end)
+
   it("no ring editor file names Blizzard's stepper or dropdown templates", function()
     local checked = 0
     for _, file in ipairs(AllFiles()) do
@@ -3075,7 +3175,8 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
         assert.is_nil(found, file .. " names " .. tostring(found))
       end
     end
-    assert.equal(6, checked) -- RingEditor, State, AddPicker, Place, Drag, Style
+    -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, List, Popup
+    assert.equal(11, checked)
   end)
 
   -- Spec 024 AC19: the rows' old mouse-over art. Plain text, comments included.
@@ -3090,7 +3191,8 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
         assert.is_false(NavHighlightUse(Read(file)), file)
       end
     end
-    assert.equal(6, checked) -- RingEditor, State, AddPicker, Place, Drag, Style
+    -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, List, Popup
+    assert.equal(11, checked)
   end)
 
   it("the old mouse-over art check catches the name in code and comments", function()
@@ -3628,28 +3730,31 @@ end]=]
     },
     ["RingBarActions.lua"] = {
       '  return Layout.Text(_G, "UNKNOWN", RingBarActions.UNKNOWN_FALLBACK)',
-      "  return { locked = true, lockedName = Layout.LockedName(id, _G), button = info.buttonText }",
       'local function CombatText() return Layout.Text(_G, "ERR_NOT_IN_COMBAT", RingBarActions.COMBAT_FALLBACK) end',
       "  if Layout.IsBindableID(id) then return Layout.InvalidSlotText(_G) end",
       "  return Layout.LockedText(id, _G) or Layout.InvalidSlotText(_G)",
-      "  return false, Layout.FailureText(ringID, _G)",
-    },
-    ["RingBarPicker.lua"] = {
-      "  return { locked = true, lockedName = Layout.LockedName(id, _G) }",
-      '  return Layout.InfoLine(page, focus, RingBarPicker.EscapeName(name), _G) or ""',
+      "  if thing.ringID then return Layout.FailureText(thing.ringID, _G) end",
+      "  return Layout.ActionFailureText(thing.name, _G)",
+      '  return Layout.Text(_G, "ERR_GAMEPAD_CANNOT_CLEAR_ACTION", RingBarActions.CANT_UNBIND_FALLBACK)',
     },
     ["RingDisplay.lua"] = { "  local api = _G[space]", "  local color = _G[name]" },
-    ["RingEditor.lua"] = { '    ns.RingBarLayout.Text(_G, "BACK", "Back"))' },
+    ["RingEditor.lua"] = { -- Blizzard's DELETE and EMPTY labels, read only
+      '  slot.empty:SetText(ns.RingBarLayout.Text(_G, "EMPTY", "Empty"))',
+      '  local label = name == "delete" and ns.RingBarLayout.Text(_G, "DELETE", RingEditor.BUTTON_LABELS.delete)',
+    },
     ["RingEmotes.lua"] = { -- spec 030: the walk over Blizzard's EMOTEn globals, read only
       '    local token = PlainString(_G["EMOTE" .. i .. "_TOKEN"])',
       '      local name = NameFromCommand(_G["EMOTE" .. i .. "_CMD1"])',
     },
     ["RingEditorPlace.lua"] = {
-      "    Internal.Print(ns.RingBarLayout.PlacedText(ring.id, page, slot, _G))",
-      "    Internal.Print(ns.RingBarLayout.RemovedText(ringID, action.page, action.slot, _G))",
-      "      text = ns.RingBarLayout.InvalidSlotText(_G)",
-      "      text = ns.RingBarLayout.LockedText(id, _G)",
+      "  Internal.Print(text(ring.id, page, id, _G))",
     },
+    ["RingEditorPlacePanel.lua"] = { -- spec 033: Blizzard's dialog and footer text
+      "local function Text(entry) return RingBarLayout.Text(_G, entry[1], entry[2]) end" },
+    ["RingEditorAddPicker.lua"] = { -- spec 033 T8: Forever's MOUNTS, PET_JOURNAL and TOY_BOX tab names, read only
+      "  if TAB_GLOBALS[name] then return ns.RingBarLayout.Text(_G, TAB_GLOBALS[name], fallback) end" },
+    ["RingEditorPopup.lua"] = { -- spec 033: Blizzard's OKAY, CANCEL, YES and NO labels
+      "local function Text(name, fallback) return RingBarLayout.Text(_G, name, fallback) end" },
     ["RingEditorStyle.lua"] = { '  return ns.RingBarLayout.Text(_G, "DEFAULT", "Default")' },
     ["RingPicker.lua"] = { "  local api = _G[space]" },
     ["Rings.lua"] = { { '    if type(_G[name]) ~= "function" then', 2 }, "  local api = _G[space]" },
@@ -3707,6 +3812,7 @@ end]=]
       BarFrameUse = { BarFrameUse, "x(" .. BAR_FRAME .. ")", BAR_FRAME },
       BarReaderUse = { function(_, text) return BarReaderUse(text) end, "-- x", "missing line: " },
       BarWatcherUse = { function(_, text) return BarWatcherUse(text) end, "-- x", "missing: " },
+      SlotReaderUse = { function(_, text) return SlotReaderUse(text) end, "-- x", "missing: " },
       WrapUse = { WrapUse, "f:UnwrapScript()", "UnwrapScript" },
       NameUse = { NameUse, "ns.Ring.WatchBars()", "ns.Ring.WatchBars()" },
       AliasUse = { AliasUse, "local r = ns.Ring", "Ring" },
@@ -4212,7 +4318,7 @@ local CHOICE_BANNED = {
 local CHOICE_LINES = {
   '  if type(GetCVar) ~= "function" then return nil end',
   "  local ok, value = pcall(GetCVar, name)",
-  '  local r, g, b = ChoiceBox.OutlineColor(ReadSetting("GamepadFocusStateColor"))',
+  '  return ChoiceBox.OutlineColor(ReadSetting("GamepadFocusStateColor"))',
   "  local r, g, b = ReadColor(GAMEPAD_SMARTNAV_CURSOR_COLOR)",
   '  pointer:SetScript("OnShow", StartMove)',
   '  local step = group:CreateAnimation("Translation")',
@@ -4644,7 +4750,8 @@ describe("ring editor focus art static checks (spec 024 AC14)", function()
 
   it("no editor file or the arrow's code uses Blizzard's cursor, glow or focus code, or the old art", function()
     local files = Files()
-    assert.equal(7, #files) -- RingEditor, State, AddPicker, Place, Drag, Style, and ChoiceBox
+    -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, List, Popup, and ChoiceBox
+    assert.equal(12, #files)
     for _, file in ipairs(files) do
       local found = FocusArtUse(file, Read(file))
       assert.is_nil(found, file .. " uses " .. tostring(found))
@@ -4662,14 +4769,16 @@ describe("ring editor focus art static checks (spec 024 AC14)", function()
     assert.is_truthy(TakeLines(code, FOCUS_ART_LINES[FOCUS_ART_FILE]))
     -- The window's, the Add slice picker's and the Style row's arrows.
     for file, made in pairs({ ["RingEditor.lua"] = "frame.focusArrow = ChoiceBox.NewPointer(frame, \"LEFT\")",
-        ["RingEditorAddPicker.lua"] = "picker.arrow = ns.ChoiceBox.NewPointer(picker, \"LEFT\")",
+        ["RingEditorAddPicker.lua"] = "content.arrow = ChoiceBox.NewPointer(content, \"LEFT\")",
         ["RingEditorStyle.lua"] = "row.pointer = ChoiceBox.NewPointer(row, \"RIGHT\")" }) do
       local text = ReadCode(file, Read(file))
       assert.equal(1, select(2, text:gsub("NewPointer%(", "")), file)
       assert.is_truthy(text:find(made, 1, true), file)
       assert.is_truthy(text:find("ChoiceBox.ShowPointer(", 1, true), file)
     end
-    for _, file in ipairs({ "RingEditorState.lua", "RingEditorPlace.lua", "RingEditorDrag.lua" }) do
+    for _, file in ipairs({ "RingEditorState.lua", "RingEditorPlace.lua", "RingEditorDrag.lua",
+      "RingEditorArt.lua", "RingEditorTooltip.lua", "RingEditorPlacePanel.lua", "RingEditorList.lua",
+      "RingEditorPopup.lua" }) do
       local other = ReadCode(file, Read(file))
       assert.is_nil(other:find("NewPointer", 1, true), file)
       assert.is_nil(other:find("ShowPointer", 1, true), file)
@@ -5055,11 +5164,9 @@ describe("ring editor chat lines (spec 032 AC8)", function()
     },
     ["RingEditorAddPicker.lua"] = {},
     ["RingEditorPlace.lua"] = {
-      "Internal.Print(note)", -- the old account macro note, on a refusal (after the red line)
-      "Internal.Print(note)", -- the same note on success
-      "Internal.Print(ns.RingBarLayout.PlacedText(ring.id, page, slot, _G))", -- success
-      "if ring then Internal.Print(ns.RingBarLayout.AlreadyText(ring.id)) end", -- information
-      "Internal.Print(ns.RingBarLayout.RemovedText(ringID, action.page, action.slot, _G))", -- success
+      "Internal.Print(note)", -- the old account macro note (after any red line)
+      "Internal.Print(text(ring.id, page, id, _G))", -- the ring was placed or unbound
+      "Internal.Print(Layout.UnboundText(thing))", -- another held action was unbound
     },
     ["RingEditorDrag.lua"] = {
       "if ok then Internal.Print(message) else Internal.ShowError(message) end", -- drag-out: success only
@@ -5067,6 +5174,10 @@ describe("ring editor chat lines (spec 032 AC8)", function()
       "Internal.Print(note)", -- the same note on success
     },
     ["RingEditorStyle.lua"] = {},
+    ["RingEditorArt.lua"] = {},
+    ["RingEditorTooltip.lua"] = {},
+    ["RingEditorPlacePanel.lua"] = {},
+    ["RingEditorList.lua"] = {},
   }
   -- Settings.lua: the lines that may call ns.Print (none of them is in OnEditRings).
   local SETTINGS_PRINTS = {
@@ -5137,5 +5248,35 @@ describe("ring editor chat lines (spec 032 AC8)", function()
     assert.is_truthy(Mismatch(text, {}))
     local planted = text:gsub("(local function OnEditRings%(%)\n)", "%1  ns.Print(why)\n", 1)
     assert.is_truthy(#PrintLines(EditRingsBody(planted)) > 0)
+  end)
+end)
+
+-- The game font draws no arrows: string literals may hold only ASCII, the middle dot and plus-minus.
+describe("string literal characters (spec 033 F5)", function()
+  local function BadLiteral(text)
+    for _, piece in ipairs(LuaPieces(text)) do
+      if piece.value then
+        local plain = piece.value:gsub("\194\183", ""):gsub("\194\177", "")
+        if plain:find("[\128-\255]") then return piece.value end
+      end
+    end
+    return nil
+  end
+
+  it("every addon Lua file's string literals are ASCII, middle dot or plus-minus", function()
+    for _, file in ipairs(wow.TocFiles()) do
+      if file:match("%.lua$") then assert.is_nil(BadLiteral(Read(file)), file) end
+    end
+  end)
+
+  it("fails on an arrow typed as a literal or written as byte escapes", function()
+    assert.is_truthy(BadLiteral('local a = "Collections \226\134\146 Toys"'))
+    assert.is_truthy(BadLiteral('local a = "Collections \\226\\134\\146 Toys"'))
+    assert.is_truthy(BadLiteral("local a = 'x \\226\\134\\146'"))
+  end)
+
+  it("allows comments with other characters and the two allowed characters", function()
+    assert.is_nil(BadLiteral('-- Page \226\134\146 \194\183 \226\128\166\nlocal a = "x"'))
+    assert.is_nil(BadLiteral('local a = "Page 1 \194\183 LT \194\177 \\194\\183 \\194\\177"'))
   end)
 end)

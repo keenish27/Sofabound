@@ -1,5 +1,5 @@
--- The ring editor's Style row (spec 023): a per-ring choice of Default, Ring or Flyout, drawn between
--- the 8-slot grid and the panel buttons while a ring is selected. Left: a "Style" label. Right: a
+-- The ring editor's Style row (spec 023): a per-ring choice of Default, Ring or Flyout, drawn under
+-- the 8-slot grid, above the bottom strip, while a ring is selected. Left: a "Style" label. Right: a
 -- back arrow, the value in a box, and a next arrow, which are the shared control (ChoiceBox.lua). The
 -- focus model (area "style", styleColumn) and the open list's keys (mode "styleList") are in
 -- RingEditorState.lua. This file makes the row, its label, pointer and control, gives the control
@@ -34,7 +34,7 @@
 --    DEFAULT_VALUE in the control. It must never reach RingData or Rings, which use nil.
 --  * Default shows the style it resolves to, "Default (Ring)" or "Default (Flyout)", read from
 --    Rings.MainStyle() at every draw, so it follows the options page while the editor is open.
---  * The row is hidden by HideRightPanel (pickers, confirm panel, rename box) and is never a drop
+--  * The row is hidden by HideRightPanel (no ring) and is never a drop
 --    target: it has no drag scripts, and a slice dropped on it changes nothing.
 --
 -- Art and sound (Blizzard UI export, BlizzardInterfaceCode/Interface/AddOns/):
@@ -52,9 +52,8 @@
 --    Frame/Mounts.lua:41), with "Default" as the fallback.
 local _, ns = ...
 
-local type, pcall = type, pcall
+local type = type
 local CreateFrame = CreateFrame
--- PlaySound and SOUNDKIT are read at call time.
 
 local Internal = ns.RingEditorInternal
 local RingData = ns.RingData
@@ -70,9 +69,8 @@ RingEditorStyle.SOUND_NAME = "IG_MAINMENU_OPTION_CHECKBOX_ON"
 -- What Default is called in the control (see the rules above). No style has this name.
 local DEFAULT_VALUE = "default"
 
--- Layout (pixels). The row sits where the panel buttons were (RingEditor.lua moves them down by the
--- row's height plus 10). It is as wide as the slot grid, and as tall as the control, which is at its
--- right edge.
+-- Layout (pixels). The row is as wide as the slot grid's inset, and as tall as the control, which is at
+-- its right edge.
 local ROW_H = ChoiceBox.BOX_H
 local ROW_PAD = 8
 -- From the pointer's art to the back arrow. The pointer moves 4 toward it, so it never reaches the arrow
@@ -101,9 +99,7 @@ end
 -- Sound
 ---------------------------------------------------------------------------------------------------
 local function PlayStepSound()
-  local play, kit = PlaySound, SOUNDKIT
-  local id = type(kit) == "table" and kit[RingEditorStyle.SOUND_NAME] or nil
-  if type(play) == "function" and id ~= nil then pcall(play, id) end
+  ns.RingEditorArt.PlaySound(RingEditorStyle.SOUND_NAME)
 end
 
 ---------------------------------------------------------------------------------------------------

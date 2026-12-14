@@ -75,7 +75,7 @@ local EPSILON = 1e-6
 -- right stick's top speed, in pixels per second.
 ScrollList.SCROLL_SPEED_CVAR = "SmartNavigationScrollSpeed"
 -- Used when the CVar can't be read. The client's own default isn't in the export (it's engine
--- side), so this is a pick: 800 px/s at full tilt is about 3.5 views of the Add slice picker a
+-- side), so this is a pick: 800 px/s at full tilt is about 2.3 views of the Add slice picker a
 -- second, quick for a long list, and a light tilt still moves slowly enough to follow.
 ScrollList.DEFAULT_STICK_SPEED = 800
 ScrollList.STICK_NAME = "Camera" -- the stick whose y scrolls (the mapped right stick)
@@ -507,7 +507,7 @@ function List:StepRows(rows, source)
   Apply(self, ScrollList.StepOffset(self.offset, rows, self.rowHeight, self:GetMaxOffset()), source or "code")
 end
 
---- Space above the list (the note row): the view starts `px` lower and the bar with it.
+--- Space above the list: the view starts `px` lower and the bar with it.
 function List:SetTopInset(px)
   self.topInset = math_max(0, Num(px))
   Layout(self)
