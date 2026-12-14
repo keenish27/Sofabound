@@ -390,3 +390,14 @@ the screen. The steps above describe it. **Untested again, after installing the 
 | E5 | U | Combat closes the editor with Rename, Delete or Add open |
 | G1 | U | Gamepad UI off: the dialog has no footer or glow, and the keys and mouse work |
 | H1, H2 | U | The dialog and its footer are on screen, and the selected card isn't covered |
+
+### 2026-12-14, version 0.10.0 with F3 and F4 (`f5dbc07`), reported by the user (retests and the F2 probe)
+
+**1 new issue:** an odd character in the Toys note (F5). Everything else in the F3 and F4 retest lists is still untested.
+
+| Step | Result | Seen |
+|---|---|---|
+| B2 | P | The Rename dialog looked and worked as expected. Invalid and taken names weren't mentioned |
+| B4 | P / U | **Delete P:** the dialog looked and worked as expected. **Clear U:** not mentioned |
+| C7 | P / F | **Gear and Toys P:** both notes can be read. **Toys F:** an empty box shows between "Collections" and "Toys" (screenshot), see F5 |
+| F2 probe | partly | Steps 1 to 4 passed. Step 5's look and step 7 weren't reported: see `F2.md` |
