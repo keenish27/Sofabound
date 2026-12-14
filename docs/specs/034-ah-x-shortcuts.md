@@ -144,6 +144,8 @@ footer (spec 007), the Select and Start icons (028) and the bumper icons (004) d
 ### Differences from Blizzard's pattern
 - Ours acts on release; Blizzard's fires while held (`PromptedBinding.lua:197-218`). Kept: the secure click needs
   the real key release (U3).
+- A disabled hold prompt has no ring; Blizzard keeps its idle ring. Kept (user, 2026-12-14): it shows more clearly that
+  holding does nothing.
 - Sofabound's key icons may draw smaller than Blizzard's on some controllers (`InputIconTexture.lua:625-644`).
   Not changed here: it would alter every Sofabound footer.
 
