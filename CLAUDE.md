@@ -134,15 +134,16 @@ docs/client-facts.md   what the client was seen to do in game, by topic
 
 The main session orchestrates; subagents can't call each other or talk to the user.
 `/spec` covers step 1, `/build-ticket NNN` runs steps 2–4, and `/fix-results NNN <results>` fixes
-what the in-game test finds. The last two use new sessions automatically and run unattended where they can
-(add `attended` to turn that off). The details are in `.claude/workflow/review-rules.md` and
+what the in-game test finds. The last two run unattended where they can, and start worker sessions for
+larger runs (add `attended` to turn that off). The details are in `.claude/workflow/review-rules.md` and
 `.claude/workflow/sessions.md`. Read those only when running a skill that uses them.
 
 **Cost rules:**
 - **Test risky client behavior first** (see "Unproven client behavior").
-- Start a **new Claude session for each spec**, and for each in-game issue or group of closely
-  related ones. All state lives in files. During builds, also switch between tasks once a session is
-  above about 150k tokens.
+- Start a **new Claude session for each spec** and for each set of in-game results. All state lives in files.
+  - A spec with **up to 3 tasks**, or **one** in-game issue (or related group), is done by the session that
+    runs the skill. Larger specs use worker sessions, and separate issues get one each.
+  - During builds, switch sessions between tasks above about 150k tokens, unless only release and verify are left.
 - **Don't return to a large session after a long break** (about an hour): its whole context gets
   cached again. Save the next step before a known wait, then continue in a new session.
 - Use **new agents for each task**. Within a task, resume one only if it stopped less than 5 minutes
@@ -176,7 +177,7 @@ what the in-game test finds. The last two use new sessions automatically and run
 4. **addon-tester** — verifies the whole spec's acceptance criteria, writes the manual
    in-game test plan.
 5. User runs the manual test plan in game and reports **all the results together** with
-   `/fix-results NNN <results>`, in a new session. Each issue or related group gets its own session.
+   `/fix-results NNN <results>`, in a new session.
 
 ## Branches
 

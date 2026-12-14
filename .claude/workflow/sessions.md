@@ -1,7 +1,19 @@
 # Sessions, handoffs and unattended runs
 
-Used by `/build-ticket` and `/fix-results`. A **coordinator** session starts **worker** sessions
-one at a time. Running either skill is the user's request to do this, unless they add `attended`.
+Used by `/build-ticket` and `/fix-results`. Small runs are done by one session. Larger ones use a
+**coordinator** session that starts **worker** sessions one at a time. Running either skill is the
+user's request to do this, unless they add `attended`.
+
+| Run | Who does the work |
+|---|---|
+| Build with up to 3 tasks in its index; fix run with one issue | **Solo:** the session that ran the skill |
+| Build with 4 or more tasks; fix run with two or more issues | Coordinator and workers |
+
+**A solo session** works unattended and starts no other sessions. It follows everything here except
+"Coordinator": the same run file, token, checkpoints, usage limits and optional backup task. It saves its own
+ID as `Worker` and puts `Coordinator: none`. Before starting, it finishes any planning, gets its answers,
+and does what "Before starting" says about the Mac and keeping it awake. It doesn't need a **go** after
+running an agent, because it starts no sessions.
 
 **Not proven yet:** automatic handoffs (including whether a worker waiting for its agents wakes the
 coordinator early, and whether it's woken again later) and scheduled runs. Try them on a small run
@@ -52,10 +64,12 @@ each commit. Take a new snapshot whenever files have changed.
   `needs-user` and report the differences.
 
 ## When to switch sessions
-Workers check this after each completed and committed item. Use
+Workers and solo sessions check this after each completed and committed item. Use
 `mcp__ccd_session_mgmt__get_usage` (load it with ToolSearch) for the session's size and the plan limits.
 - **Hand off if the session is above about 150k tokens.** Otherwise do the next item in the same
-  session. If the size isn't available, hand off after each item. Fix runs always use one worker per issue.
+  session. If the size isn't available, hand off after each item. Fix runs with several issues always use
+  one worker per issue.
+- **If only release and verify are left, finish them** in the same session, whatever its size.
 - **Hand off before any known long wait**, e.g. for an in-game test or a usage limit. An old session
   has to re-cache its whole context once its cache expires (about an hour), so switching *after* the
   wait is too late to avoid that cost. After an unplanned break of over an hour, the user should
@@ -65,6 +79,10 @@ Workers check this after each completed and committed item. Use
 To hand off, finish or checkpoint the step, make sure none of your agents are running, set `Status:
 handoff` and `Next`, and end the turn with a one-line summary. **Workers never start sessions or
 message the coordinator:** the app won't let it start a session in a turn that a message began.
+
+**A solo session has no coordinator to continue it.** After setting `handoff`, it tells the user to run the
+skill again in a new session, and gives them the command. If there's a backup task, set it for 10 minutes
+from now, so the run continues even if the user is away.
 
 ## Coordinator
 Keep it small. It doesn't investigate, code, review or read whole specs, tasks files or test plans.
@@ -110,7 +128,7 @@ them while away. The app's default setting only covers sessions the user starts.
 - **Coordinator:** call `mcp__ccd_session_mgmt__set_remote_control` (load it with ToolSearch) with
   `session_id: "self"` and `enabled: true` before starting the first worker, and with each worker's
   session ID right after starting it.
-- **Worker:** call it for `"self"` as its first step. The app may refuse until a session has finished
+- **Worker or solo session:** call it for `"self"` as its first step. The app may refuse until a session has finished
   its first turn. If it does, try once more in the turn after the first agent finishes, then stop.
 - `connecting` isn't confirmed as on. Report that, or any refusal, and carry on. Never hold up work
   for it. The app refuses it for unattended sessions, so **backup runs may not be viewable remotely**.
@@ -138,7 +156,7 @@ wake a sleeping Mac. If the app is closed, it runs when the app next opens.
 - Use one task per run, `sofabound-run-NNN`, created with
   `mcp__scheduled-tasks__create_scheduled_task`, `fireAt` and `notifyOnCompletion: false` (a notice
   would begin an automated turn). If the name exists, check it's from this spec's earlier run, then
-  reuse it. Never use a repeating schedule. **Create it before starting the first worker.** Set it
+  reuse it. Never use a repeating schedule. **Create it before the first worker or item starts.** Set it
   for 10 minutes after the 5-hour limit resets, or for 5 hours from now if that isn't known.
 - Change its time with `update_scheduled_task`. Only the session whose token matches may do that,
   except for a backup run that's following the rules below. Turn the task off when the run is
@@ -152,9 +170,9 @@ wake a sleeping Mac. If the app is closed, it runs when the app next opens.
    available. Report it, and don't use general agents instead.
 2. `done` or `needs-user`: turn the task off and stop. `paused`: if a limit in `Next` hasn't
    reset yet, set the task for 10 minutes after it does, and stop.
-3. **Don't overlap.** Check the saved worker and coordinator with `list_sessions`.
+3. **Don't overlap.** Check the saved worker (or solo session) and coordinator with `list_sessions`.
    - **`handoff` or `paused`:** continue only if neither session is running.
-   - **`ready`:** no worker has started. Continue only if the coordinator isn't running.
+   - **`ready`:** no work has started. Continue only if the coordinator or solo session isn't running.
    - **`working`:** never take over automatically, because an idle session may still have agents
      running or be waiting for permission. If the run file or any file in the checkout changed in
      the last 2 hours, set the task for 2 hours from now and stop. Otherwise turn the task off and
@@ -164,7 +182,7 @@ wake a sleeping Mac. If the app is closed, it runs when the app next opens.
    worker (if its ID is known), and set the task for 5 hours from now, as the next backup.
 5. **Act as the worker** for the rest of the current step or one item. Don't start other sessions.
    Then set `handoff` and the task for 5 minutes from now, unless the run is `paused`, `needs-user`
-   or `done` (see the rules above). The old coordinator no longer has the token, so it must stop.
+   or `done` (see the rules above). The old coordinator or solo session no longer has the token, so it must stop.
 
 ## Resuming by hand
 The user runs `/build-ticket NNN` or `/fix-results NNN` in a **new** session. Before taking over a
