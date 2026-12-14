@@ -1,6 +1,6 @@
 ---
 name: build-ticket
-description: Orchestrate the Sofabound agent pipeline for one spec - plan tasks, run lua-coder, code-reviewer, security-reviewer, ui-designer and addon-tester in order with review loops, using new sessions between tasks when needed. Use when the user says /build-ticket NNN or asks to build/implement an approved spec.
+description: Orchestrate the Sofabound agent pipeline for one spec - plan tasks, run lua-coder, code-reviewer, security-reviewer, ui-designer and addon-tester in order with review loops, using worker sessions for larger specs. Use when the user says /build-ticket NNN or asks to build/implement an approved spec.
 ---
 
 # Build ticket
@@ -11,15 +11,17 @@ Arguments: a spec number (e.g. `024`) or path, and optionally `attended` (don't 
 sessions). If no spec is given, list the specs in `docs/specs/` with their Status and ask which one.
 
 Read `.claude/workflow/sessions.md` first. It has the rules for the run file, resuming, handoffs,
-Remote Control and usage limits. **Workers, attended runs and backup runs** also read
-`.claude/workflow/review-rules.md`. An unattended coordinator doesn't need it.
+Remote Control and usage limits. **Every role except the coordinator** also reads
+`.claude/workflow/review-rules.md`, once step 2 starts.
 
-**Which role are you?**
-- **Coordinator:** the user ran this skill. Do steps 0 and 1, then start workers. Once workers have
+**Which role are you?** If the user ran this skill, it depends on the number of tasks in the index, so decide
+after step 1.
+- **Solo (up to 3 tasks):** this session does every step itself, unattended, and starts no other sessions.
+- **Coordinator (4 or more tasks):** do steps 0 and 1, then start workers. Once workers have
   started, you only do what "Coordinator" in `sessions.md` describes, and step 5.
 - **Worker:** your prompt says so and gives you a token. Do step 2 for one or more tasks, and steps
   3 and 4 when they're due. If you need a decision from the user, set `needs-user`.
-- **Attended, or only one task in the plan:** this session does everything, with the same run file.
+- **Attended:** this session does everything, with the same run file, whatever the number of tasks.
 
 In steps 2–4, "ask the user" means: ask, if they're here. In an unattended run, set `needs-user`
 with the question and stop, unless step 2 says other tasks can continue.
@@ -43,17 +45,21 @@ with the question and stop, unless step 2 says other tasks can continue.
 - **Branch**: the branch is `spec/<spec file name without .md>`, e.g. `spec/001-bag-sorter`.
   - Already on it → continue (this is a resume).
   - It exists → switch to it. Doesn't exist → create it from `main`.
-  - **Any uncommitted changes, except this spec's own file → stop and ask the user**, unless
+  - **Any uncommitted changes, except this spec's own file and its task index and task files → stop and ask the user**, unless
     "Resuming" in `sessions.md` shows they belong to this run. Never stash or discard them yourself.
   - Never run the build on `main`.
 
 ## 1. Plan
-If `docs/tasks/NNN-*.md` doesn't exist, run **task-planner** with the spec path.
+`/spec` may have already written the task files for a small spec. If `docs/tasks/NNN-*.md` doesn't exist, run
+**task-planner** with the spec path.
 - If it reports Gaps or Questions for the user, ask the user (AskUserQuestion), update
   the spec with the answers, and rerun task-planner. Don't guess answers. If a gap is
   unproven client behavior, stop until it's been tested in game.
 - Show the user the task list (titles + dependency order) in a few lines.
 - Commit the spec, task index and task files: `[NNN] Add spec and task plan`.
+
+If the tasks already exist but aren't committed, check that each file the index lists is there, show the user
+the task list, and commit them the same way. If one is missing, ask the user.
 
 If the tasks already exist, read only the statuses, and skip those that are `done`. If the user has
 settled a `blocked` or `needs-user` task (with an answer or an in-game result), save that in the
@@ -65,8 +71,10 @@ statuses with a search and give agents only their own task's section.
 
 Before starting an unattended run, finish any planning questions, explain its limits, and ask about
 the optional backup task ("Before starting" and "Optional backup task" in `sessions.md`). Write the
-run file with `Status: ready`. If you ran an agent or anything in the background, ask the user to
-reply **go**, and start the first worker in that turn. If not, start it now.
+run file with `Status: ready`. Then:
+- **Solo:** write a token and `Status: working`, and start step 2 now.
+- **Coordinator:** if you ran an agent or anything in the background, ask the user to reply **go**, and
+  start the first worker in that turn. If not, start it now.
 
 ## 2. Build loop
 Track each task's status **only in the task index**: `todo → in_progress → in_review → done`, or
@@ -90,7 +98,7 @@ Track each task's status **only in the task index**: `todo → in_progress → i
    continue with tasks that don't depend on it. Set the **run** to `needs-user` only when no task can
    continue, or when the run can't safely go on.
 5. **Hand off or continue:** follow "When to switch sessions" in `sessions.md`. Steps 3 and 4 count as
-   one more item.
+   one more item, but never hand off just for them.
 
 Agents run in the background. Wait for their completion notices instead of polling, and never
 report a result you haven't received. Don't set `handoff` while any agent is still running.
@@ -141,7 +149,7 @@ If any task is still `blocked` or `needs-user`, skip steps 3 and 4, and leave th
 `needs-user` and the spec as `Approved`.
 
 ## 5. Report
-The coordinator reports, or the session doing the work if it's attended or a backup run. Read only
+The coordinator reports, or the session doing the work in a solo, attended or backup run. Read only
 what you need from the statuses, records and test plan. Tell the user:
 - Tasks: done / blocked / needs-user (with why, and any `wip/` branch).
 - Review rounds per task (and which had a design review), leftover nits, and any pattern conflicts
@@ -152,7 +160,7 @@ what you need from the statuses, records and test plan. Tell the user:
   offer to do it, never do it unasked).
 - **Next:** do the whole in-game test, then send every result together in a **new session**, e.g.
   `/fix-results 024: A3 failed, the camera moved; B2 passed`.
-- Links to the worker sessions, and anything that didn't work (Remote Control, handoffs, the backup task).
+- Links to any worker sessions, and anything that didn't work (Remote Control, handoffs, the backup task).
 - Once the spec is merged, suggest a **new session** for the next spec.
 
 Commits happen only on the `spec/NNN-*` branch, only at the points above (task plan, each

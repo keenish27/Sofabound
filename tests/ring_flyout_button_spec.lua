@@ -57,10 +57,10 @@ describe("RingFlyoutButton (spec 023 T2)", function()
     assert.same({}, wow.macroCalls)
   end)
 
-  it("loads right after RingBarActions.lua", function()
+  it("loads right after RingBarActions.lua and RingPlaceSession.lua", function()
     local pos = {}
     for i, file in ipairs(wow.TocFiles()) do pos[file] = i end
-    assert.equal(pos["RingBarActions.lua"] + 1, pos["RingFlyoutButton.lua"])
+    assert.equal(pos["RingBarActions.lua"] + 2, pos["RingFlyoutButton.lua"])
   end)
 
   describe("matching (AC14)", function()

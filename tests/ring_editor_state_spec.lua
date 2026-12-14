@@ -61,10 +61,66 @@ describe("RingEditorState", function()
       assert.is_nil(S.Handle(st, "Y", c))
     end)
 
-    it("RIGHT goes to the slots of the selected ring", function()
+    it("RIGHT goes to the slots of the selected ring, in row 1 at the remembered column", function()
       S.SetSelected(st, 2)
       press("RIGHT")
-      assert.equal("slots", st.area)
+      assert.same({ "slots", 1 }, { st.area, st.slot })
+      for slot = 1, 8 do
+        st.area, st.slot = "tabs", slot
+        press("RIGHT")
+        assert.same({ "slots", (slot - 1) % 4 + 1 }, { st.area, st.slot }, slot)
+      end
+    end)
+
+    it("RIGHT from New Ring does the same while a ring is selected, and nothing without one", function()
+      st.tab = 4
+      press("RIGHT")
+      assert.equal("tabs", st.area)
+      S.SetSelected(st, 2)
+      st.tab, st.slot = 4, 7
+      press("RIGHT")
+      assert.same({ "slots", 3 }, { st.area, st.slot })
+    end)
+
+    it("DOWN from the last entry goes to Delete, only with a ring selected", function()
+      st.tab = 4
+      press("DOWN")
+      assert.same({ "tabs", 4 }, { st.area, st.tab })
+      S.SetSelected(st, 2)
+      st.tab = 4
+      assert.is_nil(press("DOWN"))
+      assert.same({ "buttons", 1 }, { st.area, st.button })
+      -- at 8 rings the last card is the last entry
+      st.area, st.tab = "tabs", 8
+      S.Handle(st, "DOWN", { ringCount = 8, maxRings = 8 })
+      assert.same({ "buttons", 1 }, { st.area, st.button })
+      -- with the list's last entry not reached, DOWN steps
+      st.area, st.tab = "tabs", 2
+      press("DOWN")
+      assert.same({ "tabs", 3 }, { st.area, st.tab })
+    end)
+
+    it("with 1 ring: Down from the card goes to New Ring, then Delete; Up comes back", function()
+      local one = { ringCount = 1, filled = 1, maxRings = 8 }
+      S.SetSelected(st, 1)
+      S.Handle(st, "DOWN", one)
+      assert.equal(2, st.tab)
+      S.Handle(st, "DOWN", one)
+      assert.same({ "buttons", 1 }, { st.area, st.button })
+      S.Handle(st, "UP", one)
+      assert.same({ "tabs", 2 }, { st.area, st.tab })
+    end)
+
+    it("with 0 rings Down stays on New Ring and nothing reaches the strip", function()
+      local none = { ringCount = 0, maxRings = 8 }
+      S.Handle(st, "DOWN", none)
+      assert.same({ "tabs", 1 }, { st.area, st.tab })
+    end)
+
+    it("an unselected card focused: Down from the last entry does nothing, Right does nothing", function()
+      st.tab = 2
+      press("RIGHT")
+      assert.same({ "tabs", 2 }, { st.area, st.tab })
     end)
 
     it("Y places the focused ring and selects it; not on Add ring", function()
@@ -95,6 +151,17 @@ describe("RingEditorState", function()
     it("LB/RB do nothing without a selected ring", function()
       assert.is_nil(press("RB"))
     end)
+
+    it("LB/RB from New Ring step the selected ring and move the focus to its card", function()
+      S.SetSelected(st, 2)
+      st.tab = 4
+      assert.same({ name = "selectTab", index = 1 }, press("LB"))
+      assert.equal(1, st.tab)
+      S.SetSelected(st, 2)
+      st.tab = 4
+      assert.same({ name = "selectTab", index = 3 }, press("RB"))
+      assert.equal(3, st.tab)
+    end)
   end)
 
   describe("ring limit (spec 012)", function()
@@ -109,7 +176,7 @@ describe("RingEditorState", function()
       assert.equal(1, S.TabCount(nil))
     end)
 
-    it("Down from the last ring at the limit stays on it", function()
+    it("Down from the last ring at the limit stays on it (no ring selected)", function()
       st.tab = 8
       S.Handle(st, "DOWN", full)
       assert.equal(8, st.tab)
@@ -167,7 +234,7 @@ describe("RingEditorState", function()
       assert.equal(4, st.styleColumn)
       press("DOWN")
       assert.equal("buttons", st.area)
-      assert.equal(4, st.button)
+      assert.equal(3, st.button) -- Change Name
     end)
 
     it("moves between rows", function()
@@ -179,9 +246,10 @@ describe("RingEditorState", function()
       assert.equal(2, st.styleColumn)
       press("DOWN")
       assert.equal("buttons", st.area)
-      assert.equal(2, st.button)
+      assert.equal(3, st.button)
       press("UP")
       assert.equal("style", st.area)
+      assert.equal(2, st.styleColumn)
       press("UP")
       assert.equal("slots", st.area)
       assert.equal(6, st.slot)
@@ -191,11 +259,12 @@ describe("RingEditorState", function()
       assert.equal(1, st.slot)
     end)
 
-    it("LEFT from column 1 goes to the tabs, either row", function()
+    it("LEFT from column 1 goes to the selected card, either row", function()
+      S.SetSelected(st, 2)
+      st.tab = 3
       S.FocusSlot(st, 5)
       press("LEFT")
-      assert.equal("tabs", st.area)
-      assert.equal(1, st.tab)
+      assert.same({ "tabs", 2 }, { st.area, st.tab })
     end)
 
     it("A on a filled slot picks it up", function()
@@ -258,52 +327,66 @@ describe("RingEditorState", function()
       st.area = "buttons"
     end)
 
-    it("moves left and right with no wrap and LEFT from the first goes to the tabs", function()
-      press("RIGHT") press("RIGHT") press("RIGHT") press("RIGHT")
-      assert.equal(4, st.button)
-      press("LEFT")
+    it("moves Delete, Clear, Change Name with no wrap; LEFT from Delete goes to the selected card", function()
+      press("RIGHT") press("RIGHT") press("RIGHT")
       assert.equal(3, st.button)
+      press("LEFT")
+      assert.equal(2, st.button)
       st.button = 1
       press("LEFT")
+      assert.equal("tabs", st.area)
+      assert.is_nil(press("LEFT"))
       assert.equal("tabs", st.area)
     end)
 
     it("A on Clear with an empty ring does nothing and its prompt is disabled; Delete still works", function()
+      st.button = 2
       assert.is_nil(press("A", { filled = 0 }))
       assert.equal("browse", st.mode)
+      st.button = 1
       local p = S.Prompts(st, ctx({ filled = 0 }))
-      assert.same({ key = "A", label = "Press", enabled = false }, p[1])
+      assert.same({ key = "A", label = "Select", enabled = true }, p[1])
       st.button = 2
-      assert.is_true(S.Prompts(st, ctx({ filled = 0 }))[1].enabled)
+      assert.same({ key = "A", label = "Select", enabled = false }, S.Prompts(st, ctx({ filled = 0 }))[1])
+      assert.is_nil(press("A", { filled = 0 }))
+      st.button = 1
       assert.equal("pressButton", press("A", { filled = 0 }).name)
     end)
 
-    it("DOWN does nothing and UP returns to the grid", function()
+    it("DOWN does nothing; UP from Change Name goes to Style, from Delete or Clear to the list's last entry", function()
       assert.is_nil(press("DOWN"))
       assert.equal("buttons", st.area)
-      st.button = 3
+      st.button, st.styleColumn = 3, 3
       press("UP")
-      assert.equal("style", st.area) -- spec 023: Up from a button goes through the Style row
-      assert.equal(3, st.styleColumn)
+      assert.same({ "style", 3 }, { st.area, st.styleColumn })
       press("UP")
-      assert.equal("slots", st.area)
-      assert.equal(7, st.slot)
+      assert.same({ "slots", 7 }, { st.area, st.slot })
+      for button = 1, 2 do
+        st.area, st.button, st.tab = "buttons", button, 1
+        press("UP") -- 3 rings: the last entry is New Ring (tab 4)
+        assert.same({ "tabs", 4 }, { st.area, st.tab })
+      end
+      st.area, st.button = "buttons", 1
+      S.Handle(st, "UP", { ringCount = 8, maxRings = 8, filled = 3 })
+      assert.same({ "tabs", 8 }, { st.area, st.tab })
     end)
 
     it("A presses the focused button", function()
       st.button = 3
       assert.same({ name = "pressButton", button = "rename" }, press("A"))
       assert.equal("browse", st.mode)
-      st.button = 4
-      assert.same({ name = "pressButton", button = "place" }, press("A"))
+    end)
+
+    it("the buttons are Delete, Clear, Change Name and there is no Place button", function()
+      assert.same({ "delete", "clear", "rename" }, S.BUTTONS)
     end)
 
     it("Clear and Delete go to confirm mode", function()
-      st.button = 1
+      st.button = 2
       assert.same({ name = "pressButton", button = "clear" }, press("A"))
       assert.equal("confirm", st.mode)
       st.mode = "browse"
-      st.button = 2
+      st.button = 1
       assert.same({ name = "pressButton", button = "delete" }, press("A"))
       assert.equal("confirm", st.mode)
     end)
@@ -393,12 +476,12 @@ describe("RingEditorState", function()
       assert.equal("browse", st.mode)
     end)
 
-    it("A on a disabled row does nothing, but the row can be focused", function()
-      local disabled = function(i) return i == 2 end
-      press("DOWN", { rowDisabled = disabled })
+    -- rowDisabled is a guard: the state must not read it.
+    it("A on a row that's greyed in the frame still returns pickerAdd (the refusal comes from Rings)", function()
+      press("DOWN", { rowDisabled = function() return true end })
       assert.equal(2, st.row)
-      assert.is_nil(press("A", { rowDisabled = disabled }))
-      assert.equal("picker", st.mode)
+      assert.same({ name = "pickerAdd", row = 2 }, press("A", { rowDisabled = function() return true end }))
+      assert.equal("browse", st.mode)
     end)
 
     it("A with no rows does nothing and rows stay at 1", function()
@@ -456,11 +539,14 @@ describe("RingEditorState", function()
       assert.same({ name = "pickerTab", tab = "items" }, S.SetPickerTab(st, "items"))
     end)
 
-    it("reopening the picker starts on items again", function()
+    it("a new state starts on items, and reopening the picker keeps the last category (spec 033 T8)", function()
+      assert.equal("items", S.New().pickerTab)
       press("RB")
       press("B")
+      st.row = 5
       S.SetMode(st, "picker")
-      assert.equal("items", st.pickerTab)
+      assert.equal("gear", st.pickerTab)
+      assert.equal(1, st.row)
     end)
 
     it("X does nothing", function()
@@ -546,7 +632,7 @@ describe("RingEditorState", function()
     local function prompts(extra) return S.Prompts(st, ctx(extra)) end
 
     local function check(p, key, label, enabled)
-      local i = ({ A = 1, B = 2, X = 3, Y = 4, LB = 5, RB = 6 })[key]
+      local i = ({ A = 1, X = 2, Y = 3, LB = 4, B = 5 })[key]
       if label == nil then
         assert.is_nil(p[i], key)
         return
@@ -557,25 +643,33 @@ describe("RingEditorState", function()
       assert.equal(enabled, p[i].enabled, key)
     end
 
+    it("every prompt sits at its key's place in the footer order A, X, Y, LB/RB, B", function()
+      assert.same({ "A", "X", "Y", "LB", "B" }, S.PROMPT_KEYS)
+      S.SetSelected(st, 2)
+      S.FocusSlot(st, 2)
+      local p = prompts()
+      for i = 1, 5 do assert.equal(S.PROMPT_KEYS[i], p[i].key) end
+    end)
+
     it("tabs with a ring focused", function()
       S.SetSelected(st, 1)
       local p = prompts()
       check(p, "A", "Select", true)
       check(p, "B", "Close", true)
       check(p, "X")
-      check(p, "Y", "Place", true)
-      check(p, "LB", "Previous", false)
-      check(p, "RB", "Next", true)
+      check(p, "Y", "Place on Action Bar", true)
+      check(p, "LB", "Ring", true)
     end)
 
-    it("tabs on Add ring", function()
+    it("tabs on New Ring: A New Ring, B Close, no X or Y, LB/RB Ring", function()
       S.SetSelected(st, 3)
       st.tab = 4
       local p = prompts()
-      check(p, "A", "Add ring", true)
-      check(p, "Y", "Place", false)
-      check(p, "RB", "Next", false)
-      check(p, "LB", "Previous", true)
+      check(p, "A", "New Ring", true)
+      check(p, "B", "Close", true)
+      check(p, "X")
+      check(p, "Y")
+      check(p, "LB", "Ring", true)
     end)
 
     it("at the ring limit no tab prompts Add ring (including a stale tab past the last ring)", function()
@@ -585,29 +679,36 @@ describe("RingEditorState", function()
         st.tab = tab
         local p = S.Prompts(st, full)
         check(p, "A", "Select", true)
-        check(p, "Y", "Place", true)
-        for n = 1, 6 do
-          if p[n] then assert.not_equal("Add ring", p[n][2]) end
+        check(p, "Y", "Place on Action Bar", true)
+        for n = 1, 5 do
+          if p[n] then assert.not_equal("New Ring", p[n].label) end
         end
       end
     end)
 
-    it("no rings: Y and both bumpers disabled", function()
+    it("no rings: A New Ring, no Y, LB/RB disabled", function()
       local p = S.Prompts(st, { ringCount = 0 })
-      check(p, "A", "Add ring", true)
-      check(p, "Y", "Place", false)
-      check(p, "LB", "Previous", false)
-      check(p, "RB", "Next", false)
+      check(p, "A", "New Ring", true)
+      check(p, "Y")
+      check(p, "LB", "Ring", false)
     end)
 
-    it("slots: empty slot shows Remove disabled", function()
+    it("LB/RB is disabled with one ring and enabled with two", function()
+      S.SetSelected(st, 1)
+      check(S.Prompts(st, { ringCount = 1, maxRings = 8 }), "LB", "Ring", false)
+      check(S.Prompts(st, { ringCount = 2, maxRings = 8 }), "LB", "Ring", true)
+      S.SetSelected(st, 2)
+      check(S.Prompts(st, { ringCount = 2, maxRings = 8 }), "LB", "Ring", true)
+    end)
+
+    it("slots: empty slot has no X at all", function()
       S.SetSelected(st, 1)
       S.FocusSlot(st, 5)
       local p = prompts()
       check(p, "A", "Add", true)
       check(p, "B", "Back", true)
-      check(p, "X", "Remove", false)
-      check(p, "Y", "Place", true)
+      check(p, "X")
+      check(p, "Y", "Place on Action Bar", true)
     end)
 
     it("slots: filled slot", function()
@@ -616,16 +717,20 @@ describe("RingEditorState", function()
       local p = prompts()
       check(p, "A", "Move", true)
       check(p, "X", "Remove", true)
-      check(p, "LB", "Previous", true)
-      check(p, "RB", "Next", true)
+      check(p, "Y", "Place on Action Bar", true)
+      check(p, "B", "Back", true)
+      check(p, "LB", "Ring", true)
     end)
 
     it("buttons", function()
       S.SetSelected(st, 1)
       st.area = "buttons"
       local p = prompts()
-      check(p, "A", "Press", true)
+      check(p, "A", "Select", true)
+      check(p, "B", "Back", true)
       check(p, "X")
+      check(p, "Y", "Place on Action Bar", true)
+      check(p, "LB", "Ring", true)
     end)
 
     it("move mode", function()
@@ -636,314 +741,33 @@ describe("RingEditorState", function()
       check(p, "A", "Cancel", true)
       check(p, "B", "Cancel", true)
       check(p, "X")
+      check(p, "Y")
       check(p, "LB")
       press("RIGHT")
       check(prompts(), "A", "Swap", true)
       press("DOWN")
-      check(prompts(), "A", "Move to end", true)
+      check(prompts(), "A", "Move to End", true)
     end)
 
+    -- rowDisabled is a guard: the state must not read it.
     it("picker", function()
       S.SetSelected(st, 1)
       S.FocusSlot(st, 4)
       press("A")
       local p = prompts({ rowDisabled = function() return true end })
-      check(p, "A", "Add", false)
+      check(p, "A", "Add", true) -- greyed rows take A too
       check(p, "B", "Back", true)
-      check(p, "LB", "Previous tab", false)
-      check(p, "RB", "Next tab", true)
+      check(p, "X")
+      check(p, "Y")
+      check(p, "LB", "Category", true)
       check(S.Prompts(st, { rowCount = 0 }), "A", "Add", false)
       check(prompts(), "A", "Add", true)
-      press("RB")
-      p = prompts()
-      check(p, "LB", "Previous tab", true)
-      check(p, "RB", "Next tab", true)
-      for _ = 1, 6 do press("RB") end
+      for _ = 1, 7 do press("RB") end
       assert.equal("emotes", st.pickerTab)
-      p = prompts()
-      check(p, "LB", "Previous tab", true)
-      check(p, "RB", "Next tab", false)
-    end)
-
-    it("confirm", function()
-      S.SetSelected(st, 1)
-      st.area = "buttons"
-      st.button = 1
-      press("A")
-      local p = prompts()
-      check(p, "A", "Confirm", true)
-      check(p, "B", "Cancel", true)
-      check(p, "Y")
+      check(prompts(), "LB", "Category", true)
     end)
   end)
 
-  describe("place mode (spec 016)", function()
-    local states
-    -- Page 2 has ID 3 locked; ID 14 is the other action, 15 this ring, 16 another ring.
-    local function pctx(extra)
-      local c = ctx({
-        placeable = function(page, id)
-          if id >= 5 and id <= 8 then return false end
-          return not (page == 2 and id == 3)
-        end,
-        slotState = function(page, id)
-          if id >= 5 and id <= 8 then return "locked" end
-          if page == 2 and id == 3 then return "locked" end
-          return states[page .. ":" .. id] or "empty"
-        end,
-      })
-      for k, v in pairs(extra or {}) do c[k] = v end
-      return c
-    end
-    local function key(k, extra) return S.Handle(st, k, pctx(extra)) end
-
-    before_each(function()
-      states = { ["1:14"] = "other", ["1:15"] = "thisRing", ["1:16"] = "otherRing" }
-      S.SetSelected(st, 2)
-      st.area = "buttons"
-      st.button = 4
-      S.OpenPlace(st, 1, 1)
-    end)
-
-    it("OpenPlace sets mode, page, slot and saves the return focus", function()
-      assert.equal("place", st.mode)
-      assert.equal(1, st.placePage)
-      assert.equal(1, st.placeSlot)
-      assert.same({ area = "buttons", tab = 2, slot = 1, button = 4 }, st.placeReturn)
-    end)
-
-    it("D-pad moves only between placeable slots", function()
-      key("RIGHT") -- D-pad Left to D-pad Right (ID 3)
-      assert.equal(3, st.placeSlot)
-      key("RIGHT") -- the face slots 5-8 are locked, so on to the next bar
-      assert.is_false(st.placeSlot >= 5 and st.placeSlot <= 8)
-      S.OpenPlace(st, 1, 3)
-      key("UP") -- D-pad Right to D-pad Up (ID 2)
-      assert.equal(2, st.placeSlot)
-      key("UP") -- top edge: stays
-      assert.equal(2, st.placeSlot)
-      key("DOWN")
-      assert.is_true(st.placeSlot ~= 2)
-      assert.is_false(st.placeSlot >= 5 and st.placeSlot <= 8)
-    end)
-
-    it("D-pad does nothing without a placeable callback", function()
-      assert.is_nil(S.Handle(st, "RIGHT", ctx()))
-      assert.equal(1, st.placeSlot)
-    end)
-
-    it("RB and LB step pages without wrap and keep the ID", function()
-      assert.is_nil(key("LB"))
-      assert.equal(1, st.placePage)
-      st.placeSlot = 2
-      assert.same({ name = "placePage", page = 2 }, key("RB"))
-      assert.equal(2, st.placeSlot)
-      assert.same({ name = "placePage", page = 3 }, key("RB"))
-      assert.is_nil(key("RB"))
-      assert.equal(3, st.placePage)
-      assert.same({ name = "placePage", page = 2 }, key("LB"))
-    end)
-
-    it("a kept ID locked on the new page moves to the nearest placeable one", function()
-      st.placeSlot = 3
-      assert.same({ name = "placePage", page = 2 }, key("RB"))
-      assert.is_true(st.placeSlot ~= 3)
-      assert.is_true(st.placeSlot == 1 or st.placeSlot == 2 or st.placeSlot == 4)
-    end)
-
-    it("stays on the page when it has no placeable slot", function()
-      local none = pctx({ placeable = function(page) return page == 1 end })
-      assert.is_nil(S.Handle(st, "RB", none))
-      assert.equal(1, st.placePage)
-    end)
-
-    it("A on an empty slot places", function()
-      st.placeSlot = 1
-      assert.same({ name = "placeSlot", page = 1, slot = 1 }, key("A"))
-      assert.equal("place", st.mode)
-    end)
-
-    it("A on another action or ring asks and enters the confirm", function()
-      st.placeSlot = 14
-      assert.same({ name = "placeAsk", page = 1, slot = 14 }, key("A"))
-      assert.equal("placeConfirm", st.mode)
-      S.SetMode(st, "place")
-      st.placeSlot = 16
-      assert.same({ name = "placeAsk", page = 1, slot = 16 }, key("A"))
-    end)
-
-    it("A on this ring says already and stays", function()
-      st.placeSlot = 15
-      assert.same({ name = "placeAlready", page = 1, slot = 15 }, key("A"))
-      assert.equal("place", st.mode)
-    end)
-
-    it("A on a locked slot or without a callback does nothing", function()
-      st.placeSlot = 5
-      assert.is_nil(key("A"))
-      st.placeSlot = 1
-      assert.is_nil(S.Handle(st, "A", ctx()))
-      assert.equal("place", st.mode)
-    end)
-
-    it("X removes only ring macros", function()
-      st.placeSlot = 15
-      assert.same({ name = "removeSlot", page = 1, slot = 15 }, key("X"))
-      st.placeSlot = 16
-      assert.same({ name = "removeSlot", page = 1, slot = 16 }, key("X"))
-      st.placeSlot = 14
-      assert.is_nil(key("X"))
-      st.placeSlot = 1
-      assert.is_nil(key("X"))
-      st.placeSlot = 5
-      assert.is_nil(key("X"))
-    end)
-
-    it("Y does nothing", function()
-      assert.is_nil(key("Y"))
-      assert.equal("place", st.mode)
-    end)
-
-    it("B returns to the exact focus Y was pressed from", function()
-      st.placeSlot = 20
-      assert.same({ name = "closePlace" }, key("B"))
-      assert.equal("browse", st.mode)
-      assert.equal("buttons", st.area)
-      assert.equal(2, st.tab)
-      assert.equal(4, st.button)
-      assert.is_nil(st.placeReturn)
-    end)
-
-    it("B returns to a slot or tab focus", function()
-      S.SetMode(st, "browse")
-      st.area, st.slot = "slots", 6
-      S.OpenPlace(st, 2, 9)
-      key("B")
-      assert.equal("slots", st.area)
-      assert.equal(6, st.slot)
-      S.SetMode(st, "browse")
-      st.area, st.tab = "tabs", 3
-      S.OpenPlace(st, 1, 1)
-      key("B")
-      assert.equal("tabs", st.area)
-      assert.equal(3, st.tab)
-    end)
-
-    it("ClosePlace restores the saved focus and goes to browse", function()
-      st.placeSlot = 20
-      S.ClosePlace(st)
-      assert.equal("browse", st.mode)
-      assert.equal("buttons", st.area)
-      assert.equal(2, st.tab)
-      assert.equal(4, st.button)
-      assert.is_nil(st.placeReturn)
-      S.ClosePlace(st) -- again, and with junk: no error
-      S.ClosePlace(nil)
-    end)
-
-    describe("confirm", function()
-      before_each(function()
-        st.placeSlot = 14
-        key("A")
-      end)
-
-      it("A gives placeConfirmed and returns to place", function()
-        assert.same({ name = "placeConfirmed", page = 1, slot = 14 }, key("A"))
-        assert.equal("place", st.mode)
-      end)
-
-      it("B cancels and keeps page and focus", function()
-        assert.same({ name = "placeCancel" }, key("B"))
-        assert.equal("place", st.mode)
-        assert.equal(1, st.placePage)
-        assert.equal(14, st.placeSlot)
-      end)
-
-      it("other keys do nothing", function()
-        for _, k in ipairs({ "UP", "DOWN", "LEFT", "RIGHT", "X", "Y", "LB", "RB" }) do
-          assert.is_nil(key(k))
-        end
-        assert.equal("placeConfirm", st.mode)
-        assert.equal(14, st.placeSlot)
-      end)
-    end)
-
-    it("mouse helpers set focus and page", function()
-      S.SetPlaceSlot(st, 3, 12)
-      assert.equal(3, st.placePage)
-      assert.equal(12, st.placeSlot)
-      S.SetPlaceSlot(st, 9, 99)
-      assert.equal(3, st.placePage)
-      assert.equal(32, st.placeSlot)
-      assert.same({ name = "placePage", page = 1 }, S.SetPlacePage(st, 1, pctx()))
-      assert.is_nil(S.SetPlacePage(st, 1, pctx()))
-      assert.is_nil(S.SetPlacePage(st, 4, pctx()))
-      assert.is_nil(S.SetPlacePage(st, 1.5, pctx()))
-      assert.is_nil(S.SetPlacePage(st, "2", pctx()))
-    end)
-
-    it("Clamp drops back to browse when no ring is selected", function()
-      S.Clamp(st, { ringCount = 0 })
-      assert.equal("browse", st.mode)
-    end)
-
-    describe("prompts", function()
-      local function prompts() return S.Prompts(st, pctx()) end
-      local function check(p, k, label, enabled)
-        local i = ({ A = 1, B = 2, X = 3, Y = 4, LB = 5, RB = 6 })[k]
-        if not label then return assert.is_nil(p[i]) end
-        assert.same({ key = k, label = label, enabled = enabled }, p[i])
-      end
-
-      it("empty slot on page 1", function()
-        st.placeSlot = 1
-        local p = prompts()
-        check(p, "A", "Place", true)
-        check(p, "B", "Back", true)
-        check(p, "X", "Remove", false)
-        check(p, "Y")
-        check(p, "LB", "Previous page", false)
-        check(p, "RB", "Next page", true)
-      end)
-
-      it("per slot state", function()
-        st.placeSlot = 15
-        local p = prompts()
-        check(p, "A", "Place", false)
-        check(p, "X", "Remove", true)
-        st.placeSlot = 16
-        p = prompts()
-        check(p, "A", "Place", true)
-        check(p, "X", "Remove", true)
-        st.placeSlot = 14
-        p = prompts()
-        check(p, "A", "Place", true)
-        check(p, "X", "Remove", false)
-        st.placeSlot = 6
-        p = prompts()
-        check(p, "A", "Place", false)
-        check(p, "X", "Remove", false)
-      end)
-
-      it("page 3 disables RB, no callbacks disable everything", function()
-        st.placePage = 3
-        check(prompts(), "RB", "Next page", false)
-        check(prompts(), "LB", "Previous page", true)
-        local p = S.Prompts(st, ctx())
-        check(p, "A", "Place", false)
-        check(p, "X", "Remove", false)
-      end)
-
-      it("confirm", function()
-        st.mode = "placeConfirm"
-        local p = prompts()
-        check(p, "A", "Confirm", true)
-        check(p, "B", "Cancel", true)
-        check(p, "X")
-        check(p, "Y")
-      end)
-    end)
-  end)
   -- Spec 023 T4: the Style row between the slot grid and the panel buttons.
   describe("Style row (spec 023)", function()
     local function onRow(column)
@@ -955,14 +779,14 @@ describe("RingEditorState", function()
       assert.equal(1, st.styleColumn)
     end)
 
-    it("Down from each bottom-row slot enters the row at that column; Down again reaches that button", function()
+    it("Down from each bottom-row slot enters the row at that column; Down again reaches Change Name", function()
       for slot = 5, 8 do
         S.SetSelected(st, 1)
         S.FocusSlot(st, slot)
         assert.is_nil(press("DOWN"))
         assert.same({ "style", slot - 4, slot }, { st.area, st.styleColumn, st.slot })
         assert.is_nil(press("DOWN"))
-        assert.same({ "buttons", slot - 4 }, { st.area, st.button })
+        assert.same({ "buttons", 3, slot - 4 }, { st.area, st.button, st.styleColumn })
       end
     end)
 
@@ -975,14 +799,14 @@ describe("RingEditorState", function()
       end
     end)
 
-    it("Up from each panel button enters the row at that column; Up again reaches the slot above it", function()
-      for button = 1, 4 do
+    it("Up from Change Name enters the row at the kept column; Up again reaches the slot above it", function()
+      for column = 1, 4 do
         S.SetSelected(st, 1)
-        st.area, st.button = "buttons", button
+        st.area, st.button, st.styleColumn = "buttons", 3, column
         assert.is_nil(press("UP"))
-        assert.same({ "style", button }, { st.area, st.styleColumn })
+        assert.same({ "style", column }, { st.area, st.styleColumn })
         assert.is_nil(press("UP"))
-        assert.same({ "slots", 4 + button }, { st.area, st.slot })
+        assert.same({ "slots", 4 + column }, { st.area, st.slot })
       end
     end)
 
@@ -993,11 +817,13 @@ describe("RingEditorState", function()
         press("DOWN") press("UP")
         assert.same({ "slots", slot }, { st.area, st.slot })
       end
-      for button = 1, 4 do
-        st.area, st.button = "buttons", button
-        press("UP") press("DOWN")
-        assert.same({ "buttons", button }, { st.area, st.button })
-      end
+      st.area, st.button = "buttons", 3
+      press("UP") press("DOWN")
+      assert.same({ "buttons", 3 }, { st.area, st.button })
+      -- the list's last entry and Delete round-trip too
+      st.area, st.button, st.tab = "buttons", 1, 1
+      press("UP") press("DOWN")
+      assert.same({ "buttons", 1 }, { st.area, st.button })
     end)
 
     it("Left and Right always return stepStyle and never leave the row, in every column", function()
@@ -1034,13 +860,6 @@ describe("RingEditorState", function()
       assert.same({ "style", 1 }, { st.area, st.selected })
     end)
 
-    it("Y then back from the slot picker returns to the row", function()
-      onRow(4)
-      S.OpenPlace(st, 1, 1)
-      S.ClosePlace(st)
-      assert.same({ "style", 4, "browse" }, { st.area, st.styleColumn, st.mode })
-    end)
-
     it("with no rings Clamp puts the focus on the tabs", function()
       onRow(2)
       S.Clamp(st, ctx({ ringCount = 0, filled = 0 }))
@@ -1071,13 +890,13 @@ describe("RingEditorState", function()
       end
     end)
 
-    it("FocusStyle takes the column from the focus: slot, button, or the stored one", function()
+    it("FocusStyle takes the column from a slot, else the stored one (never from a button)", function()
       S.FocusSlot(st, 7)
       S.FocusStyle(st)
       assert.same({ "style", 3 }, { st.area, st.styleColumn })
-      st.area, st.button = "buttons", 2
+      st.area, st.button, st.styleColumn = "buttons", 2, 4
       S.FocusStyle(st)
-      assert.same({ "style", 2 }, { st.area, st.styleColumn })
+      assert.same({ "style", 4 }, { st.area, st.styleColumn })
       st.area, st.styleColumn = "tabs", 4
       S.FocusStyle(st)
       assert.same({ "style", 4 }, { st.area, st.styleColumn })
@@ -1108,8 +927,8 @@ describe("RingEditorState", function()
     it("the open list's prompts are only A Select and B Cancel", function()
       onRow(1)
       S.SetMode(st, "styleList")
-      assert.same({ { key = "A", label = "Select", enabled = true }, { key = "B", label = "Cancel", enabled = true } },
-        S.Prompts(st, ctx()))
+      assert.same({ [1] = { key = "A", label = "Select", enabled = true },
+        [5] = { key = "B", label = "Cancel", enabled = true } }, S.Prompts(st, ctx()))
     end)
 
     it("Clamp keeps the open list's mode with a ring selected, and leaves it with none", function()
@@ -1121,19 +940,15 @@ describe("RingEditorState", function()
       assert.same({ "tabs", "browse" }, { st.area, st.mode })
     end)
 
-    it("prompts: A Select, no X, B Back, Y Place, LB and RB by position", function()
+    it("prompts: A Select, no X, B Back, Y Place on Action Bar, one LB/RB Ring prompt", function()
       onRow(1)
       local p = S.Prompts(st, ctx())
       assert.same({ key = "A", label = "Select", enabled = true }, p[1])
-      assert.is_nil(p[3])
-      assert.same({ key = "B", label = "Back", enabled = true }, p[2])
-      assert.same({ key = "Y", label = "Place", enabled = true }, p[4])
-      assert.same({ key = "LB", label = "Previous", enabled = false }, p[5])
-      assert.same({ key = "RB", label = "Next", enabled = true }, p[6])
-      S.SetSelected(st, 3)
-      p = S.Prompts(st, ctx())
-      assert.is_true(p[5].enabled)
-      assert.is_false(p[6].enabled)
+      assert.is_nil(p[2])
+      assert.same({ key = "B", label = "Back", enabled = true }, p[5])
+      assert.same({ key = "Y", label = "Place on Action Bar", enabled = true }, p[3])
+      assert.same({ key = "LB", label = "Ring", enabled = true }, p[4])
+      assert.is_nil(p[6])
     end)
   end)
 end)

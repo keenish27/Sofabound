@@ -84,6 +84,10 @@ the user (date). If there's nothing to list, write "None" and what the design re
 ## Open questions
 ```
 
+Say each thing once, and describe what the player sees. Technical decisions belong in the task files, unless the
+user made them or the design depends on them. Cite headings, AC numbers and function names, not line numbers (Blizzard
+export lines are fine with the function name). Replace an answered open question with the decision, in one line.
+
 Every acceptance criterion must be checkable by the tester agent (via unit tests against
 WoW API stubs, or as a written in-game manual check).
 
@@ -106,11 +110,33 @@ Do this **before approval and planning**, while a change of design is still chea
 short checklist. Keep the spec as Draft until every row has been tested or its risk accepted. If one
 fails, change the design with the user, and test anything new it depends on.
 
+**Once a row is settled,** shrink its result to one line: what was tested, the result and the date. First move any
+details other specs need to `docs/client-facts.md`. Keep accepted risks, and anything still to check in
+game. Never shorten acceptance criteria, design measurements, safety rules or the reasons behind decisions.
+
 If the user will test later, save the spec, the tests and the next step, then suggest continuing in a
 new session, so this one isn't re-cached.
 
 ## 6. Confirm
 
 Show the user a short summary and ask whether to mark it Approved. Never approve it while a row
-is `untested` or `failed` with the design unchanged. Once approved, suggest running
-`/build-ticket NNN` in a **new** session.
+is `untested` or `failed` with the design unchanged.
+
+## 7. Plan small specs
+
+Once approved, write the task files here if the spec needs only **1 or 2 tasks**. Read
+`.claude/agents/task-planner.md`, and follow its format and rules, including task size and the `Sensitive` and
+`UI` lines. Read the code the tasks touch, as the planner would.
+
+**Leave planning to task-planner** (`/build-ticket` runs it) if any of these is true:
+- the spec needs 3 or more tasks, or you're not sure how to split it
+- `Major UI change: yes`
+- it adds a new secure flow
+- this session is above about 150k tokens (`mcp__ccd_session_mgmt__get_usage`, loaded with ToolSearch). If you
+  can't tell, use the planner.
+
+Before saving, check that every acceptance criterion maps to a task, and that no client behavior the
+tasks need is unsettled. If either check fails, or the spec is ambiguous, settle it with the user first. Don't
+save a partial plan: `/build-ticket` skips planning when task files exist.
+
+Then suggest running `/build-ticket NNN` in a **new** session.

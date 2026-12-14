@@ -87,7 +87,10 @@ Never downgrade the reviewers or planner to save cost, and don't use haiku for a
 with less repeated work and smaller contexts, not weaker checks.
 
 ## Record
-When an item completes, write its record in **its own file**, so later agents don't have to read it:
+When an item completes, write its record in **its own file**, so later agents don't have to read it.
+Aim for about **15 lines**: results and decisions, not the review's history. Leave out any line that would
+only say "none". **Always keep** `Security` and `Design`, so a skipped review is never hidden, and every
+`Carry to` note and unverified item, even if that takes more lines.
 ```markdown
 # Record: <item ID>: <title>
 - Completed: YYYY-MM-DD
@@ -97,12 +100,12 @@ When an item completes, write its record in **its own file**, so later agents do
 - Security: PASS (<findings fixed, or "no findings">) | not needed (Sensitive: no)
 - Design: APPROVE (<findings fixed, or "no findings">) | not needed (UI: no)
 - Tests: <added/updated>, luacheck clean, busted N passing, N pending
-- Open nits: <unfixed nits and low findings, or "none">
-- Pattern conflicts: <ui-designer `conflict` findings for the user, or "none">
-- Unverified: <anything only checkable in game, or "none">
-- Carry to <item ID, test plan or release>: <one short note per line, or "none">
+- Open nits: <unfixed nits and low findings>
+- Pattern conflicts: <ui-designer `conflict` findings for the user>
+- Unverified: <anything only checkable in game>
+- Carry to <item ID, test plan or release>: <one short note per line>
 ```
-Keep it short: results and decisions, not the review's history. Commit it with the item's code.
+Commit it with the item's code.
 
 ## Set unfinished work aside
 When an item is `blocked` or `needs-user` and has uncommitted changes, move them before going on:

@@ -934,6 +934,21 @@ describe("ChoiceBox widget", function()
       assert.same({}, reads)
     end)
 
+    it("FocusColor reads the player's color at each call, gold when it can't", function()
+      local B = wow.LoadAddon().ChoiceBox
+      for value, color in pairs({ ["1"] = { 1, 0.9, 0.4 }, ["2"] = { 0, 0, 0 }, ["3"] = { 0.3, 0.5, 1 },
+        x = { 1, 0.9, 0.4 } }) do
+        Fake(value, "0.5")
+        assert.same(color, { B.FocusColor() }, value)
+      end
+      assert.same({ COLOR_CVAR, COLOR_CVAR, COLOR_CVAR, COLOR_CVAR }, reads)
+      Fake("3")
+      _G.issecretvalue = function(value) return value == "3" end
+      assert.same({ 1, 0.9, 0.4 }, { B.FocusColor() })
+      _G.GetCVar = nil
+      assert.same({ 1, 0.9, 0.4 }, { B.FocusColor() })
+    end)
+
     it("uses the stored color or its default, and stays solid whatever the stored opacity", function()
       wow.cvarDefaults[COLOR_CVAR], wow.cvarDefaults[OPACITY_CVAR] = "1", "0.8"
       local control = New()

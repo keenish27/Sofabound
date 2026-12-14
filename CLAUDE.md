@@ -120,7 +120,7 @@ Sofabound/            addon folder (copied into Interface/AddOns/)
   *.lua
 tests/                 busted unit tests; wow_stubs.lua fakes the WoW API
 docs/specs/            NNN-slug.md   requirements (from /spec)
-docs/tasks/            NNN-slug.md   task index and statuses (from task-planner)
+docs/tasks/            NNN-slug.md   task index and statuses (from task-planner or /spec)
                        NNN-slug/     one file per task or fix, plus its record
                        (specs up to 023 have one file for everything: leave them as they are)
 docs/test-plans/       NNN-slug.md   manual in-game checklists and results
@@ -133,16 +133,17 @@ docs/client-facts.md   what the client was seen to do in game, by topic
 ## Pipeline
 
 The main session orchestrates; subagents can't call each other or talk to the user.
-`/spec` covers step 1, `/build-ticket NNN` runs steps 2–4, and `/fix-results NNN <results>` fixes
-what the in-game test finds. The last two use new sessions automatically and run unattended where they can
-(add `attended` to turn that off). The details are in `.claude/workflow/review-rules.md` and
+`/spec` covers step 1 (and step 2 for small specs), `/build-ticket NNN` runs steps 2–4, and `/fix-results NNN <results>` fixes
+what the in-game test finds. The last two run unattended where they can, and start worker sessions for
+larger runs (add `attended` to turn that off). The details are in `.claude/workflow/review-rules.md` and
 `.claude/workflow/sessions.md`. Read those only when running a skill that uses them.
 
 **Cost rules:**
 - **Test risky client behavior first** (see "Unproven client behavior").
-- Start a **new Claude session for each spec**, and for each in-game issue or group of closely
-  related ones. All state lives in files. During builds, also switch between tasks once a session is
-  above about 150k tokens.
+- Start a **new Claude session for each spec** and for each set of in-game results. All state lives in files.
+  - A spec with **up to 3 tasks**, or **one** in-game issue (or related group), is done by the session that
+    runs the skill. Larger specs use worker sessions, and separate issues get one each.
+  - During builds, switch sessions between tasks above about 150k tokens, unless only release and verify are left.
 - **Don't return to a large session after a long break** (about an hour): its whole context gets
   cached again. Save the next step before a known wait, then continue in a new session.
 - Use **new agents for each task**. Within a task, resume one only if it stopped less than 5 minutes
@@ -165,7 +166,9 @@ what the in-game test finds. The last two use new sessions automatically and run
    frame, ring art, picker, options control, footer or focus behavior) it first runs
    **ui-designer** (consult) to write the spec's `## Design` section in Blizzard's Forever style,
    so anything the design adds is in the in-game tests.
-2. **task-planner** — spec → a task index and one file per task.
+2. **task-planner** — spec → a task index and one file per task. For 1 or 2 tasks, `/spec` writes
+   these itself after approval, by the planner's rules. The planner still does specs with 3 or more tasks, a major
+   UI change or a new secure flow, or when the `/spec` session is above about 150k tokens.
 3. For each task, one at a time in dependency order:
    1. **lua-coder** — implements the task + unit tests.
    2. **code-reviewer** (always), **security-reviewer** (`Sensitive: yes` tasks, or if
@@ -176,7 +179,7 @@ what the in-game test finds. The last two use new sessions automatically and run
 4. **addon-tester** — verifies the whole spec's acceptance criteria, writes the manual
    in-game test plan.
 5. User runs the manual test plan in game and reports **all the results together** with
-   `/fix-results NNN <results>`, in a new session. Each issue or related group gets its own session.
+   `/fix-results NNN <results>`, in a new session.
 
 ## Branches
 

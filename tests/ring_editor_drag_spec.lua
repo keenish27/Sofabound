@@ -414,10 +414,11 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
       assert.equal(1, ErrCount(CANT))
     end)
 
-    it("hides while the Add picker covers the grid", function()
+    it("stays shown under the Add popup: its dim takes the release (spec 033 T8)", function()
       W().slots[5]:Click()
       assert.equal("picker", State().mode)
-      assert.is_false(ns.RingEditorDrag.DropArea():IsVisible())
+      assert.is_true(ns.RingEditorDrag.DropArea():IsVisible())
+      assert.is_true(W().slots[1]:IsVisible())
     end)
   end)
 
@@ -464,9 +465,9 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
       assert.equal(2, State().selected)
     end)
 
-    it("AC5: Add ring ignores drops and held-cursor clicks; the cursor stays", function()
-      local addTab = W().tabs[3]
-      assert.equal(Editor.ADD_RING_TEXT, addTab.label:GetText())
+    it("AC5: New Ring ignores drops and held-cursor clicks; the cursor stays", function()
+      local addTab = W().newRing
+      assert.equal("New Ring", addTab.label:GetText())
       wow.SetCursor("item", 222)
       wow.ReceiveDrag(addTab)
       addTab:Click()
@@ -503,34 +504,28 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
       assert.same({ "item", 222 }, { GetCursorInfo() })
     end
 
-    it("in the Add picker", function()
+    -- Spec 033 T7, T8: a popup closes first, then the drop lands (the full set is in ring_editor_popup_spec.lua).
+    it("in the Add picker: the popup closes, then it lands", function()
       W().slots[5]:Click()
       assert.equal("picker", State().mode)
-      AssertIgnored({ W().tabs[1] })
+      wow.SetCursor("item", 222)
+      assert.is_true(ns.RingEditorDrag.Drop("slots", 1))
+      assert.equal("browse", State().mode)
+      assert.is_false(W().picker:IsShown())
+      assert.same({ { "item", 111 }, { "item", 222 } }, Slices(1))
     end)
 
-    it("in the place picker and its replace confirm", function()
-      wow.InstallGamepadUI()
-      wow.InstallMacros()
-      wow.InstallActionBar()
-      wow.actions[ns.RingBarActions.StorageSlot(1, 1)] = { type = "spell", id = SPELL, texture = 9 }
-      wow.PressKey("PAD4") -- Y: Place on action bar
-      assert.equal("place", State().mode)
-      AssertIgnored({ W().tabs[1] })
-      wow.PressKey("PAD1") -- A on a slot holding a spell asks first
-      assert.equal("placeConfirm", State().mode)
-      AssertIgnored({ W().tabs[1] })
-    end)
-
-    it("in the Clear and Delete confirms", function()
-      W().buttons[1]:Click() -- Clear ring
-      assert.equal("confirm", State().mode)
-      AssertIgnored({ W().tabs[1] })
-      W().confirm.cancel:Click()
-      W().buttons[2]:Click() -- Delete ring
-      assert.equal("confirm", State().mode)
-      AssertIgnored({ W().tabs[1] })
-    end)
+    for button, label in pairs({ [1] = "Clear", [2] = "Delete" }) do
+      it("in the " .. label .. " confirm: the popup closes, then it lands", function()
+        W().buttons[button]:Click()
+        assert.equal("confirm", State().mode)
+        wow.SetCursor("item", 222)
+        assert.is_true(ns.RingEditorDrag.Drop("slots", 1))
+        assert.equal("browse", State().mode)
+        assert.is_false(W().confirm:IsShown())
+        assert.same({ { "item", 111 }, { "item", 222 } }, Slices(1))
+      end)
+    end
 
     it("during a controller move", function()
       State().area, State().slot = "slots", 1
@@ -543,10 +538,13 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
       assert.equal(0, Cleared())
     end)
 
-    it("while renaming", function()
+    it("while renaming: the popup closes, then it lands", function()
       W().buttons[3]:Click() -- Rename
       assert.is_true(Editor.IsRenaming())
-      AssertIgnored({ W().tabs[1], W().slots[1], ns.RingEditorDrag.DropArea() })
+      wow.SetCursor("item", 222)
+      assert.is_true(ns.RingEditorDrag.Drop("tabs", 1))
+      assert.is_false(Editor.IsRenaming())
+      assert.same({ { "item", 111 }, { "item", 222 } }, Slices(1))
     end)
 
     it("in combat and with the editor hidden", function()
@@ -710,18 +708,19 @@ describe("RingEditorDrag slice drags (spec 018 T3)", function()
     it("the source slot draws as held and the pointer icon shows the slice", function()
       Start(2)
       assert.equal("browse", State().mode)
-      assert.is_true(Slot(2).held:IsShown())
-      assert.equal(0.5, Slot(2).icon:GetAlpha())
-      assert.is_false(Slot(1).held:IsShown())
-      assert.equal(1, Slot(1).icon:GetAlpha())
+      assert.is_true(Slot(2).down:IsShown())
+      assert.is_true(Slot(2).icon:IsDesaturated())
+      assert.is_nil(Slot(2).held) -- no tint
+      assert.is_false(Slot(1).down:IsShown())
+      assert.is_false(Slot(1).icon:IsDesaturated())
       assert.is_true(PointerShown())
       assert.equal(222, Pointer().icon:GetTexture())
       assert.equal("TOOLTIP", Pointer():GetFrameStrata())
       assert.is_false(Pointer():IsMouseEnabled())
       assert.is_nil(Pointer():GetName())
       EndOver(2, Slot(2), Editor.GetFrame())
-      assert.is_false(Slot(2).held:IsShown())
-      assert.equal(1, Slot(2).icon:GetAlpha())
+      assert.is_false(Slot(2).down:IsShown())
+      assert.is_false(Slot(2).icon:IsDesaturated())
     end)
 
     it("the pointer icon follows GetCursorPosition, divided by UIParent's scale", function()
@@ -766,7 +765,7 @@ describe("RingEditorDrag slice drags (spec 018 T3)", function()
       Start(1)
       wow.SetMouseButtonDown("RightButton", true)
       wow.RunOnUpdate(0.02)
-      assert.is_false(Slot(1).held:IsShown())
+      assert.is_false(Slot(1).down:IsShown())
       AssertCancelled()
     end)
 
@@ -810,7 +809,7 @@ describe("RingEditorDrag slice drags (spec 018 T3)", function()
       wow.chat = {}
       wow.PressKey("PADDRIGHT")
       AssertCancelled()
-      assert.is_false(Slot(1).held:IsShown())
+      assert.is_false(Slot(1).down:IsShown())
       assert.equal("browse", State().mode)
     end)
 
@@ -830,7 +829,7 @@ describe("RingEditorDrag slice drags (spec 018 T3)", function()
       Start(3)
       Run("ring 1 remove 1")
       wow.chat = {}
-      assert.is_false(Slot(3).held:IsShown()) -- the held look follows the slice, not the slot
+      assert.is_false(Slot(3).down:IsShown()) -- the held look follows the slice, not the slot
       assert.is_false(PointerShown())
       assert.is_false(Drag.IsDraggingSlice())
       assert.is_true(Drag.StartSliceDrag(1)) -- a new drag can start
@@ -863,7 +862,7 @@ describe("RingEditorDrag slice drags (spec 018 T3)", function()
       wow.RunOnUpdate(0.02)
       assert.is_false(Drag.IsDraggingSlice())
       assert.is_false(PointerShown())
-      assert.is_false(Slot(1).held:IsShown())
+      assert.is_false(Slot(1).down:IsShown())
       assert.same({ 333, 222, 111 }, Ids())
       assert.equal(3, State().slot)
       assert.equal(0, #wow.chat)
@@ -950,20 +949,6 @@ describe("RingEditorDrag slice drags (spec 018 T3)", function()
       W().confirm.cancel:Click()
       W().buttons[2]:Click()
       AssertNoStart(1)
-    end)
-
-    it("in the place picker and its replace confirm", function()
-      wow.InstallGamepadUI()
-      wow.InstallMacros()
-      wow.InstallActionBar()
-      wow.actions[ns.RingBarActions.StorageSlot(1, 1)] = { type = "item", id = 111, texture = 111 }
-      wow.PressKey("PAD4")
-      assert.equal("place", State().mode)
-      assert.is_false(Drag.StartSliceDrag(1))
-      wow.PressKey("PAD1")
-      assert.equal("placeConfirm", State().mode)
-      assert.is_false(Drag.StartSliceDrag(1))
-      assert.is_false(Drag.IsDraggingSlice())
     end)
 
     it("during a controller move", function()
@@ -1118,9 +1103,10 @@ describe("RingEditorDrag ring tab drags (spec 018 T4)", function()
     assert.is_nil(GetCursorInfo())
   end)
 
-  it("AC12: \"Add ring\" never starts a tab drag", function()
-    local add = Tab(3)
+  it("AC12: New Ring never starts a tab drag", function()
+    local add = W().newRing
     assert.truthy(add)
+    assert.is_nil(add.dragButtons)
     wow.DragStart(add)
     assert.is_false(Drag.StartTabDrag(3))
     assert.is_false(Drag.StartTabDrag(0))
@@ -1165,22 +1151,6 @@ describe("RingEditorDrag ring tab drags (spec 018 T4)", function()
       W().buttons[2]:Click()
       assert.equal("confirm", State().mode)
       AssertNoStart()
-    end)
-
-    it("in the place picker and its replace confirm", function()
-      wow.InstallGamepadUI()
-      wow.InstallActionBar()
-      wow.actions[ns.RingBarActions.StorageSlot(1, 1)] = { type = "item", id = 111, texture = 111 }
-      wow.PressKey("PAD4")
-      assert.equal("place", State().mode)
-      -- The place picker made ring 1's macro; a tab drag must not pick it up.
-      wow.chat, wow.actionCalls = {}, {}
-      assert.is_false(Drag.StartTabDrag(1))
-      wow.PressKey("PAD1")
-      assert.equal("placeConfirm", State().mode)
-      wow.actionCalls = {}
-      assert.is_false(Drag.StartTabDrag(1))
-      assert.equal(0, Calls("PickupMacro"))
     end)
 
     it("during a controller move", function()
@@ -1253,321 +1223,15 @@ describe("RingEditorDrag ring tab drags (spec 018 T4)", function()
     end)
   end)
 
-  it("AC13: a plain click on a ring tab still selects it; Y still opens the slot picker", function()
+  it("AC13: a plain click on a ring tab still selects it; Y still starts placing", function()
     Tab(2):Click()
     assert.equal(2, State().selected)
     assert.same({}, wow.actionCalls)
     wow.InstallGamepadUI()
+    wow.SetInputStyle("Gamepad")
     wow.InstallActionBar()
     wow.PressKey("PAD4")
-    assert.equal("place", State().mode)
-  end)
-end)
-
--- Spec 018 T5: the Back button of the two pickers, and the window height that makes room for it.
-describe("RingEditor Back button (spec 018 T5)", function()
-  local ns, Editor
-  local TALL, NORMAL = 352 + 26 + 10, 352
-
-  local function Init(opts)
-    opts = opts or {}
-    local list = opts.list or { { id = "1", slices = { { kind = "item", id = 111 } } }, { id = "2", slices = {} } }
-    ns = wow.LoadAndInit({ savedVariables = { SofaboundCharDB = { rings = { list = list } } } })
-    wow.items[111] = { spell = true, name = "Conjured Bread", icon = 111, count = 1 }
-    wow.items[222] = { name = "Healing Potion", icon = 222, count = 1, spell = "Heal" }
-    wow.items[111].spell = true
-    wow.bags[0] = { size = 2, 111, 222 }
-    wow.InstallGamepadUI()
-    wow.InstallMacros()
-    wow.InstallActionBar()
-    if opts.setup then opts.setup() end
-    Editor = ns.RingEditor
-    if opts.open ~= false then assert.is_true(Editor.Open()) end
-  end
-
-  local function W() return Editor.GetWidgets() end
-  local function State() return Editor.GetState() end
-  local function Frame() return _G.SofaboundRing_Editor end
-  local function Run(text) SlashCmdList.SOFABOUND(text) end
-  local function Top(widget) return select(5, widget:GetPoint(1)) end
-  local function ButtonIndex(name)
-    for i, b in ipairs(W().buttons) do if b.buttonName == name then return i end end
-  end
-  local function Snapshot()
-    local st = State()
-    local back = st.placeReturn
-    return {
-      area = st.area, tab = st.tab, slot = st.slot, button = st.button, selected = st.selected,
-      mode = st.mode, back = back and { back.area, back.tab, back.slot, back.button } or false,
-    }
-  end
-  local function AssertBrowseAndNormal()
-    assert.equal("browse", State().mode)
-    assert.equal(NORMAL, Frame():GetHeight())
-    assert.equal(600, Frame():GetWidth())
-    assert.same({ "TOP", _G.UIParent, "CENTER", 0, 176 }, { Frame():GetPoint(1) })
-    assert.is_false(W().back:IsShown())
-  end
-
-  after_each(function() _G.BACK = nil end)
-
-  it("browse: normal height, Back hidden, unnamed and not a panel button", function()
-    Init()
-    assert.equal(NORMAL, Frame():GetHeight())
-    assert.is_false(W().back:IsShown())
-    assert.is_nil(W().back:GetName())
-    for _, b in ipairs(W().buttons) do assert.not_equal(W().back, b) end
-    assert.same({ "TOP", _G.UIParent, "CENTER", 0, 176 }, { Frame():GetPoint(1) })
-    assert.equal(1, Frame():GetNumPoints())
-    assert.equal(600, Frame():GetWidth())
-  end)
-
-  describe("Add slice picker", function()
-    it("taller and 96 px wider, anchor moved 48 px right (one point), Back below the picker", function()
-      Init()
-      local normalInset = Frame().tabInset:GetHeight()
-      W().slots[2]:Click()
-      assert.equal("picker", State().mode)
-      assert.equal(TALL, Frame():GetHeight())
-      assert.is_true(W().back:IsShown())
-      local point, rel, relPoint, x, y = W().back:GetPoint(1)
-      assert.same({ "BOTTOMLEFT", Frame(), "BOTTOMLEFT", 200 }, { point, rel, relPoint, x })
-      local pickerBottom = Top(W().picker) - W().picker:GetHeight()
-      assert.is_true(-(TALL - y - 26) < pickerBottom)
-      assert.equal(200, select(4, W().picker:GetPoint(1)))
-      assert.equal(480, W().picker:GetWidth())
-      assert.equal(696, Frame():GetWidth())
-      assert.same({ "TOP", _G.UIParent, "CENTER", 48, 176 }, { Frame():GetPoint(1) })
-      assert.equal(1, Frame():GetNumPoints())
-      -- the tab inset follows the window's height
-      local inset = Frame().tabInset
-      assert.equal(36, inset:GetHeight() - normalInset)
-      W().back:Click()
-      assert.equal(normalInset, inset:GetHeight())
-      AssertBrowseAndNormal()
-    end)
-
-    it("Back and B return the window to 600 wide at x 0; closing with the picker open does too", function()
-      Init()
-      W().slots[2]:Click()
-      assert.equal(696, Frame():GetWidth())
-      W().back:Click()
-      AssertBrowseAndNormal()
-      W().slots[2]:Click()
-      wow.PressKey("PAD2")
-      AssertBrowseAndNormal()
-      W().slots[2]:Click()
-      Frame():Hide()
-      assert.is_true(Editor.Open())
-      AssertBrowseAndNormal()
-    end)
-
-    it("Back restores the focus exactly as PAD2 does", function()
-      local function Run1(useBack)
-        Init()
-        State().area, State().slot = "slots", 2
-        wow.PressKey("PAD1")
-        assert.equal("picker", State().mode)
-        if useBack then W().back:Click() else wow.PressKey("PAD2") end
-        return Snapshot()
-      end
-      local viaPad = Run1(false)
-      local viaBack = Run1(true)
-      assert.same(viaPad, viaBack)
-      assert.equal("slots", viaBack.area)
-      assert.equal(2, viaBack.slot)
-    end)
-
-    it("Back restores the focus after a mouse click on the empty slot", function()
-      local function Run1(useBack)
-        Init()
-        W().slots[2]:Click()
-        if useBack then W().back:Click() else wow.PressKey("PAD2") end
-        return Snapshot()
-      end
-      assert.same(Run1(false), Run1(true))
-    end)
-  end)
-
-  describe("slot picker", function()
-    -- Opens it from: "tab" (Y on a tab), "slot" (Y on a slot), "button" (the Place button).
-    local function Open(from)
-      Init()
-      if from == "tab" then
-        State().area = "tabs"
-        wow.PressKey("PAD4")
-      elseif from == "slot" then
-        State().area, State().slot = "slots", 3
-        wow.PressKey("PAD4")
-      else
-        W().buttons[ButtonIndex("place")]:Click()
-      end
-      assert.equal("place", State().mode)
-    end
-
-    local function Copy(t)
-      local out = {}
-      for k, v in pairs(t) do out[k] = type(v) == "table" and Copy(v) or v end
-      return out
-    end
-
-    for _, from in ipairs({ "tab", "slot", "button" }) do
-      it("taller with Back shown; Back restores the focus like PAD2 (opened from " .. from .. ")", function()
-        local function Run1(useBack)
-          Open(from)
-          assert.equal(TALL, Frame():GetHeight())
-          assert.equal(600, Frame():GetWidth()) -- taller, but not wider (spec 030)
-          assert.same({ "TOP", _G.UIParent, "CENTER", 0, 176 }, { Frame():GetPoint(1) })
-          assert.is_true(W().back:IsShown())
-          local pickerBottom = Top(W().barPicker) - W().barPicker:GetHeight()
-          assert.is_true(-(TALL - select(5, W().back:GetPoint(1)) - 26) < pickerBottom)
-          local actions, calls = Copy(wow.actions), Copy(wow.actionCalls)
-          if useBack then W().back:Click() else wow.PressKey("PAD2") end
-          assert.same(actions, wow.actions)
-          assert.same(calls, wow.actionCalls)
-          assert.is_nil(State().placeReturn)
-          return Snapshot()
-        end
-        local viaPad = Run1(false)
-        local viaBack = Run1(true)
-        assert.same(viaPad, viaBack)
-        AssertBrowseAndNormal()
-      end)
-    end
-
-    it("Back stays hidden in the replace confirm, and a click there does nothing", function()
-      Open("tab")
-      wow.actions[ns.RingBarActions.StorageSlot(1, 1)] = { type = "spell", id = 1, texture = 9 }
-      wow.PressKey("PAD1")
-      assert.equal("placeConfirm", State().mode)
-      assert.is_false(W().back:IsShown())
-      assert.equal(TALL, Frame():GetHeight())
-      W().back:Click()
-      assert.equal("placeConfirm", State().mode)
-      wow.PressKey("PAD2")
-      assert.equal("place", State().mode)
-      assert.is_true(W().back:IsShown())
-    end)
-
-    it("a successful place ends at normal height with Back hidden", function()
-      Open("tab")
-      wow.PressKey("PAD1") -- an empty slot: places the ring's macro
-      AssertBrowseAndNormal()
-    end)
-
-    it("Escape (the window hiding) from the picker: browse, and the next Open is normal", function()
-      Open("tab")
-      Frame():Hide()
-      assert.equal("browse", State().mode)
-      assert.is_true(Editor.Open())
-      AssertBrowseAndNormal()
-    end)
-  end)
-
-  it("Escape from the Add picker: browse, and the next Open is normal", function()
-    Init()
-    W().slots[2]:Click()
-    Frame():Hide()
-    assert.equal("browse", State().mode)
-    assert.is_true(Editor.Open())
-    AssertBrowseAndNormal()
-  end)
-
-  it("hidden with no rings (the hint shows)", function()
-    Init({ list = {} })
-    AssertBrowseAndNormal()
-    assert.is_true(W().hint:IsShown())
-  end)
-
-  it("hidden in the Clear and Delete confirms", function()
-    Init()
-    for _, name in ipairs({ "clear", "delete" }) do
-      W().buttons[ButtonIndex(name)]:Click()
-      assert.equal("confirm", State().mode)
-      assert.equal(NORMAL, Frame():GetHeight())
-      assert.is_false(W().back:IsShown())
-      wow.PressKey("PAD2")
-    end
-  end)
-
-  it("hidden during rename", function()
-    Init()
-    W().buttons[ButtonIndex("rename")]:Click()
-    assert.is_true(Editor.IsRenaming())
-    assert.equal(NORMAL, Frame():GetHeight())
-    assert.is_false(W().back:IsShown())
-  end)
-
-  it("hidden during a controller move", function()
-    Init()
-    State().area, State().slot = "slots", 1
-    wow.PressKey("PAD1")
-    assert.equal("move", State().mode)
-    assert.equal(NORMAL, Frame():GetHeight())
-    assert.is_false(W().back:IsShown())
-  end)
-
-  it("a successful add ends at normal height with Back hidden", function()
-    Init()
-    W().slots[2]:Click()
-    assert.equal("picker", State().mode)
-    wow.PressKey("PADDDOWN") -- the first row is already in the ring (dimmed)
-    wow.PressKey("PAD1")
-    AssertBrowseAndNormal()
-    assert.equal(2, ns.Rings.Get("1") and #ns.Rings.Get("1").record.slices)
-  end)
-
-  it("a slash edit that drops the picker ends at normal height with Back hidden", function()
-    Init()
-    W().slots[2]:Click()
-    assert.equal(TALL, Frame():GetHeight())
-    Run("ring 1 clear")
-    AssertBrowseAndNormal()
-  end)
-
-  it("a click while the editor is hidden is ignored", function()
-    Init()
-    W().slots[2]:Click()
-    local back = W().back
-    Frame():Hide()
-    State().mode = "picker" -- as if a stale state were left behind
-    back:Click()
-    assert.equal("picker", State().mode)
-  end)
-
-  it("a click is ignored in combat", function()
-    Init()
-    W().slots[2]:Click()
-    wow.inCombat = true
-    W().back:Click()
-    wow.inCombat = false
-    assert.equal("picker", State().mode)
-  end)
-
-  describe("label", function()
-    it("is Blizzard's BACK string, read when the window is made", function()
-      _G.BACK = "Retour"
-      Init()
-      assert.equal("Retour", W().back:GetText())
-    end)
-
-    it("falls back to Back when BACK is missing or empty", function()
-      Init()
-      assert.equal("Back", W().back:GetText())
-      _G.BACK = ""
-      Init()
-      assert.equal("Back", W().back:GetText())
-    end)
-
-    it("the flat fallback (no UIPanelButtonTemplate) shows the label and a click still works", function()
-      Init({ setup = function() wow.missingTemplates.UIPanelButtonTemplate = true end })
-      assert.is_false(W().back.templated)
-      assert.equal("Back", W().back.label:GetText())
-      W().slots[2]:Click()
-      assert.is_true(W().back:IsShown())
-      W().back:Click()
-      AssertBrowseAndNormal()
-    end)
+    assert.is_true(_G.SofaboundRing_PlacePanel:IsShown())
   end)
 end)
 
@@ -1640,8 +1304,16 @@ describe("RingEditorDrag and the Style row (spec 023 T4)", function()
     Init()
     local area = Drag.DropArea()
     local bottom = select(5, area:GetPoint(1)) - area:GetHeight()
-    assert.is_true(select(5, W().style:GetPoint(1)) < bottom)
+    assert.is_true(select(5, W().style:GetPoint(1)) < bottom) -- clear of it, never overlapping
     assert.is_true(area:IsShown())
+    -- It covers every cell of the 96 x 84 grid, with padding on each side.
+    local _, _, _, ax, ay = area:GetPoint(1)
+    local aw, ah = area:GetSize()
+    for _, slot in ipairs(W().slots) do
+      local _, _, _, x, y = slot:GetPoint(1)
+      local w, h = slot:GetSize()
+      assert.is_true(x > ax and x + w < ax + aw and y < ay and y - h > ay - ah)
+    end
   end)
 end)
 

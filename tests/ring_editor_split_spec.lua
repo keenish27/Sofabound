@@ -1,6 +1,6 @@
 -- Spec 017: the ring editor's pickers live in their own files. These tests pin what must not change
--- by the split: the global frame names, the public ns.RingEditor API and (T2) opening the two
--- pickers in any order.
+-- by the split: the global frame names, the public ns.RingEditor API and (T2) using the Add picker and
+-- Place in any order.
 local wow = require("tests.wow_stubs")
 
 local SPELL = 5
@@ -34,8 +34,10 @@ local function Sorted(set)
 end
 
 -- The 0.7.5 editor globals: the editor, the template's children (made from the window's name;
--- Bg, Portrait and TitleText are textures and font strings), the ten key buttons and the footer.
+-- Bg, Portrait and TitleText are textures and font strings), the ten key buttons and the footer, plus the
+-- centred dialog's footer (spec 033 F4).
 local GLOBAL_NAMES = {
+  "SofaboundRing_DialogFooter",
   "SofaboundRing_Editor",
   "SofaboundRing_EditorBg",
   "SofaboundRing_EditorCloseButton",
@@ -53,6 +55,17 @@ local GLOBAL_NAMES = {
   "SofaboundRing_Editor_Up",
   "SofaboundRing_Editor_X",
   "SofaboundRing_Editor_Y",
+  -- Placing (spec 033).
+  "SofaboundRing_PlaceFooter",
+  "SofaboundRing_PlacePanel",
+  "SofaboundRing_Place_1",
+  "SofaboundRing_Place_2",
+  "SofaboundRing_Place_3",
+  "SofaboundRing_Place_4",
+  "SofaboundRing_Place_5",
+  "SofaboundRing_Place_6",
+  "SofaboundRing_Place_7",
+  "SofaboundRing_Place_8",
 }
 
 -- The ones of those that are frames (CreateFrame with a name).
@@ -65,20 +78,23 @@ end
 
 -- Every ns.RingEditor field of 0.7.5 and its type (spec 017 AC6), less ROW_HOVER_ATLAS and FOCUS_ROW_ATLAS
 -- (removed by spec 024: the rows' old mouse-over art and the old blue focus art), plus Refusal
--- (spec 032: the Options "Edit rings" button checks it before hiding Options).
+-- (spec 032: the Options "Edit rings" button checks it before hiding Options), less BUTTON_WIDTHS
+-- (spec 033: the bottom strip's buttons fit their text), less ADD_RING_TEXT and ROW_SELECTED_ATLAS and plus
+-- SLOT_DOWN_ATLAS (spec 033 T6), less CANCEL_LABEL, CONFIRM_LABEL and RENAME_LABEL (spec 033 T7: the popup's
+-- own Okay / Cancel / Yes / No), less PICKER_TAB_TEMPLATE and PICKER_TITLE and plus PickerTabLabel (spec 033 T8:
+-- the Add picker's tabs are side tabs, named by PickerTabLabel).
 local API = {
-  ADD_RING_TEXT = "string", BINDINGS = "table", BUTTON_LABELS = "table",
-  BUTTON_TEMPLATE = "string", BUTTON_WIDTHS = "table", CANCEL_LABEL = "string",
-  CONFIRM_LABEL = "string", ConfirmText = "function", EMPTY_TEXTS = "table",
+  BINDINGS = "table", BUTTON_LABELS = "table",
+  BUTTON_TEMPLATE = "string", ConfirmText = "function", EMPTY_TEXTS = "table",
   FALLBACK_PORTRAIT_ICON = "string", FOCUS_SLOT_ATLAS = "string",
   GetFrame = "function", GetOwner = "function", GetState = "function", GetWidgets = "function",
   HINT_TEXT = "string", Handle = "function", INPUT_TEMPLATE = "string",
   INSET_TEMPLATE = "string", IsRenaming = "function", IsShown = "function",
   MACRO_GONE_TEXT = "function", NAME = "string", NO_ITEMS_TEXT = "string",
   NO_SPELLS_TEXT = "string", NewFromTemplate = "function", Open = "function",
-  PICKER_TAB_LABELS = "table", PICKER_TAB_TEMPLATE = "string", PICKER_TITLE = "string",
-  POLL_INTERVAL = "number", RENAME_LABEL = "string", Refusal = "function",
-  ROW_SELECTED_ATLAS = "string", Refresh = "function", SLOT_BACKGROUND_ATLAS = "string",
+  PICKER_TAB_LABELS = "table", PickerTabLabel = "function",
+  POLL_INTERVAL = "number", Refusal = "function",
+  Refresh = "function", SLOT_BACKGROUND_ATLAS = "string", SLOT_DOWN_ATLAS = "string",
   SLOT_BORDER_ATLAS = "string", SelectPickerTab = "function", SetArt = "function",
   TITLE = "string", WINDOW_TEMPLATE = "string", Close = "function",
 }
@@ -98,6 +114,8 @@ describe("ring editor split (spec 017)", function()
     wow.SetInputStyle("Gamepad")
     wow.InstallMacros()
     wow.InstallActionBar()
+    wow.MakeGamepadActionBar()
+    wow.AllowBarReads()
     wow.spells[SPELL] = { name = "Fireball", icon = 999, known = true, usable = true }
   end
 
@@ -107,14 +125,15 @@ describe("ring editor split (spec 017)", function()
     it("creates no editor frame or global at load (the pickers' files included)", function()
       Setup()
       for key in pairs(GlobalNames()) do
-        assert.is_falsy(key:find("^SofaboundRing_Editor"), key)
+        assert.is_falsy(key:find("^SofaboundRing_Editor") or key:find("^SofaboundRing_Place"), key)
       end
       for _, frame in ipairs(wow.frames) do
-        assert.is_falsy(type(frame.name) == "string" and frame.name:find("^SofaboundRing_Editor"))
+        assert.is_falsy(type(frame.name) == "string" and (frame.name:find("^SofaboundRing_Editor")
+          or frame.name:find("^SofaboundRing_Place")))
       end
     end)
 
-    it("opening the editor and both pickers creates exactly the 0.7.5 names", function()
+    it("the editor, the Add picker and placing create exactly the listed names", function()
       Setup()
       local before, framesBefore = GlobalNames(), #wow.frames
       ns.RingEditor.Open()
@@ -130,16 +149,10 @@ describe("ring editor split (spec 017)", function()
       Press("PAD2") -- B closes the picker
       assert.equal("browse", State().mode)
       Press("PAD4") -- Y: Place on action bar
-      assert.equal("place", State().mode)
-      Press("PADRSHOULDER", "PADLSHOULDER") -- change pages
-      wow.actions[ns.RingBarActions.StorageSlot(State().placePage, State().placeSlot)] =
-        { type = "spell", id = SPELL, texture = 999 }
-      wow.FireEvent("ACTIONBAR_SLOT_CHANGED")
-      wow.AdvanceTime(0)
-      Press("PAD1") -- A on a used slot: the replace confirm
-      assert.equal("placeConfirm", State().mode)
-      Press("PAD2", "PAD2") -- cancel the confirm, close the picker
-      assert.equal("browse", State().mode)
+      assert.is_true(_G.SofaboundRing_PlacePanel:IsShown())
+      wow.actions[ns.RingBarActions.StorageSlot(1, 1)] = { type = "spell", id = SPELL, texture = 999 }
+      Press("PADDLEFT", "PAD2") -- hold the spell, then cancel
+      assert.is_true(ns.RingEditor.GetFrame():IsShown())
       ns.RingEditor.Close()
       assert.same(GLOBAL_NAMES, Sorted(Added(before, GlobalNames())))
       local named = {}
@@ -151,13 +164,14 @@ describe("ring editor split (spec 017)", function()
     end)
   end)
 
-  describe("opening the pickers in any order (spec 017 T2 edge case)", function()
-    -- Whether each picker shows, against the state's mode.
-    local function AssertShown(mode)
-      local widgets = ns.RingEditor.GetWidgets()
-      assert.equal(mode, State().mode)
-      assert.equal(mode == "picker", widgets.picker:IsShown())
-      assert.equal(mode == "place", widgets.barPicker:IsShown())
+  describe("the Add picker and Place in any order (spec 017 T2 edge case)", function()
+    -- `what`: "browse", "picker" or "place".
+    local function AssertShown(what)
+      assert.equal(what == "picker" and "picker" or "browse", State().mode)
+      assert.equal(what == "picker", ns.RingEditor.GetWidgets().picker:IsShown())
+      assert.equal(what ~= "place", ns.RingEditor.GetFrame():IsShown())
+      local panel = _G.SofaboundRing_PlacePanel
+      assert.equal(what == "place", panel ~= nil and panel:IsShown())
     end
 
     local function PlacedCount()
@@ -168,7 +182,7 @@ describe("ring editor split (spec 017)", function()
       return n
     end
 
-    it("Add, Place, Add, Place twice, then a place on an empty slot: no errors, the 0.7.5 names", function()
+    it("Add, Place, Add, Place twice, then a place on an empty slot: no errors, the listed names", function()
       Setup()
       local before, framesBefore = GlobalNames(), #wow.frames
       ns.RingEditor.Open()
@@ -193,11 +207,9 @@ describe("ring editor split (spec 017)", function()
         AddThenPlace()
         if round == 1 then Back() end
       end
-      -- Still in the slot picker: A places on the focused (empty) slot.
-      local page, slot = State().placePage, State().placeSlot
-      local storage = ns.RingBarActions.StorageSlot(page, slot)
+      local storage = ns.RingBarActions.StorageSlot(1, 1)
       assert.is_nil(wow.actions[storage])
-      Press("PAD1")
+      Press("PADDLEFT")
       AssertShown("browse")
       assert.equal("macro", wow.actions[storage].type)
       assert.equal(1, PlacedCount())
