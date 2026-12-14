@@ -22,11 +22,10 @@ describe("StickScroll registry and list picking (spec 021 T2)", function()
     StickScroll = ns.StickScroll
   end)
 
-  it("loads right after AHQuantityPicker (StickScroll first) and before Settings", function()
+  it("loads right after AHBuyConfirm (StickScroll first) and before Settings", function()
     local pos = {}
     for i, f in ipairs(wow.TocFiles()) do pos[f] = i end
-    assert.equal(pos["AHBuyConfirm.lua"] + 1, pos["AHQuantityPicker.lua"])
-    assert.equal(pos["AHQuantityPicker.lua"] + 1, pos["StickScroll.lua"])
+    assert.equal(pos["AHBuyConfirm.lua"] + 1, pos["StickScroll.lua"])
     assert.equal(pos["StickScroll.lua"] + 1, pos["StickScrollWindows.lua"])
     assert.is_true(pos["ScrollList.lua"] < pos["StickScroll.lua"])
     assert.is_true(pos["StickScrollWindows.lua"] < pos["Settings.lua"])
@@ -1029,11 +1028,6 @@ describe("StickScroll registration (spec 021 rev 2 T6)", function()
         ns.db.ahBuyConfirm.enabled = false
         ah.BuyDialog:Show()
       end, function() ah.BuyDialog:Hide() end },
-      { "quantity picker open", false, function()
-        ns.AHQuantityPicker.IsOpen = function() return true end
-      end, function()
-        ns.AHQuantityPicker.IsOpen = function() return false end
-      end },
       { "no visible list", false, function() ShowOnly("categories") end, function() ShowOnly("browse") end },
       { "AH hidden without the close event", false, function() ah:Hide() end, function() ah:Show() end },
       { "IsBlocked raising", false, function()
@@ -1685,13 +1679,13 @@ describe("StickScroll registration (spec 021 rev 2 T6)", function()
       AssertNoCall()
     end)
 
-    it("missing AHBuyConfirm / AHQuantityPicker modules or getters count as not shown", function()
+    it("a missing AHBuyConfirm module, or a bad or raising getter, counts as not shown", function()
       ClearCalls()
       ns.AHBuyConfirm = nil
-      ns.AHQuantityPicker = nil
       Poll()
       ns.AHBuyConfirm = { IsDialogVisible = "no" }
-      ns.AHQuantityPicker = { IsOpen = function() error("boom") end }
+      Poll()
+      ns.AHBuyConfirm = { IsDialogVisible = function() error("boom") end }
       Poll()
       AssertNoCall()
       assert.equal(lists.browse, Registered())

@@ -564,34 +564,6 @@ describe("placing a ring (spec 033 T3)", function()
       wow.AdvanceTime(0.25)
       assert.equal(BUY_A, KeyAction("PAD1"))
     end)
-
-    it("the AH quantity picker doesn't take X or show its prompt; it gets X back once the editor is closed",
-      function()
-        local AH_X = "CLICK SofaboundAHQuantity_X:LeftButton"
-        Editor.Close()
-        local ah = LoadAH()
-        wow.SelectCommodity(ah, 2589, 30)
-        wow.SetCommoditySupply(ah, 20, 30)
-        wow.FireCommodityResults(ah, "received")
-        wow.AdvanceTime(0.25)
-        assert.equal(AH_X, KeyAction("PAD3"))
-        local prompt = _G.SofaboundAHQuantityPromptFooter
-        assert.is_true(prompt:IsShown())
-        Editor.Open()
-        Press("PAD4")
-        AssertKept({ PAD3 = 5 }, 5)
-        wow.FireCommodityResults(ah, "updated") -- not from its poll
-        assert.equal(Placed(5), KeyAction("PAD3"))
-        assert.is_false(prompt:IsShown())
-        Put(1, 1, "spell")
-        Press("PADDLEFT", "PAD3") -- Unbind
-        assert.same({ "Unbound Fireball." }, Chat())
-        assert.is_false(ns.AHQuantityPicker.IsOpen())
-        Editor.Close()
-        wow.AdvanceTime(0.25)
-        assert.equal(AH_X, KeyAction("PAD3"))
-        assert.is_true(prompt:IsShown())
-      end)
   end)
 
   describe("pressing a button", function()

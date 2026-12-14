@@ -178,9 +178,9 @@ RegisterWindow({
     return { main = ResolveAll(window, AH_MAIN_LISTS), extra = ResolveAll(window, AH_EXTRA_LISTS) }
   end,
   --- Modal: Blizzard's Buy dialog is visible (whatever spec 006's setting says; user decision, spec
-  --  021) or Sofabound's quantity picker (spec 020) is open. Read at call time through the modules.
+  --  021). Read at call time through the module.
   IsBlocked = function()
-    return ModuleSays(ns.AHBuyConfirm, "IsDialogVisible") or ModuleSays(ns.AHQuantityPicker, "IsOpen")
+    return ModuleSays(ns.AHBuyConfirm, "IsDialogVisible")
   end,
 })
 

@@ -1089,21 +1089,9 @@ describe("AHBuyConfirm", function()
   end)
 
   describe("AC8: purchases only through Blizzard's secure click", function()
-    -- Narrowed in spec 020 T6 (user decision): AHQuantityPicker.lua alone may name the Auction House
-    -- API, and only for its reads: the buy panel's three and (spec 027 T3) GetAvailablePostCount, the
-    -- sell panels' maximum. Every other word stays banned in every file.
-    it("no addon file names the Auction House API (but each allowed file's own reads) or the dialog's methods",
-      function()
+    it("no addon file names the Auction House API or the dialog's methods", function()
       local banned = { "ConfirmCommoditiesPurchase", "StartCommoditiesPurchase", "BuyNow(",
-        "Cancel(", "SetItemID", "SetDialogOverlayShown", ":Click(", "SetDisplayMode" }
-      local API = "C_AuctionHouse"
-      local ALLOWED_READS = {
-        ["AHQuantityPicker.lua"] = {
-          GetCommoditySearchResultsQuantity = true, HasSearchResults = true, MakeItemKey = true,
-          GetAvailablePostCount = true,
-        },
-      }
-      local seen = {}
+        "Cancel(", "SetItemID", "SetDialogOverlayShown", ":Click(", "SetDisplayMode", "C_AuctionHouse" }
       for _, file in ipairs(wow.TocFiles()) do
         local handle = assert(io.open("Sofabound/" .. file, "r"))
         local source = handle:read("*a")
@@ -1111,21 +1099,6 @@ describe("AHBuyConfirm", function()
         for _, word in ipairs(banned) do
           assert.is_nil(source:find(word, 1, true), file .. " mentions " .. word)
         end
-        local reads = ALLOWED_READS[file]
-        if reads then
-          seen[file] = true
-          local start = source:find(API, 1, true)
-          while start do
-            local key = source:match("^" .. API .. "%.([%w_]+)", start)
-            assert.is_true(reads[key] == true, file .. " uses " .. API .. "." .. tostring(key))
-            start = source:find(API, start + #API, true)
-          end
-        else
-          assert.is_nil(source:find(API, 1, true), file .. " mentions " .. API)
-        end
-      end
-      for file in pairs(ALLOWED_READS) do
-        assert.is_true(seen[file], file .. " is not in the TOC")
       end
     end)
 

@@ -371,11 +371,8 @@ describe("AHSellPlace (specs 029, 034)", function()
       { "the multisell frame shown", function() _G.AuctionHouseMultisellProgressFrame:Show() end },
       { "a failing popup read", function() _G.StaticPopup_Visible = function() error("read failed") end end },
       { "the popup list missing", function() _G.AUCTION_HOUSE_STATIC_POPUPS = nil end },
-      { "the quantity picker open (a non-AH caller)", function()
-        assert.is_true(ns.QuantityPicker.Open({ max = 5, value = 1, anchor = _G.UIParent }))
-      end },
-      { "a raising quantity picker read", function() ns.QuantityPicker.IsOpen = function() error("x") end end },
       { "the ring editor shown", function() ns.RingEditor.IsShown = function() return true end end },
+      { "a raising ring editor read", function() ns.RingEditor.IsShown = function() error("x") end end },
       { "no cursor item", function() wow.SetCursorItem(nil) end },
       { "a failing cursor read", function() wow.cursorItemRaises = true end },
       { "no C_Cursor", function() _G.C_Cursor = nil end },

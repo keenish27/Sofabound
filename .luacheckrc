@@ -24,12 +24,6 @@ read_globals = {
   -- emote slice (spec 030). Only Ring.lua's Ring.PerformPickedEmote uses it, looked up through _G at call
   -- time and called under pcall with one argument (tests/static_spec.lua).
   "C_ChatInfo",
-  -- C_AuctionHouse.MakeItemKey / HasSearchResults / GetCommoditySearchResultsQuantity: the quantity
-  -- picker's results check and maximum on the buy panel (spec 020 T6), and GetAvailablePostCount:
-  -- its maximum on the sell panels (spec 027 T3), all in AuctionHouseDocumentation.lua. Read at call
-  -- time under pcall, and only in AHQuantityPicker.lua. No other key is allowed there, and no other
-  -- file may name the API (tests/static_spec.lua, tests/ah_buy_confirm_spec.lua).
-  "C_AuctionHouse",
   -- C_Cursor.GetCursorItem() (CursorDocumentation.lua:11-19: an ItemLocation, or nothing): the item on
   -- the cursor, only checked for being there (spec 034). Read at call time under pcall, only in
   -- AHSellPlace.lua.
@@ -37,9 +31,8 @@ read_globals = {
   -- Blizzard's AH popup names (Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseFrame.lua:131-137),
   -- each checked with StaticPopup_Visible(name) (Blizzard_StaticPopup/StaticPopup.lua:179-181), and
   -- the multisell progress frame (Blizzard_AuctionHouseUI/Mainline/Blizzard_AuctionHouseMultisell.xml:4),
-  -- only its IsShown(): the sell prompt hides while one is shown (spec 027 T3). Read only, at call
-  -- time, under pcall: in AHQuantityPicker.lua, AHSearchShortcuts.lua (spec 028) and AHSellPlace.lua
-  -- (spec 034, which moves no cursor while one is shown).
+  -- only its IsShown(). Read only, at call time, under pcall: in AHSearchShortcuts.lua (spec 028) and
+  -- AHSellPlace.lua (spec 034), which do nothing while one is shown.
   "AUCTION_HOUSE_STATIC_POPUPS",
   "StaticPopup_Visible",
   "AuctionHouseMultisellProgressFrame",
@@ -133,8 +126,7 @@ read_globals = {
   -- smart navigation uses) and GetCVar(name) (CVarDocumentation.lua) as its fallback: ScrollList's
   -- right-stick top speed, the CVar SmartNavigationScrollSpeed (spec 020). Read only, each checked to
   -- be a function and called under pcall; a built-in default when neither answers. ChoiceBox reads
-  -- GamepadFocusStateColor and GamepadFocusStateOpacity with GetCVar the same way (spec 023), and so
-  -- does QuantityPicker for its focus glow (spec 027 F1).
+  -- GamepadFocusStateColor and GamepadFocusStateOpacity with GetCVar the same way (spec 023).
   "GetCVar",
   "GetCVarNumberOrDefault",
   -- geterrorhandler(): Core reports a listener's error to it and runs the event's other listeners.
@@ -219,10 +211,8 @@ read_globals = {
   -- GetCurrentButton() (SmartNavigation.lua:1825) and GetActiveFrame() (:1874-1878) under pcall and
   -- the rightStickScrolling field (:126, :300-315), and the SecureHelper-wrapped setter
   -- SetScrollFrameForFrame (:1017-1030), called under pcall and only out of combat. Also in
-  -- QuantityPicker.lua (spec 027 F1) for the read GetActiveFrame() under pcall and the two
-  -- SecureHelper-wrapped cursor calls HideCursor(true) (:396-411) and ShowCursor(false) (:374-394),
-  -- under pcall and only out of combat. Also in AHSearchShortcuts.lua (spec 028) for the one
-  -- SecureHelper-wrapped setter SetTargetButtonForFrame (:1004-1015), in exactly three bare lines
+  -- AHSearchShortcuts.lua (spec 028) for the one SecureHelper-wrapped setter
+  -- SetTargetButtonForFrame (:1004-1015), in exactly three bare lines
   -- (the AH frame with its search box, its Filter button, or nil), under pcall and only out of combat.
   -- Also in AHSellPlace.lua (spec 034) for the same setter in exactly three bare lines (the AH frame with
   -- the sell panel's ItemDisplay, its PriceInput.MoneyInputFrame.GoldBox, or nil), under pcall and only
@@ -230,8 +220,7 @@ read_globals = {
   "SmartNavigation",
   -- C_RestrictedActions: read only, IsAddOnRestrictionActive(Enum.AddOnRestrictionType.Combat)
   -- under pcall right before StickScroll.lua's smart-navigation setter call (spec 021) and
-  -- QuantityPicker.lua's two cursor calls (spec 027 F1), AHSearchShortcuts.lua's and AHSellPlace.lua's
-  -- target setter calls (specs 028, 034), the check
+  -- AHSearchShortcuts.lua's and AHSellPlace.lua's target setter calls (specs 028, 034), the check
   -- Blizzard's SecureHelper validator makes (SecureHelper.lua:14-15, :26-28;
   -- RestrictedActionsDocumentation.lua:55-68). Skipped when missing.
   "C_RestrictedActions",
