@@ -315,6 +315,7 @@ local function DefaultAtlases()
 end
 M.knownAtlases = DefaultAtlases()
 M.missingTextures = {} -- texture paths SetTexture answers false for (path -> true)
+M.radialMissing = false -- true: textures made from now on have no SetRadialProgressBarPercent
 
 local timerSeq = 0
 local bindingSeq = 0 -- order of SetOverrideBindingClick calls (same-priority ties: last set wins)
@@ -621,6 +622,13 @@ function Texture:SetDesaturated(desaturated) self.desaturated = desaturated and 
 function Texture:IsDesaturated() return self.desaturated == true end
 function Texture:SetVertexColor(r, g, b, a) self.vertexColor = { r, g, b, a or 1 } end
 function Texture:GetVertexColor() return unpack(self.vertexColor or { 1, 1, 1, 1 }) end
+--- SetRadialProgressBarPercent(percent) (SimpleTextureBaseAPIDocumentation.lua:493, a non-nil
+--  normalizedValue): records it in radialPercent and refuses a non-number. Textures made while
+--  M.radialMissing is true have no such method, as a client without the call.
+function Texture:SetRadialProgressBarPercent(percent)
+  if type(percent) ~= "number" then error("SetRadialProgressBarPercent: percent must be a number", 2) end
+  self.radialPercent = percent
+end
 --- Like the client's SetRotation(radians): counter-clockwise radians.
 function Texture:SetRotation(radians) self.rotation = radians end
 function Texture:GetRotation() return self.rotation or 0 end
@@ -1129,6 +1137,7 @@ function Frame:CreateTexture(name, layer, _, sublevel)
   local texture = setmetatable({
     name = name, layer = layer, sublevel = sublevel, parent = self, points = {}, shown = true, alpha = 1,
   }, Texture)
+  if M.radialMissing then texture.SetRadialProgressBarPercent = false end
   self.textures = self.textures or {}
   self.textures[#self.textures + 1] = texture
   SetNamedGlobal(name, texture)
@@ -3571,7 +3580,7 @@ function M.Reset()
   M.auctionHouseAPIReads, M.auctionHouseFunctions, M.shownPopups = {}, {}, {}
   M.clubAPIReads = {}
   M.settingsUI = NewSettingsUI()
-  M.knownAtlases, M.missingTextures = DefaultAtlases(), {}
+  M.knownAtlases, M.missingTextures, M.radialMissing = DefaultAtlases(), {}, false
   M.wraps, M.secureActions, M.gamepadState, M.macroConditions, M.drivers = {}, {}, nil, {}, {}
   M.stickConfigNames = { [0] = "Movement", [1] = "Camera" }
   M.items, M.itemLoadRequests, M.spells = {}, {}, {}

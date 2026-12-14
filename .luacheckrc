@@ -160,8 +160,9 @@ read_globals = {
   -- Blizzard colour objects; the ring labels read them through _G at call time (spec 014).
   "NORMAL_FONT_COLOR",
   "DISABLED_FONT_COLOR",
-  -- More color objects, only in ChoiceBox.lua (spec 023): its list's text, with NORMAL_FONT_COLOR
-  -- (Blizzard_Menu/MenuTemplates.lua:483-557), and its pointer's tint (Blizzard_GamepadSmartNavigation/
+  -- More color objects, in ChoiceBox.lua (spec 023) and, for HIGHLIGHT_FONT_COLOR, ControllerUI.lua
+  -- (spec 034, the armed label): ChoiceBox's list text, with NORMAL_FONT_COLOR (Blizzard_Menu/
+  -- MenuTemplates.lua:483-557), and its pointer's tint (Blizzard_GamepadSmartNavigation/
   -- SmartNavigation.xml:35). Their values aren't in the export. Read only, at call time, under
   -- pcall, with fallbacks.
   "HIGHLIGHT_FONT_COLOR",
