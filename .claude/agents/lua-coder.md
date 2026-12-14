@@ -44,6 +44,12 @@ new files) and the rules behind the findings, so a fix doesn't undo something th
 - Keep functions small; put pure logic in modules that don't touch WoW APIs so it can be
   unit-tested.
 
+## Keep it small
+- Before writing a helper, look for an existing one in `Sofabound/` and use it the way the code around it does.
+- Add no option, setting, wrapper or "for later" code that the spec or task doesn't ask for.
+- Never remove or simplify a client workaround, guard or safety check just to make the code shorter. If one
+  looks unneeded, check `docs/client-facts.md` and the spec, and report it instead of removing it.
+
 ## Tests
 Add or update busted tests in `tests/` for the logic you wrote, using the WoW API stubs in
 `tests/wow_stubs.lua` (extend the stubs as needed). While you work, run only the tests you need.
