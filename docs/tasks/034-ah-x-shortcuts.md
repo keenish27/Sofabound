@@ -3,7 +3,7 @@ Spec: docs/specs/034-ah-x-shortcuts.md
 
 | Task | Title | Depends on | Sensitive | UI | Status |
 |---|---|---|---|---|---|
-| T1 | Change the Sell placement into a cursor jump | none | yes | no | todo |
+| T1 | Change the Sell placement into a cursor jump | none | yes | no | done |
 | T2 | Remove the quantity picker | T1 | yes | no | todo |
 | T3 | Add the hold prompt and its ring to ControllerUI | none | no | yes | todo |
 | T4 | Add the X module: binding, tap and setting | T2 | yes | no | todo |
@@ -79,6 +79,8 @@ small wrapper run under `pcall`, only out of combat and with the Combat addon re
 - Let go of X exactly as a popup opens, as combat starts, and after switching tabs with X held: nothing is pressed.
 - Place an item into a slot that already holds one, and arrive on Sell with a WoW Token in the slot, if available.
 - Open the ring editor over the AH and close it: X comes back.
+- Sell slot jump: with an item on the cursor, arrive on Sell with the WoW Token panel showing. The cursor goes to its slot, and
+  placing a token moves nothing else (T1, untested in game).
 
 ## Gaps
 None. U1 to U7 passed in game. U8 (cancelling in `PreClick`) is a risk the user accepted on 2026-12-14.

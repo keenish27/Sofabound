@@ -1091,8 +1091,7 @@ describe("AHBuyConfirm", function()
   describe("AC8: purchases only through Blizzard's secure click", function()
     -- Narrowed in spec 020 T6 (user decision): AHQuantityPicker.lua alone may name the Auction House
     -- API, and only for its reads: the buy panel's three and (spec 027 T3) GetAvailablePostCount, the
-    -- sell panels' maximum. Spec 029: AHSellPlace.lua may name it too, only for IsSellItemValid. The
-    -- allowed reads are per file. Every other word stays banned in every file.
+    -- sell panels' maximum. Every other word stays banned in every file.
     it("no addon file names the Auction House API (but each allowed file's own reads) or the dialog's methods",
       function()
       local banned = { "ConfirmCommoditiesPurchase", "StartCommoditiesPurchase", "BuyNow(",
@@ -1103,7 +1102,6 @@ describe("AHBuyConfirm", function()
           GetCommoditySearchResultsQuantity = true, HasSearchResults = true, MakeItemKey = true,
           GetAvailablePostCount = true,
         },
-        ["AHSellPlace.lua"] = { IsSellItemValid = true },
       }
       local seen = {}
       for _, file in ipairs(wow.TocFiles()) do

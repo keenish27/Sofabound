@@ -20,9 +20,9 @@ local SEARCH_NAME = "Search and Filter shortcuts"
 local SEARCH_TOOLTIP = "With a controller on the Auction House Buy tab, Select jumps to the search box and Start "
   .. "goes to Filter."
 local SELL = "SOFABOUND_AHSELLPLACE_ENABLED" -- spec 029 T2
-local SELL_NAME = "Place cursor item on Sell"
-local SELL_TOOLTIP = "With a controller on the Auction House Sell tab, an item on your cursor is put up for sale "
-  .. "when the Sell tab gets focus, and the cursor moves to the price."
+local SELL_NAME = "Auction House Sell slot jump" -- spec 034 A4
+local SELL_TOOLTIP = "With a controller, going to the Auction House Sell tab with an item on your cursor takes you "
+  .. "to the Sell slot. Press A to place the item and go to its price."
 local STICK = "SOFABOUND_STICKSCROLL_ENABLED" -- spec 022: the master of the stick scrolling group
 local STICK_NAME = "Right-stick scrolling"
 local STICK_TOOLTIP = "While using a controller, the right stick scrolls the list under the cursor (or the main "
@@ -971,7 +971,7 @@ describe("Settings page", function()
       assert.is_false(start:IsShown())
     end
 
-    it("sits right after the quantity picker and right before the sell placement row, no parent, never greyed",
+    it("sits right after the quantity picker and right before the Sell slot row, no parent, never greyed",
       function()
       local parentCalls, predicateCalls = 0, 0
       Init({ before = function()
@@ -1114,7 +1114,7 @@ describe("Settings page", function()
         assert.equal(1, #wow.settingsUI.addOnCategories)
         assert.equal(14, #Layout())
         assert.is_nil(Setting(SEARCH))
-        assert.equal(Index(QTY) + 1, Index(SELL)) -- spec 029 T2: the sell placement row follows
+        assert.equal(Index(QTY) + 1, Index(SELL)) -- spec 029 T2: the Sell slot row follows
         assert.equal(Index(SELL) + 1, Index(STICK))
         assert.is_not_nil(Setting(RINGS))
         Setting(QTY):SetValue(false)
@@ -1166,7 +1166,7 @@ describe("Settings page", function()
     end)
   end)
 
-  describe("Place cursor item on Sell checkbox (spec 029 T2, AC5, AC9 code side)", function()
+  describe("Auction House Sell slot jump checkbox (specs 029, 034)", function()
     local function Index(variable)
       for i, init in ipairs(Layout()) do
         if init.GetSetting and init:GetSetting() and init:GetSetting():GetVariable() == variable then return i end
@@ -1183,8 +1183,8 @@ describe("Settings page", function()
     end
 
     --- Sofabound with the page, the fake smart navigation and restriction API, and the fake AH (with the
-    --  sell panels and placement pieces) on the Sell tab, controller focus in the bags. Every placing
-    --  condition holds except the transition itself. The shared log is empty.
+    --  sell panels and placement pieces) on the Sell tab, controller focus in the bags. Every condition
+    --  of the jump holds except the transition itself. The shared log is empty.
     local function InitOnSellInBags()
       local ns = Init({ before = function()
         wow.InstallRestrictedActions()
@@ -1193,10 +1193,6 @@ describe("Settings page", function()
       local ah = wow.MakeAuctionHouse()
       wow.MakeSellFrames(ah)
       wow.MakeSellPlacement(ah)
-      wow.auctionHouseFunctions.IsSellItemValid = function(...)
-        wow.ahSearchCalls[#wow.ahSearchCalls + 1] = { method = "IsSellItemValid", n = select("#", ...) }
-        return true
-      end
       wow.loadedAddOns.Blizzard_AuctionHouseUI = true
       wow.FireEvent("ADDON_LOADED", "Blizzard_AuctionHouseUI")
       local bags = _G.CreateFrame("Frame", nil, _G.UIParent)
@@ -1324,31 +1320,27 @@ describe("Settings page", function()
       assert.equal(2, counts.sell)
     end)
 
-    it("ticked off, a transition with an item on the cursor places nothing; ticked on, the next one places",
+    it("ticked off, a transition with an item on the cursor does nothing; ticked on, the next one jumps",
       function()
       local _, ah, bags = InitOnSellInBags()
       Setting(SELL):SetValue(false)
       local loc = Commodity()
       Transition(ah, bags, loc)
-      assert.equal(0, Count("IsSellItemValid"))
-      assert.equal(0, Count("SetPostItem"))
-      assert.equal(0, Count("ClearCursor"))
       assert.equal(0, Count("SetTargetButtonForFrame"))
-      assert.equal(loc, wow.cursorItem) -- the item stays on the cursor
       Setting(SELL):SetValue(true)
       wow.RunOnUpdate(0)
       wow.RunOnUpdate(0.25)
-      assert.equal(0, Count("SetPostItem")) -- ticking it on isn't a transition
+      assert.equal(0, Count("SetTargetButtonForFrame")) -- ticking it on isn't a transition
       Transition(ah, bags, loc)
-      assert.equal(1, Count("SetPostItem"))
-      assert.equal(1, Count("ClearCursor"))
-      assert.equal(loc, ah.CommoditiesSellFrame:GetItem())
-      assert.is_nil(wow.cursorItem)
+      assert.equal(2, Count("SetTargetButtonForFrame")) -- the slot, then nil
+      assert.equal(ah.ItemSellFrame.ItemDisplay, _G.SmartNavigation:GetCurrentButton())
+      assert.equal(0, Count("SetPostItem"))
+      assert.equal(loc, wow.cursorItem) -- the item stays on the cursor
       assert.same({}, wow.errors)
       assert.same({}, wow.blocked)
     end)
 
-    it("ticked off in combat: no error, and nothing is placed after combat either", function()
+    it("ticked off in combat: no error, and no jump after combat either", function()
       local _, ah, bags = InitOnSellInBags()
       wow.inCombat = true
       wow.FireEvent("PLAYER_REGEN_DISABLED")
@@ -1356,7 +1348,7 @@ describe("Settings page", function()
       wow.inCombat = false
       wow.FireEvent("PLAYER_REGEN_ENABLED")
       Transition(ah, bags, Commodity())
-      assert.equal(0, Count("SetPostItem"))
+      assert.equal(0, Count("SetTargetButtonForFrame"))
       assert.same({}, wow.blocked)
     end)
 
@@ -1437,11 +1429,11 @@ describe("Settings page", function()
         Lists = function() return { main = {} } end })
     end
 
-    it("the master, then \"Auction House\", then \"Communities\", right after the sell placement row (AC8)",
+    it("the master, then \"Auction House\", then \"Communities\", right after the Sell slot row (AC8)",
       function()
       Init()
       assert.equal(Index(QTY) + 1, Index(SEARCH)) -- spec 028 T2: the search shortcuts row sits between
-      assert.equal(Index(SEARCH) + 1, Index(SELL)) -- spec 029 T2: then the sell placement row
+      assert.equal(Index(SEARCH) + 1, Index(SELL)) -- spec 029 T2: then the Sell slot row
       assert.equal(Index(SELL) + 1, Index(STICK))
       assert.equal(Index(STICK) + 1, Index(STICK_AH))
       assert.equal(Index(STICK_AH) + 1, Index(STICK_COMM)) -- spec 022 T3
