@@ -424,3 +424,30 @@ out of combat, in this order:
 |---|---|---|
 | C7, Toys | U | With a Toy Box filter on (Collections, Toys), the note reads "Some toys are hidden by your Toy Box filters (Collections > Toys)." with no empty box, isn't cut off and doesn't touch the list |
 | F5 extra | U | While there, a quick look at two other special characters: the dot in the Place panel's or chat's "Page 1 · LT · …" and the "±10" in the auction house quantity picker's footer. Neither shows as an empty box |
+
+### 2026-12-14, version 0.10.0 with F2 and F5 (`5fe4344`), reported by the user (final retests)
+
+**No failures.** The user's summary: "all looks good". F1 to F5 are all confirmed.
+
+| Step | Result | Seen |
+|---|---|---|
+| A13, A14 | P | |
+| B1 to B8 | P | Includes Clear (B4), which was still open |
+| C1, C9 | P | |
+| C7 | P | |
+| C8 | U | Not enough gear or toys to scroll the list. It passed before F3 changed the list's top edge |
+| D1 | P | |
+| D2 | P | All parts: the whole step, "held" and "others" |
+| D3 | P | Reported as "D3". The "new page" row wasn't named separately |
+| D4, D5, D10 | P | |
+| E4 | P | |
+| E5 | P | |
+| G1 | P | |
+| H1, H2 | P | H2's overlap part still can't be reached on the user's screen |
+
+**Still untested:**
+
+- C8 with the note showing: when there's enough gear or toys to scroll.
+- D3, new page: placing with D-pad left and right after paging, unless it was part of the D3 retest.
+- F5 extra: the middle dot and "±10" weren't mentioned.
+- D9, D11, E3 and I1 (risks accepted above), D12's quantity picker, H2's overlap part, and I3.
