@@ -142,6 +142,12 @@ something as confirmed unless the user saw it.
   macro cleanly. A mount on the bar gives cursor type `mount` (mount ID, then a number), which
   Blizzard's edit frame can't re-pick either. In a `PLAYER_REGEN_DISABLED` handler `InCombatLockdown()`
   is still false, and re-pick + `PlaceAction` there worked.
+- Ending a placement while an action is held (2026-12-14, spec 033, v0.10.0): Escape and Alt-Z closed the
+  Place panel and left nothing held, and combat starting also passed. After a `/reload` while holding
+  a replaced action, that action was back in the slot it came from. Untested: logging out, a loading
+  screen, and pet actions, flyouts and equipment sets.
+- `/dump` of a long expression typed in chat is cut off and gives a Lua syntax error (2026-12-14, spec
+  033): use one short command per value.
 - Calling `GamepadActionBarEditFrame:BindMacro` from addon code **taints** Blizzard's gamepad
   action bar edit frame (spec 011, AC15): placing worked, but Escape afterwards gave "blocked
   from an action only available to the Blizzard UI". Never call, hook or name that frame.

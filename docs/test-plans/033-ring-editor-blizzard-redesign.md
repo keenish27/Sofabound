@@ -315,3 +315,51 @@ X, Y, LB/RB. **Decided 2026-12-14: match Blizzard, B last** (issue F1).
 | B2, B4 | U | Footer only: A, then B, next to each other with no gap |
 
 The new order is also part of C5, D1 and D4, which haven't been tested yet.
+
+### 2026-12-14, version 0.10.0 with F1 (`1307c79`), reported by the user (second part: C5 to I3)
+
+**3 issues:** D2 (F2), C7 (F3), and a requested change to how Delete and Rename look (F4).
+
+| Step | Result | Seen |
+|---|---|---|
+| A11 | U | Not mentioned in this report. The only F1 retest left |
+| A12 | P | |
+| B2 | P | Works, but the Rename card "looks off": see F4 |
+| B4 | P | Works, but the user wants a centred confirmation, not a side card: see F4 |
+| C5 | P | |
+| C6 | P | |
+| C7 | F | The Gear note can't be read. In the screenshot, its first line is drawn across the popup's border line under the header. The second line is clear |
+| C8, C9, C10 | P | |
+| D1 | P | |
+| D2 | F | The triggers switch the bar as expected. Pressing LB+RB with D-pad left or right to change action bars gives "Attempted to bind to an invalid gamepad slot" |
+| D3, D4, D5, D6, D7 | P | |
+| D8 | P | The user's comment mentions mounts and toys, but not whether a toy was tried or what it did. The toy part is still not recorded |
+| D9 | U | No pet with actions. Risk accepted by the user (2026-12-14): fix it if a bug is found |
+| D10 | P | B doesn't refuse, because it cancels. The user is fine with that, and it's what the spec says |
+| D11 | U | The command didn't run: it was cut off in chat ("')' expected near '<eof>'"), so no numbers were read. No character with a stance or form bar. Use the shorter commands below |
+| D12 | P | Quantity picker not tested (a later spec removes it) |
+| D13 | P | The user thinks it was tested and passed, but wasn't sure what the step asked |
+| D14, D15, D16 | P | |
+| D17 | P | `/reload` while holding: the held action was back on the bar, in the slot it was picked up from. Logging out wasn't mentioned |
+| D18, D19 | P | |
+| E1 | P | Escape while holding a spell: the dialogs closed and the spell was no longer held |
+| E2 | P | Same as E1 |
+| E3 | U | Not tested. Risk accepted by the user (2026-12-14), to be tested later |
+| E4, E5 | P | |
+| F1, F2, F3 | P | |
+| G1 | P | D-pad and buttons "kind of work", and it's hard to tell what is selected. The user expects that with the Gamepad UI off |
+| G2, G3 | P | |
+| H1 | P | |
+| H2 | U | No screen resolution under 1050 wide to choose on the user's laptop |
+| I1 | U | Not mentioned. Needs a stance or form bar, like D11 |
+| I2 | P | |
+| I3 | U | |
+
+**D11, shorter commands** (chat cuts off the long one). Run each on its own:
+
+1. `/dump C_GamepadUI.GetFirstGamepadActionStorageSlotIndex()`
+2. `/dump C_GamepadUI.GetFirstGamepadPetActionStorageSlotIndex()`
+3. `/dump C_GamepadUI.GetFirstGamepadActionBarStorageSlotIndexForActiveStance()`
+4. `/dump C_GamepadUI.IsValidGamepadActionStorageSlotIndex(N)`, with N the number from 2
+
+**H2 without a smaller resolution:** raise the UI scale slider instead.
