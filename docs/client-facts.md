@@ -132,7 +132,8 @@ something as confirmed unless the user saw it.
   are `PADDLEFT`, `PADDUP`, `PADDRIGHT`, `PADDDOWN`, `PAD3`, `PAD4`, `PAD2`, `PAD1`. Addon
   `SetOverrideBindingClick` on those keys to plain insecure buttons caught every press with no trigger,
   LT, RT and LT+RT held; nothing cast, jumped or targeted. Blizzard's real bar still switched bars with
-  the triggers, and the player's usual paging still worked. Reading
+  the triggers. Paging was also recorded as working, but that's **in doubt**: on 2026-12-14 (v0.10.0)
+  LB+RB with D-pad left or right gave a red error instead while the keys were bound (spec 033 F2). Reading
   `GamepadMainActionBarFrame.PageUnit:GetActiveBar():GetActionButtonByIndex(n):GetID()` and
   `PageUnit:GetCurrentPage()` gave the right storage slot (Top face buttons read 0) with no errors;
   casting in combat was clean afterwards.
