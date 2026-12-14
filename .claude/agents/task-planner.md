@@ -49,10 +49,17 @@ Each task file:
 - Files: Sofabound/Foo.lua (new), Sofabound/Sofabound.toc (edit)
 - Do: <concrete description of the change>
 - Acceptance: <which spec ACs this satisfies, and how to verify>
-- Tests: <unit tests the coder should add in tests/>
+- Tests: <what to test: one for each acceptance criterion, realistic bug and safety rule, as a new case in an
+  existing test where one fits>
 - Sensitive: no | yes (<which: secure frames, combat lockdown, SavedVariables migration, addon messaging, import strings>)
 - UI: no | yes (<which parts of the spec's Design section this task builds>)
 ```
+
+## Length
+Targets, not limits: about **80 lines** for the index of a spec with up to 3 tasks, and **60 lines** for a task file.
+- Point to the spec by section instead of repeating it. Leave out index sections that would be empty, except
+  `Gaps` and `Questions for the user`: write "none" there.
+- Go over the target when something would be unclear, and never drop a safety rule to meet it.
 
 ## Rules
 - Each task should be completable in one focused coding pass (roughly < 200 lines of addon code

@@ -48,8 +48,9 @@ Add or update busted tests in `tests/` for the logic you wrote, using the WoW AP
 `tests/wow_stubs.lua` (extend the stubs as needed). While you work, run only the tests you need.
 Before finishing, run `.claude/scripts/check.sh` (full lint and tests) and fix any failures.
 
-Cover the acceptance criteria, realistic bugs, and the safety rules an ordinary edit could break.
-Don't build static checks against deliberately disguised code. Human review covers that.
+Write one test for each acceptance criterion, realistic bug, and safety rule an ordinary edit could break.
+Add a case to an existing test before writing a similar new one. Add a static check only for a safety rule
+in CLAUDE.md or the spec. Don't build static checks against deliberately disguised code. Human review covers that.
 
 **Stub fidelity check.** When you add or change a stub that fakes Blizzard behavior (frames,
 templates, bindings, clicks, events, Blizzard windows), compare it against the real code in
