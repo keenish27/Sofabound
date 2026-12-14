@@ -632,7 +632,7 @@ describe("RingEditorState", function()
     local function prompts(extra) return S.Prompts(st, ctx(extra)) end
 
     local function check(p, key, label, enabled)
-      local i = ({ A = 1, B = 2, X = 3, Y = 4, LB = 5 })[key]
+      local i = ({ A = 1, X = 2, Y = 3, LB = 4, B = 5 })[key]
       if label == nil then
         assert.is_nil(p[i], key)
         return
@@ -642,6 +642,14 @@ describe("RingEditorState", function()
       assert.equal(label, p[i].label)
       assert.equal(enabled, p[i].enabled, key)
     end
+
+    it("every prompt sits at its key's place in the footer order A, X, Y, LB/RB, B", function()
+      assert.same({ "A", "X", "Y", "LB", "B" }, S.PROMPT_KEYS)
+      S.SetSelected(st, 2)
+      S.FocusSlot(st, 2)
+      local p = prompts()
+      for i = 1, 5 do assert.equal(S.PROMPT_KEYS[i], p[i].key) end
+    end)
 
     it("tabs with a ring focused", function()
       S.SetSelected(st, 1)
@@ -919,8 +927,8 @@ describe("RingEditorState", function()
     it("the open list's prompts are only A Select and B Cancel", function()
       onRow(1)
       S.SetMode(st, "styleList")
-      assert.same({ { key = "A", label = "Select", enabled = true }, { key = "B", label = "Cancel", enabled = true } },
-        S.Prompts(st, ctx()))
+      assert.same({ [1] = { key = "A", label = "Select", enabled = true },
+        [5] = { key = "B", label = "Cancel", enabled = true } }, S.Prompts(st, ctx()))
     end)
 
     it("Clamp keeps the open list's mode with a ring selected, and leaves it with none", function()
@@ -936,10 +944,10 @@ describe("RingEditorState", function()
       onRow(1)
       local p = S.Prompts(st, ctx())
       assert.same({ key = "A", label = "Select", enabled = true }, p[1])
-      assert.is_nil(p[3])
-      assert.same({ key = "B", label = "Back", enabled = true }, p[2])
-      assert.same({ key = "Y", label = "Place on Action Bar", enabled = true }, p[4])
-      assert.same({ key = "LB", label = "Ring", enabled = true }, p[5])
+      assert.is_nil(p[2])
+      assert.same({ key = "B", label = "Back", enabled = true }, p[5])
+      assert.same({ key = "Y", label = "Place on Action Bar", enabled = true }, p[3])
+      assert.same({ key = "LB", label = "Ring", enabled = true }, p[4])
       assert.is_nil(p[6])
     end)
   end)

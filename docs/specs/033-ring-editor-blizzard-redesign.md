@@ -384,19 +384,20 @@ Side tabs and popup buttons take no focus: LB/RB, A and B do their work.
 
 **Footer** (`ControllerUI.NewFooter`, under the editor as today; at the Place panel's bottom left while placing). "LB/RB" is one combined prompt as
 QuantityPicker draws it, enabled when either direction can move. Prompts draw in the footer's fixed
-order A, B, X, Y, LB/RB; the table only says which ones show.
+order A, X, Y, LB/RB, B, which is Blizzard's shared footer order with B last (`KEYS_IN_SORT_ORDER`,
+`PromptedBindingFooter.lua`; user decision, 2026-12-14). The table only says which ones show.
 
 | State | Footer |
 |---|---|
-| Browse, on a card | A Select · Y Place on Action Bar · B Close · LB/RB Ring |
-| Browse, on New Ring | A New Ring · B Close · LB/RB Ring |
-| Browse, on a filled slot | A Move · X Remove · Y Place on Action Bar · B Back · LB/RB Ring |
-| Browse, on an empty slot | A Add (dimmed when full) · Y Place on Action Bar · B Back · LB/RB Ring |
-| Browse, on Style | A Select · Y Place on Action Bar · B Back · LB/RB Ring |
-| Browse, on a button | A Select (dimmed on Clear for an empty ring) · Y Place on Action Bar · B Back · LB/RB Ring |
+| Browse, on a card | A Select · Y Place on Action Bar · LB/RB Ring · B Close |
+| Browse, on New Ring | A New Ring · LB/RB Ring · B Close |
+| Browse, on a filled slot | A Move · X Remove · Y Place on Action Bar · LB/RB Ring · B Back |
+| Browse, on an empty slot | A Add (dimmed when full) · Y Place on Action Bar · LB/RB Ring · B Back |
+| Browse, on Style | A Select · Y Place on Action Bar · LB/RB Ring · B Back |
+| Browse, on a button | A Select (dimmed on Clear for an empty ring) · Y Place on Action Bar · LB/RB Ring · B Back |
 | Move | A Swap / Move to End / Cancel · B Cancel |
 | Style list | A Select · B Cancel (unchanged) |
-| Add picker | A Add (enabled on greyed rows too) · B Back · LB/RB Category |
+| Add picker | A Add (enabled on greyed rows too) · LB/RB Category · B Back |
 | Placing (nothing held) | B Back (`FRAME_ACTION_BACK`) |
 | Holding | X Unbind (`FRAME_ACTION_UNBIND`) · B Cancel (`FRAME_ACTION_CANCEL`) |
 | Rename | A Okay · B Cancel |

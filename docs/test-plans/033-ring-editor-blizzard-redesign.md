@@ -78,10 +78,10 @@ real bar, or taint. This run checks those. AC1-AC11 and AC17-AC19 are covered by
   row 1 does nothing; Down from the last entry goes to Delete; Delete > Clear > Change Name with no wrap; Left from Delete
   goes to the selected card; Up from Delete or Clear goes to the list's last entry; Up from Change Name to Style. LB/RB
   steps the previous/next ring from every area, New Ring included; LT/RT do nothing.
-- **A11 (AC9, AC15, ESSENTIAL)** Footer text on each focus, in order A, B, X, Y, LB/RB under the editor:
-  card: A Select, B Close, Y Place on Action Bar, LB/RB Ring. New Ring: A New Ring, B Close, LB/RB Ring (no Y). Filled
-  slot: A Move, X Remove, Y Place on Action Bar, B Back. Empty slot: A Add (dimmed when the ring is full), Y, B Back.
-  Style: A Select, Y, B Back. Delete/Clear/Change Name: A Select (dimmed on Clear for an empty ring). The longest row
+- **A11 (AC9, AC15, ESSENTIAL)** Footer text on each focus, in order A, X, Y, LB/RB, B (B always last) under the editor:
+  card: A Select, Y Place on Action Bar, LB/RB Ring, B Close. New Ring: A New Ring, LB/RB Ring, B Close (no Y). Filled
+  slot: A Move, X Remove, Y Place on Action Bar, LB/RB Ring, B Back. Empty slot: A Add (dimmed when the ring is full), Y, LB/RB, B Back.
+  Style: A Select, Y, LB/RB, B Back. Delete/Clear/Change Name: A Select (dimmed on Clear for an empty ring), Y, LB/RB, B Back. The longest row
   (filled slot) fits under the editor, and LB/RB shows as one prompt with both icons.
 - **A12 (AC8, L)** Move mode: press A on a filled slot. The held slot shows a desaturated icon with the pressed frame
   under the gold target glow; no green tint, no double border (the normal frame stays under the pressed one). Footer:
@@ -140,7 +140,7 @@ real bar, or taint. This run checks those. AC1-AC11 and AC17-AC19 are covered by
 - **C5 (L, AC6, ESSENTIAL)** Put an item in the ring, then open the picker on that category. Its row is **greyed** with
   "In Ring" at the right end, clearing a long two-line name; a name too long for two lines is cut with an ellipsis; the
   faded stack count looks meant. Press A on it: a **red** duplicate refusal at the top of the screen, the popup **stays**
-  and focus **stays on that row**. Footer: A Add stays enabled, B Back, LB/RB Category.
+  and focus **stays on that row**. Footer: A Add stays enabled, LB/RB Category, B Back.
 - **C6 (AC6)** A on a normal row: the slice is added, the popup closes, focus goes to the new slot.
 - **C7 (L, AC6)** Gear and Toys have a two-line note: both lines show, clear of the subtitle and the list. The rows, scroll
   bar and its arrows clear the inset's border, with the note and without. An empty category (for example Emotes or Toys
@@ -304,4 +304,14 @@ No failures reported. Testing stopped after C4. **C5 onward is untested**, to be
 **Footer order (A11), open question, not a failure.** Blizzard's shared footer always draws its prompts in one fixed
 order: A, X, Y, D-pad, menu buttons, LB, RB, sticks, triggers, then **B last** (`KEYS_IN_SORT_ORDER` in
 `Blizzard_GamepadSharedUtility/PromptedBindings/PromptedBindingFooter.lua`, read in the export). The spec's order is A, B,
-X, Y, LB/RB. Matching Blizzard would change the spec, so it waits for the user's decision.
+X, Y, LB/RB. **Decided 2026-12-14: match Blizzard, B last** (issue F1).
+
+**F1 fixed 2026-12-14, not yet confirmed in game. Untested again, after installing the fix and `/reload`:**
+
+| Step | Result | What to check |
+|---|---|---|
+| A11 | U | The whole step, with the new order |
+| A12 | U | Footer only: A, then B |
+| B2, B4 | U | Footer only: A, then B, next to each other with no gap |
+
+The new order is also part of C5, D1 and D4, which haven't been tested yet.

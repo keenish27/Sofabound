@@ -149,13 +149,13 @@ local BINDINGS = {
 }
 RingEditor.BINDINGS = BINDINGS
 
--- Footer keys, in RingEditorState.PROMPT_KEYS order (A, B, X, Y, LB/RB as one prompt).
+-- Footer keys, in RingEditorState.PROMPT_KEYS order (A, X, Y, LB/RB as one prompt, B).
 local FOOTER_KEYS = {
   { bindingKey = "PAD1", fallbackText = "A" },
-  { bindingKey = "PAD2", fallbackText = "B" },
   { bindingKey = "PAD3", fallbackText = "X" },
   { bindingKey = "PAD4", fallbackText = "Y" },
   { bindingKey = "PADLSHOULDER", fallbackText = "LB", bindingKey2 = "PADRSHOULDER", fallbackText2 = "RB" },
+  { bindingKey = "PAD2", fallbackText = "B" },
 }
 
 -- Blizzard art (spec 013). Every template, atlas and texture this file uses, with where it was
@@ -610,6 +610,7 @@ local function Word(entry) return RingBarLayout.Text(_G, entry[1], entry[2]) end
 local function PopupPrompts(okay, cancel)
   return {
     { key = "A", label = Word(okay), enabled = true },
+    nil, nil, nil,
     { key = "B", label = Word(cancel), enabled = true },
   }
 end

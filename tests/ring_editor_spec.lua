@@ -918,15 +918,40 @@ describe("RingEditor (spec 011 T7)", function()
       Editor.Open()
       local footer = W().footer
       assert.is_true(footer:IsShown())
-      -- Tabs, ring 1 selected: A Select, B Close, Y Place on Action Bar, LB/RB Ring.
+      -- Tabs, ring 1 selected: A Select, Y Place on Action Bar, LB/RB Ring, B Close.
       assert.same({
-        { 1, "Select", true }, { 2, "Close", true }, { 4, "Place on Action Bar", true },
-        { 5, "Ring", true },
+        { 1, "Select", true }, { 3, "Place on Action Bar", true }, { 4, "Ring", true },
+        { 5, "Close", true },
       }, FooterLabels())
       Press("PADDRIGHT", "PADDRIGHT") -- slot 2 (empty): no X prompt
       assert.same({
-        { 1, "Add", true }, { 2, "Back", true }, { 4, "Place on Action Bar", true }, { 5, "Ring", true },
+        { 1, "Add", true }, { 3, "Place on Action Bar", true }, { 4, "Ring", true }, { 5, "Back", true },
       }, FooterLabels())
+    end)
+
+    -- Blizzard's order is A, X, Y, LB/RB, B (spec 033 F1): read it from where the icons are drawn.
+    local function DrawnKeys()
+      local drawn = {}
+      for _, prompt in ipairs(W().footer.prompts) do
+        if prompt.icon:IsShown() then
+          drawn[#drawn + 1] = { x = select(4, prompt.icon:GetPoint(1)), key = prompt.icon.bindingKey }
+        end
+      end
+      table.sort(drawn, function(a, b) return a.x < b.x end)
+      local keys = {}
+      for i, d in ipairs(drawn) do keys[i] = d.key end
+      return keys
+    end
+
+    it("draws A, X, Y, LB, B left to right on a filled slot and A, Y, LB, B on an empty one", function()
+      Init({ "1", "Food" }, { ["1"] = { Item(111) } })
+      wow.InstallGamepadUI()
+      wow.SetInputStyle("Gamepad")
+      Editor.Open()
+      Press("PADDRIGHT") -- slot 1 holds an item
+      assert.same({ "PAD1", "PAD3", "PAD4", "PADLSHOULDER", "PAD2" }, DrawnKeys())
+      Press("PADDRIGHT") -- slot 2 is empty
+      assert.same({ "PAD1", "PAD4", "PADLSHOULDER", "PAD2" }, DrawnKeys())
     end)
 
     it("mouse-and-keyboard style hides the footer; a style change shows it on the next event", function()
@@ -1133,7 +1158,7 @@ describe("RingEditor (spec 011 T7)", function()
       wow.InstallGamepadUI()
       wow.SetInputStyle("Gamepad")
       Editor.Open()
-      local prompt = W().footer.prompts[5]
+      local prompt = W().footer.prompts[4]
       assert.is_table(prompt.icon2)
       assert.is_true(prompt.icon:IsShown())
       assert.is_true(prompt.icon2:IsShown())
@@ -1283,7 +1308,7 @@ describe("RingEditor (spec 011 T7)", function()
       Press("PADDRIGHT", "PAD1")
       wow.FireEvent("GAME_PAD_ACTIVE_CHANGED", true)
       assert.same({
-        { 1, "Add", true }, { 2, "Back", true }, { 5, "Category", true },
+        { 1, "Add", true }, { 4, "Category", true }, { 5, "Back", true },
       }, FooterLabels())
       Press("PADDDOWN")
       assert.same({ 1, "Add", true }, FooterLabels()[1])
@@ -1393,7 +1418,7 @@ describe("RingEditor (spec 011 T7)", function()
         wow.SetInputStyle("Gamepad")
         wow.FireEvent("GAME_PAD_ACTIVE_CHANGED", true)
         assert.same({
-          { 1, "Add", true }, { 2, "Back", true }, { 5, "Category", true },
+          { 1, "Add", true }, { 4, "Category", true }, { 5, "Back", true },
         }, FooterLabels())
       end)
 
@@ -1924,7 +1949,7 @@ describe("RingEditor (spec 011 T7)", function()
         wow.FireEvent("GAME_PAD_ACTIVE_CHANGED", true)
         ToButton(3)
         Press("PAD1")
-        assert.same({ { 1, "Okay", true }, { 2, "Cancel", true } }, FooterLabels())
+        assert.same({ { 1, "Okay", true }, { 5, "Cancel", true } }, FooterLabels())
         Press("PAD2")
         assert.equal("Select", FooterLabels()[1][2])
       end)

@@ -757,11 +757,11 @@ describe("RingEditorPopup (spec 033 T7)", function()
       _G.OKAY, _G.CANCEL, _G.YES, _G.NO = "Okay!", "Abbruch", "Ja", "Nein"
       Rename()
       assert.equal("Okay!", W().footer.prompts[1].text:GetText())
-      assert.equal("Abbruch", W().footer.prompts[2].text:GetText())
+      assert.equal("Abbruch", W().footer.prompts[5].text:GetText())
       Press("PAD2")
       Delete()
       assert.equal("Ja", W().footer.prompts[1].text:GetText())
-      assert.equal("Nein", W().footer.prompts[2].text:GetText())
+      assert.equal("Nein", W().footer.prompts[5].text:GetText())
       _G.OKAY, _G.CANCEL, _G.YES, _G.NO = old[1], old[2], old[3], old[4]
     end)
   end)

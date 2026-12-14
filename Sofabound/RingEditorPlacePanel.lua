@@ -39,7 +39,7 @@ local TITLE_BACKGROUND = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark"
 local GLOW = { atlas = "gamepad-uiframediamondmetal-focus-small", scale = 1, left = -6, top = 6, right = 6,
   bottom = -6 }
 
-local FOOTER_KEYS = { { bindingKey = "PAD2", fallbackText = "B" }, { bindingKey = "PAD3", fallbackText = "X" } }
+local FOOTER_KEYS = { { bindingKey = "PAD3", fallbackText = "X" }, { bindingKey = "PAD2", fallbackText = "B" } }
 
 -- Blizzard's text: the global's name, then the fallback.
 local TITLE = { "GAMEPAD_EDIT_FRAME_BIND_INFO_FRAME_TITLE", "Place on Action Bar" }
@@ -167,7 +167,7 @@ local function DrawFooter(gamepad)
   end
   local back = { label = Text(view.holding and CANCEL or BACK), enabled = true }
   local unbind = view.holding and { label = Text(UNBIND), enabled = true } or nil
-  ControllerUI.SetFooterPrompts(panel.footer, { back, unbind }, true)
+  ControllerUI.SetFooterPrompts(panel.footer, { unbind, back }, true)
 end
 
 local function DrawTooltip()

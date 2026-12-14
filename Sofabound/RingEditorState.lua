@@ -29,8 +29,8 @@
 -- confirm; every other mode action returns to browse, except the list's (see above). The frame can
 -- override with SetMode.
 --
--- Prompts(state, ctx) returns an array of five entries for A, B, X, Y and the LB/RB pair (key "LB",
--- enabled when either direction can move). An entry is `{ key, label, enabled }`, or nil when the key
+-- Prompts(state, ctx) returns an array of five entries in footer order: A, X, Y, the LB/RB pair (key "LB",
+-- enabled when either direction can move), B. An entry is `{ key, label, enabled }`, or nil when the key
 -- means nothing in that mode (so iterate 1..5, don't use #).
 local _, ns = ...
 
@@ -46,7 +46,8 @@ RingEditorState.SLOTS = SLOTS
 RingEditorState.COLUMNS = COLS
 RingEditorState.BUTTONS = BUTTONS
 
-local KEYS = { "A", "B", "X", "Y", "LB" }
+-- Blizzard's footer order, B last.
+local KEYS = { "A", "X", "Y", "LB", "B" }
 RingEditorState.PROMPT_KEYS = KEYS
 
 -- The picker's tabs, in order (the same list as RingPicker.TABS; RingPicker loads after this file,
@@ -391,27 +392,27 @@ local PLACE_LABEL = "Place on Action Bar"
 
 local function BumperPrompts(state, c, out)
   local sel = state.selected
-  out[5] = Item("LB", "Ring", sel ~= nil and (sel > 1 or sel < c.ringCount))
+  out[4] = Item("LB", "Ring", sel ~= nil and (sel > 1 or sel < c.ringCount))
 end
 
 local function BrowsePrompts(state, c, out)
-  out[2] = Item("B", state.area == "tabs" and "Close" or "Back", true)
+  out[5] = Item("B", state.area == "tabs" and "Close" or "Back", true)
   BumperPrompts(state, c, out)
   if state.area == "tabs" then
     local onRing = not (HasAddTab(c) and state.tab > c.ringCount)
     out[1] = Item("A", onRing and "Select" or "New Ring", true)
-    if onRing then out[4] = Item("Y", PLACE_LABEL, true) end
+    if onRing then out[3] = Item("Y", PLACE_LABEL, true) end
   elseif state.area == "slots" then
     local filled = state.slot <= c.filled
     out[1] = Item("A", filled and "Move" or "Add", filled or c.filled < SLOTS)
-    if filled then out[3] = Item("X", "Remove", true) end
-    out[4] = Item("Y", PLACE_LABEL, state.selected ~= nil)
+    if filled then out[2] = Item("X", "Remove", true) end
+    out[3] = Item("Y", PLACE_LABEL, state.selected ~= nil)
   elseif state.area == "style" then
     out[1] = Item("A", "Select", true)
-    out[4] = Item("Y", PLACE_LABEL, state.selected ~= nil)
+    out[3] = Item("Y", PLACE_LABEL, state.selected ~= nil)
   else
     out[1] = Item("A", "Select", not (BUTTONS[state.button] == "clear" and c.filled == 0))
-    out[4] = Item("Y", PLACE_LABEL, state.selected ~= nil)
+    out[3] = Item("Y", PLACE_LABEL, state.selected ~= nil)
   end
 end
 
@@ -423,19 +424,19 @@ local function MovePrompts(state, c, out)
     label = "Swap"
   end
   out[1] = Item("A", label, true)
-  out[2] = Item("B", "Cancel", true)
+  out[5] = Item("B", "Cancel", true)
 end
 
 local function PickerPrompts(state, c, out)
   out[1] = Item("A", "Add", c.rowCount > 0 and state.row <= c.rowCount)
-  out[2] = Item("B", "Back", true)
+  out[5] = Item("B", "Back", true)
   local index = PickerTabIndex(state.pickerTab) or 1
-  out[5] = Item("LB", "Category", index > 1 or index < #PICKER_TABS)
+  out[4] = Item("LB", "Category", index > 1 or index < #PICKER_TABS)
 end
 
 local function StyleListPrompts(_, _, out)
   out[1] = Item("A", "Select", true)
-  out[2] = Item("B", "Cancel", true)
+  out[5] = Item("B", "Cancel", true)
 end
 
 -- No confirm here: the editor labels it with the popup buttons' words.

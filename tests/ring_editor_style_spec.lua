@@ -719,10 +719,10 @@ describe("RingEditorStyle (spec 023 T4)", function()
           end
           return shown
         end
-        local onRow = { [1] = "Select", [2] = "Back", [4] = "Place on Action Bar", [5] = "Ring" }
+        local onRow = { [1] = "Select", [3] = "Place on Action Bar", [4] = "Ring", [5] = "Back" }
         assert.same(onRow, Footer())
         Press("PAD1")
-        assert.same({ "Select", "Cancel" }, Footer())
+        assert.same({ [1] = "Select", [5] = "Cancel" }, Footer())
         Press("PAD2")
         assert.same(onRow, Footer())
       end)
