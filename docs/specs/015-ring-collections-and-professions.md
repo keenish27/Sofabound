@@ -77,7 +77,7 @@ Uncached names/icons: placeholder row + fill-in on the load event, as items do t
 2. **Look**: one line of small text (e.g. `GameFontDisableSmall` or similar) directly under the
    picker's tabs, above the rows; the rows move down to make room only while it shows. It is
    text, not a focusable row (D-pad skips it). Wording example: "Some toys are hidden by your
-   Toy Box filters (Collections → Toys)."
+   Toy Box filters (Collections > Toys)."
 3. **This spec's only case: Toys tab.** "Hiding something" = the Toy Box isn't on its default
    filters (`C_ToyBoxInfo.IsUsingDefaultFilters()` false, present in the export's
    ToyBoxInfoDocumentation.lua) **or** the filtered list has fewer owned toys than the player

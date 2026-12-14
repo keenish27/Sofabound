@@ -2694,7 +2694,7 @@ describe("RingEditor window art (spec 013 T1)", function()
     local function Rename() return W().rename end
 
     describe("collection tabs (spec 015 T5)", function()
-      local NOTE = "Some toys are hidden by your Toy Box filters (Collections \226\134\146 Toys)."
+      local NOTE = "Some toys are hidden by your Toy Box filters (Collections > Toys)."
       local function Collections()
         wow.mounts[1] = { name = "Horse", spellID = 10, icon = 1, isCollected = true }
         wow.mounts[2] = { name = "Zebra", spellID = 20, icon = 2, isCollected = true }

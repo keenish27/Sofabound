@@ -604,6 +604,7 @@ describe("RingPicker (spec 011 T8)", function()
 
     it("Note is set for non-default filters", function()
       SetUp()
+      assert.equal("Some toys are hidden by your Toy Box filters (Collections > Toys).", Picker.TOY_FILTER_NOTE)
       wow.toyDefaultFilters = false
       assert.equal(Picker.TOY_FILTER_NOTE, Picker.Note("toys"))
       assert.is_true(Picker.ToyFilterHiding())

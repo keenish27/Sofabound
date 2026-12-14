@@ -194,6 +194,9 @@ something as confirmed unless the user saw it.
   No errors.
 - Alt-Z (hide UI) with the ring editor open **closes** the editor; it doesn't stay shown while the UI
   is hidden (2026-12-01, spec 024 A5). Don't design anything that expects a window to come back after Alt-Z.
+- The Unicode arrow (U+2192, `\226\134\146`) showed as an empty box in `GameFontDisableSmall` text
+  (2026-12-14, spec 033 F5, screenshot). Write `>` instead. The middle dot (spec 016) and `±` (specs 020, 027)
+  have been on screen with no problem reported. Other characters are untested.
 
 ## Smart navigation: D-pad cursor and scrolling
 - `SmartNavigation:SetScrollFrameForFrame(AuctionHouseFrame, <list>.ScrollBox)` called from addon

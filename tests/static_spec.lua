@@ -5250,3 +5250,33 @@ describe("ring editor chat lines (spec 032 AC8)", function()
     assert.is_truthy(#PrintLines(EditRingsBody(planted)) > 0)
   end)
 end)
+
+-- The game font draws no arrows: string literals may hold only ASCII, the middle dot and plus-minus.
+describe("string literal characters (spec 033 F5)", function()
+  local function BadLiteral(text)
+    for _, piece in ipairs(LuaPieces(text)) do
+      if piece.value then
+        local plain = piece.value:gsub("\194\183", ""):gsub("\194\177", "")
+        if plain:find("[\128-\255]") then return piece.value end
+      end
+    end
+    return nil
+  end
+
+  it("every addon Lua file's string literals are ASCII, middle dot or plus-minus", function()
+    for _, file in ipairs(wow.TocFiles()) do
+      if file:match("%.lua$") then assert.is_nil(BadLiteral(Read(file)), file) end
+    end
+  end)
+
+  it("fails on an arrow typed as a literal or written as byte escapes", function()
+    assert.is_truthy(BadLiteral('local a = "Collections \226\134\146 Toys"'))
+    assert.is_truthy(BadLiteral('local a = "Collections \\226\\134\\146 Toys"'))
+    assert.is_truthy(BadLiteral("local a = 'x \\226\\134\\146'"))
+  end)
+
+  it("allows comments with other characters and the two allowed characters", function()
+    assert.is_nil(BadLiteral('-- Page \226\134\146 \194\183 \226\128\166\nlocal a = "x"'))
+    assert.is_nil(BadLiteral('local a = "Page 1 \194\183 LT \194\177 \\194\\183 \\194\\177"'))
+  end)
+end)

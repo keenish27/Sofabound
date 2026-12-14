@@ -417,3 +417,10 @@ out of combat, in this order:
 | D5 | U | Replace S, page with LB+RB, then press B: S is back on the page it came from |
 | D10 | U | The whole step: the Top bar's face buttons are still refused, and a Top bar D-pad slot with no trigger places |
 | E4, held | U | While placing and holding LB+RB, get into combat: the panel closes, and in combat the D-pad abilities and LB+RB paging work, with no "Interface action failed" or blocked-action message. `/reload` before this one |
+
+**F5 fixed 2026-12-14, not yet confirmed in game. Untested again, after installing the fix and `/reload`:**
+
+| Step | Result | What to check |
+|---|---|---|
+| C7, Toys | U | With a Toy Box filter on (Collections, Toys), the note reads "Some toys are hidden by your Toy Box filters (Collections > Toys)." with no empty box, isn't cut off and doesn't touch the list |
+| F5 extra | U | While there, a quick look at two other special characters: the dot in the Place panel's or chat's "Page 1 · LT · …" and the "±10" in the auction house quantity picker's footer. Neither shows as an empty box |
