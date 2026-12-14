@@ -238,13 +238,37 @@ describe("Add slice picker in the popup (spec 033 T8)", function()
       ns.RingEditor.SelectPickerTab("gear")
       assert.is_true(picker.note:IsShown())
       assert.equal(ns.RingPicker.GEAR_NOTE, picker.note:GetText())
-      assert.same({ "TOPLEFT", picker, "TOPLEFT", 12, -60 }, { picker.note:GetPoint(1) })
-      assert.equal(-58 - 26, select(5, picker.inset:GetPoint(1)))
-      assert.equal(348 - 26, picker.rows[1]:GetParent():GetHeight())
+      assert.same({ "TOPLEFT", picker, "TOPLEFT", 12, -70 }, { picker.note:GetPoint(1) })
+      assert.equal(-96, select(5, picker.inset:GetPoint(1)))
+      assert.equal(310, picker.rows[1]:GetParent():GetHeight())
       local _, _, _, x, y = picker.rows[1]:GetParent():GetPoint(1)
       assert.same({ 3, -3 }, { x, y })
       ns.RingEditor.SelectPickerTab("spells")
       assert.is_false(picker.note:IsShown())
+      assert.equal(-58, select(5, picker.inset:GetPoint(1)))
+      assert.equal(348, picker.rows[1]:GetParent():GetHeight())
+    end)
+
+    it("the note clears the divider (rows 59-66) and subtitle; the inset starts at its end", function()
+      local DIVIDER_END = 66
+      Init()
+      ToPicker()
+      wow.toyDefaultFilters = false -- Toys shows the note only under a filter
+      wow.toys[201] = { name = "Toy01", icon = 1, owned = true }
+      wow.toyFilter = { 201 }
+      wow.FireEvent("TOYS_UPDATED")
+      wow.AdvanceTime(0)
+      local picker = W().picker
+      for _, tab in ipairs({ "gear", "toys" }) do
+        ns.RingEditor.SelectPickerTab(tab)
+        assert.is_true(picker.note:IsShown())
+        local noteTop = -select(5, picker.note:GetPoint(1))
+        assert.is_true(noteTop > DIVIDER_END)
+        assert.is_true(noteTop > -select(5, picker.subtitle:GetPoint(1)))
+        assert.equal(noteTop + 26, -select(5, picker.inset:GetPoint(1)))
+        assert.equal(310, picker.rows[1]:GetParent():GetHeight())
+      end
+      ns.RingEditor.SelectPickerTab("spells")
       assert.equal(-58, select(5, picker.inset:GetPoint(1)))
       assert.equal(348, picker.rows[1]:GetParent():GetHeight())
     end)

@@ -142,7 +142,8 @@ real bar, or taint. This run checks those. AC1-AC11 and AC17-AC19 are covered by
   faded stack count looks meant. Press A on it: a **red** duplicate refusal at the top of the screen, the popup **stays**
   and focus **stays on that row**. Footer: A Add stays enabled, LB/RB Category, B Back.
 - **C6 (AC6)** A on a normal row: the slice is added, the popup closes, focus goes to the new slot.
-- **C7 (L, AC6)** Gear and Toys have a two-line note: both lines show, clear of the subtitle and the list. The rows, scroll
+- **C7 (L, AC6)** Gear and Toys have a two-line note: both lines show, clear of the subtitle, the
+  border line under the header and the list. The rows, scroll
   bar and its arrows clear the inset's border, with the note and without. An empty category (for example Emotes or Toys
   with none) shows its line centred and A dimmed.
 - **C8 (L)** Scroll a long list (right stick, and mouse wheel): no grey left behind on rows that scrolled, names stay left
@@ -363,3 +364,11 @@ The new order is also part of C5, D1 and D4, which haven't been tested yet.
 4. `/dump C_GamepadUI.IsValidGamepadActionStorageSlotIndex(N)`, with N the number from 2
 
 **H2 without a smaller resolution:** raise the UI scale slider instead.
+
+**F3 fixed 2026-12-14, not yet confirmed in game. Untested again, after installing the fix and `/reload`:**
+
+| Step | Result | What to check |
+|---|---|---|
+| C7 | U | Gear: both lines of the note sit under the border line, with a small gap, and don't touch the list. Toys: the same, with a Toy Box filter on (Collections, Toys) so its note shows; it may take one line or two. Say if the grey is still hard to read |
+| C1 | U | Header only: unchanged on Items. Go from Gear to Spells and back: the list moves up over the border line, then down again, with no gap and no note left behind |
+| C8 | U | On Gear or Toys with the note showing, scroll to the last row and back: the last row shows in full and rows are cut cleanly at the list's edges |

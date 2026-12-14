@@ -81,11 +81,12 @@ function RingEditor.PickerTabLabel(name)
   return fallback
 end
 
+-- The note can't sit right under the subtitle: the popup's top border art has a divider at 59-66 px.
 -- Layout (pixels, from the popup's top left; insetRight and insetBottom from its bottom right). The row sizes
 -- copy the Mount Journal's list button (Blizzard_MountCollection.xml:80-190).
 local PICKER = {
   titleY = -16, subtitleY = -40, titleFont = "GameFontNormalLarge", subtitleFont = "GameFontHighlightSmall",
-  subtitle = "Add a slice to %s", noteFont = "GameFontDisableSmall", noteY = -60, noteH = 26, noteLines = 2,
+  subtitle = "Add a slice to %s", noteFont = "GameFontDisableSmall", noteY = -70, noteH = 26, noteLines = 2,
   insetX = 12, insetY = -58, insetRight = -12, insetBottom = 44, width = 360, listMargin = 3,
   rowH = 46, sound = "UI_TOYBOX_TABS",
   iconSize = 38, bgX = 42, nameGap = 10, nameRight = 6, nameLines = 2, countInset = 2,
@@ -147,11 +148,11 @@ local function LayoutList(hasNote)
   hasNote = hasNote and true or false
   if laidOutNote == hasNote then return end
   laidOutNote = hasNote
-  local noteH = hasNote and PICKER.noteH or 0
+  local shift = hasNote and PICKER.insetY - (PICKER.noteY - PICKER.noteH) or 0
   picker.inset:ClearAllPoints()
-  picker.inset:SetPoint("TOPLEFT", picker, "TOPLEFT", PICKER.insetX, PICKER.insetY - noteH)
+  picker.inset:SetPoint("TOPLEFT", picker, "TOPLEFT", PICKER.insetX, PICKER.insetY - shift)
   picker.inset:SetPoint("BOTTOMRIGHT", picker, "BOTTOMRIGHT", PICKER.insetRight, PICKER.insetBottom)
-  list:SetSize(LIST_W, LIST_H - noteH)
+  list:SetSize(LIST_W, LIST_H - shift)
 end
 
 --- The first row that isn't already in the ring, else 1.

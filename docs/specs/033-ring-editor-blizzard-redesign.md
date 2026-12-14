@@ -237,8 +237,10 @@ popup is about drawn above it.
 - Header: category name centred at y -16 in `GameFontNormalLarge`; "Add a slice to <ring>" centred
   at y -40 in `GameFontHighlightSmall`. (Slot numbers no longer show, so the subheading doesn't name
   one.)
-- Optional note (`RingPicker.Note`): up to two lines in `GameFontDisableSmall` under the header, in a
-  fixed 26 px; the list moves down by that height (user decision, 2026-12-13: the Gear note needs two).
+- Optional note (`RingPicker.Note`): up to two lines in `GameFontDisableSmall`, in a fixed 26 px from y -70
+  (user decision, 2026-12-13: the Gear note needs two). The popup's top border art is 68 px tall and has a
+  divider at 59-66 px, so the note starts under that (F3). With a note the list starts at y -96 instead of
+  -58; without one the list covers the divider.
 - List: `InsetFrameTemplate` from (12, -58) to (-12, 44) from the bottom right, today's ScrollList
   inside, 3 px in on every side so it clears the inset's border, as in the approved mockup (user
   decision, 2026-12-13), bar on the right. Rows copy `MountListButtonTemplate` (`Blizzard_Collections/Mainline/Blizzard_MountCollection.xml:80-128`):

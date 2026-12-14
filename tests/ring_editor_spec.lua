@@ -2845,8 +2845,8 @@ describe("RingEditor window art (spec 013 T1)", function()
         GoTo("toys")
         assert.equal(NOTE, picker.note:GetText())
         -- the list inset starts one note lower, and the list is that much shorter
-        assert.equal(-58 - 26, select(5, picker.inset:GetPoint(1)))
-        assert.equal(348 - 26, picker.rows[1]:GetParent():GetHeight())
+        assert.equal(-96, select(5, picker.inset:GetPoint(1)))
+        assert.equal(310, picker.rows[1]:GetParent():GetHeight())
         Press("PADLSHOULDER")
         assert.is_false(NoteShown())
         assert.equal(-58, select(5, picker.inset:GetPoint(1)))
@@ -2899,10 +2899,10 @@ describe("RingEditor window art (spec 013 T1)", function()
           if widget:IsShown() and widget.rowIndex == State().row then focused = widget end
         end
         assert.is_not_nil(focused)
-        -- Fully inside the 322 px view the note leaves: its bottom is not below the clip's.
+        -- Fully inside the 310 px view the note leaves: its bottom is not below the clip's.
         local y = select(5, focused:GetPoint(1))
         assert.is_true(y - 46 >= -focused:GetParent():GetHeight())
-        assert.equal(322, focused:GetParent():GetHeight())
+        assert.equal(310, focused:GetParent():GetHeight())
       end)
 
       it("each collection event rebuilds the open tab (next frame)", function()
