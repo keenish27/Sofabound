@@ -180,10 +180,11 @@ RingEditor.TITLE = "Sofabound Rings"
 -- UIPanelButtonMixin, whose only scripts are OnEnter/OnLeave tooltips).
 local BUTTON_TEMPLATE = "UIPanelButtonTemplate"
 -- The template's own fonts (GameFontNormal, GameFontHighlight, GameFontDisable) are kept.
--- Focus and mouse-over on the Add slice rows (spec 024): one gray band (ChoiceBox.NewBand:
--- "common-dropdown-customize-mouseover" at 0.15, Blizzard_Menu/MenuTemplates.lua:422, :489) and, in
--- controller mode, the focus arrow (ChoiceBox.NewPointer, the art of Blizzard_GamepadSmartNavigation/
--- SmartNavigation.xml). The ring cards use their own hover art instead (RingEditorList.lua).
+-- Focus and mouse-over on the Add slice rows (spec 024): one highlight, PetList-ButtonHighlight or else
+-- a gray band (ChoiceBox.NewBand: "common-dropdown-customize-mouseover" at 0.15, Blizzard_Menu/
+-- MenuTemplates.lua:422, :489) and, in controller mode, the focus arrow (ChoiceBox.NewPointer, the art
+-- of Blizzard_GamepadSmartNavigation/SmartNavigation.xml). The ring cards use their own hover art instead
+-- (RingEditorList.lua).
 -- Focus on the red panel buttons (spec 024): the arrow and the button's own mouse-over art, locked on
 -- with LockHighlight (SimpleFrameAPIDocumentation.lua; the template's HighlightTexture,
 -- UIPanelButtonHighlightTexture in Blizzard_SharedXML/SecureUIPanelTemplates.xml). The flat button
@@ -1122,7 +1123,7 @@ Internal.OnPopupButton = OnConfirmClick
 Internal.ClosePopup = ClosePopup
 Internal.SetColor = SetColor
 Internal.ACTIONS = ACTIONS
-Internal.WIDTH, Internal.HEIGHT, Internal.GRID_X, Internal.GRID_Y = WIDTH, HEIGHT, GRID_X, GRID_Y
+Internal.HEIGHT, Internal.GRID_X = HEIGHT, GRID_X
 Internal.CELL_X, Internal.CELL_Y = CELL_X, CELL_Y
 Internal.SLOT = SLOT
 Internal.INSET_X, Internal.INSET_Y = INSET_X, INSET_Y

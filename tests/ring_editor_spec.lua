@@ -1104,8 +1104,8 @@ describe("RingEditor (spec 011 T7)", function()
       PickerSetup({ Item(111) })
       Press("PADDRIGHT", "PAD1")
       local first = W().picker.rows[1]
-      assert.equal(0.4, first.name:GetAlpha())
-      assert.equal(1, W().picker.rows[2].name:GetAlpha())
+      assert.is_true(first.inRing:IsShown())
+      assert.is_false(W().picker.rows[2].inRing:IsShown())
       assert.equal(2, State().row) -- opens on the first row that can be added
       Press("PADDUP")
       Press("PAD1")
@@ -1124,7 +1124,7 @@ describe("RingEditor (spec 011 T7)", function()
       wow.SetInputStyle("Gamepad")
       Press("PADDRIGHT", "PAD1")
       wow.FireEvent("GAME_PAD_ACTIVE_CHANGED", true)
-      assert.equal(0.4, W().picker.rows[1].name:GetAlpha())
+      assert.is_true(W().picker.rows[1].inRing:IsShown())
       assert.same({ 1, "Add", true }, FooterLabels()[1])
     end)
 
@@ -1155,15 +1155,15 @@ describe("RingEditor (spec 011 T7)", function()
       wow.bags[0] = { size = 20, unpack(list) }
       wow.SetInputStyle("Gamepad")
       Press("PAD1")
-      assert.equal(13, #RowTexts()) -- the 348 px list shows 12 rows and a part of the 13th
+      assert.equal(8, #RowTexts()) -- the 348 px list shows 7 rows and a part of the 8th
       assert.equal(W().picker.rows[1], PickerArrowOn())
       assert.is_true(W().picker.rows[1].band:IsShown())
       for _ = 1, 15 do Press("PADDDOWN") end
       assert.equal(16, State().row)
-      assert.equal("Item 04", W().picker.rows[1].name:GetText()) -- scrolled 94 px
-      assert.equal("Item 16", W().picker.rows[13].name:GetText())
-      assert.equal(W().picker.rows[13], PickerArrowOn())
-      assert.is_true(W().picker.rows[13].band:IsShown())
+      assert.equal("Item 09", W().picker.rows[1].name:GetText()) -- scrolled 388 px
+      assert.equal("Item 16", W().picker.rows[8].name:GetText())
+      assert.equal(W().picker.rows[8], PickerArrowOn())
+      assert.is_true(W().picker.rows[8].band:IsShown())
       assert.is_false(W().picker.rows[1].band:IsShown())
     end)
 
@@ -1178,11 +1178,11 @@ describe("RingEditor (spec 011 T7)", function()
       Press("PADDRIGHT", "PAD1")
       for _ = 1, 15 do Press("PADDDOWN") end
       assert.equal(16, State().row)
-      assert.equal("Item 04", W().picker.rows[1].name:GetText()) -- scrolled
+      assert.equal("Item 09", W().picker.rows[1].name:GetText()) -- scrolled
       Press("PAD1")
       AssertDuplicateRed("Item 16")
       assert.same({ "picker", "items", 16 }, { State().mode, State().pickerTab, State().row })
-      assert.equal("Item 04", W().picker.rows[1].name:GetText())
+      assert.equal("Item 09", W().picker.rows[1].name:GetText())
       assert.equal(1, #Saved(1).slices)
     end)
 
@@ -1425,7 +1425,7 @@ describe("RingEditor (spec 011 T7)", function()
         Press("PAD1")
         Press("PADDRIGHT", "PAD1") -- opens on Gear again: the last category used
         assert.equal("gear", State().pickerTab)
-        assert.equal(0.4, W().picker.rows[1].name:GetAlpha())
+        assert.is_true(W().picker.rows[1].inRing:IsShown())
         Press("PAD1")
         assert.equal("picker", State().mode)
         assert.equal(1, #Saved(1).slices)
@@ -1438,7 +1438,7 @@ describe("RingEditor (spec 011 T7)", function()
         wow.inventory[13] = 20
         Press("PADDRIGHT", "PAD1", "PADRSHOULDER")
         assert.same({ "Charm" }, RowTexts())
-        assert.equal(0.4, W().picker.rows[1].name:GetAlpha())
+        assert.is_true(W().picker.rows[1].inRing:IsShown())
       end)
 
       it("a ring filling up behind the open picker adds no gear slice", function()
@@ -2731,7 +2731,7 @@ describe("RingEditor window art (spec 013 T1)", function()
           for _, row in ipairs(W().picker.rows) do if row:IsShown() then out[#out + 1] = row.name:GetText() end end
           return out
         end)())
-        assert.equal(0.4, W().picker.rows[1].name:GetAlpha())
+        assert.is_true(W().picker.rows[1].inRing:IsShown())
         Press("PAD1")
         assert.equal("picker", State().mode)
         assert.equal(1, #Saved(1).slices)
@@ -2786,8 +2786,8 @@ describe("RingEditor window art (spec 013 T1)", function()
           WithEmotes({ { kind = "emote", id = "DANCE" } })
           local rows = W().picker.rows
           assert.same({ "Bow", "Charge", "Cheer", "Dance", "Forthealliance", "Wave" }, RowNames())
-          assert.equal(0.4, rows[4].name:GetAlpha())
-          assert.equal(1, rows[1].name:GetAlpha())
+          assert.is_true(rows[4].inRing:IsShown())
+          assert.is_false(rows[1].inRing:IsShown())
           Press("PADDDOWN", "PADDDOWN", "PADDDOWN")
           Press("PAD1")
           assert.equal("picker", State().mode)
@@ -2876,7 +2876,7 @@ describe("RingEditor window art (spec 013 T1)", function()
         assert.is_not_nil(focused)
         -- Fully inside the 322 px view the note leaves: its bottom is not below the clip's.
         local y = select(5, focused:GetPoint(1))
-        assert.is_true(y - 28 >= -focused:GetParent():GetHeight())
+        assert.is_true(y - 46 >= -focused:GetParent():GetHeight())
         assert.equal(322, focused:GetParent():GetHeight())
       end)
 
@@ -2893,39 +2893,40 @@ describe("RingEditor window art (spec 013 T1)", function()
           wow.mounts[n + 10] = { name = "M" .. n, spellID = n, icon = n, isCollected = true }
           wow.FireEvent(event)
           wow.AdvanceTime(0)
-          local count = 0
-          for _, row in ipairs(W().picker.rows) do if row:IsShown() then count = count + 1 end end
-          assert.equal(n + 1, count, event)
+          assert.equal(n + 1, ns.RingEditorInternal.AddPickerRowCount(), event)
+          local shown = 0
+          for _, row in ipairs(W().picker.rows) do if row:IsShown() then shown = shown + 1 end end
+          assert.equal(math.min(n + 1, 8), shown, event) -- the view holds 8 widgets' worth
           n = n + 1
         end
       end)
     end)
 
     describe("picker rows", function()
-      it("are list rows: dark backdrop, then one gray band for focus and mouse-over, only on the focused row",
+      it("are Mount Journal rows: background from 42 px, one highlight for focus and hover, on the focused row",
         function()
         OpenPickerOnEmpty(nil, function()
-          wow.knownAtlases[BAND_ATLAS] = true
-          wow.knownAtlases["search-highlight"] = true
+          wow.knownAtlases["PetList-ButtonBackground"] = true
+          wow.knownAtlases["PetList-ButtonHighlight"] = true
           wow.SetInputStyle("Gamepad")
         end)
         local rows = W().picker.rows
         for _, row in ipairs(rows) do
           assert.is_nil(row.focus)
           assert.is_nil(row.hover)
-          for _, texture in ipairs(row.textures) do
-            assert.is_not.equal("HIGHLIGHT", texture.layer)
-            assert.is_not.equal("search-highlight", texture:GetAtlas())
-            assert.is_not.equal("auctionhouse-nav-button-highlight", texture:GetAtlas())
-          end
-          -- Above the backdrop, under the icon, name and count; normal blend, at 0.15.
-          assert.equal(BAND_ATLAS, row.band:GetAtlas())
-          assert.equal(0.15, row.band:GetAlpha())
-          assert.is_nil(row.band.blendMode)
+          for _, texture in ipairs(row.textures) do assert.is_not.equal("HIGHLIGHT", texture.layer) end
+          assert.equal("PetList-ButtonBackground", row.bg:GetAtlas())
+          assert.equal("PetList-ButtonHighlight", row.band:GetAtlas())
+          assert.equal(1, row.band:GetAlpha())
           assert.equal("BACKGROUND", row.band.layer)
           assert.equal("BACKGROUND", row.bg.layer)
           assert.is_true(row.band.sublevel > (row.bg.sublevel or 0))
-          for _, region in ipairs({ row.icon, row.name, row.count }) do assert.equal("ARTWORK", region.layer) end
+          assert.same({ "TOPLEFT", row, "TOPLEFT", 42, 0 }, { row.bg:GetPoint(1) })
+          assert.same({ "BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 0 }, { row.bg:GetPoint(2) })
+          assert.same({ row.bg:GetPoint(1) }, { row.band:GetPoint(1) })
+          assert.same({ row.bg:GetPoint(2) }, { row.band:GetPoint(2) })
+          for _, region in ipairs({ row.name, row.count, row.inRing }) do assert.equal("OVERLAY", region.layer) end
+          assert.equal("ARTWORK", row.icon.layer)
         end
         assert.is_true(rows[1].band:IsShown())
         assert.is_false(rows[2].band:IsShown())
@@ -2936,31 +2937,97 @@ describe("RingEditor window art (spec 013 T1)", function()
         assert.equal(rows[2], PickerArrowOn())
       end)
 
-      it("a disabled row stays dimmed and gets the same full band and arrow when focused", function()
+      it("are 46 px tall with a 38 px icon outside the background, whose right end is the content width", function()
+        OpenPickerOnEmpty()
+        local row = W().picker.rows[1]
+        assert.same({ 317, 46 }, { row:GetSize() })
+        assert.same({ 38, 38 }, { row.icon:GetSize() })
+        assert.same({ "LEFT", row, "LEFT", 0, 0 }, { row.icon:GetPoint(1) })
+        assert.equal(row:GetWidth(), 317) -- the list's content width: it stops before the scroll bar
+        assert.equal("GameFontNormal", row.name.template)
+        assert.equal(2, row.name:GetMaxLines())
+        assert.equal(317 - 38 - 10 - 6, row.name:GetWidth())
+        assert.same({ "LEFT", row.icon, "RIGHT", 10, 1 }, { row.name:GetPoint(1) })
+        assert.same({ "BOTTOMRIGHT", row.icon, "BOTTOMRIGHT", -2, 2 }, { row.count:GetPoint(1) })
+      end)
+
+      it("show the count on the icon above 1 only", function()
+        OpenPickerOnEmpty()
+        wow.items[444] = { name = "Apple", icon = 1004, count = 1, spell = true }
+        wow.bags[0] = { size = 3, 111, 222, 444, stacks = { 5, 3, 1 } }
+        wow.FireEvent("BAG_UPDATE_DELAYED")
+        wow.AdvanceTime(0)
+        local counts = {}
+        for _, row in ipairs(W().picker.rows) do
+          if row:IsShown() then counts[row.name:GetText()] = row.count:GetText() end
+        end
+        assert.same({ Apple = "", ["Conjured Bread"] = "5", ["Healing Potion"] = "3" }, counts)
+        assert.equal("NumberFontNormal", W().picker.rows[1].count.template)
+      end)
+
+      it("a row in the ring is greyed, says In Ring at the right end and narrows its name", function()
+        OpenPicker({ Item(111) })
+        local row, other = W().picker.rows[1], W().picker.rows[2]
+        assert.is_true(row.icon.desaturated)
+        assert.equal(0.25, row.icon:GetAlpha())
+        assert.equal(0.25, row.count:GetAlpha())
+        assert.equal("GameFontDisable", row.name.fontObject)
+        assert.is_true(row.inRing:IsShown())
+        assert.equal("In Ring", row.inRing:GetText())
+        assert.equal("GameFontDisableSmall", row.inRing.template)
+        assert.same({ "RIGHT", row, "RIGHT", -10, 0 }, { row.inRing:GetPoint(1) })
+        assert.equal(317 - 38 - 10 - 6 - 50, row.name:GetWidth())
+        assert.is_false(other.icon.desaturated)
+        assert.equal(1, other.icon:GetAlpha())
+        assert.equal("GameFontNormal", other.name.fontObject)
+        assert.is_false(other.inRing:IsShown())
+        assert.equal(317 - 38 - 10 - 6, other.name:GetWidth())
+      end)
+
+      it("a widget that showed an in-ring row goes back to the normal look for the next row", function()
+        OpenPicker({ Item(111) })
+        local row = W().picker.rows[1]
+        assert.is_true(row.inRing:IsShown())
+        wow.bags[0] = { size = 1, 222 } -- Conjured Bread is gone: the same widget now shows a normal row
+        wow.FireEvent("BAG_UPDATE_DELAYED")
+        wow.AdvanceTime(0)
+        assert.equal("Healing Potion", row.name:GetText())
+        assert.is_false(row.icon.desaturated)
+        assert.equal(1, row.icon:GetAlpha())
+        assert.equal(1, row.count:GetAlpha())
+        assert.equal("GameFontNormal", row.name.fontObject)
+        assert.equal(317 - 38 - 10 - 6, row.name:GetWidth())
+        assert.is_false(row.inRing:IsShown())
+      end)
+
+      it("a row in the ring takes the focus and the same highlight and arrow, and A adds nothing", function()
         OpenPicker({ Item(111) }, nil, function() wow.SetInputStyle("Gamepad") end)
         local rows = W().picker.rows
         assert.equal(2, State().row) -- it opens on the first row that can be added
         Press("PADDUP")
         assert.equal(1, State().row)
         assert.is_true(rows[1].band:IsShown()) -- Conjured Bread is already in the ring
-        assert.equal(0.15, rows[1].band:GetAlpha())
-        assert.equal(1, rows[1]:GetAlpha())
         assert.equal(rows[1], PickerArrowOn())
-        assert.equal(0.4, rows[1].name:GetAlpha())
-        assert.equal(0.4, rows[1].icon:GetAlpha())
-        assert.equal(0.4, rows[1].count:GetAlpha())
-        assert.equal(1, rows[2].name:GetAlpha())
+        assert.is_true(rows[1].inRing:IsShown())
         Press("PAD1")
         assert.equal("picker", State().mode)
         assert.same({ 111 }, SavedIDs(1))
       end)
 
-      it("names are cut inside the row (one line, fixed width)", function()
-        OpenPickerOnEmpty()
+      it("the highlight falls back to the gray band and the background to the dark cell with atlases unknown",
+        function()
+        OpenPickerOnEmpty(nil, function()
+          wow.knownAtlases[BAND_ATLAS] = true
+          wow.SetInputStyle("Gamepad")
+        end)
         local row = W().picker.rows[1]
-        assert.equal(1, row.name:GetMaxLines())
-        assert.is_true(row.name:GetWidth() > 0)
-        assert.is_true(row.name:GetWidth() < row:GetWidth())
+        assert.is_nil(row.bg:GetAtlas())
+        assert.same({ 0, 0, 0, 0.5 }, row.bg.colorTexture)
+        assert.equal(BAND_ATLAS, row.band:GetAtlas())
+        assert.equal(0.15, row.band:GetAlpha())
+        assert.same({ "TOPLEFT", row, "TOPLEFT", 42, 0 }, { row.band:GetPoint(1) })
+        assert.is_true(row.band:IsShown())
+        assert.equal(row, PickerArrowOn())
       end)
 
       it("the band falls back to plain white at 0.15 with its atlas unknown, and the arrow to text", function()

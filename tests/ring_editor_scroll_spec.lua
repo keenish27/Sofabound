@@ -3,7 +3,7 @@
 local wow = require("tests.wow_stubs")
 
 local ns, Editor
-local ROW_H = 28
+local ROW_H = 46
 local VIEW = 348 -- the list inset's 354 less the 3 px margin above and below (no note)
 
 local function W() return Editor.GetWidgets() end
@@ -63,9 +63,9 @@ local function FocusedName()
 end
 
 describe("Add slice picker scrolling (spec 020 T3)", function()
-  it("has fourteen row widgets as children of the clip frame, and uses ns.ScrollList", function()
+  it("has nine row widgets (seven whole rows, two for a half-scrolled list), children of the clip frame", function()
     OpenPicker(3)
-    assert.equal(14, #W().picker.rows)
+    assert.equal(9, #W().picker.rows)
     assert.equal(W().picker.inset, Clip():GetParent())
     assert.is_true(Clip():GetClipsChildren())
     for _, widget in ipairs(W().picker.rows) do assert.equal(Clip(), widget:GetParent()) end
@@ -80,14 +80,14 @@ describe("Add slice picker scrolling (spec 020 T3)", function()
   end)
 
   describe("bar visibility", function()
-    for _, count in ipairs({ 0, 7, 12 }) do
+    for _, count in ipairs({ 0, 7 }) do
       it("no bar with " .. count .. " rows", function()
         OpenPicker(count)
         assert.is_false(Bar():IsShown())
       end)
     end
 
-    for _, count in ipairs({ 13, 40 }) do
+    for _, count in ipairs({ 8, 40 }) do
       it("a bar with " .. count .. " rows, from the first row to the last", function()
         OpenPicker(count)
         assert.is_true(Bar():IsShown())
@@ -101,25 +101,25 @@ describe("Add slice picker scrolling (spec 020 T3)", function()
       end)
     end
 
-    it("shows twelve rows and a part of the thirteenth at offset 0 with a long list", function()
+    it("shows seven rows and a part of the eighth at offset 0 with a long list", function()
       OpenPicker(40)
-      assert.equal(13, #ShownRows())
+      assert.equal(8, #ShownRows())
       assert.equal(0, RowY(W().picker.rows[1]))
-      assert.is_false(W().picker.rows[14]:IsShown())
+      assert.is_false(W().picker.rows[9]:IsShown())
     end)
   end)
 
   describe("D-pad", function()
     it("moves one row and scrolls just enough to show it fully", function()
       OpenPicker(20)
-      for _ = 1, 11 do Press("PADDDOWN") end
-      assert.equal(12, State().row)
-      assert.equal("Item 01", ShownRows()[1]) -- row 12 ends at 336 of the 348 px view: no scroll
+      for _ = 1, 6 do Press("PADDDOWN") end
+      assert.equal(7, State().row)
+      assert.equal("Item 01", ShownRows()[1]) -- row 7 ends at 322 of the 348 px view: no scroll
       assert.equal(0, RowY(W().picker.rows[1]))
       Press("PADDDOWN")
-      assert.equal(13, State().row)
-      assert.equal("Item 13", FocusedName())
-      assert.equal(16, RowY(W().picker.rows[1])) -- offset 16: row 13 ends at 364, the view at 348
+      assert.equal(8, State().row)
+      assert.equal("Item 08", FocusedName())
+      assert.equal(20, RowY(W().picker.rows[1])) -- offset 20: row 8 ends at 368, the view at 348
     end)
 
     it("scrolls back up to the top row", function()
@@ -136,7 +136,7 @@ describe("Add slice picker scrolling (spec 020 T3)", function()
     it("steps half-visible rows and clips them (a row at a time, one pixel offset)", function()
       OpenPicker(20)
       wow.MouseWheel(Clip(), -1)
-      -- offset 28: widget 1 shows row 2 at the very top of the view
+      -- offset 46: widget 1 shows row 2 at the very top of the view
       assert.equal("Item 02", ShownRows()[1])
       assert.equal(0, RowY(W().picker.rows[1]))
     end)
@@ -145,23 +145,24 @@ describe("Add slice picker scrolling (spec 020 T3)", function()
       OpenPicker(40)
       for _ = 1, 4 do Press("PADDDOWN") end
       assert.equal(5, State().row)
-      wow.MouseWheel(Clip(), -1) -- offset 28: rows 2..9 show, row 5 still fully visible
+      wow.MouseWheel(Clip(), -1) -- offset 46: rows 2..9 show, row 5 still fully visible
       assert.equal(5, State().row)
       assert.equal("Item 05", FocusedName())
     end)
 
     it("a disabled row picked by the centre rule is focused, stays dimmed and A does nothing", function()
-      OpenPicker(40, { { kind = "item", id = 512 } })
+      OpenPicker(40, { { kind = "item", id = 509 } })
       for _ = 1, 4 do Press("PADDDOWN") end
       assert.equal(5, State().row)
-      for _ = 1, 5 do wow.MouseWheel(Clip(), -1) end -- offset 140: the centre (317) is in row 12
-      assert.equal(12, State().row)
+      for _ = 1, 5 do wow.MouseWheel(Clip(), -1) end -- offset 230: rows 6..12 whole, the centre (404) in row 9
+      assert.equal(9, State().row)
       local widget
       for _, w in ipairs(W().picker.rows) do
-        if w:IsShown() and w.rowIndex == 12 then widget = w end
+        if w:IsShown() and w.rowIndex == 9 then widget = w end
       end
-      assert.equal("Item 12", widget.name:GetText())
-      assert.equal(0.4, widget.name:GetAlpha())
+      assert.equal("Item 09", widget.name:GetText())
+      assert.equal("GameFontDisable", widget.name.fontObject)
+      assert.equal(0.25, widget.icon:GetAlpha())
       Press("PAD1")
       assert.equal("picker", State().mode)
       assert.equal(1, #SofaboundCharDB.rings.list[1].slices)
@@ -170,20 +171,20 @@ describe("Add slice picker scrolling (spec 020 T3)", function()
     it("moves the focus to the visible row nearest the centre when it is cut off", function()
       OpenPicker(40)
       for _ = 1, 4 do Press("PADDDOWN") end -- row 5
-      for _ = 1, 4 do wow.MouseWheel(Clip(), -1) end -- offset 112: row 5 is still fully visible
+      for _ = 1, 4 do wow.MouseWheel(Clip(), -1) end -- offset 184: row 5 is still fully visible
       assert.equal(5, State().row)
-      wow.MouseWheel(Clip(), -1) -- offset 140: row 5 is cut off; rows 6..17 are fully visible
-      assert.equal(12, State().row) -- the centre (offset 317) is in row 12
-      assert.equal("Item 12", FocusedName())
-      assert.equal("Item 06", ShownRows()[1]) -- row 5 (28 px above) is gone; row 6 sits at the top
+      wow.MouseWheel(Clip(), -1) -- offset 230: row 5 is cut off; rows 6..12 are fully visible
+      assert.equal(9, State().row) -- the centre (offset 404) is in row 9
+      assert.equal("Item 09", FocusedName())
+      assert.equal("Item 06", ShownRows()[1]) -- row 5 (46 px above) is gone; row 6 sits at the top
     end)
 
     it("the focus moves to the row nearest the centre at the end and stays there while scrolling back", function()
-      OpenPicker(16)
-      for _ = 1, 20 do wow.MouseWheel(Clip(), -1) end -- max offset 94: rows 5..16 are fully visible
-      assert.equal(8, State().row) -- it left row 1 on the first step (centre of rows 2..14) and stayed
+      OpenPicker(9)
+      for _ = 1, 20 do wow.MouseWheel(Clip(), -1) end -- max offset 66
+      assert.equal(5, State().row) -- it left row 1 on the first step (centre of rows 2..8) and stayed
       for _ = 1, 20 do wow.MouseWheel(Clip(), 1) end
-      assert.equal(8, State().row)
+      assert.equal(5, State().row)
       assert.equal("Item 01", ShownRows()[1])
     end)
 
@@ -194,9 +195,9 @@ describe("Add slice picker scrolling (spec 020 T3)", function()
       wow.MouseDown(Thumb())
       wow.SetCursorPosition(100, 0) -- far down: the end of the list
       wow.RunOnUpdate(0.016)
-      assert.equal("Item 28", ShownRows()[1]) -- offset 772 of 1120 less the 348 view
-      -- row 1 was cut off; the centre (943) is in row 34
-      assert.equal(34, State().row)
+      assert.equal("Item 33", ShownRows()[1]) -- offset 1492 of 1840 less the 348 view
+      -- row 1 was cut off; rows 34..40 are whole and the centre (1666) is in row 37
+      assert.equal(37, State().row)
     end)
   end)
 
@@ -229,11 +230,11 @@ describe("Add slice picker scrolling (spec 020 T3)", function()
       for _ = 1, 13 do Press("PADDDOWN") end
       wow.MouseWheel(Clip(), -1)
       wow.MouseWheel(Clip(), 1)
-      -- offset is back to 38 after scrolling the focused row (14) into view: widget 1 is row 2
+      -- offset is back to 296 after scrolling the focused row (14) into view: widget 1 is row 7
       local widget = W().picker.rows[2]
-      assert.equal(3, widget.rowIndex)
+      assert.equal(8, widget.rowIndex)
       widget:Click()
-      assert.same({ 503 }, (function()
+      assert.same({ 508 }, (function()
         local out = {}
         for i, slice in ipairs(SofaboundCharDB.rings.list[1].slices) do out[i] = slice.id end
         return out
@@ -262,13 +263,13 @@ describe("Add slice picker scrolling (spec 020 T3)", function()
       assert.equal(VIEW - 26, Bar():GetHeight())
       assert.equal(VIEW - 26, Clip():GetHeight())
       assert.is_true(Bar():IsShown())
-      assert.equal(12, #ShownRows()) -- the twelfth row's top is inside the 322 px view
+      assert.equal(7, #ShownRows()) -- the eighth row's top is at the end of the 322 px view
     end)
 
-    it("no bar with 11 rows (308 px), a bar with 12 (336 px, past the 322 px view)", function()
-      ToysWithNote(11)
+    it("no bar with 7 rows (322 px, the view), a bar with 8 (368 px)", function()
+      ToysWithNote(7)
       assert.is_false(Bar():IsShown())
-      ToysWithNote(12)
+      ToysWithNote(8)
       assert.is_true(Bar():IsShown())
     end)
   end)
@@ -288,7 +289,7 @@ describe("Add slice picker scrolling (spec 020 T3)", function()
       W().picker.gear:Click()
       assert.is_true(W().picker.note:IsShown())
       assert.equal(-58 - 26, select(5, W().picker.inset:GetPoint(1)))
-      assert.equal(12, #ShownRows())
+      assert.equal(7, #ShownRows())
       assert.is_true(Bar():IsShown())
     end)
   end)
@@ -339,7 +340,7 @@ describe("Add slice picker scrolling (spec 020 T3)", function()
       wow.FireEvent("BAG_UPDATE_DELAYED")
       wow.AdvanceTime(0)
       local shown = ShownRows()
-      assert.equal(13, #shown) -- offset 38 (the end): rows 2..14
+      assert.equal(8, #shown) -- offset 296 (the end): rows 7..14
       assert.equal(name, shown[#shown]) -- the focused (last) row sits at the bottom, not past the end
       assert.equal(14, State().row)
       assert.is_true(Bar():IsShown())
@@ -510,25 +511,25 @@ describe("Add slice picker right stick (spec 020 T4)", function()
       OpenPad(40)
       assert.is_false(wow.FireGamePadStick("Camera", 0, -0.5))
       wow.RunOnUpdate(0.5) -- 0.5 x 560 x 0.5 = 140 px
-      assert.equal("Item 06", ShownRows()[1])
-      assert.equal(0, Offset())
+      assert.equal("Item 04", ShownRows()[1])
+      assert.equal(2, Offset()) -- the top row's part above the view: 140 less three rows
     end)
 
     it("the focus becomes the fully visible row nearest the centre after a step", function()
       OpenPad(40)
-      HoldDown(0.25) -- 140 px: rows 6..17 fully visible, the centre (317) in row 12
-      assert.equal(12, State().row)
-      assert.equal("Item 12", FocusedName())
+      HoldDown(0.25) -- 140 px: rows 5..10 fully visible, the centre (314) in row 7
+      assert.equal(7, State().row)
+      assert.equal("Item 07", FocusedName())
     end)
 
     it("never focuses a cut-off row (part-row offset)", function()
       OpenPad(40)
       wow.cvars.SmartNavigationScrollSpeed = "600"
       Editor.Refresh()
-      HoldDown(0.25) -- 150 px: row 6 (140-168) is cut off; rows 7..18 are whole; centre 327 -> row 12
-      assert.equal(12, State().row)
-      assert.equal("Item 06", ShownRows()[1]) -- the cut-off row is drawn
-      assert.not_equal(6, State().row)
+      HoldDown(0.25) -- 150 px: row 4 (138-184) is cut off; rows 5..10 are whole; centre 324 -> row 8
+      assert.equal(8, State().row)
+      assert.equal("Item 04", ShownRows()[1]) -- the cut-off row is drawn
+      assert.not_equal(4, State().row)
     end)
 
     it("stick up scrolls back towards the top and the focus follows", function()
@@ -536,16 +537,16 @@ describe("Add slice picker right stick (spec 020 T4)", function()
       HoldDown(1) -- 560 px
       HoldDown(1, 1) -- back to the top
       assert.equal("Item 01", ShownRows()[1])
-      assert.equal(7, State().row) -- the row nearest the centre (177) of rows 1..12
+      assert.equal(4, State().row) -- the row nearest the centre (174) of rows 1..7
     end)
 
     it("stops at the end of the list", function()
-      OpenPad(16) -- max offset 94 px
+      OpenPad(16) -- max offset 388 px
       HoldDown(1)
-      assert.equal("Item 04", ShownRows()[1])
+      assert.equal("Item 09", ShownRows()[1])
       local row = State().row
       HoldDown(1)
-      assert.equal("Item 04", ShownRows()[1])
+      assert.equal("Item 09", ShownRows()[1])
       assert.equal(row, State().row)
     end)
 
@@ -569,7 +570,7 @@ describe("Add slice picker right stick (spec 020 T4)", function()
       HoldDown(0.25)
       wow.FireGamePadStick("Camera", 0, 0)
       Press("PADDDOWN")
-      assert.equal(13, State().row)
+      assert.equal(8, State().row)
     end)
   end)
 
@@ -809,7 +810,7 @@ describe("Add slice arrow and band while scrolling (spec 024 T2)", function()
     local refresh = Editor.Refresh
     Editor.Refresh = function(...) refreshes = refreshes + 1; return refresh(...) end
     local moves = CountMoves()
-    wow.MouseWheel(Clip(), -1) -- offset 28: row 5 is still fully shown, now by another widget
+    wow.MouseWheel(Clip(), -1) -- offset 46: row 5 is still fully shown, now by another widget
     Editor.Refresh = refresh
     assert.equal(0, refreshes)
     assert.equal(5, State().row)
@@ -821,17 +822,17 @@ describe("Add slice arrow and band while scrolling (spec 024 T2)", function()
 
   it("mouse scroll that moves the focus: the arrow goes to the new row", function()
     OpenPad(40)
-    for _ = 1, 5 do wow.MouseWheel(Clip(), -1) end -- row 1 left the view on the first step: the centre row 8
-    assert.equal(8, State().row)
-    assert.equal("Item 08", ArrowOn().name:GetText())
+    for _ = 1, 5 do wow.MouseWheel(Clip(), -1) end -- row 1 left on the first step: offset 230, centre row 9
+    assert.equal(9, State().row)
+    assert.equal("Item 09", ArrowOn().name:GetText())
   end)
 
   it("right stick: the arrow is on the row the focus moves to", function()
     OpenPad(40)
     wow.FireGamePadStick("Camera", 0, -1)
     wow.RunOnUpdate(0.25)
-    assert.equal(12, State().row)
-    assert.equal("Item 12", ArrowOn().name:GetText())
+    assert.equal(7, State().row)
+    assert.equal("Item 07", ArrowOn().name:GetText())
     wow.cvars.SmartNavigationScrollSpeed = "600"
     Editor.Refresh()
     wow.RunOnUpdate(0.25) -- a part-row offset
@@ -851,7 +852,7 @@ describe("Add slice arrow and band while scrolling (spec 024 T2)", function()
 
   it("a partly shown row and hidden widgets never get the arrow", function()
     OpenPad(40)
-    DragBy(10) -- row 1 is cut off at the top, a ninth widget peeks in at the bottom
+    DragBy(10) -- row 1 is cut off at the top, an eighth row peeks in at the bottom
     local target = ArrowOn()
     for _, widget in ipairs(W().picker.rows) do
       if widget ~= target then assert.is_false(widget.band:IsShown()) end
@@ -908,8 +909,9 @@ describe("Add slice arrow and band while scrolling (spec 024 T2)", function()
     Press("PADDDOWN", "PADDDOWN")
     local row = ArrowOn()
     assert.equal("Item 03", row.name:GetText())
-    assert.equal(0.4, row.name:GetAlpha())
-    assert.equal(1, row.band:GetAlpha() / 0.15)
+    assert.equal("GameFontDisable", row.name.fontObject)
+    assert.equal(0.25, row.icon:GetAlpha())
+    assert.is_true(row.band:IsShown())
     -- LB/RB change the tab the same way.
     Press("PADRSHOULDER")
     assert.equal("gear", State().pickerTab)

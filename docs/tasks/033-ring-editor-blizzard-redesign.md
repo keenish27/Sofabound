@@ -11,7 +11,7 @@ Spec: docs/specs/033-ring-editor-blizzard-redesign.md
 | T6 | Draw the ring cards, New Ring, the slot grid and the held look | T5 | no | yes | done |
 | T7 | Add the docked popup and move Rename, Delete and Clear into it | T6 | no | yes | done |
 | T8 | Move the Add slice picker into the popup with side tabs | T7 | no | yes | done |
-| T9 | Draw the Mount Journal rows and "In Ring", and update the README | T8 | no | yes | todo |
+| T9 | Draw the Mount Journal rows and "In Ring", and update the README | T8 | no | yes | done |
 
 Why this order: Place comes first, because the old slot picker uses the confirm panel, the taller window
 and the Back button, which later tasks remove. T1 and T2 add code nothing calls yet. T3 switches over and
@@ -270,3 +270,10 @@ Notes for the test plan:
 - Narrow screen or large UI scale: all 8 side tabs and both key icons stay on screen. Opening Rename afterwards puts the popup back
   in its normal place.
 - A side tab's tooltip sits at the tab's top right, like Blizzard's Collections tabs.
+- From T9: the focus arrow can cover about 7 px of a row's icon. The icon stays recognisable.
+- The row background and highlight are wider than in the Mount Journal (275 px against 208): the ends don't look smeared, and the
+  highlight is clear from the couch on normal and greyed rows, with focus and with the mouse.
+- "In Ring" clears a long two-line name, and a name too long for two lines is cut with an ellipsis. The faded stack count on a
+  greyed row looks meant.
+- Scroll a list that mixes greyed and normal rows: no grey is left behind and names stay left-aligned. Half-shown rows are cut
+  cleanly at the inset's edge, with the note (Gear, Toys) and without.

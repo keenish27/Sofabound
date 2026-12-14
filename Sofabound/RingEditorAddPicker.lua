@@ -23,12 +23,12 @@
 -- redraw), the content's OnHide covers the popup closing any way, and every close path goes through
 -- ResetAddPicker.
 --
--- Focus and mouse-over looks (spec 024): each row has the gray band (ChoiceBox.NewBand), shown for the
--- focus look or the mouse, as RingEditor.lua's "Focus and mouse-over looks" describes. The focus look,
--- band and arrow, shows only in controller mode and picker mode, with the picker visible, on the widget
--- showing the focused row. The arrow is ChoiceBox's pointer, a child of the content (not of the clip frame,
--- which would cut it off), above the rows. Every draw of the rows places it, so it follows the row and
--- never restarts while the focus stays on the same entry.
+-- Focus and mouse-over looks (spec 024): each row has one highlight (the gray band when the atlas is
+-- missing), shown for the focus look or the mouse, as RingEditor.lua's "Focus and mouse-over looks"
+-- describes. The focus look (highlight and arrow) shows only in controller mode and picker mode, with the
+-- picker visible, on the widget showing the focused row. The arrow is ChoiceBox's pointer, a child of the
+-- content (not of the clip frame, which would cut it off), above the rows. Every draw of the rows places it,
+-- so it follows the row and never restarts while the focus stays on the same entry.
 --
 -- Side tabs (spec 033): plain Buttons at scale 0.8 on Blizzard's Collections tab art; no template is
 -- inherited. They take no controller focus. LB/RB key icons sit above the first and below the last.
@@ -81,13 +81,18 @@ function RingEditor.PickerTabLabel(name)
   return fallback
 end
 
--- Layout (pixels, from the popup's top left; insetRight and insetBottom from its bottom right). The row look and
--- height stay today's (spec 033 T9 changes them).
+-- Layout (pixels, from the popup's top left; insetRight and insetBottom from its bottom right). The row sizes
+-- copy the Mount Journal's list button (Blizzard_MountCollection.xml:80-190).
 local PICKER = {
   titleY = -16, subtitleY = -40, titleFont = "GameFontNormalLarge", subtitleFont = "GameFontHighlightSmall",
   subtitle = "Add a slice to %s", noteFont = "GameFontDisableSmall", noteY = -60, noteH = 26, noteLines = 2,
   insetX = 12, insetY = -58, insetRight = -12, insetBottom = 44, width = 360, listMargin = 3,
-  rowH = 28, sound = "UI_TOYBOX_TABS",
+  rowH = 46, sound = "UI_TOYBOX_TABS",
+  iconSize = 38, bgX = 42, nameGap = 10, nameRight = 6, nameLines = 2, countInset = 2,
+  inRingX = -10, inRingReserve = 50, -- the "In Ring" text's room at the row's right end
+  rowArt = "PetList-ButtonBackground", rowHighlight = "PetList-ButtonHighlight",
+  nameFont = "GameFontNormal", inRingNameFont = "GameFontDisable", inRingFont = "GameFontDisableSmall",
+  countFont = "NumberFontNormal", inRingText = "In Ring", inRingAlpha = 0.25,
 }
 local INSET_W = PICKER.width - PICKER.insetX + PICKER.insetRight
 local INSET_H = Internal.HEIGHT + PICKER.insetY - PICKER.insetBottom -- with no note
@@ -97,7 +102,8 @@ local LIST_W = INSET_W - 2 * PICKER.listMargin
 local LIST_H = INSET_H - 2 * PICKER.listMargin
 -- A half-scrolled list shows a part of one more row: whole rows plus two.
 local PICKER_WIDGETS = (LIST_H - LIST_H % PICKER_ROW_H) / PICKER_ROW_H + 2
-local PICKER_NAME_W = LIST_W - ns.ScrollList.RESERVED - PICKER_ROW_H - 4 - 40
+local PICKER_ROW_W = LIST_W - ns.ScrollList.RESERVED
+local PICKER_NAME_W = PICKER_ROW_W - PICKER.iconSize - PICKER.nameGap - PICKER.nameRight
 
 -- Side tabs at scale 0.8 (P3): Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.lua:309-352, .xml:1008-1053, and
 -- iconX from Blizzard_SharedXML/Camelot/SharedUIPanelTemplates.lua:11-14. top, inside, gap and keySize are screen
@@ -191,6 +197,17 @@ local function ScrollToFocus()
     list:GetMaxOffset()), "code")
 end
 
+-- Rows are pooled: this sets every part of the in-ring look, or puts each back to the normal one.
+local function DrawInRing(widget, inRing)
+  local alpha = inRing and PICKER.inRingAlpha or 1
+  widget.icon:SetDesaturated(inRing)
+  widget.icon:SetAlpha(alpha)
+  widget.count:SetAlpha(alpha)
+  widget.name:SetFontObject(inRing and PICKER.inRingNameFont or PICKER.nameFont)
+  widget.name:SetWidth(inRing and PICKER_NAME_W - PICKER.inRingReserve or PICKER_NAME_W)
+  widget.inRing:SetShown(inRing)
+end
+
 local function DrawPickerRow(widget, row, index)
   if not row then
     widget.rowIndex = nil
@@ -202,10 +219,7 @@ local function DrawPickerRow(widget, row, index)
   widget.icon:SetTexture(row.icon)
   widget.name:SetText(row.name)
   widget.count:SetText(row.count and row.count > 1 and tostring(row.count) or "")
-  local alpha = row.disabled and 0.4 or 1
-  widget.icon:SetAlpha(alpha)
-  widget.name:SetAlpha(alpha)
-  widget.count:SetAlpha(alpha)
+  DrawInRing(widget, row.disabled and true or false)
   widget:Show()
 end
 
@@ -382,27 +396,50 @@ end
 ---------------------------------------------------------------------------
 -- Frames (created with the editor window, on its first Open)
 ---------------------------------------------------------------------------
--- A picker row is a list row: a dark backdrop, then the gray band for focus and mouse-over (above the
--- backdrop, under the icon and text). The icon, name (one line, cut at the count) and count stay.
+-- A picker row is a Mount Journal list row: the icon at the left, outside the background, which starts
+-- at bgX and ends at the list's content width (never under the scroll bar). The highlight (or the gray
+-- band) shows for focus and mouse-over, over the background and under the text.
+local function NewRowArt(row)
+  row.bg = row:CreateTexture(nil, "BACKGROUND", nil, 0)
+  row.bg:SetPoint("TOPLEFT", row, "TOPLEFT", PICKER.bgX, 0)
+  row.bg:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 0)
+  Internal.SetArt(row.bg, PICKER.rowArt, Internal.CELL_COLOR)
+  if ControllerUI.HasAtlas(PICKER.rowHighlight) then
+    row.band = row:CreateTexture(nil, "BACKGROUND", nil, 1)
+    row.band:SetAtlas(PICKER.rowHighlight)
+    row.band:Hide()
+  else
+    row.band = ChoiceBox.NewBand(row, "BACKGROUND", 1)
+  end
+  row.band:ClearAllPoints()
+  row.band:SetPoint("TOPLEFT", row, "TOPLEFT", PICKER.bgX, 0)
+  row.band:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 0)
+end
+
+local function NewRowText(row)
+  row.name = row:CreateFontString(nil, "OVERLAY", PICKER.nameFont)
+  row.name:SetPoint("LEFT", row.icon, "RIGHT", PICKER.nameGap, 1)
+  row.name:SetWidth(PICKER_NAME_W)
+  row.name:SetMaxLines(PICKER.nameLines)
+  row.name:SetJustifyH("LEFT")
+  row.count = row:CreateFontString(nil, "OVERLAY", PICKER.countFont)
+  row.count:SetPoint("BOTTOMRIGHT", row.icon, "BOTTOMRIGHT", -PICKER.countInset, PICKER.countInset)
+  row.inRing = row:CreateFontString(nil, "OVERLAY", PICKER.inRingFont)
+  row.inRing:SetPoint("RIGHT", row, "RIGHT", PICKER.inRingX, 0)
+  row.inRing:SetText(PICKER.inRingText)
+  row.inRing:Hide()
+end
+
 local function NewPickerRow(i)
   local row = CreateFrame("Button", nil, list:GetClip())
-  row:SetSize(list:GetRowWidth(), PICKER_ROW_H - 2)
+  row:SetSize(list:GetRowWidth(), PICKER_ROW_H)
   row:SetPoint("TOPLEFT", list:GetClip(), "TOPLEFT", 0, -(i - 1) * PICKER_ROW_H)
-  row.bg = row:CreateTexture(nil, "BACKGROUND")
-  row.bg:SetAllPoints()
-  Internal.SetColor(row.bg, Internal.CELL_COLOR)
-  row.band = ChoiceBox.NewBand(row, "BACKGROUND", 1)
+  NewRowArt(row)
   Internal.AddHover(row, Internal.DrawBand)
   row.icon = row:CreateTexture(nil, "ARTWORK")
-  row.icon:SetSize(PICKER_ROW_H - 6, PICKER_ROW_H - 6)
-  row.icon:SetPoint("LEFT", row, "LEFT", 3, 0)
-  row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-  row.name:SetPoint("LEFT", row, "LEFT", PICKER_ROW_H + 4, 0)
-  row.name:SetWidth(PICKER_NAME_W)
-  row.name:SetMaxLines(1)
-  row.name:SetJustifyH("LEFT")
-  row.count = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-  row.count:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+  row.icon:SetSize(PICKER.iconSize, PICKER.iconSize)
+  row.icon:SetPoint("LEFT", row, "LEFT", 0, 0)
+  NewRowText(row)
   row:SetScript("OnClick", function() OnPickerRowClick(row) end)
   return row
 end
