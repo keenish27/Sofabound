@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.10.0 — 2026-12-13
+## 0.10.0 — 2026-12-15
 - The ring editor has a new look, like Blizzard's Macro window: your rings are cards on the left with New Ring below them, and the selected ring's icon, name and slots are on the right. The Add slice picker now opens beside the editor instead of covering the slots, and Change Name, Delete and Clear ask in a dialog in the middle of the screen, like Blizzard's own.
 - Press Y on a ring to place its macro on your real gamepad action bar, like Blizzard's spellbook: hold a trigger and press the button you want. It needs Enable Gamepad UI (Beta) on. If that slot already has an action, you hold it, so you can put it on another slot. To unbind it instead, let go of the trigger and press X, or press B to undo all your changes. The editor hides while you place and comes back when you're done. With a mouse, drag the ring card onto any action bar.
 - The Add slice picker's categories are now icon tabs down the popup's edge: LB and RB step through them. Rows look like Mount Journal rows, and one already in the ring is greyed and says "In Ring".
