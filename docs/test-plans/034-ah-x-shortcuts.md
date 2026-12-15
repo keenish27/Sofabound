@@ -99,5 +99,6 @@ Each: nothing may be bought or posted, and no message. Check your gold and the l
 
 - Passed: A1-A5, B1, B3-B8, C1-C3, C5, D1-D4, E1-E4.
 - Untested: **B2** and **D5**: the tester could not start combat near an Auction House.
-- Untested: **C4**: the tester was not sure how to set it up.
+- **C4** passed (tested during the run without noticing; confirmed 2026-12-15).
 - No failures reported.
+- **Risk accepted by the user, 2026-12-15:** B2 and D5 stay untested (releasing the hold and hiding the footer when combat starts at the AH).
