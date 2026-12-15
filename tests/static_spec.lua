@@ -373,6 +373,43 @@ local function AuctionHouseUse(text, file)
   return PostButtonUse(text, file)
 end
 
+-- Spec 034 T5: AHXShortcuts.lua arms its secure click only in Arm (clickbutton, then type) and clears it only in
+-- Disarm (type, then clickbutton). Outside those two, its code names neither attribute nor SetClickTarget, and
+-- writes no attribute but useOnKeyDown at setup.
+local X_ATTRIBUTE_FILE = "AHXShortcuts.lua"
+local X_ATTRIBUTE_BODIES = {
+  { "local function Arm(held)",
+    { '  xButton:SetAttribute("clickbutton", held.button)\n', '  xButton:SetAttribute("type", "click")\n' } },
+  { "local function Disarm()", { 'xButton:SetAttribute("type", nil)', 'xButton:SetAttribute("clickbutton", nil)' } },
+}
+local X_SETUP_WRITE = '\n  button:SetAttribute("useOnKeyDown", false)\n'
+
+--- What's wrong with how `text` (AHXShortcuts.lua) writes SofaboundAHX's type and clickbutton, or nil.
+local function XAttributeUse(text)
+  local code = text:gsub("%-%-[^\n]*", "")
+  for _, entry in ipairs(X_ATTRIBUTE_BODIES) do
+    local header, writes = entry[1], entry[2]
+    local body = FunctionBody(code, header)
+    if not body then return "missing: " .. header end
+    local pos = 1
+    for _, write in ipairs(writes) do
+      local at = body:find(write, pos, true)
+      if not at then return header .. " lacks, in this order: " .. write end
+      pos = at + #write
+    end
+    local _, count = body:gsub("SetAttribute", "")
+    if count ~= #writes then return header .. " writes " .. count .. " attributes" end
+    local start = code:find(body, 1, true)
+    code = code:sub(1, start - 1) .. code:sub(start + #body)
+  end
+  local _, count = code:gsub("SetAttribute", "")
+  if count ~= 1 or not code:find(X_SETUP_WRITE, 1, true) then return "SetAttribute outside Arm and Disarm" end
+  for _, word in ipairs({ "clickbutton", '"type"', "'type'", "SetClickTarget" }) do
+    if code:find(word, 1, true) then return word .. " outside Arm and Disarm" end
+  end
+  return nil
+end
+
 -- Spec 034 AC8: the quantity picker is gone. Its name in any capitals, also as two words, or nil. The one
 -- exception: AHXShortcuts.lua's line that deletes its saved key (T4), once.
 local QUANTITY_PICKER_LINES = { ["AHXShortcuts.lua"] = "  db.ahQuantityPicker = nil" }
@@ -1290,6 +1327,28 @@ end
       assert.equal("PostButton", AuctionHouseUse(bad, AH_POST_FILE), bad)
     end
     assert.equal("BidButton", AuctionHouseUse("local b = frame.BidFrame.BidButton", AH_POST_FILE))
+  end)
+
+  it("spec 034 T5: AHXShortcuts.lua writes type and clickbutton only in Arm and Disarm, in their order", function()
+    local text = Read(X_ATTRIBUTE_FILE)
+    assert.is_nil(XAttributeUse(text))
+    local arm = '  xButton:SetAttribute("clickbutton", held.button)\n  xButton:SetAttribute("type", "click")\n'
+    local disarm = 'then xButton:SetAttribute("type", nil) end'
+    assert.is_truthy(text:find(arm, 1, true))
+    for what, bad in pairs({
+      ["Arm's order swapped"] = text:gsub(arm:gsub("%p", "%%%0"),
+        '  xButton:SetAttribute("type", "click")\n  xButton:SetAttribute("clickbutton", held.button)\n'),
+      ["a third write in Disarm"] = text:gsub(disarm:gsub("%p", "%%%0"),
+        disarm .. '\n  xButton:SetAttribute("useOnKeyDown", true)'),
+      ["a write elsewhere"] = text .. '\nlocal function F() xButton:SetAttribute("type", nil) end\n',
+      ["a write through a local name"] = text .. '\nlocal function F(b) b:SetAttribute(K, nil) end\n',
+      ["clickbutton named elsewhere"] = text .. '\nlocal K = "clickbutton"\n',
+      ["SetClickTarget"] = text .. "\nlocal function F(b) ns.ControllerUI.SetClickTarget(b, nil) end\n",
+      ["Disarm missing"] = text:gsub("local function Disarm%(%)", "local function Clear()"),
+    }) do
+      assert.is_truthy(XAttributeUse(bad), what)
+    end
+    assert.is_nil(XAttributeUse(text .. "\n-- type and clickbutton are written in Arm\n"))
   end)
 
   it("AC8 (spec 034): no file names the quantity picker, comments included", function()

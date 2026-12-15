@@ -287,6 +287,7 @@ describe("AHXShortcuts (spec 034 T4)", function()
     local whole = {
       ["the AH frame"] = function() _G.AuctionHouseFrame = nil end,
       ["the Buy dialog"] = function(a) a.BuyDialog = nil end,
+      ["the Buy dialog's HookScript"] = function(a) a.BuyDialog.HookScript = false end,
       ["every panel"] = function(a)
         a.CommoditiesBuyFrame, a.ItemBuyFrame = nil, nil
         a.CommoditiesSellFrame.PostButton, a.ItemSellFrame.PostButton = nil, nil
@@ -528,6 +529,7 @@ describe("AHXShortcuts (spec 034 T4)", function()
     it("does nothing for a press of 0.5 s or more; 0.45 s is still a tap", function()
       Ready()
       Open("commodity buy")
+      buy.BuyDisplay.BuyButton:Disable() -- so a hold presses nothing either
       Tap(0.5)
       Tap(0.8)
       assert.same({}, Targets())
@@ -627,6 +629,397 @@ describe("AHXShortcuts (spec 034 T4)", function()
       assert.same({}, Targets())
     end)
   end)
+  describe("hold X (spec 034 T5)", function()
+    local PANELS = { "commodity buy", "gear buy", "commodity sell", "item sell" }
+
+    --- The C1 button on each panel.
+    local function Target(name)
+      if name == "commodity buy" then return buy.BuyDisplay.BuyButton end
+      if name == "gear buy" then return gear.BuyoutFrame.BuyoutButton end
+      if name == "commodity sell" then return commSell.PostButton end
+      return itemSell.PostButton
+    end
+
+    --- What each Blizzard button recorded: { commodity buy, gear buy, commodity sell, item sell, bid }.
+    local function Pressed()
+      return { #buy.purchaseStarts, #gear.buyoutClicks, #commSell.postClicks, #itemSell.postClicks, #gear.bidClicks }
+    end
+
+    local function Attr(key) return _G.SofaboundAHX:GetAttribute(key) end
+
+    local function AssertDisarmed()
+      assert.is_nil(Attr("type"))
+      assert.is_nil(Attr("clickbutton"))
+    end
+
+    local function AssertArmed(name)
+      assert.equal("armed", X.GetHoldState())
+      assert.equal("click", Attr("type"))
+      assert.equal(Target(name), Attr("clickbutton"))
+    end
+
+    --- Nothing pressed, no message, no blocked call, and the secure button disarmed.
+    local function AssertNothing()
+      assert.same({}, wow.secureClicks)
+      assert.same({ 0, 0, 0, 0, 0 }, Pressed())
+      AssertDisarmed()
+      assert.same({}, wow.chat)
+      assert.same({}, wow.uiErrors)
+      assert.same({}, wow.blocked)
+      assert.same({}, wow.errors)
+    end
+
+    local function Down()
+      wow.KeyDown("PAD3")
+      wow.SetKeyDown("PAD3", true)
+    end
+
+    local function Up()
+      wow.SetKeyDown("PAD3", false)
+      wow.ReleaseKey("PAD3")
+    end
+
+    for i, name in ipairs(PANELS) do
+      it("AC4: on the " .. name .. " panel, a 0.5 s hold presses only its button, once, on the release", function()
+        Ready()
+        Open(name)
+        Down()
+        wow.AdvanceTime(0.3)
+        local state, start = X.GetHoldState()
+        assert.equal("holding", state)
+        assert.equal(wow.time - 0.3, start)
+        AssertDisarmed()
+        wow.AdvanceTime(0.2)
+        AssertArmed(name)
+        assert.same({}, wow.secureClicks)
+        Up()
+        assert.equal(1, #wow.secureClicks)
+        assert.equal(Target(name), wow.secureClicks[1].target)
+        assert.is_false(wow.secureClicks[1].inCombat)
+        local expected = { 0, 0, 0, 0, 0 }
+        expected[i] = 1
+        assert.same(expected, Pressed())
+        AssertDisarmed()
+        assert.equal("idle", X.GetHoldState())
+        assert.is_false(X.IsPressed())
+        -- A second release and a tap press nothing.
+        wow.ReleaseKey("PAD3")
+        Frame()
+        Tap()
+        Poll()
+        Tap()
+        assert.equal(1, #wow.secureClicks)
+        assert.same(expected, Pressed())
+        AssertDisarmed()
+        assert.same({}, wow.blocked)
+        assert.same({}, wow.errors)
+      end)
+    end
+
+    it("AC4: the secure click reaches Blizzard's buttons as a secure click (Buyout with its auction)", function()
+      Ready()
+      Open("gear buy")
+      Down()
+      wow.AdvanceTime(0.5)
+      Up()
+      assert.is_true(gear.buyoutClicks[1].secure)
+      assert.same({ 7 }, gear.buyouts)
+      assert.same({}, gear.bids)
+    end)
+
+    it("just under 0.5 s is a tap; a much longer hold presses once, only on the release", function()
+      Ready()
+      Open("commodity sell")
+      Tap(0.49)
+      assert.equal(2, #Targets())
+      AssertNothing()
+      Down()
+      wow.AdvanceTime(0.6)
+      for _ = 1, 5 do
+        wow.AdvanceTime(1)
+        Poll()
+      end
+      AssertArmed("commodity sell")
+      assert.same({}, wow.secureClicks)
+      Up()
+      assert.same({ 0, 0, 1, 0, 0 }, Pressed())
+      assert.equal(2, #Targets())
+      AssertDisarmed()
+    end)
+
+    it("with no frame between 0.5 s and the release, nothing happens: no click and no tap", function()
+      Ready()
+      Open("commodity sell")
+      Down()
+      wow.AdvanceTime(0.4)
+      wow.time = wow.time + 0.2
+      Up()
+      assert.same({}, Targets())
+      AssertNothing()
+    end)
+
+    -- C4: { name, panel, break it, put it back (optional) }. Each is tried before arming and after arming.
+    local NEW_BUTTON = function(panel) return _G.CreateFrame("Button", nil, panel) end
+    local savedGetItem
+    local conditions = {
+      { "another panel", "commodity sell", function() wow.SetSellItem(ah, "item", 3) end },
+      { "the button replaced", "commodity sell", function()
+          commSell.PostButton = NEW_BUTTON(commSell)
+        end },
+      { "the gear buy button replaced", "gear buy", function()
+          gear.BuyoutFrame.BuyoutButton = NEW_BUTTON(gear.BuyoutFrame)
+        end },
+      { "another auction selected", "gear buy", function()
+          gear:OnAuctionSelected({ auctionID = 8, minBid = 10, buyoutAmount = 50 })
+        end },
+      { "the auction deselected", "gear buy", function() gear.auctionID = nil end },
+      { "another item of the same kind", "commodity sell", function() wow.SetSellItem(ah, "commodity", 20) end },
+      { "another gear item", "item sell", function() wow.SetSellItem(ah, "item", 3) end },
+      { "the button disabled", "commodity sell", function() commSell.PostButton:Disable() end,
+        function() commSell.PostButton:Enable() end },
+      { "the button hidden", "item sell", function() itemSell.PostButton:Hide() end,
+        function() itemSell.PostButton:Show() end },
+      { "the Buy dialog shown", "commodity buy", function() ah.BuyDialog:Show() end,
+        function() ah.BuyDialog:Hide() end },
+      { "an AH popup shown", "commodity sell",
+        function() wow.SetStaticPopupShown("AUCTION_HOUSE_POST_WARNING", true) end,
+        function() wow.SetStaticPopupShown("AUCTION_HOUSE_POST_WARNING", false) end },
+      { "PURCHASE_AUCTION_UNIQUE shown", "gear buy",
+        function() wow.SetStaticPopupShown("PURCHASE_AUCTION_UNIQUE", true) end,
+        function() wow.SetStaticPopupShown("PURCHASE_AUCTION_UNIQUE", false) end },
+      { "the multisell frame shown", "item sell", function() _G.AuctionHouseMultisellProgressFrame:Show() end,
+        function() _G.AuctionHouseMultisellProgressFrame:Hide() end },
+      { "the ring editor shown", "commodity buy", function() ns.RingEditor.IsShown = function() return true end end,
+        function() ns.RingEditor.IsShown = function() return false end end },
+      { "AH focus lost", "commodity sell", function() wow.SetGamepadFocus(ah, false) end, function() Focus() end },
+      { "combat", "gear buy", function() wow.FireEvent("PLAYER_REGEN_DISABLED"); wow.inCombat = true end,
+        function() wow.inCombat = false; wow.FireEvent("PLAYER_REGEN_ENABLED") end },
+      { "a raising IsEnabled", "commodity sell",
+        function() commSell.PostButton.IsEnabled = function() error("read failed") end end,
+        function() commSell.PostButton.IsEnabled = nil end },
+      { "a raising IsVisible", "commodity buy",
+        function() buy.BuyDisplay.BuyButton.IsVisible = function() error("read failed") end end,
+        function() buy.BuyDisplay.BuyButton.IsVisible = nil end },
+      { "a raising GetItem", "item sell",
+        function()
+          savedGetItem = itemSell.GetItem
+          itemSell.GetItem = function() error("read failed") end
+        end,
+        function() itemSell.GetItem = savedGetItem end },
+    }
+    for _, case in ipairs(conditions) do
+      local name, panelName, breakIt, putBack = case[1], case[2], case[3], case[4]
+
+      it("AC5: " .. name .. " during the hold, before arming: never armed, nothing pressed", function()
+        Ready()
+        Open(panelName)
+        Down()
+        wow.AdvanceTime(0.2)
+        breakIt()
+        Frame()
+        AssertDisarmed()
+        if putBack then
+          putBack()
+          Frame()
+        end
+        wow.AdvanceTime(0.5)
+        Frame()
+        AssertDisarmed()
+        assert.not_equal("armed", X.GetHoldState())
+        Up()
+        Frame()
+        AssertNothing()
+      end)
+
+      it("AC5: " .. name .. " after arming, with no frame before the release: PreClick disarms", function()
+        Ready()
+        Open(panelName)
+        Down()
+        wow.AdvanceTime(0.5)
+        AssertArmed(panelName)
+        breakIt()
+        Up()
+        if putBack then putBack() end
+        Frame()
+        AssertNothing()
+        assert.equal("idle", X.GetHoldState())
+      end)
+    end
+
+    local unusable = {
+      { "disabled", "commodity sell", function() commSell.PostButton:Disable() end,
+        function() commSell.PostButton:Enable() end },
+      { "hidden", "commodity sell", function() commSell.PostButton:Hide() end,
+        function() commSell.PostButton:Show() end },
+      { "no auction selected", "gear buy", function() gear:OnAuctionSelected(nil); gear.auctionID = nil end,
+        function() gear:OnAuctionSelected({ auctionID = 7, minBid = 10, buyoutAmount = 50 }) end },
+    }
+    for _, case in ipairs(unusable) do
+      it("a press begun with " .. case[1] .. " never arms after the button becomes usable", function()
+        Ready()
+        Open(case[2])
+        case[3]()
+        Frame()
+        AssertLive()
+        Down()
+        assert.equal("idle", X.GetHoldState())
+        wow.AdvanceTime(0.2)
+        case[4]()
+        assert.is_true(Target(case[2]):IsEnabled())
+        wow.AdvanceTime(0.5)
+        Frame()
+        assert.equal("idle", X.GetHoldState())
+        Up()
+        AssertNothing()
+        -- The next press can hold.
+        Down()
+        wow.AdvanceTime(0.5)
+        AssertArmed(case[2])
+        Up()
+        assert.equal(1, #wow.secureClicks)
+      end)
+    end
+
+    it("disabled mid-hold, then enabled again with X still down: no arming", function()
+      Ready()
+      Open("commodity sell")
+      Down()
+      wow.AdvanceTime(0.2)
+      commSell.PostButton:Disable()
+      Frame()
+      commSell.PostButton:Enable()
+      Frame()
+      wow.AdvanceTime(0.6)
+      Frame()
+      assert.equal("idle", X.GetHoldState())
+      Up()
+      assert.same({}, Targets())
+      AssertNothing()
+    end)
+
+    it("a hold ended only by a disabled button can still end as a tap; one disarmed after arming can't", function()
+      Ready()
+      Open("commodity sell")
+      Down()
+      wow.AdvanceTime(0.1)
+      commSell.PostButton:Disable()
+      Frame()
+      wow.AdvanceTime(0.2)
+      Up()
+      assert.equal(2, #Targets())
+      commSell.PostButton:Enable()
+      Down()
+      wow.AdvanceTime(0.5)
+      AssertArmed("commodity sell")
+      commSell.PostButton:Disable()
+      Frame()
+      AssertDisarmed()
+      Up()
+      assert.equal(2, #Targets())
+      AssertNothing()
+    end)
+
+    it("a hold ended by anything else is over: a quick release after another item is placed is no tap", function()
+      Ready()
+      Open("commodity sell")
+      Down()
+      wow.AdvanceTime(0.1)
+      wow.SetSellItem(ah, "commodity", 20)
+      Frame()
+      assert.is_false(X.IsPressed())
+      wow.AdvanceTime(0.1)
+      Up()
+      assert.same({}, Targets())
+      AssertNothing()
+    end)
+
+    -- { name, break it, put it back }: each disarms and unbinds at once, out of lockdown.
+    local stops = {
+      { "combat", function() wow.FireEvent("PLAYER_REGEN_DISABLED"); wow.inCombat = true end,
+        function() wow.inCombat = false; wow.FireEvent("PLAYER_REGEN_ENABLED") end },
+      { "the AH closed", function() ah:Hide() end, function() ah:Show(); open["commodity sell"](); Frame() end },
+      { "the setting off", function() ns.db.ahXShortcuts.enabled = false; X.SettingsChanged() end,
+        function() ns.db.ahXShortcuts.enabled = true; X.SettingsChanged() end },
+      { "gamepad style off", function()
+          wow.SetInputStyle("Mkb")
+          wow.FireEvent("GAME_PAD_ACTIVE_CHANGED", false)
+          Frame()
+        end, function()
+          wow.SetInputStyle("Gamepad")
+          wow.FireEvent("GAME_PAD_ACTIVE_CHANGED", true)
+          Frame()
+        end },
+    }
+    for _, case in ipairs(stops) do
+      for _, armed in ipairs({ false, true }) do
+        it(case[1] .. (armed and " while armed" or " during a hold") .. ": disarmed, unbound, nothing blocked",
+          function()
+          Ready()
+          Open("commodity sell")
+          Down()
+          wow.AdvanceTime(armed and 0.5 or 0.2)
+          if armed then AssertArmed("commodity sell") end
+          case[2]()
+          AssertDisarmed()
+          AssertIdle()
+          assert.equal("idle", X.GetHoldState())
+          Up()
+          case[3]()
+          Poll()
+          AssertLive()
+          AssertNothing()
+        end)
+      end
+    end
+
+    it("the Buy dialog's hooks only mark dirty: X unbinds on the next frame, and comes back after it hides",
+      function()
+      Ready()
+      Open("commodity buy")
+      ah.BuyDialog:Show()
+      AssertLive()
+      Frame()
+      AssertIdle()
+      ah.BuyDialog:Hide()
+      Frame()
+      AssertLive()
+    end)
+
+    it("the commodity Buy click opens the Buy dialog: X unbinds, and spec 006's A and B work", function()
+      Ready()
+      Open("commodity buy")
+      Down()
+      wow.AdvanceTime(0.5)
+      Up()
+      assert.equal(1, #buy.purchaseStarts)
+      assert.is_true(buy.purchaseStarts[1].secure)
+      local dialog = ah.BuyDialog
+      assert.is_true(dialog:IsShown())
+      Frame()
+      AssertIdle()
+      dialog:SetState("PriceConfirmed")
+      Poll()
+      assert.is_true(wow.PressKey("PAD1"))
+      assert.equal(1, dialog.purchases)
+      dialog:Hide()
+      Poll()
+      AssertLive()
+      Down()
+      wow.AdvanceTime(0.5)
+      Up()
+      Frame()
+      dialog:SetState("PriceConfirmed")
+      Poll()
+      assert.is_true(wow.PressKey("PAD2"))
+      assert.is_false(dialog:IsShown())
+      assert.equal(1, dialog.purchases)
+      Poll()
+      AssertLive()
+      assert.same({}, wow.blocked)
+      assert.same({}, wow.errors)
+    end)
+  end)
+
 end)
 
 describe("wow stubs: the gear buy panel (spec 034 T4)", function()

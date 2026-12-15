@@ -1,12 +1,9 @@
--- Auction House X shortcuts (spec 034): with one buy or sell panel shown, X is bound to SofaboundAHX, and
--- a tap moves Blizzard's controller cursor to the quantity box.
---
--- Never write into Blizzard's AH panels (docs/client-facts.md, "Auction house"): only read, post-hook and
--- move the cursor. Hooks and the focus callback only mark dirty; the work runs from our own OnUpdate.
--- The cursor setter is SecureHelper-wrapped: call it only out of combat with the Combat restriction off.
+-- Auction House X shortcuts (spec 034): tap X for the quantity box, hold it to press Blizzard's own button.
+-- Never write into Blizzard's AH panels (docs/client-facts.md, "Auction house"): read, post-hook, move the
+-- cursor (only out of combat with the Combat restriction off) and arm SofaboundAHX's secure click.
 local _, ns = ...
 
-local ipairs, pcall, type = ipairs, pcall, type
+local ipairs, pcall, rawequal, type = ipairs, pcall, rawequal, type
 local InCombatLockdown = InCombatLockdown
 -- Blizzard-side APIs are read at call time, not cached, so a missing one skips quietly and tests can swap them.
 
@@ -40,10 +37,12 @@ local bound = false    -- X is meant to be bound on bindingOwner
 local dirty = false    -- something changed: evaluate on the next frame
 local running = false  -- the OnUpdate is set
 local sincePoll = 0
-local press = nil      -- the X press we saw go down: { panel = <record>, start = <GetTime()> }
+-- The X press we saw go down: { panel, start = <GetTime()>, button, subject, canHold, armed }. canHold: it may
+-- still become a hold; armed: SofaboundAHX's click was ever armed for it (it's then never a tap).
+local press = nil
 local auctionHouse, buyDialog -- Blizzard's frames (read only)
-local panels = {}      -- { frame, button, input, sell } per usable panel
-local bindingOwner, updateFrame
+local panels = {}      -- { frame, readButton, input, sell, gear } per usable panel
+local bindingOwner, updateFrame, xButton
 local callbackOwner = {} -- private owner for the EventRegistry callback
 
 local function InCombat()
@@ -135,9 +134,18 @@ local function OnlyPanel()
   return found
 end
 
+local function ReadAuctionID(frame) return frame.auctionID end
+
+--- ok, the panel's subject: a sell panel's item, the gear panel's auctionID, nil for commodity buy.
+local function ReadSubject(panel)
+  if panel.sell then return pcall(panel.frame.GetItem, panel.frame) end
+  if panel.gear then return pcall(ReadAuctionID, panel.frame) end
+  return true, nil
+end
+
 --- A sell panel's slot holds an item. A failing read counts as empty.
 local function HasItem(panel)
-  local ok, item = pcall(panel.frame.GetItem, panel.frame)
+  local ok, item = ReadSubject(panel)
   return ok and item ~= nil
 end
 
@@ -211,6 +219,73 @@ local function KeyHeld()
   return ok and down == true
 end
 
+---------------------------------------------------------------------------
+-- The hold: Arm and Disarm are the only writes of SofaboundAHX's type and clickbutton
+---------------------------------------------------------------------------
+--- The panel's Blizzard button now, or nil when the read fails.
+local function ReadButton(panel)
+  local ok, button = pcall(panel.readButton, panel.frame)
+  if ok then return button end
+  return nil
+end
+
+--- A missing or failing read counts as disabled.
+local function IsEnabledButton(button)
+  if not HasMethods(button, "IsEnabled") then return false end
+  local ok, enabled = pcall(button.IsEnabled, button)
+  return ok and enabled == true
+end
+
+--- "ok" while `held`'s button and subject are as at the press and the button is usable, "disabled" when only
+--  the button's enabled state differs, else "lost". The live conditions are checked elsewhere.
+local function ButtonState(held)
+  local button = ReadButton(held.panel)
+  if button == nil or not rawequal(button, held.button) or not IsVisibleFrame(button) then return "lost" end
+  local ok, subject = ReadSubject(held.panel)
+  if not ok or not rawequal(subject, held.subject) or (held.panel.gear and subject == nil) then return "lost" end
+  if not IsEnabledButton(button) then return "disabled" end
+  return "ok"
+end
+
+--- The whole check: the live conditions, X still ours, and the same usable button and subject.
+local function HoldValid(held)
+  return LivePanel() == held.panel and OwnsKey() and ButtonState(held) == "ok"
+end
+
+-- Never in lockdown (PLAYER_REGEN_DISABLED disarms before it). type goes first: without it nothing is pressed.
+local function Disarm()
+  if not xButton or InCombatLockdown() then return end
+  if xButton:GetAttribute("type") ~= nil then xButton:SetAttribute("type", nil) end
+  if xButton:GetAttribute("clickbutton") ~= nil then xButton:SetAttribute("clickbutton", nil) end
+end
+
+-- type goes last, so the click is never armed without its target.
+local function Arm(held)
+  if not xButton or InCombat() then return end
+  xButton:SetAttribute("clickbutton", held.button)
+  xButton:SetAttribute("type", "click")
+  held.armed = true
+end
+
+local function DropPress()
+  press = nil
+  Disarm()
+end
+
+--- Each frame of a press, after the live check: a changed button or subject ends the hold (only a disabled
+--  button leaves the press a possible tap), and a valid hold arms at TAP_TIME.
+local function UpdateHold(held)
+  if not held.canHold then return end
+  local state = ButtonState(held)
+  if state ~= "ok" then
+    held.canHold = false
+    if state == "disabled" then Disarm() else DropPress() end
+    return
+  end
+  local now = Now()
+  if not held.armed and now and now - held.start >= TAP_TIME then Arm(held) end
+end
+
 --- Binds X, or takes it back from another owner, but never between a press and its release: that
 --  release would reach the wrong button.
 local function Bind()
@@ -222,7 +297,7 @@ local function Bind()
 end
 
 local function Unbind()
-  press = nil
+  DropPress()
   if bound then ClearOverrideBindings(bindingOwner) end
   bound = false
 end
@@ -232,7 +307,8 @@ end
 local function Evaluate()
   if status ~= "done" or InCombat() then return end
   local panel = LivePanel()
-  if press and (press.panel ~= panel or not OwnsKey()) then press = nil end
+  if press and (press.panel ~= panel or not OwnsKey()) then DropPress() end
+  if press then UpdateHold(press) end
   if panel then Bind() else Unbind() end
 end
 
@@ -263,24 +339,37 @@ end
 local function OnAuctionHouseHide()
   dirty = false
   SetRunning(false)
+  DropPress()
   if not InCombat() then Unbind() end
 end
 
 ---------------------------------------------------------------------------
--- The press (both edges reach PreClick; the button has no type, so its secure click does nothing)
+-- The press (both edges reach PreClick and PostClick; the secure click acts only on the release, when armed)
 ---------------------------------------------------------------------------
 local function OnPress()
-  press = nil
+  DropPress()
   if InCombat() then return end
   local panel, start = LivePanel(), Now()
-  if panel and start then press = { panel = panel, start = start } end
+  if not (panel and start) then return end
+  local ok, subject = ReadSubject(panel)
+  local held = { panel = panel, start = start, button = ReadButton(panel), subject = subject }
+  held.canHold = ok and ButtonState(held) == "ok"
+  press = held
 end
 
---- A tap: the cursor to the quantity box, if it's visible. Never gives the box keyboard focus.
+--- Armed: the whole check again, disarming before the secure click when it fails. Otherwise a tap: the cursor
+--  to the quantity box, if it's visible. Never gives the box keyboard focus. PostClick ends the press.
 local function OnRelease()
   local held = press
-  press = nil
-  if not held or InCombat() then return end
+  if not held then return end
+  if held.armed then
+    if not (held.canHold and not InCombat() and HoldValid(held)) then
+      held.canHold = false
+      Disarm()
+    end
+    return
+  end
+  if InCombat() then return end
   local now = Now()
   if not now or now - held.start >= TAP_TIME then return end
   if LivePanel() ~= held.panel or CombatBlocked() then return end
@@ -293,6 +382,11 @@ end
 local function OnPreClick(_, _, down)
   if status ~= "done" then return end
   if down then OnPress() else OnRelease() end
+end
+
+local function OnPostClick(_, _, down)
+  if down or status ~= "done" then return end
+  DropPress()
 end
 
 --- Called after the setting changed (the value is already saved). Acts at once out of combat; in combat
@@ -313,37 +407,49 @@ function AHXShortcuts.GetOwner() return bindingOwner end
 function AHXShortcuts.GetUpdateFrame() return updateFrame end
 function AHXShortcuts.IsPressed() return press ~= nil end
 
+--- "idle", "holding" and the press's GetTime() start, or "armed". The hold prompt draws from this.
+function AHXShortcuts.GetHoldState()
+  if not press or not press.canHold then return "idle" end
+  if press.armed then return "armed" end
+  return "holding", press.start
+end
+
 ---------------------------------------------------------------------------
 -- Setup (once, out of combat)
 ---------------------------------------------------------------------------
---- A panel record when `frame` and its pieces are usable, else nil. `input` may be nil (gear buy). May raise.
-local function NewPanel(frame, button, input, sell)
+--- A panel record when `frame` and its pieces are usable, else nil. `input` may be nil (gear buy). `kind` is
+--  "sell", "gear" or nil. May raise.
+local function NewPanel(frame, readButton, input, kind)
+  local sell = kind == "sell"
   if not HasMethods(frame, "IsVisible", "HookScript") or (sell and not HasMethods(frame, "GetItem")) then
     return nil
   end
-  if not HasMethods(button, "IsVisible", "IsEnabled") then return nil end
   if input ~= nil and (type(input) ~= "table" or not HasMethods(input.InputBox, "IsVisible")) then return nil end
-  return { frame = frame, button = button, input = input, sell = sell }
+  local panel = { frame = frame, readButton = readButton, input = input, sell = sell, gear = kind == "gear" }
+  if not HasMethods(ReadButton(panel), "IsVisible", "IsEnabled") then return nil end
+  return panel
 end
+
+-- Each panel's button, re-read on every check of a hold (C1: never Bid).
+local function BuyButton(frame) return frame.BuyDisplay.BuyButton end
+local function BuyoutButton(frame) return frame.BuyoutFrame.BuyoutButton end
+local function SellButton(frame) return frame.PostButton end
 
 local function CommodityBuyPanel(ah)
   local frame = ah.CommoditiesBuyFrame
   local display = type(frame) == "table" and frame.BuyDisplay
   if type(display) ~= "table" then return nil end
-  return NewPanel(frame, display.BuyButton, display.QuantityInput or false, false)
+  return NewPanel(frame, BuyButton, display.QuantityInput or false, nil)
 end
 
 local function GearBuyPanel(ah)
-  local frame = ah.ItemBuyFrame
-  local buyout = type(frame) == "table" and frame.BuyoutFrame
-  if type(buyout) ~= "table" then return nil end
-  return NewPanel(frame, buyout.BuyoutButton, nil, false)
+  return NewPanel(ah.ItemBuyFrame, BuyoutButton, nil, "gear")
 end
 
 local function SellPanel(ah, key)
   local frame = ah[key]
   if type(frame) ~= "table" then return nil end
-  return NewPanel(frame, frame.PostButton, frame.QuantityInput or false, true)
+  return NewPanel(frame, SellButton, frame.QuantityInput or false, "sell")
 end
 
 --- Everything Blizzard-side this file needs, checked before anything is created or hooked. Returns the
@@ -356,7 +462,7 @@ local function ResolveSetup()
   local ah = _G[AH_FRAME_NAME]
   if not HasMethods(ah, "IsVisible", "HookScript") then return nil end
   local dialog = ah.BuyDialog
-  if not HasMethods(dialog, "IsVisible") then return nil end
+  if not HasMethods(dialog, "IsVisible", "HookScript") then return nil end
   local found = {}
   for _, panel in ipairs({ CommodityBuyPanel(ah) or false, GearBuyPanel(ah) or false,
     SellPanel(ah, "CommoditiesSellFrame") or false, SellPanel(ah, "ItemSellFrame") or false }) do
@@ -378,6 +484,7 @@ local function NewXButton()
   button:SetAttribute("useOnKeyDown", false)
   button:RegisterForClicks("AnyDown", "AnyUp")
   button:SetScript("PreClick", OnPreClick)
+  button:SetScript("PostClick", OnPostClick)
   button:Show()
   return button
 end
@@ -391,10 +498,12 @@ local function SetUp()
   bindingOwner = CreateFrame("Frame")
   bindingOwner:EnableMouse(false)
   updateFrame = CreateFrame("Frame")
-  NewXButton()
+  xButton = NewXButton()
   -- Post-hooks only: each just marks dirty (the AH's also starts or stops the OnUpdate).
   ah:HookScript("OnShow", OnAuctionHouseShow)
   ah:HookScript("OnHide", OnAuctionHouseHide)
+  dialog:HookScript("OnShow", MarkDirty)
+  dialog:HookScript("OnHide", MarkDirty)
   for _, panel in ipairs(found) do
     panel.frame:HookScript("OnShow", MarkDirty)
     panel.frame:HookScript("OnHide", MarkDirty)
@@ -413,7 +522,7 @@ local function RegisterListeners()
 end
 
 local function Forget()
-  auctionHouse, buyDialog, panels = nil, nil, {}
+  auctionHouse, buyDialog, panels, xButton = nil, nil, {}, nil
 end
 
 local function TrySetup()
@@ -452,10 +561,11 @@ ns.RegisterEvent("ADDON_LOADED", function(name)
   if name == BLIZZARD_ADDON and status == nil then TrySetup() end
 end)
 
--- Protected calls are still allowed in this handler: unbind before lockdown starts. If it has already
--- started, the binding stays until PLAYER_REGEN_ENABLED, and presses do nothing in combat.
+-- Protected calls are still allowed in this handler (docs/client-facts.md): disarm and unbind before lockdown.
+-- Were it already on, the binding and any armed click would stay until PLAYER_REGEN_ENABLED.
 ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
-  combat, press = true, nil
+  combat = true
+  DropPress()
   if status ~= "done" or InCombatLockdown() then return end
   Unbind()
 end)
