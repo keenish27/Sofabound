@@ -1,6 +1,6 @@
 # 034: Auction House X shortcuts and the Sell slot jump
 
-Status: Approved
+Status: Built
 Client: 16001
 Version bump: none (shares the unreleased 0.10.0 with spec 033, user decision 2026-12-14; AC14 adds this spec's lines)
 Major UI change: yes (new tap/hold prompt with hold progress; replaces the quantity picker's footer and popup)
