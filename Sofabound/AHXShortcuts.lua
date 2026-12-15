@@ -3,7 +3,7 @@
 -- cursor (only out of combat with the Combat restriction off) and arm SofaboundAHX's secure click.
 local _, ns = ...
 
-local ipairs, pcall, rawequal, type = ipairs, pcall, rawequal, type
+local format, ipairs, pcall, rawequal, type = string.format, ipairs, pcall, rawequal, type
 local InCombatLockdown = InCombatLockdown
 -- Blizzard-side APIs are read at call time, not cached, so a missing one skips quietly and tests can swap them.
 
@@ -29,6 +29,14 @@ local SECURE_TEMPLATE = "SecureActionButtonTemplate"
 local NAV_IGNORED_TEMPLATE = "SmartNavigationIgnoredTemplate"
 local TAP_TIME = 0.5
 local POLL_INTERVAL = 0.2
+local FOOTER_NAME = "SofaboundAHXFooter"
+local FOOTER_KEYS = {
+  { bindingKey = X_KEY, fallbackText = "X" },
+  { bindingKey = X_KEY, fallbackText = "X", hold = true },
+}
+local HOLD_PROMPT = 2
+-- The footer's TOPRIGHT offset from the AH window's BOTTOMRIGHT. Start values; tuned in game.
+local FOOTER_X, FOOTER_Y = 0, 0
 
 local combat = false   -- between PLAYER_REGEN_DISABLED and PLAYER_REGEN_ENABLED
 local status = nil     -- setup: nil (not tried yet), "done" or "skipped"
@@ -43,6 +51,9 @@ local press = nil
 local auctionHouse, buyDialog -- Blizzard's frames (read only)
 local panels = {}      -- { frame, readButton, input, sell, gear } per usable panel
 local bindingOwner, updateFrame, xButton
+local footer = nil          -- SofaboundAHXFooter, nil when it couldn't be made (X still works)
+local livePanel = nil       -- the panel X was bound for at the last Evaluate
+local progressShown = false -- the hold prompt was given a progress that hasn't been set back to nil
 local callbackOwner = {} -- private owner for the EventRegistry callback
 
 local function InCombat()
@@ -203,11 +214,12 @@ end
 ---------------------------------------------------------------------------
 -- The binding
 ---------------------------------------------------------------------------
---- Whether X still runs our button. Without GetBindingAction, assume yes.
+--- Whether X still runs our button. Without GetBindingAction, assume yes; a read that raises means no.
 local function OwnsKey()
   local getAction = GetBindingAction
   if not IsFunction(getAction) then return true end
-  return getAction(X_KEY, true) == X_ACTION
+  local ok, action = pcall(getAction, X_KEY, true)
+  return ok and action == X_ACTION
 end
 
 --- X is down now: our own press, or IsKeyDown (a missing or failing read counts as up).
@@ -245,6 +257,15 @@ local function ButtonState(held)
   if not ok or not rawequal(subject, held.subject) or (held.panel.gear and subject == nil) then return "lost" end
   if not IsEnabledButton(button) then return "disabled" end
   return "ok"
+end
+
+--- Fills `held` with `panel`'s button and subject now; canHold: a press now could become a hold. The press and
+--  the hold prompt's look both use this check.
+local function ReadHold(panel, held)
+  local ok, subject = ReadSubject(panel)
+  held.panel, held.button, held.subject = panel, ReadButton(panel), subject
+  held.canHold = ok and ButtonState(held) == "ok"
+  return held
 end
 
 --- The whole check: the live conditions, X still ours, and the same usable button and subject.
@@ -286,6 +307,90 @@ local function UpdateHold(held)
   if not held.armed and now and now - held.start >= TAP_TIME then Arm(held) end
 end
 
+---------------------------------------------------------------------------
+-- The footer: drawn only after the binding and the hold are settled, always under pcall
+---------------------------------------------------------------------------
+--- A plain, non-empty, non-secret string. The secret check comes first: a secret can't be compared.
+local function IsUsableText(text)
+  local isSecret = issecretvalue
+  if IsFunction(isSecret) and isSecret(text) then return false end
+  return type(text) == "string" and text ~= ""
+end
+
+--- Blizzard's global for the panel's button text (read at call time), and the plain English fallback.
+local function ActionGlobal(panel)
+  if panel.sell then return AUCTION_HOUSE_POST_BUTTON, "Create Auction" end
+  if panel.gear then return AUCTION_HOUSE_BUYOUT_BUTTON, "Buyout" end
+  return AUCTION_HOUSE_BUY_BUTTON, "Buy"
+end
+
+--- The name of the panel's action: its button's own text, else Blizzard's global, else plain English.
+local function ActionName(panel, button)
+  if HasMethods(button, "GetText") then
+    local ok, text = pcall(button.GetText, button)
+    if ok and IsUsableText(text) then return text end
+  end
+  local text, fallback = ActionGlobal(panel)
+  if IsUsableText(text) then return text end
+  return fallback
+end
+
+local function QuantityLabel()
+  local text = AUCTION_HOUSE_QUANTITY_LABEL
+  if IsUsableText(text) then return text end
+  return "Quantity"
+end
+
+-- Reused on every draw, so the poll doesn't allocate tables.
+local quantityItem = { label = nil, enabled = true }
+local holdItem = { label = nil, armedLabel = nil, enabled = false, armed = false }
+local footerItems = {}
+local scratchHold = {}
+
+--- The two prompts for `panel`: Quantity only with a visible box; the hold prompt greyed unless a press now
+--  could become a hold, and armed from the hold's own state.
+local function FooterItems(panel, state)
+  local input = panel.input
+  footerItems[1] = nil
+  if type(input) == "table" and IsVisibleFrame(input.InputBox) then
+    quantityItem.label = QuantityLabel()
+    footerItems[1] = quantityItem
+  end
+  local held = ReadHold(panel, scratchHold)
+  local name = ActionName(panel, held.button)
+  held.button, held.subject = nil, nil
+  holdItem.label, holdItem.armedLabel = format("Hold: %s", name), format("Release: %s", name)
+  holdItem.enabled, holdItem.armed = held.canHold, state == "armed"
+  footerItems[HOLD_PROMPT] = holdItem
+  return footerItems
+end
+
+--- Shown only while X is bound out of combat. The progress is set only while a hold runs, and back to nil
+--  in the same draw it ends, or the filling ring would stay instead of the idle one.
+local function DrawFooter(refreshLook)
+  local ui = ns.ControllerUI
+  if not (bound and livePanel) or InCombat() then
+    progressShown = false
+    if footer:IsShown() then ui.HideFooter(footer) end
+    return
+  end
+  local state, start = AHXShortcuts.GetHoldState()
+  ui.SetFooterPrompts(footer, FooterItems(livePanel, state), refreshLook)
+  if state == "holding" then
+    local now = Now()
+    progressShown = true
+    ui.SetHoldProgress(footer, HOLD_PROMPT, now and (now - start) / TAP_TIME or 0)
+  elseif progressShown then
+    progressShown = false
+    ui.SetHoldProgress(footer, HOLD_PROMPT, nil)
+  end
+end
+
+--- Never lets a drawing error reach the binding or the secure click.
+local function Draw(refreshLook)
+  if footer then pcall(DrawFooter, refreshLook) end
+end
+
 --- Binds X, or takes it back from another owner, but never between a press and its release: that
 --  release would reach the wrong button.
 local function Bind()
@@ -303,20 +408,24 @@ local function Unbind()
 end
 
 --- The only function that binds or unbinds; never in combat (PLAYER_REGEN_DISABLED unbinds before
---  lockdown). A press is dropped when its panel stops being live or another owner has X.
-local function Evaluate()
+--  lockdown). A press is dropped when its panel stops being live or another owner has X. Draws last;
+--  `refreshLook` redraws unchanged prompts (events, so a controller change shows).
+local function Evaluate(refreshLook)
   if status ~= "done" or InCombat() then return end
   local panel = LivePanel()
   if press and (press.panel ~= panel or not OwnsKey()) then DropPress() end
   if press then UpdateHold(press) end
   if panel then Bind() else Unbind() end
+  livePanel = bound and panel or nil
+  Draw(refreshLook)
 end
 
 local function OnUpdate(_, elapsed)
   sincePoll = sincePoll + (type(elapsed) == "number" and elapsed or 0)
   if not dirty and not press and sincePoll < POLL_INTERVAL then return end
+  local refreshLook = dirty
   dirty, sincePoll = false, 0
-  Evaluate()
+  Evaluate(refreshLook)
 end
 
 local function SetRunning(on)
@@ -341,6 +450,8 @@ local function OnAuctionHouseHide()
   SetRunning(false)
   DropPress()
   if not InCombat() then Unbind() end
+  livePanel = nil
+  Draw(false)
 end
 
 ---------------------------------------------------------------------------
@@ -351,10 +462,7 @@ local function OnPress()
   if InCombat() then return end
   local panel, start = LivePanel(), Now()
   if not (panel and start) then return end
-  local ok, subject = ReadSubject(panel)
-  local held = { panel = panel, start = start, button = ReadButton(panel), subject = subject }
-  held.canHold = ok and ButtonState(held) == "ok"
-  press = held
+  press = ReadHold(panel, { start = start })
 end
 
 --- Armed: the whole check again, disarming before the secure click when it fails. Otherwise a tap: the cursor
@@ -363,10 +471,7 @@ local function OnRelease()
   local held = press
   if not held then return end
   if held.armed then
-    if not (held.canHold and not InCombat() and HoldValid(held)) then
-      held.canHold = false
-      Disarm()
-    end
+    if not (held.canHold and not InCombat() and HoldValid(held)) then Disarm() end
     return
   end
   if InCombat() then return end
@@ -384,16 +489,18 @@ local function OnPreClick(_, _, down)
   if down then OnPress() else OnRelease() end
 end
 
+-- Draws after both edges, so a hold shows at once and the release (or its cancel) ends it in the same frame.
 local function OnPostClick(_, _, down)
-  if down or status ~= "done" then return end
-  DropPress()
+  if status ~= "done" then return end
+  if not down then DropPress() end
+  Draw(false)
 end
 
 --- Called after the setting changed (the value is already saved). Acts at once out of combat; in combat
 --  PLAYER_REGEN_ENABLED catches up. Safe before setup.
 function AHXShortcuts.SettingsChanged()
   if status ~= "done" or InCombat() then return end
-  Evaluate()
+  Evaluate(true)
 end
 
 --- nil (not tried yet), "done" or "skipped".
@@ -406,6 +513,7 @@ function AHXShortcuts.IsLive() return bound end
 function AHXShortcuts.GetOwner() return bindingOwner end
 function AHXShortcuts.GetUpdateFrame() return updateFrame end
 function AHXShortcuts.IsPressed() return press ~= nil end
+function AHXShortcuts.GetFooter() return footer end
 
 --- "idle", "holding" and the press's GetTime() start, or "armed". The hold prompt draws from this.
 function AHXShortcuts.GetHoldState()
@@ -489,6 +597,15 @@ local function NewXButton()
   return button
 end
 
+--- SofaboundAHXFooter below the AH window, or nil when it can't be made: the footer is never needed for X.
+local function NewFooter(ah)
+  local ui = ns.ControllerUI
+  local f = ui.NewFooter(FOOTER_NAME, ah, FOOTER_KEYS)
+  f:ClearAllPoints()
+  f:SetPoint("TOPRIGHT", ah, "BOTTOMRIGHT", FOOTER_X, FOOTER_Y)
+  return f
+end
+
 --- Returns true when set up, false when something Blizzard-side is missing. May raise; the caller treats
 --  that as missing too. Frames are created before any hook is installed.
 local function SetUp()
@@ -499,6 +616,8 @@ local function SetUp()
   bindingOwner:EnableMouse(false)
   updateFrame = CreateFrame("Frame")
   xButton = NewXButton()
+  local made, f = pcall(NewFooter, ah)
+  footer = made and f or nil
   -- Post-hooks only: each just marks dirty (the AH's also starts or stops the OnUpdate).
   ah:HookScript("OnShow", OnAuctionHouseShow)
   ah:HookScript("OnHide", OnAuctionHouseHide)
@@ -522,7 +641,7 @@ local function RegisterListeners()
 end
 
 local function Forget()
-  auctionHouse, buyDialog, panels, xButton = nil, nil, {}, nil
+  auctionHouse, buyDialog, panels, xButton, footer = nil, nil, {}, nil, nil
 end
 
 local function TrySetup()
@@ -541,7 +660,7 @@ local function TrySetup()
   status = "done"
   RegisterListeners()
   SetRunning(IsVisibleFrame(auctionHouse))
-  Evaluate()
+  Evaluate(true)
 end
 
 local function IsAddOnLoaded(name)
@@ -566,13 +685,14 @@ end)
 ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
   combat = true
   DropPress()
-  if status ~= "done" or InCombatLockdown() then return end
-  Unbind()
+  if status ~= "done" then return end
+  if not InCombatLockdown() then Unbind() end
+  Draw(false)
 end)
 
 ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
   combat = false
   if InCombatLockdown() then return end
   if pending then TrySetup() end
-  Evaluate()
+  Evaluate(true)
 end)

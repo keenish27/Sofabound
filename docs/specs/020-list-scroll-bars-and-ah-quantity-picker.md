@@ -1,6 +1,7 @@
 # 020: List scroll bars and an Auction House quantity picker
 
 Status: Built
+Replaced by spec 034: Part B, the AH quantity picker (removed; tap X now moves to the quantity box).
 Client: WoW Forever, Interface 16001
 Version bump: patch (0.8.0 → 0.8.1)
 

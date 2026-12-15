@@ -235,18 +235,26 @@ something as confirmed unless the user saw it.
   box. Pressing Post and buying afterwards were **not** tested (the user accepted the risk).
   `C_AuctionHouse.IsSellItemValid(loc)` shows the client's red error ("You cannot sell a soulbound
   item.") by itself: its `displayError` argument defaults to true. Coming back to the AH from the bags
-  with a trigger puts the D-pad cursor on the window's close X.
+  with a trigger puts the D-pad cursor on the window's close X. Sofabound no longer places the item (spec
+  034): `SetPostItem` is a likely second source of the mailbox popup below, so it only moves the cursor to
+  the slot and the player presses A.
 - Writing the AH quantity box (2026-12-12, spec 034 probe, out of combat, `issecurevariable`): `SetNumber`,
   `SetText` + `Insert`, and `SetQuantity` + the input-changed callback **all** leave addon marks. After
   `SetNumber` the marks appear once Blizzard's code reads the box (e.g. when the price changes), and the total
   stays stale until then. `Insert` does run Blizzard's input-changed callback, but still marked. With spec
   027's picker, a post and then the mailbox gave `ADDON_ACTION_FORBIDDEN`
-  (`SetPreferredGamepadInteractTarget()`) blamed on Sofabound. So never write into these boxes.
+  (`SetPreferredGamepadInteractTarget()`) blamed on Sofabound. So never write into these boxes: since spec
+  034, Sofabound writes nothing into the AH panels.
 - Tap and hold X at the AH (2026-12-12, spec 034 probe, out of combat, controller): setting a secure button's
   `type` and `clickbutton` from addon code **during** a press (`useOnKeyDown` false) and letting go pressed
   Blizzard's Buy, Buyout and Post buttons, with no marks and no popup at the mailbox afterwards.
   `SetTargetButtonForFrame` also reaches `ItemDisplay` (A then places the cursor item) and
-  `QuantityInput.InputBox`.
+  `QuantityInput.InputBox`. On gear, holding pressed nothing with no auction selected or on a tap; with an
+  auction selected it opened Blizzard's buyout popup, which could be cancelled or accepted, with no marks.
+- No mailbox popup without the writes (2026-12-12, spec 034 U5, two runs): after AH use with only the cursor
+  jumps and the held X above, the mailbox open 25 s and 21 s, closed, then 4 s and 6 s of walking before
+  `/reload`: no popup and no blocked action. Before, the popup came 23 s after opening and 1 s after
+  closing. A longer walk is still to be tested (spec 034 AC10).
 - Hold ring art (2026-12-12, spec 034 probe): `SetAtlas("gamepad-press&hold-loadBar")` with
   `SetRotation(math.pi)` and `SetRadialProgressBarPercent(p)` fills from the top on a plain addon texture.
 

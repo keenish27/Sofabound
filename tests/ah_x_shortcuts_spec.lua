@@ -6,6 +6,11 @@ describe("AHXShortcuts (spec 034 T4)", function()
   local X_ACTION = "CLICK SofaboundAHX:LeftButton"
 
   local function Action() return _G.GetBindingAction("PAD3", true) end
+  local function Footer() return _G.SofaboundAHXFooter end
+  local RING_ATLASES = {
+    "gamepad-press&hold-indicator-BG", "gamepad-press&hold-indicator", "gamepad-press&hold-loadBar-BG",
+    "gamepad-press&hold-loadBar-glw-BG", "gamepad-press&hold-loadBar", "gamepad-press&hold-spinnerTip",
+  }
   local function Frame() wow.RunOnUpdate(0) end
   local function Poll() wow.RunOnUpdate(0.25) end
 
@@ -26,6 +31,7 @@ describe("AHXShortcuts (spec 034 T4)", function()
   --- Sofabound initialized in gamepad style, with the fake smart navigation and restriction API.
   local function Init(opts)
     ns = wow.LoadAddon(opts)
+    for _, atlas in ipairs(RING_ATLASES) do wow.knownAtlases[atlas] = true end
     wow.InstallGamepadUI()
     wow.InstallRestrictedActions()
     wow.MakeSmartNavigation()
@@ -83,15 +89,19 @@ describe("AHXShortcuts (spec 034 T4)", function()
     return nil
   end
 
+  --- X is bound, and its footer (AC11) is shown.
   local function AssertLive()
     assert.equal(X_ACTION, Action())
     assert.equal(X.GetOwner(), OwnerOf("SofaboundAHX"))
     assert.is_true(X.IsLive())
+    assert.is_true(Footer():IsShown())
   end
 
+  --- X isn't bound, and its footer (when set up) is hidden.
   local function AssertIdle()
     assert.not_equal(X_ACTION, Action())
     assert.is_false(X.IsLive())
+    if Footer() then assert.is_false(Footer():IsShown()) end
   end
 
   local function Tap(seconds)
@@ -413,6 +423,7 @@ describe("AHXShortcuts (spec 034 T4)", function()
       assert.is_false(X.IsPressed())
       wow.ReleaseKey("PAD3")
       assert.equal(X_ACTION, Action())
+      assert.is_false(Footer():IsShown()) -- "PLAYER_REGEN_DISABLED disarms, unbinds and hides"
       Tap()
       assert.same({}, Targets())
       assert.is_false(X.IsPressed())
@@ -837,8 +848,15 @@ describe("AHXShortcuts (spec 034 T4)", function()
         Down()
         wow.AdvanceTime(0.5)
         AssertArmed(panelName)
+        local hold = Footer().prompts[2]
+        assert.matches("^Release: ", hold.text:GetText())
         breakIt()
         Up()
+        -- AC11: "Release:" and the full ring are gone in the same frame, or the footer is hidden.
+        if Footer():IsShown() then
+          assert.matches("^Hold: ", hold.text:GetText())
+          assert.is_false(hold.ring.bar:IsShown() and not hold.ring.tip:IsShown())
+        end
         if putBack then putBack() end
         Frame()
         AssertNothing()
@@ -1017,6 +1035,343 @@ describe("AHXShortcuts (spec 034 T4)", function()
       AssertLive()
       assert.same({}, wow.blocked)
       assert.same({}, wow.errors)
+    end)
+
+    describe("the X footer (spec 034 T6)", function()
+      local GOLD, WHITE = { 1, 0.82, 0, 1 }, { 1, 1, 1, 1 }
+      local PIECES = { "idleBG", "idle", "barBG", "glow", "bar", "tip" }
+      local IDLE, FILLING, ARMED = { "idleBG", "idle" }, { "barBG", "glow", "bar", "tip" }, { "barBG", "glow", "bar" }
+      local ENGLISH = { ["commodity buy"] = "Buy", ["gear buy"] = "Buyout", ["commodity sell"] = "Create Auction",
+        ["item sell"] = "Create Auction" }
+      local GLOBAL = { ["commodity buy"] = "AUCTION_HOUSE_BUY_BUTTON", ["gear buy"] = "AUCTION_HOUSE_BUYOUT_BUTTON",
+        ["commodity sell"] = "AUCTION_HOUSE_POST_BUTTON", ["item sell"] = "AUCTION_HOUSE_POST_BUTTON" }
+
+      local function Prompt(i) return Footer().prompts[i] end
+      local function HoldText() return Prompt(2).text:GetText() end
+
+      --- The hold ring's shown pieces, in PIECES order.
+      local function Ring()
+        local ring, shown = Prompt(2).ring, {}
+        for _, piece in ipairs(PIECES) do
+          if ring[piece]:IsShown() then shown[#shown + 1] = piece end
+        end
+        return shown
+      end
+
+      --- The hold prompt: its label, look (enabled or greyed) and ring pieces.
+      local function AssertHold(label, enabled, ring)
+        local prompt = Prompt(2)
+        assert.is_true(prompt.icon:IsShown())
+        assert.equal(enabled, prompt.icon.lookEnabled)
+        assert.is_true(prompt.text:IsShown())
+        assert.equal(label, prompt.text:GetText())
+        assert.equal(enabled and 1 or 0.5, prompt.text:GetAlpha())
+        assert.same(label:find("^Release: ") and WHITE or GOLD, prompt.text.textColor)
+        assert.same(ring, Ring())
+      end
+
+      --- The Quantity prompt: shown normal with `label`, or (nil) left out.
+      local function AssertQuantity(label)
+        local prompt = Prompt(1)
+        if not label then
+          assert.is_false(prompt.icon:IsShown())
+          assert.is_false(prompt.text:IsShown())
+          return
+        end
+        assert.is_true(prompt.icon:IsShown())
+        assert.is_true(prompt.icon.lookEnabled)
+        assert.equal(label, prompt.text:GetText())
+        assert.equal(1, prompt.text:GetAlpha())
+      end
+
+      it("is SofaboundAHXFooter on the AH window, TOPRIGHT at its BOTTOMRIGHT, unprotected and mouse-disabled",
+        function()
+        Ready()
+        local footer = Footer()
+        assert.equal(footer, X.GetFooter())
+        assert.equal(ah, footer:GetParent())
+        assert.same({ { "TOPRIGHT", ah, "BOTTOMRIGHT", 0, 0 } }, footer.points)
+        assert.is_false((footer:IsProtected()))
+        assert.is_false(footer:IsMouseEnabled())
+        assert.equal(44, footer:GetHeight())
+        assert.equal(2, #footer.prompts)
+        assert.is_nil(Prompt(1).ring)
+        assert.is_table(Prompt(2).ring)
+        assert.equal("PAD3", Prompt(1).icon.bindingKey)
+        assert.equal("PAD3", Prompt(2).icon.bindingKey)
+        assert.is_false(footer:IsShown()) -- the browse list: X isn't bound
+      end)
+
+      for _, name in ipairs(PANELS) do
+        it("on the " .. name .. " panel, names the action from the button, then the global, then English",
+          function()
+          Ready()
+          Open(name)
+          local button, global = Target(name), GLOBAL[name]
+          AssertQuantity(name ~= "gear buy" and "Quantity" or nil)
+          AssertHold("Hold: " .. button:GetText(), true, IDLE)
+          button:SetText("Kaufen")
+          Poll()
+          AssertHold("Hold: Kaufen", true, IDLE)
+          button:SetText(nil)
+          _G[global] = "Global"
+          Poll()
+          AssertHold("Hold: Global", true, IDLE)
+          _G[global] = nil
+          Poll()
+          AssertHold("Hold: " .. ENGLISH[name], true, IDLE)
+          -- A secret or raising GetText falls back too; a secret global is skipped.
+          button:SetText("Secret")
+          _G[global] = "Secret global"
+          _G.issecretvalue = function(value) return value == "Secret" or value == "Secret global" end
+          Poll()
+          AssertHold("Hold: " .. ENGLISH[name], true, IDLE)
+          _G[global] = "Global"
+          button.GetText = function() error("read failed") end
+          Poll()
+          AssertHold("Hold: Global", true, IDLE)
+          if name ~= "gear buy" then
+            _G.AUCTION_HOUSE_QUANTITY_LABEL = "Menge"
+            Poll()
+            AssertQuantity("Menge")
+            _G.AUCTION_HOUSE_QUANTITY_LABEL = "Secret"
+            Poll()
+            AssertQuantity("Quantity")
+          end
+          Down()
+          wow.AdvanceTime(0.5)
+          AssertArmed(name)
+          AssertHold("Release: Global", true, ARMED)
+          Up()
+          AssertHold("Hold: Global", true, IDLE)
+          assert.equal(1, #wow.secureClicks)
+          assert.same({}, wow.errors)
+        end)
+      end
+
+      it("Ready, holding, armed and released: the idle, filling and full rings, then idle in the same frame",
+        function()
+        Ready()
+        Open("commodity sell")
+        AssertQuantity("Quantity")
+        AssertHold("Hold: Create Auction", true, IDLE)
+        Down()
+        AssertHold("Hold: Create Auction", true, FILLING) -- from the press itself
+        assert.equal(0, Prompt(2).ring.bar.radialPercent)
+        wow.AdvanceTime(0.25)
+        AssertHold("Hold: Create Auction", true, FILLING)
+        assert.near(0.5, Prompt(2).ring.bar.radialPercent, 1e-9)
+        wow.AdvanceTime(0.25)
+        AssertArmed("commodity sell")
+        AssertHold("Release: Create Auction", true, ARMED)
+        assert.equal(1, Prompt(2).ring.bar.radialPercent)
+        wow.AdvanceTime(1)
+        Poll()
+        AssertHold("Release: Create Auction", true, ARMED)
+        AssertQuantity("Quantity")
+        Up()
+        AssertHold("Hold: Create Auction", true, IDLE)
+        assert.same({ 0, 0, 1, 0, 0 }, Pressed())
+        Frame()
+        AssertHold("Hold: Create Auction", true, IDLE)
+      end)
+
+      it("a tap, and a hold dropped before arming, go back to the idle ring in the same frame", function()
+        Ready()
+        Open("commodity sell")
+        Down()
+        wow.AdvanceTime(0.2)
+        AssertHold("Hold: Create Auction", true, FILLING)
+        Up()
+        AssertHold("Hold: Create Auction", true, IDLE)
+        Down()
+        wow.AdvanceTime(0.2)
+        commSell.PostButton:SetText("Post it") -- another item: the press is dropped, the label redrawn
+        wow.SetSellItem(ah, "commodity", 20)
+        Frame()
+        assert.is_false(X.IsPressed())
+        AssertHold("Hold: Post it", true, IDLE)
+        Up()
+        AssertHold("Hold: Post it", true, IDLE)
+      end)
+
+      -- The States table's greyed rows: { name, panel, make the button unusable }.
+      local greyed = {
+        { "disabled", "commodity sell", function() commSell.PostButton:Disable() end },
+        { "hidden", "item sell", function() itemSell.PostButton:Hide() end },
+        { "with no auction selected (gear buy)", "gear buy",
+          function() gear:OnAuctionSelected(nil); gear.auctionID = nil end },
+      }
+      for _, case in ipairs(greyed) do
+        it("greys the hold prompt with no ring while its button is " .. case[1] .. "; holding draws nothing",
+          function()
+          Ready()
+          Open(case[2])
+          case[3]()
+          Poll()
+          local label = "Hold: " .. ENGLISH[case[2]]
+          AssertHold(label, false, {})
+          AssertQuantity(case[2] ~= "gear buy" and "Quantity" or nil)
+          Down()
+          wow.AdvanceTime(0.3)
+          AssertHold(label, false, {})
+          wow.AdvanceTime(0.3)
+          AssertHold(label, false, {})
+          Up()
+          AssertHold(label, false, {})
+          AssertNothing()
+        end)
+      end
+
+      it("a press begun greyed draws nothing after the button is enabled", function()
+        Ready()
+        Open("commodity sell")
+        commSell.PostButton:Disable()
+        Poll()
+        Down()
+        wow.AdvanceTime(0.2)
+        commSell.PostButton:Enable()
+        Frame()
+        AssertHold("Hold: Create Auction", true, IDLE)
+        wow.AdvanceTime(0.5)
+        AssertHold("Hold: Create Auction", true, IDLE)
+        Up()
+        AssertNothing()
+      end)
+
+      it("disabled mid-hold: the ring stops and the prompt greys, with no restart until X is pressed again",
+        function()
+        Ready()
+        Open("commodity sell")
+        Down()
+        wow.AdvanceTime(0.2)
+        AssertHold("Hold: Create Auction", true, FILLING)
+        commSell.PostButton:Disable()
+        Frame()
+        AssertHold("Hold: Create Auction", false, {})
+        commSell.PostButton:Enable()
+        Frame()
+        AssertHold("Hold: Create Auction", true, IDLE)
+        wow.AdvanceTime(0.6)
+        AssertHold("Hold: Create Auction", true, IDLE)
+        Up()
+        AssertNothing()
+        Down()
+        AssertHold("Hold: Create Auction", true, FILLING)
+        -- Disabled after arming: Release goes in the same frame.
+        wow.AdvanceTime(0.5)
+        AssertHold("Release: Create Auction", true, ARMED)
+        commSell.PostButton:Disable()
+        Frame()
+        AssertDisarmed()
+        AssertHold("Hold: Create Auction", false, {})
+        Up()
+        AssertNothing()
+      end)
+
+      it("leaves Quantity out without a visible box, and the poll adds it when the box shows", function()
+        Ready()
+        wow.SetSellItem(ah, "item", 1)
+        Frame()
+        AssertQuantity(nil)
+        AssertHold("Hold: Create Auction", true, IDLE)
+        assert.same({ "TOPLEFT", Footer(), "TOPLEFT", 10, -10 }, Prompt(2).icon.points[1])
+        wow.SetSellItem(ah, "item", 3) -- no hook fires: the poll picks up the box
+        Poll()
+        AssertQuantity("Quantity")
+      end)
+
+      it("redraws unchanged prompts only for an event, not for the poll", function()
+        Ready()
+        Open("commodity buy")
+        local draws = 0
+        local setPrompts = ns.ControllerUI.SetFooterPrompts
+        ns.ControllerUI.SetFooterPrompts = function(...)
+          local changed = setPrompts(...)
+          if changed then draws = draws + 1 end
+          return changed
+        end
+        Poll()
+        Poll()
+        assert.equal(0, draws)
+        wow.FireEvent("GAME_PAD_ACTIVE_CHANGED", true)
+        Frame()
+        assert.equal(1, draws)
+      end)
+
+      it("hides at combat start and shows again when it ends; X down in combat draws nothing", function()
+        Ready()
+        Open("commodity buy")
+        assert.is_true(Footer():IsShown())
+        wow.FireEvent("PLAYER_REGEN_DISABLED")
+        wow.inCombat = true
+        assert.is_false(Footer():IsShown())
+        Poll()
+        assert.is_false(Footer():IsShown())
+        wow.inCombat = false
+        wow.FireEvent("PLAYER_REGEN_ENABLED")
+        AssertHold("Hold: Buy", true, IDLE)
+        assert.is_true(Footer():IsShown())
+      end)
+
+      it("with ControllerUI's drawing raising, a hold still presses once and disarms, and X still unbinds",
+        function()
+        Ready()
+        for _, fn in ipairs({ "SetFooterPrompts", "SetHoldProgress", "HideFooter" }) do
+          ns.ControllerUI[fn] = function() error("draw failed") end
+        end
+        Open("commodity sell")
+        assert.equal(X_ACTION, Action())
+        Down()
+        wow.AdvanceTime(0.5)
+        AssertArmed("commodity sell")
+        Up()
+        assert.equal(1, #wow.secureClicks)
+        assert.same({ 0, 0, 1, 0, 0 }, Pressed())
+        AssertDisarmed()
+        ns.db.ahXShortcuts.enabled = false
+        X.SettingsChanged()
+        assert.not_equal(X_ACTION, Action())
+        assert.same({}, wow.blocked)
+        assert.same({}, wow.errors)
+      end)
+
+      it("without a footer (NewFooter raising), X is still set up and a hold still presses", function()
+        Init()
+        ns.ControllerUI.NewFooter = function() error("no footer") end
+        LoadAH()
+        wow.SetSmartNavigationActiveFrame(ah)
+        Focus()
+        Open("commodity sell")
+        assert.equal("done", X.GetStatus())
+        assert.is_nil(X.GetFooter())
+        assert.equal(X_ACTION, Action())
+        Down()
+        wow.AdvanceTime(0.5)
+        Up()
+        assert.same({ 0, 0, 1, 0, 0 }, Pressed())
+        AssertDisarmed()
+        assert.same({}, wow.errors)
+      end)
+
+      it("without the ring atlases, the words still show and a hold still works", function()
+        Init()
+        for _, atlas in ipairs(RING_ATLASES) do wow.knownAtlases[atlas] = nil end
+        LoadAH()
+        wow.SetSmartNavigationActiveFrame(ah)
+        Focus()
+        Open("commodity buy")
+        assert.is_nil(Prompt(2).ring)
+        assert.equal("Hold: Buy", HoldText())
+        Down()
+        wow.AdvanceTime(0.25)
+        assert.equal("Hold: Buy", HoldText())
+        wow.AdvanceTime(0.25)
+        assert.equal("Release: Buy", HoldText())
+        Up()
+        assert.equal(1, #buy.purchaseStarts)
+        assert.same({}, wow.errors)
+      end)
     end)
   end)
 

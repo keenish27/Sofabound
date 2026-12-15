@@ -18,6 +18,13 @@ read_globals = {
   -- Blizzard's strings for the Buy dialog's button texts: footer label fallbacks (spec 007). Read
   -- as plain globals at call time and checked to be non-empty, non-secret strings.
   "AUCTION_HOUSE_DIALOG_BUY_NOW",
+  -- The X footer's labels (spec 034), read at call time and checked like the above: the button texts
+  -- (Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseCommoditiesBuyFrame.xml:61, SharedTemplates.xml:153,
+  -- SellFrame.xml:259) and the quantity box's label (CommoditiesBuyFrame.xml:45, SellFrame.xml:232).
+  "AUCTION_HOUSE_BUY_BUTTON",
+  "AUCTION_HOUSE_BUYOUT_BUTTON",
+  "AUCTION_HOUSE_POST_BUTTON",
+  "AUCTION_HOUSE_QUANTITY_LABEL",
   "bit",
   "C_AddOns",
   -- C_ChatInfo.PerformEmote(token) (ChatInfoDocumentation.lua: HasRestrictions, returns success): plays an

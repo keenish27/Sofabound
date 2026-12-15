@@ -8,7 +8,7 @@ Spec: docs/specs/034-ah-x-shortcuts.md
 | T3 | Add the hold prompt and its ring to ControllerUI | none | no | yes | done |
 | T4 | Add the X module: binding, tap and setting | T2 | yes | no | done |
 | T5 | Add hold X: arm, re-check and press Blizzard's button | T4 | yes | no | done |
-| T6 | Show the X footer and update the docs | T3, T5 | yes | yes | todo |
+| T6 | Show the X footer and update the docs | T3, T5 | yes | yes | done |
 
 Why this order: T1 and T2 remove every write into Blizzard's panels, so the cause of the popup is gone first. The picker
 goes before the new module because both bind X. The addon loads and works after every task.

@@ -3639,6 +3639,8 @@ function M.Reset()
   -- The buy panel's quantity label (Blizzard_AuctionHouseCommoditiesBuyFrame.xml labelText). Its text
   -- isn't in the export, so it's unset by default (Sofabound's "Quantity" fallback); tests set it.
   _G.AUCTION_HOUSE_QUANTITY_LABEL = nil
+  -- The AH buttons' XML text globals (spec 034's X footer); not in the export either, so unset by default.
+  _G.AUCTION_HOUSE_BUY_BUTTON, _G.AUCTION_HOUSE_BUYOUT_BUTTON, _G.AUCTION_HOUSE_POST_BUTTON = nil, nil, nil
   -- The stack split footer's "Amount" label (Blizzard_FrameXML/Mainline/StackSplitFrame.lua); its text
   -- isn't in the export either, so it's unset by default (Sofabound's "Amount" fallback).
   _G.FRAME_ACTION_AMOUNT = nil
@@ -4358,7 +4360,7 @@ end
 local function NewBuyButton(display, panel, ah)
   local button = _G.CreateFrame("Button", nil, display)
   button:SetSize(196, 22)
-  button:SetText("Buy")
+  button:SetText(_G.AUCTION_HOUSE_BUY_BUTTON or "Buy") -- the XML text global (BuyFrame.xml:61)
   function button:SetDisableTooltip(title) self.disableTooltipTitle = title; self:SetEnabled(title == nil) end
   button:SetScript("OnClick", function()
     local itemID = display:GetItemID()
@@ -4772,6 +4774,8 @@ local function NewSellFrame(ah, isCommodity)
   panel.TotalPrice = NewPriceDisplay(panel)
   panel.PostButton = RecordingButton(panel, panel, "postClicks")
   panel.PostButton:SetSize(194, 22)
+  -- SellFrame.xml:259: the XML text AUCTION_HOUSE_POST_BUTTON (unset here; "Create Auction" in game, spec 034).
+  panel.PostButton:SetText(_G.AUCTION_HOUSE_POST_BUTTON or "Create Auction")
   panel.PostButton:SetFrameLevel(350)
   function panel.GetAuctionHouseFrame() return ah end
   function panel:GetItem() return self.itemLocation end

@@ -1,6 +1,7 @@
 # 029: Place the cursor item on the AH Sell tab automatically
 
 Status: Built (2026-12-07)
+Replaced by spec 034: the placement became a cursor jump to the Sell slot; the player presses A.
 Client: 16001
 Version bump: none (folded into the untagged 0.9.3: no TOC change, the 0.9.3 CHANGELOG entry and
 README "New in 0.9.3" get a line; user decision 2026-12-07)
