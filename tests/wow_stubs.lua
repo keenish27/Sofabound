@@ -315,6 +315,7 @@ local function DefaultAtlases()
 end
 M.knownAtlases = DefaultAtlases()
 M.missingTextures = {} -- texture paths SetTexture answers false for (path -> true)
+M.radialMissing = false -- true: textures made from now on have no SetRadialProgressBarPercent
 
 local timerSeq = 0
 local bindingSeq = 0 -- order of SetOverrideBindingClick calls (same-priority ties: last set wins)
@@ -621,6 +622,13 @@ function Texture:SetDesaturated(desaturated) self.desaturated = desaturated and 
 function Texture:IsDesaturated() return self.desaturated == true end
 function Texture:SetVertexColor(r, g, b, a) self.vertexColor = { r, g, b, a or 1 } end
 function Texture:GetVertexColor() return unpack(self.vertexColor or { 1, 1, 1, 1 }) end
+--- SetRadialProgressBarPercent(percent) (SimpleTextureBaseAPIDocumentation.lua:493, a non-nil
+--  normalizedValue): records it in radialPercent and refuses a non-number. Textures made while
+--  M.radialMissing is true have no such method, as a client without the call.
+function Texture:SetRadialProgressBarPercent(percent)
+  if type(percent) ~= "number" then error("SetRadialProgressBarPercent: percent must be a number", 2) end
+  self.radialPercent = percent
+end
 --- Like the client's SetRotation(radians): counter-clockwise radians.
 function Texture:SetRotation(radians) self.rotation = radians end
 function Texture:GetRotation() return self.rotation or 0 end
@@ -1129,6 +1137,7 @@ function Frame:CreateTexture(name, layer, _, sublevel)
   local texture = setmetatable({
     name = name, layer = layer, sublevel = sublevel, parent = self, points = {}, shown = true, alpha = 1,
   }, Texture)
+  if M.radialMissing then texture.SetRadialProgressBarPercent = false end
   self.textures = self.textures or {}
   self.textures[#self.textures + 1] = texture
   SetNamedGlobal(name, texture)
@@ -3571,7 +3580,7 @@ function M.Reset()
   M.auctionHouseAPIReads, M.auctionHouseFunctions, M.shownPopups = {}, {}, {}
   M.clubAPIReads = {}
   M.settingsUI = NewSettingsUI()
-  M.knownAtlases, M.missingTextures = DefaultAtlases(), {}
+  M.knownAtlases, M.missingTextures, M.radialMissing = DefaultAtlases(), {}, false
   M.wraps, M.secureActions, M.gamepadState, M.macroConditions, M.drivers = {}, {}, nil, {}, {}
   M.stickConfigNames = { [0] = "Movement", [1] = "Camera" }
   M.items, M.itemLoadRequests, M.spells = {}, {}, {}
@@ -3630,6 +3639,8 @@ function M.Reset()
   -- The buy panel's quantity label (Blizzard_AuctionHouseCommoditiesBuyFrame.xml labelText). Its text
   -- isn't in the export, so it's unset by default (Sofabound's "Quantity" fallback); tests set it.
   _G.AUCTION_HOUSE_QUANTITY_LABEL = nil
+  -- The AH buttons' XML text globals (spec 034's X footer); not in the export either, so unset by default.
+  _G.AUCTION_HOUSE_BUY_BUTTON, _G.AUCTION_HOUSE_BUYOUT_BUTTON, _G.AUCTION_HOUSE_POST_BUTTON = nil, nil, nil
   -- The stack split footer's "Amount" label (Blizzard_FrameXML/Mainline/StackSplitFrame.lua); its text
   -- isn't in the export either, so it's unset by default (Sofabound's "Amount" fallback).
   _G.FRAME_ACTION_AMOUNT = nil
@@ -4349,7 +4360,7 @@ end
 local function NewBuyButton(display, panel, ah)
   local button = _G.CreateFrame("Button", nil, display)
   button:SetSize(196, 22)
-  button:SetText("Buy")
+  button:SetText(_G.AUCTION_HOUSE_BUY_BUTTON or "Buy") -- the XML text global (BuyFrame.xml:61)
   function button:SetDisableTooltip(title) self.disableTooltipTitle = title; self:SetEnabled(title == nil) end
   button:SetScript("OnClick", function()
     local itemID = display:GetItemID()
@@ -4543,6 +4554,102 @@ function M.FireCommodityResults(ah, kind)
 end
 
 ---------------------------------------------------------------------------
+-- The gear buy panel (spec 034 T4; opt-in through M.MakeItemBuyFrame(ah)). Written from the export's
+-- behaviour, not copied. Paths are under Blizzard_AuctionHouseUI/Shared/:
+--   * Frame.xml:107 (hidden) and Frame.lua:504-508, 541-575: ah.ItemBuyFrame shows only in "ItemBuy" mode.
+--   * ItemBuyFrame.xml:34-43: BuyoutFrame (AuctionHouseBuyoutFrameTemplate) and BidFrame; their BuyoutButton
+--     and BidButton (SharedTemplates.xml:135-161, UIPanelButtonTemplate + ButtonWithDisableTooltipTemplate,
+--     texts AUCTION_HOUSE_BUYOUT_BUTTON / AUCTION_HOUSE_BID_BUTTON). SetDisableTooltip(title) disables the
+--     button whenever a title is given (Blizzard_UIPanelTemplates/Shared/UIPanelTemplatesShared.lua:324-328).
+--   * Util.lua:105-170 (AuctionHouseBuySystemMixin): SetAuction stores auctionID and sets both prices;
+--     ResetPrice sets them to 0 but keeps auctionID. ItemBuyFrame.lua: OnLoad resets the price, a selection of
+--     nil resets it (OnAuctionSelected), OnHide calls SetAuction(nil) (auctionID cleared).
+--   * SharedTemplates.lua:703-717: Buyout is disabled for the player's own auction, a price above the player's
+--     money, or no price; :673-688: Bid likewise (a high bid or no minimum bid, too little money, own auction).
+-- The player's money is frame.money (default 10^9 copper) instead of GetMoney(). A Buyout or Bid click is
+-- recorded in frame.buyoutClicks / frame.bidClicks ({ secure, inCombat, auctionID }); with an auction it is
+-- also recorded in frame.buyouts / frame.bids. Neither starts a purchase or opens a popup here.
+---------------------------------------------------------------------------
+do
+  local function DisableTooltipButton(parent, text)
+    local button = _G.CreateFrame("Button", nil, parent)
+    button:SetSize(110, 22)
+    button:SetText(text)
+    function button:SetDisableTooltip(title) self.disableTooltipTitle = title; self:SetEnabled(title == nil) end
+    return button
+  end
+
+  local function RecordClick(frame, clicks, done)
+    frame[clicks][#frame[clicks] + 1] = { secure = M.inSecureClick, inCombat = M.inCombat, auctionID = frame.auctionID }
+    if frame.auctionID ~= nil then frame[done][#frame[done] + 1] = frame.auctionID end
+  end
+
+  --- Adds ah.ItemBuyFrame to a fake from M.MakeAuctionHouse(). Methods as Blizzard's: SetAuction(auctionID,
+  --  minBid, buyout, isOwnerItem, isPlayerHighBid), ResetPrice(), OnAuctionSelected(data) with data =
+  --  { auctionID, minBid, buyoutAmount, isOwned } or nil, HasAuctionSelected().
+  function M.MakeItemBuyFrame(ah)
+    assert(type(ah) == "table" and ah.SetDisplayMode, "MakeItemBuyFrame: call MakeAuctionHouse first")
+    local frame = _G.CreateFrame("Frame", nil, ah)
+    frame:Hide()
+    frame.money = 1000000000
+    frame.buyoutClicks, frame.bidClicks, frame.buyouts, frame.bids = {}, {}, {}, {}
+    frame.BuyoutFrame = _G.CreateFrame("Frame", nil, frame)
+    frame.BidFrame = _G.CreateFrame("Frame", nil, frame)
+    local buyout = DisableTooltipButton(frame.BuyoutFrame, _G.AUCTION_HOUSE_BUYOUT_BUTTON or "Buyout")
+    local bid = DisableTooltipButton(frame.BidFrame, _G.AUCTION_HOUSE_BID_BUTTON or "Bid")
+    frame.BuyoutFrame.BuyoutButton, frame.BidFrame.BidButton = buyout, bid
+    buyout:SetScript("OnClick", function() RecordClick(frame, "buyoutClicks", "buyouts") end)
+    bid:SetScript("OnClick", function() RecordClick(frame, "bidClicks", "bids") end)
+    function frame:SetAuction(auctionID, minBid, buyoutPrice, isOwnerItem, isPlayerHighBid)
+      self.auctionID, self.selected = auctionID, auctionID ~= nil
+      minBid, buyoutPrice = minBid or 0, buyoutPrice or 0
+      self.minBid, self.buyoutPrice = minBid, buyoutPrice
+      if isOwnerItem then
+        buyout:SetDisableTooltip("own")
+      elseif buyoutPrice > self.money then
+        buyout:SetDisableTooltip("money")
+      elseif buyoutPrice <= 0 then
+        buyout:SetDisableTooltip("")
+      else
+        buyout:SetDisableTooltip(nil)
+      end
+      if isPlayerHighBid or minBid == 0 then
+        bid:SetDisableTooltip("")
+      elseif minBid > self.money then
+        bid:SetDisableTooltip("money")
+      elseif isOwnerItem then
+        bid:SetDisableTooltip("own")
+      else
+        bid:SetDisableTooltip(nil)
+      end
+    end
+    function frame:ResetPrice()
+      local id = self.auctionID
+      self:SetAuction(nil, 0, 0)
+      self.auctionID = id
+    end
+    function frame:OnAuctionSelected(data)
+      if data == nil then
+        self.selected = false
+        self:ResetPrice()
+      else
+        self:SetAuction(data.auctionID, data.minBid, data.buyoutAmount, data.isOwned)
+      end
+    end
+    function frame:HasAuctionSelected() return self.selected == true end
+    frame:SetScript("OnHide", function(self) self.selected = false; self:SetAuction(nil) end)
+    frame:ResetPrice()
+    ah.ItemBuyFrame = frame
+    local setMode = ah.SetDisplayMode
+    function ah:SetDisplayMode(mode)
+      setMode(self, mode)
+      frame:SetShown(self.displayMode == "ItemBuy")
+    end
+    return frame
+  end
+end
+
+---------------------------------------------------------------------------
 -- Sell panels (spec 027 T3; opt-in through M.MakeSellFrames(ah))
 -- Written from the export's behaviour, not copied. Paths are under Blizzard_AuctionHouseUI/:
 --   Sell = Shared/Blizzard_AuctionHouseSellFrame.lua/.xml,
@@ -4667,6 +4774,8 @@ local function NewSellFrame(ah, isCommodity)
   panel.TotalPrice = NewPriceDisplay(panel)
   panel.PostButton = RecordingButton(panel, panel, "postClicks")
   panel.PostButton:SetSize(194, 22)
+  -- SellFrame.xml:259: the XML text AUCTION_HOUSE_POST_BUTTON (unset here; "Create Auction" in game, spec 034).
+  panel.PostButton:SetText(_G.AUCTION_HOUSE_POST_BUTTON or "Create Auction")
   panel.PostButton:SetFrameLevel(350)
   function panel.GetAuctionHouseFrame() return ah end
   function panel:GetItem() return self.itemLocation end

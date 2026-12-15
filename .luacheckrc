@@ -18,30 +18,28 @@ read_globals = {
   -- Blizzard's strings for the Buy dialog's button texts: footer label fallbacks (spec 007). Read
   -- as plain globals at call time and checked to be non-empty, non-secret strings.
   "AUCTION_HOUSE_DIALOG_BUY_NOW",
+  -- The X footer's labels (spec 034), read at call time and checked like the above: the button texts
+  -- (Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseCommoditiesBuyFrame.xml:61, SharedTemplates.xml:153,
+  -- SellFrame.xml:259) and the quantity box's label (CommoditiesBuyFrame.xml:45, SellFrame.xml:232).
+  "AUCTION_HOUSE_BUY_BUTTON",
+  "AUCTION_HOUSE_BUYOUT_BUTTON",
+  "AUCTION_HOUSE_POST_BUTTON",
+  "AUCTION_HOUSE_QUANTITY_LABEL",
   "bit",
   "C_AddOns",
   -- C_ChatInfo.PerformEmote(token) (ChatInfoDocumentation.lua: HasRestrictions, returns success): plays an
   -- emote slice (spec 030). Only Ring.lua's Ring.PerformPickedEmote uses it, looked up through _G at call
   -- time and called under pcall with one argument (tests/static_spec.lua).
   "C_ChatInfo",
-  -- C_AuctionHouse.MakeItemKey / HasSearchResults / GetCommoditySearchResultsQuantity: the quantity
-  -- picker's results check and maximum on the buy panel (spec 020 T6), and GetAvailablePostCount:
-  -- its maximum on the sell panels (spec 027 T3), all in AuctionHouseDocumentation.lua. Read at call
-  -- time under pcall, and only in AHQuantityPicker.lua. Also IsSellItemValid(item) (:808-823; its
-  -- displayError defaults to true, so the client shows its own error) in AHSellPlace.lua (spec 029),
-  -- called once per transition with one argument, under pcall. No other key is allowed in either file,
-  -- and no other file may name the API (tests/static_spec.lua, tests/ah_buy_confirm_spec.lua).
-  "C_AuctionHouse",
   -- C_Cursor.GetCursorItem() (CursorDocumentation.lua:11-19: an ItemLocation, or nothing): the item on
-  -- the cursor, placed on the AH Sell tab (spec 029). Read at call time under pcall, only in
+  -- the cursor, only checked for being there (spec 034). Read at call time under pcall, only in
   -- AHSellPlace.lua.
   "C_Cursor",
   -- Blizzard's AH popup names (Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseFrame.lua:131-137),
   -- each checked with StaticPopup_Visible(name) (Blizzard_StaticPopup/StaticPopup.lua:179-181), and
   -- the multisell progress frame (Blizzard_AuctionHouseUI/Mainline/Blizzard_AuctionHouseMultisell.xml:4),
-  -- only its IsShown(): the sell prompt hides while one is shown (spec 027 T3). Read only, at call
-  -- time, under pcall: in AHQuantityPicker.lua, AHSearchShortcuts.lua (spec 028) and AHSellPlace.lua
-  -- (spec 029, which places nothing while one is shown).
+  -- only its IsShown(). Read only, at call time, under pcall: in AHSearchShortcuts.lua (spec 028),
+  -- AHSellPlace.lua and AHXShortcuts.lua (spec 034), which do nothing while one is shown.
   "AUCTION_HOUSE_STATIC_POPUPS",
   "StaticPopup_Visible",
   "AuctionHouseMultisellProgressFrame",
@@ -135,8 +133,7 @@ read_globals = {
   -- smart navigation uses) and GetCVar(name) (CVarDocumentation.lua) as its fallback: ScrollList's
   -- right-stick top speed, the CVar SmartNavigationScrollSpeed (spec 020). Read only, each checked to
   -- be a function and called under pcall; a built-in default when neither answers. ChoiceBox reads
-  -- GamepadFocusStateColor and GamepadFocusStateOpacity with GetCVar the same way (spec 023), and so
-  -- does QuantityPicker for its focus glow (spec 027 F1).
+  -- GamepadFocusStateColor and GamepadFocusStateOpacity with GetCVar the same way (spec 023).
   "GetCVar",
   "GetCVarNumberOrDefault",
   -- geterrorhandler(): Core reports a listener's error to it and runs the event's other listeners.
@@ -163,15 +160,17 @@ read_globals = {
   "GAMEPAD_STICK_RIGHT_VERTICAL",
   -- IsKeyDown(key) (InputDocumentation.lua:115; the result can be nil): closes an open ring after
   -- another controller button is released (spec 023, Rings.lua, for RingPress.KEYS), and tells which
-  -- triggers are held at a press while placing a ring (spec 033, RingEditorPlace.lua). Only those two use
-  -- it, out of combat. Read at call time, checked to be a function and called under pcall.
+  -- triggers are held at a press while placing a ring (spec 033, RingEditorPlace.lua), and keeps
+  -- AHXShortcuts.lua from binding X while it's held (spec 034). Only those three use it, out of combat.
+  -- Read at call time, checked to be a function and called under pcall.
   "IsKeyDown",
   "issecretvalue",
   -- Blizzard colour objects; the ring labels read them through _G at call time (spec 014).
   "NORMAL_FONT_COLOR",
   "DISABLED_FONT_COLOR",
-  -- More color objects, only in ChoiceBox.lua (spec 023): its list's text, with NORMAL_FONT_COLOR
-  -- (Blizzard_Menu/MenuTemplates.lua:483-557), and its pointer's tint (Blizzard_GamepadSmartNavigation/
+  -- More color objects, in ChoiceBox.lua (spec 023) and, for HIGHLIGHT_FONT_COLOR, ControllerUI.lua
+  -- (spec 034, the armed label): ChoiceBox's list text, with NORMAL_FONT_COLOR (Blizzard_Menu/
+  -- MenuTemplates.lua:483-557), and its pointer's tint (Blizzard_GamepadSmartNavigation/
   -- SmartNavigation.xml:35). Their values aren't in the export. Read only, at call time, under
   -- pcall, with fallbacks.
   "HIGHLIGHT_FONT_COLOR",
@@ -221,19 +220,17 @@ read_globals = {
   -- GetCurrentButton() (SmartNavigation.lua:1825) and GetActiveFrame() (:1874-1878) under pcall and
   -- the rightStickScrolling field (:126, :300-315), and the SecureHelper-wrapped setter
   -- SetScrollFrameForFrame (:1017-1030), called under pcall and only out of combat. Also in
-  -- QuantityPicker.lua (spec 027 F1) for the read GetActiveFrame() under pcall and the two
-  -- SecureHelper-wrapped cursor calls HideCursor(true) (:396-411) and ShowCursor(false) (:374-394),
-  -- under pcall and only out of combat. Also in AHSearchShortcuts.lua (spec 028) for the one
-  -- SecureHelper-wrapped setter SetTargetButtonForFrame (:1004-1015), in exactly three bare lines
+  -- AHSearchShortcuts.lua (spec 028) for the one SecureHelper-wrapped setter
+  -- SetTargetButtonForFrame (:1004-1015), in exactly three bare lines
   -- (the AH frame with its search box, its Filter button, or nil), under pcall and only out of combat.
-  -- Also in AHSellPlace.lua (spec 029) for the same setter in exactly two bare lines (the AH frame with
-  -- the placed sell panel's PriceInput.MoneyInputFrame.GoldBox, or nil), under pcall, only out of combat
-  -- and after a placement. Every other use is banned (tests/static_spec.lua).
+  -- Also in AHSellPlace.lua (spec 034) for the same setter in exactly three bare lines (the AH frame with
+  -- the sell panel's ItemDisplay, its PriceInput.MoneyInputFrame.GoldBox, or nil), and in AHXShortcuts.lua
+  -- (spec 034) in exactly two (the AH frame with a panel's QuantityInput.InputBox, or nil), under pcall and
+  -- only out of combat. Every other use is banned (tests/static_spec.lua).
   "SmartNavigation",
   -- C_RestrictedActions: read only, IsAddOnRestrictionActive(Enum.AddOnRestrictionType.Combat)
   -- under pcall right before StickScroll.lua's smart-navigation setter call (spec 021) and
-  -- QuantityPicker.lua's two cursor calls (spec 027 F1), AHSearchShortcuts.lua's and AHSellPlace.lua's
-  -- target setter calls (specs 028, 029), the check
+  -- AHSearchShortcuts.lua's, AHSellPlace.lua's and AHXShortcuts.lua's target setter calls (specs 028, 034), the check
   -- Blizzard's SecureHelper validator makes (SecureHelper.lua:14-15, :26-28;
   -- RestrictedActionsDocumentation.lua:55-68). Skipped when missing.
   "C_RestrictedActions",
@@ -262,8 +259,7 @@ read_globals = {
   -- docs; Blizzard_ActionBar/Shared/ActionButton.lua and Blizzard_GamepadActionBars use them the
   -- same way. UIErrorsFrame:AddMessage(text, RED_FONT_COLOR:GetRGB()) as Blizzard's gamepad bar does
   -- (Blizzard_UIErrorsFrame; read-only use, no hooks). All read at call time and checked first.
-  -- ClearCursor is also called by AHSellPlace.lua (spec 029) right after the cursor item was placed on
-  -- the AH Sell tab, as Blizzard's own Sell slot does.
+  -- ClearCursor is also called by RingEditorDrag.lua. No AH module may call it (spec 034).
   "C_ActionBar",
   "C_GamepadUI",
   "ClearCursor",

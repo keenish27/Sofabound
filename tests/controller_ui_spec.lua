@@ -520,6 +520,214 @@ describe("ControllerUI", function()
       end)
     end)
 
+    describe("the hold prompt and its ring (spec 034 T3)", function()
+      local HOLD_KEYS = {
+        { bindingKey = "PAD3", fallbackText = "X" },
+        { bindingKey = "PAD3", fallbackText = "X", hold = true },
+      }
+      local ATLAS = {
+        idleBG = "gamepad-press&hold-indicator-BG", idle = "gamepad-press&hold-indicator",
+        barBG = "gamepad-press&hold-loadBar-BG", glow = "gamepad-press&hold-loadBar-glw-BG",
+        bar = "gamepad-press&hold-loadBar", tip = "gamepad-press&hold-spinnerTip",
+      }
+      local PIECES = { "idleBG", "idle", "barBG", "glow", "bar", "tip" }
+
+      local function AllowRing()
+        for _, atlas in pairs(ATLAS) do wow.knownAtlases[atlas] = true end
+      end
+      local function HoldFooter(keys)
+        return UI.NewFooter("SofaboundHoldFooter", parent, keys or HOLD_KEYS)
+      end
+      local function Hold(enabled, armed)
+        return {
+          { label = "Quantity", enabled = true },
+          { label = "Hold: Buy", armedLabel = "Release: Buy", enabled = enabled, armed = armed },
+        }
+      end
+      local function Shown(ring)
+        local shown = {}
+        for _, name in ipairs(PIECES) do
+          if ring[name]:IsShown() then shown[#shown + 1] = name end
+        end
+        return shown
+      end
+
+      before_each(AllowRing)
+
+      it("builds the six pieces on the hold prompt's icon, at the icon texture's bounds", function()
+        local footer = HoldFooter()
+        local ring, icon = footer.prompts[2].ring, footer.prompts[2].icon
+        local expected = {
+          idleBG = { "BACKGROUND", 0 }, idle = { "ARTWORK", 2 }, barBG = { "BACKGROUND", 0 },
+          glow = { "BACKGROUND", 1 }, bar = { "ARTWORK", 1 }, tip = { "ARTWORK", 2 },
+        }
+        for _, name in ipairs(PIECES) do
+          local t = ring[name]
+          assert.equal(ATLAS[name], t:GetAtlas())
+          assert.same(expected[name], { t.layer, t.sublevel })
+          assert.equal(icon, t.parent)
+          assert.same({ "TOPLEFT", icon.icon, "TOPLEFT" }, { t.points[1][1], t.points[1][2], t.points[1][3] })
+          assert.same({ "BOTTOMRIGHT", icon.icon, "BOTTOMRIGHT" },
+            { t.points[2][1], t.points[2][2], t.points[2][3] })
+          assert.is_false(t:IsShown())
+        end
+        assert.equal(math.pi, ring.bar:GetRotation())
+      end)
+
+      it("gives no ring to a prompt without hold, and the second ring leaves the first prompt alone", function()
+        local footer = HoldFooter()
+        assert.is_nil(footer.prompts[1].ring)
+        assert.is_nil(footer.prompts[1].icon.textures[2])
+        UI.SetFooterPrompts(footer, Hold(true, false))
+        UI.SetHoldProgress(footer, 1, 0.5) -- no ring: nothing happens, no error
+        assert.equal(1, #footer.prompts[1].icon.textures)
+      end)
+
+      it("shows the idle ring, then the filling ring at 0 and 0.5", function()
+        local footer = HoldFooter()
+        UI.SetFooterPrompts(footer, Hold(true, false))
+        local ring = footer.prompts[2].ring
+        assert.same({ "idleBG", "idle" }, Shown(ring))
+        UI.SetHoldProgress(footer, 2, 0)
+        assert.same({ "barBG", "glow", "bar", "tip" }, Shown(ring))
+        assert.equal(0, ring.bar.radialPercent)
+        assert.equal(0, ring.glow:GetAlpha())
+        assert.equal(0, ring.tip:GetRotation())
+        UI.SetHoldProgress(footer, 2, 0.5)
+        assert.equal(0.5, ring.bar.radialPercent)
+        assert.equal(0.5, ring.glow:GetAlpha())
+        assert.equal(-math.pi, ring.tip:GetRotation())
+        UI.SetHoldProgress(footer, 2, nil)
+        assert.same({ "idleBG", "idle" }, Shown(ring))
+      end)
+
+      it("clamps progress below 0 and above 1, and shows the full ring only for armed", function()
+        local footer = HoldFooter()
+        UI.SetFooterPrompts(footer, Hold(true, false))
+        local ring = footer.prompts[2].ring
+        UI.SetHoldProgress(footer, 2, -3)
+        assert.same({ 0, 0 }, { ring.bar.radialPercent, ring.glow:GetAlpha() })
+        UI.SetHoldProgress(footer, 2, 7)
+        assert.same({ 1, 1, -2 * math.pi }, { ring.bar.radialPercent, ring.glow:GetAlpha(), ring.tip:GetRotation() })
+        assert.same({ "barBG", "glow", "bar", "tip" }, Shown(ring)) -- a progress of 1 keeps the tip
+        UI.SetFooterPrompts(footer, Hold(true, true))
+        assert.same({ "barBG", "glow", "bar" }, Shown(ring))
+        assert.equal(1, ring.bar.radialPercent)
+        assert.equal(1, ring.glow:GetAlpha())
+        UI.SetHoldProgress(footer, 2, nil)
+        UI.SetFooterPrompts(footer, Hold(true, false))
+        assert.same({ "idleBG", "idle" }, Shown(ring))
+      end)
+
+      it("draws no ring while disabled, with or without progress, and the idle ring when enabled again", function()
+        local footer = HoldFooter()
+        UI.SetFooterPrompts(footer, Hold(false, false))
+        local ring = footer.prompts[2].ring
+        assert.same({}, Shown(ring))
+        UI.SetHoldProgress(footer, 2, 0.5)
+        assert.same({}, Shown(ring))
+        UI.SetFooterPrompts(footer, Hold(true, false))
+        assert.same({ "idleBG", "idle" }, Shown(ring))
+        UI.SetHoldProgress(footer, 2, 0.5)
+        UI.SetFooterPrompts(footer, Hold(false, true)) -- disabled wins over armed
+        assert.same({}, Shown(ring))
+        UI.SetFooterPrompts(footer, Hold(true, false))
+        assert.same({ "idleBG", "idle" }, Shown(ring))
+      end)
+
+      it("starts again from the idle ring after the prompt or footer was hidden", function()
+        local footer = HoldFooter()
+        UI.SetFooterPrompts(footer, Hold(true, false))
+        local ring = footer.prompts[2].ring
+        UI.SetHoldProgress(footer, 2, 0.5)
+        UI.SetFooterPrompts(footer, { Hold(true, false)[1] })
+        assert.same({}, Shown(ring))
+        UI.SetHoldProgress(footer, 2, 0.5) -- not showing: ignored
+        assert.same({}, Shown(ring))
+        UI.SetFooterPrompts(footer, Hold(true, false))
+        assert.same({ "idleBG", "idle" }, Shown(ring))
+        UI.SetHoldProgress(footer, 2, 0.5)
+        UI.HideFooter(footer)
+        UI.SetFooterPrompts(footer, Hold(true, false))
+        assert.same({ "idleBG", "idle" }, Shown(ring))
+      end)
+
+      it("keeps the width and the text position for Hold and Release, and colours the armed label", function()
+        local footer = HoldFooter()
+        local items = Hold(true, false)
+        items[2].armedLabel = "Release: Buyout now" -- the wider one
+        UI.SetFooterPrompts(footer, items)
+        local width, point = footer:GetWidth(), footer.prompts[2].icon.points[1]
+        local text = footer.prompts[2].text
+        assert.equal("Hold: Buy", text:GetText())
+        assert.same({ 1, 0.82, 0, 1 }, { text:GetTextColor() })
+        assert.equal(10 + (24 + 4 + 48) + 15 + (24 + 4 + 6 * #"Release: Buyout now") + 10, width)
+        items[2].armed = true
+        assert.is_true(UI.SetFooterPrompts(footer, items))
+        assert.equal("Release: Buyout now", text:GetText())
+        assert.same({ 1, 1, 1, 1 }, { text:GetTextColor() }) -- white without the colour object
+        assert.equal(width, footer:GetWidth())
+        assert.same(point, footer.prompts[2].icon.points[1])
+        _G.HIGHLIGHT_FONT_COLOR = { GetRGB = function() return 0.4, 0.5, 0.6 end }
+        UI.SetFooterPrompts(footer, items, true)
+        assert.same({ 0.4, 0.5, 0.6, 1 }, { text:GetTextColor() })
+        items[2].armed = false
+        UI.SetFooterPrompts(footer, items)
+        assert.same({ 1, 0.82, 0, 1 }, { text:GetTextColor() })
+        -- the shorter armed label still reserves the wider hold label
+        items[2].armedLabel, items[2].armed = "Go", true
+        UI.SetFooterPrompts(footer, items)
+        assert.equal(10 + (24 + 4 + 48) + 15 + (24 + 4 + 54) + 10, footer:GetWidth())
+      end)
+
+      it("draws no ring, and raises nothing, for each missing atlas", function()
+        for _, name in ipairs(PIECES) do
+          wow.knownAtlases[ATLAS[name]] = nil
+          local footer
+          assert.has_no.errors(function()
+            footer = HoldFooter()
+            UI.SetFooterPrompts(footer, Hold(true, true))
+            UI.SetHoldProgress(footer, 2, 0.5)
+          end)
+          assert.is_nil(footer.prompts[2].ring, name)
+          assert.equal("Release: Buy", footer.prompts[2].text:GetText())
+          assert.is_true(footer.prompts[2].text:IsShown())
+          wow.knownAtlases[ATLAS[name]] = true
+        end
+      end)
+
+      it("draws no ring, and raises nothing, without the radial call", function()
+        wow.radialMissing = true
+        local footer
+        assert.has_no.errors(function()
+          footer = HoldFooter()
+          UI.SetFooterPrompts(footer, Hold(true, false))
+          UI.SetHoldProgress(footer, 2, 0.5)
+        end)
+        assert.is_nil(footer.prompts[2].ring)
+        assert.equal("Hold: Buy", footer.prompts[2].text:GetText())
+      end)
+
+      it("redraws nothing for the same items, and redraws when only armed or armedLabel changes", function()
+        local footer = HoldFooter()
+        local items = Hold(true, false)
+        assert.is_true(UI.SetFooterPrompts(footer, items))
+        assert.is_false(UI.SetFooterPrompts(footer, Hold(true, false)))
+        assert.is_true(UI.SetFooterPrompts(footer, Hold(true, true)))
+        assert.is_false(UI.SetFooterPrompts(footer, Hold(true, true)))
+        local changed = Hold(true, true)
+        changed[2].armedLabel = "Release: Buy!"
+        assert.is_true(UI.SetFooterPrompts(footer, changed))
+      end)
+
+      it("draws a prompt without hold or the new fields exactly as before", function()
+        local footer = HoldFooter()
+        UI.SetFooterPrompts(footer, { { label = "Quantity", enabled = true } })
+        assert.equal(10 + 24 + 4 + 48 + 10, footer:GetWidth())
+        assert.same({ 1, 0.82, 0, 1 }, { footer.prompts[1].text:GetTextColor() })
+      end)
+    end)
+
     describe("HideFooter", function()
       it("hides the footer and makes the same items redraw", function()
         local footer = NewFooter()

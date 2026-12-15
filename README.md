@@ -21,6 +21,18 @@ It targets World of Warcraft: Forever (interface 16001).
   tabs: LB and RB step through them, or click one. Rows look like Mount Journal rows, with the name
   on up to two lines and the stack count on the icon. A row already in the ring is greyed and says
   "In Ring". Pressing A on it tells you so in red at the top of the screen.
+- **Tap and hold X at the Auction House.** When buying a commodity or selling, tap X to move the
+  cursor to the quantity box. Hold X until the ring around its icon fills, then let go to press Buy, Buyout or
+  Create Auction. A prompt below the window shows what X does. It's on by default: turn off
+  "Auction House X shortcuts" in the settings if you don't want it.
+- **Sell slot jump.** Coming to the Sell tab with an item on your cursor now moves the cursor to the
+  Sell slot instead of placing the item. Press A to place it, and the cursor moves to its price.
+  The setting is now called "Auction House Sell slot jump".
+- **Quantity picker removed.** Type the amount in Blizzard's quantity box instead, or use its Max
+  button.
+- **No more "disable Sofabound" popup.** Using the Auction House and then the mailbox no longer
+  brings up Blizzard's popup blaming Sofabound. Sofabound no longer writes into the Auction House's
+  boxes.
 
 ## New in 0.9.4
 
@@ -73,9 +85,12 @@ It targets World of Warcraft: Forever (interface 16001).
   Communities windows.
 - **Auction House buy confirmation.** When the Auction House Buy dialog is open, press A to buy
   or B to cancel. You can turn this off in the settings.
-- **Auction House quantity picker.** When buying a commodity, or on the Sell tab, press X to open a
-  picker, change the amount with the D-pad, LB and RB, and press A to set it. You can turn this
-  off in the settings.
+- **Auction House X shortcuts.** When buying or selling, hold X until the ring fills and let go to
+  press Buy, Buyout or Create Auction. Tap X to move to the quantity box, if there is one. You can turn this off
+  in the settings.
+- **Auction House Sell slot jump.** Come to the Sell tab with an item on your cursor, and the cursor
+  moves to the Sell slot. Press A to place the item and go to its price. You can turn this off in
+  the settings.
 - **Right-stick scrolling.** In the Auction House and Communities windows, the right stick scrolls
   the list or text your cursor is in, or the main one otherwise. You can turn it off for all
   windows or for each window in the settings.
@@ -139,6 +154,10 @@ The settings are also under Options, AddOns, Sofabound.
   action bar. If the slot already has an action you hold it: place it elsewhere, or let go of
   the trigger and press X to unbind it, or B to undo. Placing needs Enable Gamepad UI (Beta) on.
   A ring's macro is named `SB Ring` followed by the ring's ID.
+- At the Auction House, the prompt below the window shows what X does. Tap X for the quantity box,
+  then press A on it to type the amount. Hold X until the ring fills and let go to buy, buy out or
+  post: nothing is pressed before the ring is full. Blizzard's own confirmations still show, but
+  posting has none, so the hold is the check.
 - Rings are per character. Settings are shared by your account.
 - You can use rings in combat. The ring editor and ring changes work out of combat only.
 

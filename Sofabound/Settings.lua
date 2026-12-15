@@ -1,10 +1,11 @@
 -- The "Sofabound" page in Blizzard's Options window, AddOns tab (spec 005), and
--- `/sofabound settings`. Holds the bumper, buy confirmation (spec 006), Auction House quantity picker
--- (spec 020), Auction House search and Filter shortcuts (spec 028), Auction House "Place cursor item on
--- Sell" (spec 029), right-stick scrolling (spec 021, a
--- master with one switch per window since spec 022) and controller item ring (spec 008) switches, the
--- "Open rings as flyouts by default" checkbox (spec 023), the "Use ring entries by flicking the right
--- stick" checkbox (spec 026), and the "Edit rings" button that opens the ring editor (spec 011).
+-- `/sofabound settings`. Holds the bumper, buy confirmation (spec 006), Auction House X shortcuts
+-- (spec 034), Auction House search
+-- and Filter shortcuts (spec 028), Auction House Sell slot jump (specs 029, 034), right-stick
+-- scrolling (spec 021, a master with one switch per window since spec 022) and controller item ring
+-- (spec 008) switches, the "Open rings as flyouts by default" checkbox (spec 023), the "Use ring
+-- entries by flicking the right stick" checkbox (spec 026), and the "Edit rings" button that opens the
+-- ring editor (spec 011).
 --
 -- Rules for this file (taint in Blizzard's Options window):
 --  * Uses only Blizzard's public Settings API. Registers only Sofabound's own category and
@@ -55,9 +56,8 @@
 --    one doesn't add upvalues to Build (Lua 5.1 allows 60 per function). Without its module (no
 --    table or no SettingsChanged) a row is left out and the rest of the page still registers; with
 --    the module but no usable saved table there's no page. Today: "Auction House buy confirmation"
---    (spec 006, ahBuyConfirm), "Auction House quantity picker" (spec 020; spec 027: it covers the buy
---    panel and both sell panels, and its tooltip says so; ahQuantityPicker), "Search and Filter
---    shortcuts" (spec 028, ahSearchShortcuts) and "Place cursor item on Sell" (spec 029,
+--    (spec 006, ahBuyConfirm), "Auction House X shortcuts" (spec 034, ahXShortcuts), "Search and Filter
+--    shortcuts" (spec 028, ahSearchShortcuts) and "Auction House Sell slot jump" (specs 029, 034,
 --    ahSellPlace). A row with a parent, greying, children or a non-boolean value stays hand-written.
 --  * The right-stick scrolling group (spec 022) sits right after the simple rows: the master
 --    "Right-stick scrolling" bound to SofaboundDB.stickScroll (key "enabled"), with no parent (the
@@ -144,12 +144,12 @@ local SIMPLE_ROWS = {
     tooltip = "A buys and B cancels in the Auction House Buy dialog while using a controller.",
   },
   {
-    module = function() return ns.AHQuantityPicker end,
-    dbKey = "ahQuantityPicker",
-    variable = "SOFABOUND_AHQUANTITYPICKER_ENABLED",
-    name = "Auction House quantity picker",
-    tooltip = "While using a controller, X on the Auction House buy or sell panel opens a number picker "
-      .. "to set how many to buy or post.",
+    module = function() return ns.AHXShortcuts end,
+    dbKey = "ahXShortcuts",
+    variable = "SOFABOUND_AHXSHORTCUTS_ENABLED",
+    name = "Auction House X shortcuts",
+    tooltip = "With a controller in the Auction House, tap X to go to the quantity. Hold X until the ring "
+      .. "fills, then release it to buy, buy out or post.",
   },
   {
     module = function() return ns.AHSearchShortcuts end,
@@ -163,9 +163,9 @@ local SIMPLE_ROWS = {
     module = function() return ns.AHSellPlace end,
     dbKey = "ahSellPlace",
     variable = "SOFABOUND_AHSELLPLACE_ENABLED",
-    name = "Place cursor item on Sell",
-    tooltip = "With a controller on the Auction House Sell tab, an item on your cursor is put up for "
-      .. "sale when the Sell tab gets focus, and the cursor moves to the price.",
+    name = "Auction House Sell slot jump",
+    tooltip = "With a controller, going to the Auction House Sell tab with an item on your cursor takes you "
+      .. "to the Sell slot. Press A to place the item and go to its price.",
   },
 }
 

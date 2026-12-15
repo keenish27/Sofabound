@@ -1,55 +1,15 @@
--- Auction House: place the cursor item on the Sell tab (spec 029). With a controller, when the AH's Sell
--- tab gets controller focus with an item on the cursor (RT back from the bags with Sell showing, LB/RB
--- onto Sell while the AH has focus, or focus reaching the AH by any other route with Sell showing),
--- Sofabound puts that item in the Sell slot and moves Blizzard's controller cursor to the price's gold
--- box. The player presses A on the box to type, as on any box.
+-- Auction House Sell slot jump (specs 029, 034): arriving on the Sell tab with an item on the cursor moves
+-- Blizzard's controller cursor to the Sell slot, and to the gold box once the player has placed the item.
 --
--- The transition: this file tracks one boolean, onSell = the AH is visible, it has controller focus
--- (TabSwitch.IsControllerFocused) and its Sell tab is showing (the AH's IsListingAuctions read). Placing
--- is tried only when onSell goes from false to true, and only then. Everything else (the setting, gamepad
--- style, combat, the blockers, the cursor item) is checked at that moment, not tracked: so turning the
--- setting on, leaving combat, a blocker closing or picking an item up while already on Sell never places
--- anything. onSell is re-read on every check whatever the setting or combat state, so it never goes stale.
---
--- Where the check runs: never inside a hook or Blizzard's focus code. The post-hooks (the AH's and the
--- sell panels' OnShow/OnHide) and the focus callback only mark the module dirty; its own OnUpdate, which
--- runs while the AH is shown, checks on the next frame, and otherwise every 0.2 s for focus changes with
--- no event. Placing changes the AH's display and shows and hides its panels, so doing it from a panel's
--- OnShow would re-enter Blizzard's display update half way through; from our OnUpdate it runs in a plain
--- addon handler after Blizzard has finished (probe P1 ran the same calls from an insecure OnClick).
---
--- Rules for this file (posting, and buying afterwards, must stay Blizzard's and untainted):
---  * Placing, in this order: the client's sellability check, called exactly once per transition with only
---    the item location, so its default shows the client's own red error for an unsellable item (no
---    message of ours); then the AH's SetPostItem(loc); then it counts as placed only if a sell panel's
---    GetItem() is that very object (Blizzard stores the location it was given, so an older item left in
---    the slot by a bail-out doesn't count); only then ClearCursor (the item never left its bag slot: this
---    drops the pickup). Not placed: the item stays on the cursor and nothing else happens.
---  * The cursor move: only after a placement in the commodity or item panel, with the cursor clear
---    afterwards. Exactly two calls of Blizzard's smart-navigation target setter, each a bare statement
---    alone on its line in a small wrapper run under pcall: the placed panel's gold box, then nil, so
---    Blizzard doesn't keep pulling the cursor back later. The setter is SecureHelper-wrapped
---    (Blizzard_GamepadSmartNavigation/SmartNavigation.lua:1004-1015, SecureHelper.lua WrapFunction): out
---    of combat an insecure call runs securely, in combat it's refused. Called only out of combat with the
---    Combat addon restriction off. Probe P2 (2026-12-07) passed in game. The token panel has no price box:
---    no move. Keyboard focus is never given to any box.
---  * Blizzard frames are otherwise only read (IsVisible, IsShown, GetItem, the listing read) and
---    post-hooked (HookScript, OnShow/OnHide, each only marking dirty). Nothing is assigned on them, no
---    Blizzard button is pressed, no menu is opened, no post or confirm function is called. No bindings,
---    no icons, no prints. Nothing is written into Blizzard's shared controller state (the gamepad mode's
---    binding groups, the binding manager); focus is read through TabSwitch.IsControllerFocused.
---  * Combat: nothing is placed and no cursor call is made in combat; a transition seen in combat isn't
---    replayed afterwards (leaving combat isn't a transition). Setup waits for the end of combat.
---
--- Settings: SofaboundDB.ahSellPlace = { enabled = <bool> }, read from ns.db at call time and never cached
--- or replaced (the Settings page holds a reference to it).
+-- Never write into Blizzard's AH panels or place the item from here: the addon mark gets the player's
+-- mailbox blocked later (docs/client-facts.md, "Auction house"). Only read, post-hook and move the cursor.
+-- Hooks and the focus callback only mark dirty; the work runs from our own OnUpdate, after Blizzard's code.
+-- The cursor setter is SecureHelper-wrapped: call it only out of combat with the Combat restriction off.
 local _, ns = ...
 
 local ipairs, pcall, rawequal, type = ipairs, pcall, rawequal, type
 local InCombatLockdown = InCombatLockdown
--- Blizzard-side APIs (CreateFrame, C_AddOns, EventRegistry, the cursor reads and ClearCursor, the AH's
--- API, the popup reader and list, the multisell frame, the restriction read, the smart-navigation frame)
--- are read at call time, not cached, so a missing one skips quietly and tests can swap them.
+-- Blizzard-side APIs are read at call time, not cached, so a missing one skips quietly and tests can swap them.
 
 local AHSellPlace = {}
 ns.AHSellPlace = AHSellPlace
@@ -72,6 +32,7 @@ local onSell = false   -- the AH is visible, controller-focused and on the Sell 
 local dirty = false    -- something changed: check on the next frame
 local running = false  -- the OnUpdate is set
 local sincePoll = 0
+local watched = nil    -- after the jump: each price panel's item then, by index, until one has a new item
 local auctionHouse, buyDialog, tokenPanel -- Blizzard's frames (read only)
 local pricePanels = {}
 local updateFrame
@@ -115,7 +76,7 @@ local function ModuleSays(module, fnName, ...)
 end
 
 --- Whether module.<fnName>() reports something blocking: a missing module or function counts as not
---  blocking, a read that raises as blocking (nothing is placed).
+--  blocking, a read that raises as blocking (no cursor move).
 local function ModuleBlocks(module, fnName)
   if type(module) ~= "table" or not IsFunction(module[fnName]) then return false end
   local ok, answer = pcall(module[fnName])
@@ -125,7 +86,6 @@ end
 -- Other modules are looked up through ns at call time.
 local function IsGamepadStyle() return ModuleSays(ns.ControllerUI, "IsGamepadStyle") end
 local function IsFocused() return ModuleSays(ns.TabSwitch, "IsControllerFocused", TABSWITCH_KEY) end
-local function PickerOpen() return ModuleBlocks(ns.QuantityPicker, "IsOpen") end
 local function EditorShown() return ModuleBlocks(ns.RingEditor, "IsShown") end
 
 --- The AH's Sell tab is showing (its listing read is exactly true). A failing read counts as false.
@@ -136,7 +96,7 @@ local function IsListing(ah)
 end
 
 --- Whether one of Blizzard's AH popups or the multisell progress frame is shown. Read only. A
---  missing or failing read counts as shown (nothing is placed).
+--  missing or failing read counts as shown (no cursor move).
 local function PopupShown()
   local names, visible = AUCTION_HOUSE_STATIC_POPUPS, StaticPopup_Visible
   if type(names) ~= "table" or not IsFunction(visible) then return true end
@@ -153,9 +113,9 @@ local function PopupShown()
 end
 
 --- Something that takes the window is up: Blizzard's Buy dialog (which also carries Sofabound's buy
---  confirmation), the quantity picker (any caller), the ring editor, an AH popup or the multisell frame.
+--  confirmation), the ring editor, an AH popup or the multisell frame.
 local function Blocked()
-  return IsVisibleFrame(buyDialog) or PickerOpen() or EditorShown() or PopupShown()
+  return IsVisibleFrame(buyDialog) or EditorShown() or PopupShown()
 end
 
 --- True when the Combat addon restriction (the check SecureHelper's validator makes) is exactly true.
@@ -171,7 +131,7 @@ local function ReadCombatRestriction()
   return api.IsAddOnRestrictionActive(combatType) == true
 end
 
---- Nothing may be placed and no cursor call made now: combat, lockdown, the Combat restriction, or a
+--- No cursor call may be made now: combat, lockdown, the Combat restriction, or a
 --  restriction read that raised (skipping is always safe).
 local function CombatBlocked()
   if InCombat() then return true end
@@ -179,95 +139,112 @@ local function CombatBlocked()
   return not ok or active == true
 end
 
---- The cursor's item location. Raises when the API is missing; the callers pcall.
-local function ReadCursorItem()
-  return C_Cursor.GetCursorItem()
+--- C_Cursor.GetCursorItem() gave an item. Raises when the API is missing; the caller pcalls.
+local function ReadHasCursorItem()
+  return C_Cursor.GetCursorItem() ~= nil
 end
 
---- The cursor's item location, or nil (nothing, not an item, or an unreadable cursor).
-local function CursorItem()
-  local ok, loc = pcall(ReadCursorItem)
-  if ok then return loc end
-  return nil
-end
-
---- The cursor reads as holding no item (a failing read doesn't count as clear).
-local function CursorClear()
-  local ok, loc = pcall(ReadCursorItem)
-  return ok and loc == nil
-end
-
---- The client's sellability check, with only the item: its default shows the client's own error.
-local function CheckSellable(loc)
-  return C_AuctionHouse.IsSellItemValid(loc)
+local function HasCursorItem()
+  local ok, has = pcall(ReadHasCursorItem)
+  return ok and has
 end
 
 ---------------------------------------------------------------------------
--- The two cursor moves (each run under pcall, out of combat only)
+-- The cursor calls (each run under pcall, out of combat only)
 ---------------------------------------------------------------------------
+local function TargetSlot(ah, panel)
+  SmartNavigation:SetTargetButtonForFrame(ah, panel.ItemDisplay)
+end
+
 local function TargetGoldBox(ah, panel)
   SmartNavigation:SetTargetButtonForFrame(ah, panel.PriceInput.MoneyInputFrame.GoldBox)
 end
 
+-- Always after a target, or Blizzard keeps pulling the cursor back to it.
 local function ClearTarget(ah)
   SmartNavigation:SetTargetButtonForFrame(ah, nil)
 end
 
 ---------------------------------------------------------------------------
--- Placing
+-- The jump and the watch
 ---------------------------------------------------------------------------
---- Whether `panel` holds exactly `loc` (the very object passed). A failing read counts as no.
-local function Holds(panel, loc)
-  if not HasMethods(panel, "GetItem") then return false end
-  local ok, item = pcall(panel.GetItem, panel)
-  return ok and item ~= nil and rawequal(item, loc)
-end
-
---- The sell panel holding `loc` and whether it has a price box, or nil.
-local function HolderOf(loc)
-  for _, panel in ipairs(pricePanels) do
-    if Holds(panel, loc) then return panel, true end
-  end
-  if Holds(tokenPanel, loc) then return tokenPanel, false end
-  return nil
-end
-
---- Every condition but the transition itself, cheapest first, stopping at the first that fails.
-local function MayPlace()
+--- Every condition but onSell itself, cheapest first.
+local function MayMove()
   if not AHSellPlace.IsEnabled() or not IsGamepadStyle() then return false end
   if CombatBlocked() then return false end
   return not Blocked()
 end
 
---- Places the cursor item (see the header for the order). Runs only at a transition.
-local function TryPlace()
-  if not MayPlace() then return end
-  local loc = CursorItem()
-  if loc == nil then return end
-  local ok, sellable = pcall(CheckSellable, loc)
-  if not ok or sellable ~= true then return end
-  local ah = auctionHouse
-  pcall(ah.SetPostItem, ah, loc)
-  local panel, hasPrice = HolderOf(loc)
-  if not panel then return end
-  local clear = ClearCursor
-  if not IsFunction(clear) then return end
-  pcall(clear)
-  if not hasPrice or not CursorClear() then return end
-  pcall(TargetGoldBox, ah, panel)
-  pcall(ClearTarget, ah)
+--- The sell panel showing (the token panel counts), or nil.
+local function VisiblePanel()
+  for _, panel in ipairs(pricePanels) do
+    if IsVisibleFrame(panel) then return panel end
+  end
+  return IsVisibleFrame(tokenPanel) and tokenPanel or nil
 end
 
---- Re-reads onSell; a false -> true change is a transition and tries to place, once.
+local function ReadItem(panel)
+  return pcall(panel.GetItem, panel)
+end
+
+--- Remembers each price panel's item. An unreadable one means no watch: its old item would look new later.
+local function StartWatch()
+  local items = {}
+  for i, panel in ipairs(pricePanels) do
+    local ok, item = ReadItem(panel)
+    if not ok then return end
+    items[i] = item
+  end
+  watched = items
+end
+
+--- With an item on the cursor, moves to the Sell slot and starts the watch. Runs only at a transition.
+local function JumpToSlot()
+  if not MayMove() or not HasCursorItem() then return end
+  local panel = VisiblePanel()
+  if not panel or type(panel.ItemDisplay) ~= "table" then return end
+  StartWatch()
+  pcall(TargetSlot, auctionHouse, panel)
+  pcall(ClearTarget, auctionHouse)
+end
+
+--- Whether `panel` is visible with an item other than `old`. Blizzard stores a new location object at each
+--  placement, so the same item placed again counts too.
+local function HasNewItem(panel, old)
+  if not IsVisibleFrame(panel) then return false end
+  local ok, item = ReadItem(panel)
+  return ok and item ~= nil and not rawequal(item, old)
+end
+
+--- Ends the watch at the first new item, and moves to that panel's gold box if a move is allowed then.
+local function CheckWatch()
+  for i, panel in ipairs(pricePanels) do
+    if HasNewItem(panel, watched[i]) then
+      watched = nil
+      if not MayMove() then return end
+      pcall(TargetGoldBox, auctionHouse, panel)
+      pcall(ClearTarget, auctionHouse)
+      return
+    end
+  end
+end
+
+--- Re-reads onSell; a false -> true change is a transition and jumps, once.
 local function Check()
   local was = onSell
   onSell = IsVisibleFrame(auctionHouse) and IsFocused() and IsListing(auctionHouse)
-  if onSell and not was then TryPlace() end
+  if not onSell then
+    watched = nil
+  elseif not was then
+    JumpToSlot()
+  elseif watched then
+    CheckWatch()
+  end
 end
 
 local function OnUpdate(_, elapsed)
   sincePoll = sincePoll + (type(elapsed) == "number" and elapsed or 0)
-  if not dirty and sincePoll < POLL_INTERVAL then return end
+  if not dirty and not watched and sincePoll < POLL_INTERVAL then return end
   dirty, sincePoll = false, 0
   Check()
 end
@@ -289,13 +266,14 @@ local function OnAuctionHouseShow()
 end
 
 local function OnAuctionHouseHide()
-  onSell, dirty = false, false
+  onSell, dirty, watched = false, false, nil
   SetRunning(false)
 end
 
---- Called after the setting changed (the value is already saved). Places nothing: the next check
---  re-reads onSell, and the setting is read at every transition. Safe before setup and in combat.
+--- Called after the setting changed (the value is already saved). Turning it on isn't a transition. Safe
+--  before setup and in combat.
 function AHSellPlace.SettingsChanged()
+  if not AHSellPlace.IsEnabled() then watched = nil end
   dirty = true
 end
 
@@ -311,11 +289,11 @@ function AHSellPlace.GetUpdateFrame() return updateFrame end
 ---------------------------------------------------------------------------
 -- Setup (once, out of combat)
 ---------------------------------------------------------------------------
---- A sell panel with a price box: GetItem, IsShown, HookScript and a PriceInput.MoneyInputFrame.GoldBox
+--- A sell panel with a price box: GetItem, IsVisible, HookScript and a PriceInput.MoneyInputFrame.GoldBox
 --  table, or nil. May raise.
 local function ResolvePricePanel(ah, key)
   local panel = ah[key]
-  if not HasMethods(panel, "GetItem", "IsShown") or not HasMethods(panel, "HookScript") then return nil end
+  if not HasMethods(panel, "GetItem", "IsVisible") or not HasMethods(panel, "HookScript") then return nil end
   local input = panel.PriceInput
   local money = type(input) == "table" and input.MoneyInputFrame
   if type(money) ~= "table" or type(money.GoldBox) ~= "table" then return nil end
@@ -327,7 +305,7 @@ end
 local function ResolveSetup()
   if not IsFunction(CreateFrame) then return nil end
   local ah = _G[AH_FRAME_NAME]
-  if not HasMethods(ah, "IsVisible", "HookScript") or not HasMethods(ah, "IsListingAuctions", "SetPostItem") then
+  if not HasMethods(ah, "IsVisible", "HookScript") or not HasMethods(ah, "IsListingAuctions") then
     return nil
   end
   local panels = {}
@@ -346,7 +324,7 @@ local function SetUp()
   local ah, panels, dialog = ResolveSetup()
   if not ah then return false end
   local token = ah[TOKEN_PANEL_KEY]
-  if not HasMethods(token, "GetItem", "HookScript") then token = nil end
+  if not HasMethods(token, "IsVisible", "HookScript") then token = nil end
   auctionHouse, pricePanels, buyDialog, tokenPanel = ah, panels, dialog, token
   updateFrame = CreateFrame("Frame")
   -- Post-hooks only: each just marks dirty (the AH's also starts or stops the OnUpdate); the
@@ -393,7 +371,7 @@ local function TrySetup()
   end
   status = "done"
   RegisterListeners()
-  -- The starting state is read without placing: being set up isn't a transition.
+  -- The starting state is read without a jump: being set up isn't a transition.
   onSell = IsVisibleFrame(auctionHouse) and IsFocused() and IsListing(auctionHouse)
   SetRunning(IsVisibleFrame(auctionHouse))
 end
@@ -415,10 +393,9 @@ ns.RegisterEvent("ADDON_LOADED", function(name)
   if name == BLIZZARD_ADDON and status == nil then TrySetup() end
 end)
 
--- Nothing is placed in combat (MayPlace); onSell keeps being tracked, so a transition seen in combat
--- isn't replayed afterwards.
+-- onSell keeps being tracked in combat, so a transition seen then isn't replayed afterwards.
 ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
-  combat = true
+  combat, watched = true, nil
 end)
 
 ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()

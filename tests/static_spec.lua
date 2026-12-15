@@ -114,26 +114,17 @@ end
 -- paths (a word ending .lua or .xml) are removed from comments first.
 local SMART_NAV_ALLOWED = { SmartNavigationScrollSpeed = true, SmartNavigationIgnoredTemplate = true }
 local SMART_NAV_FILE = "StickScroll.lua"
--- Spec 027 F1: QuantityPicker.lua may name the object in exactly three forms, each alone on its line
--- (nothing after but spaces or a comment): the two SecureHelper-wrapped cursor calls
--- SmartNavigation:HideCursor(true) and SmartNavigation:ShowCursor(false) as bare statements (only spaces
--- before), and the read `return SmartNavigation:GetActiveFrame()` (only spaces and `return` before)
--- (Blizzard_GamepadSmartNavigation/SmartNavigation.lua:394, :411, :1874-1878).
-local SMART_NAV_CURSOR_FILE = "QuantityPicker.lua"
-local SMART_NAV_CURSOR_CALLS = {
-  { before = "^%s*$", call = ":HideCursor(true)" },
-  { before = "^%s*$", call = ":ShowCursor(false)" },
-  { before = "^%s*return%s+$", call = ":GetActiveFrame()" },
-}
 -- Spec 028: AHSearchShortcuts.lua may name the object only in exactly three lines, each a bare statement
 -- alone on its line (only spaces before, nothing after but spaces or a comment): the SecureHelper-wrapped
 -- SetTargetButtonForFrame (Blizzard_GamepadSmartNavigation/SmartNavigation.lua:1004-1015) with the AH
--- frame and its search box, its Filter button, or nil. Spec 029: AHSellPlace.lua may name it the same
--- way in exactly two lines: the AH frame with the placed sell panel's gold box, or nil. The allowed lines
+-- frame and its search box, its Filter button, or nil. Spec 034: AHSellPlace.lua may name it the same
+-- way in exactly three lines: the AH frame with a sell panel's slot, its gold box, or nil; and AHXShortcuts.lua
+-- in exactly two: the quantity box and nil. The allowed lines
 -- are per file: one file's lines stay banned in the other and everywhere else. SetTargetButtonForFrame is
 -- banned as a whole identifier in every file, comments included, except inside one of its file's uses.
 local SMART_NAV_TARGET_FILE = "AHSearchShortcuts.lua"
 local SMART_NAV_SELL_FILE = "AHSellPlace.lua"
+local SMART_NAV_X_FILE = "AHXShortcuts.lua"
 local SMART_NAV_TARGET_CALLS = {
   [SMART_NAV_TARGET_FILE] = {
     ":SetTargetButtonForFrame(ah, bar.SearchBox)",
@@ -141,7 +132,12 @@ local SMART_NAV_TARGET_CALLS = {
     ":SetTargetButtonForFrame(ah, nil)",
   },
   [SMART_NAV_SELL_FILE] = {
+    ":SetTargetButtonForFrame(ah, panel.ItemDisplay)",
     ":SetTargetButtonForFrame(ah, panel.PriceInput.MoneyInputFrame.GoldBox)",
+    ":SetTargetButtonForFrame(ah, nil)",
+  },
+  [SMART_NAV_X_FILE] = {
+    ":SetTargetButtonForFrame(ah, input.InputBox)",
     ":SetTargetButtonForFrame(ah, nil)",
   },
 }
@@ -210,22 +206,8 @@ local function SmartNavigationUse(line, first, last)
   return close + 1, true
 end
 
---- Whether the bare name SmartNavigation, spanning `line` from `first` to `last`, is one of spec 027
---  F1's three uses standing alone on the line; if so, the position where scanning resumes.
-local function SmartNavigationCursorUse(line, first, last)
-  local before, rest = line:sub(1, first - 1), line:sub(last + 1)
-  for _, use in ipairs(SMART_NAV_CURSOR_CALLS) do
-    local call = use.call
-    if before:match(use.before) and rest:sub(1, #call) == call then
-      local tail = rest:sub(#call + 1)
-      if tail:match("^%s*$") or tail:match("^%s*%-%-") then return last + #call + 1 end
-    end
-  end
-  return nil
-end
-
 --- Whether the bare name SmartNavigation, spanning `line` from `first` to `last`, is one of `calls` (a
---  file's target setter calls, specs 028 and 029) standing alone on the line; if so, the position where
+--  file's target setter calls, specs 028 and 034) standing alone on the line; if so, the position where
 --  scanning resumes.
 local function SmartNavigationTargetUse(line, first, last, calls)
   if not line:sub(1, first - 1):match("^%s*$") then return nil end
@@ -255,7 +237,6 @@ end
 --- The first banned identifier `text` (the contents of `file`, optional) uses, or nil.
 local function BlizzardIdentifierUse(text, file)
   local isNavFile = file == SMART_NAV_FILE
-  local isCursorFile = file == SMART_NAV_CURSOR_FILE
   local targetCalls = file and SMART_NAV_TARGET_CALLS[file]
   for line in (text .. "\n"):gmatch("([^\n]*)\n") do
     line = StripCommentPaths(line)
@@ -266,7 +247,6 @@ local function BlizzardIdentifierUse(text, file)
       if not SMART_NAV_ALLOWED[name] then
         local resume, isSetter
         if isNavFile and name == "SmartNavigation" then resume, isSetter = SmartNavigationUse(line, first, stop) end
-        if isCursorFile and name == "SmartNavigation" then resume = SmartNavigationCursorUse(line, first, stop) end
         if targetCalls and name == "SmartNavigation" then
           resume = SmartNavigationTargetUse(line, first, stop, targetCalls)
           if resume then targetUses = targetUses + 1 end
@@ -306,85 +286,143 @@ local function MenuOpenerUse(text)
   return nil
 end
 
--- Spec 029 AC6: Blizzard's own Sell slot handling stays Blizzard's. SwitchItemWithCursor and
--- OnOverlayClick are banned as whole identifiers in every file, comments included; SetPostItem (the one
--- call that places the cursor item) may appear, code or comment, only in AHSellPlace.lua. Longer names
--- (SwitchItemWithCursorNow, MySetPostItem) don't count.
-local SELL_SLOT_NAMES = { "%f[%w_]SwitchItemWithCursor%f[^%w_]", "%f[%w_]OnOverlayClick%f[^%w_]" }
-local SET_POST_ITEM_NAME = "%f[%w_]SetPostItem%f[^%w_]"
-local SET_POST_ITEM_FILE = "AHSellPlace.lua"
+-- Specs 029 AC6, 034 AC7: placing an item on the Sell tab stays Blizzard's. These are banned as whole
+-- identifiers in every file, comments included; longer names (MySetPostItem) don't count.
+local SELL_SLOT_NAMES = {
+  "%f[%w_]SwitchItemWithCursor%f[^%w_]", "%f[%w_]OnOverlayClick%f[^%w_]", "%f[%w_]SetPostItem%f[^%w_]",
+}
 
---- The first banned Sell slot name in `file`'s `text`, or nil.
-local function SellSlotUse(file, text)
+--- The first banned Sell slot name in `text`, or nil.
+local function SellSlotUse(text)
   for _, pattern in ipairs(SELL_SLOT_NAMES) do
     local found = text:match(pattern)
     if found then return found end
   end
-  if file ~= SET_POST_ITEM_FILE then return text:match(SET_POST_ITEM_NAME) end
   return nil
 end
 
--- Spec 020 AC15 (Part B, T6): the purchase functions are banned in every file, comments included
--- (whole identifiers); the Auction House API is named only in AHQuantityPicker.lua, and there only
--- as C_AuctionHouse.<one of the allowed reads>: the buy panel's three, and (spec 027 T3)
--- GetAvailablePostCount for the sell panels' maximum. Spec 029: AHSellPlace.lua may also name it, only
--- as C_AuctionHouse.IsSellItemValid (each file keeps to its own reads).
--- Spec 027 AC10: posting stays Blizzard's. The post and confirm functions (the API's and the sell
--- panels' own), the sell panels' max setter and their Max button are banned the same way in every
--- file. The Post button may be named only in AHQuantityPicker.lua, and there only as a plain field
--- read (`x.PostButton`, not followed by a call, index or field: the footer's anchor); in any file a
--- Click name right after it is banned. (":Click(" on anything is banned in every file by
--- tests/ah_buy_confirm_spec.lua AC8.)
-local PURCHASE_NAMES = {
-  "%f[%w_]StartCommoditiesPurchase%f[^%w_]", "%f[%w_]ConfirmCommoditiesPurchase%f[^%w_]",
-  "%f[%w_]PostCommodity%f[^%w_]", "%f[%w_]PostItem%f[^%w_]", "%f[%w_]ConfirmPostCommodity%f[^%w_]",
-  "%f[%w_]ConfirmPostItem%f[^%w_]", "%f[%w_]StartPost%f[^%w_]", "%f[%w_]ConfirmPost%f[^%w_]",
-  "%f[%w_]SetToMaxQuantity%f[^%w_]", "%f[%w_]MaxButton%f[^%w_]",
+-- Spec 034 AC7: the calls that write into Blizzard's AH panels, place an item, or press a Blizzard button
+-- ("Combat & taint considerations"). Banned in the code of every AH*.lua file as whole identifiers, so passing
+-- a method to pcall counts too; comments may name them.
+local AH_WRITE_NAMES = {
+  "SetQuantity", "SetNumber", "SetText", "Insert", "SetInputChangedCallback", "GetInputChangedCallback",
+  "inputChangedCallback", "SetPostItem", "ClearCursor", "SetFocus", "SetAmount", "Click", "Clear", "Reset", "SetItem",
+  "SetItemLocation",
 }
-local POST_BUTTON = "PostButton"
-local AH_API = "C_AuctionHouse"
--- The quantity picker: its four reads, and the only file that may name the Post button.
-local AH_API_FILE = "AHQuantityPicker.lua"
--- Spec 029: AHSellPlace.lua may name the API only for its one sellability check.
-local AH_SELL_FILE = "AHSellPlace.lua"
-local AH_API_READS = {
-  [AH_API_FILE] = {
-    GetCommoditySearchResultsQuantity = true, HasSearchResults = true, MakeItemKey = true, GetAvailablePostCount = true,
+-- The whole lines that may hold one, each once per file: the search box's keyboard focus (spec 028), and two
+-- setup checks that only read whether a method exists.
+local AH_WRITE_LINES = {
+  ["AHSearchShortcuts.lua"] = {
+    "  bar.SearchBox:SetFocus()",
+    '  if not HasMethods(bar.SearchBox, "SetFocus", "IsVisible") or not HasMethods(bar.FilterButton, "IsVisible") then',
   },
-  [AH_SELL_FILE] = { IsSellItemValid = true },
+  ["AHBuyConfirm.lua"] = {
+    '  return type(button) == "table" and IsFunction(button.Click) and IsFunction(button.IsShown)',
+  },
 }
 
---- The first disallowed use of the Post button's name in `file`'s `text`, or nil: a Click name right
---  after it anywhere, and outside AH_API_FILE any use; inside it, anything but a plain field read.
-local function PostButtonUse(file, text)
-  local clicked = text:match("%f[%w_]" .. POST_BUTTON .. "%s*[%.:%[]%s*[\"']?Click")
-  if clicked then return clicked end
-  for before, at in text:gmatch("()%f[%w_]" .. POST_BUTTON .. "%f[^%w_]()") do
-    if file ~= AH_API_FILE then return POST_BUTTON end
-    if text:sub(before - 1, before - 1) ~= "." or text:find("^%s*[%.:%[%(\"']", at) then
-      return text:match("^[^\n]*", before)
+--- The first of AH_WRITE_NAMES that `file`'s code (`text`) uses outside its AH_WRITE_LINES, or nil.
+local function AuctionHouseWriteUse(file, text)
+  local left = {}
+  for _, line in ipairs(AH_WRITE_LINES[file] or {}) do left[line] = true end
+  for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+    if left[line] then
+      left[line] = nil
+    else
+      for _, name in ipairs(AH_WRITE_NAMES) do
+        if CodeOf(line):find("%f[%w_]" .. name .. "%f[^%w_]") then return name end
+      end
     end
   end
   return nil
 end
 
---- The first purchase or posting function or disallowed Auction House API use in `file`'s `text`,
---  or nil. The allowed reads are per file (AH_API_READS).
-local function AuctionHouseUse(file, text)
-  for _, pattern in ipairs(PURCHASE_NAMES) do
+-- Specs 020, 027 and 034: buying and posting stay Blizzard's. The purchase and posting functions (the API's and
+-- the sell panels' own), the sell panels' max setter and Max button, the Bid button, the Post button and the
+-- Auction House API are banned in every file, comments included. All but the API are whole identifiers. The one
+-- exception: AHXShortcuts.lua may read the Post button as a plain field (`x.PostButton`, not called, indexed,
+-- assigned or concatenated), for spec 034's hold X.
+local AH_NAMES = {
+  "%f[%w_]StartCommoditiesPurchase%f[^%w_]", "%f[%w_]ConfirmCommoditiesPurchase%f[^%w_]",
+  "%f[%w_]PostCommodity%f[^%w_]", "%f[%w_]PostItem%f[^%w_]", "%f[%w_]ConfirmPostCommodity%f[^%w_]",
+  "%f[%w_]ConfirmPostItem%f[^%w_]", "%f[%w_]StartPost%f[^%w_]", "%f[%w_]ConfirmPost%f[^%w_]",
+  "%f[%w_]SetToMaxQuantity%f[^%w_]", "%f[%w_]MaxButton%f[^%w_]", "%f[%w_]BidButton%f[^%w_]", "C_AuctionHouse",
+}
+local AH_SELL_FILE = "AHSellPlace.lua"
+local AH_POST_FILE = "AHXShortcuts.lua"
+local POST_BUTTON = "PostButton"
+
+--- The Post button's name when `text` (from `file`) uses it other than as a plain field read in AH_POST_FILE.
+local function PostButtonUse(text, file)
+  for before, at in text:gmatch("()%f[%w_]" .. POST_BUTTON .. "%f[^%w_]()") do
+    local plain = file == AH_POST_FILE and text:sub(before - 1, before - 1) == "."
+      and text:sub(before - 2, before - 2) ~= "." and not text:find("^%s*[%.:%[%(\"'{]", at)
+      and not text:find("^%s*=[^=]", at)
+    if not plain then return POST_BUTTON end
+  end
+  return nil
+end
+
+--- The first of AH_NAMES in `text` (the contents of `file`, optional), or the Post button's name when it's not
+--  allowed there, or nil.
+local function AuctionHouseUse(text, file)
+  for _, pattern in ipairs(AH_NAMES) do
     local found = text:match(pattern)
     if found then return found end
   end
-  local post = PostButtonUse(file, text)
-  if post then return post end
-  local start = text:find(AH_API, 1, true)
-  while start do
-    local key = text:match("^" .. AH_API .. "%.([%w_]+)", start)
-    local reads = AH_API_READS[file]
-    if not reads or not reads[key] then return AH_API .. (key and "." .. key or "") end
-    start = text:find(AH_API, start + #AH_API, true)
+  return PostButtonUse(text, file)
+end
+
+-- Spec 034 T5: AHXShortcuts.lua arms its secure click only in Arm (clickbutton, then type) and clears it only in
+-- Disarm (type, then clickbutton). Outside those two, its code names neither attribute nor SetClickTarget, and
+-- writes no attribute but useOnKeyDown at setup.
+local X_ATTRIBUTE_FILE = "AHXShortcuts.lua"
+local X_ATTRIBUTE_BODIES = {
+  { "local function Arm(held)",
+    { '  xButton:SetAttribute("clickbutton", held.button)\n', '  xButton:SetAttribute("type", "click")\n' } },
+  { "local function Disarm()", { 'xButton:SetAttribute("type", nil)', 'xButton:SetAttribute("clickbutton", nil)' } },
+}
+local X_SETUP_WRITE = '\n  button:SetAttribute("useOnKeyDown", false)\n'
+
+--- What's wrong with how `text` (AHXShortcuts.lua) writes SofaboundAHX's type and clickbutton, or nil.
+local function XAttributeUse(text)
+  local code = text:gsub("%-%-[^\n]*", "")
+  for _, entry in ipairs(X_ATTRIBUTE_BODIES) do
+    local header, writes = entry[1], entry[2]
+    local body = FunctionBody(code, header)
+    if not body then return "missing: " .. header end
+    local pos = 1
+    for _, write in ipairs(writes) do
+      local at = body:find(write, pos, true)
+      if not at then return header .. " lacks, in this order: " .. write end
+      pos = at + #write
+    end
+    local _, count = body:gsub("SetAttribute", "")
+    if count ~= #writes then return header .. " writes " .. count .. " attributes" end
+    local start = code:find(body, 1, true)
+    code = code:sub(1, start - 1) .. code:sub(start + #body)
+  end
+  local _, count = code:gsub("SetAttribute", "")
+  if count ~= 1 or not code:find(X_SETUP_WRITE, 1, true) then return "SetAttribute outside Arm and Disarm" end
+  for _, word in ipairs({ "clickbutton", '"type"', "'type'", "SetClickTarget" }) do
+    if code:find(word, 1, true) then return word .. " outside Arm and Disarm" end
   end
   return nil
+end
+
+-- Spec 034 AC8: the quantity picker is gone. Its name in any capitals, also as two words, or nil. The one
+-- exception: AHXShortcuts.lua's line that deletes its saved key (T4), once.
+local QUANTITY_PICKER_LINES = { ["AHXShortcuts.lua"] = "  db.ahQuantityPicker = nil" }
+local function QuantityPickerUse(text, file)
+  local allowed = file and QUANTITY_PICKER_LINES[file]
+  if allowed then
+    local lines, left = {}, true
+    for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+      if left and line == allowed then left = false else lines[#lines + 1] = line end
+    end
+    text = table.concat(lines, "\n")
+  end
+  return text:lower():match("quantity ?picker")
 end
 
 describe("static checks (spec 008)", function()
@@ -892,14 +930,13 @@ end
   -- the SecureHelper-wrapped SetScrollFrameForFrame(...) call), and its comments may name
   -- SetRightStickScrollingEnabled. Also allowed: the CVar name, the ignore template ControllerUI uses,
   -- prose such as "smart navigation", and Blizzard file paths ending .lua / .xml in comments. Part B
-  -- (T6) has its own check below. Spec 027 F1 adds a second exception: QuantityPicker.lua's two
-  -- SecureHelper-wrapped cursor calls, SmartNavigation:HideCursor(true) and
-  -- SmartNavigation:ShowCursor(false), each alone on its line, each exactly once. Spec 028 adds a third:
+  -- (T6) has its own check below. Spec 028 adds a second exception:
   -- AHSearchShortcuts.lua's three SetTargetButtonForFrame lines, each alone on its line, each exactly once.
-  -- Spec 029 adds a fourth: AHSellPlace.lua's two SetTargetButtonForFrame lines (the gold box, nil), the
-  -- same way. Each file's lines are its own (SMART_NAV_TARGET_CALLS).
-  it("AC15 (spec 020/021, 027 F1, 028, 029): only StickScroll.lua, QuantityPicker.lua, AHSearchShortcuts.lua "
-    .. "and AHSellPlace.lua name the smart-navigation object", function()
+  -- Spec 034 sets a third: AHSellPlace.lua's three SetTargetButtonForFrame lines (the Sell slot, the gold
+  -- box, nil), the same way, and AHXShortcuts.lua two (the quantity box, nil). Each file's lines are its own
+  -- (SMART_NAV_TARGET_CALLS).
+  it("AC15 (spec 020/021, 028, 034): only StickScroll.lua, AHSearchShortcuts.lua, AHSellPlace.lua "
+    .. "and AHXShortcuts.lua name the smart-navigation object", function()
     local all = { "Sofabound.toc" }
     local sawReader = false
     for _, file in ipairs(files) do all[#all + 1] = file end
@@ -915,26 +952,14 @@ end
     -- Spec 021 rev 2 (T6): the setter and the active-frame read are really there.
     assert.truthy(reader:find("SmartNavigation:SetScrollFrameForFrame(", 1, true))
     assert.truthy(reader:find("SmartNavigation:GetActiveFrame()", 1, true))
-    -- Spec 027 F1: the picker's two cursor calls and its active-frame read, each exactly once.
-    local picker = Read(SMART_NAV_CURSOR_FILE)
-    for _, call in ipairs({ "SmartNavigation:HideCursor(true)", "SmartNavigation:ShowCursor(false)",
-      "return SmartNavigation:GetActiveFrame()" }) do
-      local _, count = picker:gsub(call:gsub("%p", "%%%0"), "")
-      assert.equal(1, count, call)
-    end
-    local names = 0
-    for line in (picker .. "\n"):gmatch("([^\n]*)\n") do
-      names = names + select(2, CodeOf(line):gsub("%f[%w_]SmartNavigation%f[^%w_]", ""))
-    end
-    assert.equal(3, names, "QuantityPicker.lua's code names SmartNavigation only in its three allowed uses")
-    -- Specs 028 and 029: each target file's lines, each exactly once, and no other SmartNavigation name.
+    -- Specs 028 and 034: each target file's lines, each exactly once, and no other SmartNavigation name.
     for file, calls in pairs(SMART_NAV_TARGET_CALLS) do
       local source = Read(file)
       for _, call in ipairs(calls) do
         local _, count = source:gsub(("SmartNavigation" .. call):gsub("%p", "%%%0"), "")
         assert.equal(1, count, file .. ": " .. call)
       end
-      names = 0
+      local names = 0
       for line in (source .. "\n"):gmatch("([^\n]*)\n") do
         names = names + select(2, CodeOf(line):gsub("%f[%w_]SmartNavigation%f[^%w_]", ""))
       end
@@ -988,7 +1013,7 @@ end
     assert.equal("SelectButton", BlizzardIdentifierUse("x:SelectButton(bar.SearchBox)", A))
     assert.is_nil(BlizzardIdentifierUse("local SetTargetButtonForFrameCount = 1", A))
     -- The three lines stay banned in every other file (AHSellPlace.lua shares only the nil line).
-    for _, other in ipairs({ SMART_NAV_FILE, SMART_NAV_CURSOR_FILE, SMART_NAV_SELL_FILE, "Core.lua", false }) do
+    for _, other in ipairs({ SMART_NAV_FILE, "AHBuyConfirm.lua", SMART_NAV_SELL_FILE, "Core.lua", false }) do
       local f = other or nil
       for _, call in ipairs(SMART_NAV_TARGET_CALLS[A]) do
         if not (other == SMART_NAV_SELL_FILE and call == ":SetTargetButtonForFrame(ah, nil)") then
@@ -1000,10 +1025,12 @@ end
     end
   end)
 
-  it("the spec 029 check allows only the two target lines, alone on a line, in AHSellPlace.lua", function()
+  it("the spec 034 check allows only the three target lines, alone on a line, in AHSellPlace.lua", function()
     local S = SMART_NAV_SELL_FILE
     local GOLD = "SmartNavigation:SetTargetButtonForFrame(ah, panel.PriceInput.MoneyInputFrame.GoldBox)"
+    local SLOT = "SmartNavigation:SetTargetButtonForFrame(ah, panel.ItemDisplay)"
     assert.is_nil(BlizzardIdentifierUse("  " .. GOLD, S))
+    assert.is_nil(BlizzardIdentifierUse("  " .. SLOT, S))
     assert.is_nil(BlizzardIdentifierUse("  SmartNavigation:SetTargetButtonForFrame(ah, nil)", S))
     assert.is_nil(BlizzardIdentifierUse(GOLD .. " -- the price", S))
     assert.is_nil(BlizzardIdentifierUse(
@@ -1011,6 +1038,8 @@ end
       .. "  SmartNavigation:SetTargetButtonForFrame(ah, nil)\nend", S))
     -- Other arguments, forms, chains and assignments stay banned there, and so do the search file's lines.
     for _, bad in ipairs({
+      "SmartNavigation:SetTargetButtonForFrame(ah, panel.ItemDisplay.ItemButton)",
+      "SmartNavigation:SetTargetButtonForFrame(ah, panel)", "return " .. SLOT,
       "SmartNavigation:SetTargetButtonForFrame(ah, panel.PriceInput)",
       "SmartNavigation:SetTargetButtonForFrame(ah, panel.PriceInput.MoneyInputFrame)",
       "SmartNavigation:SetTargetButtonForFrame(ah, panel.PriceInput.MoneyInputFrame.SilverBox)",
@@ -1040,13 +1069,43 @@ end
       assert.equal("SetTargetButtonForFrame", BlizzardIdentifierUse(bad, S), bad)
     end
     assert.equal("SelectButton", BlizzardIdentifierUse("x:SelectButton(box)", S))
-    -- The gold box line stays banned in every other file, the search file included.
-    for _, other in ipairs({ SMART_NAV_FILE, SMART_NAV_CURSOR_FILE, SMART_NAV_TARGET_FILE, "Core.lua", false }) do
+    -- The slot and gold box lines stay banned in every other file, the search file included.
+    for _, other in ipairs({ SMART_NAV_FILE, "AHBuyConfirm.lua", SMART_NAV_TARGET_FILE, "Core.lua", false }) do
       assert.equal("SmartNavigation", BlizzardIdentifierUse("  " .. GOLD, other or nil), tostring(other))
+      assert.equal("SmartNavigation", BlizzardIdentifierUse("  " .. SLOT, other or nil), tostring(other))
     end
-    for _, other in ipairs({ SMART_NAV_FILE, SMART_NAV_CURSOR_FILE, "Core.lua", false }) do
+    for _, other in ipairs({ SMART_NAV_FILE, "AHBuyConfirm.lua", "Core.lua", false }) do
       assert.equal("SmartNavigation",
         BlizzardIdentifierUse("  SmartNavigation:SetTargetButtonForFrame(ah, nil)", other or nil), tostring(other))
+    end
+  end)
+
+  it("the spec 034 check allows only the two target lines, alone on a line, in AHXShortcuts.lua", function()
+    local F = SMART_NAV_X_FILE
+    local BOX = "SmartNavigation:SetTargetButtonForFrame(ah, input.InputBox)"
+    local NIL = "SmartNavigation:SetTargetButtonForFrame(ah, nil)"
+    assert.is_nil(BlizzardIdentifierUse("  " .. BOX, F))
+    assert.is_nil(BlizzardIdentifierUse("  " .. NIL, F))
+    assert.is_nil(BlizzardIdentifierUse(BOX .. " -- the box", F))
+    for _, bad in ipairs({
+      "SmartNavigation:SetTargetButtonForFrame(ah, input)", "SmartNavigation:SetTargetButtonForFrame(ah, box)",
+      "SmartNavigation:SetTargetButtonForFrame(ah, input.InputBox.x)",
+      "SmartNavigation:SetTargetButtonForFrame(x, input.InputBox)",
+      "SmartNavigation:SetTargetButtonForFrame(ah, panel.ItemDisplay)",
+      "SmartNavigation:SetTargetButtonForFrame(ah, panel.PriceInput.MoneyInputFrame.GoldBox)",
+      "SmartNavigation:SetTargetButtonForFrame(ah, bar.SearchBox)",
+      "return " .. BOX, "local ok = " .. BOX, "if a then " .. BOX .. " end", BOX .. ":Show()", BOX .. " " .. NIL,
+      "pcall(SmartNavigation.SetTargetButtonForFrame, SmartNavigation, ah, nil)",
+      "SmartNavigation:SelectButton(input.InputBox)", "SmartNavigation:GetCurrentButton()",
+      "local nav = SmartNavigation", "-- calls " .. BOX,
+    }) do
+      local found = BlizzardIdentifierUse(bad, F)
+      assert.is_truthy(found and found:find("^SmartNavigation"), bad)
+    end
+    assert.equal("SetTargetButtonForFrame", BlizzardIdentifierUse("-- see SetTargetButtonForFrame", F))
+    -- The box line stays banned in every other file.
+    for _, other in ipairs({ SMART_NAV_FILE, "AHBuyConfirm.lua", SMART_NAV_TARGET_FILE, SMART_NAV_SELL_FILE, false }) do
+      assert.equal("SmartNavigation", BlizzardIdentifierUse("  " .. BOX, other or nil), tostring(other))
     end
   end)
 
@@ -1131,56 +1190,6 @@ end
     assert.is_nil(MenuOpenerUse("local MyOpenMenu, SetMenuOpenNow = 1, 2"))
   end)
 
-  it("the spec 027 F1 check allows only the cursor calls and the read, alone on a line, in QuantityPicker.lua",
-    function()
-    local Q = SMART_NAV_CURSOR_FILE
-    assert.is_nil(BlizzardIdentifierUse("  SmartNavigation:HideCursor(true)", Q))
-    assert.is_nil(BlizzardIdentifierUse("  SmartNavigation:ShowCursor(false)", Q))
-    assert.is_nil(BlizzardIdentifierUse("SmartNavigation:ShowCursor(false) -- restore", Q))
-    assert.is_nil(BlizzardIdentifierUse("  return SmartNavigation:GetActiveFrame()", Q))
-    assert.is_nil(BlizzardIdentifierUse("return SmartNavigation:GetActiveFrame() -- read", Q))
-    assert.is_nil(BlizzardIdentifierUse("local function F()\n  SmartNavigation:HideCursor(true)\nend", Q))
-    -- Other arguments, forms, methods, aliases, chains and assignments stay banned in the picker.
-    for _, bad in ipairs({
-      "SmartNavigation:HideCursor()", "SmartNavigation:HideCursor(false)", "SmartNavigation:HideCursor(x)",
-      "SmartNavigation:ShowCursor(true)", "SmartNavigation:ShowCursor()", "SmartNavigation.HideCursor(true)",
-      "SmartNavigation.ShowCursor(SmartNavigation, false)", "SmartNavigation:HideCursor(true):Show()",
-      "SmartNavigation:HideCursor(true) SmartNavigation:Hide()", "SmartNavigation:HideCursor(true) x = 1",
-      "SmartNavigation:HideCursor(true).x = 1", "SmartNavigation:HideCursor(true)()",
-      "if a then SmartNavigation:HideCursor(true) end", "local ok = SmartNavigation:HideCursor(true)",
-      "pcall(SmartNavigation.HideCursor, SmartNavigation, true)", "return SmartNavigation:ShowCursor(false)",
-      "SmartNavigation:Hide()", "SmartNavigation:Show()", "SmartNavigation:SetAlpha(0)",
-      "SmartNavigation:SelectButton(nil)", "SmartNavigation:ShowCursorAsActive(false)",
-      "SmartNavigation:HideCursorX(true)", "SmartNavigation:GetCurrentButton()",
-      "SmartNavigation:SetScrollFrameForFrame(w, b)", "local nav = SmartNavigation", "local nav = _G.SmartNavigation",
-      "SmartNavigation.alpha = 0", "-- calls SmartNavigation:HideCursor(true)", "SmartNavigation",
-      "SmartNavigationMixin.HideCursor(f, true)",
-      -- The read only as `return SmartNavigation:GetActiveFrame()`, alone on its line.
-      "SmartNavigation:GetActiveFrame()", "local f = SmartNavigation:GetActiveFrame()",
-      "return SmartNavigation:GetActiveFrame(x)", "return SmartNavigation:GetActiveFrame():Hide()",
-      "return SmartNavigation:GetActiveFrame().x", "return SmartNavigation:GetActiveFrame(), SmartNavigation",
-      "return SmartNavigation:GetActiveFrame() x = 1", "return SmartNavigation.GetActiveFrame(SmartNavigation)",
-      "x = 1 return SmartNavigation:GetActiveFrame()",
-      "return SmartNavigation:HideCursor(true)", "  return SmartNavigation:ShowCursor(false)",
-      "  return SmartNavigation:GetCurrentButton()", "return SmartNavigation.rightStickScrolling",
-    }) do
-      local found = BlizzardIdentifierUse(bad, Q)
-      assert.is_truthy(found and found:find("^SmartNavigation"), bad)
-      assert.is_truthy(BlizzardIdentifierUse("  SmartNavigation:HideCursor(true)\n" .. bad, Q), bad)
-    end
-    assert.equal("SelectButton", BlizzardIdentifierUse("  SmartNavigation:HideCursor(true)\nx:SelectButton(nil)", Q))
-    assert.equal("SetScrollFrameForFrame", BlizzardIdentifierUse("x:SetScrollFrameForFrame(w, b)", Q))
-    -- The two calls stay banned in every other file, StickScroll.lua included.
-    for _, other in ipairs({ SMART_NAV_FILE, "AHQuantityPicker.lua", "Core.lua", false }) do
-      local f = other or nil
-      assert.equal("SmartNavigation", BlizzardIdentifierUse("  SmartNavigation:HideCursor(true)", f))
-      assert.equal("SmartNavigation", BlizzardIdentifierUse("  SmartNavigation:ShowCursor(false)", f))
-    end
-    for _, other in ipairs({ "AHQuantityPicker.lua", "Core.lua", false }) do
-      assert.equal("SmartNavigation", BlizzardIdentifierUse("  return SmartNavigation:GetActiveFrame()", other or nil))
-    end
-  end)
-
   it("the narrowed AC15 check (spec 021) allows the four uses in StickScroll.lua only", function()
     local S = SMART_NAV_FILE
     assert.is_nil(BlizzardIdentifierUse("  return SmartNavigation:GetCurrentButton()", S))
@@ -1225,6 +1234,11 @@ end
     assert.equal("SetRightStickScrollingEnabled", BlizzardIdentifierUse("nav:SetRightStickScrollingEnabled(true)", S))
     assert.equal("SetRightStickScrollingEnabled",
       BlizzardIdentifierUse('local m = "SetRightStickScrollingEnabled" -- x', S))
+    -- Hiding and showing the cursor is banned in every file (spec 034 removed the one exception).
+    for _, f in ipairs({ S, "AHBuyConfirm.lua", "AHSellPlace.lua", "Core.lua" }) do
+      assert.equal("SmartNavigation", BlizzardIdentifierUse("  SmartNavigation:HideCursor(true)", f), f)
+      assert.equal("SmartNavigation", BlizzardIdentifierUse("  SmartNavigation:ShowCursor(false)", f), f)
+    end
     -- Calls, writes, aliases and other names stay banned, in StickScroll.lua too.
     assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation:SelectButton(b)", S))
     assert.equal("SmartNavigation", BlizzardIdentifierUse("SmartNavigation.x = 1", S))
@@ -1249,8 +1263,9 @@ end
     assert.equal("SelectButton", BlizzardIdentifierUse("nav:SelectButton(b)", S))
     assert.equal("TrySelectButton", BlizzardIdentifierUse("nav:TrySelectButton(b)", S))
     -- Any other file: all four uses are banned, and so are the cursor and scroll setters.
-    for _, other in ipairs({ "StickScrollWindows.lua", "Core.lua", false }) do
+    for _, other in ipairs({ "StickScrollWindows.lua", "AHBuyConfirm.lua", "Core.lua", false }) do
       local f = other or nil
+      assert.equal("SmartNavigation", BlizzardIdentifierUse("  return SmartNavigation:GetActiveFrame()", f))
       assert.equal("SmartNavigation", BlizzardIdentifierUse("return SmartNavigation:GetCurrentButton()", f))
       assert.equal("SmartNavigation", BlizzardIdentifierUse("return SmartNavigation.rightStickScrolling == true", f))
       assert.equal("SmartNavigation", BlizzardIdentifierUse("if SmartNavigation:GetActiveFrame() == window then", f))
@@ -1288,50 +1303,74 @@ end
     assert.is_nil(BlizzardIdentifierUse("-- Blizzard's smart navigation and the stack split popup"))
   end)
 
-  -- Spec 020 AC15 (Part B, T6): no purchase call anywhere; the Auction House API only in the quantity
-  -- picker, only its three reads. The smart-navigation, stack split and GamepadMode checks above
-  -- still apply to every file.
-  it("AC15 (spec 020 Part B, 029): no purchase function; the AH API only as each file's own reads", function()
+  it("AC7 (spec 034): no file names a purchase or posting function, the Bid or Post button or the AH API",
+    function()
     local all = { "Sofabound.toc" }
     for _, file in ipairs(files) do all[#all + 1] = file end
-    local sawApiFile = false
     for _, file in ipairs(all) do
-      if file == AH_API_FILE then sawApiFile = true end
-      local found = AuctionHouseUse(file, Read(file))
+      local found = AuctionHouseUse(Read(file), file)
       assert.is_nil(found, file .. " uses " .. tostring(found))
     end
-    assert.is_true(sawApiFile, AH_API_FILE .. " is not in the TOC")
-    assert.truthy(Read(AH_API_FILE):find(AH_API .. ".GetCommoditySearchResultsQuantity(", 1, true))
-    -- Not vacuous for spec 027: the sell maximum and the Post button anchor are there.
-    assert.truthy(Read(AH_API_FILE):find(AH_API .. ".GetAvailablePostCount(", 1, true))
-    assert.truthy(Read(AH_API_FILE):find("." .. POST_BUTTON .. "\n", 1, true))
-    -- Spec 029: the sell placement's one read is really there.
-    assert.truthy(Read(AH_SELL_FILE):find(AH_API .. ".IsSellItemValid(", 1, true))
   end)
 
-  it("the spec 029 AH API check: AHSellPlace.lua may read only IsSellItemValid, the picker only its four",
-    function()
-    local P, S = AH_API_FILE, AH_SELL_FILE
-    assert.is_nil(AuctionHouseUse(S, "  return C_AuctionHouse.IsSellItemValid(loc)"))
-    for _, bad in ipairs({ "C_AuctionHouse.GetAvailablePostCount(item)", "C_AuctionHouse.MakeItemKey(5)",
-      "C_AuctionHouse.HasSearchResults(k)", "C_AuctionHouse.GetItemCommodityStatus(loc)",
-      "C_AuctionHouse.PostItem(loc)", "local api = C_AuctionHouse", "-- the C_AuctionHouse API" }) do
-      assert.truthy(AuctionHouseUse(S, bad), bad)
+  it("the Post button may be read as a plain field in AHXShortcuts.lua only", function()
+    for _, good in ipairs({ "  return NewPanel(frame, frame.PostButton, frame.QuantityInput or false, true)",
+      "local button = panel.PostButton\n", "if b == x.PostButton then end" }) do
+      assert.is_nil(AuctionHouseUse(good, AH_POST_FILE), good)
+      assert.equal("PostButton", AuctionHouseUse(good, AH_SELL_FILE), good)
+      assert.equal("PostButton", AuctionHouseUse(good), good)
     end
-    assert.equal("C_AuctionHouse.IsSellItemValid", AuctionHouseUse(P, "C_AuctionHouse.IsSellItemValid(loc)"))
-    assert.equal("C_AuctionHouse.IsSellItemValid", AuctionHouseUse("Core.lua", "C_AuctionHouse.IsSellItemValid(loc)"))
-    assert.equal("C_AuctionHouse.IsSellItemValid",
-      AuctionHouseUse(SMART_NAV_TARGET_FILE, "C_AuctionHouse.IsSellItemValid(loc)"))
-    -- The Post button exception stays the picker's alone.
-    assert.equal(POST_BUTTON, AuctionHouseUse(S, "  local button = panel.PostButton\n"))
+    for _, bad in ipairs({ "panel.PostButton:Click()", "panel.PostButton.Click(b)", "panel.PostButton[k]",
+      "panel.PostButton()", 'panel["PostButton"]', "-- the PostButton", "local PostButton = 1",
+      "panel.PostButton = b", 'x = "a"..PostButton', "panel:PostButton()", "panel.PostButton {}",
+      "local n = 'PostButton'" }) do
+      assert.equal("PostButton", AuctionHouseUse(bad, AH_POST_FILE), bad)
+    end
+    assert.equal("BidButton", AuctionHouseUse("local b = frame.BidFrame.BidButton", AH_POST_FILE))
   end)
 
-  it("AC4/AC6 (spec 029): AHSellPlace.lua calls the sellability check exactly once, with one argument", function()
-    local text = Read(AH_SELL_FILE)
-    local _, names = text:gsub("%f[%w_]IsSellItemValid%f[^%w_]", "")
-    assert.equal(1, names, "IsSellItemValid is named once, comments included")
-    local _, calls = text:gsub(("C_AuctionHouse.IsSellItemValid(loc)"):gsub("%p", "%%%0"), "")
-    assert.equal(1, calls, "the one call is C_AuctionHouse.IsSellItemValid(loc)")
+  it("spec 034 T5: AHXShortcuts.lua writes type and clickbutton only in Arm and Disarm, in their order", function()
+    local text = Read(X_ATTRIBUTE_FILE)
+    assert.is_nil(XAttributeUse(text))
+    local arm = '  xButton:SetAttribute("clickbutton", held.button)\n  xButton:SetAttribute("type", "click")\n'
+    local disarm = 'then xButton:SetAttribute("type", nil) end'
+    assert.is_truthy(text:find(arm, 1, true))
+    for what, bad in pairs({
+      ["Arm's order swapped"] = text:gsub(arm:gsub("%p", "%%%0"),
+        '  xButton:SetAttribute("type", "click")\n  xButton:SetAttribute("clickbutton", held.button)\n'),
+      ["a third write in Disarm"] = text:gsub(disarm:gsub("%p", "%%%0"),
+        disarm .. '\n  xButton:SetAttribute("useOnKeyDown", true)'),
+      ["a write elsewhere"] = text .. '\nlocal function F() xButton:SetAttribute("type", nil) end\n',
+      ["a write through a local name"] = text .. '\nlocal function F(b) b:SetAttribute(K, nil) end\n',
+      ["clickbutton named elsewhere"] = text .. '\nlocal K = "clickbutton"\n',
+      ["SetClickTarget"] = text .. "\nlocal function F(b) ns.ControllerUI.SetClickTarget(b, nil) end\n",
+      ["Disarm missing"] = text:gsub("local function Disarm%(%)", "local function Clear()"),
+    }) do
+      assert.is_truthy(XAttributeUse(bad), what)
+    end
+    assert.is_nil(XAttributeUse(text .. "\n-- type and clickbutton are written in Arm\n"))
+  end)
+
+  it("AC8 (spec 034): no file names the quantity picker, comments included", function()
+    local all = { "Sofabound.toc" }
+    for _, file in ipairs(files) do all[#all + 1] = file end
+    for _, file in ipairs(all) do
+      assert.is_nil(QuantityPickerUse(Read(file), file), file .. " names the quantity picker")
+    end
+    -- T4's one line deleting the old saved key: there, once, and nowhere else.
+    local line = QUANTITY_PICKER_LINES["AHXShortcuts.lua"]
+    assert.is_truthy(("\n" .. Read("AHXShortcuts.lua") .. "\n"):find("\n" .. line .. "\n", 1, true))
+    assert.is_nil(QuantityPickerUse("a\n" .. line .. "\nb", "AHXShortcuts.lua"))
+    assert.is_truthy(QuantityPickerUse(line .. "\n" .. line, "AHXShortcuts.lua"))
+    assert.is_truthy(QuantityPickerUse(line .. " -- x", "AHXShortcuts.lua"))
+    assert.is_truthy(QuantityPickerUse("  db.ahQuantityPicker = {}", "AHXShortcuts.lua"))
+    assert.is_truthy(QuantityPickerUse(line, "AHSellPlace.lua"))
+    assert.is_truthy(QuantityPickerUse(line))
+    for _, bad in ipairs({ "AHQuantityPicker.lua", "ns.QuantityPicker.IsOpen()", "db.ahQuantityPicker = nil",
+      '"SOFABOUND_AHQUANTITYPICKER_ENABLED"', "-- the quantity picker is open" }) do
+      assert.is_truthy(QuantityPickerUse(bad), bad)
+    end
+    assert.is_nil(QuantityPickerUse("local quantity, picker = 1, ns.RingPicker"))
   end)
 
   it("AC6 (spec 029): AHSellPlace.lua names no binding function", function()
@@ -1341,48 +1380,83 @@ end
     end
   end)
 
-  it("AC6 (spec 029): no file names SwitchItemWithCursor or OnOverlayClick; SetPostItem only in AHSellPlace.lua",
-    function()
+  it("AC7 (spec 034): no file names SwitchItemWithCursor, OnOverlayClick or SetPostItem", function()
     local all = { "Sofabound.toc" }
     for _, file in ipairs(files) do all[#all + 1] = file end
-    local sawSellFile = false
     for _, file in ipairs(all) do
-      if file == SET_POST_ITEM_FILE then sawSellFile = true end
-      local found = SellSlotUse(file, Read(file))
+      local found = SellSlotUse(Read(file))
       assert.is_nil(found, file .. " names " .. tostring(found))
     end
-    assert.is_true(sawSellFile, SET_POST_ITEM_FILE .. " is not in the TOC")
-    assert.truthy(Read(SET_POST_ITEM_FILE):find("%f[%w_]SetPostItem%f[^%w_]"))
   end)
 
-  it("the spec 029 Sell slot check flags each name, in code and comments, and allows longer names", function()
-    for _, file in ipairs({ SET_POST_ITEM_FILE, "Core.lua", "AHQuantityPicker.lua" }) do
-      for bad, found in pairs({
-        ["self.ItemDisplay:SwitchItemWithCursor()"] = "SwitchItemWithCursor",
-        ["-- never SwitchItemWithCursor"] = "SwitchItemWithCursor",
-        ['local m = "OnOverlayClick"'] = "OnOverlayClick",
-        ["panel:OnOverlayClick(button)"] = "OnOverlayClick",
-        ["panel[\"OnOverlayClick\"](panel)"] = "OnOverlayClick",
-      }) do
-        assert.equal(found, SellSlotUse(file, bad), file .. ": " .. bad)
-      end
-      for _, good in ipairs({ "local SwitchItemWithCursorNow = 1", "x:MyOnOverlayClick()", "local OnOverlayClicks = 2",
-        "local MySetPostItem, SetPostItems = 1, 2", "-- the Sell slot" }) do
-        assert.is_nil(SellSlotUse(file, good), file .. ": " .. good)
-      end
-    end
-    assert.is_nil(SellSlotUse(SET_POST_ITEM_FILE, "  pcall(ah.SetPostItem, ah, loc)"))
-    assert.is_nil(SellSlotUse(SET_POST_ITEM_FILE, "-- the AH's SetPostItem(loc)"))
-    for _, file in ipairs({ "Core.lua", "AHQuantityPicker.lua", SMART_NAV_TARGET_FILE }) do
-      assert.equal("SetPostItem", SellSlotUse(file, "ah:SetPostItem(loc)"), file)
-      assert.equal("SetPostItem", SellSlotUse(file, "-- see SetPostItem"), file)
-      assert.equal("SetPostItem", SellSlotUse(file, 'local m = "SetPostItem"'), file)
-    end
-  end)
-
-  it("the AC10 (spec 027) check flags each posting name, in code and comments, in every file", function()
-    local P = AH_API_FILE
+  it("the Sell slot check flags each name, in code and comments, and allows longer names", function()
     for bad, found in pairs({
+      ["self.ItemDisplay:SwitchItemWithCursor()"] = "SwitchItemWithCursor",
+      ["-- never SwitchItemWithCursor"] = "SwitchItemWithCursor",
+      ['local m = "OnOverlayClick"'] = "OnOverlayClick",
+      ["panel:OnOverlayClick(button)"] = "OnOverlayClick",
+      ["  pcall(ah.SetPostItem, ah, loc)"] = "SetPostItem",
+      ["-- see SetPostItem"] = "SetPostItem",
+      ['local m = "SetPostItem"'] = "SetPostItem",
+    }) do
+      assert.equal(found, SellSlotUse(bad), bad)
+    end
+    for _, good in ipairs({ "local SwitchItemWithCursorNow = 1", "x:MyOnOverlayClick()", "local OnOverlayClicks = 2",
+      "local MySetPostItem, SetPostItems = 1, 2", "-- the Sell slot" }) do
+      assert.is_nil(SellSlotUse(good), good)
+    end
+  end)
+
+  it("AC7 (spec 034): no AH module writes into Blizzard's panels, but for the search box's focus", function()
+    local checked = {}
+    for _, file in ipairs(files) do
+      if file:find("^AH.*%.lua$") then
+        checked[file] = true
+        local found = AuctionHouseWriteUse(file, Read(file))
+        assert.is_nil(found, file .. " uses " .. tostring(found))
+      end
+    end
+    for _, file in ipairs({ "AHBuyConfirm.lua", "AHSearchShortcuts.lua", "AHSellPlace.lua", "AHXShortcuts.lua" }) do
+      assert.is_true(checked[file], file)
+    end
+    for bad, found in pairs({
+      ["input:SetQuantity(5)"] = "SetQuantity", ["box:SetNumber(5)"] = "SetNumber", ['box:SetText("5")'] = "SetText",
+      ['box:Insert("5")'] = "Insert", ["box:SetInputChangedCallback(f)"] = "SetInputChangedCallback",
+      ["local f = box:GetInputChangedCallback()"] = "GetInputChangedCallback",
+      ["box.inputChangedCallback()"] = "inputChangedCallback", ["pcall(ah.SetPostItem, ah, loc)"] = "SetPostItem",
+      ["ClearCursor()"] = "ClearCursor", ["local clear = ClearCursor"] = "ClearCursor",
+      ["panel.PriceInput.MoneyInputFrame.GoldBox:SetFocus()"] = "SetFocus",
+      ["panel.PriceInput:SetAmount(1)"] = "SetAmount", ["button:Click()"] = "Click",
+      ["panel.PriceInput:Clear()"] = "Clear", ["panel.QuantityInput:Reset()"] = "Reset",
+      ["panel:SetItem(loc)"] = "SetItem", ["panel.ItemDisplay:SetItemLocation(loc)"] = "SetItemLocation",
+    }) do
+      for file in pairs(checked) do
+        assert.equal(found, AuctionHouseWriteUse(file, "local x = 1\n" .. bad), file .. ": " .. bad)
+      end
+    end
+    for _, good in ipairs({ "-- never ClearCursor or SetFocus", 'f:SetScript("OnClick", g)', "tinsert(t, 1)",
+      "if button:HasFocus() then return end", "ClearOverrideBindings(owner)" }) do
+      assert.is_nil(AuctionHouseWriteUse(AH_SELL_FILE, good), good)
+    end
+  end)
+
+  it("the AH write check allows each listed line once, in its own file only", function()
+    for file, lines in pairs(AH_WRITE_LINES) do
+      local source = "\n" .. Read(file)
+      for _, line in ipairs(lines) do
+        assert.is_truthy(source:find("\n" .. line .. "\n", 1, true), file .. " no longer has: " .. line)
+        assert.is_nil(AuctionHouseWriteUse(file, line), line)
+        assert.is_truthy(AuctionHouseWriteUse(file, line .. "\n" .. line), line .. " (twice)")
+        assert.is_truthy(AuctionHouseWriteUse(file, line .. " x()"), line .. " (longer)")
+        assert.is_truthy(AuctionHouseWriteUse(AH_SELL_FILE, line), line .. " (another file)")
+      end
+    end
+  end)
+
+  it("the buying and posting check flags each name, in code and comments, and allows longer names", function()
+    for bad, found in pairs({
+      ["ah:StartCommoditiesPurchase(1)"] = "StartCommoditiesPurchase",
+      ["-- never ConfirmCommoditiesPurchase"] = "ConfirmCommoditiesPurchase",
       ["C_AuctionHouse.PostCommodity(item, 1, 2, 3)"] = "PostCommodity",
       ["panel:PostItem()"] = "PostItem",
       ["-- never ConfirmPostCommodity"] = "ConfirmPostCommodity",
@@ -1392,65 +1466,28 @@ end
       ["panel:SetToMaxQuantity()"] = "SetToMaxQuantity",
       ["local max = panel.QuantityInput.MaxButton"] = "MaxButton",
       ["-- the MaxButton is Blizzard's"] = "MaxButton",
+      ["  local button = panel.PostButton\n"] = "PostButton",
+      ["panel.PostButton:Click()"] = "PostButton",
+      ['panel["PostButton"]'] = "PostButton",
+      ["-- the PostButton"] = "PostButton",
+      ["local bid = gear.BidFrame.BidButton"] = "BidButton",
+      ["-- never the BidButton"] = "BidButton",
+      ["C_AuctionHouse.PlaceBid(1, 2)"] = "C_AuctionHouse",
+      ["C_AuctionHouse.MakeItemKey(5)"] = "C_AuctionHouse",
+      ["local api = C_AuctionHouse"] = "C_AuctionHouse",
+      ['local api = _G["C_AuctionHouse"]'] = "C_AuctionHouse",
+      ["-- the C_AuctionHouse API"] = "C_AuctionHouse",
     }) do
-      assert.equal(found, AuctionHouseUse(P, bad), bad)
-      assert.equal(found, AuctionHouseUse("Core.lua", bad), bad)
+      assert.equal(found, AuctionHouseUse(bad), bad)
     end
-    -- Longer names don't trip the PostItem ban (SetPostItem has its own per-file check, SellSlotUse).
+    -- SetPostItem has its own check (SellSlotUse).
     for _, good in ipairs({
       "self:GetAuctionHouseFrame():SetPostItem(item)", "local x = MyPostItemCount", "button:SetScript(\"OnClick\", f)",
       "-- the Post button and Blizzard's Max button", "local StartPosting = 1", "x.PostItems = 2",
+      "x:StartCommoditiesPurchaseLater()", "-- the Auction House API", "local MyBidButtons = 1", "-- the Bid button",
     }) do
-      assert.is_nil(AuctionHouseUse(P, good), good)
-      assert.is_nil(AuctionHouseUse("Core.lua", good), good)
+      assert.is_nil(AuctionHouseUse(good), good)
     end
-  end)
-
-  it("the AC10 (spec 027) check allows the Post button only as a plain field read in the picker", function()
-    local P = AH_API_FILE
-    assert.is_nil(AuctionHouseUse(P, "  local button = panel.PostButton\n"))
-    assert.is_nil(AuctionHouseUse(P, "Check(panel.PostButton, 1)"))
-    assert.is_nil(AuctionHouseUse(P, "x = panel.PostButton"))
-    assert.equal(POST_BUTTON, AuctionHouseUse("Core.lua", "  local button = panel.PostButton\n"))
-    assert.equal(POST_BUTTON, AuctionHouseUse("Core.lua", "-- the PostButton"))
-    for bad, found in pairs({
-      ["panel.PostButton:Click()"] = "PostButton:Click",
-      ["panel.PostButton.Click(b)"] = "PostButton.Click",
-      ['panel.PostButton["Click"](b)'] = 'PostButton["Click',
-      ["panel.PostButton : Click()"] = "PostButton : Click",
-      ["panel.PostButton:Disable()"] = "PostButton:Disable()",
-      ["panel.PostButton.x = 1"] = "PostButton.x = 1",
-      ['panel["PostButton"]'] = 'PostButton"]',
-      ["local PostButton = 1"] = "PostButton = 1",
-      ["-- the PostButton"] = "PostButton",
-    }) do
-      assert.equal(found, AuctionHouseUse(P, bad), bad)
-    end
-    -- Click names elsewhere don't count.
-    assert.is_nil(AuctionHouseUse(P, "x = panel.PostButton\nbutton:SetScript(\"OnClick\", f)"))
-  end)
-
-  it("the AC15 (spec 020 Part B) check flags uses and allows the three reads in the picker only", function()
-    local P = AH_API_FILE
-    assert.equal("StartCommoditiesPurchase", AuctionHouseUse(P, "ah:StartCommoditiesPurchase(1)"))
-    assert.equal("ConfirmCommoditiesPurchase", AuctionHouseUse(P, "-- never ConfirmCommoditiesPurchase"))
-    assert.equal("StartCommoditiesPurchase", AuctionHouseUse("Core.lua", 'local n = "StartCommoditiesPurchase"'))
-    assert.equal("C_AuctionHouse.PlaceBid", AuctionHouseUse(P, "C_AuctionHouse.PlaceBid(1, 2)"))
-    assert.equal("C_AuctionHouse", AuctionHouseUse(P, "local api = C_AuctionHouse"))
-    assert.equal("C_AuctionHouse", AuctionHouseUse(P, 'local api = _G["C_AuctionHouse"]'))
-    assert.equal("C_AuctionHouse.MakeItemKey", AuctionHouseUse("Core.lua", "C_AuctionHouse.MakeItemKey(5)"))
-    assert.equal("C_AuctionHouse.SendSearchQuery",
-      AuctionHouseUse(P, "C_AuctionHouse.HasSearchResults(k)\nC_AuctionHouse.SendSearchQuery(k)"))
-    assert.is_nil(AuctionHouseUse(P, "local k = C_AuctionHouse.MakeItemKey(5)"))
-    assert.is_nil(AuctionHouseUse(P, "C_AuctionHouse.HasSearchResults(k)"))
-    assert.is_nil(AuctionHouseUse(P, "C_AuctionHouse.GetCommoditySearchResultsQuantity(5)"))
-    assert.is_nil(AuctionHouseUse(P, "local n = C_AuctionHouse.GetAvailablePostCount(item)"))
-    assert.equal("C_AuctionHouse.GetAvailablePostCount",
-      AuctionHouseUse("Core.lua", "local n = C_AuctionHouse.GetAvailablePostCount(item)"))
-    assert.equal("C_AuctionHouse.CalculateCommodityDeposit",
-      AuctionHouseUse(P, "C_AuctionHouse.CalculateCommodityDeposit(1)"))
-    assert.is_nil(AuctionHouseUse(P, "x:StartCommoditiesPurchaseLater()"))
-    assert.is_nil(AuctionHouseUse("Core.lua", "-- the Auction House API"))
   end)
 
   it("FunctionBody finds a whole function and nothing past its end", function()
@@ -3719,9 +3756,7 @@ end]=]
     ["AHBuyConfirm.lua"] = { "  local ah = _G[AH_FRAME_NAME]" },
     ["AHSearchShortcuts.lua"] = { "  local ah = _G[AH_FRAME_NAME]" }, -- spec 028: ResolveSetup
     ["AHSellPlace.lua"] = { "  local ah = _G[AH_FRAME_NAME]" }, -- spec 029: ResolveSetup
-    ["AHQuantityPicker.lua"] = { "  local ah = _G[AH_FRAME_NAME]", "  local text = _G[name]", -- GlobalText
-      "  local dialog = _G[AH_FRAME_NAME].BuyDialog" },
-    ["QuantityPicker.lua"] = { "  local text = _G[name]" }, -- spec 027 T1: GlobalText
+    ["AHXShortcuts.lua"] = { "  local ah = _G[AH_FRAME_NAME]" }, -- spec 034: ResolveSetup
     ["Ring.lua"] = {
       "  local ring = byButton[_G[names.button]]",
       "      and _G[names.close] == ring.closeButton then",
@@ -4454,116 +4489,6 @@ describe("choice box static checks (spec 023 AC32)", function()
       "local String, during, spring = 1, 2, 3",
     }) do
       assert.is_nil(ChoiceBoxUse(good), good)
-    end
-  end)
-end)
-
--- Spec 027 T1 (AC2): QuantityPicker.lua stays caller-agnostic. Its code (comments removed, strings
--- joined and read as their values) names no Auction House, TabSwitch or ring-editor identifier: any
--- word containing AuctionHouse (C_AuctionHouse, AuctionHouseFrame, ...), TabSwitch or RingEditor.
--- Callers pass what they need through Open's options and callbacks.
-local PICKER_FILE = "QuantityPicker.lua"
-local CALLER_NAMES = { "[%w_]*AuctionHouse[%w_]*", "[%w_]*TabSwitch[%w_]*", "[%w_]*RingEditor[%w_]*" }
-
---- The first caller name in `text` (QuantityPicker.lua's contents) outside its comments, or nil.
-local function CallerNameUse(text)
-  local code = ReadCode(PICKER_FILE, text)
-  for _, pattern in ipairs(CALLER_NAMES) do
-    local found = code:match(pattern)
-    if found then return found end
-  end
-  return nil
-end
-
-describe("quantity picker static checks (spec 027 T1, AC2)", function()
-  it("QuantityPicker.lua names no Auction House, TabSwitch or ring-editor identifier in its code", function()
-    local text = Read(PICKER_FILE)
-    assert.is_nil(CallerNameUse(text))
-    -- Not vacuous: the file is read and holds code.
-    assert.is_truthy(ReadCode(PICKER_FILE, text):find("function QuantityPicker.Open(", 1, true))
-  end)
-
-  it("the check catches each caller name, also added to the real file, and ignores comments", function()
-    local real = Read(PICKER_FILE)
-    for bad, found in pairs({
-      ["local api = C_AuctionHouse"] = "C_AuctionHouse",
-      ["C_AuctionHouse.GetAvailablePostCount(item)"] = "C_AuctionHouse",
-      ["local ah = _G.AuctionHouseFrame"] = "AuctionHouseFrame",
-      ['local ah = _G["AuctionHouse" .. "Frame"]'] = "AuctionHouseFrame",
-      ["ns.TabSwitch.SetPaused(a, b, c)"] = "TabSwitch",
-      ['local key = "TabSwitch"'] = "TabSwitch",
-      ["if ns.RingEditor.IsShown() then end"] = "RingEditor",
-      ["local e = ns.RingEditorState"] = "RingEditorState",
-      ["local x = 1 -- fine\nns.TabSwitch.X()"] = "TabSwitch",
-    }) do
-      assert.equal(found, CallerNameUse(bad), bad)
-      assert.equal(found, CallerNameUse(real .. "\n" .. bad .. "\n"), bad .. " (in the file)")
-    end
-    for _, good in ipairs({
-      "-- callers such as the Auction House (AuctionHouseFrame), TabSwitch or the RingEditor",
-      "--[[ C_AuctionHouse ]] local x = 1",
-      "local auction, house = 1, 2",
-      'local text = "quantity"',
-    }) do
-      assert.is_nil(CallerNameUse(good), good)
-    end
-  end)
-end)
-
--- Spec 027 T2 (AC2): AHQuantityPicker.lua no longer builds a picker or binds its keys. Its code
--- (comments removed, strings joined and read as their values) names none of the picker's keys
--- (A, B, D-pad left/right, LB/RB) and not the stack split art folder; QuantityPicker.lua does both.
--- X (PAD3) stays AHQuantityPicker's.
-local AH_GLUE_FILE = "AHQuantityPicker.lua"
-local PICKER_KEY_NAMES = {
-  "%f[%w_]PAD1%f[^%w_]", "%f[%w_]PAD2%f[^%w_]", "%f[%w_]PADDLEFT%f[^%w_]", "%f[%w_]PADDRIGHT%f[^%w_]",
-  "%f[%w_]PADLSHOULDER%f[^%w_]", "%f[%w_]PADRSHOULDER%f[^%w_]",
-}
-
---- The first picker key name or stack split art path in `file`'s code (`text`), or nil.
-local function PickerPieceUse(file, text)
-  local code = ReadCode(file, text)
-  for _, pattern in ipairs(PICKER_KEY_NAMES) do
-    local found = code:match(pattern)
-    if found then return found end
-  end
-  return code:lower():match("interface[\\/]+moneyframe")
-end
-
-describe("AH quantity picker glue static checks (spec 027 T2, AC2)", function()
-  it("AHQuantityPicker.lua names no picker key and no stack split art; QuantityPicker.lua names them", function()
-    local text = Read(AH_GLUE_FILE)
-    assert.is_nil(PickerPieceUse(AH_GLUE_FILE, text))
-    -- Not vacuous: the file holds code, and X is still bound there.
-    assert.is_truthy(ReadCode(AH_GLUE_FILE, text):find('"PAD3"', 1, true))
-    local picker = ReadCode(PICKER_FILE, Read(PICKER_FILE))
-    for _, pattern in ipairs(PICKER_KEY_NAMES) do assert.is_truthy(picker:match(pattern), pattern) end
-    assert.is_truthy(picker:lower():match("interface[\\/]+moneyframe"))
-  end)
-
-  it("the check catches each key and the art, also added to the real file, and ignores comments", function()
-    local real = Read(AH_GLUE_FILE)
-    for bad, found in pairs({
-      ['SetOverrideBindingClick(owner, true, "PAD1", "B", "LeftButton")'] = "PAD1",
-      ['local key = "PAD2"'] = "PAD2",
-      ['local k = "PAD" .. "DLEFT"'] = "PADDLEFT",
-      ['local k = { key = "PADDRIGHT" }'] = "PADDRIGHT",
-      ['local k = "PADLSHOULDER"'] = "PADLSHOULDER",
-      ['local k = "\\80ADRSHOULDER"'] = "PADRSHOULDER",
-      ['t:SetTexture("Interface\\\\MoneyFrame\\\\UI-MoneyFrame")'] = "interface\\moneyframe",
-      ['t:SetTexture("Interface/MoneyFrame/Arrow-Left-Up")'] = "interface/moneyframe",
-      ['t:SetTexture("Interface\\\\" .. "MoneyFrame\\\\x")'] = "interface\\moneyframe",
-    }) do
-      assert.equal(found, PickerPieceUse(AH_GLUE_FILE, bad), bad)
-      assert.equal(found, PickerPieceUse(AH_GLUE_FILE, real .. "\n" .. bad .. "\n"), bad .. " (in the file)")
-    end
-    for _, good in ipairs({
-      "-- the picker binds PAD1, PAD2, PADDLEFT and the bumpers; art from Interface\\MoneyFrame",
-      'local x = "PAD3"',
-      'local k = "PAD10"',
-      "local PAD1x = 1",
-    }) do
-      assert.is_nil(PickerPieceUse(AH_GLUE_FILE, good), good)
     end
   end)
 end)

@@ -251,9 +251,6 @@ describe("AHSearchShortcuts (spec 028 T1)", function()
       { "the ring editor shown",
         function() ns.RingEditor.IsShown = function() return true end; Poll() end,
         function() ns.RingEditor.IsShown = function() return false end; Poll() end },
-      { "a raising quantity picker read",
-        function() ns.QuantityPicker.IsOpen = function() error("x") end; Poll() end,
-        function() ns.QuantityPicker.IsOpen = function() return false end; Poll() end },
       { "a raising ring editor read",
         function() ns.RingEditor.IsShown = function() error("x") end; Poll() end,
         function() ns.RingEditor.IsShown = function() return false end; Poll() end },
@@ -270,18 +267,6 @@ describe("AHSearchShortcuts (spec 028 T1)", function()
         assert.same({}, wow.errors)
       end)
     end
-
-    it("clears with the quantity picker open for another caller, and comes back after it closes", function()
-      Ready()
-      local P = ns.QuantityPicker
-      assert.is_true(P.Open({ anchor = _G.CreateFrame("Frame", nil, _G.UIParent), value = 1, max = 5 }))
-      Poll()
-      AssertIdle()
-      P.Close()
-      Poll()
-      AssertLive()
-      assert.same({}, wow.blocked)
-    end)
 
     it("the poll takes PADBACK back when another owner took it; other owners are untouched", function()
       Ready()

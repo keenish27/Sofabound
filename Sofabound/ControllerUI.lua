@@ -18,12 +18,15 @@
 --    A prompt may show two key icons with Blizzard's slash divider between them (spec 020, e.g.
 --    LB / RB): the divider is the "SLASH" symbol from the same read-only icon lookup, 16 x 24 with
 --    2 px on each side, or a "/" text when the lookup has no atlas for it.
+--    A `hold = true` prompt gets a ring of plain Sofabound textures (spec 034). Never use Blizzard's
+--    hold-icon template or its mixin. The caller drives the progress; there's no OnUpdate here.
 --
 -- Holds no state. Blizzard-side APIs (CreateFrame, UIParent, the icon lookup, the input style)
 -- are read at call time, not cached, so a missing one skips quietly and tests can swap them.
 local _, ns = ...
 
 local pcall, type = pcall, type
+local math_min, math_max, math_pi = math.min, math.max, math.pi
 
 local ControllerUI = {}
 ns.ControllerUI = ControllerUI
@@ -43,6 +46,15 @@ local DISABLED_TEXT_ALPHA = 0.5
 -- prompt layout's divider spacing table for the slash: 2 px front and back, 16 x 24, 2 px lower).
 local DIVIDER_KEY, DIVIDER_TEXT = "SLASH", "/"
 local DIVIDER_W, DIVIDER_H, DIVIDER_PAD, DIVIDER_Y = 16, 24, 2, -2
+-- The hold ring's six pieces, each on the key icon texture's bounds (spec 034 "Hold ring").
+local RING_PIECES = {
+  { "idleBG", "gamepad-press&hold-indicator-BG", "BACKGROUND", 0 },
+  { "idle", "gamepad-press&hold-indicator", "ARTWORK", 2 },
+  { "barBG", "gamepad-press&hold-loadBar-BG", "BACKGROUND", 0 },
+  { "glow", "gamepad-press&hold-loadBar-glw-BG", "BACKGROUND", 1 },
+  { "bar", "gamepad-press&hold-loadBar", "ARTWORK", 1 },
+  { "tip", "gamepad-press&hold-spinnerTip", "ARTWORK", 2 },
+}
 
 --- CreateFrame with `template`; if that raises (e.g. a template missing on this client), again
 --  with `fallback`. The second result is true when `template` was used, false for the fallback.
@@ -179,11 +191,32 @@ local function NewSecondIcon(footer, icon, key)
   return divider, icon2
 end
 
+--- The six hold-ring textures on `icon` (all hidden), as `{ idleBG, idle, barBG, glow, bar, tip }`, or
+--  nil when an atlas is missing or the textures can't draw a radial bar. The bar is turned half a
+--  circle so it fills from the top.
+local function NewRing(icon)
+  for _, piece in ipairs(RING_PIECES) do
+    if not ControllerUI.HasAtlas(piece[2]) then return nil end
+  end
+  if type(icon.icon.SetRadialProgressBarPercent) ~= "function" then return nil end
+  local ring = {}
+  for _, piece in ipairs(RING_PIECES) do
+    local texture = icon:CreateTexture(nil, piece[3], nil, piece[4])
+    texture:SetAtlas(piece[2])
+    texture:SetPoint("TOPLEFT", icon.icon, "TOPLEFT")
+    texture:SetPoint("BOTTOMRIGHT", icon.icon, "BOTTOMRIGHT")
+    texture:Hide()
+    ring[piece[1]] = texture
+  end
+  ring.bar:SetRotation(math_pi)
+  return ring
+end
+
 --- A footer under `parent`: a plain hidden frame, 44 high, clamped to the screen, with one
 --  prompt per entry of `keys` (`{ bindingKey = "PAD1", fallbackText = "A" }`) in `footer.prompts`
 --  (`.icon` and `.text`, hidden). An entry may add a second icon (`bindingKey2`, `fallbackText2`),
---  drawn after a slash divider (the prompt's `.divider` and `.icon2`). The caller anchors it. Draw
---  it with SetFooterPrompts.
+--  drawn after a slash divider (the prompt's `.divider` and `.icon2`). `hold = true` gives that prompt
+--  a `.ring`. The caller anchors it. Draw it with SetFooterPrompts.
 function ControllerUI.NewFooter(name, parent, keys)
   local footer = ControllerUI.TryCreateFrame("Frame", name, parent, NAV_IGNORED_TEMPLATE, nil)
   footer:EnableMouse(false)
@@ -203,7 +236,10 @@ function ControllerUI.NewFooter(name, parent, keys)
     text:SetJustifyH("LEFT")
     icon:Hide()
     text:Hide()
-    footer.prompts[i] = { icon = icon, text = text, divider = divider, icon2 = icon2 }
+    footer.prompts[i] = {
+      icon = icon, text = text, divider = divider, icon2 = icon2,
+      ring = key.hold and NewRing(icon) or nil,
+    }
   end
   return footer
 end
@@ -214,7 +250,10 @@ local function SameItems(footer, items)
   for i = 1, #footer.prompts do
     local a, b = last[i], items[i]
     if (a == nil) ~= (b == nil) then return false end
-    if a and (a.label ~= b.label or a.enabled ~= b.enabled) then return false end
+    if a and (a.label ~= b.label or a.enabled ~= b.enabled or a.armedLabel ~= b.armedLabel
+      or a.armed ~= b.armed) then
+      return false
+    end
   end
   return true
 end
@@ -223,7 +262,9 @@ local function StoreItems(footer, items)
   local last = {}
   for i = 1, #footer.prompts do
     local item = items[i]
-    if item then last[i] = { label = item.label, enabled = item.enabled } end
+    if item then
+      last[i] = { label = item.label, enabled = item.enabled, armedLabel = item.armedLabel, armed = item.armed }
+    end
   end
   footer.lastItems = last
 end
@@ -244,7 +285,42 @@ local function DrawIcons(prompt, enabled)
   return FOOTER_ICON_SIZE + DIVIDER_PAD + DIVIDER_W + DIVIDER_PAD + FOOTER_ICON_SIZE
 end
 
+local RING_NONE = {}
+local RING_IDLE = { idleBG = true, idle = true }
+local RING_FILLING = { barBG = true, glow = true, bar = true, tip = true }
+local RING_ARMED = { barBG = true, glow = true, bar = true }
+
+local function ShowRingPieces(ring, wanted)
+  for _, piece in ipairs(RING_PIECES) do ring[piece[1]]:SetShown(wanted[piece[1]] == true) end
+end
+
+--- Draws the ring for the prompt's state: nothing when disabled, the full ring when armed (never from
+--  a progress of 1), the filling ring for a number, else the idle ring.
+local function DrawRing(prompt)
+  local ring, progress = prompt.ring, prompt.progress
+  if not ring then return end
+  if not prompt.ringEnabled then
+    prompt.progress = nil
+    ShowRingPieces(ring, RING_NONE)
+  elseif prompt.ringArmed then
+    ShowRingPieces(ring, RING_ARMED)
+    ring.glow:SetAlpha(1)
+    ring.bar:SetRadialProgressBarPercent(1)
+  elseif progress then
+    ShowRingPieces(ring, RING_FILLING)
+    ring.glow:SetAlpha(progress)
+    ring.bar:SetRadialProgressBarPercent(progress)
+    ring.tip:SetRotation(-2 * math_pi * progress)
+  else
+    ShowRingPieces(ring, RING_IDLE)
+  end
+end
+
 local function HidePrompt(prompt)
+  if prompt.ring then
+    prompt.progress = nil
+    ShowRingPieces(prompt.ring, RING_NONE)
+  end
   prompt.icon:Hide()
   prompt.text:Hide()
   if prompt.icon2 then
@@ -253,19 +329,49 @@ local function HidePrompt(prompt)
   end
 end
 
+--- The armed label's colour, read at call time: HIGHLIGHT_FONT_COLOR, white when missing or invalid.
+local function ArmedColor()
+  local color = HIGHLIGHT_FONT_COLOR
+  if type(color) == "table" and type(color.GetRGB) == "function" then
+    local ok, r, g, b = pcall(color.GetRGB, color)
+    if ok and type(r) == "number" and type(g) == "number" and type(b) == "number" then return r, g, b end
+  end
+  return 1, 1, 1
+end
+
+--- The label's width: the wider of the two when there's an armed label, so nothing moves.
+local function LabelWidth(text, item)
+  text:SetText(item.label)
+  local width = text:GetStringWidth()
+  if HasLabel(item.armedLabel) then
+    text:SetText(item.armedLabel)
+    width = math_max(width, text:GetStringWidth())
+  end
+  return width
+end
+
 --- Draws one prompt (its icon look, its label) and returns its width.
 local function DrawPrompt(prompt, item)
   local enabled = item.enabled and true or false
   local iconsWidth = DrawIcons(prompt, enabled)
+  prompt.ringEnabled, prompt.ringArmed = enabled, enabled and item.armed == true
+  DrawRing(prompt)
   if not HasLabel(item.label) then
     prompt.text:Hide()
     return iconsWidth
   end
-  prompt.text:SetText(item.label)
-  prompt.text:SetTextColor(1, 0.82, 0, 1)
+  local width = LabelWidth(prompt.text, item)
+  local armed = prompt.ringArmed and HasLabel(item.armedLabel)
+  prompt.text:SetText(armed and item.armedLabel or item.label)
+  if armed then
+    local r, g, b = ArmedColor()
+    prompt.text:SetTextColor(r, g, b, 1)
+  else
+    prompt.text:SetTextColor(1, 0.82, 0, 1)
+  end
   prompt.text:SetAlpha(enabled and 1 or DISABLED_TEXT_ALPHA)
   prompt.text:Show()
-  return iconsWidth + FOOTER_LABEL_GAP + prompt.text:GetStringWidth()
+  return iconsWidth + FOOTER_LABEL_GAP + width
 end
 
 local function LayOut(footer, items)
@@ -290,9 +396,11 @@ local function LayOut(footer, items)
 end
 
 --- Shows `items` (`items[i]` is nil for no prompt, else `{ label = string or nil, enabled = bool }`,
---  one per key given to NewFooter). Returns true when it changed anything: with the same items as
---  last time and no `refreshLook`, it touches nothing. `refreshLook` redraws anyway (an
---  event-driven update, so a controller change shows). Hides the footer when nothing shows.
+--  one per key given to NewFooter; a prompt may add `armedLabel` and `armed`: when armed it shows
+--  `armedLabel` in white and the full ring, and it always takes the wider label's width).
+--  Returns true when it changed anything: with the same items as last time and no `refreshLook`, it
+--  touches nothing. `refreshLook` redraws anyway (an event-driven update, so a controller change shows).
+--  Hides the footer when nothing shows.
 function ControllerUI.SetFooterPrompts(footer, items, refreshLook)
   if not refreshLook and SameItems(footer, items) then return false end
   StoreItems(footer, items)
@@ -300,8 +408,29 @@ function ControllerUI.SetFooterPrompts(footer, items, refreshLook)
   return true
 end
 
---- Hides the footer and forgets what it showed, so the next SetFooterPrompts redraws.
+--- Sets a hold prompt's progress: nil for the idle ring, else a number clamped to 0..1 for the
+--  filling ring. Does nothing for a prompt with no ring, or one that isn't showing. A disabled
+--  prompt draws no ring.
+function ControllerUI.SetHoldProgress(footer, index, progress)
+  local prompt = footer.prompts[index]
+  if not prompt or not prompt.ring or not footer:IsShown() or not prompt.icon:IsShown() then return end
+  if type(progress) == "number" then
+    prompt.progress = math_min(1, math_max(0, progress))
+  else
+    prompt.progress = nil
+  end
+  DrawRing(prompt)
+end
+
+--- Hides the footer and forgets what it showed, so the next SetFooterPrompts redraws. Hold rings
+--  start again from idle.
 function ControllerUI.HideFooter(footer)
   footer.lastItems = nil
+  for _, prompt in ipairs(footer.prompts) do
+    if prompt.ring then
+      prompt.progress = nil
+      ShowRingPieces(prompt.ring, RING_NONE)
+    end
+  end
   footer:Hide()
 end

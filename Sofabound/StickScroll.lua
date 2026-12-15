@@ -28,7 +28,7 @@
 -- The desired target (DesiredTarget) is a target, or nil. It is a target when: the window is set up,
 -- its frame is visible (and its close event hasn't fired since its open event), the client is in the
 -- gamepad interface style, its setting is on, its IsBlocked() is false (for the Auction House:
--- Blizzard's Buy dialog is visible or Sofabound's quantity picker is open; an error counts as
+-- Blizzard's Buy dialog is visible; an error counts as
 -- blocked) and PickTarget finds a target. Controller focus isn't needed: Blizzard only scrolls its
 -- active frame. Sync compares it with the target last sent (sentTarget) on the open/close events,
 -- the TabSwitch focus callback, controller and interface-style changes, the end of combat,

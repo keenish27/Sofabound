@@ -1,20 +1,12 @@
 local wow = require("tests.wow_stubs")
 
--- Spec 029 T1: place the cursor item on the AH Sell tab when the Sell tab gets controller focus.
-describe("AHSellPlace (spec 029 T1)", function()
-  local ns, P, ah, bags, token, validCalls, validAnswer, prints
+-- Spec 034 A: arriving on the AH Sell tab with an item on the cursor jumps to the Sell slot, then to the
+-- price once Blizzard has placed the item.
+describe("AHSellPlace (specs 029, 034)", function()
+  local ns, P, ah, bags, token
 
   local function Frame() wow.RunOnUpdate(0) end
   local function Poll() wow.RunOnUpdate(0.25) end
-
-  --- The methods in the shared log, in order, without the cursor reads.
-  local function Methods()
-    local list = {}
-    for _, call in ipairs(wow.ahSearchCalls) do
-      if call.method ~= "GetCursorItem" then list[#list + 1] = call.method end
-    end
-    return list
-  end
 
   local function Count(method)
     local n = 0
@@ -49,20 +41,6 @@ describe("AHSellPlace (spec 029 T1)", function()
     wow.SetInputStyle("Gamepad")
     wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
     P = ns.AHSellPlace
-    prints = {}
-    ns.Print = function(msg) prints[#prints + 1] = msg end
-  end
-
-  --- The sellability answer the fake C_AuctionHouse gives; every call is logged with its argument count.
-  local function InstallValidCheck()
-    validCalls, validAnswer = {}, true
-    wow.auctionHouseFunctions.IsSellItemValid = function(...)
-      local call = { method = "IsSellItemValid", n = select("#", ...), arg = (...) }
-      validCalls[#validCalls + 1] = call
-      wow.ahSearchCalls[#wow.ahSearchCalls + 1] = call
-      if validAnswer == "raise" then error("IsSellItemValid raised for the test") end
-      return validAnswer
-    end
   end
 
   --- The fake AH (Buy tab) with the sell panels and placement pieces; `prepare(ah)` runs before
@@ -71,7 +49,6 @@ describe("AHSellPlace (spec 029 T1)", function()
     ah = wow.MakeAuctionHouse()
     wow.MakeSellFrames(ah)
     token = wow.MakeSellPlacement(ah)
-    InstallValidCheck()
     if prepare then prepare(ah) end
   end
 
@@ -129,20 +106,44 @@ describe("AHSellPlace (spec 029 T1)", function()
     Poll()
   end
 
-  local function AssertPlacedOnce(loc)
-    local posts = CallsOf("SetPostItem")
-    assert.equal(1, #posts)
-    assert.is_true(rawequal(loc, posts[1].arg))
-    assert.equal(1, Count("ClearCursor"))
-    assert.equal(1, #validCalls)
+  --- The player presses A on the slot: Blizzard's button places the cursor item (SwitchItemWithCursor,
+  --  Blizzard_AuctionHouseSharedTemplates.lua:570-578) and picks the slot's old item up. Then the next frame.
+  local function PressA(loc)
+    local old = token:GetItem() or ah.CommoditiesSellFrame:GetItem() or ah.ItemSellFrame:GetItem()
+    ah:SetPostItem(loc or wow.cursorItem)
+    wow.SetCursorItem(old)
+    Frame()
   end
 
-  local function AssertNothing(sellCheck)
-    assert.equal(0, Count("SetPostItem"))
+  --- The cursor calls so far are exactly these targets, each followed by nil, all on the AH and allowed.
+  local function AssertMoves(...)
+    local targets = { ... }
+    local calls = CallsOf("SetTargetButtonForFrame")
+    assert.equal(2 * #targets, #calls)
+    for i, target in ipairs(targets) do
+      local move, clear = calls[2 * i - 1], calls[2 * i]
+      assert.is_true(rawequal(target, move.button))
+      assert.is_nil(clear.button)
+      for _, call in ipairs({ move, clear }) do
+        assert.equal(ah, call.frame)
+        assert.is_nil(call.refused)
+      end
+    end
+  end
+
+  --- Sofabound wrote nothing: `placed` is how many placements the test itself made.
+  local function AssertOnlyMoved(placed)
+    assert.equal(placed or 0, Count("SetPostItem"))
     assert.equal(0, Count("ClearCursor"))
-    assert.equal(0, Count("SetTargetButtonForFrame"))
-    if not sellCheck then assert.equal(0, #validCalls) end
+    assert.equal(0, Count("SetFocus"))
+    assert.same({}, wow.auctionHouseAPIReads)
+    assert.same({}, wow.errors)
     assert.same({}, wow.blocked)
+  end
+
+  local function AssertNothing()
+    AssertMoves()
+    AssertOnlyMoved()
   end
 
   it("loads right after AHSearchShortcuts.lua and before CameraHold.xml", function()
@@ -204,10 +205,9 @@ describe("AHSellPlace (spec 029 T1)", function()
       SellTab()
       FocusBags()
       Frame()
-      local loc = Item("item")
-      wow.SetCursorItem(loc)
+      wow.SetCursorItem(Item("item"))
       ReturnToAH()
-      assert.equal(loc, ah.ItemSellFrame:GetItem())
+      AssertMoves(ah.ItemSellFrame.ItemDisplay)
     end)
 
     it("asked for in combat, it waits for PLAYER_REGEN_ENABLED", function()
@@ -223,7 +223,7 @@ describe("AHSellPlace (spec 029 T1)", function()
       assert.same({}, wow.blocked)
     end)
 
-    it("setting up while already on Sell with focus and an item places nothing (not a transition)", function()
+    it("setting up while already on Sell with focus and an item doesn't jump (not a transition)", function()
       Init()
       wow.inCombat = true
       wow.FireEvent("PLAYER_REGEN_DISABLED")
@@ -242,7 +242,6 @@ describe("AHSellPlace (spec 029 T1)", function()
 
     local missing = {
       ["the AH's IsListingAuctions"] = function(a) a.IsListingAuctions = nil end,
-      ["the AH's SetPostItem"] = function(a) a.SetPostItem = nil end,
       ["the commodity sell panel"] = function(a) a.CommoditiesSellFrame = nil end,
       ["the item sell panel"] = function(a) a.ItemSellFrame = nil end,
       ["a panel's GetItem"] = function(a) a.ItemSellFrame.GetItem = false end,
@@ -289,67 +288,73 @@ describe("AHSellPlace (spec 029 T1)", function()
       SellTab()
       FocusBags()
       Frame()
-      local loc = Item("commodity")
-      wow.SetCursorItem(loc)
+      wow.SetCursorItem(Item("commodity"))
       ReturnToAH()
-      assert.equal(loc, ah.CommoditiesSellFrame:GetItem())
-      assert.equal(Gold(ah.CommoditiesSellFrame), _G.SmartNavigation:GetCurrentButton())
+      PressA()
+      AssertMoves(ah.ItemSellFrame.ItemDisplay, Gold(ah.CommoditiesSellFrame))
     end)
   end)
 
-  describe("AC1: each transition places once", function()
-    it("RT back to the AH on Sell: placed on the next frame, never inside the focus callback", function()
+  describe("AC1: each transition jumps to the Sell slot once", function()
+    it("RT back to the AH on Sell: on the next frame, never inside the focus callback; nothing is placed", function()
       local loc = Item("commodity")
       InBagsOnSell(loc)
       FocusAH()
       assert.same({}, wow.ahSearchCalls) -- nothing inside the callback
       Frame()
-      assert.same({ "IsSellItemValid", "SetPostItem", "ClearCursor", "SetTargetButtonForFrame",
-        "SetTargetButtonForFrame" }, Methods())
-      AssertPlacedOnce(loc)
-      assert.equal(loc, ah.CommoditiesSellFrame:GetItem())
-      assert.is_nil(wow.cursorItem)
+      local slot = ah.ItemSellFrame.ItemDisplay
+      AssertMoves(slot)
+      assert.equal(slot, _G.SmartNavigation:GetCurrentButton())
+      assert.is_nil(wow.GetSmartNavigationPanel(ah).targetButton)
       Poll()
       Frame()
-      AssertPlacedOnce(loc)
-      assert.same({}, wow.errors)
-      assert.same({}, wow.blocked)
+      AssertMoves(slot)
+      AssertOnlyMoved()
+      assert.equal(loc, wow.cursorItem)
+      assert.is_nil(ah.ItemSellFrame:GetItem())
     end)
 
-    it("the Sell tab shown while the AH has focus: placed on the next frame, not inside the hooks", function()
+    for kind, key in pairs({ commodity = "CommoditiesSellFrame", item = "ItemSellFrame",
+      token = "WoWTokenSellFrame" }) do
+      it("targets the slot of the visible panel: " .. key, function()
+        InBagsOnSell()
+        ah:SetPostItem(Item(kind)) -- the slot already holds an item, so this panel shows
+        assert.is_true(ah[key]:IsVisible())
+        ReturnToAH()
+        AssertMoves(ah[key].ItemDisplay)
+        AssertOnlyMoved(1)
+      end)
+    end
+
+    it("the Sell tab shown while the AH has focus: on the next frame, not inside the hooks", function()
       Ready()
-      local loc = Item("item")
-      wow.SetCursorItem(loc)
+      wow.SetCursorItem(Item("item"))
       wow.ahSearchCalls = {}
       SellTab()
       assert.same({}, wow.ahSearchCalls) -- the panels' OnShow and the tab only marked dirty
       Frame()
-      AssertPlacedOnce(loc)
-      assert.equal(loc, ah.ItemSellFrame:GetItem())
       Poll()
-      AssertPlacedOnce(loc)
+      AssertMoves(ah.ItemSellFrame.ItemDisplay)
     end)
 
     it("the AH gaining focus by another route with Sell showing", function()
-      local loc = Item("commodity")
-      InBagsOnSell(loc)
+      InBagsOnSell()
       wow.SetGamepadFocus(ah, false) -- the UI unfocused, then the AH focused
       Frame()
       wow.SetGamepadFocus(ah, true)
       assert.same({}, wow.ahSearchCalls)
       Frame()
-      AssertPlacedOnce(loc)
+      AssertMoves(ah.ItemSellFrame.ItemDisplay)
     end)
 
     it("the poll alone catches a focus change with no event", function()
-      local loc = Item("commodity")
-      InBagsOnSell(loc)
+      InBagsOnSell()
       local manager = _G.GamepadMode.FrameControlsManager
       manager.focusedFrame, manager.isUIFocused = ah, true
       wow.RunOnUpdate(0.1)
       assert.same({}, wow.ahSearchCalls)
       wow.RunOnUpdate(0.15)
-      AssertPlacedOnce(loc)
+      AssertMoves(ah.ItemSellFrame.ItemDisplay)
     end)
 
     local cases = {
@@ -366,28 +371,26 @@ describe("AHSellPlace (spec 029 T1)", function()
       { "the multisell frame shown", function() _G.AuctionHouseMultisellProgressFrame:Show() end },
       { "a failing popup read", function() _G.StaticPopup_Visible = function() error("read failed") end end },
       { "the popup list missing", function() _G.AUCTION_HOUSE_STATIC_POPUPS = nil end },
-      { "the quantity picker open (a non-AH caller)", function()
-        assert.is_true(ns.QuantityPicker.Open({ max = 5, value = 1, anchor = _G.UIParent }))
-      end },
-      { "a raising quantity picker read", function() ns.QuantityPicker.IsOpen = function() error("x") end end },
       { "the ring editor shown", function() ns.RingEditor.IsShown = function() return true end end },
+      { "a raising ring editor read", function() ns.RingEditor.IsShown = function() error("x") end end },
       { "no cursor item", function() wow.SetCursorItem(nil) end },
       { "a failing cursor read", function() wow.cursorItemRaises = true end },
       { "no C_Cursor", function() _G.C_Cursor = nil end },
+      { "no visible sell panel", function() ah.ItemSellFrame:Hide() end },
+      { "no ItemDisplay", function() ah.ItemSellFrame.ItemDisplay = nil end },
+      { "no SmartNavigation", function() _G.SmartNavigation = nil end },
     }
     for _, case in ipairs(cases) do
-      it("places nothing with " .. case[1], function()
+      it("does nothing with " .. case[1], function()
         InBagsOnSell()
         case[2]()
         wow.ahSearchCalls = {}
         ReturnToAH()
         AssertNothing()
-        if case[1] ~= "no cursor item" then assert.is_not_nil(wow.cursorItem) end -- still on the cursor
-        assert.same({}, wow.errors)
       end)
     end
 
-    it("places nothing when the Sell tab shows without AH focus", function()
+    it("does nothing when the Sell tab shows without AH focus", function()
       Ready()
       FocusBags()
       Frame()
@@ -401,24 +404,22 @@ describe("AHSellPlace (spec 029 T1)", function()
     end)
   end)
 
-  describe("AC2: no repeats while the conditions stay true", function()
+  describe("AC1: no repeats while the conditions stay true", function()
     it("later polls, events, cursor changes and the panels' show/hide call nothing more", function()
-      local loc = Item("commodity")
-      InBagsOnSell(loc)
+      InBagsOnSell()
       ReturnToAH()
-      AssertPlacedOnce(loc)
       wow.SetCursorItem(Item("item"))
       for _ = 1, 3 do Poll() end
       wow.FireEvent("CURSOR_CHANGED")
       wow.FireEvent("GAME_PAD_ACTIVE_CHANGED", true)
       _G.EventRegistry:TriggerEvent("Gamepad.RefreshFrameFocus")
-      ah.CommoditiesSellFrame:Hide()
+      ah.ItemSellFrame:Hide()
       Frame()
-      ah.CommoditiesSellFrame:Show()
+      ah.ItemSellFrame:Show()
       Frame()
       Poll()
-      AssertPlacedOnce(loc)
-      assert.equal(2, Count("SetTargetButtonForFrame"))
+      AssertMoves(ah.ItemSellFrame.ItemDisplay)
+      AssertOnlyMoved()
     end)
 
     it("picking an item up while already on Sell with focus does nothing", function()
@@ -473,174 +474,192 @@ describe("AHSellPlace (spec 029 T1)", function()
       AssertNothing()
     end)
 
-    it("focus lost and regained places again", function()
-      local first = Item("commodity")
-      InBagsOnSell(first)
+    it("focus lost and regained, then the tab left and shown again: one jump each", function()
+      InBagsOnSell()
       ReturnToAH()
-      AssertPlacedOnce(first)
+      local slot = ah.ItemSellFrame.ItemDisplay
       FocusBags()
       Frame()
       assert.is_false(P.IsOnSell())
-      local second = Item("item")
-      wow.SetCursorItem(second)
       ReturnToAH()
-      local posts = CallsOf("SetPostItem")
-      assert.equal(2, #posts)
-      assert.equal(second, posts[2].arg)
-      assert.equal(second, ah.ItemSellFrame:GetItem())
-      assert.equal(2, #validCalls)
-    end)
-
-    it("tab away and back places again", function()
-      local first = Item("commodity")
-      InBagsOnSell(first)
-      ReturnToAH()
+      AssertMoves(slot, slot)
       ah.Tabs[1]:Click()
       Frame()
-      local second = Item("commodity")
-      wow.SetCursorItem(second)
       SellTab()
       Frame()
-      local posts = CallsOf("SetPostItem")
-      assert.equal(2, #posts)
-      assert.equal(second, posts[2].arg)
-      assert.equal(second, ah.CommoditiesSellFrame:GetItem())
+      AssertMoves(slot, slot, slot)
     end)
   end)
 
-  describe("AC3: the cursor to the gold box", function()
-    for _, case in ipairs({ { "commodity", "CommoditiesSellFrame" }, { "item", "ItemSellFrame" } }) do
-      it("after a " .. case[1] .. " placement: the gold box, then nil, after ClearCursor; no SetFocus", function()
-        InBagsOnSell(Item(case[1]))
-        ReturnToAH()
-        local panel = ah[case[2]]
-        local targets = CallsOf("SetTargetButtonForFrame")
-        assert.equal(2, #targets)
-        assert.equal(ah, targets[1].frame)
-        assert.equal(Gold(panel), targets[1].button)
-        assert.equal(ah, targets[2].frame)
-        assert.is_nil(targets[2].button)
-        assert.is_nil(targets[1].refused)
-        assert.same({ "IsSellItemValid", "SetPostItem", "ClearCursor", "SetTargetButtonForFrame",
-          "SetTargetButtonForFrame" }, Methods())
-        assert.equal(0, Count("SetFocus"))
-        assert.is_false(Gold(panel):HasFocus())
-        assert.equal(Gold(panel), _G.SmartNavigation:GetCurrentButton())
+  describe("AC2: to the price once the item is placed", function()
+    local GEAR_SLOT = "ItemSellFrame"
+    local function Slot() return ah[GEAR_SLOT].ItemDisplay end
+
+    --- Jumped to the empty gear slot (the Sell tab's first panel), `loc` still on the cursor.
+    local function Jumped(loc)
+      InBagsOnSell(loc)
+      ReturnToAH()
+      AssertMoves(Slot())
+    end
+
+    for kind, key in pairs({ commodity = "CommoditiesSellFrame", item = "ItemSellFrame" }) do
+      it("a placed " .. kind .. ": its panel's gold box on the next frame, once; no keyboard focus", function()
+        Jumped(Item(kind)) -- a commodity switches panels when it's placed
+        PressA()
+        AssertMoves(Slot(), Gold(ah[key]))
+        assert.equal(Gold(ah[key]), _G.SmartNavigation:GetCurrentButton())
         assert.is_nil(wow.GetSmartNavigationPanel(ah).targetButton)
+        assert.is_false(Gold(ah[key]):HasFocus())
+        -- A second placement after the price jump moves nothing.
+        PressA(Item(kind))
+        Poll()
+        AssertMoves(Slot(), Gold(ah[key]))
+        AssertOnlyMoved(2)
       end)
     end
 
-    it("a WoW Token: placed in the token panel, the cursor isn't moved", function()
-      local loc = Item("token")
-      InBagsOnSell(loc)
+    it("a slot that already held an item: no price jump until it changes, then one", function()
+      InBagsOnSell()
+      ah:SetPostItem(Item("commodity"))
       ReturnToAH()
-      AssertPlacedOnce(loc)
-      assert.equal(loc, token:GetItem())
-      assert.is_true(token:IsShown())
-      assert.equal(0, Count("SetTargetButtonForFrame"))
-    end)
-
-    it("SetPostItem bailing (no item data): no ClearCursor, no move, the item stays on the cursor", function()
-      local loc = Item("commodity", { status = "unknown" })
-      InBagsOnSell(loc)
-      ReturnToAH()
-      assert.equal(1, Count("SetPostItem"))
-      assert.equal(0, Count("ClearCursor"))
-      assert.equal(0, Count("SetTargetButtonForFrame"))
-      assert.equal(loc, wow.cursorItem)
-    end)
-
-    it("SetPostItem bailing with an older item still in the slot: not counted as placed", function()
-      local first = Item("item")
-      InBagsOnSell(first)
-      ReturnToAH()
-      assert.equal(first, ah.ItemSellFrame:GetItem())
-      FocusBags()
       Frame()
-      local second = Item("item", { status = "unknown" })
-      wow.SetCursorItem(second)
-      wow.ahSearchCalls = {}
-      ReturnToAH()
-      assert.equal(1, Count("SetPostItem"))
-      assert.equal(first, ah.ItemSellFrame:GetItem())
-      assert.equal(0, Count("ClearCursor"))
-      assert.equal(0, Count("SetTargetButtonForFrame"))
-      assert.equal(second, wow.cursorItem)
+      Poll()
+      local panel = ah.CommoditiesSellFrame
+      AssertMoves(panel.ItemDisplay)
+      PressA(Item("commodity"))
+      assert.is_not_nil(wow.cursorItem) -- the old item is on the cursor now
+      Poll()
+      AssertMoves(panel.ItemDisplay, Gold(panel))
     end)
 
-    it("the cursor not clear after ClearCursor: no move", function()
-      local loc = Item("commodity")
-      InBagsOnSell(loc)
-      wow.clearCursorKeepsItem = true
-      ReturnToAH()
-      assert.equal(1, Count("ClearCursor"))
-      assert.equal(0, Count("SetTargetButtonForFrame"))
+    it("an item Blizzard refuses: no price jump; placing another one still jumps", function()
+      Jumped(Item("item", { sellable = false }))
+      ah:SetPostItem(wow.cursorItem)
+      Frame()
+      AssertMoves(Slot())
+      PressA(Item("item"))
+      AssertMoves(Slot(), Gold(ah.ItemSellFrame))
     end)
 
-    it("no SmartNavigation: placing still works and nothing raises", function()
-      local loc = Item("commodity")
-      InBagsOnSell(loc)
-      _G.SmartNavigation = nil
+    it("a placed WoW Token: no price jump", function()
+      Jumped(Item("token"))
+      PressA()
+      Poll()
+      assert.is_true(token:IsVisible())
+      AssertMoves(Slot())
+    end)
+
+    it("a new item in a hidden panel: no price jump until that panel shows", function()
+      Jumped()
+      local panel = ah.CommoditiesSellFrame
+      panel:SetItem(Item("commodity"))
+      Frame()
+      AssertMoves(Slot())
+      ah:SetDisplayMode("CommoditiesSell")
+      Frame()
+      AssertMoves(Slot(), Gold(panel))
+    end)
+
+    it("a slot that can't be read at the jump: no price jump", function()
+      InBagsOnSell()
+      local panel = ah.ItemSellFrame
+      ah:SetPostItem(Item("item"))
+      local read = panel.GetItem
+      panel.GetItem = function() error("read failed") end
       ReturnToAH()
-      AssertPlacedOnce(loc)
-      assert.equal(loc, ah.CommoditiesSellFrame:GetItem())
+      panel.GetItem = read
+      Frame()
+      Poll()
+      AssertMoves(panel.ItemDisplay)
       assert.same({}, wow.errors)
     end)
-  end)
 
-  describe("AC4: an item that can't be sold", function()
-    it("one check with exactly the item, then nothing, no message; a new transition checks again", function()
-      local loc = Item("item", { sellable = false })
-      InBagsOnSell(loc)
-      validAnswer = false
-      wow.chat = {}
-      ReturnToAH()
-      assert.equal(1, #validCalls)
-      assert.equal(1, validCalls[1].n)
-      assert.is_true(rawequal(loc, validCalls[1].arg))
-      AssertNothing(true)
-      assert.equal(loc, wow.cursorItem)
-      assert.same({}, prints)
-      assert.same({}, wow.chat)
-      Poll()
-      Frame()
-      wow.FireEvent("CURSOR_CHANGED")
-      Poll()
-      assert.equal(1, #validCalls)
-      FocusBags()
-      Frame()
-      ReturnToAH()
-      assert.equal(2, #validCalls)
-      AssertNothing(true)
-    end)
-
-    for _, answer in ipairs({ "raise", "nil" }) do
-      it("a sellability check that returns " .. answer .. " counts as false, no error", function()
-        InBagsOnSell()
-        validAnswer = answer == "raise" and "raise" or nil
-        ReturnToAH()
-        assert.equal(1, #validCalls)
-        AssertNothing(true)
-        assert.same({}, wow.errors)
+    local ends = {
+      { "focus lost and back with an empty cursor", function()
+        FocusBags()
+        Frame()
+        wow.SetCursorItem(nil)
+        FocusAH()
+        Frame()
+      end },
+      { "focus lost with no event", function() _G.GamepadMode.FrameControlsManager.focusedFrame = bags end },
+      { "the Sell tab left and shown again with an empty cursor", function()
+        ah.Tabs[1]:Click()
+        Frame()
+        wow.SetCursorItem(nil)
+        SellTab()
+        Frame()
+      end },
+      { "combat, even once it's over", function()
+        wow.inCombat = true
+        wow.FireEvent("PLAYER_REGEN_DISABLED")
+        wow.inCombat = false
+        wow.FireEvent("PLAYER_REGEN_ENABLED")
+      end },
+      { "lockdown with no event", function() wow.inCombat = true end },
+      { "the Combat restriction", function() wow.SetAddOnRestriction(0, true) end },
+      { "the setting turned off, even once it's on again", function()
+        for _, on in ipairs({ false, true }) do
+          ns.db.ahSellPlace.enabled = on
+          P.SettingsChanged()
+        end
+      end },
+      { "the AH closed and opened again on Sell", function()
+        ah:Hide()
+        wow.SetCursorItem(nil)
+        ah:Show()
+        SellTab()
+        FocusAH()
+        Frame()
+        assert.is_true(P.IsOnSell())
+      end },
+    }
+    for _, case in ipairs(ends) do
+      it("no price jump after " .. case[1], function()
+        Jumped()
+        case[2]()
+        PressA(Item("item"))
+        assert.is_not_nil(ah.ItemSellFrame:GetItem())
+        Poll()
+        AssertMoves(Slot())
+        assert.same({}, wow.blocked)
       end)
     end
 
-    it("reads only IsSellItemValid from the AH API, and nothing at all without a cursor item", function()
-      InBagsOnSell()
-      wow.SetCursorItem(nil)
-      wow.auctionHouseAPIReads = {}
-      ReturnToAH()
-      assert.same({}, wow.auctionHouseAPIReads)
+    it("a blocker up when the new item is seen ends the watch for good", function()
+      Jumped()
+      wow.SetStaticPopupShown("BUYOUT_AUCTION", true)
+      PressA(Item("item"))
+      wow.SetStaticPopupShown("BUYOUT_AUCTION", false)
+      Frame()
+      Poll()
+      AssertMoves(Slot())
+    end)
+
+    it("a blocker that closes before the placement doesn't end the watch", function()
+      Jumped()
+      wow.SetStaticPopupShown("BUYOUT_AUCTION", true)
+      Poll()
+      wow.SetStaticPopupShown("BUYOUT_AUCTION", false)
+      PressA(Item("item"))
+      AssertMoves(Slot(), Gold(ah.ItemSellFrame))
+    end)
+
+    it("a new arrival starts the watch again", function()
+      Jumped()
+      PressA(Item("item"))
       FocusBags()
       Frame()
-      wow.SetCursorItem(Item("commodity"))
+      wow.SetCursorItem(Item("item"))
       ReturnToAH()
-      assert.same({ "IsSellItemValid" }, wow.auctionHouseAPIReads)
+      PressA()
+      local gold = Gold(ah.ItemSellFrame)
+      AssertMoves(Slot(), gold, Slot(), gold)
     end)
   end)
 
-  describe("AC5 (module part): the setting", function()
-    it("off stops placement at once; on again: the next transition places", function()
+  describe("the setting", function()
+    it("off stops the jump at once; on again: the next transition jumps", function()
       InBagsOnSell()
       ns.db.ahSellPlace.enabled = false
       P.SettingsChanged()
@@ -652,10 +671,8 @@ describe("AHSellPlace (spec 029 T1)", function()
       AssertNothing()
       FocusBags()
       Frame()
-      local loc = Item("commodity")
-      wow.SetCursorItem(loc)
       ReturnToAH()
-      AssertPlacedOnce(loc)
+      AssertMoves(ah.ItemSellFrame.ItemDisplay)
     end)
 
     it("SettingsChanged before setup and in combat raises nothing", function()
@@ -671,7 +688,7 @@ describe("AHSellPlace (spec 029 T1)", function()
   end)
 
   describe("combat", function()
-    it("nothing placed and no cursor call in combat, through polls and events; onSell still tracked", function()
+    it("no cursor call in combat, through polls and events; onSell still tracked", function()
       InBagsOnSell()
       wow.FireEvent("PLAYER_REGEN_DISABLED")
       wow.inCombat = true
@@ -692,7 +709,7 @@ describe("AHSellPlace (spec 029 T1)", function()
   end)
 
   describe("the AH closed", function()
-    it("hiding the AH stops the OnUpdate and resets onSell; reopening on Buy places nothing", function()
+    it("hiding the AH stops the OnUpdate and resets onSell; reopening on Buy does nothing", function()
       Ready()
       SellTab()
       Frame()

@@ -33,6 +33,7 @@ navigation; auction house; mounts and emotes; items, gear and keys.
 - **Scrolling:** never scroll a Blizzard ScrollBox from addon code: the D-pad cursor gets stuck.
 - **State drivers:** give unit conditions an explicit `@unit`: a bare `[dead]` checks the target.
 - **Snippets:** pass numbers or strings, never frame handles: they arrive as nil, silently.
+- **Auction House:** never write into Blizzard's quantity boxes from addon code, by any method: it taints.
 - **Mounts:** don't cast them from a secure button: it isn't reliable.
 - **Items:** a missing name means not loaded yet. Keys have a hidden item spell, so check the class.
 - **Taint checks:** don't rely on `taintLog`. "Interface action failed" shows once per load and can
