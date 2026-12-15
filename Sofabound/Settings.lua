@@ -1,5 +1,6 @@
 -- The "Sofabound" page in Blizzard's Options window, AddOns tab (spec 005), and
--- `/sofabound settings`. Holds the bumper, buy confirmation (spec 006), Auction House search
+-- `/sofabound settings`. Holds the bumper, buy confirmation (spec 006), Auction House X shortcuts
+-- (spec 034), Auction House search
 -- and Filter shortcuts (spec 028), Auction House Sell slot jump (specs 029, 034), right-stick
 -- scrolling (spec 021, a master with one switch per window since spec 022) and controller item ring
 -- (spec 008) switches, the "Open rings as flyouts by default" checkbox (spec 023), the "Use ring
@@ -55,9 +56,9 @@
 --    one doesn't add upvalues to Build (Lua 5.1 allows 60 per function). Without its module (no
 --    table or no SettingsChanged) a row is left out and the rest of the page still registers; with
 --    the module but no usable saved table there's no page. Today: "Auction House buy confirmation"
---    (spec 006, ahBuyConfirm), "Search and Filter shortcuts" (spec 028,
---    ahSearchShortcuts) and "Auction House Sell slot jump"
---    (specs 029, 034, ahSellPlace). A row with a parent, greying, children or a non-boolean value stays hand-written.
+--    (spec 006, ahBuyConfirm), "Auction House X shortcuts" (spec 034, ahXShortcuts), "Search and Filter
+--    shortcuts" (spec 028, ahSearchShortcuts) and "Auction House Sell slot jump" (specs 029, 034,
+--    ahSellPlace). A row with a parent, greying, children or a non-boolean value stays hand-written.
 --  * The right-stick scrolling group (spec 022) sits right after the simple rows: the master
 --    "Right-stick scrolling" bound to SofaboundDB.stickScroll (key "enabled"), with no parent (the
 --    bumper master doesn't grey it), then one child per StickScroll window in registration order,
@@ -141,6 +142,14 @@ local SIMPLE_ROWS = {
     variable = "SOFABOUND_AHBUYCONFIRM_ENABLED",
     name = "Auction House buy confirmation",
     tooltip = "A buys and B cancels in the Auction House Buy dialog while using a controller.",
+  },
+  {
+    module = function() return ns.AHXShortcuts end,
+    dbKey = "ahXShortcuts",
+    variable = "SOFABOUND_AHXSHORTCUTS_ENABLED",
+    name = "Auction House X shortcuts",
+    tooltip = "With a controller in the Auction House, tap X to go to the quantity. Hold X until the ring "
+      .. "fills, then release it to buy, buy out or post.",
   },
   {
     module = function() return ns.AHSearchShortcuts end,

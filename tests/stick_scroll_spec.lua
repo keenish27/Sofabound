@@ -22,10 +22,11 @@ describe("StickScroll registry and list picking (spec 021 T2)", function()
     StickScroll = ns.StickScroll
   end)
 
-  it("loads right after AHBuyConfirm (StickScroll first) and before Settings", function()
+  it("loads right after AHXShortcuts (StickScroll first) and before Settings", function()
     local pos = {}
     for i, f in ipairs(wow.TocFiles()) do pos[f] = i end
-    assert.equal(pos["AHBuyConfirm.lua"] + 1, pos["StickScroll.lua"])
+    assert.equal(pos["AHBuyConfirm.lua"] + 1, pos["AHXShortcuts.lua"])
+    assert.equal(pos["AHXShortcuts.lua"] + 1, pos["StickScroll.lua"])
     assert.equal(pos["StickScroll.lua"] + 1, pos["StickScrollWindows.lua"])
     assert.is_true(pos["ScrollList.lua"] < pos["StickScroll.lua"])
     assert.is_true(pos["StickScrollWindows.lua"] < pos["Settings.lua"])

@@ -31,8 +31,8 @@ read_globals = {
   -- Blizzard's AH popup names (Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseFrame.lua:131-137),
   -- each checked with StaticPopup_Visible(name) (Blizzard_StaticPopup/StaticPopup.lua:179-181), and
   -- the multisell progress frame (Blizzard_AuctionHouseUI/Mainline/Blizzard_AuctionHouseMultisell.xml:4),
-  -- only its IsShown(). Read only, at call time, under pcall: in AHSearchShortcuts.lua (spec 028) and
-  -- AHSellPlace.lua (spec 034), which do nothing while one is shown.
+  -- only its IsShown(). Read only, at call time, under pcall: in AHSearchShortcuts.lua (spec 028),
+  -- AHSellPlace.lua and AHXShortcuts.lua (spec 034), which do nothing while one is shown.
   "AUCTION_HOUSE_STATIC_POPUPS",
   "StaticPopup_Visible",
   "AuctionHouseMultisellProgressFrame",
@@ -153,8 +153,9 @@ read_globals = {
   "GAMEPAD_STICK_RIGHT_VERTICAL",
   -- IsKeyDown(key) (InputDocumentation.lua:115; the result can be nil): closes an open ring after
   -- another controller button is released (spec 023, Rings.lua, for RingPress.KEYS), and tells which
-  -- triggers are held at a press while placing a ring (spec 033, RingEditorPlace.lua). Only those two use
-  -- it, out of combat. Read at call time, checked to be a function and called under pcall.
+  -- triggers are held at a press while placing a ring (spec 033, RingEditorPlace.lua), and keeps
+  -- AHXShortcuts.lua from binding X while it's held (spec 034). Only those three use it, out of combat.
+  -- Read at call time, checked to be a function and called under pcall.
   "IsKeyDown",
   "issecretvalue",
   -- Blizzard colour objects; the ring labels read them through _G at call time (spec 014).
@@ -216,12 +217,13 @@ read_globals = {
   -- SetTargetButtonForFrame (:1004-1015), in exactly three bare lines
   -- (the AH frame with its search box, its Filter button, or nil), under pcall and only out of combat.
   -- Also in AHSellPlace.lua (spec 034) for the same setter in exactly three bare lines (the AH frame with
-  -- the sell panel's ItemDisplay, its PriceInput.MoneyInputFrame.GoldBox, or nil), under pcall and only
-  -- out of combat. Every other use is banned (tests/static_spec.lua).
+  -- the sell panel's ItemDisplay, its PriceInput.MoneyInputFrame.GoldBox, or nil), and in AHXShortcuts.lua
+  -- (spec 034) in exactly two (the AH frame with a panel's QuantityInput.InputBox, or nil), under pcall and
+  -- only out of combat. Every other use is banned (tests/static_spec.lua).
   "SmartNavigation",
   -- C_RestrictedActions: read only, IsAddOnRestrictionActive(Enum.AddOnRestrictionType.Combat)
   -- under pcall right before StickScroll.lua's smart-navigation setter call (spec 021) and
-  -- AHSearchShortcuts.lua's and AHSellPlace.lua's target setter calls (specs 028, 034), the check
+  -- AHSearchShortcuts.lua's, AHSellPlace.lua's and AHXShortcuts.lua's target setter calls (specs 028, 034), the check
   -- Blizzard's SecureHelper validator makes (SecureHelper.lua:14-15, :26-28;
   -- RestrictedActionsDocumentation.lua:55-68). Skipped when missing.
   "C_RestrictedActions",

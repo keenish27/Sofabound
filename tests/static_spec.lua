@@ -118,11 +118,13 @@ local SMART_NAV_FILE = "StickScroll.lua"
 -- alone on its line (only spaces before, nothing after but spaces or a comment): the SecureHelper-wrapped
 -- SetTargetButtonForFrame (Blizzard_GamepadSmartNavigation/SmartNavigation.lua:1004-1015) with the AH
 -- frame and its search box, its Filter button, or nil. Spec 034: AHSellPlace.lua may name it the same
--- way in exactly three lines: the AH frame with a sell panel's slot, its gold box, or nil. The allowed lines
+-- way in exactly three lines: the AH frame with a sell panel's slot, its gold box, or nil; and AHXShortcuts.lua
+-- in exactly two: the quantity box and nil. The allowed lines
 -- are per file: one file's lines stay banned in the other and everywhere else. SetTargetButtonForFrame is
 -- banned as a whole identifier in every file, comments included, except inside one of its file's uses.
 local SMART_NAV_TARGET_FILE = "AHSearchShortcuts.lua"
 local SMART_NAV_SELL_FILE = "AHSellPlace.lua"
+local SMART_NAV_X_FILE = "AHXShortcuts.lua"
 local SMART_NAV_TARGET_CALLS = {
   [SMART_NAV_TARGET_FILE] = {
     ":SetTargetButtonForFrame(ah, bar.SearchBox)",
@@ -132,6 +134,10 @@ local SMART_NAV_TARGET_CALLS = {
   [SMART_NAV_SELL_FILE] = {
     ":SetTargetButtonForFrame(ah, panel.ItemDisplay)",
     ":SetTargetButtonForFrame(ah, panel.PriceInput.MoneyInputFrame.GoldBox)",
+    ":SetTargetButtonForFrame(ah, nil)",
+  },
+  [SMART_NAV_X_FILE] = {
+    ":SetTargetButtonForFrame(ah, input.InputBox)",
     ":SetTargetButtonForFrame(ah, nil)",
   },
 }
@@ -332,27 +338,53 @@ local function AuctionHouseWriteUse(file, text)
 end
 
 -- Specs 020, 027 and 034: buying and posting stay Blizzard's. The purchase and posting functions (the API's and
--- the sell panels' own), the sell panels' max setter and Max button, the Post button and the Auction House API
--- are banned in every file, comments included. All but the API are whole identifiers.
+-- the sell panels' own), the sell panels' max setter and Max button, the Bid button, the Post button and the
+-- Auction House API are banned in every file, comments included. All but the API are whole identifiers. The one
+-- exception: AHXShortcuts.lua may read the Post button as a plain field (`x.PostButton`, not called, indexed,
+-- assigned or concatenated), for spec 034's hold X.
 local AH_NAMES = {
   "%f[%w_]StartCommoditiesPurchase%f[^%w_]", "%f[%w_]ConfirmCommoditiesPurchase%f[^%w_]",
   "%f[%w_]PostCommodity%f[^%w_]", "%f[%w_]PostItem%f[^%w_]", "%f[%w_]ConfirmPostCommodity%f[^%w_]",
   "%f[%w_]ConfirmPostItem%f[^%w_]", "%f[%w_]StartPost%f[^%w_]", "%f[%w_]ConfirmPost%f[^%w_]",
-  "%f[%w_]SetToMaxQuantity%f[^%w_]", "%f[%w_]MaxButton%f[^%w_]", "%f[%w_]PostButton%f[^%w_]", "C_AuctionHouse",
+  "%f[%w_]SetToMaxQuantity%f[^%w_]", "%f[%w_]MaxButton%f[^%w_]", "%f[%w_]BidButton%f[^%w_]", "C_AuctionHouse",
 }
 local AH_SELL_FILE = "AHSellPlace.lua"
+local AH_POST_FILE = "AHXShortcuts.lua"
+local POST_BUTTON = "PostButton"
 
---- The first of AH_NAMES in `text`, or nil.
-local function AuctionHouseUse(text)
-  for _, pattern in ipairs(AH_NAMES) do
-    local found = text:match(pattern)
-    if found then return found end
+--- The Post button's name when `text` (from `file`) uses it other than as a plain field read in AH_POST_FILE.
+local function PostButtonUse(text, file)
+  for before, at in text:gmatch("()%f[%w_]" .. POST_BUTTON .. "%f[^%w_]()") do
+    local plain = file == AH_POST_FILE and text:sub(before - 1, before - 1) == "."
+      and text:sub(before - 2, before - 2) ~= "." and not text:find("^%s*[%.:%[%(\"'{]", at)
+      and not text:find("^%s*=[^=]", at)
+    if not plain then return POST_BUTTON end
   end
   return nil
 end
 
--- Spec 034 AC8: the quantity picker is gone. Its name in any capitals, also as two words, or nil.
-local function QuantityPickerUse(text)
+--- The first of AH_NAMES in `text` (the contents of `file`, optional), or the Post button's name when it's not
+--  allowed there, or nil.
+local function AuctionHouseUse(text, file)
+  for _, pattern in ipairs(AH_NAMES) do
+    local found = text:match(pattern)
+    if found then return found end
+  end
+  return PostButtonUse(text, file)
+end
+
+-- Spec 034 AC8: the quantity picker is gone. Its name in any capitals, also as two words, or nil. The one
+-- exception: AHXShortcuts.lua's line that deletes its saved key (T4), once.
+local QUANTITY_PICKER_LINES = { ["AHXShortcuts.lua"] = "  db.ahQuantityPicker = nil" }
+local function QuantityPickerUse(text, file)
+  local allowed = file and QUANTITY_PICKER_LINES[file]
+  if allowed then
+    local lines, left = {}, true
+    for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+      if left and line == allowed then left = false else lines[#lines + 1] = line end
+    end
+    text = table.concat(lines, "\n")
+  end
   return text:lower():match("quantity ?picker")
 end
 
@@ -864,9 +896,10 @@ end
   -- (T6) has its own check below. Spec 028 adds a second exception:
   -- AHSearchShortcuts.lua's three SetTargetButtonForFrame lines, each alone on its line, each exactly once.
   -- Spec 034 sets a third: AHSellPlace.lua's three SetTargetButtonForFrame lines (the Sell slot, the gold
-  -- box, nil), the same way. Each file's lines are its own (SMART_NAV_TARGET_CALLS).
-  it("AC15 (spec 020/021, 028, 034): only StickScroll.lua, AHSearchShortcuts.lua "
-    .. "and AHSellPlace.lua name the smart-navigation object", function()
+  -- box, nil), the same way, and AHXShortcuts.lua two (the quantity box, nil). Each file's lines are its own
+  -- (SMART_NAV_TARGET_CALLS).
+  it("AC15 (spec 020/021, 028, 034): only StickScroll.lua, AHSearchShortcuts.lua, AHSellPlace.lua "
+    .. "and AHXShortcuts.lua name the smart-navigation object", function()
     local all = { "Sofabound.toc" }
     local sawReader = false
     for _, file in ipairs(files) do all[#all + 1] = file end
@@ -1007,6 +1040,35 @@ end
     for _, other in ipairs({ SMART_NAV_FILE, "AHBuyConfirm.lua", "Core.lua", false }) do
       assert.equal("SmartNavigation",
         BlizzardIdentifierUse("  SmartNavigation:SetTargetButtonForFrame(ah, nil)", other or nil), tostring(other))
+    end
+  end)
+
+  it("the spec 034 check allows only the two target lines, alone on a line, in AHXShortcuts.lua", function()
+    local F = SMART_NAV_X_FILE
+    local BOX = "SmartNavigation:SetTargetButtonForFrame(ah, input.InputBox)"
+    local NIL = "SmartNavigation:SetTargetButtonForFrame(ah, nil)"
+    assert.is_nil(BlizzardIdentifierUse("  " .. BOX, F))
+    assert.is_nil(BlizzardIdentifierUse("  " .. NIL, F))
+    assert.is_nil(BlizzardIdentifierUse(BOX .. " -- the box", F))
+    for _, bad in ipairs({
+      "SmartNavigation:SetTargetButtonForFrame(ah, input)", "SmartNavigation:SetTargetButtonForFrame(ah, box)",
+      "SmartNavigation:SetTargetButtonForFrame(ah, input.InputBox.x)",
+      "SmartNavigation:SetTargetButtonForFrame(x, input.InputBox)",
+      "SmartNavigation:SetTargetButtonForFrame(ah, panel.ItemDisplay)",
+      "SmartNavigation:SetTargetButtonForFrame(ah, panel.PriceInput.MoneyInputFrame.GoldBox)",
+      "SmartNavigation:SetTargetButtonForFrame(ah, bar.SearchBox)",
+      "return " .. BOX, "local ok = " .. BOX, "if a then " .. BOX .. " end", BOX .. ":Show()", BOX .. " " .. NIL,
+      "pcall(SmartNavigation.SetTargetButtonForFrame, SmartNavigation, ah, nil)",
+      "SmartNavigation:SelectButton(input.InputBox)", "SmartNavigation:GetCurrentButton()",
+      "local nav = SmartNavigation", "-- calls " .. BOX,
+    }) do
+      local found = BlizzardIdentifierUse(bad, F)
+      assert.is_truthy(found and found:find("^SmartNavigation"), bad)
+    end
+    assert.equal("SetTargetButtonForFrame", BlizzardIdentifierUse("-- see SetTargetButtonForFrame", F))
+    -- The box line stays banned in every other file.
+    for _, other in ipairs({ SMART_NAV_FILE, "AHBuyConfirm.lua", SMART_NAV_TARGET_FILE, SMART_NAV_SELL_FILE, false }) do
+      assert.equal("SmartNavigation", BlizzardIdentifierUse("  " .. BOX, other or nil), tostring(other))
     end
   end)
 
@@ -1204,21 +1266,47 @@ end
     assert.is_nil(BlizzardIdentifierUse("-- Blizzard's smart navigation and the stack split popup"))
   end)
 
-  it("AC7 (spec 034): no file names a purchase or posting function, the Post button or the AH API", function()
+  it("AC7 (spec 034): no file names a purchase or posting function, the Bid or Post button or the AH API",
+    function()
     local all = { "Sofabound.toc" }
     for _, file in ipairs(files) do all[#all + 1] = file end
     for _, file in ipairs(all) do
-      local found = AuctionHouseUse(Read(file))
+      local found = AuctionHouseUse(Read(file), file)
       assert.is_nil(found, file .. " uses " .. tostring(found))
     end
+  end)
+
+  it("the Post button may be read as a plain field in AHXShortcuts.lua only", function()
+    for _, good in ipairs({ "  return NewPanel(frame, frame.PostButton, frame.QuantityInput or false, true)",
+      "local button = panel.PostButton\n", "if b == x.PostButton then end" }) do
+      assert.is_nil(AuctionHouseUse(good, AH_POST_FILE), good)
+      assert.equal("PostButton", AuctionHouseUse(good, AH_SELL_FILE), good)
+      assert.equal("PostButton", AuctionHouseUse(good), good)
+    end
+    for _, bad in ipairs({ "panel.PostButton:Click()", "panel.PostButton.Click(b)", "panel.PostButton[k]",
+      "panel.PostButton()", 'panel["PostButton"]', "-- the PostButton", "local PostButton = 1",
+      "panel.PostButton = b", 'x = "a"..PostButton', "panel:PostButton()", "panel.PostButton {}",
+      "local n = 'PostButton'" }) do
+      assert.equal("PostButton", AuctionHouseUse(bad, AH_POST_FILE), bad)
+    end
+    assert.equal("BidButton", AuctionHouseUse("local b = frame.BidFrame.BidButton", AH_POST_FILE))
   end)
 
   it("AC8 (spec 034): no file names the quantity picker, comments included", function()
     local all = { "Sofabound.toc" }
     for _, file in ipairs(files) do all[#all + 1] = file end
     for _, file in ipairs(all) do
-      assert.is_nil(QuantityPickerUse(Read(file)), file .. " names the quantity picker")
+      assert.is_nil(QuantityPickerUse(Read(file), file), file .. " names the quantity picker")
     end
+    -- T4's one line deleting the old saved key: there, once, and nowhere else.
+    local line = QUANTITY_PICKER_LINES["AHXShortcuts.lua"]
+    assert.is_truthy(("\n" .. Read("AHXShortcuts.lua") .. "\n"):find("\n" .. line .. "\n", 1, true))
+    assert.is_nil(QuantityPickerUse("a\n" .. line .. "\nb", "AHXShortcuts.lua"))
+    assert.is_truthy(QuantityPickerUse(line .. "\n" .. line, "AHXShortcuts.lua"))
+    assert.is_truthy(QuantityPickerUse(line .. " -- x", "AHXShortcuts.lua"))
+    assert.is_truthy(QuantityPickerUse("  db.ahQuantityPicker = {}", "AHXShortcuts.lua"))
+    assert.is_truthy(QuantityPickerUse(line, "AHSellPlace.lua"))
+    assert.is_truthy(QuantityPickerUse(line))
     for _, bad in ipairs({ "AHQuantityPicker.lua", "ns.QuantityPicker.IsOpen()", "db.ahQuantityPicker = nil",
       '"SOFABOUND_AHQUANTITYPICKER_ENABLED"', "-- the quantity picker is open" }) do
       assert.is_truthy(QuantityPickerUse(bad), bad)
@@ -1269,7 +1357,7 @@ end
         assert.is_nil(found, file .. " uses " .. tostring(found))
       end
     end
-    for _, file in ipairs({ "AHBuyConfirm.lua", "AHSearchShortcuts.lua", "AHSellPlace.lua" }) do
+    for _, file in ipairs({ "AHBuyConfirm.lua", "AHSearchShortcuts.lua", "AHSellPlace.lua", "AHXShortcuts.lua" }) do
       assert.is_true(checked[file], file)
     end
     for bad, found in pairs({
@@ -1323,6 +1411,8 @@ end
       ["panel.PostButton:Click()"] = "PostButton",
       ['panel["PostButton"]'] = "PostButton",
       ["-- the PostButton"] = "PostButton",
+      ["local bid = gear.BidFrame.BidButton"] = "BidButton",
+      ["-- never the BidButton"] = "BidButton",
       ["C_AuctionHouse.PlaceBid(1, 2)"] = "C_AuctionHouse",
       ["C_AuctionHouse.MakeItemKey(5)"] = "C_AuctionHouse",
       ["local api = C_AuctionHouse"] = "C_AuctionHouse",
@@ -1335,7 +1425,7 @@ end
     for _, good in ipairs({
       "self:GetAuctionHouseFrame():SetPostItem(item)", "local x = MyPostItemCount", "button:SetScript(\"OnClick\", f)",
       "-- the Post button and Blizzard's Max button", "local StartPosting = 1", "x.PostItems = 2",
-      "x:StartCommoditiesPurchaseLater()", "-- the Auction House API",
+      "x:StartCommoditiesPurchaseLater()", "-- the Auction House API", "local MyBidButtons = 1", "-- the Bid button",
     }) do
       assert.is_nil(AuctionHouseUse(good), good)
     end
@@ -3607,6 +3697,7 @@ end]=]
     ["AHBuyConfirm.lua"] = { "  local ah = _G[AH_FRAME_NAME]" },
     ["AHSearchShortcuts.lua"] = { "  local ah = _G[AH_FRAME_NAME]" }, -- spec 028: ResolveSetup
     ["AHSellPlace.lua"] = { "  local ah = _G[AH_FRAME_NAME]" }, -- spec 029: ResolveSetup
+    ["AHXShortcuts.lua"] = { "  local ah = _G[AH_FRAME_NAME]" }, -- spec 034: ResolveSetup
     ["Ring.lua"] = {
       "  local ring = byButton[_G[names.button]]",
       "      and _G[names.close] == ring.closeButton then",

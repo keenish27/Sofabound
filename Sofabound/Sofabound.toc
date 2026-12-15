@@ -20,6 +20,7 @@ ChoiceBox.lua
 TabSwitch.lua
 TabSwitchWindows.lua
 AHBuyConfirm.lua
+AHXShortcuts.lua
 StickScroll.lua
 StickScrollWindows.lua
 AHSearchShortcuts.lua

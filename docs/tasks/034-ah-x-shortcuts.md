@@ -6,7 +6,7 @@ Spec: docs/specs/034-ah-x-shortcuts.md
 | T1 | Change the Sell placement into a cursor jump | none | yes | no | done |
 | T2 | Remove the quantity picker | T1 | yes | no | done |
 | T3 | Add the hold prompt and its ring to ControllerUI | none | no | yes | done |
-| T4 | Add the X module: binding, tap and setting | T2 | yes | no | todo |
+| T4 | Add the X module: binding, tap and setting | T2 | yes | no | done |
 | T5 | Add hold X: arm, re-check and press Blizzard's button | T4 | yes | no | todo |
 | T6 | Show the X footer and update the docs | T3, T5 | yes | yes | todo |
 

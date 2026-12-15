@@ -4552,6 +4552,102 @@ function M.FireCommodityResults(ah, kind)
 end
 
 ---------------------------------------------------------------------------
+-- The gear buy panel (spec 034 T4; opt-in through M.MakeItemBuyFrame(ah)). Written from the export's
+-- behaviour, not copied. Paths are under Blizzard_AuctionHouseUI/Shared/:
+--   * Frame.xml:107 (hidden) and Frame.lua:504-508, 541-575: ah.ItemBuyFrame shows only in "ItemBuy" mode.
+--   * ItemBuyFrame.xml:34-43: BuyoutFrame (AuctionHouseBuyoutFrameTemplate) and BidFrame; their BuyoutButton
+--     and BidButton (SharedTemplates.xml:135-161, UIPanelButtonTemplate + ButtonWithDisableTooltipTemplate,
+--     texts AUCTION_HOUSE_BUYOUT_BUTTON / AUCTION_HOUSE_BID_BUTTON). SetDisableTooltip(title) disables the
+--     button whenever a title is given (Blizzard_UIPanelTemplates/Shared/UIPanelTemplatesShared.lua:324-328).
+--   * Util.lua:105-170 (AuctionHouseBuySystemMixin): SetAuction stores auctionID and sets both prices;
+--     ResetPrice sets them to 0 but keeps auctionID. ItemBuyFrame.lua: OnLoad resets the price, a selection of
+--     nil resets it (OnAuctionSelected), OnHide calls SetAuction(nil) (auctionID cleared).
+--   * SharedTemplates.lua:703-717: Buyout is disabled for the player's own auction, a price above the player's
+--     money, or no price; :673-688: Bid likewise (a high bid or no minimum bid, too little money, own auction).
+-- The player's money is frame.money (default 10^9 copper) instead of GetMoney(). A Buyout or Bid click is
+-- recorded in frame.buyoutClicks / frame.bidClicks ({ secure, inCombat, auctionID }); with an auction it is
+-- also recorded in frame.buyouts / frame.bids. Neither starts a purchase or opens a popup here.
+---------------------------------------------------------------------------
+do
+  local function DisableTooltipButton(parent, text)
+    local button = _G.CreateFrame("Button", nil, parent)
+    button:SetSize(110, 22)
+    button:SetText(text)
+    function button:SetDisableTooltip(title) self.disableTooltipTitle = title; self:SetEnabled(title == nil) end
+    return button
+  end
+
+  local function RecordClick(frame, clicks, done)
+    frame[clicks][#frame[clicks] + 1] = { secure = M.inSecureClick, inCombat = M.inCombat, auctionID = frame.auctionID }
+    if frame.auctionID ~= nil then frame[done][#frame[done] + 1] = frame.auctionID end
+  end
+
+  --- Adds ah.ItemBuyFrame to a fake from M.MakeAuctionHouse(). Methods as Blizzard's: SetAuction(auctionID,
+  --  minBid, buyout, isOwnerItem, isPlayerHighBid), ResetPrice(), OnAuctionSelected(data) with data =
+  --  { auctionID, minBid, buyoutAmount, isOwned } or nil, HasAuctionSelected().
+  function M.MakeItemBuyFrame(ah)
+    assert(type(ah) == "table" and ah.SetDisplayMode, "MakeItemBuyFrame: call MakeAuctionHouse first")
+    local frame = _G.CreateFrame("Frame", nil, ah)
+    frame:Hide()
+    frame.money = 1000000000
+    frame.buyoutClicks, frame.bidClicks, frame.buyouts, frame.bids = {}, {}, {}, {}
+    frame.BuyoutFrame = _G.CreateFrame("Frame", nil, frame)
+    frame.BidFrame = _G.CreateFrame("Frame", nil, frame)
+    local buyout = DisableTooltipButton(frame.BuyoutFrame, _G.AUCTION_HOUSE_BUYOUT_BUTTON or "Buyout")
+    local bid = DisableTooltipButton(frame.BidFrame, _G.AUCTION_HOUSE_BID_BUTTON or "Bid")
+    frame.BuyoutFrame.BuyoutButton, frame.BidFrame.BidButton = buyout, bid
+    buyout:SetScript("OnClick", function() RecordClick(frame, "buyoutClicks", "buyouts") end)
+    bid:SetScript("OnClick", function() RecordClick(frame, "bidClicks", "bids") end)
+    function frame:SetAuction(auctionID, minBid, buyoutPrice, isOwnerItem, isPlayerHighBid)
+      self.auctionID, self.selected = auctionID, auctionID ~= nil
+      minBid, buyoutPrice = minBid or 0, buyoutPrice or 0
+      self.minBid, self.buyoutPrice = minBid, buyoutPrice
+      if isOwnerItem then
+        buyout:SetDisableTooltip("own")
+      elseif buyoutPrice > self.money then
+        buyout:SetDisableTooltip("money")
+      elseif buyoutPrice <= 0 then
+        buyout:SetDisableTooltip("")
+      else
+        buyout:SetDisableTooltip(nil)
+      end
+      if isPlayerHighBid or minBid == 0 then
+        bid:SetDisableTooltip("")
+      elseif minBid > self.money then
+        bid:SetDisableTooltip("money")
+      elseif isOwnerItem then
+        bid:SetDisableTooltip("own")
+      else
+        bid:SetDisableTooltip(nil)
+      end
+    end
+    function frame:ResetPrice()
+      local id = self.auctionID
+      self:SetAuction(nil, 0, 0)
+      self.auctionID = id
+    end
+    function frame:OnAuctionSelected(data)
+      if data == nil then
+        self.selected = false
+        self:ResetPrice()
+      else
+        self:SetAuction(data.auctionID, data.minBid, data.buyoutAmount, data.isOwned)
+      end
+    end
+    function frame:HasAuctionSelected() return self.selected == true end
+    frame:SetScript("OnHide", function(self) self.selected = false; self:SetAuction(nil) end)
+    frame:ResetPrice()
+    ah.ItemBuyFrame = frame
+    local setMode = ah.SetDisplayMode
+    function ah:SetDisplayMode(mode)
+      setMode(self, mode)
+      frame:SetShown(self.displayMode == "ItemBuy")
+    end
+    return frame
+  end
+end
+
+---------------------------------------------------------------------------
 -- Sell panels (spec 027 T3; opt-in through M.MakeSellFrames(ah))
 -- Written from the export's behaviour, not copied. Paths are under Blizzard_AuctionHouseUI/:
 --   Sell = Shared/Blizzard_AuctionHouseSellFrame.lua/.xml,
