@@ -1,11 +1,14 @@
 # Changelog
 
-## 0.10.1 — 2026-12-22
+## 0.11.0 — 2026-12-22
+- New: a Sofabound Settings window, made for the controller and the mouse, with Rings, Windows and Auction House pages. Changes apply at once. Open it with `/sofa settings`, a right-click on the minimap button, the ring editor's new Settings button, or Open Settings under Options, AddOns, Sofabound, which no longer lists the settings itself. It works out of combat only, and closes when combat starts.
+- Settings have shorter, clearer names, and two checkboxes are now choices: Default Ring Style (Ring or Flyout) and Use Slices With (Flick or Tap, or Tap Only). What you had chosen stays.
+- The window's Defaults button resets all settings, or only the ones on the page you're on. Your rings, each ring's own Style and the minimap button's position don't change.
 - When you place a ring on your action bar, B now works as in Blizzard's own window: it goes back to the editor and everything you've placed stays. An action the ring replaced is left off your bar unless you put it on another slot first, and Escape, combat or a loading screen leave things the same way. Before, B undid all your changes.
 - If you press the ring's own slot first to pick it up and move it, the window shows X Unbind and B Cancel. B puts what you're holding back on the ring's old slot, so a ring and the action it replaced swap places. X is no longer offered while placing a ring.
 - The line of text under the ring's icon is gone from the placing window, like Blizzard's.
 - Confirmations now show the A and B icons on their buttons, like Blizzard's own pop-ups, instead of in a bar below: Change Name, Delete and Clear in the ring editor, and the Auction House Buy dialog. In the Buy dialog, a button that can't be used has no icon.
-- New: a Sofabound button on the minimap opens the ring editor with a left-click, and closes it with another. Drag it to move it around the minimap's edge. It's for the mouse; `/sofa rings` still works. It's on by default; turn off "Minimap button" in the settings if you don't want it.
+- New: a Sofabound button on the minimap opens the ring editor with a left-click, and closes it with another. Drag it to move it around the minimap's edge. It's for the mouse; `/sofa rings` still works. It's on by default; turn off "Minimap Button" in the settings if you don't want it.
 
 ## 0.10.0 — 2026-12-15
 - The ring editor has a new look, like Blizzard's Macro window: your rings are cards on the left with New Ring below them, and the selected ring's icon, name and slots are on the right. The Add slice picker now opens beside the editor instead of covering the slots, and Change Name, Delete and Clear ask in a dialog in the middle of the screen, like Blizzard's own.
