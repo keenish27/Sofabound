@@ -1,0 +1,146 @@
+# Test plan 038: Sofabound Settings window
+
+Spec: docs/specs/038-settings-window.md (texts and layout: see its Design)
+Tasks: docs/tasks/038-settings-window.md
+Branch: spec/038-settings-window
+Client: WoW Forever, Interface 16001. Release under test: 0.11.0
+
+Automated: AC1-AC15 are covered (`.claude/scripts/check.sh`). This plan covers AC16 and what the tests can't show.
+
+## How to use this plan
+
+- Mark each step **P**, **F**, **D** (deferred, say why) or **U** (untested). Never mark P for something not seen.
+- Keep `/console scriptErrors 1` on. Watch for Lua errors, "Interface action failed" and blocked-action popups.
+- "Interface action failed" shows once per load: **`/reload` before each step marked (reload)**.
+- "Keys come back" means: your jump, D-pad, A, B, X, LB and RB do their normal actions again.
+- **Not failures:** "Interface action failed" when you open Options > AddOns > Sofabound **in combat** (known,
+  accepted risk); the minimap tooltip's gold title (open question, say if you want it white); A/B icons staying on
+  the Buy dialog under a Sofabound window (older).
+
+## Install
+
+Delete the installed `Sofabound/` folder (and any older copy under a former name) from
+`/Applications/World of Warcraft/_forever_/Interface/AddOns/`, then copy the repo's `Sofabound/` in. Do not copy over
+it. Log in and `/reload`: Sofabound shows 0.11.0.
+
+## Setup
+
+Controller with Enable Gamepad UI (Beta) on, plus mouse and keyboard. Two rings with slices, one of them on your
+action bar. An ability to use, and weak enemies you can stay in combat with. Access to the Auction House for B.
+Don't place a ring while the Buy dialog is open (an older gap: A can then still buy).
+
+## A. Combat (do first)
+
+- **A1 (reload)** Get into combat and **drag** the minimap button. It moves and stays, nothing opens. Use an ability:
+  it casts, no message.
+- **A2 (reload)** In combat, **right-click** the button: red "Settings can be opened after combat.", the icon shifts
+  while held and returns, nothing opens. Use an ability: it casts. Then `/sofa settings`: the same text in chat.
+- **A3 (reload)** Out of combat open the window, then pull. It closes at once and keys come back. Repeat with a
+  select's list open, and with the Defaults dialog open. After the fight it stays closed, keys normal (X too).
+- **A4 (reload)** Open the ring editor and pull: it closes, keys come back.
+
+## B. Auction House and other UI (use a cheap item: a wrong A spends gold)
+
+- **B1 (reload)** Open the Buy dialog, then `/sofa settings` and press **A** a few times on the category list and rows:
+  it never buys. Open the ring editor (`/sofa rings`) over the dialog and press A: never buys. Close: B cancels the
+  dialog again almost at once, and its A/B work.
+- **B2 (reload)** Buy dialog open and controller put down: right-click the minimap button, then pick up the controller
+  and press A as your first input. It never buys.
+- **B3** On the Buy tab and on the Sell tab, open Settings, open Defaults and press **X**: the Rings page resets;
+  nothing is bought or posted.
+- **B4** After the Defaults dialog closes by X, A, B, Escape and the close X in turn, X does its usual Blizzard action,
+  with nothing extra happening as you let go.
+- **B5** With the Auction House open and Settings over it, press LB and RB: categories change, the AH tabs don't.
+  (A single AH tab switch right after the AH updates is a known older gap; record it, not a fail.)
+- **B6 (reload)** After using the window a while: use abilities, switch AH tabs and search, open Blizzard's Options and
+  change something with the controller, then close. No failed-action message, blocked action or error.
+
+## C. Ways in and out
+
+- **C1** `/sofa settings` and `/sofabound settings` open it on Rings, focus in the category list. Typed again, it
+  stays open. After closing on another page it reopens on Rings.
+- **C2** Minimap right-click opens it and right-click again closes it. Left-click opens the ring editor and closes
+  Settings. Holding either button shifts the icon, which returns on release, also if you let go off the button.
+- **C3** Options > AddOns > Sofabound: one row "Sofabound Settings" with **Open Settings**, label and button not cut off.
+  The D-pad reaches it and A presses it: Options closes, the window opens, focus in the list, no Blizzard cursor left
+  behind. Pointing at the row shows Blizzard's small tooltip with the row's name (fine).
+- **C4** Change a Blizzard option that needs Apply, then press Open Settings: red "Apply or cancel your Options changes
+  first.", Options stays open.
+- **C5** In the ring editor, D-pad Up from a top slot to **Settings**, Down returns; with no rings (another character, if
+  handy) Right from New Ring reaches it. A opens Settings. B in the category list (footer **B Back**) returns to the
+  same ring. Each switch looks like one switch, nothing extra happens on release, and keys come back after closing.
+- **C6** The Settings button is clear of the border and close X, arrow and highlight not cut off, and stays bright above
+  the dim while an editor popup is open.
+- **C7** From Settings (opened from the editor), turn Controller Item Rings off: the list's footer says **B Close** and
+  B closes. Opened the same way, off then on again: **B Back**.
+- **C8** Press A on **Edit Rings**: one switch to the editor, nothing extra on release; closing the editor doesn't bring
+  Settings back, and keys come back.
+- **C9** Start placing a ring (Y), then `/sofa settings`; repeat with minimap right-click. Placing ends with your changes
+  kept, the window opens, keys come back after closing. (The window must not open with placing still running.)
+- **C10** Close by B, the close X, Escape, Alt-Z and a loading screen (hearth): each closes all of it, also with a list
+  or the dialog open. It doesn't return after Alt-Z again. Keys come back, and reopening shows no old highlight or
+  tooltip.
+- **C11** In the ring editor (its window code is now shared), A, B, X, Y, LB/RB and the D-pad still work as before,
+  and keys come back after closing it.
+
+## D. Controller, footers and tooltip
+
+Footers, left to right: category list **A Select, LB/RB Category, B Close** (Back from the editor); a row or Defaults
+**A Select, LB/RB Category, B Back**; open list **A Select, B Cancel**; dialog none (icons on buttons, A, X, B).
+
+- **D1** Walk all three pages: Up/Down in the list shows the page; A or Right enters; Left or B goes back; Up from the
+  first row reaches Defaults and Down returns; nothing wraps; LB/RB change page and focus its first row. Footers match.
+- **D2** Leave the mouse resting on row 3, then use only the D-pad, also right after opening with the controller. The
+  description follows the focused row, with no second band. **RECORD** if it stays on row 3.
+- **D3** Each tooltip is right of the window, level with its row, about 260 wide, name in white, text gold. Default Ring
+  Style and Use Slices With: "Ring:", "Flyout:", "Flick or Tap:", "Tap Only:" are white, line breaks right. Those and
+  X Button Shortcuts wrap cleanly, with no lines left over from another tooltip.
+- **D4** If you can make the screen narrow (large UI Scale or a narrow window): **RECORD** where the tooltip goes and
+  whether it covers the window, Defaults or the close X. Otherwise mark U.
+
+## E. Rows and selects
+
+- **E1** Toggle every checkbox with A and by clicking anywhere on its row, then check the effect: rings tap, bumper tabs
+  and right-stick scroll per window, Buy Confirmation, X shortcuts, search shortcuts, Sell Slot Jump, minimap button.
+  Changes apply at once, survive closing with B, and survive a `/reload`. Your old choices were kept on install.
+- **E2** Default Ring Style and Use Slices With: Left/Right steps, A opens the list, A chooses, B cancels; with the
+  mouse use arrows and the list. The change works on a ring (flyout or ring; flick on or off).
+- **E3** Step to the last value with the mouse and hold still: the arrow greys, band and description don't flicker or
+  stick. Each open list fully covers what's under it, no arrow or row text showing through.
+- **E4** Turn Controller Item Rings off: Default Ring Style, Use Slices With, Edit Rings and their labels look
+  disabled (also an unticked greyed box on Windows, after turning off a master there), values readable, D-pad skips
+  them, clicks do nothing, and hovering any part still shows the description.
+- **E5** With rings off, left-click the minimap button: red "Controller Item Rings is turned off. Turn it on in /sofa
+  settings."; `/sofa rings` shows it in chat. Turn rings on again.
+
+## F. Defaults dialog
+
+- **F1** Change something on two pages, then: **B** (Cancel) changes nothing; **X** (These Settings) resets the shown page
+  only; **A** (All Settings) resets all. Repeat once by mouse. Rings, each ring's Style and the minimap position stay.
+  Focus returns to Defaults.
+- **F2** Solid background, question readable and clear of the buttons, "These Settings" and its X icon fit, dim meets
+  the border cleanly and blocks clicks, title bar, close X and Defaults stay bright, glow only on the dialog.
+- **F3** With the mouse resting on a row, open the dialog with the controller: no description, and no band stuck on the
+  row after B.
+
+## G. Look (compare with the approved mockup, screenshot each page)
+
+- **G1** Frame, round icon, title, category list, page title, divider (524 wide) and rows look like Blizzard's Options.
+- **G2** The gold bar still reads as selected under the hover bar; bar ends are clean against inset and border.
+- **G3** The focus arrow covers no text in the list or on Defaults, at both ends of its drift.
+- **G4** Moving the mouse between the Edit Rings row and its button doesn't flicker the band or description.
+- **G5** Add Slice picker: "Add Slice to Ring ..." on one line under its title, Gamepad UI on and off.
+- **G6** The minimap tooltip shows its four lines and stays on screen with the button at several places.
+
+## H. Gamepad UI off (reloads the UI) and mouse
+
+- **H1** With it off: open by minimap, command and Options; no footer, arrow, glow, focus band or dialog button icons.
+  Every row, select, Defaults, categories and the close X work by mouse; tooltips show on mouse-over. The keyboard
+  Escape closes it. G5 again. Turn it back on.
+
+## After the test
+
+If A1 and A2 pass, `/fix-results` can record in `docs/client-facts.md` that a `Minimap` child button takes right-clicks
+and drags in combat without taint.
+
+## Results

@@ -1,6 +1,6 @@
 # 038: Sofabound Settings window
 
-Status: Approved (user, 2026-12-22)
+Status: Built
 Client: WoW Forever, Interface 16001
 Version bump: minor (0.10.1 → 0.11.0). The unreleased 0.10.1 changes (specs 035-037) move into 0.11.0, and there is no
 0.10.1 release (user decision, 2026-12-22)
