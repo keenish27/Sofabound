@@ -18,12 +18,15 @@ describe("ControllerUI", function()
     assert.is_true(pos["ControllerUI.lua"] < pos["TabSwitch.lua"])
   end)
 
-  it("exposes only functions and the shared icon measurements (holds no state)", function()
+  it("exposes only functions, the shared icon measurements and the key order (holds no state)", function()
     assert.is_table(UI)
-    local constants = { BUTTON_ICON_SIZE = 17, BUTTON_ICON_GAP = 3 }
+    local constants = {
+      BUTTON_ICON_SIZE = 17, BUTTON_ICON_GAP = 3,
+      KEY_ORDER = { "PAD1", "PAD3", "PAD4", "PADLSHOULDER", "PADRSHOULDER", "PAD2" },
+    }
     for key, value in pairs(UI) do
       if constants[key] then
-        assert.equal(constants[key], value)
+        assert.same(constants[key], value)
       else
         assert.is_function(value, "ControllerUI." .. tostring(key))
       end
@@ -500,6 +503,28 @@ describe("ControllerUI", function()
         UI.SetFooterPrompts(footer, Items("Buy Now", true, "Cancel", true))
         assert.is_true(footer:IsShown())
       end)
+    end)
+
+    it("draws the prompts left to right in table order, whichever are shown (AC15)", function()
+      local keys = {}
+      for i, key in ipairs(UI.KEY_ORDER) do keys[i] = { bindingKey = key, fallbackText = key } end
+      local footer = UI.NewFooter(nil, parent, keys)
+      for mask = 1, 2 ^ #keys - 1 do
+        local items = {}
+        for i = 1, #keys do
+          if math.floor(mask / 2 ^ (i - 1)) % 2 == 1 then items[i] = { label = "L" .. i, enabled = true } end
+        end
+        UI.SetFooterPrompts(footer, items)
+        local lastX = 0
+        for i, prompt in ipairs(footer.prompts) do
+          assert.equal(items[i] ~= nil, prompt.icon:IsShown())
+          if items[i] then
+            local x = prompt.icon.points[1][4]
+            assert.is_true(x > lastX, "mask " .. mask .. ", prompt " .. i)
+            lastX = x
+          end
+        end
+      end
     end)
 
     describe("a second icon per prompt (spec 020 T7)", function()

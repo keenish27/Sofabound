@@ -60,4 +60,6 @@ RingEditorPlace.lua
 RingEditorDrag.lua
 RingEditorStyle.lua
 MinimapButton.lua
+SettingsData.lua
+SettingsState.lua
 Settings.lua

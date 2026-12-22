@@ -39,6 +39,10 @@ local ICON_STATE_NORMAL, ICON_STATE_DISABLED = 1, 5
 local KEY_ICON_SIZE = 26
 -- A key icon on a 22 px dialog button, and its gap to the text, as Blizzard's pop-ups (spec 036).
 ControllerUI.BUTTON_ICON_SIZE, ControllerUI.BUTTON_ICON_GAP = 17, 3
+
+-- Blizzard's footer order (KEYS_IN_SORT_ORDER), B always last. Every footer's keys table and every row
+-- of dialog buttons follows it (tests/footer_order_spec.lua).
+ControllerUI.KEY_ORDER = { "PAD1", "PAD3", "PAD4", "PADLSHOULDER", "PADRSHOULDER", "PAD2" }
 -- Controller art of this size has wide transparent padding, so Blizzard draws it this far past the icon.
 local PADDED_ART_W, PADDED_ART_H, PADDED_ART_OVERHANG = 76, 75, 5
 -- Footer look (from Blizzard's footer legend layout: 24 px icons, 10 px padding, 15 px gaps).
