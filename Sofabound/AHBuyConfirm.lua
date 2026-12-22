@@ -29,7 +29,7 @@
 --    unbinding and rebinding with its own combat rules.
 --
 -- Settings: SofaboundDB.ahBuyConfirm = { enabled = <bool> }, read from ns.db at call time and
--- never cached or replaced (the Settings page holds a reference to it).
+-- never cached or replaced.
 local _, ns = ...
 
 local pairs, pcall, type = pairs, pcall, type

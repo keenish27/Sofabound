@@ -1163,8 +1163,8 @@ local function Refusal()
   return nil
 end
 
---- Why the editor can't open now (combat, rings off, rings unavailable), or nil. The Options "Edit
--- rings" button checks it first, so it can show the reason red and leave Options open (spec 032).
+--- Why the editor can't open now (combat, rings off, rings unavailable), or nil. Settings'
+-- Edit Rings and the minimap button check it first, to show the reason red instead of in chat (spec 032).
 RingEditor.Refusal = Refusal
 
 --- Opens the editor on ring `id` (case-insensitive; the first ring when nil or unknown). Out of

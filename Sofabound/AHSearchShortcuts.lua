@@ -48,7 +48,7 @@
 -- another owner taking our keys.
 --
 -- Settings: SofaboundDB.ahSearchShortcuts = { enabled = <bool> }, read from ns.db at call time and
--- never cached or replaced (the Settings page holds a reference to it).
+-- never cached or replaced.
 local _, ns = ...
 
 local ipairs, pcall, type = ipairs, pcall, type

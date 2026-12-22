@@ -76,7 +76,7 @@ end
 
 -- Every ns.RingEditor field of 0.7.5 and its type (spec 017 AC6), less ROW_HOVER_ATLAS and FOCUS_ROW_ATLAS
 -- (removed by spec 024: the rows' old mouse-over art and the old blue focus art), plus Refusal
--- (spec 032: the Options "Edit rings" button checks it before hiding Options), less BUTTON_WIDTHS
+-- (spec 032: buttons check it before opening the editor), less BUTTON_WIDTHS
 -- (spec 033: the bottom strip's buttons fit their text), less ADD_RING_TEXT and ROW_SELECTED_ATLAS and plus
 -- SLOT_DOWN_ATLAS (spec 033 T6), less CANCEL_LABEL, CONFIRM_LABEL and RENAME_LABEL (spec 033 T7: the popup's
 -- own Okay / Cancel / Yes / No), less PICKER_TAB_TEMPLATE and PICKER_TITLE and plus PickerTabLabel (spec 033 T8:

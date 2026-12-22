@@ -1,6 +1,6 @@
 -- The windows that get controller bumper tab switching (spec 004). Each entry tells TabSwitch
 -- how to find the window's tabs, which one is selected, and which Blizzard button selects a tab
--- (clickTarget). displayName labels the window's checkbox on the Settings page (spec 005).
+-- (clickTarget). displayName labels the window's checkbox in the Settings window.
 -- Blizzard names here are data, resolved at setup or call time; Blizzard's UI
 -- code is never copied here.
 --

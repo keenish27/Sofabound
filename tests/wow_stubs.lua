@@ -6470,5 +6470,16 @@ function M.LoadAndInit(opts)
   return ns
 end
 
+--- Changes the setting `id` (SettingsData's row ids) as the Settings window does: saves it, then calls its
+--  module. False, with nothing called, when it's greyed or already has that value.
+function M.SetSetting(ns, id, value)
+  for _, page in ipairs(ns.SettingsData.Pages()) do
+    for _, row in ipairs(page.rows) do
+      if row.id == id then return ns.SettingsData.Set(row, value) end
+    end
+  end
+  error("no setting " .. id)
+end
+
 M.ADDON_NAME = ADDON_NAME
 return M

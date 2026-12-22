@@ -450,7 +450,7 @@ local function RefreshEditor()
   end
 end
 
---- Applies the saved main style (the "Open rings as flyouts by default" setting's callback; see the
+--- Applies the saved main style (called when Default Ring Style changes; see the
 -- header). In combat it's marked pending for PLAYER_REGEN_ENABLED. Rings with their own style don't
 -- change.
 function Rings.StyleChanged()

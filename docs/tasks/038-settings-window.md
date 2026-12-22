@@ -8,7 +8,7 @@ Spec: docs/specs/038-settings-window.md
 | T3 | Build the Settings window with its checkbox and button rows | T1, T2 | yes | yes | done |
 | T4 | Add the select rows and the Defaults dialog | T3 | yes | yes | done |
 | T5 | Connect Settings with the ring editor | T4 | yes | yes | done |
-| T6 | Switch every entry point to the window and remove the old Options page | T5 | yes | yes | todo |
+| T6 | Switch every entry point to the window and remove the old Options page | T5 | yes | yes | done |
 | T7 | Update the wording outside the window and the README | T6 | no | yes | todo |
 
 T1-T4 add code the player can't reach yet. T5 adds the first way in, the editor's Settings button. **Temporary state after

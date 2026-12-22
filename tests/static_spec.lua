@@ -1973,7 +1973,7 @@ local function StepperTemplateUse(text)
   return nil
 end
 
--- Spec 023: the settings page uses no Settings dropdown (see Settings.lua's header). These parts of
+-- Spec 023: the addon uses no Settings dropdown (see Settings.lua's header). These parts of
 -- names cover Blizzard's builders, option lists, setup helpers and templates, under any alias. A name
 -- in a string counts; one in a comment doesn't.
 local SETTINGS_DROPDOWN_NAMES = { "CreateDropdown", "CreateControlTextContainer", "InitDropdown",
@@ -5130,11 +5130,10 @@ describe("ring editor chat lines (spec 032 AC8)", function()
     ["SettingsSelect.lua"] = {},
     ["SettingsDefaults.lua"] = {},
   }
-  -- Settings.lua: the lines that may call ns.Print (none of them is in OnEditRings).
+  -- Settings.lua: the lines that may call ns.Print (none of them is in OnOpenSettings).
   local SETTINGS_PRINTS = {
-    "ns.Print(text)", -- the "Edit rings" button's ShowError fallback
-    'ns.Print("The settings page isn\'t available on this client.")', -- slash output
-    'ns.Print("Settings can be opened after combat.")', -- slash output
+    "ns.Print(text)", -- the "Open Settings" button's ShowError fallback
+    "ns.Print(why)", -- slash output
   }
 
   --- The trimmed code lines of `text` that call a Print function, skipping comments and the helper's
@@ -5165,9 +5164,9 @@ describe("ring editor chat lines (spec 032 AC8)", function()
     return nil
   end
 
-  --- The text of the Settings.lua function OnEditRings.
-  local function EditRingsBody(text)
-    local from = text:find("local function OnEditRings()", 1, true)
+  --- The text of the Settings.lua function OnOpenSettings.
+  local function OpenSettingsBody(text)
+    local from = text:find("local function OnOpenSettings()", 1, true)
     local stop = from and text:find("\nend\n", from, true)
     return from and stop and text:sub(from, stop) or ""
   end
@@ -5190,15 +5189,15 @@ describe("ring editor chat lines (spec 032 AC8)", function()
     assert.is_truthy(Mismatch("", list))
   end)
 
-  it("the Options Edit rings button has no chat call of its own, and Settings.lua's are pinned", function()
+  it("the Options page's button has no chat call of its own, and Settings.lua's are pinned", function()
     local text = Read("Settings.lua")
-    local body = EditRingsBody(text)
+    local body = OpenSettingsBody(text)
     assert.truthy(body:find("ShowError(", 1, true))
     assert.same({}, PrintLines(body))
     assert.is_nil(Mismatch(text, SETTINGS_PRINTS))
     assert.is_truthy(Mismatch(text, {}))
-    local planted = text:gsub("(local function OnEditRings%(%)\n)", "%1  ns.Print(why)\n", 1)
-    assert.is_truthy(#PrintLines(EditRingsBody(planted)) > 0)
+    local planted = text:gsub("(local function OnOpenSettings%(%)\n)", "%1  ns.Print(why)\n", 1)
+    assert.is_truthy(#PrintLines(OpenSettingsBody(planted)) > 0)
   end)
 end)
 

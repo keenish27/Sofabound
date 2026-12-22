@@ -33,7 +33,7 @@
 --  * A ring on Default has no saved style (nil), and the control's values are never nil. So Default is
 --    DEFAULT_VALUE in the control. It must never reach RingData or Rings, which use nil.
 --  * Default shows the style it resolves to, "Default (Ring)" or "Default (Flyout)", read from
---    Rings.MainStyle() at every draw, so it follows the options page while the editor is open.
+--    Rings.MainStyle() at every draw, as the Settings window can change it between openings.
 --  * The row is hidden by HideRightPanel (no ring) and is never a drop
 --    target: it has no drag scripts, and a slice dropped on it changes nothing.
 --

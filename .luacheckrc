@@ -92,11 +92,10 @@ read_globals = {
   -- inside the character range, otherwise the character macros are scanned with GetMacroInfo.
   -- Account macros are only looked up (to mention a v0.6.0 leftover), never written.
   "CreateMacro",
-  -- CreateSettingsButtonInitializer(name, buttonText, buttonClick, tooltip, addSearchTags): the
-  -- "Edit rings" button on the settings page (spec 011; Blizzard_SettingControls.lua). Checked to be
-  -- a function at call time; addSearchTags is passed as an explicit false (Blizzard asserts non-nil).
+  -- CreateSettingsButtonInitializer(name, buttonText, buttonClick, tooltip, addSearchTags): the "Open
+  -- Settings" button on our page in Options > AddOns (spec 038; Blizzard_SettingControls.lua). Called under
+  -- pcall; addSearchTags is passed as an explicit false (Blizzard asserts non-nil).
   "CreateSettingsButtonInitializer",
-  "CreateSettingsListSectionHeaderInitializer",
   "DEFAULT_CHAT_FRAME",
   -- DeleteMacro(index): deletes this character's ring macro when its ring is deleted (spec 011);
   -- Blizzard_MacroUI.lua's delete button calls it. Checked to be a function at call time and only
@@ -144,8 +143,8 @@ read_globals = {
   "GetMacroInfo",
   "GetNumMacros",
   "GetTime",
-  -- HideUIPanel(SettingsPanel): the settings page's "Edit rings" button closes the Options window
-  -- before opening the ring editor (spec 011, user decision). Only Settings.lua calls it.
+  -- HideUIPanel(SettingsPanel): the "Open Settings" button closes the Options window before opening
+  -- the Settings window (specs 011, 038, user decisions). Only Settings.lua calls it.
   "HideUIPanel",
   "hooksecurefunc",
   "InCombatLockdown",
@@ -238,8 +237,8 @@ read_globals = {
   -- Blizzard's SecureHelper validator makes (SecureHelper.lua:14-15, :26-28;
   -- RestrictedActionsDocumentation.lua:55-68). Skipped when missing.
   "C_RestrictedActions",
-  -- SettingsPanel: Blizzard's Options window, read (IsShown) and hidden by the "Edit rings" button
-  -- (spec 011). Only Settings.lua names it.
+  -- SettingsPanel: Blizzard's Options window, read (IsShown) and hidden by the "Open Settings"
+  -- button (spec 038). Only Settings.lua names it.
   "SettingsPanel",
   -- Cursor and pointer reads for mouse drag and drop (spec 018), only in RingEditorDrag.lua, except
   -- GetCursorInfo, which RingBarActions.lua also reads to hold an action (spec 033), and

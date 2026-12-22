@@ -1297,6 +1297,7 @@ describe("Settings window (spec 038 T3)", function()
         wow.InstallActionBar()
         wow.MakeGamepadActionBar()
         wow.AllowBarReads()
+        wow.MakeMinimap()
       end })
       Editor = ns.RingEditor
     end
@@ -1445,15 +1446,23 @@ describe("Settings window (spec 038 T3)", function()
       end
       Editor.Close()
       local closed = Bar()
-      Editor.Open("1")
-      wow.actions = {}
-      Press("PAD4", "PADDLEFT", "PAD4", "PADDLEFT")
-      assert.is_true(Window.Open())
-      AssertOnly("settings")
-      assert.same(closed, Bar())
-      assert.is_false(_G.SofaboundRing_PlacePanel:IsShown())
-      Press("PAD2") -- not from the Settings button, so no way back
-      AssertOnly(nil)
+      local ways = {
+        Window.Open,
+        function() SlashCmdList.SOFABOUND("settings") end,
+        function() ns.MinimapButton.GetButton():Click("RightButton") end,
+      }
+      for _, open in ipairs(ways) do
+        Editor.Open("1")
+        wow.actions = {}
+        Press("PAD4", "PADDLEFT", "PAD4", "PADDLEFT")
+        assert.same({ "place" }, BoundSets())
+        open()
+        AssertOnly("settings")
+        assert.same(closed, Bar())
+        assert.is_false(_G.SofaboundRing_PlacePanel:IsShown())
+        Press("PAD2") -- not from the Settings button, so no way back
+        AssertOnly(nil)
+      end
     end)
 
     it("rings off makes it B Close, and on again B Back, by the checkbox and by Defaults", function()
@@ -1531,7 +1540,7 @@ describe("Settings window (spec 038 T3)", function()
     end)
   end)
 
-  -- From settings_spec.lua, through this window. Its own keys lie over the modules', so each check runs after
+  -- Its own keys lie over the modules', so each check runs after
   -- it closed. In combat the window can't be used, so those cases call SettingsData.Set.
   describe("what a change does to the running modules", function()
     local TAB = "SofaboundTabIndicators_"
@@ -1542,13 +1551,7 @@ describe("Settings window (spec 038 T3)", function()
       Window.Close()
     end
 
-    local function Set(id, value)
-      for _, page in ipairs(ns.SettingsData.Pages()) do
-        for _, row in ipairs(page.rows) do
-          if row.id == id then assert.is_true(ns.SettingsData.Set(row, value)) end
-        end
-      end
-    end
+    local function Set(id, value) assert.is_true(wow.SetSetting(ns, id, value)) end
 
     local function Action(key) return GetBindingAction(key, true) end
 
@@ -1784,7 +1787,11 @@ describe("Settings window (spec 038 T3)", function()
       -- The boxes given to Blizzard's scrolling since the last look, false for none.
       local function Sent()
         local out = {}
-        for i, call in ipairs(wow.smartNavigationScrollCalls) do out[i] = call.box or false end
+        for i, call in ipairs(wow.smartNavigationScrollCalls) do
+          assert.equal(ah, call.frame)
+          assert.is_nil(call.refused)
+          out[i] = call.box or false
+        end
         wow.smartNavigationScrollCalls = {}
         return out
       end
@@ -1796,6 +1803,16 @@ describe("Settings window (spec 038 T3)", function()
         Change(id)
         assert.same({ box }, Sent())
       end
+      -- The window's own switch while the master is off: greyed here, so written directly.
+      Change("stickScroll.enabled")
+      assert.same({ false }, Sent())
+      for _, value in ipairs({ false, true }) do
+        SofaboundDB.stickScroll.windows.AuctionHouse = value
+        ns.StickScroll.SettingsChanged()
+      end
+      assert.same({}, Sent())
+      Change("stickScroll.enabled")
+      assert.same({ box }, Sent())
       EnterCombat()
       Set("stickScroll.enabled", false)
       assert.same({}, Sent())
@@ -1857,6 +1874,13 @@ describe("Settings window (spec 038 T3)", function()
         end
         LeaveCombat()
         assert.is_false(ring:IsOpen())
+        assert.equal("A:flyout B:ring C:flyout", InUse())
+        wow.RunClickCommand("SofaboundRingB")
+        EnterCombat()
+        Set("rings.style", "ring")
+        Set("rings.style", "flyout") -- back to what's in use: nothing to apply
+        LeaveCombat()
+        assert.is_true(ns.Rings.Get("B"):IsOpen())
         assert.equal("A:flyout B:ring C:flyout", InUse())
       end)
 

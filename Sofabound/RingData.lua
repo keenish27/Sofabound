@@ -9,8 +9,8 @@
 -- Macro-icon rules (spec 009): what counts as a valid saved `macroIcon`, what counts as the
 -- question mark, and whether a macro's current icon is Sofabound's to change.
 -- Styles (spec 023): a ring opens as "ring" or "flyout". The account's main style
--- (SofaboundDB.rings.style) is always one of them: a bad value becomes "ring" before Settings.lua
--- registers its page. A saved ring's own `style` is optional: no value means Default (the main
+-- (SofaboundDB.rings.style) is always one of them: a bad value becomes "ring" on load,
+-- before Rings.lua reads it. A saved ring's own `style` is optional: no value means Default (the main
 -- style). "default" is never saved, and a bad value is removed on load.
 local _, ns = ...
 
@@ -504,7 +504,7 @@ function RingData.RankNumber(subtext)
   return rank and tonumber(string_match(rank, "%d+")) or nil
 end
 
--- Saved data is cleaned once SavedVariables have merged, before Settings.lua's OnInitialize. The
+-- Saved data is cleaned once SavedVariables have merged, before Rings.lua's OnInitialize. The
 -- account style has its own callback, so it doesn't depend on the character data.
 ns.OnInitialize(function()
   if ns.db then

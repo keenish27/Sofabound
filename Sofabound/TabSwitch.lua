@@ -36,7 +36,7 @@
 -- tracked, so turning a window back on while it's focused binds it at once. Setup and hooks stay
 -- installed either way. The combat rules above are unchanged: SettingsChanged does nothing in
 -- combat and PLAYER_REGEN_ENABLED catches up. The settings table is read from ns.db at call
--- time and never cached or replaced (the Settings page holds references to it).
+-- time and never cached or replaced.
 --
 -- Pauses (spec 006): another Sofabound module can pause a window with
 -- TabSwitch.SetPaused(key, source, paused), e.g. while a dialog that a tab change would close is

@@ -1,13 +1,12 @@
 -- The flick option's "active" rule, the GamePadStickAxisButtons CVar and the header's
--- `flick-enabled` (spec 026 T1: AC2, AC3, AC4; the checkbox itself, AC1, is in settings_spec.lua).
+-- `flick-enabled` (spec 026 T1: AC2, AC3, AC4; the setting itself, AC1, is in settings_window_spec.lua).
 -- Spec 026 F3: the CVar is on only while a ring session is open. Ring.lua's post-hook on the header's
 -- OnAttributeChanged tells RingFlick.SessionChanged when `opener-index` is set or cleared; Refresh never
 -- turns the CVar on, and restores a saved value only with no session open.
 local wow = require("tests.wow_stubs")
 
 local CVAR = "GamePadStickAxisButtons"
-local FLICK = "SOFABOUND_RINGS_FLICK"
-local RINGS = "SOFABOUND_RINGS_ENABLED"
+local FLICK, RINGS = "ringFlick", "rings.enabled" -- SettingsData ids
 local UNAVAILABLE = "Controller item rings are unavailable on this client."
 
 local THREE = { { kind = "item", id = 111 }, { kind = "spell", id = 222 }, { kind = "item", id = 333 } }
@@ -48,7 +47,6 @@ end
 local function Login(opts)
   opts = opts or {}
   local ns = opts.ns or wow.LoadAddon({ savedVariables = opts.savedVariables or Saved() })
-  wow.InstallSettings()
   if opts.cvar then wow.cvars[CVAR] = opts.cvar end
   SpyReads()
   wow.inCombat = opts.inCombat == true
@@ -75,7 +73,8 @@ local function AssertNoCombatCalls()
   for _, call in ipairs(reads) do assert.is_false(call.inCombat) end
 end
 
-local function Setting(variable) return wow.settingsUI.settings[variable] end
+--- Changes a setting to a new value, as the Settings window does.
+local function Set(ns, id, value) assert.is_true(wow.SetSetting(ns, id, value)) end
 
 local function FlickEnabled(ns)
   local header = ns.Ring.GetHeader()
@@ -243,10 +242,11 @@ describe("RingFlick (spec 026 T1)", function()
       wow.FireEvent("PLAYER_ENTERING_WORLD", false, false)
       wow.FireEvent("VARIABLES_LOADED")
       for _, variable in ipairs({ FLICK, RINGS }) do
-        Setting(variable):SetValue(false)
-        Setting(variable):SetValue(true)
-        Setting(variable):SetValue(true)
+        Set(ns, variable, false)
+        Set(ns, variable, true)
       end
+      ns.RingFlick.SettingsChanged() -- nothing changed
+      ns.Rings.SettingsChanged()
       ns.RingFlick.Refresh()
       assert.same({}, Sets())
       assert.equal("0", Value())
@@ -480,7 +480,7 @@ describe("RingFlick (spec 026 T1)", function()
       { "CloseAll", function(ns) assert.is_true(ns.Ring.CloseAll()) end },
       { "SetSlices", function(ns) assert.is_true(ns.Rings.Get("1"):SetSlices(THREE)) end },
       { "Retire", function(ns) assert.is_true(ns.Rings.Get("1"):Retire()) end },
-      { "rings turned off", function() Setting(RINGS):SetValue(false) end },
+      { "rings turned off", function(ns) Set(ns, RINGS, false) end },
     }
     for _, path in ipairs(paths) do
       for _, combat in ipairs(path[3] and { false, true } or { false }) do
@@ -549,7 +549,7 @@ describe("RingFlick (spec 026 T1)", function()
       local ns = Login()
       Tap()
       wow.cvarSets = {}
-      Setting(FLICK):SetValue(false)
+      Set(ns, FLICK, false)
       assert.is_false(FlickEnabled(ns))
       assert.equal("1", Value())
       assert.equal("0", SofaboundDB.flickCVarRestore)
@@ -619,7 +619,7 @@ describe("RingFlick (spec 026 T1)", function()
       assert.same({ false, true }, calls)
       wow.inCombat = false
       ns.Ring.SetFlickEnabled(false)
-      Setting(RINGS):SetValue(true) -- other header attributes: no call
+      ns.Rings.SettingsChanged() -- other header attributes: no call
       assert.same({ false, true }, calls)
       wow.PressKey("PAD2")
       assert.same({ false, true, false }, calls)
@@ -695,21 +695,21 @@ describe("RingFlick (spec 026 T1)", function()
       local ns = Login({ cvar = "1" })
       SofaboundDB.flickCVarRestore = "2" -- e.g. a close whose write failed
       wow.cvarSets = {}
-      Setting(FLICK):SetValue(false)
+      Set(ns, FLICK, false)
       assert.equal("2", Value())
       assert.is_nil(SofaboundDB.flickCVarRestore)
       assert.same({ "2" }, Sets())
       assert.is_false(FlickEnabled(ns))
-      Setting(FLICK):SetValue(false) -- the same value again (e.g. "Defaults"): harmless
-      Setting(FLICK):SetValue(true)
+      ns.RingFlick.SettingsChanged() -- nothing changed: harmless
+      Set(ns, FLICK, true)
       assert.same({ "2" }, Sets())
       assert.is_true(FlickEnabled(ns))
       AssertNoCombatCalls()
     end)
 
     it("with nothing saved, turning it off leaves the CVar as it is", function()
-      Login({ cvar = "1" })
-      Setting(FLICK):SetValue(false)
+      local ns = Login({ cvar = "1" })
+      Set(ns, FLICK, false)
       assert.equal("1", Value())
       assert.is_nil(SofaboundDB.flickCVarRestore)
       assert.same({}, Sets())
@@ -734,10 +734,10 @@ describe("RingFlick (spec 026 T1)", function()
       local ns = Login({ cvar = "1" })
       for _, bad in ipairs({ 5, {}, true }) do
         SofaboundDB.flickCVarRestore = bad
-        Setting(FLICK):SetValue(false)
+        Set(ns, FLICK, false)
         assert.is_nil(SofaboundDB.flickCVarRestore)
         assert.same({}, Sets())
-        Setting(FLICK):SetValue(true)
+        Set(ns, FLICK, true)
       end
       -- At an open with the CVar turned off: the junk is replaced by the value read.
       SofaboundDB.flickCVarRestore = {}
@@ -750,14 +750,14 @@ describe("RingFlick (spec 026 T1)", function()
 
     it("turning rings off and on with no ring open writes nothing; with a value saved it's restored", function()
       local ns = Login()
-      Setting(RINGS):SetValue(false)
+      Set(ns, RINGS, false)
       assert.is_false(FlickEnabled(ns))
-      Setting(RINGS):SetValue(true)
+      Set(ns, RINGS, true)
       assert.is_true(FlickEnabled(ns))
       assert.same({}, Sets())
       SofaboundDB.flickCVarRestore = "0"
       wow.cvars[CVAR] = "1"
-      Setting(RINGS):SetValue(false)
+      Set(ns, RINGS, false)
       assert.equal("0", Value())
       assert.is_nil(SofaboundDB.flickCVarRestore)
       assert.same({ "0" }, Sets())
@@ -765,10 +765,10 @@ describe("RingFlick (spec 026 T1)", function()
 
     it("rings back on with the option off sets nothing", function()
       local ns = Login()
-      Setting(FLICK):SetValue(false)
-      Setting(RINGS):SetValue(false)
+      Set(ns, FLICK, false)
+      Set(ns, RINGS, false)
       wow.cvarSets = {}
-      Setting(RINGS):SetValue(true)
+      Set(ns, RINGS, true)
       assert.same({}, Sets())
       assert.equal("0", Value())
       assert.is_false(FlickEnabled(ns))
@@ -779,7 +779,7 @@ describe("RingFlick (spec 026 T1)", function()
       Tap()
       wow.cvarSets = {}
       EnterCombat()
-      Setting(RINGS):SetValue(false)
+      Set(ns, RINGS, false)
       assert.is_true(FlickEnabled(ns)) -- out of combat only
       Center()
       Tap()
@@ -855,9 +855,9 @@ describe("RingFlick (spec 026 T1)", function()
       assert.same({}, Sets())
       assert.equal("1", Value())
       -- The player turned it off in combat and logged out before combat ended: the next login restores.
-      Login()
+      local ns = Login()
       EnterCombat()
-      Setting(FLICK):SetValue(false)
+      Set(ns, FLICK, false)
       wow.inCombat = false
       Reload()
       assert.equal("0", Value())
@@ -871,7 +871,7 @@ describe("RingFlick (spec 026 T1)", function()
         wow.cvarSets = {}
         EnterCombat()
         reads = {}
-        for _, value in ipairs(steps) do Setting(FLICK):SetValue(value) end
+        for _, value in ipairs(steps) do Set(ns, FLICK, value) end
         assert.same({}, Sets())
         assert.same({}, reads)
         assert.equal(startOn, FlickEnabled(ns))
@@ -911,8 +911,8 @@ describe("RingFlick (spec 026 T1)", function()
           local ns
           assert.has_no.errors(function()
             ns = Login({ before = breakIt })
-            Setting(FLICK):SetValue(false)
-            Setting(FLICK):SetValue(true)
+            Set(ns, FLICK, false)
+            Set(ns, FLICK, true)
             wow.FireEvent("PLAYER_ENTERING_WORLD", false, true)
             Tap() -- a ring opens and closes, out of and in combat
             Center()
@@ -1074,20 +1074,20 @@ describe("RingFlick (spec 026 T1)", function()
 
     it("toggling the option or rings out of combat updates it", function()
       local ns = Login()
-      Setting(FLICK):SetValue(false)
+      Set(ns, FLICK, false)
       assert.is_false(FlickEnabled(ns))
-      Setting(FLICK):SetValue(true)
+      Set(ns, FLICK, true)
       assert.is_true(FlickEnabled(ns))
-      Setting(RINGS):SetValue(false)
+      Set(ns, RINGS, false)
       assert.is_false(FlickEnabled(ns))
-      Setting(RINGS):SetValue(true)
+      Set(ns, RINGS, true)
       assert.is_true(FlickEnabled(ns))
     end)
 
     it("in combat it doesn't change until PLAYER_REGEN_ENABLED", function()
       local ns = Login()
       EnterCombat()
-      Setting(FLICK):SetValue(false)
+      Set(ns, FLICK, false)
       assert.is_true(FlickEnabled(ns))
       wow.FireEvent("PLAYER_ENTERING_WORLD", false, false)
       assert.is_true(FlickEnabled(ns))
