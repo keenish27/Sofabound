@@ -392,7 +392,7 @@ function Region:SetAllPoints(relativeTo)
 end
 function Region:ClearAllPoints()
   if Blocked(self, "ClearAllPoints") then return end
-  self.points = {}
+  self.points, self.allPoints = {}, nil
 end
 function Region:GetNumPoints() return #self.points end
 function Region:GetPoint(index) return unpack(self.points[index or 1] or {}) end
@@ -4091,8 +4091,10 @@ local BUY_STATES = {
   Waiting = { true, false, true, false, false },
 }
 
+-- AuctionHouseDialogButtonTemplate (Blizzard_AuctionHouseBuyDialog.xml): a UIPanelButtonTemplate, 120 x 22.
 local function BuyDialogButton(dialog, key, which, text)
-  local button = _G.CreateFrame("Button", nil, dialog)
+  local button = _G.CreateFrame("Button", nil, dialog, "UIPanelButtonTemplate")
+  button:SetSize(120, 22)
   button:Hide()
   button:SetText(text)
   button:SetScript("OnClick", function(self)

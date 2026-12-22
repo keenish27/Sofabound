@@ -34,10 +34,8 @@ local function Sorted(set)
 end
 
 -- The 0.7.5 editor globals: the editor, the template's children (made from the window's name;
--- Bg, Portrait and TitleText are textures and font strings), the ten key buttons and the footer, plus the
--- centred dialog's footer (spec 033 F4).
+-- Bg, Portrait and TitleText are textures and font strings), the ten key buttons and the footer.
 local GLOBAL_NAMES = {
-  "SofaboundRing_DialogFooter",
   "SofaboundRing_Editor",
   "SofaboundRing_EditorBg",
   "SofaboundRing_EditorCloseButton",

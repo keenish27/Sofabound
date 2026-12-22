@@ -18,10 +18,15 @@ describe("ControllerUI", function()
     assert.is_true(pos["ControllerUI.lua"] < pos["TabSwitch.lua"])
   end)
 
-  it("exposes only functions (holds no state)", function()
+  it("exposes only functions and the shared icon measurements (holds no state)", function()
     assert.is_table(UI)
+    local constants = { BUTTON_ICON_SIZE = 17, BUTTON_ICON_GAP = 3 }
     for key, value in pairs(UI) do
-      assert.is_function(value, "ControllerUI." .. tostring(key))
+      if constants[key] then
+        assert.equal(constants[key], value)
+      else
+        assert.is_function(value, "ControllerUI." .. tostring(key))
+      end
     end
   end)
 
@@ -214,6 +219,64 @@ describe("ControllerUI", function()
       UI.SetIconLook(icon, false)
       assert.equal("test-PAD1-disabled", icon.icon:GetAtlas())
       assert.is_false(icon.lookEnabled)
+    end)
+
+    describe("padded 76 x 75 art (spec 036 F1)", function()
+      local PADDED, LEGACY = { width = 76, height = 75 }, { width = 64, height = 64 }
+      local NORMAL, DISABLED = "test-PAD1-normal", "test-PAD1-disabled"
+      local icon
+
+      before_each(function()
+        wow.InstallInputIcons()
+        icon = UI.NewKeyIcon(nil, _G.UIParent, "PAD1", "A", 17, true)
+      end)
+
+      local function AssertArt(over)
+        assert.is_nil(icon.icon.allPoints)
+        assert.same({
+          { "TOPLEFT", icon, "TOPLEFT", -over, over },
+          { "BOTTOMRIGHT", icon, "BOTTOMRIGHT", over, -over },
+        }, icon.icon.points)
+        assert.same({ 17, 17 }, { icon:GetSize() })
+      end
+
+      it("is drawn 5 px past an icon that opted in, both ways as the art changes", function()
+        wow.knownAtlases[NORMAL], wow.knownAtlases[DISABLED] = PADDED, LEGACY
+        UI.SetIconLook(icon, true)
+        AssertArt(5)
+        UI.SetIconLook(icon, false)
+        AssertArt(0)
+        UI.SetIconLook(icon, true)
+        AssertArt(5)
+      end)
+
+      it("art of another size, or whose size can't be read, stays on the icon", function()
+        for _, size in ipairs({ LEGACY, { width = 76, height = 76 }, { width = 75, height = 75 } }) do
+          wow.knownAtlases[NORMAL] = size
+          UI.SetIconLook(icon, true)
+          AssertArt(0)
+        end
+        wow.knownAtlases[NORMAL] = nil
+        UI.SetIconLook(icon, true)
+        AssertArt(0)
+        wow.knownAtlases[NORMAL] = PADDED
+        for _, api in ipairs({ { GetAtlasInfo = function() error("boom") end }, {}, false }) do
+          _G.C_Texture = api
+          UI.SetIconLook(icon, true)
+          AssertArt(0)
+        end
+      end)
+
+      it("never moves the art of an icon that didn't opt in", function()
+        wow.knownAtlases[NORMAL] = PADDED
+        local plain = NewIcon()
+        local footer = UI.NewFooter(nil, _G.UIParent, { { bindingKey = "PAD1", fallbackText = "A" } })
+        for _, other in ipairs({ plain, footer.prompts[1].icon }) do
+          UI.SetIconLook(other, true)
+          assert.equal(other, other.icon.allPoints)
+          assert.same({}, other.icon.points)
+        end
+      end)
     end)
   end)
 

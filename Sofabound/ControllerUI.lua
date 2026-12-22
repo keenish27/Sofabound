@@ -37,6 +37,10 @@ local NAV_IGNORED_TEMPLATE = "SmartNavigationIgnoredTemplate"
 -- global; these are its Normal/Disabled values, used when the global is missing.
 local ICON_STATE_NORMAL, ICON_STATE_DISABLED = 1, 5
 local KEY_ICON_SIZE = 26
+-- A key icon on a 22 px dialog button, and its gap to the text, as Blizzard's pop-ups (spec 036).
+ControllerUI.BUTTON_ICON_SIZE, ControllerUI.BUTTON_ICON_GAP = 17, 3
+-- Controller art of this size has wide transparent padding, so Blizzard draws it this far past the icon.
+local PADDED_ART_W, PADDED_ART_H, PADDED_ART_OVERHANG = 76, 75, 5
 -- Footer look (from Blizzard's footer legend layout: 24 px icons, 10 px padding, 15 px gaps).
 local FOOTER_ICON_SIZE, FOOTER_PADDING, FOOTER_GAP, FOOTER_LABEL_GAP = 24, 10, 15, 4
 local FOOTER_HEIGHT = FOOTER_PADDING + FOOTER_ICON_SIZE + FOOTER_PADDING
@@ -111,19 +115,39 @@ function ControllerUI.LookupAtlas(key, enabled, variant)
   return nil
 end
 
+--- `C_Texture.GetAtlasInfo(atlas)`, or nil when the API is missing or raises.
+local function AtlasInfo(atlas)
+  local api = C_Texture
+  if type(api) ~= "table" or type(api.GetAtlasInfo) ~= "function" then return nil end
+  local ok, info = pcall(api.GetAtlasInfo, atlas)
+  return ok and info or nil
+end
+
 --- One key icon: a plain, unprotected square frame (`size`, default 26) with an `.icon` texture,
 --  a `.label` text fallback (`labelText`) and `.bindingKey` (the key whose atlas it shows).
-function ControllerUI.NewKeyIcon(name, parent, bindingKey, labelText, size)
+--  `overhang` (optional) draws padded art past the frame, as Blizzard's own icons do.
+function ControllerUI.NewKeyIcon(name, parent, bindingKey, labelText, size, overhang)
   local icon = ControllerUI.TryCreateFrame("Frame", name, parent, NAV_IGNORED_TEMPLATE, nil)
   size = size or KEY_ICON_SIZE
   icon:SetSize(size, size)
   icon.bindingKey = bindingKey
+  icon.overhang = overhang
   icon.icon = icon:CreateTexture(nil, "ARTWORK")
   icon.icon:SetAllPoints()
   icon.label = icon:CreateFontString(nil, "ARTWORK", "GameFontNormal")
   icon.label:SetPoint("CENTER")
   icon.label:SetText(labelText)
   return icon
+end
+
+--- Fits the art to the frame, or past it when `atlas` is padded.
+local function LayOutArt(icon, atlas)
+  local info = AtlasInfo(atlas)
+  local padded = type(info) == "table" and info.width == PADDED_ART_W and info.height == PADDED_ART_H
+  local over = padded and PADDED_ART_OVERHANG or 0
+  icon.icon:ClearAllPoints()
+  icon.icon:SetPoint("TOPLEFT", icon, "TOPLEFT", -over, over)
+  icon.icon:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", over, -over)
 end
 
 --- The key's atlas when available (re-read each time, so a controller change is picked up),
@@ -133,6 +157,7 @@ function ControllerUI.SetIconLook(icon, enabled)
   local atlas = ControllerUI.LookupAtlas(icon.bindingKey, enabled)
   if atlas then
     icon.icon:SetAtlas(atlas)
+    if icon.overhang then LayOutArt(icon, atlas) end
     icon.icon:Show()
     icon.label:Hide()
   else
@@ -158,10 +183,7 @@ end
 --- True when `C_Texture.GetAtlasInfo` exists and knows `atlas`. False when the API is missing
 --  or raises.
 function ControllerUI.HasAtlas(atlas)
-  local api = C_Texture
-  if type(api) ~= "table" or type(api.GetAtlasInfo) ~= "function" then return false end
-  local ok, info = pcall(api.GetAtlasInfo, atlas)
-  return ok and info ~= nil
+  return AtlasInfo(atlas) ~= nil
 end
 
 local function SetFooterBackground(footer)

@@ -15,6 +15,9 @@ It targets World of Warcraft: Forever (interface 16001).
   holding back on the ring's old slot, so a ring and the action it replaced swap places.
 - **Simpler window.** The line of text under the icon is gone, and the window stays one size, like
   Blizzard's.
+- **A and B on the buttons.** Confirmations now show the A and B icons on their buttons, like
+  Blizzard's own pop-ups, instead of in a bar below. That's Change Name, Delete and Clear in the
+  ring editor, and the Auction House Buy dialog.
 
 ## New in 0.10.0
 
@@ -70,7 +73,7 @@ It targets World of Warcraft: Forever (interface 16001).
 - **Tab cycling with the bumpers.** Press LB and RB to switch tabs in the Auction House and
   Communities windows.
 - **Auction House buy confirmation.** When the Auction House Buy dialog is open, press A to buy
-  or B to cancel. You can turn this off in the settings.
+  or B to cancel. The icons on its buttons show when they work. You can turn this off in the settings.
 - **Auction House X shortcuts.** When buying or selling, hold X until the ring fills and let go to
   press Buy, Buyout or Create Auction. Tap X to move to the quantity box, if there is one. You can turn this off
   in the settings.
