@@ -1,6 +1,6 @@
 # 037: Minimap button that opens the ring editor
 
-Status: Approved
+Status: Built
 Client: WoW Forever, Interface 16001
 Version bump: none (joins 0.10.1, which isn't released yet; user decision, 2026-12-22)
 Major UI change: no (one small button with the look addons commonly use, and one more checkbox in the existing
