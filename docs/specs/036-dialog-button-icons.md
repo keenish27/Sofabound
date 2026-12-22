@@ -1,6 +1,6 @@
 # 036: A and B icons on our confirmation dialogs' buttons, like Blizzard
 
-Status: Approved
+Status: Built
 Client: WoW Forever, Interface 16001
 Version bump: none (joins 0.10.1, which isn't released yet; user decision, 2026-12-22)
 Major UI change: no (moves existing prompts onto existing buttons, with Blizzard's own measurements; the user chose the
