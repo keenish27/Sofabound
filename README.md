@@ -4,6 +4,18 @@ Sofabound makes World of Warcraft: Forever easier to play from the couch with a 
 
 It targets World of Warcraft: Forever (interface 16001).
 
+## New in 0.10.1
+
+- **B keeps what you've placed.** When you place a ring on your action bar, B now works as in
+  Blizzard's own window: it goes back to the editor and everything you've placed stays. An action
+  the ring replaced is left off your bar unless you put it on another slot first. Before, B undid
+  all your changes.
+- **Moving a ring that's already on your bar.** Press the ring's own slot first to pick it up, then
+  press where you want it. Only then does the window show X Unbind and B Cancel. B puts what you're
+  holding back on the ring's old slot, so a ring and the action it replaced swap places.
+- **Simpler window.** The line of text under the icon is gone, and the window stays one size, like
+  Blizzard's.
+
 ## New in 0.10.0
 
 - **A new ring editor look.** The editor now looks like Blizzard's Macro window: your rings are
@@ -53,32 +65,6 @@ It targets World of Warcraft: Forever (interface 16001).
   you drag them onto the ring editor or add them with `/sofa ring add`. Items already on your
   rings stay.
 
-## New in 0.9.3
-
-- **Flick to use.** Push the right stick toward an entry in an open ring or flyout and let go to
-  use it, in and out of combat. You can still tap again instead. While you hold the stick, the
-  highlight shows what letting go will use, also when you roll the stick round the edge. Press B to
-  close the ring without using anything. It's on by default: turn off "Use ring entries by flicking
-  the right stick" in the settings if you don't want it.
-- **Only while a ring is open.** Sofabound turns on the game's GamePadStickAxisButtons setting only
-  while a ring or flyout is open, and puts your own value back when it closes, so Blizzard's
-  gamepad spell flyout and the camera work as usual. If the stick is already pushed when a ring
-  opens, let go and push again.
-- **Quantity picker on the Sell tab.** On the Auction House Sell tab, press X to open the same
-  quantity picker as when buying, change how many to post with the D-pad, LB and RB, and press A.
-  Then post with Blizzard's Post button.
-- **Picker looks like Blizzard's.** When buying or selling, the quantity picker now glows like
-  Blizzard's own quantity popup for splitting a stack, and Blizzard's yellow arrow is hidden while
-  it's open. When it closes, the arrow comes back on the button you were on.
-- **Search and Filter shortcuts.** On the Auction House Buy tab with a controller, press Select
-  to jump to the search box and type straight away, or Start to move the cursor to Filter, then
-  press A to open it. Select and Start icons beside them show when the shortcuts work. They're on
-  by default: turn off "Search and Filter shortcuts" in the settings if you don't want them.
-- **Place the cursor item on Sell.** On the Auction House Sell tab with a controller, an item you
-  picked up in your bags is put in the Sell slot when you come back with RT, or when you switch to
-  Sell with LB or RB, and the cursor moves to the price. It's on by default: turn off "Place cursor
-  item on Sell" in the settings if you don't want it.
-
 ## What it does
 
 - **Tab cycling with the bumpers.** Press LB and RB to switch tabs in the Auction House and
@@ -90,6 +76,9 @@ It targets World of Warcraft: Forever (interface 16001).
   in the settings.
 - **Auction House Sell slot jump.** Come to the Sell tab with an item on your cursor, and the cursor
   moves to the Sell slot. Press A to place the item and go to its price. You can turn this off in
+  the settings.
+- **Auction House Search and Filter shortcuts.** On the Buy tab, press Select to jump to the search
+  box and type, or Start to move the cursor to Filter, then A to open it. You can turn this off in
   the settings.
 - **Right-stick scrolling.** In the Auction House and Communities windows, the right stick scrolls
   the list or text your cursor is in, or the main one otherwise. You can turn it off for all
@@ -143,6 +132,8 @@ The settings are also under Options, AddOns, Sofabound.
 - While a ring or flyout is open, the left stick still moves your character. Pressing a button on
   your main controller action bars closes the ring and normally still does its usual action. In
   combat, LT and RT on their own don't close rings.
+- If the right stick is already pushed when a ring opens, let go and push again. If you'd rather only
+  tap to use a slice, turn off "Use ring entries by flicking the right stick" in the settings.
 - In the ring editor with Enable Gamepad UI (Beta) on (Options, Gamepad), Blizzard's yellow arrow
   points at the control you're on. With it off, the editor shows no controller focus art.
 - In the Add slice picker, press LB and RB to switch tabs. Rows already in the ring say "In Ring".
@@ -151,9 +142,13 @@ The settings are also under Options, AddOns, Sofabound.
 - On the editor's "Style" row, press Left or Right to change the ring's style, or A to choose it
   from a list. B closes the list without changing the style.
 - In the editor, press Y on a ring to place its macro. Hold a trigger and press a button on your
-  action bar. If the slot already has an action you hold it: place it elsewhere, or let go of
-  the trigger and press X to unbind it, or B to undo. Placing needs Enable Gamepad UI (Beta) on.
-  A ring's macro is named `SB Ring` followed by the ring's ID.
+  action bar. If the slot already has an action, you hold it: place it on another slot, or let go of
+  the trigger and press B to go back and leave it off your bar. Everything you've placed stays.
+  Placing needs Enable Gamepad UI (Beta) on. A ring's macro is named `SB Ring` followed by the
+  ring's ID.
+- To move a ring that's already on your action bar, press Y on it in the editor, then press its slot
+  to pick it up, then the new slot. While you're moving it, let go of the trigger and press X to
+  unbind what you're holding, or B to put that on the ring's old slot.
 - At the Auction House, the prompt below the window shows what X does. Tap X for the quantity box,
   then press A on it to type the amount. Hold X until the ring fills and let go to buy, buy out or
   post: nothing is pressed before the ring is full. Blizzard's own confirmations still show, but

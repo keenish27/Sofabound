@@ -7,8 +7,8 @@
 --    PLAYER_REGEN_ENABLED when lockdown has already started.
 --  * Keys 1 and 3 are let go while Blizzard's Shortcuts bar is active: there they page the bar. Never
 --    page it from here, which could taint it.
---  * Every ending puts the bar back, or names in red what it couldn't, except after a placement or an
---    unbind.
+--  * No ending changes the bar, except B while the ring is being moved: it puts the held thing on the
+--    ring's old slot, or names it in red. Otherwise what's held is left off the bar, as Blizzard does.
 --  * Blizzard's gamepad edit frame taints when an addon drives it, so it's never used.
 local _, ns = ...
 
@@ -30,9 +30,6 @@ local BACK_KEY, UNBIND_KEY = "PAD2", "PAD3" -- B and X, as the panel's footer sh
 local PAGE_KEYS = { [1] = true, [3] = true } -- D-pad left and right
 local POLL_INTERVAL = 0.2
 local DRAG_HINT = "Drag the ring onto an action bar to place it."
-
--- The endings. All but "placed" and "unbound" undo. All but "closed" bring the editor back.
-local PLACED, UNBOUND, CANCELLED, CLOSED = "placed", "unbound", "cancelled", "closed"
 
 local placing             -- { ring, thing, session, keys, pageKeysFree } while a ring is being placed
 local owner               -- owns the override bindings, and polls them
@@ -127,27 +124,27 @@ end
 ---------------------------------------------------------------------------
 -- Ending
 ---------------------------------------------------------------------------
--- Puts the bar back. Returns the names of what's still off it. Nothing can be put back in lockdown.
-local function Restore(session)
-  if not InCombatLockdown() then return session:Undo() end
-  local held = session:Held()
-  return held and { Layout.ThingName(held) } or {}
-end
-
--- Ends placing once: `placing` is dropped first, since hiding the panel calls this again.
-local function EndPlacing(reason)
+-- Ends placing once: `placing` is dropped first, since hiding the panel calls this again. The editor comes
+-- back unless `keepHidden`.
+local function EndPlacing(keepHidden)
   local run = placing
   if not run then return end
   placing = nil
   FreeKeys()
-  local lost = (reason == PLACED or reason == UNBOUND) and {} or Restore(run.session)
+  run.session:End()
   Panel.Hide()
-  if #lost > 0 then ShowError(Layout.NotPutBackText(lost)) end
-  if reason ~= CLOSED then Internal.ShowAfterPlacing() end
+  if not keepHidden then Internal.ShowAfterPlacing() end
 end
 
---- Cancels placing, if a ring is being placed, and leaves the editor hidden.
-function Internal.ClosePlacing() EndPlacing(CLOSED) end
+-- B, out of combat only: the one ending that can change the bar.
+local function GoBack()
+  local lost = placing.session:GoBack()
+  EndPlacing()
+  if lost then ShowError(Layout.NotPutBackText({ lost })) end
+end
+
+--- Ends placing, if a ring is being placed, and leaves the editor hidden.
+function Internal.ClosePlacing() EndPlacing(true) end
 
 function Internal.IsPlacing() return placing ~= nil end
 
@@ -159,14 +156,14 @@ local function RingIsLive()
   return false
 end
 
--- Cancels when the ring or its macro is gone. Returns true while placing goes on.
+-- Ends placing when the ring or its macro is gone. Returns true while placing goes on.
 local function CheckRing()
   if not placing then return false end
   local ring = placing.ring
   if not RingIsLive() then
-    EndPlacing(CANCELLED)
+    EndPlacing()
   elseif not Actions.HasMacro(placing.thing) then
-    EndPlacing(CANCELLED)
+    EndPlacing()
     ShowError(RingEditor.MACRO_GONE_TEXT(ring))
   end
   return placing ~= nil
@@ -176,9 +173,10 @@ end
 -- A press
 ---------------------------------------------------------------------------
 local function Draw()
-  local ring, held = placing.ring, placing.session:Held()
-  local heldRing = placing.session:IsThisRing(held)
-  local view = { ringID = ring.id, holding = held ~= nil, heldRing = heldRing }
+  local ring, session = placing.ring, placing.session
+  local held = session:Held()
+  local heldRing = session:IsThisRing(held)
+  local view = { ringID = ring.id, holding = held ~= nil, heldRing = heldRing, moving = session:IsMoving() }
   if held and not heldRing then
     view.icon, view.name = held.icon, Layout.ThingName(held)
     if held.kind == "spell" or held.kind == "item" then view.tooltip = { kind = held.kind, id = held.arg } end
@@ -201,7 +199,7 @@ local function Unbind()
     ShowError(from) -- Blizzard doesn't let this one be unbound
     return
   end
-  EndPlacing(UNBOUND)
+  EndPlacing()
   if session:IsThisRing(thing) then
     PrintRing(Layout.RemovedText, ring, from)
   else
@@ -215,12 +213,12 @@ local function PressSlot(slot)
   if not placing then return end
   if result == "refused" then
     ShowError(text)
-    if session:IsOver() then EndPlacing(UNBOUND) end -- the held action is gone
+    if session:IsOver() then EndPlacing() end -- the held action is gone
   elseif result == "placedRing" then
-    EndPlacing(PLACED)
+    EndPlacing()
     PrintRing(Layout.PlacedText, ring, slot)
   elseif result == "placedAction" then
-    EndPlacing(PLACED)
+    EndPlacing()
   else
     Draw()
   end
@@ -234,8 +232,8 @@ local function PressKey(index)
   if slot then
     PressSlot(slot)
   elseif noTrigger and key == BACK_KEY then
-    EndPlacing(CANCELLED)
-  elseif noTrigger and key == UNBIND_KEY and placing.session:Held() then
+    GoBack()
+  elseif noTrigger and key == UNBIND_KEY and placing.session:IsMoving() then
     Unbind()
   else
     ShowError(refusal)
@@ -316,7 +314,7 @@ ns.OnInitialize(function()
   if not rings then return end
   -- Under pcall: an error here would stop the ring's own edit.
   rings.OnChange(function()
-    if placing and not RingIsLive() then pcall(EndPlacing, CANCELLED) end
+    if placing and not RingIsLive() then pcall(EndPlacing) end
   end)
 end)
 

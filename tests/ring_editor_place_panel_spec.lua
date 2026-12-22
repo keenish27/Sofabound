@@ -40,6 +40,10 @@ describe("RingEditorPlacePanel (spec 033 T2)", function()
   end
   local function HoldingRing() return { ringID = "Food", name = "SB Ring Food", icon = 11, holding = true,
     heldRing = true } end
+  local function Moving(view)
+    view.moving = true
+    return view
+  end
 
   local function Show(view)
     assert.is_true(Panel.Draw(view))
@@ -116,21 +120,18 @@ describe("RingEditorPlacePanel (spec 033 T2)", function()
   end)
 
   describe("the layout", function()
-    it("is 485x180 with its centre 75 above the screen's, and 205 tall while holding with the same top", function()
+    it("is 485x180 with its centre 75 above the screen's, in every state (035 AC8)", function()
       Init()
       local frame = Show(Placing())
       assert.same({ UIParent, "DIALOG" }, { frame:GetParent(), frame:GetFrameStrata() })
-      assert.same({ 485, 180 }, { frame:GetSize() })
-      local function CheckTop()
+      local regions = select("#", frame:GetRegions())
+      for _, view in ipairs({ Placing(), Holding(), HoldingRing(), Moving(Holding()), Moving(HoldingRing()) }) do
+        Panel.Draw(view)
+        assert.same({ 485, 180 }, { frame:GetSize() })
         assert.equal(1, frame:GetNumPoints())
-        assert.same({ "TOP", UIParent, "CENTER", 0, 165 }, { frame:GetPoint(1) }) -- 75 + 180 / 2
+        assert.same({ "CENTER", UIParent, "CENTER", 0, 75 }, { frame:GetPoint(1) })
+        assert.equal(regions, select("#", frame:GetRegions()))
       end
-      CheckTop()
-      Panel.Draw(Holding())
-      assert.same({ 485, 205 }, { frame:GetSize() })
-      CheckTop()
-      Panel.Draw(Placing())
-      assert.same({ 485, 180 }, { frame:GetSize() })
     end)
 
     it("has Blizzard's dialog border and tiled backgrounds on the panel and the title box", function()
@@ -162,9 +163,7 @@ describe("RingEditorPlacePanel (spec 033 T2)", function()
       assert.same({ 440, false }, { name:GetWidth(), name:CanWordWrap() })
       assert.same({ "TOP", name, "BOTTOM", 0, -10 }, { frame.icon:GetPoint(1) })
       assert.same({ 40, 40 }, { frame.icon:GetSize() })
-      assert.same({ "GameFontHighlightSmall", "TOP", frame.icon, "BOTTOM", 0, -10 },
-        { frame.status.template, frame.status:GetPoint(1) })
-      assert.same({ 440, "CENTER" }, { frame.status:GetWidth(), frame.status:GetJustifyH() })
+      assert.is_nil(frame.status) -- Blizzard's window has no status line (spec 035)
     end)
 
     it("sizes the title box from its text at every show", function()
@@ -189,13 +188,13 @@ describe("RingEditorPlacePanel (spec 033 T2)", function()
       assert.same({ "Bind to Action Bar", "Press the button combination you want to use for:" },
         { frame.titleBox.text:GetText(), frame.instruction:GetText() })
       assert.same({ "PAD2 B-Back" }, Footer())
-      Panel.Draw(Holding())
+      Panel.Draw(Moving(Holding()))
       assert.same({ "PAD3 B-Unbind", "PAD2 B-Cancel" }, Footer())
     end)
 
     it("draws X Unbind left of B Cancel, by the icons' x offsets (spec 033 F1)", function()
       Init()
-      Show(Holding())
+      Show(Moving(Holding()))
       local prompts = Panel.Frame().footer.prompts
       local x = {}
       for _, prompt in ipairs(prompts) do x[prompt.icon.bindingKey] = select(4, prompt.icon:GetPoint(1)) end
@@ -205,19 +204,16 @@ describe("RingEditorPlacePanel (spec 033 T2)", function()
     it("shows the ring, a held action and the held ring", function()
       Init()
       local frame = Show(Placing())
-      local function Look()
-        local status = frame.status
-        return { frame.actionName:GetText(), frame.icon:GetTexture(), status:IsShown() and status:GetText() }
-      end
-      assert.same({ "Ring Food", 11, false }, Look())
+      local function Look() return { frame.actionName:GetText(), frame.icon:GetTexture() } end
+      assert.same({ "Ring Food", 11 }, Look())
       Panel.Draw(Holding())
-      assert.same({ "Fireball", 22, "Ring Food is placed. Place this action somewhere else or unbind it." }, Look())
+      assert.same({ "Fireball", 22 }, Look())
       assert.equal(TITLE, frame.titleBox.text:GetText())
       assert.equal(INSTRUCTION, frame.instruction:GetText())
       Panel.Draw(HoldingRing())
-      assert.same({ "Ring Food", 11, "Place Ring Food somewhere else or unbind it." }, Look())
+      assert.same({ "Ring Food", 11 }, Look())
       Panel.Draw(Placing())
-      assert.same({ "Ring Food", 11, false }, Look())
+      assert.same({ "Ring Food", 11 }, Look())
     end)
 
     it("escapes names, and survives a missing name and icon", function()
@@ -227,23 +223,24 @@ describe("RingEditorPlacePanel (spec 033 T2)", function()
       assert.is_nil(frame.icon:GetTexture())
       Panel.Draw({ ringID = "a|b%d", name = nil, holding = true })
       assert.equal("", frame.actionName:GetText())
-      assert.equal("Ring a||b%d is placed. Place this action somewhere else or unbind it.", frame.status:GetText())
       Panel.Draw({ ringID = "a|b%d" })
       assert.equal("Ring a||b%d", frame.actionName:GetText())
     end)
   end)
 
   describe("the footer and the glows", function()
-    it("shows B Back, or B Cancel and X Unbind, at the panel's bottom left", function()
+    it("shows B Back, or X Unbind and B Cancel while moving, at the panel's bottom left (035 AC8)", function()
       Init()
       local frame = Show(Placing())
       assert.same({ "TOPLEFT", frame, "BOTTOMLEFT", 0, -2 }, { frame.footer:GetPoint(1) })
       assert.equal(1, frame.footer:GetNumPoints())
       assert.same({ "PAD2 Back" }, Footer())
-      Panel.Draw(Holding())
-      assert.same({ "PAD3 Unbind", "PAD2 Cancel" }, Footer())
-      Panel.Draw(HoldingRing())
-      assert.same({ "PAD3 Unbind", "PAD2 Cancel" }, Footer())
+      for _, View in ipairs({ Holding, HoldingRing }) do
+        Panel.Draw(View())
+        assert.same({ "PAD2 Back" }, Footer())
+        Panel.Draw(Moving(View()))
+        assert.same({ "PAD3 Unbind", "PAD2 Cancel" }, Footer())
+      end
       Panel.Draw(Placing())
       assert.same({ "PAD2 Back" }, Footer())
     end)
@@ -283,7 +280,7 @@ describe("RingEditorPlacePanel (spec 033 T2)", function()
       wow.SetInputStyle("Gamepad")
       Panel.Draw(Holding())
       assert.same({ true, true }, Glows())
-      assert.same({ "PAD3 Unbind", "PAD2 Cancel" }, Footer())
+      assert.same({ "PAD2 Back" }, Footer())
       wow.SetInputStyle("Mkb")
       Panel.Draw(Holding())
       assert.same({ false, false }, Glows())
@@ -338,7 +335,7 @@ describe("RingEditorPlacePanel (spec 033 T2)", function()
       assert.equal(1, #runs)
       Show(Holding("spell", 5)) -- and it all comes back
       assert.same({ true, true }, Glows())
-      assert.same({ "PAD3 Unbind", "PAD2 Cancel" }, Footer())
+      assert.same({ "PAD2 Back" }, Footer())
       assert.is_true(GameTooltip:IsShown())
     end)
 
@@ -374,7 +371,7 @@ describe("RingEditorPlacePanel (spec 033 T2)", function()
         assert.is_nil(box.background) -- it would cover the inset
       end
       assert.same({ false, false }, Glows())
-      assert.same({ "PAD3 Unbind", "PAD2 Cancel" }, Footer())
+      assert.same({ "PAD2 Back" }, Footer())
       Panel.Hide()
     end)
 
@@ -424,7 +421,7 @@ describe("RingEditorPlacePanel (spec 033 T2)", function()
       has(Read("Blizzard_SharedXMLBase/FocusEffectTemplates.xml"),
         '<Texture parentKey="GlowTexture" atlas="' .. frame.glow.texture:GetAtlas() .. '"/>')
       local fonts = Read("Blizzard_Fonts_Shared/Shared/FontStyles.xml")
-      for _, text in ipairs({ frame.titleBox.text, frame.instruction, frame.actionName, frame.status }) do
+      for _, text in ipairs({ frame.titleBox.text, frame.instruction, frame.actionName }) do
         has(fonts, '<Font name="' .. text.template .. '"')
       end
       has(Read("Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml"), '<Frame name="InsetFrameTemplate"')

@@ -3,7 +3,7 @@ Spec: docs/specs/035-place-panel-blizzard-back.md
 
 | Task | Title | Depends on | Sensitive | UI | Status |
 |---|---|---|---|---|---|
-| T1 | Replace the full undo with Blizzard's two endings | none | yes | no | todo |
+| T1 | Replace the full undo with Blizzard's two endings | none | yes | no | done |
 
 One task: the session, the panel and the key handling only make sense together, and the change mostly removes code.
 
@@ -21,6 +21,8 @@ One task: the session, the panel and the key handling only make sense together, 
 - For AC11, do the same steps with Blizzard's spellbook next to ours and compare.
 - After the test, update the entry "Ending a placement while an action is held" in `docs/client-facts.md`: its
   results are from v0.10.0's undo.
+- With AC13, also `/reload` while holding a replaced action: the ring should stay and the action should be off the bar.
+  That entry has the action back in its slot in v0.10.0, cause unknown.
 
 ## Gaps
 None.
