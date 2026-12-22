@@ -1058,6 +1058,25 @@ describe("RingEditorPopup (spec 033 T7)", function()
       end
       assert.same({ "A", "B" }, { ok.keyIcon.label:GetText(), cancel.keyIcon.label:GetText() })
     end)
+
+    it("padded controller art is drawn 5 px past the icon, which stays in place (spec 036 F1)", function()
+      Init({ 1 })
+      wow.InstallInputIcons()
+      for _, key in ipairs({ "PAD1", "PAD2" }) do
+        wow.knownAtlases["test-" .. key .. "-normal"] = { width = 76, height = 75 }
+      end
+      for _, open in ipairs({ Rename, Delete }) do
+        State().area = "tabs"
+        open()
+        AssertIcons()
+        for _, button in ipairs({ Buttons() }) do
+          local icon = button.keyIcon
+          assert.same({ { "TOPLEFT", icon, "TOPLEFT", -5, 5 }, { "BOTTOMRIGHT", icon, "BOTTOMRIGHT", 5, -5 } },
+            icon.icon.points)
+        end
+        Press("PAD2")
+      end
+    end)
   end)
 
   describe("the labels follow the client's words", function()

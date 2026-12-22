@@ -40,6 +40,8 @@ This replaces spec 007's footer, and in spec 033 the "no A/B key icons" rule in 
 ## Design
 - Icon: `ControllerUI.NewKeyIcon`, square, `floor(button height × 0.8)` = 17 px on these 22 px buttons. Its RIGHT is
   3 px left of the visible text, vertically centred.
+- Icon art: as in Blizzard's icon, 76 x 75 art is drawn 5 px past the icon on every side, because it has wide transparent
+  padding. Other art fills the icon. The size, gap and offset above are the icon's, without the overhang (F1).
 - Ring dialog text offset: `(icon width + 3) / 2` = 10 px right with the icon, 0 without.
 - The ring dialog's labels have a fixed width wider than their text, so the icon must be placed from the text's
   drawn width, not the label's left edge. Icon and text stay inside the button in every locale.

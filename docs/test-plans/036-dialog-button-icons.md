@@ -99,3 +99,13 @@ child of Blizzard's Buy Now button and anchored to its text left buying clean (s
 | C4 | P | |
 | D1, D2 | P | |
 | D3 | U | |
+
+### Retest after F1 (larger icon art), all untested
+Install again first. Use the game's default text size: above it, Blizzard's popups grow and ours don't.
+1. **A1-A5** again (`/reload` first): the Buy dialog's icons changed.
+2. **C3 on both dialogs** (RECORD): ours should look the same size as Blizzard's, or about 1 px larger. **If they still look
+   small**, run this with the controller on and write down what it prints (76 75 is expected):
+   `/run local a=InputIconTextureSetUtility.GetActiveInputIconButtonTextures("PAD1")[1] local i=C_Texture.GetAtlasInfo(a) print(a,i.width,i.height)`
+3. **C1, C2 and C4** again: the icons don't touch the text or stick out of the buttons.
+
+Still untested from the first run: **B5** and **D3**, only if they come up, and the greyed Buy Now inside the dialog (B1).

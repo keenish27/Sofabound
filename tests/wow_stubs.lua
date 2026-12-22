@@ -392,7 +392,7 @@ function Region:SetAllPoints(relativeTo)
 end
 function Region:ClearAllPoints()
   if Blocked(self, "ClearAllPoints") then return end
-  self.points = {}
+  self.points, self.allPoints = {}, nil
 end
 function Region:GetNumPoints() return #self.points end
 function Region:GetPoint(index) return unpack(self.points[index or 1] or {}) end

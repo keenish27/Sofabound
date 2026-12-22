@@ -193,7 +193,7 @@ end
 
 -- The A or B icon of a dialog button (spec 036), hidden until DrawIcons.
 local function AddKeyIcon(button, key, fallback)
-  button.keyIcon = ControllerUI.NewKeyIcon(nil, button, key, fallback, ControllerUI.BUTTON_ICON_SIZE)
+  button.keyIcon = ControllerUI.NewKeyIcon(nil, button, key, fallback, ControllerUI.BUTTON_ICON_SIZE, true)
   button.keyIcon:Hide()
   button.labelWidth = button.label:GetWidth()
 end

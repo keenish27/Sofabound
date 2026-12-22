@@ -299,7 +299,7 @@ end
 local function NewIcon(button, key)
   local text = button:GetFontString()
   if type(text) ~= "table" then return nil end
-  local icon = ControllerUI.NewKeyIcon(nil, button, key, ICON_LABELS[key], ControllerUI.BUTTON_ICON_SIZE)
+  local icon = ControllerUI.NewKeyIcon(nil, button, key, ICON_LABELS[key], ControllerUI.BUTTON_ICON_SIZE, true)
   icon.wanted = false
   icon:Hide()
   icon:SetPoint("RIGHT", text, "LEFT", -ControllerUI.BUTTON_ICON_GAP, 0)

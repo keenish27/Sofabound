@@ -439,6 +439,27 @@ describe("AHBuyConfirm", function()
       assert.is_false(Shown(buyIcon.label))
     end)
 
+    it("padded controller art is drawn 5 px past the icon, which stays in place (spec 036 F1)", function()
+      wow.InstallInputIcons()
+      for _, key in ipairs({ "PAD1", "PAD2" }) do
+        wow.knownAtlases["test-" .. key .. "-normal"] = { width = 76, height = 75 }
+      end
+      local function AssertPadded(name)
+        local button = dialog[BUTTONS[name]]
+        local icon = IconOn(button)
+        assert.same({ { "TOPLEFT", icon, "TOPLEFT", -5, 5 }, { "BOTTOMRIGHT", icon, "BOTTOMRIGHT", 5, -5 } },
+          icon.icon.points)
+        assert.same({ 17, 17 }, { icon:GetSize() })
+        assert.same({ { "RIGHT", button:GetFontString(), "LEFT", -3, 0 } }, icon.points)
+      end
+      Open("PriceConfirmed")
+      AssertPadded("buyNow")
+      AssertPadded("cancel")
+      dialog:SetState("PriceUnavailable")
+      AssertIcons({ okay = true })
+      AssertPadded("okay")
+    end)
+
     it("AC2: B cancels, with its icon on Cancel", function()
       Open("PriceConfirmed")
       AssertIcons({ buyNow = true, cancel = true })
