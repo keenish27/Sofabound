@@ -162,6 +162,9 @@ read_globals = {
   -- Read at call time, checked to be a function and called under pcall.
   "IsKeyDown",
   "issecretvalue",
+  -- Minimap (Blizzard_Minimap/Mainline/Minimap.xml): the parent of Sofabound's minimap button (spec 037).
+  -- Only MinimapButton.lua names it, and only reads its width, centre and scale: no setters, no hooks.
+  "Minimap",
   -- Blizzard colour objects; the ring labels read them through _G at call time (spec 014).
   "NORMAL_FONT_COLOR",
   "DISABLED_FONT_COLOR",
@@ -234,7 +237,8 @@ read_globals = {
   -- (spec 011). Only Settings.lua names it.
   "SettingsPanel",
   -- Cursor and pointer reads for mouse drag and drop (spec 018), only in RingEditorDrag.lua, except
-  -- GetCursorInfo, which RingBarActions.lua also reads to hold an action (spec 033):
+  -- GetCursorInfo, which RingBarActions.lua also reads to hold an action (spec 033), and
+  -- GetCursorPosition, which ScrollList.lua and MinimapButton.lua (spec 037) read for their own drags:
   -- GetCursorInfo (GameCursorDocumentation.lua:74; the returns follow Blizzard's own readers,
   -- SharedUIPanelTemplates.lua:1946-1964), GetCursorPosition and IsMouseButtonDown
   -- (InputDocumentation.lua:30, :185).

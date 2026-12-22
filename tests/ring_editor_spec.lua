@@ -189,7 +189,9 @@ describe("RingEditor (spec 011 T7)", function()
     assert.equal(pos["RingEditorPlace.lua"] + 1, pos["RingEditorDrag.lua"])
     -- Spec 023 T4: the Style row's file follows the drag file.
     assert.equal(pos["RingEditorDrag.lua"] + 1, pos["RingEditorStyle.lua"])
-    assert.equal(pos["RingEditorStyle.lua"] + 1, pos["Settings.lua"])
+    -- Spec 037: the minimap button comes between the editor's files and the settings page.
+    assert.equal(pos["RingEditorStyle.lua"] + 1, pos["MinimapButton.lua"])
+    assert.equal(pos["MinimapButton.lua"] + 1, pos["Settings.lua"])
     for _, file in ipairs({ "RingEditorAddPicker.lua", "RingEditorPlace.lua", "RingEditorDrag.lua",
         "RingEditorStyle.lua", "RingEditorArt.lua", "RingEditorTooltip.lua", "RingEditorPlacePanel.lua",
         "RingEditorList.lua", "RingEditorPopup.lua" }) do

@@ -2839,6 +2839,27 @@ describe("wow_stubs display and item/spell data (spec 008 T6)", function()
       assert.equal(normal, b:GetNormalTexture())
       assert.equal("b-Up", normal:GetTexture())
       assert.equal(3, #b.textures)
+      b:SetHighlightTexture("a-Highlight") -- spec 037
+      assert.equal("a-Highlight", b:GetHighlightTexture():GetTexture())
+      assert.equal("HIGHLIGHT", b:GetHighlightTexture().layer)
+    end)
+
+    it("a child starts in its parent's strata; fixing strata and level is recorded, and refused in combat on a "
+        .. "protected frame (spec 037)", function()
+      local parent = _G.CreateFrame("Frame")
+      parent:SetFrameStrata("LOW")
+      local f = _G.CreateFrame("Frame", nil, parent)
+      assert.equal("LOW", f:GetFrameStrata())
+      f:SetFixedFrameStrata(true)
+      f:SetFixedFrameLevel(true)
+      assert.same({ true, true }, { f.fixedStrata, f.fixedLevel })
+      local secure = _G.CreateFrame("Frame", nil, nil, "SecureFrameTemplate")
+      wow.inCombat = true
+      secure:SetFixedFrameStrata(true)
+      secure:SetFixedFrameLevel(true)
+      assert.same({}, { secure.fixedStrata, secure.fixedLevel })
+      assert.equal(2, #wow.blocked)
+      wow.inCombat = false
     end)
 
     it("SetToplevel records the flag and is refused on a protected frame in combat", function()
