@@ -90,3 +90,14 @@ addon button that's a child of `Minimap` can be clicked and dragged out of and i
 IDs 136467, 136430 and 136477 show correctly.
 
 ## Results
+
+### 2026-12-22, commit ac51f50 (0.10.1)
+| Step | Result | Seen |
+|---|---|---|
+| A1-A3 | P | The accepted combat risk (M2): no problems reported |
+| B1 | P | Screenshot: gold ring, dark inside, orange controller icon whole and centred, next to another addon's button |
+| B2, B3 | P | |
+| C1-C6 | P | |
+| D1-D5 | P | |
+
+The user reported a pass for every step, without details per step.

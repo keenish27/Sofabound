@@ -67,7 +67,7 @@ finite number is treated as 155, and any other is brought into 0–360.
 | Behavior the design needs | Why it's uncertain | Smallest in-game test (pass/fail) | Result |
 |---|---|---|---|
 | M1: a plain addon button that is a child of `Minimap` can be clicked and dragged, a drag doesn't also click, and Blizzard's minimap stays clean | Nothing of ours has been attached to the minimap before | Bare test button made with `/run` | clicking, dragging and using the minimap passed out of combat (user, 2026-12-22); combat is in M2 |
-| M2: the Design's art shows correctly, and the button can be clicked and moved in combat | The art files are used by Blizzard in the export, but not seen by us in game; combat wasn't tested in M1 | See "Test M2" | look passed, with the icon raised 1 px (user, 2026-12-22, screenshot); clicking and moving in combat: risk accepted by the user (2026-12-22), checked in the final in-game test (AC11) |
+| M2: the Design's art shows correctly, and the button can be clicked and moved in combat | The art files are used by Blizzard in the export, but not seen by us in game; combat wasn't tested in M1 | See "Test M2" | look passed, with the icon raised 1 px (user, 2026-12-22, screenshot); clicking and moving in combat: risk accepted by the user (2026-12-22), then passed in the final in-game test (AC11, user, 2026-12-22) |
 
 ### Test M2
 `/reload` first, out of combat. Another `/reload` removes the test button. Run each line:

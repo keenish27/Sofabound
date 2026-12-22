@@ -200,6 +200,12 @@ something as confirmed unless the user saw it.
 - The Unicode arrow (U+2192, `\226\134\146`) showed as an empty box in `GameFontDisableSmall` text
   (2026-12-14, spec 033 F5, screenshot). Write `>` instead. The middle dot (spec 016) and `±` (specs 020, 027)
   have been on screen with no problem reported. Other characters are untested.
+- Minimap button (2026-12-22, spec 037, probe and in-game test A1-D5, mouse): a plain, non-secure addon
+  `Button` that's a child of `Minimap` can be clicked and dragged, **in and out of combat**, with no
+  failed-action message, blocked action or Lua error reported, and abilities still cast afterwards. A drag
+  doesn't also click. It moves, scales and hides with the minimap (Edit Mode, Alt-Z). The art file IDs
+  136467 (background), 136430 (gold border) and 136477 (glow) show correctly. Only our `MinimapButton.lua`
+  way of moving it was tested. Moving or changing `Minimap` itself from addon code wasn't.
 
 ## Smart navigation: D-pad cursor and scrolling
 - `SmartNavigation:SetScrollFrameForFrame(AuctionHouseFrame, <list>.ScrollBox)` called from addon
