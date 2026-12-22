@@ -175,7 +175,9 @@ describe("RingEditor (spec 011 T7)", function()
     -- Spec 033 T2: the shared art and tooltip helpers come just before RingEditor.lua.
     assert.equal(pos["RingPicker.lua"] + 1, pos["RingEditorArt.lua"])
     assert.equal(pos["RingEditorArt.lua"] + 1, pos["RingEditorTooltip.lua"])
-    assert.equal(pos["RingEditorTooltip.lua"] + 1, pos["RingEditor.lua"])
+    assert.equal(pos["RingEditorTooltip.lua"] + 1, pos["WindowParts.lua"])
+    assert.equal(pos["WindowParts.lua"] + 1, pos["WindowKeys.lua"])
+    assert.equal(pos["WindowKeys.lua"] + 1, pos["RingEditor.lua"])
     -- Spec 017 T1: the Add slice picker's file follows RingEditor.lua.
     assert.equal(pos["RingEditor.lua"] + 1, pos["RingEditorAddPicker.lua"])
     -- Spec 033 T2: then the Place panel, and the placing code that shows it.

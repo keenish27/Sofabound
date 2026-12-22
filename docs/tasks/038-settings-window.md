@@ -3,7 +3,7 @@ Spec: docs/specs/038-settings-window.md
 
 | Task | Title | Depends on | Sensitive | UI | Status |
 |---|---|---|---|---|---|
-| T1 | Share the ring editor's window parts and controller keys | none | yes | no | todo |
+| T1 | Share the ring editor's window parts and controller keys | none | yes | no | done |
 | T2 | Add the shared footer order, the settings data and the focus model | none | no | yes | todo |
 | T3 | Build the Settings window with its checkbox and button rows | T1, T2 | yes | yes | todo |
 | T4 | Add the select rows and the Defaults dialog | T3 | yes | yes | todo |

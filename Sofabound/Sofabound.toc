@@ -49,6 +49,8 @@ RingFlyoutButton.lua
 RingPicker.lua
 RingEditorArt.lua
 RingEditorTooltip.lua
+WindowParts.lua
+WindowKeys.lua
 RingEditor.lua
 RingEditorAddPicker.lua
 RingEditorList.lua

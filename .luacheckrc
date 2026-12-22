@@ -280,7 +280,7 @@ read_globals = {
   "C_Flyout",
   "C_TransmogOutfitInfo",
   "GetFlyoutInfo",
-  -- UISpecialFrames: Blizzard's list of Escape-closable frame names. Only RingEditor.lua uses it: it adds
+  -- UISpecialFrames: Blizzard's list of Escape-closable frame names. Only WindowParts.lua uses it: it adds
   -- the names of the editor's window (spec 011) and the Place panel (spec 033), once each. Both are
   -- unprotected. No ring frame is ever added, and it no longer closes rings (spec 025).
   "UISpecialFrames",

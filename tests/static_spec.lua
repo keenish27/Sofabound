@@ -12,6 +12,11 @@ local function IsRingFile(file)
   return file:find("^Ring") ~= nil
 end
 
+-- The ring editor's files, and the Window* files that hold its shared parts (spec 038).
+local function IsEditorFile(file)
+  return file:find("^RingEditor.*%.lua$") ~= nil or file:find("^Window.*%.lua$") ~= nil
+end
+
 -- Blizzard atlas names ("gamepad-radial-...") are the one allowed use of those words.
 local ATLAS_LITERAL = "\"gamepad%-radial[^\"]*\""
 
@@ -451,7 +456,7 @@ describe("static checks (spec 008)", function()
       for _, word in ipairs({ "GamepadRadial", "CreateBindingGroup", "AddAxisBinding", "ActivateBindingGroup" }) do
         assert.is_nil(text:find(word, 1, true), file .. " contains " .. word)
       end
-      if IsRingFile(file) then
+      if IsRingFile(file) or IsEditorFile(file) then
         assert.is_nil(text:find("GamepadMode", 1, true), file .. " contains GamepadMode")
       end
     end
@@ -552,8 +557,10 @@ describe("static checks (spec 008)", function()
     assert.is_nil(Read("Settings.lua"):find("ShowUIPanel", 1, true))
   end)
 
-  it("RingEditor.lua never names the UI panel manager's window table (spec 013)", function()
-    assert.is_nil(Read("RingEditor.lua"):find("UIPanelWindows", 1, true))
+  it("no editor file names the UI panel manager's window table (spec 013)", function()
+    for _, file in ipairs(files) do
+      if IsEditorFile(file) then assert.is_nil(Read(file):find("UIPanelWindows", 1, true), file) end
+    end
   end)
 
   it("AC5 (spec 015): no collections setter, refilter or Blizzard_Collections load", function()
@@ -3206,14 +3213,14 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
   it("no ring editor file names Blizzard's stepper or dropdown templates", function()
     local checked = 0
     for _, file in ipairs(AllFiles()) do
-      if file:find("^RingEditor") then
+      if IsEditorFile(file) then
         checked = checked + 1
         local found = StepperTemplateUse(Read(file))
         assert.is_nil(found, file .. " names " .. tostring(found))
       end
     end
-    -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, List, Popup
-    assert.equal(11, checked)
+    -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, List, Popup, WindowParts, WindowKeys
+    assert.equal(13, checked)
   end)
 
   -- Spec 024 AC19: the rows' old mouse-over art. Plain text, comments included.
@@ -3223,13 +3230,13 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
   it("no ring editor file names the old row mouse-over art (spec 024 AC19)", function()
     local checked = 0
     for _, file in ipairs(AllFiles()) do
-      if file:find("^RingEditor") then
+      if IsEditorFile(file) then
         checked = checked + 1
         assert.is_false(NavHighlightUse(Read(file)), file)
       end
     end
-    -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, List, Popup
-    assert.equal(11, checked)
+    -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, List, Popup, WindowParts, WindowKeys
+    assert.equal(13, checked)
   end)
 
   it("the old mouse-over art check catches the name in code and comments", function()
@@ -4628,8 +4635,8 @@ describe("addon icon (spec 019 AC19)", function()
   end)
 end)
 
--- Spec 024 AC14: the ring editor's focus art, in the code (not comments) of every RingEditor*.lua file
--- and ChoiceBox.lua, strings included. A leading or trailing [%w_]* also matches longer names.
+-- Spec 024 AC14: the ring editor's focus art, in the code (not comments) of every RingEditor*.lua and
+-- Window*.lua file and ChoiceBox.lua, strings included. A leading or trailing [%w_]* also matches longer names.
 local FOCUS_ART_FILE = "ChoiceBox.lua"
 local FOCUS_ART_BANNED = {
   -- Blizzard's cursor: smart navigation, its setters (SmartNavigation_*), its pointer template and any
@@ -4668,15 +4675,16 @@ describe("ring editor focus art static checks (spec 024 AC14)", function()
   local function Files()
     local out = {}
     for _, file in ipairs(wow.TocFiles()) do
-      if file:find("^RingEditor.*%.lua$") or file == FOCUS_ART_FILE then out[#out + 1] = file end
+      if IsEditorFile(file) or file == FOCUS_ART_FILE then out[#out + 1] = file end
     end
     return out
   end
 
   it("no editor file or the arrow's code uses Blizzard's cursor, glow or focus code, or the old art", function()
     local files = Files()
-    -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, List, Popup, and ChoiceBox
-    assert.equal(12, #files)
+    -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, List, Popup, WindowParts,
+    -- WindowKeys, and ChoiceBox
+    assert.equal(14, #files)
     for _, file in ipairs(files) do
       local found = FocusArtUse(file, Read(file))
       assert.is_nil(found, file .. " uses " .. tostring(found))
@@ -4703,7 +4711,7 @@ describe("ring editor focus art static checks (spec 024 AC14)", function()
     end
     for _, file in ipairs({ "RingEditorState.lua", "RingEditorPlace.lua", "RingEditorDrag.lua",
       "RingEditorArt.lua", "RingEditorTooltip.lua", "RingEditorPlacePanel.lua", "RingEditorList.lua",
-      "RingEditorPopup.lua" }) do
+      "RingEditorPopup.lua", "WindowParts.lua", "WindowKeys.lua" }) do
       local other = ReadCode(file, Read(file))
       assert.is_nil(other:find("NewPointer", 1, true), file)
       assert.is_nil(other:find("ShowPointer", 1, true), file)
@@ -5103,6 +5111,8 @@ describe("ring editor chat lines (spec 032 AC8)", function()
     ["RingEditorTooltip.lua"] = {},
     ["RingEditorPlacePanel.lua"] = {},
     ["RingEditorList.lua"] = {},
+    ["WindowParts.lua"] = {},
+    ["WindowKeys.lua"] = {},
   }
   -- Settings.lua: the lines that may call ns.Print (none of them is in OnEditRings).
   local SETTINGS_PRINTS = {

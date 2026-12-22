@@ -5,11 +5,10 @@
 local _, ns = ...
 
 local ipairs, pairs = ipairs, pairs
-local math_min = math.min
 local CreateFrame, InCombatLockdown = CreateFrame, InCombatLockdown
 
 local ControllerUI, RingBarLayout, Art = ns.ControllerUI, ns.RingBarLayout, ns.RingEditorArt
-local Internal = ns.RingEditorInternal
+local Internal, WindowParts = ns.RingEditorInternal, ns.WindowParts
 
 local RingEditorPopup = {}
 ns.RingEditorPopup = RingEditorPopup
@@ -191,21 +190,14 @@ local function NewEditBox(content)
   return box
 end
 
--- The A or B icon of a dialog button (spec 036), hidden until DrawIcons.
-local function AddKeyIcon(button, key, fallback)
-  button.keyIcon = ControllerUI.NewKeyIcon(nil, button, key, fallback, ControllerUI.BUTTON_ICON_SIZE, true)
-  button.keyIcon:Hide()
-  button.labelWidth = button.label:GetWidth()
-end
-
 local function NewDialogButtons(content, kind)
   local okText, cancelText = Labels(kind)
   content.ok = NewButton(content, okText, "A", DIALOG_BUTTON)
   content.ok:SetPoint("BOTTOM", content, "BOTTOM", -DIALOG_BUTTON.x, DIALOG_BUTTON.bottom)
   content.cancel = NewButton(content, cancelText, "B", DIALOG_BUTTON)
   content.cancel:SetPoint("BOTTOM", content, "BOTTOM", DIALOG_BUTTON.x, DIALOG_BUTTON.bottom)
-  AddKeyIcon(content.ok, "PAD1", "A")
-  AddKeyIcon(content.cancel, "PAD2", "B")
+  WindowParts.AddKeyIcon(content.ok, "PAD1", "A")
+  WindowParts.AddKeyIcon(content.cancel, "PAD2", "B")
 end
 
 local function NewRename()
@@ -329,28 +321,12 @@ function RingEditorPopup.DrawGlow(focused)
   Art.ShowGlow(dialog.glow, focused and dialogOpen)
 end
 
--- The labels are wider than their text, so the icon goes by the drawn width from the label's centre.
-local function DrawButtonIcon(button, shown)
-  local icon, label = button.keyIcon, button.label
-  local space = shown and ControllerUI.BUTTON_ICON_SIZE + ControllerUI.BUTTON_ICON_GAP or 0
-  local width = button.labelWidth - space
-  label:SetWidth(width)
-  label:ClearAllPoints()
-  label:SetPoint("CENTER", button, "CENTER", space / 2, 0)
-  icon:SetShown(shown)
-  if not shown then return end
-  ControllerUI.SetIconLook(icon, true) -- re-read each time: the controller may have changed
-  local half = math_min(label:GetStringWidth(), width) / 2
-  icon:ClearAllPoints()
-  icon:SetPoint("RIGHT", label, "CENTER", -(half + ControllerUI.BUTTON_ICON_GAP), 0)
-end
-
 --- Shows or hides the A and B icons on the dialog's buttons and moves their text to match.
 function RingEditorPopup.DrawIcons(gamepad)
   if not dialog then return end
   for _, content in ipairs({ contents.rename, contents.confirm }) do
-    DrawButtonIcon(content.ok, gamepad)
-    DrawButtonIcon(content.cancel, gamepad)
+    WindowParts.DrawButtonIcon(content.ok, gamepad)
+    WindowParts.DrawButtonIcon(content.cancel, gamepad)
   end
 end
 
