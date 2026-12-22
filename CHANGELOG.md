@@ -4,6 +4,7 @@
 - When you place a ring on your action bar, B now works as in Blizzard's own window: it goes back to the editor and everything you've placed stays. An action the ring replaced is left off your bar unless you put it on another slot first, and Escape, combat or a loading screen leave things the same way. Before, B undid all your changes.
 - If you press the ring's own slot first to pick it up and move it, the window shows X Unbind and B Cancel. B puts what you're holding back on the ring's old slot, so a ring and the action it replaced swap places. X is no longer offered while placing a ring.
 - The line of text under the ring's icon is gone from the placing window, like Blizzard's.
+- Confirmations now show the A and B icons on their buttons, like Blizzard's own pop-ups, instead of in a bar below: Change Name, Delete and Clear in the ring editor, and the Auction House Buy dialog. In the Buy dialog, a button that can't be used has no icon.
 
 ## 0.10.0 — 2026-12-15
 - The ring editor has a new look, like Blizzard's Macro window: your rings are cards on the left with New Ring below them, and the selected ring's icon, name and slots are on the right. The Add slice picker now opens beside the editor instead of covering the slots, and Change Name, Delete and Clear ask in a dialog in the middle of the screen, like Blizzard's own.

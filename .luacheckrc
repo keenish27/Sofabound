@@ -15,10 +15,8 @@ globals = {
 -- WoW API the addon may read. Add new APIs here as code starts using them;
 -- an unknown global is a lint error, which catches typos and accidental globals.
 read_globals = {
-  -- Blizzard's strings for the Buy dialog's button texts: footer label fallbacks (spec 007). Read
-  -- as plain globals at call time and checked to be non-empty, non-secret strings.
-  "AUCTION_HOUSE_DIALOG_BUY_NOW",
-  -- The X footer's labels (spec 034), read at call time and checked like the above: the button texts
+  -- The X footer's labels (spec 034), read at call time and checked to be non-empty, non-secret
+  -- strings: the button texts
   -- (Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseCommoditiesBuyFrame.xml:61, SharedTemplates.xml:153,
   -- SellFrame.xml:259) and the quantity box's label (CommoditiesBuyFrame.xml:45, SellFrame.xml:232).
   "AUCTION_HOUSE_BUY_BUTTON",
@@ -85,7 +83,6 @@ read_globals = {
   -- Constants.MacroConsts.MAX_ACCOUNT_MACROS / MAX_CHARACTER_MACROS: where character macros start
   -- and how many there can be, for `/sofa ring macro` (specs 008, 009); fallbacks 120 and 30.
   "Constants",
-  "CANCEL", -- footer label fallback (spec 007, see AUCTION_HOUSE_DIALOG_BUY_NOW)
   "ClearOverrideBindings",
   "CreateFrame",
   -- CreateMacro / EditMacro / GetNumMacros / PickupMacro (required) and GetMacroIndexByName /
@@ -188,7 +185,6 @@ read_globals = {
   -- PetHasActionBar(): not in the generated docs; Blizzard_GamepadActionBars/ActionBindingUtil.lua:295
   -- checks it before a pet action is unbound. Only in RingBarActions.lua (spec 033), under pcall.
   "PetHasActionBar",
-  "OKAY", -- footer label fallback (spec 007, see AUCTION_HOUSE_DIALOG_BUY_NOW)
   "PickupMacro",
   -- PlaySound(SOUNDKIT.<name>): the ring editor's sounds, only in RingEditorArt.lua (the Style row's
   -- IG_MAINMENU_OPTION_CHECKBOX_ON, the window's IG_CHARACTER_INFO_OPEN and _CLOSE). Both are read at

@@ -1,7 +1,7 @@
 -- Controller Buy confirmation in the Auction House (spec 006): while Blizzard's commodity Buy
 -- dialog (AuctionHouseFrame.BuyDialog) is up and the Auction House has controller focus, A (PAD1)
--- presses the dialog's confirm button and B (PAD2) its cancel button. While A/B are bound, a footer
--- below the dialog shows what they do (spec 007), e.g. "(A) Buy Now  (B) Cancel".
+-- presses the dialog's confirm button and B (PAD2) its cancel button. While A/B are bound, their
+-- icons show on the buttons, left of the text (spec 036).
 --
 -- Rules for this file (the purchase must stay untainted):
 --  * Sofabound never calls the dialog's own methods (buy, cancel, state changes, ...), any
@@ -9,14 +9,16 @@
 --    Blizzard's secure click on Blizzard's own button: a PAD1/PAD2 press is bound to a Sofabound
 --    secure click button whose "clickbutton" attribute names that Blizzard button, so the
 --    button's own handler runs untainted.
---  * Blizzard frames are only read and post-hooked (HookScript, hooksecurefunc). Nothing is
---    assigned on them. The only Sofabound frame under the dialog is the footer: a plain,
---    unprotected, mouse-disabled frame from ControllerUI.NewFooter, with no click handling and no
---    Blizzard footer or prompt code. Its labels are read from the buttons' text (read only). The
---    secure buttons follow ControllerUI's rules (UIParent, never anchored, created once).
+--  * The dialog is only read and post-hooked (HookScript, hooksecurefunc). Its buttons and their
+--    text are only read: no setter, script, hook or new field, so Blizzard's text never moves to
+--    make room for an icon.
+--  * The only Sofabound frames under the dialog are the icons: plain, unprotected, mouse-disabled
+--    frames from ControllerUI.NewKeyIcon, children of the buttons and anchored to their text, with
+--    no click handling and no Blizzard icon or prompt code. The secure buttons follow ControllerUI's
+--    rules (UIParent, never anchored, created once).
 --  * Override bindings and secure attributes change only out of combat. In combat nothing binds,
 --    shows or retargets; PLAYER_REGEN_DISABLED unbinds and PLAYER_REGEN_ENABLED catches up. The
---    footer shows only from Bind and hides in Unbind, so it's up exactly while A/B are bound.
+--    icons show only from Bind and hide in Unbind, so they're up only while A/B are bound.
 --  * The bindings use a private owner frame, separate from TabSwitch's, so neither feature can
 --    clear the other's keys. Blizzard's shared controller state (the gamepad frame
 --    manager, the binding manager) is never read or written here; focus is read through
@@ -48,15 +50,14 @@ local PAUSE_SOURCE = "AHBuyConfirm"
 local FOCUS_EVENT = "Gamepad.RefreshFrameFocus"
 local KEY_A, KEY_B = "PAD1", "PAD2"
 local NAME_A, NAME_B = "SofaboundAHBuyConfirmA", "SofaboundAHBuyConfirmB"
-local FOOTER_NAME = "SofaboundAHBuyConfirmFooter"
-local FOOTER_KEYS = { { bindingKey = KEY_A, fallbackText = "A" }, { bindingKey = KEY_B, fallbackText = "B" } }
--- The footer's TOPLEFT offset from the dialog's BOTTOMLEFT. Start values; tuned in game.
-local FOOTER_X, FOOTER_Y = 0, 0
 -- Seconds between re-reads of the dialog's buttons while bound: their shown/enabled state can
 -- change without a hook firing.
 local POLL_INTERVAL = 0.2
 -- ChooseTargets key -> the dialog's button field.
 local BUTTON_FIELDS = { buyNow = "BuyNowButton", cancel = "CancelButton", okay = "OkayButton" }
+-- The same keys -> the icon on that button. B presses Okay too, but Okay shows only A.
+local ICON_KEYS = { buyNow = KEY_A, cancel = KEY_B, okay = KEY_A }
+local ICON_LABELS = { [KEY_A] = "A", [KEY_B] = "B" }
 
 local status = nil         -- nil (not tried yet), "done" or "skipped"
 local pending = false      -- setup was asked for in combat; PLAYER_REGEN_ENABLED runs it
@@ -65,7 +66,7 @@ local paused = false       -- what this module last told TabSwitch.SetPaused
 local bound = false        -- PAD1/PAD2 are bound on bindingOwner
 local dialog, buttons      -- the Blizzard dialog and its three buttons (read only)
 local clickA, clickB       -- Sofabound secure click buttons
-local footer               -- Sofabound footer under the dialog
+local icons = {}           -- Sofabound's icon on each button, by the same keys; one may be missing
 local bindingOwner, pollFrame
 local callbackOwner = {}   -- private owner for the EventRegistry callback
 
@@ -109,40 +110,12 @@ function AHBuyConfirm.ChooseTargets(s)
   return aKey, bKey
 end
 
-local function Shown(state)
-  return type(state) == "table" and state.shown == true
-end
-
-local function Enabled(state)
-  return state.enabled == true
-end
-
--- Reused by ChooseFooter, so the poll doesn't allocate. Callers must read them before the next call.
-local footerA = { button = nil, enabled = false }
-local footerB = { button = nil, enabled = false }
-
-local function FooterResult(result, button, state)
-  result.button, result.enabled = button, Enabled(state)
-  return result
-end
-
---- What the footer shows, from the same `s` as ChooseTargets. Returns a, b: each nil (no prompt)
---  or { button = "buyNow" | "cancel" | "okay", enabled = <bool> }. A: okay when Okay is shown,
---  else buyNow when Buy Now is shown. B: cancel when Cancel is shown and Okay isn't.
---  The two result tables are reused across calls (the poll calls this every 0.2 s).
-function AHBuyConfirm.ChooseFooter(s)
-  if type(s) ~= "table" then return nil, nil end
-  local a, b
-  local okayShown = Shown(s.okay)
-  if okayShown then
-    a = FooterResult(footerA, "okay", s.okay)
-  elseif Shown(s.buyNow) then
-    a = FooterResult(footerA, "buyNow", s.buyNow)
-  end
-  if Shown(s.cancel) and not okayShown then
-    b = FooterResult(footerB, "cancel", s.cancel)
-  end
-  return a, b
+--- Which buttons show their icon, from the same `s` as ChooseTargets. Returns three booleans: buyNow,
+--  cancel, okay. While Okay is shown, only its icon can show. A disabled button has no icon.
+function AHBuyConfirm.ChooseIcons(s)
+  if type(s) ~= "table" then return false, false, false end
+  if type(s.okay) == "table" and s.okay.shown == true then return false, false, Usable(s.okay) end
+  return Usable(s.buyNow), Usable(s.cancel), false
 end
 
 -- Reused by ReadButtons, so the poll doesn't allocate (ChooseTargets only reads it).
@@ -167,54 +140,24 @@ end
 ---------------------------------------------------------------------------
 local Evaluate -- forward declaration (the poll and the hooks call it)
 
-local function HideFooter()
-  if footer then ControllerUI.HideFooter(footer) end
-end
-
---- A plain, non-empty, non-secret string, else false. The secret check comes first: a secret
---  can't be compared.
-local function IsUsableText(text)
-  local isSecret = issecretvalue
-  if IsFunction(isSecret) and isSecret(text) then return false end
-  return type(text) == "string" and text ~= ""
-end
-
---- Blizzard's global for the button's XML text (read at call time).
-local function GlobalLabel(key)
-  if key == "buyNow" then return AUCTION_HOUSE_DIALOG_BUY_NOW end
-  if key == "cancel" then return CANCEL end
-  return OKAY
-end
-
---- The label for `key`'s button: its own text, else Blizzard's global for it, else nil (icon only).
-local function LabelFor(key)
-  local button = buttons[key]
-  if IsFunction(button.GetText) then
-    local ok, text = pcall(button.GetText, button)
-    if ok and IsUsableText(text) then return text end
+--- Touches the icon only when its shown state changed, or to refresh the look of a shown one.
+local function DrawIcon(icon, shown, refreshLook)
+  if not icon then return end
+  local changed = icon.wanted ~= shown
+  if shown and (changed or refreshLook) then ControllerUI.SetIconLook(icon, true) end
+  if changed then
+    icon.wanted = shown
+    icon:SetShown(shown)
   end
-  local text = GlobalLabel(key)
-  if IsUsableText(text) then return text end
-  return nil
 end
 
--- Reused by UpdateFooter, so the poll doesn't allocate.
-local itemA, itemB = { label = nil, enabled = false }, { label = nil, enabled = false }
-local footerItems = {}
-
-local function FooterItem(item, choice)
-  if not choice then return nil end
-  item.label, item.enabled = LabelFor(choice.button), choice.enabled
-  return item
-end
-
---- Draws the footer for `state`. ControllerUI skips it when nothing changed and `refreshLook` is
---  falsy (the poll); event-driven updates redraw, so a controller change is picked up.
-local function UpdateFooter(state, refreshLook)
-  local a, b = AHBuyConfirm.ChooseFooter(state)
-  footerItems[1] = FooterItem(itemA, a)
-  footerItems[2] = FooterItem(itemB, b)
-  ControllerUI.SetFooterPrompts(footer, footerItems, refreshLook)
+--- Shows the icons for `state` (nil hides them all). Event-driven updates pass `refreshLook`, so a
+--  controller change is picked up; the poll doesn't.
+local function UpdateIcons(state, refreshLook)
+  local buyNow, cancel, okay = AHBuyConfirm.ChooseIcons(state)
+  DrawIcon(icons.buyNow, buyNow, refreshLook)
+  DrawIcon(icons.cancel, cancel, refreshLook)
+  DrawIcon(icons.okay, okay, refreshLook)
 end
 
 local sincePoll = 0
@@ -237,7 +180,7 @@ local function OwnsKeys()
   return getAction(KEY_A, true) == ACTION_A and getAction(KEY_B, true) == ACTION_B
 end
 
---- Points A and B at the current targets, updates the footer and (re)binds the keys. From the
+--- Points A and B at the current targets, updates the icons and (re)binds the keys. From the
 --  poll, an existing binding is re-set only when another owner has taken a key, so the poll
 --  doesn't churn the bindings.
 local function Bind(fromPoll)
@@ -247,7 +190,7 @@ local function Bind(fromPoll)
   local bTarget = bKey and buttons[bKey] or nil
   ControllerUI.SetClickTarget(clickA, aTarget)
   ControllerUI.SetClickTarget(clickB, bTarget)
-  UpdateFooter(state, not fromPoll)
+  UpdateIcons(state, not fromPoll)
   -- The poll doesn't re-take PAD1/PAD2 while Sofabound's ring editor is up over the dialog (spec 011),
   -- so the two polls don't trade the keys every 0.2 s.
   local editor = ns.RingEditor
@@ -269,12 +212,12 @@ local function Bind(fromPoll)
 end
 
 --- Removes the bindings, clears both targets (so a /click on an unbound button does nothing),
---  hides the footer and stops the poll.
+--  hides the icons and stops the poll.
 local function Unbind()
   ClearOverrideBindings(bindingOwner)
   ControllerUI.SetClickTarget(clickA, nil)
   ControllerUI.SetClickTarget(clickB, nil)
-  HideFooter()
+  UpdateIcons(nil)
   pollFrame:SetScript("OnUpdate", nil)
   bound = false
 end
@@ -352,11 +295,23 @@ local function Resolve()
   return d, found
 end
 
-local function NewFooter()
-  local f = ControllerUI.NewFooter(FOOTER_NAME, dialog, FOOTER_KEYS)
-  f:ClearAllPoints()
-  f:SetPoint("TOPLEFT", dialog, "BOTTOMLEFT", FOOTER_X, FOOTER_Y)
-  return f
+--- The icon on a Blizzard button, hidden. May raise. The button and its text are only read.
+local function NewIcon(button, key)
+  local text = button:GetFontString()
+  if type(text) ~= "table" then return nil end
+  local icon = ControllerUI.NewKeyIcon(nil, button, key, ICON_LABELS[key], ControllerUI.BUTTON_ICON_SIZE)
+  icon.wanted = false
+  icon:Hide()
+  icon:SetPoint("RIGHT", text, "LEFT", -ControllerUI.BUTTON_ICON_GAP, 0)
+  return icon
+end
+
+--- A and B work without the icons, so one that can't be made is only left out.
+local function NewIcons()
+  for name, button in pairs(buttons) do
+    local ok, icon = pcall(NewIcon, button, ICON_KEYS[name])
+    icons[name] = ok and icon or nil
+  end
 end
 
 --- Returns true when set up, false when something Blizzard-side is missing. May raise; the
@@ -369,7 +324,7 @@ local function SetUp()
   pollFrame = CreateFrame("Frame")
   clickA = ControllerUI.NewSecureClickButton(NAME_A, OnChange)
   clickB = ControllerUI.NewSecureClickButton(NAME_B, OnChange)
-  footer = NewFooter()
+  NewIcons()
   -- Post-hooks only: each just re-evaluates; the originals run first and untouched.
   d:HookScript("OnShow", OnChange)
   d:HookScript("OnHide", OnChange)
@@ -398,7 +353,6 @@ local function TrySetup()
   local ok, result = pcall(SetUp)
   if not (ok and result) then
     status = "skipped"
-    HideFooter()
     dialog, buttons = nil, nil
     return
   end
@@ -424,9 +378,9 @@ ns.RegisterEvent("ADDON_LOADED", function(name)
   if name == BLIZZARD_ADDON and status == nil then TrySetup() end
 end)
 
--- Protected calls are still allowed in this handler: unbind (which also hides the footer) before
--- lockdown starts. If lockdown has already started, the bindings and the footer stay as they are
--- until PLAYER_REGEN_ENABLED, so the footer never hides while its keys are still live.
+-- Protected calls are still allowed in this handler: unbind (which also hides the icons) before
+-- lockdown starts. If lockdown has already started, the bindings and the icons stay as they are
+-- until PLAYER_REGEN_ENABLED, so the icons never hide while their keys are still live.
 ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
   combat = true
   if InCombatLockdown() then return end
