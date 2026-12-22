@@ -144,3 +144,21 @@ If A1 and A2 pass, `/fix-results` can record in `docs/client-facts.md` that a `M
 and drags in combat without taint.
 
 ## Results
+
+### 2026-12-22, commit 1cfd37b (0.11.0)
+| Step | Result | Seen |
+|---|---|---|
+| A1-A4 | P | |
+| B1-B6 | F | Reported for the whole section, not step by step. Another window (e.g. the Auction House) shows as focused, and LT/RT switch focus between the Auction House and the bags, but the ring editor always controls the buttons. The user expects the focused window to. No purchase, error or blocked action was reported either way. See F1 |
+| C1-C3 | P | |
+| C4 | U | The user couldn't find an option that needs Apply |
+| C5-C11 | P | |
+| D1-D3 | P | |
+| D4 | U | The user can't make the screen narrow |
+| E1-E5 | U | Spot check only: the few things tried worked. The user accepts the risk of issues (2026-12-22) |
+| F1-F3 | P | |
+| G1-G3, G5, G6 | P | |
+| G4 | P | No flicker seen; the user wasn't sure they did the step right |
+| H1 | P | |
+
+The user reported these without details per step.

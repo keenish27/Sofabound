@@ -207,11 +207,13 @@ something as confirmed unless the user saw it.
   136467 (background), 136430 (gold border) and 136477 (glow) show correctly. Only our `MinimapButton.lua`
   way of moving it was tested. Moving or changing `Minimap` itself from addon code wasn't.
   A probe button with `RegisterForClicks("LeftButtonUp", "RightButtonUp")` got both clicks, in and out of combat
-  (2026-12-22, spec 038 S3, screenshots). Dragging it worked too (user; whether in
-  combat wasn't said).
+  (2026-12-22, spec 038 S3, screenshots). Dragging it worked too. In the built
+  addon (2026-12-22, spec 038 A1-A2, `/reload` before each), dragging and right-clicking it **in combat** gave no
+  message, and an ability cast afterwards.
 - Blizzard's settings art (2026-12-22, spec 038 S1, `C_Texture.GetAtlasInfo`): `Options_List_Active` and
   `Options_List_Hover` are 187x21, `Options_HorizontalDivider` 630x1, and `checkbox-minimal`, `checkmark-minimal` and
-  `checkmark-minimal-disabled` 30x29. Only the sizes were read; none has been drawn by us yet.
+  `checkmark-minimal-disabled` 30x29. All are drawn in
+  our Settings window, which passed its look check (spec 038 G1-G3).
 - Global strings, English client (2026-12-22, spec 038 S2): `SETTINGS` "Settings", `SETTINGS_DEFAULTS` "Defaults",
   `ALL_SETTINGS` "All Settings", `CURRENT_SETTINGS` "These Settings".
 - `SetPortraitToAsset` with our own TGA (`Interface\AddOns\Sofabound\Media\Icon`) draws it round in a
