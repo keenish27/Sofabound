@@ -1,0 +1,366 @@
+-- The minimap button (spec 037): AC1-AC9, on the fake Minimap (wow.MakeMinimap).
+local wow = require("tests.wow_stubs")
+
+local SETTING = "SOFABOUND_MINIMAPBUTTON_ENABLED"
+local ICON = "Interface\\AddOns\\Sofabound\\Media\\Icon"
+local RADIUS = 104 -- 198 / 2 + 5
+
+describe("minimap button (spec 037)", function()
+  local ns, map, tip
+
+  --- Loads the addon with the fake Minimap (unless opts.noMinimap), the tooltip and the Settings API.
+  local function Init(opts)
+    opts = opts or {}
+    ns = wow.LoadAddon({ savedVariables = { SofaboundDB = opts.db } })
+    map = not opts.noMinimap and wow.MakeMinimap() or nil
+    tip = wow.MakeGameTooltip()
+    wow.InstallSettings()
+    if opts.before then opts.before() end
+    wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+    wow.chat = {}
+  end
+
+  local function Button() return ns.MinimapButton.GetButton() end
+
+  -- The button's one anchor: its centre on the minimap's centre, plus an offset.
+  local function Offset()
+    local b = Button()
+    assert.equal(1, b:GetNumPoints())
+    local point, relativeTo, relativePoint, x, y = b:GetPoint(1)
+    assert.same({ "CENTER", "CENTER" }, { point, relativePoint })
+    assert.equal(map.proxy, relativeTo)
+    return x, y
+  end
+
+  local function AssertAt(angle)
+    local x, y = Offset()
+    assert.near(RADIUS * math.cos(math.rad(angle)), x, 1e-6)
+    assert.near(RADIUS * math.sin(math.rad(angle)), y, 1e-6)
+  end
+
+  local function IconOffset()
+    local _, _, _, x, y = Button().icon:GetPoint(1)
+    return { x, y }
+  end
+
+  -- Puts the cursor at an offset from the minimap's centre, in the minimap's units.
+  local function PointAt(dx, dy)
+    local scale = map.raw:GetEffectiveScale()
+    wow.SetCursorPosition((map.raw.stubCenter[1] + dx) * scale, (map.raw.stubCenter[2] + dy) * scale)
+  end
+
+  local function DragTo(dx, dy)
+    assert.is_true(wow.DragStart(Button()))
+    PointAt(dx, dy)
+    wow.RunOnUpdate(0.01)
+    wow.DragStop(Button())
+  end
+
+  local function Hover(name)
+    local handler = Button():GetScript(name)
+    handler(Button())
+  end
+
+  -- Nothing raised, was blocked, or touched Minimap or the shared tooltip.
+  local function AssertClean()
+    assert.same({}, wow.errors)
+    assert.same({}, wow.blocked)
+    assert.same({}, wow.GameTooltipProblems())
+    if map then
+      assert.same({}, map.problems)
+      assert.is_nil(next(map.proxy))
+    end
+  end
+
+  after_each(AssertClean)
+
+  it("AC1: one shown child of Minimap with the Design's sizes, layers, art and position", function()
+    Init()
+    assert.same({ Button() }, { map.raw:GetChildren() })
+    local b = Button()
+    assert.equal(map.proxy, b:GetParent())
+    assert.equal("Button", b:GetObjectType())
+    assert.is_nil(b:GetName())
+    assert.is_true(b:IsVisible())
+    assert.is_false((b:IsProtected()))
+    assert.same({ 31, 31 }, { b:GetSize() })
+    assert.same({ "MEDIUM", true, 8, true }, { b:GetFrameStrata(), b.fixedStrata, b:GetFrameLevel(), b.fixedLevel })
+    AssertAt(155)
+
+    local art = {}
+    for _, t in ipairs(b.textures) do
+      local point, relativeTo, relativePoint, x, y = t:GetPoint(1)
+      if t ~= b:GetHighlightTexture() then
+        assert.equal(b, relativeTo)
+        art[#art + 1] = { t.layer, t:GetTexture(), t:GetWidth(), t:GetHeight(), point, relativePoint, x, y }
+        assert.is_nil(t.texCoord)
+      end
+    end
+    assert.same({
+      { "BACKGROUND", 136467, 24, 24, "CENTER", "CENTER", 0, 0 },
+      { "ARTWORK", ICON, 18, 18, "CENTER", "CENTER", 0, 1 },
+      { "OVERLAY", 136430, 50, 50, "TOPLEFT", "TOPLEFT", 0, 0 },
+    }, art)
+    assert.equal(136477, b:GetHighlightTexture():GetTexture())
+    assert.same({ enabled = true, angle = 155 }, SofaboundDB.minimapButton)
+  end)
+
+  describe("clicking", function()
+    it("AC2: opens the closed editor and closes the open one, with nothing in chat or red", function()
+      Init()
+      _G.SettingsPanel:Show()
+      Button():Click()
+      assert.is_true(ns.RingEditor.IsShown())
+      Button():Click()
+      assert.is_false(ns.RingEditor.IsShown())
+      assert.is_true(_G.SettingsPanel:IsShown()) -- left alone
+      assert.same({}, wow.uiPanelCalls)
+      assert.same({}, wow.chat)
+      assert.same({}, wow.uiErrors)
+    end)
+
+    it("AC2: while placing a ring, ends placing and leaves the editor closed", function()
+      Init()
+      wow.InstallGamepadUI()
+      wow.SetInputStyle("Gamepad")
+      wow.InstallMacros()
+      wow.InstallActionBar()
+      wow.MakeGamepadActionBar()
+      wow.AllowBarReads()
+      ns.Rings.Create()
+      Button():Click()
+      wow.PressKey("PAD4")
+      local panel = _G.SofaboundRing_PlacePanel
+      assert.is_true(panel:IsShown())
+      assert.is_false(ns.RingEditor.GetFrame():IsShown())
+      Button():Click()
+      assert.is_false(panel:IsShown())
+      assert.is_false(ns.RingEditor.IsShown())
+      assert.is_false(ns.RingEditor.GetFrame():IsShown())
+    end)
+
+    it("AC2: other mouse buttons do nothing", function()
+      Init()
+      for _, mouse in ipairs({ "RightButton", "MiddleButton" }) do
+        Button():Click(mouse)
+        wow.MouseDown(Button(), mouse)
+        assert.same({ 0, 1 }, IconOffset())
+        assert.is_false(ns.RingEditor.IsShown())
+      end
+    end)
+
+    it("AC3: shows each refusal in red only, and opens nothing", function()
+      for _, case in ipairs({
+        { "COMBAT_TEXT", function() wow.inCombat = true end },
+        { "OFF_TEXT", function() SofaboundDB.rings.enabled = false end },
+        { "UNAVAILABLE_TEXT", function() ns.Rings.IsAvailable = function() return false end end },
+      }) do
+        Init()
+        case[2]()
+        Button():Click()
+        assert.equal(1, #wow.uiErrors)
+        assert.equal(ns.Rings[case[1]], wow.uiErrors[1].text)
+        assert.same({}, wow.chat)
+        assert.is_false(ns.RingEditor.IsShown())
+        AssertClean()
+      end
+    end)
+
+    it("moves the icon 1 px right and down while the left button is held", function()
+      Init()
+      wow.MouseDown(Button())
+      assert.same({ 1, 0 }, IconOffset())
+      wow.MouseUp(Button(), "RightButton")
+      assert.same({ 1, 0 }, IconOffset())
+      wow.MouseUp(Button())
+      assert.same({ 0, 1 }, IconOffset())
+    end)
+  end)
+
+  describe("dragging (AC4)", function()
+    it("follows the cursor's direction at any scale, keeps the radius and saves the angle", function()
+      for _, scale in ipairs({ 1, 0.64 }) do
+        Init()
+        map.raw.effectiveScale = scale
+        for _, case in ipairs({ { 300, 0, 0 }, { 0, 7, 90 }, { -50, 0, 180 }, { 0, -400, 270 } }) do
+          DragTo(case[1], case[2])
+          assert.near(case[3], SofaboundDB.minimapButton.angle, 1e-6)
+          AssertAt(case[3])
+        end
+        assert.is_false(ns.RingEditor.IsShown())
+        AssertClean()
+      end
+    end)
+
+    it("restores the saved angle after a reload", function()
+      Init()
+      DragTo(-10, -10)
+      Init({ db = SofaboundDB })
+      AssertAt(225)
+    end)
+
+    it("works in combat", function()
+      Init()
+      wow.inCombat = true
+      DragTo(0, 50)
+      AssertAt(90)
+    end)
+
+    it("looks pressed and glows until the drag stops, which ends the updates", function()
+      Init()
+      wow.DragStart(Button())
+      assert.same({ 1, 0 }, IconOffset())
+      assert.is_true(Button().highlightLocked)
+      wow.DragStop(Button())
+      assert.same({ 0, 1 }, IconOffset())
+      assert.is_false(Button().highlightLocked)
+      PointAt(0, 50)
+      wow.RunOnUpdate(0.01)
+      AssertAt(155)
+    end)
+
+    it("ends when the button or the minimap hides mid-drag, and keeps the last angle", function()
+      for _, hide in ipairs({ function() Button():Hide() Button():Show() end,
+        function() map.raw:Hide() map.raw:Show() end }) do
+        Init()
+        wow.DragStart(Button())
+        PointAt(0, 50)
+        wow.RunOnUpdate(0.01)
+        hide()
+        PointAt(50, 0)
+        wow.RunOnUpdate(0.01)
+        AssertAt(90)
+        assert.equal(90, SofaboundDB.minimapButton.angle)
+        assert.same({ 0, 1 }, IconOffset())
+        assert.is_false(Button().highlightLocked)
+        AssertClean()
+      end
+    end)
+
+    it("keeps the angle with the cursor on the centre, or without a centre", function()
+      Init()
+      DragTo(0, 0)
+      AssertAt(155)
+      map.raw.stubCenter = nil
+      wow.DragStart(Button())
+      wow.RunOnUpdate(0.01)
+      AssertAt(155)
+      assert.equal(155, SofaboundDB.minimapButton.angle)
+    end)
+  end)
+
+  it("AC5: cleans a saved angle", function()
+    Init()
+    local Clean = ns.MinimapButton.CleanAngle
+    for _, bad in ipairs({ "90", true, {}, 0 / 0, math.huge, -math.huge }) do assert.equal(155, Clean(bad)) end
+    assert.equal(155, Clean(nil))
+    for angle, want in pairs({ [515] = 155, [-10] = 350, [0] = 0, [90.5] = 90.5, [-720] = 0 }) do
+      assert.equal(want, Clean(angle))
+    end
+    local huge = Clean(1e308)
+    assert.is_true(huge >= 0 and huge <= 360)
+    Init({ db = { minimapButton = { enabled = true, angle = -10 } } })
+    AssertAt(350)
+    Init({ db = { minimapButton = { enabled = true, angle = 0 / 0 } } })
+    AssertAt(155)
+  end)
+
+  describe("tooltip (AC6)", function()
+    local TEXT = "Sofabound\nClick to open the ring editor.\nDrag to move this button."
+
+    it("shows its three lines toward the middle of the screen, and hides on leave", function()
+      Init()
+      Hover("OnEnter")
+      assert.is_true(tip.raw:IsShown())
+      assert.equal(TEXT, tip.text)
+      assert.equal(Button(), tip.owner)
+      assert.same({ "TOPRIGHT", Button(), "BOTTOMLEFT", 0, 0 }, { tip.raw:GetPoint(1) })
+      Hover("OnLeave")
+      assert.is_false(tip.raw:IsShown())
+    end)
+
+    it("hides when the button hides", function()
+      Init()
+      Hover("OnEnter")
+      Button():Hide()
+      assert.is_false(tip.raw:IsShown())
+    end)
+
+    it("hides when a drag starts, and stays away until it ends", function()
+      Init()
+      Hover("OnEnter")
+      wow.DragStart(Button())
+      assert.is_false(tip.raw:IsShown())
+      Hover("OnEnter")
+      assert.is_false(tip.raw:IsShown())
+      wow.DragStop(Button())
+      Hover("OnEnter")
+      assert.is_true(tip.raw:IsShown())
+    end)
+  end)
+
+  describe("the setting (AC7)", function()
+    it("is on by default, hides and shows the button at once, in combat too, and keeps the angle", function()
+      Init()
+      local setting = wow.settingsUI.settings[SETTING]
+      assert.is_true(setting:GetValue())
+      DragTo(0, 50)
+      for _, combat in ipairs({ false, true }) do
+        wow.inCombat = combat
+        setting:SetValue(false)
+        assert.is_false(SofaboundDB.minimapButton.enabled)
+        assert.is_false(Button():IsShown())
+        setting:SetValue(true)
+        assert.is_true(Button():IsShown())
+        AssertAt(90)
+        assert.equal(90, SofaboundDB.minimapButton.angle)
+      end
+    end)
+
+    it("a saved off starts hidden, and ticking it shows the button", function()
+      Init({ db = { minimapButton = { enabled = false, angle = 20 } } })
+      assert.is_false(Button():IsShown())
+      wow.settingsUI.settings[SETTING]:SetValue(true)
+      assert.is_true(Button():IsShown())
+      AssertAt(20)
+    end)
+
+    it("without the module, only its row is left out", function()
+      Init({ before = function() ns.MinimapButton = nil end })
+      assert.is_nil(wow.settingsUI.settings[SETTING])
+      assert.equal(1, #wow.settingsUI.addOnCategories)
+    end)
+  end)
+
+  it("AC8: without a usable Minimap there's no button and no error, and the settings page registers", function()
+    for _, junk in ipairs({ false, { GetWidth = 1 }, 5 }) do
+      Init({ noMinimap = true, before = function() _G.Minimap = junk or nil end })
+      assert.is_nil(Button())
+      assert.equal(1, #wow.settingsUI.addOnCategories)
+      wow.settingsUI.settings[SETTING]:SetValue(false)
+      assert.is_false(SofaboundDB.minimapButton.enabled)
+      AssertClean()
+    end
+  end)
+
+  it("AC9: the fake Minimap catches setters, hooks and writes", function()
+    local fake = wow.MakeMinimap()
+    for _, use in ipairs({ function(m) m:SetSize(1, 1) end, function(m) m:HookScript("OnShow", print) end,
+      function(m) m:SetScript("OnShow", print) end, function(m) m.x = 1 end,
+      function(m) _G.hooksecurefunc(m, "Show", print) end }) do
+      assert.has_error(function() use(fake.proxy) end)
+    end
+    assert.equal(5, #fake.problems)
+  end)
+
+  it("AC9: only MinimapButton.lua names Minimap, and no file names Blizzard's other minimap frames", function()
+    for _, file in ipairs(wow.TocFiles()) do
+      local handle = assert(io.open("Sofabound/" .. file, "r"))
+      local text = handle:read("*a")
+      handle:close()
+      assert.is_nil(text:find("MinimapCluster", 1, true), file)
+      assert.is_nil(text:find("MinimapContainer", 1, true), file)
+      if file ~= "MinimapButton.lua" then assert.is_nil(text:find("%f[%w_]Minimap%f[^%w_]%s*[:.,)]"), file) end
+    end
+  end)
+end)

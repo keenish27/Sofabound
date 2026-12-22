@@ -18,6 +18,9 @@ It targets World of Warcraft: Forever (interface 16001).
 - **A and B on the buttons.** Confirmations now show the A and B icons on their buttons, like
   Blizzard's own pop-ups, instead of in a bar below. That's Change Name, Delete and Clear in the
   ring editor, and the Auction House Buy dialog.
+- **Minimap button.** Click the Sofabound button on the minimap with the mouse to open the ring
+  editor, and drag it to move it around the edge. `/sofa rings` still works. It's on by default:
+  turn off "Minimap button" in the settings if you don't want it.
 
 ## New in 0.10.0
 
@@ -104,6 +107,9 @@ It targets World of Warcraft: Forever (interface 16001).
   is on the Add slice picker's Gear tab, and it's no longer on Items. Picking gear you aren't
   wearing puts it on. When the editor can't do something, it says so in red at the top of the
   screen. What it did shows in chat.
+- **Minimap button.** Click it with the mouse to open or close the ring editor, or drag it around the
+  minimap's edge. The controller's cursor can't reach the minimap, so use `/sofa rings` or Edit rings
+  in the settings instead. You can turn the button off in the settings.
 
 ## Install
 

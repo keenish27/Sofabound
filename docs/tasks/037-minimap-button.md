@@ -3,7 +3,7 @@ Spec: docs/specs/037-minimap-button.md
 
 | Task | Title | Depends on | Sensitive | UI | Status |
 |---|---|---|---|---|---|
-| T1 | Add the minimap button and its settings checkbox | none | yes | no | todo |
+| T1 | Add the minimap button and its settings checkbox | none | yes | no | done |
 
 ## Shared decisions
 ### Release

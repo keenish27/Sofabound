@@ -97,6 +97,8 @@
 --   wow.MakeGameTooltip()     -- fake GameTooltip and GameTooltip_SetDefaultAnchor (spec 023): .calls,
 --                             -- .text, .answers[name], .Take(owner, text), .Vanish(), and
 --                             -- wow.GameTooltipProblems() (a list that must stay empty)
+--   wow.MakeMinimap()         -- fake Minimap (spec 037): .raw (move, scale, hide it here), .proxy (what Sofabound
+--                             -- sees) and .problems (writes, setters and hooks; must stay empty)
 --   frame.stubCenter = { x, y } / frame.stubRect = { left, bottom, width, height } -- GetCenter / GetRect
 --   wow.uiPanels.center = frame / wow.bagsOpen = true  -- window-open signals (GetUIPanel, IsAnyBagOpen)
 --   wow.wraps / wow.secureActions / wow.drivers -- recorded SecureHandlerWrapScript calls, item/spell/toy
@@ -182,6 +184,8 @@ local INSTALLED = {
   "GamepadMainActionBarFrame",
   -- Blizzard's shared tooltip; only present after M.MakeGameTooltip() (spec 023 T6).
   "GameTooltip", "GameTooltip_SetDefaultAnchor", "GameTooltipDefaultContainer",
+  -- Blizzard's minimap; only present after M.MakeMinimap() (spec 037).
+  "Minimap",
   -- Club and guild API watches; only present after M.MakeCommunitiesFrame() (spec 022). The frame
   -- itself is a named frame, cleared with the others.
   "C_Club", "C_ClubFinder", "C_GuildInfo", "GuildRoster",
@@ -766,6 +770,18 @@ function Frame:IsObjectType(objectType)
 end
 function Frame:SetFrameLevel(level) self.frameLevel = level end
 function Frame:GetFrameLevel() return self.frameLevel end
+--- SetFixedFrameStrata(isFixed) / SetFixedFrameLevel(isFixed) (SimpleFrameAPIDocumentation.lua:1260, :1249;
+--  both IsProtectedFunction): recorded. In the client a fixed strata or level doesn't follow the parent's.
+function Frame:SetFixedFrameStrata(isFixed)
+  assert(type(isFixed) == "boolean", "SetFixedFrameStrata: isFixed must be a boolean")
+  if Blocked(self, "SetFixedFrameStrata") then return end
+  self.fixedStrata = isFixed
+end
+function Frame:SetFixedFrameLevel(isFixed)
+  assert(type(isFixed) == "boolean", "SetFixedFrameLevel: isFixed must be a boolean")
+  if Blocked(self, "SetFixedFrameLevel") then return end
+  self.fixedLevel = isFixed
+end
 function Frame:SetClampedToScreen(clamped) self.clamped = clamped and true or false end
 --- SetToplevel(toplevel) / IsToplevel (SimpleFrameAPIDocumentation.lua): the client raises a
 --  top-level frame above its strata siblings when clicked. The stub only records the flag.
@@ -977,10 +993,10 @@ end
 --  filling the button, and sets the file on it. The client draws the normal one when enabled, the
 --  pushed one while held and the disabled one when disabled; the stub doesn't model which is drawn
 --  (tests read IsEnabled). Only file paths are modeled, not Texture objects or atlases.
-local function StateTexture(button, key, asset)
+local function StateTexture(button, key, asset, layer)
   local texture = button[key]
   if not texture then
-    texture = button:CreateTexture(nil, "ARTWORK")
+    texture = button:CreateTexture(nil, layer or "ARTWORK")
     texture:SetAllPoints(button)
     button[key] = texture
   end
@@ -989,6 +1005,13 @@ end
 function Button:SetNormalTexture(asset) StateTexture(self, "normalTexture", asset) end
 function Button:SetPushedTexture(asset) StateTexture(self, "pushedTexture", asset) end
 function Button:SetDisabledTexture(asset) StateTexture(self, "disabledTexture", asset) end
+--- SetHighlightTexture(asset[, blendMode]) (SimpleButtonAPIDocumentation.lua:391): the mouse-over art, on the
+--  HIGHLIGHT layer. blendMode is recorded as passed; the docs don't give its default.
+function Button:SetHighlightTexture(asset, blendMode)
+  StateTexture(self, "highlightTexture", asset, "HIGHLIGHT")
+  self.highlightTexture:SetBlendMode(blendMode)
+end
+function Button:GetHighlightTexture() return self.highlightTexture end
 function Button:GetNormalTexture() return self.normalTexture end
 function Button:GetPushedTexture() return self.pushedTexture end
 function Button:GetDisabledTexture() return self.disabledTexture end
@@ -1160,7 +1183,8 @@ local function RawFrame(frameType, name, parent)
     frameType = frameType, name = name, parent = parent,
     events = {}, scripts = {}, shown = true,
     frameLevel = parent and parent.frameLevel and parent.frameLevel + 1 or 0, -- like the client: parent + 1
-    points = {}, fontStrings = {}, alpha = 1, mouseEnabled = false, strata = "MEDIUM",
+    points = {}, fontStrings = {}, alpha = 1, mouseEnabled = false,
+    strata = parent and parent.strata or "MEDIUM", -- like the client: the parent's
     enabled = true, checked = false, children = {}, attributes = {}, cooldownCalls = {},
     autoFocus = frameType == "EditBox" or nil,
   }, class)
@@ -6135,6 +6159,34 @@ function M.GameTooltipProblems()
     for _, region in ipairs(frame.fontStrings) do Check(region) end
   end
   return problems
+end
+
+--- Blizzard's minimap (spec 037; opt-in, call it before ADDON_LOADED): a mouse-enabled 198 x 198 frame of
+--  type "Minimap" in the LOW strata it gets from MinimapCluster (Blizzard_Minimap/Mainline/Minimap.xml:4, :56).
+--  Sofabound sees only a proxy with the four `reads`. Any other method (setters, HookScript) or write
+--  (hooksecurefunc writes too) is listed in `problems` and raises. Returns { raw, proxy, problems }.
+function M.MakeMinimap()
+  local reads = { GetWidth = true, GetCenter = true, GetEffectiveScale = true, IsVisible = true }
+  local raw = RawFrame("Frame", nil, _G.UIParent)
+  raw.frameType, raw.strata, raw.mouseEnabled = "Minimap", "LOW", true
+  raw:SetSize(198, 198)
+  raw.stubCenter = { 1000, 600 }
+  local problems = {}
+  local function Fail(what)
+    problems[#problems + 1] = what
+    error(what .. " on Minimap; Sofabound must not", 3)
+  end
+  local proxy = setmetatable({}, {
+    __index = function(_, key)
+      local value = raw[key]
+      if type(value) ~= "function" then return value end
+      if reads[key] then return function(_, ...) return value(raw, ...) end end
+      return function() Fail("called " .. tostring(key)) end
+    end,
+    __newindex = function(_, key) Fail("wrote " .. tostring(key)) end,
+  })
+  _G.Minimap = proxy
+  return { raw = raw, proxy = proxy, problems = problems }
 end
 
 --- Installs fakes of the controller icon lookup: InputIconTextureState (Normal/Disabled only),
