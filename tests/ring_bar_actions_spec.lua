@@ -770,23 +770,11 @@ describe("RingBarActions (spec 016 T2)", function()
       assert.is_nil(A.ThingAt(FROM).icon)
     end)
 
-    it("Empty clears the slot, and says when it stays", function()
-      wow.actions[FROM] = { type = "spell", id = 100 }
-      assert.is_true(A.Empty(FROM))
-      assert.same({ "ClearCursor", "PickupAction " .. FROM, "ClearCursor" }, Calls())
-      assert.is_nil(wow.actions[FROM])
-      assert.is_nil(wow.cursor)
-      wow.actions[FROM] = { type = "spell", id = 100 }
-      _G.PickupAction = function() error("blocked") end
-      assert.is_false((A.Empty(FROM)))
-    end)
-
     it("combat, an invalid slot or a missing API: no cursor or action call", function()
       local thing = Take("spell")
       local function AssertAll(slot, text)
         assert.same({ nil, text }, { A.TakeOff(slot) })
         assert.same({ false, "failed", text }, { A.PutOn(thing, slot) })
-        assert.same({ false, text }, { A.Empty(slot) })
         NoActionCalls()
         assert.same({}, wow.blocked)
       end
@@ -813,7 +801,6 @@ describe("RingBarActions (spec 016 T2)", function()
         wow.actions[slot] = Copy(CASES.spell.action)
         assert.same({ nil, INVALID }, { A.TakeOff(slot) })
         assert.same({ false, "failed", INVALID }, { A.PutOn(thing, slot) })
-        assert.same({ false, INVALID }, { A.Empty(slot) })
         assert.same(CASES.spell.action, wow.actions[slot])
         NoActionCalls()
       end
@@ -824,7 +811,7 @@ describe("RingBarActions (spec 016 T2)", function()
       AssertNoChange(507)
       for _, slot in ipairs({ FIRST, 300, 499, 508 }) do -- 300: a stance bar's
         assert.is_true(A.PutOn(thing, slot))
-        assert.is_true(A.Empty(slot))
+        assert.is_table(A.TakeOff(slot))
       end
       wow.actionCalls = {}
 

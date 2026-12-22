@@ -24,7 +24,6 @@ RingBarActions.UNAVAILABLE_TEXT = "The gamepad action bar isn't available."
 -- Placeholder for a slot whose action name is uncached, secret or of a type without a name lookup.
 RingBarActions.UNKNOWN_FALLBACK = "Unknown"
 RingBarActions.COMBAT_FALLBACK = "You can't do that while in combat."
-RingBarActions.REMOVE_FAILED_TEXT = "Couldn't remove that ring from the slot."
 RingBarActions.CANT_MOVE_TEXT = "That action can't be moved. Nothing changed."
 RingBarActions.CANT_UNBIND_FALLBACK = "That action can't be unbound."
 
@@ -609,17 +608,6 @@ function RingBarActions.PutOn(thing, slot)
   DropCursor()
   if placed and IsFilled(slot) then return true end
   return false, "failed", PlaceFailure(thing)
-end
-
---- Drops what's on a storage slot. Returns true when it's empty, else false and a text.
-function RingBarActions.Empty(slot)
-  local refusal = ChangeRefusal(slot)
-  if refusal then return false, refusal end
-  DropCursor()
-  pcall(PickupAction, slot)
-  DropCursor()
-  if IsFilled(slot) == false then return true end
-  return false, RingBarActions.REMOVE_FAILED_TEXT
 end
 
 --- The text for a held thing Blizzard doesn't let the player unbind (ActionBindingUtil.lua:290-308), or nil.

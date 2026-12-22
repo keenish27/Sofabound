@@ -13,9 +13,8 @@ local RingEditorPlacePanel = {}
 ns.RingEditorPlacePanel = RingEditorPlacePanel
 
 local PANEL_NAME, FOOTER_NAME = "SofaboundRing_PlacePanel", "SofaboundRing_PlaceFooter"
-local WIDTH, HEIGHT, HOLDING_HEIGHT = 485, 180, 205
--- Its centre is 75 above the screen's. Anchored by the top, so it grows downwards.
-local TOP_Y = 75 + HEIGHT / 2
+local WIDTH, HEIGHT = 485, 180
+local CENTER_Y = 75
 local TEXT_W = 440
 local TITLE_Y, TITLE_PAD_W, TITLE_PAD_H = -7, 60, 34
 local INSTRUCTION_Y, NAME_Y, GAP, ICON_SIZE = -50, -95, 10, 40
@@ -23,7 +22,7 @@ local INSTRUCTION_Y, NAME_Y, GAP, ICON_SIZE = -50, -95, 10, 40
 local TITLE_LEVEL_OFFSET = 2
 
 local TITLE_FONT, INSTRUCTION_FONT = "GameFontNormalLarge2", "GameFontNormalLarge"
-local NAME_FONT, STATUS_FONT = "GameFontNormalLarge2", "GameFontHighlightSmall"
+local NAME_FONT = "GameFontNormalLarge2"
 local WHITE = { 1, 1, 1 } -- WHITE_FONT_COLOR
 
 local BACKGROUND, TITLE_BACKGROUND = Art.DIALOG_BACKGROUND, Art.DIALOG_BACKGROUND_DARK
@@ -37,8 +36,6 @@ local INSTRUCTION = { "GAMEPAD_EDIT_FRAME_BIND_INFO_FRAME_BIND_INSTRUCTION",
 local BACK, CANCEL = { "FRAME_ACTION_BACK", "Back" }, { "FRAME_ACTION_CANCEL", "Cancel" }
 local UNBIND = { "FRAME_ACTION_UNBIND", "Unbind" }
 local RING_NAME = "Ring %s"
-local RING_PLACED = "Ring %s is placed. Place this action somewhere else or unbind it."
-local RING_HELD = "Place Ring %s somewhere else or unbind it."
 
 local panel, onHide, view
 
@@ -75,9 +72,6 @@ local function NewContents()
   panel.icon = panel:CreateTexture(nil, "ARTWORK")
   panel.icon:SetSize(ICON_SIZE, ICON_SIZE)
   panel.icon:SetPoint("TOP", panel.actionName, "BOTTOM", 0, -GAP)
-  panel.status = NewText(panel, STATUS_FONT)
-  panel.status:SetPoint("TOP", panel.icon, "BOTTOM", 0, -GAP)
-  panel.status:SetWidth(TEXT_W)
 end
 
 --- Also runs when only a parent hides (Alt-Z). Hiding the panel itself too means it can't come back
@@ -96,7 +90,7 @@ local function Create()
   panel:Hide()
   panel:SetFrameStrata("DIALOG")
   panel:SetSize(WIDTH, HEIGHT)
-  panel:SetPoint("TOP", UIParent, "CENTER", 0, TOP_Y)
+  panel:SetPoint("CENTER", UIParent, "CENTER", 0, CENTER_Y)
   Art.DecorateDialog(panel, BACKGROUND)
   NewTitleBox()
   NewContents()
@@ -115,13 +109,10 @@ local function DrawTitle()
 end
 
 local function DrawAction()
-  local ringID = RingBarLayout.EscapeName(view.ringID)
   local name = type(view.name) == "string" and RingBarLayout.EscapeName(view.name) or ""
-  if not view.holding or view.heldRing then name = RING_NAME:format(ringID) end
+  if not view.holding or view.heldRing then name = RING_NAME:format(RingBarLayout.EscapeName(view.ringID)) end
   panel.actionName:SetText(name)
   panel.icon:SetTexture(view.icon)
-  panel.status:SetText(view.holding and (view.heldRing and RING_HELD or RING_PLACED):format(ringID) or "")
-  panel.status:SetShown(view.holding and true or false)
 end
 
 local function DrawFooter(gamepad)
@@ -129,8 +120,8 @@ local function DrawFooter(gamepad)
     ControllerUI.HideFooter(panel.footer)
     return
   end
-  local back = { label = Text(view.holding and CANCEL or BACK), enabled = true }
-  local unbind = view.holding and { label = Text(UNBIND), enabled = true } or nil
+  local back = { label = Text(view.moving and CANCEL or BACK), enabled = true }
+  local unbind = view.moving and { label = Text(UNBIND), enabled = true } or nil
   ControllerUI.SetFooterPrompts(panel.footer, { unbind, back }, true)
 end
 
@@ -144,7 +135,6 @@ local function DrawTooltip()
 end
 
 local function DrawPanel()
-  panel:SetHeight(view.holding and HOLDING_HEIGHT or HEIGHT)
   DrawTitle()
   panel.instruction:SetText(Text(INSTRUCTION))
   DrawAction()
@@ -161,6 +151,7 @@ end
 --    icon      the ring's icon, or the held action's
 --    holding   something came off the bar and is held
 --    heldRing  what's held is that same ring
+--    moving    the ring was picked up from the bar: X Unbind and B Cancel, else B Back alone
 --    name      the held action's raw name (escaped here)
 --    tooltip   { kind = "spell" or "item", id = number } for a held spell or item, else nil
 function RingEditorPlacePanel.Draw(newView)

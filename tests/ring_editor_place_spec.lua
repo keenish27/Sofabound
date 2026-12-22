@@ -1,5 +1,5 @@
 -- Placing a ring on the action bar (spec 033 T3), through real key presses: RingEditorPlace.lua with the
--- editor, the Place panel and the bar calls on the client stubs. AC7, AC9 (placing), AC11.
+-- editor, the Place panel and the bar calls on the client stubs. AC7, AC9 (placing), AC11, and spec 035.
 local wow = require("tests.wow_stubs")
 
 local PANEL = "SofaboundRing_PlacePanel"
@@ -7,6 +7,7 @@ local KEYS = { "PADDLEFT", "PADDUP", "PADDRIGHT", "PADDDOWN", "PAD3", "PAD4", "P
 local HINT = "Drag the ring onto an action bar to place it."
 local CANT_MOVE = "That action can't be moved. Nothing changed."
 local JUMP = "Blizzard doesn't allow changing Jump (A)."
+local X_LOCKED = "Blizzard doesn't allow changing Interact (X)."
 local NOT_BACK = "Couldn't put %s back on your action bar."
 local DOT = " \194\183 "
 local LT, RT = "PADLTRIGGER", "PADRTRIGGER"
@@ -53,6 +54,15 @@ describe("placing a ring (spec 033 T3)", function()
   local function Chat()
     local out = {}
     for i, line in ipairs(wow.chat) do out[i] = line:gsub("^.-: ", "") end
+    return out
+  end
+
+  -- The labels of the footer's visible prompts, in order.
+  local function Footer()
+    local out = {}
+    for _, prompt in ipairs(Panel().footer.prompts) do
+      if prompt.icon:IsShown() then out[#out + 1] = prompt.text:GetText() end
+    end
     return out
   end
 
@@ -579,8 +589,9 @@ describe("placing a ring (spec 033 T3)", function()
       assert.is_false(ns.AHXShortcuts.IsLive())
       Press("PAD4")
       AssertKept({ PAD3 = 5 }, 5)
-      Put(1, 1, "spell")
-      Press("PADDLEFT", "PAD3") -- Unbind
+      Put(1, 1, "ring")
+      Put(1, 2, "spell")
+      Press("PADDLEFT", "PADDUP", "PAD3") -- Unbind
       assert.same({ "Unbound Fireball." }, Chat())
       assert.is_false(ns.AHXShortcuts.IsLive())
       Editor.Close()
@@ -621,7 +632,7 @@ describe("placing a ring (spec 033 T3)", function()
       assert.is_true(IsPlacing())
       assert.equal("Fireball", Panel().actionName:GetText())
       assert.equal(500, Panel().icon:GetTexture())
-      assert.equal("Cancel", Panel().footer.prompts[2].text:GetText())
+      assert.same({ "Back" }, Footer())
       assert.is_nil(wow.cursor)
       Press("PADDUP")
       assert.equal("Bread", Panel().actionName:GetText())
@@ -637,7 +648,7 @@ describe("placing a ring (spec 033 T3)", function()
       Put(1, 1, "ring")
       Press("PAD4", "PADDLEFT")
       assert.same({}, Bar())
-      assert.is_true(Panel().status:IsShown())
+      assert.same({ "Unbind", "Cancel" }, Footer())
       assert.equal(ns.Rings.WantedIcon(ns.Rings.Get("1").record), Panel().icon:GetTexture())
       Press("PADDUP")
       assert.same({ [Slot(1, 2)] = "macro " .. MacroIndex("1") }, Bar())
@@ -649,13 +660,29 @@ describe("placing a ring (spec 033 T3)", function()
       AssertEnded(true)
     end)
 
-    it("another ring is held and unbound by its ring name, not its macro's", function()
-      Put(1, 1, "food")
-      Press("PAD4", "PADDLEFT")
+    it("moving: another ring is held and unbound by its ring name, not its macro's", function()
+      Put(1, 1, "ring")
+      Put(1, 2, "food")
+      Press("PAD4", "PADDLEFT", "PADDUP")
       assert.equal("Ring Food", Panel().actionName:GetText())
+      assert.same({ "Unbind", "Cancel" }, Footer())
       Press("PAD3")
       assert.same({ "Unbound Ring Food." }, Chat())
+      assert.same({ [Slot(1, 2)] = "macro " .. MacroIndex("1") }, Bar())
       AssertEnded(true)
+    end)
+
+    it("X while placing is a locked press, also with an action held (035 AC6)", function()
+      Put(1, 1, "spell")
+      Press("PAD4", "PAD3", "PADDLEFT")
+      local calls, bar = #wow.actionCalls, Bar()
+      Press("PAD3")
+      assert.same({ X_LOCKED, X_LOCKED }, Reds())
+      assert.equal(calls, #wow.actionCalls)
+      assert.same(bar, Bar())
+      assert.equal("Fireball", Panel().actionName:GetText())
+      assert.is_true(IsPlacing())
+      assert.same({}, wow.chat)
     end)
 
     it("a type that can't be held, or a locked slot: red, nothing changes, placing goes on", function()
@@ -697,7 +724,7 @@ describe("placing a ring (spec 033 T3)", function()
     end)
 
     it("B and X only act with no trigger; with one they're slots", function()
-      Put(1, 1, "spell")
+      Put(1, 1, "ring")
       local before = Bar()
       wow.SetGamepadActiveBar("Left")
       Press("PAD4")
@@ -732,7 +759,7 @@ describe("placing a ring (spec 033 T3)", function()
     local HELD = { petaction = { "Bite", 800 }, flyout = { "Blessings", 700 }, equipmentset = { "Tank", 750 },
       spell = { "Fireball", 500, "SetSpellByID" }, item = { "Bread", 600, "SetItemByID" } }
 
-    it("each type: shown, with a tooltip only for a spell or item, placed, and cancelled", function()
+    it("each type: shown, with a tooltip only for a spell or item, left off the bar by B, and placed", function()
       for kind, want in pairs(HELD) do
         wow.actions, wow.chat = {}, {}
         Put(1, 1, kind)
@@ -742,9 +769,11 @@ describe("placing a ring (spec 033 T3)", function()
         assert.equal(want[2], Panel().icon:GetTexture(), kind)
         assert.equal(want[3] ~= nil, _G.GameTooltip:IsShown() and true or false, kind)
         Press("PAD2")
-        assert.same(before, Bar(), kind)
+        assert.same({ [Slot(1, 1)] = "macro " .. MacroIndex("1") }, Bar(), kind)
         AssertEnded(true)
         assert.is_falsy(_G.GameTooltip:IsShown())
+        wow.actions = {}
+        Put(1, 1, kind)
         Press("PAD4", "PADDLEFT", "PADDUP")
         assert.equal(before[Slot(1, 1)], Bar()[Slot(1, 2)], kind)
         assert.equal("macro " .. MacroIndex("1"), Bar()[Slot(1, 1)], kind)
@@ -764,33 +793,38 @@ describe("placing a ring (spec 033 T3)", function()
       assert.same({}, wow.chat)
     end)
 
-    it("X on what Blizzard won't unbind: red, still held with the keys bound; then B restores the bar", function()
+    it("moving: X on what Blizzard won't unbind: red, still held with the keys bound; then B swaps them", function()
       for _, kind in ipairs({ "petaction", "aspects" }) do
         wow.actions, wow.uiErrors = {}, {}
         wow.petHasActionBar = kind == "petaction"
-        Put(1, 1, kind)
+        Put(1, 1, "ring")
+        Put(1, 2, kind)
         local before = Bar()
-        Press("PAD4", "PADDLEFT")
+        Press("PAD4", "PADDLEFT", "PADDUP")
         local shown = Panel().actionName:GetText()
         Press("PAD3")
         assert.same({ "That action can't be unbound." }, Reds())
         assert.is_true(IsPlacing())
         assert.equal(shown, Panel().actionName:GetText())
         Press("PAD2")
-        assert.same(before, Bar())
+        assert.same({ [Slot(1, 1)] = before[Slot(1, 2)], [Slot(1, 2)] = before[Slot(1, 1)] }, Bar())
         AssertEnded(true)
       end
       assert.same({}, wow.chat)
     end)
 
     it("names with | in them are escaped once, in the panel, chat and the red line", function()
-      Put(1, 1, "frost")
-      Press("PAD4", "PADDLEFT")
+      local function HoldFrost()
+        wow.actions = {}
+        Put(1, 1, "ring")
+        Put(1, 2, "frost")
+        Press("PAD4", "PADDLEFT", "PADDUP")
+      end
+      HoldFrost()
       assert.equal("Frost ||cff0000", Panel().actionName:GetText())
       Press("PAD3")
       assert.same({ "Unbound Frost ||cff0000." }, Chat())
-      Put(1, 1, "frost")
-      Press("PAD4", "PADDLEFT")
+      HoldFrost()
       wow.spells[101] = nil
       Press("PAD2")
       assert.same({ NOT_BACK:format("Frost ||cff0000") }, Reds())
@@ -812,15 +846,29 @@ describe("placing a ring (spec 033 T3)", function()
   end)
 
   describe("ending early", function()
-    local before
-    -- Two changes, so the undo has an order: the ring on slot 1, Fireball on 2, Bread held.
-    local function HoldBread()
-      wow.actions = {}
-      Put(1, 1, "spell")
-      Put(1, 2, "item")
-      before = Bar()
-      Press("PAD4", "PADDLEFT", "PADDUP")
+    -- Both leave Bread held. Placing: the ring on slot 1, Fireball on 2. Moving: the ring picked up from
+    -- slot 3 and put on 1, Fireball on 2, and 3 empty.
+    local HOLD = {
+      placing = function()
+        wow.actions = {}
+        Put(1, 1, "spell")
+        Put(1, 2, "item")
+        Press("PAD4", "PADDLEFT", "PADDUP")
+      end,
+      moving = function()
+        wow.actions = {}
+        Put(1, 1, "spell")
+        Put(1, 2, "item")
+        Put(1, 3, "ring")
+        Press("PAD4", "PADDRIGHT", "PADDLEFT", "PADDUP")
+      end,
+    }
+    local function HoldBread(how)
+      HOLD[how or "placing"]()
       assert.equal("Bread", Panel().actionName:GetText())
+    end
+    local function Placed(third)
+      return { [Slot(1, 1)] = "macro " .. MacroIndex("1"), [Slot(1, 2)] = "spell 100", [Slot(1, 3)] = third }
     end
 
     -- Every way out but a placement or an unbind: true when the editor comes back.
@@ -842,33 +890,30 @@ describe("placing a ring (spec 033 T3)", function()
     }
 
     for label, case in pairs(ENDINGS) do
-      it(label .. ": the bar is as before, the undo runs once and the keys are free", function()
-        HoldBread()
-        local undo, undos = ns.RingPlaceSession.New, 0
-        local meta = getmetatable(undo({}, {})).__index
-        local real = meta.Undo
-        meta.Undo = function(...)
-          undos = undos + 1
-          return real(...)
-        end
-        case[1]()
-        meta.Undo = real
-        assert.equal(1, undos)
-        assert.same(before, Bar())
-        assert.same({}, wow.uiErrors)
-        AssertEnded(case[2])
-        if wow.inCombat then LeaveCombat() end
-        local calls = #wow.actionCalls
-        UIParent:Hide()
-        UIParent:Show()
-        wow.AdvanceTime(1)
-        assert.equal(calls, #wow.actionCalls)
-        assert.is_false(Panel():IsShown())
-      end)
+      for how in pairs(HOLD) do
+        it(label .. ", " .. how .. ": placements stay, only B while moving uses the bar (035 AC1, AC4, AC7)", function()
+          HoldBread(how)
+          local puts = label == "B" and how == "moving"
+          local expected, calls = Placed(puts and "item 200" or nil), #wow.actionCalls
+          case[1]()
+          assert.same(expected, Bar())
+          assert.equal(puts, #wow.actionCalls > calls)
+          assert.same({}, wow.uiErrors)
+          assert.same({}, wow.chat)
+          AssertEnded(case[2])
+          if wow.inCombat then LeaveCombat() end
+          calls = #wow.actionCalls
+          UIParent:Hide()
+          UIParent:Show()
+          wow.AdvanceTime(1)
+          assert.equal(calls, #wow.actionCalls)
+          assert.is_false(Panel():IsShown())
+        end)
+      end
 
       it(label .. " with nothing held changes nothing", function()
         Put(1, 1, "spell")
-        before = Bar()
+        local before = Bar()
         Press("PAD4")
         case[1]()
         assert.same(before, Bar())
@@ -877,21 +922,32 @@ describe("placing a ring (spec 033 T3)", function()
       end)
     end
 
-    it("lockdown already on: the held action is named, and the keys are freed after combat", function()
-      HoldBread()
-      local calls = #wow.actionCalls
-      EnterCombat(true)
-      assert.same({ NOT_BACK:format("Bread") }, Reds())
-      assert.equal(calls, #wow.actionCalls)
-      assert.is_false(Panel():IsShown())
-      assert.same({ false, false }, { WindowShown(), Editor.IsShown() })
-      assert.is_truthy(Owner())
-      Press("PADDLEFT") -- the keys are still bound but do nothing
-      assert.equal(calls, #wow.actionCalls)
-      assert.same({}, wow.blocked)
-      LeaveCombat()
-      AssertEnded(false)
-      assert.equal(1, #wow.uiErrors)
+    it("B straight after the pick-up puts the ring back (035 AC4)", function()
+      Put(1, 1, "ring")
+      local before = Bar()
+      Press("PAD4", "PADDLEFT", "PAD2")
+      assert.same(before, Bar())
+      assert.same({}, wow.uiErrors)
+      AssertEnded(true)
+    end)
+
+    it("lockdown already on: no bar call, no red line, and the keys are freed after combat", function()
+      for how in pairs(HOLD) do
+        Editor.Open()
+        HoldBread(how)
+        local calls = #wow.actionCalls
+        EnterCombat(true)
+        assert.is_false(Panel():IsShown())
+        assert.same({ false, false }, { WindowShown(), Editor.IsShown() })
+        assert.is_truthy(Owner())
+        Press("PADDLEFT", "PAD2", "PAD3") -- the keys are still bound but do nothing
+        assert.equal(calls, #wow.actionCalls)
+        assert.same(Placed(), Bar())
+        assert.same({}, wow.blocked)
+        LeaveCombat()
+        AssertEnded(false)
+        assert.same({}, wow.uiErrors)
+      end
     end)
 
     it("lockdown already on with nothing held: no red line", function()
@@ -912,18 +968,21 @@ describe("placing a ring (spec 033 T3)", function()
       assert.is_true(IsPlacing())
     end)
 
-    it("an action that can't be put back is named in red", function()
-      HoldBread()
-      wow.items[200] = nil
-      Press("PAD2")
-      assert.same({ NOT_BACK:format("Bread") }, Reds())
-      assert.equal("spell 100", Bar()[Slot(1, 1)])
-      AssertEnded(true)
+    it("moving: an action that can't go back is named in red, also when its slot was filled (035 AC5)", function()
+      for _, why in ipairs({ "gone", "filled" }) do
+        wow.uiErrors = {}
+        HoldBread("moving")
+        if why == "gone" then wow.items[200] = nil else Put(1, 3, "frost") end
+        Press("PAD2")
+        assert.same({ NOT_BACK:format("Bread") }, Reds())
+        assert.same(Placed(why == "filled" and "spell 101" or nil), Bar())
+        AssertEnded(true)
+        wow.items[200] = { name = "Bread", icon = 600 }
+      end
     end)
 
-    it("B after a failed place that lost its action tries once more to put it back", function()
+    it("a failed place that lost the slot's action names it, and B then changes nothing (035 AC9)", function()
       Put(1, 1, "spell")
-      before = Bar()
       Press("PAD4")
       local place = _G.PlaceAction
       _G.PlaceAction = function() end
@@ -931,16 +990,21 @@ describe("placing a ring (spec 033 T3)", function()
       assert.same({ NOT_BACK:format("Fireball") }, Reds())
       assert.is_true(IsPlacing())
       _G.PlaceAction = place
+      local calls = #wow.actionCalls
       Press("PAD2")
-      assert.same(before, Bar())
+      assert.equal(calls, #wow.actionCalls)
       assert.equal(1, #wow.uiErrors)
+      AssertEnded(true)
     end)
 
-    it("the macro deleted: cancelled on the next frame or at a press, with the macro line", function()
-      for _, how in ipairs({ "event", "press" }) do
+    it("the macro deleted: placing ends on the next frame or at a press, with the macro line", function()
+      for _, case in ipairs({ { "event", "placing" }, { "press", "placing" }, { "event", "moving" },
+        { "press", "moving" } }) do
+        local how = case[1]
         wow.uiErrors = {}
         ns.Rings.EnsureMacro(ns.Rings.Get("1"))
-        HoldBread()
+        HoldBread(case[2])
+        local bar, calls = Bar(), #wow.actionCalls
         _G.DeleteMacro(MacroIndex("1"))
         if how == "event" then
           wow.FireEvent("UPDATE_MACROS")
@@ -951,7 +1015,8 @@ describe("placing a ring (spec 033 T3)", function()
           Press("PADDRIGHT")
         end
         AssertEnded(true)
-        assert.same(before, Bar())
+        assert.same(bar, Bar())
+        assert.equal(calls, #wow.actionCalls)
         assert.same({ "The " .. names["1"] .. " macro no longer exists. Place the ring again to make a new one." },
           Reds())
       end
@@ -967,31 +1032,37 @@ describe("placing a ring (spec 033 T3)", function()
       assert.equal("macro " .. MacroIndex("1"), Bar()[Slot(1, 1)])
     end)
 
-    it("the ring renamed, also only in case: cancelled with no macro line; changing its slices isn't a reason",
+    it("the ring renamed, also only in case: ended with no macro line; changing its slices isn't a reason",
       function()
-        Put(1, 1, "spell")
-        before = Bar()
         for _, id in ipairs({ "Snacks", "SNACKS" }) do
           Editor.Open(id == "SNACKS" and "Snacks" or "Food")
+          wow.actions = {}
+          Put(1, 1, "spell")
           Press("PAD4", "PADDLEFT")
+          local calls = #wow.actionCalls
           SlashCmdList.SOFABOUND("ring clear " .. ns.Rings.All()[2].id)
           assert.is_true(IsPlacing())
           assert.is_true(ns.Rings.Rename(ns.Rings.All()[2].id, id))
           wow.FireEvent("UPDATE_MACROS")
           AssertEnded(true)
           wow.AdvanceTime(0)
-          assert.same(before, Bar())
+          assert.equal("macro", wow.actions[Slot(1, 1)].type)
+          assert.equal(calls, #wow.actionCalls)
           assert.same({}, wow.uiErrors)
         end
       end)
 
-    it("/sofa rings while placing: cancelled, then the editor opens as usual", function()
-      HoldBread()
-      Press("PADDLEFT") -- still placing, now another action held
-      SlashCmdList.SOFABOUND("rings")
-      assert.same(before, Bar())
-      AssertEnded(true)
-      assert.same({ "tabs", 1 }, { State().area, State().tab })
+    it("/sofa rings: placing ends with the placements kept, then the editor opens as usual (035 AC7)", function()
+      for how in pairs(HOLD) do
+        HoldBread(how)
+        local calls = #wow.actionCalls
+        SlashCmdList.SOFABOUND("rings")
+        assert.same(Placed(), Bar())
+        assert.equal(calls, #wow.actionCalls)
+        assert.same({}, wow.uiErrors)
+        AssertEnded(true)
+        assert.same({ "tabs", 1 }, { State().area, State().tab })
+      end
     end)
 
     it("a hook that closes the panel while it opens leaves no keys bound", function()
@@ -1009,9 +1080,12 @@ describe("placing a ring (spec 033 T3)", function()
     for _, name in ipairs({ "SaveBindings", "SetBinding", "SetBindingClick" }) do _G[name] = Record end
     Put(1, 1, "spell")
     Put(1, 2, "ring")
+    Press("PAD4", "PADDUP", "PAD2") -- moving, then B
+    AssertEnded(true)
     Press("PAD4")
     wow.sounds = {}
-    Press("PADDLEFT", "PADDUP", "PAD1", "PAD3")
+    Press("PADDUP", "PADDLEFT", "PAD1", "PAD3")
+    AssertEnded(true)
     assert.same({}, touches)
     assert.same({}, wow.bindingCalls)
     assert.same({}, wow.gamepadBar.writes)

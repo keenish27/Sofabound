@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.1 — 2026-12-22
+- When you place a ring on your action bar, B now works as in Blizzard's own window: it goes back to the editor and everything you've placed stays. An action the ring replaced is left off your bar unless you put it on another slot first, and Escape, combat or a loading screen leave things the same way. Before, B undid all your changes.
+- If you press the ring's own slot first to pick it up and move it, the window shows X Unbind and B Cancel. B puts what you're holding back on the ring's old slot, so a ring and the action it replaced swap places. X is no longer offered while placing a ring.
+- The line of text under the ring's icon is gone from the placing window, like Blizzard's.
+
 ## 0.10.0 — 2026-12-15
 - The ring editor has a new look, like Blizzard's Macro window: your rings are cards on the left with New Ring below them, and the selected ring's icon, name and slots are on the right. The Add slice picker now opens beside the editor instead of covering the slots, and Change Name, Delete and Clear ask in a dialog in the middle of the screen, like Blizzard's own.
 - Press Y on a ring to place its macro on your real gamepad action bar, like Blizzard's spellbook: hold a trigger and press the button you want. It needs Enable Gamepad UI (Beta) on. If that slot already has an action, you hold it, so you can put it on another slot. To unbind it instead, let go of the trigger and press X, or press B to undo all your changes. The editor hides while you place and comes back when you're done. With a mouse, drag the ring card onto any action bar.
