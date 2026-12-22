@@ -18,7 +18,8 @@
 --    rules (UIParent, never anchored, created once).
 --  * Override bindings and secure attributes change only out of combat. In combat nothing binds,
 --    shows or retargets; PLAYER_REGEN_DISABLED unbinds and PLAYER_REGEN_ENABLED catches up. The
---    icons show only from Bind and hide in Unbind, so they're up only while A/B are bound.
+--    icons show only from Bind and hide in Unbind. While the ring editor or Settings is up, they
+--    can show although that window has A/B.
 --  * The bindings use a private owner frame, separate from TabSwitch's, so neither feature can
 --    clear the other's keys. Blizzard's shared controller state (the gamepad frame
 --    manager, the binding manager) is never read or written here; focus is read through
@@ -63,7 +64,8 @@ local status = nil         -- nil (not tried yet), "done" or "skipped"
 local pending = false      -- setup was asked for in combat; PLAYER_REGEN_ENABLED runs it
 local combat = false       -- between PLAYER_REGEN_DISABLED and PLAYER_REGEN_ENABLED
 local paused = false       -- what this module last told TabSwitch.SetPaused
-local bound = false        -- PAD1/PAD2 are bound on bindingOwner
+local bound = false        -- between Bind and Unbind
+local keysSet = false      -- PAD1/PAD2 are set on bindingOwner; false if bound under a Sofabound window
 local dialog, buttons      -- the Blizzard dialog and its three buttons (read only)
 local clickA, clickB       -- Sofabound secure click buttons
 local icons = {}           -- Sofabound's icon on each button, by the same keys; one may be missing
@@ -173,16 +175,24 @@ local ACTION_B = "CLICK " .. NAME_B .. ":LeftButton"
 
 --- Whether PAD1/PAD2 still run our buttons. Other UI (smart navigation, popups, Blizzard's binding
 --  manager) sets the same keys at the same priority on its own owners, and the last one set wins.
---  Without GetBindingAction, assume yes: the keys are then only re-set on events.
+--  Without GetBindingAction, assume yes: once set, the keys are then only re-set on events.
 local function OwnsKeys()
   local getAction = GetBindingAction
   if type(getAction) ~= "function" then return true end
   return getAction(KEY_A, true) == ACTION_A and getAction(KEY_B, true) == ACTION_B
 end
 
---- Points A and B at the current targets, updates the icons and (re)binds the keys. From the
---  poll, an existing binding is re-set only when another owner has taken a key, so the poll
---  doesn't churn the bindings.
+--- Whether one of Sofabound's own windows is shown. A missing module counts as not shown, a read that
+--  raises as shown (the keys are then left alone).
+local function WindowShown(module)
+  if type(module) ~= "table" or not IsFunction(module.IsShown) then return false end
+  local ok, shown = pcall(module.IsShown)
+  return not ok or shown == true
+end
+
+--- Points A and B at the current targets, updates the icons and (re)binds the keys, unless a Sofabound
+--  window is up. From the poll, keys already set are re-set only when another owner has taken one, so
+--  the poll doesn't churn the bindings.
 local function Bind(fromPoll)
   local state = ReadButtons()
   local aKey, bKey = AHBuyConfirm.ChooseTargets(state)
@@ -191,18 +201,17 @@ local function Bind(fromPoll)
   ControllerUI.SetClickTarget(clickA, aTarget)
   ControllerUI.SetClickTarget(clickB, bTarget)
   UpdateIcons(state, not fromPoll)
-  -- The poll doesn't re-take PAD1/PAD2 while Sofabound's ring editor is up over the dialog (spec 011),
-  -- so the two polls don't trade the keys every 0.2 s.
-  local editor = ns.RingEditor
-  local editorUp = fromPoll and type(editor) == "table" and IsFunction(editor.IsShown) and editor.IsShown() == true
-  if not (fromPoll and bound and (editorUp or OwnsKeys())) then
-    -- Re-set on every event-driven evaluate, and from the poll when a key was taken: other UI can
-    -- set the same keys on its own owner while the dialog stays up. Both keys stay bound even
-    -- without a target, so a press then does nothing instead of reaching the cursor behind the
+  -- Never take PAD1/PAD2 from a Sofabound window over the dialog: A there would buy. The poll takes them
+  -- once it closes.
+  local windowUp = WindowShown(ns.RingEditor) or WindowShown(ns.SettingsWindow)
+  if not (windowUp or (fromPoll and keysSet and OwnsKeys())) then
+    -- Other UI can set the same keys on its own owner while the dialog stays up. Both keys stay bound
+    -- even without a target, so a press then does nothing instead of reaching the cursor behind the
     -- dialog.
     ClearOverrideBindings(bindingOwner)
     SetOverrideBindingClick(bindingOwner, true, KEY_A, NAME_A, "LeftButton")
     SetOverrideBindingClick(bindingOwner, true, KEY_B, NAME_B, "LeftButton")
+    keysSet = true
   end
   if not bound then
     sincePoll = 0
@@ -215,6 +224,7 @@ end
 --  hides the icons and stops the poll.
 local function Unbind()
   ClearOverrideBindings(bindingOwner)
+  keysSet = false
   ControllerUI.SetClickTarget(clickA, nil)
   ControllerUI.SetClickTarget(clickB, nil)
   UpdateIcons(nil)

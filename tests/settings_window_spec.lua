@@ -418,23 +418,26 @@ describe("Settings window (spec 038 T3)", function()
       assert.is_false(SofaboundDB.tabSwitch.windows.AuctionHouse)
     end)
 
-    it("Edit Rings opens the editor after closing this window, by mouse and by A; greyed it does neither", function()
-      local shown = {}
-      ns.RingEditor.Open = function() shown[#shown + 1] = Window.IsShown() end
+    it("Edit Rings opens the editor in this window's place, by mouse and by A; greyed it does neither", function()
+      local opened, open = 0, ns.RingEditor.Open
+      ns.RingEditor.Open = function(...)
+        opened = opened + 1
+        return open(...)
+      end
       Row("ringEditor"):Click() -- beside the button
-      assert.same({}, shown)
+      assert.equal(0, opened)
       Row("ringEditor").button:Click()
-      assert.is_false(Window.IsShown())
+      assert.same({ 1, false, true }, { opened, Window.IsShown(), ns.RingEditor.IsShown() })
       Window.Open()
       FocusWithKeys("ringEditor")
       Press("PAD1")
-      assert.same({ false, false }, shown)
+      assert.same({ 2, false, true }, { opened, Window.IsShown(), ns.RingEditor.IsShown() })
       Window.Open()
       Row("rings.enabled"):Click()
       local button = Row("ringEditor").button
       assert.same({ false, false }, { button:IsEnabled(), button:IsMouseEnabled() })
       button:Click()
-      assert.equal(2, #shown)
+      assert.same({ 2, true }, { opened, Window.IsShown() })
       Row("rings.enabled"):Click()
       assert.same({ true, true }, { button:IsEnabled(), button:IsMouseEnabled() })
     end)
@@ -1283,6 +1286,251 @@ describe("Settings window (spec 038 T3)", function()
     end)
   end)
 
+  describe("with the ring editor (AC6)", function()
+    local Editor
+
+    local function InitRings()
+      local slices = { { kind = "item", id = 111 } }
+      local list = { { id = "1", slices = slices }, { id = "2", slices = {} }, { id = "3", slices = {} } }
+      Init({ char = { rings = { list = list } }, before = function()
+        wow.InstallMacros()
+        wow.InstallActionBar()
+        wow.MakeGamepadActionBar()
+        wow.AllowBarReads()
+      end })
+      Editor = ns.RingEditor
+    end
+
+    -- Each set of Sofabound's window keys that is bound: "settings", "editor" or "place".
+    local function BoundSets()
+      local out = {}
+      for _, keys in pairs(wow.overrideBindings) do
+        local _, binding = next(keys)
+        if binding then
+          local name = binding.button
+          out[#out + 1] = name:find("^SofaboundSettings_") and "settings" or name:find("_Place_") and "place"
+            or name:find("^SofaboundRing_Editor_") and "editor" or name
+        end
+      end
+      return out
+    end
+
+    -- Only `which` ("settings", "editor" or nil) is shown and has keys, also after the polls ran.
+    local function AssertOnly(which)
+      for _ = 1, 2 do
+        assert.same({ which == "settings", which == "editor" }, { Window.IsShown(), Editor.IsShown() })
+        assert.same({ which }, BoundSets())
+        wow.AdvanceTime(0.25)
+      end
+    end
+
+    local function ViaEditor(ring)
+      Editor.Open(ring)
+      Editor.GetWidgets().settings:Click()
+      AssertOnly("settings")
+    end
+
+    local function SelectedID()
+      return SofaboundCharDB.rings.list[Editor.GetState().selected].id
+    end
+
+    local function AssertRed(...) -- and nothing refused in chat
+      local red = {}
+      for i, line in ipairs(wow.uiErrors) do red[i] = line.text end
+      assert.same({ ... }, red)
+      for _, line in ipairs(wow.chat) do
+        for _, text in ipairs({ ns.Rings.OFF_TEXT, ns.Rings.UNAVAILABLE_TEXT, ns.Rings.COMBAT_TEXT }) do
+          assert.is_nil(line:find(text, 1, true))
+        end
+      end
+    end
+
+    before_each(InitRings)
+
+    it("editor to Settings by controller, and B back to the same ring", function()
+      Editor.Open("2")
+      Press("PADDRIGHT", "PADDUP", "PAD1")
+      AssertOnly("settings")
+      assert.equal("list rings", Focus())
+      assert.equal("A Select, LB/RB Category, B Back", FooterText())
+      Press("PADDRIGHT", "PAD2") -- into the rows and out again: not the way back yet
+      AssertOnly("settings")
+      assert.equal("A Select, LB/RB Category, B Back", FooterText())
+      Press("PAD2")
+      AssertOnly("editor")
+      assert.equal("2", SelectedID())
+      assert.equal("tabs", Editor.GetState().area)
+      Press("PAD2") -- and the editor's B closes it for good
+      AssertOnly(nil)
+    end)
+
+    it("with no rings too", function()
+      Init()
+      Editor = ns.RingEditor
+      Editor.Open()
+      Press("PADDRIGHT", "PAD1")
+      AssertOnly("settings")
+      Press("PAD2")
+      AssertOnly("editor")
+    end)
+
+    it("the ring renamed while in Settings is still the one shown; deleted, the first ring is", function()
+      ViaEditor("2")
+      SlashCmdList.SOFABOUND("ring 2 rename Food")
+      assert.equal("Food", SofaboundCharDB.rings.list[2].id)
+      Press("PAD2")
+      AssertOnly("editor")
+      assert.equal("Food", SelectedID())
+      ViaEditor("3")
+      assert.is_true((ns.Rings.Delete("3")))
+      Press("PAD2")
+      AssertOnly("editor")
+      assert.equal("1", SelectedID())
+    end)
+
+    it("Edit Rings and /sofa rings close Settings, and closing the editor doesn't come back", function()
+      local ways = {
+        function() Row("ringEditor").button:Click() end,
+        function() SlashCmdList.SOFABOUND("rings") end,
+      }
+      for _, open in ipairs(ways) do
+        for _, from in ipairs({ Window.Open, ViaEditor }) do
+          from()
+          open()
+          AssertOnly("editor")
+          Press("PAD2")
+          AssertOnly(nil)
+        end
+      end
+      AssertRed()
+    end)
+
+    it("Edit Rings' refusal shows red and leaves Settings open", function()
+      Window.Open()
+      Editor.Refusal = function() return "No." end
+      Row("ringEditor").button:Click()
+      AssertOnly("settings")
+      assert.equal("ringEditor", Focus())
+      assert.equal(W().rows[4], ArrowOn())
+      AssertRed("No.")
+    end)
+
+    it("a refused open of either leaves the other alone", function()
+      ViaEditor("2")
+      SofaboundDB.rings.enabled = false
+      SlashCmdList.SOFABOUND("rings")
+      AssertOnly("settings")
+      SofaboundDB.rings.enabled = true
+      Press("PAD2")
+      AssertOnly("editor")
+      wow.inCombat = true
+      assert.is_false(Window.Open())
+      assert.is_true(Editor.IsShown())
+      wow.inCombat = false
+    end)
+
+    it("opened while placing, placing ends as any other close does", function()
+      Editor.Open("1")
+      Press("PAD4")
+      assert.same({ "place" }, BoundSets())
+      assert.is_true(Editor.IsShown())
+      Press("PADDLEFT") -- the ring is placed, so the editor is back
+      local slot = ns.RingBarActions.StorageSlot(1, 1)
+      assert.equal("macro", wow.actions[slot].type)
+      Press("PAD4", "PADDLEFT") -- pick it up again to move it
+      local function Bar()
+        local out = {}
+        for id, action in pairs(wow.actions) do out[id] = action.type .. " " .. tostring(action.id) end
+        return { out, wow.cursor }
+      end
+      Editor.Close()
+      local closed = Bar()
+      Editor.Open("1")
+      wow.actions = {}
+      Press("PAD4", "PADDLEFT", "PAD4", "PADDLEFT")
+      assert.is_true(Window.Open())
+      AssertOnly("settings")
+      assert.same(closed, Bar())
+      assert.is_false(_G.SofaboundRing_PlacePanel:IsShown())
+      Press("PAD2") -- not from the Settings button, so no way back
+      AssertOnly(nil)
+    end)
+
+    it("rings off makes it B Close, and on again B Back, by the checkbox and by Defaults", function()
+      local on = {
+        function() Row("rings.enabled"):Click() end,
+        function() W().defaults:Click(); Press("PAD1") end, -- All Settings
+        function() W().defaults:Click(); Press("PAD3") end, -- These Settings
+      }
+      for _, turnOn in ipairs(on) do
+        ViaEditor("2")
+        Row("rings.enabled"):Click()
+        W().categories[1]:Click()
+        assert.equal("A Select, LB/RB Category, B Close", FooterText())
+        turnOn()
+        assert.is_true(SofaboundDB.rings.enabled)
+        W().categories[1]:Click()
+        assert.equal("A Select, LB/RB Category, B Back", FooterText())
+        Press("PAD2")
+        AssertOnly("editor")
+        assert.equal("2", SelectedID())
+      end
+      ViaEditor("2")
+      Row("rings.enabled"):Click()
+      Press("PAD2", "PAD2")
+      AssertOnly(nil)
+      AssertRed()
+    end)
+
+    it("the footer changes with the value itself, with the focus still in the list", function()
+      ViaEditor("2")
+      for _, case in ipairs({ { false, "Close" }, { true, "Back" } }) do
+        SofaboundDB.rings.enabled = case[1]
+        Internal.Redraw()
+        assert.equal("A Select, LB/RB Category, B " .. case[2], FooterText())
+      end
+    end)
+
+    it("opened any other way, turning rings off and on never gives B Back", function()
+      Window.Open()
+      Row("rings.enabled"):Click()
+      Row("rings.enabled"):Click()
+      Press("PAD2")
+      assert.equal("A Select, LB/RB Category, B Close", FooterText())
+      Press("PAD2")
+      AssertOnly(nil)
+    end)
+
+    it("Escape, the close X, combat, a loading screen and Alt-Z don't go back, nor does the next plain open", function()
+      local closes = {
+        function() wow.CloseSpecialWindows() end,
+        function() W().frame.CloseButton:Click() end,
+        function() EnterCombat(); LeaveCombat() end,
+        function() wow.FireEvent("LOADING_SCREEN_ENABLED") end,
+        function() UIParent:Hide(); wow.CloseSpecialWindows(); UIParent:Show() end,
+      }
+      for _, close in ipairs(closes) do
+        ViaEditor("2")
+        close()
+        AssertOnly(nil)
+        Window.Open()
+        assert.equal("A Select, LB/RB Category, B Close", FooterText())
+        Press("PAD2")
+        AssertOnly(nil)
+      end
+    end)
+
+    it("a parent that only hides keeps the way back", function()
+      ViaEditor("2")
+      UIParent:Hide()
+      assert.same({}, BoundSets())
+      UIParent:Show()
+      assert.equal("A Select, LB/RB Category, B Back", FooterText())
+      Press("PAD2")
+      AssertOnly("editor")
+    end)
+  end)
+
   -- From settings_spec.lua, through this window. Its own keys lie over the modules', so each check runs after
   -- it closed. In combat the window can't be used, so those cases call SettingsData.Set.
   describe("what a change does to the running modules", function()
@@ -1377,6 +1625,7 @@ describe("Settings window (spec 038 T3)", function()
       AssertBuy(false)
       AssertBumpers("AuctionHouse") -- no longer paused by the dialog
       Change("ahBuyConfirm.enabled")
+      wow.RunOnUpdate(0.25) -- its poll sees that this window closed
       AssertBuy(true)
       for _, value in ipairs({ false, true }) do
         EnterCombat()
@@ -1399,6 +1648,57 @@ describe("Settings window (spec 038 T3)", function()
       assert.equal("", Action("PAD3"))
       assert.is_false(ns.AHXShortcuts.IsLive())
       Change("ahXShortcuts.enabled")
+      wow.RunOnUpdate(0.25) -- its poll sees that this window closed
+      assert.equal("CLICK SofaboundAHX:LeftButton", Action("PAD3"))
+    end)
+
+    it("a setting that takes keys back leaves this window's own keys bound", function()
+      local ah = InitWithAuctionHouse()
+      ah.BuyDialog:StartPurchase()
+      ah.BuyDialog:SetState("PriceConfirmed")
+      Window.Open()
+      Row("ahBuyConfirm.enabled"):Click()
+      Press("PAD1")
+      assert.is_true(SofaboundDB.ahBuyConfirm.enabled)
+      assert.equal("CLICK SofaboundSettings_KeyA:LeftButton", Action("PAD1"))
+      assert.equal("CLICK SofaboundSettings_KeyB:LeftButton", Action("PAD2"))
+      Press("PAD1") -- toggles the setting, never buys
+      assert.is_false(SofaboundDB.ahBuyConfirm.enabled)
+      assert.same({}, wow.secureClicks)
+      -- Bumper Tab Switching takes LB and RB as it's turned on; no time passes, so no poll helps.
+      Row("tabSwitch.enabled"):Click()
+      wow.overrideCalls = {}
+      Row("tabSwitch.enabled"):Click()
+      local taken = false
+      for _, call in ipairs(wow.overrideCalls) do taken = taken or call.button == TAB .. "AuctionHouseLeft" end
+      assert.is_true(taken)
+      assert.equal("CLICK SofaboundSettings_KeyLB:LeftButton", Action("PADLSHOULDER"))
+      assert.equal("CLICK SofaboundSettings_KeyRB:LeftButton", Action("PADRSHOULDER"))
+    end)
+
+    it("X in the Defaults dialog resets the page and never reaches the Auction House", function()
+      local ah = InitWithAuctionHouse()
+      wow.SelectCommodity(ah, 2589, 30)
+      wow.RunOnUpdate(0)
+      assert.equal("CLICK SofaboundAHX:LeftButton", Action("PAD3"))
+      Window.Open()
+      Row("rings.enabled"):Click()
+      W().defaults:Click()
+      assert.equal("CLICK SofaboundSettings_KeyX:LeftButton", Action("PAD3"))
+      for _ = 1, 4 do
+        wow.RunOnUpdate(0.25)
+        assert.equal("CLICK SofaboundSettings_KeyX:LeftButton", Action("PAD3"))
+        assert.is_false(ns.AHXShortcuts.IsLive())
+      end
+      wow.KeyDown("PAD3")
+      wow.AdvanceTime(2) -- long enough to buy
+      wow.ReleaseKey("PAD3")
+      assert.is_true(SofaboundDB.rings.enabled)
+      assert.same({}, wow.secureClicks)
+      wow.RunOnUpdate(0.25)
+      assert.equal("", Action("PAD3")) -- still not while the window is up
+      Window.Close()
+      wow.RunOnUpdate(0.25)
       assert.equal("CLICK SofaboundAHX:LeftButton", Action("PAD3"))
     end)
 
@@ -1417,6 +1717,7 @@ describe("Settings window (spec 038 T3)", function()
         wow.RunOnUpdate(0.25) -- the poll doesn't bring them back
         AssertSearch(false, false)
         Change("ahSearchShortcuts.enabled")
+        wow.RunOnUpdate(0.25) -- its poll sees that this window closed
         AssertSearch(true, true)
       end)
 

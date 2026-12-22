@@ -58,15 +58,15 @@
 --    old check closed every ring whenever any such window was showing, not when one opened, so a
 --    window that was already up (stuck, see-through, off screen or another addon's) shut every ring
 --    0.2 s after it opened.
---  * The one exception is Sofabound's own ring editor: while it's shown, an open ring closes at the
---    next editor check (every Rings.EDITOR_POLL seconds), because the ring holds B and the camera
---    stick, which the editor's controller navigation also uses. Only the editor counts. It's read
---    through RingEditor.IsShown, looked up at call time; a missing module or function, an error or
---    any result but true means "not shown". RingEditor.lua still adds the editor (an unprotected
---    window) to UISpecialFrames, for Escape only. Sofabound never adds a ring frame there
---    (Blizzard's Escape handling would hide a protected frame from insecure code).
+--  * The exceptions are Sofabound's own ring editor and Settings window: while one is shown, an open
+--    ring closes at the next editor check (every Rings.EDITOR_POLL seconds), because the ring holds B
+--    and the camera stick, which the window's controller navigation also uses. Both are read through
+--    their IsShown, looked up at call time; a missing module or function, an error or any result but
+--    true means "not shown". Both (unprotected windows) are in UISpecialFrames, for Escape only.
+--    Sofabound never adds a ring frame there (Blizzard's Escape handling would hide a protected frame
+--    from insecure code).
 --    The editor check is insecure, reads nothing in combat, closes with Ring.CloseAll and never sets
---    pendingClose: the editor closes for combat anyway. Ring frames, their watchers and the editor all
+--    pendingClose: both windows close for combat anyway. Ring frames, their watchers and the editor all
 --    hide with the UI, so it doesn't run while the UI is hidden.
 --  * Both checks run on an unprotected child of each ring frame (its watcher), so its OnUpdate runs
 --    only while that ring is open. The editor check runs first; if it closes the ring, the press
@@ -277,14 +277,18 @@ end
 ---------------------------------------------------------------------------
 -- The ring editor check (spec 025; see the header)
 ---------------------------------------------------------------------------
--- True only when the ring editor, looked up at call time, says it's shown. Never raises.
-local function EditorShown()
-  local editor = ns.RingEditor
-  if type(editor) ~= "table" or type(editor.IsShown) ~= "function" then
+-- True only when `window` says it's shown. Never raises.
+local function WindowShown(window)
+  if type(window) ~= "table" or type(window.IsShown) ~= "function" then
     return false
   end
-  local ok, shown = pcall(editor.IsShown)
+  local ok, shown = pcall(window.IsShown)
   return ok and shown == true
+end
+
+-- The ring editor or the Settings window, looked up at call time, is shown.
+local function EditorShown()
+  return WindowShown(ns.RingEditor) or WindowShown(ns.SettingsWindow)
 end
 
 -- Every Rings.EDITOR_POLL seconds, out of combat: closes every ring while the editor is shown. In

@@ -397,6 +397,12 @@ describe("AHXShortcuts (spec 034 T4)", function()
       { "a raising ring editor read",
         function() ns.RingEditor.IsShown = function() error("x") end; Poll() end,
         function() ns.RingEditor.IsShown = function() return false end; Poll() end },
+      { "the Settings window shown",
+        function() ns.SettingsWindow.IsShown = function() return true end; Poll() end,
+        function() ns.SettingsWindow.IsShown = function() return false end; Poll() end },
+      { "a raising Settings window read",
+        function() ns.SettingsWindow.IsShown = function() error("x") end; Poll() end,
+        function() ns.SettingsWindow = nil; Poll() end }, -- a missing module counts as closed
     }
     for _, case in ipairs(cases) do
       it("unbinds X with " .. case[1] .. ", and it comes back", function()

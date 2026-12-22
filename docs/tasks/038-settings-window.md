@@ -7,7 +7,7 @@ Spec: docs/specs/038-settings-window.md
 | T2 | Add the shared footer order, the settings data and the focus model | none | no | yes | done |
 | T3 | Build the Settings window with its checkbox and button rows | T1, T2 | yes | yes | done |
 | T4 | Add the select rows and the Defaults dialog | T3 | yes | yes | done |
-| T5 | Connect Settings with the ring editor | T4 | yes | yes | todo |
+| T5 | Connect Settings with the ring editor | T4 | yes | yes | done |
 | T6 | Switch every entry point to the window and remove the old Options page | T5 | yes | yes | todo |
 | T7 | Update the wording outside the window and the README | T6 | no | yes | todo |
 

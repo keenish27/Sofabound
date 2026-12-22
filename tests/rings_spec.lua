@@ -427,6 +427,22 @@ describe("Rings (spec 008 T7)", function()
           assert.is_false(ring:IsOpen())
         end)
 
+        it("the same with the Settings window: opening it closes a ring, and so does the check", function()
+          local Settings = ns.SettingsWindow
+          Tap()
+          assert.is_true(Settings.Open())
+          assert.is_false(ring:IsOpen())
+          Tap()
+          wow.AdvanceTime(0.15)
+          assert.is_true(ring:IsOpen())
+          wow.AdvanceTime(0.1)
+          assert.is_false(ring:IsOpen())
+          Settings.Close()
+          Tap()
+          Run(1)
+          assert.is_true(ring:IsOpen())
+        end)
+
         it("opening the editor with a ring open closes the ring, and so does the editor check", function()
           Tap()
           assert.is_true(ring:IsOpen())
@@ -512,6 +528,9 @@ describe("Rings (spec 008 T7)", function()
       { "a missing IsShown", function() Editor.IsShown = nil end },
       { "an IsShown that isn't a function", function() Editor.IsShown = true end },
       { "an IsShown that raises", function() StubShown("raise") end },
+      { "a missing Settings window module", function() ns.SettingsWindow = nil end },
+      { "a Settings window read that raises",
+        function() ns.SettingsWindow.IsShown = function() error("boom") end end },
     }) do
       it(case[1] .. " closes nothing and raises nothing", function()
         case[2]()

@@ -373,6 +373,8 @@ describe("AHSellPlace (specs 029, 034)", function()
       { "the popup list missing", function() _G.AUCTION_HOUSE_STATIC_POPUPS = nil end },
       { "the ring editor shown", function() ns.RingEditor.IsShown = function() return true end end },
       { "a raising ring editor read", function() ns.RingEditor.IsShown = function() error("x") end end },
+      { "the Settings window shown", function() ns.SettingsWindow.IsShown = function() return true end end },
+      { "a raising Settings window read", function() ns.SettingsWindow.IsShown = function() error("x") end end },
       { "no cursor item", function() wow.SetCursorItem(nil) end },
       { "a failing cursor read", function() wow.cursorItemRaises = true end },
       { "no C_Cursor", function() _G.C_Cursor = nil end },

@@ -560,9 +560,8 @@ describe("placing a ring (spec 033 T3)", function()
       local dialog = LoadAH().BuyDialog
       dialog:StartPurchase()
       dialog:SetState("PriceConfirmed")
-      assert.equal(BUY_A, KeyAction("PAD1"))
-      wow.AdvanceTime(0.25) -- the editor takes its keys back
-      wow.AdvanceTime(0.1) -- so the two polls don't run in the same frame
+      assert.equal("CLICK SofaboundRing_Editor_A:LeftButton", KeyAction("PAD1"))
+      wow.AdvanceTime(0.35) -- so the two polls don't run in the same frame
       Press("PAD4")
       AssertKept({ PAD1 = 8, PAD2 = 7 }, 5)
       wow.SetGamepadActiveBar("Left")

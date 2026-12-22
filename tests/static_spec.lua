@@ -3784,9 +3784,11 @@ end]=]
       '  return Layout.Text(_G, "ERR_GAMEPAD_CANNOT_CLEAR_ACTION", RingBarActions.CANT_UNBIND_FALLBACK)',
     },
     ["RingDisplay.lua"] = { "  local api = _G[space]", "  local color = _G[name]" },
-    ["RingEditor.lua"] = { -- Blizzard's DELETE and EMPTY labels, read only
+    ["RingEditor.lua"] = { -- Blizzard's DELETE, EMPTY and SETTINGS labels, read only
       '  slot.empty:SetText(ns.RingBarLayout.Text(_G, "EMPTY", "Empty"))',
       '  local label = name == "delete" and ns.RingBarLayout.Text(_G, "DELETE", RingEditor.BUTTON_LABELS.delete)',
+      '  local button = WindowParts.NewRedButton(frame, at.w, BUTTON_H, '
+        .. 'ns.RingBarLayout.Text(_G, "SETTINGS", "Settings"))',
     },
     ["RingEmotes.lua"] = { -- spec 030: the walk over Blizzard's EMOTEn globals, read only
       '    local token = PlainString(_G["EMOTE" .. i .. "_TOKEN"])',
@@ -5122,7 +5124,9 @@ describe("ring editor chat lines (spec 032 AC8)", function()
     ["RingEditorList.lua"] = {},
     ["WindowParts.lua"] = {},
     ["WindowKeys.lua"] = {},
-    ["SettingsWindow.lua"] = {}, -- its caller shows the refusal
+    ["SettingsWindow.lua"] = {
+      "if actions then actions.ShowError(why) else ns.Print(why) end", -- Edit Rings, with RingBarActions missing
+    },
     ["SettingsSelect.lua"] = {},
     ["SettingsDefaults.lua"] = {},
   }

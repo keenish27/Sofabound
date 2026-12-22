@@ -104,7 +104,9 @@ end
 -- Other modules are looked up through ns at call time.
 local function IsGamepadStyle() return ModuleSays(ns.ControllerUI, "IsGamepadStyle") end
 local function IsFocused() return ModuleSays(ns.TabSwitch, "IsControllerFocused", TABSWITCH_KEY) end
-local function EditorShown() return ModuleBlocks(ns.RingEditor, "IsShown") end
+local function OwnWindowShown()
+  return ModuleBlocks(ns.RingEditor, "IsShown") or ModuleBlocks(ns.SettingsWindow, "IsShown")
+end
 
 --- Whether one popup is shown. A failing read counts as shown.
 local function PopupVisible(visible, name)
@@ -130,7 +132,7 @@ end
 
 --- Something that takes the window or X is up (the popup reads run last).
 local function Blocked()
-  return IsVisibleFrame(buyDialog) or EditorShown() or PopupShown()
+  return IsVisibleFrame(buyDialog) or OwnWindowShown() or PopupShown()
 end
 
 --- The only visible panel's record, or nil when none or more than one is visible.

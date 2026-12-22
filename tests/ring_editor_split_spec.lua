@@ -90,6 +90,7 @@ local API = {
   INSET_TEMPLATE = "string", IsRenaming = "function", IsShown = "function",
   MACRO_GONE_TEXT = "function", NAME = "string", NO_ITEMS_TEXT = "string",
   NO_SPELLS_TEXT = "string", NewFromTemplate = "function", Open = "function",
+  OpenLast = "function",
   PICKER_TAB_LABELS = "table", PickerTabLabel = "function",
   POLL_INTERVAL = "number", Refusal = "function",
   Refresh = "function", SLOT_BACKGROUND_ATLAS = "string", SLOT_DOWN_ATLAS = "string",

@@ -86,7 +86,9 @@ end
 -- Other modules are looked up through ns at call time.
 local function IsGamepadStyle() return ModuleSays(ns.ControllerUI, "IsGamepadStyle") end
 local function IsFocused() return ModuleSays(ns.TabSwitch, "IsControllerFocused", TABSWITCH_KEY) end
-local function EditorShown() return ModuleBlocks(ns.RingEditor, "IsShown") end
+local function OwnWindowShown()
+  return ModuleBlocks(ns.RingEditor, "IsShown") or ModuleBlocks(ns.SettingsWindow, "IsShown")
+end
 
 --- The AH's Sell tab is showing (its listing read is exactly true). A failing read counts as false.
 local function IsListing(ah)
@@ -113,9 +115,9 @@ local function PopupShown()
 end
 
 --- Something that takes the window is up: Blizzard's Buy dialog (which also carries Sofabound's buy
---  confirmation), the ring editor, an AH popup or the multisell frame.
+--  confirmation), a Sofabound window, an AH popup or the multisell frame.
 local function Blocked()
-  return IsVisibleFrame(buyDialog) or EditorShown() or PopupShown()
+  return IsVisibleFrame(buyDialog) or OwnWindowShown() or PopupShown()
 end
 
 --- True when the Combat addon restriction (the check SecureHelper's validator makes) is exactly true.

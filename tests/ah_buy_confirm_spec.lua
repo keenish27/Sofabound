@@ -849,21 +849,117 @@ describe("AHBuyConfirm", function()
       assert.same({}, wow.blocked)
     end)
 
-    it("the poll leaves PAD1/PAD2 alone while the ring editor is shown (spec 011)", function()
-      Open("PriceConfirmed")
-      local editorShown = true
-      ns.RingEditor = { IsShown = function() return editorShown end }
-      _G.SetOverrideBindingClick(_G.UIParent, true, "PAD1", "Other", "LeftButton")
-      local calls = #wow.overrideCalls
-      wow.AdvanceTime(0.25)
-      wow.AdvanceTime(0.25)
-      assert.equal("CLICK Other:LeftButton", _G.GetBindingAction("PAD1", true))
-      assert.equal(calls, #wow.overrideCalls)
-      editorShown = false
-      wow.AdvanceTime(0.25)
-      assert.equal("CLICK " .. NAME_A .. ":LeftButton", _G.GetBindingAction("PAD1", true))
-      assert.same({}, wow.blocked)
-    end)
+    for _, module in ipairs({ "RingEditor", "SettingsWindow" }) do
+      it("the poll leaves PAD1/PAD2 alone while " .. module .. " is shown, or its read raises", function()
+        Open("PriceConfirmed")
+        local shown
+        ns[module] = { IsShown = function() return shown() end }
+        for _, read in ipairs({ function() return true end, function() error("x") end }) do
+          shown = read
+          _G.SetOverrideBindingClick(_G.UIParent, true, "PAD1", "Other", "LeftButton")
+          local calls = #wow.overrideCalls
+          wow.AdvanceTime(0.25)
+          wow.AdvanceTime(0.25)
+          assert.equal("CLICK Other:LeftButton", _G.GetBindingAction("PAD1", true))
+          assert.equal(calls, #wow.overrideCalls)
+          shown = function() return false end
+          wow.AdvanceTime(0.25)
+          assert.equal("CLICK " .. NAME_A .. ":LeftButton", _G.GetBindingAction("PAD1", true))
+        end
+        ns[module] = nil
+        _G.SetOverrideBindingClick(_G.UIParent, true, "PAD1", "Other", "LeftButton")
+        wow.AdvanceTime(0.25)
+        assert.equal("CLICK " .. NAME_A .. ":LeftButton", _G.GetBindingAction("PAD1", true))
+        assert.same({}, wow.errors)
+        assert.same({}, wow.blocked)
+      end)
+    end
+
+    -- With the real windows: while one is up, A must never reach Buy Now.
+    for module, prefix in pairs({ RingEditor = "SofaboundRing_Editor_", SettingsWindow = "SofaboundSettings_Key" }) do
+      describe("with " .. module .. " over the dialog", function()
+        local function OpenWindow()
+          wow.MakeGameTooltip()
+          assert.is_true(ns[module].Open())
+        end
+
+        local function AssertKeys(a, b)
+          assert.equal("CLICK " .. a .. ":LeftButton", _G.GetBindingAction("PAD1", true))
+          assert.equal("CLICK " .. b .. ":LeftButton", _G.GetBindingAction("PAD2", true))
+        end
+
+        -- No time passes, so the window's own poll can't have put the keys back.
+        local function AssertWindowHasKeys()
+          AssertKeys(prefix .. "A", prefix .. "B")
+          wow.PressKey("PAD1")
+          assert.same({}, wow.secureClicks)
+          assert.equal(0, dialog.purchases)
+        end
+
+        local function AssertDialogGetsKeysAfterClose()
+          ns[module].Close()
+          assert.is_false(ns[module].IsShown())
+          wow.AdvanceTime(0.25)
+          AssertKeys(NAME_A, NAME_B)
+          assert.is_true(wow.PressKey("PAD1"))
+          assert.equal(1, dialog.purchases)
+          AssertSecureClicksOnly()
+          assert.same({}, wow.errors)
+        end
+
+        it("switching to the mouse and back leaves A and B with the window", function()
+          Open("PriceConfirmed")
+          OpenWindow()
+          for style, name in ipairs({ "Mkb", "Gamepad" }) do
+            wow.SetInputStyle(name)
+            wow.FireEvent("INPUT_DEVICE_INTERFACE_TRANSITION", style - 1, 2 - style)
+          end
+          assert.equal(dialog.BuyNowButton, ClickA():GetAttribute("clickbutton"))
+          AssertWindowHasKeys()
+          AssertDialogGetsKeysAfterClose()
+        end)
+
+        it("a quote that arrives leaves A and B with the window, but updates the dialog's side", function()
+          Open()
+          OpenWindow()
+          dialog:SetState("PriceConfirmed")
+          assert.equal(dialog.BuyNowButton, ClickA():GetAttribute("clickbutton"))
+          AssertIcons({ buyNow = true, cancel = true })
+          AssertWindowHasKeys()
+          AssertDialogGetsKeysAfterClose()
+        end)
+
+        -- The test helpers need GetBindingAction, so it's missing only while the addon runs.
+        for _, case in ipairs({ "dialog opened first", "window opened first", "dialog losing focus in between" }) do
+          it("without GetBindingAction the keys still go to the dialog after it: " .. case, function()
+            local getAction = _G.GetBindingAction
+            _G.GetBindingAction = nil
+            if case ~= "window opened first" then Open() end
+            OpenWindow()
+            if case == "window opened first" then Open() end
+            if case == "dialog losing focus in between" then
+              wow.SetGamepadFocus(_G.CreateFrame("Frame", "SomeOtherFrame", _G.UIParent), true)
+              Focus()
+            end
+            dialog:SetState("PriceConfirmed")
+            wow.AdvanceTime(0.25)
+            _G.GetBindingAction = getAction
+            AssertWindowHasKeys()
+            _G.GetBindingAction = nil
+            ns[module].Close()
+            wow.AdvanceTime(0.25)
+            local calls = #wow.overrideCalls
+            wow.AdvanceTime(0.25)
+            assert.equal(calls, #wow.overrideCalls) -- set once, not on every poll
+            _G.GetBindingAction = getAction
+            AssertKeys(NAME_A, NAME_B)
+            wow.PressKey("PAD1")
+            assert.equal(1, dialog.purchases)
+            assert.same({}, wow.errors)
+          end)
+        end
+      end)
+    end
 
     it("without GetBindingAction the poll still makes no override calls", function()
       local getAction = _G.GetBindingAction

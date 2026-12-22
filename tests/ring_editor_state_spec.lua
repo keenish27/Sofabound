@@ -51,12 +51,10 @@ describe("RingEditorState", function()
       assert.same({ name = "createRing" }, press("A"))
     end)
 
-    it("with no rings only Add ring exists and RIGHT does nothing", function()
+    it("with no rings only Add ring exists", function()
       local c = { ringCount = 0 }
       S.Handle(st, "DOWN", c)
       assert.equal(1, st.tab)
-      S.Handle(st, "RIGHT", c)
-      assert.equal("tabs", st.area)
       assert.same({ name = "createRing" }, S.Handle(st, "A", c))
       assert.is_nil(S.Handle(st, "Y", c))
     end)
@@ -225,8 +223,6 @@ describe("RingEditorState", function()
       assert.equal(4, st.slot)
       press("RIGHT")
       assert.equal(4, st.slot)
-      press("UP")
-      assert.equal(4, st.slot)
       press("DOWN")
       assert.equal(8, st.slot)
       press("DOWN")
@@ -318,6 +314,77 @@ describe("RingEditorState", function()
       assert.same({ name = "selectTab", index = 2 }, press("RB"))
       assert.equal(3, st.slot)
       assert.equal("slots", st.area)
+    end)
+  end)
+
+  describe("the Settings button (spec 038)", function()
+    local NONE = { ringCount = 0 }
+
+    it("UP from each top slot reaches it, and DOWN returns to that slot", function()
+      S.SetSelected(st, 2)
+      for slot = 1, 4 do
+        S.FocusSlot(st, slot)
+        assert.is_nil(press("UP"))
+        assert.equal("settings", st.area)
+        for _, key in ipairs({ "UP", "LEFT", "RIGHT", "X" }) do
+          assert.is_nil(press(key))
+          assert.equal("settings", st.area, key)
+        end
+        assert.is_nil(press("DOWN"))
+        assert.same({ "slots", slot }, { st.area, st.slot })
+      end
+      S.FocusSlot(st, 6)
+      press("UP")
+      assert.same({ "slots", 2 }, { st.area, st.slot })
+    end)
+
+    it("A opens Settings, B goes to the selected card, Y places, LB and RB change the ring", function()
+      S.SetSelected(st, 2)
+      st.area = "settings"
+      assert.same({ name = "openSettings" }, press("A"))
+      assert.same({ name = "selectTab", index = 3 }, press("RB"))
+      assert.equal("settings", st.area)
+      assert.same({ name = "place", ringIndex = 3 }, press("Y"))
+      assert.is_nil(press("B"))
+      assert.same({ "tabs", 3 }, { st.area, st.tab })
+    end)
+
+    it("with no rings RIGHT from New Ring reaches it and LEFT or B goes back; Clamp allows it", function()
+      for _, back in ipairs({ "LEFT", "B" }) do
+        S.Handle(st, "RIGHT", NONE)
+        S.Clamp(st, NONE)
+        assert.equal("settings", st.area)
+        for _, key in ipairs({ "UP", "DOWN", "RIGHT", "Y", "LB" }) do
+          assert.is_nil(S.Handle(st, key, NONE))
+          assert.equal("settings", st.area, key)
+        end
+        assert.same({ name = "openSettings" }, S.Handle(st, "A", NONE))
+        S.Handle(st, back, NONE)
+        assert.same({ "tabs", 1 }, { st.area, st.tab })
+      end
+    end)
+
+    it("no key reaches it in the modes with keys of their own", function()
+      S.SetSelected(st, 1)
+      for _, mode in ipairs({ "move", "picker", "confirm", "styleList" }) do
+        S.FocusSlot(st, 1)
+        st.mode, st.held = mode, 1
+        press("UP")
+        press("UP")
+        assert.are_not.equal("settings", st.area, mode)
+      end
+    end)
+
+    it("prompts: A Select, B Back, and Y only with a ring", function()
+      st.area = "settings"
+      local p = S.Prompts(st, NONE)
+      assert.same({ "Select", true, "Back" }, { p[1].label, p[1].enabled, p[5].label })
+      assert.is_nil(p[2])
+      assert.is_nil(p[3])
+      S.SetSelected(st, 1)
+      st.button = 2 -- Clear was focused before
+      p = S.Prompts(st, ctx({ filled = 0 }))
+      assert.same({ "Select", true, "Place on Action Bar" }, { p[1].label, p[1].enabled, p[3].label })
     end)
   end)
 

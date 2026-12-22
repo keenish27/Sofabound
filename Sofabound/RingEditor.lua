@@ -52,7 +52,8 @@
 -- draw), the window's one focus arrow (ChoiceBox's pointer, a child of the window) points at the
 -- focused control: a ring card or New Ring (over the window's border, with the card's hover art), a
 -- slot's icon (with the slot's gold glow; in move mode, the target slot) or a
--- panel button (with its own mouse-over look, through LockHighlight; the flat button shows the band).
+-- panel button or the Settings button (with its own mouse-over look, through LockHighlight; the flat
+-- button shows the band).
 -- With Gamepad UI off there's no focus look, but the focus and the keys work the same. The mouse shows
 -- the same look on the card it's over, and the same glow on the slot it's over, in both modes. The Add
 -- slice picker has its own arrow (RingEditorAddPicker.lua), and the Style row has its own
@@ -215,6 +216,7 @@ local WINDOW = {
     countFormat = "%d/%d Slots Used", nameFont = "GameFontNormalLarge", countFont = "GameFontHighlightSmall" },
   -- Delete and Clear from the left, Change Name from the right.
   strip = { bottom = 10, gap = 2, left = 10, right = -11 },
+  settings = { x = -11, y = -30, w = 80 }, -- the Settings button, from the window's top right
   -- The Macro window's (Blizzard_MacroUI.lua:113, 123); the frame's own OnShow and OnHide run only when
   -- its shown state changes.
   sounds = { open = "IG_CHARACTER_INFO_OPEN", close = "IG_CHARACTER_INFO_CLOSE" },
@@ -332,9 +334,6 @@ local function CloseRename()
   renaming, renameRecord, renameKey = false, nil, nil
 end
 
----------------------------------------------------------------------------
--- Drawing
----------------------------------------------------------------------------
 ---------------------------------------------------------------------------
 -- Focus and mouse-over looks (spec 024)
 ---------------------------------------------------------------------------
@@ -476,7 +475,7 @@ end
 -- x from its anchor's left edge, whether the arrow goes over the window's border, and the region it's
 -- anchored to. Ring cards and New Ring (browse mode, area "tabs"), slots (browse mode, area "slots",
 -- and the target slot in move mode; anchored to the icon, which an empty slot hides, so the caller
--- checks the slot is visible), and panel buttons (browse mode, area "buttons").
+-- checks the slot is visible), and the red buttons (browse mode, areas "buttons" and "settings").
 local function FocusedControl()
   local browse = state.mode == "browse"
   if browse and state.area == "tabs" then
@@ -485,8 +484,8 @@ local function FocusedControl()
   elseif state.mode == "move" or (browse and state.area == "slots") then
     local slot = slots[state.slot]
     return slot, SLOT_ARROW_X, false, slot and slot.icon
-  elseif browse and state.area == "buttons" then
-    local button = panelButtons[state.button]
+  elseif browse and (state.area == "buttons" or state.area == "settings") then
+    local button = state.area == "settings" and frame.settingsButton or panelButtons[state.button]
     return button, BUTTON_ARROW_X, true, button
   end
   return nil
@@ -512,6 +511,8 @@ local function DrawFocusLooks()
     button.focusLook = button == target or nil
     DrawButtonLook(button)
   end
+  frame.settingsButton.focusLook = frame.settingsButton == target or nil
+  DrawButtonLook(frame.settingsButton)
   local arrow = frame.focusArrow
   if target then
     arrow:ClearAllPoints()
@@ -537,6 +538,7 @@ local function ClearLooks()
     ClearLook(slot, DrawGlow)
   end
   for _, button in ipairs(panelButtons) do ClearLook(button, DrawButtonLook) end
+  ClearLook(frame.settingsButton, DrawButtonLook)
   Internal.ClearAddPickerLooks()
   ns.RingEditorStyle.StopPointer()
 end
@@ -710,6 +712,12 @@ function ACTIONS.close()
   RingEditor.Close()
 end
 
+-- Opening Settings closes the editor.
+function ACTIONS.openSettings()
+  local why = ns.SettingsWindow.Refusal()
+  if why then ShowError(why) else ns.SettingsWindow.Open(true) end
+end
+
 -- Clear, Delete and Rename (T9). The state has already switched to confirm mode for clear and
 -- delete (the state ignores Clear on an empty ring).
 local function OpenRename(ring)
@@ -734,7 +742,6 @@ function ACTIONS.pressButton(action, rings)
     OpenRename(ring)
   end
 end
-
 
 function ACTIONS.confirm(_, rings)
   local ring, kind = SelectedRing(rings), confirmKind
@@ -816,11 +823,11 @@ function RingEditor.Handle(input)
   RingEditor.Refresh()
 end
 
---- A mouse click on a tab, slot or panel button: focus it and act like A. During a move, a slot
--- click drops there and any other click cancels the move first. In browse, a slot or tab click
--- with something on the game cursor is a drop (spec 018, RingEditorDrag.lua), never "select / open
--- the Add picker". With the Style row's list open, every click goes to RingEditorStyle.ListClick
--- first, so none is a drop.
+--- A mouse click on a tab, slot, panel button or the Settings button: focus it and act like A. During a
+-- move, a slot click drops there and any other click cancels the move first (on Settings, only that). In
+-- browse, a slot or tab click with something on the game cursor is a drop (spec 018, RingEditorDrag.lua),
+-- never "select / open the Add picker". With the Style row's list open, every click goes to
+-- RingEditorStyle.ListClick first, so none is a drop.
 local function OnMouseClick(area, index)
   if not frame or not frame:IsShown() or InCombatLockdown() then return end
   -- The raised card (and, with the Add popup, its slot) is above the dim: its click is the dim's.
@@ -840,6 +847,7 @@ local function OnMouseClick(area, index)
       return
     end
     RingEditor.Handle("B")
+    if area == "settings" then return end
   elseif state.mode ~= "browse" then
     return
   end
@@ -856,7 +864,7 @@ local function OnMouseClick(area, index)
     state.tab = index
   elseif area == "slots" then
     state.slot = index
-  else
+  elseif area == "buttons" then
     state.button = index
   end
   RingEditor.Handle("A")
@@ -876,9 +884,6 @@ local function ClosePopup()
   RingEditor.Refresh()
 end
 
----------------------------------------------------------------------------
--- Frames (created once, on the first Open, out of combat)
----------------------------------------------------------------------------
 ---------------------------------------------------------------------------
 -- The private table shared with RingEditorAddPicker.lua, RingEditorPlace.lua, RingEditorDrag.lua,
 -- RingEditorList.lua, RingEditorPopup.lua and RingEditorStyle.lua (loaded right after this file)
@@ -924,6 +929,9 @@ Internal.AddHover = AddHover
 Internal.ClearHover = WindowParts.ClearHover
 Internal.ClearLook = ClearLook
 
+---------------------------------------------------------------------------
+-- Frames (created once, on the first Open, out of combat)
+---------------------------------------------------------------------------
 --- A slot's gold glow (`slot.focus`), for its focus and its mouse-over: the icon frame's mouse-over
 -- art, drawn ADD, hugging the icon like the border (flat FOCUS_COLOR when the atlas is missing).
 local function NewSlotGlow(slot)
@@ -1008,6 +1016,15 @@ local function NewPanelButton(i, name)
     button.cover = cover
   end
   return button
+end
+
+local function NewSettingsButton()
+  local at = WINDOW.settings
+  local button = WindowParts.NewRedButton(frame, at.w, BUTTON_H, ns.RingBarLayout.Text(_G, "SETTINGS", "Settings"))
+  button:SetPoint("TOPRIGHT", frame, "TOPRIGHT", at.x, at.y)
+  if not button.templated then button.band = ChoiceBox.NewBand(button, "BACKGROUND", 1) end
+  button:SetScript("OnClick", function() OnMouseClick("settings") end)
+  frame.settingsButton = button
 end
 
 local function NewKeys()
@@ -1118,6 +1135,7 @@ local function CreateWindow()
   ns.RingEditorList.Create()
   for n = 1, RingEditorState.SLOTS do slots[n] = NewSlot(n) end
   for i, name in ipairs(RingEditorState.BUTTONS) do panelButtons[i] = NewPanelButton(i, name) end
+  NewSettingsButton()
   ns.RingEditorStyle.Create()
   ns.RingEditorPopup.Create(frame)
   Internal.NewAddPicker() -- on the popup's "add" content
@@ -1151,8 +1169,8 @@ RingEditor.Refusal = Refusal
 
 --- Opens the editor on ring `id` (case-insensitive; the first ring when nil or unknown). Out of
 -- combat only, with rings on and available; otherwise prints why to chat (slash commands and an empty
--- ring's click; spec 032 keeps them in chat). Closes any open ring first, and cancels placing.
--- Returns true when the editor is shown.
+-- ring's click; spec 032 keeps them in chat). Closes the Settings window and any open ring first, and cancels
+-- placing. Returns true when the editor is shown.
 function RingEditor.Open(id)
   local why = Refusal()
   if why then
@@ -1160,6 +1178,8 @@ function RingEditor.Open(id)
     return false
   end
   Internal.ClosePlacing()
+  -- Before this window shows: two visible key sets would take the keys from each other.
+  if ns.SettingsWindow then ns.SettingsWindow.Close() end
   ns.Ring.CloseAll()
   if not frame then CreateWindow() end
   if not frame:IsShown() then state = RingEditorState.New() end
@@ -1174,6 +1194,13 @@ function RingEditor.Open(id)
   frame:Show()
   RingEditor.Refresh(true)
   return true
+end
+
+--- Opens the editor on the ring it last showed, also after a rename, else on the first ring.
+function RingEditor.OpenLast()
+  local rings = LiveRings()
+  local index = IndexOfRecord(rings, selectedRecord)
+  return RingEditor.Open(index and rings[index].id)
 end
 
 --- Hides the editor (its OnHide clears the bindings and drops any move/picker/confirm/Style list). While
@@ -1218,7 +1245,7 @@ function RingEditor.GetWidgets()
     picker = Internal.AddPickerFrame(), confirm = ns.RingEditorPopup.Confirm(),
     rename = ns.RingEditorPopup.Rename(), popup = ns.RingEditorPopup.Frame(), dim = ns.RingEditorPopup.Dim(),
     dialog = ns.RingEditorPopup.Dialog(),
-    style = ns.RingEditorStyle.Row(),
+    style = ns.RingEditorStyle.Row(), settings = frame and frame.settingsButton,
     arrow = frame and frame.focusArrow, pickerArrow = Internal.AddPickerArrow(),
   }
 end

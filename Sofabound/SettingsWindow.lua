@@ -152,7 +152,14 @@ function ACTIONS.page()
   Draw()
 end
 
-function ACTIONS.leave() SettingsWindow.Close() end
+--- Whether B in the category list returns to the ring editor.
+local function CanGoBack() return Internal.fromEditor and ns.Rings.IsEnabled() end
+
+function ACTIONS.leave()
+  local back = CanGoBack() -- closing forgets it
+  SettingsWindow.Close()
+  if back then ns.RingEditor.OpenLast() end
+end
 
 function ACTIONS.openDialog()
   Internal.OpenDefaults()
@@ -166,11 +173,15 @@ function ACTIONS.toggle(action)
   Internal.Redraw()
 end
 
--- Closes first: the ring editor and this window never show together.
+-- Edit Rings, the only button row. Opening the editor closes this window.
 function ACTIONS.press(action)
   local data = RowData(action.row)
-  SettingsWindow.Close()
-  data.module()[data.func]()
+  local editor = data.module()
+  local why = editor.Refusal() -- first, because Open prints its refusal to chat
+  if not why then return editor[data.func]() end
+  local actions = ns.RingBarActions
+  if actions then actions.ShowError(why) else ns.Print(why) end
+  Internal.Redraw()
 end
 
 local function RunAction(action)
@@ -447,7 +458,7 @@ end
 
 local function DrawFooter(refreshLook)
   if ControllerUI.IsGamepadStyle() then
-    ControllerUI.SetFooterPrompts(footer, SettingsState.Prompts(state, false), refreshLook)
+    ControllerUI.SetFooterPrompts(footer, SettingsState.Prompts(state, CanGoBack()), refreshLook)
   else
     ControllerUI.HideFooter(footer)
   end
@@ -468,6 +479,9 @@ end
 function Internal.Redraw(refreshLook)
   if not SettingsWindow.IsShown() then return end
   SettingsState.SetPages(state, ReadPages())
+  -- A changed setting can make another module bind the same keys (Bumper Tab Switching takes LB and RB), so
+  -- take them back now, not at the next poll.
+  if frame:IsVisible() then keys.Bind() end
   Draw(refreshLook)
 end
 
@@ -477,8 +491,7 @@ end
 local function OnShow()
   Art.PlaySound(SOUNDS.open)
   keys.ClearPressed()
-  keys.Bind()
-  Internal.Redraw(true)
+  Internal.Redraw(true) -- binds the keys
 end
 
 --- Every close ends here: Escape, the close X, B, combat and Alt-Z (when only the parent hides).
@@ -486,7 +499,7 @@ local function OnHide()
   Art.PlaySound(SOUNDS.close)
   keys.ClearPressed()
   keys.Unbind()
-  Internal.fromEditor = false
+  if not frame:IsShown() then Internal.fromEditor = false end -- else only the parent hid
   Internal.CloseChoices()
   Internal.CloseDefaults(true)
   ControllerUI.HideFooter(footer)
@@ -570,7 +583,8 @@ function SettingsWindow.Refusal()
 end
 
 --- Opens on the first page with focus in the category list, or leaves an open window as it is. Closes open
--- rings and the ring editor (placing too) first. Returns true when the window is shown.
+-- rings and the ring editor (placing too) first. With `fromEditor`, B goes back to the editor while rings are
+-- on. Returns true when the window is shown.
 function SettingsWindow.Open(fromEditor)
   if SettingsWindow.Refusal() then return false end
   if SettingsWindow.IsShown() then return true end
