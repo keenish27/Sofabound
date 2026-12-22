@@ -86,3 +86,16 @@ If A1-A5 pass, `/fix-results` should add to `docs/client-facts.md`, "Auction hou
 child of Blizzard's Buy Now button and anchored to its text left buying clean (spec 036, D1).
 
 ## Results
+
+### 2026-12-22, commit c3eeecf (0.10.1), first run
+| Step | Result | Seen |
+|---|---|---|
+| A1-A5 | P | AC10 and D1: no problems reported |
+| B1 | P | Blizzard's own Buy button and the "hold X" Buy footer were greyed, so the dialog couldn't be opened. The greyed Buy Now **inside** the dialog wasn't seen (unit tests only) |
+| B2-B4 | P | |
+| B5 | U | The "price unavailable" dialog didn't come up |
+| C1, C2 | P | |
+| C3 | **F** | Our A and B icons are smaller than Blizzard's. Screenshots: Blizzard's "delete this macro" popup next to our Buy dialog. See F1 |
+| C4 | P | |
+| D1, D2 | P | |
+| D3 | U | |

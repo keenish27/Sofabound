@@ -258,6 +258,11 @@ something as confirmed unless the user saw it.
   jumps and the held X above, the mailbox open 25 s and 21 s, closed, then 4 s and 6 s of walking before
   `/reload`: no popup and no blocked action. Before, the popup came 23 s after opening and 1 s after
   closing. A longer walk is still to be tested (spec 034 AC10).
+- Icons on the Buy dialog's buttons (2026-12-22, spec 036 D1, `/reload` first): plain, unprotected, mouse-off addon
+  frames, made as children of Blizzard's Buy Now, Cancel and Okay buttons and anchored to their text, left buying
+  clean. Buying and cancelling with A, B and the mouse worked, then a mailbox open about 30 seconds and about 10
+  seconds of walking brought no failed-action message, blocked action or popup. Nothing was written to the buttons.
+  Not tested: combat starting with the dialog open.
 - Hold ring art (2026-12-12, spec 034 probe): `SetAtlas("gamepad-press&hold-loadBar")` with
   `SetRotation(math.pi)` and `SetRadialProgressBarPercent(p)` fills from the top on a plain addon texture.
 
