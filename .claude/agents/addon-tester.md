@@ -36,7 +36,7 @@ tasks file itself.
    safety check, an `Unverified` item or a `Carry to` note to meet the target. End with an empty
    `## Results` section, which `/fix-results` fills in.
 
-Install steps follow "Installing" in `CLAUDE.md` (delete, then copy). Follow "Sensitive
+Install steps follow `.claude/workflow/installing.md` (delete, then copy). Follow "Sensitive
 info" in `CLAUDE.md`: no usernames, home-folder paths or account details in test plans.
 
 Tool paths and commands are in the Tooling section of `CLAUDE.md`. If a tool is missing,
