@@ -135,7 +135,7 @@ the issue files, records and retest steps. Give **one** report:
   allowed. Tell the user to send all the results together in a **new session**.
 - Open nits, release notes still to do, checks that didn't run, links to any worker sessions, and
   anything that didn't work (Remote Control, handoffs, the backup task).
-- How to install the addon (per "Installing" in CLAUDE.md). Offer to do it, never do it unasked.
+- How to install the addon (per `.claude/workflow/installing.md`). Offer to do it, never do it unasked.
 
 Commits happen only on the branch from step 1, plus `wip/NNN-*` for unfinished work. Never commit
 to `main`, push, merge, or install the addon unless the user asks.

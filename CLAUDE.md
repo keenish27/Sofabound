@@ -39,6 +39,30 @@ navigation; auction house; mounts and emotes; items, gear and keys.
 - **Taint checks:** don't rely on `taintLog`. "Interface action failed" shows once per load and can
   come with no event, so `/reload` before each try.
 
+### API notes (from beta-era fan guides, unverified — re-check if something fails)
+- Use `C_` namespaces: `C_Spell.GetSpellInfo`, `C_Item.GetItemInfo`, etc. Old globals like
+  `GetSpellInfo` / `GetItemInfo` are reported missing.
+- `C_` data can return nil until cached: request it and wait for the load event.
+- **Secret values**: some unit data (e.g. `UnitHealth`, sometimes names) is returned as a
+  "secret" that addons can't do math/comparisons on. Guard with `issecretvalue()`; pass
+  secrets straight to widgets (e.g. `StatusBar:SetValue`).
+- **Combat log is restricted**: `COMBAT_LOG_EVENT_UNFILTERED` / `CombatLogGetCurrentEventInfo`
+  reported unavailable. Don't design features that depend on it.
+- Addon messages to other players are blocked inside instances; GUIDs are obfuscated.
+- Don't branch on `WOW_PROJECT_ID` alone (value changed between builds).
+- Lua 5.1 sandbox: no `require`, `dofile`, `loadfile`, `io`, `os`, `goto`, bitwise operators (use `bit.*`).
+- Protected/secure frame changes must wait until out of combat; `pcall` doesn't help.
+
+If an API's existence on Forever is uncertain, say so in the spec/task rather than guessing.
+
+### Blizzard UI source (reference)
+Blizzard's own interface code for Forever is exported at
+`/Applications/World of Warcraft/_forever_/BlizzardInterfaceCode/Interface/AddOns/`
+(via the console command `ExportInterfaceFiles code` at the login screen). Read it to
+confirm frame names, mixins and behavior instead of guessing. Forever-specific overrides
+live in each addon's `Camelot/` folder. It's reference only: **never copy Blizzard code
+into this repo.** Re-export after game patches.
+
 ## Unproven client behavior
 
 The stubs can't show how the real client behaves. In spec 023, two of the problems found in the
@@ -68,50 +92,17 @@ names, Battle.net details, tokens, keys, or passwords. Standard install paths li
 above are fine. If something sensitive is needed locally, put it in `CLAUDE.local.md`
 (gitignored) and refer to it from committed files.
 
-## Installing
+## Read when needed
 
-Installing the addon for an in-game test:
-- Only when the user asks.
-- **Delete** the installed `Sofabound/` folder, then copy the repo's `Sofabound/` in.
-  Never copy over it: files removed from the repo would linger and still load.
-- Copy only the `Sofabound/` folder, not `tests/`, `docs/` or anything else.
-- Also delete any older copy of this addon under its former folder name, so it does not load alongside.
+| Before you... | Read |
+|---|---|
+| install the addon (**only when the user asks**; delete the old folder, never copy over it) | `.claude/workflow/installing.md` |
+| edit `README.md` or finish a version | `.claude/rules/readme.md` |
+| write or change tests or stubs | `.claude/rules/tests.md` |
+| change the skills, agents or workflow, or run the agents without a skill | `.claude/workflow/pipeline.md` |
 
-### API notes (from beta-era fan guides, unverified — re-check if something fails)
-- Use `C_` namespaces: `C_Spell.GetSpellInfo`, `C_Item.GetItemInfo`, etc. Old globals like
-  `GetSpellInfo` / `GetItemInfo` are reported missing.
-- `C_` data can return nil until cached: request it and wait for the load event.
-- **Secret values**: some unit data (e.g. `UnitHealth`, sometimes names) is returned as a
-  "secret" that addons can't do math/comparisons on. Guard with `issecretvalue()`; pass
-  secrets straight to widgets (e.g. `StatusBar:SetValue`).
-- **Combat log is restricted**: `COMBAT_LOG_EVENT_UNFILTERED` / `CombatLogGetCurrentEventInfo`
-  reported unavailable. Don't design features that depend on it.
-- Addon messages to other players are blocked inside instances; GUIDs are obfuscated.
-- Don't branch on `WOW_PROJECT_ID` alone (value changed between builds).
-- Lua 5.1 sandbox: no `require`, `dofile`, `loadfile`, `io`, `os`, `goto`, bitwise operators (use `bit.*`).
-- Protected/secure frame changes must wait until out of combat; `pcall` doesn't help.
-
-If an API's existence on Forever is uncertain, say so in the spec/task rather than guessing.
-
-### Blizzard UI source (reference)
-Blizzard's own interface code for Forever is exported at
-`/Applications/World of Warcraft/_forever_/BlizzardInterfaceCode/Interface/AddOns/`
-(via the console command `ExportInterfaceFiles code` at the login screen). Read it to
-confirm frame names, mixins and behavior instead of guessing. Forever-specific overrides
-live in each addon's `Camelot/` folder. It's reference only: **never copy Blizzard code
-into this repo.** Re-export after game patches.
-
-## README
-
-- Each version gets a `## New in X.Y.Z` section near the top of `README.md`, newest first, written
-  in the style already there. Specs that share a version each add a line to the same section.
-- Also work new features into "What it does" and "Controller tips", so the README still describes
-  them once their "New in" section is gone.
-- Keep only the **3 most recent** "New in" sections. Adding a 4th removes the oldest. Before
-  removing it, move anything still useful into "What it does" or the tips. Old notes stay in
-  `CHANGELOG.md`.
-- The CurseForge description isn't updated by the release (`.pkgmeta` ignores `README.md`): tell the
-  user to paste README changes there by hand.
+Files in `.claude/rules/` also load by themselves when a matching file is read. Don't read one again
+if it's already loaded.
 
 ## Layout
 
@@ -126,61 +117,21 @@ docs/tasks/            NNN-slug.md   task index and statuses (from task-planner 
                        (specs up to 023 have one file for everything: leave them as they are)
 docs/test-plans/       NNN-slug.md   manual in-game checklists and results
 docs/client-facts.md   what the client was seen to do in game, by topic
-.claude/workflow/      rules shared by the skills: review loop, sessions and handoffs
+.claude/workflow/      pipeline, review loop, sessions and handoffs, installing
+.claude/rules/         rules that load with matching files (README, tests)
 .claude/scripts/       check.sh (lint + tests), snapshot.sh (ID for the current files)
 .run-state/            where the current run is up to (gitignored, stays on this computer)
 ```
 
 ## Pipeline
 
-The main session orchestrates; subagents can't call each other or talk to the user.
-`/spec` covers step 1 (and step 2 for small specs), `/build-ticket NNN` runs steps 2–4, and `/fix-results NNN <results>` fixes
-what the in-game test finds. The last two run unattended where they can, and start worker sessions for
-larger runs (add `attended` to turn that off). The details are in `.claude/workflow/review-rules.md` and
-`.claude/workflow/sessions.md`. Read those only when running a skill that uses them.
-
-**Cost rules:**
-- **Test risky client behavior first** (see "Unproven client behavior").
+`/spec` → `/build-ticket NNN` → the user's in-game test → `/fix-results NNN <results>`. The main session
+orchestrates; subagents can't call each other or talk to the user. Each skill says which workflow
+files to read.
 - Start a **new Claude session for each spec** and for each set of in-game results. All state lives in files.
-  - A spec with **up to 3 tasks**, or **one** in-game issue (or related group), is done by the session that
-    runs the skill. Larger specs use worker sessions, and separate issues get one each.
-  - During builds, switch sessions between tasks above about 150k tokens, unless only release and verify are left.
-- **Don't return to a large session after a long break** (about an hour): its whole context gets
-  cached again. Save the next step before a known wait, then continue in a new session.
-- Use **new agents for each task**. Within a task, resume one only if it stopped less than 5 minutes
-  ago or is known to be under about 80k tokens. Otherwise use a new agent of the same type, on the
-  model that round calls for.
-- **Limit test-only rounds:** once the addon code is approved, one fix pass and one targeted check.
-  Continue only for a realistic bug or a specific safety rule the tests miss. **Any change under
-  `Sofabound/` gets a full re-review**, except the release step's version edit.
-- **Size tasks by how much agents must load**, aiming for under about 200k tokens each. Start agents
-  with the sections they need, but let them read more.
-- Run the full checks with `.claude/scripts/check.sh`: a short summary when everything passes, and
-  the full log when it doesn't.
+- **Don't return to a large session after a long break** (about an hour). Save the next step before a
+  known wait, then continue in a new session.
 - Save cost with less repeated work, **not weaker models or reviews**.
-- **Security review on `Sensitive: yes` tasks, and whenever something security-relevant is found.**
-  **Design review on `UI: yes` tasks.** Everything gets a code review.
-- Coders check test stubs against the Blizzard export before handing in.
-
-1. **/spec** (skill, main session) — interviews the user, writes `docs/specs/NNN-*.md`, and has
-   risky client behavior tested before approval. For a **major UI change** (new or reworked window,
-   frame, ring art, picker, options control, footer or focus behavior) it first runs
-   **ui-designer** (consult) to write the spec's `## Design` section in Blizzard's Forever style,
-   so anything the design adds is in the in-game tests.
-2. **task-planner** — spec → a task index and one file per task. For 1 or 2 tasks, `/spec` writes
-   these itself after approval, by the planner's rules. The planner still does specs with 3 or more tasks, a major
-   UI change or a new secure flow, or when the `/spec` session is above about 150k tokens.
-3. For each task, one at a time in dependency order:
-   1. **lua-coder** — implements the task + unit tests.
-   2. **code-reviewer** (always), **security-reviewer** (`Sensitive: yes` tasks, or if
-      something security-relevant is found) and **ui-designer** (review, `UI: yes` tasks): run in
-      parallel, read-only, new agents per task.
-   3. If any reviewer requests changes → back to **lua-coder** with the findings. At most 3 review rounds
-      in total, then the task is blocked and needs the user.
-4. **addon-tester** — verifies the whole spec's acceptance criteria, writes the manual
-   in-game test plan.
-5. User runs the manual test plan in game and reports **all the results together** with
-   `/fix-results NNN <results>`, in a new session.
 
 ## Branches
 
@@ -251,13 +202,7 @@ Installed in `~/.luarocks/bin` (not on PATH — use the full path), running on L
 
 `.luacheckrc` whitelists the WoW globals the addon may read. A new API must be added
 there deliberately; an unknown global is a lint error (catches typos and removed APIs).
-`tests/wow_stubs.lua` fakes the client; `wow.LoadAddon()` loads files in TOC order and
-`wow.FireEvent(...)` drives events. LuaJIT accepts some things the WoW client doesn't
-(e.g. `goto`), so passing tests doesn't prove client compatibility.
 
-Tests that need Blizzard's real gamepad components load them at test time from the local
-Blizzard UI export (`wow.InstallGamepadUI()`). The folder comes from `SOFABOUND_BLIZZARD_UI`
-or defaults to the standard install path above. Without the export those tests show as
-**pending**, not failed. A task only counts as verified when busted runs with the
-export and reports **0 pending**. Wrap only the tests that truly need the real components,
-so pure-logic and "component missing" tests still run without it.
+LuaJIT accepts some things the WoW client doesn't (e.g. `goto`), so passing tests doesn't prove client
+compatibility. Tests that need the Blizzard export show as **pending** without it. A task only counts
+as verified when busted runs with the export and reports **0 pending**.

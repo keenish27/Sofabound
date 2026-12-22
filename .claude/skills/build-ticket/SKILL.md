@@ -156,7 +156,7 @@ what you need from the statuses, records and test plan. Tell the user:
   the designer raised (Sofabound vs Blizzard) for the user to decide.
 - Tester verdict and a short AC summary; say plainly which checks did not run.
 - Path to the manual test plan in `docs/test-plans/`, and how to install the addon
-  (per "Installing" in CLAUDE.md: delete the installed `Sofabound/`, then copy it in;
+  (per `.claude/workflow/installing.md`: delete the installed `Sofabound/`, then copy it in;
   offer to do it, never do it unasked).
 - **Next:** do the whole in-game test, then send every result together in a **new session**, e.g.
   `/fix-results 024: A3 failed, the camera moved; B2 passed`.
