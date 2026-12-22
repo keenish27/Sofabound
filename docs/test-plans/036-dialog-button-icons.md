@@ -100,7 +100,7 @@ child of Blizzard's Buy Now button and anchored to its text left buying clean (s
 | D1, D2 | P | |
 | D3 | U | |
 
-### Retest after F1 (larger icon art), all untested
+### Retest after F1 (larger icon art): steps
 Install again first. Use the game's default text size: above it, Blizzard's popups grow and ours don't.
 1. **A1-A5** again (`/reload` first): the Buy dialog's icons changed.
 2. **C3 on both dialogs** (RECORD): ours should look the same size as Blizzard's, or about 1 px larger. **If they still look
@@ -109,3 +109,13 @@ Install again first. Use the game's default text size: above it, Blizzard's popu
 3. **C1, C2 and C4** again: the icons don't touch the text or stick out of the buttons.
 
 Still untested from the first run: **B5** and **D3**, only if they come up, and the greyed Buy Now inside the dialog (B1).
+
+### 2026-12-22, commit a034120 (0.10.1), retest after F1
+| Step | Result | Seen |
+|---|---|---|
+| A1-A5 | P | |
+| C1, C2, C4 | P | |
+| C3 | P | F1 confirmed |
+
+The user reported that all the tests passed, without details per step. B5, D3 and the greyed Buy Now inside the dialog
+(B1) weren't mentioned, so they stay untested.
