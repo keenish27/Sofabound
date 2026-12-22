@@ -206,6 +206,17 @@ something as confirmed unless the user saw it.
   doesn't also click. It moves, scales and hides with the minimap (Edit Mode, Alt-Z). The art file IDs
   136467 (background), 136430 (gold border) and 136477 (glow) show correctly. Only our `MinimapButton.lua`
   way of moving it was tested. Moving or changing `Minimap` itself from addon code wasn't.
+  A probe button with `RegisterForClicks("LeftButtonUp", "RightButtonUp")` got both clicks, in and out of combat
+  (2026-12-22, spec 038 S3, screenshots). Dragging it worked too (user; whether in
+  combat wasn't said).
+- Blizzard's settings art (2026-12-22, spec 038 S1, `C_Texture.GetAtlasInfo`): `Options_List_Active` and
+  `Options_List_Hover` are 187x21, `Options_HorizontalDivider` 630x1, and `checkbox-minimal`, `checkmark-minimal` and
+  `checkmark-minimal-disabled` 30x29. Only the sizes were read; none has been drawn by us yet.
+- Global strings, English client (2026-12-22, spec 038 S2): `SETTINGS` "Settings", `SETTINGS_DEFAULTS` "Defaults",
+  `ALL_SETTINGS` "All Settings", `CURRENT_SETTINGS` "These Settings".
+- `SetPortraitToAsset` with our own TGA (`Interface\AddOns\Sofabound\Media\Icon`) draws it round in a
+  `ButtonFrameTemplate` portrait, and a wrapped `GameTooltip` anchored outside a centred 740-wide window's right edge
+  showed fully beside it (2026-12-22, spec 038 S4-S5, out of combat, screenshot). Narrower screens are untested.
 
 ## Smart navigation: D-pad cursor and scrolling
 - `SmartNavigation:SetScrollFrameForFrame(AuctionHouseFrame, <list>.ScrollBox)` called from addon
