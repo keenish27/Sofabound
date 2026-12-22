@@ -1,6 +1,6 @@
 # 035: Place panel: B keeps your changes, like Blizzard
 
-Status: Approved
+Status: Built
 Client: WoW Forever, Interface 16001
 Version bump: patch (0.10.0 → 0.10.1)
 Major UI change: no (removes one footer prompt and one text line, and reuses the existing Back label)
