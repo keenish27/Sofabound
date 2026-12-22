@@ -9,7 +9,7 @@ Spec: docs/specs/038-settings-window.md
 | T4 | Add the select rows and the Defaults dialog | T3 | yes | yes | done |
 | T5 | Connect Settings with the ring editor | T4 | yes | yes | done |
 | T6 | Switch every entry point to the window and remove the old Options page | T5 | yes | yes | done |
-| T7 | Update the wording outside the window and the README | T6 | no | yes | todo |
+| T7 | Update the wording outside the window and the README | T6 | no | yes | done |
 
 T1-T4 add code the player can't reach yet. T5 adds the first way in, the editor's Settings button. **Temporary state after
 T5, meant:** `/sofa settings` and Options > AddOns still show the old page. Both write the same saved values. T6 removes it.

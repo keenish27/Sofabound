@@ -4,8 +4,17 @@ Sofabound makes World of Warcraft: Forever easier to play from the couch with a 
 
 It targets World of Warcraft: Forever (interface 16001).
 
-## New in 0.10.1
+## New in 0.11.0
 
+- **A Sofabound Settings window.** The settings now have their own window, made for the
+  controller, with Rings, Windows and Auction House pages. Changes apply at once. Open it with
+  `/sofa settings`, a right-click on the minimap button, the ring editor's new Settings button, or
+  Open Settings under Options, AddOns, Sofabound. It works out of combat only, and closes when
+  combat starts.
+- **Two new choices.** Default Ring Style (Ring or Flyout) and Use Slices With (Flick or Tap, or
+  Tap Only) replace two checkboxes. What you had chosen stays.
+- **Defaults.** The window's Defaults button resets all settings, or only the page you're on. Your
+  rings don't change.
 - **B keeps what you've placed.** When you place a ring on your action bar, B now works as in
   Blizzard's own window: it goes back to the editor and everything you've placed stays. An action
   the ring replaced is left off your bar unless you put it on another slot first. Before, B undid
@@ -20,7 +29,7 @@ It targets World of Warcraft: Forever (interface 16001).
   ring editor, and the Auction House Buy dialog.
 - **Minimap button.** Click the Sofabound button on the minimap with the mouse to open the ring
   editor, and drag it to move it around the edge. `/sofa rings` still works. It's on by default:
-  turn off "Minimap button" in the settings if you don't want it.
+  turn off "Minimap Button" in the settings if you don't want it.
 
 ## New in 0.10.0
 
@@ -42,10 +51,10 @@ It targets World of Warcraft: Forever (interface 16001).
 - **Tap and hold X at the Auction House.** When buying a commodity or selling, tap X to move the
   cursor to the quantity box. Hold X until the ring around its icon fills, then let go to press Buy, Buyout or
   Create Auction. A prompt below the window shows what X does. It's on by default: turn off
-  "Auction House X shortcuts" in the settings if you don't want it.
+  "X Button Shortcuts" in the settings if you don't want it.
 - **Sell slot jump.** Coming to the Sell tab with an item on your cursor now moves the cursor to the
   Sell slot instead of placing the item. Press A to place it, and the cursor moves to its price.
-  The setting is now called "Auction House Sell slot jump".
+  Its setting is "Sell Slot Jump".
 - **Quantity picker removed.** Type the amount in Blizzard's quantity box instead, or use its Max
   button.
 - **No more "disable Sofabound" popup.** Using the Auction House and then the mailbox no longer
@@ -73,43 +82,46 @@ It targets World of Warcraft: Forever (interface 16001).
 
 ## What it does
 
-- **Tab cycling with the bumpers.** Press LB and RB to switch tabs in the Auction House and
-  Communities windows.
-- **Auction House buy confirmation.** When the Auction House Buy dialog is open, press A to buy
-  or B to cancel. The icons on its buttons show when they work. You can turn this off in the settings.
-- **Auction House X shortcuts.** When buying or selling, hold X until the ring fills and let go to
-  press Buy, Buyout or Create Auction. Tap X to move to the quantity box, if there is one. You can turn this off
-  in the settings.
-- **Auction House Sell slot jump.** Come to the Sell tab with an item on your cursor, and the cursor
-  moves to the Sell slot. Press A to place the item and go to its price. You can turn this off in
-  the settings.
-- **Auction House Search and Filter shortcuts.** On the Buy tab, press Select to jump to the search
-  box and type, or Start to move the cursor to Filter, then A to open it. You can turn this off in
-  the settings.
-- **Right-stick scrolling.** In the Auction House and Communities windows, the right stick scrolls
-  the list or text your cursor is in, or the main one otherwise. You can turn it off for all
-  windows or for each window in the settings.
-- **Controller item rings.** A ring has 8 slices. Each can hold an item, spell, mount, battle pet,
+- **Bumper Tab Switching.** Press LB and RB to switch tabs in the Auction House and Communities
+  windows.
+- **Buy Confirmation.** When the Auction House Buy dialog is open, press A to buy or B to cancel.
+  The icons on its buttons show when they work.
+- **X Button Shortcuts.** When buying or selling at the Auction House, hold X until the ring fills
+  and let go to press Buy, Buyout or Create Auction. Tap X to move to the quantity box, if there
+  is one.
+- **Sell Slot Jump.** Come to the Auction House's Sell tab with an item on your cursor, and the
+  cursor moves to the Sell slot. Press A to place the item and go to its price.
+- **Search Shortcuts.** On the Auction House's Buy tab, press Select to jump to the search box and
+  type, or Start to move the cursor to Filter, then A to open it.
+- **Right Stick Scrolling.** In the Auction House and Communities windows, the right stick scrolls
+  the list or text your cursor is in, or the main one otherwise.
+- **Controller Item Rings.** A ring has 8 slices. Each can hold an item, spell, mount, battle pet,
   toy, profession, emote or on-use gear. Open it as a radial menu shaped like Blizzard's
-  Start-button menu, or as a flyout around the button you tapped. If the ring's macro isn't on a
-  controller action bar button, the flyout opens in the middle of the screen. Tap the ring's
-  action bar button to open it, aim with the right stick, then tap again to use that slice, or just
-  let go of the stick to use it. B normally closes the ring and also does its usual action.
-  Opening your bags, a window or the map doesn't close a ring or flyout, but opening the ring
-  editor does. Out of combat, letting go of LB, RB, LT, RT, a stick click or a menu button also
-  closes it. A trigger you were already holding when the ring opened doesn't count. In combat, B
-  and a second tap still close it. LB and RB don't page between rings while one is open.
+  Start-button menu, or as a flyout around the button you tapped. Default Ring Style picks one for
+  every ring whose own Style is Default. If the ring's macro isn't on a controller action bar
+  button, the flyout opens in the middle of the screen. Tap the ring's action bar button to open
+  it, aim with the right stick, then tap again to use that slice, or just let go of the stick to
+  use it (with Use Slices With set to Tap Only, you always tap again). B normally closes the ring
+  and also does its usual action. Opening your bags, a window or the map doesn't close a ring or
+  flyout, but opening the ring editor does. Out of combat, letting go of LB, RB, LT, RT, a stick
+  click or a menu button also closes it. A trigger you were already holding when the ring opened
+  doesn't count. In combat, B and a second tap still close it. LB and RB don't page between rings
+  while one is open.
 - **Ring editor.** Keep up to 8 rings and build them with the controller or the mouse. You can
   also drag items, spells and collections straight onto a slice. To put a ring's macro on an
   action bar, press Y on the ring (Enable Gamepad UI (Beta) on) and press the slot's button on your
   real bar while holding a trigger, as Blizzard's spellbook does. Mouse players drag the ring card
   onto a bar. Rings only hold items with a use. On-use gear, worn or in your bags,
-  is on the Add slice picker's Gear tab, and it's no longer on Items. Picking gear you aren't
+  is on the Add Slice picker's Gear tab, and it's no longer on Items. Picking gear you aren't
   wearing puts it on. When the editor can't do something, it says so in red at the top of the
-  screen. What it did shows in chat.
-- **Minimap button.** Click it with the mouse to open or close the ring editor, or drag it around the
-  minimap's edge. The controller's cursor can't reach the minimap, so use `/sofa rings` or Edit rings
-  in the settings instead. You can turn the button off in the settings.
+  screen. What it did shows in chat. Its Settings button opens the settings window.
+- **Settings window.** Every setting is on its Rings, Windows or Auction House page, and you can
+  turn each feature above off there. Changes apply at once, and Defaults puts settings back
+  without changing your rings.
+- **Minimap button.** Left-click it with the mouse to open or close the ring editor, right-click it
+  to open or close the settings window, or drag it around the minimap's edge. The controller's
+  cursor can't reach the minimap, so use `/sofa settings` instead, and `/sofa rings` or Edit Rings
+  in the settings for the editor. You can turn the button off with Minimap Button.
 
 ## Install
 
@@ -127,25 +139,29 @@ Type `/sofa` followed by a command. `/sofabound` works too.
 - `/sofa help` - Show this list
 - `/sofa ring` - Manage your controller item rings (see `/sofa ring help`)
 - `/sofa rings` - Open the ring editor
-- `/sofa settings` - Open the Sofabound settings page
+- `/sofa settings` - Open the Sofabound settings window
 - `/sofa version` - Show the addon version
 
-The settings are also under Options, AddOns, Sofabound.
+Options, AddOns, Sofabound has an Open Settings button for the same window.
 
 ## Controller tips
 
 - Open the ring editor with `/sofa rings`. In the editor, use LB and RB to page between your
-  rings. In the Add slice picker, scroll the list with the right stick.
-- To open every ring as a flyout unless you choose otherwise, turn on "Open rings as flyouts by
-  default" in the settings.
+  rings. In the Add Slice picker, scroll the list with the right stick.
+- In the settings window, press Up or Down to pick a page and Right or A to enter it. LB and RB
+  change page too. On a choice row, press Left or Right to change it, or A to choose from a list.
+  B goes back to the page list, then closes the window, or returns to the ring editor if you
+  opened it from there.
+- To open every ring as a flyout unless you choose otherwise, set "Default Ring Style" to Flyout
+  on the settings window's Rings page.
 - While a ring or flyout is open, the left stick still moves your character. Pressing a button on
   your main controller action bars closes the ring and normally still does its usual action. In
   combat, LT and RT on their own don't close rings.
 - If the right stick is already pushed when a ring opens, let go and push again. If you'd rather only
-  tap to use a slice, turn off "Use ring entries by flicking the right stick" in the settings.
+  tap to use a slice, set "Use Slices With" to Tap Only in the settings.
 - In the ring editor with Enable Gamepad UI (Beta) on (Options, Gamepad), Blizzard's yellow arrow
   points at the control you're on. With it off, the editor shows no controller focus art.
-- In the Add slice picker, press LB and RB to switch tabs. Rows already in the ring say "In Ring".
+- In the Add Slice picker, press LB and RB to switch tabs. Rows already in the ring say "In Ring".
 - To dismount, pick the mount you're riding in a ring, even in combat. It shows the same glowing
   icon as on your action bar.
 - On the editor's "Style" row, press Left or Right to change the ring's style, or A to choose it
@@ -163,7 +179,8 @@ The settings are also under Options, AddOns, Sofabound.
   post: nothing is pressed before the ring is full. Blizzard's own confirmations still show, but
   posting has none, so the hold is the check.
 - Rings are per character. Settings are shared by your account.
-- You can use rings in combat. The ring editor and ring changes work out of combat only.
+- You can use rings in combat. The ring editor, the settings window and ring changes work out of
+  combat only.
 
 ## Troubleshooting
 
@@ -177,7 +194,7 @@ alone. It's more likely with addons that change these bars or click their button
 1. Get somewhere safe. Use the keyboard or mouse if they work, but clicking these buttons with the
    mouse may not work either.
 2. Type `/reload` when it's safe.
-3. If it happens again, turn off "Controller item rings" in the settings **and then `/reload`**.
+3. If it happens again, turn off "Controller Item Rings" in the settings **and then `/reload`**.
    Turning it off without a `/reload` isn't enough. You can also disable Sofabound and `/reload`.
 4. If it still happens, check your other addons.
 
@@ -186,7 +203,7 @@ Sofabound's settings page in combat. It comes from Blizzard's code that sets up 
 navigation for the page, and it can appear even if you haven't used a ring. Moving around the page
 with the controller might not work properly in combat, so change your settings after the fight.
 
-**Removing Sofabound.** "Use ring entries by flicking the right stick" turns on the game's
+**Removing Sofabound.** With "Use Slices With" set to Flick or Tap, Sofabound turns on the game's
 GamePadStickAxisButtons setting while a ring or flyout is open, and puts your own value back when
 it closes. If the game closed with a ring open, Sofabound puts it back at your next login. If
 you've removed Sofabound since then and Blizzard's gamepad spell flyout closes when you push the

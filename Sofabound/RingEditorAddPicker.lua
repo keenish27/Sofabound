@@ -86,7 +86,7 @@ end
 -- copy the Mount Journal's list button (Blizzard_MountCollection.xml:80-190).
 local PICKER = {
   titleY = -16, subtitleY = -40, titleFont = "GameFontNormalLarge", subtitleFont = "GameFontHighlightSmall",
-  subtitle = "Add a slice to %s", noteFont = "GameFontDisableSmall", noteY = -70, noteH = 26, noteLines = 2,
+  subtitle = "Add Slice to %s", noteFont = "GameFontDisableSmall", noteY = -70, noteH = 26, noteLines = 2,
   insetX = 12, insetY = -58, insetRight = -12, insetBottom = 44, width = 360, listMargin = 3,
   rowH = 46, sound = "UI_TOYBOX_TABS",
   iconSize = 38, bgX = 42, nameGap = 10, nameRight = 6, nameLines = 2, countInset = 2,

@@ -134,8 +134,8 @@ local RingData, RingPress = ns.RingData, ns.RingPress
 local Rings = {}
 ns.Rings = Rings
 
-Rings.UNAVAILABLE_TEXT = "Controller item rings are unavailable on this client."
-Rings.OFF_TEXT = "Controller item rings are turned off. Turn them on in /sofa settings."
+Rings.UNAVAILABLE_TEXT = "Controller Item Rings isn't available on this client."
+Rings.OFF_TEXT = "Controller Item Rings is turned off. Turn it on in /sofa settings."
 Rings.EDITOR_POLL = 0.2 -- seconds between ring editor checks while a ring is open
 
 local status = nil   -- nil (not yet), "pending" (init waits for combat to end), "ready", "off"

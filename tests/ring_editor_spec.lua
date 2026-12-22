@@ -2,7 +2,7 @@
 local wow = require("tests.wow_stubs")
 
 local COMBAT = "Can't change rings in combat."
-local OFF = "Controller item rings are turned off. Turn them on in /sofa settings."
+local OFF = "Controller Item Rings is turned off. Turn it on in /sofa settings."
 local QUESTION_MARK_ICON = 134400
 -- Spec 024: the gray band and the focus arrow's white and gold art (ChoiceBox.lua).
 local BAND_ATLAS = "common-dropdown-customize-mouseover"

@@ -7,7 +7,7 @@ local wow = require("tests.wow_stubs")
 
 local CVAR = "GamePadStickAxisButtons"
 local FLICK, RINGS = "ringFlick", "rings.enabled" -- SettingsData ids
-local UNAVAILABLE = "Controller item rings are unavailable on this client."
+local UNAVAILABLE = "Controller Item Rings isn't available on this client."
 
 local THREE = { { kind = "item", id = 111 }, { kind = "spell", id = 222 }, { kind = "item", id = 333 } }
 

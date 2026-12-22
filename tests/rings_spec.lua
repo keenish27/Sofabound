@@ -2,7 +2,7 @@
 -- the ring editor and cinematics (no window check since spec 025), combat catch-up and the missing-API switch-off.
 local wow = require("tests.wow_stubs")
 
-local UNAVAILABLE = "Controller item rings are unavailable on this client."
+local UNAVAILABLE = "Controller Item Rings isn't available on this client."
 local STICK = 2 -- the stubs' camera stick (StickIndexToConfigName(1) == "Camera")
 
 local THREE = {
@@ -1055,7 +1055,7 @@ describe("Rings: several rings (spec 011 T4)", function()
       ns = wow.LoadAndInit({ beforeLoad = function() _G.SecureHandlerWrapScript = nil end })
       local ok, message = ns.Rings.Create()
       assert.is_false(ok)
-      assert.equal("Controller item rings are unavailable on this client.", message)
+      assert.equal("Controller Item Rings isn't available on this client.", message)
       assert.same({ list = {} }, SofaboundCharDB.rings)
     end)
   end)
