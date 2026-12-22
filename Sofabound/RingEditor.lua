@@ -15,7 +15,7 @@
 --    collide with a ring button (SofaboundRing<ID>, letters and digits only) either.
 --  * SofaboundRing_Editor_A, _B, _X, _Y, _LB, _RB, _Up, _Down, _Left, _Right: plain (insecure,
 --    unprotected) buttons that the controller keys click; 1x1, transparent, mouse-disabled.
---  * SofaboundRing_EditorFooter, SofaboundRing_DialogFooter: the footers (ControllerUI.NewFooter).
+--  * SofaboundRing_EditorFooter: the footer (ControllerUI.NewFooter).
 --
 -- The Style row (spec 023: Default, Ring or Flyout for the selected ring) lives in
 -- RingEditorStyle.lua. It sits under the slot grid, is hidden by HideRightPanel (no ring) like the grid, and
@@ -606,18 +606,13 @@ end
 
 local function DrawFooter(rings, refreshLook)
   local Popup = ns.RingEditorPopup
-  if not ControllerUI.IsGamepadStyle() then
+  local gamepad = ControllerUI.IsGamepadStyle()
+  Popup.DrawIcons(gamepad)
+  -- The dialog shows A and B on its buttons; the editor's footer is hidden meanwhile.
+  if not gamepad or Popup.IsDialog() then
     ControllerUI.HideFooter(footer)
-    Popup.DrawFooter(nil)
     return
   end
-  if Popup.IsDialog() then
-    -- The dialog has its own footer under it; the editor's is hidden meanwhile.
-    ControllerUI.HideFooter(footer)
-    Popup.DrawFooter(Popup.FooterItems(), refreshLook)
-    return
-  end
-  Popup.DrawFooter(nil)
   ControllerUI.SetFooterPrompts(footer, RingEditorState.Prompts(state, Context(rings)), refreshLook)
 end
 
@@ -1572,7 +1567,7 @@ function RingEditor.GetWidgets()
     buttons = panelButtons, hint = hint, footer = footer,
     picker = Internal.AddPickerFrame(), confirm = ns.RingEditorPopup.Confirm(),
     rename = ns.RingEditorPopup.Rename(), popup = ns.RingEditorPopup.Frame(), dim = ns.RingEditorPopup.Dim(),
-    dialog = ns.RingEditorPopup.Dialog(), dialogFooter = ns.RingEditorPopup.DialogFooter(),
+    dialog = ns.RingEditorPopup.Dialog(),
     style = ns.RingEditorStyle.Row(),
     arrow = frame and frame.focusArrow, pickerArrow = Internal.AddPickerArrow(),
   }

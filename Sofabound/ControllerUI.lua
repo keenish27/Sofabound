@@ -37,6 +37,8 @@ local NAV_IGNORED_TEMPLATE = "SmartNavigationIgnoredTemplate"
 -- global; these are its Normal/Disabled values, used when the global is missing.
 local ICON_STATE_NORMAL, ICON_STATE_DISABLED = 1, 5
 local KEY_ICON_SIZE = 26
+-- A key icon on a 22 px dialog button, and its gap to the text, as Blizzard's pop-ups (spec 036).
+ControllerUI.BUTTON_ICON_SIZE, ControllerUI.BUTTON_ICON_GAP = 17, 3
 -- Footer look (from Blizzard's footer legend layout: 24 px icons, 10 px padding, 15 px gaps).
 local FOOTER_ICON_SIZE, FOOTER_PADDING, FOOTER_GAP, FOOTER_LABEL_GAP = 24, 10, 15, 4
 local FOOTER_HEIGHT = FOOTER_PADDING + FOOTER_ICON_SIZE + FOOTER_PADDING

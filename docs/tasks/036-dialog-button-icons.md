@@ -3,7 +3,7 @@ Spec: docs/specs/036-dialog-button-icons.md
 
 | Task | Title | Depends on | Sensitive | UI | Status |
 |---|---|---|---|---|---|
-| T1 | Put the A and B icons on the ring editor dialog's buttons | none | no | no | todo |
+| T1 | Put the A and B icons on the ring editor dialog's buttons | none | no | no | done |
 | T2 | Put the A and B icons on the Auction House Buy dialog's buttons | T1 | yes | no | todo |
 
 ## Shared decisions

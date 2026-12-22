@@ -25,7 +25,8 @@ describe("RingEditorPopup (spec 033 T7)", function()
 
   local function Item(id) return { kind = "item", id = id } end
 
-  -- `counts`: the slice count of each ring ("1", "2", ...), `opts.noArt`: no popup atlases.
+  -- `counts`: the slice count of each ring ("1", "2", ...), `opts.noArt`: no popup atlases,
+  -- `opts.words`: client strings set before the window (and its button labels) is made.
   local function Init(counts, opts)
     opts = opts or {}
     local list = {}
@@ -41,7 +42,9 @@ describe("RingEditorPopup (spec 033 T7)", function()
     wow.InstallGamepadUI()
     if opts.missingDark then wow.missingTextures = { [DARK] = true } end
     if opts.noInputBox then wow.missingTemplates.InputBoxTemplate = true end
+    if opts.noButtonTemplate then wow.missingTemplates.UIPanelButtonTemplate = true end
     wow.SetInputStyle(opts.style or "Gamepad")
+    for name, value in pairs(opts.words or {}) do _G[name] = value end
     if not opts.noArt then
       for _, atlas in pairs(BORDER) do wow.knownAtlases[atlas] = true end
       for _, atlas in pairs(DIALOG_BORDER) do wow.knownAtlases[atlas] = true end
@@ -103,7 +106,6 @@ describe("RingEditorPopup (spec 033 T7)", function()
     assert.is_false(Popup.IsOpen())
     assert.is_false(W().popup:IsShown())
     assert.is_false(W().dialog:IsShown())
-    assert.is_false(W().dialogFooter:IsShown())
     assert.is_false(W().dim:IsShown())
     assert.is_false(W().confirm:IsShown())
     assert.is_false(W().rename:IsShown())
@@ -471,7 +473,6 @@ describe("RingEditorPopup (spec 033 T7)", function()
       assert.same({ 840 }, Sounds())
       assert.is_false(W().popup:IsShown())
       assert.is_false(W().dialog:IsShown())
-      assert.is_false(W().dialogFooter:IsShown())
       assert.is_false(W().dim:IsShown())
       assert.is_false(Editor.IsRenaming())
     end)
@@ -500,7 +501,7 @@ describe("RingEditorPopup (spec 033 T7)", function()
       UIParent:Hide()
       assert.is_false(W().dim:IsVisible())
       assert.is_false(W().dialog:IsVisible())
-      assert.is_false(W().dialogFooter:IsVisible())
+      assert.is_false(W().rename.ok.keyIcon:IsVisible())
       assert.is_false(W().dialog.glow:IsVisible())
       for _, sound in ipairs(wow.sounds) do assert.not_equal(MENU_CLOSE, sound.id) end
       UIParent:Show()
@@ -903,29 +904,71 @@ describe("RingEditorPopup (spec 033 T7)", function()
     end)
   end)
 
-  describe("the footer (AC9)", function()
-    local function Labels(footer)
+  describe("button icons and the editor footer (spec 036)", function()
+    local function Labels()
       local out = {}
-      for _, prompt in ipairs((footer or W().footer).prompts) do
+      for _, prompt in ipairs(W().footer.prompts) do
         if prompt.icon:IsShown() then out[#out + 1] = prompt.icon.bindingKey .. " " .. prompt.text:GetText() end
       end
       return out
     end
 
-    it("the dialog has its own footer under it, Accept / Cancel for Rename, Yes / No for a confirm", function()
+    local function Buttons()
+      local content = Popup.Kind() == "rename" and W().rename or W().confirm
+      return content.ok, content.cancel
+    end
+
+    -- A 120 px button: a 17 px icon, 3 px left of the text, and the text 10 px right of centre.
+    local function AssertIcon(button, key, fallback)
+      local icon, label = button.keyIcon, button.label
+      assert.is_true(icon:IsVisible())
+      assert.equal(button, icon:GetParent())
+      assert.is_nil(icon:GetName())
+      assert.is_false(icon:IsMouseEnabled())
+      assert.equal(key, icon.bindingKey)
+      assert.equal(fallback, icon.label:GetText())
+      assert.same({ 17, 17 }, { icon:GetSize() })
+      assert.same({ "CENTER", button, "CENTER", 10, 0 }, { label:GetPoint(1) })
+      assert.equal(1, label:GetNumPoints())
+      assert.equal(button.labelWidth - 20, label:GetWidth())
+      local half = math.min(label:GetStringWidth(), label:GetWidth()) / 2
+      assert.same({ "RIGHT", label, "CENTER", -(half + 3), 0 }, { icon:GetPoint(1) })
+      assert.equal(1, icon:GetNumPoints())
+      -- Icon and text stay inside the button.
+      assert.is_true(button:GetWidth() / 2 + 10 - half - 3 - 17 >= 0)
+      assert.is_true(button:GetWidth() / 2 + 10 + label:GetWidth() / 2 <= button:GetWidth())
+    end
+
+    local function AssertIcons()
+      local ok, cancel = Buttons()
+      AssertIcon(ok, "PAD1", "A")
+      AssertIcon(cancel, "PAD2", "B")
+    end
+
+    local function AssertNoIcons()
+      local ok, cancel = Buttons()
+      for _, button in ipairs({ ok, cancel }) do
+        assert.is_false(button.keyIcon:IsShown())
+        assert.same({ "CENTER", button, "CENTER", 0, 0 }, { button.label:GetPoint(1) })
+        assert.equal(button.labelWidth, button.label:GetWidth())
+      end
+    end
+
+    local function Switch(style)
+      wow.SetInputStyle(style)
+      wow.FireEvent("GAME_PAD_ACTIVE_CHANGED", style == "Gamepad")
+    end
+
+    it("A and B are on the buttons of Rename, Delete and Clear, with no footer (spec 036 AC1)", function()
       Init({ 1 })
-      local footer = W().dialogFooter
-      assert.equal("SofaboundRing_DialogFooter", footer:GetName())
-      assert.equal(W().dialog, footer:GetParent())
-      assert.same({ "TOP", W().dialog, "BOTTOM", 0, -4 }, { footer:GetPoint(1) })
-      Rename()
-      assert.is_true(footer:IsShown())
-      assert.same({ "PAD1 Accept", "PAD2 Cancel" }, Labels(footer))
-      Press("PAD2")
-      Delete()
-      assert.same({ "PAD1 Yes", "PAD2 No" }, Labels(footer))
-      Press("PAD2")
-      assert.is_false(footer:IsShown())
+      for _, open in ipairs({ Rename, Delete, Clear }) do
+        State().area = "tabs"
+        open()
+        AssertIcons()
+        assert.is_false(W().footer:IsShown())
+        Press("PAD2")
+      end
+      assert.is_nil(_G.SofaboundRing_DialogFooter)
     end)
 
     it("the editor's footer is hidden while the dialog is open and back when it closes", function()
@@ -936,77 +979,109 @@ describe("RingEditorPopup (spec 033 T7)", function()
       Press("PAD2")
       assert.is_true(W().footer:IsShown())
       assert.equal("PAD1 Select", Labels()[1])
-      assert.is_false(W().dialogFooter:IsShown())
     end)
 
-    it("the Add picker keeps using the editor's footer, and the dialog's stays hidden", function()
-      Init({ 1 })
-      ToAdd()
-      assert.is_true(W().footer:IsShown())
-      assert.is_false(W().dialogFooter:IsShown())
-      assert.equal("PAD1 Add", Labels()[1])
-    end)
-
-    it("swapping dialog -> Add -> dialog shows exactly one footer each time", function()
+    it("dialog -> Add -> dialog: icons or the editor's footer, and the Add picker's Cancel has no icon", function()
       Init({ 1 })
       Delete()
       Press("PAD2")
       ToAdd()
       assert.is_true(W().footer:IsShown())
-      assert.is_false(W().dialogFooter:IsShown())
+      assert.equal("PAD1 Add", Labels()[1])
+      assert.is_nil(Popup.Add().cancel.keyIcon)
       Press("PAD2")
       Rename()
       assert.is_false(W().footer:IsShown())
-      assert.is_true(W().dialogFooter:IsShown())
+      AssertIcons()
     end)
 
-    it("both footers are hidden with Gamepad UI off, and the late icon refresh redraws the dialog's", function()
+    it("the editor closing takes the icons with it, and its footer is back on reopening", function()
+      Init({ 1 })
+      Rename()
+      local ok = Buttons()
+      Editor.Close()
+      assert.is_false(ok.keyIcon:IsVisible())
+      assert.is_true(Editor.Open())
+      assert.is_false(ok.keyIcon:IsVisible())
+      assert.is_true(W().footer:IsShown())
+    end)
+
+    it("Gamepad UI off, on and off again while the dialog is open (spec 036 AC2)", function()
       Init({ 1 }, { style = "Mkb" })
       Delete()
+      AssertNoIcons()
       assert.is_false(W().footer:IsShown())
-      assert.is_false(W().dialogFooter:IsShown())
-      wow.SetInputStyle("Gamepad")
-      wow.FireEvent("GAME_PAD_ACTIVE_CHANGED", true)
-      assert.is_true(W().dialogFooter:IsShown())
+      Switch("Gamepad")
+      AssertIcons()
       assert.is_false(W().footer:IsShown())
-      assert.same({ "PAD1 Yes", "PAD2 No" }, Labels(W().dialogFooter))
-      wow.SetInputStyle("Mkb")
-      wow.FireEvent("GAME_PAD_ACTIVE_CHANGED", false)
-      assert.is_false(W().dialogFooter:IsShown())
+      Switch("Mkb")
+      AssertNoIcons()
       assert.is_false(W().footer:IsShown())
     end)
 
-    it("the editor closing hides the dialog's footer", function()
-      Init({ 1 })
+    it("a label longer than the button stays inside it, icon included (spec 036 AC3)", function()
+      Init({ 1 }, { words = { ACCEPT = string.rep("W", 40) } })
       Rename()
-      Editor.Close()
-      assert.is_false(W().dialogFooter:IsShown())
-      assert.is_true(Editor.Open())
-      assert.is_false(W().dialogFooter:IsShown())
-      assert.is_true(W().footer:IsShown())
+      local ok = Buttons()
+      assert.is_true(ok.label:GetStringWidth() > ok:GetWidth())
+      AssertIcons()
+      _G.ACCEPT = nil
+    end)
+
+    it("the flat button without the template gets the icon too (spec 036 AC3)", function()
+      Init({ 1 }, { noButtonTemplate = true })
+      Delete()
+      assert.is_false(Buttons().templated)
+      AssertIcons()
+      Switch("Mkb")
+      AssertNoIcons()
+    end)
+
+    it("shows the key art, picked up again after a controller change, else A and B (spec 036 AC7)", function()
+      Init({ 1 })
+      wow.InstallInputIcons()
+      Delete()
+      local ok, cancel = Buttons()
+      Switch("Gamepad")
+      assert.same({ "test-PAD1-normal", "test-PAD2-normal" },
+        { ok.keyIcon.icon:GetAtlas(), cancel.keyIcon.icon:GetAtlas() })
+      assert.is_true(ok.keyIcon.icon:IsShown())
+      assert.is_false(ok.keyIcon.label:IsShown())
+      _G.InputIconTextureSetUtility.GetActiveInputIconButtonTextures = function() return { [1] = "other" } end
+      Switch("Gamepad")
+      assert.equal("other", ok.keyIcon.icon:GetAtlas())
+      _G.InputIconTextureSetUtility = nil
+      Switch("Gamepad")
+      for _, button in ipairs({ ok, cancel }) do
+        assert.is_false(button.keyIcon.icon:IsShown())
+        assert.is_true(button.keyIcon.label:IsShown())
+      end
+      assert.same({ "A", "B" }, { ok.keyIcon.label:GetText(), cancel.keyIcon.label:GetText() })
     end)
   end)
 
   describe("the labels follow the client's words", function()
-    it("uses ACCEPT, CANCEL, YES and NO when the client has them, on the buttons and the footer", function()
-      Init({ 1 })
-      local old = { _G.ACCEPT, _G.CANCEL, _G.YES, _G.NO }
-      _G.ACCEPT, _G.CANCEL, _G.YES, _G.NO = "Annehmen", "Abbruch", "Ja", "Nein"
-      Rename()
-      assert.equal("Annehmen", W().dialogFooter.prompts[1].text:GetText())
-      assert.equal("Abbruch", W().dialogFooter.prompts[2].text:GetText())
-      Press("PAD2")
-      Delete()
-      assert.equal("Ja", W().dialogFooter.prompts[1].text:GetText())
-      assert.equal("Nein", W().dialogFooter.prompts[2].text:GetText())
-      _G.ACCEPT, _G.CANCEL, _G.YES, _G.NO = old[1], old[2], old[3], old[4]
+    it("uses ACCEPT, CANCEL, YES and NO when the client has them, with the icon beside each", function()
+      Init({ 1 }, { words = { ACCEPT = "Annehmen", CANCEL = "Abbruch", YES = "Ja", NO = "Nein" } })
+      for _, case in ipairs({ { Rename, "rename", "Annehmen", "Abbruch" }, { Delete, "confirm", "Ja", "Nein" } }) do
+        State().area = "tabs"
+        case[1]()
+        local content = W()[case[2]]
+        for i, button in ipairs({ content.ok, content.cancel }) do
+          assert.equal(case[2 + i], button.label:GetText())
+          -- 6 px a character in the stub, so the icon follows the word.
+          assert.equal(-(3 * #case[2 + i] + 3), select(4, button.keyIcon:GetPoint(1)))
+        end
+        Press("PAD2")
+      end
+      _G.ACCEPT, _G.CANCEL, _G.YES, _G.NO = nil, nil, nil, nil
     end)
 
     it("falls back to English when the client has no ACCEPT", function()
-      Init({ 1 })
-      _G.ACCEPT = nil
+      Init({ 1 }, { words = { ACCEPT = false } }) -- not a string, as missing
       Rename()
-      assert.equal("Accept", W().dialogFooter.prompts[1].text:GetText())
+      assert.equal("Accept", W().rename.ok.label:GetText())
+      _G.ACCEPT = nil
     end)
   end)
 

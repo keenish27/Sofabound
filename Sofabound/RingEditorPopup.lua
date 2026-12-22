@@ -5,6 +5,7 @@
 local _, ns = ...
 
 local ipairs, pairs = ipairs, pairs
+local math_min = math.min
 local CreateFrame, InCombatLockdown = CreateFrame, InCombatLockdown
 
 local ControllerUI, RingBarLayout, Art = ns.ControllerUI, ns.RingBarLayout, ns.RingEditorArt
@@ -44,8 +45,6 @@ local LABELS = {
   rename = { { "ACCEPT", "Accept" }, { "CANCEL", "Cancel" } },
   confirm = { { "YES", "Yes" }, { "NO", "No" } },
 }
-local DIALOG_FOOTER = "SofaboundRing_DialogFooter"
-local FOOTER_KEYS = { { bindingKey = "PAD1", fallbackText = "A" }, { bindingKey = "PAD2", fallbackText = "B" } }
 
 local BUTTON = { w = 78, h = 22, right = -11, bottom = 13 }
 local DIALOG_BUTTON = { w = 120, h = 22, x = 65, bottom = 16 }
@@ -99,14 +98,8 @@ local function NewDialog(editor)
   dialog:SetClampedToScreen(true)
   dialog:EnableMouse(true)
   Art.DecorateDialog(dialog, Art.DIALOG_BACKGROUND_DARK)
-  dialog.footer = ControllerUI.NewFooter(DIALOG_FOOTER, dialog, FOOTER_KEYS)
-  dialog.footer:ClearAllPoints()
-  dialog.footer:SetPoint("TOP", dialog, "BOTTOM", 0, -4)
   -- Also runs when only a parent hides (Alt-Z).
-  dialog:SetScript("OnHide", function()
-    ControllerUI.HideFooter(dialog.footer)
-    Art.ShowGlow(dialog.glow, false)
-  end)
+  dialog:SetScript("OnHide", function() Art.ShowGlow(dialog.glow, false) end)
   dialog:Hide()
 end
 
@@ -198,12 +191,21 @@ local function NewEditBox(content)
   return box
 end
 
+-- The A or B icon of a dialog button (spec 036), hidden until DrawIcons.
+local function AddKeyIcon(button, key, fallback)
+  button.keyIcon = ControllerUI.NewKeyIcon(nil, button, key, fallback, ControllerUI.BUTTON_ICON_SIZE)
+  button.keyIcon:Hide()
+  button.labelWidth = button.label:GetWidth()
+end
+
 local function NewDialogButtons(content, kind)
   local okText, cancelText = Labels(kind)
   content.ok = NewButton(content, okText, "A", DIALOG_BUTTON)
   content.ok:SetPoint("BOTTOM", content, "BOTTOM", -DIALOG_BUTTON.x, DIALOG_BUTTON.bottom)
   content.cancel = NewButton(content, cancelText, "B", DIALOG_BUTTON)
   content.cancel:SetPoint("BOTTOM", content, "BOTTOM", DIALOG_BUTTON.x, DIALOG_BUTTON.bottom)
+  AddKeyIcon(content.ok, "PAD1", "A")
+  AddKeyIcon(content.cancel, "PAD2", "B")
 end
 
 local function NewRename()
@@ -304,7 +306,6 @@ function RingEditorPopup.Close(silent)
   RestoreRaised()
   Art.ShowGlow(popup.glow, false)
   Art.ShowGlow(dialog.glow, false)
-  ControllerUI.HideFooter(dialog.footer)
   if spec and spec.close and not silent then Art.PlaySound(spec.close) end
 end
 
@@ -328,23 +329,29 @@ function RingEditorPopup.DrawGlow(focused)
   Art.ShowGlow(dialog.glow, focused and dialogOpen)
 end
 
---- The dialog's own footer: `items` (A and B prompts, as ControllerUI.SetFooterPrompts) while the dialog is
--- open, else hidden. Pass nil with Gamepad UI off.
-function RingEditorPopup.DrawFooter(items, refreshLook)
-  if not dialog then return end
-  if items and RingEditorPopup.IsDialog() then
-    ControllerUI.SetFooterPrompts(dialog.footer, items, refreshLook)
-  else
-    ControllerUI.HideFooter(dialog.footer)
-  end
+-- The labels are wider than their text, so the icon goes by the drawn width from the label's centre.
+local function DrawButtonIcon(button, shown)
+  local icon, label = button.keyIcon, button.label
+  local space = shown and ControllerUI.BUTTON_ICON_SIZE + ControllerUI.BUTTON_ICON_GAP or 0
+  local width = button.labelWidth - space
+  label:SetWidth(width)
+  label:ClearAllPoints()
+  label:SetPoint("CENTER", button, "CENTER", space / 2, 0)
+  icon:SetShown(shown)
+  if not shown then return end
+  ControllerUI.SetIconLook(icon, true) -- re-read each time: the controller may have changed
+  local half = math_min(label:GetStringWidth(), width) / 2
+  icon:ClearAllPoints()
+  icon:SetPoint("RIGHT", label, "CENTER", -(half + ControllerUI.BUTTON_ICON_GAP), 0)
 end
 
---- The A and B prompts for the open dialog kind (Accept / Cancel or Yes / No), or nil.
-function RingEditorPopup.FooterItems()
-  local kind = current
-  if not (kind and LABELS[kind]) then return nil end
-  local okText, cancelText = Labels(kind)
-  return { { label = okText, enabled = true }, { label = cancelText, enabled = true } }
+--- Shows or hides the A and B icons on the dialog's buttons and moves their text to match.
+function RingEditorPopup.DrawIcons(gamepad)
+  if not dialog then return end
+  for _, content in ipairs({ contents.rename, contents.confirm }) do
+    DrawButtonIcon(content.ok, gamepad)
+    DrawButtonIcon(content.cancel, gamepad)
+  end
 end
 
 --- A click or release on the dimmed editor (or on the raised control) over `area` and `index`: closes the
@@ -370,7 +377,6 @@ function RingEditorPopup.IsDialog() return current ~= nil and KINDS[current].dia
 function RingEditorPopup.Kind() return current end
 function RingEditorPopup.Frame() return popup end
 function RingEditorPopup.Dialog() return dialog end
-function RingEditorPopup.DialogFooter() return dialog and dialog.footer end
 function RingEditorPopup.Dim() return dim end
 function RingEditorPopup.Rename() return contents.rename end
 function RingEditorPopup.Confirm() return contents.confirm end

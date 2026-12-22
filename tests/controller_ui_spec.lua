@@ -18,10 +18,15 @@ describe("ControllerUI", function()
     assert.is_true(pos["ControllerUI.lua"] < pos["TabSwitch.lua"])
   end)
 
-  it("exposes only functions (holds no state)", function()
+  it("exposes only functions and the shared icon measurements (holds no state)", function()
     assert.is_table(UI)
+    local constants = { BUTTON_ICON_SIZE = 17, BUTTON_ICON_GAP = 3 }
     for key, value in pairs(UI) do
-      assert.is_function(value, "ControllerUI." .. tostring(key))
+      if constants[key] then
+        assert.equal(constants[key], value)
+      else
+        assert.is_function(value, "ControllerUI." .. tostring(key))
+      end
     end
   end)
 
