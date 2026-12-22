@@ -148,6 +148,11 @@ describe("WindowKeys (spec 038 T1)", function()
       first.keys.Bind()
       wow.FireEvent("PLAYER_REGEN_ENABLED")
       assert.is_truthy(wow.overrideBindings[first.owner])
+      -- Unbind stopped the poll in lockdown; the new Bind started it again.
+      first.frame:Show()
+      _G.SetOverrideBindingClick(_G.CreateFrame("Frame"), true, "PAD1", "Other", "LeftButton")
+      wow.RunOnUpdate(1)
+      assert.equal(ActionOf(first, "A"), OwnerOf("PAD1"))
     end)
 
     it("Bind in lockdown does nothing", function()

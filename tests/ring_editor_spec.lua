@@ -196,7 +196,8 @@ describe("RingEditor (spec 011 T7)", function()
     -- Spec 038: the settings window's data and focus model come before the settings page.
     assert.equal(pos["MinimapButton.lua"] + 1, pos["SettingsData.lua"])
     assert.equal(pos["SettingsData.lua"] + 1, pos["SettingsState.lua"])
-    assert.equal(pos["SettingsState.lua"] + 1, pos["Settings.lua"])
+    assert.equal(pos["SettingsState.lua"] + 1, pos["SettingsWindow.lua"])
+    assert.equal(pos["SettingsWindow.lua"] + 1, pos["Settings.lua"])
     for _, file in ipairs({ "RingEditorAddPicker.lua", "RingEditorPlace.lua", "RingEditorDrag.lua",
         "RingEditorStyle.lua", "RingEditorArt.lua", "RingEditorTooltip.lua", "RingEditorPlacePanel.lua",
         "RingEditorList.lua", "RingEditorPopup.lua" }) do

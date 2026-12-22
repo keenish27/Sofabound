@@ -6599,6 +6599,7 @@ describe("wow_stubs sounds (spec 023 T4)", function()
 
   it("SOUNDKIT has the stepper sound, and PlaySound records each call and returns success, handle", function()
     assert.equal(856, SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+    assert.equal(857, SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF)
     assert.same({}, wow.sounds)
     local ok, handle = PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
     assert.is_true(ok)
@@ -6639,6 +6640,7 @@ describe("wow_stubs sounds (spec 023 T4)", function()
       local kit = Read("Blizzard_SharedXML/Mainline/SoundKitConstants.lua")
       has(kit, "SOUNDKIT = {")
       has(kit, "IG_MAINMENU_OPTION_CHECKBOX_ON = 856,")
+      has(kit, "IG_MAINMENU_OPTION_CHECKBOX_OFF = 857,")
       -- Forever loads the "Family" (Mainline) folder of Blizzard_SharedXML.
       has(Read("Blizzard_SharedXML/Blizzard_SharedXML.toc"), "[Family]\\SoundKitConstants.lua")
       local docs = Read("Blizzard_APIDocumentationGenerated/SoundDocumentation.lua")
@@ -6745,6 +6747,23 @@ describe("wow_stubs GameTooltip (spec 023 T6)", function()
     assert.is_nil(GameTooltip:GetOwner())
     assert.has_error(function() GameTooltip:SetText(nil) end)
     assert.has_error(function() GameTooltip.Show() end) -- a method
+  end)
+
+  it("AddLine adds a line below a text, and a new text, owner or Hide drops them (spec 038)", function()
+    local owner = CreateFrame("Frame")
+    local tip = wow.MakeGameTooltip()
+    GameTooltip:SetOwner(owner, "ANCHOR_NONE")
+    assert.has_error(function() GameTooltip:AddLine("B") end) -- no text yet
+    for _, drop in ipairs({ function() GameTooltip:SetText("C") end, function() GameTooltip:Hide() end,
+      function() GameTooltip:SetOwner(owner, "ANCHOR_NONE") end, function() tip.Take({}, "Other") end }) do
+      GameTooltip:SetText("A", 1, 1, 1)
+      GameTooltip:AddLine("B", 1, 0.5, 0, true)
+      assert.same({ { "B", 1, 0.5, 0, true } }, tip.lines)
+      assert.has_error(function() GameTooltip:AddLine(nil) end)
+      drop()
+      assert.same({}, tip.lines)
+    end
+    assert.same({}, wow.GameTooltipProblems())
   end)
 
   it("each entry method shows and returns true, or does what its answer says", function()
@@ -6894,6 +6913,7 @@ describe("wow_stubs GameTooltip (spec 023 T6)", function()
       "function GameTooltip_SetDefaultAnchor(tooltip, parent)")
     local owner = has(anchor, 'tooltip:SetOwner(parent, "ANCHOR_NONE");')
     assert.is_true(owner < has(anchor, "tooltip:SetPoint(point, GameTooltipDefaultContainer);"))
+    has(Read("Blizzard_SharedXML/SharedTooltipTemplates.lua"), "tooltip:AddLine(text, r, g, b, wrap, leftOffset);")
 
     local handler = Read("Blizzard_SharedXMLGame/Tooltip/TooltipDataHandler.lua")
     has(Body(handler, "function TooltipDataHandlerMixin:ProcessInfo(info)"),

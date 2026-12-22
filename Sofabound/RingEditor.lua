@@ -219,9 +219,6 @@ local WINDOW = {
   -- its shown state changes.
   sounds = { open = "IG_CHARACTER_INFO_OPEN", close = "IG_CHARACTER_INFO_CLOSE" },
   hintFont = "GameFontHighlight",
-  -- Around the border: level 505 against the border's 500.
-  glow = { atlas = "gamepad-uiframemetal-largeportrait-focus", scale = 0.5,
-    left = -20, top = 24, right = 14, bottom = -14, level = 505 },
 }
 RingEditor.POLL_INTERVAL = ns.WindowKeys.POLL_INTERVAL
 -- The focus arrow (spec 024): its art's left edge at rest is ROW_ARROW_X from a row's left edge (ring
@@ -1061,14 +1058,6 @@ local function NewHint()
   hint:Hide()
 end
 
--- Not made when the window has no border (the flat fallback).
-local function NewFocusGlow()
-  local border = frame.NineSlice
-  if frame.templated and type(border) == "table" and type(border.GetFrameLevel) == "function" then
-    frame.glow = RingEditorArt.NewFocusGlow(frame, border, WINDOW.glow)
-  end
-end
-
 --- Also after Alt-Z, when the window comes back with no redraw: the focus look comes back only on a
 -- visible control that still has the focus.
 local function OnShow()
@@ -1119,7 +1108,7 @@ local function CreateWindow()
   frame:SetClampedToScreen(true)
   frame:EnableMouse(true)
   WindowParts.DrawWindow(frame, RingEditor.TITLE, CloseClicked)
-  NewFocusGlow()
+  WindowParts.AddFocusGlow(frame)
   frame.tabInset = WindowParts.NewInset(frame, INSET_X, INSET_Y, INSET_W, INSET_H)
   frame.gridInset = WindowParts.NewInset(frame, GRID_X, GRID_Y, GRID_W, GRID_H)
   frame.gridInset:Hide()

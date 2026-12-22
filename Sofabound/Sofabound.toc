@@ -62,4 +62,5 @@ RingEditorStyle.lua
 MinimapButton.lua
 SettingsData.lua
 SettingsState.lua
+SettingsWindow.lua
 Settings.lua

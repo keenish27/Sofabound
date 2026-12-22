@@ -12,9 +12,10 @@ local function IsRingFile(file)
   return file:find("^Ring") ~= nil
 end
 
--- The ring editor's files, and the Window* files that hold its shared parts (spec 038).
+-- The ring editor's files, the Window* files that hold its shared parts, and the Settings window (spec 038).
 local function IsEditorFile(file)
   return file:find("^RingEditor.*%.lua$") ~= nil or file:find("^Window.*%.lua$") ~= nil
+    or file == "SettingsWindow.lua"
 end
 
 -- Blizzard atlas names ("gamepad-radial-...") are the one allowed use of those words.
@@ -2151,7 +2152,8 @@ local TOOLTIP_RULES = {
   },
   [EDITOR_TOOLTIP_FILE] = {
     strings = { GetOwner = true, SetOwner = true, SetPoint = true, ClearAllPoints = true, SetText = true,
-      SetSpellByID = true, SetItemByID = true, Show = true, Hide = true, ANCHOR_NONE = true, TOPLEFT = true,
+      AddLine = true, SetSpellByID = true, SetItemByID = true, Show = true, Hide = true, ANCHOR_NONE = true,
+      TOPLEFT = true,
       TOPRIGHT = true, number = true, string = true, [""] = true },
     lines = { "  return GameTooltip[name](GameTooltip, ...)" },
     params = "owner[%a, ]*",
@@ -3197,7 +3199,7 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
     assert.equal("missing: " .. line, TooltipFileUse(text:sub(1, at) .. text:sub(stop), EDITOR_TOOLTIP_FILE))
     -- Not vacuous: each listed method is used.
     for _, name in ipairs({ "GetOwner", "SetOwner", "SetPoint", "ClearAllPoints", "SetText", "SetSpellByID",
-      "SetItemByID", "Show", "Hide" }) do
+      "SetItemByID", "AddLine", "Show", "Hide" }) do
       assert.is_truthy(text:find('"' .. name .. '"', 1, true), name)
     end
     for _, bad in ipairs({ line, 'pcall(CallTooltip, "SetScript")', 'pcall(CallTooltip, "HookScript")',
@@ -3219,8 +3221,9 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
         assert.is_nil(found, file .. " names " .. tostring(found))
       end
     end
-    -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, List, Popup, WindowParts, WindowKeys
-    assert.equal(13, checked)
+    -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, List, Popup, WindowParts, WindowKeys,
+    -- SettingsWindow
+    assert.equal(14, checked)
   end)
 
   -- Spec 024 AC19: the rows' old mouse-over art. Plain text, comments included.
@@ -3235,8 +3238,9 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
         assert.is_false(NavHighlightUse(Read(file)), file)
       end
     end
-    -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, List, Popup, WindowParts, WindowKeys
-    assert.equal(13, checked)
+    -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, List, Popup, WindowParts, WindowKeys,
+    -- SettingsWindow
+    assert.equal(14, checked)
   end)
 
   it("the old mouse-over art check catches the name in code and comments", function()
@@ -3800,6 +3804,8 @@ end]=]
     ["RingEditorStyle.lua"] = { '  return ns.RingBarLayout.Text(_G, "DEFAULT", "Default")' },
     ["RingPicker.lua"] = { "  local api = _G[space]" },
     ["Rings.lua"] = { { '    if type(_G[name]) ~= "function" then', 2 }, "  local api = _G[space]" },
+    ["SettingsWindow.lua"] = { -- spec 038: Blizzard's SETTINGS_DEFAULTS label, read only
+      '  local text = ns.RingBarLayout.Text(_G, "SETTINGS_DEFAULTS", "Defaults")' },
     ["StickScroll.lua"] = { "  local window = _G[entry.frameName]", "  local window = _G[rec.entry.frameName]" },
     ["TabSwitch.lua"] = { "  local window = _G[entry.frameName]" },
   }
@@ -4683,15 +4689,15 @@ describe("ring editor focus art static checks (spec 024 AC14)", function()
   it("no editor file or the arrow's code uses Blizzard's cursor, glow or focus code, or the old art", function()
     local files = Files()
     -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, List, Popup, WindowParts,
-    -- WindowKeys, and ChoiceBox
-    assert.equal(14, #files)
+    -- WindowKeys, SettingsWindow, and ChoiceBox
+    assert.equal(15, #files)
     for _, file in ipairs(files) do
       local found = FocusArtUse(file, Read(file))
       assert.is_nil(found, file .. " uses " .. tostring(found))
     end
   end)
 
-  it("the arrow is made once, in ChoiceBox.lua, and the editor's three arrows use NewPointer and ShowPointer",
+  it("the arrow is made once, in ChoiceBox.lua, and the windows' four arrows use NewPointer and ShowPointer",
     function()
     local code = ReadCode(FOCUS_ART_FILE, Read(FOCUS_ART_FILE))
     assert.equal(1, select(2, code:gsub("function ChoiceBox%.NewPointer%(", "")))
@@ -4700,10 +4706,11 @@ describe("ring editor focus art static checks (spec 024 AC14)", function()
     assert.equal(1, select(2, code:gsub("CreateAnimationGroup%(", "")))
     assert.equal(1, select(2, code:gsub("SetLooping%(", "")))
     assert.is_truthy(TakeLines(code, FOCUS_ART_LINES[FOCUS_ART_FILE]))
-    -- The window's, the Add slice picker's and the Style row's arrows.
+    -- The editor's, the Add slice picker's, the Style row's and the Settings window's arrows.
     for file, made in pairs({ ["RingEditor.lua"] = "frame.focusArrow = ChoiceBox.NewPointer(frame, \"LEFT\")",
         ["RingEditorAddPicker.lua"] = "content.arrow = ChoiceBox.NewPointer(content, \"LEFT\")",
-        ["RingEditorStyle.lua"] = "row.pointer = ChoiceBox.NewPointer(row, \"RIGHT\")" }) do
+        ["RingEditorStyle.lua"] = "row.pointer = ChoiceBox.NewPointer(row, \"RIGHT\")",
+        ["SettingsWindow.lua"] = "frame.focusArrow = ChoiceBox.NewPointer(frame, \"RIGHT\")" }) do
       local text = ReadCode(file, Read(file))
       assert.equal(1, select(2, text:gsub("NewPointer%(", "")), file)
       assert.is_truthy(text:find(made, 1, true), file)
@@ -5113,6 +5120,7 @@ describe("ring editor chat lines (spec 032 AC8)", function()
     ["RingEditorList.lua"] = {},
     ["WindowParts.lua"] = {},
     ["WindowKeys.lua"] = {},
+    ["SettingsWindow.lua"] = {}, -- its caller shows the refusal
   }
   -- Settings.lua: the lines that may call ns.Print (none of them is in OnEditRings).
   local SETTINGS_PRINTS = {

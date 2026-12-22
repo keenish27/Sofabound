@@ -21,6 +21,9 @@ local CELL_COLOR = { 0, 0, 0, 0.5 } -- the flat background of a cell or panel
 WindowParts.CELL_COLOR = CELL_COLOR
 -- Above a window's controls (+1) and a cover over one (+2), below an open choice list (+21).
 local ARROW_LEVEL_OFFSET = 4
+-- The focus glow around a window's border: level 505 against the border's 500.
+local WINDOW_GLOW = { atlas = "gamepad-uiframemetal-largeportrait-focus", scale = 0.5,
+  left = -20, top = 24, right = 14, bottom = -14, level = 505 }
 
 ---------------------------------------------------------------------------
 -- Textures
@@ -181,6 +184,14 @@ function WindowParts.DrawWindow(frame, titleText, onClose)
   else
     DisarmTemplate(frame, onClose)
     NewFlatArt(frame, titleText, onClose)
+  end
+end
+
+--- The window's hidden focus glow (`frame.glow`). Not made when the window has no border (the flat fallback).
+function WindowParts.AddFocusGlow(frame)
+  local border = frame.NineSlice
+  if frame.templated and type(border) == "table" and type(border.GetFrameLevel) == "function" then
+    frame.glow = Art.NewFocusGlow(frame, border, WINDOW_GLOW)
   end
 end
 

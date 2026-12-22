@@ -168,6 +168,11 @@ read_globals = {
   -- Blizzard colour objects; the ring labels read them through _G at call time (spec 014).
   "NORMAL_FONT_COLOR",
   "DISABLED_FONT_COLOR",
+  -- The Settings window's greyed labels and page title font (spec 038, SettingsWindow.lua;
+  -- Blizzard_SettingControls.lua:310, Blizzard_Fonts_Shared/Shared/FontStyles.xml:215). Read only, at call
+  -- time, with fallbacks.
+  "GRAY_FONT_COLOR",
+  "GameFontHighlightHuge",
   -- More color objects, in ChoiceBox.lua (spec 023) and, for HIGHLIGHT_FONT_COLOR, ControllerUI.lua
   -- (spec 034, the armed label): ChoiceBox's list text, with NORMAL_FONT_COLOR (Blizzard_Menu/
   -- MenuTemplates.lua:483-557), and its pointer's tint (Blizzard_GamepadSmartNavigation/
@@ -189,8 +194,8 @@ read_globals = {
   -- checks it before a pet action is unbound. Only in RingBarActions.lua (spec 033), under pcall.
   "PetHasActionBar",
   "PickupMacro",
-  -- PlaySound(SOUNDKIT.<name>): the ring editor's sounds, only in RingEditorArt.lua (the Style row's
-  -- IG_MAINMENU_OPTION_CHECKBOX_ON, the window's IG_CHARACTER_INFO_OPEN and _CLOSE). Both are read at
+  -- PlaySound(SOUNDKIT.<name>): the ring editor's and the Settings window's sounds, only in RingEditorArt.lua
+  -- (IG_MAINMENU_OPTION_CHECKBOX_ON and _OFF, the windows' IG_CHARACTER_INFO_OPEN and _CLOSE). Both are read at
   -- call time and checked to exist.
   "PlaySound",
   -- Dismount(): PlayerScriptDocumentation.lua, what /dismount calls. Only in Ring.lua, read at call time.
@@ -281,8 +286,8 @@ read_globals = {
   "C_TransmogOutfitInfo",
   "GetFlyoutInfo",
   -- UISpecialFrames: Blizzard's list of Escape-closable frame names. Only WindowParts.lua uses it: it adds
-  -- the names of the editor's window (spec 011) and the Place panel (spec 033), once each. Both are
-  -- unprotected. No ring frame is ever added, and it no longer closes rings (spec 025).
+  -- the names of the editor's window (spec 011), the Place panel (spec 033) and the Settings window (spec 038),
+  -- once each. All are unprotected. No ring frame is ever added, and it no longer closes rings (spec 025).
   "UISpecialFrames",
   "UnitName",
   "wipe",

@@ -90,7 +90,7 @@ function WindowKeys.New(options)
     for _, entry in ipairs(keys) do
       SetOverrideBindingClick(owner, true, entry.key, entry.name, "LeftButton")
     end
-    if not bound then
+    if not bound or unbindPending then -- a pending unbind stopped the poll
       pollFrame.since = 0
       pollFrame:SetScript("OnUpdate", Poll)
     end

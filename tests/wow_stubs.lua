@@ -164,6 +164,8 @@ local INSTALLED = {
   "C_CVar",
   -- Sounds (spec 023 T4; always installed; every PlaySound is recorded in M.sounds).
   "PlaySound", "SOUNDKIT",
+  -- The Settings window's greyed color and title font (spec 038; always installed).
+  "GRAY_FONT_COLOR", "GameFontHighlightHuge",
   "InputIconTextureSetUtility", "InputIconTextureState", "InputDeviceIconVariant",
   "GAMEPAD_STICK_RIGHT_VERTICAL",
   -- Settings API; only present after M.InstallSettings() (spec 011 adds the button initializer and
@@ -3755,6 +3757,8 @@ function M.Reset()
   end
   _G.NORMAL_FONT_COLOR = Color(1, 0.82, 0)
   _G.RED_FONT_COLOR = Color(1, 0.125, 0.125)
+  _G.GRAY_FONT_COLOR = Color(0.5, 0.5, 0.5)
+  _G.GameFontHighlightHuge = {} -- a font object (Blizzard_Fonts_Shared/Shared/FontStyles.xml:215)
   -- Blizzard_UIErrorsFrame's MessageFrame: AddMessage(text, r, g, b, a, messageType) is recorded.
   -- AddExternalErrorMessage(message) (spec 032; export Blizzard_UIErrorsFrame/Mainline/UIErrorsFrame.lua
   -- 159-168, 191-195): the mixin shows the message in RED_FONT_COLOR (read when called) at alpha 1.0 as a
@@ -3796,8 +3800,9 @@ function M.Reset()
   -- GS_TITLE_OPTION_OK = 798 (the docked popup's buttons, SecureUIPanelTemplates.lua:107-117).
   -- UI_TOYBOX_TABS = 43938 (SoundKitConstants.lua:153; the Add picker's side tabs).
   -- IG_MAINMENU_OPEN = 850, IG_MAINMENU_CLOSE = 851 (:42-43; the centred dialog, GameDialog.lua:758, :769).
-  _G.SOUNDKIT = { IG_MAINMENU_OPTION_CHECKBOX_ON = 856, IG_CHARACTER_INFO_OPEN = 839,
-    IG_CHARACTER_INFO_CLOSE = 840, GS_TITLE_OPTION_OK = 798, UI_TOYBOX_TABS = 43938,
+  -- IG_MAINMENU_OPTION_CHECKBOX_OFF = 857 (:49).
+  _G.SOUNDKIT = { IG_MAINMENU_OPTION_CHECKBOX_ON = 856, IG_MAINMENU_OPTION_CHECKBOX_OFF = 857,
+    IG_CHARACTER_INFO_OPEN = 839, IG_CHARACTER_INFO_CLOSE = 840, GS_TITLE_OPTION_OK = 798, UI_TOYBOX_TABS = 43938,
     IG_MAINMENU_OPEN = 850, IG_MAINMENU_CLOSE = 851 }
   _G.PlaySound = function(soundKitID)
     assert(type(soundKitID) == "number", "PlaySound: soundKitID must be a number")
@@ -5951,10 +5956,13 @@ end
 --   * SetOwner(owner, "ANCHOR_NONE"), ClearAllPoints and SetPoint(point, frame, relativePoint, x, y), as
 --     Blizzard's own callers use them (SharedTooltipTemplates.lua:34-35, Blizzard_GamepadActionBars/
 --     ActionBarEditFrame.lua:183-187, :209). They aren't in the generated docs. Only ANCHOR_NONE is modeled.
---   * SetText(text): a string, or a secret from addon code (FrameAPITooltipDocumentation.lua:120-137).
+--   * AddLine(text, r, g, b, wrap[, leftOffset]) adds a line below, as Blizzard's own callers use it
+--     (SharedTooltipTemplates.lua:171). It isn't in the generated docs either.
+--   * SetText(text[, r, g, b]): a string, or a secret from addon code (FrameAPITooltipDocumentation.lua:120-137).
 -- The export doesn't show how the client itself behaves in these cases, so the stub assumes:
 --   * Hide clears the owner, as spec 023's plan says. QuestBlobDataProvider.lua:195 relies on it.
 --   * SetOwner hides the tooltip and clears its text and points. It doesn't change the parent.
+--   * SetText drops the added lines. AddLine is only for a tooltip that has a text (Sofabound's use).
 --   * SetText doesn't show the tooltip, and Show needs both an owner and some text. The client may
 --     allow more.
 --
@@ -5962,7 +5970,8 @@ end
 -- is recorded and raises, and so is any write (hooksecurefunc writes too).
 -- Returns (and stores in M.gameTooltip):
 --   raw: the real stub frame. proxy: what Sofabound sees.
---   owner, text: what it has now. An entry method's text is its name and arguments, "SetItemByID 5".
+--   owner, text, lines: what it has now; lines has { text, r, g, b, wrap } per AddLine. An
+--     entry method's text is its name and arguments, "SetItemByID 5".
 --   calls: each call Sofabound makes, oldest first, as { name, arguments... }. GetOwner isn't listed.
 --     An anchor call is { "anchor", parent }. A call that raises is listed, but a missing method isn't.
 --   answers[name]: replaces what a method or "anchor" does: "missing", "raise" (after SetOwner, for
@@ -5985,7 +5994,7 @@ M.GAME_TOOLTIP = {
 
 function M.GAME_TOOLTIP.Clear(state)
   state.raw:Hide()
-  state.owner, state.text = nil, nil
+  state.owner, state.text, state.lines = nil, nil, {}
 end
 
 function M.GAME_TOOLTIP.SetOwner(state, owner)
@@ -6009,7 +6018,7 @@ function M.GAME_TOOLTIP.Entry(state, name, answer, ...)
     M.GAME_TOOLTIP.Clear(state)
     return false
   end
-  state.text = nil
+  state.text, state.lines = nil, {}
   if answer == "stopped" then return false end
   if answer == "error" then return nil end
   local words = { name }
@@ -6060,7 +6069,13 @@ function M.GAME_TOOLTIP.Method(state, key)
       local secret = _G.issecretvalue and _G.issecretvalue(text)
       assert(not (secret and state.refusesSecretText), "SetText: secret refused")
       assert(secret or type(text) == "string", "SetText: text must be a string")
-      state.text = text
+      state.text, state.lines = text, {}
+    end)
+  elseif key == "AddLine" then
+    return Method(function(_, text, r, g, b, wrap)
+      assert(state.text ~= nil, "AddLine: needs SetText first")
+      assert(type(text) == "string", "AddLine: text must be a string")
+      state.lines[#state.lines + 1] = { text, r, g, b, wrap }
     end)
   elseif key == "SetOwner" then
     return Method(function(_, owner, anchor)
@@ -6092,7 +6107,8 @@ end
 
 function M.MakeGameTooltip()
   local T = M.GAME_TOOLTIP
-  local state = { calls = {}, answers = {}, before = {}, after = {}, writes = {}, badCalls = {}, proxy = {} }
+  local state = { calls = {}, lines = {}, answers = {},
+    before = {}, after = {}, writes = {}, badCalls = {}, proxy = {} }
   state.raw = RawFrame("Frame", "GameTooltip", _G.UIParent)
   state.raw.frameType, state.raw.shown, state.raw.strata = "GameTooltip", false, "TOOLTIP"
   local container = RawFrame("Frame", "GameTooltipDefaultContainer", _G.UIParent)
