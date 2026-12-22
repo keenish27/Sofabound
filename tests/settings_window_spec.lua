@@ -1,11 +1,15 @@
--- The Settings window (spec 038 T3): opening, layout and art, rows, mouse and controller, tooltip, footer,
--- closing, and what its checkboxes do to the running modules.
+-- The Settings window (spec 038 T3, T4): opening, layout and art, rows, selects, the Defaults dialog, mouse and
+-- controller, tooltip, footer, closing, and what its settings do to the running modules.
 local wow = require("tests.wow_stubs")
 
 local GLOW_ATLAS = "gamepad-uiframemetal-largeportrait-focus"
 local BAR, HOVER, DIVIDER = "Options_List_Active", "Options_List_Hover", "Options_HorizontalDivider"
 local BOX, TICK, TICK_OFF = "checkbox-minimal", "checkmark-minimal", "checkmark-minimal-disabled"
-local ATLASES = { GLOW_ATLAS, BAR, HOVER, DIVIDER, BOX, TICK, TICK_OFF, "gamepad-largecursor" }
+local DIALOG_GLOW, DROPDOWN = "gamepad-uiframediamondmetal-focus-small", "common-dropdown-c-button"
+local ATLASES = { GLOW_ATLAS, BAR, HOVER, DIVIDER, BOX, TICK, TICK_OFF, "gamepad-largecursor", DIALOG_GLOW,
+  DROPDOWN, DROPDOWN .. "-disabled", DROPDOWN .. "-hover-2", DROPDOWN .. "-pressed-2", DROPDOWN .. "-pressedhover-2",
+  "common-dropdown-icon-back", "common-dropdown-icon-back-disabled", "common-dropdown-icon-next",
+  "common-dropdown-icon-next-disabled" }
 local OPEN, CLOSE, ON, OFF = 839, 840, 856, 857
 local COMBAT = "Settings can be opened after combat."
 local KEYS = { "PAD1", "PAD2", "PADLSHOULDER", "PADRSHOULDER", "PADDUP", "PADDDOWN", "PADDLEFT", "PADDRIGHT" }
@@ -101,6 +105,15 @@ describe("Settings window (spec 038 T3)", function()
 
   local function AssertNothingLeft()
     local widgets = W()
+    local dialog = Internal.DefaultsDialog()
+    if dialog then
+      assert.same({ false, false, false }, { dialog:IsShown(), dialog.dim:IsShown(), dialog.glow:IsShown() })
+      assert.is_true(widgets.defaults:GetFrameLevel() < 510)
+    end
+    for _, row in ipairs(widgets.rows) do
+      if row.select then assert.same({ false, false }, { row.select:IsOpen(), row.select.list:IsShown() }) end
+    end
+    assert.equal("browse", State().mode)
     assert.is_false(Window.IsShown())
     assert.is_false(widgets.footer:IsShown())
     assert.is_false(widgets.arrow:IsShown())
@@ -484,6 +497,13 @@ describe("Settings window (spec 038 T3)", function()
       assert.same({ "defaults", 2 }, { Focus(), opened })
     end)
 
+    it("a select row: Left and Right step instead of leaving it; Left from any other row leaves", function()
+      Press("PADDRIGHT", "PADDDOWN", "PADDLEFT", "PADDRIGHT", "PADDRIGHT", "PADDLEFT")
+      assert.equal("rings.style", Focus())
+      Press("PADDUP", "PADDLEFT")
+      assert.equal("list rings", Focus())
+    end)
+
     it("a category change sounds once, by key and by mouse; moving in a page doesn't", function()
       wow.sounds = {}
       Press("PADDDOWN")
@@ -700,6 +720,447 @@ describe("Settings window (spec 038 T3)", function()
     end)
   end)
 
+  describe("selects (AC2, AC3, AC9)", function()
+    -- id, module function, then each choice's value and text.
+    local SELECTS = {
+      { "rings.style", "StyleChanged", { "ring", "Ring" }, { "flyout", "Flyout" } },
+      { "ringFlick", "FlickChanged", { true, "Flick or Tap" }, { false, "Tap Only" } },
+    }
+    local calls
+
+    local function Saved(id)
+      if id == "ringFlick" then return SofaboundDB.ringFlick end
+      return SofaboundDB.rings.style
+    end
+
+    local function Start(opts)
+      Init(opts)
+      calls = {}
+      ns.Rings.StyleChanged = function() calls[#calls + 1] = "StyleChanged" end
+      ns.RingFlick.SettingsChanged = function() calls[#calls + 1] = "FlickChanged" end
+      Window.Open()
+      wow.sounds = {}
+    end
+
+    local function Select(id) return Row(id).select end
+    local function Text(id) return Select(id).box.text:GetText() end
+
+    local function FocusWithKeys(id)
+      if State().area ~= "list" then Press("PAD2") end
+      Press("PADDRIGHT")
+      for _ = 1, 4 do if Focus() ~= "rings.enabled" then Press("PADDUP") end end
+      for _ = 1, id == "ringFlick" and 2 or 1 do Press("PADDDOWN") end
+      assert.equal(id, Focus())
+    end
+
+    -- Expects `value` to have been saved by one change, or nothing to have happened with `quiet`.
+    local function AssertSaved(select, choice, quiet)
+      assert.equal(choice[1], Saved(select[1]))
+      assert.equal(choice[2], Text(select[1]))
+      assert.same(quiet and {} or { select[2] }, calls)
+      assert.same(quiet and {} or { ON }, Sounds())
+      assert.is_false(Select(select[1]):IsOpen())
+      assert.equal(select[1], Focus())
+      calls, wow.sounds = {}, {}
+    end
+
+    it("has its box and arrows where the spec puts them, on select rows only", function()
+      Start()
+      for _, select in ipairs(SELECTS) do
+        local row = Row(select[1])
+        local control = row.select
+        assert.same({ "LEFT", row, "LEFT", 235, 0 }, { control.parent:GetPoint(1) })
+        assert.same({ 281, 26 }, { control.parent:GetSize() }) -- 435 to 716
+        assert.same({ 26, 220, 26 }, { control.back:GetWidth(), control.box:GetWidth(), control.next:GetWidth() })
+        assert.same({ "RIGHT", control.parent, "RIGHT", 0, 0 }, { control.next:GetPoint(1) })
+        assert.same({ "RIGHT", control.next, "LEFT", -4, 0 }, { control.box:GetPoint(1) })
+        assert.same({ "RIGHT", control.box, "LEFT", -5, 0 }, { control.back:GetPoint(1) })
+        for i = 3, 4 do assert.equal(select[i][2], control.list.rows[i - 2].text:GetText()) end
+      end
+      assert.is_nil(W().rows[1].select)
+      local control = Select("rings.style")
+      W().categories[2]:Click()
+      assert.is_false(control.parent:IsShown())
+      W().categories[1]:Click()
+      assert.is_true(control.box:IsVisible())
+    end)
+
+    it("shows each saved value, and the default for a junk one", function()
+      for i = 3, 4 do
+        Start({ saved = { rings = { style = SELECTS[1][i][1] }, ringFlick = SELECTS[2][i][1] } })
+        for _, select in ipairs(SELECTS) do assert.equal(select[i][2], Text(select[1])) end
+      end
+      SofaboundDB.rings.style = "junk"
+      Internal.Redraw()
+      assert.equal("Ring", Text("rings.style"))
+    end)
+
+    it("each way to change it saves, calls the module once and sounds once; the ends do nothing", function()
+      Start()
+      for _, select in ipairs(SELECTS) do
+        local id, first, second = select[1], select[3], select[4]
+        FocusWithKeys(id)
+        wow.sounds = {}
+        local control = Select(id)
+        Press("PADDLEFT")
+        AssertSaved(select, first, true)
+        Press("PADDRIGHT")
+        AssertSaved(select, second)
+        Press("PADDRIGHT")
+        AssertSaved(select, second, true)
+        Press("PADDLEFT")
+        AssertSaved(select, first)
+        Row("rings.enabled") -- the mouse needs no focus first
+        control.next:Click()
+        AssertSaved(select, second)
+        control.back:Click()
+        AssertSaved(select, first)
+        Press("PAD1", "PADDDOWN", "PADDDOWN", "PAD1")
+        AssertSaved(select, second)
+        Press("PAD1", "PADDUP", "PADDUP", "PAD1")
+        AssertSaved(select, first)
+        control.box:Click()
+        control.list.rows[2]:Click()
+        AssertSaved(select, second)
+        control.box:Click()
+        control.list.rows[2]:Click() -- the current value
+        AssertSaved(select, second, true)
+        Press("PAD1", "PAD1")
+        AssertSaved(select, second, true)
+      end
+    end)
+
+    it("the open list has its own footer and keys; B closes it with no change", function()
+      Start()
+      FocusWithKeys("rings.style")
+      wow.sounds = {}
+      local control = Select("rings.style")
+      assert.is_true(GameTooltip:IsShown())
+      Press("PAD1")
+      assert.is_true(control.list:IsVisible())
+      assert.equal("A Select, B Cancel", FooterText())
+      assert.is_nil(ArrowOn())
+      assert.is_false(GameTooltip:IsShown())
+      Hover(W().rows[5])
+      assert.is_false(GameTooltip:IsShown())
+      Leave(W().rows[5])
+      Press("PADDDOWN")
+      assert.equal("flyout", control:GetHighlighted())
+      Press("PADLSHOULDER", "PADRSHOULDER", "PADDLEFT", "PADDRIGHT")
+      assert.is_true(control:IsOpen())
+      assert.equal(1, State().page)
+      Press("PAD2")
+      AssertSaved(SELECTS[1], SELECTS[1][3], true)
+      assert.equal("A Select, LB/RB Category, B Back", FooterText())
+      assert.equal(W().rows[2], ArrowOn())
+      assert.is_true(GameTooltip:IsShown())
+    end)
+
+    it("a click outside only closes the list; its own live arrow also steps", function()
+      Start()
+      local control, other = Select("rings.style"), Select("ringFlick")
+      local outside = {
+        window = function() local f = W().frame f.scripts.OnMouseUp(f, "LeftButton") end,
+        category = function() W().categories[2]:Click() end,
+        checkbox = function() W().rows[1]:Click() end,
+        ["the row behind"] = function() W().rows[2]:Click() end,
+        ["Edit Rings"] = function() W().rows[4].button:Click() end,
+        Defaults = function() W().defaults:Click() end,
+        ["its box"] = function() control.box:Click() end,
+        ["the other box"] = function() other.box:Click() end,
+        ["the other arrow"] = function() other.next:Click() end,
+      }
+      for name, click in pairs(outside) do
+        control.box:Click()
+        assert.is_true(control:IsOpen(), name)
+        click()
+        AssertSaved(SELECTS[1], SELECTS[1][3], true)
+        assert.is_true(Window.IsShown() and SofaboundDB.rings.enabled and SofaboundDB.ringFlick, name)
+        assert.is_false(other:IsOpen(), name)
+        assert.equal("browse", State().mode, name)
+      end
+      control.box:Click()
+      control.next:Click()
+      AssertSaved(SELECTS[1], SELECTS[1][4])
+    end)
+
+    it("a disabled part gives the mouse to its row, and a live one passes its mouse-over on", function()
+      Start()
+      local row = Row("rings.style")
+      local control = row.select
+      local function Mouse()
+        return { control.back:IsMouseEnabled(), control.box:IsMouseEnabled(), control.next:IsMouseEnabled() }
+      end
+      assert.same({ false, true, true }, Mouse())
+      for _, part in ipairs({ control.box, control.next }) do
+        Hover(part)
+        assert.equal("Default Ring Style", tip.text)
+        assert.is_true(row.band:IsShown())
+        Leave(part)
+        assert.is_false(GameTooltip:IsShown())
+      end
+      control.next:Click()
+      assert.same({ true, true, false }, Mouse())
+      Row("rings.enabled"):Click()
+      assert.same({ false, false, false }, Mouse())
+    end)
+
+    it("with rings off both are greyed, keep their values and can't be changed (AC3)", function()
+      Start({ saved = { rings = { style = "flyout" }, ringFlick = false } })
+      Row("rings.enabled"):Click()
+      calls, wow.sounds = {}, {}
+      for _, select in ipairs(SELECTS) do
+        local control = Select(select[1])
+        assert.equal(DROPDOWN .. "-disabled", control.box.bg:GetAtlas())
+        assert.equal("common-dropdown-icon-back-disabled", control.back.icon:GetAtlas())
+        assert.equal("common-dropdown-icon-next-disabled", control.next.icon:GetAtlas())
+        assert.equal(select[4][2], Text(select[1]))
+        for _, part in ipairs({ control.back, control.box, control.next }) do part:Click() end
+        Row(select[1]):Click()
+        assert.is_false(control:IsOpen())
+        assert.equal(select[4][1], Saved(select[1]))
+      end
+      assert.equal("rings.enabled", Focus())
+      Press("PADDDOWN")
+      assert.equal("minimapButton.enabled", Focus())
+      assert.same({}, calls)
+      assert.same({}, wow.sounds)
+      Row("rings.enabled"):Click()
+      assert.equal(DROPDOWN, Select("rings.style").box.bg:GetAtlas())
+    end)
+
+    it("the master turned off elsewhere closes an open list", function()
+      Start()
+      FocusWithKeys("rings.style")
+      Press("PAD1")
+      SofaboundDB.rings.enabled = false
+      Internal.Redraw()
+      assert.is_false(Select("rings.style"):IsOpen())
+      assert.same({ "browse", "rings.enabled" }, { State().mode, Focus() })
+      assert.equal("A Select, LB/RB Category, B Back", FooterText())
+    end)
+
+    it("outside the gamepad style the list has no pointer, and a style change shows it", function()
+      Start()
+      wow.SetInputStyle("Mkb")
+      local control = Select("rings.style")
+      control.box:Click()
+      assert.is_false(control.list.pointer:IsShown())
+      assert.is_nil(FooterText())
+      wow.SetInputStyle("Gamepad")
+      wow.FireEvent("GAME_PAD_ACTIVE_CHANGED")
+      assert.is_true(control.list.pointer:IsShown())
+      assert.equal("A Select, B Cancel", FooterText())
+    end)
+
+    it("does nothing in lockdown while it's still shown", function()
+      Start()
+      local control = Select("rings.style")
+      control.box:Click()
+      wow.inCombat = true
+      control.list.rows[2]:Click()
+      control.next:Click()
+      Press("PADDDOWN", "PAD1")
+      wow.inCombat = false
+      assert.equal("ring", SofaboundDB.rings.style)
+      assert.same({}, calls)
+    end)
+  end)
+
+  describe("Defaults dialog (AC10, AC11, AC15)", function()
+    local MOUSE_AND_KEY = { [1] = "PAD1", [2] = "PAD3", [3] = "PAD2" }
+
+    local function Dialog() return Internal.DefaultsDialog() end
+    local function XAction() return GetBindingAction("PAD3", true) end
+
+    -- Changes every setting on every page, straight in the saved table.
+    local function ChangeAll()
+      local db = SofaboundDB
+      db.rings.enabled, db.rings.style, db.ringFlick = false, "flyout", false
+      db.minimapButton.enabled, db.minimapButton.angle = false, 12
+      for _, key in ipairs({ "tabSwitch", "stickScroll" }) do
+        db[key].enabled, db[key].windows.AuctionHouse, db[key].windows.Communities = false, false, false
+      end
+      for _, key in ipairs({ "ahBuyConfirm", "ahXShortcuts", "ahSearchShortcuts", "ahSellPlace" }) do
+        db[key].enabled = false
+      end
+    end
+
+    -- Per page: true when every setting has its default, false when none has.
+    local function AtDefault()
+      local out = {}
+      for i, page in ipairs(ns.SettingsData.Pages()) do
+        for _, row in ipairs(page.rows) do
+          if row.kind ~= "button" then
+            local is = ns.SettingsData.Get(row) == row.default
+            if out[i] == nil then out[i] = is end
+            assert.equal(out[i], is, row.id)
+          end
+        end
+      end
+      return out
+    end
+
+    before_each(function()
+      local ring = { id = "1", style = "flyout", slices = { { kind = "item", id = 111 } } }
+      Init({ char = { rings = { list = { ring } } } })
+      Window.Open()
+      wow.sounds = {}
+    end)
+
+    it("place, size, texts, art and levels", function()
+      W().defaults:Click()
+      local dialog, frame = Dialog(), W().frame
+      assert.is_true(dialog:IsVisible())
+      assert.same({ 412, 110, "DIALOG" }, { dialog:GetWidth(), dialog:GetHeight(), dialog:GetFrameStrata() })
+      assert.same({ "CENTER", UIParent, "CENTER", 0, 0 }, { dialog:GetPoint(1) })
+      assert.equal("Reset all Sofabound settings, or only the settings on this page?\nYour rings won't change.",
+        dialog.text:GetText())
+      for i, want in ipairs({ { "All Settings", "PAD1", "A" }, { "These Settings", "PAD3", "X" },
+        { "Cancel", "PAD2", "B" } }) do
+        local button = dialog.buttons[i]
+        assert.same({ "BOTTOM", dialog, "BOTTOM", (i - 2) * 130, 16 }, { button:GetPoint(1) })
+        assert.same({ 120, 22 }, { button:GetSize() })
+        assert.same(want, { button.label:GetText(), button.keyIcon.bindingKey, button.keyIcon.label:GetText() })
+      end
+      local dim = dialog.dim
+      assert.same({ "TOPLEFT", frame, "TOPLEFT", 5, -58 }, { dim:GetPoint(1) })
+      assert.same({ "BOTTOMRIGHT", frame, "BOTTOMRIGHT", -5, 5 }, { dim:GetPoint(2) })
+      assert.same({ 0, 0, 0, 0.45 }, dim.shade.colorTexture)
+      assert.same({ true, true }, { dim:IsMouseEnabled(), dialog:IsMouseEnabled() })
+      -- The Defaults button is over the dim, which is over the rest; the dialog is over them all.
+      assert.is_true(dim:GetFrameLevel() > 505)
+      assert.is_true(W().defaults:GetFrameLevel() > dim:GetFrameLevel())
+      assert.is_true(dialog:GetFrameLevel() > W().defaults:GetFrameLevel())
+    end)
+
+    it("uses the client's words for the buttons", function()
+      _G.ALL_SETTINGS, _G.CURRENT_SETTINGS, _G.CANCEL = "Alle", "Diese", "Nein"
+      finally(function() _G.ALL_SETTINGS, _G.CURRENT_SETTINGS, _G.CANCEL = nil, nil, nil end)
+      W().defaults:Click()
+      for i, word in ipairs({ "Alle", "Diese", "Nein" }) do
+        assert.equal(word, Dialog().buttons[i].label:GetText())
+      end
+    end)
+
+    it("takes the glow from the window and hides its footer, arrow and tooltip; all come back", function()
+      Press("PADDRIGHT", "PADDUP", "PAD1")
+      local function Looks()
+        return { W().frame.glow:IsVisible(), W().footer:IsShown(), ArrowOn() ~= nil, Dialog().glow:IsVisible(),
+          Dialog().buttons[1].keyIcon:IsVisible() }
+      end
+      assert.same({ false, false, false, true, true }, Looks())
+      wow.SetInputStyle("Mkb")
+      wow.FireEvent("GAME_PAD_ACTIVE_CHANGED")
+      assert.same({ false, false, false, false, false }, Looks())
+      wow.SetInputStyle("Gamepad")
+      wow.FireEvent("GAME_PAD_ACTIVE_CHANGED")
+      assert.same({ false, false, false, true, true }, Looks())
+      Press("PAD2")
+      assert.same({ true, true, true, false, false }, Looks())
+      assert.equal(W().defaults, ArrowOn())
+    end)
+
+    it("each button works by mouse and key, resets its pages only, and focus returns to Defaults", function()
+      for i, page in ipairs({ "rings", "windows", "auctionHouse" }) do
+        for button, key in ipairs(MOUSE_AND_KEY) do
+          for _, act in ipairs({ function() Dialog().buttons[button]:Click() end, function() Press(key) end }) do
+            ChangeAll()
+            W().categories[i]:Click()
+            Internal.Redraw()
+            W().defaults:Click()
+            wow.sounds = {}
+            act()
+            local expected = {}
+            for n = 1, 3 do expected[n] = button == 1 or (button == 2 and n == i) end
+            assert.same(expected, AtDefault(), page .. " " .. key)
+            assert.is_false(Dialog():IsShown())
+            assert.equal("defaults", Focus())
+            assert.equal(i, State().page)
+            assert.same({ 851 }, Sounds())
+            for n, row in ipairs(W().rows) do
+              if row.data and row.data.kind == "checkbox" then
+                assert.equal(expected[i], row.check.tick:IsShown(), page .. n)
+              end
+            end
+            -- Never touched.
+            assert.equal(12, SofaboundDB.minimapButton.angle)
+            assert.equal("flyout", SofaboundCharDB.rings.list[1].style)
+            assert.equal(111, SofaboundCharDB.rings.list[1].slices[1].id)
+          end
+        end
+      end
+    end)
+
+    it("redraws the selects and calls each module function once", function()
+      ChangeAll()
+      local styles, flicks = 0, 0
+      ns.Rings.StyleChanged = function() styles = styles + 1 end
+      ns.RingFlick.SettingsChanged = function() flicks = flicks + 1 end
+      Internal.Redraw()
+      assert.equal("Flyout", W().rows[2].select.box.text:GetText())
+      W().defaults:Click()
+      Press("PAD1")
+      assert.equal("Ring", W().rows[2].select.box.text:GetText())
+      assert.equal("Flick or Tap", W().rows[3].select.box.text:GetText())
+      assert.is_true(W().rows[2].select.box:IsEnabled())
+      assert.same({ 1, 1 }, { styles, flicks })
+    end)
+
+    it("X is bound only while it's open, and acts on its own release only", function()
+      ChangeAll()
+      assert.equal("", XAction())
+      W().defaults:Click()
+      assert.equal("CLICK SofaboundSettings_KeyX:LeftButton", XAction())
+      wow.ReleaseKey("PAD3") -- pressed before the dialog opened
+      assert.is_true(Dialog():IsShown())
+      wow.KeyDown("PAD3")
+      assert.is_true(Dialog():IsShown())
+      assert.same({ false, false, false }, AtDefault())
+      wow.ReleaseKey("PAD3")
+      assert.is_false(Dialog():IsShown())
+      assert.same({ true, false, false }, AtDefault())
+      assert.equal("", XAction())
+      assert.is_true(Bound()) -- the window's own keys stay
+    end)
+
+    it("other keys, the Defaults button and the window's background do nothing while it's open", function()
+      W().defaults:Click()
+      Press("PADDUP", "PADDDOWN", "PADDLEFT", "PADDRIGHT", "PADLSHOULDER", "PADRSHOULDER")
+      local level = W().defaults:GetFrameLevel()
+      W().defaults:Click()
+      W().frame.scripts.OnMouseUp(W().frame, "LeftButton")
+      assert.is_true(Dialog():IsShown())
+      assert.equal(level, W().defaults:GetFrameLevel())
+      assert.same({ 850 }, Sounds())
+      Press("PAD2")
+      assert.is_true(W().defaults:GetFrameLevel() < 510)
+    end)
+
+    it("does nothing in lockdown while it's still shown", function()
+      ChangeAll()
+      W().defaults:Click()
+      wow.inCombat = true
+      Press("PAD1", "PAD3", "PAD2")
+      for _, button in ipairs(Dialog().buttons) do button:Click() end
+      wow.inCombat = false
+      assert.same({ false, false, false }, AtDefault())
+      assert.is_true(Dialog():IsShown())
+    end)
+
+    it("works with no page at all", function()
+      Window.Close()
+      for _, name in ipairs({ "Rings", "RingFlick", "RingEditor", "MinimapButton", "TabSwitch", "StickScroll",
+        "AHBuyConfirm", "AHXShortcuts", "AHSearchShortcuts", "AHSellPlace" }) do ns[name] = nil end
+      Window.Open()
+      W().defaults:Click()
+      Press("PAD3")
+      assert.is_true(Dialog():IsShown())
+      Press("PAD1")
+      assert.is_false(Dialog():IsShown())
+    end)
+  end)
+
   describe("closing (AC7)", function()
     before_each(function()
       Init()
@@ -732,6 +1193,43 @@ describe("Settings window (spec 038 T3)", function()
         assert.equal("list rings", Focus())
         assert.is_true(Bound())
         assert.is_false(GameTooltip:IsShown())
+      end)
+    end
+
+    local OPENED = {
+      ["a list"] = function() W().rows[2].select.box:Click() end,
+      ["the dialog"] = function() W().defaults:Click() end,
+    }
+    for what, open in pairs(OPENED) do
+      for name, close in pairs(CLOSES) do
+        it(name .. " also closes " .. what .. " and frees every key; the next open starts clean", function()
+          open()
+          assert.are_not.equal("browse", State().mode)
+          wow.sounds = {}
+          close()
+          AssertNothingLeft()
+          assert.is_false(Bound())
+          assert.equal("", GetBindingAction("PAD3", true))
+          assert.same({ CLOSE }, Sounds())
+          Window.Open()
+          assert.same({ "browse", "list rings" }, { State().mode, Focus() })
+          assert.equal("A Select, LB/RB Category, B Close", FooterText())
+          open() -- and works again
+          assert.are_not.equal("browse", State().mode)
+        end)
+      end
+
+      it("in lockdown " .. what .. " closes now, and its keys are freed after combat", function()
+        open()
+        wow.inCombat = true
+        wow.FireEvent("PLAYER_REGEN_DISABLED")
+        AssertNothingLeft()
+        Press("PAD1", "PAD2", "PAD3")
+        AssertNothingLeft()
+        LeaveCombat()
+        assert.is_false(Bound())
+        assert.equal("", GetBindingAction("PAD3", true))
+        for _, call in ipairs(wow.overrideCalls) do assert.is_not_true(call.inCombat) end
       end)
     end
 
@@ -1010,6 +1508,68 @@ describe("Settings window (spec 038 T3)", function()
       assert.is_false(Row("stickScroll.windows.AuctionHouse").check.tick:IsShown())
       assert.is_true(Row("stickScroll.windows.Communities").check.tick:IsShown())
       assert.is_true(Row("stickScroll.enabled").check.tick:IsShown())
+    end)
+
+    describe("the selects, with a ring open (Set: opening the window would close it)", function()
+      local function InUse()
+        local out = {}
+        for _, id in ipairs({ "A", "B", "C" }) do
+          local record = ns.Rings.Get(id).record
+          out[#out + 1] = id .. ":" .. ns.RingData.EffectiveStyle(record.style, ns.Rings.MainStyle())
+        end
+        return table.concat(out, " ")
+      end
+
+      before_each(function()
+        local function Ring(id, style) return { id = id, style = style, slices = { { kind = "item", id = 111 } } } end
+        Init({ char = { rings = { list = { Ring("A"), Ring("B", "ring"), Ring("C", "flyout") } } } })
+        wow.SetStick(2, 0, 0)
+      end)
+
+      it("Default Ring Style closes it once and changes only the rings on Default", function()
+        local ring = ns.Rings.Get("B")
+        wow.RunClickCommand("SofaboundRingB")
+        assert.is_true(ring:IsOpen())
+        local closes, closeAll = 0, ns.Ring.CloseAll
+        ns.Ring.CloseAll = function(...)
+          closes = closes + 1
+          return closeAll(...)
+        end
+        assert.equal("A:ring B:ring C:flyout", InUse())
+        Set("rings.style", "flyout")
+        assert.equal(1, closes)
+        assert.is_false(ring:IsOpen())
+        assert.equal("A:flyout B:ring C:flyout", InUse())
+        Set("rings.style", "ring")
+        assert.equal("A:ring B:ring C:flyout", InUse())
+      end)
+
+      it("in combat Default Ring Style is saved now and applied once after it", function()
+        local ring = ns.Rings.Get("A")
+        wow.RunClickCommand("SofaboundRingA")
+        EnterCombat()
+        for _, style in ipairs({ "flyout", "ring", "flyout" }) do
+          Set("rings.style", style)
+          assert.equal(style, SofaboundDB.rings.style)
+          assert.equal("A:ring B:ring C:flyout", InUse())
+          assert.is_true(ring:IsOpen())
+        end
+        LeaveCombat()
+        assert.is_false(ring:IsOpen())
+        assert.equal("A:flyout B:ring C:flyout", InUse())
+      end)
+
+      it("Use Slices With calls only RingFlick, and saves true or false", function()
+        local flick, style, rings = 0, 0, 0
+        ns.RingFlick.SettingsChanged = function() flick = flick + 1 end
+        ns.Rings.StyleChanged = function() style = style + 1 end
+        ns.Rings.SettingsChanged = function() rings = rings + 1 end
+        Set("ringFlick", false)
+        assert.is_false(SofaboundDB.ringFlick)
+        Set("ringFlick", true)
+        assert.is_true(SofaboundDB.ringFlick)
+        assert.same({ 2, 0, 0 }, { flick, style, rings })
+      end)
     end)
 
     describe("controller item rings", function()

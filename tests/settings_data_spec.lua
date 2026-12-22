@@ -133,9 +133,9 @@ describe("SettingsData (spec 038 T2)", function()
       end
     end
     local rows = Rows()
-    assert.same({ { value = "ring", label = "Ring" }, { value = "flyout", label = "Flyout" } },
+    assert.same({ { value = "ring", text = "Ring" }, { value = "flyout", text = "Flyout" } },
       rows["rings.style"].choices)
-    assert.same({ { value = true, label = "Flick or Tap" }, { value = false, label = "Tap Only" } },
+    assert.same({ { value = true, text = "Flick or Tap" }, { value = false, text = "Tap Only" } },
       rows.ringFlick.choices)
     assert.equal("Edit Rings", rows.ringEditor.button)
     for _, bold in ipairs({ "Ring:", "Flyout:" }) do
@@ -335,6 +335,16 @@ describe("SettingsData (spec 038 T2)", function()
           assert.same({ "StickScroll.SettingsChanged", "TabSwitch.SettingsChanged" }, Names())
         end
       end
+    end)
+
+    it("an error in one module is reported and doesn't stop the others", function()
+      ChangeAll()
+      ns.Rings.SettingsChanged = function() error("broken module") end
+      assert.is_true(Data.Reset())
+      AssertPages({ true, true, true })
+      assert.equal(9, #calls)
+      assert.equal(1, #wow.errors)
+      assert.matches("broken module", tostring(wow.errors[1]))
     end)
 
     it("calls nothing when nothing changed", function()

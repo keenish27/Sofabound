@@ -197,7 +197,9 @@ describe("RingEditor (spec 011 T7)", function()
     assert.equal(pos["MinimapButton.lua"] + 1, pos["SettingsData.lua"])
     assert.equal(pos["SettingsData.lua"] + 1, pos["SettingsState.lua"])
     assert.equal(pos["SettingsState.lua"] + 1, pos["SettingsWindow.lua"])
-    assert.equal(pos["SettingsWindow.lua"] + 1, pos["Settings.lua"])
+    assert.equal(pos["SettingsWindow.lua"] + 1, pos["SettingsSelect.lua"])
+    assert.equal(pos["SettingsSelect.lua"] + 1, pos["SettingsDefaults.lua"])
+    assert.equal(pos["SettingsDefaults.lua"] + 1, pos["Settings.lua"])
     for _, file in ipairs({ "RingEditorAddPicker.lua", "RingEditorPlace.lua", "RingEditorDrag.lua",
         "RingEditorStyle.lua", "RingEditorArt.lua", "RingEditorTooltip.lua", "RingEditorPlacePanel.lua",
         "RingEditorList.lua", "RingEditorPopup.lua" }) do

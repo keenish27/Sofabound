@@ -63,4 +63,6 @@ MinimapButton.lua
 SettingsData.lua
 SettingsState.lua
 SettingsWindow.lua
+SettingsSelect.lua
+SettingsDefaults.lua
 Settings.lua

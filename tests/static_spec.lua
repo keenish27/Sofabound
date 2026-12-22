@@ -15,7 +15,7 @@ end
 -- The ring editor's files, the Window* files that hold its shared parts, and the Settings window (spec 038).
 local function IsEditorFile(file)
   return file:find("^RingEditor.*%.lua$") ~= nil or file:find("^Window.*%.lua$") ~= nil
-    or file == "SettingsWindow.lua"
+    or file == "SettingsWindow.lua" or file == "SettingsSelect.lua" or file == "SettingsDefaults.lua"
 end
 
 -- Blizzard atlas names ("gamepad-radial-...") are the one allowed use of those words.
@@ -3222,8 +3222,8 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
       end
     end
     -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, List, Popup, WindowParts, WindowKeys,
-    -- SettingsWindow
-    assert.equal(14, checked)
+    -- SettingsWindow, SettingsSelect, SettingsDefaults
+    assert.equal(16, checked)
   end)
 
   -- Spec 024 AC19: the rows' old mouse-over art. Plain text, comments included.
@@ -3239,8 +3239,8 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
       end
     end
     -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, List, Popup, WindowParts, WindowKeys,
-    -- SettingsWindow
-    assert.equal(14, checked)
+    -- SettingsWindow, SettingsSelect, SettingsDefaults
+    assert.equal(16, checked)
   end)
 
   it("the old mouse-over art check catches the name in code and comments", function()
@@ -3804,6 +3804,8 @@ end]=]
     ["RingEditorStyle.lua"] = { '  return ns.RingBarLayout.Text(_G, "DEFAULT", "Default")' },
     ["RingPicker.lua"] = { "  local api = _G[space]" },
     ["Rings.lua"] = { { '    if type(_G[name]) ~= "function" then', 2 }, "  local api = _G[space]" },
+    ["SettingsDefaults.lua"] = { -- spec 038: Blizzard's dialog button labels, read only
+      "local function Text(name, fallback) return ns.RingBarLayout.Text(_G, name, fallback) end" },
     ["SettingsWindow.lua"] = { -- spec 038: Blizzard's SETTINGS_DEFAULTS label, read only
       '  local text = ns.RingBarLayout.Text(_G, "SETTINGS_DEFAULTS", "Defaults")' },
     ["StickScroll.lua"] = { "  local window = _G[entry.frameName]", "  local window = _G[rec.entry.frameName]" },
@@ -4689,8 +4691,8 @@ describe("ring editor focus art static checks (spec 024 AC14)", function()
   it("no editor file or the arrow's code uses Blizzard's cursor, glow or focus code, or the old art", function()
     local files = Files()
     -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, List, Popup, WindowParts,
-    -- WindowKeys, SettingsWindow, and ChoiceBox
-    assert.equal(15, #files)
+    -- WindowKeys, SettingsWindow, SettingsSelect, SettingsDefaults, and ChoiceBox
+    assert.equal(17, #files)
     for _, file in ipairs(files) do
       local found = FocusArtUse(file, Read(file))
       assert.is_nil(found, file .. " uses " .. tostring(found))
@@ -4718,7 +4720,7 @@ describe("ring editor focus art static checks (spec 024 AC14)", function()
     end
     for _, file in ipairs({ "RingEditorState.lua", "RingEditorPlace.lua", "RingEditorDrag.lua",
       "RingEditorArt.lua", "RingEditorTooltip.lua", "RingEditorPlacePanel.lua", "RingEditorList.lua",
-      "RingEditorPopup.lua", "WindowParts.lua", "WindowKeys.lua" }) do
+      "RingEditorPopup.lua", "WindowParts.lua", "WindowKeys.lua", "SettingsSelect.lua", "SettingsDefaults.lua" }) do
       local other = ReadCode(file, Read(file))
       assert.is_nil(other:find("NewPointer", 1, true), file)
       assert.is_nil(other:find("ShowPointer", 1, true), file)
@@ -5121,6 +5123,8 @@ describe("ring editor chat lines (spec 032 AC8)", function()
     ["WindowParts.lua"] = {},
     ["WindowKeys.lua"] = {},
     ["SettingsWindow.lua"] = {}, -- its caller shows the refusal
+    ["SettingsSelect.lua"] = {},
+    ["SettingsDefaults.lua"] = {},
   }
   -- Settings.lua: the lines that may call ns.Print (none of them is in OnEditRings).
   local SETTINGS_PRINTS = {

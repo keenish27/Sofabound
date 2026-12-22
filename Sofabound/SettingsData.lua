@@ -2,7 +2,8 @@
 -- (spec 038). No frames.
 local _, ns = ...
 
-local ipairs, pairs, type = ipairs, pairs, type
+local ipairs, pairs, type, xpcall = ipairs, pairs, type, xpcall
+local geterrorhandler = geterrorhandler
 
 local SettingsData = {}
 ns.SettingsData = SettingsData
@@ -33,7 +34,7 @@ local RINGS_ROWS = {
       .. "|cffffffffFlyout:|r icons around the ring's action bar button.\n"
       .. "You can change each ring's Style in the ring editor.",
     kind = "select", default = "ring", module = Rings, func = "StyleChanged", parent = "rings.enabled",
-    choices = { { value = "ring", label = "Ring" }, { value = "flyout", label = "Flyout" } },
+    choices = { { value = "ring", text = "Ring" }, { value = "flyout", text = "Flyout" } },
   },
   {
     id = "ringFlick", path = { "ringFlick" }, label = "Use Slices With",
@@ -42,7 +43,7 @@ local RINGS_ROWS = {
       .. "|cffffffffTap Only:|r aim with the right stick, then tap the ring's button again.\n"
       .. "Flick or Tap changes a game controller setting while a ring is open.",
     kind = "select", default = true, module = RingFlick, func = "SettingsChanged", parent = "rings.enabled",
-    choices = { { value = true, label = "Flick or Tap" }, { value = false, label = "Tap Only" } },
+    choices = { { value = true, text = "Flick or Tap" }, { value = false, text = "Tap Only" } },
   },
   {
     id = "ringEditor", label = "Ring Editor",
@@ -149,7 +150,7 @@ local function WindowRows()
 end
 
 --- The pages ({ id, label, rows }) for the modules loaded now. A row has id, label, description, kind
---  ("checkbox", "select", "button"), parent (an id or nil); a select has choices ({ value, label }), a
+--  ("checkbox", "select", "button"), parent (an id or nil); a select has choices ({ value, text }), a
 --  button has its text in `button`. Empty pages are left out.
 function SettingsData.Pages()
   local all = {
@@ -207,8 +208,13 @@ local function Write(row, value)
   return true
 end
 
+local function ReportError(err)
+  return geterrorhandler()(err)
+end
+
+-- Protected: an error in one module must not stop the others' or the window's redraw.
 local function Apply(row)
-  row.module()[row.func]()
+  xpcall(row.module()[row.func], ReportError)
 end
 
 --- Saves `value` and calls the row's module. Returns true when it wrote; false for a button, a greyed

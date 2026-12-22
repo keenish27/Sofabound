@@ -1,5 +1,6 @@
 -- The Sofabound Settings window (spec 038): frames, looks, mouse, keys and tooltip. SettingsData.lua has the
--- rows and their values, SettingsState.lua the focus. It follows the ring editor's combat and taint rules
+-- rows and their values, SettingsState.lua the focus, SettingsSelect.lua the select rows and
+-- SettingsDefaults.lua the Defaults dialog. It follows the ring editor's combat and taint rules
 -- (RingEditor.lua's header), and Settings and the editor are never shown together.
 local _, ns = ...
 
@@ -13,8 +14,8 @@ local SettingsData, SettingsState = ns.SettingsData, ns.SettingsState
 
 local SettingsWindow = {}
 ns.SettingsWindow = SettingsWindow
--- Shared with the window's other files only. SettingsDefaults.lua adds OpenDefaults.
-local Internal = { fromEditor = false }
+-- Shared with SettingsSelect.lua and SettingsDefaults.lua, which add their functions and ACTIONS.
+local Internal = { fromEditor = false, ACTIONS = {} }
 ns.SettingsWindowInternal = Internal
 
 local NAME, FOOTER_NAME = "SofaboundSettingsWindow", "SofaboundSettingsFooter"
@@ -33,6 +34,7 @@ local ROW = { x = 200, y = 122, w = 524, h = 26, pitch = 35 }
 local LABEL = { x = 37, w = 193, font = "GameFontNormal" }
 local CHILD_LABEL = { x = 52, w = 178, font = "GameFontNormalSmall" }
 local CONTROL_X = 235
+Internal.CONTROL_X = CONTROL_X
 local CHECK_W, CHECK_H = 30, 29
 local BUTTON_W, BUTTON_H = 200, 22
 local TOOLTIP_X = 16 -- outside the window, so it never covers Defaults or the close X
@@ -76,7 +78,16 @@ local drawnPage = nil           -- the page the rows were last drawn for
 local function CurrentPage() return state.pages[state.page] end
 
 --- Whether an input may act: keys bound in lockdown still arrive, also after the window hid.
-local function Usable() return SettingsWindow.IsShown() and not InCombatLockdown() end
+function Internal.Usable() return SettingsWindow.IsShown() and not InCombatLockdown() end
+
+--- Whether a click on the window may act. An open list takes the click to close, and the dialog blocks it.
+function Internal.TakesClick()
+  if not Internal.Usable() or state.mode == "dialog" then return false end
+  if state.mode == "browse" then return true end
+  Internal.CloseChoices()
+  Internal.Redraw()
+  return false
+end
 
 local function ReadPages()
   local pages = SettingsData.Pages()
@@ -132,7 +143,7 @@ local function RowData(id)
   end
 end
 
-local ACTIONS = {}
+local ACTIONS = Internal.ACTIONS
 
 function ACTIONS.focus() Draw() end
 
@@ -144,8 +155,7 @@ end
 function ACTIONS.leave() SettingsWindow.Close() end
 
 function ACTIONS.openDialog()
-  Draw()
-  if Internal.OpenDefaults then Internal.OpenDefaults() end
+  Internal.OpenDefaults()
 end
 
 function ACTIONS.toggle(action)
@@ -168,25 +178,31 @@ local function RunAction(action)
   if run then run(action) end
 end
 
-local function OnInput(input)
-  if Usable() then RunAction(SettingsState.Handle(state, input)) end
+--- A controller key, or the dialog's button for it.
+function Internal.OnInput(input)
+  if Internal.Usable() then RunAction(SettingsState.Handle(state, input)) end
 end
 
 local function OnCategoryClick(index)
-  if not Usable() then return end
+  if not Internal.TakesClick() then return end
   local changed = index ~= state.page
   if SettingsState.SelectPage(state, index) then RunAction({ name = changed and "page" or "focus" }) end
 end
 
---- A click for `kind`: anywhere on a checkbox's row, but only on a button row's button.
-local function OnRowClick(row, kind)
-  local data = row.data
-  if not Usable() or not data or data.kind ~= kind or not SettingsState.FocusRow(state, data.id) then return end
-  RunAction({ name = kind == "checkbox" and "toggle" or "press", row = data.id })
+--- A click on `row` or a control of it: the row takes the focus and runs the action `name`. A greyed row
+-- does nothing.
+function Internal.ClickRow(row, name, step)
+  if not Internal.TakesClick() or not SettingsState.FocusRow(state, row.data.id) then return end
+  RunAction({ name = name, row = row.data.id, step = step })
+end
+
+--- A click beside a row's control: only a checkbox acts on it.
+local function OnRowClick(row)
+  if row.data.kind == "checkbox" then Internal.ClickRow(row, "toggle") else Internal.TakesClick() end
 end
 
 local function OnDefaultsClick()
-  if not Usable() then return end
+  if not Internal.TakesClick() then return end
   SettingsState.FocusDefaults(state)
   RunAction({ name = "openDialog" })
 end
@@ -263,23 +279,28 @@ local function DrawRowHover(row)
   DrawTooltip()
 end
 
-local function SetRowHover(row, hovered)
-  row.hovered = hovered or nil
-  DrawRowHover(row)
+--- Passes a control's mouse-over on to its row: the mouse leaves the row to enter it.
+function Internal.PassHover(control, row)
+  control:HookScript("OnEnter", function()
+    row.hovered = true
+    DrawRowHover(row)
+  end)
+  control:HookScript("OnLeave", function()
+    row.hovered = nil
+    DrawRowHover(row)
+  end)
 end
 
 local function AddFlatBand(button)
   if not button.templated then button.band = ChoiceBox.NewBand(button, "BACKGROUND", 1) end
 end
 
---- A button row's red button. The mouse leaves the row to enter it, so it passes its hover on.
 local function NewRowButton(row, text)
   local button = WindowParts.NewRedButton(row, BUTTON_W, BUTTON_H, text)
   button:SetPoint("LEFT", row, "LEFT", CONTROL_X, 0)
   AddFlatBand(button)
-  button:HookScript("OnEnter", function() SetRowHover(row, true) end)
-  button:HookScript("OnLeave", function() SetRowHover(row, false) end)
-  button:SetScript("OnClick", function() OnRowClick(row, "button") end)
+  Internal.PassHover(button, row)
+  button:SetScript("OnClick", function() Internal.ClickRow(row, "press") end)
   return button
 end
 
@@ -296,7 +317,7 @@ local function NewRow(index)
   row.label:SetMaxLines(1)
   row.check = NewCheck(row)
   WindowParts.AddHover(row, DrawRowHover)
-  row:SetScript("OnClick", function() OnRowClick(row, "checkbox") end)
+  row:SetScript("OnClick", function() OnRowClick(row) end)
   return row
 end
 
@@ -359,6 +380,7 @@ end
 
 local function ClearRowLooks(row)
   WindowParts.ClearLook(row, WindowParts.DrawBand)
+  if row.select then row.select:Reset() end
   if not row.button then return end
   row.button.focusLook = nil
   WindowParts.DrawButtonLook(row.button)
@@ -380,6 +402,7 @@ local function DrawRows()
     DrawLabel(rows[i], data)
     DrawCheck(rows[i].check, data)
     DrawRowButton(rows[i], data)
+    Internal.DrawSelect(rows[i], data)
     rows[i]:Show()
   end
   for i = #list + 1, #rows do
@@ -419,7 +442,7 @@ local function DrawFocus()
     frame.focusArrow:SetFrameLevel(WindowParts.ArrowLevel(frame, state.area == "list"))
   end
   ChoiceBox.ShowPointer(frame.focusArrow, target ~= nil)
-  if frame.glow then Art.ShowGlow(frame.glow, focused) end
+  if frame.glow then Art.ShowGlow(frame.glow, focused and state.mode ~= "dialog") end
 end
 
 local function DrawFooter(refreshLook)
@@ -432,9 +455,11 @@ end
 
 --- Draws the window from the state. `refreshLook` also redraws the footer's key icons.
 function Draw(refreshLook)
+  Internal.MatchChoices()
   DrawCategories()
   DrawRows()
   DrawFocus()
+  Internal.DrawDefaults()
   DrawFooter(refreshLook)
   DrawTooltip()
 end
@@ -462,7 +487,8 @@ local function OnHide()
   keys.ClearPressed()
   keys.Unbind()
   Internal.fromEditor = false
-  SettingsState.SetMode(state, "browse")
+  Internal.CloseChoices()
+  Internal.CloseDefaults(true)
   ControllerUI.HideFooter(footer)
   ChoiceBox.ShowPointer(frame.focusArrow, false)
   if frame.glow then frame.glow:Hide() end
@@ -501,7 +527,8 @@ local function NewKeys()
   owner:EnableMouse(false)
   frame.keyOwner = owner
   keys = ns.WindowKeys.New({
-    owner = owner, prefix = "SofaboundSettings_Key", bindings = BINDINGS, release = { B = true }, onInput = OnInput,
+    owner = owner, prefix = "SofaboundSettings_Key", bindings = BINDINGS, release = { B = true },
+    onInput = Internal.OnInput,
   })
 end
 
@@ -529,6 +556,7 @@ local function CreateWindow()
   frame.focusArrow = ChoiceBox.NewPointer(frame, "RIGHT")
   frame:SetScript("OnShow", OnShow)
   frame:SetScript("OnHide", OnHide)
+  frame:SetScript("OnMouseUp", Internal.TakesClick) -- closes an open list
   WindowParts.AddToSpecialFrames(NAME)
 end
 

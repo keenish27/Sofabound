@@ -1,5 +1,6 @@
 -- Every footer in the addon lists its keys in ControllerUI.KEY_ORDER (spec 038 AC15). Footers are
--- found by their NewFooter( calls, so a new one is checked without changing this file.
+-- found by their NewFooter( calls, so a new one is checked without changing this file. The rows of dialog
+-- buttons are found by their key icons, in the open windows.
 local wow = require("tests.wow_stubs")
 
 local function Read(path)
@@ -143,6 +144,36 @@ describe("footer key order (spec 038 AC15)", function()
   it("doesn't count the definition or a local wrapper as a footer", function()
     assert.equal(0, #Footers("function ControllerUI.NewFooter(name, parent, keys) end"))
     assert.equal(0, #Footers("local function NewFooter(ah) end\nlocal f = NewFooter(ah)"))
+  end)
+
+  it("every row of dialog buttons follows KEY_ORDER, left to right", function()
+    local ns = wow.LoadAndInit()
+    order = ns.ControllerUI.KEY_ORDER
+    local rank, rows = {}, {}
+    for i, key in ipairs(order) do rank[key] = i end
+    local add = ns.WindowParts.AddKeyIcon
+    ns.WindowParts.AddKeyIcon = function(button, key, ...)
+      local parent = button:GetParent()
+      rows[parent] = rows[parent] or {}
+      table.insert(rows[parent], { x = select(4, button:GetPoint(1)), key = key })
+      return add(button, key, ...)
+    end
+    ns.RingEditor.Open()
+    ns.SettingsWindow.Open()
+    ns.SettingsWindowInternal.Widgets().defaults:Click()
+    local found = {}
+    for _, row in pairs(rows) do
+      table.sort(row, function(a, b) return a.x < b.x end)
+      local keys = {}
+      for i, button in ipairs(row) do
+        keys[i] = button.key
+        assert.is_true(i == 1 or rank[button.key] > rank[keys[i - 1]], table.concat(keys, " "))
+      end
+      found[#found + 1] = table.concat(keys, " ")
+    end
+    table.sort(found)
+    -- The editor's Rename and Delete dialogs, and the Settings window's Defaults.
+    assert.same({ "PAD1 PAD2", "PAD1 PAD2", "PAD1 PAD3 PAD2" }, found)
   end)
 
   it("KEY_ORDER follows Blizzard's KEYS_IN_SORT_ORDER", function()

@@ -194,7 +194,10 @@ local CHOICES = {
 
 local DIALOG = {
   A = function() return { name = "resetAll" } end,
-  X = function(state) return { name = "resetPage", page = Page(state).id } end,
+  X = function(state)
+    local page = Page(state)
+    return page and { name = "resetPage", page = page.id }
+  end,
   B = function() return { name = "closeDialog" } end,
 }
 
