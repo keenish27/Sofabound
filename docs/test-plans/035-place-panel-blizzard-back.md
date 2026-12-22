@@ -94,3 +94,14 @@ entry describes 0.10.0's undo.
 
 ## Results
 
+### 2026-12-22, version 0.10.1 (branch commit f36cef3)
+
+- Passed: A1, A2, A4-A6, B1-B8, C1-C5. The tester gave details for A1-A6 and B1, and reported the rest together
+  as "all tests passed as expected".
+- **A1**: the panel closed, the ring stayed placed, and S was no longer held. **A2, A4, A5 and A6** gave the same result.
+- **B1** (Blizzard's window): Divine Intervention placed over Ring 2, then B while holding Ring 2. Divine Intervention
+  stayed on the bar, and Ring 2 went away with the window.
+- **D1, D2** (optional): covered only by the overall pass. Which action types were tried wasn't said, so none is
+  recorded as confirmed.
+- **A3** untested. **Risk accepted by the user, 2026-12-22:** a loading screen while holding a replaced action.
+- No failures reported.

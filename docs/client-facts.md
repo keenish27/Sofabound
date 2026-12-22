@@ -151,10 +151,13 @@ something as confirmed unless the user saw it.
   macro cleanly. A mount on the bar gives cursor type `mount` (mount ID, then a number), which
   Blizzard's edit frame can't re-pick either. In a `PLAYER_REGEN_DISABLED` handler `InCombatLockdown()`
   is still false, and re-pick + `PlaceAction` there worked.
-- Ending a placement while an action is held (2026-12-14, spec 033, v0.10.0): Escape and Alt-Z closed the
-  Place panel and left nothing held, and combat starting also passed. After a `/reload` while holding
-  a replaced action, that action was back in the slot it came from. Untested: logging out, a loading
-  screen, and pet actions, flyouts and equipment sets.
+- Ending a placement while a replaced spell is held (2026-12-22, spec 035, v0.10.1, no undo): Escape, combat
+  starting, `/reload`, logging out and Alt-Z each left the ring placed and the spell on no slot and not
+  held. In v0.10.0, which had an undo, the spell was back in its slot after a `/reload` (2026-12-14,
+  spec 033), cause unknown. Untested: a loading screen (risk accepted 2026-12-22). Not confirmed by
+  type: pet actions, flyouts and equipment sets.
+- Blizzard's own window does the same with B (2026-12-22, spec 035): a spell placed over a ring stayed on the
+  bar, and the held ring was dropped when the window closed.
 - `/dump` of a long expression typed in chat is cut off and gives a Lua syntax error (2026-12-14, spec
   033): use one short command per value.
 - Calling `GamepadActionBarEditFrame:BindMacro` from addon code **taints** Blizzard's gamepad
