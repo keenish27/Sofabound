@@ -93,3 +93,24 @@ flight points as you have, and some money (a wrong A spends it). An enemy to tar
 - **E4** Gamepad UI on, open the map and hover and click a point with the mouse: Blizzard behaves as usual.
 
 ## Results
+
+### 2026-12-23, version 0.12.0 (built at 3b1d5f0)
+| Step | Result | Seen |
+|---|---|---|
+| A1-A6 | P | |
+| B1 | P | |
+| B2 | P, with a problem | Marked as passed, but targeting mode was stuck on afterwards, until LB/RB was pressed again. See F1 |
+| B3 | P | Nothing was reported for the RECORD item |
+| B4 | F | With the character window open and focused, it sits on top of the flight list and covers most of it (screenshot). See F2 |
+| B5 | P | The area changed on letting go of LB/RB, and until then the held direction kept stepping through the list in the List and the map in the Map |
+| B6 | P | One row on a tap, repeats while held, no rows missed |
+| C1-C3, C5, C6 | P | |
+| C4 | U | The user could only highlight points they can fly to, so nothing unlisted could be reached |
+| D1-D3, D6 | P | |
+| D4 | U | No name is long enough |
+| D5 | U | Too few flight points to fill the list |
+| D7 | P for bags, F for the character window | RECORD: bags open on the other side of the screen, no overlap. The character window does overlap: see F2 |
+| E1-E4 | P | |
+
+Not in the plan: with another window focused, no LT/RT icon shows under the flight map. Expected, and Blizzard's: `TaxiFrame` uses
+`BasicFrameTemplateWithInset`, which has none of the jump hints that `FrameControlsManager:RefreshJumpHints` shows (from the export).
