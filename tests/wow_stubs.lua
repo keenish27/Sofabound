@@ -114,6 +114,8 @@ local TOC_PATH = "Sofabound/Sofabound.toc"
 
 -- Globals this module installs; cleared on each Reset so specs don't leak state.
 local INSTALLED = {
+  -- Flight map (spec 039; only after M.MakeTaxiMap()). Its frames are named globals.
+  "NumTaxiNodes", "TaxiNodeGetType", "TaxiNodeName", "GetNumRoutes", "TaxiNodeCost", "TakeTaxiNode",
   "CreateFrame", "DEFAULT_CHAT_FRAME", "SlashCmdList", "InCombatLockdown",
   -- Error handler Core's event dispatch reports listener errors to (always installed).
   "geterrorhandler",
@@ -3636,6 +3638,8 @@ function M.Reset()
   M.smartNavigationCursorCalls = {}
   M.managerCalls, M.navigationBinds = {}, false
   M.smartNavigationTargetCalls, M.ahSearchCalls = {}, {}
+  M.taxiPoints, M.taxiCalls, M.takenTaxiNodes, M.taxiClicks = {}, {}, {}, {}
+  M.SetTaxiPoints, M.OpenTaxiMap, M.CloseTaxiMap = nil, nil, nil
   M.cursorItem, M.clearCursorKeepsItem, M.cursorItemRaises = nil, false, false
   smartNavState = nil
   M.gamepadBar, M.gameTooltip, M.wrapTainted, M.cvarsLoaded = nil, nil, false, false
@@ -4485,6 +4489,91 @@ end
 --- Shows or hides the search bar directly (as the Buy tab vs the Sell or Auctions tab would).
 function M.SetSearchBarShown(ah, shown)
   ah.SearchBar:SetShown(shown and true or false)
+end
+
+---------------------------------------------------------------------------
+-- Flight map (spec 039; opt-in through M.MakeTaxiMap(points)). Written from the export, not copied:
+--   * Blizzard_UIPanels_Game/Shared/TaxiFrame.xml:25-48: TaxiFrame (590 x 608, hidden, child of UIParent,
+--     takes the mouse) with its child TaxiRouteMap. Its OnHide calls CloseTaxiMap (not modeled; M.CloseTaxiMap
+--     fires the event itself).
+--   * TaxiFrame.xml:4-23: TaxiButton<n> (16 x 16, hidden by the template, child of TaxiRouteMap): OnClick calls
+--     TakeTaxiNode(GetID()), OnEnter reaches GetNumRoutes (TaxiFrame.lua:135-143).
+--   * TaxiFrame.lua:44-126: buttons are made on demand and kept, one per node with ID = index; NONE and DISTANT
+--     ones are hidden, and so are leftovers from a longer list.
+--   * TaxiFrame.lua:129-132 and Blizzard_Game/Mainline/EventImplementation.lua:735-737: TAXIMAP_CLOSED hides
+--     it, TAXIMAP_OPENED(Enum.UIMapSystem.Taxi = 1) shows it. Whether an addon's listener runs before or after
+--     Blizzard's isn't known, so M.OpenTaxiMap can do either.
+-- TaxiNodeCost reads 0 for 2 or more hops until GetNumRoutes(n) was called since the map opened (seen in
+-- game, docs/client-facts.md). A point is { name, type = "REACHABLE"|"CURRENT"|..., cost, hops }; its place
+-- in the list is its index. M.taxiCalls logs the route and cost reads, M.takenTaxiNodes every TakeTaxiNode
+-- and M.taxiClicks every click on a point.
+---------------------------------------------------------------------------
+function M.MakeTaxiMap(points)
+  local primed, buttons = {}, {}
+  M.taxiCalls, M.takenTaxiNodes, M.taxiClicks = {}, {}, {}
+  local frame = _G.CreateFrame("Frame", "TaxiFrame", _G.UIParent)
+  frame:Hide()
+  frame:SetSize(590, 608)
+  frame:SetPoint("TOPLEFT", _G.UIParent, "TOPLEFT", 0, -104)
+  frame:EnableMouse(true)
+  local routeMap = _G.CreateFrame("Frame", "TaxiRouteMap", frame)
+  routeMap:SetAllPoints(frame)
+
+  local function Log(method, index)
+    M.taxiCalls[#M.taxiCalls + 1] = { method = method, index = index }
+  end
+  _G.NumTaxiNodes = function() return #M.taxiPoints end
+  _G.TaxiNodeGetType = function(index) return M.taxiPoints[index] and M.taxiPoints[index].type or "NONE" end
+  _G.TaxiNodeName = function(index) return M.taxiPoints[index] and M.taxiPoints[index].name end
+  _G.GetNumRoutes = function(index)
+    Log("GetNumRoutes", index)
+    primed[index] = true
+    return M.taxiPoints[index] and M.taxiPoints[index].hops or 0
+  end
+  _G.TaxiNodeCost = function(index)
+    Log("TaxiNodeCost", index)
+    local point = M.taxiPoints[index]
+    if not point or ((point.hops or 1) >= 2 and not primed[index]) then return 0 end
+    return point.cost or 0
+  end
+  _G.TakeTaxiNode = function(index) M.takenTaxiNodes[#M.takenTaxiNodes + 1] = index end
+
+  --- Replaces the points, redrawing the buttons as TaxiFrame_OnShow does.
+  function M.SetTaxiPoints(newPoints)
+    M.taxiPoints = newPoints
+    for k in pairs(primed) do primed[k] = nil end
+    for index = #buttons + 1, #newPoints do
+      local button = _G.CreateFrame("Button", "TaxiButton" .. index, routeMap)
+      button:SetSize(16, 16)
+      button:SetID(index)
+      button:SetScript("OnClick", function(self)
+        M.taxiClicks[#M.taxiClicks + 1] = self:GetID()
+        _G.TakeTaxiNode(self:GetID())
+      end)
+      button:SetScript("OnEnter", function(self) _G.GetNumRoutes(self:GetID()) end)
+      buttons[index] = button
+    end
+    for index, button in ipairs(buttons) do
+      local kind = newPoints[index] and newPoints[index].type or "NONE"
+      button:SetShown(kind ~= "NONE" and kind ~= "DISTANT")
+    end
+  end
+
+  --- TAXIMAP_OPENED with the frame shown before it, or after it when `eventFirst`.
+  function M.OpenTaxiMap(eventFirst)
+    for k in pairs(primed) do primed[k] = nil end
+    if eventFirst then M.FireEvent("TAXIMAP_OPENED", 1) end
+    frame:Show()
+    if not eventFirst then M.FireEvent("TAXIMAP_OPENED", 1) end
+  end
+
+  function M.CloseTaxiMap()
+    M.FireEvent("TAXIMAP_CLOSED")
+    frame:Hide()
+  end
+
+  M.SetTaxiPoints(points)
+  return frame
 end
 
 ---------------------------------------------------------------------------

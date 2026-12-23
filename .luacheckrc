@@ -253,6 +253,13 @@ read_globals = {
   "GetCursorInfo",
   "GetCursorPosition",
   "IsMouseButtonDown",
+  -- The flight master's points (spec 039, FlightListData.lua only; read at call time). None is
+  -- in the generated docs: Blizzard_UIPanels_Game/Shared/TaxiFrame.lua uses them. TakeTaxiNode is never used.
+  "NumTaxiNodes",
+  "TaxiNodeGetType",
+  "TaxiNodeName",
+  "GetNumRoutes",
+  "TaxiNodeCost",
   "strsplit",
   "strtrim",
   "tinsert",

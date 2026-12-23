@@ -3,7 +3,7 @@ Spec: docs/specs/039-flight-list.md
 
 | Task | Title | Depends on | Sensitive | UI | Status |
 |---|---|---|---|---|---|
-| T1 | Read the flight points and add the list's selection model | none | no | no | todo |
+| T1 | Read the flight points and add the list's selection model | none | no | no | done |
 | T2 | Build the panel, its rows, looks and prompts | T1 | no | yes | todo |
 | T3 | Connect the list to the flight map: cursor, keys, focus and combat | T2 | yes | no | todo |
 | T4 | Add the Flight List setting and update the README | T3 | no | yes | todo |
