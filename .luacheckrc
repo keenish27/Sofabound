@@ -7,6 +7,7 @@ exclude_files = { ".luarocks", "lua_modules" }
 globals = {
   "SofaboundDB",
   "SofaboundCharDB",
+  "Sofabound_OnAddonCompartmentClick", -- Blizzard's addon menu calls it by its TOC name (spec 038 F3)
   "SLASH_SOFABOUND1",
   "SLASH_SOFABOUND2",
   SlashCmdList = { fields = { "SOFABOUND" } },

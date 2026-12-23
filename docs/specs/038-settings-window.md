@@ -27,6 +27,7 @@ instead of in one long list under Options > AddOns.
    |---|---|
    | `/sofa settings`, `/sofabound settings` | Opens the window |
    | Minimap button | **Right-click** opens Settings, or closes it if it's open. Left-click still opens and closes the ring editor |
+   | Blizzard's addon menu on the minimap | Sofabound is listed with its icon. **Choosing it does the same as the minimap button:** left-click or A opens or closes the ring editor, right-click opens or closes Settings (F3, user decision, 2026-12-22) |
    | Ring editor | A new **Settings** button closes the editor and opens Settings. B from the category list then goes back to the editor |
    | Options > AddOns > Sofabound | The page has one row, "Sofabound Settings", with an **Open Settings** button. It closes Options and opens the window |
 
@@ -227,6 +228,9 @@ No change: the same keys, values and defaults, so nobody loses a setting. The wi
 - No Blizzard settings templates, dropdowns or menus.
 - **Accepted risk (user, 2026-12-22):** joining Blizzard's window switching was built before an in-game probe. Other addons do it
   (`docs/tasks/038-settings-window/F1.md`), and AC18 passed in game with our windows (user, 2026-12-22).
+- **Addon menu entry (F3):** probe P3 passed in game through BagSmith's entry (user, 2026-12-22). AC20 checks Sofabound's own. The
+  menu joins the same window switching as our windows, so they open one frame after the choice, once the menu has closed. Blizzard's menu button is never
+  touched from addon code. The TOC names the one global function the menu calls.
 - **Still open:** opening Options > AddOns > Sofabound in combat will probably still say "Interface action failed", because
   Blizzard's button rows cause it too (`docs/client-facts.md`, "Options page and Blizzard menus"). The user chose to keep the
   button there, knowing this (2026-12-22).
@@ -281,6 +285,8 @@ None.
 - Turning off Minimap Button hides the button at once; `/sofa settings` still opens the window.
 - A saved value that isn't valid is treated as its default, as today.
 - `/sofa settings` while the window is open leaves it open.
+- The addon menu entry stays with Minimap Button off, and works without a usable `Minimap`. In combat, or if combat starts as it's
+  chosen, it shows the minimap button's red refusal and opens nothing.
 
 ## Out of scope
 - Search, more pages, and settings per character.
@@ -327,6 +333,11 @@ None.
   their keys and show focus looks only while focused, as in "Focus with other windows" (unit test).
 - [x] AC18 (in game): LT/RT move between a Sofabound window and Blizzard's, and only the focused one reacts. No failed-action message,
   blocked action or Lua error after buying, using a mailbox, or combat starting with our window focused.
+- [ ] AC19: The TOC lists Sofabound in Blizzard's addon menu. Choosing it does what the minimap button's click does, one frame later:
+  right-click toggles Settings, and any other button, or none, toggles the ring editor, with the same red refusals (unit and static test).
+- [ ] AC20 (in game): Sofabound is in the addon menu with its icon. A, left-click and right-click work, with and without another window
+  open, and the opened window has focus. In combat it shows the red refusal or the menu doesn't open. No failed-action message, blocked action, Lua error or
+  stuck buttons afterwards.
 
 ## Open questions
 None.

@@ -169,6 +169,8 @@ Never build on `main`. Lowercase, hyphen-separated: `<prefix>/<short-name>`.
   except frame names that must be global for a WoW API to work (e.g. `SetOverrideBindingClick`
   targets buttons by name). Those must start with `Sofabound`
   (e.g. `SofaboundTabIndicators_AuctionHouseLeft`, spec 004).
+- Exception: `Sofabound_OnAddonCompartmentClick` (`MinimapButton.lua`) is the one global **function**. Blizzard's addon menu calls it by
+  the name in the TOC's `AddonCompartmentFunc` (spec 038 F3). Never touch `AddonCompartmentFrame` itself.
 - Never write into Blizzard's shared controller state (`GamepadMode` binding groups, the
   binding manager, Blizzard UI templates that do so). Taint there spreads to Blizzard's own
   controller UI (spec 004).

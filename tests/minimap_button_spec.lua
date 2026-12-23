@@ -225,6 +225,76 @@ describe("minimap button (spec 037)", function()
     end)
   end)
 
+  describe("the addon menu entry (spec 038 AC19)", function()
+    -- What Blizzard's addon menu does with the TOC's AddonCompartmentFunc.
+    local function Choose(mouse) _G[wow.TocMetadata("AddonCompartmentFunc")](wow.ADDON_NAME, mouse) end
+
+    local function AssertShown(settings, editor)
+      assert.same({ settings, editor }, { ns.SettingsWindow.IsShown(), ns.RingEditor.IsShown() })
+    end
+
+    it("toggles Settings on a right-click and the editor on anything else, one frame later", function()
+      Init()
+      for _, mouse in ipairs({ "LeftButton", "none", "MiddleButton" }) do
+        if mouse == "none" then mouse = nil end
+        Choose(mouse)
+        AssertShown(false, false)
+        wow.AdvanceTime(0)
+        AssertShown(false, true)
+        Choose(mouse)
+        AssertShown(false, true)
+        wow.AdvanceTime(0)
+        AssertShown(false, false)
+      end
+      Choose("RightButton")
+      AssertShown(false, false)
+      wow.AdvanceTime(0)
+      AssertShown(true, false)
+      Choose("RightButton")
+      AssertShown(true, false)
+      wow.AdvanceTime(0)
+      AssertShown(false, false)
+      assert.same({}, wow.chat)
+      assert.same({}, wow.uiErrors)
+    end)
+
+    it("shows each refusal in red only, also when combat starts during the wait", function()
+      local function Combat() wow.inCombat = true end
+      for _, case in ipairs({
+        { "LeftButton", "COMBAT_TEXT", before = Combat },
+        { "RightButton", "Settings can be opened after combat.", before = Combat },
+        { "LeftButton", "COMBAT_TEXT", during = Combat },
+        { "RightButton", "Settings can be opened after combat.", during = Combat },
+        { "LeftButton", "OFF_TEXT", before = function() SofaboundDB.rings.enabled = false end },
+      }) do
+        Init()
+        if case.before then case.before() end
+        Choose(case[1])
+        assert.same({}, wow.uiErrors)
+        if case.during then case.during() end
+        wow.AdvanceTime(0)
+        assert.equal(1, #wow.uiErrors)
+        assert.equal(ns.Rings[case[2]] or case[2], wow.uiErrors[1].text)
+        assert.same({}, wow.chat)
+        AssertShown(false, false)
+        AssertClean()
+      end
+    end)
+
+    it("works with Minimap Button off, and without a usable Minimap", function()
+      for _, opts in ipairs({ { db = { minimapButton = { enabled = false } } }, { noMinimap = true } }) do
+        Init(opts)
+        Choose("LeftButton")
+        wow.AdvanceTime(0)
+        AssertShown(false, true)
+        Choose("RightButton")
+        wow.AdvanceTime(0)
+        AssertShown(true, false)
+        AssertClean()
+      end
+    end)
+  end)
+
   describe("dragging (AC4)", function()
     it("follows the cursor's direction at any scale, keeps the radius and saves the angle", function()
       for _, scale in ipairs({ 1, 0.64 }) do

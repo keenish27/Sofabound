@@ -4598,6 +4598,42 @@ describe("choice box static checks (spec 023 AC32)", function()
   end)
 end)
 
+-- Spec 038 AC19: Blizzard's addon menu calls one global function by its TOC name. It's Sofabound's only one.
+describe("addon menu entry (spec 038 F3)", function()
+  local NAME = "Sofabound_OnAddonCompartmentClick"
+
+  --- Every global function that `text` defines, as `function Name(` or `_G.Name =`.
+  local function GlobalFunctions(text)
+    local code, found = "\n" .. StripComments(text), {}
+    code = code:gsub("local%s+function%s", "")
+    for name in code:gmatch("%f[%w_]function%s+([%a_][%w_]*)%s*%(") do
+      -- `function Name(` also fills in a `local Name` declared above it.
+      if not code:find("\nlocal [^\n=]*%f[%w_]" .. name .. "%f[^%w_]") then found[#found + 1] = name end
+    end
+    for name in code:gmatch("%f[%w_]_G%s*%.%s*([%a_][%w_]*)%s*=%f[^=]") do found[#found + 1] = name end
+    return found
+  end
+
+  it("the TOC names the one global function, which only MinimapButton.lua defines", function()
+    assert.equal(NAME, wow.TocMetadata("AddonCompartmentFunc"))
+    for _, file in ipairs(wow.TocFiles()) do
+      assert.same(file == "MinimapButton.lua" and { NAME } or {}, GlobalFunctions(Read(file)), file)
+    end
+  end)
+
+  it("the check finds both ways to define one, and allows locals and fields", function()
+    assert.same({ "Foo", "Bar" }, GlobalFunctions("  function Foo(x) end\n_G.Bar = x"))
+    assert.same({}, GlobalFunctions("local Draw\nfunction Draw() end\nlocal function A() end\n"
+      .. "function ns.B() end\nfunction C:D() end\nlocal f = function() end\nif _G.X == y then end"))
+  end)
+
+  it("no file names Blizzard's addon menu button, comments and TOC included", function()
+    for file, text in pairs(AddonFiles()) do
+      assert.is_nil(text:find("AddonCompartmentFrame", 1, true), file)
+    end
+  end)
+end)
+
 -- Spec 019 AC2/AC3/AC1: the rename is complete. Needles are built by concatenation so this file
 -- doesn't contain the old name itself. tests/ is listed with io.popen (as core_spec does for
 -- Sofabound/), so a new test file is covered without editing a list.

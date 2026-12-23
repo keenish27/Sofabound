@@ -5,7 +5,7 @@ Tasks: docs/tasks/038-settings-window.md
 Branch: spec/038-settings-window
 Client: WoW Forever, Interface 16001. Release under test: 0.11.0
 
-Automated: AC1-AC15 are covered (`.claude/scripts/check.sh`). This plan covers AC16 and what the tests can't show.
+Automated: AC1-AC15, AC17 and AC19 are covered (`.claude/scripts/check.sh`). This plan covers AC16, AC18, AC20 and what the tests can't show.
 
 ## How to use this plan
 
@@ -79,6 +79,20 @@ The button icon at a window's bottom edge (LT, RT or View) is Blizzard's: it say
 - **I10** Open the editor from an empty ring on your action bar: it has focus, and closing it gives your buttons back.
 
 **F1 retest list:** I1-I10, A3, A4, B1-B6, C5, C8-C11, one ring placement (Y) with the Auction House closed and one with it open, and H1.
+
+## J. Blizzard's addon menu (F3, new)
+
+Probe P3 passed through BagSmith's entry. These check Sofabound's own. Gamepad UI on.
+- **J1 (reload)** Open the addon menu on the minimap: Sofabound is listed, and its icon is clear and lines up with BagSmith's.
+- **J2** Choose it with A: the ring editor opens with focus, with no yellow arrow or menu footer left behind. B closes it, and jump and
+  abilities work. Do it again with the bags open: LT/RT switch between the two, and B gives focus back to the bags.
+- **J3** With the mouse, left-click it twice, then right-click it twice: the editor opens and closes, then Settings opens and closes.
+- **J4 (reload)** In combat, left-click and right-click it: a red refusal each time and nothing opens, or the menu doesn't open. An
+  ability casts afterwards.
+- **J5** Turn Minimap Button off: the entry is still there and works. Turn it on again.
+- **J6 (reload)** Choose it with A at the Auction House, close the editor, then buy something cheap: normal, with no failed-action message.
+
+**F3 retest list:** J1-J6, C2 and A2 (the minimap button uses the same code).
 
 ## C. Ways in and out
 
@@ -198,3 +212,8 @@ The user reported these without details per step.
 | Not in the plan | F | Sofabound isn't listed in the minimap's addon menu, where BagSmith is (screenshot). See F3 |
 
 The user reported these without details per step. Nothing was reported for the RECORD item in I9.
+
+### 2026-12-22, commit 3ed86ef (probe P3 for F3)
+| Step | Result | Seen |
+|---|---|---|
+| P3 (`docs/tasks/038-settings-window/F3.md`) | P | Reported as a whole, without detail per step. It ran through BagSmith's entry, so J1-J6 are untested |

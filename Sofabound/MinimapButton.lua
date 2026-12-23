@@ -112,6 +112,12 @@ local function OnClick(_, mouseButton)
   end
 end
 
+--- Blizzard's addon menu on the minimap calls this by the name in the TOC. A controller's A may pass no button.
+-- The menu still has window focus during the call, so the window opens a frame later, once it has closed.
+function Sofabound_OnAddonCompartmentClick(_, mouseButton)
+  C_Timer.After(0, mouseButton == "RightButton" and ToggleSettings or ToggleEditor)
+end
+
 -- The pointer can cross the button during a drag.
 local function OnEnter(self)
   if IsDragging() then return end

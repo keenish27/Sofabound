@@ -96,7 +96,7 @@ None.
 ## Out of scope
 - **Checking for a newer Sofabound version** (user decision, 2026-12-22). Addons can't go online, so it could only compare
   versions with other players nearby or in the guild.
-- Right-click actions, and an entry in Blizzard's addon list button beside the minimap.
+- Right-click actions, and an entry in Blizzard's addon list button beside the minimap (both added by spec 038).
 - Reaching the button with the controller.
 - Following the edge of square minimaps from other addons.
 

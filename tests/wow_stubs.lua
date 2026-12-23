@@ -124,7 +124,7 @@ local INSTALLED = {
   "wipe", "strsplit", "strtrim", "tinsert", "tremove", "C_Timer", "C_AddOns", "UIParent",
   -- Atlas lookup and the Buy dialog button-text globals (spec 007).
   "C_Texture", "AUCTION_HOUSE_DIALOG_BUY_NOW", "CANCEL", "OKAY", "ACCEPT",
-  "SofaboundDB", "SofaboundCharDB", "SLASH_SOFABOUND1", "SLASH_SOFABOUND2",
+  "SofaboundDB", "SofaboundCharDB", "SLASH_SOFABOUND1", "SLASH_SOFABOUND2", "Sofabound_OnAddonCompartmentClick",
   -- Controller UI; only present after M.InstallGamepadUI(). The two mixins are defined by
   -- Blizzard's TabIndicators.lua when it's loaded from the export.
   "GamepadTabIndicatorsMixin", "GamepadTabIndicatorButtonMixin", "GamepadMode", "EventRegistry",

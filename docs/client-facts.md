@@ -181,6 +181,11 @@ something as confirmed unless the user saw it.
   2026-12-07, spec 028 R3) gave "Interface action failed" and then a `ForceTaint_Strong` blocked-action
   popup while using the menu. Never open Blizzard menus from addon code: move the cursor to the
   button and let the player press A.
+- Opening our windows from Blizzard's addon menu on the minimap (2026-12-22, spec 038 probe P3): the function named by an addon's TOC
+  `AddonCompartmentFunc` waited one frame (`C_Timer.After(0, ...)`) and then opened or closed the ring editor or Settings, both of
+  which join LT/RT focus. The user reported the whole probe as passed, without detail per step. It covered A, left-click and
+  right-click, bags open, clicks in combat (opening nothing), and buying at the Auction House if available. It ran through
+  BagSmith's entry, so Sofabound's own is untested, and which button name A passes wasn't reported. Opening before the menu closes is untested.
 - Changing Options > Gamepad > Enable Gamepad UI (Beta) reloads the whole UI. After the reload, our
   footer (`ControllerUI.IsGamepadStyle()`) is hidden with it off and shown with it on. It's the only way the
   user knows to switch modes, so switching with a window open is untested (2026-12-01, spec 024).

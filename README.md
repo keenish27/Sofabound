@@ -30,6 +30,8 @@ It targets World of Warcraft: Forever (interface 16001).
 - **Minimap button.** Click the Sofabound button on the minimap with the mouse to open the ring
   editor, and drag it to move it around the edge. `/sofa rings` still works. It's on by default:
   turn off "Minimap Button" in the settings if you don't want it.
+- **In the addon menu too.** Sofabound is now listed in Blizzard's addon menu on the minimap. Choose
+  it to open the ring editor, or right-click it with the mouse to open the settings.
 
 ## New in 0.10.0
 
@@ -121,7 +123,10 @@ It targets World of Warcraft: Forever (interface 16001).
 - **Minimap button.** Left-click it with the mouse to open or close the ring editor, right-click it
   to open or close the settings window, or drag it around the minimap's edge. The controller's
   cursor can't reach the minimap, so use `/sofa settings` instead, and `/sofa rings` or Edit Rings
-  in the settings for the editor. You can turn the button off with Minimap Button.
+  in the settings for the editor. You can turn the button off with Minimap Button. Sofabound's entry
+  in Blizzard's addon menu, also on the minimap, takes the same clicks and stays when the button is
+  off. With that menu open, A on the entry opens or closes the ring editor, and the editor's
+  Settings button leads to the settings.
 
 ## Install
 
