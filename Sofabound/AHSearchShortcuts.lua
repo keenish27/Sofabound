@@ -79,7 +79,7 @@ local ICON_SIZE = 28
 local SELECT_ICON_X, START_ICON_X = 4, -2
 local POLL_INTERVAL = 0.2
 
-local combat = false   -- between PLAYER_REGEN_DISABLED and PLAYER_REGEN_ENABLED
+local combat = false   -- between ns.OnCombatStart and ns.OnCombatEnd
 local status = nil     -- setup: nil (not tried yet), "done" or "skipped"
 local pending = false  -- setup was asked for in combat; PLAYER_REGEN_ENABLED runs it
 local bound = false    -- our keys are meant to be bound on bindingOwner
@@ -137,8 +137,8 @@ end
 -- Other modules are looked up through ns at call time.
 local function IsGamepadStyle() return ModuleSays(ns.ControllerUI, "IsGamepadStyle") end
 local function IsFocused() return ModuleSays(ns.TabSwitch, "IsControllerFocused", TABSWITCH_KEY) end
-local function OwnWindowShown()
-  return ModuleBlocks(ns.RingEditor, "IsShown") or ModuleBlocks(ns.SettingsWindow, "IsShown")
+local function OwnWindowHoldsKeys()
+  return ModuleBlocks(ns.RingEditor, "HoldsKeys") or ModuleBlocks(ns.SettingsWindow, "HoldsKeys")
 end
 
 --- Whether one of Blizzard's AH popups or the multisell progress frame is shown. Read only. A
@@ -160,7 +160,7 @@ end
 
 --- Something that takes the keys or the window is up (the popup reads run last).
 local function Blocked()
-  return IsVisibleFrame(buyDialog) or OwnWindowShown() or PopupShown()
+  return IsVisibleFrame(buyDialog) or OwnWindowHoldsKeys() or PopupShown()
 end
 
 --- Whether the shortcuts should be live now. Stops at the first condition that fails.
@@ -475,7 +475,7 @@ end)
 -- Protected calls are still allowed in this handler: clear the bindings before lockdown starts. If
 -- lockdown has already started, they stay until PLAYER_REGEN_ENABLED, and the presses do nothing in
 -- combat (MayAct). The icons are unprotected, so they hide either way.
-ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
+ns.OnCombatStart(function()
   combat = true
   if status ~= "done" then return end
   HideIcons()
@@ -484,7 +484,7 @@ ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
   Unbind()
 end)
 
-ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
+ns.OnCombatEnd(function()
   combat = false
   if InCombatLockdown() then return end
   if pending then TrySetup() end

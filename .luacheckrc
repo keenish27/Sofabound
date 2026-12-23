@@ -231,6 +231,9 @@ read_globals = {
   -- (spec 034) in exactly two (the AH frame with a panel's QuantityInput.InputBox, or nil), under pcall and
   -- only out of combat. Every other use is banned (tests/static_spec.lua).
   "SmartNavigation",
+  -- The SecureHelper-wrapped setter (Blizzard_GamepadSmartNavigation/Utility.lua:46). Only in WindowFocus.lua,
+  -- once per Sofabound window, under pcall and out of combat (spec 038 F1).
+  "SmartNavigation_MarkFrameIgnored",
   -- C_RestrictedActions: read only, IsAddOnRestrictionActive(Enum.AddOnRestrictionType.Combat)
   -- under pcall right before StickScroll.lua's smart-navigation setter call (spec 021) and
   -- AHSearchShortcuts.lua's, AHSellPlace.lua's and AHXShortcuts.lua's target setter calls (specs 028, 034), the check

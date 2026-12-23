@@ -18,7 +18,7 @@
 --    rules (UIParent, never anchored, created once).
 --  * Override bindings and secure attributes change only out of combat. In combat nothing binds,
 --    shows or retargets; PLAYER_REGEN_DISABLED unbinds and PLAYER_REGEN_ENABLED catches up. The
---    icons show only from Bind and hide in Unbind. While the ring editor or Settings is up, they
+--    icons show only from Bind and hide in Unbind. While the ring editor or Settings holds the keys, they
 --    can show although that window has A/B.
 --  * The bindings use a private owner frame, separate from TabSwitch's, so neither feature can
 --    clear the other's keys. Blizzard's shared controller state (the gamepad frame
@@ -62,10 +62,10 @@ local ICON_LABELS = { [KEY_A] = "A", [KEY_B] = "B" }
 
 local status = nil         -- nil (not tried yet), "done" or "skipped"
 local pending = false      -- setup was asked for in combat; PLAYER_REGEN_ENABLED runs it
-local combat = false       -- between PLAYER_REGEN_DISABLED and PLAYER_REGEN_ENABLED
+local combat = false       -- between ns.OnCombatStart and ns.OnCombatEnd
 local paused = false       -- what this module last told TabSwitch.SetPaused
 local bound = false        -- between Bind and Unbind
-local keysSet = false      -- PAD1/PAD2 are set on bindingOwner; false if bound under a Sofabound window
+local keysSet = false      -- PAD1/PAD2 are set on bindingOwner; false if a Sofabound window held them
 local dialog, buttons      -- the Blizzard dialog and its three buttons (read only)
 local clickA, clickB       -- Sofabound secure click buttons
 local icons = {}           -- Sofabound's icon on each button, by the same keys; one may be missing
@@ -182,16 +182,16 @@ local function OwnsKeys()
   return getAction(KEY_A, true) == ACTION_A and getAction(KEY_B, true) == ACTION_B
 end
 
---- Whether one of Sofabound's own windows is shown. A missing module counts as not shown, a read that
---  raises as shown (the keys are then left alone).
-local function WindowShown(module)
-  if type(module) ~= "table" or not IsFunction(module.IsShown) then return false end
-  local ok, shown = pcall(module.IsShown)
-  return not ok or shown == true
+--- Whether one of Sofabound's own windows holds the keys (open and focused, or placing). A missing module
+--  counts as no, a read that raises as yes (the keys are then left alone).
+local function WindowHoldsKeys(module)
+  if type(module) ~= "table" or not IsFunction(module.HoldsKeys) then return false end
+  local ok, holds = pcall(module.HoldsKeys)
+  return not ok or holds == true
 end
 
 --- Points A and B at the current targets, updates the icons and (re)binds the keys, unless a Sofabound
---  window is up. From the poll, keys already set are re-set only when another owner has taken one, so
+--  window holds them. From the poll, keys already set are re-set only when another owner has taken one, so
 --  the poll doesn't churn the bindings.
 local function Bind(fromPoll)
   local state = ReadButtons()
@@ -202,9 +202,9 @@ local function Bind(fromPoll)
   ControllerUI.SetClickTarget(clickB, bTarget)
   UpdateIcons(state, not fromPoll)
   -- Never take PAD1/PAD2 from a Sofabound window over the dialog: A there would buy. The poll takes them
-  -- once it closes.
-  local windowUp = WindowShown(ns.RingEditor) or WindowShown(ns.SettingsWindow)
-  if not (windowUp or (fromPoll and keysSet and OwnsKeys())) then
+  -- once it closes or loses focus.
+  local held = WindowHoldsKeys(ns.RingEditor) or WindowHoldsKeys(ns.SettingsWindow)
+  if not (held or (fromPoll and keysSet and OwnsKeys())) then
     -- Other UI can set the same keys on its own owner while the dialog stays up. Both keys stay bound
     -- even without a target, so a press then does nothing instead of reaching the cursor behind the
     -- dialog.
@@ -391,13 +391,13 @@ end)
 -- Protected calls are still allowed in this handler: unbind (which also hides the icons) before
 -- lockdown starts. If lockdown has already started, the bindings and the icons stay as they are
 -- until PLAYER_REGEN_ENABLED, so the icons never hide while their keys are still live.
-ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
+ns.OnCombatStart(function()
   combat = true
   if InCombatLockdown() then return end
   if bound then Unbind() end
 end)
 
-ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
+ns.OnCombatEnd(function()
   combat = false
   if InCombatLockdown() then return end
   if pending then TrySetup() end

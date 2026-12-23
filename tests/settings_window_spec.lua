@@ -103,6 +103,14 @@ describe("Settings window (spec 038 T3)", function()
     wow.FireEvent("PLAYER_REGEN_ENABLED")
   end
 
+  -- Combat that starts with lockdown on already, so Blizzard's own hook on the joined window is refused, once.
+  local function EnterLockdown()
+    wow.inCombat = true
+    wow.FireEvent("PLAYER_REGEN_DISABLED")
+    assert.same({ { kind = "RemovePanelInfo", inCombat = true } }, wow.blocked)
+    wow.blocked = {}
+  end
+
   local function AssertNothingLeft()
     local widgets = W()
     local dialog = Internal.DefaultsDialog()
@@ -1224,8 +1232,7 @@ describe("Settings window (spec 038 T3)", function()
 
       it("in lockdown " .. what .. " closes now, and its keys are freed after combat", function()
         open()
-        wow.inCombat = true
-        wow.FireEvent("PLAYER_REGEN_DISABLED")
+        EnterLockdown()
         AssertNothingLeft()
         Press("PAD1", "PAD2", "PAD3")
         AssertNothingLeft()
@@ -1247,8 +1254,7 @@ describe("Settings window (spec 038 T3)", function()
     end)
 
     it("in lockdown it hides now, the keys do nothing and are freed once after combat", function()
-      wow.inCombat = true
-      wow.FireEvent("PLAYER_REGEN_DISABLED")
+      EnterLockdown()
       AssertNothingLeft()
       assert.is_true(Bound())
       local calls = #wow.overrideCalls
@@ -1655,8 +1661,9 @@ describe("Settings window (spec 038 T3)", function()
       assert.equal("CLICK SofaboundAHX:LeftButton", Action("PAD3"))
     end)
 
-    it("a setting that takes keys back leaves this window's own keys bound", function()
+    it("a setting that takes keys back leaves this window's own keys bound, also when it can't join LT/RT", function()
       local ah = InitWithAuctionHouse()
+      _G.GamepadMode.FrameControlsManager.HandlePopupShown = nil -- so the AH keeps the focus
       ah.BuyDialog:StartPurchase()
       ah.BuyDialog:SetState("PriceConfirmed")
       Window.Open()

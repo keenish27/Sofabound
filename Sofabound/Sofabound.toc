@@ -50,6 +50,7 @@ RingPicker.lua
 RingEditorArt.lua
 RingEditorTooltip.lua
 WindowParts.lua
+WindowFocus.lua
 WindowKeys.lua
 RingEditor.lua
 RingEditorAddPicker.lua

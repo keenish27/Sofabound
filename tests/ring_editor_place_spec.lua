@@ -512,7 +512,7 @@ describe("placing a ring (spec 033 T3)", function()
     end)
   end)
 
-  -- They leave the controller keys alone while RingEditor.IsShown() is true.
+  -- They leave the controller keys alone while RingEditor.HoldsKeys() is true.
   describe("other modules while placing", function()
     local function KeyAction(key) return GetBindingAction(key, true) end
     local function Placed(index) return "CLICK SofaboundRing_Place_" .. index .. ":LeftButton" end
@@ -560,6 +560,7 @@ describe("placing a ring (spec 033 T3)", function()
       local dialog = LoadAH().BuyDialog
       dialog:StartPurchase()
       dialog:SetState("PriceConfirmed")
+      wow.SetGamepadFocus(Editor.GetFrame(), true)
       assert.equal("CLICK SofaboundRing_Editor_A:LeftButton", KeyAction("PAD1"))
       wow.AdvanceTime(0.35) -- so the two polls don't run in the same frame
       Press("PAD4")

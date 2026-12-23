@@ -1028,7 +1028,10 @@ describe("TabSwitch", function()
         handle:close()
         for _, banned in ipairs({ "GamepadTabIndicators", "BindingGroup", "SmartNavigation_MarkFrameIgnored",
           "InputIconTextureFrameTemplate" }) do
-          assert.is_nil(source:find(banned, 1, true), file .. " mentions " .. banned)
+          -- WindowFocus.lua marks Sofabound's own windows (spec 038 F1; tests/static_spec.lua pins the line).
+          if not (file == "WindowFocus.lua" and banned == "SmartNavigation_MarkFrameIgnored") then
+            assert.is_nil(source:find(banned, 1, true), file .. " mentions " .. banned)
+          end
         end
       end
     end)

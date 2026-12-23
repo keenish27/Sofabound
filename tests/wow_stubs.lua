@@ -291,6 +291,9 @@ M.smartNavigationReads, M.smartNavigationCalls, M.smartNavigationWrites = {}, {}
 M.smartNavigationScrollCalls = {}
 -- HideCursor / ShowCursor calls (spec 027 F1): { method, arg, inCombat, refused }.
 M.smartNavigationCursorCalls = {}
+-- The FrameControlsManager's pop-up calls and Blizzard's navigation keys (spec 038 F1; see M.AddPopupCalls and
+-- M.SetGamepadFocus).
+M.managerCalls, M.navigationBinds = {}, false
 -- The fake's state (MakeSmartNavigation): currentButton, rightStickScrolling, activeFrame and panels
 -- (frame -> { currentScrollFrame }).
 local smartNavState = nil
@@ -1333,6 +1336,9 @@ end
 local PortraitFrameMethods = {}
 function PortraitFrameMethods:GetTitleText() return self.TitleContainer.TitleText end
 function PortraitFrameMethods:SetTitle(title) self:GetTitleText():SetText(title) end
+-- FocusFramesInterfaceMixin (FocusEffects.lua:101-121), without its locked focus.
+function PortraitFrameMethods:StartFocus() self.FrameGlow:Show() end
+function PortraitFrameMethods:EndFocus() self.FrameGlow:Hide() end
 function PortraitFrameMethods:GetPortrait() return self.PortraitContainer.portrait end
 function PortraitFrameMethods:SetPortraitToAsset(texture) self:GetPortrait():SetTexture(texture) end
 
@@ -1355,9 +1361,10 @@ local function ApplyButtonFrameTemplate(frame, name)
   frame.TitleContainer.TitleText = frame.TitleContainer:CreateFontString(ChildName(name, "TitleText"),
     "OVERLAY", "GameFontNormal")
   frame.TitleContainer.TitleText:SetText("")
-  frame.LeftJumpHint = HiddenChild(frame, 515)
-  frame.RightJumpHint = HiddenChild(frame, 515)
-  frame.FocusJumpHint = HiddenChild(frame, 515)
+  for _, key in ipairs({ "LeftJumpHint", "RightJumpHint", "FocusJumpHint" }) do
+    frame[key] = HiddenChild(frame, 515)
+    frame[key].strata = "HIGH" -- their own (FocusEffectTemplates.xml:22-44)
+  end
   frame.Bg = frame:CreateTexture(ChildName(name, "Bg"), "BACKGROUND")
   frame.Bg:SetTexture("Interface\\FrameGeneral\\UI-Background-Rock")
   frame.Bg:SetPoint("TOPLEFT", 2, -21)
@@ -3626,6 +3633,7 @@ function M.Reset()
   M.smartNavigationReads, M.smartNavigationCalls, M.smartNavigationWrites = {}, {}, {}
   M.smartNavigationScrollCalls = {}
   M.smartNavigationCursorCalls = {}
+  M.managerCalls, M.navigationBinds = {}, false
   M.smartNavigationTargetCalls, M.ahSearchCalls = {}, {}
   M.cursorItem, M.clearCursorKeepsItem, M.cursorItemRaises = nil, false, false
   smartNavState = nil
@@ -3931,6 +3939,87 @@ local function LoadBlizzardTabIndicators()
   return true
 end
 
+local COMBAT_RESTRICTION = 0 -- Enum.AddOnRestrictionType.Combat (RestrictedActionsConstantsDocumentation.lua)
+
+-- SecureHelper.lua:26-28 for an insecure caller: refused while the Combat restriction is active. The
+-- fake also treats M.inCombat as active (the client raises the restriction with combat lockdown).
+local function WrapperRefuses()
+  return M.inCombat or (restrictionState ~= nil and restrictionState[COMBAT_RESTRICTION] and true) or false
+end
+
+--- FrameControlsManager.lua's two SecureHelper-wrapped pop-up calls (:563-589), which run FrameShown and
+--  FrameHidden (:392-552). Calls are logged in M.managerCalls: { method, frame, inCombat, refused }; a refused one
+--  also goes to M.blocked. Not modeled: sorting by screen position (new frames go last), suspended menus,
+--  frame groups and the fields that skip auto-focus. A joining frame takes focus even if the UI had none.
+--  A frame's first focus also hooks its OnHide for good (SmartNavigation.lua:812-824): HandlePanelClose >
+--  RemovePanelInfo is wrapped too (:869-902), so hiding a joined addon window while it's refused goes to M.blocked.
+--  (On M because the file is at Lua's 200-local limit.)
+function M.AddPopupCalls(manager)
+  manager.shownFrames, manager.popupReturnFrames = {}, {}
+  local hookedFrames = {}
+
+  local function ListIndex(frame)
+    for i, shown in ipairs(manager.shownFrames) do
+      if shown == frame then return i end
+    end
+    return nil
+  end
+
+  local function Wrapped(method, run)
+    manager[method] = function(self, frame)
+      assert(self == manager, method .. ": call it as a method")
+      local call = { method = method, frame = frame, inCombat = M.inCombat }
+      M.managerCalls[#M.managerCalls + 1] = call
+      if WrapperRefuses() then
+        call.refused = true
+        M.blocked[#M.blocked + 1] = { kind = method, inCombat = true }
+      elseif M.inputStyle == "Gamepad" then -- IsGamepadUIEnabled, else both do nothing
+        run(frame)
+      end
+    end
+  end
+
+  local function CanFocus(frame) return frame ~= nil and ListIndex(frame) ~= nil and frame:IsShown() end
+
+  Wrapped("HandlePopupShown", function(frame)
+    if ListIndex(frame) then return end
+    local returnFrame = manager.isUIFocused and manager.focusedFrame or nil
+    table.insert(manager.shownFrames, frame)
+    if frame:IsShown() then
+      if not hookedFrames[frame] then
+        hookedFrames[frame] = true
+        frame:HookScript("OnHide", function()
+          if WrapperRefuses() then M.blocked[#M.blocked + 1] = { kind = "RemovePanelInfo", inCombat = true } end
+        end)
+      end
+      M.SetGamepadFocus(frame, true)
+    end
+    _G.EventRegistry:TriggerEvent("Gamepad.RefreshFrameFocus") -- FrameShown's own, before the return frame is set
+    manager.popupReturnFrames[frame] = returnFrame
+  end)
+
+  Wrapped("HandlePopupHide", function(frame)
+    local index = ListIndex(frame)
+    if not index then return end
+    local returnFrame = manager.popupReturnFrames[frame]
+    manager.popupReturnFrames[frame] = nil
+    table.remove(manager.shownFrames, index)
+    local first = manager.shownFrames[1]
+    if manager.focusedFrame == frame then
+      if not manager.isUIFocused then
+        manager.focusedFrame = first
+      elseif CanFocus(returnFrame) then
+        M.SetGamepadFocus(returnFrame, true)
+      elseif CanFocus(first) then
+        M.SetGamepadFocus(first, true)
+      else
+        M.SetGamepadFocus(nil, false)
+      end
+    end
+    _G.EventRegistry:TriggerEvent("Gamepad.RefreshFrameFocus")
+  end)
+end
+
 --- Installs fakes of the controller UI the addon reads (GamepadMode, EventRegistry,
 --  C_InputInterfaceStyle, Enum, PanelTemplates_GetSelectedTab) and the globals Blizzard's
 --  TabIndicators.lua needs, then loads that real file from the export if it's present.
@@ -3949,6 +4038,7 @@ function M.InstallGamepadUI()
     ActivateBindingGroup = ActivateGroup,
     DeactivateBindingGroup = DeactivateGroup,
   }
+  M.AddPopupCalls(_G.GamepadMode.FrameControlsManager)
   -- Callbacks are keyed by owner per event; registering again replaces the function.
   _G.EventRegistry = {
     RegisterCallback = function(_, event, fn, owner)
@@ -3985,7 +4075,12 @@ function M.InstallGamepadUI()
   _G.GlueTemplates_GetSelectedTab = function(frame) return frame.selectedTab end
   _G.InGlue = function() return false end -- tests run in-game UI, never the login screen
   -- The client stores this as a secure value on the frame; tests read the plain field.
+  -- Utility.lua:46-52: SecureHelper refuses it like the wrapped calls.
   _G.SmartNavigation_MarkFrameIgnored = function(frame, dontPropagate)
+    if WrapperRefuses() then
+      M.blocked[#M.blocked + 1] = { kind = "SmartNavigation_MarkFrameIgnored", inCombat = true }
+      return
+    end
     if dontPropagate then
       frame.smartNavigationIgnoredDontPropagate = true
     else
@@ -4005,17 +4100,36 @@ end
 --  frame can be unfocused twice), then the state changes, the new frame's FocusGamepad runs,
 --  and "Gamepad.RefreshFrameFocus" fires. `SetGamepadFocus(sameFrame, false)` is
 --  SetUIFocusState(false): UnfocusGamepad runs if the UI was focused, focusedFrame is kept.
+--  StartFocus and EndFocus run right after FocusGamepad and UnfocusGamepad (:55-56, :110-111). The frame joins
+--  the shown list if it isn't in it. With M.navigationBinds = true, Blizzard's navigation sets A, B and the D-pad on
+--  its own owner each time it turns on, before FocusGamepad (:15-22, SmartNavigation.lua:276), and frees them when
+--  the UI loses focus.
 function M.SetGamepadFocus(frame, isUIFocused)
   local manager = _G.GamepadMode.FrameControlsManager
   isUIFocused = isUIFocused and true or false
   local old = manager.focusedFrame
   if old and (frame ~= old or (manager.isUIFocused and not isUIFocused)) then
     CallOptional(old, "UnfocusGamepad")
+    CallOptional(old, "EndFocus")
   end
+  local listed = frame == nil
+  for _, shown in ipairs(manager.shownFrames) do listed = listed or shown == frame end
+  if not listed then table.insert(manager.shownFrames, frame) end
   local gainsFocus = frame ~= nil and isUIFocused and not (frame == old and manager.isUIFocused)
   if not (frame == old and not isUIFocused) then manager.focusedFrame = frame end
   manager.isUIFocused = isUIFocused
-  if gainsFocus then CallOptional(frame, "FocusGamepad") end
+  if M.navigationBinds and isUIFocused ~= (manager.navigationOn == true) then
+    manager.navigationOn = isUIFocused
+    manager.navigationOwner = manager.navigationOwner or _G.CreateFrame("Frame")
+    _G.ClearOverrideBindings(manager.navigationOwner)
+    for _, key in ipairs(isUIFocused and { "PAD1", "PAD2", "PADDUP", "PADDDOWN", "PADDLEFT", "PADDRIGHT" } or {}) do
+      _G.SetOverrideBindingClick(manager.navigationOwner, true, key, "BlizzardNavigation", "LeftButton")
+    end
+  end
+  if gainsFocus then
+    CallOptional(frame, "FocusGamepad")
+    CallOptional(frame, "StartFocus")
+  end
   _G.EventRegistry:TriggerEvent("Gamepad.RefreshFrameFocus")
 end
 
@@ -4024,6 +4138,7 @@ end
 function M.ClearGamepadFocusState()
   local manager = _G.GamepadMode.FrameControlsManager
   manager.focusedFrame, manager.isUIFocused = nil, false
+  manager.shownFrames, manager.popupReturnFrames = {}, {}
 end
 
 --- "Gamepad" or "Mkb": what C_InputInterfaceStyle.GetCurrentStyle reports.
@@ -5363,14 +5478,6 @@ end
 -- a proxy: any other method name (a capitalised key) is a recorder that raises, other fields read nil,
 -- and any write is recorded and raises. Every key read is logged in M.smartNavigationReads.
 ---------------------------------------------------------------------------
-local COMBAT_RESTRICTION = 0 -- Enum.AddOnRestrictionType.Combat (RestrictedActionsConstantsDocumentation.lua)
-
--- SecureHelper.lua:26-28 for an insecure caller: refused while the Combat restriction is active. The
--- fake also treats M.inCombat as active (the client raises the restriction with combat lockdown).
-local function WrapperRefuses()
-  return M.inCombat or (restrictionState ~= nil and restrictionState[COMBAT_RESTRICTION] and true) or false
-end
-
 -- SetScrollFrameForFrame's body (:1017-1028), once the wrapper has let the call through.
 local function ApplyScrollFrame(frame, box)
   local panel = smartNavState.panels[frame]
@@ -5560,6 +5667,7 @@ function M.InstallRestrictedActions()
   restrictionState = { [0] = false, [1] = false, [2] = false, [3] = false, [4] = false, [5] = false }
   _G.Enum = _G.Enum or {}
   _G.Enum.AddOnRestrictionType = { Combat = 0, Encounter = 1, ChallengeMode = 2, PvPMatch = 3, Map = 4, Chat = 5 }
+  _G.Enum.AddOnRestrictionState = { Inactive = 0, Activating = 1, Active = 2 }
   _G.C_RestrictedActions = {
     IsAddOnRestrictionActive = function(restrictionType)
       M.restrictionReads[#M.restrictionReads + 1] = { type = restrictionType }
@@ -5574,6 +5682,15 @@ end
 function M.SetAddOnRestriction(restrictionType, active)
   assert(restrictionState, "SetAddOnRestriction: call InstallRestrictedActions first")
   restrictionState[restrictionType] = active
+end
+
+--- Turns the Combat restriction on or off with its event, ADDON_RESTRICTION_STATE_CHANGED(type, state). It comes
+--  before the restriction is on (Activating) or after it's off (Inactive), so IsAddOnRestrictionActive is false
+--  while it runs (RestrictedActionsDocumentation.lua, RestrictedActionsConstantsDocumentation.lua).
+function M.ChangeCombatRestriction(active)
+  if not active then M.SetAddOnRestriction(COMBAT_RESTRICTION, false) end
+  M.FireEvent("ADDON_RESTRICTION_STATE_CHANGED", COMBAT_RESTRICTION, active and 1 or 0)
+  if active then M.SetAddOnRestriction(COMBAT_RESTRICTION, true) end
 end
 
 ---------------------------------------------------------------------------

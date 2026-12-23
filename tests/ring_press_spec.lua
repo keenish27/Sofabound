@@ -313,7 +313,7 @@ for _, style in ipairs({ "ring", "flyout" }) do
 
     it("a quick tap between editor checks closes it once, and the editor check keeps its timing", function()
       local editorChecks = 0
-      ns.RingEditor.IsShown = function()
+      ns.RingEditor.HoldsKeys = function()
         editorChecks = editorChecks + 1
         return false
       end
@@ -378,7 +378,7 @@ for _, style in ipairs({ "ring", "flyout" }) do
       Open()
       Set("PAD1", true)
       Set("PAD1", false) -- the press check closes at the next check
-      ns.RingEditor.IsShown = function() return true end
+      ns.RingEditor.HoldsKeys = function() return true end
       wow.RunOnUpdate(0.25) -- the editor check comes due in the same OnUpdate, and runs first
       assert.is_false(one:IsOpen())
       assert.equal(1, closes)
@@ -791,10 +791,10 @@ for _, style in ipairs({ "ring", "flyout" }) do
             Frames()
             assert.is_true(one:IsOpen())
             assert.equal(i, #wow.errors)
-            ns.RingEditor.IsShown = function() return true end
+            ns.RingEditor.HoldsKeys = function() return true end
             wow.RunOnUpdate(0.25)
             assert.is_false(one:IsOpen())
-            ns.RingEditor.IsShown = function() return false end
+            ns.RingEditor.HoldsKeys = function() return false end
           end
           ns.RingPress[name] = real
           Open()
@@ -823,11 +823,11 @@ for _, style in ipairs({ "ring", "flyout" }) do
         Frames()
         assert.is_true(one:IsOpen())
         assert.equal(0, closes)
-        ns.RingEditor.IsShown = function() return true end
+        ns.RingEditor.HoldsKeys = function() return true end
         wow.RunOnUpdate(0.25)
         assert.is_false(one:IsOpen())
         assert.equal(1, closes)
-        ns.RingEditor.IsShown = function() return false end
+        ns.RingEditor.HoldsKeys = function() return false end
         Open()
         PressAndRelease("PAD3")
         assert.is_false(one:IsOpen())

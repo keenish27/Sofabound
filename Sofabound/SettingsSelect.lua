@@ -43,7 +43,7 @@ local function NewSelect(row, data)
     onStep = function(step) OnStep(row, step) end,
     onBoxClick = function() Internal.ClickRow(row, "openChoices") end,
     onChoose = OnChoose,
-    showFocus = ns.ControllerUI.IsGamepadStyle,
+    showFocus = Internal.ShowsFocus,
   })
   for _, part in ipairs(Parts(select)) do Internal.PassHover(part, row) end
   return select

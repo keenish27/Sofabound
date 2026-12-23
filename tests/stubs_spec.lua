@@ -939,6 +939,48 @@ describe("wow_stubs controller UI support", function()
     assert.same({ "second" }, log)
   end)
 
+  -- FrameControlsManager.lua:563-589 (spec 038 F1).
+  it("the manager's pop-up calls take the focus, run the glow and give the focus back", function()
+    wow.InstallGamepadUI()
+    local manager = _G.GamepadMode.FrameControlsManager
+    local first, window = _G.CreateFrame("Frame"), _G.CreateFrame("Frame", nil, nil, "ButtonFrameTemplate")
+    manager:HandlePopupShown(window)
+    assert.is_nil(manager.focusedFrame) -- Gamepad UI off
+    wow.SetInputStyle("Gamepad")
+    wow.navigationBinds = true
+    wow.SetGamepadFocus(first, true)
+    local events = 0
+    _G.EventRegistry:RegisterCallback("Gamepad.RefreshFrameFocus", function() events = events + 1 end, {})
+    manager:HandlePopupShown(window)
+    assert.same({ window, true, true }, { manager.focusedFrame, manager.isUIFocused, window.FrameGlow:IsShown() })
+    assert.is_true(events >= 1)
+    assert.equal("CLICK BlizzardNavigation:LeftButton", _G.GetBindingAction("PAD1", true))
+    manager:HandlePopupShown(window) -- already in the list
+    assert.equal(2, #manager.shownFrames)
+    manager:HandlePopupHide(window)
+    assert.same({ first, false }, { manager.focusedFrame, window.FrameGlow:IsShown() })
+    manager:HandlePopupHide(first)
+    assert.is_false(manager.isUIFocused)
+    assert.equal("", _G.GetBindingAction("PAD1", true))
+    assert.same({}, wow.blocked)
+  end)
+
+  it("the manager's pop-up calls and the ignore mark are refused in combat and under the restriction", function()
+    wow.InstallGamepadUI()
+    wow.SetInputStyle("Gamepad")
+    wow.InstallRestrictedActions()
+    local manager, window = _G.GamepadMode.FrameControlsManager, _G.CreateFrame("Frame")
+    for i, set in ipairs({ function(v) wow.inCombat = v end, function(v) wow.SetAddOnRestriction(0, v) end }) do
+      set(true)
+      manager:HandlePopupShown(window)
+      manager:HandlePopupHide(window)
+      _G.SmartNavigation_MarkFrameIgnored(window)
+      set(false)
+      assert.equal(3 * i, #wow.blocked)
+      assert.same({}, manager.shownFrames)
+    end
+  end)
+
   it("hooksecurefunc requires an existing function", function()
     local t = {}
     assert.has_error(function() _G.hooksecurefunc(t, "Missing", function() end) end)

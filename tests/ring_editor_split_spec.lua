@@ -80,13 +80,13 @@ end
 -- (spec 033: the bottom strip's buttons fit their text), less ADD_RING_TEXT and ROW_SELECTED_ATLAS and plus
 -- SLOT_DOWN_ATLAS (spec 033 T6), less CANCEL_LABEL, CONFIRM_LABEL and RENAME_LABEL (spec 033 T7: the popup's
 -- own Okay / Cancel / Yes / No), less PICKER_TAB_TEMPLATE and PICKER_TITLE and plus PickerTabLabel (spec 033 T8:
--- the Add picker's tabs are side tabs, named by PickerTabLabel).
+-- the Add picker's tabs are side tabs, named by PickerTabLabel), plus HoldsKeys (spec 038 F1).
 local API = {
   BINDINGS = "table", BUTTON_LABELS = "table",
   BUTTON_TEMPLATE = "string", ConfirmText = "function", EMPTY_TEXTS = "table",
   FALLBACK_PORTRAIT_ICON = "string", FOCUS_SLOT_ATLAS = "string",
   GetFrame = "function", GetOwner = "function", GetState = "function", GetWidgets = "function",
-  HINT_TEXT = "string", Handle = "function", INPUT_TEMPLATE = "string",
+  HINT_TEXT = "string", Handle = "function", HoldsKeys = "function", INPUT_TEMPLATE = "string",
   INSET_TEMPLATE = "string", IsRenaming = "function", IsShown = "function",
   MACRO_GONE_TEXT = "function", NAME = "string", NO_ITEMS_TEXT = "string",
   NO_SPELLS_TEXT = "string", NewFromTemplate = "function", Open = "function",

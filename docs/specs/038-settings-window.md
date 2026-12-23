@@ -194,6 +194,18 @@ Looks like spec 033's centred dialogs, with spec 036's button icons.
 before because each footer lists its own keys (spec 033 F1). So the order is kept in one shared place, and one test checks
 every footer in the addon against it, not only this window's.
 
+### Focus with other windows
+Added 2026-12-22 (F1, user decision). Applies to Settings **and the ring editor**.
+- Both join Blizzard's LT/RT window switching and take focus when they open. Closing one gives focus back to the window it came
+  from.
+- **Only the focused window gets the buttons.** Without focus, a Sofabound window stays open but frees all its keys, and
+  hides its glow, arrow, focus band, footer and dialog button icons, and the tooltip focus was showing. What was open (a list, a dialog, a
+  held slice) stays as it was, and focus coming back restores it all. Mouse-over looks and clicks work either way.
+- The View button and clicking the world take focus off all windows, ours included, so the player's own buttons work again.
+- Sofabound's Auction House shortcuts work while the Auction House has focus, even with a Sofabound window open.
+- Blizzard's yellow arrow doesn't show on a Sofabound window.
+- The ring placing panel doesn't join and works as before. With Gamepad UI off nothing changes.
+
 ### Gamepad UI off, and the mouse
 - With Gamepad UI off there's no footer, arrow, glow, focus band or button icons. The keys still work.
 - Clicking anywhere on a checkbox row toggles it. A greyed row does nothing, but still shows its description on mouse-over.
@@ -213,6 +225,8 @@ No change: the same keys, values and defaults, so nobody loses a setting. The wi
 - The window, keys and dialog are Sofabound's own and follow the ring editor's rules: nothing opens, binds or frees keys in
   lockdown, and what combat interrupts is cleaned up at `PLAYER_REGEN_ENABLED`.
 - No Blizzard settings templates, dropdowns or menus.
+- **Accepted risk (user, 2026-12-22):** joining Blizzard's window switching was built before an in-game probe. Other addons do it
+  (`docs/tasks/038-settings-window/F1.md`), but taint and combat with our windows are unproven until AC18 passes.
 - **Still open:** opening Options > AddOns > Sofabound in combat will probably still say "Interface action failed", because
   Blizzard's button rows cause it too (`docs/client-facts.md`, "Options page and Blizzard menus"). The user chose to keep the
   button there, knowing this (2026-12-22).
@@ -309,6 +323,10 @@ None.
   Defaults, both selects' lists, the footers' button order, mouse and controller, and Gamepad UI on and off all work. In combat,
   the minimap button still drags, a right-click shows the red refusal, and abilities cast afterwards. After using it, abilities, the
   Auction House and Blizzard's Options still work with no failed-action message, blocked action or Lua error.
+- [ ] AC17: The editor and Settings join LT/RT switching when shown and leave when hidden (after combat if it's refused). They hold
+  their keys and show focus looks only while focused, as in "Focus with other windows" (unit test).
+- [ ] AC18 (in game): LT/RT move between a Sofabound window and Blizzard's, and only the focused one reacts. No failed-action message,
+  blocked action or Lua error after buying, using a mailbox, or combat starting with our window focused.
 
 ## Open questions
 None.

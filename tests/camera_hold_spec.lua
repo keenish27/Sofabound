@@ -353,10 +353,10 @@ for _, style in ipairs({ "ring", "flyout" }) do
           end
           -- Spec 025: the ring editor check is the automatic close that replaced the window check.
           local function EditorShown()
-            local real = ns.RingEditor.IsShown
-            ns.RingEditor.IsShown = function() return true end
+            local real = ns.RingEditor.HoldsKeys
+            ns.RingEditor.HoldsKeys = function() return true end
             Frame(0.3)
-            ns.RingEditor.IsShown = real
+            ns.RingEditor.HoldsKeys = real
           end
           for _, close in ipairs({ function() Ring.CloseAll() end, EditorShown, PressA,
             function() one:SetSlices({ { kind = "item", id = 111 } }) end, function() one:Retire() end }) do

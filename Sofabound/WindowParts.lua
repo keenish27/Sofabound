@@ -24,6 +24,7 @@ local ARROW_LEVEL_OFFSET = 4
 -- The focus glow around a window's border: level 505 against the border's 500.
 local WINDOW_GLOW = { atlas = "gamepad-uiframemetal-largeportrait-focus", scale = 0.5,
   left = -20, top = 24, right = 14, bottom = -14, level = 505 }
+local HINT_LEVEL = 515 -- the LT/RT hints' level in Blizzard's XML
 
 ---------------------------------------------------------------------------
 -- Textures
@@ -187,11 +188,26 @@ function WindowParts.DrawWindow(frame, titleText, onClose)
   end
 end
 
+--- Puts the window in the DIALOG strata with the template's LT/RT hints, which have their own (HIGH), above its
+-- border and glow.
+function WindowParts.RaiseWindow(frame)
+  frame:SetFrameStrata("DIALOG")
+  for _, name in ipairs({ "LeftJumpHint", "RightJumpHint", "FocusJumpHint" }) do
+    local hint = frame[name]
+    if type(hint) == "table" and type(hint.SetFrameStrata) == "function" then
+      hint:SetFrameStrata("DIALOG")
+      hint:SetFrameLevel(HINT_LEVEL)
+    end
+  end
+end
+
 --- The window's hidden focus glow (`frame.glow`). Not made when the window has no border (the flat fallback).
 function WindowParts.AddFocusGlow(frame)
   local border = frame.NineSlice
   if frame.templated and type(border) == "table" and type(border.GetFrameLevel) == "function" then
     frame.glow = Art.NewFocusGlow(frame, border, WINDOW_GLOW)
+    -- Blizzard's window switching runs the template's StartFocus, which would show its own glow over ours.
+    frame.StartFocus = function() end
   end
 end
 

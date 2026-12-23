@@ -5,7 +5,7 @@ local _, ns = ...
 local ipairs = ipairs
 local CreateFrame = CreateFrame
 
-local ControllerUI, Art, WindowParts = ns.ControllerUI, ns.RingEditorArt, ns.WindowParts
+local Art, WindowParts = ns.RingEditorArt, ns.WindowParts
 local SettingsData, SettingsState = ns.SettingsData, ns.SettingsState
 local Internal = ns.SettingsWindowInternal
 local ACTIONS = Internal.ACTIONS
@@ -62,7 +62,7 @@ local function NewKeys()
   -- On release: acting frees the key, and a press's release must not reach Blizzard's X.
   keys = ns.WindowKeys.New({
     owner = owner, prefix = "SofaboundSettings_Key", bindings = { { key = "PAD3", input = "X", suffix = "X" } },
-    release = { X = true }, onInput = Internal.OnInput,
+    release = { X = true }, onInput = Internal.OnInput, window = Internal.Widgets().frame,
   })
 end
 
@@ -118,10 +118,17 @@ function Internal.CloseDefaults(silent)
   if not silent then Art.PlaySound(SOUNDS.close) end
 end
 
---- The dialog's glow and key icons, only in the gamepad style.
+--- The window gained or lost the focus: takes or frees X while the dialog is open.
+function Internal.HoldDefaultsKeys(focused)
+  if not (dialog and dialog:IsShown()) then return end
+  keys.ClearPressed()
+  if focused then keys.Bind() else keys.Unbind() end
+end
+
+--- The dialog's glow and key icons, only with the controller looks on.
 function Internal.DrawDefaults()
   if not (dialog and dialog:IsShown()) then return end
-  local gamepad = ControllerUI.IsGamepadStyle()
+  local gamepad = Internal.ShowsFocus()
   Art.ShowGlow(dialog.glow, gamepad)
   for _, button in ipairs(dialog.buttons) do WindowParts.DrawButtonIcon(button, gamepad) end
 end

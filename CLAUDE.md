@@ -180,6 +180,8 @@ Never build on `main`. Lowercase, hyphen-separated: `<prefix>/<short-name>`.
   other use. Still banned: unwrapped `SmartNavigation` methods (e.g. `SelectButton`), direct writes
   to its fields, `GamepadMode` binding groups, the binding manager, and unwrapped shared frames
   such as `GamepadScrollBarHint`.
+- Exception: `WindowFocus.lua` alone may call the `SecureHelper`-wrapped `HandlePopupShown` and `HandlePopupHide` on
+  `GamepadMode.FrameControlsManager`, with Sofabound's own windows, **out of combat only** (spec 038 F1; not yet proven in game).
 - SavedVariables: `SofaboundDB` (account) / `SofaboundCharDB` (per character), defaults merged on `ADDON_LOADED`.
 - **Comments:** only for what the code can't show: a client quirk, a safety rule, why the obvious way
   fails. 1–3 lines, file headers included. Don't describe what the code does, and leave out history

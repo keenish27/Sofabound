@@ -850,10 +850,10 @@ describe("AHBuyConfirm", function()
     end)
 
     for _, module in ipairs({ "RingEditor", "SettingsWindow" }) do
-      it("the poll leaves PAD1/PAD2 alone while " .. module .. " is shown, or its read raises", function()
+      it("the poll leaves PAD1/PAD2 alone while " .. module .. " holds the keys, or its read raises", function()
         Open("PriceConfirmed")
         local shown
-        ns[module] = { IsShown = function() return shown() end }
+        ns[module] = { HoldsKeys = function() return shown() end }
         for _, read in ipairs({ function() return true end, function() error("x") end }) do
           shown = read
           _G.SetOverrideBindingClick(_G.UIParent, true, "PAD1", "Other", "LeftButton")
@@ -875,9 +875,41 @@ describe("AHBuyConfirm", function()
       end)
     end
 
-    -- With the real windows: while one is up, A must never reach Buy Now.
+    -- With the real windows, once one has joined LT/RT switching: the focused window has A and B.
+    for module, prefix in pairs({ RingEditor = "SofaboundRing_Editor_", SettingsWindow = "SofaboundSettings_Key" }) do
+      it("A goes to " .. module .. " or to the dialog, whichever has the focus", function()
+        wow.MakeGameTooltip()
+        Open("PriceConfirmed")
+        assert.is_true(ns[module].Open())
+        local window = _G.GamepadMode.FrameControlsManager.focusedFrame
+        assert.equal("CLICK " .. prefix .. "A:LeftButton", _G.GetBindingAction("PAD1", true)) -- at once
+        wow.PressKey("PAD1")
+        wow.AdvanceTime(0.5)
+        assert.equal("CLICK " .. prefix .. "A:LeftButton", _G.GetBindingAction("PAD1", true))
+        Focus()
+        for _ = 1, 3 do
+          assert.equal("CLICK " .. NAME_A .. ":LeftButton", _G.GetBindingAction("PAD1", true))
+          assert.equal("CLICK " .. NAME_B .. ":LeftButton", _G.GetBindingAction("PAD2", true))
+          wow.AdvanceTime(0.25)
+        end
+        assert.is_true(ns[module].IsShown())
+        assert.equal(0, dialog.purchases)
+        assert.is_true(wow.PressKey("PAD1"))
+        assert.equal(1, dialog.purchases)
+        wow.SetGamepadFocus(window, true)
+        assert.equal("CLICK " .. prefix .. "A:LeftButton", _G.GetBindingAction("PAD1", true))
+        wow.PressKey("PAD1")
+        assert.equal(1, dialog.purchases)
+        AssertSecureClicksOnly()
+        assert.same({}, wow.errors)
+      end)
+    end
+
+    -- With the real windows, when they can't join LT/RT switching: while one is up, A must never reach Buy Now.
     for module, prefix in pairs({ RingEditor = "SofaboundRing_Editor_", SettingsWindow = "SofaboundSettings_Key" }) do
       describe("with " .. module .. " over the dialog", function()
+        before_each(function() _G.GamepadMode.FrameControlsManager.HandlePopupShown = nil end)
+
         local function OpenWindow()
           wow.MakeGameTooltip()
           assert.is_true(ns[module].Open())

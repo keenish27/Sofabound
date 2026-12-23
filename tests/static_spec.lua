@@ -36,6 +36,9 @@ local EDIT_FRAME = "GamepadActionBarEditFrame"
 -- Spec 016 AC11.
 local BINDING_UTIL = "GamepadActionBarBindingUtil"
 local GAMEPAD_MODE_READER = "TabSwitch.lua"
+-- Spec 038 F1: joins Sofabound's windows to Blizzard's LT/RT switching. Its rules have their own check.
+local WINDOW_FOCUS = "WindowFocus.lua"
+local MARK_IGNORED_LINE = "  return (pcall(SmartNavigation_MarkFrameIgnored, window))"
 local BAR_ACTIONS = "RingBarActions.lua"
 -- Spec 018 Behavior 3.4: the ring tab drag's one PickupMacro.
 local DRAG_FILE = "RingEditorDrag.lua"
@@ -242,6 +245,10 @@ end
 
 --- The first banned identifier `text` (the contents of `file`, optional) uses, or nil.
 local function BlizzardIdentifierUse(text, file)
+  if file == WINDOW_FOCUS then -- its one line, once
+    local first, last = text:find(MARK_IGNORED_LINE, 1, true)
+    if first then text = text:sub(1, first - 1) .. text:sub(last + 1) end
+  end
   local isNavFile = file == SMART_NAV_FILE
   local targetCalls = file and SMART_NAV_TARGET_CALLS[file]
   for line in (text .. "\n"):gmatch("([^\n]*)\n") do
@@ -457,7 +464,7 @@ describe("static checks (spec 008)", function()
       for _, word in ipairs({ "GamepadRadial", "CreateBindingGroup", "AddAxisBinding", "ActivateBindingGroup" }) do
         assert.is_nil(text:find(word, 1, true), file .. " contains " .. word)
       end
-      if IsRingFile(file) or IsEditorFile(file) then
+      if (IsRingFile(file) or IsEditorFile(file)) and file ~= WINDOW_FOCUS then
         assert.is_nil(text:find("GamepadMode", 1, true), file .. " contains GamepadMode")
       end
     end
@@ -849,16 +856,16 @@ end
   end)
 
   -- Spec 016 AC11: Blizzard's gamepad bar binding utility and the gamepad mode manager stay out of
-  -- every file and the TOC. TabSwitch.lua is the one exception for GamepadMode: it only reads the
-  -- frame controls manager to see whether a window has focus (spec 004, read-only, no writes).
-  it("AC11 (spec 016): no file names the gamepad bar binding utility; GamepadMode only in TabSwitch.lua", function()
+  -- every file and the TOC. The exceptions for GamepadMode: TabSwitch.lua only reads the frame controls
+  -- manager to see whether a window has focus (spec 004), and WindowFocus.lua joins it (spec 038 F1).
+  it("AC11 (spec 016): no file names the gamepad bar binding utility; GamepadMode only in two files", function()
     local all = { "Sofabound.toc" }
     for _, file in ipairs(files) do all[#all + 1] = file end
     for _, file in ipairs(all) do
       local text = Read(file)
       assert.is_nil(text:find(BINDING_UTIL, 1, true), file .. " names " .. BINDING_UTIL)
       assert.is_nil(text:find(EDIT_FRAME, 1, true), file .. " names " .. EDIT_FRAME)
-      if file ~= GAMEPAD_MODE_READER then
+      if file ~= GAMEPAD_MODE_READER and file ~= WINDOW_FOCUS then
         assert.is_nil(text:find("GamepadMode", 1, true), file .. " names GamepadMode")
       end
     end
@@ -973,6 +980,87 @@ end
       end
       assert.equal(#calls, names, file .. "'s code names SmartNavigation only in its allowed lines")
     end
+  end)
+
+  -- Spec 038 F1 (CLAUDE.md's exception). The manager's other methods aren't wrapped, and it reads the fields unguarded.
+  local MANAGER_NAMES = { "HandlePopupShown", "HandlePopupHide", "FrameShown", "FrameHidden", "FocusFrame",
+    "FocusNextFrame", "FocusPreviousFrame", "SetUIFocusState", "ToggleUIFocus", "UseCustomNavigation",
+    "useCustomNavigation", "SkipGamepadAutoFocus", "skipGamepadAutoFocus", "shownFrames", "focusedFrame",
+    "returnToPlayerControl", "dismissOnUnfocus", "disableFrameFocusPagingWhenFocused", "skipFrameDeactivation",
+    "FrameControlManagerGroup", "disallowGamepadUnfocus", "suspendedButton", "unsuspendToFrame" }
+  -- Everything WindowFocus.lua does with the manager, and how often. Any other mention of it fails.
+  local MANAGER_USES = {
+    ["local function Manager()"] = 1,
+    ['local manager = type(GamepadMode) == "table" and GamepadMode.FrameControlsManager'] = 1,
+    ['type(manager) == "table" and manager or nil'] = 1,
+    ["local manager = Manager()"] = 4,
+    ["manager ~= nil"] = 2,
+    ["if manager then"] = 1,
+    ['type(manager.HandlePopupShown) == "function"'] = 1,
+    ['type(manager.HandlePopupHide) == "function"'] = 1,
+    ['type(manager.GetActiveFrame) == "function"'] = 1,
+    ["manager.isUIFocused == true and manager:GetActiveFrame() == window"] = 1,
+    ["pcall(manager.HandlePopupShown, manager, window)"] = 1,
+    ["pcall(manager.HandlePopupHide, manager, window)"] = 1,
+  }
+
+  local function CodeLines(text)
+    local code = {}
+    for line in (text .. "\n"):gmatch("([^\n]*)\n") do code[#code + 1] = CodeOf(line) end
+    return table.concat(code, "\n")
+  end
+
+  local function ManagerNameUse(text, file)
+    local code = CodeLines(text)
+    if file == WINDOW_FOCUS then
+      -- Longest first, so no use hides inside another.
+      local uses = {}
+      for use in pairs(MANAGER_USES) do uses[#uses + 1] = use end
+      table.sort(uses, function(a, b) return #a > #b end)
+      for _, use in ipairs(uses) do
+        code = code:gsub(use:gsub("%p", "%%%0"), "", MANAGER_USES[use])
+      end
+      for _, name in ipairs({ "manager", "Manager", "FrameControlsManager", "GamepadMode" }) do
+        local found = code:match("[^\n]*%f[%w_]" .. name .. "%f[^%w_][^\n]*")
+        if found then return found end
+      end
+    end
+    for _, name in ipairs(MANAGER_NAMES) do
+      if code:find("%f[%w_]" .. name .. "%f[^%w_]") then return name end
+    end
+    return nil
+  end
+
+  it("spec 038 F1: only WindowFocus.lua calls the frame controls manager, with its two pop-up calls only", function()
+    for _, file in ipairs(files) do
+      local found = ManagerNameUse(Read(file), file)
+      assert.is_nil(found, file .. " uses " .. tostring(found))
+    end
+    local code = CodeLines(Read(WINDOW_FOCUS))
+    for _, line in ipairs({ "pcall(manager.HandlePopupShown, manager, window)",
+        "pcall(manager.HandlePopupHide, manager, window)", MARK_IGNORED_LINE }) do
+      assert.equal(1, select(2, code:gsub(line:gsub("%p", "%%%0"), "")), line)
+    end
+  end)
+
+  it("the spec 038 F1 check flags each name elsewhere, and any other use in WindowFocus.lua", function()
+    local real = Read(WINDOW_FOCUS)
+    for _, name in ipairs(MANAGER_NAMES) do
+      for _, line in ipairs({ "\nmanager." .. name .. "(manager, window)", "\nwindow." .. name .. " = true" }) do
+        assert.is_truthy(ManagerNameUse(line, "RingEditor.lua"), name)
+        assert.is_truthy(ManagerNameUse(real .. line, WINDOW_FOCUS), name)
+      end
+      assert.is_nil(ManagerNameUse("-- " .. name, "RingEditor.lua"), name)
+    end
+    for _, line in ipairs({ "manager.isUIFocused = true", "manager:SuspendFrame()", "manager:HideActiveFrames()",
+        "Manager():SuspendFrame()", "manager.anything = 1", 'manager["x"] = 1',
+        "GamepadMode.FrameControlsManager:SuspendFrame()", "local manager = Manager()",
+        "pcall(manager.HandlePopupHide, manager, window)" }) do
+      assert.is_truthy(ManagerNameUse(real .. "\n" .. line, WINDOW_FOCUS), line)
+    end
+    assert.equal("SmartNavigation_MarkFrameIgnored",
+      BlizzardIdentifierUse(real .. "\n" .. MARK_IGNORED_LINE, WINDOW_FOCUS))
+    assert.equal("SmartNavigation_MarkFrameIgnored", BlizzardIdentifierUse(MARK_IGNORED_LINE, "RingEditor.lua"))
   end)
 
   it("the spec 028 check allows only the three target lines, alone on a line, in AHSearchShortcuts.lua", function()
@@ -3221,9 +3309,9 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
         assert.is_nil(found, file .. " names " .. tostring(found))
       end
     end
-    -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, List, Popup, WindowParts, WindowKeys,
-    -- SettingsWindow, SettingsSelect, SettingsDefaults
-    assert.equal(16, checked)
+    -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, List, Popup, WindowParts,
+    -- WindowFocus, WindowKeys, SettingsWindow, SettingsSelect, SettingsDefaults
+    assert.equal(17, checked)
   end)
 
   -- Spec 024 AC19: the rows' old mouse-over art. Plain text, comments included.
@@ -3238,9 +3326,9 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
         assert.is_false(NavHighlightUse(Read(file)), file)
       end
     end
-    -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, List, Popup, WindowParts, WindowKeys,
-    -- SettingsWindow, SettingsSelect, SettingsDefaults
-    assert.equal(16, checked)
+    -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, List, Popup, WindowParts,
+    -- WindowFocus, WindowKeys, SettingsWindow, SettingsSelect, SettingsDefaults
+    assert.equal(17, checked)
   end)
 
   it("the old mouse-over art check catches the name in code and comments", function()
@@ -4655,7 +4743,9 @@ local FOCUS_ART_BANNED = {
   "%f[%w_]FocusEnter%f[^%w_]", "%f[%w_]FocusExit%f[^%w_]", "search%-highlight",
 }
 -- The one line that may name a SMARTNAV global: the pointer's color, read in ChoiceBox.lua (once).
-local FOCUS_ART_LINES = { [FOCUS_ART_FILE] = { "  local r, g, b = ReadColor(GAMEPAD_SMARTNAV_CURSOR_COLOR)" } }
+-- And WindowFocus.lua's one line that marks a window ignored (spec 038 F1).
+local FOCUS_ART_LINES = { [FOCUS_ART_FILE] = { "  local r, g, b = ReadColor(GAMEPAD_SMARTNAV_CURSOR_COLOR)" },
+  [WINDOW_FOCUS] = { MARK_IGNORED_LINE } }
 -- Only ChoiceBox.lua makes the arrow's art and movement, and only ShowPointer shows, hides or stops one.
 local ARROW_MAKING = {
   "%f[%w_]CreateAnimation[%w_]*", "%f[%w_]SetLooping%f[^%w_]", "largecursor", "%f[%w_]move%s*:%s*Play%f[^%w_]",
@@ -4693,8 +4783,8 @@ describe("ring editor focus art static checks (spec 024 AC14)", function()
   it("no editor file or the arrow's code uses Blizzard's cursor, glow or focus code, or the old art", function()
     local files = Files()
     -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, List, Popup, WindowParts,
-    -- WindowKeys, SettingsWindow, SettingsSelect, SettingsDefaults, and ChoiceBox
-    assert.equal(17, #files)
+    -- WindowFocus, WindowKeys, SettingsWindow, SettingsSelect, SettingsDefaults, and ChoiceBox
+    assert.equal(18, #files)
     for _, file in ipairs(files) do
       local found = FocusArtUse(file, Read(file))
       assert.is_nil(found, file .. " uses " .. tostring(found))
@@ -4722,7 +4812,8 @@ describe("ring editor focus art static checks (spec 024 AC14)", function()
     end
     for _, file in ipairs({ "RingEditorState.lua", "RingEditorPlace.lua", "RingEditorDrag.lua",
       "RingEditorArt.lua", "RingEditorTooltip.lua", "RingEditorPlacePanel.lua", "RingEditorList.lua",
-      "RingEditorPopup.lua", "WindowParts.lua", "WindowKeys.lua", "SettingsSelect.lua", "SettingsDefaults.lua" }) do
+      "RingEditorPopup.lua", "WindowParts.lua", "WindowFocus.lua", "WindowKeys.lua", "SettingsSelect.lua",
+      "SettingsDefaults.lua" }) do
       local other = ReadCode(file, Read(file))
       assert.is_nil(other:find("NewPointer", 1, true), file)
       assert.is_nil(other:find("ShowPointer", 1, true), file)

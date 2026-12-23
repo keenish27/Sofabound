@@ -42,18 +42,43 @@ Don't place a ring while the Buy dialog is open (an older gap: A can then still 
 ## B. Auction House and other UI (use a cheap item: a wrong A spends gold)
 
 - **B1 (reload)** Open the Buy dialog, then `/sofa settings` and press **A** a few times on the category list and rows:
-  it never buys. Open the ring editor (`/sofa rings`) over the dialog and press A: never buys. Close: B cancels the
-  dialog again almost at once, and its A/B work.
+  while Settings has focus it never buys. Same with the ring editor (`/sofa rings`). Close with B: focus goes back to the
+  Auction House, and the dialog's A/B work again.
 - **B2 (reload)** Buy dialog open and controller put down: right-click the minimap button, then pick up the controller
   and press A as your first input. It never buys.
 - **B3** On the Buy tab and on the Sell tab, open Settings, open Defaults and press **X**: the Rings page resets;
   nothing is bought or posted.
 - **B4** After the Defaults dialog closes by X, A, B, Escape and the close X in turn, X does its usual Blizzard action,
   with nothing extra happening as you let go.
-- **B5** With the Auction House open and Settings over it, press LB and RB: categories change, the AH tabs don't.
+- **B5** With the Auction House open and Settings focused, LB and RB change categories, not AH tabs. With LT/RT focus on the
+  Auction House, they change AH tabs, not categories.
   (A single AH tab switch right after the AH updates is a known older gap; record it, not a fail.)
 - **B6 (reload)** After using the window a while: use abilities, switch AH tabs and search, open Blizzard's Options and
   change something with the controller, then close. No failed-action message, blocked action or error.
+
+## I. Focus with other windows (F1, new; do right after A)
+
+The button icon at a window's bottom edge (LT, RT or View) is Blizzard's: it says which button moves to that window.
+- **I1 (reload)** Close every other window, open Settings, then pull an enemy. It closes, and **during the fight, before
+  pressing View**, jump, D-pad and face-button abilities work. No "Interface action failed". Repeat (reload) with the ring editor.
+- **I2 (reload)** Same with the bags open too, and once while placing a ring. After the fight LT/RT, the bags and both our windows
+  work.
+- **I3 (reload)** Open the Auction House, the bags and the ring editor. LT/RT reach all three. Only the focused one has the glow
+  and reacts to A, B, X, Y, D-pad, LB and RB; without focus the editor hides its arrow and footer. No yellow arrow on it. Repeat
+  with Settings.
+- **I4** With our window open but the Auction House focused: buy something cheap, and the X, Select and Start shortcuts work.
+- **I5 (reload)** Do I3 and I4, then keep a mailbox open 30 seconds, close it, walk 10 seconds and use an ability: no popup,
+  blocked action or error.
+- **I6** Change focus away and back with each of these open: a select's list, Defaults, a Style list, Add Slice, Delete, a held
+  slice. Each is still there and works again.
+- **I7** Change Name: type two letters, go to the Auction House search box and type there, and come back. The name is still there and
+  typing reaches it. (All of it being selected on return is known.)
+- **I8** Press View with our window focused: your normal buttons work and the window stays open. View again: it has focus.
+- **I9** The LT, RT and View icons on our windows are whole and cover no button. **RECORD** if our window hides too much of a
+  focused window behind it.
+- **I10** Open the editor from an empty ring on your action bar: it has focus, and closing it gives your buttons back.
+
+**F1 retest list:** I1-I10, A3, A4, B1-B6, C5, C8-C11, one ring placement (Y) with the Auction House closed and one with it open, and H1.
 
 ## C. Ways in and out
 

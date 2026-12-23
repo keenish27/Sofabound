@@ -56,6 +56,7 @@ end
 --  * bindings: a list of { key, input, suffix }. Only read.
 --  * release: a set of the inputs that act on the key's release, e.g. { B = true }.
 --  * onInput(input): runs for each input.
+--  * window: optional, the window registered with WindowFocus.lua. The set never takes keys while it has no focus.
 -- Returns { Bind, Unbind, ClearPressed }, called without self.
 function WindowKeys.New(options)
   local owner, onInput = options.owner, options.onInput
@@ -65,6 +66,10 @@ function WindowKeys.New(options)
   local bound = false         -- the keys are bound on `owner`
   local unbindPending = false -- the window hid in lockdown; free the keys at PLAYER_REGEN_ENABLED
   local release = options.release or {}
+
+  local function MayHold()
+    return not InCombatLockdown() and (options.window == nil or ns.WindowFocus.HasFocus(options.window))
+  end
 
   local pollFrame = CreateFrame("Frame", nil, owner)
   pollFrame:EnableMouse(false)
@@ -79,13 +84,13 @@ function WindowKeys.New(options)
     self.since = self.since + (type(elapsed) == "number" and elapsed or 0)
     if self.since < POLL_INTERVAL then return end
     self.since = 0
-    if not bound or InCombatLockdown() or not owner:IsVisible() then return end
+    if not bound or not MayHold() or not owner:IsVisible() then return end
     if not OwnsKeys(keys) then set.Bind() end
   end
 
-  --- Takes the keys and starts the poll. Does nothing in lockdown.
+  --- Takes the keys and starts the poll. Does nothing in lockdown, or while the window has no focus.
   function set.Bind()
-    if InCombatLockdown() then return end
+    if not MayHold() then return end
     ClearOverrideBindings(owner)
     for _, entry in ipairs(keys) do
       SetOverrideBindingClick(owner, true, entry.key, entry.name, "LeftButton")

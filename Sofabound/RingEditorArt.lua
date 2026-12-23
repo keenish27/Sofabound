@@ -138,7 +138,7 @@ function RingEditorArt.NewFocusGlow(parent, anchor, spec)
 end
 
 --- Shows or hides a glow. The player's focus color is read at every show. Callers pass
---  ControllerUI.IsGamepadStyle(), asked at every draw.
+--  whether focus looks show (RingEditor's Internal.ShowsFocus), asked at every draw.
 function RingEditorArt.ShowGlow(glow, shown)
   if not (shown and glow.texture) then
     glow:Hide()

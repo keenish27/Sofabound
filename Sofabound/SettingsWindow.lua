@@ -80,6 +80,9 @@ local function CurrentPage() return state.pages[state.page] end
 --- Whether an input may act: keys bound in lockdown still arrive, also after the window hid.
 function Internal.Usable() return SettingsWindow.IsShown() and not InCombatLockdown() end
 
+--- Whether the controller's looks and key icons show: in the gamepad style, while the window has focus.
+function Internal.ShowsFocus() return ControllerUI.IsGamepadStyle() and ns.WindowFocus.HasFocus(frame) end
+
 --- Whether a click on the window may act. An open list takes the click to close, and the dialog blocks it.
 function Internal.TakesClick()
   if not Internal.Usable() or state.mode == "dialog" then return false end
@@ -113,14 +116,14 @@ end
 ---------------------------------------------------------------------------
 local function RowY(index) return -(ROW.y + (index - 1) * ROW.pitch) end
 
---- The position of the row whose description shows: the one under the mouse, else the focused one in the
--- gamepad style. Nil while a list or the dialog is open.
+--- The position of the row whose description shows: the one under the mouse, else the focused one with the
+-- controller looks on. Nil while a list or the dialog is open.
 local function DescribedRow()
   if not frame:IsVisible() or state.mode ~= "browse" then return nil end
   for i, row in ipairs(rows) do
     if row.hovered then return i end
   end
-  return ControllerUI.IsGamepadStyle() and state.area == "rows" and state.index or nil
+  return Internal.ShowsFocus() and state.area == "rows" and state.index or nil
 end
 
 local function DrawTooltip()
@@ -428,10 +431,10 @@ local function FocusedControl()
   return defaults
 end
 
---- The arrow, the glow and the focused control's look, in the gamepad style only. Call after the rows are
+--- The arrow, the glow and the focused control's look, with the controller looks on only. Call after the rows are
 -- drawn: a red button's look depends on whether it's enabled.
 local function DrawFocus()
-  local focused = frame:IsVisible() and ControllerUI.IsGamepadStyle()
+  local focused = frame:IsVisible() and Internal.ShowsFocus()
   local target = focused and state.mode == "browse" and FocusedControl() or nil
   for _, button in ipairs(categories) do
     button.focusLook = button == target or nil
@@ -457,7 +460,7 @@ local function DrawFocus()
 end
 
 local function DrawFooter(refreshLook)
-  if ControllerUI.IsGamepadStyle() then
+  if Internal.ShowsFocus() then
     ControllerUI.SetFooterPrompts(footer, SettingsState.Prompts(state, CanGoBack()), refreshLook)
   else
     ControllerUI.HideFooter(footer)
@@ -480,7 +483,7 @@ function Internal.Redraw(refreshLook)
   if not SettingsWindow.IsShown() then return end
   SettingsState.SetPages(state, ReadPages())
   -- A changed setting can make another module bind the same keys (Bumper Tab Switching takes LB and RB), so
-  -- take them back now, not at the next poll.
+  -- take them back now, not at the next poll. Bind does nothing without focus.
   if frame:IsVisible() then keys.Bind() end
   Draw(refreshLook)
 end
@@ -490,6 +493,7 @@ end
 ---------------------------------------------------------------------------
 local function OnShow()
   Art.PlaySound(SOUNDS.open)
+  ns.WindowFocus.Join(frame) -- before the keys, so ours are set last
   keys.ClearPressed()
   Internal.Redraw(true) -- binds the keys
 end
@@ -499,6 +503,7 @@ local function OnHide()
   Art.PlaySound(SOUNDS.close)
   keys.ClearPressed()
   keys.Unbind()
+  ns.WindowFocus.Leave(frame)
   if not frame:IsShown() then Internal.fromEditor = false end -- else only the parent hid
   Internal.CloseChoices()
   Internal.CloseDefaults(true)
@@ -541,8 +546,15 @@ local function NewKeys()
   frame.keyOwner = owner
   keys = ns.WindowKeys.New({
     owner = owner, prefix = "SofaboundSettings_Key", bindings = BINDINGS, release = { B = true },
-    onInput = Internal.OnInput,
+    onInput = Internal.OnInput, window = frame,
   })
+  -- What was open stays: only the keys and the looks change.
+  ns.WindowFocus.Register(frame, function(focused)
+    keys.ClearPressed()
+    if not focused then keys.Unbind() end
+    Internal.HoldDefaultsKeys(focused)
+    Internal.Redraw(true) -- binds the keys while focused
+  end)
 end
 
 local function CreateWindow()
@@ -551,7 +563,7 @@ local function CreateWindow()
   frame:Hide()
   frame:SetSize(WIDTH, HEIGHT)
   frame:SetPoint("CENTER", parent, "CENTER", 0, 0)
-  frame:SetFrameStrata("DIALOG")
+  WindowParts.RaiseWindow(frame)
   frame:SetClampedToScreen(true)
   frame:EnableMouse(true)
   WindowParts.DrawWindow(frame, TITLE, function() SettingsWindow.Close() end)
@@ -578,7 +590,7 @@ end
 ---------------------------------------------------------------------------
 --- Why the window can't open now, or nil. Open doesn't show it: the caller does.
 function SettingsWindow.Refusal()
-  if InCombatLockdown() then return COMBAT_TEXT end
+  if ns.WindowFocus.InCombat() then return COMBAT_TEXT end
   return nil
 end
 
@@ -610,6 +622,11 @@ function SettingsWindow.IsShown()
   return frame ~= nil and frame:IsShown() and true or false
 end
 
+--- Whether the window has the controller keys: shown and focused. Other modules leave the keys alone then.
+function SettingsWindow.HoldsKeys()
+  return SettingsWindow.IsShown() and ns.WindowFocus.HasFocus(frame)
+end
+
 function Internal.State() return state end
 
 --- The window's parts, nil before the first open. Read only.
@@ -624,7 +641,7 @@ end
 ---------------------------------------------------------------------------
 local function OnStyleChanged() Internal.Redraw(true) end
 
-ns.RegisterEvent("PLAYER_REGEN_DISABLED", SettingsWindow.Close)
+ns.OnCombatStart(SettingsWindow.Close)
 ns.RegisterEvent("GAME_PAD_ACTIVE_CHANGED", OnStyleChanged)
 -- Unverified on Forever: an unknown event must not break the rest of the file.
 pcall(ns.RegisterEvent, "LOADING_SCREEN_ENABLED", SettingsWindow.Close)
