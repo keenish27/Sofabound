@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.0 — 2026-12-23
+- New: with a controller, a Flight List opens beside the flight master's map, listing the places you can fly to by zone, with their prices. It starts on where you are; go up and down with the D-pad, watch the route on the map, and press A to fly. LB goes to the map and RB back to the list.
+- The list needs Enable Gamepad UI (Beta) on; with it off, and for mouse players, the flight map is as before. It hides in combat. It's on by default; turn off "Flight List" on the Windows page of Sofabound Settings if you don't want it.
+
 ## 0.11.0 — 2026-12-22
 - New: a Sofabound Settings window, made for the controller and the mouse, with Rings, Windows and Auction House pages. Changes apply at once. Open it with `/sofa settings`, a right-click on the minimap button, the ring editor's new Settings button, or Open Settings under Options, AddOns, Sofabound, which no longer lists the settings itself. It works out of combat only, and closes when combat starts.
 - Settings have shorter, clearer names, and two checkboxes are now choices: Default Ring Style (Ring or Flyout) and Use Slices With (Flick or Tap, or Tap Only). What you had chosen stays.
