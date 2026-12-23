@@ -132,3 +132,4 @@ Not in the plan: with another window focused, no LT/RT icon shows under the flig
 |---|---|---|
 | F2 test | P | Reported as a whole, with two screenshots. In DIALOG the whole list is in front of the character window; back in MEDIUM the character window covers it |
 | F1 retests (A5, B1, B2, B2b, B5, C3) | U | Not reported |
+| F2 second test | P | Reported as a whole. In HIGH at level 2000 the list was in front of the character window, the spellbook and Sofabound's Settings window. Step 3 expected Settings in front; the user prefers the list in front |
