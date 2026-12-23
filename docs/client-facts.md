@@ -220,6 +220,12 @@ something as confirmed unless the user saw it.
   `ButtonFrameTemplate` portrait, and a wrapped `GameTooltip` anchored outside a centred 740-wide window's right edge
   showed fully beside it (2026-12-22, spec 038 S4-S5, out of combat, screenshot). Narrower screens are untested.
 
+- LT/RT window focus (2026-12-22, spec 038 F1, in-game steps I1-I10): our own non-secure windows can join Blizzard's window
+  switching through `HandlePopupShown` / `HandlePopupHide` on `GamepadMode.FrameControlsManager`, called out of combat from
+  `WindowFocus.lua`. LT/RT reached our window, the Auction House and the bags. No failed-action message, blocked action or
+  error after buying, using a mailbox, or combat starting with our window focused. Untested: calling either in combat, and
+  `FrameShown` / `FrameHidden`.
+
 ## Smart navigation: D-pad cursor and scrolling
 - `SmartNavigation:SetScrollFrameForFrame(AuctionHouseFrame, <list>.ScrollBox)` called from addon
   code out of combat (2026-11-29, spec 021 spike) turned on Blizzard's right-stick scrolling for

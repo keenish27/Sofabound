@@ -187,3 +187,14 @@ and drags in combat without taint.
 | H1 | P | |
 
 The user reported these without details per step.
+
+### 2026-12-22, commit 3ed86ef (F1 retest)
+| Step | Result | Seen |
+|---|---|---|
+| I1-I10 | P | I1 and I2 confirmed separately by the user |
+| A3, A4, B1-B6, C5, C8-C11, H1 | P | Reported together as "all the retests passed" |
+| Ring placement (Y), Auction House closed | P | |
+| Ring placement (Y), another window open | F | With the bags or the Auction House open, the triggers change window focus instead of the action bar, so the ring can't be placed where the player wants. See F2 |
+| Not in the plan | F | Sofabound isn't listed in the minimap's addon menu, where BagSmith is (screenshot). See F3 |
+
+The user reported these without details per step. Nothing was reported for the RECORD item in I9.

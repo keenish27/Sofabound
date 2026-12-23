@@ -226,7 +226,7 @@ No change: the same keys, values and defaults, so nobody loses a setting. The wi
   lockdown, and what combat interrupts is cleaned up at `PLAYER_REGEN_ENABLED`.
 - No Blizzard settings templates, dropdowns or menus.
 - **Accepted risk (user, 2026-12-22):** joining Blizzard's window switching was built before an in-game probe. Other addons do it
-  (`docs/tasks/038-settings-window/F1.md`), but taint and combat with our windows are unproven until AC18 passes.
+  (`docs/tasks/038-settings-window/F1.md`), and AC18 passed in game with our windows (user, 2026-12-22).
 - **Still open:** opening Options > AddOns > Sofabound in combat will probably still say "Interface action failed", because
   Blizzard's button rows cause it too (`docs/client-facts.md`, "Options page and Blizzard menus"). The user chose to keep the
   button there, knowing this (2026-12-22).
@@ -325,7 +325,7 @@ None.
   Auction House and Blizzard's Options still work with no failed-action message, blocked action or Lua error.
 - [ ] AC17: The editor and Settings join LT/RT switching when shown and leave when hidden (after combat if it's refused). They hold
   their keys and show focus looks only while focused, as in "Focus with other windows" (unit test).
-- [ ] AC18 (in game): LT/RT move between a Sofabound window and Blizzard's, and only the focused one reacts. No failed-action message,
+- [x] AC18 (in game): LT/RT move between a Sofabound window and Blizzard's, and only the focused one reacts. No failed-action message,
   blocked action or Lua error after buying, using a mailbox, or combat starting with our window focused.
 
 ## Open questions
