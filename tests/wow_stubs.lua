@@ -291,7 +291,7 @@ M.smartNavigationReads, M.smartNavigationCalls, M.smartNavigationWrites = {}, {}
 M.smartNavigationScrollCalls = {}
 -- HideCursor / ShowCursor calls (spec 027 F1): { method, arg, inCombat, refused }.
 M.smartNavigationCursorCalls = {}
--- The FrameControlsManager's pop-up calls and Blizzard's navigation keys (spec 038 F1; see M.AddPopupCalls and
+-- The FrameControlsManager's wrapped calls and Blizzard's navigation keys (spec 038 F1; see M.AddPopupCalls and
 -- M.SetGamepadFocus).
 M.managerCalls, M.navigationBinds = {}, false
 -- The fake's state (MakeSmartNavigation): currentButton, rightStickScrolling, activeFrame and panels
@@ -408,6 +408,7 @@ function Region:GetPoint(index) return unpack(self.points[index or 1] or {}) end
 function Region:Show() self.shown = true end
 function Region:Hide() self.shown = false end
 function Region:IsShown() return self.shown end
+function Region:IsForbidden() return self.forbidden == true end -- tests set frame.forbidden
 --- Like the client's SetShown(shown): Show() or Hide() (so frames fire OnShow/OnHide).
 function Region:SetShown(shown)
   if shown then self:Show() else self:Hide() end
@@ -3947,16 +3948,46 @@ local function WrapperRefuses()
   return M.inCombat or (restrictionState ~= nil and restrictionState[COMBAT_RESTRICTION] and true) or false
 end
 
---- FrameControlsManager.lua's two SecureHelper-wrapped pop-up calls (:563-589), which run FrameShown and
---  FrameHidden (:392-552). Calls are logged in M.managerCalls: { method, frame, inCombat, refused }; a refused one
---  also goes to M.blocked. Not modeled: sorting by screen position (new frames go last), suspended menus,
---  frame groups and the fields that skip auto-focus. A joining frame takes focus even if the UI had none.
---  A frame's first focus also hooks its OnHide for good (SmartNavigation.lua:812-824): HandlePanelClose >
+local function CallOptional(frame, method)
+  if frame and type(frame[method]) == "function" then frame[method](frame) end
+end
+
+--- RefreshFocus (:1003-1007) with RefreshJumpHints (:947-1001): every listed frame's hints are hidden, then the
+--  focused frame's neighbours in the list get LT and RT, or with the UI unfocused, the frame View would focus gets its
+--  own hint. A frame off the list keeps the hint it had. Raises when the frame that has or would get focus
+--  isn't listed.
+function M.RefreshGamepadFocus()
+  local manager = _G.GamepadMode.FrameControlsManager
+  local uiFocused, frames = manager.isUIFocused, manager.shownFrames
+  local focused = not uiFocused and _G.GamepadMode.PopupHandler.visiblePopups[1] or manager.focusedFrame
+  local index
+  for i, frame in ipairs(frames) do
+    for _, hint in ipairs({ "Left", "Right", "Focus" }) do CallOptional(frame, "Hide" .. hint .. "JumpHint") end
+    if frame == focused then index = i end
+  end
+  if focused and not focused.disableFrameFocusPagingWhenFocused then
+    if not uiFocused then CallOptional(focused, "ShowFocusJumpHint") end
+    assert(index, "Frame is not tracked by FrameControlsManager")
+    if uiFocused then
+      CallOptional(frames[index - 1], "ShowLeftJumpHint")
+      CallOptional(frames[index + 1], "ShowRightJumpHint")
+    end
+  end
+  _G.EventRegistry:TriggerEvent("Gamepad.RefreshFrameFocus")
+end
+
+--- FrameControlsManager.lua's four SecureHelper-wrapped calls: FrameShown, FrameHidden (:392-552), HandlePopupShown
+--  and HandlePopupHide (:563-589). Calls are logged in M.managerCalls: { method, frame, takeFocus (FrameShown's third
+--  argument), inCombat, refused }; a refused one also goes to M.blocked. Blizzard's own calls go through
+--  M.SecureManagerCall. Not modeled: sorting by screen position (new frames go last), suspended menus, frame groups,
+--  returnToPlayerControl, and dropping a spell that waits for an item when the list empties.
+--  A pop-up's first focus also hooks its OnHide for good (SmartNavigation.lua:812-824): HandlePanelClose >
 --  RemovePanelInfo is wrapped too (:869-902), so hiding a joined addon window while it's refused goes to M.blocked.
+--  Blizzard's own windows are hidden by secure code, so FrameShown's frames have no such hook here.
 --  (On M because the file is at Lua's 200-local limit.)
 function M.AddPopupCalls(manager)
-  manager.shownFrames, manager.popupReturnFrames = {}, {}
-  local hookedFrames = {}
+  manager.shownFrames, manager.popupReturnFrames, manager.isPopupFrame = {}, {}, {}
+  local hookedFrames, run = {}, {}
 
   local function ListIndex(frame)
     for i, shown in ipairs(manager.shownFrames) do
@@ -3965,59 +3996,111 @@ function M.AddPopupCalls(manager)
     return nil
   end
 
-  local function Wrapped(method, run)
-    manager[method] = function(self, frame)
+  local function HookHide(frame)
+    if hookedFrames[frame] or not manager.isPopupFrame[frame] or frame.useCustomNavigation then return end
+    hookedFrames[frame] = true
+    frame:HookScript("OnHide", function()
+      if WrapperRefuses() then M.blocked[#M.blocked + 1] = { kind = "RemovePanelInfo", inCombat = true } end
+    end)
+  end
+
+  local function Focus(frame)
+    if not (frame and ListIndex(frame) and frame:IsShown()) then return false end
+    HookHide(frame)
+    M.SetGamepadFocus(frame, true)
+    return true
+  end
+
+  function run.FrameShown(frame, isPopup, shouldFocus)
+    if ListIndex(frame) then return false end
+    table.insert(manager.shownFrames, frame)
+    if isPopup then manager.isPopupFrame[frame] = true end
+    -- Before shouldFocus is looked at: FrameShown(frame, false, false) turns the UI focus on too.
+    if not manager.isUIFocused then manager.isUIFocused = not (isPopup and frame.skipGamepadAutoFocus) end
+    if manager.isUIFocused then
+      if shouldFocus == nil then shouldFocus = true end
+      if type(shouldFocus) == "function" then shouldFocus = shouldFocus() end
+      if isPopup then shouldFocus = not frame.skipGamepadAutoFocus end
+      if shouldFocus then Focus(frame) end
+    elseif isPopup then
+      manager.focusedFrame = frame
+    end
+    manager.focusedFrame = manager.focusedFrame or frame
+    M.RefreshGamepadFocus()
+    return true
+  end
+
+  function run.FrameHidden(frame)
+    local index = ListIndex(frame)
+    if not index then return false end
+    local returnFrame = manager.popupReturnFrames[frame]
+    manager.popupReturnFrames[frame], manager.isPopupFrame[frame] = nil, nil
+    table.remove(manager.shownFrames, index)
+    local first = manager.shownFrames[1]
+    if manager.focusedFrame == frame then
+      if not first then
+        M.SetGamepadFocus(nil, false)
+      elseif not manager.isUIFocused then
+        manager.focusedFrame = first
+      elseif not (Focus(returnFrame) or Focus(first)) then
+        M.SetGamepadFocus(nil, true) -- the UI focus stays on, with no frame
+      end
+    elseif not first and manager.isUIFocused then
+      M.SetGamepadFocus(nil, false)
+    end
+    M.RefreshGamepadFocus()
+    return true
+  end
+
+  function run.HandlePopupShown(frame)
+    local returnFrame = manager.isUIFocused and not frame.skipGamepadAutoFocus and manager.focusedFrame or nil
+    -- After FrameShown's events, so they can't see the return frame yet.
+    if run.FrameShown(frame, true) then manager.popupReturnFrames[frame] = returnFrame end
+  end
+
+  function run.HandlePopupHide(frame) run.FrameHidden(frame) end
+
+  --- Runs a call as Blizzard's own code does: never refused, and not logged.
+  function M.SecureManagerCall(method, ...)
+    if M.inputStyle == "Gamepad" then return run[method](...) end -- IsGamepadUIEnabled, else all do nothing
+  end
+
+  for method in pairs(run) do
+    manager[method] = function(self, frame, ...)
       assert(self == manager, method .. ": call it as a method")
-      local call = { method = method, frame = frame, inCombat = M.inCombat }
+      local call = { method = method, frame = frame, takeFocus = select(2, ...), inCombat = M.inCombat }
       M.managerCalls[#M.managerCalls + 1] = call
       if WrapperRefuses() then
         call.refused = true
         M.blocked[#M.blocked + 1] = { kind = method, inCombat = true }
-      elseif M.inputStyle == "Gamepad" then -- IsGamepadUIEnabled, else both do nothing
-        run(frame)
+        return nil
       end
+      return M.SecureManagerCall(method, frame, ...)
     end
   end
+end
 
-  local function CanFocus(frame) return frame ~= nil and ListIndex(frame) ~= nil and frame:IsShown() end
+--- Opens `frame` as one of Blizzard's static pop-ups (StaticPopupGamepad.lua, OnPopupOpened). With
+--  frame.hideOnEscape, losing focus closes it (ClearFocus).
+function M.OpenStaticPopup(frame)
+  frame.useCustomNavigation = true
+  frame.UnfocusGamepad = function() if frame.hideOnEscape then M.CloseStaticPopup(frame) end end
+  frame:Show()
+  table.insert(_G.GamepadMode.PopupHandler.visiblePopups, frame)
+  M.SecureManagerCall("HandlePopupShown", frame)
+end
 
-  Wrapped("HandlePopupShown", function(frame)
-    if ListIndex(frame) then return end
-    local returnFrame = manager.isUIFocused and manager.focusedFrame or nil
-    table.insert(manager.shownFrames, frame)
-    if frame:IsShown() then
-      if not hookedFrames[frame] then
-        hookedFrames[frame] = true
-        frame:HookScript("OnHide", function()
-          if WrapperRefuses() then M.blocked[#M.blocked + 1] = { kind = "RemovePanelInfo", inCombat = true } end
-        end)
-      end
-      M.SetGamepadFocus(frame, true)
+--- Closes it again (OnPopupClosed). Does nothing when it's closed already.
+function M.CloseStaticPopup(frame)
+  local visible = _G.GamepadMode.PopupHandler.visiblePopups
+  for i, popup in ipairs(visible) do
+    if popup == frame then
+      table.remove(visible, i)
+      frame:Hide()
+      M.SecureManagerCall("HandlePopupHide", frame)
+      return
     end
-    _G.EventRegistry:TriggerEvent("Gamepad.RefreshFrameFocus") -- FrameShown's own, before the return frame is set
-    manager.popupReturnFrames[frame] = returnFrame
-  end)
-
-  Wrapped("HandlePopupHide", function(frame)
-    local index = ListIndex(frame)
-    if not index then return end
-    local returnFrame = manager.popupReturnFrames[frame]
-    manager.popupReturnFrames[frame] = nil
-    table.remove(manager.shownFrames, index)
-    local first = manager.shownFrames[1]
-    if manager.focusedFrame == frame then
-      if not manager.isUIFocused then
-        manager.focusedFrame = first
-      elseif CanFocus(returnFrame) then
-        M.SetGamepadFocus(returnFrame, true)
-      elseif CanFocus(first) then
-        M.SetGamepadFocus(first, true)
-      else
-        M.SetGamepadFocus(nil, false)
-      end
-    end
-    _G.EventRegistry:TriggerEvent("Gamepad.RefreshFrameFocus")
-  end)
+  end
 end
 
 --- Installs fakes of the controller UI the addon reads (GamepadMode, EventRegistry,
@@ -4034,6 +4117,7 @@ function M.InstallGamepadUI()
       isUIFocused = false,
       GetActiveFrame = function(self) return self.focusedFrame end,
     },
+    PopupHandler = { visiblePopups = {} },
     CreateBindingGroup = NewBindingGroup,
     ActivateBindingGroup = ActivateGroup,
     DeactivateBindingGroup = DeactivateGroup,
@@ -4091,10 +4175,6 @@ function M.InstallGamepadUI()
   return LoadBlizzardTabIndicators()
 end
 
-local function CallOptional(frame, method)
-  if frame and type(frame[method]) == "function" then frame[method](frame) end
-end
-
 --- Mirrors the FrameControlsManager: when the frame changes, the old frame's UnfocusGamepad
 --  runs while focusedFrame still points at it (even if the UI was already unfocused, so a
 --  frame can be unfocused twice), then the state changes, the new frame's FocusGamepad runs,
@@ -4130,7 +4210,7 @@ function M.SetGamepadFocus(frame, isUIFocused)
     CallOptional(frame, "FocusGamepad")
     CallOptional(frame, "StartFocus")
   end
-  _G.EventRegistry:TriggerEvent("Gamepad.RefreshFrameFocus")
+  M.RefreshGamepadFocus()
 end
 
 --- Clears the manager state without firing any event, like ResetVars when the gamepad UI
@@ -4138,7 +4218,7 @@ end
 function M.ClearGamepadFocusState()
   local manager = _G.GamepadMode.FrameControlsManager
   manager.focusedFrame, manager.isUIFocused = nil, false
-  manager.shownFrames, manager.popupReturnFrames = {}, {}
+  manager.shownFrames, manager.popupReturnFrames, manager.isPopupFrame = {}, {}, {}
 end
 
 --- "Gamepad" or "Mkb": what C_InputInterfaceStyle.GetCurrentStyle reports.

@@ -982,24 +982,42 @@ end
     end
   end)
 
-  -- Spec 038 F1 (CLAUDE.md's exception). The manager's other methods aren't wrapped, and it reads the fields unguarded.
+  -- Spec 038 F1 and F2 (CLAUDE.md's exception). The manager's other methods aren't wrapped, and it reads its fields
+  -- unguarded.
   local MANAGER_NAMES = { "HandlePopupShown", "HandlePopupHide", "FrameShown", "FrameHidden", "FocusFrame",
     "FocusNextFrame", "FocusPreviousFrame", "SetUIFocusState", "ToggleUIFocus", "UseCustomNavigation",
     "useCustomNavigation", "SkipGamepadAutoFocus", "skipGamepadAutoFocus", "shownFrames", "focusedFrame",
     "returnToPlayerControl", "dismissOnUnfocus", "disableFrameFocusPagingWhenFocused", "skipFrameDeactivation",
-    "FrameControlManagerGroup", "disallowGamepadUnfocus", "suspendedButton", "unsuspendToFrame" }
+    "FrameControlManagerGroup", "disallowGamepadUnfocus", "suspendedButton", "unsuspendToFrame",
+    "isPopupFrame", "popupReturnFrames" }
   -- Everything WindowFocus.lua does with the manager, and how often. Any other mention of it fails.
   local MANAGER_USES = {
     ["local function Manager()"] = 1,
     ['local manager = type(GamepadMode) == "table" and GamepadMode.FrameControlsManager'] = 1,
     ['type(manager) == "table" and manager or nil'] = 1,
-    ["local manager = Manager()"] = 4,
-    ["manager ~= nil"] = 2,
+    ["local manager = Manager()"] = 9,
+    ["local frames, manager = parked, Manager()"] = 1,
+    ["local manager, tried, run = Manager(), {}, {}"] = 1,
+    ["manager ~= nil"] = 4,
+    ["if not (manager and"] = 1,
+    ["if not (parked and manager and"] = 1,
     ["if manager then"] = 1,
     ['type(manager.HandlePopupShown) == "function"'] = 1,
     ['type(manager.HandlePopupHide) == "function"'] = 1,
-    ['type(manager.GetActiveFrame) == "function"'] = 1,
+    ['type(manager.GetActiveFrame) == "function"'] = 2,
     ["manager.isUIFocused == true and manager:GetActiveFrame() == window"] = 1,
+    -- F2: parking only reads these, and calls these two.
+    ["manager.isUIFocused == true and ns.ControllerUI.IsGamepadStyle()"] = 1,
+    ['type(manager.FrameShown) == "function"'] = 1,
+    ['type(manager.FrameHidden) == "function"'] = 1,
+    ['type(manager.shownFrames) == "table"'] = 2,
+    ['type(manager.isPopupFrame) == "table"'] = 1,
+    ["manager.isUIFocused == true and manager:GetActiveFrame() or nil, nil"] = 1,
+    ["ipairs(manager.shownFrames)"] = 3,
+    ["not manager.isPopupFrame[frame]"] = 1,
+    ["if manager.isPopupFrame[frame] and not entries[frame]"] = 1,
+    ["pcall(manager.FrameHidden, manager, frame)"] = 1,
+    ["pcall(manager.FrameShown, manager, frame, false, not WindowFocus.IsUIFocused())"] = 1,
     ["pcall(manager.HandlePopupShown, manager, window)"] = 1,
     ["pcall(manager.HandlePopupHide, manager, window)"] = 1,
   }
@@ -1031,15 +1049,69 @@ end
     return nil
   end
 
-  it("spec 038 F1: only WindowFocus.lua calls the frame controls manager, with its two pop-up calls only", function()
+  it("spec 038 F1: only WindowFocus.lua calls the frame controls manager, with its four wrapped calls only", function()
     for _, file in ipairs(files) do
       local found = ManagerNameUse(Read(file), file)
       assert.is_nil(found, file .. " uses " .. tostring(found))
     end
     local code = CodeLines(Read(WINDOW_FOCUS))
     for _, line in ipairs({ "pcall(manager.HandlePopupShown, manager, window)",
-        "pcall(manager.HandlePopupHide, manager, window)", MARK_IGNORED_LINE }) do
+        "pcall(manager.HandlePopupHide, manager, window)", "pcall(manager.FrameHidden, manager, frame)",
+        "pcall(manager.FrameShown, manager, frame, false, not WindowFocus.IsUIFocused())", MARK_IGNORED_LINE }) do
       assert.equal(1, select(2, code:gsub(line:gsub("%p", "%%%0"), "")), line)
+    end
+  end)
+
+  -- Spec 038 F2: Blizzard's frames pass through WindowFocus.lua. It may only call these on them, and writes only to
+  -- its own tables.
+  local FRAME_CALLS = { "frame:IsForbidden()", "frame:IsShown()", 'frame:IsObjectType("EditBox")',
+    "frame:GetParent()", "parent:GetParent()", "manager:GetActiveFrame()" }
+  local WRITTEN = { ns = true, WindowFocus = true, entries = true, entry = true, parked = true, tried = true,
+    run = true }
+  local ONLY_READ = { manager = true, types = true, api = true, registry = true, table = true, GamepadMode = true,
+    Enum = true, C_Timer = true }
+
+  -- The first line that breaks that, or nil.
+  local function FrameMisuse(text)
+    for line in (CodeLines(text) .. "\n"):gmatch("([^\n]*)\n") do
+      local code = line
+      for _, call in ipairs(FRAME_CALLS) do code = code:gsub("%f[%w_]" .. call:gsub("%p", "%%%0"), "nil") end
+      code = code:gsub('"[^"]*"', '""')
+      if code:find(":%s*[%a_]") and not code:find("^function ") then return line end
+      -- What a list holds is a Blizzard frame: parked[1].x, parked[1]:Hide().
+      if code:find("%]%s*[%.%[]") then return line end
+      for name in code:gmatch("%f[%w_%.]([%a_][%w_]*)%s*[%.%[]") do
+        if not (WRITTEN[name] or ONLY_READ[name]) then return line end
+      end
+      for target in code:gsub("[=~<>]=", " "):gmatch("([^=]*)=") do
+        for name in target:gmatch("%f[%w_%.]([%a_][%w_]*)%s*[%.%[]") do
+          if not WRITTEN[name] and not code:find("^%s*local ") then return line end
+        end
+      end
+    end
+    return nil
+  end
+
+  it("spec 038 F2: WindowFocus.lua writes no field on a frame, and calls only read methods on one", function()
+    assert.is_nil(FrameMisuse(Read(WINDOW_FOCUS)))
+  end)
+
+  it("the spec 038 F2 frame check flags writes and other methods", function()
+    for _, line in ipairs({ "frame.sofaParked = true", "frame:Hide()", "    if x then frame.sofaParked = true end",
+        'frame["x"] = 1', "window.x = 1", "parent.x = nil", "focused.x, entry.open = 1, true", "parked[1].x = 1",
+        "parked[1]:Hide()", "window:Show()", "parent:Hide()", "frame:SetParent(UIParent)", "pcall(frame.Hide, frame)",
+        "UIParent:Show()", 'frame:HookScript("OnHide", F)', "manager.x = 1", "GamepadMode.x = 1",
+        'frame:IsObjectType("Frame")' }) do
+      assert.equal(line, FrameMisuse(Read(WINDOW_FOCUS) .. "\n" .. line))
+    end
+    for _, line in ipairs({ "-- frame:Hide()", "entry.open = frame:IsShown()", "parked[1] = frame" }) do
+      assert.is_nil(FrameMisuse(line), line)
+    end
+  end)
+
+  it("spec 038 F2: no file names RunBinding, which is blocked for addon code", function()
+    for _, file in ipairs(files) do
+      assert.is_nil(Read(file):find("RunBinding", 1, true), file .. " names RunBinding")
     end
   end)
 
@@ -1055,7 +1127,9 @@ end
     for _, line in ipairs({ "manager.isUIFocused = true", "manager:SuspendFrame()", "manager:HideActiveFrames()",
         "Manager():SuspendFrame()", "manager.anything = 1", 'manager["x"] = 1',
         "GamepadMode.FrameControlsManager:SuspendFrame()", "local manager = Manager()",
-        "pcall(manager.HandlePopupHide, manager, window)" }) do
+        "pcall(manager.HandlePopupHide, manager, window)", "manager.shownFrames[1] = nil",
+        "manager.isPopupFrame[frame] = nil", "manager.popupReturnFrames[window] = nil",
+        "pcall(manager.FrameHidden, manager, frame)" }) do
       assert.is_truthy(ManagerNameUse(real .. "\n" .. line, WINDOW_FOCUS), line)
     end
     assert.equal("SmartNavigation_MarkFrameIgnored",

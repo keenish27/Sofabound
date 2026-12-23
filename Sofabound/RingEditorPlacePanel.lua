@@ -115,8 +115,8 @@ local function DrawAction()
   panel.icon:SetTexture(view.icon)
 end
 
-local function DrawFooter(gamepad)
-  if not gamepad then
+local function DrawFooter(shown)
+  if not shown then
     ControllerUI.HideFooter(panel.footer)
     return
   end
@@ -126,7 +126,7 @@ local function DrawFooter(gamepad)
 end
 
 local function DrawTooltip()
-  local tooltip = view.holding and not view.heldRing and view.tooltip
+  local tooltip = view.holding and not view.heldRing and not view.waiting and view.tooltip
   if tooltip then
     Tooltip.ShowAction(panel, tooltip.kind, tooltip.id)
   else
@@ -138,10 +138,10 @@ local function DrawPanel()
   DrawTitle()
   panel.instruction:SetText(Text(INSTRUCTION))
   DrawAction()
-  local gamepad = ControllerUI.IsGamepadStyle()
-  DrawFooter(gamepad)
-  Art.ShowGlow(panel.glow, gamepad)
-  Art.ShowGlow(panel.titleBox.glow, gamepad)
+  local focused = ControllerUI.IsGamepadStyle() and not view.waiting
+  DrawFooter(focused)
+  Art.ShowGlow(panel.glow, focused)
+  Art.ShowGlow(panel.titleBox.glow, focused)
   DrawTooltip() -- last: other addons' tooltip hooks can run code, even hide the panel
 end
 
@@ -153,6 +153,7 @@ end
 --    heldRing  what's held is that same ring
 --    moving    the ring was picked up from the bar: X Unbind and B Cancel, else B Back alone
 --    name      the held action's raw name (escaped here)
+--    waiting   a window or pop-up has the focus: no footer, glow or tooltip
 --    tooltip   { kind = "spell" or "item", id = number } for a held spell or item, else nil
 function RingEditorPlacePanel.Draw(newView)
   if not panel then

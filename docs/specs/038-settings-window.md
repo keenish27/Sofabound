@@ -205,7 +205,14 @@ Added 2026-12-22 (F1, user decision). Applies to Settings **and the ring editor*
 - The View button and clicking the world take focus off all windows, ours included, so the player's own buttons work again.
 - Sofabound's Auction House shortcuts work while the Auction House has focus, even with a Sofabound window open.
 - Blizzard's yellow arrow doesn't show on a Sofabound window.
-- The ring placing panel doesn't join and works as before. With Gamepad UI off nothing changes.
+- **Placing a ring (F2):** the placing panel doesn't join. While a ring is being placed, the other windows stay open but leave the
+  LT/RT switching, so the triggers reach the action bar. Those still open rejoin when placing ends. If the
+  editor comes back, it takes focus; otherwise one of them does. If combat ended placing, this waits until after the fight.
+- If a window or pop-up takes focus while placing, placing waits: the panel stays with what's held, but frees its keys and hides its
+  footer, glows and tooltip. It all comes back when nothing has focus (the window is closed, or View).
+- Placing doesn't start while a pop-up, a loot window or the Auction House's Buy dialog is open. A red line says "Finish with the open
+  pop-up or loot window first." Otherwise the next A could accept or buy something.
+- With Gamepad UI off nothing changes.
 
 ### Gamepad UI off, and the mouse
 - With Gamepad UI off there's no footer, arrow, glow, focus band or button icons. The keys still work.
@@ -228,6 +235,8 @@ No change: the same keys, values and defaults, so nobody loses a setting. The wi
 - No Blizzard settings templates, dropdowns or menus.
 - **Accepted risk (user, 2026-12-22):** joining Blizzard's window switching was built before an in-game probe. Other addons do it
   (`docs/tasks/038-settings-window/F1.md`), and AC18 passed in game with our windows (user, 2026-12-22).
+- **Placing with other windows open (F2):** the windows leave and rejoin through the wrapped `FrameHidden` / `FrameShown`, out of combat only. Probe
+  P4 worked with the bags open. **Accepted risk (user, 2026-12-22):** it wasn't tested with the Auction House.
 - **Addon menu entry (F3):** probe P3 passed in game through BagSmith's entry (user, 2026-12-22). AC20 checks Sofabound's own. The
   menu joins the same window switching as our windows, so they open one frame after the choice, once the menu has closed. Blizzard's menu button is never
   touched from addon code. The TOC names the one global function the menu calls.
@@ -338,6 +347,11 @@ None.
 - [ ] AC20 (in game): Sofabound is in the addon menu with its icon. A, left-click and right-click work, with and without another window
   open, and the opened window has focus. In combat it shows the red refusal or the menu doesn't open. No failed-action message, blocked action, Lua error or
   stuck buttons afterwards.
+- [ ] AC21: Starting to place takes every other window but pop-ups off the LT/RT list. Every way placing ends puts back, once, those still open,
+  after combat if it's refused. Placing waits while a window or pop-up has focus, and doesn't start with a pop-up or the Buy dialog
+  open (unit test).
+- [ ] AC22 (in game): With the bags, the Auction House or both open, a ring can be placed on any bar, and LT/RT, buying and abilities work
+  afterwards. No failed-action message, blocked action, Lua error or stuck buttons.
 
 ## Open questions
 None.

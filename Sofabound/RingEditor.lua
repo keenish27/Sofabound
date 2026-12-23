@@ -1249,9 +1249,10 @@ function RingEditor.IsShown()
   return Internal.IsWindowShown() or Internal.IsPlacing()
 end
 
---- Whether the editor has the controller keys: focused, or placing. Other modules leave the keys alone then.
+--- Whether the editor has the controller keys: focused, or placing with no window focused. Other modules leave the
+-- keys alone then.
 function RingEditor.HoldsKeys()
-  return Internal.IsPlacing() or (Internal.IsWindowShown() and ns.WindowFocus.HasFocus(frame))
+  return Internal.PlacingHoldsKeys() or (Internal.IsWindowShown() and ns.WindowFocus.HasFocus(frame))
 end
 
 --- Test and T8-T10 helpers: the window, the binding owner and the focus state (read only).

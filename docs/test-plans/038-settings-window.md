@@ -27,7 +27,7 @@ it. Log in and `/reload`: Sofabound shows 0.11.0.
 
 Controller with Enable Gamepad UI (Beta) on, plus mouse and keyboard. Two rings with slices, one of them on your
 action bar. An ability to use, and weak enemies you can stay in combat with. Access to the Auction House for B.
-Don't place a ring while the Buy dialog is open (an older gap: A can then still buy).
+Placing a ring with the Buy dialog open should be refused (K3): use a cheap item, in case A still buys.
 
 ## A. Combat (do first)
 
@@ -182,6 +182,28 @@ Footers, left to right: category list **A Select, LB/RB Category, B Close** (Bac
 If A1 and A2 pass, `/fix-results` can record in `docs/client-facts.md` that a `Minimap` child button takes right-clicks
 and drags in combat without taint.
 
+## K. Placing a ring with other windows open (F2, new; K1-K6 first of all)
+"Works" means LT, RT and both light up the action bar, and the ring goes on the slot you pressed.
+
+- **K1 (reload)** Auction House open: `/sofa rings`, Y on a ring, place it with LT held. It works, the Auction House stays open, and the
+  editor comes back with focus. Close the editor. Then switch tabs, search, and buy something cheap: all normal.
+- **K2 (reload)** Same with the Auction House **and** the bags open, but press B instead of placing. Close the editor: LT/RT reach both windows. Buy
+  something cheap again. **RECORD** any flicker, or an LT/RT icon left on a window while placing.
+- **K3** With the Buy dialog open on a cheap item, LT/RT to the editor and press Y: a red line ("Finish with the open pop-up or loot
+  window first."), the editor stays open and nothing is bought. If you can, try it with a loot window, loot roll or guild invite too.
+- **K4 (reload)** Bags open: place a ring, once each with LT, RT and both. Change page with LB+RB while placing.
+- **K5 (reload)** Bags open, start placing, then pull an enemy. Placing ends. During the fight abilities, jump and LT/RT work. After it, the
+  bags may take focus: press View, and your buttons work.
+- **K6** After K1-K5: abilities, a mailbox, and walking all work, with no failed-action message, blocked action or Lua error.
+- **K7** While placing, open the bags with the mouse or keyboard: the panel loses its footer and glow, and the bags get the buttons. Close them
+  (or press View): the panel gets them back and placing works. Repeat with a spell held: its icon and name stay.
+- **K8** While placing with the bags open, close the bags, then press B. The editor comes back and the bags stay closed.
+- **K9** Bags open, end placing with Escape, Alt-Z, `/sofa settings` and `/sofa rings`. Each time the bags can be reached with LT/RT afterwards.
+- **K10** Use the bag search box, then LT/RT to the editor, Y, close the bags, B, and close the editor: jump and abilities work at once.
+- **K11** No other window open: placing works as before. **RECORD** what View does while placing with the bags open (a red Blizzard line is expected).
+
+**F2 retest list:** K1-K11, I1-I3, I8, C9 and H1.
+
 ## Results
 
 ### 2026-12-22, commit 1cfd37b (0.11.0)
@@ -217,3 +239,10 @@ The user reported these without details per step. Nothing was reported for the R
 | Step | Result | Seen |
 |---|---|---|
 | P3 (`docs/tasks/038-settings-window/F3.md`) | P | Reported as a whole, without detail per step. It ran through BagSmith's entry, so J1-J6 are untested |
+
+### 2026-12-22, commit 3ed86ef (probes for F2, `docs/tasks/038-settings-window/F2.md`)
+| Step | Result | Seen |
+|---|---|---|
+| P2, step 3 | F | `RunBinding` was blocked, with a blocked-action popup. Focus stayed on the bags |
+| P4, bags open | P | Reported as a whole, without detail per step |
+| P4, Auction House open | not tested | The user accepted the fix without it. K1-K3 check it |

@@ -228,8 +228,13 @@ something as confirmed unless the user saw it.
 - LT/RT window focus (2026-12-22, spec 038 F1, in-game steps I1-I10): our own non-secure windows can join Blizzard's window
   switching through `HandlePopupShown` / `HandlePopupHide` on `GamepadMode.FrameControlsManager`, called out of combat from
   `WindowFocus.lua`. LT/RT reached our window, the Auction House and the bags. No failed-action message, blocked action or
-  error after buying, using a mailbox, or combat starting with our window focused. Untested: calling either in combat, and
-  `FrameShown` / `FrameHidden`.
+  error after buying, using a mailbox, or combat starting with our window focused. Untested: calling either in combat.
+- Taking Blizzard's windows off that switching (2026-12-22, spec 038 F2, probe P4 from `/run`, out of combat): with the bags open, the wrapped
+  `FrameHidden` on every listed window as our placing panel showed, and `FrameShown` (called with the frame only) on those still shown as it hid, let the
+  triggers work the action bar while placing. Reported as "worked", with no detail per step. Untested: the Auction House, several windows at
+  once, pop-ups, and combat.
+- `RunBinding("TOGGLEUIFOCUS")` from addon code (2026-12-22, spec 038 F2, probe P2, `OnUpdate`, out of combat) was blocked: a blocked-action
+  popup naming `ForceTaint_Strong`, and focus stayed on the bags. Never call `RunBinding` from addon code.
 
 ## Smart navigation: D-pad cursor and scrolling
 - `SmartNavigation:SetScrollFrameForFrame(AuctionHouseFrame, <list>.ScrollBox)` called from addon

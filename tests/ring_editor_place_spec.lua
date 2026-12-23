@@ -555,22 +555,22 @@ describe("placing a ring (spec 033 T3)", function()
       end
     end)
 
-    it("the AH Buy dialog doesn't take A and B; it gets them back once the editor is closed", function()
+    it("the AH Buy dialog, opened while placing, doesn't take A and B until the editor is closed", function()
       local BUY_A = "CLICK SofaboundAHBuyConfirmA:LeftButton"
       local dialog = LoadAH().BuyDialog
+      wow.SetGamepadFocus(Editor.GetFrame(), true)
+      Press("PAD4")
+      wow.AdvanceTime(0.1) -- so the two polls don't run in the same frame
       dialog:StartPurchase()
       dialog:SetState("PriceConfirmed")
-      wow.SetGamepadFocus(Editor.GetFrame(), true)
-      assert.equal("CLICK SofaboundRing_Editor_A:LeftButton", KeyAction("PAD1"))
-      wow.AdvanceTime(0.35) -- so the two polls don't run in the same frame
-      Press("PAD4")
       AssertKept({ PAD1 = 8, PAD2 = 7 }, 5)
       wow.SetGamepadActiveBar("Left")
       PressWith("PAD1", LT)
       assert.equal("macro", wow.actions[Slot(1, 16)].type)
       assert.equal(0, dialog.purchases)
-      Press("PAD4")
-      assert.is_true(wow.CloseSpecialWindows())
+      wow.AdvanceTime(0.25)
+      assert.equal("CLICK SofaboundRing_Editor_A:LeftButton", KeyAction("PAD1"))
+      Editor.Close()
       wow.AdvanceTime(0.25)
       assert.equal(BUY_A, KeyAction("PAD1"))
     end)

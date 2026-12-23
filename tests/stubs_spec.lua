@@ -965,6 +965,96 @@ describe("wow_stubs controller UI support", function()
     assert.same({}, wow.blocked)
   end)
 
+  -- FrameControlsManager.lua:384-552, 934-1007 and StaticPopupGamepad.lua (spec 038 F2).
+  describe("the manager's FrameShown and FrameHidden", function()
+    local manager, a, b, popup
+
+    before_each(function()
+      wow.InstallGamepadUI()
+      manager = _G.GamepadMode.FrameControlsManager
+      a, b, popup = _G.CreateFrame("Frame"), _G.CreateFrame("Frame"), _G.CreateFrame("Frame")
+      wow.SetInputStyle("Gamepad")
+    end)
+
+    it("add a frame once, with or without focus, and pass the focus on", function()
+      assert.is_true(manager:FrameShown(a, false, true))
+      assert.is_true(manager:FrameShown(b, false, false))
+      assert.is_false(manager:FrameShown(b, false, true)) -- listed already: no focus either
+      assert.same({ a, true, 2 }, { manager.focusedFrame, manager.isUIFocused, #manager.shownFrames })
+      assert.is_true(manager:FrameHidden(a))
+      assert.equal(b, manager.focusedFrame)
+      assert.is_true(manager:FrameHidden(b))
+      assert.is_false(manager:FrameHidden(b))
+      assert.is_nil(manager.focusedFrame)
+      assert.is_false(manager.isUIFocused)
+      manager:FrameShown(a, false, false) -- the UI focus turns on, but the frame isn't told
+      assert.same({ a, true }, { manager.focusedFrame, manager.isUIFocused })
+    end)
+
+    it("keep the UI focus on when the frames left are hidden", function()
+      manager:FrameShown(a)
+      manager:FrameShown(b)
+      a:Hide()
+      manager:FrameHidden(b)
+      assert.same({ true, 1 }, { manager.isUIFocused, #manager.shownFrames })
+      assert.is_nil(manager.focusedFrame)
+    end)
+
+    it("do nothing with Gamepad UI off, and are refused in combat and under the restriction", function()
+      wow.InstallRestrictedActions()
+      wow.SetInputStyle("Mkb")
+      manager:FrameShown(a)
+      assert.same({}, manager.shownFrames)
+      wow.SetInputStyle("Gamepad")
+      for i, set in ipairs({ function(v) wow.inCombat = v end, function(v) wow.SetAddOnRestriction(0, v) end }) do
+        set(true)
+        manager:FrameShown(a)
+        manager:FrameHidden(a)
+        assert.equal(2 * i, #wow.blocked)
+        assert.same({}, manager.shownFrames)
+        wow.SecureManagerCall("FrameShown", a) -- Blizzard's own call isn't
+        wow.SecureManagerCall("FrameHidden", a)
+        assert.equal(2 * i, #wow.blocked)
+        set(false)
+      end
+    end)
+
+    it("move the LT, RT and View hints on listed frames only", function()
+      local shown = {}
+      for name, frame in pairs({ a = a, b = b, popup = popup }) do
+        for _, hint in ipairs({ "Left", "Right", "Focus" }) do
+          frame["Show" .. hint .. "JumpHint"] = function() shown[name .. hint] = true end
+          frame["Hide" .. hint .. "JumpHint"] = function() shown[name .. hint] = nil end
+        end
+      end
+      manager:FrameShown(a)
+      manager:FrameShown(popup)
+      manager:FrameShown(b, false, false)
+      assert.same({ aLeft = true, bRight = true }, shown)
+      wow.SetGamepadFocus(popup, false)
+      assert.same({ popupFocus = true }, shown)
+      wow.SetGamepadFocus(popup, true)
+      manager:FrameHidden(a) -- off the list with its hint on
+      manager:FrameHidden(popup)
+      assert.same({ aLeft = true }, shown)
+    end)
+
+    it("raise when a visible pop-up is off the list, and a hideOnEscape one closes when it loses the focus", function()
+      manager:FrameShown(a)
+      wow.OpenStaticPopup(popup)
+      assert.same({ popup, true }, { manager.focusedFrame, manager.isPopupFrame[popup] })
+      wow.SetGamepadFocus(popup, false)
+      assert.has_error(function() manager:FrameHidden(popup) end, "Frame is not tracked by FrameControlsManager")
+      wow.CloseStaticPopup(popup)
+      popup.hideOnEscape = true
+      wow.OpenStaticPopup(popup)
+      wow.SetGamepadFocus(a, true)
+      assert.is_false(popup:IsShown())
+      assert.same({ a }, manager.shownFrames)
+      assert.same({}, _G.GamepadMode.PopupHandler.visiblePopups)
+    end)
+  end)
+
   it("the manager's pop-up calls and the ignore mark are refused in combat and under the restriction", function()
     wow.InstallGamepadUI()
     wow.SetInputStyle("Gamepad")

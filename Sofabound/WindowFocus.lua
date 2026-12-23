@@ -1,11 +1,11 @@
--- Joins Sofabound's windows to Blizzard's LT/RT window switching (spec 038, "Focus with other windows"). The only
--- file that may call the frame controls manager: HandlePopupShown and HandlePopupHide, which SecureHelper runs
--- securely out of combat. Never its other methods, and never write a field it reads unguarded: that would taint it.
+-- Joins Sofabound's windows to Blizzard's LT/RT switching and parks Blizzard's while a ring is placed (spec 038, F2).
+-- The only file that may call the frame controls manager, and only its four SecureHelper-wrapped calls, out of combat.
+-- Never its other methods, and never write a field on it or on a Blizzard frame: that would taint it.
 local _, ns = ...
 
-local type, pairs, pcall = type, pairs, pcall
+local type, pairs, ipairs, pcall, tremove = type, pairs, ipairs, pcall, table.remove
 local InCombatLockdown = InCombatLockdown
--- GamepadMode, EventRegistry, C_RestrictedActions, Enum and C_Timer are read at call time.
+-- GamepadMode, EventRegistry, C_RestrictedActions, Enum, C_Timer and UIParent are read at call time.
 
 local WindowFocus = {}
 ns.WindowFocus = WindowFocus
@@ -20,6 +20,8 @@ local RETRY = 0.2 -- seconds; the restriction can outlast lockdown
 local entries = {}
 local callbackOwner = {} -- private owner for the EventRegistry callback
 local listening = false
+-- Blizzard's windows taken off the list, in the order they go back: the first had focus. waiting: Unpark was refused.
+local parked
 
 --- Whether the Combat addon restriction is on, which isn't the same as lockdown. False when it's missing, nil when
 -- it can't be read.
@@ -55,6 +57,12 @@ local function CanJoin()
     and type(manager.GetActiveFrame) == "function" and ns.ControllerUI.IsGamepadStyle()
 end
 
+--- Whether Blizzard's switching has focus on any window. Its LT/RT then switch windows, not the action bar.
+function WindowFocus.IsUIFocused()
+  local manager = Manager()
+  return manager ~= nil and manager.isUIFocused == true and ns.ControllerUI.IsGamepadStyle()
+end
+
 local function ManagerFocuses(window)
   local manager = Manager()
   return manager ~= nil and manager.isUIFocused == true and manager:GetActiveFrame() == window
@@ -82,7 +90,19 @@ local function Check(window, entry)
   entry.onChange(focused)
 end
 
+-- A parked window that Blizzard lists again is Blizzard's to manage: its later close must count.
+local function ForgetListed()
+  local manager = Manager()
+  if not (parked and manager and type(manager.shownFrames) == "table") then return end
+  for _, frame in ipairs(manager.shownFrames) do
+    for i = #parked, 1, -1 do
+      if parked[i] == frame then tremove(parked, i) end
+    end
+  end
+end
+
 local function CheckAll()
+  ForgetListed()
   for window, entry in pairs(entries) do Check(window, entry) end
 end
 
@@ -116,6 +136,89 @@ local function Add(window, entry)
   entry.tracked = ManagerFocuses(window)
 end
 
+-- nil when it can't be read: a forbidden frame.
+local function ReadShown(frame)
+  local ok, shown = pcall(function()
+    if frame:IsForbidden() then return nil end
+    return frame:IsShown() and true or false
+  end)
+  if not ok then return nil end
+  return shown
+end
+
+-- Whether a parked window is still open: it and every parent say so. Not IsVisible, which Alt-Z turns off by hiding
+-- UIParent. Never an edit box: Blizzard lists one only while it's typed in.
+local function CanGoBack(frame)
+  local ok, open = pcall(function()
+    if not ReadShown(frame) or frame:IsObjectType("EditBox") then return false end
+    local parent = frame:GetParent()
+    while parent and parent ~= UIParent do
+      if not ReadShown(parent) then return false end
+      parent = parent:GetParent()
+    end
+    return true
+  end)
+  return ok and open
+end
+
+local function CanPark()
+  local manager = Manager()
+  return manager ~= nil and type(manager.FrameShown) == "function" and type(manager.FrameHidden) == "function"
+    and type(manager.GetActiveFrame) == "function" and type(manager.shownFrames) == "table"
+    and type(manager.isPopupFrame) == "table" and ns.ControllerUI.IsGamepadStyle()
+end
+
+--- Whether a shown pop-up that isn't Sofabound's is in the switching, with or without focus. Parking the windows
+-- would give it the focus. One that can't be read counts.
+function WindowFocus.HasPopup()
+  if not CanPark() then return false end
+  local manager = Manager()
+  for _, frame in ipairs(manager.shownFrames) do
+    if manager.isPopupFrame[frame] and not entries[frame] and ReadShown(frame) ~= false then return true end
+  end
+  return false
+end
+
+-- The window with focus, else any that's left, or nil. Never a pop-up: Blizzard needs a visible one in the list, and
+-- losing focus can dismiss it.
+local function NextToPark(tried)
+  local manager = Manager()
+  local focused, other = manager.isUIFocused == true and manager:GetActiveFrame() or nil, nil
+  for _, frame in ipairs(manager.shownFrames) do
+    if not tried[frame] and not manager.isPopupFrame[frame] and ReadShown(frame) ~= nil then
+      if frame == focused then return frame end
+      other = other or frame
+    end
+  end
+  return other
+end
+
+local function PutBack()
+  local frames, manager = parked, Manager()
+  parked = nil -- first: the calls below can run other code
+  if not (manager and ns.ControllerUI.IsGamepadStyle()) then return end
+  for _, frame in ipairs(frames) do
+    if CanGoBack(frame) then pcall(manager.FrameShown, manager, frame, false, not WindowFocus.IsUIFocused()) end
+  end
+end
+
+--- Takes every window but pop-ups off the switching, until Unpark. Always the focused one next: the others may show an
+-- LT or RT icon, which Blizzard never hides on a window off the list. Does nothing when Blizzard would refuse it.
+function WindowFocus.Park()
+  if Locked() then return end
+  if parked then PutBack() end
+  if not (CanPark() and Listen()) then return end
+  local manager, tried, run = Manager(), {}, {}
+  parked = run
+  local frame = NextToPark(tried)
+  while frame and parked == run do -- other code can end it during a call
+    tried[frame] = true -- once each, also when the call fails
+    run[#run + 1] = frame
+    pcall(manager.FrameHidden, manager, frame)
+    frame = NextToPark(tried)
+  end
+end
+
 --- Registers a window, once. `onChange(focused)` runs when it gains or loses focus while joined, never from Join
 -- or Leave.
 function WindowFocus.Register(window, onChange)
@@ -127,12 +230,17 @@ end
 function WindowFocus.Join(window)
   local entry = entries[window]
   entry.open, entry.tracked, entry.focused = true, false, true
-  if not Locked() then Add(window, entry) end
+  if Locked() then return end
+  if parked and parked.waiting then PutBack() end -- first, so this window ends up with the focus
+  Add(window, entry)
 end
 
 local function FinishLeaving()
   if InCombatLockdown() then return end -- PLAYER_REGEN_ENABLED comes again
   local locked, waiting = Locked(), false
+  if parked and parked.waiting then
+    if locked then waiting = true else PutBack() end
+  end
   for window, entry in pairs(entries) do
     if entry.stale and locked then
       waiting = true
@@ -157,11 +265,21 @@ function WindowFocus.Leave(window)
   if not InCombatLockdown() then C_Timer.After(RETRY, FinishLeaving) end
 end
 
+--- Puts the parked windows that are still open back. One takes focus if no window has it. While the calls are
+-- refused, it waits until after combat.
+function WindowFocus.Unpark()
+  if not parked then return end
+  if not Locked() then return PutBack() end
+  parked.waiting = true
+  if not InCombatLockdown() then C_Timer.After(RETRY, FinishLeaving) end
+end
+
 ns.RegisterEvent("PLAYER_REGEN_ENABLED", FinishLeaving)
 -- The manager drops every window without its event when the client leaves the gamepad style. Unverified on Forever:
 -- an unknown event must not break the rest of the file.
 pcall(ns.RegisterEvent, "INPUT_DEVICE_INTERFACE_TRANSITION", function()
   if ns.ControllerUI.IsGamepadStyle() then return end
+  parked = nil
   for window, entry in pairs(entries) do
     Check(window, entry)
     entry.joined, entry.stale, entry.tracked = false, false, false
