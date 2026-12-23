@@ -40,6 +40,7 @@ With a controller, the player picks a flight from a list with Up and Down, inste
 11. Changing area, or taking or giving back the D-pad for any other reason out of combat, waits until no D-pad direction is held.
     Otherwise Blizzard never sees the release and its cursor keeps moving. When combat starts, the keys are let go at once.
     While a direction is held in the Map, Blizzard's cursor keeps stepping and the list follows, then RB's switch happens.
+    In the same way, LB and RB are taken only once neither is held, or targeting mode sticks (user decision, 2026-12-23, F1).
 
 ## Design
 From the ui-designer (2026-12-23). A narrow panel beside Blizzard's flight map, with Blizzard's metal frame and the rows, arrow
@@ -52,6 +53,8 @@ Atlas and export sources are Blizzard's own flight map, Options list and `Defaul
 - Its parent is `UIParent`, never the map: Blizzard's cursor searches the map's children and would stop on our scroll bar. It
   isn't in `UIPanelWindows` or `UISpecialFrames`. It can't be moved.
 - On narrow screens, or with right action bars, it can overlap open bags. Nothing moves to make room.
+- The focused window is on top: the panel comes to the front when the map gets controller focus. Another window, such as the
+  character window, may cover it while that window has focus (user decision, 2026-12-23, F2).
 - Blizzard's tooltip can cover some rows for points near the map's right edge. It's never moved.
 
 ### Layout
@@ -211,7 +214,9 @@ None.
 - [ ] AC11: After a flight, casting and using a mailbox bring no failed-action message, popup or Lua error.
 - [ ] AC12: The panel matches the Design section.
 - [ ] AC13: It opens in the List. The glow, arrow, bar and prompts match the States table in each area.
-- [ ] AC14: Out of combat, the D-pad is never taken or given back while a direction is held.
+- [ ] AC14: Out of combat, the D-pad is never taken or given back while a direction is held, and LB and RB are never taken while
+  either is held.
+- [ ] AC15: When the map gets controller focus, the panel is in front of any window that overlaps it.
 
 ## Open questions
 None.
