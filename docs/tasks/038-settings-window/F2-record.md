@@ -20,4 +20,4 @@
   View while placing probably shows Blizzard's red line about no window to focus
 - Unverified: AC22 and K1-K11, above all the Auction House (risk accepted by the user, 2026-12-22), several windows at once, combat, taint
 - Carry to release: add to `CHANGELOG.md` 0.11.0: "You can now place a ring on your action bar while other windows, like your bags, are open."
-- Carry to the user: approve the `CLAUDE.md` wording at the end of `F2.md`. `CLAUDE.md` still allows only the two pop-up calls
+- `CLAUDE.md`: the wording at the end of `F2.md` was approved by the user and added on 2026-12-22

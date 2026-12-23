@@ -24,6 +24,7 @@ navigation; auction house; mounts and emotes; items, gear and keys.
 - **Sticks:** never set an `OnGamePadStick` handler: any handler stops the player walking. Hold the
   camera only through `CameraHold`.
 - **Buttons:** never set an `OnGamePadButtonDown` handler: it blocks jump and abilities.
+- **Bindings:** never call `RunBinding` from addon code: it's blocked.
 - **Right-stick keys:** keep `GamePadStickAxisButtons` at "1" only while needed (it closes Blizzard's
   spell flyout), and bind each `PADRSTICK*` key to its own button or releases get lost.
 - **Edit frame:** never call, hook or name `GamepadActionBarEditFrame`: it taints.
@@ -184,6 +185,8 @@ Never build on `main`. Lowercase, hyphen-separated: `<prefix>/<short-name>`.
   such as `GamepadScrollBarHint`.
 - Exception: `WindowFocus.lua` alone may call the `SecureHelper`-wrapped `HandlePopupShown` and `HandlePopupHide` on
   `GamepadMode.FrameControlsManager`, with Sofabound's own windows, **out of combat only** (spec 038 F1; passed in game 2026-12-22).
+  While a ring is being placed, it may also call the wrapped `FrameHidden` and `FrameShown` on Blizzard's windows, never on
+  pop-ups, to take them off the LT/RT list and put them back, **out of combat only** (spec 038 F2).
 - SavedVariables: `SofaboundDB` (account) / `SofaboundCharDB` (per character), defaults merged on `ADDON_LOADED`.
 - **Comments:** only for what the code can't show: a client quirk, a safety rule, why the obvious way
   fails. 1–3 lines, file headers included. Don't describe what the code does, and leave out history
