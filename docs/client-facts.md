@@ -237,6 +237,11 @@ something as confirmed unless the user saw it.
   windows are put back after the fight). Untested: calling either in combat, and taking pop-ups off (the addon never does).
 - `RunBinding("TOGGLEUIFOCUS")` from addon code (2026-12-22, spec 038 F2, probe P2, `OnUpdate`, out of combat) was blocked: a blocked-action
   popup naming `ForceTaint_Strong`, and focus stayed on the bags. Never call `RunBinding` from addon code.
+- Changing a shown window's strata (2026-12-23, spec 039 F2, `/run`, out of combat, two screenshots): `SetFrameStrata("DIALOG")` on
+  `SofaboundFlightListPanel` (`DefaultPanelTemplate`, made at MEDIUM) while it was shown put it in front of Blizzard's character window. Its
+  children came along: border, title, rows, glow, arrow and footer. Nothing of the character window showed through, and Blizzard's
+  tooltip stayed readable. `SetFrameStrata("MEDIUM")` let the character window cover it again. Untested: in combat, the
+  scroll bar, and overlapping anything else that's DIALOG (Blizzard's pop-ups and red error text, our own windows).
 
 ## Smart navigation: D-pad cursor and scrolling
 - `SmartNavigation:SetScrollFrameForFrame(AuctionHouseFrame, <list>.ScrollBox)` called from addon
