@@ -504,6 +504,114 @@ describe("flight list (spec 039 T3)", function()
     end)
   end)
 
+  describe("the bumpers are never taken with either held (AC14):", function()
+    local DPAD_ONLY = table.concat(DPAD, " ")
+
+    for i, key in ipairs(BUMPERS) do
+      local other = BUMPERS[3 - i]
+
+      describe(key, function()
+        -- Held before we take the keys, so Blizzard has the press and must get the release.
+        local function HeldUntilRelease(whileHeld, after)
+          Tick(1)
+          assert.equal(whileHeld, Keys())
+          wow.SetKeyDown(key, false)
+          Tick()
+          assert.equal(after, Keys())
+        end
+
+        it("opening", function()
+          wow.SetKeyDown(key, true)
+          Open()
+          assert.same(LIST, Looks())
+          HeldUntilRelease(DPAD_ONLY, "all")
+        end)
+
+        it("the focus coming back from the bags, in the List", function()
+          Open()
+          Focus(bags)
+          Tick()
+          wow.SetKeyDown(key, true)
+          Focus(map)
+          HeldUntilRelease(DPAD_ONLY, "all")
+        end)
+
+        it("the focus coming back from the bags, in the Map", function()
+          Open()
+          Tap("PADLSHOULDER")
+          Focus(bags)
+          Tick()
+          wow.SetKeyDown(key, true)
+          Focus(map)
+          HeldUntilRelease("none", "bumpers")
+          assert.same(MAP, Looks())
+        end)
+
+        it("pressed during combat", function()
+          Open()
+          EnterCombat()
+          wow.SetKeyDown(key, true)
+          Tick()
+          LeaveCombat()
+          HeldUntilRelease(DPAD_ONLY, "all")
+        end)
+
+        it("then the other before the first is let go", function()
+          wow.SetKeyDown(key, true)
+          Open()
+          wow.SetKeyDown(other, true)
+          Tick()
+          HeldUntilRelease(DPAD_ONLY, DPAD_ONLY)
+          wow.SetKeyDown(other, false)
+          Tick()
+          assert.equal("all", Keys())
+        end)
+
+        for _, taken in ipairs(BUMPERS) do
+          it("the poll, when another owner takes " .. taken .. " meanwhile", function()
+            Open()
+            wow.SetKeyDown(key, true)
+            _G.SetOverrideBindingClick(_G.CreateFrame("Frame"), true, taken, "Other", "LeftButton")
+            Tick(1)
+            Tick(1)
+            assert.is_false(Ours(taken))
+            wow.SetKeyDown(key, false)
+            Tick(1)
+            assert.equal("all", Keys())
+          end)
+        end
+
+        it("losing the focus still gives both back at once", function()
+          Open()
+          Press(key)
+          Focus(bags)
+          Tick()
+          assert.is_true(NothingBound())
+        end)
+      end)
+    end
+
+    it("a held direction doesn't delay them", function()
+      wow.SetKeyDown("PADDDOWN", true)
+      Open()
+      assert.equal("bumpers", Keys())
+    end)
+
+    it("a read that raises counts as held", function()
+      Open()
+      Focus(bags)
+      Tick()
+      local isDown = _G.IsKeyDown
+      _G.IsKeyDown = function() error("no") end
+      Focus(map)
+      Tick(1)
+      assert.is_true(NothingBound())
+      _G.IsKeyDown = isDown
+      Tick()
+      assert.equal("all", Keys())
+    end)
+  end)
+
   describe("the focus (AC7)", function()
     it("to the bags and back, in the List: the keys go and come back, and the cursor is aimed again", function()
       Open()

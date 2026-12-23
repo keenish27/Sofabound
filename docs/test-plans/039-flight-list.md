@@ -92,6 +92,18 @@ flight points as you have, and some money (a wrong A spends it). An enemy to tar
 - **E3** Turn Gamepad UI off (reloads). Open the flight map: no panel, it works by mouse as before. Turn it back on.
 - **E4** Gamepad UI on, open the map and hover and click a point with the mouse: Blizzard behaves as usual.
 
+## Retest after fixes
+
+Untested again, even where they passed before. Install the new build first: the version still says 0.12.0.
+
+**F1 (LB/RB taken only once neither is held):**
+- **B2 (reload)** as written, using **View**. Do it with LB and then with RB, in the List and in the Map. Targeting mode ends when you let
+  go, before the map is closed. After closing it, LB/RB targeting works normally.
+- **B2b (reload)** Map open, press View so it isn't focused. Hold LB, press View, **also press RB**, let go of LB, then RB. Then LB and RB
+  switch areas with one press each. Close the map: keys work normally.
+- **A5**, **B1** and **C3** again: LB/RB still switch areas, go to the bags and come back, and work normally afterwards.
+- **B5** again: holding a D-pad direction while pressing LB or RB still switches on letting go.
+
 ## Results
 
 ### 2026-12-23, version 0.12.0 (built at 3b1d5f0)

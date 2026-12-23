@@ -20,6 +20,7 @@ local AIM_INTERVAL = 0.2 -- the least time before the cursor is brought back
 local REPEAT_START, REPEAT_DELAY = 0.4, 0.2 -- as SmartNavigation.lua's repeatStart and repeatDelay
 
 local DIRECTIONS = { "PADDUP", "PADDDOWN", "PADDLEFT", "PADDRIGHT" }
+local BUMPERS = { "PADLSHOULDER", "PADRSHOULDER" }
 local MOVES = { Up = { key = "PADDUP", step = -1 }, Down = { key = "PADDDOWN", step = 1 } }
 
 local open = false -- between TAXIMAP_OPENED and TAXIMAP_CLOSED
@@ -78,9 +79,10 @@ local function ReadKey(key)
   return down and true or false
 end
 
--- Taking or freeing the D-pad mid-press hides the release from Blizzard, and its cursor keeps moving.
-local function NoneHeld()
-  for _, key in ipairs(DIRECTIONS) do
+-- Taking a key mid-press hides its release from Blizzard: its cursor keeps moving (D-pad, also when freed mid-press),
+-- or targeting mode sticks (LB/RB).
+local function NoneHeld(keys)
+  for _, key in ipairs(keys) do
     if ReadKey(key) ~= false then return false end
   end
   return true
@@ -199,7 +201,7 @@ end
 
 --- One key set on an owner of its own, not a child of the panel or the map: it can stay bound after both close.
 local function NewKeys(bindings, onInput, mayTake)
-  return { bound = false, set = WindowKeys.New({
+  return { bound = false, mayTake = mayTake, set = WindowKeys.New({
     owner = CreateFrame("Frame"), prefix = "SofaboundFlightList_Key", bindings = bindings, onInput = onInput,
     mayTake = mayTake,
   }) }
@@ -208,18 +210,19 @@ end
 local bumpers = NewKeys({
   { key = "PADLSHOULDER", input = "map", suffix = "LB" },
   { key = "PADRSHOULDER", input = "list", suffix = "RB" },
-}, OnBumper, IsLive)
+}, OnBumper, function() return IsLive() and NoneHeld(BUMPERS) end)
 
 local dpad = NewKeys({
   { key = "PADDUP", input = "Up", suffix = "Up" },
   { key = "PADDDOWN", input = "Down", suffix = "Down" },
   { key = "PADDLEFT", input = "Left", suffix = "Left" },
   { key = "PADDRIGHT", input = "Right", suffix = "Right" },
-}, OnDirection, function() return IsLive() and state.area == "list" and NoneHeld() end)
+}, OnDirection, function() return IsLive() and state.area == "list" and NoneHeld(DIRECTIONS) end)
 
---- Binds or frees a set. In lockdown it stays as it is, for the first update after combat.
+--- Binds a set once it may be taken, or frees it. In lockdown it stays as it is, for the first update after combat.
 local function Hold(keys, want)
   if keys.bound == want or InCombatLockdown() then return end
+  if want and not keys.mayTake() then return end
   if want then keys.set.Bind() else keys.set.Unbind() end
   keys.bound = want
 end
@@ -237,7 +240,7 @@ local function LetGo()
 end
 
 local function UpdateArea()
-  if waiting and NoneHeld() then
+  if waiting and NoneHeld(DIRECTIONS) then
     State.SetArea(state, waiting)
     waiting, held, dirty = nil, nil, true
   end
@@ -245,9 +248,9 @@ local function UpdateArea()
 end
 
 local function UpdateDpad(want)
-  if dpad.bound == want or not NoneHeld() then return end
+  if dpad.bound == want or not NoneHeld(DIRECTIONS) then return end
   Hold(dpad, want)
-  if want then Aim() end
+  if want and dpad.bound then Aim() end
 end
 
 local driver = CreateFrame("Frame")
