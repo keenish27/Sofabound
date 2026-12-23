@@ -20,6 +20,7 @@ local function AHSellPlace() return ns.AHSellPlace end
 local function TabSwitch() return ns.TabSwitch end
 local function StickScroll() return ns.StickScroll end
 local function FlightList() return ns.FlightList end
+local function BuffThanks() return ns.BuffThanks end
 
 -- `id` is the saved path in SofaboundDB. A row needs its module's `func`; `parent` is a master's id.
 local RINGS_ROWS = {
@@ -82,6 +83,22 @@ local AH_ROWS = {
     description = "While using a controller, opening the Sell tab with an item on your cursor takes you "
       .. "to the Sell slot. Press A to place the item and go to its price.",
     kind = "checkbox", default = true, module = AHSellPlace, func = "SettingsChanged",
+  },
+}
+
+local SOCIAL_ROWS = {
+  {
+    id = "buffThanks.who", path = { "buffThanks", "who" }, label = "Thank Players for Buffs",
+    description = "Your character uses the /thank emote when another player gives you a buff that lasts "
+      .. "5 minutes or more.\n"
+      .. "|cffffffffMy Group:|r players in your party or raid.\n"
+      .. "|cffffffffNot in My Group:|r all other players.\n"
+      .. "Each player is thanked at most once every 5 minutes. Buffs you get in combat are skipped.",
+    kind = "select", default = "off", module = BuffThanks, func = "SettingsChanged",
+    choices = {
+      { value = "off", text = "Off" }, { value = "everyone", text = "Everyone" },
+      { value = "group", text = "My Group" }, { value = "notGroup", text = "Not in My Group" },
+    },
   },
 }
 
@@ -169,6 +186,7 @@ function SettingsData.Pages()
     { id = "rings", label = "Rings", rows = FixedRows(RINGS_ROWS) },
     { id = "windows", label = "Windows", rows = WindowRows() },
     { id = "auctionHouse", label = "Auction House", rows = FixedRows(AH_ROWS) },
+    { id = "social", label = "Social", rows = FixedRows(SOCIAL_ROWS) },
   }
   local pages = {}
   for _, page in ipairs(all) do

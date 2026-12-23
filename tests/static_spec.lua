@@ -731,9 +731,19 @@ local function PlayerEmoteToken(token)
 end
 ]]
 
+  -- Spec 040: every line of BuffThanks.lua that names the emote call, comments left out.
+  local BUFF_THANKS_FILE = "BuffThanks.lua"
+  local BUFF_THANKS_EMOTE_LINES = {
+    "local C_ChatInfo, C_PartyInfo, C_UnitAuras = C_ChatInfo, C_PartyInfo, C_UnitAuras",
+    'local performEmote = Function(C_ChatInfo, "PerformEmote")',
+    "if not (getAura and getCaster and isInGroup and performEmote and GetPlayerInfoByGUID and UnitGUID) then "
+      .. "return end",
+    '  pcall(performEmote, "THANK", name, true)',
+  }
+
   it("PerformEmote and C_ChatInfo are used once, in Ring.lua's PerformPickedEmote, which only the two "
-    .. "PostClicks call (spec 030 T2)", function()
-    local seen = false
+    .. "PostClicks call (spec 030 T2), and once in BuffThanks.lua, always with a name (spec 040)", function()
+    local seen, seenThanks = false, false
     for _, file in ipairs(files) do
       local text = Read(file)
       local code = text:gsub("%-%-[^\n]*", "")
@@ -753,11 +763,22 @@ end
         assert.equal(1, select(2, body:gsub("_G%.C_ChatInfo%f[^%w_]", "")))
         assert.is_nil(PickCallUse(text, "PerformPickedEmote"))
         assert.equal(2, select(2, code:gsub("PlayerEmoteToken", "")), "its definition and one call")
+      elseif file == BUFF_THANKS_FILE then
+        seenThanks = true
+        local lines = {}
+        for line in code:gmatch("[^\n]+") do
+          if line:lower():find("performemote", 1, true) or line:find("C_ChatInfo", 1, true) then
+            lines[#lines + 1] = line
+          end
+        end
+        assert.same(BUFF_THANKS_EMOTE_LINES, lines)
+        assert.equal(0, named, file)
       else
         assert.same({ 0, 0, 0 }, { performs, chats, named }, file)
       end
     end
     assert.is_true(seen, "Ring.lua is in the TOC")
+    assert.is_true(seenThanks, "BuffThanks.lua is in the TOC")
   end)
 
   it("SummonPickedPet is named only in Ring.lua, and only the two PostClicks call it", function()

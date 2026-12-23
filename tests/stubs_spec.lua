@@ -7168,3 +7168,71 @@ describe("wow_stubs emotes and UnitFactionGroup (spec 030)", function()
     end
   end)
 end)
+
+describe("buff and unit event stubs (spec 040)", function()
+  before_each(wow.Reset)
+
+  it("RegisterUnitEvent fires only for its units, until RegisterEvent or UnregisterEvent", function()
+    local frame, units = CreateFrame("Frame"), {}
+    frame:SetScript("OnEvent", function(_, _, unit) units[#units + 1] = unit end)
+    local function Fire()
+      units = {}
+      for _, unit in ipairs({ "player", "target", "pet" }) do wow.FireEvent("UNIT_AURA", unit) end
+      return units
+    end
+    assert.is_true(frame:RegisterUnitEvent("UNIT_AURA", "player", "pet"))
+    assert.is_true(frame:IsEventRegistered("UNIT_AURA"))
+    assert.same({ "player", "pet" }, Fire())
+    frame:RegisterUnitEvent("UNIT_AURA", "target")
+    assert.same({ "target" }, Fire())
+    frame:RegisterEvent("UNIT_AURA")
+    assert.same({ "player", "target", "pet" }, Fire())
+    frame:RegisterUnitEvent("UNIT_AURA", "player")
+    frame:UnregisterEvent("UNIT_AURA")
+    assert.is_false(frame:IsEventRegistered("UNIT_AURA"))
+    assert.same({}, Fire())
+  end)
+
+  it("matches the export's API documentation", function()
+    if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+    local function Field(name, kind, nilable)
+      return '{ Name = "' .. name .. '", Type = "' .. kind .. '", Nilable = ' .. tostring(nilable)
+    end
+    for _, want in ipairs({
+      { "UnitAura", "GetAuraCasterGUID", { "RequiresValidUnitAuraInstance = true",
+        Field("auraInstanceUnit", "UnitToken", false), Field("auraInstanceID", "number", false),
+        Field("casterGUID", "WOWGUID", true) } },
+      { "UnitAura", "GetAuraDataByAuraInstanceID", { Field("unit", "UnitTokenRestrictedForAddOns", false),
+        Field("auraInstanceID", "number", false), Field("aura", "AuraData", true) } },
+      { "PlayerScript", "GetPlayerInfoByGUID", { "MayReturnNothing = true", Field("guid", "WOWGUID", false),
+        Field("localizedClass", "cstring", false), Field("englishClass", "cstring", false),
+        Field("localizedRace", "cstring", false), Field("englishRace", "cstring", false),
+        Field("sex", "number", false), Field("name", "string", false), Field("realmName", "cstring", false),
+        Field("level", "number", true) } },
+      { "PartyInfo", "IsGUIDInGroup", { Field("guid", "WOWGUID", false), Field("category", "luaIndex", true),
+        Field("isInGroup", "bool", false) } },
+      { "Unit", "UnitGUID", { Field("unit", "UnitTokenPvPRestrictedForAddOns", false),
+        Field("result", "WOWGUID", true) } },
+      { "SimpleFrameAPI", "RegisterUnitEvent", { Field("eventName", "cstring", false),
+        Field("units", "UnitTokenType", false) .. ", StrideIndex = 1", Field("registered", "bool", false) } },
+      { "FrameScript", "canaccesstable", { Field("table", "LuaValueReference", false),
+        Field("canAccessTable", "bool", false) } },
+      { "UnitConstants", "UnitAuraUpdateInfo", { Field("isFullUpdate", "bool", false),
+        '{ Name = "addedAuras", Type = "table", InnerType = "AuraData", Nilable = true',
+        '{ Name = "updatedAuraInstanceIDs", Type = "table", InnerType = "number", Nilable = true' } },
+    }) do
+      local file = assert(io.open(wow.BlizzardUIPath() .. "/Blizzard_APIDocumentationGenerated/" .. want[1]
+        .. "Documentation.lua", "r"))
+      local text = file:read("*a")
+      file:close()
+      local at = assert(text:find('Name = "' .. want[2] .. '",', 1, true), want[2])
+      local entry = text:sub(at, (text:find("\n\t\t},", at, true)))
+      local from = 1
+      for _, needle in ipairs(want[3]) do -- in this order
+        local found = entry:find(needle, from, true)
+        assert.is_truthy(found, want[2] .. ": " .. needle)
+        from = found
+      end
+    end
+  end)
+end)

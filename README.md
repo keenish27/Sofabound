@@ -11,6 +11,9 @@ It targets World of Warcraft: Forever (interface 16001).
   steering between points, and the map shows each flight's route before you press A. LB goes to the
   map and RB goes back to the list. It's on by default: turn off "Flight List" in the settings if
   you don't want it.
+- **Thank players for buffs.** Your character can use the `/thank` emote when another player gives
+  you a buff that lasts 5 minutes or more. It's off by default: choose who to thank with "Thank
+  Players for Buffs" on the settings window's new Social page.
 
 ## New in 0.11.0
 
@@ -95,6 +98,11 @@ It targets World of Warcraft: Forever (interface 16001).
   flight point you can fly to from here, plus the one you're at, grouped by zone, with prices. It
   starts on where you are. As you go through it, the map shows the route. With a mouse, the flight
   map is unchanged.
+- **Thank Players for Buffs.** When another player gives you a buff that lasts 5 minutes or more,
+  your character thanks them with the `/thank` emote, whoever you have targeted. It's off until you
+  choose Everyone, My Group (your party or raid) or Not in My Group on the settings window's Social
+  page. Each player is thanked at most once every 5 minutes, and buffs you get in combat are
+  skipped.
 - **Controller Item Rings.** A ring has 8 slices. Each can hold an item, spell, mount, battle pet,
   toy, profession, emote or on-use gear. Emotes play at your target, as `/dance` would. Open it as
   a radial menu shaped like Blizzard's Start-button menu, or as a flyout around the button you
@@ -118,9 +126,9 @@ It targets World of Warcraft: Forever (interface 16001).
   slice uses it, and picking one you aren't wearing puts it on. When the editor can't do something,
   it says so in red at the top of the screen. What it did shows in chat.
   Its Settings button opens the settings window.
-- **Settings window.** Every setting is on its Rings, Windows or Auction House page, and you can
-  turn each feature above off there. Changes apply at once, and Defaults puts settings back
-  without changing your rings.
+- **Settings window.** Every setting is on its Rings, Windows, Auction House or Social page, and
+  you can turn each feature above on or off there. Changes apply at once, and Defaults puts settings
+  back without changing your rings.
 - **Minimap button.** Left-click it with the mouse to open or close the ring editor, right-click it
   to open or close the settings window, or drag it around the minimap's edge. The controller's
   cursor can't reach the minimap, so use `/sofa settings` instead, and `/sofa rings` or Edit Rings

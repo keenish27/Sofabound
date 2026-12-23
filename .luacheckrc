@@ -27,13 +27,15 @@ read_globals = {
   "bit",
   "C_AddOns",
   -- C_ChatInfo.PerformEmote(token) (ChatInfoDocumentation.lua: HasRestrictions, returns success): plays an
-  -- emote slice (spec 030). Only Ring.lua's Ring.PerformPickedEmote uses it, looked up through _G at call
-  -- time and called under pcall with one argument (tests/static_spec.lua).
+  -- emote slice (Ring.lua's Ring.PerformPickedEmote, spec 030) and thanks a player for a buff
+  -- (BuffThanks.lua, always with a name, spec 040). Only those two use it, under pcall (tests/static_spec.lua).
   "C_ChatInfo",
   -- C_Cursor.GetCursorItem() (CursorDocumentation.lua:11-19: an ItemLocation, or nothing): the item on
   -- the cursor, only checked for being there (spec 034). Read at call time under pcall, only in
   -- AHSellPlace.lua.
   "C_Cursor",
+  -- C_PartyInfo.IsGUIDInGroup(guid): whether a buff's caster is in the group (spec 040, BuffThanks.lua).
+  "C_PartyInfo",
   -- Blizzard's AH popup names (Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseFrame.lua:131-137),
   -- each checked with StaticPopup_Visible(name) (Blizzard_StaticPopup/StaticPopup.lua:179-181), and
   -- the multisell progress frame (Blizzard_AuctionHouseUI/Mainline/Blizzard_AuctionHouseMultisell.xml:4),
@@ -312,6 +314,13 @@ read_globals = {
   -- once each. All are unprotected. No ring frame is ever added, and it no longer closes rings (spec 025).
   "UISpecialFrames",
   "UnitName",
+  -- Spec 040, only in BuffThanks.lua: C_UnitAuras' GetAuraDataByAuraInstanceID and GetAuraCasterGUID read the
+  -- player's buffs, UnitGUID("player") tells the player's own, GetPlayerInfoByGUID names the caster, and
+  -- canaccesstable says whether a table's fields can be read.
+  "C_UnitAuras",
+  "canaccesstable",
+  "GetPlayerInfoByGUID",
+  "UnitGUID",
   "wipe",
 }
 

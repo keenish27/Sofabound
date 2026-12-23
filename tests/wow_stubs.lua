@@ -74,6 +74,7 @@
 --   wow.dismounts         -- Dismount() calls: { inCombat, secure }
 --   wow.emotePerforms     -- C_ChatInfo.PerformEmote calls: { args = { ... }, n, inCombat, secure } (spec 030);
 --                         -- wow.performEmoteResult is what it returns (default true)
+--   wow.auras / auraCasters / players / groupGUIDs / playerGUID -- buffs and their casters (M.InstallAuras)
 --   wow.spellbook.lines[1] = { name = "General", items = { { spellID = 5, name = "Heal" } } }
 --   wow.InstallMacros()       -- macro API fakes incl. C_Macro.GetSelectedMacroIcon and DeleteMacro
 --                             -- (wow.macros, wow.cursor, wow.FillAccountMacros(n), wow.FillCharacterMacros(n))
@@ -196,6 +197,8 @@ local INSTALLED = {
   "C_Club", "C_ClubFinder", "C_GuildInfo", "GuildRoster",
   -- Addon restriction state; only present after M.InstallRestrictedActions() (spec 021 rev 2).
   "C_RestrictedActions",
+  -- The player's buffs and who cast them (spec 040; always installed except canaccesstable, which tests set).
+  "C_UnitAuras", "C_PartyInfo", "GetPlayerInfoByGUID", "UnitGUID", "canaccesstable",
 }
 
 M.frames = {}          -- every frame created via CreateFrame
@@ -707,9 +710,25 @@ function FontString:GetObjectType() return self.objectType end
 local Frame = setmetatable({}, { __index = Region })
 Frame.__index = Frame
 
-function Frame:RegisterEvent(event) self.events[event] = true end
-function Frame:UnregisterEvent(event) self.events[event] = nil end
-function Frame:UnregisterAllEvents() self.events = {} end
+function Frame:RegisterEvent(event)
+  self.events[event] = true
+  if self.eventUnits then self.eventUnits[event] = nil end
+end
+--- RegisterUnitEvent(eventName, units...) (SimpleFrameAPIDocumentation.lua:1064-1080): returns registered.
+--  M.FireEvent then only fires the event for those units (its first argument).
+function Frame:RegisterUnitEvent(event, ...)
+  assert(type(event) == "string" and type((...)) == "string", "RegisterUnitEvent: an event and a unit")
+  local units = {}
+  for _, unit in ipairs({ ... }) do units[unit] = true end
+  self.eventUnits = self.eventUnits or {}
+  self.events[event], self.eventUnits[event] = true, units
+  return true
+end
+function Frame:UnregisterEvent(event)
+  self.events[event] = nil
+  if self.eventUnits then self.eventUnits[event] = nil end
+end
+function Frame:UnregisterAllEvents() self.events, self.eventUnits = {}, nil end
 function Frame:IsEventRegistered(event) return self.events[event] == true end
 --- Like the client, this replaces whatever is set, including a SecureHandlerWrapScript wrapper
 --  (which drops the wrap's secure snippets).
@@ -1753,14 +1772,15 @@ function M.LoadXML(text)
   assert(not rest:find("%S"), "LoadXML: element not emulated: " .. rest)
 end
 
---- Fires `event` on every registered frame. An error a handler reports to geterrorhandler() is
---  re-raised afterwards so the spec fails, unless the spec set M.expectErrors (then it's only
---  recorded in M.errors).
+--- Fires `event` on every registered frame (by RegisterUnitEvent: only for its units). An error a
+--  handler reports to geterrorhandler() is re-raised afterwards so the spec fails, unless the spec set
+--  M.expectErrors (then it's only recorded in M.errors).
 function M.FireEvent(event, ...)
   local before = #M.errors
   for _, frame in ipairs(M.frames) do
     local handler = frame.scripts.OnEvent
-    if frame.events[event] and handler then
+    local units = frame.eventUnits and frame.eventUnits[event]
+    if frame.events[event] and handler and (not units or units[(...)]) then
       handler(frame, event, ...)
     end
   end
@@ -3632,6 +3652,46 @@ function M.InstallEmotes(opts)
   end
 end
 
+--- The player's auras, who cast them, players and the group (spec 040), driven by M.auras[auraInstanceID] =
+--  AuraData, M.auraCasters[auraInstanceID] = GUID, M.players[GUID] = { name, realm } and M.groupGUIDs[GUID] =
+--  true. Every call is logged in M.auraCalls as { function name, arguments... }.
+function M.InstallAuras()
+  M.auras, M.auraCasters, M.players, M.groupGUIDs, M.auraCalls = {}, {}, {}, {}, {}
+  M.playerGUID = "Player-1-00000001"
+  local function Log(...) M.auraCalls[#M.auraCalls + 1] = { ... } end
+  -- UnitAuraDocumentation.lua:170-206: both take (unit, auraInstanceID). The aura and the caster are nilable,
+  -- and an unknown aura has no caster (RequiresValidUnitAuraInstance: ReturnNothing).
+  _G.C_UnitAuras = {
+    GetAuraDataByAuraInstanceID = function(unit, id)
+      Log("GetAuraDataByAuraInstanceID", unit, id)
+      if unit == "player" then return M.auras[id] end
+    end,
+    GetAuraCasterGUID = function(unit, id)
+      Log("GetAuraCasterGUID", unit, id)
+      if unit == "player" then return M.auraCasters[id] end
+    end,
+  }
+  -- PartyInfoDocumentation.lua:419-434: (guid [, category]) -> bool.
+  _G.C_PartyInfo = {
+    IsGUIDInGroup = function(guid)
+      Log("IsGUIDInGroup", guid)
+      return M.groupGUIDs[guid] == true
+    end,
+  }
+  -- PlayerScriptDocumentation.lua:836-858: class, class token, race, race token, sex, name, realm ("" for the
+  -- player's own) and level, or nothing.
+  _G.GetPlayerInfoByGUID = function(guid)
+    Log("GetPlayerInfoByGUID", guid)
+    local player = M.players[guid]
+    if player then return "Mage", "MAGE", "Human", "Human", 2, player[1], player[2], 60 end
+  end
+  -- UnitDocumentation.lua:1240-1255: nilable. Only the player has one here.
+  _G.UnitGUID = function(unit)
+    Log("UnitGUID", unit)
+    if unit == "player" then return M.playerGUID end
+  end
+end
+
 function M.Reset()
   for _, name in ipairs(INSTALLED) do _G[name] = nil end
   for name in pairs(M.emoteGlobals or {}) do _G[name] = nil end
@@ -3661,6 +3721,7 @@ function M.Reset()
   M.professions, M.professionInfo, M.collectionWrites, M.petSummons = {}, {}, {}, {}
   M.mountSummons, M.dismounts = {}, {}
   M.emotePerforms, M.performEmoteResult = {}, true
+  M.InstallAuras()
   M.cursorX, M.cursorY, M.mouseDown, M.mouseOver = 0, 0, {}, {}
   M.keysDown, M.keyReads = {}, {}
   M.cvars, M.cvarDefaults, M.cvarSets = {}, { GamePadStickAxisButtons = "0" }, {}

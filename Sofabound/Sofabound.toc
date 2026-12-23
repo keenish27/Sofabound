@@ -65,6 +65,7 @@ FlightListData.lua
 FlightListState.lua
 FlightListPanel.lua
 FlightList.lua
+BuffThanks.lua
 MinimapButton.lua
 SettingsData.lua
 SettingsState.lua

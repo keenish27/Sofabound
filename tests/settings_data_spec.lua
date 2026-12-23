@@ -48,6 +48,12 @@ local AUCTION = {
     "While using a controller, opening the Sell tab with an item on your cursor takes you to the Sell slot. "
     .. "Press A to place the item and go to its price." },
 }
+local SOCIAL = {
+  { "buffThanks.who", "Thank Players for Buffs", "select", "off", nil,
+    "Your character uses the /thank emote when another player gives you a buff that lasts 5 minutes or more.\n"
+    .. "My Group: players in your party or raid.\nNot in My Group: all other players.\n"
+    .. "Each player is thanked at most once every 5 minutes. Buffs you get in combat are skipped." },
+}
 
 -- Each setting: the module function it calls, and a value that isn't its default.
 local CALLS = {
@@ -66,6 +72,7 @@ local CALLS = {
   ["ahSearchShortcuts.enabled"] = { "AHSearchShortcuts", "SettingsChanged", false },
   ["ahSellPlace.enabled"] = { "AHSellPlace", "SettingsChanged", false },
   ["flightList.enabled"] = { "FlightList", "SettingsChanged", false },
+  ["buffThanks.who"] = { "BuffThanks", "SettingsChanged", "notGroup" },
 }
 
 describe("SettingsData (spec 038 T2)", function()
@@ -125,9 +132,9 @@ describe("SettingsData (spec 038 T2)", function()
     local pages = Data.Pages()
     local ids, labels = {}, {}
     for i, page in ipairs(pages) do ids[i], labels[i] = page.id, page.label end
-    assert.same({ "rings", "windows", "auctionHouse" }, ids)
-    assert.same({ "Rings", "Windows", "Auction House" }, labels)
-    for i, expected in ipairs({ RINGS, WINDOWS, AUCTION }) do
+    assert.same({ "rings", "windows", "auctionHouse", "social" }, ids)
+    assert.same({ "Rings", "Windows", "Auction House", "Social" }, labels)
+    for i, expected in ipairs({ RINGS, WINDOWS, AUCTION, SOCIAL }) do
       assert.equal(#expected, #pages[i].rows)
       for j, want in ipairs(expected) do
         local row = pages[i].rows[j]
@@ -141,12 +148,18 @@ describe("SettingsData (spec 038 T2)", function()
       rows["rings.style"].choices)
     assert.same({ { value = true, text = "Flick or Tap" }, { value = false, text = "Tap Only" } },
       rows.ringFlick.choices)
+    assert.same({ { value = "off", text = "Off" }, { value = "everyone", text = "Everyone" },
+      { value = "group", text = "My Group" }, { value = "notGroup", text = "Not in My Group" } },
+      rows["buffThanks.who"].choices)
     assert.equal("Edit Rings", rows.ringEditor.button)
     for _, bold in ipairs({ "Ring:", "Flyout:" }) do
       assert.truthy(rows["rings.style"].description:find("|cffffffff" .. bold .. "|r", 1, true), bold)
     end
     for _, bold in ipairs({ "Flick or Tap:", "Tap Only:" }) do
       assert.truthy(rows.ringFlick.description:find("|cffffffff" .. bold .. "|r", 1, true), bold)
+    end
+    for _, bold in ipairs({ "My Group:", "Not in My Group:" }) do
+      assert.truthy(rows["buffThanks.who"].description:find("|cffffffff" .. bold .. "|r", 1, true), bold)
     end
   end)
 
@@ -210,12 +223,14 @@ describe("SettingsData (spec 038 T2)", function()
     Without("StickScroll", "SettingsChanged", sticks)
     Without("FlightList", nil, { "flightList.enabled" })
     Without("FlightList", "SettingsChanged", { "flightList.enabled" })
+    Without("BuffThanks", nil, { "page:social", "buffThanks.who" })
+    Without("BuffThanks", "SettingsChanged", { "page:social", "buffThanks.who" })
     for _, row in ipairs(AUCTION) do
       local module = CALLS[row[1]][1]
       Without(module, "SettingsChanged", { row[1] })
     end
     ns.AHBuyConfirm, ns.AHXShortcuts, ns.AHSearchShortcuts, ns.AHSellPlace = nil, nil, nil, nil
-    assert.equal(2, #Data.Pages())
+    assert.equal(3, #Data.Pages())
   end)
 
   it("reads and writes each setting's key, then calls its module once (AC2)", function()
@@ -299,7 +314,7 @@ describe("SettingsData (spec 038 T2)", function()
     end
 
     local function AssertPages(reset)
-      for i, expected in ipairs({ RINGS, WINDOWS, AUCTION }) do
+      for i, expected in ipairs({ RINGS, WINDOWS, AUCTION, SOCIAL }) do
         for _, want in ipairs(expected) do
           local id = want[1]
           if CALLS[id] then
@@ -321,18 +336,18 @@ describe("SettingsData (spec 038 T2)", function()
     it("resets every setting, greyed ones too, calling each function once after the writes", function()
       ChangeAll()
       assert.is_true(Data.Reset())
-      AssertPages({ true, true, true })
+      AssertPages({ true, true, true, true })
       assert.same({
         "AHBuyConfirm.SettingsChanged", "AHSearchShortcuts.SettingsChanged", "AHSellPlace.SettingsChanged",
-        "AHXShortcuts.SettingsChanged", "FlightList.SettingsChanged", "MinimapButton.SettingsChanged",
-        "RingFlick.SettingsChanged", "Rings.SettingsChanged", "Rings.StyleChanged",
+        "AHXShortcuts.SettingsChanged", "BuffThanks.SettingsChanged", "FlightList.SettingsChanged",
+        "MinimapButton.SettingsChanged", "RingFlick.SettingsChanged", "Rings.SettingsChanged", "Rings.StyleChanged",
         "StickScroll.SettingsChanged", "TabSwitch.SettingsChanged",
       }, Names())
       for _, call in ipairs(calls) do assert.same(_G.SofaboundDB, call.saved, call.name) end
     end)
 
     it("resets one page only", function()
-      for i, page in ipairs({ "rings", "windows", "auctionHouse" }) do
+      for i, page in ipairs({ "rings", "windows", "auctionHouse", "social" }) do
         ChangeAll()
         calls = {}
         assert.is_true(Data.Reset(page))
@@ -343,6 +358,7 @@ describe("SettingsData (spec 038 T2)", function()
             "FlightList.SettingsChanged", "StickScroll.SettingsChanged", "TabSwitch.SettingsChanged",
           }, Names())
         end
+        if page == "social" then assert.same({ "BuffThanks.SettingsChanged" }, Names()) end
       end
     end)
 
@@ -350,8 +366,8 @@ describe("SettingsData (spec 038 T2)", function()
       ChangeAll()
       ns.Rings.SettingsChanged = function() error("broken module") end
       assert.is_true(Data.Reset())
-      AssertPages({ true, true, true })
-      assert.equal(10, #calls)
+      AssertPages({ true, true, true, true })
+      assert.equal(11, #calls)
       assert.equal(1, #wow.errors)
       assert.matches("broken module", tostring(wow.errors[1]))
     end)

@@ -198,7 +198,9 @@ describe("RingEditor (spec 011 T7)", function()
     assert.equal(pos["FlightListData.lua"] + 1, pos["FlightListState.lua"])
     assert.equal(pos["FlightListState.lua"] + 1, pos["FlightListPanel.lua"])
     assert.equal(pos["FlightListPanel.lua"] + 1, pos["FlightList.lua"])
-    assert.equal(pos["FlightList.lua"] + 1, pos["MinimapButton.lua"])
+    -- Spec 040: then the thank-you for buffs.
+    assert.equal(pos["FlightList.lua"] + 1, pos["BuffThanks.lua"])
+    assert.equal(pos["BuffThanks.lua"] + 1, pos["MinimapButton.lua"])
     -- Spec 038: the Settings window's data and focus model come before its frames, and Settings.lua is last.
     assert.equal(pos["MinimapButton.lua"] + 1, pos["SettingsData.lua"])
     assert.equal(pos["SettingsData.lua"] + 1, pos["SettingsState.lua"])

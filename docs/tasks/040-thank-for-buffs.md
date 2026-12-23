@@ -3,7 +3,7 @@ Spec: docs/specs/040-thank-for-buffs.md
 
 | Task | Title | Depends on | Sensitive | UI | Status |
 |---|---|---|---|---|---|
-| T1 | Thank players for long buffs, with the Social settings page | none | yes | yes | todo |
+| T1 | Thank players for long buffs, with the Social settings page | none | yes | yes | done |
 
 One task on purpose: the new module is small, and its design part is one row of an existing kind.
 

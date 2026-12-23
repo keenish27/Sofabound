@@ -205,9 +205,10 @@ describe("Settings window (spec 038 T3)", function()
       ns.AHBuyConfirm, ns.AHXShortcuts, ns.AHSearchShortcuts, ns.AHSellPlace = nil, nil, nil, nil
       ns.RingEditor = nil
       Window.Open()
-      assert.equal(2, #W().categories)
+      assert.equal(3, #W().categories)
       Window.Close()
       ns.Rings, ns.MinimapButton, ns.TabSwitch, ns.StickScroll, ns.FlightList = nil, nil, nil, nil, nil
+      ns.BuffThanks = nil
       Window.Open()
       Press(unpack(KEYS))
       Window.Open()
@@ -240,7 +241,7 @@ describe("Settings window (spec 038 T3)", function()
       assert.same({ 620, 76, 96, 22 }, At(W().defaults))
       assert.same({ 200, 110, 524, 1 }, At(frame.divider))
       assert.same({ "TOP", frame, "BOTTOM", 0, -4 }, { W().footer:GetPoint(1) })
-      for i, name in ipairs({ "Rings", "Windows", "Auction House" }) do
+      for i, name in ipairs({ "Rings", "Windows", "Auction House", "Social" }) do
         assert.same({ 10, 72 + (i - 1) * 22, 175, 20 }, At(W().categories[i]))
         assert.equal(name, W().categories[i].label:GetText())
       end
@@ -469,15 +470,21 @@ describe("Settings window (spec 038 T3)", function()
       assert.equal("list rings", Focus())
       Press("PADDDOWN")
       assert.equal("list windows", Focus())
-      Press("PADDDOWN", "PADDDOWN")
+      Press("PADDDOWN")
       assert.equal("list auctionHouse", Focus())
       Press("PAD1")
       assert.equal("ahBuyConfirm.enabled", Focus())
-      Press("PAD2")
+      Press("PADDLEFT")
       assert.equal("list auctionHouse", Focus())
+      Press("PADDDOWN", "PADDDOWN")
+      assert.equal("list social", Focus())
+      Press("PAD1")
+      assert.equal("buffThanks.who", Focus())
+      Press("PAD2")
+      assert.equal("list social", Focus())
       Press("PADDRIGHT")
-      assert.equal("ahBuyConfirm.enabled", Focus())
-      Press("PADDLEFT", "PAD2")
+      assert.equal("buffThanks.who", Focus())
+      Press("PAD2", "PAD2")
       assert.is_false(Window.IsShown())
     end)
 
@@ -489,8 +496,10 @@ describe("Settings window (spec 038 T3)", function()
       Press("PADDRIGHT", "PADDDOWN", "PADRSHOULDER")
       assert.equal("ahBuyConfirm.enabled", Focus())
       Press("PADRSHOULDER")
-      assert.equal("ahBuyConfirm.enabled", Focus())
-      Press("PADLSHOULDER")
+      assert.equal("buffThanks.who", Focus())
+      Press("PADRSHOULDER")
+      assert.equal("buffThanks.who", Focus())
+      Press("PADLSHOULDER", "PADLSHOULDER")
       assert.equal("tabSwitch.enabled", Focus())
     end)
 
@@ -583,7 +592,7 @@ describe("Settings window (spec 038 T3)", function()
 
     it("the selected category is white with the gold bar, the others gold", function()
       Press("PADDDOWN")
-      for i, selected in ipairs({ false, true, false }) do
+      for i, selected in ipairs({ false, true, false, false }) do
         assert.equal(selected, W().categories[i].selected:IsShown())
         assert.equal(selected and "GameFontHighlight" or "GameFontNormal", W().categories[i].label.fontObject)
       end
@@ -958,6 +967,30 @@ describe("Settings window (spec 038 T3)", function()
       assert.equal("A Select, LB/RB Category, B Back", FooterText())
     end)
 
+    it("Thank Players for Buffs steps through its four choices, opens its list and is never greyed", function()
+      Start({ saved = { rings = { enabled = false } } })
+      ns.BuffThanks.SettingsChanged = function() calls[#calls + 1] = SofaboundDB.buffThanks.who end
+      Press("PADRSHOULDER", "PADRSHOULDER", "PADRSHOULDER", "PADDRIGHT")
+      assert.equal("buffThanks.who", Focus())
+      assert.is_true(Select("buffThanks.who").box:IsEnabled())
+      local shown = {}
+      for _, key in ipairs({ "PADDLEFT", "PADDRIGHT", "PADDRIGHT", "PADDRIGHT", "PADDRIGHT", "PADDLEFT" }) do
+        Press(key)
+        shown[#shown + 1] = Text("buffThanks.who")
+      end
+      assert.same({ "Off", "Everyone", "My Group", "Not in My Group", "Not in My Group", "My Group" }, shown)
+      assert.same({ "everyone", "group", "notGroup", "group" }, calls)
+      Press("PAD1")
+      local list = Select("buffThanks.who").list
+      assert.is_true(list:IsVisible())
+      for i, text in ipairs({ "Off", "Everyone", "My Group", "Not in My Group" }) do
+        assert.equal(text, list.rows[i].text:GetText())
+      end
+      Press("PADDDOWN", "PAD1")
+      assert.equal("notGroup", SofaboundDB.buffThanks.who)
+      assert.is_false(Select("buffThanks.who"):IsOpen())
+    end)
+
     it("outside the gamepad style the list has no pointer, and a style change shows it", function()
       Start()
       wow.SetInputStyle("Mkb")
@@ -1003,6 +1036,7 @@ describe("Settings window (spec 038 T3)", function()
         db[key].enabled = false
       end
       db.flightList.enabled = false
+      db.buffThanks.who = "notGroup"
     end
 
     -- Per page: true when every setting has its default, false when none has.
@@ -1081,7 +1115,7 @@ describe("Settings window (spec 038 T3)", function()
     end)
 
     it("each button works by mouse and key, resets its pages only, and focus returns to Defaults", function()
-      for i, page in ipairs({ "rings", "windows", "auctionHouse" }) do
+      for i, page in ipairs({ "rings", "windows", "auctionHouse", "social" }) do
         for button, key in ipairs(MOUSE_AND_KEY) do
           for _, act in ipairs({ function() Dialog().buttons[button]:Click() end, function() Press(key) end }) do
             ChangeAll()
@@ -1091,7 +1125,7 @@ describe("Settings window (spec 038 T3)", function()
             wow.sounds = {}
             act()
             local expected = {}
-            for n = 1, 3 do expected[n] = button == 1 or (button == 2 and n == i) end
+            for n = 1, 4 do expected[n] = button == 1 or (button == 2 and n == i) end
             assert.same(expected, AtDefault(), page .. " " .. key)
             assert.is_false(Dialog():IsShown())
             assert.equal("defaults", Focus())
@@ -1101,6 +1135,9 @@ describe("Settings window (spec 038 T3)", function()
               if row.data and row.data.kind == "checkbox" then
                 assert.equal(expected[i], row.check.tick:IsShown(), page .. n)
               end
+            end
+            if page == "social" then
+              assert.equal(expected[i] and "Off" or "Not in My Group", W().rows[1].select.box.text:GetText())
             end
             -- Never touched.
             assert.equal(12, SofaboundDB.minimapButton.angle)
@@ -1136,10 +1173,10 @@ describe("Settings window (spec 038 T3)", function()
       assert.is_true(Dialog():IsShown())
       wow.KeyDown("PAD3")
       assert.is_true(Dialog():IsShown())
-      assert.same({ false, false, false }, AtDefault())
+      assert.same({ false, false, false, false }, AtDefault())
       wow.ReleaseKey("PAD3")
       assert.is_false(Dialog():IsShown())
-      assert.same({ true, false, false }, AtDefault())
+      assert.same({ true, false, false, false }, AtDefault())
       assert.equal("", XAction())
       assert.is_true(Bound()) -- the window's own keys stay
     end)
@@ -1164,14 +1201,15 @@ describe("Settings window (spec 038 T3)", function()
       Press("PAD1", "PAD3", "PAD2")
       for _, button in ipairs(Dialog().buttons) do button:Click() end
       wow.inCombat = false
-      assert.same({ false, false, false }, AtDefault())
+      assert.same({ false, false, false, false }, AtDefault())
       assert.is_true(Dialog():IsShown())
     end)
 
     it("works with no page at all", function()
       Window.Close()
       for _, name in ipairs({ "Rings", "RingFlick", "RingEditor", "MinimapButton", "TabSwitch", "StickScroll",
-        "AHBuyConfirm", "AHXShortcuts", "AHSearchShortcuts", "AHSellPlace", "FlightList" }) do ns[name] = nil end
+        "AHBuyConfirm", "AHXShortcuts", "AHSearchShortcuts", "AHSellPlace", "FlightList",
+        "BuffThanks" }) do ns[name] = nil end
       Window.Open()
       W().defaults:Click()
       Press("PAD3")
