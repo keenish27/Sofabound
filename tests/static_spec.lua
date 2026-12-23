@@ -12,10 +12,12 @@ local function IsRingFile(file)
   return file:find("^Ring") ~= nil
 end
 
--- The ring editor's files, the Window* files that hold its shared parts, and the Settings window (spec 038).
+-- The ring editor's files, the Window* files that hold its shared parts, the Settings window (spec 038) and
+-- the flight list's panel (spec 039).
 local function IsEditorFile(file)
   return file:find("^RingEditor.*%.lua$") ~= nil or file:find("^Window.*%.lua$") ~= nil
     or file == "SettingsWindow.lua" or file == "SettingsSelect.lua" or file == "SettingsDefaults.lua"
+    or file == "FlightListPanel.lua"
 end
 
 -- Blizzard atlas names ("gamepad-radial-...") are the one allowed use of those words.
@@ -2286,13 +2288,18 @@ local TOOLTIP_ANCHOR = "GameTooltip_SetDefaultAnchor"
 -- The type check Rings.lua's window check had (spec 025 removed it). No file may have it now.
 local TOOLTIP_TYPE_CHECK = 'frame:GetObjectType() == "GameTooltip"'
 
+-- Spec 039: Blizzard's money format config for tooltips, not the tooltip. Only this line may name it, once.
+local TOOLTIP_NAMED_LINES = { ["FlightListPanel.lua"] = {
+  '  local text = type(util) == "table" and Formatted(util.FormatMoney, cost, GameTooltipMoneyFormat)' } }
+
 --- The first name in `file`'s code (comments removed) that reaches the shared tooltip, or nil: any
 --  whole identifier that starts with TOOLTIP, in strings too. TOOLTIP_FILE may use TOOLTIP and
 --  TOOLTIP_ANCHOR, and EDITOR_TOOLTIP_FILE only TOOLTIP (TooltipFileUse checks how). No other file may use
 --  either. It only checks text, so a name built at runtime (_G["Game" .. "Tooltip"]) and code
 --  StripComments hides get past it and need review.
 local function TooltipUse(file, text)
-  local code = StripComments(text)
+  local code, missing = TakeLines(StripComments(text), TOOLTIP_NAMED_LINES[file])
+  if not code then return missing end
   for name in code:gmatch("%f[%w_]" .. TOOLTIP .. "[%w_]*") do
     local allowed = (name == TOOLTIP and (file == TOOLTIP_FILE or file == EDITOR_TOOLTIP_FILE))
       or (name == TOOLTIP_ANCHOR and file == TOOLTIP_FILE)
@@ -3285,6 +3292,10 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
   end)
 
   it("the tooltip check flags any use elsewhere, and other names there too", function()
+    local panel = Read("FlightListPanel.lua")
+    for _, bad in ipairs({ "GameTooltip:Hide()", "local f = GameTooltipMoneyFormat" }) do
+      assert.is_truthy(TooltipUse("FlightListPanel.lua", panel .. "\n" .. bad .. "\n"), bad)
+    end
     for _, bad in ipairs({ "GameTooltip:Hide()", "local t = GameTooltip", "_G.GameTooltip", '_G["GameTooltip"]',
       "x = _G['GameTooltip']", TOOLTIP_ANCHOR .. "(t, f)", "GameTooltip_Hide()", "GameTooltipTextLeft1:Hide()",
       'frame:GetObjectType() ~= "GameTooltip"' }) do
@@ -3384,8 +3395,8 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
       end
     end
     -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, List, Popup, WindowParts,
-    -- WindowFocus, WindowKeys, SettingsWindow, SettingsSelect, SettingsDefaults
-    assert.equal(17, checked)
+    -- WindowFocus, WindowKeys, SettingsWindow, SettingsSelect, SettingsDefaults, FlightListPanel
+    assert.equal(18, checked)
   end)
 
   -- Spec 024 AC19: the rows' old mouse-over art. Plain text, comments included.
@@ -3401,8 +3412,8 @@ describe("Blizzard bar and flyout static checks (spec 023 T2: AC17)", function()
       end
     end
     -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, List, Popup, WindowParts,
-    -- WindowFocus, WindowKeys, SettingsWindow, SettingsSelect, SettingsDefaults
-    assert.equal(17, checked)
+    -- WindowFocus, WindowKeys, SettingsWindow, SettingsSelect, SettingsDefaults, FlightListPanel
+    assert.equal(18, checked)
   end)
 
   it("the old mouse-over art check catches the name in code and comments", function()
@@ -3930,6 +3941,8 @@ end]=]
     ["AHSearchShortcuts.lua"] = { "  local ah = _G[AH_FRAME_NAME]" }, -- spec 028: ResolveSetup
     ["AHSellPlace.lua"] = { "  local ah = _G[AH_FRAME_NAME]" }, -- spec 029: ResolveSetup
     ["AHXShortcuts.lua"] = { "  local ah = _G[AH_FRAME_NAME]" }, -- spec 034: ResolveSetup
+    ["FlightListPanel.lua"] = { -- spec 039: Blizzard's flight map and footer texts, read only
+      "local function Text(name, fallback) return ns.RingBarLayout.Text(_G, name, fallback) end" },
     ["Ring.lua"] = {
       "  local ring = byButton[_G[names.button]]",
       "      and _G[names.close] == ring.closeButton then",
@@ -4893,15 +4906,15 @@ describe("ring editor focus art static checks (spec 024 AC14)", function()
   it("no editor file or the arrow's code uses Blizzard's cursor, glow or focus code, or the old art", function()
     local files = Files()
     -- RingEditor, State, AddPicker, Place, Drag, Style, Art, Tooltip, PlacePanel, List, Popup, WindowParts,
-    -- WindowFocus, WindowKeys, SettingsWindow, SettingsSelect, SettingsDefaults, and ChoiceBox
-    assert.equal(18, #files)
+    -- WindowFocus, WindowKeys, SettingsWindow, SettingsSelect, SettingsDefaults, FlightListPanel, and ChoiceBox
+    assert.equal(19, #files)
     for _, file in ipairs(files) do
       local found = FocusArtUse(file, Read(file))
       assert.is_nil(found, file .. " uses " .. tostring(found))
     end
   end)
 
-  it("the arrow is made once, in ChoiceBox.lua, and the windows' four arrows use NewPointer and ShowPointer",
+  it("the arrow is made once, in ChoiceBox.lua, and the windows' five arrows use NewPointer and ShowPointer",
     function()
     local code = ReadCode(FOCUS_ART_FILE, Read(FOCUS_ART_FILE))
     assert.equal(1, select(2, code:gsub("function ChoiceBox%.NewPointer%(", "")))
@@ -4910,11 +4923,12 @@ describe("ring editor focus art static checks (spec 024 AC14)", function()
     assert.equal(1, select(2, code:gsub("CreateAnimationGroup%(", "")))
     assert.equal(1, select(2, code:gsub("SetLooping%(", "")))
     assert.is_truthy(TakeLines(code, FOCUS_ART_LINES[FOCUS_ART_FILE]))
-    -- The editor's, the Add slice picker's, the Style row's and the Settings window's arrows.
+    -- The editor's, the Add slice picker's, the Style row's, the Settings window's and the flight list's arrows.
     for file, made in pairs({ ["RingEditor.lua"] = "frame.focusArrow = ChoiceBox.NewPointer(frame, \"LEFT\")",
         ["RingEditorAddPicker.lua"] = "content.arrow = ChoiceBox.NewPointer(content, \"LEFT\")",
         ["RingEditorStyle.lua"] = "row.pointer = ChoiceBox.NewPointer(row, \"RIGHT\")",
-        ["SettingsWindow.lua"] = "frame.focusArrow = ChoiceBox.NewPointer(frame, \"RIGHT\")" }) do
+        ["SettingsWindow.lua"] = "frame.focusArrow = ChoiceBox.NewPointer(frame, \"RIGHT\")",
+        ["FlightListPanel.lua"] = "arrow = ChoiceBox.NewPointer(panel, \"RIGHT\")" }) do
       local text = ReadCode(file, Read(file))
       assert.equal(1, select(2, text:gsub("NewPointer%(", "")), file)
       assert.is_truthy(text:find(made, 1, true), file)

@@ -116,6 +116,7 @@ local TOC_PATH = "Sofabound/Sofabound.toc"
 local INSTALLED = {
   -- Flight map (spec 039; only after M.MakeTaxiMap()). Its frames are named globals.
   "NumTaxiNodes", "TaxiNodeGetType", "TaxiNodeName", "GetNumRoutes", "TaxiNodeCost", "TakeTaxiNode",
+  "MoneyFormatterUtil", "GameTooltipMoneyFormat", "GetMoneyString", "GREEN_FONT_COLOR", -- set by specs
   "CreateFrame", "DEFAULT_CHAT_FRAME", "SlashCmdList", "InCombatLockdown",
   -- Error handler Core's event dispatch reports listener errors to (always installed).
   "geterrorhandler",
@@ -1381,6 +1382,35 @@ local function ApplyButtonFrameTemplate(frame, name)
   frame.Inset:SetPoint("BOTTOMRIGHT", -6, 26)
 end
 
+--- DefaultPanelTemplate = DefaultPanelBaseTemplate (DefaultPanelMixin, FocusFramesInterfaceMixin;
+--  Mainline/SharedUIPanelTemplates.xml:478-519) + Bg and TopTileStreaks (:522-546). No portrait, close
+--  button or inset. Its title methods are TitledPanelMixin's (PortraitFrame.lua). (On M: the local limit.)
+function M.ApplyDefaultPanelTemplate(frame, name)
+  for _, method in ipairs({ "GetTitleText", "SetTitle", "StartFocus", "EndFocus" }) do
+    frame[method] = PortraitFrameMethods[method]
+  end
+  frame.layoutType = "ButtonFrameTemplateNoPortrait"
+  frame.width, frame.height = 338, 424
+  frame.NineSlice = RawFrame("Frame", nil, frame)
+  frame.NineSlice.frameLevel = 500
+  frame.FrameGlow = HiddenChild(frame, 505)
+  local title = RawFrame("Frame", nil, frame)
+  frame.TitleContainer, title.frameLevel, title.height = title, 510, 20
+  title:SetPoint("TOPLEFT", frame, "TOPLEFT", 30, -1)
+  title:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -24, -1)
+  title.TitleText = title:CreateFontString(ChildName(name, "TitleText"), "OVERLAY", "GameFontNormal")
+  title.TitleText:SetText("")
+  for _, key in ipairs({ "LeftJumpHint", "RightJumpHint", "FocusJumpHint" }) do
+    frame[key] = HiddenChild(frame, 515)
+    frame[key].strata = "HIGH"
+  end
+  frame.Bg = frame:CreateTexture(ChildName(name, "Bg"), "BACKGROUND")
+  frame.Bg:SetTexture("Interface\\FrameGeneral\\UI-Background-Rock")
+  frame.Bg:SetPoint("TOPLEFT", 6, -21)
+  frame.Bg:SetPoint("BOTTOMRIGHT", -2, 2)
+  frame.TopTileStreaks = frame:CreateTexture(nil, "BACKGROUND")
+end
+
 --- UIPanelButtonTemplate = UIPanelButtonNoTooltipTemplate (SecureUIPanelTemplates.xml: 40x22,
 --  Left/Right/Middle textures from UI-Panel-Button-Up, a ButtonText "Text", Normal/Highlight/Disabled
 --  fonts, OnLoad/OnEnable/OnDisable that swap Up and Disabled art) + UIPanelButtonMixin (OnEnter and
@@ -1497,6 +1527,7 @@ end
 -- Templates this fake knows. Each value is the frame types it can be created on (nil: any).
 local KNOWN_TEMPLATES = {
   ButtonFrameTemplate = true,
+  DefaultPanelTemplate = true,
   InsetFrameTemplate = true,
   UIPanelButtonTemplate = { Button = true },
   PanelTopTabButtonTemplate = { Button = true },
@@ -1609,6 +1640,8 @@ function ApplyTemplate(frame, template, name)
     if template == "SecureHandlerClickTemplate" then frame.scripts.OnClick = Secure.OnClickSnippet end
   elseif template == "ButtonFrameTemplate" then
     ApplyButtonFrameTemplate(frame, name)
+  elseif template == "DefaultPanelTemplate" then
+    M.ApplyDefaultPanelTemplate(frame, name)
   elseif template == "InsetFrameTemplate" then
     ApplyInsetTemplate(frame)
   elseif template == "PanelTopTabButtonTemplate" then

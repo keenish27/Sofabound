@@ -260,6 +260,15 @@ read_globals = {
   "TaxiNodeName",
   "GetNumRoutes",
   "TaxiNodeCost",
+  -- The flight list's panel (spec 039, FlightListPanel.lua only). TaxiFrame (Blizzard_UIPanels_Game/Shared/
+  -- TaxiFrame.xml:25) is only anchored to. The rest are read at call time for prices and "You are here":
+  -- MoneyFormatterUtil.FormatMoney (Blizzard_SharedXML/MoneyFormatter.lua:224) with GameTooltipMoneyFormat
+  -- (Blizzard_GameTooltip/Shared/GameTooltipConstants.lua:6), else GetMoneyString (FormattingUtil.lua:72).
+  "TaxiFrame",
+  "MoneyFormatterUtil",
+  "GameTooltipMoneyFormat",
+  "GetMoneyString",
+  "GREEN_FONT_COLOR",
   "strsplit",
   "strtrim",
   "tinsert",
