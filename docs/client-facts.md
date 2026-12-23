@@ -257,6 +257,14 @@ something as confirmed unless the user saw it.
   selected button; Show brought it back. With our picker open it stayed hidden through the picker's
   own bindings, but unbound D-pad up/down still moved the AH's cursor and redrew it. Bags and a
   gamepad spell flyout were clean afterwards. In combat: untested.
+- Flight map (2026-12-23, spec 039 probe, out of combat): a flight master opened `TaxiFrame`, not `FlightMapFrame`. With the map
+  focused, `SetTargetButtonForFrame(TaxiFrame, TaxiButton<n>)` then `(TaxiFrame, nil)`, from a plain button's `OnClick`
+  (override-bound D-pad up/down) or from `OnUpdate` as the map opened, put Blizzard's cursor on that point, and Blizzard drew its
+  route and tooltip. A took the flight; landing and a mailbox were clean. Blizzard's own D-pad left/right kept working. With the
+  cursor off the map, the call didn't move it. `TaxiNodeCost(n)` reads 0 for flights with 2 or more
+  hops until `GetNumRoutes(n)` has been called; after it, all 9 prices were right. A on the current point gives only the red "You are
+  already there!". Override-bound LB/RB worked with the map focused. Taking or freeing the D-pad only while no direction was held
+  (`IsKeyDown`) left nothing moving. In combat: untested.
 
 ## Auction house
 - Start and Select at the AH (2026-12-07, spec 028 probe, out of combat, Buy tab, controller focus):
