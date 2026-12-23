@@ -105,7 +105,7 @@ describe("flight list panel (spec 039 T2)", function()
     Open(ZONED())
     local panel = _G.SofaboundFlightListPanel
     assert.equal(_G.UIParent, panel:GetParent())
-    assert.equal("MEDIUM", panel:GetFrameStrata())
+    assert.same({ "HIGH", 2000 }, { panel:GetFrameStrata(), panel:GetFrameLevel() })
     assert.is_true(panel:IsClampedToScreen())
     assert.is_true(panel:IsMouseEnabled())
     assert.same({ "TOPLEFT", map, "TOPRIGHT", 8, 0 }, Anchor(panel))
@@ -159,6 +159,67 @@ describe("flight list panel (spec 039 T2)", function()
     assert.equal(0.5, panel.glow.texture:GetScale())
     assert.equal(BAR, Row(2).bar:GetAtlas())
     assert.equal(506, W().arrow:GetFrameLevel()) -- over the border and glow
+  end)
+
+  it("is HIGH at level 2000 only while focused, set only on a change, on the panel alone (F2)", function()
+    Load(ZONED())
+    map:SetFrameStrata("LOW")
+    map:SetFrameLevel(3)
+    local state = State()
+    Panel.Draw(state, false)
+    local panel = _G.SofaboundFlightListPanel
+    assert.equal("MEDIUM", panel:GetFrameStrata())
+    panel:SetFrameLevel(7) -- its own level, to be put back exactly
+
+    local log = {}
+    local function Record(frame, method, name)
+      local original = frame[method]
+      frame[method] = function(self, value)
+        log[#log + 1] = name .. " " .. value
+        original(self, value)
+      end
+    end
+    Record(panel, "SetFrameStrata", "strata")
+    Record(panel, "SetFrameLevel", "level")
+    Record(W().arrow, "SetFrameLevel", "arrow")
+    local function Layer() return { panel:GetFrameStrata(), panel:GetFrameLevel() } end
+    local FRONT, OWN = { "HIGH", 2000 }, { "MEDIUM", 7 }
+
+    for _, area in ipairs({ "list", "map" }) do
+      Model.SetArea(state, area)
+      for _, focused in ipairs({ true, true, false, false, true, false }) do
+        Panel.Draw(state, focused)
+        assert.same(focused and FRONT or OWN, Layer(), area)
+      end
+    end
+    local changes = {}
+    for _, line in ipairs(log) do
+      if not line:find("^arrow") then changes[#changes + 1] = line end
+    end
+    local up, down = { "strata HIGH", "level 2000" }, { "strata MEDIUM", "level 7" }
+    local expected = {}
+    for _ = 1, 4 do
+      for _, line in ipairs(up) do expected[#expected + 1] = line end
+      for _, line in ipairs(down) do expected[#expected + 1] = line end
+    end
+    assert.same(expected, changes)
+
+    -- The arrow takes its level from the border, so it's placed after the panel has moved.
+    Model.SetArea(state, "list")
+    for i = #log, 1, -1 do log[i] = nil end
+    Panel.Draw(state, true)
+    assert.same({ "strata HIGH", "level 2000", "arrow 506" }, log)
+
+    -- Hidden while in front, then drawn again, focused or not.
+    for _, focused in ipairs({ true, false }) do
+      Panel.Draw(state, true)
+      Panel.Hide()
+      Panel.Draw(state, focused)
+      assert.same(focused and FRONT or OWN, Layer())
+      Panel.Draw(state, false)
+      assert.same(OWN, Layer())
+    end
+    assert.same({ "LOW", 3 }, { map:GetFrameStrata(), map:GetFrameLevel() })
   end)
 
   it("falls back to the dialog art without the template, and to flat art without the atlases", function()

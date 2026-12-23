@@ -48,13 +48,19 @@ and scroll bar of Sofabound's Settings category list. Measurements are UI units 
 Atlas and export sources are Blizzard's own flight map, Options list and `DefaultPanelTemplate` files.
 
 ### Placement
-- The panel's TOPLEFT is at `TaxiFrame`'s TOPRIGHT, (8, 0). It's at most 608 tall, the map's height. Strata MEDIUM, the map's own.
+- The panel's TOPLEFT is at `TaxiFrame`'s TOPRIGHT, (8, 0). It's at most 608 tall, the map's height.
+- Strata HIGH at frame level 2000 while the map has controller focus, else MEDIUM, the map's own, at its own level (F2).
 - Always on the right. `SetClampedToScreen(true)`: with too little room it slides left over the map's right edge.
 - Its parent is `UIParent`, never the map: Blizzard's cursor searches the map's children and would stop on our scroll bar. It
   isn't in `UIPanelWindows` or `UISpecialFrames`. It can't be moved.
 - On narrow screens, or with right action bars, it can overlap open bags. Nothing moves to make room.
 - The focused window is on top: the panel comes to the front when the map gets controller focus. Another window, such as the
-  character window, may cover it while that window has focus (user decision, 2026-12-23, F2).
+  character window, may cover it while that window has focus (user decision, 2026-12-23, F2). It needs both HIGH and the raised
+  level: parts of the character window are HIGH too.
+- Even while the map has focus, these stay in front of the panel: the map's tooltip, Blizzard's red error text and pop-ups, and
+  Sofabound's Settings window and ring editor. They're DIALOG or above. The user confirmed this for our own windows and pop-ups (2026-12-23).
+- Accepted risk (user, 2026-12-23): while the map has focus, the panel may cover part of a raid warning, boss emote or event toast at the
+  top centre of the screen. They're HIGH too. This is read from Blizzard's code, not seen in game.
 - Blizzard's tooltip can cover some rows for points near the map's right edge. It's never moved.
 
 ### Layout
@@ -216,7 +222,8 @@ None.
 - [ ] AC13: It opens in the List. The glow, arrow, bar and prompts match the States table in each area.
 - [ ] AC14: Out of combat, the D-pad is never taken or given back while a direction is held, and LB and RB are never taken while
   either is held.
-- [ ] AC15: When the map gets controller focus, the panel is in front of any window that overlaps it.
+- [ ] AC15: While the map has controller focus, the panel is in front of any Blizzard window below strata DIALOG that overlaps
+  it, such as the character window or spellbook. It stays behind the map's tooltip, the red error text, pop-ups, and Sofabound's Settings window and ring editor.
 
 ## Open questions
 None.

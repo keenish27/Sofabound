@@ -613,6 +613,59 @@ describe("flight list (spec 039 T3)", function()
   end)
 
   describe("the focus (AC7)", function()
+    local function Layer()
+      local panel = _G.SofaboundFlightListPanel
+      return { panel:GetFrameStrata(), panel:GetFrameLevel() }
+    end
+    local FRONT = { "HIGH", 2000 }
+    local function Own() return { "MEDIUM", _G.UIParent:GetFrameLevel() + 1 } end
+
+    for area, key in pairs({ List = false, Map = "PADLSHOULDER" }) do
+      it("the panel is in front only while the map has the focus, in the " .. area .. " (F2)", function()
+        Open()
+        if key then Tap(key) end
+        assert.same(FRONT, Layer())
+        Focus(bags)
+        Tick()
+        assert.same(Own(), Layer())
+        Focus(map)
+        Tick()
+        assert.same(FRONT, Layer())
+      end)
+    end
+
+    it("the panel's layer is right on reopening the map and after combat (F2)", function()
+      local function ReopenUnfocused()
+        Close()
+        Tick()
+        wow.OpenTaxiMap()
+        Focus(bags)
+        Tick()
+        assert.is_true(Shown())
+        assert.same(Own(), Layer())
+      end
+      local function ReopenFocused()
+        Close()
+        Tick()
+        Open()
+        assert.same(FRONT, Layer())
+      end
+      Open()
+      ReopenFocused() -- closed while in front
+      ReopenUnfocused()
+      ReopenFocused()
+      for _, case in ipairs({ { bags, false }, { map, true } }) do
+        EnterCombat()
+        Focus(case[1])
+        LeaveCombat()
+        Tick()
+        assert.same(case[2] and FRONT or Own(), Layer())
+      end
+      Focus(bags)
+      Tick()
+      assert.same(Own(), Layer())
+    end)
+
     it("to the bags and back, in the List: the keys go and come back, and the cursor is aimed again", function()
       Open()
       Tap("PADDDOWN")

@@ -18,6 +18,7 @@ local TEMPLATE = "DefaultPanelTemplate"
 local TITLE = "Flight List"
 
 local PANEL_W, MAX_PANEL_H, GAP = 280, 608, 8
+local FRONT_LEVEL = 2000 -- within HIGH, while the map has focus
 local EXTRA_H = 40 -- the panel's height over the list's
 local INSET = { x = 8, y = 26, w = 266, trim = 32 }
 local LIST = { x = 32, y = 30, w = 236, minH = 88 }
@@ -39,6 +40,7 @@ local KEYS = {
 local panel, list, footer, arrow -- made at the first Draw
 local rows = {}
 local drawn -- { state, focused } of the last Draw, for redraws on scroll
+local ownLevel -- the panel's level from before it came to the front; nil while it isn't
 
 local function Text(name, fallback) return ns.RingBarLayout.Text(_G, name, fallback) end
 
@@ -236,6 +238,20 @@ local function Resize(count)
   list:SetContentHeight(count * PITCH)
 end
 
+-- HIGH at a raised level: parts of Blizzard's windows are HIGH, and DIALOG would cover red error text and pop-ups.
+local function SetInFront(front)
+  if front == (ownLevel ~= nil) then return end
+  if front then
+    ownLevel = panel:GetFrameLevel()
+    panel:SetFrameStrata("HIGH")
+    panel:SetFrameLevel(FRONT_LEVEL)
+  else
+    panel:SetFrameStrata("MEDIUM")
+    panel:SetFrameLevel(ownLevel)
+    ownLevel = nil
+  end
+end
+
 --- Shows the panel and draws FlightListState's `state`. `focused`: the map has controller focus.
 --  `refreshLook` also redraws the footer's key icons.
 function FlightListPanel.Draw(state, focused, refreshLook)
@@ -248,7 +264,8 @@ function FlightListPanel.Draw(state, focused, refreshLook)
   Resize(#state.slots)
   FillRows(state.slots)
   drawn = { state = state, focused = focused and true or false }
-  Position()
+  SetInFront(drawn.focused)
+  Position() -- after: the arrow takes its level from the border
   if panel.glow then Art.ShowGlow(panel.glow, InList()) end
   DrawFooter(state, drawn.focused, refreshLook)
 end

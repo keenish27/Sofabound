@@ -242,6 +242,11 @@ something as confirmed unless the user saw it.
   children came along: border, title, rows, glow, arrow and footer. Nothing of the character window showed through, and Blizzard's
   tooltip stayed readable. `SetFrameStrata("MEDIUM")` let the character window cover it again. Untested: in combat, the
   scroll bar, and overlapping anything else that's DIALOG (Blizzard's pop-ups and red error text, our own windows).
+- Raising it within HIGH (2026-12-23, spec 039 F2, same frame, `/run`, out of combat, reported as a whole): `SetFrameStrata("HIGH")` then
+  `SetFrameLevel(2000)` while it was shown put the whole list in front of the character window and the spellbook, including the character
+  window's own HIGH parts. Red error text stayed readable, and our Settings window (DIALOG) stayed in front. `SetFrameStrata("MEDIUM")` then
+  `SetFrameLevel(1)` let the character window cover it again. So children with set levels (border 500, title 510) seem to move with
+  the frame's level; their levels weren't read. Untested: in combat, the scroll bar, over a pop-up, and the ring editor.
 
 ## Smart navigation: D-pad cursor and scrolling
 - `SmartNavigation:SetScrollFrameForFrame(AuctionHouseFrame, <list>.ScrollBox)` called from addon

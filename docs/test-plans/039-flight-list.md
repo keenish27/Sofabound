@@ -104,6 +104,20 @@ Untested again, even where they passed before. Install the new build first: the 
 - **A5**, **B1** and **C3** again: LB/RB still switch areas, go to the bags and come back, and work normally afterwards.
 - **B5** again: holding a D-pad direction while pressing LB or RB still switches on letting go.
 
+**F2 (the list is in front while the map has focus).** `/reload` before the first step. No Lua error or failed-action message at any step.
+- **B4** and **D7** with the **character window**: open the map, then the character window over the list. It covers the list while it has focus.
+  LT/RT to the map: the whole list is in front (border, title, rows, prices, glow, arrow, prompts), with nothing showing through. LT/RT back:
+  the character window covers it again. Do it in the List and in the Map.
+- **F2a** Open and close the character window and the spellbook a few times with the map open, then LT/RT to the map: the list is still in front.
+- **F2b** On "You are here", press **A**: the whole red "You are already there!" line is readable.
+- **F2c** `/sofa settings`, then LT/RT to the map with it still open: Settings is cleanly in front of the list. Repeat with the **ring editor**.
+- **F2d** With the character window open and the map focused, press LB: the Map footer under the map is complete and in front.
+- **F2e** Close the map with the list in front, then open it again: in front again, looking as in C1. LB, then RB: still right.
+- **B1** (bags), **D1-D3** and **D6** again: focus arrow above the border and glow, and clicks don't go through the panel.
+- **C2** again: the tooltip stays in front of the list. **RECORD** if the panel covers Blizzard's yellow arrow at the map's right edge.
+- **D5** again if you have enough flight points (**U** if not): the scroll bar is in front with the rest.
+- No step for raid warnings: the list may cover part of one, a risk you accepted on 2026-12-23. Report it if it bothers you.
+
 ## Results
 
 ### 2026-12-23, version 0.12.0 (built at 3b1d5f0)
