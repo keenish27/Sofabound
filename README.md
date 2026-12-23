@@ -32,6 +32,11 @@ It targets World of Warcraft: Forever (interface 16001).
   turn off "Minimap Button" in the settings if you don't want it.
 - **In the addon menu too.** Sofabound is now listed in Blizzard's addon menu on the minimap. Choose
   it to open the ring editor, or right-click it with the mouse to open the settings.
+- **LT and RT reach Sofabound's windows.** They now switch to the ring editor and the settings
+  window too, as they do between Blizzard's own windows. Only the window with focus reacts to your
+  buttons.
+- **Place a ring with other windows open.** You can now put a ring on your action bar while other
+  windows, like your bags, are open.
 
 ## New in 0.10.0
 
@@ -157,6 +162,9 @@ Options, AddOns, Sofabound has an Open Settings button for the same window.
   change page too. On a choice row, press Left or Right to change it, or A to choose from a list.
   B goes back to the page list, then closes the window, or returns to the ring editor if you
   opened it from there.
+- With several windows open, LT and RT switch between them, including the ring editor and the
+  settings window. Press View to give your buttons back to your character while the windows stay
+  open, and View again to return to them.
 - To open every ring as a flyout unless you choose otherwise, set "Default Ring Style" to Flyout
   on the settings window's Rings page.
 - While a ring or flyout is open, the left stick still moves your character. Pressing a button on
@@ -176,6 +184,8 @@ Options, AddOns, Sofabound has an Open Settings button for the same window.
   the trigger and press B to go back and leave it off your bar. Everything you've placed stays.
   Placing needs Enable Gamepad UI (Beta) on. A ring's macro is named `SB Ring` followed by the
   ring's ID.
+- Other windows, like your bags, can stay open while you place a ring. If a pop-up or loot window is
+  open, finish with it first.
 - To move a ring that's already on your action bar, press Y on it in the editor, then press its slot
   to pick it up, then the new slot. While you're moving it, let go of the trigger and press X to
   unbind what you're holding, or B to put that on the ring's old slot.
