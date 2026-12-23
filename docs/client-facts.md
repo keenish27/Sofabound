@@ -237,6 +237,16 @@ something as confirmed unless the user saw it.
   windows are put back after the fight). Untested: calling either in combat, and taking pop-ups off (the addon never does).
 - `RunBinding("TOGGLEUIFOCUS")` from addon code (2026-12-22, spec 038 F2, probe P2, `OnUpdate`, out of combat) was blocked: a blocked-action
   popup naming `ForceTaint_Strong`, and focus stayed on the bags. Never call `RunBinding` from addon code.
+- Changing a shown window's strata (2026-12-23, spec 039 F2, `/run`, out of combat, two screenshots): `SetFrameStrata("DIALOG")` on
+  `SofaboundFlightListPanel` (`DefaultPanelTemplate`, made at MEDIUM) while it was shown put it in front of Blizzard's character window. Its
+  children came along: border, title, rows, glow, arrow and footer. Nothing of the character window showed through, and Blizzard's
+  tooltip stayed readable. `SetFrameStrata("MEDIUM")` let the character window cover it again. Untested: in combat, the
+  scroll bar, and overlapping anything else that's DIALOG (Blizzard's pop-ups and red error text, our own windows).
+- Raising it within HIGH (2026-12-23, spec 039 F2, same frame, `/run`, out of combat, reported as a whole): `SetFrameStrata("HIGH")` then
+  `SetFrameLevel(2000)` while it was shown put the whole list in front of the character window and the spellbook, including the character
+  window's own HIGH parts. Red error text stayed readable, and our Settings window (DIALOG) stayed in front. `SetFrameStrata("MEDIUM")` then
+  `SetFrameLevel(1)` let the character window cover it again. So children with set levels (border 500, title 510) seem to move with
+  the frame's level; their levels weren't read. Untested: in combat, the scroll bar, over a pop-up, and the ring editor.
 
 ## Smart navigation: D-pad cursor and scrolling
 - `SmartNavigation:SetScrollFrameForFrame(AuctionHouseFrame, <list>.ScrollBox)` called from addon
@@ -257,6 +267,14 @@ something as confirmed unless the user saw it.
   selected button; Show brought it back. With our picker open it stayed hidden through the picker's
   own bindings, but unbound D-pad up/down still moved the AH's cursor and redrew it. Bags and a
   gamepad spell flyout were clean afterwards. In combat: untested.
+- Flight map (2026-12-23, spec 039 probe, out of combat): a flight master opened `TaxiFrame`, not `FlightMapFrame`. With the map
+  focused, `SetTargetButtonForFrame(TaxiFrame, TaxiButton<n>)` then `(TaxiFrame, nil)`, from a plain button's `OnClick`
+  (override-bound D-pad up/down) or from `OnUpdate` as the map opened, put Blizzard's cursor on that point, and Blizzard drew its
+  route and tooltip. A took the flight; landing and a mailbox were clean. Blizzard's own D-pad left/right kept working. With the
+  cursor off the map, the call didn't move it. `TaxiNodeCost(n)` reads 0 for flights with 2 or more
+  hops until `GetNumRoutes(n)` has been called; after it, all 9 prices were right. A on the current point gives only the red "You are
+  already there!". Override-bound LB/RB worked with the map focused. Taking or freeing the D-pad only while no direction was held
+  (`IsKeyDown`) left nothing moving. In combat: untested.
 
 ## Auction house
 - Start and Select at the AH (2026-12-07, spec 028 probe, out of combat, Buy tab, controller focus):

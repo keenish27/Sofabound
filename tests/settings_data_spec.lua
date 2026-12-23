@@ -32,6 +32,9 @@ local WINDOWS = {
     "Scroll search results, sell lists and your auctions." },
   { "stickScroll.windows.Communities", "Communities", "checkbox", true, "stickScroll.enabled",
     "Scroll chat, the roster and guild pages." },
+  { "flightList.enabled", "Flight List", "checkbox", true, nil,
+    "While using a controller, show a list of flights beside the flight map. Press LB or RB to move between the "
+    .. "map and the list." },
 }
 local AUCTION = {
   { "ahBuyConfirm.enabled", "Buy Confirmation", "checkbox", true, nil,
@@ -62,6 +65,7 @@ local CALLS = {
   ["ahXShortcuts.enabled"] = { "AHXShortcuts", "SettingsChanged", false },
   ["ahSearchShortcuts.enabled"] = { "AHSearchShortcuts", "SettingsChanged", false },
   ["ahSellPlace.enabled"] = { "AHSellPlace", "SettingsChanged", false },
+  ["flightList.enabled"] = { "FlightList", "SettingsChanged", false },
 }
 
 describe("SettingsData (spec 038 T2)", function()
@@ -158,7 +162,7 @@ describe("SettingsData (spec 038 T2)", function()
     assert.same({
       "tabSwitch.enabled", "tabSwitch.windows.Extra", "tabSwitch.windows.AuctionHouse",
       "tabSwitch.windows.Communities", "stickScroll.enabled", "stickScroll.windows.Extra",
-      "stickScroll.windows.AuctionHouse", "stickScroll.windows.Communities",
+      "stickScroll.windows.AuctionHouse", "stickScroll.windows.Communities", "flightList.enabled",
     }, ids)
     assert.equal("Extra Window", Rows()["tabSwitch.windows.Extra"].label)
   end)
@@ -204,6 +208,8 @@ describe("SettingsData (spec 038 T2)", function()
     Without("TabSwitch", nil, tabs)
     Without("TabSwitch", "GetWindows", { tabs[2], tabs[3] })
     Without("StickScroll", "SettingsChanged", sticks)
+    Without("FlightList", nil, { "flightList.enabled" })
+    Without("FlightList", "SettingsChanged", { "flightList.enabled" })
     for _, row in ipairs(AUCTION) do
       local module = CALLS[row[1]][1]
       Without(module, "SettingsChanged", { row[1] })
@@ -318,8 +324,9 @@ describe("SettingsData (spec 038 T2)", function()
       AssertPages({ true, true, true })
       assert.same({
         "AHBuyConfirm.SettingsChanged", "AHSearchShortcuts.SettingsChanged", "AHSellPlace.SettingsChanged",
-        "AHXShortcuts.SettingsChanged", "MinimapButton.SettingsChanged", "RingFlick.SettingsChanged",
-        "Rings.SettingsChanged", "Rings.StyleChanged", "StickScroll.SettingsChanged", "TabSwitch.SettingsChanged",
+        "AHXShortcuts.SettingsChanged", "FlightList.SettingsChanged", "MinimapButton.SettingsChanged",
+        "RingFlick.SettingsChanged", "Rings.SettingsChanged", "Rings.StyleChanged",
+        "StickScroll.SettingsChanged", "TabSwitch.SettingsChanged",
       }, Names())
       for _, call in ipairs(calls) do assert.same(_G.SofaboundDB, call.saved, call.name) end
     end)
@@ -332,7 +339,9 @@ describe("SettingsData (spec 038 T2)", function()
         AssertPages({ [i] = true })
         if page == "rings" then assert.same(RINGS_CALLS, Names()) end
         if page == "windows" then
-          assert.same({ "StickScroll.SettingsChanged", "TabSwitch.SettingsChanged" }, Names())
+          assert.same({
+            "FlightList.SettingsChanged", "StickScroll.SettingsChanged", "TabSwitch.SettingsChanged",
+          }, Names())
         end
       end
     end)
@@ -342,7 +351,7 @@ describe("SettingsData (spec 038 T2)", function()
       ns.Rings.SettingsChanged = function() error("broken module") end
       assert.is_true(Data.Reset())
       AssertPages({ true, true, true })
-      assert.equal(9, #calls)
+      assert.equal(10, #calls)
       assert.equal(1, #wow.errors)
       assert.matches("broken module", tostring(wow.errors[1]))
     end)

@@ -195,6 +195,29 @@ describe("WindowKeys (spec 038 T1)", function()
     end)
   end)
 
+  it("mayTake false stops Bind and the poll, but not Unbind; a set without it isn't affected", function()
+    local may, owner = false, _G.CreateFrame("Frame")
+    local keys = WindowKeys.New({ owner = owner, prefix = "SofaboundTest_Gated", bindings = BINDINGS,
+      onInput = function() end, mayTake = function() return may end })
+    keys.Bind()
+    assert.same({}, wow.overrideCalls)
+    may = true
+    keys.Bind()
+    assert.equal("CLICK SofaboundTest_GatedA:LeftButton", OwnerOf("PAD1"))
+    may = false
+    first.keys.Bind()
+    wow.RunOnUpdate(1)
+    assert.equal(ActionOf(first, "A"), OwnerOf("PAD1"))
+    may = true
+    first.keys.Unbind()
+    _G.SetOverrideBindingClick(_G.CreateFrame("Frame"), true, "PAD1", "Other", "LeftButton")
+    wow.RunOnUpdate(1)
+    assert.equal("CLICK SofaboundTest_GatedA:LeftButton", OwnerOf("PAD1"))
+    may = false
+    keys.Unbind()
+    assert.is_nil(wow.overrideBindings[owner])
+  end)
+
   it("the key buttons are plain, unprotected, transparent and take no mouse", function()
     for _, binding in ipairs(BINDINGS) do
       local button = _G["SofaboundTest_One" .. binding.suffix]

@@ -19,6 +19,7 @@ local function AHSearchShortcuts() return ns.AHSearchShortcuts end
 local function AHSellPlace() return ns.AHSellPlace end
 local function TabSwitch() return ns.TabSwitch end
 local function StickScroll() return ns.StickScroll end
+local function FlightList() return ns.FlightList end
 
 -- `id` is the saved path in SofaboundDB. A row needs its module's `func`; `parent` is a master's id.
 local RINGS_ROWS = {
@@ -105,6 +106,16 @@ local WINDOW_GROUPS = {
   },
 }
 
+-- Under the window groups, on the same page.
+local WINDOW_ROWS = {
+  {
+    id = "flightList.enabled", path = { "flightList", "enabled" }, label = "Flight List",
+    description = "While using a controller, show a list of flights beside the flight map. Press LB or RB to "
+      .. "move between the map and the list.",
+    kind = "checkbox", default = true, module = FlightList, func = "SettingsChanged",
+  },
+}
+
 local function HasFunction(getModule, func)
   local module = getModule()
   return type(module) == "table" and type(module[func]) == "function"
@@ -146,6 +157,7 @@ end
 local function WindowRows()
   local rows, byId = {}, {}
   for _, group in ipairs(WINDOW_GROUPS) do AddWindowGroup(rows, byId, group) end
+  for _, spec in ipairs(WINDOW_ROWS) do AddRow(rows, byId, spec) end
   return rows
 end
 

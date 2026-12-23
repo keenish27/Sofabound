@@ -157,8 +157,9 @@ read_globals = {
   "GAMEPAD_STICK_RIGHT_VERTICAL",
   -- IsKeyDown(key) (InputDocumentation.lua:115; the result can be nil): closes an open ring after
   -- another controller button is released (spec 023, Rings.lua, for RingPress.KEYS), and tells which
-  -- triggers are held at a press while placing a ring (spec 033, RingEditorPlace.lua), and keeps
-  -- AHXShortcuts.lua from binding X while it's held (spec 034). Only those three use it, out of combat.
+  -- triggers are held at a press while placing a ring (spec 033, RingEditorPlace.lua), keeps
+  -- AHXShortcuts.lua from binding X while it's held (spec 034), and times the D-pad's hand-over and repeat in
+  -- FlightList.lua (spec 039). Only those four use it, out of combat.
   -- Read at call time, checked to be a function and called under pcall.
   "IsKeyDown",
   "issecretvalue",
@@ -230,14 +231,16 @@ read_globals = {
   -- Also in AHSellPlace.lua (spec 034) for the same setter in exactly three bare lines (the AH frame with
   -- the sell panel's ItemDisplay, its PriceInput.MoneyInputFrame.GoldBox, or nil), and in AHXShortcuts.lua
   -- (spec 034) in exactly two (the AH frame with a panel's QuantityInput.InputBox, or nil), under pcall and
-  -- only out of combat. Every other use is banned (tests/static_spec.lua).
+  -- only out of combat. Also in FlightList.lua (spec 039) in exactly two (the flight map with a point, or nil),
+  -- the same way, and in one line that checks the setter exists. Every other use is banned (tests/static_spec.lua).
   "SmartNavigation",
   -- The SecureHelper-wrapped setter (Blizzard_GamepadSmartNavigation/Utility.lua:46). Only in WindowFocus.lua,
   -- once per Sofabound window, under pcall and out of combat (spec 038 F1).
   "SmartNavigation_MarkFrameIgnored",
   -- C_RestrictedActions: read only, IsAddOnRestrictionActive(Enum.AddOnRestrictionType.Combat)
   -- under pcall right before StickScroll.lua's smart-navigation setter call (spec 021) and
-  -- AHSearchShortcuts.lua's, AHSellPlace.lua's and AHXShortcuts.lua's target setter calls (specs 028, 034), the check
+  -- AHSearchShortcuts.lua's, AHSellPlace.lua's and AHXShortcuts.lua's target setter calls (specs 028, 034), and in
+  -- WindowFocus.lua, whose Locked FlightList.lua asks before its own (spec 039): the check
   -- Blizzard's SecureHelper validator makes (SecureHelper.lua:14-15, :26-28;
   -- RestrictedActionsDocumentation.lua:55-68). Skipped when missing.
   "C_RestrictedActions",
@@ -253,6 +256,22 @@ read_globals = {
   "GetCursorInfo",
   "GetCursorPosition",
   "IsMouseButtonDown",
+  -- The flight master's points (spec 039, FlightListData.lua only; read at call time). None is
+  -- in the generated docs: Blizzard_UIPanels_Game/Shared/TaxiFrame.lua uses them. TakeTaxiNode is never used.
+  "NumTaxiNodes",
+  "TaxiNodeGetType",
+  "TaxiNodeName",
+  "GetNumRoutes",
+  "TaxiNodeCost",
+  -- The flight list's panel (spec 039, FlightListPanel.lua only). TaxiFrame (Blizzard_UIPanels_Game/Shared/
+  -- TaxiFrame.xml:25) is only anchored to, and FlightList.lua asks whether it's visible. The rest are read at call time for prices and "You are here":
+  -- MoneyFormatterUtil.FormatMoney (Blizzard_SharedXML/MoneyFormatter.lua:224) with GameTooltipMoneyFormat
+  -- (Blizzard_GameTooltip/Shared/GameTooltipConstants.lua:6), else GetMoneyString (FormattingUtil.lua:72).
+  "TaxiFrame",
+  "MoneyFormatterUtil",
+  "GameTooltipMoneyFormat",
+  "GetMoneyString",
+  "GREEN_FONT_COLOR",
   "strsplit",
   "strtrim",
   "tinsert",

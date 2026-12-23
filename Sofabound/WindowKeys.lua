@@ -57,6 +57,7 @@ end
 --  * release: a set of the inputs that act on the key's release, e.g. { B = true }.
 --  * onInput(input): runs for each input.
 --  * window: optional, the window registered with WindowFocus.lua. The set never takes keys while it has no focus.
+--  * mayTake(): optional. The set never takes keys while it's false.
 -- Returns { Bind, Unbind, ClearPressed }, called without self.
 function WindowKeys.New(options)
   local owner, onInput = options.owner, options.onInput
@@ -69,6 +70,7 @@ function WindowKeys.New(options)
 
   local function MayHold()
     return not InCombatLockdown() and (options.window == nil or ns.WindowFocus.HasFocus(options.window))
+      and (options.mayTake == nil or options.mayTake())
   end
 
   local pollFrame = CreateFrame("Frame", nil, owner)
@@ -88,7 +90,8 @@ function WindowKeys.New(options)
     if not OwnsKeys(keys) then set.Bind() end
   end
 
-  --- Takes the keys and starts the poll. Does nothing in lockdown, or while the window has no focus.
+  --- Takes the keys and starts the poll. Does nothing in lockdown, or while the window has no focus or mayTake
+  -- is false.
   function set.Bind()
     if not MayHold() then return end
     ClearOverrideBindings(owner)

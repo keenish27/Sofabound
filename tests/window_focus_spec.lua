@@ -84,6 +84,23 @@ describe("window focus (spec 038 F1)", function()
     assert.same({}, wow.errors)
   end)
 
+  it("ManagerFocuses and Locked read Blizzard's focus and what refuses its calls, for any window (spec 039)", function()
+    local Focus = ns.WindowFocus
+    local other = _G.CreateFrame("Frame", nil, _G.UIParent)
+    assert.same({ true, false }, { Focus.ManagerFocuses(bags), Focus.ManagerFocuses(other) })
+    wow.SetGamepadFocus(bags, false)
+    assert.is_false(Focus.ManagerFocuses(bags))
+    assert.is_false(Focus.Locked())
+    wow.SetAddOnRestriction(COMBAT, true)
+    assert.is_true(Focus.Locked())
+    wow.SetAddOnRestriction(COMBAT, false)
+    wow.inCombat = true
+    assert.is_true(Focus.Locked())
+    wow.inCombat = false
+    wow.restrictionRaises = true
+    assert.is_true(Focus.Locked())
+  end)
+
   describe("a window", function()
     local Focus, window, changes
 

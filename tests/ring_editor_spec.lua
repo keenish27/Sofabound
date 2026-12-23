@@ -193,7 +193,12 @@ describe("RingEditor (spec 011 T7)", function()
     -- Spec 023 T4: the Style row's file follows the drag file.
     assert.equal(pos["RingEditorDrag.lua"] + 1, pos["RingEditorStyle.lua"])
     -- Spec 037: the minimap button comes between the editor's files and the Settings window's.
-    assert.equal(pos["RingEditorStyle.lua"] + 1, pos["MinimapButton.lua"])
+    -- Spec 039: the flight list's files follow the editor's.
+    assert.equal(pos["RingEditorStyle.lua"] + 1, pos["FlightListData.lua"])
+    assert.equal(pos["FlightListData.lua"] + 1, pos["FlightListState.lua"])
+    assert.equal(pos["FlightListState.lua"] + 1, pos["FlightListPanel.lua"])
+    assert.equal(pos["FlightListPanel.lua"] + 1, pos["FlightList.lua"])
+    assert.equal(pos["FlightList.lua"] + 1, pos["MinimapButton.lua"])
     -- Spec 038: the Settings window's data and focus model come before its frames, and Settings.lua is last.
     assert.equal(pos["MinimapButton.lua"] + 1, pos["SettingsData.lua"])
     assert.equal(pos["SettingsData.lua"] + 1, pos["SettingsState.lua"])

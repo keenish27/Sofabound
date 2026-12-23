@@ -5,7 +5,7 @@
 ## X-License: MIT
 ## X-Curse-Project-ID: 1838909
 ## Category: Controller
-## Version: 0.11.0
+## Version: 0.12.0
 ## IconTexture: Interface\AddOns\Sofabound\Media\Icon
 ## AddonCompartmentFunc: Sofabound_OnAddonCompartmentClick
 ## SavedVariables: SofaboundDB
@@ -61,6 +61,10 @@ RingEditorPlacePanel.lua
 RingEditorPlace.lua
 RingEditorDrag.lua
 RingEditorStyle.lua
+FlightListData.lua
+FlightListState.lua
+FlightListPanel.lua
+FlightList.lua
 MinimapButton.lua
 SettingsData.lua
 SettingsState.lua

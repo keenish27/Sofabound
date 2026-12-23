@@ -4,6 +4,14 @@ Sofabound makes World of Warcraft: Forever easier to play from the couch with a 
 
 It targets World of Warcraft: Forever (interface 16001).
 
+## New in 0.12.0
+
+- **A list beside the flight map.** With a controller, the flight map now has a list of every
+  flight you can take from here, grouped by zone, with prices. Go up and down it instead of
+  steering between points, and the map shows each flight's route before you press A. LB goes to the
+  map and RB goes back to the list. It's on by default: turn off "Flight List" in the settings if
+  you don't want it.
+
 ## New in 0.11.0
 
 - **A Sofabound Settings window.** The settings now have their own window, made for the
@@ -68,25 +76,6 @@ It targets World of Warcraft: Forever (interface 16001).
   brings up Blizzard's popup blaming Sofabound. Sofabound no longer writes into the Auction House's
   boxes.
 
-## New in 0.9.4
-
-- **Emotes on rings.** The ring editor's Add slice picker has a new Emotes tab, after Toys. Pick
-  Dance, Wave, Cheer and the rest, and use them from a ring by tapping again or flicking, in and
-  out of combat. They play at your target, as `/dance` would. If you go back to 0.9.3 or older,
-  your rings lose their emote slices.
-- **Gear on rings.** The Add slice picker has a new Gear tab, second after Items. It lists all your
-  gear that has a "Use:" effect, worn or in your bags, so worn trinkets can go on a ring. Picking a
-  worn item's slice uses it, and picking one you aren't wearing puts it on. The Items tab no longer
-  lists gear.
-- **Rings near a dead enemy.** Rings and flyouts now open when you stand near a dead enemy you can
-  loot, and they still close when you die.
-- **Ring editor messages.** When the ring editor can't do something (a full ring, an item a ring
-  can't hold, Place on action bar in combat), it now says so in red at the top of the screen, like
-  Blizzard's own errors, instead of in chat. What it did still shows in chat.
-- **Only items with a use.** Rings no longer accept items with no use, including keys, whether
-  you drag them onto the ring editor or add them with `/sofa ring add`. Items already on your
-  rings stay.
-
 ## What it does
 
 - **Bumper Tab Switching.** Press LB and RB to switch tabs in the Auction House and Communities
@@ -102,26 +91,33 @@ It targets World of Warcraft: Forever (interface 16001).
   type, or Start to move the cursor to Filter, then A to open it.
 - **Right Stick Scrolling.** In the Auction House and Communities windows, the right stick scrolls
   the list or text your cursor is in, or the main one otherwise.
+- **Flight List.** When you open the flight map with a controller, a list beside it shows every
+  flight point you can fly to from here, plus the one you're at, grouped by zone, with prices. It
+  starts on where you are. As you go through it, the map shows the route. With a mouse, the flight
+  map is unchanged.
 - **Controller Item Rings.** A ring has 8 slices. Each can hold an item, spell, mount, battle pet,
-  toy, profession, emote or on-use gear. Open it as a radial menu shaped like Blizzard's
-  Start-button menu, or as a flyout around the button you tapped. Default Ring Style picks one for
-  every ring whose own Style is Default. If the ring's macro isn't on a controller action bar
-  button, the flyout opens in the middle of the screen. Tap the ring's action bar button to open
+  toy, profession, emote or on-use gear. Emotes play at your target, as `/dance` would. Open it as
+  a radial menu shaped like Blizzard's Start-button menu, or as a flyout around the button you
+  tapped. Default Ring Style picks one for every ring whose own Style is Default. If the ring's
+  macro isn't on a controller action bar button, the flyout opens in the middle of the screen. Tap
+  the ring's action bar button to open
   it, aim with the right stick, then tap again to use that slice, or just let go of the stick to
   use it (with Use Slices With set to Tap Only, you always tap again). B normally closes the ring
   and also does its usual action. Opening your bags, a window or the map doesn't close a ring or
   flyout, but opening the ring editor does. Out of combat, letting go of LB, RB, LT, RT, a stick
   click or a menu button also closes it. A trigger you were already holding when the ring opened
   doesn't count. In combat, B and a second tap still close it. LB and RB don't page between rings
-  while one is open.
+  while one is open. Rings and flyouts also open when you're near a dead enemy you can loot, and
+  close when you die.
 - **Ring editor.** Keep up to 8 rings and build them with the controller or the mouse. You can
   also drag items, spells and collections straight onto a slice. To put a ring's macro on an
   action bar, press Y on the ring (Enable Gamepad UI (Beta) on) and press the slot's button on your
   real bar while holding a trigger, as Blizzard's spellbook does. Mouse players drag the ring card
-  onto a bar. Rings only hold items with a use. On-use gear, worn or in your bags,
-  is on the Add Slice picker's Gear tab, and it's no longer on Items. Picking gear you aren't
-  wearing puts it on. When the editor can't do something, it says so in red at the top of the
-  screen. What it did shows in chat. Its Settings button opens the settings window.
+  onto a bar. Rings only hold items with a use, and items already on your rings stay. On-use gear,
+  worn or in your bags, is on the Add Slice picker's Gear tab, not on Items. Picking a worn item's
+  slice uses it, and picking one you aren't wearing puts it on. When the editor can't do something,
+  it says so in red at the top of the screen. What it did shows in chat.
+  Its Settings button opens the settings window.
 - **Settings window.** Every setting is on its Rings, Windows or Auction House page, and you can
   turn each feature above off there. Changes apply at once, and Defaults puts settings back
   without changing your rings.
@@ -162,6 +158,10 @@ Options, AddOns, Sofabound has an Open Settings button for the same window.
   change page too. On a choice row, press Left or Right to change it, or A to choose from a list.
   B goes back to the page list, then closes the window, or returns to the ring editor if you
   opened it from there.
+- In the Flight List, press Up or Down to choose a flight (hold to keep moving), then A to fly
+  there. LB goes to the map, where the D-pad moves between points as usual, and RB goes back to the
+  list. B closes the map. The list is hidden in combat and comes back afterwards if the map is
+  still open.
 - With several windows open, LT and RT switch between them, including the ring editor and the
   settings window. Press View to give your buttons back to your character while the windows stay
   open, and View again to return to them.
@@ -175,6 +175,7 @@ Options, AddOns, Sofabound has an Open Settings button for the same window.
 - In the ring editor with Enable Gamepad UI (Beta) on (Options, Gamepad), Blizzard's yellow arrow
   points at the control you're on. With it off, the editor shows no controller focus art.
 - In the Add Slice picker, press LB and RB to switch tabs. Rows already in the ring say "In Ring".
+- Going back to Sofabound 0.9.3 or older removes the emote slices from your rings.
 - To dismount, pick the mount you're riding in a ring, even in combat. It shows the same glowing
   icon as on your action bar.
 - On the editor's "Style" row, press Left or Right to change the ring's style, or A to choose it
