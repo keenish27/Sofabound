@@ -126,3 +126,9 @@ Untested again, even where they passed before. Install the new build first: the 
 
 Not in the plan: with another window focused, no LT/RT icon shows under the flight map. Expected, and Blizzard's: `TaxiFrame` uses
 `BasicFrameTemplateWithInset`, which has none of the jump hints that `FrameControlsManager:RefreshJumpHints` shows (from the export).
+
+### 2026-12-23, version 0.12.0 (test for F2, `docs/tasks/039-flight-list/F2.md`)
+| Step | Result | Seen |
+|---|---|---|
+| F2 test | P | Reported as a whole, with two screenshots. In DIALOG the whole list is in front of the character window; back in MEDIUM the character window covers it |
+| F1 retests (A5, B1, B2, B2b, B5, C3) | U | Not reported |
