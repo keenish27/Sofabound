@@ -82,3 +82,13 @@ If something goes wrong, set the choice to **Off** and carry on. What it would m
 - Your target gets thanked (P4): serious, report it at once. README's "whoever you have targeted" is then wrong too.
 
 ## Results
+
+**2026-12-23: not tested, accepted by the user.** They have no solid way to test this, so there's no test session. They'll try the
+settings as they play, and act on what they see or on bug reports.
+
+| Steps | Result |
+|---|---|
+| A1-A4, B1-B7 | U, risk accepted by the user (2026-12-23) |
+| P1-P6, AC13 | U, risk accepted by the user (2026-12-23) |
+
+Nothing here is confirmed client behavior: don't add it to `docs/client-facts.md` until it's seen.
