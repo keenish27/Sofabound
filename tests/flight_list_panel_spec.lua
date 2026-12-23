@@ -155,6 +155,8 @@ describe("flight list panel (spec 039 T2)", function()
     assert.equal(505, panel.glow:GetFrameLevel())
     assert.equal(GLOW, panel.glow.texture:GetAtlas())
     assert.same({ "TOPLEFT", panel, "TOPLEFT", -10, 14 }, Anchor(panel.glow))
+    assert.same({ "BOTTOMRIGHT", panel, "BOTTOMRIGHT", 14, -14 }, { panel.glow:GetPoint(2) })
+    assert.equal(0.5, panel.glow.texture:GetScale())
     assert.equal(BAR, Row(2).bar:GetAtlas())
     assert.equal(506, W().arrow:GetFrameLevel()) -- over the border and glow
   end)
@@ -209,6 +211,9 @@ describe("flight list panel (spec 039 T2)", function()
     assert.equal(203 - 8 - Row(5).price:GetStringWidth(), Row(5).name:GetWidth())
     assert.equal(203, Row(2).name:GetWidth())
     assert.equal(1, Row(5).name:GetMaxLines())
+    assert.is_false(Row(5).name:CanWordWrap())
+    assert.same({ "GameFontNormal", "GameFontHighlight", "GameFontHighlight" },
+      { Row(5).heading.template, Row(5).name.template, Row(5).price.template })
   end)
 
   it("prices with GetMoneyString when the formatter is missing or raises, else leaves them blank", function()

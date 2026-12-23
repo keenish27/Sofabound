@@ -1,6 +1,6 @@
 # 039: Flight list beside the flight map
 
-Status: Approved
+Status: Built
 Client: WoW Forever, Interface 16001
 Version bump: minor (0.11.0 → 0.12.0) (user decision, 2026-12-23)
 Major UI change: yes (a new panel with its own focus look and D-pad behavior beside a Blizzard window)
