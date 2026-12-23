@@ -9,6 +9,9 @@
 - The line of text under the ring's icon is gone from the placing window, like Blizzard's.
 - Confirmations now show the A and B icons on their buttons, like Blizzard's own pop-ups, instead of in a bar below: Change Name, Delete and Clear in the ring editor, and the Auction House Buy dialog. In the Buy dialog, a button that can't be used has no icon.
 - New: a Sofabound button on the minimap opens the ring editor with a left-click, and closes it with another. Drag it to move it around the minimap's edge. It's for the mouse; `/sofa rings` still works. It's on by default; turn off "Minimap Button" in the settings if you don't want it.
+- New: Sofabound is in Blizzard's addon menu on the minimap. Choose it to open or close the ring editor, or right-click it with the mouse for the settings. It stays there with Minimap Button off.
+- LT and RT now switch to the ring editor and the settings window too, as they do between Blizzard's own windows. Only the window with focus reacts to your buttons.
+- You can now place a ring on your action bar while other windows, like your bags, are open.
 
 ## 0.10.0 — 2026-12-15
 - The ring editor has a new look, like Blizzard's Macro window: your rings are cards on the left with New Ring below them, and the selected ring's icon, name and slots are on the right. The Add slice picker now opens beside the editor instead of covering the slots, and Change Name, Delete and Clear ask in a dialog in the middle of the screen, like Blizzard's own.
