@@ -52,12 +52,15 @@
 -- draw), the window's one focus arrow (ChoiceBox's pointer, a child of the window) points at the
 -- focused control: a ring card or New Ring (over the window's border, with the card's hover art), a
 -- slot's icon (with the slot's gold glow; in move mode, the target slot) or a
--- panel button (with its own mouse-over look, through LockHighlight; the flat button shows the band).
+-- panel button or the Settings button (with its own mouse-over look, through LockHighlight; the flat
+-- button shows the band).
 -- With Gamepad UI off there's no focus look, but the focus and the keys work the same. The mouse shows
 -- the same look on the card it's over, and the same glow on the slot it's over, in both modes. The Add
 -- slice picker has its own arrow (RingEditorAddPicker.lua), and the Style row has its own
 -- (RingEditorStyle.lua). The popup's buttons and the picker's side tabs have no focus look.
--- No Blizzard cursor, smart navigation or focus code is used, and only the arrows' frame levels are set.
+-- All of it, the footer and the dialog's button icons show only while the window has focus (Internal.ShowsFocus).
+-- No Blizzard cursor, smart navigation or focus code is used except through WindowFocus.lua, and only the arrows'
+-- and WindowParts.RaiseWindow's frame levels are set.
 --
 -- Window art (spec 013): the window inherits ButtonFrameTemplate (Blizzard_SharedXML/Mainline/
 -- SharedUIPanelTemplates.xml), an insecure display template: metal border, title bar ("Sofabound
@@ -66,21 +69,20 @@
 -- template's full-size Inset is hidden. Checked in the export (the whole OnLoad chain of the
 -- template and its children): PortraitFrameMixin and TitledPanelMixin (PortraitFrame.lua) have no
 -- OnLoad; FocusFramesInterfaceMixin (Blizzard_SharedXMLBase/FocusEffects.lua) only shows and hides
--- its own FrameGlow and jump-hint children when someone calls StartFocus/EndFocus; the NineSlice
+-- its own FrameGlow and jump-hint children when someone calls it (Blizzard's window switching does;
+-- WindowParts.AddFocusGlow replaces StartFocus with our own glow); the NineSlice
 -- children's OnLoad (NineSlicePanelMixin, NineSlice.lua) applies border art by layoutType; the
 -- FrameGlow OnLoad (FrameGlowMixin) sets its atlas and listens to two focus-colour CVars through
 -- CVarCallbackRegistry; the jump hints' OnLoad (InputIconTextureMixin, Shared/InputIcons/
 -- InputIconTexture.lua) listens to the input icon set manager for icon changes; the close button's
 -- OnLoad (UIPanelCloseButtonDefaultAnchorsMixin, Camelot override) only sizes and anchors it.
--- None of it registers with Blizzard's gamepad frame manager (Blizzard_GamepadSharedUtility/
--- FrameControlsManager.lua learns about frames only from the UI panel manager's show/hide events or
--- an explicit FrameShown call, and this file makes neither), the binding manager, binding groups or
--- the UI panel manager.
+-- None of it registers with Blizzard's gamepad frame manager (only WindowFocus.lua does that), the
+-- binding manager, binding groups or the UI panel manager.
 --  * Close button: the template's CloseButton keeps its Blizzard art, but its OnClick (which hands
 --    the window to the UI panel manager) is replaced with SetScript to run RingEditor.Close(). The
 --    window is never put in the UI panel manager's window table and its show/hide functions are
 --    never called; Escape stays the UISpecialFrames entry below.
---  * Fallback: every templated frame is made by NewFromTemplate (pcall around CreateFrame). If a
+--  * Fallback: every templated frame is made by WindowParts.NewFromTemplate (pcall around CreateFrame). If a
 --    template is missing on this client, a plain frame with the flat colours from spec 011 is used
 --    instead (flat window art and a text "X" close button; flat inset), and the editor works the same.
 --  * No secure or action-button template is used anywhere in this file.
@@ -88,14 +90,11 @@
 -- Rules for this file (combat and taint):
 --  * Controller keys are bound only with SetOverrideBindingClick on a private owner frame, to the
 --    buttons above, only while the window is shown and out of combat; ClearOverrideBindings(owner)
---    runs in the window's OnHide. While bound, a 0.2 s poll re-takes the keys when another owner
---    took one (GetBindingAction), as AHBuyConfirm does. Nothing here touches Blizzard's gamepad frame
---    manager, binding manager or binding groups, and nothing here sets, clicks-binds or saves key
---    bindings through the binding API (only the override calls above). B and Y act on the key's
---    release, so the release of a key that closed the editor isn't left to Blizzard, and only when
---    the editor also got that key's press (a release whose press went elsewhere, e.g. to whatever
---    window was shown before the editor opened, does nothing).
---  * The editor works out of combat only. Open refuses in combat; PLAYER_REGEN_DISABLED hides the
+--    runs in the window's OnHide. WindowKeys.lua does this, the poll that re-takes a stolen key, and B and Y
+--    acting on the release. Only while the window has focus: WindowFocus.lua joins it to Blizzard's LT/RT
+--    switching. Nothing here touches Blizzard's gamepad frame manager, binding manager or binding
+--    groups, and nothing here sets, clicks-binds or saves key bindings through the binding API.
+--  * The editor works out of combat only. Open refuses in combat; ns.OnCombatStart hides the
 --    window at once (an unprotected frame; the handler runs before lockdown starts, so the clear is
 --    still allowed). If lockdown has already started, the clear waits for PLAYER_REGEN_ENABLED and
 --    the bound buttons do nothing meanwhile. Every close drops move/picker/confirm/list state; edits
@@ -104,20 +103,23 @@
 --    hides it. That's fine for an unprotected frame (the protected ring frames are never added).
 --  * Open can run from a ring button's insecure PostClick, possibly during a macro /click from
 --    Blizzard's gamepad action bar. On that path it only closes open rings (Ring.CloseAll), shows
---    this frame and sets its own override bindings: no UI panel calls, no Settings panel, no
---    Blizzard binding state.
+--    this frame, joins the window switching (WindowFocus.lua) and sets its own override bindings: no UI
+--    panel calls, no Settings panel, no direct Blizzard binding state.
 --  * Rings are read from Rings.All() each time (never kept across a change) and retired instances
 --    are skipped. The selection follows the saved record table, so a rename keeps it.
 local _, ns = ...
 
 local type, ipairs, pcall, error = type, ipairs, pcall, error
 local InCombatLockdown, CreateFrame = InCombatLockdown, CreateFrame
--- UIParent and UISpecialFrames are read at call time.
+-- UIParent is read at call time.
 
 local RingEditorState = ns.RingEditorState
 local ControllerUI = ns.ControllerUI
 local ChoiceBox = ns.ChoiceBox
 local RingEditorArt = ns.RingEditorArt
+local WindowParts = ns.WindowParts
+local NewArt, AddHover, ClearLook = WindowParts.NewArt, WindowParts.AddHover, WindowParts.ClearLook
+local DrawButtonLook = WindowParts.DrawButtonLook
 
 local RingEditor = {}
 ns.RingEditor = RingEditor
@@ -157,28 +159,19 @@ local FOOTER_KEYS = {
   { bindingKey = "PAD2", fallbackText = "B" },
 }
 
--- Blizzard art (spec 013). Every template, atlas and texture this file uses, with where it was
--- found in the Blizzard UI export (BlizzardInterfaceCode/Interface/AddOns/).
--- The window: Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml (ButtonFrameTemplate ->
--- ButtonFrameBaseTemplate -> PortraitFrameBaseTemplate; CloseButton, Inset, Bg, TitleContainer,
--- PortraitContainer).
-local WINDOW_TEMPLATE = "ButtonFrameTemplate"
--- The panel behind the ring tabs: same file (InsetFrameTemplate, the marble inner panel).
-local INSET_TEMPLATE = "InsetFrameTemplate"
+-- Blizzard art (spec 013), with where it was found in the Blizzard UI export
+-- (BlizzardInterfaceCode/Interface/AddOns/). The window, inset and red button templates are WindowParts'.
+RingEditor.WINDOW_TEMPLATE = WindowParts.WINDOW_TEMPLATE
+RingEditor.INSET_TEMPLATE = WindowParts.INSET_TEMPLATE
+RingEditor.BUTTON_TEMPLATE = WindowParts.BUTTON_TEMPLATE
+RingEditor.NewFromTemplate = WindowParts.NewFromTemplate -- for tests, RingEditorPopup and RingEditorAddPicker
+RingEditor.SetArt = WindowParts.SetArt -- for tests
 -- Portrait with no ring selected: the question-mark icon Blizzard uses for a missing icon
 -- (Blizzard_MailFrame/MailFrame.lua, "Interface/Icons/INV_Misc_QuestionMark"; RingData has the same
 -- path as QUESTION_MARK_PATH).
 local FALLBACK_PORTRAIT_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
-RingEditor.WINDOW_TEMPLATE = WINDOW_TEMPLATE
-RingEditor.INSET_TEMPLATE = INSET_TEMPLATE
 RingEditor.FALLBACK_PORTRAIT_ICON = FALLBACK_PORTRAIT_ICON
 RingEditor.TITLE = "Sofabound Rings"
--- The bottom strip's buttons (Delete, Clear, Change Name) and the popup's buttons: the red Blizzard button.
--- Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml (UIPanelButtonTemplate, an insecure
--- Button: UIPanelButtonNoTooltipTemplate in Blizzard_SharedXML/SecureUIPanelTemplates.xml plus
--- UIPanelButtonMixin, whose only scripts are OnEnter/OnLeave tooltips).
-local BUTTON_TEMPLATE = "UIPanelButtonTemplate"
--- The template's own fonts (GameFontNormal, GameFontHighlight, GameFontDisable) are kept.
 -- Focus and mouse-over on the Add slice rows (spec 024): one highlight, PetList-ButtonHighlight or else
 -- a gray band (ChoiceBox.NewBand: "common-dropdown-customize-mouseover" at 0.15, Blizzard_Menu/
 -- MenuTemplates.lua:422, :489) and, in controller mode, the focus arrow (ChoiceBox.NewPointer, the art
@@ -201,7 +194,6 @@ local SLOT_DOWN_ATLAS = "UI-HUD-ActionBar-IconFrame-Down"
 -- InputBoxTemplates.xml (InputBoxTemplate = InputBoxScriptTemplate + InputBoxVisualTemplate: border
 -- atlases Left/Middle/Right, ChatFontNormal, scripts for Tab, Escape and the focus highlight).
 local INPUT_TEMPLATE = "InputBoxTemplate"
-RingEditor.BUTTON_TEMPLATE = BUTTON_TEMPLATE
 RingEditor.INPUT_TEMPLATE = INPUT_TEMPLATE
 RingEditor.SLOT_BACKGROUND_ATLAS = SLOT_BACKGROUND_ATLAS
 RingEditor.SLOT_BORDER_ATLAS = SLOT_BORDER_ATLAS
@@ -226,47 +218,37 @@ local WINDOW = {
     countFormat = "%d/%d Slots Used", nameFont = "GameFontNormalLarge", countFont = "GameFontHighlightSmall" },
   -- Delete and Clear from the left, Change Name from the right.
   strip = { bottom = 10, gap = 2, left = 10, right = -11 },
+  settings = { x = -11, y = -30, w = 80 }, -- the Settings button, from the window's top right
   -- The Macro window's (Blizzard_MacroUI.lua:113, 123); the frame's own OnShow and OnHide run only when
   -- its shown state changes.
   sounds = { open = "IG_CHARACTER_INFO_OPEN", close = "IG_CHARACTER_INFO_CLOSE" },
   hintFont = "GameFontHighlight",
-  -- Around the border: level 505 against the border's 500.
-  glow = { atlas = "gamepad-uiframemetal-largeportrait-focus", scale = 0.5,
-    left = -20, top = 24, right = 14, bottom = -14, level = 505 },
 }
--- Seconds between checks that the editor still owns its keys while bound.
-local POLL_INTERVAL = 0.2
-RingEditor.POLL_INTERVAL = POLL_INTERVAL
+RingEditor.POLL_INTERVAL = ns.WindowKeys.POLL_INTERVAL
 -- The focus arrow (spec 024): its art's left edge at rest is ROW_ARROW_X from a row's left edge (ring
 -- cards and Add slice rows), SLOT_ARROW_X from a slot's icon, and BUTTON_ARROW_X from a panel
 -- button's left edge (Blizzard's default), centered on its target. On ring cards and buttons it's above
 -- the window's border (NineSlice) and focus glow, so it shows over them at the window's edge; it only
--- targets them in browse mode, so no popup is open under it. On slots, and with no usable border, it's
--- ARROW_LEVEL_OFFSET above the window: above the controls (+1) and the Clear ring cover (+2), below the
--- Style list (+21).
+-- targets them in browse mode, so no popup is open under it (WindowParts.ArrowLevel).
 local ROW_ARROW_X = -27
 local SLOT_ARROW_X = -29
 local BUTTON_ARROW_X = -22
-local ARROW_LEVEL_OFFSET = 4
 
 local FOCUS_COLOR = { 1, 0.82, 0, 0.35 }
 local SELECTED_COLOR = { 1, 1, 1, 0.12 }
-local CELL_COLOR = { 0, 0, 0, 0.5 }
+local CELL_COLOR = WindowParts.CELL_COLOR
 local CLEAR_COLOR = { 0, 0, 0, 0 } -- a missing border atlas draws nothing
 local SLOT_ART_PAD = 2 -- slot background and border extend this far past the icon
 
 local state = RingEditorState.New()
-local frame, owner, pollFrame, footer, hint
+local frame, owner, keys, footer, hint
 local refreshQueued = false  -- an event-driven redraw is waiting for the next frame
 local slots, panelButtons = {}, {}
-local bound = false          -- the keys are bound on `owner`
-local unbindPending = false  -- the window hid in lockdown; clear the keys at PLAYER_REGEN_ENABLED
 local selectedRecord = nil   -- the saved record of the selected ring (survives a rename)
 local modeRecord, modeKey = nil, nil -- the ring a move/picker/confirm/Style list is for (record and key)
 local confirmKind = nil      -- "clear" or "delete" while that confirm is open
 local renaming = false       -- the rename box is open
 local renameRecord, renameKey = nil, nil -- the ring it is for
-local pressed = {}           -- B/Y pressed while the editor was shown (they act on that release)
 
 local function Rings() return ns.Rings end
 
@@ -355,161 +337,26 @@ local function CloseRename()
 end
 
 ---------------------------------------------------------------------------
--- Bindings (out of combat only)
----------------------------------------------------------------------------
-local function KeyButtonName(suffix)
-  return EDITOR_NAME .. "_" .. suffix
-end
-
--- The action each key has while the editor owns it ("CLICK <button>:LeftButton"), built once so
--- the poll allocates nothing.
-for _, binding in ipairs(BINDINGS) do
-  binding.action = "CLICK " .. KeyButtonName(binding.suffix) .. ":LeftButton"
-end
-
---- Whether every key still runs the editor's button. Other UI (Blizzard's binding manager on a
--- focus change, TabSwitch, popups) sets the same keys on its own owner while the editor stays up,
--- and the last one set wins. Without GetBindingAction, assume yes.
-local function OwnsKeys()
-  local getAction = GetBindingAction
-  if type(getAction) ~= "function" then return true end
-  for _, binding in ipairs(BINDINGS) do
-    if getAction(binding.key, true) ~= binding.action then return false end
-  end
-  return true
-end
-
-local Poll -- forward declaration (Bind starts it)
-
-local function Bind()
-  if InCombatLockdown() or not owner then return end
-  ClearOverrideBindings(owner)
-  for _, binding in ipairs(BINDINGS) do
-    SetOverrideBindingClick(owner, true, binding.key, KeyButtonName(binding.suffix), "LeftButton")
-  end
-  if not bound then
-    pollFrame.since = 0
-    pollFrame:SetScript("OnUpdate", Poll)
-  end
-  bound = true
-  unbindPending = false
-end
-
-local function Unbind()
-  if not owner then return end
-  pollFrame:SetScript("OnUpdate", nil)
-  if InCombatLockdown() then
-    unbindPending = bound
-    return
-  end
-  ClearOverrideBindings(owner)
-  bound = false
-  unbindPending = false
-end
-
---- While bound, every POLL_INTERVAL seconds: re-take the keys when another owner took one. Skipped
--- in lockdown (the editor closes at PLAYER_REGEN_DISABLED anyway).
-Poll = function(self, elapsed)
-  self.since = self.since + (type(elapsed) == "number" and elapsed or 0)
-  if self.since < POLL_INTERVAL then return end
-  self.since = 0
-  if not bound or InCombatLockdown() or not frame:IsShown() then return end
-  if not OwnsKeys() then Bind() end
-end
-
----------------------------------------------------------------------------
--- Drawing
----------------------------------------------------------------------------
-local function SetColor(texture, color)
-  texture:SetColorTexture(color[1], color[2], color[3], color[4])
-end
-
---- `atlas` on `texture` when this client knows it (C_Texture.GetAtlasInfo, guarded like the
--- footer's check), otherwise the flat `color`. Returns true when the atlas was used.
-local function SetArt(texture, atlas, color)
-  if type(atlas) == "string" and ControllerUI.HasAtlas(atlas) then
-    texture:SetAtlas(atlas)
-    return true
-  end
-  SetColor(texture, color)
-  return false
-end
-RingEditor.SetArt = SetArt -- for tests (and T2/T3 drawing)
-
---- A texture on `parent` for `layer` with Blizzard `atlas` (flat `color` when the atlas is
--- missing). `add` draws it additively, like Blizzard's glow and highlight art.
-local function NewArt(parent, layer, atlas, color, add)
-  local texture = parent:CreateTexture(nil, layer)
-  SetArt(texture, atlas, color)
-  if add and texture.SetBlendMode then texture:SetBlendMode("ADD") end
-  return texture
-end
-
----------------------------------------------------------------------------
 -- Focus and mouse-over looks (spec 024)
 ---------------------------------------------------------------------------
 -- A row or slot has one texture for both focus and mouse-over (a band on rows, the gold glow on slots),
 -- shown while `control.focusLook` or `control.hovered` is set, so the two never stack:
 --  * focusLook: set only by the draw that owns the control (DrawFocusLooks below for the ring rows,
 --    slots and panel buttons, RingEditorAddPicker.lua's for its rows). It's on only in controller mode
---    (ControllerUI.IsGamepadStyle, asked at every draw), on the focused control, while it's visible.
+--    and while the window has focus (Internal.ShowsFocus, asked at every draw), on the focused control, while
+--    it's visible.
 --  * hovered: set only by the control's own OnEnter, and cleared by its OnLeave and OnHide. Code that
 --    hides the control clears it too, as does the window's OnHide, so nothing depends on the client
 --    running OnLeave or OnHide. A redraw never clears it.
 -- These scripts only change how our own unprotected frames look. They never touch focus, the state or
 -- another control. Bands and glows are textures, so they take no mouse; the arrows have the mouse off.
 -- The panel buttons keep their template's own mouse-over (we add no hover scripts to them). Their focus
--- look locks that mouse-over art on with LockHighlight (DrawButtonLook); the flat ones show a band.
-
---- Shows a row's band for its focus look or its hover.
-local function DrawBand(row)
-  row.band:SetShown((row.focusLook or row.hovered) and true or false)
-end
+-- look locks that mouse-over art on with LockHighlight (WindowParts.DrawButtonLook); the flat ones show a band.
 
 --- Shows a slot's gold glow for its focus look, its hover, or being the Add picker's target (state, so
 -- Gamepad UI off keeps it).
 local function DrawGlow(slot)
   slot.focus:SetShown((slot.focusLook or slot.hovered or slot.targeted) and true or false)
-end
-
---- A panel button's focus look: locked on while it has the focus look and is enabled (a disabled Clear
--- ring gets only the arrow). The template's button locks its own mouse-over art; LockHighlight and
--- UnlockHighlight are called only when the lock changes (`lockedLook` holds it), so a redraw never
--- unlocks a button the mouse is over. The flat button shows its band instead. Call after SetEnabled.
-local function DrawButtonLook(button)
-  local locked = (button.focusLook and button:IsEnabled()) and true or false
-  if not button.templated then
-    button.band:SetShown(locked)
-    return
-  end
-  if (button.lockedLook or false) == locked then return end
-  button.lockedLook = locked
-  if locked then button:LockHighlight() else button:UnlockHighlight() end
-end
-
---- Sets or clears a control's hover flag and redraws its look with `drawLook`.
-local function SetHovered(control, hovered, drawLook)
-  control.hovered = hovered and true or nil
-  drawLook(control)
-end
-
---- Gives `control` its mouse-over: OnEnter, OnLeave and OnHide only set or clear its hover flag and
--- redraw its look with `drawLook`. Call once, when the control is made (it has none of these scripts).
-local function AddHover(control, drawLook)
-  control:SetScript("OnEnter", function() SetHovered(control, true, drawLook) end)
-  control:SetScript("OnLeave", function() SetHovered(control, false, drawLook) end)
-  control:SetScript("OnHide", function() SetHovered(control, false, drawLook) end)
-end
-
---- Forgets a control's hover and redraws its look. For code that hides it.
-local function ClearHover(control, drawLook)
-  SetHovered(control, false, drawLook)
-end
-
---- Forgets a control's focus look and hover, and redraws it. For when the window or a panel hides.
-local function ClearLook(control, drawLook)
-  control.focusLook = nil
-  SetHovered(control, false, drawLook)
 end
 
 --- The selected ring's icon in the window's portrait, or the fallback icon with no ring selected.
@@ -606,7 +453,7 @@ end
 
 local function DrawFooter(rings, refreshLook)
   local Popup = ns.RingEditorPopup
-  local gamepad = ControllerUI.IsGamepadStyle()
+  local gamepad = Internal.ShowsFocus()
   Popup.DrawIcons(gamepad)
   -- The dialog shows A and B on its buttons; the editor's footer is hidden meanwhile.
   if not gamepad or Popup.IsDialog() then
@@ -631,7 +478,7 @@ end
 -- x from its anchor's left edge, whether the arrow goes over the window's border, and the region it's
 -- anchored to. Ring cards and New Ring (browse mode, area "tabs"), slots (browse mode, area "slots",
 -- and the target slot in move mode; anchored to the icon, which an empty slot hides, so the caller
--- checks the slot is visible), and panel buttons (browse mode, area "buttons").
+-- checks the slot is visible), and the red buttons (browse mode, areas "buttons" and "settings").
 local function FocusedControl()
   local browse = state.mode == "browse"
   if browse and state.area == "tabs" then
@@ -640,39 +487,21 @@ local function FocusedControl()
   elseif state.mode == "move" or (browse and state.area == "slots") then
     local slot = slots[state.slot]
     return slot, SLOT_ARROW_X, false, slot and slot.icon
-  elseif browse and state.area == "buttons" then
-    local button = panelButtons[state.button]
+  elseif browse and (state.area == "buttons" or state.area == "settings") then
+    local button = state.area == "settings" and frame.settingsButton or panelButtons[state.button]
     return button, BUTTON_ARROW_X, true, button
   end
   return nil
 end
 
---- The window arrow's frame level: over the border, one above the higher of the border's level (500 in
--- Blizzard's XML) and the focus glow's when the glow has art; else the level above the controls. The
--- border is read, never changed. A template that wasn't usable can still have left its border, so this
--- checks the border itself, not frame.templated.
-local function ArrowLevel(overBorder)
-  local border = overBorder and frame.NineSlice
-  if type(border) == "table" and type(border.GetFrameLevel) == "function" then
-    local level = border:GetFrameLevel()
-    local glow = frame.glow
-    if type(level) == "number" and glow and glow.texture then
-      local glowLevel = glow:GetFrameLevel()
-      if type(glowLevel) == "number" and glowLevel > level then level = glowLevel end
-    end
-    if type(level) == "number" then return level + 1 end
-  end
-  return (frame:GetFrameLevel() or 0) + ARROW_LEVEL_OFFSET
-end
-
 --- Draws the window's focus looks: the arrow and the focused control's band, glow or button lock. They
--- show only with the window visible, in controller mode, with no popup open, on the control
+-- show only with the window visible and focused, in controller mode, with no popup open, on the control
 -- FocusedControl gives, and only while that control is visible. Otherwise the arrow is hidden and
 -- stopped. Moving it to another control doesn't restart its movement, and neither does a redraw with
 -- the same focus. Runs after the buttons' SetEnabled, so a lock follows Clear ring turning on or off.
 local function DrawFocusLooks()
   local target, x, overBorder, anchor
-  if frame:IsVisible() and not ns.RingEditorPopup.IsOpen() and ControllerUI.IsGamepadStyle() then
+  if frame:IsVisible() and not ns.RingEditorPopup.IsOpen() and Internal.ShowsFocus() then
     target, x, overBorder, anchor = FocusedControl()
     if target and not target:IsVisible() then target = nil end
   end
@@ -685,15 +514,17 @@ local function DrawFocusLooks()
     button.focusLook = button == target or nil
     DrawButtonLook(button)
   end
+  frame.settingsButton.focusLook = frame.settingsButton == target or nil
+  DrawButtonLook(frame.settingsButton)
   local arrow = frame.focusArrow
   if target then
     arrow:ClearAllPoints()
     arrow:SetPoint("LEFT", anchor, "LEFT", x, 0)
-    arrow:SetFrameLevel(ArrowLevel(overBorder))
+    arrow:SetFrameLevel(WindowParts.ArrowLevel(frame, overBorder))
   end
   ChoiceBox.ShowPointer(arrow, target ~= nil)
   -- One window has the glow: the popup while it's open, else the editor.
-  local focused = frame:IsVisible() and ControllerUI.IsGamepadStyle()
+  local focused = frame:IsVisible() and Internal.ShowsFocus()
   if frame.glow then RingEditorArt.ShowGlow(frame.glow, focused and not ns.RingEditorPopup.IsOpen()) end
   ns.RingEditorPopup.DrawGlow(focused)
 end
@@ -710,6 +541,7 @@ local function ClearLooks()
     ClearLook(slot, DrawGlow)
   end
   for _, button in ipairs(panelButtons) do ClearLook(button, DrawButtonLook) end
+  ClearLook(frame.settingsButton, DrawButtonLook)
   Internal.ClearAddPickerLooks()
   ns.RingEditorStyle.StopPointer()
 end
@@ -883,6 +715,12 @@ function ACTIONS.close()
   RingEditor.Close()
 end
 
+-- Opening Settings closes the editor.
+function ACTIONS.openSettings()
+  local why = ns.SettingsWindow.Refusal()
+  if why then ShowError(why) else ns.SettingsWindow.Open(true) end
+end
+
 -- Clear, Delete and Rename (T9). The state has already switched to confirm mode for clear and
 -- delete (the state ignores Clear on an empty ring).
 local function OpenRename(ring)
@@ -907,7 +745,6 @@ function ACTIONS.pressButton(action, rings)
     OpenRename(ring)
   end
 end
-
 
 function ACTIONS.confirm(_, rings)
   local ring, kind = SelectedRing(rings), confirmKind
@@ -989,11 +826,11 @@ function RingEditor.Handle(input)
   RingEditor.Refresh()
 end
 
---- A mouse click on a tab, slot or panel button: focus it and act like A. During a move, a slot
--- click drops there and any other click cancels the move first. In browse, a slot or tab click
--- with something on the game cursor is a drop (spec 018, RingEditorDrag.lua), never "select / open
--- the Add picker". With the Style row's list open, every click goes to RingEditorStyle.ListClick
--- first, so none is a drop.
+--- A mouse click on a tab, slot, panel button or the Settings button: focus it and act like A. During a
+-- move, a slot click drops there and any other click cancels the move first (on Settings, only that). In
+-- browse, a slot or tab click with something on the game cursor is a drop (spec 018, RingEditorDrag.lua),
+-- never "select / open the Add picker". With the Style row's list open, every click goes to
+-- RingEditorStyle.ListClick first, so none is a drop.
 local function OnMouseClick(area, index)
   if not frame or not frame:IsShown() or InCombatLockdown() then return end
   -- The raised card (and, with the Add popup, its slot) is above the dim: its click is the dim's.
@@ -1013,6 +850,7 @@ local function OnMouseClick(area, index)
       return
     end
     RingEditor.Handle("B")
+    if area == "settings" then return end
   elseif state.mode ~= "browse" then
     return
   end
@@ -1029,7 +867,7 @@ local function OnMouseClick(area, index)
     state.tab = index
   elseif area == "slots" then
     state.slot = index
-  else
+  elseif area == "buttons" then
     state.button = index
   end
   RingEditor.Handle("A")
@@ -1047,31 +885,6 @@ local function ClosePopup()
   CloseRename()
   ToBrowse()
   RingEditor.Refresh()
-end
-
----------------------------------------------------------------------------
--- Frames (created once, on the first Open, out of combat)
----------------------------------------------------------------------------
---- CreateFrame with a Blizzard `template`; if that raises (the template is missing on this
--- client), a plain frame of the same type and name instead (ControllerUI.TryCreateFrame).
--- `templated` on the result says which one it is, so drawing code can use the template's art or
--- the flat fallback.
-local function NewFromTemplate(frameType, name, parent, template)
-  local made, templated = ControllerUI.TryCreateFrame(frameType, name, parent, template, nil)
-  made.templated = templated == true
-  return made
-end
-RingEditor.NewFromTemplate = NewFromTemplate -- for tests (and T2/T3)
-
---- The flat cell of spec 011: a dark background, with no focus art. The fallback builder for the red
--- buttons when the button template is missing.
-local function NewCell(parent, width, height)
-  local cell = CreateFrame("Button", nil, parent)
-  cell:SetSize(width, height)
-  cell.bg = cell:CreateTexture(nil, "BACKGROUND")
-  cell.bg:SetAllPoints()
-  SetColor(cell.bg, CELL_COLOR)
-  return cell
 end
 
 ---------------------------------------------------------------------------
@@ -1098,25 +911,32 @@ Internal.ModeTarget = function() return modeRecord, modeKey end -- for tests
 Internal.Print = Print
 Internal.ShowError = ShowError
 Internal.RunAction = RunAction
+--- Whether the controller's looks and key icons show: in the gamepad style, while the window has focus.
+Internal.ShowsFocus = function() return ControllerUI.IsGamepadStyle() and ns.WindowFocus.HasFocus(frame) end
 Internal.NewArt = NewArt
-Internal.NewCell = NewCell
+Internal.NewCell = WindowParts.NewCell
 Internal.OnPopupButton = OnConfirmClick
 Internal.ClosePopup = ClosePopup
-Internal.SetColor = SetColor
+Internal.SetColor = WindowParts.SetColor
 Internal.ACTIONS = ACTIONS
 Internal.HEIGHT, Internal.GRID_X = HEIGHT, GRID_X
 Internal.CELL_X, Internal.CELL_Y = CELL_X, CELL_Y
 Internal.SLOT = SLOT
+Internal.NewRedButton = WindowParts.NewRedButton
+Internal.AddToSpecialFrames = WindowParts.AddToSpecialFrames
 Internal.INSET_X, Internal.INSET_Y = INSET_X, INSET_Y
-Internal.SetArt = SetArt
+Internal.SetArt = WindowParts.SetArt
 Internal.CELL_COLOR, Internal.SELECTED_COLOR = CELL_COLOR, SELECTED_COLOR
 -- Focus and mouse-over looks (spec 024, see "Focus and mouse-over looks" above).
 Internal.ROW_ARROW_X = ROW_ARROW_X
-Internal.DrawBand = DrawBand
+Internal.DrawBand = WindowParts.DrawBand
 Internal.AddHover = AddHover
-Internal.ClearHover = ClearHover
+Internal.ClearHover = WindowParts.ClearHover
 Internal.ClearLook = ClearLook
 
+---------------------------------------------------------------------------
+-- Frames (created once, on the first Open, out of combat)
+---------------------------------------------------------------------------
 --- A slot's gold glow (`slot.focus`), for its focus and its mouse-over: the icon frame's mouse-over
 -- art, drawn ADD, hugging the icon like the border (flat FOCUS_COLOR when the atlas is missing).
 local function NewSlotGlow(slot)
@@ -1170,43 +990,10 @@ local function NewSlot(n)
   return slot
 end
 
--- A red button is a UIPanelButtonTemplate button (its own fonts, mouse-over and disabled art, and its own
--- scripts, which are never replaced or run from here); `label` is its text. With the template missing
--- it is the flat cell. A nil `width` fits the text (RingEditorArt.ButtonWidth). Used by the panel buttons
--- and the popup's buttons. It has no focus art: NewPanelButton adds the panel
--- buttons' focus look.
-local function NewRedButton(parent, width, height, text)
-  local button = NewFromTemplate("Button", nil, parent, BUTTON_TEMPLATE)
-  local label = button.templated and type(button.GetFontString) == "function" and button:GetFontString()
-  if label then
-    button:SetText(text)
-    width = width or RingEditorArt.ButtonWidth(label:GetStringWidth())
-    button:SetSize(width, height)
-    button.label = label
-    -- The template's ButtonText has no width limit: keep long labels inside the button.
-    label:SetWidth(width - 8)
-    label:SetMaxLines(2)
-  else
-    -- Not usable: drop it (it may have applied some art) for today's flat cell.
-    button:Hide()
-    button = NewCell(parent, width or 0, height)
-    button.label = button:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    button.label:SetPoint("CENTER", button, "CENTER", 0, 0)
-    button.label:SetText(text)
-    width = width or RingEditorArt.ButtonWidth(button.label:GetStringWidth())
-    button:SetWidth(width)
-    button.label:SetWidth(width - 4)
-    button.templated = false
-  end
-  return button
-end
-
-Internal.NewRedButton = NewRedButton
-
 local function NewPanelButton(i, name)
   local label = name == "delete" and ns.RingBarLayout.Text(_G, "DELETE", RingEditor.BUTTON_LABELS.delete)
     or RingEditor.BUTTON_LABELS[name]
-  local button = NewRedButton(frame, nil, BUTTON_H, label)
+  local button = WindowParts.NewRedButton(frame, nil, BUTTON_H, label)
   local strip = WINDOW.strip
   if i == #RingEditorState.BUTTONS then
     button:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", strip.right, strip.bottom)
@@ -1236,110 +1023,34 @@ local function NewPanelButton(i, name)
   return button
 end
 
-local function NewKeyButtons()
+local function NewSettingsButton()
+  local at = WINDOW.settings
+  local button = WindowParts.NewRedButton(frame, at.w, BUTTON_H, ns.RingBarLayout.Text(_G, "SETTINGS", "Settings"))
+  button:SetPoint("TOPRIGHT", frame, "TOPRIGHT", at.x, at.y)
+  if not button.templated then button.band = ChoiceBox.NewBand(button, "BACKGROUND", 1) end
+  button:SetScript("OnClick", function() OnMouseClick("settings") end)
+  frame.settingsButton = button
+end
+
+local function NewKeys()
   owner = CreateFrame("Frame", nil, frame)
   owner:EnableMouse(false)
-  pollFrame = CreateFrame("Frame", nil, frame)
-  pollFrame:EnableMouse(false)
-  pollFrame.since = 0
-  for _, binding in ipairs(BINDINGS) do
-    local button = CreateFrame("Button", KeyButtonName(binding.suffix), owner)
-    button:SetSize(1, 1)
-    button:SetAlpha(0)
-    button:EnableMouse(false)
-    -- Act once: on the press, except B and Y on the release, so a B that closes the editor doesn't
-    -- leave its release to Blizzard. B and Y act only on a release whose press the editor also got:
-    -- a release whose press went to another window (the editor opened in between) must not close
-    -- the editor (B) or place (Y).
-    local input = binding.input
-    if input == "B" or input == "Y" then
-      button:RegisterForClicks("AnyDown", "AnyUp")
-      button:SetScript("OnClick", function(_, _, down)
-        if down then
-          pressed[input] = true
-        elseif pressed[input] then
-          pressed[input] = nil
-          RingEditor.Handle(input)
-        end
-      end)
-    else
-      button:RegisterForClicks("AnyDown")
-      button:SetScript("OnClick", function() RingEditor.Handle(input) end)
-    end
-  end
+  keys = ns.WindowKeys.New({
+    owner = owner, prefix = EDITOR_NAME .. "_", bindings = BINDINGS, release = { B = true, Y = true },
+    onInput = function(input) RingEditor.Handle(input) end, window = frame,
+  })
+  -- What was open stays: only the keys and the looks change.
+  ns.WindowFocus.Register(frame, function(focused)
+    keys.ClearPressed()
+    if focused then keys.Bind() else keys.Unbind() end
+    RingEditor.Refresh(true)
+    if not renaming then return end
+    local box = ns.RingEditorPopup.Rename().editBox -- else it keeps typing taken from the focused window
+    if focused then box:SetFocus() else box:ClearFocus() end
+  end)
 end
 
 local function CloseClicked() RingEditor.Close() end
-
---- The flat window art from spec 011 (the fallback when the window template is missing): dark
--- background, gold top edge, a title font string and a text "X" close button.
-local function NewWindowArt()
-  local bg = frame:CreateTexture(nil, "BACKGROUND")
-  bg:SetAllPoints()
-  bg:SetColorTexture(0.05, 0.05, 0.07, 0.94)
-  local edge = frame:CreateTexture(nil, "BORDER")
-  edge:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
-  edge:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
-  edge:SetHeight(2)
-  edge:SetColorTexture(1, 0.82, 0, 0.6)
-  local title = frame:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-  title:SetPoint("TOP", frame, "TOP", 0, -14)
-  title:SetText(RingEditor.TITLE)
-  local close = CreateFrame("Button", nil, frame)
-  close:SetSize(24, 24)
-  close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -6, -6)
-  close.label = close:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-  close.label:SetPoint("CENTER", close, "CENTER", 0, 0)
-  close.label:SetText("X")
-  close:SetScript("OnClick", CloseClicked)
-  frame.closeButton = close
-end
-
---- The template's title, close button and portrait. Its close button's own OnClick would hand the
--- window to the UI panel manager: it is replaced (SetScript, not HookScript) so a click only runs
--- RingEditor.Close(). The template's full-size Inset is hidden (the tabs get their own inset).
-local function UseTemplateArt()
-  frame:SetTitle(RingEditor.TITLE)
-  frame.CloseButton:SetScript("OnClick", CloseClicked)
-  frame.closeButton = frame.CloseButton
-  if frame.Inset then frame.Inset:Hide() end
-end
-
---- Whether the template gave the window everything this file uses. A client whose template lacks
--- one of them gets the flat art instead (the template's own art then stays under it).
-local function TemplateArtUsable()
-  return frame.templated and type(frame.SetTitle) == "function"
-    and type(frame.SetPortraitToAsset) == "function" and type(frame.CloseButton) == "table"
-    and type(frame.CloseButton.SetScript) == "function"
-end
-
---- A template that applied but lacks something this file uses: its leftover pieces must not act.
--- Its close button (if any) gets our OnClick, so it can never hand the window to the UI panel
--- manager, and is hidden with the template's Inset; the flat art is drawn instead.
-local function DisarmTemplate()
-  local close, inset = frame.CloseButton, frame.Inset
-  if type(close) == "table" then
-    if type(close.SetScript) == "function" then close:SetScript("OnClick", CloseClicked) end
-    if type(close.Hide) == "function" then close:Hide() end
-  end
-  if type(inset) == "table" and type(inset.Hide) == "function" then inset:Hide() end
-  frame.templated = false
-end
-
---- A panel: InsetFrameTemplate, or a plain frame with a flat background. At the window's own frame level,
--- so the controls (children of the window) draw above it.
-local function NewInset(x, y, width, height)
-  local inset = NewFromTemplate("Frame", nil, frame, INSET_TEMPLATE)
-  inset:SetPoint("TOPLEFT", frame, "TOPLEFT", x, y)
-  inset:SetSize(width, height)
-  inset:SetFrameLevel(frame:GetFrameLevel())
-  if not inset.templated then
-    inset.bg = inset:CreateTexture(nil, "BACKGROUND")
-    inset.bg:SetAllPoints()
-    SetColor(inset.bg, CELL_COLOR)
-  end
-  return inset
-end
 
 --- The header's frame: a mouse-off child holding the icon in slot art, the name and the slot count.
 local function NewHeader()
@@ -1378,37 +1089,13 @@ local function NewHint()
   hint:Hide()
 end
 
--- Escape: Blizzard's CloseSpecialWindows hides every shown frame named in UISpecialFrames. Adds `name`
--- once. Only for unprotected frames.
-local function AddToSpecialFrames(name)
-  local list = UISpecialFrames
-  if type(list) ~= "table" then return end
-  for _, listed in ipairs(list) do
-    if listed == name then return end
-  end
-  -- The one write into a Blizzard table in the editor files (the documented way to get Escape).
-  list[#list + 1] = name -- luacheck: ignore 122
-end
-Internal.AddToSpecialFrames = AddToSpecialFrames
-
--- Not made when the window has no border (the flat fallback).
-local function NewFocusGlow()
-  local border = frame.NineSlice
-  if frame.templated and type(border) == "table" and type(border.GetFrameLevel) == "function" then
-    frame.glow = RingEditorArt.NewFocusGlow(frame, border, WINDOW.glow)
-  end
-end
-
-local function ClearPressed()
-  pressed.B, pressed.Y = nil, nil
-end
-
 --- Also after Alt-Z, when the window comes back with no redraw: the focus look comes back only on a
 -- visible control that still has the focus.
 local function OnShow()
   RingEditorArt.PlaySound(WINDOW.sounds.open)
-  ClearPressed()
-  Bind()
+  ns.WindowFocus.Join(frame) -- before Bind, so our keys are set last
+  keys.ClearPressed()
+  keys.Bind()
   DrawFocusLooks()
   ns.RingEditorStyle.DrawPointer()
 end
@@ -1420,8 +1107,9 @@ end
 local function OnHide()
   RingEditorArt.PlaySound(WINDOW.sounds.close)
   ns.RingEditorDrag.StopSliceDrag() -- no change (spec 018)
-  ClearPressed()
-  Unbind()
+  keys.ClearPressed()
+  keys.Unbind()
+  ns.WindowFocus.Leave(frame)
   CloseRename()
   ns.RingEditorPopup.Close(true) -- no close sound: hiding the editor closes it
   local ok, message = pcall(ToBrowse)
@@ -1444,23 +1132,18 @@ end
 
 local function CreateWindow()
   local parent = type(UIParent) == "table" and UIParent or nil
-  frame = NewFromTemplate("Frame", EDITOR_NAME, parent, WINDOW_TEMPLATE)
+  frame = WindowParts.NewFromTemplate("Frame", EDITOR_NAME, parent, WindowParts.WINDOW_TEMPLATE)
   frame:Hide()
   frame:SetSize(WIDTH, HEIGHT)
   frame.anchorParent = parent
   PlaceWindow()
-  frame:SetFrameStrata("DIALOG")
+  WindowParts.RaiseWindow(frame)
   frame:SetClampedToScreen(true)
   frame:EnableMouse(true)
-  if TemplateArtUsable() then
-    UseTemplateArt()
-  else
-    DisarmTemplate()
-    NewWindowArt()
-  end
-  NewFocusGlow()
-  frame.tabInset = NewInset(INSET_X, INSET_Y, INSET_W, INSET_H)
-  frame.gridInset = NewInset(GRID_X, GRID_Y, GRID_W, GRID_H)
+  WindowParts.DrawWindow(frame, RingEditor.TITLE, CloseClicked)
+  WindowParts.AddFocusGlow(frame)
+  frame.tabInset = WindowParts.NewInset(frame, INSET_X, INSET_Y, INSET_W, INSET_H)
+  frame.gridInset = WindowParts.NewInset(frame, GRID_X, GRID_Y, GRID_W, GRID_H)
   frame.gridInset:Hide()
   NewHeader()
   NewHint()
@@ -1468,10 +1151,11 @@ local function CreateWindow()
   ns.RingEditorList.Create()
   for n = 1, RingEditorState.SLOTS do slots[n] = NewSlot(n) end
   for i, name in ipairs(RingEditorState.BUTTONS) do panelButtons[i] = NewPanelButton(i, name) end
+  NewSettingsButton()
   ns.RingEditorStyle.Create()
   ns.RingEditorPopup.Create(frame)
   Internal.NewAddPicker() -- on the popup's "add" content
-  NewKeyButtons()
+  NewKeys()
   footer = ControllerUI.NewFooter(FOOTER_NAME, frame, FOOTER_KEYS)
   footer:ClearAllPoints()
   footer:SetPoint("TOP", frame, "BOTTOM", 0, -4)
@@ -1480,7 +1164,7 @@ local function CreateWindow()
   frame.focusArrow = ChoiceBox.NewPointer(frame, "LEFT")
   frame:SetScript("OnShow", OnShow)
   frame:SetScript("OnHide", OnHide)
-  AddToSpecialFrames(EDITOR_NAME)
+  WindowParts.AddToSpecialFrames(EDITOR_NAME)
 end
 
 ---------------------------------------------------------------------------
@@ -1489,20 +1173,20 @@ end
 --- Why the editor can't open now, or nil.
 local function Refusal()
   local rings = Rings()
-  if InCombatLockdown() then return rings.COMBAT_TEXT end
+  if ns.WindowFocus.InCombat() then return rings.COMBAT_TEXT end
   if not rings.IsEnabled() then return rings.OFF_TEXT end
   if not rings.IsAvailable() then return rings.UNAVAILABLE_TEXT end
   return nil
 end
 
---- Why the editor can't open now (combat, rings off, rings unavailable), or nil. The Options "Edit
--- rings" button checks it first, so it can show the reason red and leave Options open (spec 032).
+--- Why the editor can't open now (combat, rings off, rings unavailable), or nil. Settings'
+-- Edit Rings and the minimap button check it first, to show the reason red instead of in chat (spec 032).
 RingEditor.Refusal = Refusal
 
 --- Opens the editor on ring `id` (case-insensitive; the first ring when nil or unknown). Out of
 -- combat only, with rings on and available; otherwise prints why to chat (slash commands and an empty
--- ring's click; spec 032 keeps them in chat). Closes any open ring first, and cancels placing.
--- Returns true when the editor is shown.
+-- ring's click; spec 032 keeps them in chat). Closes the Settings window and any open ring first, and cancels
+-- placing. Returns true when the editor is shown.
 function RingEditor.Open(id)
   local why = Refusal()
   if why then
@@ -1510,6 +1194,8 @@ function RingEditor.Open(id)
     return false
   end
   Internal.ClosePlacing()
+  -- Before this window shows: two visible key sets would take the keys from each other.
+  if ns.SettingsWindow then ns.SettingsWindow.Close() end
   ns.Ring.CloseAll()
   if not frame then CreateWindow() end
   if not frame:IsShown() then state = RingEditorState.New() end
@@ -1526,6 +1212,13 @@ function RingEditor.Open(id)
   return true
 end
 
+--- Opens the editor on the ring it last showed, also after a rename, else on the first ring.
+function RingEditor.OpenLast()
+  local rings = LiveRings()
+  local index = IndexOfRecord(rings, selectedRecord)
+  return RingEditor.Open(index and rings[index].id)
+end
+
 --- Hides the editor (its OnHide clears the bindings and drops any move/picker/confirm/Style list). While
 -- a ring is being placed, cancels that instead. Combat, a loading screen and turning rings off come here.
 function RingEditor.Close()
@@ -1540,7 +1233,7 @@ end
 
 --- Shows the editor again as HideForPlacing left it. Open would start over on a new state.
 function Internal.ShowAfterPlacing()
-  if InCombatLockdown() then return end
+  if ns.WindowFocus.InCombat() then return end
   frame:Show()
   RingEditor.Refresh(true)
 end
@@ -1551,10 +1244,15 @@ function Internal.IsWindowShown()
   return frame ~= nil and frame:IsShown() and true or false
 end
 
---- Also true while placing a ring, when the window is hidden: other modules leave the controller keys
--- alone while this is true.
+--- Whether the editor is open, with or without focus. Also true while placing a ring, when the window is hidden.
 function RingEditor.IsShown()
   return Internal.IsWindowShown() or Internal.IsPlacing()
+end
+
+--- Whether the editor has the controller keys: focused, or placing with no window focused. Other modules leave the
+-- keys alone then.
+function RingEditor.HoldsKeys()
+  return Internal.PlacingHoldsKeys() or (Internal.IsWindowShown() and ns.WindowFocus.HasFocus(frame))
 end
 
 --- Test and T8-T10 helpers: the window, the binding owner and the focus state (read only).
@@ -1568,7 +1266,7 @@ function RingEditor.GetWidgets()
     picker = Internal.AddPickerFrame(), confirm = ns.RingEditorPopup.Confirm(),
     rename = ns.RingEditorPopup.Rename(), popup = ns.RingEditorPopup.Frame(), dim = ns.RingEditorPopup.Dim(),
     dialog = ns.RingEditorPopup.Dialog(),
-    style = ns.RingEditorStyle.Row(),
+    style = ns.RingEditorStyle.Row(), settings = frame and frame.settingsButton,
     arrow = frame and frame.focusArrow, pickerArrow = Internal.AddPickerArrow(),
   }
 end
@@ -1576,16 +1274,8 @@ end
 ---------------------------------------------------------------------------
 -- Events
 ---------------------------------------------------------------------------
-local function OnRegenDisabled()
-  RingEditor.Close()
-end
-
 local function OnLoadingScreen()
   RingEditor.Close()
-end
-
-local function OnRegenEnabled()
-  if unbindPending and not InCombatLockdown() and not Internal.IsWindowShown() then Unbind() end
 end
 
 local function RefreshLook()
@@ -1623,8 +1313,7 @@ ns.OnInitialize(function()
   end
 end)
 
-ns.RegisterEvent("PLAYER_REGEN_DISABLED", OnRegenDisabled)
-ns.RegisterEvent("PLAYER_REGEN_ENABLED", OnRegenEnabled)
+ns.OnCombatStart(RingEditor.Close)
 ns.RegisterEvent("BAG_UPDATE_DELAYED", RefreshShown)
 ns.RegisterEvent("GET_ITEM_INFO_RECEIVED", RefreshShown)
 ns.RegisterEvent("GAME_PAD_ACTIVE_CHANGED", RefreshLook)

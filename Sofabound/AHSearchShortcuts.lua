@@ -42,13 +42,13 @@
 -- Live (the bindings are meant to be set) only while all hold, read at call time, cheapest first:
 -- the setting is on, gamepad style, out of combat, the search bar visible (the Buy tab), the AH has
 -- controller focus, and nothing blocks: Blizzard's Buy dialog (which also carries Sofabound's buy
--- confirmation), the ring editor, an AH popup or the multisell frame.
+-- confirmation), a Sofabound window, an AH popup or the multisell frame.
 -- A poll (every 0.2 s, while the search bar is visible with the setting on, out of combat) catches
--- what changes without an event: popups, the ring editor, the cursor (for the icons) and
+-- what changes without an event: popups, Sofabound's windows, the cursor (for the icons) and
 -- another owner taking our keys.
 --
 -- Settings: SofaboundDB.ahSearchShortcuts = { enabled = <bool> }, read from ns.db at call time and
--- never cached or replaced (the Settings page holds a reference to it).
+-- never cached or replaced.
 local _, ns = ...
 
 local ipairs, pcall, type = ipairs, pcall, type
@@ -79,7 +79,7 @@ local ICON_SIZE = 28
 local SELECT_ICON_X, START_ICON_X = 4, -2
 local POLL_INTERVAL = 0.2
 
-local combat = false   -- between PLAYER_REGEN_DISABLED and PLAYER_REGEN_ENABLED
+local combat = false   -- between ns.OnCombatStart and ns.OnCombatEnd
 local status = nil     -- setup: nil (not tried yet), "done" or "skipped"
 local pending = false  -- setup was asked for in combat; PLAYER_REGEN_ENABLED runs it
 local bound = false    -- our keys are meant to be bound on bindingOwner
@@ -137,7 +137,9 @@ end
 -- Other modules are looked up through ns at call time.
 local function IsGamepadStyle() return ModuleSays(ns.ControllerUI, "IsGamepadStyle") end
 local function IsFocused() return ModuleSays(ns.TabSwitch, "IsControllerFocused", TABSWITCH_KEY) end
-local function EditorShown() return ModuleBlocks(ns.RingEditor, "IsShown") end
+local function OwnWindowHoldsKeys()
+  return ModuleBlocks(ns.RingEditor, "HoldsKeys") or ModuleBlocks(ns.SettingsWindow, "HoldsKeys")
+end
 
 --- Whether one of Blizzard's AH popups or the multisell progress frame is shown. Read only. A
 --  missing or failing read counts as shown (the shortcuts stay off).
@@ -158,7 +160,7 @@ end
 
 --- Something that takes the keys or the window is up (the popup reads run last).
 local function Blocked()
-  return IsVisibleFrame(buyDialog) or EditorShown() or PopupShown()
+  return IsVisibleFrame(buyDialog) or OwnWindowHoldsKeys() or PopupShown()
 end
 
 --- Whether the shortcuts should be live now. Stops at the first condition that fails.
@@ -473,7 +475,7 @@ end)
 -- Protected calls are still allowed in this handler: clear the bindings before lockdown starts. If
 -- lockdown has already started, they stay until PLAYER_REGEN_ENABLED, and the presses do nothing in
 -- combat (MayAct). The icons are unprotected, so they hide either way.
-ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
+ns.OnCombatStart(function()
   combat = true
   if status ~= "done" then return end
   HideIcons()
@@ -482,7 +484,7 @@ ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
   Unbind()
 end)
 
-ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
+ns.OnCombatEnd(function()
   combat = false
   if InCombatLockdown() then return end
   if pending then TrySetup() end

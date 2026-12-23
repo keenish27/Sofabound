@@ -1,5 +1,5 @@
 -- Spec 022 T1: the stickScroll settings shape, the one-time upgrade of spec 021's ahStickScroll
--- (AC11), the master x window gate (AC8) and the setting part of AC5 (off sends nil, on sends the box).
+-- (AC11) and the master x window gate (AC8). What changing them does is in settings_window_spec.lua.
 local wow = require("tests.wow_stubs")
 
 local DEFAULTS = { enabled = true, windows = { AuctionHouse = true, Communities = true } }
@@ -172,84 +172,5 @@ describe("StickScroll window gate (spec 022 AC8)", function()
     local entry = AHEntry(ns)
     ns.db.stickScroll = { enabled = true, windows = { AuctionHouse = false } }
     assert.is_false(entry.IsEnabled())
-  end)
-end)
-
-describe("StickScroll settings drive the registration (spec 022 AC5, setting part)", function()
-  local ah, lists
-  local MASTER = "SOFABOUND_STICKSCROLL_ENABLED"
-  local CHILD = "SOFABOUND_STICKSCROLL_WINDOW_AuctionHouse"
-
-  local function Calls() return wow.smartNavigationScrollCalls end
-  local function ClearCalls() wow.smartNavigationScrollCalls = {} end
-  local function Setting(variable) return wow.settingsUI.settings[variable] end
-
-  local function AssertOneCall(box)
-    assert.equal(1, #Calls())
-    assert.equal(ah, Calls()[1].frame)
-    assert.equal(box, Calls()[1].box)
-    assert.is_nil(Calls()[1].refused)
-    ClearCalls()
-  end
-
-  before_each(function()
-    wow.LoadAddon()
-    wow.InstallGamepadUI()
-    wow.SetInputStyle("Gamepad")
-    wow.InstallSettings()
-    wow.MakeSmartNavigation()
-    wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
-    ah = wow.MakeAuctionHouse()
-    lists = wow.MakeAuctionHouseLists(ah)
-    for _, name in ipairs(wow.AUCTION_HOUSE_LIST_NAMES) do
-      local list = lists[name]
-      list:Hide()
-      if list:GetParent() ~= ah then list:GetParent():Hide() end
-    end
-    wow.SetAuctionHouseListShown(lists.browse, true)
-    wow.SetListScroll(lists.browse, 1000, 500)
-    wow.SetSmartNavigationPanel(ah, true)
-    wow.loadedAddOns.Blizzard_AuctionHouseUI = true
-    wow.FireEvent("AUCTION_HOUSE_SHOW")
-    wow.FireEvent("ADDON_LOADED", "Blizzard_AuctionHouseUI")
-    AssertOneCall(lists.browse.ScrollBox)
-  end)
-
-  after_each(function()
-    assert.same({}, wow.blocked)
-  end)
-
-  it("the master off sends nil, on sends the box again", function()
-    Setting(MASTER):SetValue(false)
-    AssertOneCall(nil)
-    Setting(MASTER):SetValue(true)
-    AssertOneCall(lists.browse.ScrollBox)
-  end)
-
-  it("the AH child off sends nil, on sends the box again", function()
-    Setting(CHILD):SetValue(false)
-    AssertOneCall(nil)
-    Setting(CHILD):SetValue(true)
-    AssertOneCall(lists.browse.ScrollBox)
-  end)
-
-  it("the child back on while the master is off sends nothing; the master on then sends the box", function()
-    Setting(MASTER):SetValue(false)
-    AssertOneCall(nil)
-    Setting(CHILD):SetValue(false)
-    Setting(CHILD):SetValue(true)
-    assert.same({}, Calls())
-    Setting(MASTER):SetValue(true)
-    AssertOneCall(lists.browse.ScrollBox)
-  end)
-
-  it("a change in combat waits for the end of combat", function()
-    wow.FireEvent("PLAYER_REGEN_DISABLED")
-    wow.inCombat = true
-    Setting(MASTER):SetValue(false)
-    assert.same({}, Calls())
-    wow.inCombat = false
-    wow.FireEvent("PLAYER_REGEN_ENABLED")
-    AssertOneCall(nil)
   end)
 end)

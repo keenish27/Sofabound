@@ -939,6 +939,138 @@ describe("wow_stubs controller UI support", function()
     assert.same({ "second" }, log)
   end)
 
+  -- FrameControlsManager.lua:563-589 (spec 038 F1).
+  it("the manager's pop-up calls take the focus, run the glow and give the focus back", function()
+    wow.InstallGamepadUI()
+    local manager = _G.GamepadMode.FrameControlsManager
+    local first, window = _G.CreateFrame("Frame"), _G.CreateFrame("Frame", nil, nil, "ButtonFrameTemplate")
+    manager:HandlePopupShown(window)
+    assert.is_nil(manager.focusedFrame) -- Gamepad UI off
+    wow.SetInputStyle("Gamepad")
+    wow.navigationBinds = true
+    wow.SetGamepadFocus(first, true)
+    local events = 0
+    _G.EventRegistry:RegisterCallback("Gamepad.RefreshFrameFocus", function() events = events + 1 end, {})
+    manager:HandlePopupShown(window)
+    assert.same({ window, true, true }, { manager.focusedFrame, manager.isUIFocused, window.FrameGlow:IsShown() })
+    assert.is_true(events >= 1)
+    assert.equal("CLICK BlizzardNavigation:LeftButton", _G.GetBindingAction("PAD1", true))
+    manager:HandlePopupShown(window) -- already in the list
+    assert.equal(2, #manager.shownFrames)
+    manager:HandlePopupHide(window)
+    assert.same({ first, false }, { manager.focusedFrame, window.FrameGlow:IsShown() })
+    manager:HandlePopupHide(first)
+    assert.is_false(manager.isUIFocused)
+    assert.equal("", _G.GetBindingAction("PAD1", true))
+    assert.same({}, wow.blocked)
+  end)
+
+  -- FrameControlsManager.lua:384-552, 934-1007 and StaticPopupGamepad.lua (spec 038 F2).
+  describe("the manager's FrameShown and FrameHidden", function()
+    local manager, a, b, popup
+
+    before_each(function()
+      wow.InstallGamepadUI()
+      manager = _G.GamepadMode.FrameControlsManager
+      a, b, popup = _G.CreateFrame("Frame"), _G.CreateFrame("Frame"), _G.CreateFrame("Frame")
+      wow.SetInputStyle("Gamepad")
+    end)
+
+    it("add a frame once, with or without focus, and pass the focus on", function()
+      assert.is_true(manager:FrameShown(a, false, true))
+      assert.is_true(manager:FrameShown(b, false, false))
+      assert.is_false(manager:FrameShown(b, false, true)) -- listed already: no focus either
+      assert.same({ a, true, 2 }, { manager.focusedFrame, manager.isUIFocused, #manager.shownFrames })
+      assert.is_true(manager:FrameHidden(a))
+      assert.equal(b, manager.focusedFrame)
+      assert.is_true(manager:FrameHidden(b))
+      assert.is_false(manager:FrameHidden(b))
+      assert.is_nil(manager.focusedFrame)
+      assert.is_false(manager.isUIFocused)
+      manager:FrameShown(a, false, false) -- the UI focus turns on, but the frame isn't told
+      assert.same({ a, true }, { manager.focusedFrame, manager.isUIFocused })
+    end)
+
+    it("keep the UI focus on when the frames left are hidden", function()
+      manager:FrameShown(a)
+      manager:FrameShown(b)
+      a:Hide()
+      manager:FrameHidden(b)
+      assert.same({ true, 1 }, { manager.isUIFocused, #manager.shownFrames })
+      assert.is_nil(manager.focusedFrame)
+    end)
+
+    it("do nothing with Gamepad UI off, and are refused in combat and under the restriction", function()
+      wow.InstallRestrictedActions()
+      wow.SetInputStyle("Mkb")
+      manager:FrameShown(a)
+      assert.same({}, manager.shownFrames)
+      wow.SetInputStyle("Gamepad")
+      for i, set in ipairs({ function(v) wow.inCombat = v end, function(v) wow.SetAddOnRestriction(0, v) end }) do
+        set(true)
+        manager:FrameShown(a)
+        manager:FrameHidden(a)
+        assert.equal(2 * i, #wow.blocked)
+        assert.same({}, manager.shownFrames)
+        wow.SecureManagerCall("FrameShown", a) -- Blizzard's own call isn't
+        wow.SecureManagerCall("FrameHidden", a)
+        assert.equal(2 * i, #wow.blocked)
+        set(false)
+      end
+    end)
+
+    it("move the LT, RT and View hints on listed frames only", function()
+      local shown = {}
+      for name, frame in pairs({ a = a, b = b, popup = popup }) do
+        for _, hint in ipairs({ "Left", "Right", "Focus" }) do
+          frame["Show" .. hint .. "JumpHint"] = function() shown[name .. hint] = true end
+          frame["Hide" .. hint .. "JumpHint"] = function() shown[name .. hint] = nil end
+        end
+      end
+      manager:FrameShown(a)
+      manager:FrameShown(popup)
+      manager:FrameShown(b, false, false)
+      assert.same({ aLeft = true, bRight = true }, shown)
+      wow.SetGamepadFocus(popup, false)
+      assert.same({ popupFocus = true }, shown)
+      wow.SetGamepadFocus(popup, true)
+      manager:FrameHidden(a) -- off the list with its hint on
+      manager:FrameHidden(popup)
+      assert.same({ aLeft = true }, shown)
+    end)
+
+    it("raise when a visible pop-up is off the list, and a hideOnEscape one closes when it loses the focus", function()
+      manager:FrameShown(a)
+      wow.OpenStaticPopup(popup)
+      assert.same({ popup, true }, { manager.focusedFrame, manager.isPopupFrame[popup] })
+      wow.SetGamepadFocus(popup, false)
+      assert.has_error(function() manager:FrameHidden(popup) end, "Frame is not tracked by FrameControlsManager")
+      wow.CloseStaticPopup(popup)
+      popup.hideOnEscape = true
+      wow.OpenStaticPopup(popup)
+      wow.SetGamepadFocus(a, true)
+      assert.is_false(popup:IsShown())
+      assert.same({ a }, manager.shownFrames)
+      assert.same({}, _G.GamepadMode.PopupHandler.visiblePopups)
+    end)
+  end)
+
+  it("the manager's pop-up calls and the ignore mark are refused in combat and under the restriction", function()
+    wow.InstallGamepadUI()
+    wow.SetInputStyle("Gamepad")
+    wow.InstallRestrictedActions()
+    local manager, window = _G.GamepadMode.FrameControlsManager, _G.CreateFrame("Frame")
+    for i, set in ipairs({ function(v) wow.inCombat = v end, function(v) wow.SetAddOnRestriction(0, v) end }) do
+      set(true)
+      manager:HandlePopupShown(window)
+      manager:HandlePopupHide(window)
+      _G.SmartNavigation_MarkFrameIgnored(window)
+      set(false)
+      assert.equal(3 * i, #wow.blocked)
+      assert.same({}, manager.shownFrames)
+    end
+  end)
+
   it("hooksecurefunc requires an existing function", function()
     local t = {}
     assert.has_error(function() _G.hooksecurefunc(t, "Missing", function() end) end)
@@ -6599,6 +6731,7 @@ describe("wow_stubs sounds (spec 023 T4)", function()
 
   it("SOUNDKIT has the stepper sound, and PlaySound records each call and returns success, handle", function()
     assert.equal(856, SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+    assert.equal(857, SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF)
     assert.same({}, wow.sounds)
     local ok, handle = PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
     assert.is_true(ok)
@@ -6639,6 +6772,7 @@ describe("wow_stubs sounds (spec 023 T4)", function()
       local kit = Read("Blizzard_SharedXML/Mainline/SoundKitConstants.lua")
       has(kit, "SOUNDKIT = {")
       has(kit, "IG_MAINMENU_OPTION_CHECKBOX_ON = 856,")
+      has(kit, "IG_MAINMENU_OPTION_CHECKBOX_OFF = 857,")
       -- Forever loads the "Family" (Mainline) folder of Blizzard_SharedXML.
       has(Read("Blizzard_SharedXML/Blizzard_SharedXML.toc"), "[Family]\\SoundKitConstants.lua")
       local docs = Read("Blizzard_APIDocumentationGenerated/SoundDocumentation.lua")
@@ -6745,6 +6879,23 @@ describe("wow_stubs GameTooltip (spec 023 T6)", function()
     assert.is_nil(GameTooltip:GetOwner())
     assert.has_error(function() GameTooltip:SetText(nil) end)
     assert.has_error(function() GameTooltip.Show() end) -- a method
+  end)
+
+  it("AddLine adds a line below a text, and a new text, owner or Hide drops them (spec 038)", function()
+    local owner = CreateFrame("Frame")
+    local tip = wow.MakeGameTooltip()
+    GameTooltip:SetOwner(owner, "ANCHOR_NONE")
+    assert.has_error(function() GameTooltip:AddLine("B") end) -- no text yet
+    for _, drop in ipairs({ function() GameTooltip:SetText("C") end, function() GameTooltip:Hide() end,
+      function() GameTooltip:SetOwner(owner, "ANCHOR_NONE") end, function() tip.Take({}, "Other") end }) do
+      GameTooltip:SetText("A", 1, 1, 1)
+      GameTooltip:AddLine("B", 1, 0.5, 0, true)
+      assert.same({ { "B", 1, 0.5, 0, true } }, tip.lines)
+      assert.has_error(function() GameTooltip:AddLine(nil) end)
+      drop()
+      assert.same({}, tip.lines)
+    end
+    assert.same({}, wow.GameTooltipProblems())
   end)
 
   it("each entry method shows and returns true, or does what its answer says", function()
@@ -6894,6 +7045,7 @@ describe("wow_stubs GameTooltip (spec 023 T6)", function()
       "function GameTooltip_SetDefaultAnchor(tooltip, parent)")
     local owner = has(anchor, 'tooltip:SetOwner(parent, "ANCHOR_NONE");')
     assert.is_true(owner < has(anchor, "tooltip:SetPoint(point, GameTooltipDefaultContainer);"))
+    has(Read("Blizzard_SharedXML/SharedTooltipTemplates.lua"), "tooltip:AddLine(text, r, g, b, wrap, leftOffset);")
 
     local handler = Read("Blizzard_SharedXMLGame/Tooltip/TooltipDataHandler.lua")
     has(Body(handler, "function TooltipDataHandlerMixin:ProcessInfo(info)"),

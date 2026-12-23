@@ -58,15 +58,16 @@
 --    old check closed every ring whenever any such window was showing, not when one opened, so a
 --    window that was already up (stuck, see-through, off screen or another addon's) shut every ring
 --    0.2 s after it opened.
---  * The one exception is Sofabound's own ring editor: while it's shown, an open ring closes at the
---    next editor check (every Rings.EDITOR_POLL seconds), because the ring holds B and the camera
---    stick, which the editor's controller navigation also uses. Only the editor counts. It's read
---    through RingEditor.IsShown, looked up at call time; a missing module or function, an error or
---    any result but true means "not shown". RingEditor.lua still adds the editor (an unprotected
---    window) to UISpecialFrames, for Escape only. Sofabound never adds a ring frame there
---    (Blizzard's Escape handling would hide a protected frame from insecure code).
+--  * The exceptions are Sofabound's own ring editor and Settings window: while one holds the keys, an open
+--    ring closes at the next editor check (every Rings.EDITOR_POLL seconds), because the ring holds B
+--    and the camera stick, which the window's controller navigation also uses. Both are read through
+--    their HoldsKeys, looked up at call time; a missing module or function, an error or any result but
+--    true means no. Open without focus, they leave rings alone. Both (unprotected windows) are in
+--    UISpecialFrames, for Escape only.
+--    Sofabound never adds a ring frame there (Blizzard's Escape handling would hide a protected frame
+--    from insecure code).
 --    The editor check is insecure, reads nothing in combat, closes with Ring.CloseAll and never sets
---    pendingClose: the editor closes for combat anyway. Ring frames, their watchers and the editor all
+--    pendingClose: both windows close for combat anyway. Ring frames, their watchers and the editor all
 --    hide with the UI, so it doesn't run while the UI is hidden.
 --  * Both checks run on an unprotected child of each ring frame (its watcher), so its OnUpdate runs
 --    only while that ring is open. The editor check runs first; if it closes the ring, the press
@@ -134,8 +135,8 @@ local RingData, RingPress = ns.RingData, ns.RingPress
 local Rings = {}
 ns.Rings = Rings
 
-Rings.UNAVAILABLE_TEXT = "Controller item rings are unavailable on this client."
-Rings.OFF_TEXT = "Controller item rings are turned off. Turn them on in /sofa settings."
+Rings.UNAVAILABLE_TEXT = "Controller Item Rings isn't available on this client."
+Rings.OFF_TEXT = "Controller Item Rings is turned off. Turn it on in /sofa settings."
 Rings.EDITOR_POLL = 0.2 -- seconds between ring editor checks while a ring is open
 
 local status = nil   -- nil (not yet), "pending" (init waits for combat to end), "ready", "off"
@@ -277,17 +278,21 @@ end
 ---------------------------------------------------------------------------
 -- The ring editor check (spec 025; see the header)
 ---------------------------------------------------------------------------
--- True only when the ring editor, looked up at call time, says it's shown. Never raises.
-local function EditorShown()
-  local editor = ns.RingEditor
-  if type(editor) ~= "table" or type(editor.IsShown) ~= "function" then
+-- True only when `window` says it holds the controller keys. Never raises.
+local function WindowHoldsKeys(window)
+  if type(window) ~= "table" or type(window.HoldsKeys) ~= "function" then
     return false
   end
-  local ok, shown = pcall(editor.IsShown)
-  return ok and shown == true
+  local ok, holds = pcall(window.HoldsKeys)
+  return ok and holds == true
 end
 
--- Every Rings.EDITOR_POLL seconds, out of combat: closes every ring while the editor is shown. In
+-- The ring editor or the Settings window, looked up at call time, holds the keys.
+local function EditorHoldsKeys()
+  return WindowHoldsKeys(ns.RingEditor) or WindowHoldsKeys(ns.SettingsWindow)
+end
+
+-- Every Rings.EDITOR_POLL seconds, out of combat: closes every ring while the editor holds the keys. In
 -- combat it reads nothing. After a close that returns, the press check is off (the watcher's OnHide
 -- turns it off too), so it can't close the same session again. A close that raises leaves it on. It
 -- never sets pendingClose (CloseAll below would in combat).
@@ -297,7 +302,7 @@ local function CheckEditor(watcher, elapsed)
     return
   end
   watcher.since = 0
-  if InCombatLockdown() or not EditorShown() then
+  if InCombatLockdown() or not EditorHoldsKeys() then
     return
   end
   ns.Ring.CloseAll()
@@ -446,7 +451,7 @@ local function RefreshEditor()
   end
 end
 
---- Applies the saved main style (the "Open rings as flyouts by default" setting's callback; see the
+--- Applies the saved main style (called when Default Ring Style changes; see the
 -- header). In combat it's marked pending for PLAYER_REGEN_ENABLED. Rings with their own style don't
 -- change.
 function Rings.StyleChanged()

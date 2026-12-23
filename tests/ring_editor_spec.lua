@@ -2,7 +2,7 @@
 local wow = require("tests.wow_stubs")
 
 local COMBAT = "Can't change rings in combat."
-local OFF = "Controller item rings are turned off. Turn them on in /sofa settings."
+local OFF = "Controller Item Rings is turned off. Turn it on in /sofa settings."
 local QUESTION_MARK_ICON = 134400
 -- Spec 024: the gray band and the focus arrow's white and gold art (ChoiceBox.lua).
 local BAND_ATLAS = "common-dropdown-customize-mouseover"
@@ -175,7 +175,10 @@ describe("RingEditor (spec 011 T7)", function()
     -- Spec 033 T2: the shared art and tooltip helpers come just before RingEditor.lua.
     assert.equal(pos["RingPicker.lua"] + 1, pos["RingEditorArt.lua"])
     assert.equal(pos["RingEditorArt.lua"] + 1, pos["RingEditorTooltip.lua"])
-    assert.equal(pos["RingEditorTooltip.lua"] + 1, pos["RingEditor.lua"])
+    assert.equal(pos["RingEditorTooltip.lua"] + 1, pos["WindowParts.lua"])
+    assert.equal(pos["WindowParts.lua"] + 1, pos["WindowFocus.lua"])
+    assert.equal(pos["WindowFocus.lua"] + 1, pos["WindowKeys.lua"])
+    assert.equal(pos["WindowKeys.lua"] + 1, pos["RingEditor.lua"])
     -- Spec 017 T1: the Add slice picker's file follows RingEditor.lua.
     assert.equal(pos["RingEditor.lua"] + 1, pos["RingEditorAddPicker.lua"])
     -- Spec 033 T2: then the Place panel, and the placing code that shows it.
@@ -189,9 +192,15 @@ describe("RingEditor (spec 011 T7)", function()
     assert.equal(pos["RingEditorPlace.lua"] + 1, pos["RingEditorDrag.lua"])
     -- Spec 023 T4: the Style row's file follows the drag file.
     assert.equal(pos["RingEditorDrag.lua"] + 1, pos["RingEditorStyle.lua"])
-    -- Spec 037: the minimap button comes between the editor's files and the settings page.
+    -- Spec 037: the minimap button comes between the editor's files and the Settings window's.
     assert.equal(pos["RingEditorStyle.lua"] + 1, pos["MinimapButton.lua"])
-    assert.equal(pos["MinimapButton.lua"] + 1, pos["Settings.lua"])
+    -- Spec 038: the Settings window's data and focus model come before its frames, and Settings.lua is last.
+    assert.equal(pos["MinimapButton.lua"] + 1, pos["SettingsData.lua"])
+    assert.equal(pos["SettingsData.lua"] + 1, pos["SettingsState.lua"])
+    assert.equal(pos["SettingsState.lua"] + 1, pos["SettingsWindow.lua"])
+    assert.equal(pos["SettingsWindow.lua"] + 1, pos["SettingsSelect.lua"])
+    assert.equal(pos["SettingsSelect.lua"] + 1, pos["SettingsDefaults.lua"])
+    assert.equal(pos["SettingsDefaults.lua"] + 1, pos["Settings.lua"])
     for _, file in ipairs({ "RingEditorAddPicker.lua", "RingEditorPlace.lua", "RingEditorDrag.lua",
         "RingEditorStyle.lua", "RingEditorArt.lua", "RingEditorTooltip.lua", "RingEditorPlacePanel.lua",
         "RingEditorList.lua", "RingEditorPopup.lua" }) do

@@ -7,6 +7,7 @@ exclude_files = { ".luarocks", "lua_modules" }
 globals = {
   "SofaboundDB",
   "SofaboundCharDB",
+  "Sofabound_OnAddonCompartmentClick", -- Blizzard's addon menu calls it by its TOC name (spec 038 F3)
   "SLASH_SOFABOUND1",
   "SLASH_SOFABOUND2",
   SlashCmdList = { fields = { "SOFABOUND" } },
@@ -92,11 +93,10 @@ read_globals = {
   -- inside the character range, otherwise the character macros are scanned with GetMacroInfo.
   -- Account macros are only looked up (to mention a v0.6.0 leftover), never written.
   "CreateMacro",
-  -- CreateSettingsButtonInitializer(name, buttonText, buttonClick, tooltip, addSearchTags): the
-  -- "Edit rings" button on the settings page (spec 011; Blizzard_SettingControls.lua). Checked to be
-  -- a function at call time; addSearchTags is passed as an explicit false (Blizzard asserts non-nil).
+  -- CreateSettingsButtonInitializer(name, buttonText, buttonClick, tooltip, addSearchTags): the "Open
+  -- Settings" button on our page in Options > AddOns (spec 038; Blizzard_SettingControls.lua). Called under
+  -- pcall; addSearchTags is passed as an explicit false (Blizzard asserts non-nil).
   "CreateSettingsButtonInitializer",
-  "CreateSettingsListSectionHeaderInitializer",
   "DEFAULT_CHAT_FRAME",
   -- DeleteMacro(index): deletes this character's ring macro when its ring is deleted (spec 011);
   -- Blizzard_MacroUI.lua's delete button calls it. Checked to be a function at call time and only
@@ -144,8 +144,8 @@ read_globals = {
   "GetMacroInfo",
   "GetNumMacros",
   "GetTime",
-  -- HideUIPanel(SettingsPanel): the settings page's "Edit rings" button closes the Options window
-  -- before opening the ring editor (spec 011, user decision). Only Settings.lua calls it.
+  -- HideUIPanel(SettingsPanel): the "Open Settings" button closes the Options window before opening
+  -- the Settings window (specs 011, 038, user decisions). Only Settings.lua calls it.
   "HideUIPanel",
   "hooksecurefunc",
   "InCombatLockdown",
@@ -168,6 +168,11 @@ read_globals = {
   -- Blizzard colour objects; the ring labels read them through _G at call time (spec 014).
   "NORMAL_FONT_COLOR",
   "DISABLED_FONT_COLOR",
+  -- The Settings window's greyed labels and page title font (spec 038, SettingsWindow.lua;
+  -- Blizzard_SettingControls.lua:310, Blizzard_Fonts_Shared/Shared/FontStyles.xml:215). Read only, at call
+  -- time, with fallbacks.
+  "GRAY_FONT_COLOR",
+  "GameFontHighlightHuge",
   -- More color objects, in ChoiceBox.lua (spec 023) and, for HIGHLIGHT_FONT_COLOR, ControllerUI.lua
   -- (spec 034, the armed label): ChoiceBox's list text, with NORMAL_FONT_COLOR (Blizzard_Menu/
   -- MenuTemplates.lua:483-557), and its pointer's tint (Blizzard_GamepadSmartNavigation/
@@ -189,8 +194,8 @@ read_globals = {
   -- checks it before a pet action is unbound. Only in RingBarActions.lua (spec 033), under pcall.
   "PetHasActionBar",
   "PickupMacro",
-  -- PlaySound(SOUNDKIT.<name>): the ring editor's sounds, only in RingEditorArt.lua (the Style row's
-  -- IG_MAINMENU_OPTION_CHECKBOX_ON, the window's IG_CHARACTER_INFO_OPEN and _CLOSE). Both are read at
+  -- PlaySound(SOUNDKIT.<name>): the ring editor's and the Settings window's sounds, only in RingEditorArt.lua
+  -- (IG_MAINMENU_OPTION_CHECKBOX_ON and _OFF, the windows' IG_CHARACTER_INFO_OPEN and _CLOSE). Both are read at
   -- call time and checked to exist.
   "PlaySound",
   -- Dismount(): PlayerScriptDocumentation.lua, what /dismount calls. Only in Ring.lua, read at call time.
@@ -227,14 +232,17 @@ read_globals = {
   -- (spec 034) in exactly two (the AH frame with a panel's QuantityInput.InputBox, or nil), under pcall and
   -- only out of combat. Every other use is banned (tests/static_spec.lua).
   "SmartNavigation",
+  -- The SecureHelper-wrapped setter (Blizzard_GamepadSmartNavigation/Utility.lua:46). Only in WindowFocus.lua,
+  -- once per Sofabound window, under pcall and out of combat (spec 038 F1).
+  "SmartNavigation_MarkFrameIgnored",
   -- C_RestrictedActions: read only, IsAddOnRestrictionActive(Enum.AddOnRestrictionType.Combat)
   -- under pcall right before StickScroll.lua's smart-navigation setter call (spec 021) and
   -- AHSearchShortcuts.lua's, AHSellPlace.lua's and AHXShortcuts.lua's target setter calls (specs 028, 034), the check
   -- Blizzard's SecureHelper validator makes (SecureHelper.lua:14-15, :26-28;
   -- RestrictedActionsDocumentation.lua:55-68). Skipped when missing.
   "C_RestrictedActions",
-  -- SettingsPanel: Blizzard's Options window, read (IsShown) and hidden by the "Edit rings" button
-  -- (spec 011). Only Settings.lua names it.
+  -- SettingsPanel: Blizzard's Options window, read (IsShown) and hidden by the "Open Settings"
+  -- button (spec 038). Only Settings.lua names it.
   "SettingsPanel",
   -- Cursor and pointer reads for mouse drag and drop (spec 018), only in RingEditorDrag.lua, except
   -- GetCursorInfo, which RingBarActions.lua also reads to hold an action (spec 033), and
@@ -280,9 +288,9 @@ read_globals = {
   "C_Flyout",
   "C_TransmogOutfitInfo",
   "GetFlyoutInfo",
-  -- UISpecialFrames: Blizzard's list of Escape-closable frame names. Only RingEditor.lua uses it: it adds
-  -- the names of the editor's window (spec 011) and the Place panel (spec 033), once each. Both are
-  -- unprotected. No ring frame is ever added, and it no longer closes rings (spec 025).
+  -- UISpecialFrames: Blizzard's list of Escape-closable frame names. Only WindowParts.lua uses it: it adds
+  -- the names of the editor's window (spec 011), the Place panel (spec 033) and the Settings window (spec 038),
+  -- once each. All are unprotected. No ring frame is ever added, and it no longer closes rings (spec 025).
   "UISpecialFrames",
   "UnitName",
   "wipe",

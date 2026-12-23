@@ -33,7 +33,7 @@
 --  * A ring on Default has no saved style (nil), and the control's values are never nil. So Default is
 --    DEFAULT_VALUE in the control. It must never reach RingData or Rings, which use nil.
 --  * Default shows the style it resolves to, "Default (Ring)" or "Default (Flyout)", read from
---    Rings.MainStyle() at every draw, so it follows the options page while the editor is open.
+--    Rings.MainStyle() at every draw, as the Settings window can change it between openings.
 --  * The row is hidden by HideRightPanel (no ring) and is never a drop
 --    target: it has no drag scripts, and a slice dropped on it changes nothing.
 --
@@ -43,7 +43,7 @@
 --    at the value box. Blizzard's Settings rows have theirs at the row's far left, where our label is.
 --  * Controller mode (spec 024): the row's pointer and the list's controller look (its pointer,
 --    outline and highlight band) show only with Gamepad UI on. With it off, the list has only a
---    hovered row's band and text color. ControllerUI.IsGamepadStyle is called at every draw that
+--    hovered row's band and text color. Internal.ShowsFocus is called at every draw that
 --    needs it, and its answer is never saved. The mode changes only looks: the focus, the highlight, the
 --    keys and the mouse work the same in both. The back and next arrows show in both.
 --  * The sound is SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON, the one the stepper plays on a click
@@ -58,7 +58,6 @@ local CreateFrame = CreateFrame
 local Internal = ns.RingEditorInternal
 local RingData = ns.RingData
 local ChoiceBox = ns.ChoiceBox
-local ControllerUI = ns.ControllerUI
 
 local RingEditorStyle = {}
 ns.RingEditorStyle = RingEditorStyle
@@ -136,7 +135,7 @@ function RingEditorStyle.Create()
     onBoxClick = function() Internal.OnMouseClick("styleBox") end,
     onChoose = function(value) Internal.OnMouseClick("styleChoice", value) end,
     onBlockedStep = function(step) Internal.OnMouseClick("styleBlocked", step) end,
-    showFocus = function() return ControllerUI.IsGamepadStyle() end,
+    showFocus = Internal.ShowsFocus,
   })
   row.control = control
   row.back, row.box, row.next, row.flat = control.back, control.box, control.next, control.flat
@@ -165,7 +164,7 @@ end
 local function DrawPointer()
   local state = Internal.State()
   ChoiceBox.ShowPointer(row.pointer, state.mode == "browse" and state.area == "style"
-    and not row.control:IsOpen() and ControllerUI.IsGamepadStyle())
+    and not row.control:IsOpen() and Internal.ShowsFocus())
 end
 
 --- Draws the row for `ring` (the selected ring): its style in the control, and the pointer.

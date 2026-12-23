@@ -1,4 +1,4 @@
--- The minimap button that opens the ring editor (spec 037).
+-- The minimap button: the ring editor (spec 037) and Settings (spec 038).
 -- It's our own unprotected child of Minimap, so it can be moved and hidden in combat. Minimap itself is only
 -- read: calling a setter on it or hooking it could taint Blizzard's minimap.
 local _, ns = ...
@@ -19,7 +19,7 @@ local BACKGROUND = 136467 -- Interface\Minimap\UI-Minimap-Background
 local BORDER = 136430 -- Interface\Minimap\MiniMap-TrackingBorder
 local HIGHLIGHT = 136477 -- Interface\Minimap\UI-Minimap-ZoomButton-Highlight
 local ICON = "Interface\\AddOns\\Sofabound\\Media\\Icon"
-local TOOLTIP = "Sofabound\nClick to open the ring editor.\nDrag to move this button."
+local TOOLTIP = "Sofabound\nClick to open the ring editor.\nRight-click to open settings.\nDrag to move this button."
 
 local button -- nil without a usable Minimap
 
@@ -82,19 +82,40 @@ local function FollowCursor()
   Place()
 end
 
-local function OnClick(_, mouseButton)
-  if mouseButton ~= "LeftButton" then return end
+-- Red text; chat without RingBarActions.
+local function ShowRefusal(why)
+  local actions = ns.RingBarActions
+  if actions then actions.ShowError(why) else ns.Print(why) end
+end
+
+local function ToggleEditor()
   local editor = ns.RingEditor
   if editor.IsShown() then
     editor.Close()
     return
   end
   local why = editor.Refusal() -- first, because Open prints its refusal to chat
-  if why then
-    ns.RingBarActions.ShowError(why)
-  else
-    editor.Open()
+  if why then ShowRefusal(why) else editor.Open() end
+end
+
+local function ToggleSettings()
+  local window = ns.SettingsWindow
+  local why = not window.IsShown() and window.Refusal()
+  if why then ShowRefusal(why) else window.Toggle() end
+end
+
+local function OnClick(_, mouseButton)
+  if mouseButton == "LeftButton" then
+    ToggleEditor()
+  elseif mouseButton == "RightButton" then
+    ToggleSettings()
   end
+end
+
+--- Blizzard's addon menu on the minimap calls this by the name in the TOC. A controller's A may pass no button.
+-- The menu still has window focus during the call, so the window opens a frame later, once it has closed.
+function Sofabound_OnAddonCompartmentClick(_, mouseButton)
+  C_Timer.After(0, mouseButton == "RightButton" and ToggleSettings or ToggleEditor)
 end
 
 -- The pointer can cross the button during a drag.
@@ -105,12 +126,15 @@ end
 
 local function OnLeave(self) ns.RingEditorTooltip.Hide(self) end
 
+local function IsClickButton(mouseButton) return mouseButton == "LeftButton" or mouseButton == "RightButton" end
+
 local function OnMouseDown(_, mouseButton)
-  if mouseButton == "LeftButton" then SetPressed(true) end
+  if IsClickButton(mouseButton) then SetPressed(true) end
 end
 
+-- During a drag, only its end clears the pressed look: the right button can be released first.
 local function OnMouseUp(_, mouseButton)
-  if mouseButton == "LeftButton" then SetPressed(false) end
+  if IsClickButton(mouseButton) and not IsDragging() then SetPressed(false) end
 end
 
 local function OnDragStart(self)
@@ -150,6 +174,7 @@ local function Create()
   button:SetFrameLevel(LEVEL)
   button:SetFixedFrameLevel(true)
   button:EnableMouse(true)
+  button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   button:RegisterForDrag("LeftButton")
   button:SetHighlightTexture(HIGHLIGHT)
   AddTexture("BACKGROUND", BACKGROUND, 24, "CENTER")

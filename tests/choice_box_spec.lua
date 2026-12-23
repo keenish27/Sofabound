@@ -1614,6 +1614,74 @@ describe("ChoiceBox widget", function()
     end)
   end)
 
+  describe("greyed (SetEnabled, spec 038)", function()
+    local function Look(control)
+      return { control.back.bg:GetAtlas(), control.back.icon:GetAtlas(), control.box.bg:GetAtlas(),
+        control.next.bg:GetAtlas(), control.next.icon:GetAtlas(), control.box.text.fontObject }
+    end
+    local OFF = { C .. "-disabled", "common-dropdown-icon-back-disabled", C .. "-disabled", C .. "-disabled",
+      "common-dropdown-icon-next-disabled", "GameFontDisable" }
+    local ON = { C, "common-dropdown-icon-back", C, C, "common-dropdown-icon-next", "GameFontNormal" }
+
+    it("shows the disabled art and its value, takes no click, and is normal again when enabled", function()
+      local control = New()
+      Fire(control.box, "OnEnter")
+      control:SetEnabled(false)
+      for _, value in ipairs({ "pear", "apple" }) do -- also after a redraw with another value
+        control:SetValue(value)
+        assert.same(OFF, Look(control))
+        assert.equal(value == "pear" and "Pear" or "Apple", Text(control))
+      end
+      for _, part in ipairs({ control.back, control.box, control.next }) do
+        Fire(part, "OnEnter")
+        Fire(part, "OnMouseDown")
+        part:Click()
+      end
+      assert.same(OFF, Look(control))
+      assert.is_false(control:Open())
+      assert.same({}, calls)
+      control:SetValue("pear")
+      control:SetEnabled(true)
+      assert.same(ON, Look(control))
+      control.back:Click()
+      control.box:Click()
+      assert.same({ { "onStep", -1, "apple" }, { "onBoxClick" } }, calls)
+      assert.is_true(control:Open())
+    end)
+
+    it("greying closes an open list, covers included", function()
+      local control = New({ value = "apple" })
+      control:Open()
+      control:SetEnabled(false)
+      assert.is_false(control:IsOpen())
+      assert.is_false(control.list:IsShown())
+      assert.is_false(control.back.cover:IsShown())
+      assert.same({}, calls)
+    end)
+
+    it("without the art it's drawn at 0.4 alpha", function()
+      Load({ C .. "-disabled" })
+      local control = New()
+      for _, enabled in ipairs({ false, true }) do
+        control:SetEnabled(enabled)
+        local alpha = enabled and 1 or 0.4
+        assert.same({ alpha, alpha, alpha },
+          { control.back.label:GetAlpha(), control.box.text:GetAlpha(), control.next.label:GetAlpha() })
+      end
+    end)
+
+    it("a box without states or clicks is greyed too", function()
+      Load({ C .. "-open" })
+      for _, onBoxClick in ipairs({ Record("onBoxClick"), false }) do
+        local control = New({ onBoxClick = onBoxClick })
+        control:SetEnabled(false)
+        assert.same(OFF, Look(control))
+        control:SetEnabled(true)
+        assert.same(ON, Look(control))
+      end
+    end)
+  end)
+
   it("two controls share nothing, even when made from the same tables", function()
     local choices = Fruit()
     local a, b = New({ choices = choices }), New({ choices = choices })

@@ -701,21 +701,12 @@ describe("RingData", function()
         SofaboundCharDB)
     end)
 
-    it("on load: a bad account style is fixed, in the same table, before the settings page registers", function()
+    it("on load: a bad account style is fixed, in the same table", function()
       for _, bad in ipairs(BAD) do
-        local saved, seen = { enabled = false, style = bad }, nil
-        local loaded = wow.LoadAddon({ savedVariables = { SofaboundDB = { rings = saved } } })
-        wow.InstallSettings()
-        local register = _G.Settings.RegisterVerticalLayoutCategory
-        _G.Settings.RegisterVerticalLayoutCategory = function(...)
-          seen = loaded.db.rings.style
-          return register(...)
-        end
-        wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
-        assert.equal("ring", seen)
+        local saved = { enabled = false, style = bad }
+        wow.LoadAndInit({ savedVariables = { SofaboundDB = { rings = saved } } })
         assert.equal(saved, SofaboundDB.rings)
         assert.same({ enabled = false, style = "ring" }, saved)
-        assert.equal(1, #wow.settingsUI.addOnCategories)
       end
     end)
 

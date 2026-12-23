@@ -422,7 +422,7 @@ end
 --- Draws a box with states (see the top of this file) from its hover, its press and the list. Does
 --  nothing for any other box.
 local function ApplyBox(control, box)
-  if not control.boxStates then return end
+  if not control.boxStates or control.disabled then return end
   box.bg:SetAtlas(ChoiceBox.BoxBackground(box.over, box.down, control.open))
   box.text:ClearAllPoints()
   box.text:SetPoint("CENTER", box, "CENTER", box.down and PRESS_X or 0, box.down and PRESS_Y or 0)
@@ -435,10 +435,10 @@ local function ClearLook(control, button, apply)
   apply(control, button)
 end
 
---- Enables the arrow only if it can step, and redraws it. A hovered or held arrow keeps that look.
---  Its cover, if it has one, shows only while it's disabled and the list is open.
+--- Enables the arrow only if the control is enabled and it can step, and redraws it. A hovered or held
+--  arrow keeps that look. Its cover, if it has one, shows only while it's disabled and the list is open.
 local function DrawArrow(control, button)
-  local enabled = ChoiceBox.CanStep(control.choices, control.value, button.step)
+  local enabled = not control.disabled and ChoiceBox.CanStep(control.choices, control.value, button.step)
   button:SetEnabled(enabled)
   ApplyArrow(control, button)
   if button.cover then button.cover:SetShown(control.open and not enabled) end
@@ -724,8 +724,9 @@ end
 --    onBlockedStep(step)   a disabled arrow was clicked while the list was open. Optional.
 --    showFocus()           returns whether the open list has the controller look (see the top of this
 --                          file). Optional: without it, it always has. It must only return the answer.
---  For drawing around it and for tests, the control has .box, .back, .next, .list, .flat (box and
---  arrows) and .boxStates. Only its methods may change them.
+--  For drawing around it and for tests, the control has .parent, .box, .back, .next, .list, .flat (box and
+--  arrows) and .boxStates. Only its methods may change them, except that the window may hook the box's and
+--  arrows' OnEnter and OnLeave, and turn their mouse on and off (EnableMouse).
 function ChoiceBox.New(parent, opts)
   local control = setmetatable({
     parent = parent, choices = CopyChoices(opts.choices), value = opts.value, bounds = opts.bounds,
@@ -773,10 +774,10 @@ end
 
 --- Opens the list with the highlight on the current value. No row is hovered unless an OnEnter says
 --  so. Does nothing if it's open already. Returns whether it's open: it stays closed when the control
---  isn't visible or has no choices.
+--  isn't visible, has no choices or is greyed.
 function Control:Open()
   if self.open then return true end
-  if #self.choices == 0 or not self.parent:IsVisible() then return false end
+  if self.disabled or #self.choices == 0 or not self.parent:IsVisible() then return false end
   -- First: an error in either of these must not leave a hidden list that counts as open.
   PlaceList(self)
   ColorOutline(self.list.outline)
@@ -790,6 +791,24 @@ function Control:Open()
   end
   self.list:Show() -- can run a row's OnEnter, so the list has to count as open by now
   return true
+end
+
+--- Greys the control (false), or makes it normal again. Greyed, it closes its list, still shows its value,
+--  and takes no click or step. It starts enabled.
+function Control:SetEnabled(enabled)
+  local disabled = not enabled
+  if disabled == (self.disabled == true) then return end
+  if disabled then self:Reset() end -- first: a greyed box isn't redrawn
+  self.disabled = disabled
+  local box = self.box
+  if self.onBoxClick then box:SetEnabled(not disabled) end -- else a plain frame
+  if self.flat then
+    box.text:SetAlpha(disabled and DISABLED_ALPHA or 1)
+  else
+    box.bg:SetAtlas(disabled and BOX_DISABLED_ATLAS or BOX_ATLAS)
+    box.text:SetFontObject(disabled and "GameFontDisable" or "GameFontNormal")
+  end
+  Draw(self)
 end
 
 --- Closes the list. Changes no value and calls nothing.

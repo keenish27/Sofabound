@@ -181,6 +181,12 @@ something as confirmed unless the user saw it.
   2026-12-07, spec 028 R3) gave "Interface action failed" and then a `ForceTaint_Strong` blocked-action
   popup while using the menu. Never open Blizzard menus from addon code: move the cursor to the
   button and let the player press A.
+- Opening our windows from Blizzard's addon menu on the minimap (2026-12-22, spec 038 probe P3): the function named by an addon's TOC
+  `AddonCompartmentFunc` waited one frame (`C_Timer.After(0, ...)`) and then opened or closed the ring editor or Settings, both of
+  which join LT/RT focus. The user reported the whole probe as passed, without detail per step. It covered A, left-click and
+  right-click, bags open, clicks in combat (opening nothing), and buying at the Auction House if available. It ran through
+  BagSmith's entry. Sofabound's own entry then passed too (steps J1-J6, faa827f, same day), also in combat (opening nothing) and with a
+  purchase at the Auction House afterwards. Which button name A passes wasn't reported. Opening before the menu closes is untested.
 - Changing Options > Gamepad > Enable Gamepad UI (Beta) reloads the whole UI. After the reload, our
   footer (`ControllerUI.IsGamepadStyle()`) is hidden with it off and shown with it on. It's the only way the
   user knows to switch modes, so switching with a window open is untested (2026-12-01, spec 024).
@@ -206,6 +212,31 @@ something as confirmed unless the user saw it.
   doesn't also click. It moves, scales and hides with the minimap (Edit Mode, Alt-Z). The art file IDs
   136467 (background), 136430 (gold border) and 136477 (glow) show correctly. Only our `MinimapButton.lua`
   way of moving it was tested. Moving or changing `Minimap` itself from addon code wasn't.
+  A probe button with `RegisterForClicks("LeftButtonUp", "RightButtonUp")` got both clicks, in and out of combat
+  (2026-12-22, spec 038 S3, screenshots). Dragging it worked too. In the built
+  addon (2026-12-22, spec 038 A1-A2, `/reload` before each), dragging and right-clicking it **in combat** gave no
+  message, and an ability cast afterwards.
+- Blizzard's settings art (2026-12-22, spec 038 S1, `C_Texture.GetAtlasInfo`): `Options_List_Active` and
+  `Options_List_Hover` are 187x21, `Options_HorizontalDivider` 630x1, and `checkbox-minimal`, `checkmark-minimal` and
+  `checkmark-minimal-disabled` 30x29. All are drawn in
+  our Settings window, which passed its look check (spec 038 G1-G3).
+- Global strings, English client (2026-12-22, spec 038 S2): `SETTINGS` "Settings", `SETTINGS_DEFAULTS` "Defaults",
+  `ALL_SETTINGS` "All Settings", `CURRENT_SETTINGS` "These Settings".
+- `SetPortraitToAsset` with our own TGA (`Interface\AddOns\Sofabound\Media\Icon`) draws it round in a
+  `ButtonFrameTemplate` portrait, and a wrapped `GameTooltip` anchored outside a centred 740-wide window's right edge
+  showed fully beside it (2026-12-22, spec 038 S4-S5, out of combat, screenshot). Narrower screens are untested.
+
+- LT/RT window focus (2026-12-22, spec 038 F1, in-game steps I1-I10): our own non-secure windows can join Blizzard's window
+  switching through `HandlePopupShown` / `HandlePopupHide` on `GamepadMode.FrameControlsManager`, called out of combat from
+  `WindowFocus.lua`. LT/RT reached our window, the Auction House and the bags. No failed-action message, blocked action or
+  error after buying, using a mailbox, or combat starting with our window focused. Untested: calling either in combat.
+- Taking Blizzard's windows off that switching (2026-12-22, spec 038 F2, probe P4 from `/run`, out of combat): with the bags open, the wrapped
+  `FrameHidden` on every listed window as our placing panel showed, and `FrameShown` (called with the frame only) on those still shown as it hid, let the
+  triggers work the action bar while placing. Reported as "worked", with no detail per step. The built version (`WindowFocus.lua`, steps K1-K11, faa827f, same
+  day) passed with the Auction House alone and with the bags, with a purchase afterwards, and when combat started while placing (the
+  windows are put back after the fight). Untested: calling either in combat, and taking pop-ups off (the addon never does).
+- `RunBinding("TOGGLEUIFOCUS")` from addon code (2026-12-22, spec 038 F2, probe P2, `OnUpdate`, out of combat) was blocked: a blocked-action
+  popup naming `ForceTaint_Strong`, and focus stayed on the bags. Never call `RunBinding` from addon code.
 
 ## Smart navigation: D-pad cursor and scrolling
 - `SmartNavigation:SetScrollFrameForFrame(AuctionHouseFrame, <list>.ScrollBox)` called from addon

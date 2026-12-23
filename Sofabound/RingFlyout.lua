@@ -74,7 +74,7 @@
 --    CLAMPTOBLACKADDITIVE looks), the swipe's shape and color, and the count.
 --  * AC22: with the macro on two visible slots, the tapped one is used (ActionButtonUseKeyDown = 1).
 --    On a keyboard or hidden bar, the flyout opens at the center of the screen.
---  * AC23: both style choices (options page and ring editor) take effect and survive /reload.
+--  * AC23: both style choices (Settings window and ring editor) take effect and survive /reload.
 --  * AC24: a change to the main style in combat takes effect afterwards. (Spec 025 removed paging
 --    between rings, so LB and RB are never bound by a ring or a flyout.)
 --  * AC25: afterwards, Blizzard's bars (paging, trigger bars, Edit Mode), flyouts and Escape still work.

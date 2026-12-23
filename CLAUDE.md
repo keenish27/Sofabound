@@ -24,6 +24,7 @@ navigation; auction house; mounts and emotes; items, gear and keys.
 - **Sticks:** never set an `OnGamePadStick` handler: any handler stops the player walking. Hold the
   camera only through `CameraHold`.
 - **Buttons:** never set an `OnGamePadButtonDown` handler: it blocks jump and abilities.
+- **Bindings:** never call `RunBinding` from addon code: it's blocked.
 - **Right-stick keys:** keep `GamePadStickAxisButtons` at "1" only while needed (it closes Blizzard's
   spell flyout), and bind each `PADRSTICK*` key to its own button or releases get lost.
 - **Edit frame:** never call, hook or name `GamepadActionBarEditFrame`: it taints.
@@ -169,6 +170,8 @@ Never build on `main`. Lowercase, hyphen-separated: `<prefix>/<short-name>`.
   except frame names that must be global for a WoW API to work (e.g. `SetOverrideBindingClick`
   targets buttons by name). Those must start with `Sofabound`
   (e.g. `SofaboundTabIndicators_AuctionHouseLeft`, spec 004).
+- Exception: `Sofabound_OnAddonCompartmentClick` (`MinimapButton.lua`) is the one global **function**. Blizzard's addon menu calls it by
+  the name in the TOC's `AddonCompartmentFunc` (spec 038 F3). Never touch `AddonCompartmentFrame` itself.
 - Never write into Blizzard's shared controller state (`GamepadMode` binding groups, the
   binding manager, Blizzard UI templates that do so). Taint there spreads to Blizzard's own
   controller UI (spec 004).
@@ -180,6 +183,10 @@ Never build on `main`. Lowercase, hyphen-separated: `<prefix>/<short-name>`.
   other use. Still banned: unwrapped `SmartNavigation` methods (e.g. `SelectButton`), direct writes
   to its fields, `GamepadMode` binding groups, the binding manager, and unwrapped shared frames
   such as `GamepadScrollBarHint`.
+- Exception: `WindowFocus.lua` alone may call the `SecureHelper`-wrapped `HandlePopupShown` and `HandlePopupHide` on
+  `GamepadMode.FrameControlsManager`, with Sofabound's own windows, **out of combat only** (spec 038 F1; passed in game 2026-12-22).
+  While a ring is being placed, it may also call the wrapped `FrameHidden` and `FrameShown` on Blizzard's windows, never on
+  pop-ups, to take them off the LT/RT list and put them back, **out of combat only** (spec 038 F2).
 - SavedVariables: `SofaboundDB` (account) / `SofaboundCharDB` (per character), defaults merged on `ADDON_LOADED`.
 - **Comments:** only for what the code can't show: a client quirk, a safety rule, why the obvious way
   fails. 1–3 lines, file headers included. Don't describe what the code does, and leave out history

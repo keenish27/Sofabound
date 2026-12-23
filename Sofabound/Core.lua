@@ -1,7 +1,7 @@
 -- Addon bootstrap: event dispatch, SavedVariables, slash commands, chat output.
 --
--- Module hooks: ns.RegisterEvent(event, fn), ns.OnBeforeMerge(fn), ns.OnInitialize(fn),
--- ns.RegisterSlashCommand(name, fn, help), ns.Print(msg).
+-- Module hooks: ns.RegisterEvent(event, fn), ns.OnCombatStart(fn), ns.OnCombatEnd(fn), ns.OnBeforeMerge(fn),
+-- ns.OnInitialize(fn), ns.RegisterSlashCommand(name, fn, help), ns.Print(msg).
 -- ns.OnBeforeMerge(fn) is for one-time SavedVariables upgrades (spec 022): on this addon's
 -- ADDON_LOADED, before the defaults are merged, each fn gets the raw SofaboundDB table, so it can
 -- still see which keys the player's saved data really had. It runs only when SofaboundDB is a
@@ -10,9 +10,10 @@
 -- A hook treats the table as untrusted and must leave it a table.
 local addonName, ns = ...
 
+-- Enum is read at call time.
 local CreateFrame, DEFAULT_CHAT_FRAME = CreateFrame, DEFAULT_CHAT_FRAME
 local geterrorhandler, xpcall = geterrorhandler, xpcall
-local ipairs, pairs, tostring, type = ipairs, pairs, tostring, type
+local ipairs, pairs, pcall, tostring, type = ipairs, pairs, pcall, tostring, type
 local sort = table.sort
 
 ns.DB_DEFAULTS = { schemaVersion = 1 }
@@ -53,6 +54,32 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
     xpcall(fn, ReportError, ...)
   end
 end)
+
+--- Runs `fn()` when the Combat addon restriction changes to `stateName`, a key of Enum.AddOnRestrictionState.
+local function OnCombatRestriction(stateName, fn)
+  -- Unverified on Forever: an unknown event must not break the caller's file.
+  pcall(ns.RegisterEvent, "ADDON_RESTRICTION_STATE_CHANGED", function(restriction, state)
+    local enums = type(Enum) == "table" and Enum or {}
+    local types, states = enums.AddOnRestrictionType, enums.AddOnRestrictionState
+    if type(types) ~= "table" or type(states) ~= "table" then return end
+    if restriction == nil or state == nil then return end
+    if restriction == types.Combat and state == states[stateName] then fn() end
+  end)
+end
+
+--- Runs `fn()` as combat starts, before lockdown: at PLAYER_REGEN_DISABLED, and before the Combat restriction
+-- (which refuses Blizzard's wrapped calls) turns on. It can run twice for one fight.
+function ns.OnCombatStart(fn)
+  OnCombatRestriction("Activating", fn)
+  ns.RegisterEvent("PLAYER_REGEN_DISABLED", fn)
+end
+
+--- Runs `fn()` at PLAYER_REGEN_ENABLED and once the Combat restriction is off, so a start that no fight followed
+-- ends too. `fn` must check lockdown itself.
+function ns.OnCombatEnd(fn)
+  OnCombatRestriction("Inactive", fn)
+  ns.RegisterEvent("PLAYER_REGEN_ENABLED", fn)
+end
 
 ---------------------------------------------------------------------------
 -- Initialization (runs once SavedVariables are available)

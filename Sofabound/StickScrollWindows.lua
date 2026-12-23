@@ -33,8 +33,7 @@ local RegisterWindow = ns.StickScroll.RegisterWindow
 ---------------------------------------------------------------------------
 -- Spec 022: SofaboundDB.stickScroll = { enabled = <bool>, windows = { <key> = <bool> } }.
 -- `enabled` is the master switch and windows[key] is each window's own switch; a window scrolls only
--- when both are on. Read from ns.db at call time and never cached or replaced (the Settings page
--- holds references to both tables).
+-- when both are on. Read from ns.db at call time and never cached or replaced.
 ns.DB_DEFAULTS.stickScroll = { enabled = true, windows = { AuctionHouse = true, Communities = true } }
 
 --- One-time upgrade of spec 021's SofaboundDB.ahStickScroll = { enabled = <bool> } (spec 022 AC11).
@@ -165,7 +164,7 @@ RegisterWindow({
   closeEvent = "AUCTION_HOUSE_CLOSED",
   frameName = "AuctionHouseFrame",
   focusKey = "AuctionHouse", -- the Auction House entry in TabSwitchWindows.lua
-  displayName = "Auction House", -- its child checkbox on the Settings page (spec 022)
+  displayName = "Auction House", -- its child checkbox in the Settings window
   -- The SofaboundDB table holding the setting; this window's own switch is stickScroll.windows[key]
   -- under the master stickScroll.enabled.
   dbKey = "stickScroll",
@@ -225,7 +224,7 @@ local COMMUNITIES_EXTRA = {
 
 RegisterWindow({
   key = "Communities",
-  displayName = "Communities", -- its child checkbox on the Settings page
+  displayName = "Communities", -- its child checkbox in the Settings window
   -- Load-on-demand: StickScroll sets the window up when this addon loads (or at init if it already
   -- has).
   addon = "Blizzard_Communities",

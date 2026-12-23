@@ -248,6 +248,120 @@ describe("RingEditor window (spec 033 T5)", function()
     end)
   end)
 
+  describe("Settings button (spec 038)", function()
+    local function Settings() return W().settings end
+
+    -- The control the focus arrow points at, or nil.
+    local function ArrowOn()
+      local arrow = W().arrow
+      return arrow:IsVisible() and select(2, arrow:GetPoint(1)) or nil
+    end
+
+    it("is 80 by 22 at the top right, with the client's word, with and without rings", function()
+      for _, counts in ipairs({ { 2 }, {} }) do
+        Init(counts)
+        Editor.Open()
+        assert.is_true(Settings():IsVisible())
+        assert.is_true(Settings().templated)
+        assert.equal("Settings", Settings():GetText())
+        assert.same({ 80, 22 }, { Settings():GetSize() })
+        assert.same({ "TOPRIGHT", Frame(), "TOPRIGHT", -11, -30 }, { Settings():GetPoint(1) })
+      end
+      _G.SETTINGS = "Optionen"
+      finally(function() _G.SETTINGS = nil end)
+      Init({})
+      Editor.Open()
+      assert.equal("Optionen", Settings():GetText())
+    end)
+
+    it("the flat button works and shows its band on focus", function()
+      Init({ 1 })
+      Gamepad()
+      wow.missingTemplates.UIPanelButtonTemplate = true
+      Editor.Open()
+      wow.PressKey("PADDRIGHT")
+      assert.is_false(Settings().band:IsShown())
+      wow.PressKey("PADDUP")
+      assert.is_true(Settings().band:IsShown())
+      Settings():Click()
+      assert.is_true(ns.SettingsWindow.IsShown())
+    end)
+
+    it("shows the arrow and its own highlight on focus, in the gamepad style only", function()
+      for _, counts in ipairs({ { 2 }, {} }) do
+        Init(counts)
+        Gamepad()
+        Editor.Open()
+        wow.PressKey("PADDRIGHT")
+        if counts[1] then
+          assert.are_not.equal(Settings(), ArrowOn())
+          wow.PressKey("PADDUP")
+        end
+        assert.equal(Settings(), ArrowOn())
+        assert.is_true(Settings().highlightLocked)
+        wow.SetInputStyle("Mkb")
+        Editor.Refresh(true)
+        assert.is_nil(ArrowOn())
+        assert.is_false(Settings().highlightLocked)
+        wow.SetInputStyle("Gamepad")
+        Editor.Refresh(true)
+        assert.equal(Settings(), ArrowOn())
+        wow.PressKey(counts[1] and "PADDDOWN" or "PADDLEFT")
+        assert.equal(counts[1] and W().slots[1].icon or W().newRing, ArrowOn())
+        assert.is_false(Settings().highlightLocked)
+        wow.PressKey(counts[1] and "PADDUP" or "PADDRIGHT")
+        Editor.Close()
+        assert.is_false(Settings().highlightLocked)
+      end
+    end)
+
+    it("a click opens Settings; not with a popup, the Style list or a move open", function()
+      local modes = {
+        picker = function() W().slots[3]:Click() end,
+        confirm = function() W().buttons[1]:Click() end,
+        rename = function() W().buttons[3]:Click() end,
+        styleList = function() W().style.box:Click() end,
+        move = function() W().slots[1]:Click() end,
+      }
+      for mode, enter in pairs(modes) do
+        Init({ 2 })
+        Editor.Open()
+        enter()
+        assert.is_true(Editor.IsRenaming() or Editor.GetState().mode == mode, mode)
+        Settings():Click()
+        assert.is_false(ns.SettingsWindow.IsShown(), mode)
+        assert.is_true(Editor.IsShown(), mode)
+        -- As a click on any other control: it closes the list and ends the move, and leaves a popup.
+        assert.equal(mode == "styleList" or mode == "move" or mode == "rename",
+          Editor.GetState().mode == "browse", mode)
+        assert.equal(mode == "rename", Editor.IsRenaming(), mode)
+      end
+      Init({ 2 })
+      Editor.Open()
+      Settings():Click()
+      assert.is_true(ns.SettingsWindow.IsShown())
+      assert.is_false(Editor.IsShown())
+    end)
+
+    it("does nothing in lockdown, and a refusal shows red and keeps the editor open", function()
+      Init({ 2 })
+      Editor.Open()
+      wow.inCombat = true
+      Settings():Click()
+      assert.is_true(Editor.IsShown())
+      wow.inCombat = false
+      ns.SettingsWindow.Refusal = function() return "No." end
+      local chat = #wow.chat
+      Settings():Click()
+      assert.is_true(Editor.IsShown())
+      assert.is_false(ns.SettingsWindow.IsShown())
+      assert.equal("No.", wow.uiErrors[#wow.uiErrors].text)
+      assert.equal(1, #wow.uiErrors)
+      assert.equal(chat, #wow.chat)
+      assert.same({}, wow.blocked)
+    end)
+  end)
+
   describe("hint and style row", function()
     it("the hint is the new text, centred in the right pane", function()
       Init({})

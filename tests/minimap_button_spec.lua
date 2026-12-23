@@ -1,14 +1,15 @@
--- The minimap button (spec 037): AC1-AC9, on the fake Minimap (wow.MakeMinimap).
+-- The minimap button (spec 037 AC1-AC9; spec 038 AC4, AC5, AC7 for the right-click), on the fake Minimap
+-- (wow.MakeMinimap).
 local wow = require("tests.wow_stubs")
 
-local SETTING = "SOFABOUND_MINIMAPBUTTON_ENABLED"
+local SETTING = "minimapButton.enabled"
 local ICON = "Interface\\AddOns\\Sofabound\\Media\\Icon"
 local RADIUS = 104 -- 198 / 2 + 5
 
 describe("minimap button (spec 037)", function()
   local ns, map, tip
 
-  --- Loads the addon with the fake Minimap (unless opts.noMinimap), the tooltip and the Settings API.
+  --- Loads the addon with the fake Minimap (unless opts.noMinimap), the tooltip and Blizzard's Options window.
   local function Init(opts)
     opts = opts or {}
     ns = wow.LoadAddon({ savedVariables = { SofaboundDB = opts.db } })
@@ -139,14 +140,56 @@ describe("minimap button (spec 037)", function()
       assert.is_false(ns.RingEditor.GetFrame():IsShown())
     end)
 
-    it("AC2: other mouse buttons do nothing", function()
+    it("takes left and right clicks only; any other button does nothing", function()
       Init()
-      for _, mouse in ipairs({ "RightButton", "MiddleButton" }) do
-        Button():Click(mouse)
-        wow.MouseDown(Button(), mouse)
-        assert.same({ 0, 1 }, IconOffset())
-        assert.is_false(ns.RingEditor.IsShown())
+      assert.same({ "LeftButtonUp", "RightButtonUp" }, Button().registeredClicks)
+      Button():Click("MiddleButton")
+      assert.is_false(ns.RingEditor.IsShown())
+      assert.is_false(ns.SettingsWindow.IsShown())
+      wow.MouseDown(Button(), "MiddleButton")
+      assert.same({ 0, 1 }, IconOffset())
+    end)
+
+    it("right-click opens Settings and closes it, never going back to the editor (spec 038)", function()
+      Init()
+      local function AssertShown(settings, editor)
+        assert.same({ settings, editor }, { ns.SettingsWindow.IsShown(), ns.RingEditor.IsShown() })
       end
+      Button():Click("RightButton")
+      AssertShown(true, false)
+      Button():Click("RightButton")
+      AssertShown(false, false)
+      Button():Click()
+      ns.RingEditor.GetWidgets().settings:Click()
+      AssertShown(true, false)
+      Button():Click("RightButton")
+      AssertShown(false, false)
+      -- Each click takes over from the other's window.
+      Button():Click("RightButton")
+      Button():Click()
+      AssertShown(false, true)
+      Button():Click("RightButton")
+      AssertShown(true, false)
+      assert.same({}, wow.chat)
+      assert.same({}, wow.uiErrors)
+    end)
+
+    it("right-click in combat shows the refusal in red only, and opens nothing (spec 038)", function()
+      Init()
+      wow.inCombat = true
+      Button():Click("RightButton")
+      assert.equal(1, #wow.uiErrors)
+      assert.equal("Settings can be opened after combat.", wow.uiErrors[1].text)
+      assert.same({}, wow.chat)
+      assert.is_false(ns.SettingsWindow.IsShown())
+    end)
+
+    it("without RingBarActions a refusal goes to chat", function()
+      Init()
+      wow.inCombat = true
+      ns.RingBarActions = nil
+      for _, mouse in ipairs({ "LeftButton", "RightButton" }) do Button():Click(mouse) end
+      assert.equal(2, #wow.chat)
     end)
 
     it("AC3: shows each refusal in red only, and opens nothing", function()
@@ -166,14 +209,89 @@ describe("minimap button (spec 037)", function()
       end
     end)
 
-    it("moves the icon 1 px right and down while the left button is held", function()
+    it("moves the icon 1 px right and down while the left or right button is held", function()
       Init()
-      wow.MouseDown(Button())
-      assert.same({ 1, 0 }, IconOffset())
-      wow.MouseUp(Button(), "RightButton")
-      assert.same({ 1, 0 }, IconOffset())
-      wow.MouseUp(Button())
+      for _, mouse in ipairs({ "LeftButton", "RightButton" }) do
+        wow.MouseDown(Button(), mouse)
+        assert.same({ 1, 0 }, IconOffset())
+        wow.MouseUp(Button(), "MiddleButton")
+        assert.same({ 1, 0 }, IconOffset())
+        wow.MouseUp(Button(), mouse)
+        assert.same({ 0, 1 }, IconOffset())
+      end
+      wow.MouseDown(Button(), "RightButton")
+      Button():Hide()
       assert.same({ 0, 1 }, IconOffset())
+    end)
+  end)
+
+  describe("the addon menu entry (spec 038 AC19)", function()
+    -- What Blizzard's addon menu does with the TOC's AddonCompartmentFunc.
+    local function Choose(mouse) _G[wow.TocMetadata("AddonCompartmentFunc")](wow.ADDON_NAME, mouse) end
+
+    local function AssertShown(settings, editor)
+      assert.same({ settings, editor }, { ns.SettingsWindow.IsShown(), ns.RingEditor.IsShown() })
+    end
+
+    it("toggles Settings on a right-click and the editor on anything else, one frame later", function()
+      Init()
+      for _, mouse in ipairs({ "LeftButton", "none", "MiddleButton" }) do
+        if mouse == "none" then mouse = nil end
+        Choose(mouse)
+        AssertShown(false, false)
+        wow.AdvanceTime(0)
+        AssertShown(false, true)
+        Choose(mouse)
+        AssertShown(false, true)
+        wow.AdvanceTime(0)
+        AssertShown(false, false)
+      end
+      Choose("RightButton")
+      AssertShown(false, false)
+      wow.AdvanceTime(0)
+      AssertShown(true, false)
+      Choose("RightButton")
+      AssertShown(true, false)
+      wow.AdvanceTime(0)
+      AssertShown(false, false)
+      assert.same({}, wow.chat)
+      assert.same({}, wow.uiErrors)
+    end)
+
+    it("shows each refusal in red only, also when combat starts during the wait", function()
+      local function Combat() wow.inCombat = true end
+      for _, case in ipairs({
+        { "LeftButton", "COMBAT_TEXT", before = Combat },
+        { "RightButton", "Settings can be opened after combat.", before = Combat },
+        { "LeftButton", "COMBAT_TEXT", during = Combat },
+        { "RightButton", "Settings can be opened after combat.", during = Combat },
+        { "LeftButton", "OFF_TEXT", before = function() SofaboundDB.rings.enabled = false end },
+      }) do
+        Init()
+        if case.before then case.before() end
+        Choose(case[1])
+        assert.same({}, wow.uiErrors)
+        if case.during then case.during() end
+        wow.AdvanceTime(0)
+        assert.equal(1, #wow.uiErrors)
+        assert.equal(ns.Rings[case[2]] or case[2], wow.uiErrors[1].text)
+        assert.same({}, wow.chat)
+        AssertShown(false, false)
+        AssertClean()
+      end
+    end)
+
+    it("works with Minimap Button off, and without a usable Minimap", function()
+      for _, opts in ipairs({ { db = { minimapButton = { enabled = false } } }, { noMinimap = true } }) do
+        Init(opts)
+        Choose("LeftButton")
+        wow.AdvanceTime(0)
+        AssertShown(false, true)
+        Choose("RightButton")
+        wow.AdvanceTime(0)
+        AssertShown(true, false)
+        AssertClean()
+      end
     end)
   end)
 
@@ -188,6 +306,7 @@ describe("minimap button (spec 037)", function()
           AssertAt(case[3])
         end
         assert.is_false(ns.RingEditor.IsShown())
+        assert.is_false(ns.SettingsWindow.IsShown())
         AssertClean()
       end
     end)
@@ -217,6 +336,18 @@ describe("minimap button (spec 037)", function()
       PointAt(0, 50)
       wow.RunOnUpdate(0.01)
       AssertAt(155)
+    end)
+
+    it("stays pressed when the right button is released during it", function()
+      Init()
+      wow.MouseDown(Button())
+      wow.DragStart(Button())
+      wow.MouseDown(Button(), "RightButton")
+      wow.MouseUp(Button(), "RightButton")
+      assert.same({ 1, 0 }, IconOffset())
+      wow.MouseUp(Button())
+      wow.DragStop(Button())
+      assert.same({ 0, 1 }, IconOffset())
     end)
 
     it("ends when the button or the minimap hides mid-drag, and keeps the last angle", function()
@@ -266,9 +397,10 @@ describe("minimap button (spec 037)", function()
   end)
 
   describe("tooltip (AC6)", function()
-    local TEXT = "Sofabound\nClick to open the ring editor.\nDrag to move this button."
+    local TEXT = "Sofabound\nClick to open the ring editor.\nRight-click to open settings.\n"
+      .. "Drag to move this button."
 
-    it("shows its three lines toward the middle of the screen, and hides on leave", function()
+    it("shows its four lines toward the middle of the screen, and hides on leave", function()
       Init()
       Hover("OnEnter")
       assert.is_true(tip.raw:IsShown())
@@ -302,15 +434,14 @@ describe("minimap button (spec 037)", function()
   describe("the setting (AC7)", function()
     it("is on by default, hides and shows the button at once, in combat too, and keeps the angle", function()
       Init()
-      local setting = wow.settingsUI.settings[SETTING]
-      assert.is_true(setting:GetValue())
+      assert.is_true(Button():IsShown())
       DragTo(0, 50)
       for _, combat in ipairs({ false, true }) do
         wow.inCombat = combat
-        setting:SetValue(false)
+        assert.is_true(wow.SetSetting(ns, SETTING, false))
         assert.is_false(SofaboundDB.minimapButton.enabled)
         assert.is_false(Button():IsShown())
-        setting:SetValue(true)
+        assert.is_true(wow.SetSetting(ns, SETTING, true))
         assert.is_true(Button():IsShown())
         AssertAt(90)
         assert.equal(90, SofaboundDB.minimapButton.angle)
@@ -320,24 +451,28 @@ describe("minimap button (spec 037)", function()
     it("a saved off starts hidden, and ticking it shows the button", function()
       Init({ db = { minimapButton = { enabled = false, angle = 20 } } })
       assert.is_false(Button():IsShown())
-      wow.settingsUI.settings[SETTING]:SetValue(true)
+      assert.is_true(wow.SetSetting(ns, SETTING, true))
       assert.is_true(Button():IsShown())
       AssertAt(20)
     end)
 
-    it("without the module, only its row is left out", function()
-      Init({ before = function() ns.MinimapButton = nil end })
-      assert.is_nil(wow.settingsUI.settings[SETTING])
-      assert.equal(1, #wow.settingsUI.addOnCategories)
+    it("turned off in the window hides the button at once, and the slash command still opens it", function()
+      Init()
+      Button():Click("RightButton")
+      ns.SettingsWindowInternal.Widgets().rows[5]:Click()
+      assert.is_false(SofaboundDB.minimapButton.enabled)
+      assert.is_false(Button():IsShown())
+      ns.SettingsWindow.Close()
+      SlashCmdList.SOFABOUND("settings")
+      assert.is_true(ns.SettingsWindow.IsShown())
     end)
   end)
 
-  it("AC8: without a usable Minimap there's no button and no error, and the settings page registers", function()
+  it("AC8: without a usable Minimap there's no button and no error, and its setting still works", function()
     for _, junk in ipairs({ false, { GetWidth = 1 }, 5 }) do
       Init({ noMinimap = true, before = function() _G.Minimap = junk or nil end })
       assert.is_nil(Button())
-      assert.equal(1, #wow.settingsUI.addOnCategories)
-      wow.settingsUI.settings[SETTING]:SetValue(false)
+      assert.is_true(wow.SetSetting(ns, SETTING, false))
       assert.is_false(SofaboundDB.minimapButton.enabled)
       AssertClean()
     end

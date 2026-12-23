@@ -38,7 +38,7 @@ local HOLD_PROMPT = 2
 -- The footer's TOPRIGHT offset from the AH window's BOTTOMRIGHT. Start values; tuned in game.
 local FOOTER_X, FOOTER_Y = 0, 0
 
-local combat = false   -- between PLAYER_REGEN_DISABLED and PLAYER_REGEN_ENABLED
+local combat = false   -- between ns.OnCombatStart and ns.OnCombatEnd
 local status = nil     -- setup: nil (not tried yet), "done" or "skipped"
 local pending = false  -- setup was asked for in combat; PLAYER_REGEN_ENABLED runs it
 local bound = false    -- X is meant to be bound on bindingOwner
@@ -104,7 +104,9 @@ end
 -- Other modules are looked up through ns at call time.
 local function IsGamepadStyle() return ModuleSays(ns.ControllerUI, "IsGamepadStyle") end
 local function IsFocused() return ModuleSays(ns.TabSwitch, "IsControllerFocused", TABSWITCH_KEY) end
-local function EditorShown() return ModuleBlocks(ns.RingEditor, "IsShown") end
+local function OwnWindowHoldsKeys()
+  return ModuleBlocks(ns.RingEditor, "HoldsKeys") or ModuleBlocks(ns.SettingsWindow, "HoldsKeys")
+end
 
 --- Whether one popup is shown. A failing read counts as shown.
 local function PopupVisible(visible, name)
@@ -130,7 +132,7 @@ end
 
 --- Something that takes the window or X is up (the popup reads run last).
 local function Blocked()
-  return IsVisibleFrame(buyDialog) or EditorShown() or PopupShown()
+  return IsVisibleFrame(buyDialog) or OwnWindowHoldsKeys() or PopupShown()
 end
 
 --- The only visible panel's record, or nil when none or more than one is visible.
@@ -682,7 +684,7 @@ end)
 
 -- Protected calls are still allowed in this handler (docs/client-facts.md): disarm and unbind before lockdown.
 -- Were it already on, the binding and any armed click would stay until PLAYER_REGEN_ENABLED.
-ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
+ns.OnCombatStart(function()
   combat = true
   DropPress()
   if status ~= "done" then return end
@@ -690,7 +692,7 @@ ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
   Draw(false)
 end)
 
-ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
+ns.OnCombatEnd(function()
   combat = false
   if InCombatLockdown() then return end
   if pending then TrySetup() end

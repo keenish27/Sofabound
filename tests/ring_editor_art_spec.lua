@@ -160,6 +160,40 @@ describe("RingEditorTooltip (spec 033 T2)", function()
     assert.same({ true, "Mounts", owner }, { GameTooltip:IsShown(), tip.text, GameTooltip:GetOwner() })
   end)
 
+  it("shows a description beside another frame: a white title, then gold wrapped lines (spec 038)", function()
+    local window = CreateFrame("Frame", nil, UIParent)
+    assert.is_true(Tooltip.ShowDescription(owner, window, 16, -122, "Title", { "One.", "Two." }))
+    assert.same({ "TOPLEFT", window, "TOPRIGHT", 16, -122 }, { tip.raw:GetPoint(1) })
+    assert.same({ "SetOwner", "ClearAllPoints", "SetPoint", "SetText", "AddLine", "AddLine", "Show" }, Names())
+    assert.same({ "SetText", "Title", 1, 1, 1 }, tip.calls[4])
+    assert.same({ { "One.", 1, 0.82, 0, true }, { "Two.", 1, 0.82, 0, true } }, tip.lines)
+    assert.equal(owner, GameTooltip:GetOwner())
+    _G.NORMAL_FONT_COLOR = nil
+    assert.is_true(Tooltip.ShowDescription(owner, window, 0, 0, "Title", { "One." }))
+    assert.same({ { "One.", 1, 0.82, 0, true } }, tip.lines)
+  end)
+
+  it("a description that can't show hides the owner's old one", function()
+    local function Show(title) return Tooltip.ShowDescription(owner, owner, 0, 0, title or "Title", { "One." }) end
+    _G.issecretvalue = function(value) return value == "Secret" end
+    for _, name in ipairs({ "GetOwner", "SetOwner", "ClearAllPoints", "SetPoint", "SetText", "AddLine", "Show" }) do
+      for _, answer in ipairs({ "missing", "raise" }) do
+        tip.answers = { [name] = answer }
+        assert.is_false(Show(), name)
+        assert.is_false(tip.raw:IsShown(), name)
+      end
+    end
+    tip.answers = {}
+    for _, title in ipairs({ "", 5, "Secret" }) do
+      assert.is_true(Show())
+      assert.is_false(Show(title))
+      assert.is_false(GameTooltip:IsShown())
+    end
+    tip.after.AddLine = function() tip.Take({}, "Other") end
+    assert.is_false(Show())
+    assert.equal("Other", tip.text)
+  end)
+
   it("hides only its owner's tooltip", function()
     ShowText("Mounts")
     Tooltip.Hide({})

@@ -86,7 +86,7 @@ end
 -- copy the Mount Journal's list button (Blizzard_MountCollection.xml:80-190).
 local PICKER = {
   titleY = -16, subtitleY = -40, titleFont = "GameFontNormalLarge", subtitleFont = "GameFontHighlightSmall",
-  subtitle = "Add a slice to %s", noteFont = "GameFontDisableSmall", noteY = -70, noteH = 26, noteLines = 2,
+  subtitle = "Add Slice to %s", noteFont = "GameFontDisableSmall", noteY = -70, noteH = 26, noteLines = 2,
   insetX = 12, insetY = -58, insetRight = -12, insetBottom = 44, width = 360, listMargin = 3,
   rowH = 46, sound = "UI_TOYBOX_TABS",
   iconSize = 38, bgX = 42, nameGap = 10, nameRight = 6, nameLines = 2, countInset = 2,
@@ -230,7 +230,7 @@ end
 local function DrawPickerFocus()
   local state = State()
   local target
-  if picker:IsVisible() and state.mode == "picker" and ControllerUI.IsGamepadStyle() then
+  if picker:IsVisible() and state.mode == "picker" and Internal.ShowsFocus() then
     for _, widget in ipairs(picker.rows) do
       if widget:IsVisible() and widget.rowIndex == state.row then target = widget end
     end
@@ -272,12 +272,12 @@ local function DrawPickerRows()
   DrawPickerFocus()
 end
 
--- Attaches the right stick while the editor is shown in picker mode, out of combat, in the
--- gamepad style; releases it otherwise.
+-- Attaches the right stick while the editor is shown in picker mode, out of combat, with the
+-- controller looks on; releases it otherwise. Without focus the stick is the player's.
 local function SyncStick()
   local frame = Internal.Frame()
   local wanted = frame ~= nil and frame:IsShown() and State().mode == "picker" and picker:IsShown()
-    and not InCombatLockdown() and ControllerUI.IsGamepadStyle()
+    and not InCombatLockdown() and Internal.ShowsFocus()
   if wanted then
     list:AttachStick(frame)
   else
@@ -292,9 +292,9 @@ local function PickerTabIndex(name)
   return 1
 end
 
---- The LB / RB icons: in the gamepad style only, each dimmed when its direction can't move.
+--- The LB / RB icons: with the controller looks only, each dimmed when its direction can't move.
 local function DrawIndicators(state)
-  local index, show = PickerTabIndex(state.pickerTab), ControllerUI.IsGamepadStyle()
+  local index, show = PickerTabIndex(state.pickerTab), Internal.ShowsFocus()
   picker.leftIcon:SetShown(show)
   picker.rightIcon:SetShown(show)
   if not show then return end

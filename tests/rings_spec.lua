@@ -2,7 +2,7 @@
 -- the ring editor and cinematics (no window check since spec 025), combat catch-up and the missing-API switch-off.
 local wow = require("tests.wow_stubs")
 
-local UNAVAILABLE = "Controller item rings are unavailable on this client."
+local UNAVAILABLE = "Controller Item Rings isn't available on this client."
 local STICK = 2 -- the stubs' camera stick (StickIndexToConfigName(1) == "Camera")
 
 local THREE = {
@@ -397,10 +397,10 @@ describe("Rings (spec 008 T7)", function()
       for _ = 1, math.floor(seconds / 0.05 + 0.5) do wow.AdvanceTime(0.05) end
     end
 
-    -- Counts calls to the editor's IsShown, which returns `shown` (or raises when it's "raise").
+    -- Counts calls to the editor's HoldsKeys, which returns `shown` (or raises when it's "raise").
     local function StubShown(shown)
       local stub = { calls = 0 }
-      Editor.IsShown = function()
+      Editor.HoldsKeys = function()
         stub.calls = stub.calls + 1
         if stub.shown == "raise" then error("boom") end
         return stub.shown
@@ -425,6 +425,22 @@ describe("Rings (spec 008 T7)", function()
           assert.is_true(ring:IsOpen())
           wow.AdvanceTime(0.1)
           assert.is_false(ring:IsOpen())
+        end)
+
+        it("the same with the Settings window: opening it closes a ring, and so does the check", function()
+          local Settings = ns.SettingsWindow
+          Tap()
+          assert.is_true(Settings.Open())
+          assert.is_false(ring:IsOpen())
+          Tap()
+          wow.AdvanceTime(0.15)
+          assert.is_true(ring:IsOpen())
+          wow.AdvanceTime(0.1)
+          assert.is_false(ring:IsOpen())
+          Settings.Close()
+          Tap()
+          Run(1)
+          assert.is_true(ring:IsOpen())
         end)
 
         it("opening the editor with a ring open closes the ring, and so does the editor check", function()
@@ -509,9 +525,12 @@ describe("Rings (spec 008 T7)", function()
     for _, case in ipairs({
       { "a missing editor module", function() ns.RingEditor = nil end },
       { "an editor module that isn't a table", function() ns.RingEditor = true end },
-      { "a missing IsShown", function() Editor.IsShown = nil end },
-      { "an IsShown that isn't a function", function() Editor.IsShown = true end },
-      { "an IsShown that raises", function() StubShown("raise") end },
+      { "a missing HoldsKeys", function() Editor.HoldsKeys = nil end },
+      { "a HoldsKeys that isn't a function", function() Editor.HoldsKeys = true end },
+      { "a HoldsKeys that raises", function() StubShown("raise") end },
+      { "a missing Settings window module", function() ns.SettingsWindow = nil end },
+      { "a Settings window read that raises",
+        function() ns.SettingsWindow.HoldsKeys = function() error("boom") end end },
     }) do
       it(case[1] .. " closes nothing and raises nothing", function()
         case[2]()
@@ -780,11 +799,11 @@ describe("Rings (spec 008 T7)", function()
           LeaveCombat()
         end)
         assert.equal(1, Count(UNAVAILABLE))
-        -- The rest of the addon loaded: the settings page with the bumper checkboxes, and
+        -- The rest of the addon loaded: the Options page, the Settings window with every page, and
         -- bumper switching's saved state.
         assert.equal(1, #wow.settingsUI.addOnCategories)
-        assert.is_not_nil(wow.settingsUI.settings.SOFABOUND_TABSWITCH_ENABLED)
-        assert.is_not_nil(wow.settingsUI.settings.SOFABOUND_AHBUYCONFIRM_ENABLED)
+        assert.is_true(ns.SettingsWindow.Open())
+        assert.equal(3, #ns.SettingsData.Pages())
         assert.is_true(ns.TabSwitch.IsEnabled())
         assert.is_true(ns.AHBuyConfirm.IsEnabled())
         -- Saved rings untouched.
@@ -1036,7 +1055,7 @@ describe("Rings: several rings (spec 011 T4)", function()
       ns = wow.LoadAndInit({ beforeLoad = function() _G.SecureHandlerWrapScript = nil end })
       local ok, message = ns.Rings.Create()
       assert.is_false(ok)
-      assert.equal("Controller item rings are unavailable on this client.", message)
+      assert.equal("Controller Item Rings isn't available on this client.", message)
       assert.same({ list = {} }, SofaboundCharDB.rings)
     end)
   end)

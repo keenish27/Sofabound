@@ -1,0 +1,358 @@
+-- SettingsData (spec 038 T2): the pages and rows, and reading, writing and resetting their values.
+local wow = require("tests.wow_stubs")
+
+-- id, label, kind, default, parent, description (bold marks removed), per page, as in the spec.
+local RINGS = {
+  { "rings.enabled", "Controller Item Rings", "checkbox", true, nil,
+    "Tap a ring's macro on an action bar to open it." },
+  { "rings.style", "Default Ring Style", "select", "ring", "rings.enabled",
+    "How rings open when their Style is Default.\nRing: a large ring in the middle of the screen.\n"
+    .. "Flyout: icons around the ring's action bar button.\nYou can change each ring's Style in the ring editor." },
+  { "ringFlick", "Use Slices With", "select", true, "rings.enabled",
+    "Flick or Tap: push the right stick toward a slice and let go to use it, or tap the ring's button again.\n"
+    .. "Tap Only: aim with the right stick, then tap the ring's button again.\n"
+    .. "Flick or Tap changes a game controller setting while a ring is open." },
+  { "ringEditor", "Ring Editor", "button", nil, "rings.enabled",
+    "Add rings, fill them with slices and place them on your action bars." },
+  { "minimapButton.enabled", "Minimap Button", "checkbox", true, nil,
+    "Show the Sofabound button on the minimap. Click it to open the ring editor, or right-click it to open "
+    .. "these settings." },
+}
+local WINDOWS = {
+  { "tabSwitch.enabled", "Bumper Tab Switching", "checkbox", true, nil,
+    "While using a controller, LB and RB switch tabs in the windows below." },
+  { "tabSwitch.windows.AuctionHouse", "Auction House", "checkbox", true, "tabSwitch.enabled",
+    "Switch between Buy, Sell and Auctions." },
+  { "tabSwitch.windows.Communities", "Communities", "checkbox", true, "tabSwitch.enabled",
+    "Switch between Chat, Roster and the guild tabs." },
+  { "stickScroll.enabled", "Right Stick Scrolling", "checkbox", true, nil,
+    "While using a controller, the right stick scrolls the list your cursor is in, or the main list, in the "
+    .. "windows below." },
+  { "stickScroll.windows.AuctionHouse", "Auction House", "checkbox", true, "stickScroll.enabled",
+    "Scroll search results, sell lists and your auctions." },
+  { "stickScroll.windows.Communities", "Communities", "checkbox", true, "stickScroll.enabled",
+    "Scroll chat, the roster and guild pages." },
+}
+local AUCTION = {
+  { "ahBuyConfirm.enabled", "Buy Confirmation", "checkbox", true, nil,
+    "While using a controller, A buys and B cancels in the Buy dialog." },
+  { "ahXShortcuts.enabled", "X Button Shortcuts", "checkbox", true, nil,
+    "While using a controller, tap X to go to the quantity. Hold X until the circle fills, then release it to "
+    .. "buy, buy out or post." },
+  { "ahSearchShortcuts.enabled", "Search Shortcuts", "checkbox", true, nil,
+    "While using a controller on the Buy tab, Select goes to the search box and Start goes to Filter." },
+  { "ahSellPlace.enabled", "Sell Slot Jump", "checkbox", true, nil,
+    "While using a controller, opening the Sell tab with an item on your cursor takes you to the Sell slot. "
+    .. "Press A to place the item and go to its price." },
+}
+
+-- Each setting: the module function it calls, and a value that isn't its default.
+local CALLS = {
+  ["rings.enabled"] = { "Rings", "SettingsChanged", false },
+  ["rings.style"] = { "Rings", "StyleChanged", "flyout" },
+  ["ringFlick"] = { "RingFlick", "SettingsChanged", false },
+  ["minimapButton.enabled"] = { "MinimapButton", "SettingsChanged", false },
+  ["tabSwitch.enabled"] = { "TabSwitch", "SettingsChanged", false },
+  ["tabSwitch.windows.AuctionHouse"] = { "TabSwitch", "SettingsChanged", false },
+  ["tabSwitch.windows.Communities"] = { "TabSwitch", "SettingsChanged", false },
+  ["stickScroll.enabled"] = { "StickScroll", "SettingsChanged", false },
+  ["stickScroll.windows.AuctionHouse"] = { "StickScroll", "SettingsChanged", false },
+  ["stickScroll.windows.Communities"] = { "StickScroll", "SettingsChanged", false },
+  ["ahBuyConfirm.enabled"] = { "AHBuyConfirm", "SettingsChanged", false },
+  ["ahXShortcuts.enabled"] = { "AHXShortcuts", "SettingsChanged", false },
+  ["ahSearchShortcuts.enabled"] = { "AHSearchShortcuts", "SettingsChanged", false },
+  ["ahSellPlace.enabled"] = { "AHSellPlace", "SettingsChanged", false },
+}
+
+describe("SettingsData (spec 038 T2)", function()
+  local ns, Data, calls
+
+  -- Replaces every module function a setting calls with one that logs the call and what was saved.
+  local function Record()
+    calls = {}
+    for _, call in pairs(CALLS) do
+      local name = call[1] .. "." .. call[2]
+      ns[call[1]][call[2]] = function()
+        calls[#calls + 1] = { name = name, saved = ns.Util.CopyTable(_G.SofaboundDB) }
+      end
+    end
+  end
+
+  local function Names()
+    local names = {}
+    for i, call in ipairs(calls) do names[i] = call.name end
+    table.sort(names)
+    return names
+  end
+
+  local function Rows()
+    local rows = {}
+    for _, page in ipairs(Data.Pages()) do
+      for _, row in ipairs(page.rows) do rows[row.id] = row end
+    end
+    return rows
+  end
+
+  local function Path(id)
+    local keys = {}
+    for key in id:gmatch("[^%.]+") do keys[#keys + 1] = key end
+    return keys
+  end
+
+  local function Saved(db, id)
+    local keys = Path(id)
+    for i = 1, #keys do db = db[keys[i]] end
+    return db
+  end
+
+  local function Put(db, id, value)
+    local keys = Path(id)
+    for i = 1, #keys - 1 do db = db[keys[i]] end
+    db[keys[#keys]] = value
+  end
+
+  before_each(function()
+    ns = wow.LoadAndInit()
+    Data = ns.SettingsData
+    Record()
+  end)
+
+  it("has the spec's pages, rows, order, kinds, defaults, parents and descriptions (AC1)", function()
+    local pages = Data.Pages()
+    local ids, labels = {}, {}
+    for i, page in ipairs(pages) do ids[i], labels[i] = page.id, page.label end
+    assert.same({ "rings", "windows", "auctionHouse" }, ids)
+    assert.same({ "Rings", "Windows", "Auction House" }, labels)
+    for i, expected in ipairs({ RINGS, WINDOWS, AUCTION }) do
+      assert.equal(#expected, #pages[i].rows)
+      for j, want in ipairs(expected) do
+        local row = pages[i].rows[j]
+        local plain = row.description:gsub("|cffffffff", ""):gsub("|r", "")
+        assert.same({ want[1], want[2], want[3], want[4], want[5], want[6] },
+          { row.id, row.label, row.kind, row.default, row.parent, plain })
+      end
+    end
+    local rows = Rows()
+    assert.same({ { value = "ring", text = "Ring" }, { value = "flyout", text = "Flyout" } },
+      rows["rings.style"].choices)
+    assert.same({ { value = true, text = "Flick or Tap" }, { value = false, text = "Tap Only" } },
+      rows.ringFlick.choices)
+    assert.equal("Edit Rings", rows.ringEditor.button)
+    for _, bold in ipairs({ "Ring:", "Flyout:" }) do
+      assert.truthy(rows["rings.style"].description:find("|cffffffff" .. bold .. "|r", 1, true), bold)
+    end
+    for _, bold in ipairs({ "Flick or Tap:", "Tap Only:" }) do
+      assert.truthy(rows.ringFlick.description:find("|cffffffff" .. bold .. "|r", 1, true), bold)
+    end
+  end)
+
+  it("lists the window children in GetWindows() order, an extra window included (AC1)", function()
+    local extra = { key = "Extra", displayName = "Extra Window" }
+    for _, module in ipairs({ "TabSwitch", "StickScroll" }) do
+      local windows = ns[module].GetWindows()
+      table.insert(windows, 1, extra)
+      ns[module].GetWindows = function() return windows end
+    end
+    local ids = {}
+    for i, row in ipairs(Data.Pages()[2].rows) do ids[i] = row.id end
+    assert.same({
+      "tabSwitch.enabled", "tabSwitch.windows.Extra", "tabSwitch.windows.AuctionHouse",
+      "tabSwitch.windows.Communities", "stickScroll.enabled", "stickScroll.windows.Extra",
+      "stickScroll.windows.AuctionHouse", "stickScroll.windows.Communities",
+    }, ids)
+    assert.equal("Extra Window", Rows()["tabSwitch.windows.Extra"].label)
+  end)
+
+  it("leaves out the rows of a missing module or function, and an empty page", function()
+    local function Ids()
+      local ids = {}
+      for _, page in ipairs(Data.Pages()) do
+        ids[#ids + 1] = "page:" .. page.id
+        for _, row in ipairs(page.rows) do ids[#ids + 1] = row.id end
+      end
+      return table.concat(ids, " ") .. " "
+    end
+    local all = Ids()
+    local function Without(module, func, gone)
+      local saved = ns[module]
+      if func then
+        local copy = {}
+        for key, value in pairs(saved) do copy[key] = value end
+        copy[func] = nil
+        ns[module] = copy
+      else
+        ns[module] = nil
+      end
+      local expected = all
+      for _, id in ipairs(gone) do
+        local found
+        expected, found = expected:gsub(id:gsub("%.", "%%.") .. " ", "")
+        assert.equal(1, found, id)
+      end
+      assert.equal(expected, Ids(), module .. " " .. tostring(func))
+      ns[module] = saved
+    end
+    local rings = { "rings.enabled", "rings.style", "ringFlick", "ringEditor" }
+    local tabs = { "tabSwitch.enabled", "tabSwitch.windows.AuctionHouse", "tabSwitch.windows.Communities" }
+    local sticks = { "stickScroll.enabled", "stickScroll.windows.AuctionHouse", "stickScroll.windows.Communities" }
+    Without("Rings", nil, rings)
+    Without("Rings", "SettingsChanged", rings)
+    Without("Rings", "StyleChanged", { "rings.style" })
+    Without("RingFlick", nil, { "ringFlick" })
+    Without("RingEditor", "Open", { "ringEditor" })
+    Without("MinimapButton", "SettingsChanged", { "minimapButton.enabled" })
+    Without("TabSwitch", nil, tabs)
+    Without("TabSwitch", "GetWindows", { tabs[2], tabs[3] })
+    Without("StickScroll", "SettingsChanged", sticks)
+    for _, row in ipairs(AUCTION) do
+      local module = CALLS[row[1]][1]
+      Without(module, "SettingsChanged", { row[1] })
+    end
+    ns.AHBuyConfirm, ns.AHXShortcuts, ns.AHSearchShortcuts, ns.AHSellPlace = nil, nil, nil, nil
+    assert.equal(2, #Data.Pages())
+  end)
+
+  it("reads and writes each setting's key, then calls its module once (AC2)", function()
+    for id, call in pairs(CALLS) do
+      local row = Rows()[id]
+      local default, other = row.default, call[3]
+      assert.equal(default, Data.Get(row), id)
+      for _, value in ipairs({ other, default }) do
+        local expected = ns.Util.CopyTable(_G.SofaboundDB)
+        Put(expected, id, value)
+        calls = {}
+        assert.is_true(Data.Set(row, value), id)
+        assert.same(expected, _G.SofaboundDB, id)
+        assert.same({ call[1] .. "." .. call[2] }, Names(), id)
+        assert.same(expected, calls[1].saved, id) -- written before the call
+        assert.equal(value, Data.Get(row), id)
+      end
+      calls = {}
+      assert.is_false(Data.Set(row, default), id)
+      assert.same({}, calls, id)
+    end
+  end)
+
+  it("treats a missing or invalid value as the default and writes nothing", function()
+    local invalid = { "junk", 1, {}, "false" }
+    for id in pairs(CALLS) do
+      local row = Rows()[id]
+      for i = 0, #invalid do
+        Put(_G.SofaboundDB, id, invalid[i]) -- invalid[0] is nil: missing
+        local before = ns.Util.CopyTable(_G.SofaboundDB)
+        assert.equal(row.default, Data.Get(row), id)
+        assert.is_false(Data.Set(row, row.default), id)
+        assert.is_false(Data.Set(row, "other"), id)
+        assert.is_false(Data.Set(row, nil), id)
+        assert.same(before, _G.SofaboundDB, id)
+      end
+      Put(_G.SofaboundDB, id, row.default)
+    end
+    assert.same({}, calls)
+  end)
+
+  it("reads SofaboundDB when called and never replaces an unusable table", function()
+    local row = Rows()["rings.enabled"]
+    _G.SofaboundDB.rings = 5
+    assert.is_true(Data.Get(row))
+    assert.is_false(Data.Set(row, false))
+    assert.equal(5, _G.SofaboundDB.rings)
+    _G.SofaboundDB.rings = { enabled = false }
+    assert.is_false(Data.Get(row))
+    assert.same({}, calls)
+  end)
+
+  it("greys a master's children, which keep their values and refuse Set (AC3)", function()
+    for _, master in ipairs({ "rings.enabled", "tabSwitch.enabled", "stickScroll.enabled" }) do
+      local rows = Rows()
+      Data.Set(rows[master], false)
+      calls = {}
+      for id, row in pairs(rows) do
+        local child = row.parent == master
+        if child then
+          assert.is_false(Data.IsEnabled(row), id)
+          if CALLS[id] then
+            assert.is_false(Data.Set(row, CALLS[id][3]), id)
+            assert.equal(row.default, Saved(_G.SofaboundDB, id), id)
+          end
+        else
+          assert.is_true(Data.IsEnabled(row), id)
+        end
+      end
+      assert.same({}, calls)
+      Data.Set(rows[master], true)
+    end
+  end)
+
+  describe("Reset (AC10)", function()
+    local function ChangeAll()
+      for id, call in pairs(CALLS) do Put(_G.SofaboundDB, id, call[3]) end
+      _G.SofaboundDB.minimapButton.angle = 12
+      _G.SofaboundDB.rings.list = { "account" }
+      _G.SofaboundCharDB.rings.list = { { id = "x", style = "flyout" } }
+    end
+
+    local function AssertPages(reset)
+      for i, expected in ipairs({ RINGS, WINDOWS, AUCTION }) do
+        for _, want in ipairs(expected) do
+          local id = want[1]
+          if CALLS[id] then
+            local value = want[4]
+            if not reset[i] then value = CALLS[id][3] end
+            assert.equal(value, Saved(_G.SofaboundDB, id), id)
+          end
+        end
+      end
+      assert.equal(12, _G.SofaboundDB.minimapButton.angle)
+      assert.same({ "account" }, _G.SofaboundDB.rings.list)
+      assert.same({ { id = "x", style = "flyout" } }, _G.SofaboundCharDB.rings.list)
+    end
+
+    local RINGS_CALLS = {
+      "MinimapButton.SettingsChanged", "RingFlick.SettingsChanged", "Rings.SettingsChanged", "Rings.StyleChanged",
+    }
+
+    it("resets every setting, greyed ones too, calling each function once after the writes", function()
+      ChangeAll()
+      assert.is_true(Data.Reset())
+      AssertPages({ true, true, true })
+      assert.same({
+        "AHBuyConfirm.SettingsChanged", "AHSearchShortcuts.SettingsChanged", "AHSellPlace.SettingsChanged",
+        "AHXShortcuts.SettingsChanged", "MinimapButton.SettingsChanged", "RingFlick.SettingsChanged",
+        "Rings.SettingsChanged", "Rings.StyleChanged", "StickScroll.SettingsChanged", "TabSwitch.SettingsChanged",
+      }, Names())
+      for _, call in ipairs(calls) do assert.same(_G.SofaboundDB, call.saved, call.name) end
+    end)
+
+    it("resets one page only", function()
+      for i, page in ipairs({ "rings", "windows", "auctionHouse" }) do
+        ChangeAll()
+        calls = {}
+        assert.is_true(Data.Reset(page))
+        AssertPages({ [i] = true })
+        if page == "rings" then assert.same(RINGS_CALLS, Names()) end
+        if page == "windows" then
+          assert.same({ "StickScroll.SettingsChanged", "TabSwitch.SettingsChanged" }, Names())
+        end
+      end
+    end)
+
+    it("an error in one module is reported and doesn't stop the others", function()
+      ChangeAll()
+      ns.Rings.SettingsChanged = function() error("broken module") end
+      assert.is_true(Data.Reset())
+      AssertPages({ true, true, true })
+      assert.equal(9, #calls)
+      assert.equal(1, #wow.errors)
+      assert.matches("broken module", tostring(wow.errors[1]))
+    end)
+
+    it("calls nothing when nothing changed", function()
+      local before = ns.Util.CopyTable(_G.SofaboundDB)
+      assert.is_false(Data.Reset())
+      assert.is_false(Data.Reset("rings"))
+      assert.same(before, _G.SofaboundDB)
+      assert.same({}, calls)
+    end)
+  end)
+end)

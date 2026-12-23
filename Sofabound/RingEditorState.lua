@@ -1,7 +1,7 @@
 -- Ring editor focus model (no WoW API calls, no frames). The editor frame (RingEditor.lua)
 -- only draws this state and runs the actions it returns.
 --
--- State fields: area ("tabs"|"slots"|"style"|"buttons"), tab (focused tab index), selected
+-- State fields: area ("tabs"|"slots"|"style"|"buttons"|"settings"), tab (focused tab index), selected
 -- (selected ring index or nil), slot (focused slot 1..8; the move target in move mode), button (1..3),
 -- styleColumn (1..4, spec 023),
 -- mode ("browse"|"move"|"picker"|"confirm"|"styleList"), held (slot being moved),
@@ -18,6 +18,9 @@
 -- own two-row grid and can't reach the row. FocusStyle is the mouse's way in.
 -- The list: Down from its last entry goes to Delete (a ring selected), Right goes to the remembered
 -- column in row 1. Up from Delete or Clear goes to the list's last entry.
+--
+-- Area "settings" is the Settings button (spec 038), above the grid's top row; the slot is kept for Down.
+-- With no rings, Right from New Ring reaches it, and Left goes back.
 --
 -- Mode "styleList" is the row's open list. The area stays "style". Up and Down return
 -- `{ name = "moveStyleHighlight", step = -1 or 1 }`, A chooseStyle and B closeStyleList. Every other
@@ -127,7 +130,7 @@ function RingEditorState.Clamp(state, ctx)
   if c.ringCount <= 0 then
     state.selected = nil
     state.tab = 1
-    state.area = "tabs"
+    if state.area ~= "settings" then state.area = "tabs" end
   else
     state.selected = Clamp(state.selected or 1, 1, c.ringCount)
     state.tab = Clamp(state.tab, 1, RingEditorState.TabCount(c))
@@ -176,6 +179,8 @@ local function TabsKey(state, key, c)
     if state.selected then
       state.area = "slots"
       state.slot = (state.slot - 1) % COLS + 1
+    elseif c.ringCount <= 0 then
+      state.area = "settings"
     end
   elseif key == "A" then
     if c.ringCount <= 0 or (HasAddTab(c) and state.tab == c.ringCount + 1) then
@@ -199,6 +204,10 @@ local function SlotsKey(state, key, c)
     if key == "DOWN" and state.slot > COLS then
       state.area = "style"
       state.styleColumn = state.slot - COLS
+      return
+    end
+    if key == "UP" and state.slot <= COLS then
+      state.area = "settings"
       return
     end
     if key == "LEFT" and (state.slot - 1) % COLS == 0 then
@@ -281,6 +290,16 @@ local function ButtonsKey(state, key, c)
   end
 end
 
+local function SettingsKey(state, key)
+  if key == "DOWN" then
+    if state.selected then state.area = "slots" end
+  elseif key == "LEFT" then
+    if not state.selected then BackToTabs(state) end
+  elseif key == "A" then
+    return { name = "openSettings" }
+  end
+end
+
 local function BrowseKey(state, key, c)
   if key == "LB" or key == "RB" then
     local target = state.selected and state.selected + (key == "LB" and -1 or 1)
@@ -303,6 +322,7 @@ local function BrowseKey(state, key, c)
   end
   if state.area == "slots" then return SlotsKey(state, key, c) end
   if state.area == "style" then return StyleKey(state, key) end
+  if state.area == "settings" then return SettingsKey(state, key) end
   return ButtonsKey(state, key, c)
 end
 
@@ -410,6 +430,9 @@ local function BrowsePrompts(state, c, out)
   elseif state.area == "style" then
     out[1] = Item("A", "Select", true)
     out[3] = Item("Y", PLACE_LABEL, state.selected ~= nil)
+  elseif state.area == "settings" then
+    out[1] = Item("A", "Select", true)
+    if state.selected then out[3] = Item("Y", PLACE_LABEL, true) end
   else
     out[1] = Item("A", "Select", not (BUTTONS[state.button] == "clear" and c.filled == 0))
     out[3] = Item("Y", PLACE_LABEL, state.selected ~= nil)

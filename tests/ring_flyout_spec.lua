@@ -2065,7 +2065,7 @@ describe("RingFlyout (spec 023 T5)", function()
       { "B", function() wow.PressKey("PAD2") end, combat = true },
       -- Spec 025: the ring editor check replaced the window check.
       { "the ring editor check", function()
-        ns.RingEditor.IsShown = function() return true end
+        ns.RingEditor.HoldsKeys = function() return true end
         wow.AdvanceTime(0.5)
       end },
       { "another button", function()

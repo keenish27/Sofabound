@@ -5,6 +5,9 @@
 --  * No protected call in combat. Combat and a loading screen end placing through RingEditor.Close.
 --  * Only the 8 keys are bound, on an owner of its own. Every ending frees them, at
 --    PLAYER_REGEN_ENABLED when lockdown has already started.
+--  * The triggers only reach the bar while no window has Blizzard's focus. So the other windows are parked
+--    (WindowFocus.lua), and while a window or pop-up still has focus, placing waits with its keys free.
+--  * Never start with a pop-up or the Buy dialog open: it could get the focus, and the next A would accept or buy.
 --  * Keys 1 and 3 are let go while Blizzard's Shortcuts bar is active: there they page the bar. Never
 --    page it from here, which could taint it.
 --  * No ending changes the bar, except B while the ring is being moved: it puts the held thing on the
@@ -30,8 +33,9 @@ local BACK_KEY, UNBIND_KEY = "PAD2", "PAD3" -- B and X, as the panel's footer sh
 local PAGE_KEYS = { [1] = true, [3] = true } -- D-pad left and right
 local POLL_INTERVAL = 0.2
 local DRAG_HINT = "Drag the ring onto an action bar to place it."
+local POPUP_OPEN = "Finish with the open pop-up or loot window first."
 
-local placing             -- { ring, thing, session, keys, pageKeysFree } while a ring is being placed
+local placing             -- { ring, thing, session, keys, pageKeysFree, waiting } while a ring is being placed
 local owner               -- owns the override bindings, and polls them
 local unbindPending = false
 local macroCheckQueued = false
@@ -39,6 +43,21 @@ local macroCheckQueued = false
 --- The red line when the ring's macro went away while placing.
 function RingEditor.MACRO_GONE_TEXT(ring)
   return "The " .. ring.names.macro .. " macro no longer exists. Place the ring again to make a new one."
+end
+
+local function Draw()
+  local ring, session = placing.ring, placing.session
+  local held = session:Held()
+  local heldRing = session:IsThisRing(held)
+  local view = { ringID = ring.id, holding = held ~= nil, heldRing = heldRing, moving = session:IsMoving(),
+    waiting = placing.waiting }
+  if held and not heldRing then
+    view.icon, view.name = held.icon, Layout.ThingName(held)
+    if held.kind == "spell" or held.kind == "item" then view.tooltip = { kind = held.kind, id = held.arg } end
+  else
+    view.icon = Internal.Rings().WantedIcon(ring.record)
+  end
+  return Panel.Draw(view)
 end
 
 ---------------------------------------------------------------------------
@@ -99,8 +118,25 @@ local function OwnsKeys()
   return true
 end
 
+-- Whether a window or pop-up has the focus. When that changes, the keys and looks go or come back. The redraw can run
+-- other addons' hooks, which can end placing.
+local function CheckWaiting()
+  local waiting = ns.WindowFocus.IsUIFocused()
+  if waiting ~= placing.waiting then
+    placing.waiting = waiting
+    if waiting then
+      ClearOverrideBindings(owner)
+    else
+      placing.pageKeysFree = WantPageKeysFree()
+      BindKeys()
+    end
+    Draw()
+  end
+  return waiting
+end
+
 local function Poll(self, elapsed)
-  if not placing or InCombatLockdown() then return end
+  if not placing or InCombatLockdown() or CheckWaiting() or not placing then return end
   -- Every frame, so a quick LB+RB and D-pad press reaches Blizzard.
   local free = WantPageKeysFree()
   if free ~= placing.pageKeysFree then
@@ -116,7 +152,7 @@ end
 local function HoldKeys()
   unbindPending = false
   placing.pageKeysFree = WantPageKeysFree()
-  BindKeys()
+  if not placing.waiting then BindKeys() end
   owner.since = 0
   owner:SetScript("OnUpdate", Poll)
 end
@@ -133,6 +169,7 @@ local function EndPlacing(keepHidden)
   FreeKeys()
   run.session:End()
   Panel.Hide()
+  ns.WindowFocus.Unpark() -- before the editor, which then takes the focus and gives it back to them
   if not keepHidden then Internal.ShowAfterPlacing() end
 end
 
@@ -147,6 +184,9 @@ end
 function Internal.ClosePlacing() EndPlacing(true) end
 
 function Internal.IsPlacing() return placing ~= nil end
+
+--- Whether placing has the 8 keys. Read live: false as soon as a window or pop-up has the focus.
+function Internal.PlacingHoldsKeys() return placing ~= nil and not ns.WindowFocus.IsUIFocused() end
 
 -- False once the ring is deleted or renamed. The ID, not the key: a rename can change only its case.
 local function RingIsLive()
@@ -172,20 +212,6 @@ end
 ---------------------------------------------------------------------------
 -- A press
 ---------------------------------------------------------------------------
-local function Draw()
-  local ring, session = placing.ring, placing.session
-  local held = session:Held()
-  local heldRing = session:IsThisRing(held)
-  local view = { ringID = ring.id, holding = held ~= nil, heldRing = heldRing, moving = session:IsMoving() }
-  if held and not heldRing then
-    view.icon, view.name = held.icon, Layout.ThingName(held)
-    if held.kind == "spell" or held.kind == "item" then view.tooltip = { kind = held.kind, id = held.arg } end
-  else
-    view.icon = Internal.Rings().WantedIcon(ring.record)
-  end
-  return Panel.Draw(view)
-end
-
 -- The chat line for the ring: `text` is Layout.PlacedText or RemovedText.
 local function PrintRing(text, ring, slot)
   local page, id = Actions.PageAndID(slot)
@@ -225,7 +251,7 @@ local function PressSlot(slot)
 end
 
 local function PressKey(index)
-  if not placing or InCombatLockdown() or not CheckRing() then return end
+  if not placing or InCombatLockdown() or CheckWaiting() or not CheckRing() then return end
   local left, right = Call(IsKeyDown, "PADLTRIGGER") == true, Call(IsKeyDown, "PADRTRIGGER") == true
   local key, noTrigger = placing.keys[index], not (left or right)
   local slot, refusal = Actions.ResolvePress(index, left, right)
@@ -275,16 +301,23 @@ function Internal.StartPlacing(ring)
     ShowError(DRAG_HINT)
     return
   end
+  if ns.WindowFocus.HasPopup() or ns.AHBuyConfirm.IsDialogVisible() then
+    ShowError(POPUP_OPEN)
+    return
+  end
   local thing = MacroThing(ring)
   if not thing then return end
   if not owner then CreateKeyButtons() end
   local run = { ring = ring, thing = thing, session = ns.RingPlaceSession.New(Actions, thing), keys = ReadKeys(),
     pageKeysFree = false }
   placing = run
-  Draw()
   Internal.HideForPlacing()
+  -- Other addons' hooks on the focus change, the panel or its tooltip can end placing at each step.
+  if placing == run then ns.WindowFocus.Park() end
+  if placing ~= run then return end
+  run.waiting = ns.WindowFocus.IsUIFocused()
+  Draw()
   Panel.Show()
-  -- Other addons' hooks on the panel or its tooltip can end placing already.
   if placing == run then HoldKeys() end
 end
 

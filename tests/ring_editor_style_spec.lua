@@ -2068,6 +2068,9 @@ describe("RingEditorStyle (spec 023 T4)", function()
         ["combat, already locked"] = function()
           wow.inCombat = true
           wow.FireEvent("PLAYER_REGEN_DISABLED")
+          -- Blizzard's own hook on the joined window is refused then.
+          assert.same({ { kind = "RemovePanelInfo", inCombat = true } }, wow.blocked)
+          wow.blocked = {}
         end,
         ["a loading screen"] = function() wow.FireEvent("LOADING_SCREEN_ENABLED") end,
       }

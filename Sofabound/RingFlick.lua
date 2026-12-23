@@ -1,5 +1,5 @@
--- The "Use ring entries by flicking the right stick" option (spec 026): whether flick is active, the
--- game setting it needs, and telling Ring.lua.
+-- The Settings window's "Use Slices With" option (spec 026; on is "Flick or Tap"): whether flick is
+-- active, the game setting it needs, and telling Ring.lua.
 --
 -- What the option does: while flick is active, an open ring or flyout binds the right stick's
 -- direction keys (PADRSTICKUP/DOWN/LEFT/RIGHT) to its flick button, so pushing the stick toward an
@@ -17,9 +17,9 @@
 -- Two entry points:
 --  * RingFlick.Refresh applies "active" to the header's `flick-enabled` (Ring.SetFlickEnabled) and,
 --    with no session open, restores a saved value. It never turns the CVar on. It's idempotent, so
---    calling it more often than needed is harmless (Blizzard also calls the option's callback with an
---    unchanged value, e.g. "Defaults"). It runs on: init, VARIABLES_LOADED, PLAYER_ENTERING_WORLD (login
---    and reload), the option's callback (RingFlick.SettingsChanged, from Settings.lua),
+--    calling it more often than needed is harmless. It runs on: init, VARIABLES_LOADED,
+--    PLAYER_ENTERING_WORLD (login and reload), a changed option (RingFlick.SettingsChanged, called by
+--    SettingsData.lua),
 --    PLAYER_REGEN_ENABLED when one is pending, and Rings.lua whenever rings' on/off state or
 --    availability changes (the applied path of Rings.SettingsChanged, the end of its Init and TurnOff).
 --    After a login or reload in combat, Rings' deferred Init calls Refresh itself, so the result
@@ -62,9 +62,9 @@
 -- Refresh and `flick-enabled` stay out of combat only: in combat Refresh only marks itself pending, and
 -- PLAYER_REGEN_ENABLED runs it once with the state at that time.
 --
--- Saved data is untrusted: an ns.OnBeforeMerge hook removes a ringFlick that isn't a boolean (the
--- default, on, applies; a non-boolean would stop the whole options page) and a flickCVarRestore that
--- isn't a usable value (RingFlick.IsUsableValue: a string of at most MAX_VALUE_LENGTH characters).
+-- Saved data is untrusted: an ns.OnBeforeMerge hook removes a ringFlick that isn't a boolean (so
+-- the default, on, applies) and a flickCVarRestore that isn't a usable value
+-- (RingFlick.IsUsableValue: a string of at most MAX_VALUE_LENGTH characters).
 -- One that turns up later is cleared too and never passed to SetCVar.
 local _, ns = ...
 
@@ -264,7 +264,7 @@ function RingFlick.SessionChanged(open)
   end
 end
 
---- The option's value-changed callback (Settings.lua). The value is already saved.
+--- Called by SettingsData.lua after the option changed (the value is already saved).
 function RingFlick.SettingsChanged()
   RingFlick.Refresh()
 end

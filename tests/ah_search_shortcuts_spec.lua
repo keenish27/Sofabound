@@ -248,12 +248,18 @@ describe("AHSearchShortcuts (spec 028 T1)", function()
       { "the popup reader missing",
         function() _G.StaticPopup_Visible = nil; Poll() end,
         function() _G.StaticPopup_Visible = function() return nil end; Poll() end },
-      { "the ring editor shown",
-        function() ns.RingEditor.IsShown = function() return true end; Poll() end,
-        function() ns.RingEditor.IsShown = function() return false end; Poll() end },
+      { "the ring editor holding the keys",
+        function() ns.RingEditor.HoldsKeys = function() return true end; Poll() end,
+        function() ns.RingEditor.HoldsKeys = function() return false end; Poll() end },
       { "a raising ring editor read",
-        function() ns.RingEditor.IsShown = function() error("x") end; Poll() end,
-        function() ns.RingEditor.IsShown = function() return false end; Poll() end },
+        function() ns.RingEditor.HoldsKeys = function() error("x") end; Poll() end,
+        function() ns.RingEditor.HoldsKeys = function() return false end; Poll() end },
+      { "the Settings window holding the keys",
+        function() ns.SettingsWindow.HoldsKeys = function() return true end; Poll() end,
+        function() ns.SettingsWindow.HoldsKeys = function() return false end; Poll() end },
+      { "a raising Settings window read",
+        function() ns.SettingsWindow.HoldsKeys = function() error("x") end; Poll() end,
+        function() ns.SettingsWindow = nil; Poll() end }, -- a missing module counts as closed
     }
     for _, case in ipairs(cases) do
       it("clears both bindings and icons with " .. case[1] .. ", and they come back", function()

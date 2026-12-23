@@ -36,7 +36,7 @@
 -- tracked, so turning a window back on while it's focused binds it at once. Setup and hooks stay
 -- installed either way. The combat rules above are unchanged: SettingsChanged does nothing in
 -- combat and PLAYER_REGEN_ENABLED catches up. The settings table is read from ns.db at call
--- time and never cached or replaced (the Settings page holds references to it).
+-- time and never cached or replaced.
 --
 -- Pauses (spec 006): another Sofabound module can pause a window with
 -- TabSwitch.SetPaused(key, source, paused), e.g. while a dialog that a tab change would close is
@@ -76,7 +76,7 @@ local keys = {}            -- key -> true, to keep frame names unique
 local callbackOwner = {}   -- private owner for the EventRegistry callback
 local fcmCallbackRegistered = false
 local transitionRegistered = false
-local combat = false       -- between PLAYER_REGEN_DISABLED and PLAYER_REGEN_ENABLED
+local combat = false       -- between ns.OnCombatStart and ns.OnCombatEnd
 local bindingOwner = CreateFrame("Frame") -- private owner of every Sofabound override binding
 local pollFrame = CreateFrame("Frame")    -- private; its OnUpdate is set only while bound
 local boundRec = nil       -- the one entry whose secure buttons the bumpers are bound to
@@ -535,7 +535,7 @@ end)
 -- Protected calls are still allowed in this handler: unbind and hide before lockdown starts.
 -- The secure buttons' clickbutton attributes are left as they are; with no binding, nothing
 -- presses those buttons.
-ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
+ns.OnCombatStart(function()
   combat = true
   if InCombatLockdown() then return end
   if boundRec then Unbind() end
@@ -544,7 +544,7 @@ ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
   end
 end)
 
-ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
+ns.OnCombatEnd(function()
   combat = false
   if InCombatLockdown() then return end
   for _, rec in ipairs(records) do
