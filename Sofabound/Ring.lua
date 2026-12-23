@@ -108,7 +108,7 @@
 --    2026-12-08) an insecure PerformEmote from the PostClick of a macro-pressed secure button played the
 --    emote in and out of combat with no errors or blocked actions. A secure `/emote` macro text can't
 --    be used (macro text doesn't run on a button a macro pressed, as for pets). Its result is ignored
---    and nothing is printed. This is the only C_ChatInfo call in the addon.
+--    and nothing is printed. BuffThanks.lua has the only other C_ChatInfo call.
 --  * One binding owner per session: the header. Unless `bars-watched` is set, the open snippet binds
 --    PAD2 (the opener's close button) on the header, which is never hidden. While `flick-enabled` is
 --    set, it also binds the four stick keys there (each to its flick button). The close-all snippet

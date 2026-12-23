@@ -803,7 +803,7 @@ describe("Rings (spec 008 T7)", function()
         -- bumper switching's saved state.
         assert.equal(1, #wow.settingsUI.addOnCategories)
         assert.is_true(ns.SettingsWindow.Open())
-        assert.equal(3, #ns.SettingsData.Pages())
+        assert.equal(4, #ns.SettingsData.Pages())
         assert.is_true(ns.TabSwitch.IsEnabled())
         assert.is_true(ns.AHBuyConfirm.IsEnabled())
         -- Saved rings untouched.
