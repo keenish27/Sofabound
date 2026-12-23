@@ -64,6 +64,7 @@ RingEditorStyle.lua
 FlightListData.lua
 FlightListState.lua
 FlightListPanel.lua
+FlightList.lua
 MinimapButton.lua
 SettingsData.lua
 SettingsState.lua

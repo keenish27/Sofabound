@@ -41,6 +41,12 @@ local GAMEPAD_MODE_READER = "TabSwitch.lua"
 -- Spec 038 F1: joins Sofabound's windows to Blizzard's LT/RT switching. Its rules have their own check.
 local WINDOW_FOCUS = "WindowFocus.lua"
 local MARK_IGNORED_LINE = "  return (pcall(SmartNavigation_MarkFrameIgnored, window))"
+-- Spec 039: its one line that checks the cursor call exists.
+local FLIGHT_FILE = "FlightList.lua"
+local SETTER_CHECK_LINE = '  return type(SmartNavigation) == "table" '
+  .. 'and type(SmartNavigation.SetTargetButtonForFrame) == "function"'
+-- Whole lines that may name the smart navigation, each once, in its own file only.
+local SMART_NAV_LINES = { [WINDOW_FOCUS] = MARK_IGNORED_LINE, [FLIGHT_FILE] = SETTER_CHECK_LINE }
 local BAR_ACTIONS = "RingBarActions.lua"
 -- Spec 018 Behavior 3.4: the ring tab drag's one PickupMacro.
 local DRAG_FILE = "RingEditorDrag.lua"
@@ -130,7 +136,8 @@ local SMART_NAV_FILE = "StickScroll.lua"
 -- SetTargetButtonForFrame (Blizzard_GamepadSmartNavigation/SmartNavigation.lua:1004-1015) with the AH
 -- frame and its search box, its Filter button, or nil. Spec 034: AHSellPlace.lua may name it the same
 -- way in exactly three lines: the AH frame with a sell panel's slot, its gold box, or nil; and AHXShortcuts.lua
--- in exactly two: the quantity box and nil. The allowed lines
+-- in exactly two: the quantity box and nil. Spec 039: FlightList.lua the same way in exactly two: the flight map
+-- with a point, or nil. The allowed lines
 -- are per file: one file's lines stay banned in the other and everywhere else. SetTargetButtonForFrame is
 -- banned as a whole identifier in every file, comments included, except inside one of its file's uses.
 local SMART_NAV_TARGET_FILE = "AHSearchShortcuts.lua"
@@ -150,6 +157,10 @@ local SMART_NAV_TARGET_CALLS = {
   [SMART_NAV_X_FILE] = {
     ":SetTargetButtonForFrame(ah, input.InputBox)",
     ":SetTargetButtonForFrame(ah, nil)",
+  },
+  [FLIGHT_FILE] = {
+    ":SetTargetButtonForFrame(map, point)",
+    ":SetTargetButtonForFrame(map, nil)",
   },
 }
 local TARGET_SETTER = "SetTargetButtonForFrame"
@@ -245,12 +256,18 @@ local function CodeOf(line)
   return start and line:sub(1, start - 1) or line
 end
 
+--- `text` without the first of its file's whole line in SMART_NAV_LINES.
+local function DropSmartNavLine(text, file)
+  local allowed = file and SMART_NAV_LINES[file]
+  if not allowed then return text end
+  local first, last = ("\n" .. text .. "\n"):find("\n" .. allowed .. "\n", 1, true)
+  if not first then return text end
+  return text:sub(1, first - 1) .. text:sub(last)
+end
+
 --- The first banned identifier `text` (the contents of `file`, optional) uses, or nil.
 local function BlizzardIdentifierUse(text, file)
-  if file == WINDOW_FOCUS then -- its one line, once
-    local first, last = text:find(MARK_IGNORED_LINE, 1, true)
-    if first then text = text:sub(1, first - 1) .. text:sub(last + 1) end
-  end
+  text = DropSmartNavLine(text, file)
   local isNavFile = file == SMART_NAV_FILE
   local targetCalls = file and SMART_NAV_TARGET_CALLS[file]
   for line in (text .. "\n"):gmatch("([^\n]*)\n") do
@@ -952,8 +969,8 @@ end
   -- Spec 034 sets a third: AHSellPlace.lua's three SetTargetButtonForFrame lines (the Sell slot, the gold
   -- box, nil), the same way, and AHXShortcuts.lua two (the quantity box, nil). Each file's lines are its own
   -- (SMART_NAV_TARGET_CALLS).
-  it("AC15 (spec 020/021, 028, 034): only StickScroll.lua, AHSearchShortcuts.lua, AHSellPlace.lua "
-    .. "and AHXShortcuts.lua name the smart-navigation object", function()
+  it("AC15 (spec 020/021, 028, 034, 039): only StickScroll.lua, AHSearchShortcuts.lua, AHSellPlace.lua, "
+    .. "AHXShortcuts.lua and FlightList.lua name the smart-navigation object", function()
     local all = { "Sofabound.toc" }
     local sawReader = false
     for _, file in ipairs(files) do all[#all + 1] = file end
@@ -969,9 +986,9 @@ end
     -- Spec 021 rev 2 (T6): the setter and the active-frame read are really there.
     assert.truthy(reader:find("SmartNavigation:SetScrollFrameForFrame(", 1, true))
     assert.truthy(reader:find("SmartNavigation:GetActiveFrame()", 1, true))
-    -- Specs 028 and 034: each target file's lines, each exactly once, and no other SmartNavigation name.
+    -- Specs 028, 034 and 039: each target file's lines, each exactly once, and no other SmartNavigation name.
     for file, calls in pairs(SMART_NAV_TARGET_CALLS) do
-      local source = Read(file)
+      local source = DropSmartNavLine(Read(file), file)
       for _, call in ipairs(calls) do
         local _, count = source:gsub(("SmartNavigation" .. call):gsub("%p", "%%%0"), "")
         assert.equal(1, count, file .. ": " .. call)
@@ -1278,6 +1295,69 @@ end
     -- The box line stays banned in every other file.
     for _, other in ipairs({ SMART_NAV_FILE, "AHBuyConfirm.lua", SMART_NAV_TARGET_FILE, SMART_NAV_SELL_FILE, false }) do
       assert.equal("SmartNavigation", BlizzardIdentifierUse("  " .. BOX, other or nil), tostring(other))
+    end
+  end)
+
+  it("the spec 039 check allows only the two target lines and the one check line, in FlightList.lua", function()
+    local POINT = "SmartNavigation:SetTargetButtonForFrame(map, point)"
+    local NIL = "SmartNavigation:SetTargetButtonForFrame(map, nil)"
+    for _, good in ipairs({ "  " .. POINT, "  " .. NIL, SETTER_CHECK_LINE }) do
+      assert.is_nil(BlizzardIdentifierUse(good, FLIGHT_FILE), good)
+      for _, other in ipairs({ SMART_NAV_FILE, SMART_NAV_TARGET_FILE, SMART_NAV_X_FILE, "FlightListPanel.lua" }) do
+        assert.equal("SmartNavigation", BlizzardIdentifierUse(good, other), other .. ": " .. good)
+      end
+    end
+    local real = Read(FLIGHT_FILE)
+    assert.is_truthy(real:find("\n" .. SETTER_CHECK_LINE .. "\n", 1, true))
+    for _, bad in ipairs({ SETTER_CHECK_LINE, "  " .. SETTER_CHECK_LINE, "SmartNavigation:SelectButton(point)",
+        "SmartNavigation:SetTargetButtonForFrame(map, button)", "SmartNavigation:SetTargetButtonForFrame(ah, nil)",
+        "return " .. POINT, "pcall(SmartNavigation.SetTargetButtonForFrame, SmartNavigation, map, nil)",
+        "local nav = SmartNavigation", "SmartNavigation:GetCurrentButton()" }) do
+      assert.is_truthy(BlizzardIdentifierUse(real .. "\n" .. bad, FLIGHT_FILE), bad)
+    end
+  end)
+
+  -- Spec 039: Blizzard's flight map is only read and anchored to. A flight point reaches our code only in the flight
+  -- list's files, so these names are banned there, and on TaxiFrame everywhere.
+  local MAP_NAMES = { "HookScript", "SetScript", "hooksecurefunc", "Click", "SetVerticalScroll",
+    "SetHorizontalScroll", "SetScrollPercentage", "ScrollToOffset", "RunAttribute", "SetAttribute", "GetScript" }
+  local FLIGHT_FILES = { ["FlightListData.lua"] = true, ["FlightListState.lua"] = true,
+    ["FlightListPanel.lua"] = true, [FLIGHT_FILE] = true }
+
+  --- What `text` (the contents of `file`) does to the flight map or its points, or nil.
+  local function FlightMapUse(text, file)
+    if text:find("TakeTaxiNode", 1, true) then return "TakeTaxiNode" end
+    local code = CodeLines(text)
+    local method = code:gsub("%f[%w_]TaxiFrame:IsVisible%(%)", ""):match("%f[%w_]TaxiFrame%s*[:%.%[][^\n]*")
+    if method then return method end
+    if code:find("%f[%w_]hooksecurefunc%s*%(%s*TaxiFrame") then return "hooksecurefunc" end
+    if not FLIGHT_FILES[file] then
+      return code:match("%f[%w_]TaxiFrame%f[^%w_]") or code:match("TaxiButton") or code:match("TaxiRouteMap")
+    end
+    code = code:gsub('%f[%w_]driver:SetScript%("OnUpdate", [%w]+%)', "")
+    for _, name in ipairs(MAP_NAMES) do
+      if code:find("%f[%w_]" .. name .. "%f[^%w_]") then return name end
+    end
+    return nil
+  end
+
+  it("spec 039: no file takes a flight, or hooks, scripts, clicks or scrolls the flight map or its points", function()
+    for _, file in ipairs(files) do
+      local found = FlightMapUse(Read(file), file)
+      assert.is_nil(found, file .. ": " .. tostring(found))
+    end
+  end)
+
+  it("the spec 039 flight map check flags each use", function()
+    local real = Read(FLIGHT_FILE)
+    for _, bad in ipairs({ "TakeTaxiNode(1)", 'TaxiFrame:HookScript("OnShow", F)', "TaxiFrame:Hide()",
+        "TaxiFrame.x = 1", 'hooksecurefunc(TaxiFrame, "Show", F)', 'button:SetScript("OnClick", F)',
+        "button:Click()", "pcall(button.Click, button)", 'map:HookScript("OnHide", F)' }) do
+      assert.is_truthy(FlightMapUse(real .. "\n" .. bad, FLIGHT_FILE), bad)
+    end
+    for _, bad in ipairs({ "TakeTaxiNode(1)", "TaxiFrame:Hide()", "local map = TaxiFrame",
+        'local b = _G["TaxiButton1"]' }) do
+      assert.is_truthy(FlightMapUse(bad, "Core.lua"), bad)
     end
   end)
 
@@ -3941,6 +4021,7 @@ end]=]
     ["AHSearchShortcuts.lua"] = { "  local ah = _G[AH_FRAME_NAME]" }, -- spec 028: ResolveSetup
     ["AHSellPlace.lua"] = { "  local ah = _G[AH_FRAME_NAME]" }, -- spec 029: ResolveSetup
     ["AHXShortcuts.lua"] = { "  local ah = _G[AH_FRAME_NAME]" }, -- spec 034: ResolveSetup
+    ["FlightList.lua"] = { '  return _G["TaxiButton" .. index]' }, -- spec 039: Blizzard's flight points
     ["FlightListPanel.lua"] = { -- spec 039: Blizzard's flight map and footer texts, read only
       "local function Text(name, fallback) return ns.RingBarLayout.Text(_G, name, fallback) end" },
     ["Ring.lua"] = {

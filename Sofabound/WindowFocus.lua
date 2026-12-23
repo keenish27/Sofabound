@@ -38,6 +38,7 @@ end
 local function Locked()
   return InCombatLockdown() or CombatRestriction() ~= false
 end
+WindowFocus.Locked = Locked
 
 --- Whether a Sofabound window must stay closed: in lockdown, or while the Combat restriction is on. Joining makes
 -- Blizzard hook the window's OnHide for good, and closing it then would show "Interface action failed". Unreadable
@@ -67,6 +68,7 @@ local function ManagerFocuses(window)
   local manager = Manager()
   return manager ~= nil and manager.isUIFocused == true and manager:GetActiveFrame() == window
 end
+WindowFocus.ManagerFocuses = ManagerFocuses
 
 --- Whether `window` may hold the controller keys and show its focus looks. Read live. True for a window that isn't
 -- in the switching: Gamepad UI off, the calls missing or refused, or never focused by the manager.
