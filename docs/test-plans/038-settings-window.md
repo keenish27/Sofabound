@@ -246,3 +246,15 @@ The user reported these without details per step. Nothing was reported for the R
 | P2, step 3 | F | `RunBinding` was blocked, with a blocked-action popup. Focus stayed on the bags |
 | P4, bags open | P | Reported as a whole, without detail per step |
 | P4, Auction House open | not tested | The user accepted the fix without it. K1-K3 check it |
+
+### 2026-12-22, commit faa827f (F2 and F3 retest)
+| Step | Result | Seen |
+|---|---|---|
+| K1-K8, K10 | P | Nothing was reported for the RECORD item in K2, or on whether K3 was tried with a loot window, loot roll or guild invite |
+| K9 | P | Alt-Z closes the bags too, so they have to be reopened. The user calls this working as expected |
+| K11 | P | RECORD: a red line saying there's no frame to focus |
+| J1-J6 | P | |
+| A2, C2, C9, H1, I8 | P | |
+| I1-I3 | U | On the F2 retest list but not reported. They passed on 3ed86ef, before F2 |
+
+The user reported these without details per step.

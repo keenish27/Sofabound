@@ -236,8 +236,8 @@ No change: the same keys, values and defaults, so nobody loses a setting. The wi
 - **Accepted risk (user, 2026-12-22):** joining Blizzard's window switching was built before an in-game probe. Other addons do it
   (`docs/tasks/038-settings-window/F1.md`), and AC18 passed in game with our windows (user, 2026-12-22).
 - **Placing with other windows open (F2):** the windows leave and rejoin through the wrapped `FrameHidden` / `FrameShown`, out of combat only. Probe
-  P4 worked with the bags open. **Accepted risk (user, 2026-12-22):** it wasn't tested with the Auction House.
-- **Addon menu entry (F3):** probe P3 passed in game through BagSmith's entry (user, 2026-12-22). AC20 checks Sofabound's own. The
+  P4 worked with the bags open. The built version passed in game, also with the Auction House (K1-K11, user, 2026-12-22).
+- **Addon menu entry (F3):** probe P3 passed in game through BagSmith's entry (user, 2026-12-22). AC20 passed with Sofabound's own (J1-J6, same day). The
   menu joins the same window switching as our windows, so they open one frame after the choice, once the menu has closed. Blizzard's menu button is never
   touched from addon code. The TOC names the one global function the menu calls.
 - **Still open:** opening Options > AddOns > Sofabound in combat will probably still say "Interface action failed", because

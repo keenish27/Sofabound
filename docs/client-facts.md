@@ -185,7 +185,8 @@ something as confirmed unless the user saw it.
   `AddonCompartmentFunc` waited one frame (`C_Timer.After(0, ...)`) and then opened or closed the ring editor or Settings, both of
   which join LT/RT focus. The user reported the whole probe as passed, without detail per step. It covered A, left-click and
   right-click, bags open, clicks in combat (opening nothing), and buying at the Auction House if available. It ran through
-  BagSmith's entry, so Sofabound's own is untested, and which button name A passes wasn't reported. Opening before the menu closes is untested.
+  BagSmith's entry. Sofabound's own entry then passed too (steps J1-J6, faa827f, same day), also in combat (opening nothing) and with a
+  purchase at the Auction House afterwards. Which button name A passes wasn't reported. Opening before the menu closes is untested.
 - Changing Options > Gamepad > Enable Gamepad UI (Beta) reloads the whole UI. After the reload, our
   footer (`ControllerUI.IsGamepadStyle()`) is hidden with it off and shown with it on. It's the only way the
   user knows to switch modes, so switching with a window open is untested (2026-12-01, spec 024).
@@ -231,8 +232,9 @@ something as confirmed unless the user saw it.
   error after buying, using a mailbox, or combat starting with our window focused. Untested: calling either in combat.
 - Taking Blizzard's windows off that switching (2026-12-22, spec 038 F2, probe P4 from `/run`, out of combat): with the bags open, the wrapped
   `FrameHidden` on every listed window as our placing panel showed, and `FrameShown` (called with the frame only) on those still shown as it hid, let the
-  triggers work the action bar while placing. Reported as "worked", with no detail per step. Untested: the Auction House, several windows at
-  once, pop-ups, and combat.
+  triggers work the action bar while placing. Reported as "worked", with no detail per step. The built version (`WindowFocus.lua`, steps K1-K11, faa827f, same
+  day) passed with the Auction House alone and with the bags, with a purchase afterwards, and when combat started while placing (the
+  windows are put back after the fight). Untested: calling either in combat, and taking pop-ups off (the addon never does).
 - `RunBinding("TOGGLEUIFOCUS")` from addon code (2026-12-22, spec 038 F2, probe P2, `OnUpdate`, out of combat) was blocked: a blocked-action
   popup naming `ForceTaint_Strong`, and focus stayed on the bags. Never call `RunBinding` from addon code.
 
