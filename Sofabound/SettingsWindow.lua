@@ -595,12 +595,13 @@ function SettingsWindow.Refusal()
 end
 
 --- Opens on the first page with focus in the category list, or leaves an open window as it is. Closes open
--- rings and the ring editor (placing too) first. With `fromEditor`, B goes back to the editor while rings are
--- on. Returns true when the window is shown.
+-- rings, the ring editor (placing too) and What's New first. With `fromEditor`, B goes back to the editor while
+-- rings are on. Returns true when the window is shown.
 function SettingsWindow.Open(fromEditor)
   if SettingsWindow.Refusal() then return false end
   if SettingsWindow.IsShown() then return true end
   if ns.RingEditor then ns.RingEditor.Close() end
+  if ns.WhatsNew then ns.WhatsNew.Close() end
   ns.Ring.CloseAll()
   if not frame then CreateWindow() end
   state = SettingsState.New(ReadPages())

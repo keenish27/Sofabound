@@ -310,8 +310,8 @@ read_globals = {
   "C_TransmogOutfitInfo",
   "GetFlyoutInfo",
   -- UISpecialFrames: Blizzard's list of Escape-closable frame names. Only WindowParts.lua uses it: it adds
-  -- the names of the editor's window (spec 011), the Place panel (spec 033) and the Settings window (spec 038),
-  -- once each. All are unprotected. No ring frame is ever added, and it no longer closes rings (spec 025).
+  -- the names of the editor's window (spec 011), the Place panel (spec 033), the Settings window (spec 038)
+  -- and What's New (spec 041), once each. All are unprotected. No ring frame is ever added, and it no longer closes rings (spec 025).
   "UISpecialFrames",
   "UnitName",
   -- Spec 040, only in BuffThanks.lua: C_UnitAuras' GetAuraDataByAuraInstanceID and GetAuraCasterGUID read the

@@ -1185,8 +1185,8 @@ RingEditor.Refusal = Refusal
 
 --- Opens the editor on ring `id` (case-insensitive; the first ring when nil or unknown). Out of
 -- combat only, with rings on and available; otherwise prints why to chat (slash commands and an empty
--- ring's click; spec 032 keeps them in chat). Closes the Settings window and any open ring first, and cancels
--- placing. Returns true when the editor is shown.
+-- ring's click; spec 032 keeps them in chat). Closes the Settings window, What's New and any open ring first, and
+-- cancels placing. Returns true when the editor is shown.
 function RingEditor.Open(id)
   local why = Refusal()
   if why then
@@ -1196,6 +1196,7 @@ function RingEditor.Open(id)
   Internal.ClosePlacing()
   -- Before this window shows: two visible key sets would take the keys from each other.
   if ns.SettingsWindow then ns.SettingsWindow.Close() end
+  if ns.WhatsNew then ns.WhatsNew.Close() end
   ns.Ring.CloseAll()
   if not frame then CreateWindow() end
   if not frame:IsShown() then state = RingEditorState.New() end

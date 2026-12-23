@@ -151,6 +151,7 @@ Project page: https://www.curseforge.com/wow/addons/sofabound
 Type `/sofa` followed by a command. `/sofabound` works too.
 
 - `/sofa help` - Show this list
+- `/sofa new` - Open the What's New window
 - `/sofa ring` - Manage your controller item rings (see `/sofa ring help`)
 - `/sofa rings` - Open the ring editor
 - `/sofa settings` - Open the Sofabound settings window

@@ -427,21 +427,23 @@ describe("Rings (spec 008 T7)", function()
           assert.is_false(ring:IsOpen())
         end)
 
-        it("the same with the Settings window: opening it closes a ring, and so does the check", function()
-          local Settings = ns.SettingsWindow
-          Tap()
-          assert.is_true(Settings.Open())
-          assert.is_false(ring:IsOpen())
-          Tap()
-          wow.AdvanceTime(0.15)
-          assert.is_true(ring:IsOpen())
-          wow.AdvanceTime(0.1)
-          assert.is_false(ring:IsOpen())
-          Settings.Close()
-          Tap()
-          Run(1)
-          assert.is_true(ring:IsOpen())
-        end)
+        for _, name in ipairs({ "SettingsWindow", "WhatsNew" }) do
+          it("the same with " .. name .. ": opening it closes a ring, and so does the check", function()
+            local Window = ns[name]
+            Tap()
+            assert.is_true(Window.Open())
+            assert.is_false(ring:IsOpen())
+            Tap()
+            wow.AdvanceTime(0.15)
+            assert.is_true(ring:IsOpen())
+            wow.AdvanceTime(0.1)
+            assert.is_false(ring:IsOpen())
+            Window.Close()
+            Tap()
+            Run(1)
+            assert.is_true(ring:IsOpen())
+          end)
+        end
 
         it("opening the editor with a ring open closes the ring, and so does the editor check", function()
           Tap()
@@ -529,6 +531,7 @@ describe("Rings (spec 008 T7)", function()
       { "a HoldsKeys that isn't a function", function() Editor.HoldsKeys = true end },
       { "a HoldsKeys that raises", function() StubShown("raise") end },
       { "a missing Settings window module", function() ns.SettingsWindow = nil end },
+      { "a missing What's New module", function() ns.WhatsNew = nil end },
       { "a Settings window read that raises",
         function() ns.SettingsWindow.HoldsKeys = function() error("boom") end end },
     }) do

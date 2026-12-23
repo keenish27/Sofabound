@@ -698,6 +698,9 @@ function FontString:SetJustifyH(justify) self.justifyH = justify end
 function FontString:GetJustifyH() return self.justifyH end
 function FontString:SetJustifyV(justify) self.justifyV = justify end
 function FontString:GetJustifyV() return self.justifyV end
+--- SetSpacing / GetSpacing (SimpleFontStringAPIDocumentation.lua:654, :312): the room between lines.
+function FontString:SetSpacing(spacing) self.spacing = spacing end
+function FontString:GetSpacing() return self.spacing or 0 end
 function FontString:SetWordWrap(wrap) self.wordWrap = wrap and true or false end
 function FontString:CanWordWrap() return self.wordWrap ~= false end
 function FontString:SetTextColor(r, g, b, a) self.textColor = { r, g, b, a } end

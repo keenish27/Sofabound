@@ -702,7 +702,7 @@ describe("flight list (spec 039 T3)", function()
       assert.same({}, Aims())
     end)
 
-    for _, name in ipairs({ "RingEditor", "SettingsWindow" }) do
+    for _, name in ipairs({ "RingEditor", "SettingsWindow", "WhatsNew" }) do
       it(name .. " opened over the map takes the keys, and gives them back when it closes", function()
         Open()
         ns[name].Open()

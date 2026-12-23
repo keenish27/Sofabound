@@ -849,7 +849,7 @@ describe("AHBuyConfirm", function()
       assert.same({}, wow.blocked)
     end)
 
-    for _, module in ipairs({ "RingEditor", "SettingsWindow" }) do
+    for _, module in ipairs({ "RingEditor", "SettingsWindow", "WhatsNew" }) do
       it("the poll leaves PAD1/PAD2 alone while " .. module .. " holds the keys, or its read raises", function()
         Open("PriceConfirmed")
         local shown
@@ -906,7 +906,8 @@ describe("AHBuyConfirm", function()
     end
 
     -- With the real windows, when they can't join LT/RT switching: while one is up, A must never reach Buy Now.
-    for module, prefix in pairs({ RingEditor = "SofaboundRing_Editor_", SettingsWindow = "SofaboundSettings_Key" }) do
+    for module, prefix in pairs({ RingEditor = "SofaboundRing_Editor_", SettingsWindow = "SofaboundSettings_Key",
+        WhatsNew = "SofaboundWhatsNew_Key" }) do
       describe("with " .. module .. " over the dialog", function()
         before_each(function() _G.GamepadMode.FrameControlsManager.HandlePopupShown = nil end)
 

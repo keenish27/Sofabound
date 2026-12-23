@@ -106,6 +106,7 @@ local function IsGamepadStyle() return ModuleSays(ns.ControllerUI, "IsGamepadSty
 local function IsFocused() return ModuleSays(ns.TabSwitch, "IsControllerFocused", TABSWITCH_KEY) end
 local function OwnWindowHoldsKeys()
   return ModuleBlocks(ns.RingEditor, "HoldsKeys") or ModuleBlocks(ns.SettingsWindow, "HoldsKeys")
+    or ModuleBlocks(ns.WhatsNew, "HoldsKeys")
 end
 
 --- Whether one popup is shown. A failing read counts as shown.
