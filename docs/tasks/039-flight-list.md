@@ -6,7 +6,7 @@ Spec: docs/specs/039-flight-list.md
 | T1 | Read the flight points and add the list's selection model | none | no | no | done |
 | T2 | Build the panel, its rows, looks and prompts | T1 | no | yes | done |
 | T3 | Connect the list to the flight map: cursor, keys, focus and combat | T2 | yes | no | done |
-| T4 | Add the Flight List setting and update the README | T3 | no | yes | todo |
+| T4 | Add the Flight List setting and update the README | T3 | no | yes | done |
 
 T1 and T2 add code the player can't reach yet. T3 turns the feature on, with its saved setting on by default. **Temporary state
 after T3, meant:** the setting has no row in the Settings window until T4.

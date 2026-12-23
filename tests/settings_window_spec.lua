@@ -207,7 +207,7 @@ describe("Settings window (spec 038 T3)", function()
       Window.Open()
       assert.equal(2, #W().categories)
       Window.Close()
-      ns.Rings, ns.MinimapButton, ns.TabSwitch, ns.StickScroll = nil, nil, nil, nil
+      ns.Rings, ns.MinimapButton, ns.TabSwitch, ns.StickScroll, ns.FlightList = nil, nil, nil, nil, nil
       Window.Open()
       Press(unpack(KEYS))
       Window.Open()
@@ -255,6 +255,12 @@ describe("Settings window (spec 038 T3)", function()
       assert.same({ "LEFT", child, "LEFT", 235, 0 }, { child.button:GetPoint(1) })
       assert.same({ 200, 22 }, { child.button:GetSize() })
       assert.equal("Edit Rings", child.button:GetText())
+      W().categories[2]:Click()
+      local flights = W().rows[7]
+      assert.equal("Flight List", flights.label:GetText())
+      assert.same({ 200, 332, 524, 26 }, At(flights))
+      assert.same({ "LEFT", flights, "LEFT", 37, 0 }, { flights.label:GetPoint(1) })
+      assert.same({ 193, "GameFontNormal" }, { flights.label:GetWidth(), flights.label.fontObject })
     end)
 
     it("draws each page's rows in order, and only their own controls", function()
@@ -354,6 +360,7 @@ describe("Settings window (spec 038 T3)", function()
       { "stickScroll.windows.AuctionHouse", "StickScroll" }, { "stickScroll.windows.Communities", "StickScroll" },
       { "ahBuyConfirm.enabled", "AHBuyConfirm" }, { "ahXShortcuts.enabled", "AHXShortcuts" },
       { "ahSearchShortcuts.enabled", "AHSearchShortcuts" }, { "ahSellPlace.enabled", "AHSellPlace" },
+      { "flightList.enabled", "FlightList" },
     }
     local calls
 
@@ -995,6 +1002,7 @@ describe("Settings window (spec 038 T3)", function()
       for _, key in ipairs({ "ahBuyConfirm", "ahXShortcuts", "ahSearchShortcuts", "ahSellPlace" }) do
         db[key].enabled = false
       end
+      db.flightList.enabled = false
     end
 
     -- Per page: true when every setting has its default, false when none has.
@@ -1105,7 +1113,8 @@ describe("Settings window (spec 038 T3)", function()
 
     it("redraws the selects and calls each module function once", function()
       ChangeAll()
-      local styles, flicks = 0, 0
+      local styles, flicks, flights = 0, 0, 0
+      ns.FlightList.SettingsChanged = function() flights = flights + 1 end
       ns.Rings.StyleChanged = function() styles = styles + 1 end
       ns.RingFlick.SettingsChanged = function() flicks = flicks + 1 end
       Internal.Redraw()
@@ -1115,7 +1124,7 @@ describe("Settings window (spec 038 T3)", function()
       assert.equal("Ring", W().rows[2].select.box.text:GetText())
       assert.equal("Flick or Tap", W().rows[3].select.box.text:GetText())
       assert.is_true(W().rows[2].select.box:IsEnabled())
-      assert.same({ 1, 1 }, { styles, flicks })
+      assert.same({ 1, 1, 1 }, { styles, flicks, flights })
     end)
 
     it("X is bound only while it's open, and acts on its own release only", function()
@@ -1162,7 +1171,7 @@ describe("Settings window (spec 038 T3)", function()
     it("works with no page at all", function()
       Window.Close()
       for _, name in ipairs({ "Rings", "RingFlick", "RingEditor", "MinimapButton", "TabSwitch", "StickScroll",
-        "AHBuyConfirm", "AHXShortcuts", "AHSearchShortcuts", "AHSellPlace" }) do ns[name] = nil end
+        "AHBuyConfirm", "AHXShortcuts", "AHSearchShortcuts", "AHSellPlace", "FlightList" }) do ns[name] = nil end
       Window.Open()
       W().defaults:Click()
       Press("PAD3")
@@ -1646,6 +1655,28 @@ describe("Settings window (spec 038 T3)", function()
         AssertBuy(value)
       end
       for _, call in ipairs(wow.overrideCalls) do assert.is_false(call.inCombat) end
+    end)
+
+    it("the flight list: off hides the panel beside an open map, on brings it back (spec 039 AC10)", function()
+      Init({ before = function()
+        wow.InstallRestrictedActions()
+        wow.MakeSmartNavigation()
+      end })
+      local map = wow.MakeTaxiMap({
+        { name = "Crossroads, The Barrens", type = "CURRENT" },
+        { name = "Ratchet, The Barrens", type = "REACHABLE", cost = 100 },
+      })
+      wow.OpenTaxiMap()
+      wow.SetSmartNavigationActiveFrame(map)
+      wow.SetGamepadFocus(map, true)
+      wow.RunOnUpdate(0.01)
+      assert.is_true(ns.FlightListPanel.IsShown())
+      Window.Open()
+      for _, shown in ipairs({ false, true }) do
+        Row("flightList.enabled"):Click()
+        assert.equal(shown, SofaboundDB.flightList.enabled)
+        assert.equal(shown, ns.FlightListPanel.IsShown())
+      end
     end)
 
     it("the X shortcuts: off frees X, on binds it again", function()
