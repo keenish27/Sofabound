@@ -140,8 +140,8 @@ Settings' Defaults resets `enabled` only. It never brings the window back.
 ## Unproven client behavior
 | Behavior the design needs | Why it's uncertain | Smallest in-game test (pass/fail) | Result |
 |---|---|---|---|
-| W1: a window can open by itself just after login and take controller focus | Ours have only been opened by the player, long after loading. Blizzard's focus code may not be ready, or may take focus back | Log in with an unseen version: the window opens, keeps focus, and one fresh A closes it. Afterwards A jumps and LT/RT reach the action bar, with no "Interface action failed" | risk accepted by the user (2026-12-23): tested after the build |
-| W2: `LOADING_SCREEN_DISABLED` fires at login and `/reload`, after `PLAYER_ENTERING_WORLD`, once the screen is gone | In the export, but never seen on Forever | A1 and B1: Close is grey when the window is first seen | risk accepted by the user (2026-12-23, F1): tested after the fix |
+| W1: a window can open by itself just after login and take controller focus | Ours have only been opened by the player, long after loading. Blizzard's focus code may not be ready, or may take focus back | Log in with an unseen version: the window opens, keeps focus, and one fresh A closes it. Afterwards A jumps and LT/RT reach the action bar, with no "Interface action failed" | passed in game 2026-12-23 (A1, A3, A4, B1) |
+| W2: `LOADING_SCREEN_DISABLED` fires at login and `/reload`, after `PLAYER_ENTERING_WORLD`, once the screen is gone | In the export, but never seen on Forever | A1 and B1: Close is grey when the window is first seen | A1 and B1 passed in game 2026-12-23, Close grey when first seen. The event and its timing were not measured themselves |
 
 ## Addon communication
 None.

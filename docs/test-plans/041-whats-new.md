@@ -108,3 +108,11 @@ Do not copy over it. Don't type anything else first: your first login is step A1
 - **B1b (new)** **RESET**. When the window appears, press and **hold A for 3 seconds**, then let go. Pass: Close stays grey while held, letting
   go doesn't close the window, and Close lights up about a second later.
 - **B3 to B6**, **C3**, **C4**, **D2** and **D9** also use the changed code. They hadn't been tested before.
+
+### 2026-12-23, 0.12.0, retest after F1 (branch `spec/041-whats-new`, build `a9d92bd`)
+- **A1 to A5** **P**. F1 confirmed.
+- **A6** **U**: no other character to test with right now.
+- **B1**, **B1a**, **B1b**, **B2 to B6** **P**. B1a: Close was grey when the window was first seen.
+- **C1 to C4** **P**. **C5**, **C6** **U**.
+- **D1 to D9** **P**.
+- **E1**, **E2** **U** (optional).
