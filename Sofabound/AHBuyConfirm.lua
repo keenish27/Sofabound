@@ -204,6 +204,7 @@ local function Bind(fromPoll)
   -- Never take PAD1/PAD2 from a Sofabound window over the dialog: A there would buy. The poll takes them
   -- once it closes or loses focus.
   local held = WindowHoldsKeys(ns.RingEditor) or WindowHoldsKeys(ns.SettingsWindow)
+    or WindowHoldsKeys(ns.WhatsNew)
   if not (held or (fromPoll and keysSet and OwnsKeys())) then
     -- Other UI can set the same keys on its own owner while the dialog stays up. Both keys stay bound
     -- even without a target, so a press then does nothing instead of reaching the cursor behind the

@@ -104,6 +104,17 @@ function SettingsState.FocusRow(state, id)
   return false
 end
 
+--- Shows the page with row `id` and focuses the row. Returns false, changing nothing, for a greyed or unknown one.
+function SettingsState.GoToRow(state, id)
+  local from = state.page
+  for i in ipairs(state.pages) do
+    state.page = i
+    if SettingsState.FocusRow(state, id) then return true end
+  end
+  state.page = from
+  return false
+end
+
 function SettingsState.FocusDefaults(state)
   ToArea(state, "defaults")
 end

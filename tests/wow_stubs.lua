@@ -184,6 +184,8 @@ local INSTALLED = {
   -- multisell frame after M.MakeSellFrames(ah), spec 027 T3).
   "C_AuctionHouse", "AuctionHouseFrame", "AUCTION_HOUSE_STATIC_POPUPS", "StaticPopup_Visible",
   "AuctionHouseMultisellProgressFrame",
+  -- Whether any pop-up is shown (always installed), and Blizzard's own What's New window, which tests set (spec 041).
+  "StaticPopup_IsAnyDialogShown", "SplashFrame",
   -- Blizzard's smart-navigation frame; only present after M.MakeSmartNavigation() (spec 021).
   "SmartNavigation",
   -- Blizzard's gamepad action bars; only present after M.MakeGamepadActionBar() (spec 023).
@@ -698,6 +700,9 @@ function FontString:SetJustifyH(justify) self.justifyH = justify end
 function FontString:GetJustifyH() return self.justifyH end
 function FontString:SetJustifyV(justify) self.justifyV = justify end
 function FontString:GetJustifyV() return self.justifyV end
+--- SetSpacing / GetSpacing (SimpleFontStringAPIDocumentation.lua:654, :312): the room between lines.
+function FontString:SetSpacing(spacing) self.spacing = spacing end
+function FontString:GetSpacing() return self.spacing or 0 end
 function FontString:SetWordWrap(wrap) self.wordWrap = wrap and true or false end
 function FontString:CanWordWrap() return self.wordWrap ~= false end
 function FontString:SetTextColor(r, g, b, a) self.textColor = { r, g, b, a } end
@@ -3924,6 +3929,12 @@ function M.Reset()
   M.bindingKeys = M.DefaultBindingKeys()
   _G.GetBindingKey = M.GetBindingKey
   _G.DISABLED_FONT_COLOR = Color(0.5, 0.5, 0.5)
+  -- StaticPopup.lua:1051-1053: whether any dialog is on Blizzard's shown list, whatever the input style. Here:
+  -- those of M.SetStaticPopupShown and M.OpenStaticPopup.
+  _G.StaticPopup_IsAnyDialogShown = function()
+    local handler = _G.GamepadMode and _G.GamepadMode.PopupHandler
+    return next(M.shownPopups) ~= nil or (handler ~= nil and #handler.visiblePopups > 0)
+  end
   _G.GetTime = function() return M.time end
   _G.GetBuildInfo = function() return "1.60.1", "00000", "Jan 1 2026", 16001 end
   _G.UnitName = function(unit) if unit == "player" then return "Tester" end end

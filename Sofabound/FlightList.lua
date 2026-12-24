@@ -67,6 +67,7 @@ end
 local function IsFocused()
   local ok, focused = pcall(WindowFocus.ManagerFocuses, TaxiFrame)
   return ok and focused and not HoldsKeys(ns.RingEditor) and not HoldsKeys(ns.SettingsWindow)
+    and not HoldsKeys(ns.WhatsNew)
 end
 
 --- Read live: keys still bound can arrive late, or before the next update.

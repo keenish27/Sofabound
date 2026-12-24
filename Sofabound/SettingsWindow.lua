@@ -176,12 +176,12 @@ function ACTIONS.toggle(action)
   Internal.Redraw()
 end
 
--- Edit Rings, the only button row. Opening the editor closes this window.
+-- A button row. Its module opens another window, which closes this one.
 function ACTIONS.press(action)
   local data = RowData(action.row)
-  local editor = data.module()
-  local why = editor.Refusal() -- first, because Open prints its refusal to chat
-  if not why then return editor[data.func]() end
+  local module = data.module()
+  local why = module.Refusal() -- first, because the editor's Open prints its refusal to chat
+  if not why then return module[data.func]() end
   local actions = ns.RingBarActions
   if actions then actions.ShowError(why) else ns.Print(why) end
   Internal.Redraw()
@@ -595,15 +595,17 @@ function SettingsWindow.Refusal()
 end
 
 --- Opens on the first page with focus in the category list, or leaves an open window as it is. Closes open
--- rings and the ring editor (placing too) first. With `fromEditor`, B goes back to the editor while rings are
--- on. Returns true when the window is shown.
-function SettingsWindow.Open(fromEditor)
+-- rings, the ring editor (placing too) and What's New first. With `fromEditor`, B goes back to the editor while
+-- rings are on. With `rowID`, it starts on that row instead. Returns true when the window is shown.
+function SettingsWindow.Open(fromEditor, rowID)
   if SettingsWindow.Refusal() then return false end
   if SettingsWindow.IsShown() then return true end
   if ns.RingEditor then ns.RingEditor.Close() end
+  if ns.WhatsNew then ns.WhatsNew.Close() end
   ns.Ring.CloseAll()
   if not frame then CreateWindow() end
   state = SettingsState.New(ReadPages())
+  if rowID then SettingsState.GoToRow(state, rowID) end
   Internal.fromEditor = fromEditor == true
   frame:Show()
   return true
@@ -617,6 +619,9 @@ function SettingsWindow.Toggle()
   if SettingsWindow.IsShown() then return SettingsWindow.Close() end
   return SettingsWindow.Open()
 end
+
+--- Whether the ring editor opened the window. Closing forgets it.
+function SettingsWindow.CameFromEditor() return Internal.fromEditor end
 
 function SettingsWindow.IsShown()
   return frame ~= nil and frame:IsShown() and true or false

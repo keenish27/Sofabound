@@ -38,6 +38,12 @@ describe("Settings window (spec 038 T3)", function()
   local function Owner() return W().frame.keyOwner end
   local function Bound() return wow.overrideBindings[Owner()] ~= nil end
 
+  -- Opens the window and picks the Rings page, with the focus in the list.
+  local function OpenRings()
+    Window.Open()
+    W().categories[2]:Click()
+  end
+
   local function Press(...)
     for _, key in ipairs({ ... }) do wow.PressKey(key) end
   end
@@ -164,22 +170,22 @@ describe("Settings window (spec 038 T3)", function()
       assert.equal(1, count)
     end)
 
-    it("starts on Rings with focus in the category list, also after another page", function()
+    it("starts on General with focus in the category list, also after another page", function()
       Window.Open()
-      assert.equal("list rings", Focus())
+      assert.equal("list general", Focus())
       Press("PADRSHOULDER", "PADDRIGHT")
-      assert.equal("tabSwitch.enabled", Focus())
+      assert.equal("rings.enabled", Focus())
       Window.Close()
       Window.Open()
-      assert.equal("list rings", Focus())
-      assert.equal("Rings", W().frame.pageTitle:GetText())
+      assert.equal("list general", Focus())
+      assert.equal("General", W().frame.pageTitle:GetText())
     end)
 
     it("leaves an open window as it is; Toggle closes it", function()
       Window.Open()
       Press("PADDRIGHT")
       assert.is_true(Window.Open())
-      assert.equal("rings.enabled", Focus())
+      assert.equal("minimapButton.enabled", Focus())
       Window.Toggle()
       assert.is_false(Window.IsShown())
       Window.Toggle()
@@ -205,10 +211,10 @@ describe("Settings window (spec 038 T3)", function()
       ns.AHBuyConfirm, ns.AHXShortcuts, ns.AHSearchShortcuts, ns.AHSellPlace = nil, nil, nil, nil
       ns.RingEditor = nil
       Window.Open()
-      assert.equal(3, #W().categories)
+      assert.equal(4, #W().categories)
       Window.Close()
       ns.Rings, ns.MinimapButton, ns.TabSwitch, ns.StickScroll, ns.FlightList = nil, nil, nil, nil, nil
-      ns.BuffThanks = nil
+      ns.BuffThanks, ns.WhatsNew = nil, nil
       Window.Open()
       Press(unpack(KEYS))
       Window.Open()
@@ -241,11 +247,18 @@ describe("Settings window (spec 038 T3)", function()
       assert.same({ 620, 76, 96, 22 }, At(W().defaults))
       assert.same({ 200, 110, 524, 1 }, At(frame.divider))
       assert.same({ "TOP", frame, "BOTTOM", 0, -4 }, { W().footer:GetPoint(1) })
-      for i, name in ipairs({ "Rings", "Windows", "Auction House", "Social" }) do
+      for i, name in ipairs({ "General", "Rings", "Windows", "Auction House", "Social" }) do
         assert.same({ 10, 72 + (i - 1) * 22, 175, 20 }, At(W().categories[i]))
         assert.equal(name, W().categories[i].label:GetText())
       end
-      for i = 1, 5 do assert.same({ 200, 122 + (i - 1) * 35, 524, 26 }, At(W().rows[i])) end
+      for i, name in ipairs({ "Minimap Button", "Show What's New", "What's New" }) do
+        local label = W().rows[i].label
+        assert.equal(name, label:GetText())
+        assert.same({ "LEFT", W().rows[i], "LEFT", 37, 0 }, { label:GetPoint(1) }) -- none is a child row
+      end
+      assert.equal("Open What's New", W().rows[3].button:GetText())
+      W().categories[2]:Click()
+      for i = 1, 4 do assert.same({ 200, 122 + (i - 1) * 35, 524, 26 }, At(W().rows[i])) end
       local parent, child = W().rows[1], W().rows[4]
       assert.same({ "LEFT", parent, "LEFT", 37, 0 }, { parent.label:GetPoint(1) })
       assert.same({ "LEFT", child, "LEFT", 52, 0 }, { child.label:GetPoint(1) })
@@ -256,7 +269,7 @@ describe("Settings window (spec 038 T3)", function()
       assert.same({ "LEFT", child, "LEFT", 235, 0 }, { child.button:GetPoint(1) })
       assert.same({ 200, 22 }, { child.button:GetSize() })
       assert.equal("Edit Rings", child.button:GetText())
-      W().categories[2]:Click()
+      W().categories[3]:Click()
       local flights = W().rows[7]
       assert.equal("Flight List", flights.label:GetText())
       assert.same({ 200, 332, 524, 26 }, At(flights))
@@ -306,7 +319,7 @@ describe("Settings window (spec 038 T3)", function()
         wow.missingTemplates.UIPanelButtonTemplate = true
         _G.GameFontHighlightHuge, _G.GRAY_FONT_COLOR, _G.NORMAL_FONT_COLOR = nil, nil, nil
       end })
-      Window.Open()
+      OpenRings()
       local category, row = W().categories[1], W().rows[1]
       assert.same({ 1, 1, 1, 0.12 }, category.selected.colorTexture)
       assert.same({ 1, 1, 1, 0.08 }, category.band.colorTexture)
@@ -361,7 +374,7 @@ describe("Settings window (spec 038 T3)", function()
       { "stickScroll.windows.AuctionHouse", "StickScroll" }, { "stickScroll.windows.Communities", "StickScroll" },
       { "ahBuyConfirm.enabled", "AHBuyConfirm" }, { "ahXShortcuts.enabled", "AHXShortcuts" },
       { "ahSearchShortcuts.enabled", "AHSearchShortcuts" }, { "ahSellPlace.enabled", "AHSellPlace" },
-      { "flightList.enabled", "FlightList" },
+      { "flightList.enabled", "FlightList" }, { "whatsNew.enabled", "WhatsNew" },
     }
     local calls
 
@@ -467,6 +480,8 @@ describe("Settings window (spec 038 T3)", function()
 
     it("the list: Up and Down pick the page, A and Right enter it, nothing wraps, B closes", function()
       Press("PADDUP")
+      assert.equal("list general", Focus())
+      Press("PADDDOWN")
       assert.equal("list rings", Focus())
       Press("PADDDOWN")
       assert.equal("list windows", Focus())
@@ -490,6 +505,8 @@ describe("Settings window (spec 038 T3)", function()
 
     it("LB and RB change the page and stop at the ends, from the list and from a row", function()
       Press("PADLSHOULDER")
+      assert.equal("list general", Focus())
+      Press("PADRSHOULDER")
       assert.equal("list rings", Focus())
       Press("PADRSHOULDER")
       assert.equal("list windows", Focus())
@@ -504,14 +521,15 @@ describe("Settings window (spec 038 T3)", function()
     end)
 
     it("rows: Down stops at the last, Up from the first reaches Defaults, and back", function()
+      OpenRings()
       local opened = 0
       Internal.OpenDefaults = function() opened = opened + 1 end
       Press("PADDRIGHT")
       for _ = 1, 6 do Press("PADDDOWN") end
-      assert.equal("minimapButton.enabled", Focus())
+      assert.equal("ringEditor", Focus())
       Press("PADDLEFT", "PADDRIGHT")
-      assert.equal("minimapButton.enabled", Focus()) -- the page's last focused row
-      for _ = 1, 5 do Press("PADDUP") end
+      assert.equal("ringEditor", Focus()) -- the page's last focused row
+      for _ = 1, 4 do Press("PADDUP") end
       assert.equal("defaults", Focus())
       Press("PADDUP", "PAD1")
       assert.equal("defaults", Focus())
@@ -525,6 +543,7 @@ describe("Settings window (spec 038 T3)", function()
     end)
 
     it("a select row: Left and Right step instead of leaving it; Left from any other row leaves", function()
+      OpenRings()
       Press("PADDRIGHT", "PADDDOWN", "PADDLEFT", "PADDRIGHT", "PADDRIGHT", "PADDLEFT")
       assert.equal("rings.style", Focus())
       Press("PADDUP", "PADDLEFT")
@@ -568,18 +587,19 @@ describe("Settings window (spec 038 T3)", function()
     end)
 
     it("the arrow and the control's own look follow the focus", function()
+      OpenRings()
       local list, rows = W().categories, W().rows
-      assert.equal(list[1], ArrowOn())
+      assert.equal(list[2], ArrowOn())
       assert.same({ "RIGHT", "LEFT", 7 }, { W().arrow:GetPoint(1), select(3, W().arrow:GetPoint(1)),
         (select(4, W().arrow:GetPoint(1))) })
       assert.is_true(W().arrow:GetFrameLevel() > 505) -- over the border and its glow
-      assert.is_true(list[1].band:IsShown())
+      assert.is_true(list[2].band:IsShown())
       Press("PADDRIGHT")
       assert.equal(rows[1], ArrowOn())
       assert.equal(30, (select(4, W().arrow:GetPoint(1)))) -- 230 from the window's left
       assert.is_true(rows[1].band:IsShown())
-      assert.is_false(list[1].band:IsShown())
-      assert.is_true(list[1].selected:IsShown()) -- keeps its gold bar
+      assert.is_false(list[2].band:IsShown())
+      assert.is_true(list[2].selected:IsShown()) -- keeps its gold bar
       Press("PADDDOWN", "PADDDOWN", "PADDDOWN")
       assert.is_true(rows[4].button.highlightLocked)
       assert.is_false(rows[1].band:IsShown())
@@ -592,7 +612,7 @@ describe("Settings window (spec 038 T3)", function()
 
     it("the selected category is white with the gold bar, the others gold", function()
       Press("PADDDOWN")
-      for i, selected in ipairs({ false, true, false, false }) do
+      for i, selected in ipairs({ false, true, false, false, false }) do
         assert.equal(selected, W().categories[i].selected:IsShown())
         assert.equal(selected and "GameFontHighlight" or "GameFontNormal", W().categories[i].label.fontObject)
       end
@@ -640,7 +660,7 @@ describe("Settings window (spec 038 T3)", function()
   describe("tooltip (AC12)", function()
     before_each(function()
       Init()
-      Window.Open()
+      OpenRings()
     end)
 
     local function AssertTip(id, index)
@@ -672,14 +692,14 @@ describe("Settings window (spec 038 T3)", function()
 
     it("the mouse wins over the focus, which comes back when it leaves", function()
       Press("PADDRIGHT")
-      Hover(W().rows[5])
-      AssertTip("minimapButton.enabled", 5)
-      assert.is_true(W().rows[5].band:IsShown())
+      Hover(W().rows[4])
+      AssertTip("ringEditor", 4)
+      assert.is_true(W().rows[4].band:IsShown())
       Press("PADDDOWN")
-      AssertTip("minimapButton.enabled", 5)
-      Leave(W().rows[5])
+      AssertTip("ringEditor", 4)
+      Leave(W().rows[4])
       AssertTip("rings.style", 2)
-      assert.is_false(W().rows[5].band:IsShown())
+      assert.is_false(W().rows[4].band:IsShown())
       Press("PAD2")
       Hover(W().rows[1])
       AssertTip("rings.enabled", 1)
@@ -765,7 +785,7 @@ describe("Settings window (spec 038 T3)", function()
       calls = {}
       ns.Rings.StyleChanged = function() calls[#calls + 1] = "StyleChanged" end
       ns.RingFlick.SettingsChanged = function() calls[#calls + 1] = "FlickChanged" end
-      Window.Open()
+      OpenRings()
       wow.sounds = {}
     end
 
@@ -806,9 +826,9 @@ describe("Settings window (spec 038 T3)", function()
       end
       assert.is_nil(W().rows[1].select)
       local control = Select("rings.style")
-      W().categories[2]:Click()
+      W().categories[3]:Click()
       assert.is_false(control.parent:IsShown())
-      W().categories[1]:Click()
+      W().categories[2]:Click()
       assert.is_true(control.box:IsVisible())
     end)
 
@@ -868,14 +888,14 @@ describe("Settings window (spec 038 T3)", function()
       assert.equal("A Select, B Cancel", FooterText())
       assert.is_nil(ArrowOn())
       assert.is_false(GameTooltip:IsShown())
-      Hover(W().rows[5])
+      Hover(W().rows[4])
       assert.is_false(GameTooltip:IsShown())
-      Leave(W().rows[5])
+      Leave(W().rows[4])
       Press("PADDDOWN")
       assert.equal("flyout", control:GetHighlighted())
       Press("PADLSHOULDER", "PADRSHOULDER", "PADDLEFT", "PADDRIGHT")
       assert.is_true(control:IsOpen())
-      assert.equal(1, State().page)
+      assert.equal(2, State().page)
       Press("PAD2")
       AssertSaved(SELECTS[1], SELECTS[1][3], true)
       assert.equal("A Select, LB/RB Category, B Back", FooterText())
@@ -888,7 +908,7 @@ describe("Settings window (spec 038 T3)", function()
       local control, other = Select("rings.style"), Select("ringFlick")
       local outside = {
         window = function() local f = W().frame f.scripts.OnMouseUp(f, "LeftButton") end,
-        category = function() W().categories[2]:Click() end,
+        category = function() W().categories[3]:Click() end,
         checkbox = function() W().rows[1]:Click() end,
         ["the row behind"] = function() W().rows[2]:Click() end,
         ["Edit Rings"] = function() W().rows[4].button:Click() end,
@@ -949,7 +969,7 @@ describe("Settings window (spec 038 T3)", function()
       end
       assert.equal("rings.enabled", Focus())
       Press("PADDDOWN")
-      assert.equal("minimapButton.enabled", Focus())
+      assert.equal("rings.enabled", Focus()) -- every row below is greyed
       assert.same({}, calls)
       assert.same({}, wow.sounds)
       Row("rings.enabled"):Click()
@@ -1029,6 +1049,7 @@ describe("Settings window (spec 038 T3)", function()
       local db = SofaboundDB
       db.rings.enabled, db.rings.style, db.ringFlick = false, "flyout", false
       db.minimapButton.enabled, db.minimapButton.angle = false, 12
+      db.whatsNew.enabled = false
       for _, key in ipairs({ "tabSwitch", "stickScroll" }) do
         db[key].enabled, db[key].windows.AuctionHouse, db[key].windows.Communities = false, false, false
       end
@@ -1057,7 +1078,7 @@ describe("Settings window (spec 038 T3)", function()
     before_each(function()
       local ring = { id = "1", style = "flyout", slices = { { kind = "item", id = 111 } } }
       Init({ char = { rings = { list = { ring } } } })
-      Window.Open()
+      OpenRings()
       wow.sounds = {}
     end)
 
@@ -1115,7 +1136,7 @@ describe("Settings window (spec 038 T3)", function()
     end)
 
     it("each button works by mouse and key, resets its pages only, and focus returns to Defaults", function()
-      for i, page in ipairs({ "rings", "windows", "auctionHouse", "social" }) do
+      for i, page in ipairs({ "general", "rings", "windows", "auctionHouse", "social" }) do
         for button, key in ipairs(MOUSE_AND_KEY) do
           for _, act in ipairs({ function() Dialog().buttons[button]:Click() end, function() Press(key) end }) do
             ChangeAll()
@@ -1125,7 +1146,7 @@ describe("Settings window (spec 038 T3)", function()
             wow.sounds = {}
             act()
             local expected = {}
-            for n = 1, 4 do expected[n] = button == 1 or (button == 2 and n == i) end
+            for n = 1, 5 do expected[n] = button == 1 or (button == 2 and n == i) end
             assert.same(expected, AtDefault(), page .. " " .. key)
             assert.is_false(Dialog():IsShown())
             assert.equal("defaults", Focus())
@@ -1173,10 +1194,10 @@ describe("Settings window (spec 038 T3)", function()
       assert.is_true(Dialog():IsShown())
       wow.KeyDown("PAD3")
       assert.is_true(Dialog():IsShown())
-      assert.same({ false, false, false, false }, AtDefault())
+      assert.same({ false, false, false, false, false }, AtDefault())
       wow.ReleaseKey("PAD3")
       assert.is_false(Dialog():IsShown())
-      assert.same({ true, false, false, false }, AtDefault())
+      assert.same({ false, true, false, false, false }, AtDefault())
       assert.equal("", XAction())
       assert.is_true(Bound()) -- the window's own keys stay
     end)
@@ -1201,7 +1222,7 @@ describe("Settings window (spec 038 T3)", function()
       Press("PAD1", "PAD3", "PAD2")
       for _, button in ipairs(Dialog().buttons) do button:Click() end
       wow.inCombat = false
-      assert.same({ false, false, false, false }, AtDefault())
+      assert.same({ false, false, false, false, false }, AtDefault())
       assert.is_true(Dialog():IsShown())
     end)
 
@@ -1209,7 +1230,7 @@ describe("Settings window (spec 038 T3)", function()
       Window.Close()
       for _, name in ipairs({ "Rings", "RingFlick", "RingEditor", "MinimapButton", "TabSwitch", "StickScroll",
         "AHBuyConfirm", "AHXShortcuts", "AHSearchShortcuts", "AHSellPlace", "FlightList",
-        "BuffThanks" }) do ns[name] = nil end
+        "BuffThanks", "WhatsNew" }) do ns[name] = nil end
       Window.Open()
       W().defaults:Click()
       Press("PAD3")
@@ -1222,7 +1243,7 @@ describe("Settings window (spec 038 T3)", function()
   describe("closing (AC7)", function()
     before_each(function()
       Init()
-      Window.Open()
+      OpenRings()
       Press("PADDRIGHT", "PADDUP")
       Hover(W().rows[4].button)
       wow.sounds = {}
@@ -1248,14 +1269,14 @@ describe("Settings window (spec 038 T3)", function()
         assert.same({}, wow.uiPanelCalls)
         Window.Open()
         assert.same({ CLOSE, OPEN }, Sounds())
-        assert.equal("list rings", Focus())
+        assert.equal("list general", Focus())
         assert.is_true(Bound())
         assert.is_false(GameTooltip:IsShown())
       end)
     end
 
     local OPENED = {
-      ["a list"] = function() W().rows[2].select.box:Click() end,
+      ["a list"] = function() Row("rings.style").select.box:Click() end,
       ["the dialog"] = function() W().defaults:Click() end,
     }
     for what, open in pairs(OPENED) do
@@ -1270,7 +1291,7 @@ describe("Settings window (spec 038 T3)", function()
           assert.equal("", GetBindingAction("PAD3", true))
           assert.same({ CLOSE }, Sounds())
           Window.Open()
-          assert.same({ "browse", "list rings" }, { State().mode, Focus() })
+          assert.same({ "browse", "list general" }, { State().mode, Focus() })
           assert.equal("A Select, LB/RB Category, B Close", FooterText())
           open() -- and works again
           assert.are_not.equal("browse", State().mode)
@@ -1316,7 +1337,7 @@ describe("Settings window (spec 038 T3)", function()
     it("keys and clicks do nothing in lockdown while it's still shown", function()
       wow.inCombat = true
       Press(unpack(KEYS))
-      W().categories[2]:Click()
+      W().categories[3]:Click()
       W().rows[1]:Click()
       W().rows[4].button:Click()
       W().defaults:Click()
@@ -1405,7 +1426,7 @@ describe("Settings window (spec 038 T3)", function()
       Editor.Open("2")
       Press("PADDRIGHT", "PADDUP", "PAD1")
       AssertOnly("settings")
-      assert.equal("list rings", Focus())
+      assert.equal("list general", Focus())
       assert.equal("A Select, LB/RB Category, B Back", FooterText())
       Press("PADDRIGHT", "PAD2") -- into the rows and out again: not the way back yet
       AssertOnly("settings")
@@ -1527,11 +1548,11 @@ describe("Settings window (spec 038 T3)", function()
       for _, turnOn in ipairs(on) do
         ViaEditor("2")
         Row("rings.enabled"):Click()
-        W().categories[1]:Click()
+        W().categories[2]:Click()
         assert.equal("A Select, LB/RB Category, B Close", FooterText())
         turnOn()
         assert.is_true(SofaboundDB.rings.enabled)
-        W().categories[1]:Click()
+        W().categories[2]:Click()
         assert.equal("A Select, LB/RB Category, B Back", FooterText())
         Press("PAD2")
         AssertOnly("editor")

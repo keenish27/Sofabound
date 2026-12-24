@@ -122,6 +122,37 @@ describe("WindowKeys (spec 038 T1)", function()
     end)
   end)
 
+  describe("onTouch", function()
+    local log, keys
+
+    before_each(function()
+      log = {}
+      keys = WindowKeys.New({ owner = _G.CreateFrame("Frame"), prefix = "SofaboundTest_Touch", bindings = BINDINGS,
+        release = { B = true }, onInput = function(input) log[#log + 1] = input end,
+        onTouch = function() log[#log + 1] = keys.IsPressed("B") and "down" or "up" end })
+      keys.Bind()
+    end)
+
+    it("reports each press and release of a release input only, before onInput", function()
+      wow.PressKey("PAD1")
+      wow.PressKey("PAD2")
+      assert.same({ "A", "down", "up", "B" }, log)
+    end)
+
+    it("reports a release whose press went elsewhere, without an input", function()
+      wow.ReleaseKey("PAD2")
+      assert.same({ "up" }, log)
+    end)
+
+    it("reports ClearPressed only when it forgets a press", function()
+      keys.ClearPressed()
+      assert.same({}, log)
+      wow.KeyDown("PAD2")
+      keys.ClearPressed()
+      assert.same({ "down", "up" }, log)
+    end)
+  end)
+
   describe("combat", function()
     it("Unbind in lockdown makes no override call; the keys are freed once after combat", function()
       first.keys.Bind()

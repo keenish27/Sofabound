@@ -200,6 +200,22 @@ describe("SettingsState (spec 038 T2)", function()
       assert.is_false(State.FocusRow(state, "nothing"))
     end)
 
+    it("GoToRow finds a row on any page; a greyed or unknown one changes nothing (spec 041)", function()
+      state = State.New(Grey("f"))
+      assert.is_true(State.GoToRow(state, "g"))
+      At(2, "rows", "g")
+      for _, id in ipairs({ "f", "nothing" }) do
+        assert.is_false(State.GoToRow(state, id))
+        At(2, "rows", "g")
+      end
+      assert.is_true(State.GoToRow(state, "b"))
+      At(1, "rows", "b")
+      Press("DOWN", "B")
+      At(1, "list", nil)
+      Press("A")
+      At(1, "rows", "c") -- the page's last focused row, as after any other move
+    end)
+
     it("with no enabled row, entering goes to Defaults", function()
       state = State.New(Grey("a", "b", "c", "d"))
       Press("A")

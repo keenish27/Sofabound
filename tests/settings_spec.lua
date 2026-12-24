@@ -51,17 +51,17 @@ describe("Settings.lua (spec 038 T6)", function()
       ["the Options page's button"] = function() OptionsRow().Click() end,
     }
     for name, open in pairs(WAYS) do
-      it(name .. " opens on Rings with focus in the list, also after another page", function()
+      it(name .. " opens on General with focus in the list, also after another page", function()
         Init()
         for _ = 1, 2 do
           open()
           assert.is_true(Window.IsShown())
           assert.is_false(ns.RingEditor.IsShown())
           local state = ns.SettingsWindowInternal.State()
-          assert.same({ "rings", "list" }, { state.pages[state.page].id, state.area })
+          assert.same({ "general", "list" }, { state.pages[state.page].id, state.area })
           wow.PressKey("PADRSHOULDER")
           wow.PressKey("PADDRIGHT")
-          assert.same({ "windows", "rows" }, { state.pages[state.page].id, state.area })
+          assert.same({ "rings", "rows" }, { state.pages[state.page].id, state.area })
           Window.Close()
         end
         AssertRed()

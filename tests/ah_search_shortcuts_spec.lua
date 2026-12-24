@@ -260,6 +260,9 @@ describe("AHSearchShortcuts (spec 028 T1)", function()
       { "a raising Settings window read",
         function() ns.SettingsWindow.HoldsKeys = function() error("x") end; Poll() end,
         function() ns.SettingsWindow = nil; Poll() end }, -- a missing module counts as closed
+      { "the What's New window holding the keys",
+        function() ns.WhatsNew.HoldsKeys = function() return true end; Poll() end,
+        function() ns.WhatsNew.HoldsKeys = function() return false end; Poll() end },
     }
     for _, case in ipairs(cases) do
       it("clears both bindings and icons with " .. case[1] .. ", and they come back", function()

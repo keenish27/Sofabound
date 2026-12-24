@@ -247,6 +247,10 @@ something as confirmed unless the user saw it.
   window's own HIGH parts. Red error text stayed readable, and our Settings window (DIALOG) stayed in front. `SetFrameStrata("MEDIUM")` then
   `SetFrameLevel(1)` let the character window cover it again. So children with set levels (border 500, title 510) seem to move with
   the frame's level; their levels weren't read. Untested: in combat, the scroll bar, over a pop-up, and the ring editor.
+- **A Sofabound window can open by itself just after login or `/reload` and take controller focus** (spec 041, 2026-12-23, out of
+  combat): it kept focus, one fresh A closed it, then A jumped, LT/RT reached the action bars and abilities worked, with no "Interface
+  action failed". It opens about 2 seconds after the loading screen, using `LOADING_SCREEN_DISABLED` with `PLAYER_ENTERING_WORLD` as the
+  fallback. Untested: the event's own timing, and zoning (C5, C6).
 
 ## Smart navigation: D-pad cursor and scrolling
 - `SmartNavigation:SetScrollFrameForFrame(AuctionHouseFrame, <list>.ScrollBox)` called from addon

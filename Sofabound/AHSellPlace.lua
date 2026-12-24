@@ -88,6 +88,7 @@ local function IsGamepadStyle() return ModuleSays(ns.ControllerUI, "IsGamepadSty
 local function IsFocused() return ModuleSays(ns.TabSwitch, "IsControllerFocused", TABSWITCH_KEY) end
 local function OwnWindowHoldsKeys()
   return ModuleBlocks(ns.RingEditor, "HoldsKeys") or ModuleBlocks(ns.SettingsWindow, "HoldsKeys")
+    or ModuleBlocks(ns.WhatsNew, "HoldsKeys")
 end
 
 --- The AH's Sell tab is showing (its listing read is exactly true). A failing read counts as false.

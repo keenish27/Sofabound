@@ -376,6 +376,8 @@ describe("AHSellPlace (specs 029, 034)", function()
       { "the Settings window holding the keys",
         function() ns.SettingsWindow.HoldsKeys = function() return true end end },
       { "a raising Settings window read", function() ns.SettingsWindow.HoldsKeys = function() error("x") end end },
+      { "the What's New window holding the keys",
+        function() ns.WhatsNew.HoldsKeys = function() return true end end },
       { "no cursor item", function() wow.SetCursorItem(nil) end },
       { "a failing cursor read", function() wow.cursorItemRaises = true end },
       { "no C_Cursor", function() _G.C_Cursor = nil end },

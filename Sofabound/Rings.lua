@@ -58,16 +58,16 @@
 --    old check closed every ring whenever any such window was showing, not when one opened, so a
 --    window that was already up (stuck, see-through, off screen or another addon's) shut every ring
 --    0.2 s after it opened.
---  * The exceptions are Sofabound's own ring editor and Settings window: while one holds the keys, an open
+--  * The exceptions are Sofabound's own ring editor, Settings window and What's New: while one holds the keys, an open
 --    ring closes at the next editor check (every Rings.EDITOR_POLL seconds), because the ring holds B
---    and the camera stick, which the window's controller navigation also uses. Both are read through
+--    and the camera stick, which the window's controller navigation also uses. All are read through
 --    their HoldsKeys, looked up at call time; a missing module or function, an error or any result but
---    true means no. Open without focus, they leave rings alone. Both (unprotected windows) are in
+--    true means no. Open without focus, they leave rings alone. All (unprotected windows) are in
 --    UISpecialFrames, for Escape only.
 --    Sofabound never adds a ring frame there (Blizzard's Escape handling would hide a protected frame
 --    from insecure code).
 --    The editor check is insecure, reads nothing in combat, closes with Ring.CloseAll and never sets
---    pendingClose: both windows close for combat anyway. Ring frames, their watchers and the editor all
+--    pendingClose: the windows close for combat anyway. Ring frames, their watchers and the editor all
 --    hide with the UI, so it doesn't run while the UI is hidden.
 --  * Both checks run on an unprotected child of each ring frame (its watcher), so its OnUpdate runs
 --    only while that ring is open. The editor check runs first; if it closes the ring, the press
@@ -287,9 +287,10 @@ local function WindowHoldsKeys(window)
   return ok and holds == true
 end
 
--- The ring editor or the Settings window, looked up at call time, holds the keys.
+-- The ring editor, the Settings window or What's New, looked up at call time, holds the keys.
 local function EditorHoldsKeys()
   return WindowHoldsKeys(ns.RingEditor) or WindowHoldsKeys(ns.SettingsWindow)
+    or WindowHoldsKeys(ns.WhatsNew)
 end
 
 -- Every Rings.EDITOR_POLL seconds, out of combat: closes every ring while the editor holds the keys. In

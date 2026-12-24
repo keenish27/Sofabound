@@ -5,6 +5,9 @@
 - The list needs Enable Gamepad UI (Beta) on; with it off, and for mouse players, the flight map is as before. It hides in combat. It's on by default; turn off "Flight List" on the Windows page of Sofabound Settings if you don't want it.
 - New: your character can thank players who give you a long buff, with the `/thank` emote. It's off by default; turn it on with "Thank Players for Buffs" on the new Social page of Sofabound Settings. Choose Everyone, My Group (your party or raid) or Not in My Group.
 - It counts buffs that last 5 minutes or more, and thanks each player at most once every 5 minutes. Buffs you get in combat are never thanked.
+- New: a What's New window tells you what changed. It opens by itself once after an update, for your whole account, and waits until you're out of combat. Turn off "Show What's New" on the new General page of Sofabound Settings if you don't want it to.
+- To see What's New again, type `/sofa new` or press Open What's New on the General page. Both work out of combat, also with Show What's New off.
+- Sofabound Settings has a new General page, and opens on it. Minimap Button moved there from the Rings page and keeps your choice.
 
 ## 0.11.0 — 2026-12-22
 - New: a Sofabound Settings window, made for the controller and the mouse, with Rings, Windows and Auction House pages. Changes apply at once. Open it with `/sofa settings`, a right-click on the minimap button, the ring editor's new Settings button, or Open Settings under Options, AddOns, Sofabound, which no longer lists the settings itself. It works out of combat only, and closes when combat starts.

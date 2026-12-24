@@ -3,7 +3,7 @@
 -- still reach `onInput`, so it must do nothing in combat or while its window is hidden.
 local _, ns = ...
 
-local type, ipairs, pairs, error = type, ipairs, pairs, error
+local type, ipairs, pairs, next, error = type, ipairs, pairs, next, error
 local InCombatLockdown, CreateFrame = InCombatLockdown, CreateFrame
 
 local WindowKeys = {}
@@ -17,7 +17,7 @@ local sets = {} -- owner frame -> its key set
 
 --- The button a key clicks. `onRelease` inputs act on the release, so a key that closes the window doesn't
 -- leave its release to Blizzard, and only if this set got the press (it may have gone to another window).
-local function NewKeyButton(owner, name, input, onRelease, pressed, onInput)
+local function NewKeyButton(owner, name, input, onRelease, pressed, onInput, onTouch)
   local button = CreateFrame("Button", name, owner)
   button:SetSize(1, 1)
   button:SetAlpha(0)
@@ -25,12 +25,10 @@ local function NewKeyButton(owner, name, input, onRelease, pressed, onInput)
   if onRelease then
     button:RegisterForClicks("AnyDown", "AnyUp")
     button:SetScript("OnClick", function(_, _, down)
-      if down then
-        pressed[input] = true
-      elseif pressed[input] then
-        pressed[input] = nil
-        onInput(input)
-      end
+      local began = pressed[input]
+      pressed[input] = down and true or nil
+      if onTouch then onTouch() end
+      if began and not down then onInput(input) end
     end)
   else
     button:RegisterForClicks("AnyDown")
@@ -56,11 +54,13 @@ end
 --  * bindings: a list of { key, input, suffix }. Only read.
 --  * release: a set of the inputs that act on the key's release, e.g. { B = true }.
 --  * onInput(input): runs for each input.
+--  * onTouch(): optional. Runs at each press and release of a `release` input, before onInput, also when the press
+--    went elsewhere, and when ClearPressed forgets a press.
 --  * window: optional, the window registered with WindowFocus.lua. The set never takes keys while it has no focus.
 --  * mayTake(): optional. The set never takes keys while it's false.
--- Returns { Bind, Unbind, ClearPressed }, called without self.
+-- Returns { Bind, Unbind, ClearPressed, IsPressed }, called without self.
 function WindowKeys.New(options)
-  local owner, onInput = options.owner, options.onInput
+  local owner, onInput, onTouch = options.owner, options.onInput, options.onTouch
   if sets[owner] then error("WindowKeys.New: this owner already has a key set", 2) end
 
   local set, keys, pressed = {}, {}, {}
@@ -79,7 +79,7 @@ function WindowKeys.New(options)
     local name = options.prefix .. binding.suffix
     -- `action` is what GetBindingAction gives while this set owns the key; built once so the poll allocates nothing.
     keys[i] = { key = binding.key, name = name, action = "CLICK " .. name .. ":LeftButton" }
-    NewKeyButton(owner, name, binding.input, release[binding.input], pressed, onInput)
+    NewKeyButton(owner, name, binding.input, release[binding.input], pressed, onInput, onTouch)
   end
 
   local function Poll(self, elapsed)
@@ -120,8 +120,13 @@ function WindowKeys.New(options)
 
   --- Forgets every press, so its release does nothing. Call when the window shows and hides.
   function set.ClearPressed()
+    local any = next(pressed) ~= nil
     for input in pairs(pressed) do pressed[input] = nil end
+    if any and onTouch then onTouch() end
   end
+
+  --- Whether a `release` input's press arrived and its release hasn't. A lost release leaves this true.
+  function set.IsPressed(input) return pressed[input] == true end
 
   function set.FreePending()
     if unbindPending and not InCombatLockdown() and not owner:IsVisible() then set.Unbind() end

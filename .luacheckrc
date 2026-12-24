@@ -43,6 +43,10 @@ read_globals = {
   -- AHSellPlace.lua and AHXShortcuts.lua (spec 034), which do nothing while one is shown.
   "AUCTION_HOUSE_STATIC_POPUPS",
   "StaticPopup_Visible",
+  -- What's New waits while a pop-up or Blizzard's own What's New window is shown (spec 041): StaticPopup.lua:1051, and
+  -- Blizzard_SplashFrame, which may not load on Forever. Only WhatsNewLogin.lua reads them, at call time, under pcall.
+  "StaticPopup_IsAnyDialogShown",
+  "SplashFrame",
   "AuctionHouseMultisellProgressFrame",
   -- C_Container.GetContainerNumSlots / GetContainerItemID: `/sofa ring add <name>` bag lookup (spec 008).
   "C_Container",
@@ -310,8 +314,8 @@ read_globals = {
   "C_TransmogOutfitInfo",
   "GetFlyoutInfo",
   -- UISpecialFrames: Blizzard's list of Escape-closable frame names. Only WindowParts.lua uses it: it adds
-  -- the names of the editor's window (spec 011), the Place panel (spec 033) and the Settings window (spec 038),
-  -- once each. All are unprotected. No ring frame is ever added, and it no longer closes rings (spec 025).
+  -- the names of the editor's window (spec 011), the Place panel (spec 033), the Settings window (spec 038)
+  -- and What's New (spec 041), once each. All are unprotected. No ring frame is ever added, and it no longer closes rings (spec 025).
   "UISpecialFrames",
   "UnitName",
   -- Spec 040, only in BuffThanks.lua: C_UnitAuras' GetAuraDataByAuraInstanceID and GetAuraCasterGUID read the
