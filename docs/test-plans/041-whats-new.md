@@ -15,7 +15,8 @@ just after login and taking the controller) has never been seen in game.** You a
 - Controller with Enable Gamepad UI (Beta) on, plus mouse and keyboard.
 - **RESET** means: type `/run SofaboundDB.whatsNew.seen=nil` then `/reload`. It only forgets that you saw the notes.
   If the client asks whether to allow custom scripts, allow it.
-- "Grey" means: Close is greyed with no A icon for about a second, then lights up.
+- "Grey" means: Close is greyed with no A icon, and lights up once A and B have been left alone for about a second. Mashing or
+  holding either keeps it grey, so that isn't a fail (F1).
 
 ## Install
 
@@ -40,8 +41,8 @@ Do not copy over it. Don't type anything else first: your first login is step A1
 - **B2** Open your bags. Start a fight with something weak and type `/sofa new`. Pass: only the chat line "What's New can
   be opened after combat."
 - **B3** Still fighting, **RESET**. Pass: nothing during the fight; the window comes after it, grey.
-- **B4** In that first second, **LT/RT to the bags and back**. Pass: no A icon or glow while away, no icon until the
-  second ends. Away again afterwards: no glow or icon, A works the bags. Back: both return, A closes it.
+- **B4** While it's grey, **LT/RT to the bags and back**. Pass: no A icon or glow while away, no icon until
+  Close lights up. Away again afterwards: no glow or icon, A works the bags. Back: both return, A closes it.
 - **B5** **RESET** near an enemy. With the window open, attack it (right-click it with the mouse, or let it come).
   Pass: the window closes at once, and comes back after the fight, grey again. If you can, have the loot window open as
   it returns. No errors.
@@ -96,3 +97,14 @@ Do not copy over it. Don't type anything else first: your first login is step A1
   first seen. Issue F1.
 - Extra check, `/reload` without pressing anything: whether Close was grey or lit when first seen: couldn't tell.
 - Everything else: untested.
+
+### To retest after F1 (all untested again)
+- **A1** as written, mashing A for a few seconds after the window appears too. Pass: Close is grey when first seen, stays grey while
+  mashing, and lights up about a second after the last press.
+- **A3** One fresh A closes it. Then A jumps and LT/RT reach the action bars.
+- **B1** The same on a reload.
+- **B1a (new)** **RESET**, press nothing. **RECORD** whether Close was grey or lit when the window was first seen, and whether it went lit,
+  then grey again. Pass: grey when first seen.
+- **B1b (new)** **RESET**. When the window appears, press and **hold A for 3 seconds**, then let go. Pass: Close stays grey while held, letting
+  go doesn't close the window, and Close lights up about a second later.
+- **B3 to B6**, **C3**, **C4**, **D2** and **D9** also use the changed code. They hadn't been tested before.

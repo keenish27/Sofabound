@@ -1,4 +1,4 @@
--- What's New opening by itself (spec 041): when it does, what holds it back, what counts as seen, and the first second.
+-- What's New opening by itself (spec 041): when it does, what holds it back, what counts as seen, and the grey Close.
 local wow = require("tests.wow_stubs")
 
 local COMBAT_RESTRICTION = 0 -- Enum.AddOnRestrictionType.Combat
@@ -47,7 +47,7 @@ describe("What's New by itself (spec 041)", function()
     end
   end
 
-  -- Logs in as after an update, until the window is open. `past`: also past its first second.
+  -- Logs in as after an update, until the window is open. `past`: also past its grey second.
   local function OpenByItself(past)
     Login({})
     wow.AdvanceTime(2)
@@ -64,7 +64,7 @@ describe("What's New by itself (spec 041)", function()
     wow.FireEvent("PLAYER_REGEN_ENABLED")
   end
 
-  -- `waiting`: in the first second.
+  -- `waiting`: Close is still grey.
   local function AssertGuarded(waiting)
     local button = F().bottomClose
     assert.is_true(Shown())
@@ -501,8 +501,89 @@ describe("What's New by itself (spec 041)", function()
       LoadingStarts()
       AssertStaysClosed()
       LoadingEnds()
-      wow.AdvanceTime(0.5)
+      wow.AdvanceTime(1.9)
+      assert.is_false(Shown())
+      wow.AdvanceTime(0.1)
       AssertGuarded(true)
+    end)
+
+    it("the login's own ending while it waits starts the 2 seconds over", function()
+      for _, reload in ipairs({ false, true }) do
+        Load({})
+        LoadingStarts()
+        EnterWorld(not reload, reload)
+        wow.AdvanceTime(1.5)
+        LoadingEnds()
+        wow.AdvanceTime(1.9)
+        assert.is_false(Shown())
+        wow.AdvanceTime(0.1)
+        AssertGuarded(true)
+        wow.AdvanceTime(1)
+        AssertGuarded(false)
+      end
+    end)
+
+    it("the login's own ending with it open greys Close again for a full second, once", function()
+      for _, before in ipairs({ 0.6, 5 }) do -- still grey, and lit
+        OpenByItself()
+        wow.AdvanceTime(before)
+        LoadingEnds()
+        AssertGuarded(true)
+        wow.AdvanceTime(0.9)
+        wow.PressKey("PAD1")
+        AssertGuarded(true)
+        wow.AdvanceTime(0.9)
+        AssertGuarded(true)
+        wow.AdvanceTime(0.1)
+        AssertGuarded(false)
+        LoadingEnds() -- a later screen's
+        AssertGuarded(false)
+      end
+    end)
+
+    it("a button held since before that end doesn't close it on release", function()
+      OpenByItself(true)
+      wow.KeyDown("PAD1")
+      wow.SetKeyDown("PAD1", true)
+      LoadingEnds()
+      wow.AdvanceTime(3)
+      AssertGuarded(true)
+      wow.ReleaseKey("PAD1")
+      AssertGuarded(true)
+      wow.AdvanceTime(1)
+      AssertGuarded(false)
+    end)
+
+    it("a later one's end doesn't grey it, when the login's own came early or never", function()
+      for _, early in ipairs({ true, false }) do
+        Load({})
+        if early then LoadingEnds() end
+        EnterWorld(true)
+        wow.AdvanceTime(3)
+        AssertGuarded(false)
+        EnterWorld() -- as if the start of the later one weren't reported
+        LoadingEnds()
+        AssertGuarded(false)
+      end
+    end)
+
+    it("the login's own ending never greys one the player opened, also when its turn is still to come", function()
+      Login({})
+      SlashCmdList.SOFABOUND("new")
+      LoadingEnds()
+      AssertGuarded(false)
+      wow.AdvanceTime(3)
+      AssertGuarded(false)
+      wow.PressKey("PAD1")
+      assert.is_false(Shown())
+      AssertStaysClosed()
+    end)
+
+    it("the login's own ending opens nothing after the window was closed", function()
+      OpenByItself()
+      F().CloseButton:Click()
+      LoadingEnds()
+      AssertStaysClosed()
     end)
   end)
 
@@ -517,37 +598,120 @@ describe("What's New by itself (spec 041)", function()
     assert.equal(1, #wow.timers)
   end)
 
-  describe("the first second (AC14)", function()
-    it("A, B and a click do nothing, then a fresh press closes it", function()
+  describe("until A and B are left alone for a second (AC14)", function()
+    it("mashing keeps it grey, with one timer, then a fresh press closes it", function()
       for _, key in ipairs({ "PAD1", "PAD2" }) do
         OpenByItself()
         AssertGuarded(true)
-        for _ = 1, 3 do
-          wow.PressKey("PAD1")
-          wow.PressKey("PAD2")
-          F().bottomClose:Click()
-          wow.AdvanceTime(0.25)
+        local timers = #wow.timers
+        for i = 1, 20 do
+          wow.PressKey(i % 2 == 0 and "PAD1" or "PAD2")
+          assert.equal(timers, #wow.timers)
+          wow.AdvanceTime(0.3)
           AssertGuarded(true)
         end
-        wow.AdvanceTime(0.25)
+        wow.AdvanceTime(0.6)
+        AssertGuarded(true)
+        wow.AdvanceTime(0.1)
         AssertGuarded(false)
         wow.PressKey(key)
         assert.is_false(Shown())
       end
     end)
 
-    it("a button held since before the window, or since that second, doesn't close it on release", function()
+    it("a click on the grey Close does nothing, and doesn't start the second over", function()
+      OpenByItself()
+      wow.AdvanceTime(0.5)
+      F().bottomClose:Click()
+      AssertGuarded(true)
+      wow.AdvanceTime(0.5)
+      AssertGuarded(false)
+    end)
+
+    it("a held button keeps it grey, and its release starts the second", function()
       for _, key in ipairs({ "PAD1", "PAD2" }) do
-        for _, early in ipairs({ true, false }) do
+        for _, readable in ipairs({ true, false }) do
           OpenByItself()
-          if not early then wow.KeyDown(key) end -- else its press went to the game
-          wow.AdvanceTime(1)
+          if not readable then _G.IsKeyDown = nil end
+          wow.KeyDown(key)
+          wow.SetKeyDown(key, true)
+          for _ = 1, 10 do
+            wow.AdvanceTime(0.55)
+            AssertGuarded(true)
+          end
           wow.ReleaseKey(key)
+          wow.AdvanceTime(0.9)
+          AssertGuarded(true)
+          wow.AdvanceTime(0.1)
           AssertGuarded(false)
           wow.PressKey(key)
           assert.is_false(Shown())
         end
       end
+    end)
+
+    it("a button held since before the window doesn't close it on release, during the wait or after", function()
+      for _, key in ipairs({ "PAD1", "PAD2" }) do
+        for _, during in ipairs({ true, false }) do
+          OpenByItself()
+          wow.AdvanceTime(during and 0.9 or 1)
+          wow.ReleaseKey(key) -- its press went to the game
+          if during then
+            wow.AdvanceTime(0.9)
+            AssertGuarded(true)
+            wow.AdvanceTime(0.1)
+          end
+          AssertGuarded(false)
+          wow.PressKey(key)
+          assert.is_false(Shown())
+        end
+      end
+    end)
+
+    describe("a release that never arrives doesn't keep it grey", function()
+      local function HoldA()
+        wow.KeyDown("PAD1")
+        wow.SetKeyDown("PAD1", true)
+      end
+
+      it("when the focus moves away and back", function()
+        OpenByItself()
+        HoldA()
+        wow.AdvanceTime(1.75)
+        wow.SetGamepadFocus(CreateFrame("Frame", nil, UIParent), true)
+        wow.AdvanceTime(0.75)
+        assert.is_false(F().bottomClose:IsEnabled()) -- a full second from then
+        wow.AdvanceTime(0.25)
+        assert.is_true(F().bottomClose:IsEnabled())
+        wow.SetGamepadFocus(F(), true)
+        AssertGuarded(false)
+        wow.PressKey("PAD1")
+        assert.is_false(Shown())
+      end)
+
+      it("when other UI took the key for a moment", function()
+        OpenByItself()
+        HoldA()
+        wow.SetKeyDown("PAD1", false)
+        wow.AdvanceTime(1)
+        AssertGuarded(false)
+        wow.ReleaseKey("PAD1") -- a late one closes nothing
+        assert.is_true(Shown())
+      end)
+
+      it("when combat or the player closes the window: the next opening starts afresh", function()
+        OpenByItself()
+        HoldA()
+        EnterCombat()
+        LeaveCombat()
+        wow.AdvanceTime(0.5)
+        AssertGuarded(true)
+        wow.AdvanceTime(1)
+        AssertGuarded(false)
+        F().CloseButton:Click()
+        SlashCmdList.SOFABOUND("new")
+        AssertGuarded(false)
+      end)
     end)
 
     it("the close X, Escape and scrolling work at once", function()
@@ -580,7 +744,7 @@ describe("What's New by itself (spec 041)", function()
       assert.is_false(Shown())
     end)
 
-    it("an old timer doesn't shorten the next first second", function()
+    it("an old timer doesn't shorten the next opening's", function()
       OpenByItself()
       EnterCombat()
       LeaveCombat()

@@ -3,9 +3,9 @@
 -- scrolling here: its handler stops the player walking.
 local _, ns = ...
 
-local ipairs, pcall, type = ipairs, pcall, type
-local InCombatLockdown, CreateFrame = InCombatLockdown, CreateFrame
--- UIParent and C_Timer are read at call time.
+local ipairs, pairs, pcall, type = ipairs, pairs, pcall, type
+local InCombatLockdown, CreateFrame, GetTime = InCombatLockdown, CreateFrame, GetTime
+-- UIParent, C_Timer and IsKeyDown are read at call time.
 
 local ControllerUI, ScrollList, Art = ns.ControllerUI, ns.ScrollList, ns.RingEditorArt
 local WindowParts = ns.WindowParts
@@ -27,7 +27,8 @@ local TEXT_GAP, NOTE_GAP = 4, 14 -- from a heading to its text, and from that to
 local TEXT_SPACING = 2
 local SCROLL_STEP = 60
 local SETTINGS_ROW = "whatsNew" -- the button row in SettingsData.lua that opens this window
-local GUARD = 1 -- seconds A, B and Close wait when it opens by itself
+local GUARD = 1 -- seconds A and B must be left alone before they and Close work, when it opens by itself
+local GUARD_KEYS = { A = "PAD1", B = "PAD2" }
 local SOUNDS = { open = "IG_CHARACTER_INFO_OPEN", close = "IG_CHARACTER_INFO_CLOSE" }
 
 -- LB, RB, Left and Right do nothing, but are taken so they don't reach the action bar.
@@ -44,8 +45,8 @@ local BINDINGS = {
 
 local frame, keys, list, content
 local notes = {} -- { heading, text } font strings, made when first needed, then reused
--- { byItself, guarded, fromSettings, fromEditor } from an opening until its close is reported, else nil. A new table
--- each time, so a late timer can tell its own opening. The last two are the way back.
+-- { byItself, guarded, touchedAt, fromSettings, fromEditor } from an opening until its close is reported, else nil.
+-- A new table each time, so a late timer can tell its own opening. The last two are the way back.
 local opening
 
 ---------------------------------------------------------------------------
@@ -129,16 +130,45 @@ local function OnInput(input)
   end
 end
 
---- Starts the first second of an opening by itself, so a stray press can't close it unread.
+local function OnTouch()
+  if opening then opening.touchedAt = GetTime() end
+end
+
+--- Whether A or B is down. The key itself is read too: a release can go elsewhere, and Close would stay grey.
+local function IsHeld()
+  for input, key in pairs(GUARD_KEYS) do
+    if keys.IsPressed(input) then
+      local ok, down = pcall(IsKeyDown, key)
+      if not (ok and down == false) then return true end
+    end
+  end
+  return false
+end
+
+--- Greys Close until A and B have been left alone for GUARD seconds, so mashing can't close the window unread.
+-- Called again while it's grey, it only starts that time over: one timer per opening.
 local function StartGuard()
   local mine = opening
+  OnTouch()
+  if mine.guarded then return end
   mine.guarded = true
-  C_Timer.After(GUARD, function()
+  local function Check()
     if opening ~= mine then return end
+    if IsHeld() then OnTouch() end
+    local left = mine.touchedAt + GUARD - GetTime()
+    if left > 0.001 then return C_Timer.After(left, Check) end -- not 0: rounding
     mine.guarded = false
-    keys.ClearPressed() -- a press begun during the second does nothing on release
+    keys.ClearPressed() -- one whose release was lost
     Redraw()
-  end)
+  end
+  C_Timer.After(GUARD, Check)
+end
+
+--- The login's loading screen ended after the window opened by itself, so the player sees it only now.
+function WhatsNew.RestartGuard()
+  if not (opening and opening.byItself and WhatsNew.IsShown()) then return end
+  StartGuard()
+  Redraw()
 end
 
 ---------------------------------------------------------------------------
@@ -222,7 +252,7 @@ local function NewKeys()
   frame.keyOwner = owner
   keys = ns.WindowKeys.New({
     owner = owner, prefix = "SofaboundWhatsNew_Key", bindings = BINDINGS, release = { A = true, B = true },
-    onInput = OnInput, window = frame,
+    onInput = OnInput, onTouch = OnTouch, window = frame,
   })
   ns.WindowFocus.Register(frame, function(focused)
     keys.ClearPressed()
@@ -263,7 +293,7 @@ function WhatsNew.Refusal()
 end
 
 --- Opens at the top of the notes, or leaves an open window as it is. Returns true when the window is shown.
--- `byItself`: not opened by the player, so A, B and Close wait a second.
+-- `byItself`: not opened by the player, so A, B and Close wait (StartGuard).
 function WhatsNew.Open(byItself)
   if WhatsNew.Refusal() then return false end
   if WhatsNew.IsShown() then return true end

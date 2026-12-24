@@ -7,7 +7,7 @@ local InCombatLockdown = InCombatLockdown
 
 local WhatsNew, WhatsNewNotes = ns.WhatsNew, ns.WhatsNewNotes
 
-local FIRST_TRY = 2 -- seconds after entering the world, so the loading screen is gone
+local FIRST_TRY = 2 -- seconds after entering the world, or after the login's loading screen if that ends later
 local RETRY = 0.5
 
 ns.DB_DEFAULTS.whatsNew = { enabled = true } -- no `seen`: a missing one means the player updated
@@ -16,6 +16,7 @@ local updated = false  -- there was saved data, so this isn't a first install
 local inCombat = false -- set before lockdown starts
 local waiting          -- the current wait's own table, or nil. An older wait's timer sees that it isn't its own.
 local loading = false   -- a loading screen is up
+local entered = false   -- the login or reload has entered the world
 local loginDone = false -- the login's own loading screen is over
 
 ---------------------------------------------------------------------------
@@ -93,15 +94,21 @@ end)
 
 ns.RegisterEvent("PLAYER_ENTERING_WORLD", function(isInitialLogin, isReloadingUi)
   waiting, loading = nil, false -- zoning never opens it
+  if isInitialLogin or isReloadingUi then entered = true else loginDone = true end
   if (isInitialLogin or isReloadingUi) and ns.db.whatsNew.enabled and IsUnseen() then Wait(FIRST_TRY) end
 end)
--- The order around the login's PLAYER_ENTERING_WORLD is unverified, so the login's own loading screen only holds the
--- wait back. A later one ends it. Under pcall: an unknown event must not break the rest of the file.
+-- Whether these come at login, and on which side of PLAYER_ENTERING_WORLD, is unverified, so the login's own start only
+-- holds the wait back. A later one ends it. Under pcall: an unknown event must not break the rest of the file.
 pcall(ns.RegisterEvent, "LOADING_SCREEN_ENABLED", function()
   loading = true
   if loginDone then waiting = nil end
 end)
-pcall(ns.RegisterEvent, "LOADING_SCREEN_DISABLED", function() loading, loginDone = false, true end)
+pcall(ns.RegisterEvent, "LOADING_SCREEN_DISABLED", function()
+  local loginEnds = entered and not loginDone
+  loading, loginDone = false, true
+  if not loginEnds then return end
+  if waiting then Wait(FIRST_TRY) else WhatsNew.RestartGuard() end
+end)
 
 ns.OnCombatStart(function() inCombat = true end)
 ns.OnCombatEnd(function()

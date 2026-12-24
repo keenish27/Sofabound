@@ -178,8 +178,8 @@ Options, AddOns, Sofabound has an Open Settings button for the same window.
   B goes back to the page list, then closes the window, or returns to the ring editor if you
   opened it from there.
 - In the What's New window, press Up or Down to scroll if there's more to read, and A or B to close
-  it. If it opened by itself, A and B start working after a second, so you don't close it by
-  accident. If you opened it from the settings, they take you back there. To see it again, type
+  it. If it opened by itself, A and B start working once you've left them alone for a second, so you
+  don't close it by accident. If you opened it from the settings, they take you back there. To see it again, type
   `/sofa new` or press Open What's New on the settings window's General page.
 - In the Flight List, press Up or Down to choose a flight (hold to keep moving), then A to fly
   there. LB goes to the map, where the D-pad moves between points as usual, and RB goes back to the

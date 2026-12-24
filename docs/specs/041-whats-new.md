@@ -85,11 +85,15 @@ Sounds are the ones Settings uses for opening and closing. There is no extra sou
 - The close X, Escape, Alt-Z and combat always close it without going back. So does a loading screen, as for Settings.
 
 ### Avoiding an accidental close
-- Each time it opens **by itself**, also after a fight, the Close button is greyed with no icon for the first second, and A and B
-  do nothing. The keys are taken from the start, so a press then doesn't jump or cast either.
-- A and B act on release, and only for a press that began after that second.
+- Each time it opens **by itself**, also after a fight, the Close button is greyed with no icon until A and B have been left alone for
+  a second, and they do nothing until then. Each press or release of either starts the second again, and holding one keeps Close grey
+  (user decision, 2026-12-23, F1). A button already
+  down when the window opens doesn't count as held. The keys are taken from the start, so a press then doesn't jump or cast either.
+- A and B act on release, and only for a press that began after that.
 - The close X and Escape work at once. Opened by the player, there is no wait.
-- It opens 2 seconds after entering the world, so the second isn't used up behind the loading screen.
+- It opens 2 seconds after entering the world, or after the login's loading screen ends if that comes later but within those 2 seconds.
+  If that end comes when the window is already open by itself, the wait for a quiet second starts again, so it isn't used up behind
+  the loading screen (F1).
 
 ### Controller, focus and mouse
 - It joins LT/RT switching through `WindowFocus.lua` and takes focus when it opens. Without focus it stays open, frees its keys,
@@ -137,6 +141,7 @@ Settings' Defaults resets `enabled` only. It never brings the window back.
 | Behavior the design needs | Why it's uncertain | Smallest in-game test (pass/fail) | Result |
 |---|---|---|---|
 | W1: a window can open by itself just after login and take controller focus | Ours have only been opened by the player, long after loading. Blizzard's focus code may not be ready, or may take focus back | Log in with an unseen version: the window opens, keeps focus, and one fresh A closes it. Afterwards A jumps and LT/RT reach the action bar, with no "Interface action failed" | risk accepted by the user (2026-12-23): tested after the build |
+| W2: `LOADING_SCREEN_DISABLED` fires at login and `/reload`, after `PLAYER_ENTERING_WORLD`, once the screen is gone | In the export, but never seen on Forever | A1 and B1: Close is grey when the window is first seen | risk accepted by the user (2026-12-23, F1): tested after the fix |
 
 ## Addon communication
 None.
@@ -173,7 +178,8 @@ None.
 - [ ] AC12: The edge cases above behave as written.
 - [ ] AC13: From Settings' button, A, B and Close go back to Settings' What's New row, and B there still goes back to the ring editor if
       Settings came from it. The close X, Escape and combat don't go back.
-- [ ] AC14: When it opens by itself, A and B do nothing for a second, and a button held since before then doesn't close it.
+- [ ] AC14: When it opens by itself, A and B do nothing until both have been left alone for a second, and a button held since before then
+      doesn't close it.
 - [ ] AC15: Notes taller than the list scroll with the D-pad, the wheel and the bar, from top to end. Notes that fit show no bar and don't
       move.
 - [ ] AC16: With LT/RT focus elsewhere the window frees its keys and hides its glow and icon, and gets them back with focus.
