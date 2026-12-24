@@ -90,3 +90,9 @@ Do not copy over it. Don't type anything else first: your first login is step A1
   scroll; the last line is fully visible at the end. **Then reinstall** (Install, above).
 
 ## Results
+
+### 2026-12-23, 0.12.0 (branch `spec/041-whats-new`, build `4d85c82`)
+- **A1** **F**. First login, mashing A: the window closed before it could be read. The user thinks Close was already lit when
+  first seen. Issue F1.
+- Extra check, `/reload` without pressing anything: whether Close was grey or lit when first seen: couldn't tell.
+- Everything else: untested.
