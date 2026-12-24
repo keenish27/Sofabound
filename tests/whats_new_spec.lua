@@ -416,6 +416,14 @@ describe("What's New window (spec 041)", function()
       assert.truthy(Chat():find("/sofa new - Open the What's New window", 1, true))
     end)
 
+    it("closes an open ring (AC12)", function()
+      wow.RunClickCommand("SofaboundRing1")
+      assert.is_true(ns.Ring.IsSessionOpen())
+      SlashCmdList.SOFABOUND("new")
+      assert.is_false(ns.Ring.IsSessionOpen())
+      AssertHeld(true)
+    end)
+
     it("in combat, or while the restriction outlasts it, only says so in chat", function()
       local function AssertRefused()
         wow.chat = {}

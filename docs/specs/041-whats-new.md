@@ -1,6 +1,6 @@
 # 041: What's New window
 
-Status: Approved
+Status: Built
 Client: WoW Forever, Interface 16001
 Version bump: none (0.12.0 → 0.12.0). Joins the unreleased 0.12.0 (user decision, 2026-12-23)
 Major UI change: yes (a new window, and a new Settings page)
