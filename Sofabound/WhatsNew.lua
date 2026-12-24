@@ -5,7 +5,7 @@ local _, ns = ...
 
 local ipairs, pcall, type = ipairs, pcall, type
 local InCombatLockdown, CreateFrame = InCombatLockdown, CreateFrame
--- UIParent is read at call time.
+-- UIParent and C_Timer are read at call time.
 
 local ControllerUI, ScrollList, Art = ns.ControllerUI, ns.ScrollList, ns.RingEditorArt
 local WindowParts = ns.WindowParts
@@ -26,6 +26,7 @@ local CLOSE = { x = 170, y = 353, w = 120, h = 22 }
 local TEXT_GAP, NOTE_GAP = 4, 14 -- from a heading to its text, and from that to the next heading
 local TEXT_SPACING = 2
 local SCROLL_STEP = 60
+local GUARD = 1 -- seconds A, B and Close wait when it opens by itself
 local SOUNDS = { open = "IG_CHARACTER_INFO_OPEN", close = "IG_CHARACTER_INFO_CLOSE" }
 
 -- LB, RB, Left and Right do nothing, but are taken so they don't reach the action bar.
@@ -42,14 +43,22 @@ local BINDINGS = {
 
 local frame, keys, list, content
 local notes = {} -- { heading, text } font strings, made when first needed, then reused
+-- { byItself, guarded } from an opening until its close is reported, else nil. A new table each time, so a late timer
+-- can tell its own opening.
+local opening
 
 ---------------------------------------------------------------------------
 -- Drawing
 ---------------------------------------------------------------------------
---- The glow and the A icon.
+local function IsGuarded() return opening ~= nil and opening.guarded end
+
+--- The glow, and the Close button with its A icon.
 local function DrawFocus(focused)
   if frame.glow then Art.ShowGlow(frame.glow, focused) end
-  WindowParts.DrawButtonIcon(frame.bottomClose, focused)
+  local button, enabled = frame.bottomClose, not IsGuarded()
+  button:SetEnabled(enabled)
+  if not button.templated then button.label:SetAlpha(enabled and 1 or 0.4) end
+  WindowParts.DrawButtonIcon(button, focused and enabled)
 end
 
 --- Takes the keys back and redraws the looks. Does nothing while hidden.
@@ -104,7 +113,7 @@ end
 local function OnInput(input)
   if not WhatsNew.IsShown() or InCombatLockdown() then return end
   if input == "A" or input == "B" then
-    WhatsNew.Close()
+    if not IsGuarded() then WhatsNew.Close() end
   elseif input == "UP" then
     list:StepRows(-1)
   elseif input == "DOWN" then
@@ -112,9 +121,37 @@ local function OnInput(input)
   end
 end
 
+--- Starts the first second of an opening by itself, so a stray press can't close it unread.
+local function StartGuard()
+  local mine = opening
+  mine.guarded = true
+  C_Timer.After(GUARD, function()
+    if opening ~= mine then return end
+    mine.guarded = false
+    keys.ClearPressed() -- a press begun during the second does nothing on release
+    Redraw()
+  end)
+end
+
 ---------------------------------------------------------------------------
 -- The window
 ---------------------------------------------------------------------------
+--- Tells WhatsNewLogin.lua about a close, once per opening. `reason` is "combat", "loading" or nil for the player.
+local function ReportClose(reason)
+  if not opening then return end
+  local byItself = opening.byItself
+  opening = nil
+  WhatsNew.OnClosed(reason, byItself)
+end
+
+--- Alt-Z hides the parent before the window, a movie only the parent: a frame later they can be told apart.
+local function ReportIfClosedToo()
+  local mine = opening
+  C_Timer.After(0, function()
+    if opening == mine and not WhatsNew.IsShown() then ReportClose() end
+  end)
+end
+
 local function OnShow()
   Art.PlaySound(SOUNDS.open)
   ns.WindowFocus.Join(frame) -- before the keys, so ours are set last
@@ -129,6 +166,7 @@ local function OnHide()
   keys.Unbind()
   ns.WindowFocus.Leave(frame)
   DrawFocus(false)
+  if WhatsNew.IsShown() then ReportIfClosedToo() else ReportClose() end
 end
 
 local function Place(region, at)
@@ -217,7 +255,8 @@ function WhatsNew.Refusal()
 end
 
 --- Opens at the top of the notes, or leaves an open window as it is. Returns true when the window is shown.
-function WhatsNew.Open()
+-- `byItself`: not opened by the player, so A, B and Close wait a second.
+function WhatsNew.Open(byItself)
   if WhatsNew.Refusal() then return false end
   if WhatsNew.IsShown() then return true end
   -- Before this window shows: two visible key sets would take the keys from each other.
@@ -225,6 +264,8 @@ function WhatsNew.Open()
   if ns.SettingsWindow then ns.SettingsWindow.Close() end
   ns.Ring.CloseAll()
   if not frame then CreateWindow() end
+  opening = { byItself = byItself == true, guarded = false } -- before OnShow, which draws the button
+  if byItself then StartGuard() end
   frame:Show()
   DrawNotes()
   list:SetOffset(0) -- not in OnShow: a window that comes back with its parent keeps its place
@@ -232,7 +273,9 @@ function WhatsNew.Open()
 end
 
 function WhatsNew.Close()
-  if WhatsNew.IsShown() then frame:Hide() end
+  if not WhatsNew.IsShown() then return end
+  frame:Hide()
+  ReportClose() -- OnHide doesn't run when the parent was already hidden
 end
 
 function WhatsNew.IsShown()
@@ -247,13 +290,17 @@ end
 ---------------------------------------------------------------------------
 -- Events and /sofa new
 ---------------------------------------------------------------------------
---- Combat and loading screens, the only closes that aren't the player's.
-local function CloseForGame() WhatsNew.Close() end
+--- Combat and loading screens, the only closes that don't count as the player's.
+local function CloseForGame(reason)
+  if not WhatsNew.IsShown() then return end
+  ReportClose(reason) -- before OnHide, which reports the player's
+  WhatsNew.Close()
+end
 
-ns.OnCombatStart(CloseForGame)
+ns.OnCombatStart(function() CloseForGame("combat") end)
 ns.RegisterEvent("GAME_PAD_ACTIVE_CHANGED", Redraw)
 -- Unverified on Forever: an unknown event must not break the rest of the file.
-pcall(ns.RegisterEvent, "LOADING_SCREEN_ENABLED", CloseForGame)
+pcall(ns.RegisterEvent, "LOADING_SCREEN_ENABLED", function() CloseForGame("loading") end)
 pcall(ns.RegisterEvent, "INPUT_DEVICE_INTERFACE_TRANSITION", Redraw)
 
 ns.RegisterSlashCommand("new", function()

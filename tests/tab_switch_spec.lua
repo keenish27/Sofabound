@@ -1122,6 +1122,7 @@ describe("TabSwitch", function()
           minimapButton = { enabled = true, angle = 155 }, -- spec 037
           flightList = { enabled = true }, -- spec 039
           buffThanks = { who = "off" }, -- spec 040
+          whatsNew = { enabled = true }, -- spec 041: no `seen`, as after an update
           stickScroll = { enabled = true, windows = { AuctionHouse = true, Communities = true } },
           -- Defaults from spec 006 T4, spec 008 T2, spec 022 T1, spec 023 T1, spec 028 T1, spec 029 T1 and spec 034 T4.
           rings = { enabled = true, style = "ring" },

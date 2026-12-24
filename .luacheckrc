@@ -43,6 +43,10 @@ read_globals = {
   -- AHSellPlace.lua and AHXShortcuts.lua (spec 034), which do nothing while one is shown.
   "AUCTION_HOUSE_STATIC_POPUPS",
   "StaticPopup_Visible",
+  -- What's New waits while a pop-up or Blizzard's own What's New window is shown (spec 041): StaticPopup.lua:1051, and
+  -- Blizzard_SplashFrame, which may not load on Forever. Only WhatsNewLogin.lua reads them, at call time, under pcall.
+  "StaticPopup_IsAnyDialogShown",
+  "SplashFrame",
   "AuctionHouseMultisellProgressFrame",
   -- C_Container.GetContainerNumSlots / GetContainerItemID: `/sofa ring add <name>` bag lookup (spec 008).
   "C_Container",

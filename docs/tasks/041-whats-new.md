@@ -4,8 +4,8 @@ Spec: docs/specs/041-whats-new.md
 | Task | Title | Depends on | Sensitive | UI | Status |
 |---|---|---|---|---|---|
 | T1 | Add the What's New window and `/sofa new` | none | yes | yes | done |
-| T2 | Open it by itself once after an update | T1 | yes | yes | in_progress |
-| T3 | Add Settings' General page, with the way back from What's New | T2 | yes | yes | todo |
+| T2 | Open it by itself once after an update | T1 | yes | yes | done |
+| T3 | Add Settings' General page, with the way back from What's New | T2 | yes | yes | in_progress |
 
 ## Shared decisions
 ### Files

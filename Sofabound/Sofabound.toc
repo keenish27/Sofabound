@@ -68,6 +68,7 @@ FlightList.lua
 BuffThanks.lua
 WhatsNewNotes.lua
 WhatsNew.lua
+WhatsNewLogin.lua
 MinimapButton.lua
 SettingsData.lua
 SettingsState.lua

@@ -147,6 +147,7 @@ None.
 - **A pop-up is already open at login:** it waits until the pop-up is gone. The same goes for Blizzard's own What's New window
   (`SplashFrame`), if Forever has it.
 - **The player opens another Sofabound window first:** it waits until that closes.
+- **A ring is open:** it waits until the ring closes. `/sofa new` and the Settings button still close it.
 - **Alt-Z and Escape** close it, and count as the player closing it. Combat and loading screens don't.
 - **Other languages:** the notes are in English, like the rest of the addon.
 
