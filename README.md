@@ -14,6 +14,11 @@ It targets World of Warcraft: Forever (interface 16001).
 - **Thank players for buffs.** Your character can use the `/thank` emote when another player gives
   you a buff that lasts 5 minutes or more. It's off by default: choose who to thank with "Thank
   Players for Buffs" on the settings window's new Social page.
+- **What's New.** After an update, a window tells you once what changed. To see it again, type
+  `/sofa new` or press Open What's New in the settings. If you don't want it to open by itself,
+  turn off "Show What's New".
+- **A General page in the settings.** It's the first page, with Minimap Button, which moved there
+  from Rings, and the What's New settings. Your Minimap Button choice stays.
 
 ## New in 0.11.0
 
@@ -126,9 +131,14 @@ It targets World of Warcraft: Forever (interface 16001).
   slice uses it, and picking one you aren't wearing puts it on. When the editor can't do something,
   it says so in red at the top of the screen. What it did shows in chat.
   Its Settings button opens the settings window.
-- **Settings window.** Every setting is on its Rings, Windows, Auction House or Social page, and
-  you can turn each feature above on or off there. Changes apply at once, and Defaults puts settings
-  back without changing your rings.
+- **Settings window.** Every setting is on its General, Rings, Windows, Auction House or Social
+  page, and you can turn each feature above on or off there. It opens on General, which has Minimap
+  Button and What's New. Changes apply at once, and Defaults puts settings back without changing
+  your rings.
+- **What's New.** The first time you log in after an update with something new, a window tells you
+  what changed. It opens once for your whole account, and waits until you're out of combat. Turn
+  off Show What's New on the settings window's General page to stop it. You can still open it there
+  with Open What's New, or with `/sofa new`, out of combat.
 - **Minimap button.** Left-click it with the mouse to open or close the ring editor, right-click it
   to open or close the settings window, or drag it around the minimap's edge. The controller's
   cursor can't reach the minimap, so use `/sofa settings` instead, and `/sofa rings` or Edit Rings
@@ -167,6 +177,10 @@ Options, AddOns, Sofabound has an Open Settings button for the same window.
   change page too. On a choice row, press Left or Right to change it, or A to choose from a list.
   B goes back to the page list, then closes the window, or returns to the ring editor if you
   opened it from there.
+- In the What's New window, press Up or Down to scroll if there's more to read, and A or B to close
+  it. If it opened by itself, A and B start working after a second, so you don't close it by
+  accident. If you opened it from the settings, they take you back there. To see it again, type
+  `/sofa new` or press Open What's New on the settings window's General page.
 - In the Flight List, press Up or Down to choose a flight (hold to keep moving), then A to fly
   there. LB goes to the map, where the D-pad moves between points as usual, and RB goes back to the
   list. B closes the map. The list is hidden in combat and comes back afterwards if the map is

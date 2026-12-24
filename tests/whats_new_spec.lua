@@ -70,7 +70,7 @@ describe("What's New window (spec 041)", function()
   local function Init(opts)
     opts = opts or {}
     ns = wow.LoadAddon({ savedVariables = { SofaboundCharDB = { rings = { list = {
-      { id = "1", slices = { { kind = "item", id = 111 } } },
+      { id = "1", slices = { { kind = "item", id = 111 } } }, { id = "2", slices = {} },
     } } } } })
     wow.InstallGamepadUI()
     wow.SetInputStyle("Gamepad")
@@ -493,6 +493,154 @@ describe("What's New window (spec 041)", function()
       AssertOnly("WhatsNew")
       wow.PressKey("PAD2")
       AssertOnly(nil)
+    end)
+
+    describe("from Settings' button (AC6, AC13)", function()
+      local function State() return ns.SettingsWindowInternal.State() end
+
+      -- What has the focus in Settings: its page and row.
+      local function At() return { State().pages[State().page].id, State().area, State().row } end
+
+      -- Opens Settings, from the ring editor on `ring` if given, then What's New with A on its row.
+      local function OpenFromSettings(ring)
+        if ring then
+          ns.RingEditor.Open(ring)
+          ns.RingEditor.GetWidgets().settings:Click()
+        else
+          ns.SettingsWindow.Open()
+        end
+        for _, key in ipairs({ "PADDRIGHT", "PADDDOWN", "PADDDOWN" }) do wow.PressKey(key) end
+        assert.same({ "general", "rows", "whatsNew" }, At())
+        wow.PressKey("PAD1")
+        AssertOnly("WhatsNew")
+      end
+
+      local BACK = {
+        A = function() wow.PressKey("PAD1") end,
+        B = function() wow.PressKey("PAD2") end,
+        Close = function() F().bottomClose:Click() end,
+      }
+      local AWAY = {
+        ["the close X"] = function() F().CloseButton:Click() end,
+        Escape = function() assert.is_true(wow.CloseSpecialWindows()) end,
+        ["Alt-Z"] = function()
+          UIParent:Hide()
+          wow.CloseSpecialWindows()
+          UIParent:Show()
+        end,
+        combat = function()
+          EnterCombat()
+          LeaveCombat()
+        end,
+        ["a loading screen"] = function()
+          wow.FireEvent("LOADING_SCREEN_ENABLED")
+          wow.FireEvent("LOADING_SCREEN_DISABLED")
+        end,
+      }
+
+      it("the button opens it by mouse too, with Show What's New on or off", function()
+        for _, enabled in ipairs({ true, false }) do
+          _G.SofaboundDB.whatsNew.enabled = enabled
+          ns.SettingsWindow.Open()
+          ns.SettingsWindowInternal.Widgets().rows[3].button:Click()
+          AssertOnly("WhatsNew")
+          AssertHeld(true)
+          Window.Close()
+        end
+        assert.same({}, wow.uiErrors)
+      end)
+
+      it("refused, the button only says so in red", function()
+        ns.SettingsWindow.Open()
+        ns.WindowFocus.InCombat = function() return true end
+        ns.SettingsWindowInternal.Widgets().rows[3].button:Click()
+        assert.same({ false, true }, { Window.IsShown(), ns.SettingsWindow.IsShown() })
+        assert.equal(1, #wow.uiErrors)
+        assert.equal(COMBAT, wow.uiErrors[1].text)
+        assert.same({}, wow.chat)
+      end)
+
+      for name, back in pairs(BACK) do
+        it(name .. " goes back to its row, and B from there closes Settings", function()
+          OpenFromSettings()
+          back()
+          AssertOnly("SettingsWindow")
+          assert.same({ "general", "rows", "whatsNew" }, At())
+          wow.PressKey("PAD2")
+          assert.same({ "general", "list" }, At())
+          wow.PressKey("PAD2")
+          AssertOnly(nil)
+        end)
+
+        it(name .. " goes back, and B there to the ring editor if Settings came from it", function()
+          OpenFromSettings("2")
+          back()
+          AssertOnly("SettingsWindow")
+          wow.PressKey("PAD2")
+          AssertOnly("SettingsWindow")
+          wow.PressKey("PAD2")
+          AssertOnly("RingEditor")
+          assert.equal("2", _G.SofaboundCharDB.rings.list[ns.RingEditor.GetState().selected].id)
+        end)
+      end
+
+      it("one held press of A opens it, and one of A or B goes back, without acting twice", function()
+        for _, key in ipairs({ "PAD1", "PAD2" }) do
+          ns.SettingsWindow.Open(false, "whatsNew")
+          wow.KeyDown("PAD1")
+          AssertOnly("WhatsNew")
+          wow.ReleaseKey("PAD1")
+          AssertOnly("WhatsNew")
+          wow.KeyDown(key)
+          wow.ReleaseKey(key)
+          AssertOnly("SettingsWindow")
+          assert.same({ "general", "rows", "whatsNew" }, At())
+          ns.SettingsWindow.Close()
+        end
+      end)
+
+      it("with rings turned off meanwhile, B closes Settings", function()
+        OpenFromSettings("2")
+        _G.SofaboundDB.rings.enabled = false
+        wow.PressKey("PAD2")
+        AssertOnly("SettingsWindow")
+        wow.PressKey("PAD2")
+        wow.PressKey("PAD2")
+        AssertOnly(nil)
+      end)
+
+      for name, away in pairs(AWAY) do
+        it(name .. " doesn't go back, nor does /sofa new after it", function()
+          OpenFromSettings("2")
+          away()
+          AssertOnly(nil)
+          SlashCmdList.SOFABOUND("new")
+          AssertOnly("WhatsNew")
+          wow.PressKey("PAD2")
+          AssertOnly(nil)
+        end)
+      end
+
+      it("a parent that only hides keeps the way back", function()
+        OpenFromSettings("2")
+        UIParent:Hide()
+        wow.AdvanceTime(0.25)
+        UIParent:Show()
+        wow.PressKey("PAD2")
+        AssertOnly("SettingsWindow")
+        wow.PressKey("PAD2")
+        wow.PressKey("PAD2")
+        AssertOnly("RingEditor")
+      end)
+
+      it("/sofa new typed while Settings is open doesn't go back", function()
+        ns.RingEditor.Open("2")
+        ns.RingEditor.GetWidgets().settings:Click()
+        SlashCmdList.SOFABOUND("new")
+        AssertOnly("WhatsNew")
+        wow.PressKey("PAD2")
+        AssertOnly(nil)
+      end)
     end)
   end)
 

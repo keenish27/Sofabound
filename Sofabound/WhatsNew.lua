@@ -26,6 +26,7 @@ local CLOSE = { x = 170, y = 353, w = 120, h = 22 }
 local TEXT_GAP, NOTE_GAP = 4, 14 -- from a heading to its text, and from that to the next heading
 local TEXT_SPACING = 2
 local SCROLL_STEP = 60
+local SETTINGS_ROW = "whatsNew" -- the button row in SettingsData.lua that opens this window
 local GUARD = 1 -- seconds A, B and Close wait when it opens by itself
 local SOUNDS = { open = "IG_CHARACTER_INFO_OPEN", close = "IG_CHARACTER_INFO_CLOSE" }
 
@@ -43,8 +44,8 @@ local BINDINGS = {
 
 local frame, keys, list, content
 local notes = {} -- { heading, text } font strings, made when first needed, then reused
--- { byItself, guarded } from an opening until its close is reported, else nil. A new table each time, so a late timer
--- can tell its own opening.
+-- { byItself, guarded, fromSettings, fromEditor } from an opening until its close is reported, else nil. A new table
+-- each time, so a late timer can tell its own opening. The last two are the way back.
 local opening
 
 ---------------------------------------------------------------------------
@@ -109,11 +110,18 @@ end
 ---------------------------------------------------------------------------
 -- Input
 ---------------------------------------------------------------------------
+--- A, B and Close: the only closes that go back to Settings, when its button opened this window.
+local function CloseAndGoBack()
+  local from = opening -- closing forgets it
+  WhatsNew.Close()
+  if from and from.fromSettings then ns.SettingsWindow.Open(from.fromEditor, SETTINGS_ROW) end
+end
+
 --- A controller key, or the Close button. Keys bound in lockdown still arrive, also after the window hid.
 local function OnInput(input)
   if not WhatsNew.IsShown() or InCombatLockdown() then return end
   if input == "A" or input == "B" then
-    if not IsGuarded() then WhatsNew.Close() end
+    if not IsGuarded() then CloseAndGoBack() end
   elseif input == "UP" then
     list:StepRows(-1)
   elseif input == "DOWN" then
@@ -270,6 +278,12 @@ function WhatsNew.Open(byItself)
   DrawNotes()
   list:SetOffset(0) -- not in OnShow: a window that comes back with its parent keeps its place
   return true
+end
+
+--- Settings' button. A, B and Close then go back to it, and B there to the ring editor if it came from that.
+function WhatsNew.OpenFromSettings()
+  local fromEditor = ns.SettingsWindow.CameFromEditor() -- opening closes Settings, which forgets it
+  if WhatsNew.Open() then opening.fromSettings, opening.fromEditor = true, fromEditor end
 end
 
 function WhatsNew.Close()

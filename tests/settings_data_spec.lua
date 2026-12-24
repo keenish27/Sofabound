@@ -2,6 +2,15 @@
 local wow = require("tests.wow_stubs")
 
 -- id, label, kind, default, parent, description (bold marks removed), per page, as in the spec.
+local GENERAL = {
+  { "minimapButton.enabled", "Minimap Button", "checkbox", true, nil,
+    "Show the Sofabound button on the minimap. Click it to open the ring editor, or right-click it to open "
+    .. "these settings." },
+  { "whatsNew.enabled", "Show What's New", "checkbox", true, nil,
+    "Open the What's New window by itself, once after an update." },
+  { "whatsNew", "What's New", "button", nil, nil,
+    "See what's new in Sofabound. You can also type /sofa new." },
+}
 local RINGS = {
   { "rings.enabled", "Controller Item Rings", "checkbox", true, nil,
     "Tap a ring's macro on an action bar to open it." },
@@ -14,9 +23,6 @@ local RINGS = {
     .. "Flick or Tap changes a game controller setting while a ring is open." },
   { "ringEditor", "Ring Editor", "button", nil, "rings.enabled",
     "Add rings, fill them with slices and place them on your action bars." },
-  { "minimapButton.enabled", "Minimap Button", "checkbox", true, nil,
-    "Show the Sofabound button on the minimap. Click it to open the ring editor, or right-click it to open "
-    .. "these settings." },
 }
 local WINDOWS = {
   { "tabSwitch.enabled", "Bumper Tab Switching", "checkbox", true, nil,
@@ -61,6 +67,7 @@ local CALLS = {
   ["rings.style"] = { "Rings", "StyleChanged", "flyout" },
   ["ringFlick"] = { "RingFlick", "SettingsChanged", false },
   ["minimapButton.enabled"] = { "MinimapButton", "SettingsChanged", false },
+  ["whatsNew.enabled"] = { "WhatsNew", "SettingsChanged", false },
   ["tabSwitch.enabled"] = { "TabSwitch", "SettingsChanged", false },
   ["tabSwitch.windows.AuctionHouse"] = { "TabSwitch", "SettingsChanged", false },
   ["tabSwitch.windows.Communities"] = { "TabSwitch", "SettingsChanged", false },
@@ -132,9 +139,9 @@ describe("SettingsData (spec 038 T2)", function()
     local pages = Data.Pages()
     local ids, labels = {}, {}
     for i, page in ipairs(pages) do ids[i], labels[i] = page.id, page.label end
-    assert.same({ "rings", "windows", "auctionHouse", "social" }, ids)
-    assert.same({ "Rings", "Windows", "Auction House", "Social" }, labels)
-    for i, expected in ipairs({ RINGS, WINDOWS, AUCTION, SOCIAL }) do
+    assert.same({ "general", "rings", "windows", "auctionHouse", "social" }, ids)
+    assert.same({ "General", "Rings", "Windows", "Auction House", "Social" }, labels)
+    for i, expected in ipairs({ GENERAL, RINGS, WINDOWS, AUCTION, SOCIAL }) do
       assert.equal(#expected, #pages[i].rows)
       for j, want in ipairs(expected) do
         local row = pages[i].rows[j]
@@ -152,6 +159,7 @@ describe("SettingsData (spec 038 T2)", function()
       { value = "group", text = "My Group" }, { value = "notGroup", text = "Not in My Group" } },
       rows["buffThanks.who"].choices)
     assert.equal("Edit Rings", rows.ringEditor.button)
+    assert.equal("Open What's New", rows.whatsNew.button)
     for _, bold in ipairs({ "Ring:", "Flyout:" }) do
       assert.truthy(rows["rings.style"].description:find("|cffffffff" .. bold .. "|r", 1, true), bold)
     end
@@ -171,7 +179,7 @@ describe("SettingsData (spec 038 T2)", function()
       ns[module].GetWindows = function() return windows end
     end
     local ids = {}
-    for i, row in ipairs(Data.Pages()[2].rows) do ids[i] = row.id end
+    for i, row in ipairs(Data.Pages()[3].rows) do ids[i] = row.id end
     assert.same({
       "tabSwitch.enabled", "tabSwitch.windows.Extra", "tabSwitch.windows.AuctionHouse",
       "tabSwitch.windows.Communities", "stickScroll.enabled", "stickScroll.windows.Extra",
@@ -209,7 +217,7 @@ describe("SettingsData (spec 038 T2)", function()
       assert.equal(expected, Ids(), module .. " " .. tostring(func))
       ns[module] = saved
     end
-    local rings = { "rings.enabled", "rings.style", "ringFlick", "ringEditor" }
+    local rings = { "page:rings", "rings.enabled", "rings.style", "ringFlick", "ringEditor" }
     local tabs = { "tabSwitch.enabled", "tabSwitch.windows.AuctionHouse", "tabSwitch.windows.Communities" }
     local sticks = { "stickScroll.enabled", "stickScroll.windows.AuctionHouse", "stickScroll.windows.Communities" }
     Without("Rings", nil, rings)
@@ -218,6 +226,9 @@ describe("SettingsData (spec 038 T2)", function()
     Without("RingFlick", nil, { "ringFlick" })
     Without("RingEditor", "Open", { "ringEditor" })
     Without("MinimapButton", "SettingsChanged", { "minimapButton.enabled" })
+    Without("WhatsNew", nil, { "whatsNew.enabled", "whatsNew" })
+    Without("WhatsNew", "SettingsChanged", { "whatsNew.enabled" })
+    Without("WhatsNew", "OpenFromSettings", { "whatsNew" })
     Without("TabSwitch", nil, tabs)
     Without("TabSwitch", "GetWindows", { tabs[2], tabs[3] })
     Without("StickScroll", "SettingsChanged", sticks)
@@ -230,7 +241,7 @@ describe("SettingsData (spec 038 T2)", function()
       Without(module, "SettingsChanged", { row[1] })
     end
     ns.AHBuyConfirm, ns.AHXShortcuts, ns.AHSearchShortcuts, ns.AHSellPlace = nil, nil, nil, nil
-    assert.equal(3, #Data.Pages())
+    assert.equal(4, #Data.Pages())
   end)
 
   it("reads and writes each setting's key, then calls its module once (AC2)", function()
@@ -309,12 +320,13 @@ describe("SettingsData (spec 038 T2)", function()
     local function ChangeAll()
       for id, call in pairs(CALLS) do Put(_G.SofaboundDB, id, call[3]) end
       _G.SofaboundDB.minimapButton.angle = 12
+      _G.SofaboundDB.whatsNew.seen = "0.1.0"
       _G.SofaboundDB.rings.list = { "account" }
       _G.SofaboundCharDB.rings.list = { { id = "x", style = "flyout" } }
     end
 
     local function AssertPages(reset)
-      for i, expected in ipairs({ RINGS, WINDOWS, AUCTION, SOCIAL }) do
+      for i, expected in ipairs({ GENERAL, RINGS, WINDOWS, AUCTION, SOCIAL }) do
         for _, want in ipairs(expected) do
           local id = want[1]
           if CALLS[id] then
@@ -325,33 +337,34 @@ describe("SettingsData (spec 038 T2)", function()
         end
       end
       assert.equal(12, _G.SofaboundDB.minimapButton.angle)
+      assert.equal("0.1.0", _G.SofaboundDB.whatsNew.seen) -- so the window isn't brought back (spec 041 AC5)
       assert.same({ "account" }, _G.SofaboundDB.rings.list)
       assert.same({ { id = "x", style = "flyout" } }, _G.SofaboundCharDB.rings.list)
     end
 
-    local RINGS_CALLS = {
-      "MinimapButton.SettingsChanged", "RingFlick.SettingsChanged", "Rings.SettingsChanged", "Rings.StyleChanged",
-    }
+    local GENERAL_CALLS = { "MinimapButton.SettingsChanged", "WhatsNew.SettingsChanged" }
+    local RINGS_CALLS = { "RingFlick.SettingsChanged", "Rings.SettingsChanged", "Rings.StyleChanged" }
 
     it("resets every setting, greyed ones too, calling each function once after the writes", function()
       ChangeAll()
       assert.is_true(Data.Reset())
-      AssertPages({ true, true, true, true })
+      AssertPages({ true, true, true, true, true })
       assert.same({
         "AHBuyConfirm.SettingsChanged", "AHSearchShortcuts.SettingsChanged", "AHSellPlace.SettingsChanged",
         "AHXShortcuts.SettingsChanged", "BuffThanks.SettingsChanged", "FlightList.SettingsChanged",
         "MinimapButton.SettingsChanged", "RingFlick.SettingsChanged", "Rings.SettingsChanged", "Rings.StyleChanged",
-        "StickScroll.SettingsChanged", "TabSwitch.SettingsChanged",
+        "StickScroll.SettingsChanged", "TabSwitch.SettingsChanged", "WhatsNew.SettingsChanged",
       }, Names())
       for _, call in ipairs(calls) do assert.same(_G.SofaboundDB, call.saved, call.name) end
     end)
 
     it("resets one page only", function()
-      for i, page in ipairs({ "rings", "windows", "auctionHouse", "social" }) do
+      for i, page in ipairs({ "general", "rings", "windows", "auctionHouse", "social" }) do
         ChangeAll()
         calls = {}
         assert.is_true(Data.Reset(page))
         AssertPages({ [i] = true })
+        if page == "general" then assert.same(GENERAL_CALLS, Names()) end
         if page == "rings" then assert.same(RINGS_CALLS, Names()) end
         if page == "windows" then
           assert.same({
@@ -366,8 +379,8 @@ describe("SettingsData (spec 038 T2)", function()
       ChangeAll()
       ns.Rings.SettingsChanged = function() error("broken module") end
       assert.is_true(Data.Reset())
-      AssertPages({ true, true, true, true })
-      assert.equal(11, #calls)
+      AssertPages({ true, true, true, true, true })
+      assert.equal(12, #calls)
       assert.equal(1, #wow.errors)
       assert.matches("broken module", tostring(wow.errors[1]))
     end)

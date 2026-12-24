@@ -831,6 +831,7 @@ describe("window focus (spec 038 F1)", function()
         Internal = ns.SettingsWindowInternal
         Parts = Internal.Widgets
         ns.SettingsWindow.Open()
+        Parts().categories[2]:Click() -- Rings
       end)
       local function Back() wow.SetGamepadFocus(Parts().frame, true) end
 

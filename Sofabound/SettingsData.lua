@@ -13,6 +13,7 @@ local function Rings() return ns.Rings end
 local function RingFlick() return ns.RingFlick end
 local function RingEditor() return ns.RingEditor end
 local function MinimapButton() return ns.MinimapButton end
+local function WhatsNew() return ns.WhatsNew end
 local function AHBuyConfirm() return ns.AHBuyConfirm end
 local function AHXShortcuts() return ns.AHXShortcuts end
 local function AHSearchShortcuts() return ns.AHSearchShortcuts end
@@ -23,6 +24,25 @@ local function FlightList() return ns.FlightList end
 local function BuffThanks() return ns.BuffThanks end
 
 -- `id` is the saved path in SofaboundDB. A row needs its module's `func`; `parent` is a master's id.
+local GENERAL_ROWS = {
+  {
+    id = "minimapButton.enabled", path = { "minimapButton", "enabled" }, label = "Minimap Button",
+    description = "Show the Sofabound button on the minimap. Click it to open the ring editor, "
+      .. "or right-click it to open these settings.",
+    kind = "checkbox", default = true, module = MinimapButton, func = "SettingsChanged",
+  },
+  {
+    id = "whatsNew.enabled", path = { "whatsNew", "enabled" }, label = "Show What's New",
+    description = "Open the What's New window by itself, once after an update.",
+    kind = "checkbox", default = true, module = WhatsNew, func = "SettingsChanged",
+  },
+  {
+    id = "whatsNew", label = "What's New",
+    description = "See what's new in Sofabound. You can also type /sofa new.",
+    kind = "button", button = "Open What's New", module = WhatsNew, func = "OpenFromSettings",
+  },
+}
+
 local RINGS_ROWS = {
   {
     id = "rings.enabled", path = { "rings", "enabled" }, label = "Controller Item Rings",
@@ -51,12 +71,6 @@ local RINGS_ROWS = {
     id = "ringEditor", label = "Ring Editor",
     description = "Add rings, fill them with slices and place them on your action bars.",
     kind = "button", button = "Edit Rings", module = RingEditor, func = "Open", parent = "rings.enabled",
-  },
-  {
-    id = "minimapButton.enabled", path = { "minimapButton", "enabled" }, label = "Minimap Button",
-    description = "Show the Sofabound button on the minimap. Click it to open the ring editor, "
-      .. "or right-click it to open these settings.",
-    kind = "checkbox", default = true, module = MinimapButton, func = "SettingsChanged",
   },
 }
 
@@ -183,6 +197,7 @@ end
 --  button has its text in `button`. Empty pages are left out.
 function SettingsData.Pages()
   local all = {
+    { id = "general", label = "General", rows = FixedRows(GENERAL_ROWS) },
     { id = "rings", label = "Rings", rows = FixedRows(RINGS_ROWS) },
     { id = "windows", label = "Windows", rows = WindowRows() },
     { id = "auctionHouse", label = "Auction House", rows = FixedRows(AH_ROWS) },
