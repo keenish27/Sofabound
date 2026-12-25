@@ -81,9 +81,9 @@
 --    a snippet. It never writes
 --    attributes or bindings. It's set once, when the header is made (out of combat).
 --  * In combat only the restricted environment changes anything: the snippets below set `open`,
---    `type`, `item`, `spell`, `toy`, `pet-guid`, `mount-id`, `emote-token` (and clear `macro` and
+--    `type`, `item`, `spell`, `toy`, `pet-guid`, `mount-id`, `emote-token`, `macro-tapped` (and clear `macro` and
 --    `macrotext`), `opener-index` and `session`, show/hide ring frames, and bind or unbind B; the flick snippet sets
---    the same action attributes and `useOnKeyDown` on the flick button it runs on, and `flick-aim` and
+--    the same action attributes, `macro` and `useOnKeyDown` on the flick button it runs on, and `flick-aim` and
 --    `flick-key-*` on the header; and the open snippet binds the four stick keys.
 --    Insecure code sets attributes and framerefs only out of combat; every insecure API returns
 --    false (or nil) in combat and changes nothing.
@@ -109,6 +109,8 @@
 --    emote in and out of combat with no errors or blocked actions. A secure `/emote` macro text can't
 --    be used (macro text doesn't run on a button a macro pressed, as for pets). Its result is ignored
 --    and nothing is printed. BuffThanks.lua has the only other C_ChatInfo call.
+--  * Macros (spec 042) run by flick only: the ring button is pressed by a macro, and the game won't run
+--    one macro from inside another. A second tap sets `macro-tapped`, and PostClick shows red text.
 --  * One binding owner per session: the header. Unless `bars-watched` is set, the open snippet binds
 --    PAD2 (the opener's close button) on the header, which is never hidden. While `flick-enabled` is
 --    set, it also binds the four stick keys there (each to its flick button). The close-all snippet
@@ -266,7 +268,7 @@ local FLICK_KEY_SLOT = {
 -- sets self's action from locals `kind` and `value` (a slice's `slice-N-type` and `slice-N-value`):
 -- item/spell/toy set `type` and the attribute of that name; pet, mount and emote clear `type` (no
 -- secure action) and set `pet-guid`, `mount-id` or `emote-token` (spec 030), which the insecure
--- PostClick reads; anything else clears `type`.
+-- PostClick reads; anything else clears `type`. Macros stay out of it: a second tap must never run one.
 local STICK_TEXT = [[
 local x, y = 0, 0
 local dead = ]] .. tostring(RingMath.DEAD_ZONE) .. "\n" .. [[
@@ -323,9 +325,10 @@ end
 -- Then ACTION_TEXT sets the action. A nil value (a pet that couldn't be resolved) leaves the
 -- attribute nil, and neither Blizzard's secure actions nor the PostClick do anything for a nil
 -- attribute. The open path clears `type`, `pet-guid`, `mount-id` and `emote-token` too: PostClick
--- runs after every click, a cancelled one included.
+-- runs after every click, a cancelled one included. `macro-tapped` is cleared first for the same reason.
 Ring.PRE_CLICK_SNIPPET = [[
 if down then return false end
+self:SetAttribute("macro-tapped", nil)
 if not self:GetAttribute("open") then
   self:SetAttribute("type", nil)
   self:SetAttribute("pet-guid", nil)
@@ -370,6 +373,9 @@ if slice and slice > n then slice = nil end
 local kind = slice and self:GetAttribute("slice-" .. slice .. "-type")
 local value = slice and self:GetAttribute("slice-" .. slice .. "-value")
 ]] .. CLEAR_TEXT .. ACTION_TEXT .. [[
+if kind == "macro" and value then
+  self:SetAttribute("macro-tapped", true)
+end
 owner:RunAttribute("_ring-close", self:GetAttribute("ring-index"))
 ]]
 
@@ -399,7 +405,7 @@ owner:RunAttribute("_ring-close", self:GetAttribute("ring-index"))
 --     still marked, another key is still held (F4): cancel; that key's release can use it.
 --  7. Otherwise this is the release. No `flick-aim` or no session: cancel. An empty slot (past the
 --     opener's slice-count): clear `flick-aim` and cancel; the ring stays open. Otherwise set self's
---     action from the opener's slice (ACTION_TEXT), set `useOnKeyDown` to this event's edge, close the
+--     action from the opener's slice (ACTION_TEXT, then a macro's), set `useOnKeyDown` to this event's edge, close the
 --     session and let the click run.
 Ring.FLICK_SNIPPET = [[
 self:SetAttribute("type", nil)
@@ -494,6 +500,10 @@ end
 local kind = ring:GetAttribute("slice-" .. aim .. "-type")
 local value = ring:GetAttribute("slice-" .. aim .. "-value")
 ]] .. ACTION_TEXT .. [[
+if kind == "macro" and value then
+  self:SetAttribute("type", "macro")
+  self:SetAttribute("macro", value)
+end
 self:SetAttribute("useOnKeyDown", down and true or false)
 owner:RunAttribute("_ring-close", index)
 ]]
@@ -708,13 +718,15 @@ local ACTION_BUILDERS = {
   pet = function(id) return "pet", PetGUID(id) end,
   -- No secure action: the snippet puts the token in `emote-token` and PostClick performs it (spec 030).
   emote = function(id) return "emote", id end,
+  -- Nil value when the macro is missing: the slice stays and does nothing (spec 042).
+  macro = function(id) return "macro", ns.RingMacros.ActionValue(id) end,
 }
 
 --- Action attributes (`type`, value) for one saved slice ({ kind, id }), or nil for an invalid
 -- slice. Every valid slice gets a type, even when its value can't be resolved right now (a pet
 -- species with no owned pet: value nil), so slot N always holds saved slice N (spec 010 fixed
--- slots). The ID is checked by RingData.IsValidSliceID: an emote's is its token, every other
--- kind's a positive whole number (spec 030). Read only; safe any time.
+-- slots). The ID is checked by RingData.IsValidSliceID: a string for an emote or a macro, a
+-- positive whole number for every other kind. Read only; safe any time.
 local function SliceAction(slice)
   if type(slice) ~= "table" or not RingData.IsValidSliceID(slice.kind, slice.id) then
     return nil
@@ -1081,20 +1093,35 @@ function Ring.PerformPickedEmote(button, down)
   return true
 end
 
+Ring.FLICK_MACRO_TEXT = "Flick the right stick to use a macro."
+Ring.TAP_ONLY_MACRO_TEXT = "To use macros, set Use Slices With to Flick or Tap."
+
+-- Insecure, in and out of combat: after a second tap on a macro slice (`macro-tapped`), shows red text
+-- saying macros need a flick. Returns whether it did. Writes no attributes.
+local function ShowMacroTapped(button)
+  if not button:GetAttribute("macro-tapped") then
+    return false
+  end
+  ns.RingBarActions.ShowError(ns.RingFlick.IsOptionOn() and Ring.FLICK_MACRO_TEXT or Ring.TAP_ONLY_MACRO_TEXT)
+  return true
+end
+
 --- Insecure, after the click (up clicks only, once per tap): a pick of a pet or mount slice summons
 -- it (Ring.SummonPickedPet, Ring.SummonPickedMount), or in combat dismounts from the picked mount
 -- (Ring.DismountPickedMount), and a pick of an emote slice performs it, in and out of combat
--- (Ring.PerformPickedEmote, spec 030). A tap on an empty ring that the snippet refused opens the editor on
--- that ring out of combat (ns.RingEditor, looked up at call time), or prints the empty-ring message
--- in combat or without an editor. Nothing protected happens here; the editor's own Open refuses in
--- combat too. A retired, disabled, blocked or open ring does nothing.
+-- (Ring.PerformPickedEmote, spec 030). A tapped macro slice shows red text (ShowMacroTapped). A tap on
+-- an empty ring that the snippet refused opens the editor on that ring out of combat (ns.RingEditor,
+-- looked up at call time), or prints the empty-ring message in combat or without an editor. Nothing
+-- protected happens here; the editor's own Open refuses in combat too. A retired, disabled, blocked or
+-- open ring does nothing.
 local function OnPostClick(ring, _, down)
   if down then
     return
   end
   local button = ring.button
   if Ring.SummonPickedPet(button, down) or Ring.SummonPickedMount(button, down)
-      or Ring.DismountPickedMount(button, down) or Ring.PerformPickedEmote(button, down) then
+      or Ring.DismountPickedMount(button, down) or Ring.PerformPickedEmote(button, down)
+      or ShowMacroTapped(button) then
     return
   end
   if ring.retired or button:GetAttribute("retired") or button:GetAttribute("open")

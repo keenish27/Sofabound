@@ -133,6 +133,14 @@ describe("RingMacros (spec 042 T1)", function()
     end)
   end)
 
+  it("IsRingMacro is true only for an ID that's missing because its macro opens a ring", function()
+    Fill("account", { "Open", "/click SofaboundRing1" }, { "Heal", "/click SofaboundRing1" }, { "Heal" })
+    assert.is_true(M.IsRingMacro("account:Open"))
+    for _, id in ipairs({ "account:Heal", "character:Open", "account:Gone", "bad" }) do
+      assert.is_false(M.IsRingMacro(id), id)
+    end
+  end)
+
   it("AtIndex gives the macro at an index, and Resolve tells if its slice would be that one", function()
     Fill("account", { "Heal", "/dance" }, { "Heal", "/wave" }, { "Open", "/click SofaboundRing1" })
     Fill("character", { "Bow", "/bow" })
@@ -188,6 +196,17 @@ describe("RingMacros (spec 042 T1)", function()
       assert.equal(2, M.ActionValue("account:Heal"))
       assert.is_nil(M.ActionValue("account:Dance"))
       assert.is_nil(M.ActionValue("bad"))
+    end)
+
+    it("is the index when only one of the two counts can be read", function()
+      Fill("account", { "Dance" }, { "Heal" })
+      Fill("character", { "Heal" })
+      _G.GetNumMacros = function() return 2, nil end
+      M.Reset()
+      assert.equal(2, M.ActionValue("account:Heal"))
+      _G.GetNumMacros = function() return nil, 1 end
+      M.Reset()
+      assert.equal(121, M.ActionValue("character:Heal"))
     end)
   end)
 

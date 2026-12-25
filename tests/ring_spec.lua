@@ -360,19 +360,20 @@ describe("Ring (spec 008 T5)", function()
     -- `flick-key` check, the aim from the held keys far out, and the release only with no other key held.
     -- Spec 030 T2 added `emote-token` to PRE_CLICK_SNIPPET and FLICK_SNIPPET (cleared with the other
     -- action attributes, set by an emote slice; see the tests below for exactly how).
+    -- Spec 042 T2 added `macro-tapped` to PRE_CLICK_SNIPPET and the macro action to FLICK_SNIPPET.
     -- The others are as they were before spec 023.
     local FINGERPRINTS = {
       HIDE_SNIPPET = { 280, 682066349 },
       CLOSE_ALL_SNIPPET = { 393, 77260199 }, -- spec 026
       CLOSE_SNIPPET = { 208, 482138221 },
       STATE_SNIPPET = { 70, 810292874 },
-      PRE_CLICK_SNIPPET = { 3222, 380847749 }, -- spec 030 T2 (026 F5: { 3041, 836785075 })
+      PRE_CLICK_SNIPPET = { 3341, 164387355 }, -- spec 042 T2 (030 T2: { 3222, 380847749 })
       BAR_PRE_SNIPPET = { 158, 633202665 },
       BAR_POST_SNIPPET = { 131, 621954591 },
       CLOSE_CLICK_SNIPPET = { 80, 60310876 },
       -- Spec 026; F1 added the push aim rule (Behavior 4.2): { 2837, 990478502 }; F4/F5 as above.
-      -- Spec 030 T2: { 4144, 481733848 } (F4/F5: { 4003, 288203772 }).
-      FLICK_SNIPPET = { 4144, 481733848 },
+      -- Spec 042 T2: { 4255, 735874348 } (030 T2: { 4144, 481733848 }; F4/F5: { 4003, 288203772 }).
+      FLICK_SNIPPET = { 4255, 735874348 },
     }
 
     local function Fingerprint(text)
@@ -429,9 +430,26 @@ describe("Ring (spec 008 T5)", function()
       return text
     end
 
-    it("PRE_CLICK_SNIPPET and FLICK_SNIPPET only gained the emote lines (spec 030 T2)", function()
-      assert.same({ 3041, 836785075 }, Fingerprint(UndoEmote(Ring.PRE_CLICK_SNIPPET, true)))
-      assert.same({ 4003, 288203772 }, Fingerprint(UndoEmote(Ring.FLICK_SNIPPET, false)))
+    -- Spec 042 T2: the marker in PRE_CLICK_SNIPPET, and the macro action in FLICK_SNIPPET only.
+    local function UndoMacro(text, tap)
+      if tap then
+        text = Undo(text, 'if down then return false end\nself:SetAttribute("macro-tapped", nil)\n',
+          'if down then return false end\n')
+        return Undo(text, 'if kind == "macro" and value then\n  self:SetAttribute("macro-tapped", true)\nend\n', '')
+      end
+      return Undo(text, 'if kind == "macro" and value then\n  self:SetAttribute("type", "macro")\n'
+        .. '  self:SetAttribute("macro", value)\nend\n', '')
+    end
+
+    it("PRE_CLICK_SNIPPET and FLICK_SNIPPET only gained the macro lines (spec 042 T2)", function()
+      assert.same({ 3222, 380847749 }, Fingerprint(UndoMacro(Ring.PRE_CLICK_SNIPPET, true)))
+      assert.same({ 4144, 481733848 }, Fingerprint(UndoMacro(Ring.FLICK_SNIPPET, false)))
+      assert.is_nil(Ring.PRE_CLICK_SNIPPET:find('SetAttribute("type", "macro")', 1, true)) -- never runs one
+    end)
+
+    it("before that, they only gained the emote lines (spec 030 T2)", function()
+      assert.same({ 3041, 836785075 }, Fingerprint(UndoEmote(UndoMacro(Ring.PRE_CLICK_SNIPPET, true), true)))
+      assert.same({ 4003, 288203772 }, Fingerprint(UndoEmote(UndoMacro(Ring.FLICK_SNIPPET, false), false)))
     end)
 
     it("CLOSE_SNIPPET and CLOSE_ALL_SNIPPET only lost `shown-index` (spec 025), and CLOSE_ALL_SNIPPET only "
@@ -450,7 +468,7 @@ describe("Ring (spec 008 T5)", function()
 
     it("PRE_CLICK_SNIPPET only changed in paging, mounts, how it binds B, numbering the session and the "
       .. "stick bindings", function()
-      local text = UndoEmote(Ring.PRE_CLICK_SNIPPET, true) -- spec 030 T2, checked above
+      local text = UndoEmote(UndoMacro(Ring.PRE_CLICK_SNIPPET, true), true) -- specs 042 and 030, checked above
       local function Replace(new, old)
         text = Undo(text, new, old)
       end
@@ -635,21 +653,24 @@ describe("Ring (spec 008 T5)", function()
     local KINDS = {
       { kind = "item", id = 111 }, { kind = "spell", id = 222 }, { kind = "mount", id = 7 },
       { kind = "pet", id = 40 }, { kind = "toy", id = 54452 }, { kind = "item", id = 333 },
-      { kind = "emote", id = "DANCE" }, { kind = "item", id = 555 }, -- emote: spec 030 T2
+      { kind = "emote", id = "DANCE" }, { kind = "macro", id = "account:Heal" }, -- specs 030 and 042
     }
     -- What each slot's tap leaves on the button: its type, and the attribute holding the value.
     local USED = {
       { "item", "item", "item:111" }, { "spell", "spell", 222 }, { nil, "mount-id", 7 },
       { nil, "pet-guid", "BattlePet-0-A" }, { "toy", "toy", 54452 }, { "item", "item", "item:333" },
-      { nil, "emote-token", "DANCE" }, { "item", "item", "item:555" },
+      { nil, "emote-token", "DANCE" }, { nil, "macro-tapped", true },
     }
-    local ATTRS = { "item", "spell", "toy", "macro", "macrotext", "pet-guid", "mount-id", "emote-token" }
+    local ATTRS = { "item", "spell", "toy", "macro", "macrotext", "pet-guid", "mount-id", "emote-token",
+      "macro-tapped" }
 
     before_each(function()
       wow.mounts[7] = { name = "Swift Palomino", spellID = 23227, icon = 3001, isUsable = true, isCollected = true }
       wow.petSpecies[40] = { name = "Bombay Cat", icon = 3002 }
       wow.pets = { { guid = "BattlePet-0-A", speciesID = 40 } }
       wow.toys[54452] = { name = "Toy Train Set", icon = 3003, owned = true }
+      wow.InstallMacros()
+      wow.macros.account = { { name = "Heal", icon = 1, body = "/cast Heal" } }
     end)
 
     after_each(function()
@@ -1646,6 +1667,89 @@ describe("Ring (spec 008 T5)", function()
       assert.equal(2, #wow.emotePerforms)
       assert.equal(4, calls())
       assert.same({}, wow.chat)
+    end)
+  end)
+
+  -- Spec 042 T2: a second tap can't run a macro (the ring button is pressed by one), so it shows red text.
+  describe("macro slices, second tap (spec 042 T2, AC8)", function()
+    local FLICK_TEXT = "Flick the right stick to use a macro."
+    local TAP_TEXT = "To use macros, set Use Slices With to Flick or Tap."
+    local shown, ring
+
+    before_each(function()
+      wow.InstallMacros()
+      wow.macros.account = { { name = "Heal", icon = 1, body = "/cast Heal" } }
+      shown = {}
+      ns.RingBarActions.ShowError = function(text) shown[#shown + 1] = text end
+      ring = NewRing("1", { { kind = "macro", id = "account:Heal" }, { kind = "spell", id = 222 },
+        { kind = "macro", id = "account:Gone" } })
+    end)
+
+    after_each(function()
+      assert.same({}, wow.errors)
+      assert.same({}, wow.blocked)
+      assert.same({}, wow.chat)
+    end)
+
+    local function PickSlot(slot)
+      Tap()
+      assert.is_true(ring:IsOpen())
+      AimAt(slot)
+      Tap()
+      assert.is_false(ring:IsOpen())
+    end
+
+    it("SliceAction gives macro and the action value, nil when it's missing", function()
+      assert.same({ "macro", "Heal" }, { Ring.SliceAction({ kind = "macro", id = "account:Heal" }) })
+      assert.same({ "macro" }, { Ring.SliceAction({ kind = "macro", id = "account:Gone" }) })
+      assert.equal(3, ring.button:GetAttribute("slice-count")) -- the missing one keeps its slot
+      assert.equal("macro", ring.button:GetAttribute("slice-3-type"))
+      assert.is_nil(ring.button:GetAttribute("slice-3-value"))
+    end)
+
+    for _, combat in ipairs({ false, true }) do
+      for _, option in ipairs({ true, false }) do
+        it("runs nothing, closes and shows the setting's text once, combat = " .. tostring(combat)
+          .. ", flick = " .. tostring(option), function()
+          ns.db = { ringFlick = option }
+          wow.inCombat = combat
+          PickSlot(1)
+          assert.same({ option and FLICK_TEXT or TAP_TEXT }, shown)
+          assert.same({}, wow.secureActions)
+          assert.is_nil(ring.button:GetAttribute("type"))
+          assert.is_nil(ring.button:GetAttribute("macro"))
+          -- Not again: the next opening, another kind, a missing macro, an empty slot and a centered tap.
+          PickSlot(2)
+          assert.equal("spell", wow.secureActions[1].type)
+          PickSlot(3)
+          PickSlot(6)
+          Tap()
+          Center()
+          Tap()
+          assert.equal(1, #shown)
+          assert.equal(1, #wow.secureActions)
+          assert.is_nil(ring.button:GetAttribute("macro-tapped"))
+        end)
+      end
+    end
+
+    it("a refused tap clears the marker and shows nothing", function()
+      PickSlot(1)
+      Ring.SetEnabled(false)
+      Tap()
+      assert.is_nil(ring.button:GetAttribute("macro-tapped"))
+      assert.equal(1, #shown)
+    end)
+
+    it("PostClick writes no attributes and ignores a down click", function()
+      PickSlot(1)
+      local before = {}
+      for name, value in pairs(ring.button.attributes) do before[name] = value end
+      ring.button.scripts.PostClick(ring.button, "LeftButton", true)
+      assert.equal(1, #shown)
+      ring.button.scripts.PostClick(ring.button, "LeftButton", false)
+      assert.equal(2, #shown)
+      assert.same(before, ring.button.attributes)
     end)
   end)
 

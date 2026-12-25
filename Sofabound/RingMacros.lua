@@ -36,16 +36,16 @@ local function Limit(key, fallback)
   return max and max >= 1 and max or fallback
 end
 
--- The number of account and character macros (0 when unreadable).
+-- The number of account and character macros; each is nil when it can't be read.
 local function Counts()
   if type(GetNumMacros) ~= "function" then
-    return 0, 0
+    return nil
   end
   local ok, account, character = pcall(GetNumMacros)
   if not ok then
-    return 0, 0
+    return nil
   end
-  return Plain(account, "number") or 0, Plain(character, "number") or 0
+  return Plain(account, "number"), Plain(character, "number")
 end
 
 -- The macro's name, icon and text; each is nil when it can't be read.
@@ -78,8 +78,12 @@ local function AddMacro(snap, scope, index)
   snap.any = true
   local folded = Fold(name)
   snap.holders[folded] = (snap.holders[folded] or 0) + 1
+  local opensRing = RingMacros.OpensRing(text)
+  if opensRing then
+    snap.ringIDs[id] = true
+  end
   -- Unreadable text might open a ring, so that macro can't be used either.
-  if text and not RingMacros.OpensRing(text) and not snap.byID[id] and RingData.IsValidSliceID("macro", id) then
+  if text and not opensRing and not snap.byID[id] and RingData.IsValidSliceID("macro", id) then
     snap.byID[id] = macro
     snap.listed[#snap.listed + 1] = macro
   end
@@ -92,13 +96,15 @@ local function AddList(snap, scope, base, count, max)
 end
 
 -- Reads both lists: `byIndex` (every macro), `byID` and `listed` (those a slice can use), `holders`
--- (how many macros have each folded name) and `unread` (a name couldn't be read).
+-- (how many macros have each folded name), `ringIDs` (IDs of macros that open a ring) and `unread` (a
+-- name or a count couldn't be read).
 local function Scan()
-  local snap = { byIndex = {}, byID = {}, listed = {}, holders = {} }
+  local snap = { byIndex = {}, byID = {}, listed = {}, holders = {}, ringIDs = {} }
   local account, character = Counts()
+  snap.unread = not account or not character
   local accountMax = Limit("MAX_ACCOUNT_MACROS", 120)
-  AddList(snap, "account", 0, account, accountMax)
-  AddList(snap, "character", accountMax, character, Limit("MAX_CHARACTER_MACROS", 30))
+  AddList(snap, "account", 0, account or 0, accountMax)
+  AddList(snap, "character", accountMax, character or 0, Limit("MAX_CHARACTER_MACROS", 30))
   for _, macro in ipairs(snap.listed) do
     if snap.byID[OTHER_SCOPE[macro.scope] .. ":" .. macro.name] then
       macro.displayName = macro.name .. SUFFIXES[macro.scope]
@@ -148,6 +154,11 @@ function RingMacros.Resolve(id)
     return nil
   end
   return Fresh("byID", id)
+end
+
+--- True when a slice ID is missing only because its macro opens a ring (spec 042 rule 5).
+function RingMacros.IsRingMacro(id)
+  return RingMacros.Resolve(id) == nil and Snapshot().ringIDs[id] == true
 end
 
 --- The macro at a game index, ring macros included, as Resolve's table (`text` may be nil), or nil.

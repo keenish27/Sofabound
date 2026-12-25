@@ -1155,6 +1155,12 @@ end
     end
   end)
 
+  it("spec 042: no file names RunMacro or RunMacroText: only Blizzard's secure action runs a macro", function()
+    for _, file in ipairs(files) do
+      assert.is_nil(Read(file):find("RunMacro", 1, true), file .. " names RunMacro")
+    end
+  end)
+
   it("the spec 038 F1 check flags each name elsewhere, and any other use in WindowFocus.lua", function()
     local real = Read(WINDOW_FOCUS)
     for _, name in ipairs(MANAGER_NAMES) do

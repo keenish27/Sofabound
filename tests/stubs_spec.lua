@@ -2407,6 +2407,19 @@ describe("wow_stubs secure handlers (spec 008)", function()
       assert.equal(99, wow.secureActions[1].value)
     end)
 
+    it("a macro action records its macro attribute, a name or an index, and nothing without one", function()
+      local button = SecureButton("StubMacroAction")
+      button:SetAttribute("type", "macro")
+      button:Click("KeyUp", false)
+      assert.same({}, wow.secureActions)
+      for i, macro in ipairs({ "Heal", 121 }) do
+        button:SetAttribute("macro", macro)
+        button:Click("KeyUp", false)
+        assert.same({ type = "macro", value = macro, button = "KeyUp", down = false, inCombat = false },
+          wow.secureActions[i])
+      end
+    end)
+
     it("a returned string replaces the mouse button, and the post-body runs when message isn't nil", function()
       local button = SecureButton("StubWrapPost")
       button:SetAttribute("type", "item")

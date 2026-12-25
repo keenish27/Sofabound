@@ -4,7 +4,7 @@ Spec: docs/specs/042-ring-macro-slices.md
 | Task | Title | Depends on | Sensitive | UI | Status |
 |---|---|---|---|---|---|
 | T1 | Read macros and save macro slices | none | yes | no | done |
-| T2 | Run macro slices by flick, and keep them current | T1 | yes | no | todo |
+| T2 | Run macro slices by flick, and keep them current | T1 | yes | no | done |
 | T3 | Add the Macros tab, macro drops and the missing-macro look | T2 | yes | yes | todo |
 | T4 | Describe macro slices in the README and What's New | T3 | no | no | todo |
 

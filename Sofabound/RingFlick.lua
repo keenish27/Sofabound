@@ -220,10 +220,15 @@ end
 ---------------------------------------------------------------------------
 -- Active and Refresh
 ---------------------------------------------------------------------------
+--- Whether "Use Slices With" is Flick or Tap, whether or not rings are on. Read only; safe any time.
+function RingFlick.IsOptionOn()
+  local db = ns.db
+  return not (type(db) == "table" and db.ringFlick == false)
+end
+
 --- Whether flick is active (see the header). Read only; safe any time.
 function RingFlick.IsActive()
-  local db = ns.db
-  if type(db) == "table" and db.ringFlick == false then
+  if not RingFlick.IsOptionOn() then
     return false
   end
   local rings = ns.Rings

@@ -218,6 +218,16 @@ describe("RingFlick (spec 026 T1)", function()
       assert.is_true(ns.RingFlick.IsActive())
     end)
 
+    it("IsOptionOn goes by the option alone, whether or not rings are on (spec 042)", function()
+      local ns = Login()
+      SofaboundDB.rings.enabled = false
+      assert.is_true(ns.RingFlick.IsOptionOn())
+      SofaboundDB.ringFlick = false
+      assert.is_false(ns.RingFlick.IsOptionOn())
+      SofaboundDB.rings.enabled = true
+      assert.is_false(ns.RingFlick.IsOptionOn())
+    end)
+
     it("is false before init (rings not set up yet)", function()
       local ns = wow.LoadAddon({ savedVariables = Saved() })
       assert.is_false(ns.RingFlick.IsActive())
