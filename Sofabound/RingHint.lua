@@ -1,7 +1,6 @@
--- The "A Use, B Close" line on an open ring or flyout in Press A mode (spec 043): one plain, mouse-free
--- footer per display, a child of it and anchored only to its art.
---  * Text and icons are drawn out of combat only. In combat only visibility and the flyout hint's side change.
---  * Nothing here raises: this runs from the displays' OnShow, inside the secure snippet's show.
+-- The "A Use, B Close" line in Press A mode (spec 043): one plain, mouse-free footer per display, anchored only
+-- to its art. Text and icons are drawn out of combat only. In combat only visibility and the flyout hint's side
+-- change. Nothing here raises: this runs from the displays' OnShow, inside the secure snippet's show.
 local _, ns = ...
 
 local type, pcall, xpcall = type, pcall, xpcall

@@ -611,7 +611,7 @@ describe("when the camera hold frame can't be made (spec 023 AC28)", function()
         local tries, made = 0, nil
         local ns = wow.LoadAndInit({ skipFiles = case.skip,
           savedVariables = {
-            SofaboundDB = { rings = { style = style } },
+            SofaboundDB = { ringFlick = false, rings = { style = style } }, -- Press A
             SofaboundCharDB = { rings = { list = { { id = "1", slices = { { kind = "item", id = 111 } } } } } },
           },
           beforeLoad = function()
@@ -649,7 +649,7 @@ describe("when the camera hold frame can't be made (spec 023 AC28)", function()
           assert.is_true(ring:IsOpen())
           wow.RunOnUpdate(0.01)
           AssertNoHold()
-          wow.RunClickCommand("SofaboundRing1")
+          wow.PressKey("PAD1")
           assert.is_false(ring:IsOpen())
           assert.equal("item:111", wow.secureActions[#wow.secureActions].value)
           AssertNoHold()
@@ -688,16 +688,17 @@ describe("Ring.lua's secure snippets (spec 023)", function()
   -- CLOSE_SNIPPET and CLOSE_ALL_SNIPPET. Spec 026 added FLICK_SNIPPET and changed CLOSE_ALL_SNIPPET and
   -- PRE_CLICK_SNIPPET (its F1 changed FLICK_SNIPPET again, and F4/F5 both). Spec 030 T2 added `emote-token` to
   -- PRE_CLICK_SNIPPET and FLICK_SNIPPET, and spec 042 T2 the macro lines. Spec 043 T1 added USE_SNIPPET
-  -- and changed CLOSE_ALL_SNIPPET, PRE_CLICK_SNIPPET and FLICK_SNIPPET. ring_spec.lua checks exactly how.
+  -- and changed CLOSE_ALL_SNIPPET, PRE_CLICK_SNIPPET and FLICK_SNIPPET, and its T3 left PRE_CLICK_SNIPPET
+  -- only its open path and a plain close. ring_spec.lua checks exactly how.
   local SNIPPETS = {
     HIDE_SNIPPET = { 280, 4158425973 },
     CLOSE_ALL_SNIPPET = { 430, 366020934 }, -- spec 043 T1 (spec 026: { 393, 3518999013 })
     CLOSE_SNIPPET = { 208, 2323997937 }, -- spec 025
     STATE_SNIPPET = { 70, 3910961196 },
-    -- Spec 043 T1 (042 T2: { 3341, 3268654477 }; 030 T2: { 3222, 2028594098 };
+    -- Spec 043 T3 (T1: { 3599, 2326405605 }; 042 T2: { 3341, 3268654477 }; 030 T2: { 3222, 2028594098 };
     -- 026 F5: { 3041, 1319619108 }; 026 T2: { 2759, 992953080 }; item 7, which also added the
     -- next two: { 2383, 2102705690 }).
-    PRE_CLICK_SNIPPET = { 3599, 2326405605 },
+    PRE_CLICK_SNIPPET = { 1844, 272059156 },
     BAR_PRE_SNIPPET = { 158, 2256433630 },
     BAR_POST_SNIPPET = { 131, 724658305 },
     CLOSE_CLICK_SNIPPET = { 80, 1225317359 },

@@ -5,7 +5,7 @@ Spec: docs/specs/043-press-a-to-use.md
 |---|---|---|---|---|---|
 | T1 | Use the lit slice with A, and close with B | none | yes | no | done |
 | T2 | Add the button hint, its setting and the new choice names | T1 | yes | yes | done |
-| T3 | Make a second tap only close the ring | T2 | yes | no | todo |
+| T3 | Make a second tap only close the ring | T2 | yes | no | done |
 | T4 | Update the README, CHANGELOG and What's New | T3 | no | yes | todo |
 
 Why this order: slices, macros included, can be used in both modes after every task. Until T3 a second tap also still uses a slice,
@@ -71,6 +71,7 @@ The addon-tester writes `docs/test-plans/043-press-a-to-use.md` in the verify st
 - **Hint in combat:** in one fight, open a flyout mid-screen, then one near the top edge. The hint is above, then below, with no error. If it fails: build one
   hint above and one below, and show the right one. Then record in `docs/client-facts.md` that our own unprotected frames, anchored to UIParent or each other,
   can be moved and shown from OnShow during the secure open in combat (also test plan 023, Gate A).
+- **Second tap:** with the ring's macro on a real bar button, in both modes, in and out of combat, and on a macro slice: the ring only closes, with no red text.
 - **Flyout tooltip:** light a slice and let go of the stick. Its tooltip shouldn't go away by itself in normal play while the slice is lit.
 - **Settings:** the Rings page now has five rows, with Ring Editor last. The new row greys as soon as Use Slices With changes, keeps its tick, and Defaults resets it.
 - **Steps of test plan 042 to replace:** the "Second tap" definition; S1 (three new notes); S3 (set **Flick**); C3 (one note, both modes); all

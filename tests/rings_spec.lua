@@ -1506,13 +1506,14 @@ describe("Rings: delete and rename (spec 011 T5)", function()
     return nil
   end
 
-  -- Opens the ring by its button name, aims at slot 1 and taps again; returns the used action.
+  -- Opens the ring by its button name in Press A mode, aims at slot 1 and presses A; returns the used action.
   local function OpenAndUseSlot1(buttonName)
     wow.SetStick(STICK, 0, 0)
     local before = #wow.secureActions
+    assert.is_true(ns.Ring.SetPressEnabled(true))
     wow.RunClickCommand(buttonName)
     wow.SetStick(STICK, 0, 1)
-    wow.RunClickCommand(buttonName)
+    wow.PressKey("PAD1")
     wow.SetStick(STICK, 0, 0)
     local action = wow.secureActions[before + 1]
     return action and { action.type, action.value } or nil
@@ -1521,7 +1522,7 @@ describe("Rings: delete and rename (spec 011 T5)", function()
   local function NoBindingsLeft()
     for _, keys in pairs(wow.overrideBindings) do
       for key in pairs(keys) do
-        if key == "PAD2" or key == "PADLSHOULDER" or key == "PADRSHOULDER" then return false end
+        if key == "PAD1" or key == "PAD2" or key == "PADLSHOULDER" or key == "PADRSHOULDER" then return false end
       end
     end
     return true

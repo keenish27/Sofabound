@@ -12,7 +12,7 @@
 --    Attach and by SetTitle when Ring.New reuses a retired ring.
 --  * Update and the highlight run any time, in combat too: they only change textures, font
 --    strings and the (unprotected) cooldown widgets. They never show or hide the ring frame and
---    never set attributes; the secure snippet alone decides what a tap uses.
+--    never set attributes; the secure snippets alone decide what a flick or A uses.
 --  * The highlight uses RingMath.PickSlice, the same source the snippet embeds, with the same
 --    stick index (Ring.GetStickIndex) and the same slice list (read from the button's attributes:
 --    the saved kind/id that Ring.SetSlices writes per slot).
@@ -734,7 +734,7 @@ function RingDisplay.SetTitle(ring)
   display.title:SetText(type(names) == "table" and names.display or "")
 end
 
--- The slice list the secure button holds (the slots a tap picks from), as the saved { kind, id }
+-- The slice list the secure button holds (the slots a flick or A picks from), as the saved { kind, id }
 -- entries: Ring.SetSlices writes them as `slice-N-kind` / `slice-N-id` beside the action (spec
 -- 015: an item's or a pet's action value isn't its saved ID, so the action can't be read back).
 local function ButtonEntries(button)

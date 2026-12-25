@@ -1,7 +1,7 @@
 -- The flyout display of a ring (spec 023): icons only, close together around a center icon, in the
 -- look of Blizzard's controller flyout. RingDisplay.lua builds it for every ring, whatever its
 -- style, and chooses which display is in use. Aiming and using don't change: the stick picks one
--- of 8 fixed slots, and the secure snippet alone decides what a tap uses.
+-- of 8 fixed slots, and the secure snippets alone decide what a flick or A uses.
 --
 -- Rules for this file (combat and taint; tests/static_spec.lua checks some of them):
 --  * Every frame is a plain, unprotected, unnamed child of the ring's protected frame, with the
@@ -14,7 +14,8 @@
 --    (called only by RingDisplay.Layout) also runs out of combat only. SetShape, Update,
 --    UpdateSelection and Clear run any time. They change only what's already built, so they work
 --    in combat and while the flyout is shown.
---  * No attributes, secure handlers, bindings or hooks. The only template is CooldownFrameTemplate.
+--  * No attributes, secure handlers, bindings or hooks. The only template here is
+--    CooldownFrameTemplate; the button hint's frames come from ControllerUI, through RingHint.lua.
 --    Blizzard's flyout, its buttons and their templates are never used, only their atlas names.
 --  * Entry data, drawing rules, the aimed slot and the stick timer are RingDisplay's, so both
 --    displays follow the same rules. `aimed` (the slot, empty ones included) is kept apart from

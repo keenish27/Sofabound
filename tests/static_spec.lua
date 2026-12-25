@@ -69,11 +69,10 @@ local PET_SUMMON_FILE = "Ring.lua"
 local MOUNT_SUMMON = "SummonByID"
 local MOUNT_SUMMON_FILE = "Ring.lua"
 -- Spec 026 T2: the only callers of Ring.lua's pick functions (SummonPickedPet, SummonPickedMount,
--- DismountPickedMount and, spec 030 T2, PerformPickedEmote), each with exactly this call once: the
--- ring button's PostClick (its own edge: the functions do nothing on a down click) and the flick
--- button's (always the release edge, because a mislabeled release is a down click).
+-- DismountPickedMount and, spec 030 T2, PerformPickedEmote), each with exactly this call once: the flick
+-- buttons' PostClick, always with the release edge, because a mislabeled release is a down click. The A
+-- button's PostClick goes through it. The ring button's never uses a slice (spec 043 T3).
 local PICK_CALLERS = {
-  { "local function OnPostClick(ring, _, down)", "(button, down)" },
   { "local function OnFlickPostClick(flick)", "(flick, false)" },
 }
 
@@ -638,7 +637,7 @@ function Ring.SummonPickedMount(button, down)
 end
 ]]
 
-  it("SummonByID is used once, in Ring.lua's SummonPickedMount, which only the two PostClicks call", function()
+  it("SummonByID is used once, in Ring.lua's SummonPickedMount, which only the flick PostClick calls", function()
     local seen = false
     for _, file in ipairs(files) do
       local text = Read(file)
@@ -675,7 +674,7 @@ function Ring.DismountPickedMount(button, down)
 end
 ]]
 
-  it("Dismount() is used once, in Ring.lua's DismountPickedMount, which only the two PostClicks call", function()
+  it("Dismount() is used once, in Ring.lua's DismountPickedMount, which only the flick PostClick calls", function()
     local seen = false
     for _, file in ipairs(files) do
       local text = Read(file)
@@ -741,8 +740,8 @@ end
     '  pcall(performEmote, "THANK", name, true)',
   }
 
-  it("PerformEmote and C_ChatInfo are used once, in Ring.lua's PerformPickedEmote, which only the two "
-    .. "PostClicks call (spec 030 T2), and once in BuffThanks.lua, always with a name (spec 040)", function()
+  it("PerformEmote and C_ChatInfo are used once, in Ring.lua's PerformPickedEmote, which only the flick "
+    .. "PostClick calls (spec 030 T2), and once in BuffThanks.lua, always with a name (spec 040)", function()
     local seen, seenThanks = false, false
     for _, file in ipairs(files) do
       local text = Read(file)
@@ -781,7 +780,7 @@ end
     assert.is_true(seenThanks, "BuffThanks.lua is in the TOC")
   end)
 
-  it("SummonPickedPet is named only in Ring.lua, and only the two PostClicks call it", function()
+  it("SummonPickedPet is named only in Ring.lua, and only the flick PostClick calls it", function()
     for _, file in ipairs(files) do
       local text = Read(file)
       if file == PET_SUMMON_FILE then
@@ -792,7 +791,18 @@ end
     end
   end)
 
-  -- Spec 026 T2: the flick PostClick is allowed as a caller, and nothing else is.
+  -- Spec 043 AC13. What's New keeps its older notes. A comment's line break is read as a space.
+  it("no file but WhatsNewNotes.lua has the old Use Slices With choices, comments included", function()
+    for _, file in ipairs(files) do
+      if file ~= "WhatsNewNotes.lua" then
+        local text = Read(file):gsub("%s*\n[%s%-]*", " "):lower()
+        assert.is_nil(text:find("flick or tap", 1, true), file)
+        assert.is_nil(text:find("tap only", 1, true), file)
+      end
+    end
+  end)
+
+  -- Only the flick PostClick is allowed as a caller.
   it("the pick call check flags any other caller, a missing or changed call, and a moved definition", function()
     local text = Read(MOUNT_SUMMON_FILE)
     for _, name in ipairs({ "SummonPickedPet", "SummonPickedMount", "DismountPickedMount",
@@ -812,8 +822,7 @@ end
           local changed = body:gsub(call:gsub("%p", "%%%0"), (new:gsub("%%", "%%%%")))
           return text:sub(1, at - 1) .. changed .. text:sub(at + #body)
         end
-        local other = caller[2] == "(flick, false)" and "(flick, down)" or "(button, true)"
-        bads[#bads + 1] = Swap("Ring." .. name .. other) -- another edge
+        bads[#bads + 1] = Swap("Ring." .. name .. "(flick, down)") -- another edge
         bads[#bads + 1] = Swap("Ring.Other" .. caller[2])
         -- The call moved out of this caller into another function: the count stays the same.
         bads[#bads + 1] = Swap("x()") .. "\nlocal function Other(flick)\n  " .. call .. "\nend\n"

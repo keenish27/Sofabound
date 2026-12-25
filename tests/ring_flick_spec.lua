@@ -504,8 +504,8 @@ describe("RingFlick (spec 026 T1)", function()
 
   describe("AC3 (F3): every close path puts the saved value back and clears it", function()
     local paths = {
-      { "centered second tap", function() Center(); Tap() end, true },
-      { "use by second tap", function() AimAt(2); Tap() end, true },
+      { "second tap, centered", function() Center(); Tap() end, true },
+      { "second tap, aimed", function() AimAt(2); Tap() end, true },
       { "use by flick", function()
         AimAt(1)
         assert.is_true(wow.KeyDown("PADRSTICKUP"))

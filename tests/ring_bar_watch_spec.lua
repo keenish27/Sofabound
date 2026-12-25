@@ -311,14 +311,12 @@ for _, real in ipairs({ false, true }) do
         end)
 
         for _, name in ipairs(BARS) do
-          test("the second tap works once from the " .. name .. " bar: aimed, centered and on an empty slot", function()
+          test("the second tap only closes, from the " .. name .. " bar: aimed, centered, an empty slot", function()
             Begin()
             local button = Rings.Get("1").button
             local opens = 0
             Rings.Get("1").frame:HookScript("OnShow", function() opens = opens + 1 end)
-            for n, case in ipairs({
-              { 0, 1, "item", "item:111" }, { 0.7, 0.7, "spell", 112 }, { 0, 0 }, { 0, -1 }, { -1, 0 },
-            }) do
+            for n, case in ipairs({ { 0, 1 }, { 0.7, 0.7 }, { 0, 0 }, { 0, -1 }, { -1, 0 } }) do
               Open("1", name)
               -- The triggers are let go and pressed again between the taps.
               wow.SetGamepadActiveBar("Top")
@@ -331,13 +329,10 @@ for _, real in ipairs({ false, true }) do
               Key(name, "PADDUP", false)
               Frame(5)
               Closed()
-              assert.equal(case[3] and 1 or 0, #wow.secureActions)
-              if case[3] then
-                local used = wow.secureActions[1]
-                assert.same({ case[3], case[4], inCombat }, { used.type, used.value, used.inCombat })
+              assert.same({}, wow.secureActions)
+              for _, attribute in ipairs({ "type", "item", "spell" }) do
+                assert.is_nil(button:GetAttribute(attribute))
               end
-              assert.same({ case[3], case[4] }, { button:GetAttribute("type"),
-                case[3] and button:GetAttribute(case[3]) or nil })
               assert.same({ "macro" }, Names())
               assert.equal(n, opens)
               wow.SetStick(STICK, 0, 0)
@@ -345,7 +340,7 @@ for _, real in ipairs({ false, true }) do
           end)
         end
 
-        test("with B as a ring's own button, B opens it, and its second tap uses the entry", function()
+        test("with B as a ring's own button, B opens it, and its second tap closes it", function()
           Begin()
           Button("Left", "PAD2").macro = { Macro("1") }
           Press("Left", "PAD2")
@@ -358,7 +353,7 @@ for _, real in ipairs({ false, true }) do
           Key("Left", "PAD2", false)
           Frame(5)
           Closed()
-          assert.equal(1, #wow.secureActions)
+          assert.same({}, wow.secureActions)
         end)
 
         test("a press that opens another ring leaves it open, and the next press closes it", function()
@@ -637,15 +632,16 @@ for _, real in ipairs({ false, true }) do
         Closed()
       end)
 
-      test("a pet's second tap summons it once, and the ring closes", function()
+      test("Press A on a pet summons it once, and the ring closes", function()
         Start({ style = style, real = real, rings = { { id = "1", slices = { { kind = "pet", id = 40 } } } },
           before = function()
             wow.petSpecies[40] = { name = "Cat", icon = 4 }
             wow.pets = { { guid = "BattlePet-0-A", speciesID = 40 } }
           end })
+        assert.is_true(Ring.SetPressEnabled(true))
         Open("1")
         wow.SetStick(STICK, 0, 1)
-        Press("Left", "PADDUP")
+        assert.is_true(wow.PressKey("PAD1"))
         Closed()
         assert.equal(1, #wow.petSummons)
         assert.equal("BattlePet-0-A", wow.petSummons[1].guid)
@@ -653,14 +649,15 @@ for _, real in ipairs({ false, true }) do
         assert.equal(1, #wow.petSummons)
       end)
 
-      test("a mount's second tap summons it once, and the ring closes", function()
+      test("Press A on a mount summons it once, and the ring closes", function()
         Start({ style = style, real = real, rings = { { id = "1", slices = { { kind = "mount", id = 7 } } } },
           before = function()
             wow.mounts[7] = { name = "Horse", spellID = 23227, icon = 4, isUsable = true, isCollected = true }
           end })
+        assert.is_true(Ring.SetPressEnabled(true))
         Open("1")
         wow.SetStick(STICK, 0, 1)
-        Press("Left", "PADDUP")
+        assert.is_true(wow.PressKey("PAD1"))
         Closed()
         assert.same({ { mountID = 7, inCombat = false, secure = false } }, wow.mountSummons)
         Press("Left", "PAD3")

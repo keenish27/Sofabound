@@ -1,5 +1,6 @@
--- Spec 043 T1: Press A mode. The stick lights a slice, A (PAD1, bound to SofaboundRing_Use) uses it and B
--- (PAD2) only closes. Everything runs through Rings.lua, with SofaboundDB.ringFlick saved as false.
+-- Spec 043: Press A mode. The stick lights a slice, A (PAD1, bound to SofaboundRing_Use) uses it and B
+-- (PAD2) only closes. Everything runs through Rings.lua, with SofaboundDB.ringFlick saved as false. A second
+-- tap only closes, in both modes (T3).
 -- wow.KeyDown is a key's DOWN through the ring's binding, wow.ReleaseKey its UP.
 local wow = require("tests.wow_stubs")
 
@@ -14,7 +15,7 @@ local ACTION_ATTRS = { "type", "item", "spell", "toy", "macro", "macrotext", "pe
 local FIVE = {}
 for slot = 1, 5 do FIVE[slot] = { kind = "spell", id = slot } end
 
-local ns, Ring, ring
+local ns, Ring, ring, bar
 
 local function Stick(x, y) wow.SetStick(STICK, x, y) end
 -- Points at slot `s` (1 = up, clockwise; fractions are between slots), at length `len` (default 1).
@@ -76,7 +77,7 @@ local function Load(o)
         { id = "2", slices = { { kind = "spell", id = 301 } } } } } },
     },
     beforeLoad = function()
-      if o.bars then wow.MakeGamepadActionBar() end
+      bar = o.bars and wow.MakeGamepadActionBar()
       if o.real then assert(wow.UseRealSecureHandlers()) end
       for _, name in ipairs(o.taken or {}) do _G.CreateFrame("Button", name, _G.UIParent) end
     end,
@@ -98,8 +99,9 @@ local function Load(o)
   assert.equal(o.bars, Header():GetAttribute("bars-watched"))
 end
 
-local function AssertNoAction()
-  for _, name in ipairs(ACTION_ATTRS) do assert.is_nil(Use():GetAttribute(name), name) end
+-- No action on `button` (default the A button).
+local function AssertNoAction(button)
+  for _, name in ipairs(ACTION_ATTRS) do assert.is_nil((button or Use()):GetAttribute(name), name) end
 end
 
 -- Closed, with nothing left on the header and the game setting back.
@@ -554,6 +556,98 @@ describe("Press A (spec 043 T1)", function()
       assert.same({ { "spell", 301, true } }, Used())
       AssertEnded()
     end)
+  end)
+
+  describe("a second tap only closes the ring (AC2)", function()
+    -- The seven kinds; slot 8 is empty.
+    local SLICES = { { kind = "item", id = 111 }, { kind = "spell", id = 222 }, { kind = "toy", id = TOY },
+      { kind = "macro", id = "account:Heal" }, { kind = "pet", id = PET }, { kind = "mount", id = MOUNT },
+      { kind = "emote", id = "DANCE" } }
+    local DIRS = { "UP", "UP", "RIGHT", "RIGHT", "DOWN", "DOWN", "LEFT", "LEFT" }
+
+    -- One tap of the ring's macro, by /click or through a watched bar button.
+    local function TapVia(watched, fn)
+      if not watched then
+        Tap()
+        if fn then fn() end
+        return
+      end
+      wow.SetGamepadActiveBar("Left")
+      wow.SetGamepadKey("PADDUP", true)
+      if fn then fn() end -- the press alone did it
+      wow.SetGamepadKey("PADDUP", false)
+      Frames(5)
+    end
+
+    for _, flick in ipairs({ true, false }) do
+      for _, style in ipairs({ "ring", "flyout" }) do
+        for _, watched in ipairs({ false, true }) do
+          InAndOutOfCombat(("%s, %s, bars watched = %s"):format(flick and "Flick" or "Press A", style,
+            tostring(watched)), function(combat)
+            Load({ flick = flick, style = style, bars = watched or nil, slices = SLICES })
+            assert.equal(style, ring.display.style)
+            wow.mounts[MOUNT].isActive = true -- a use in combat would dismount
+            if watched then bar.buttons.Left.Left[2].macro = { "/click SofaboundRing1" } end
+            local opens, reds = 0, {}
+            ring.frame:HookScript("OnShow", function() opens = opens + 1 end)
+            ns.RingBarActions.ShowError = function(text) reds[#reds + 1] = text end
+            wow.inCombat = combat
+            local expected = 0
+            local function Check(label, aim)
+              Center()
+              TapVia(watched)
+              expected = expected + 1
+              assert.is_true(ring:IsOpen(), label)
+              assert.equal(not flick, Ring.IsPressOpen())
+              aim()
+              Frames(1)
+              assert.is_true(ring:IsOpen(), label)
+              TapVia(watched, AssertEnded)
+              AssertEnded()
+              assert.equal(expected, opens, label) -- nor did the press reopen it
+              AssertNoAction(ring.button)
+              AssertNoAction()
+              for _, name in ipairs(FLICK_NAMES) do AssertNoAction(_G[name]) end
+              for _, dir in ipairs({ "UP", "RIGHT", "DOWN", "LEFT" }) do assert.is_false(Up(dir)) end
+            end
+            Check("centered", function() end)
+            for slot, dir in ipairs(DIRS) do
+              Check("held " .. slot, function() AimAt(slot) end)
+              Check("pushed " .. slot, function() Push(slot, dir) end)
+              if not flick then
+                Check("let go " .. slot, function()
+                  Push(slot, dir)
+                  LetGo(dir)
+                  assert.equal(SLICES[slot] and slot, Ring.GetFlickAim())
+                end)
+              end
+            end
+            assert.same({}, Used())
+            assert.same({}, wow.petSummons)
+            assert.same({}, wow.mountSummons)
+            assert.same({}, wow.dismounts)
+            assert.same({}, wow.emotePerforms)
+            assert.same({}, reds)
+          end)
+        end
+      end
+
+      InAndOutOfCombat("another ring's button still switches, and the next tap on the first opens it again, flick = "
+        .. tostring(flick), function(combat)
+        Load({ flick = flick })
+        wow.inCombat = combat
+        for _ = 1, 2 do
+          Tap()
+          Push(1, "UP")
+          assert.same({ true, false }, { ring:IsOpen(), ns.Rings.Get("2"):IsOpen() })
+          Tap("SofaboundRing2")
+          assert.same({ false, true }, { ring:IsOpen(), ns.Rings.Get("2"):IsOpen() })
+        end
+        Tap("SofaboundRing2")
+        AssertEnded()
+        assert.same({}, Used())
+      end)
+    end
   end)
 
   describe("the mode changed while a ring is open", function()
