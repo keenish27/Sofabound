@@ -111,12 +111,12 @@ of Emotes. The editor still closes in combat.
 ## Unproven client behavior
 | Behavior the design needs | Why it's uncertain | Smallest in-game test (pass/fail) | Result |
 |---|---|---|---|
-| M1: a secure button with `type = "macro"`, clicked by a right-stick key binding, runs a saved macro out of combat, with the Macro window never opened | Only items, spells and toys have been run by flick. Text macros failed when a macro pressed the button (spec 015) | Test step 4 | risk accepted by the user (2026-12-24), untested; checked in the final in-game test (AC12) |
-| M2: the same in combat | A different combat state | Test step 5 | risk accepted by the user (2026-12-24), untested; checked in the final in-game test (AC12) |
-| M5: `macro` set to a name instead of an index runs that macro | Same action, different value | As M1, with the name | risk accepted by the user (2026-12-24), untested; checked in the final in-game test (AC12). If only this fails, use the index |
-| M3: `GetMacroInfo` gives an addon the name, icon and text of a player's macro, and what icon it gives for a question-mark macro with `#showtooltip` | Only used on Sofabound's own macros so far | Test step 3 | risk accepted by the user (2026-12-24), untested; checked in the final in-game test |
+| M1: a secure button with `type = "macro"`, clicked by a right-stick key binding, runs a saved macro out of combat, with the Macro window never opened | Only items, spells and toys have been run by flick. Text macros failed when a macro pressed the button (spec 015) | Test step 4 | by flick out of combat untested, risk accepted by the user (2026-12-24, and again 2026-12-25). Passed 2026-12-25 by flick in combat, and by A out of combat (spec 043) |
+| M2: the same in combat | A different combat state | Test step 5 | **Passed** in game 2026-12-25, by flick and by A |
+| M5: `macro` set to a name instead of an index runs that macro | Same action, different value | As M1, with the name | **Passed** in game 2026-12-25: by name, by flick in combat and by A in and out of combat. By index: by A in combat; by flick untested |
+| M3: `GetMacroInfo` gives an addon the name, icon and text of a player's macro, and what icon it gives for a question-mark macro with `#showtooltip` | Only used on Sofabound's own macros so far | Test step 3 | names and icons not reported, risk accepted by the user (2026-12-24, and again 2026-12-25) |
 | D1: `Interface/MacroFrame/MacroFrame-Icon` looks right as a side-tab icon | Blizzard only shows it as a round portrait, so its corners may be see-through | Test step 7 | risk accepted by the user (2026-12-24), untested; avoided by using the note icon |
-| M4: whether macros can be edited, added or deleted in combat | If they can, a macro's number may shift while the ring can't be updated, so a flick could run the wrong macro | Test step 6 | risk accepted by the user (2026-12-24), untested; built as if they can (Combat & taint) |
+| M4: whether macros can be edited, added or deleted in combat | If they can, a macro's number may shift while the ring can't be updated, so a flick could run the wrong macro | Test step 6 | untested, risk accepted by the user (2026-12-24, and again 2026-12-25); built as if they can (Combat & taint) |
 
 Reference addons (read 2026-12-24, ideas only, no code copied): ControllerForever's comments say this client
 won't run a macro from inside another. ControllerCompanion and ControllerPlus run macros from wheels whose use

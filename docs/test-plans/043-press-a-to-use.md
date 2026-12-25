@@ -6,8 +6,8 @@ This plan replaces [test plan 042](042-ring-macro-slices.md).
 
 **Must do before release: parts 1 and 2 (about 25-30 minutes, setup included).** Everything under "Can wait" may be left **U**.
 
-**Nothing here has been seen working in game.** Stubs only show what the addon's code does. N1-N4 and M1-M5 are
-risks you accepted untested. **N5 (a Blizzard pop-up and A) you have not accepted.**
+**Before the 2026-12-25 test, nothing here had been seen working in game.** Stubs only show what the addon's code does. N1-N4 and M1-M5 are
+risks you accepted untested, and N5 (a Blizzard pop-up and A) since 2026-12-25. See Results for what has passed.
 
 - Mark each step **P**, **F**, **D** (deferred, say why) or **U**. Never P for something you didn't see.
 - Keep `/console scriptErrors 1` on. Any Lua error, "Interface action failed" or blocked-action popup is a fail.
@@ -64,7 +64,7 @@ Never copy over it. Be near an auctioneer for N5, with a second player if you ca
   closes and nothing casts. In combat too.
 - **P13** (N1, N3) Open your bags (they have focus), open the ring, spell by A. Pass: the slice runs, A clicks
   nothing in the bags, and no item is used.
-- **P14** (N5) **Money is at stake. Not accepted by you. Worst case, A buys the item.** Use a very cheap item and
+- **P14** (N5) **Money is at stake. Worst case, A buys the item.** Use a very cheap item and
   only an amount you can afford to lose. **Stop** (mouse Cancel, don't press A) if anything unexpected is offered.
   At the Auction House, bring up the Buy dialog, open the ring, light the spell, wait a second, press A. Pass: the
   slice is used and nothing is bought. If you can't open a ring with the dialog up, mark U and say so.
@@ -171,3 +171,24 @@ need in `docs/client-facts.md`. D1 isn't tested: the note icon avoids it. The Cu
 hand at release.
 
 ## Results
+
+### 2026-12-25, 0.12.1 (branch `spec/043-press-a-to-use`, build `4f6ae4c`)
+The user ran a shortened must-do list. No failures were reported. Only what was run is marked **P**.
+
+- **P2**, **P3**, **P10** **P**: standing still, the spell by A, out of combat and in combat; no jump.
+- **P4**, **P5** **P**: `SBTest` by A, out of combat and in combat.
+- **P6** partly: `123` by A in combat **P**. `SBSame (General)` **U**.
+- **P7** partly: `SBTest` by flick in combat **P**. Out of combat **U**.
+- **P9** **P**: the spell by flick, in combat.
+- **P11** **P** in combat: trigger held, ability on that bar's A slot, only the slice ran. Out of combat **U**.
+- **P12** **P** in combat: trigger held, ability on that bar's B slot, the ring closed and nothing cast. Out of combat **U**.
+- **P13** **P**: with bags open, A used the spell and not the item. Whether the bags had controller focus wasn't reported;
+  the user thinks bags need focus before A does anything there.
+- **P14** **P**: with the Buy dialog open, A used the slice and nothing was bought.
+- **P15** **U**. The user accepted the pop-up risk (N5) on 2026-12-25.
+- **P1**, **P8**, **S1** **U**: not reported.
+- **W6** partly: the hints looked good, unchecking Flyout Button Hints hid the flyout's hint, and Flick showed none.
+  The rest of W6 **U**.
+- **W1 to W5**, **W7** **U**.
+
+The user accepted the risk of the less critical untested checks on 2026-12-25.
