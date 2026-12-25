@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.12.1 — 2026-12-24
+## 0.12.1 — 2026-12-25
 - New: rings can hold your own macros. Add one from the new Macros tab in the Add Slice picker, or drag it from Blizzard's Macro window. Macros that open a Sofabound ring can't be added.
 - New: Use Slices With, on the Rings page of Sofabound Settings, now offers Flick or Press A. With Press A, push the right stick toward a slice and let go: it stays lit. Press A to use it, macros included, in and out of combat. A does nothing when no slice is lit, and B only closes the ring, without doing its usual action.
 - Tapping a ring's button again now only closes it. If you had Tap Only, you now have Press A. Flick or Tap is now Flick: let go of the stick to use a slice.
