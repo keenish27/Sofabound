@@ -849,11 +849,12 @@ describe("AHBuyConfirm", function()
       assert.same({}, wow.blocked)
     end)
 
-    for _, module in ipairs({ "RingEditor", "SettingsWindow", "WhatsNew" }) do
+    for module, reader in pairs({ RingEditor = "HoldsKeys", SettingsWindow = "HoldsKeys", WhatsNew = "HoldsKeys",
+        Ring = "IsPressOpen" }) do
       it("the poll leaves PAD1/PAD2 alone while " .. module .. " holds the keys, or its read raises", function()
         Open("PriceConfirmed")
         local shown
-        ns[module] = { HoldsKeys = function() return shown() end }
+        ns[module] = { [reader] = function() return shown() end }
         for _, read in ipairs({ function() return true end, function() error("x") end }) do
           shown = read
           _G.SetOverrideBindingClick(_G.UIParent, true, "PAD1", "Other", "LeftButton")
@@ -1352,4 +1353,156 @@ describe("AHBuyConfirm.IsDialogVisible (spec 021)", function()
     ah.BuyDialog.IsVisible = function() error("boom") end
     assert.is_false(ns.AHBuyConfirm.IsDialogVisible())
   end)
+end)
+
+---------------------------------------------------------------------------
+-- A ring open over the dialog (spec 043 T1): in a Press A session, A and B are the ring's, or A would buy.
+---------------------------------------------------------------------------
+describe("AHBuyConfirm with a ring open", function()
+  local ns, dialog, ring
+
+  local function Load(watched, flick)
+    ns = wow.LoadAddon({
+      savedVariables = {
+        SofaboundDB = { ringFlick = flick, whatsNew = { enabled = false } },
+        SofaboundCharDB = { rings = { list = { { id = "1", slices = { { kind = "spell", id = 101 } } } } } },
+      },
+      beforeLoad = function() if watched then wow.MakeGamepadActionBar() end end,
+    })
+    if watched then wow.AddGamepadClicks() end
+    wow.InstallGamepadUI()
+    wow.SetInputStyle("Gamepad")
+    wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+    wow.FireEvent("VARIABLES_LOADED")
+    wow.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+    wow.AdvanceTime(0) -- the bars are watched one frame later
+    local ah = wow.MakeAuctionHouse()
+    dialog = ah.BuyDialog
+    wow.loadedAddOns.Blizzard_AuctionHouseUI = true
+    wow.FireEvent("ADDON_LOADED", "Blizzard_AuctionHouseUI")
+    wow.SetGamepadFocus(ah, true)
+    wow.SetStick(2, 0, 0)
+    ring = ns.Rings.Get("1")
+    assert.equal(watched, ns.Ring.GetHeader():GetAttribute("bars-watched") == true)
+  end
+
+  local function Buy()
+    dialog:StartPurchase()
+    dialog:SetState("PriceConfirmed")
+  end
+
+  local function OpenRing()
+    wow.RunClickCommand("SofaboundRing1")
+    assert.is_true(ring:IsOpen())
+  end
+
+  local function LightSlice()
+    wow.SetStick(2, 0, 1)
+    wow.KeyDown("PADRSTICKUP")
+    wow.SetStick(2, 0, 0)
+    wow.ReleaseKey("PADRSTICKUP")
+  end
+
+  -- A press, then its release a few frames later, with the key state RingPress reads.
+  local function Press(key)
+    wow.SetKeyDown(key, true)
+    wow.KeyDown(key)
+    for _ = 1, 3 do wow.AdvanceTime(0.1) end
+    wow.SetKeyDown(key, false)
+    wow.ReleaseKey(key)
+    for _ = 1, 3 do wow.AdvanceTime(0.1) end
+  end
+
+  local function AssertKeys(a, b)
+    assert.equal("CLICK " .. a .. ":LeftButton", _G.GetBindingAction("PAD1", true))
+    assert.equal("CLICK " .. b .. ":LeftButton", _G.GetBindingAction("PAD2", true))
+  end
+
+  -- Several polls and a new price later, A and B are still the ring's.
+  local function AssertRingKeepsKeys()
+    AssertKeys("SofaboundRing_Use", "SofaboundRing1_Close")
+    for _ = 1, 3 do wow.AdvanceTime(0.25) end
+    dialog:SetState("PriceUpdated")
+    AssertKeys("SofaboundRing_Use", "SofaboundRing1_Close")
+    assert.is_true(ring:IsOpen())
+  end
+
+  local function AssertDialogUntouched()
+    assert.is_true(dialog:IsShown())
+    assert.same({}, dialog.clicks)
+    assert.equal(0, dialog.purchases)
+  end
+
+  after_each(function()
+    assert.same({}, wow.blocked)
+    assert.same({}, wow.errors)
+  end)
+
+  local ORDERS = {
+    { "the ring opened over the dialog", function() Buy(); wow.AdvanceTime(0.25); OpenRing() end },
+    { "the price arriving while the ring is open", function()
+      dialog:StartPurchase()
+      OpenRing()
+      dialog:SetState("PriceConfirmed")
+    end },
+    { "the dialog appearing while the ring is open", function() OpenRing(); Buy() end },
+    { "combat ending while the ring is open", function()
+      Buy()
+      wow.FireEvent("PLAYER_REGEN_DISABLED")
+      wow.inCombat = true
+      OpenRing()
+      wow.inCombat = false
+      wow.FireEvent("PLAYER_REGEN_ENABLED")
+    end },
+  }
+  for _, watched in ipairs({ false, true }) do
+    for _, order in ipairs(ORDERS) do
+      local suffix = ": " .. order[1] .. ", bars watched = " .. tostring(watched)
+
+      it("Press A: A uses the slice and buys nothing, then works the dialog again" .. suffix, function()
+        Load(watched, false)
+        order[2]()
+        AssertRingKeepsKeys()
+        Press("PAD1") -- nothing lit
+        AssertDialogUntouched()
+        AssertRingKeepsKeys()
+        LightSlice()
+        AssertRingKeepsKeys()
+        Press("PAD1")
+        assert.equal(1, #wow.secureActions)
+        assert.equal(101, wow.secureActions[1].value)
+        assert.is_false(ring:IsOpen())
+        AssertDialogUntouched()
+        AssertKeys(NAME_A, NAME_B)
+        Press("PAD1")
+        assert.equal(1, dialog.purchases)
+      end)
+
+      it("Press A: B only closes the ring, then cancels in the dialog" .. suffix, function()
+        Load(watched, false)
+        order[2]()
+        LightSlice()
+        AssertRingKeepsKeys()
+        Press("PAD2")
+        assert.is_false(ring:IsOpen())
+        assert.same({}, wow.secureActions)
+        AssertDialogUntouched()
+        AssertKeys(NAME_A, NAME_B)
+        Press("PAD2")
+        assert.is_false(dialog:IsShown())
+        assert.equal(0, dialog.purchases)
+      end)
+    end
+
+    it("Flick: the dialog keeps A and B, bars watched = " .. tostring(watched), function()
+      Load(watched, true)
+      Buy()
+      OpenRing()
+      wow.AdvanceTime(0.25)
+      AssertKeys(NAME_A, NAME_B)
+      wow.KeyDown("PAD1")
+      assert.equal(1, dialog.purchases)
+      assert.same({}, wow.secureActions)
+    end)
+  end
 end)

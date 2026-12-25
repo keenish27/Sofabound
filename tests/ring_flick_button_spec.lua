@@ -1,7 +1,7 @@
 -- Spec 026 T2: the flick buttons. An open ring binds each of the right stick's four direction keys on the
 -- header to its own flick button (F5: SofaboundRing_FlickUp, _FlickDown, _FlickLeft, _FlickRight), whose
 -- shared snippet uses the aimed entry when the stick comes back to the center with no other key held (AC5
--- to AC9, the second tap (section 6), Ring.GetFlickAim, section 7 and AC11's runtime part; F4's aim from
+-- to AC9, a second tap with a direction held, Ring.GetFlickAim, section 7 and AC11's runtime part; F4's aim from
 -- the held keys far out). The presses go through the stubs' override bindings: wow.KeyDown is a push's
 -- DOWN, wow.ReleaseKey an UP.
 local wow = require("tests.wow_stubs")
@@ -16,6 +16,12 @@ local MOUSE = { PADRSTICKUP = "KeyUp", PADRSTICKDOWN = "KeyDown", PADRSTICKLEFT 
 local STATE = { "flick-aim", "flick-key-KeyUp", "flick-key-KeyDown", "flick-key-KeyLeft", "flick-key-KeyRight" }
 local ACTION_ATTRS = { "type", "item", "spell", "toy", "macro", "macrotext", "pet-guid", "mount-id",
   "emote-token" }
+-- Spec 042 T2: "Heal" is in one list only; "Bow" is in both, so its slice needs the index.
+local function Macros()
+  wow.InstallMacros()
+  wow.macros.account = { { name = "Bow", icon = 1, body = "/bow" }, { name = "Heal", icon = 2, body = "/cast Heal" } }
+  wow.macros.character = { { name = "Bow", icon = 3, body = "/bow" } }
+end
 local THREE = { { kind = "item", id = 111 }, { kind = "spell", id = 222 }, { kind = "item", id = 333 } }
 local MOUNT, PET, TOY = 7, 40, 54452
 
@@ -164,15 +170,17 @@ describe("flick button (spec 026 T2)", function()
         end
         assert.is_nil(taken.scripts.PostClick)
         assert.is_nil(taken:GetAttribute("flick-key"))
-        assert.equal(2, #wow.wraps) -- the ring's button and close button only
+        assert.equal(3, #wow.wraps) -- the ring's button and close button, and the A button's (spec 043)
         for _, wrap in ipairs(wow.wraps) do assert.are_not.equal(taken, wrap.frame) end
         Tap()
         assert.is_true(ring:IsOpen())
         assert.same({}, StickBindings())
         assert.equal("SofaboundRing1_Close", wow.overrideBindings[Header()].PAD2.button)
         AimAt(2)
+        assert.is_false(Down("RIGHT")) -- nothing gets it
         Tap()
-        assert.same({ { "spell", 222, false } }, Used())
+        assert.is_false(ring:IsOpen())
+        assert.same({}, Used())
       end)
     end
 
@@ -265,10 +273,10 @@ describe("flick button (spec 026 T2)", function()
     local paths = {
       -- RIGHT is held from before (below): UP's centered release waits for RIGHT's (F4), which uses the aim.
       { "use by flick", function() AimAt(1); Down("UP"); Center(); Up("UP"); Up("RIGHT") end, true },
-      { "use by second tap", function() AimAt(2); Tap("SofaboundRingA") end, true },
+      { "second tap, aimed", function() AimAt(2); Tap("SofaboundRingA") end, true },
       { "B", function() assert.is_true(wow.PressKey("PAD2")) end, true },
       { "close button", function() wow.RunClickCommand("SofaboundRingA_Close LeftButton true") end, true },
-      { "centered tap", function() Center(); Tap("SofaboundRingA") end, true },
+      { "second tap, centered", function() Center(); Tap("SofaboundRingA") end, true },
       { "state driver", function() wow.SetMacroConditions({ ["@player"] = { dead = true } }) end, true },
       { "CloseAll", function() assert.is_true(Ring.CloseAll()) end },
       { "SetSlices", function() assert.is_true(a:SetSlices(THREE)) end },
@@ -752,6 +760,83 @@ describe("flick button (spec 026 T2)", function()
           assert.equal(1, #wow.emotePerforms)
         end)
 
+        it("a macro slice runs its macro once, by name or by index, and closes (spec 042 AC7)", function()
+          Macros()
+          local ring = NewRing("1", { { kind = "macro", id = "account:Heal" }, { kind = "spell", id = 222 },
+            { kind = "macro", id = "character:Bow" } })
+          local shown = 0
+          ns.RingBarActions.ShowError = function() shown = shown + 1 end
+          wow.inCombat = combat
+          for i, case in ipairs({ { 1, "UP", "Heal" }, { 3, "RIGHT", 121 } }) do
+            Tap()
+            AimAt(case[1])
+            Down(case[2])
+            assert.equal(i - 1, #wow.secureActions) -- a push runs nothing
+            assert.is_nil(Flick(case[2]):GetAttribute("macro"))
+            Center()
+            Up(case[2])
+            assert.same({ "macro", case[3], false }, Used()[i])
+            assert.equal(combat, wow.secureActions[i].inCombat)
+            assert.is_false(ring:IsOpen())
+            AssertReset()
+          end
+          assert.equal(0, shown)
+          assert.same({}, wow.chat)
+        end)
+
+        it("a missing macro closes the ring, runs nothing and shows nothing (spec 042 rule 8)", function()
+          Macros()
+          local ring = NewRing("1", { { kind = "macro", id = "account:Gone" } })
+          ns.RingBarActions.ShowError = function(text) error(text) end
+          wow.inCombat = combat
+          Tap()
+          AimAt(1)
+          Down("UP")
+          Center()
+          Up("UP")
+          assert.is_false(ring:IsOpen())
+          assert.same({}, wow.secureActions)
+          assert.is_nil(Flick("UP"):GetAttribute("type"))
+          assert.is_nil(Flick("UP"):GetAttribute("macro"))
+          assert.same({}, wow.chat)
+        end)
+
+        it("no macro is left by any other kind, an empty slot or a cancelled flick (spec 042 AC7)",
+          function()
+          Macros()
+          local others = { { kind = "item", id = 111 }, { kind = "spell", id = 222 }, { kind = "toy", id = TOY },
+            { kind = "pet", id = PET }, { kind = "mount", id = MOUNT }, { kind = "emote", id = "DANCE" } }
+          for i, other in ipairs(others) do
+            wow.inCombat = false
+            local ring = NewRing(tostring(i), { other, { kind = "macro", id = "account:Heal" } })
+            wow.inCombat = combat
+            local name, flick = ring.names.button, Flick("UP")
+            local function Clean(label)
+              assert.is_nil(flick:GetAttribute("macro"), other.kind .. label)
+              assert.is_nil(ring.button:GetAttribute("macro"), other.kind .. label)
+            end
+            -- Uses the macro with the same flick button first, then `slot` with it.
+            local function Then(slot, label)
+              Tap(name)
+              AimAt(2)
+              Down("UP")
+              Center()
+              Up("UP")
+              assert.equal("Heal", flick:GetAttribute("macro"))
+              Tap(name)
+              AimAt(slot)
+              Down("UP")
+              Clean(label .. " pushed") -- a push is always cancelled
+              Center()
+              Up("UP")
+              Clean(label)
+              if ring:IsOpen() then wow.PressKey("PAD2") end
+            end
+            Then(1, " flick")
+            Then(5, " empty slot")
+          end
+        end)
+
         it("every flick event clears a stale emote-token first; a push, a cancel or an empty slot performs "
           .. "nothing (spec 030 T2)", function()
           NewRing("1", { { kind = "emote", id = "DANCE" } })
@@ -949,9 +1034,9 @@ describe("flick button (spec 026 T2)", function()
     end)
   end)
 
-  describe("the second tap still works (section 6)", function()
+  describe("a second tap with a direction held (section 6, spec 043 AC2)", function()
     for _, combat in ipairs({ false, true }) do
-      it("with a direction held, a tap uses the live stick's slot and closes; the release reaches nothing, combat = "
+      it("only closes; the release reaches nothing, combat = "
         .. tostring(combat), function()
         local ring = NewRing("1", THREE)
         wow.inCombat = combat
@@ -960,14 +1045,14 @@ describe("flick button (spec 026 T2)", function()
         Down("UP")
         AimAt(2)
         Tap()
-        assert.same({ { "spell", 222, false } }, Used())
+        assert.same({}, Used())
         assert.is_false(ring:IsOpen())
         AssertReset()
         assert.is_false(Up("UP"))
         -- Even if the client sent that release to the flick button, nothing is aimed any more.
         Center()
         Flick():Click("KeyUp", false)
-        assert.same({ { "spell", 222, false } }, Used())
+        assert.same({}, Used())
       end)
     end
   end)
@@ -1221,7 +1306,8 @@ describe("flick button (spec 026 T2)", function()
   end)
 
   describe("names and snippet text (AC11)", function()
-    it("the four SofaboundRing_Flick* buttons are the only new globals, made with the first ring", function()
+    it("the four SofaboundRing_Flick* buttons and the A button (spec 043) are the only new globals, made with the "
+      .. "first ring", function()
       local function Globals()
         local set = {}
         for key in pairs(_G) do set[key] = true end
@@ -1236,7 +1322,7 @@ describe("flick button (spec 026 T2)", function()
       local before = Globals()
       NewRing("1", THREE)
       assert.same({ "SofaboundRing1", "SofaboundRing1_Close", FLICK.KeyDown, FLICK.KeyLeft, FLICK.KeyRight,
-        FLICK.KeyUp }, Added(before))
+        FLICK.KeyUp, "SofaboundRing_Use" }, Added(before))
       before = Globals()
       NewRing("2", THREE)
       assert.same({ "SofaboundRing2", "SofaboundRing2_Close" }, Added(before))
@@ -1255,9 +1341,8 @@ describe("flick button (spec 026 T2)", function()
       Up("UP")
       assert.same({ { "spell", 222, false } }, Used())
       Tap("SofaboundRingFlick")
-      AimAt(3)
       Tap("SofaboundRingFlick")
-      assert.same({ { "spell", 222, false }, { "item", "item:333", false } }, Used())
+      assert.is_false(ring:IsOpen())
     end)
 
     it("every snippet follows the text rules, and the flick snippet reuses the shared pieces", function()
@@ -1269,31 +1354,30 @@ describe("flick button (spec 026 T2)", function()
           assert.is_nil(text:find("[{}]"), key)
         end
       end
-      assert.equal(9, count)
+      assert.equal(10, count)
       local text = Ring.FLICK_SNIPPET
       local fragment = ns.RingMath.SnippetFragment()
       assert.is_truthy(text:find(fragment, 1, true))
-      -- Twice: the dead zone, then at a push the F1 floor (rule 4.2); the second tap keeps one copy.
+      -- Twice: the dead zone, then at a push the F1 floor (rule 4.2); A keeps one copy.
       assert.equal(2, select(2, text:gsub(fragment:gsub("%p", "%%%0"), "")))
-      assert.equal(1, select(2, Ring.PRE_CLICK_SNIPPET:gsub(fragment:gsub("%p", "%%%0"), "")))
+      assert.equal(1, select(2, Ring.USE_SNIPPET:gsub(fragment:gsub("%p", "%%%0"), "")))
       assert.is_truthy(text:find("\n  dead = " .. tostring(Ring.FLICK_PUSH_DEAD) .. "\n" .. fragment, 1, true))
       assert.is_truthy(text:find("\nlocal dead = " .. tostring(ns.RingMath.DEAD_ZONE) .. "\n", 1, true))
       assert.is_truthy(text:find("\nlocal box = " .. tostring(Ring.FLICK_CENTER) .. "\n", 1, true))
       assert.equal(0.5, Ring.FLICK_CENTER)
       assert.is_truthy(text:find("\nlocal far = " .. tostring(Ring.FLICK_FAR) .. "\n", 1, true))
       assert.equal(0.8, Ring.FLICK_FAR)
-      -- The action and stick text is the second tap's, character for character.
-      local pre = Ring.PRE_CLICK_SNIPPET
-      local stickAt = pre:find("local x, y = 0, 0\n", 1, true)
-      local stickEnd = select(2, pre:find("  y = tonumber(stick.y) or 0\nend\n", 1, true))
-      assert.is_truthy(text:find(pre:sub(stickAt, stickEnd), 1, true))
-      local actionAt = pre:find('self:SetAttribute("item", nil)\n', 1, true)
-      local actionEnd = select(2, pre:find('else\n  self:SetAttribute("type", nil)\nend\n', 1, true))
-      local action = pre:sub(actionAt, actionEnd)
-      local clear = action:sub(1, select(2, action:find('self:SetAttribute("emote-token", nil)\n', 1, true)))
-      local set = action:sub(#clear + 1)
-      assert.equal(1, select(2, text:gsub(clear:gsub("%p", "%%%0"), "")))
-      assert.equal(1, select(2, text:gsub(set:gsub("%p", "%%%0"), "")))
+      -- The stick, clear and action text is the A button's, character for character.
+      local use = Ring.USE_SNIPPET
+      local function Piece(first, last)
+        local at = use:find(first, 1, true)
+        return use:sub(at, select(2, use:find(last, at, true)))
+      end
+      local function Count(piece) return select(2, text:gsub(piece:gsub("%p", "%%%0"), "")) end
+      local clear = Piece('self:SetAttribute("item", nil)\n', 'self:SetAttribute("emote-token", nil)\n')
+      assert.equal(1, Count(Piece("local x, y = 0, 0\n", "  y = tonumber(stick.y) or 0\nend\n")))
+      assert.equal(1, Count(clear))
+      assert.equal(1, Count(Piece('if kind == "item" or', '  self:SetAttribute("macro", value)\nend\n')))
       assert.is_truthy(text:find('^self:SetAttribute%("type", nil%)\n' .. clear:gsub("%p", "%%%0")))
     end)
   end)
@@ -1408,6 +1492,26 @@ describe("flick with Blizzard's SecureHandlers.lua (spec 026 T2)", function()
       assert.equal("DANCE", Flick("RIGHT"):GetAttribute("emote-token"))
       assert.is_nil(Flick("RIGHT"):GetAttribute("type"))
       assert.same({}, Used())
+      assert.is_false(ring:IsOpen())
+      AssertReset()
+      assert.same({}, wow.blocked)
+      assert.same({}, wow.errors)
+    end)
+
+    it("a macro flick runs its macro once (spec 042 T2), combat = " .. tostring(combat), function()
+      if not wow.HasBlizzardUI() then return pending(wow.BLIZZARD_UI_MISSING) end
+      Setup({ load = { beforeLoad = function() assert(wow.UseRealSecureHandlers()) end } })
+      Macros()
+      local ring = NewRing("1", { { kind = "macro", id = "account:Heal" }, { kind = "macro", id = "account:Bow" } })
+      wow.inCombat = combat
+      for slot, dir in ipairs({ "UP", "RIGHT" }) do
+        Tap()
+        AimAt(slot)
+        Down(dir)
+        Center()
+        Up(dir)
+      end
+      assert.same({ { "macro", "Heal", false }, { "macro", 1, false } }, Used())
       assert.is_false(ring:IsOpen())
       AssertReset()
       assert.same({}, wow.blocked)

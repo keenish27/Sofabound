@@ -34,6 +34,17 @@ describe("RingDisplay (spec 008 T6)", function()
     return wow.RunClickCommand(name or "SofaboundRing1")
   end
 
+  -- Opens the ring in Press A mode (spec 043), so A can use what's aimed. The setting only changes out of
+  -- combat.
+  local function OpenPressA()
+    local combat = wow.inCombat
+    wow.inCombat = false
+    assert.is_true(Ring.SetPressEnabled(true))
+    wow.inCombat = combat
+    Tap()
+    assert.is_true(Ring.IsPressOpen())
+  end
+
   local function Shown(display)
     local list = {}
     for i, slice in ipairs(display.slices) do
@@ -133,7 +144,10 @@ describe("RingDisplay (spec 008 T6)", function()
         assert.is_nil(frame:GetScript("OnClick"))
         assert.is_nil(frame:GetScript("PreClick"))
         assert.is_nil(frame:GetScript("PostClick"))
-        if frame.template ~= nil then assert.equal("CooldownFrameTemplate", frame.template) end
+        local hint = ring.display.hint
+        local isHint = frame == hint or frame:GetParent() == hint
+        assert.equal(isHint and "SmartNavigationIgnoredTemplate"
+          or frame.frameType == "Cooldown" and "CooldownFrameTemplate" or nil, frame.template)
       end
     end)
 
@@ -605,7 +619,7 @@ describe("RingDisplay (spec 008 T6)", function()
       assert.same({}, Highlighted(ring.display))
     end)
 
-    it("highlights the same slice the second tap uses (or none for both), sweep, N = 1..8", function()
+    it("highlights the same slice A uses (or none for both), sweep, N = 1..8", function()
       local ring = NewRing("1")
       for n = 1, 8 do
         local slices = {}
@@ -613,19 +627,20 @@ describe("RingDisplay (spec 008 T6)", function()
         assert.is_true(ring:SetSlices(slices))
         for step = 0, 47 do
           Center()
-          Tap()
+          OpenPressA()
           Aim(step * 2 * math.pi / 48 + 0.01)
           wow.AdvanceTime(0.02)
           local lit = Highlighted(ring.display)
           assert.is_true(#lit <= 1)
           wow.secureActions = {}
-          Tap()
+          wow.PressKey("PAD1")
           if lit[1] then
             assert.equal(1, #wow.secureActions)
             assert.equal("item:" .. (1000 + lit[1]), wow.secureActions[1].value)
           else
-            -- An empty slot (past n): no highlight, and the tap uses nothing (spec 010).
+            -- An empty slot (past n): no highlight, and A uses nothing (spec 010).
             assert.same({}, wow.secureActions, "n=" .. n .. " step=" .. step)
+            Tap()
           end
         end
       end
@@ -1716,6 +1731,78 @@ describe("RingDisplay (spec 008 T6)", function()
     end)
   end)
 
+  describe("macro slices (spec 042 T1, AC9)", function()
+    local QUESTION = 134400
+
+    before_each(function()
+      wow.InstallMacros()
+      wow.macros.account = {
+        { name = "Heal", icon = 11, body = "/heal" },
+        { name = "Mystery", icon = QUESTION, body = "/dance" },
+        { name = "Open", icon = 12, body = "/click SofaboundRing1" },
+      }
+      wow.macros.character = { { name = "Heal", icon = 13, body = "/heal" } }
+    end)
+
+    it("EntryInfo gives a working macro's names and icon", function()
+      local info = RingDisplay.EntryInfo({ kind = "macro", id = "account:Heal" })
+      assert.same({
+        kind = "macro", id = "account:Heal", name = "Heal", displayName = "Heal (General)", icon = 11,
+        known = true, usable = true, missing = false, onCooldown = false, cooldownSecret = false,
+      }, info)
+      assert.is_false(RingDisplay.IsGreyed(info))
+      local mystery = RingDisplay.EntryInfo({ kind = "macro", id = "account:Mystery" })
+      assert.equal(QUESTION, mystery.icon)
+      assert.is_false(RingDisplay.IsGreyed(mystery))
+    end)
+
+    it("EntryInfo gives a missing macro, or one that now opens a ring, its plain name, greyed", function()
+      for _, name in ipairs({ "Gone", "Open" }) do
+        local info = RingDisplay.EntryInfo({ kind = "macro", id = "account:" .. name })
+        assert.same({
+          kind = "macro", id = "account:" .. name, name = name, displayName = name,
+          icon = RingDisplay.QUESTION_MARK, known = false, usable = false, missing = true,
+          onCooldown = false, cooldownSecret = false,
+        }, info)
+        assert.is_true(RingDisplay.IsGreyed(info))
+      end
+      ns.RingMacros = nil
+      assert.is_true(RingDisplay.EntryInfo({ kind = "macro", id = "account:Heal" }).missing)
+    end)
+
+    it("EntryInfo is nil for a malformed ID", function()
+      for _, id in ipairs({ "Heal", "account:", 5, "" }) do
+        assert.is_nil(RingDisplay.EntryInfo({ kind = "macro", id = id }), tostring(id))
+      end
+      assert.is_nil(RingDisplay.EntryInfo({ kind = "macro" }))
+    end)
+
+    it("a ring built from attributes keeps the string ID and draws the macro, in combat too", function()
+      local ring = NewRing("1", { { kind = "item", id = BREAD } })
+      local b = ring.button
+      b:SetAttribute("slice-count", 2)
+      for i, id in ipairs({ "account:Heal", "account:Gone" }) do
+        b:SetAttribute("slice-" .. i .. "-kind", "macro")
+        b:SetAttribute("slice-" .. i .. "-id", id)
+      end
+      assert.is_true(RingDisplay.Layout(ring))
+      assert.same({ { kind = "macro", id = "account:Heal" }, { kind = "macro", id = "account:Gone" } },
+        ring.display.entries)
+      for _, combat in ipairs({ false, true }) do
+        wow.inCombat = combat
+        RingDisplay.Update(ring)
+        local d = ring.display
+        local labels = LabelTexts(d)
+        assert.same({ "Heal (General)", "Gone" }, { labels[1], labels[2] })
+        assert.same({ 11, RingDisplay.QUESTION_MARK },
+          { d.slices[1].icon:GetTexture(), d.slices[2].icon:GetTexture() })
+        assert.same({ false, true }, { d.slices[1].greyed, d.slices[2].greyed })
+        assert.is_false(d.slices[1].count:IsShown())
+      end
+      assert.same({}, wow.errors)
+    end)
+  end)
+
   describe("ReadCooldown", function()
     it("applies the GCD rule", function()
       local R = RingDisplay.ReadCooldown
@@ -1812,7 +1899,7 @@ describe("RingDisplay (spec 008 T6)", function()
       it("the same style again while open changes nothing: " .. style, function()
         local ring = NewRing("1", THREE)
         RingDisplay.SetStyle(ring, style)
-        Tap()
+        OpenPressA()
         assert.equal(2, Lit(ring, 2))
         -- Every frame's show and hide scripts, recorded and checked afterwards.
         local ran = {}
@@ -1835,7 +1922,7 @@ describe("RingDisplay (spec 008 T6)", function()
         assert.is_true(ring:IsOpen())
         assert.equal(2, Lit(ring, 2))
         wow.secureActions = {}
-        Tap()
+        wow.PressKey("PAD1")
         assert.equal(222, wow.secureActions[1].value)
       end)
     end
@@ -1984,7 +2071,7 @@ describe("RingDisplay (spec 008 T6)", function()
               local ring = NewRing("1", THREE)
               local from = to == "flyout" and "ring" or "flyout"
               RingDisplay.SetStyle(ring, from)
-              if open then Tap() end
+              if open then OpenPressA() end
               local frames = { ring = ring.display.overlay, flyout = ring.display.flyout.root }
               local object, name = Target(frames[from], frames[to])
               local original, ran = object[name], false
@@ -2000,12 +2087,12 @@ describe("RingDisplay (spec 008 T6)", function()
               assert.is_truthy(tostring(err):find("boom", 1, true))
               assert.equal(from, InUse(ring))
               assert.equal(from, ring.display.style)
-              if not open then Tap() end
+              if not open then OpenPressA() end
               assert.is_true(frames[from]:IsVisible())
               assert.is_false(frames[to]:IsVisible())
               assert.equal(2, Lit(ring, 2))
               wow.secureActions = {}
-              Tap()
+              wow.PressKey("PAD1")
               assert.equal(222, wow.secureActions[1].value)
               assert.is_true(RingDisplay.SetStyle(ring, to))
               assert.equal(to, InUse(ring))
@@ -2075,7 +2162,7 @@ describe("RingDisplay (spec 008 T6)", function()
         for _, combat in ipairs({ false, true }) do
           wow.inCombat = combat
           Center()
-          Tap()
+          OpenPressA()
           assert.is_true(ring:IsOpen())
           assert.is_true(ring.display.overlay:IsVisible())
           assert.equal("5", ring.display.slices[1].count:GetText())
@@ -2083,7 +2170,7 @@ describe("RingDisplay (spec 008 T6)", function()
           assert.equal(2, Lit(ring, 2))
           assert.same({ 2 }, Highlighted(ring.display))
           wow.secureActions = {}
-          Tap()
+          wow.PressKey("PAD1")
           assert.equal(222, wow.secureActions[1].value)
         end
         wow.inCombat = false
@@ -2137,6 +2224,7 @@ describe("RingDisplay (spec 008 T6)", function()
         NewRing("1", THREE)
         local steps = total()
         assert.is_true(steps > 50)
+        local hintSteps = 0
         for n = 1, steps do
           wow.Reset()
           ns = wow.LoadAddon()
@@ -2146,19 +2234,28 @@ describe("RingDisplay (spec 008 T6)", function()
           FailAt(n)
           local ring = NewRing("1", THREE)
           TakeErrors(1)
+          local flyout = ring.display.flyout
+          if flyout then
+            -- The step was the button hint's: only that is missing (spec 043).
+            hintSteps = hintSteps + 1
+            assert.is_nil(flyout.hint, "step " .. n)
+            assert.is_function(flyout.root:GetScript("OnUpdate"))
+          end
           local partial = 0
           for _, child in ipairs(ring.frame.children) do
             if child ~= ring.display.overlay then
               partial = partial + 1
               assert.is_false(child:IsShown(), "step " .. n)
-              assert.is_nil(child:GetScript("OnUpdate"), "step " .. n)
+              if not flyout then assert.is_nil(child:GetScript("OnUpdate"), "step " .. n) end
             end
           end
           assert.equal(1, partial)
+          if flyout then ring.display.flyout = nil end -- CheckWorks is for a ring without one
           CheckWorks(ring)
           assert.same({}, wow.errors)
           assert.same({}, wow.blocked)
         end
+        assert.is_true(hintSteps > 5 and hintSteps < steps - 50)
       end)
 
       it("a failure to create the first frame is reported too", function()
@@ -2422,10 +2519,10 @@ describe("RingDisplay (spec 008 T6)", function()
       local ring = Ring.New({ id = "1", slices = {} })
       assert.is_nil(ring.display)
       assert.is_true(ring:SetSlices(THREE))
-      Tap()
+      OpenPressA()
       assert.is_true(ring:IsOpen())
       AimAt(2)
-      Tap()
+      wow.PressKey("PAD1")
       assert.same("spell", wow.secureActions[1].type)
       assert.is_false(ring:IsOpen())
     end)

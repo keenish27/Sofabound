@@ -38,6 +38,17 @@ describe("RingFlyout (spec 023 T5)", function()
   local function Poll() wow.RunOnUpdate(RingDisplay.HIGHLIGHT_POLL) end
   local function Tap(id) return wow.RunClickCommand("SofaboundRing" .. (id or "1")) end
 
+  -- Opens the ring in Press A mode (spec 043), so A can use what's aimed. The setting only changes out of
+  -- combat.
+  local function OpenPressA()
+    local combat = wow.inCombat
+    wow.inCombat = false
+    assert.is_true(Ring.SetPressEnabled(true))
+    wow.inCombat = combat
+    Tap()
+    assert.is_true(Ring.IsPressOpen())
+  end
+
   local function Entries(n)
     local slices = {}
     for i = 1, n do slices[i] = { kind = "item", id = 1000 + i } end
@@ -212,6 +223,9 @@ describe("RingFlyout (spec 023 T5)", function()
     return list
   end
 
+  -- The button hint (spec 043) or one of its icons.
+  local function InHint(flyout, frame) return frame == flyout.hint or frame:GetParent() == flyout.hint end
+
   before_each(function()
     ns = wow.LoadAddon()
     Ring, RingDisplay, RingFlyout = ns.Ring, ns.RingDisplay, ns.RingFlyout
@@ -264,7 +278,7 @@ describe("RingFlyout (spec 023 T5)", function()
     it("are plain, unnamed and unprotected, with no mouse, clicks or attributes", function()
       local _, flyout = NewRing(Entries(8))
       local tree = Tree(flyout.root)
-      assert.equal(27, #tree) -- root, 8 x (entry, cooldown, count frame), center icon, arrow
+      assert.equal(30, #tree) -- root, 8 x (entry, cooldown, count frame), center icon, arrow, hint and its two icons
       for _, frame in ipairs(tree) do
         assert.same({ false, false }, { frame:IsProtected() })
         assert.is_false(frame:IsMouseEnabled())
@@ -273,7 +287,8 @@ describe("RingFlyout (spec 023 T5)", function()
         for _, script in ipairs({ "OnClick", "PreClick", "PostClick", "OnMouseDown", "OnEnter" }) do
           assert.is_nil(frame:GetScript(script))
         end
-        assert.equal(frame.frameType == "Cooldown" and "CooldownFrameTemplate" or nil, frame.template)
+        assert.equal(InHint(flyout, frame) and "SmartNavigationIgnoredTemplate"
+          or frame.frameType == "Cooldown" and "CooldownFrameTemplate" or nil, frame.template)
       end
     end)
 
@@ -349,7 +364,7 @@ describe("RingFlyout (spec 023 T5)", function()
       end
       local texts = 0
       for _, frame in ipairs(Tree(flyout.root)) do
-        for _, text in ipairs(frame.fontStrings) do
+        for _, text in ipairs(InHint(flyout, frame) and {} or frame.fontStrings) do
           assert.equal("NumberFontNormal", text.template)
           texts = texts + 1
         end
@@ -593,7 +608,7 @@ describe("RingFlyout (spec 023 T5)", function()
     for _, look in ipairs({ "circular", "square", "flat" }) do
       for mode = 1, 4 do
         local combat, moved = mode % 2 == 0, mode > 2
-        it(look .. ": each direction lights the entry a tap uses, or marks the empty slot, combat = "
+        it(look .. ": each direction lights the entry A uses, or marks the empty slot, combat = "
           .. tostring(combat) .. ", at a button = " .. tostring(moved), function()
           if look ~= "flat" then Know(look) end
           local ring, flyout = NewRing({})
@@ -606,7 +621,7 @@ describe("RingFlyout (spec 023 T5)", function()
             wow.inCombat = combat
             for slot = 1, 8 do
               Center()
-              Tap()
+              OpenPressA()
               assert.is_true(flyout.root:IsVisible())
               if moved then CheckAt(flyout, 400, 300) else RingFlyout.SetShape(ring, look) end
               assert.equal(look, flyout.look)
@@ -620,7 +635,8 @@ describe("RingFlyout (spec 023 T5)", function()
               assert.is_true(at:IsShown())
               assert.same(ICONS[slot], Offset(at, flyout))
               wow.secureActions = {}
-              Tap()
+              wow.PressKey("PAD1")
+              if slot > n then Tap() end -- A left it open
               local used = {}
               for i, action in ipairs(wow.secureActions) do used[i] = action.value end
               assert.same(slot <= n and { "item:" .. (1000 + slot) } or {}, used, look .. " slot " .. slot)
@@ -632,13 +648,13 @@ describe("RingFlyout (spec 023 T5)", function()
       end
     end
 
-    it("matches the tap all the way around, and the drawn direction is the nearest one", function()
+    it("matches A all the way around, and the drawn direction is the nearest one", function()
       Know("circular")
       local ring, flyout = NewRing(Entries(5))
       for step = 0, 47 do
         local angle = step * 2 * PI / 48 + 0.01
         Center()
-        Tap()
+        OpenPressA()
         wow.SetStick(STICK, math.sin(angle), math.cos(angle))
         Poll()
         local slot = flyout.aimed
@@ -648,7 +664,8 @@ describe("RingFlyout (spec 023 T5)", function()
         assert.is_true(math.acos(math.min(1, dot)) <= PI / 8 + 0.02, "step " .. step)
         CheckAimed(flyout, "circular", slot, slot <= 5)
         wow.secureActions = {}
-        Tap()
+        wow.PressKey("PAD1")
+        if slot > 5 then Tap() end -- A left it open
         assert.equal(flyout.aimed, nil)
         assert.equal(slot <= 5 and "item:" .. (1000 + slot) or nil,
           wow.secureActions[1] and wow.secureActions[1].value, "step " .. step)
@@ -975,7 +992,7 @@ describe("RingFlyout (spec 023 T5)", function()
         CheckArt(flyout, shape)
         local drawn = {}
         for _, frame in ipairs(Tree(flyout.root)) do
-          for _, texture in ipairs(frame.textures or {}) do
+          for _, texture in ipairs(not InHint(flyout, frame) and frame.textures or {}) do
             if texture:GetAtlas() then drawn[texture:GetAtlas()] = true end
           end
         end
@@ -1445,7 +1462,8 @@ describe("RingFlyout (spec 023 T5)", function()
         local list = {}
         for i, frame in ipairs(Tree(flyout.root)) do
           if i > 1 then
-            list[#list + 1] = { frame, frame.parent, frame.points, frame.allPoints, frame.frameLevel, frame.strata }
+            local points = frame ~= flyout.hint and frame.points or nil -- the hint can change sides (spec 043)
+            list[#list + 1] = { frame, frame.parent, points, frame.allPoints, frame.frameLevel, frame.strata }
           end
         end
         for _, texture in ipairs(flyout.root.textures) do list[#list + 1] = { texture, texture.points } end
@@ -1758,6 +1776,7 @@ describe("RingFlyout (spec 023 T5)", function()
       before_each(function()
         button = buttons.Left.Left[1]
         Hold(button, "1", 400, 300)
+        assert.is_true(Ring.SetPressEnabled(true)) -- so A can use an entry
       end)
 
       local function CheckWorks()
@@ -1767,7 +1786,7 @@ describe("RingFlyout (spec 023 T5)", function()
         Poll()
         assert.equal(2, flyout.selected)
         wow.secureActions = {}
-        Tap()
+        wow.PressKey("PAD1")
         assert.equal("item:1002", wow.secureActions[1].value)
         assert.is_false(flyout.root:IsVisible())
       end
@@ -2051,7 +2070,7 @@ describe("RingFlyout (spec 023 T5)", function()
     local CLOSES = {
       { "using an entry", function()
         wow.secureActions = {}
-        Tap()
+        wow.PressKey("PAD1")
         assert.equal("item:" .. BREAD, wow.secureActions[1].value)
       end, combat = true },
       { "a tap on an empty slot", function()
@@ -2112,6 +2131,7 @@ describe("RingFlyout (spec 023 T5)", function()
           it(case[1] .. (owned and " hides it" or " leaves it when something else has it")
             .. ", combat = " .. tostring(combat), function()
             SetUp(TwoRings())
+            assert.is_true(Ring.SetPressEnabled(true)) -- so A can use an entry
             wow.inCombat = combat
             OpenAt(1)
             CheckShown("SetItemByID " .. BREAD)
@@ -2248,6 +2268,7 @@ describe("RingFlyout (spec 023 T5)", function()
       Hold(buttons.Left.Left[1], "1", 400, 300)
       Hold(buttons.Right.Right[2], "2", 5, 795)
       Hold(buttons.Top.Left[2], "3", 600, 500)
+      assert.is_true(Ring.SetPressEnabled(true)) -- so A can use an entry
       wow.macroCalls, wow.actionCalls = {}, {}
       local two, three = Rings.Get("2"), Rings.Get("3")
       local flyout1, flyout2 = ring.display.flyout, two.display.flyout
@@ -2345,7 +2366,7 @@ describe("RingFlyout (spec 023 T5)", function()
       CheckAt(flyout1, 450, 350)
       CheckShown("SetSpellByID " .. HEAL .. " false true")
       wow.secureActions = {}
-      Tap()
+      wow.PressKey("PAD1")
       assert.equal("spell", wow.secureActions[1].type)
       CheckHidden()
       -- And at the center of the screen, closed with B.

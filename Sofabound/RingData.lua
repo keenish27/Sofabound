@@ -3,8 +3,8 @@
 -- the "grey" decision. Everything is keyed by ring ID, never by "the ring".
 -- Slice kinds (RingData.KINDS): "item" and "spell" (spec 008), "mount" (mountID), "pet" (battle
 -- pet speciesID) and "toy" (item ID) (spec 015), and "emote" (spec 030). A saved slice is
--- { kind, id } with a positive integer ID; for "emote" only, the ID is a token string (1-32
--- characters, A-Z and 0-9). Anything else is dropped on load.
+-- { kind, id } with a positive integer ID, except two string IDs: an "emote" token (1-32 characters,
+-- A-Z and 0-9) and a "macro" ID (spec 042, SplitMacroID). Anything else is dropped on load.
 -- Gear rule (spec 031): IsGearEquipLoc says whether an item's equip location makes it gear.
 -- Macro-icon rules (spec 009): what counts as a valid saved `macroIcon`, what counts as the
 -- question mark, and whether a macro's current icon is Sofabound's to change.
@@ -157,7 +157,7 @@ local function IsPositiveInteger(v)
 end
 
 --- Every slice kind a saved slice may have, in display order (spec 015 adds mount, pet, toy).
-RingData.KINDS = { "item", "spell", "mount", "pet", "toy", "emote" }
+RingData.KINDS = { "item", "spell", "mount", "pet", "toy", "emote", "macro" }
 local VALID_KINDS = {}
 for _, kind in ipairs(RingData.KINDS) do
   VALID_KINDS[kind] = true
@@ -178,13 +178,33 @@ function RingData.IsValidEmoteToken(v)
     and string_match(v, "^[A-Z0-9]+$") ~= nil
 end
 
---- True when `id` is a valid ID for `kind`: a token for "emote", else a positive whole number.
+-- In bytes. The game limits a macro's name by letters, and one letter can take several bytes.
+RingData.MAX_MACRO_ID_LENGTH = 128
+local MACRO_SCOPES = { account = true, character = true }
+
+--- The scope ("account" or "character") and name in a macro slice's ID, "<scope>:<name>", or nil when
+-- it isn't one. It splits at the first colon, because names can hold colons. Never raises.
+function RingData.SplitMacroID(v)
+  if type(v) ~= "string" or #v > RingData.MAX_MACRO_ID_LENGTH then
+    return nil
+  end
+  local scope, name = string_match(v, "^(%a+):(.+)$")
+  if not MACRO_SCOPES[scope or ""] then
+    return nil
+  end
+  return scope, name
+end
+
+--- True when `id` is a valid ID for `kind`: a token for "emote", "<scope>:<name>" for "macro", else a
+-- positive whole number.
 function RingData.IsValidSliceID(kind, id)
   if not IsValidKind(kind) then
     return false
   end
   if kind == "emote" then
     return RingData.IsValidEmoteToken(id)
+  elseif kind == "macro" then
+    return RingData.SplitMacroID(id) ~= nil
   end
   return IsPositiveInteger(id)
 end
@@ -440,10 +460,10 @@ end
 -- Grey decision (plain values only)
 ---------------------------------------------------------------------------
 -- Kinds greyed on `known` / `usable` (callers fill those per kind; spec 015 for the collections).
-local KNOWN_USABLE_KINDS = { spell = true, mount = true, pet = true, toy = true }
+local KNOWN_USABLE_KINDS = { spell = true, mount = true, pet = true, toy = true, macro = true }
 
 --- entry = { kind, count, known, usable, active, onCooldown }. A real cooldown greys any kind. An
--- item is greyed with no count; a spell, mount, pet or toy when not known or not usable, except the
+-- item is greyed with no count; a spell, mount, pet, toy or macro when not known or not usable, except the
 -- active mount (like Blizzard's action bar). An emote is never greyed. Any other kind is greyed.
 function RingData.IsGreyed(entry)
   if type(entry) ~= "table" then

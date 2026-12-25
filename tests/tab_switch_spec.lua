@@ -1128,7 +1128,7 @@ describe("TabSwitch", function()
           rings = { enabled = true, style = "ring" },
           -- Spec 026 T1: flick on by default. F3: the CVar is only turned on while a ring is open, so
           -- nothing is saved at login.
-          ringFlick = true }, saved)
+          ringFlick = true, ringFlyoutHints = true }, saved) -- spec 043
       end)
 
       it("saved false values survive a reload, and the saved tables are kept (not replaced)", function()

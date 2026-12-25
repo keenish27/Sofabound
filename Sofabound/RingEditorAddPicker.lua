@@ -1,13 +1,13 @@
 -- The ring editor's Add slice picker (spec 011 T8, 015, 033 T8). It is the "add" content of the docked
--- popup (RingEditorPopup.lua), drawn while the editor state's mode is "picker". Eight categories (Items,
--- Gear, Spells, Professions, Mounts, Pets, Toys, Emotes) are icon side tabs down the popup's right edge,
+-- popup (RingEditorPopup.lua), drawn while the editor state's mode is "picker". Nine categories (Items,
+-- Gear, Spells, Professions, Mounts, Pets, Toys, Emotes, Macros) are icon side tabs down the popup's right edge,
 -- stepped with LB/RB (no wrap) or clicked. Its rows come from RingPicker, are built when the picker opens
 -- or its category changes, and again when a bag, spell, item-data or collection event arrives
 -- (RingEditor.lua coalesces those events to one redraw per frame and calls RebuildAddPickerRows). A rebuild
 -- keeps the focused row by kind and id. It opens on the last category used since the editor opened
 -- (state.pickerTab), on the first row not already in the ring.
--- When RingPicker.Note(tab) has text (the Toys tab under a Toy Box filter, and always the Gear tab's
--- explainer), the note shows under the header and the list inset starts below it; it is never a row. Adding
+-- When RingPicker.Note(tab) has text (the Toys tab under a Toy Box filter, and always on Gear and
+-- Macros), the note shows under the header and the list inset starts below it; it is never a row. Adding
 -- goes through Rings.AddEntry; a refusal shows red (Internal.ShowError, spec 032) and keeps the picker.
 --
 -- Scrolling (spec 020): the rows are children of a ScrollList's clip frame (ScrollList.lua owns all
@@ -30,7 +30,7 @@
 -- content (not of the clip frame, which would cut it off), above the rows. Every draw of the rows places it,
 -- so it follows the row and never restarts while the focus stays on the same entry.
 --
--- Side tabs (spec 033): plain Buttons at scale 0.8 on Blizzard's Collections tab art; no template is
+-- Side tabs (spec 033): plain Buttons at scale 0.75 on Blizzard's Collections tab art; no template is
 -- inherited. They take no controller focus. LB/RB key icons sit above the first and below the last.
 --
 -- This file shares the editor's internals through ns.RingEditorInternal (made by RingEditor.lua,
@@ -66,13 +66,14 @@ RingEditor.EMPTY_TEXTS = {
   pets = "No pets collected.",
   toys = "No toys to show.",
   emotes = "No emotes to show.",
+  macros = "No macros to show.",
 }
 RingEditor.PICKER_TAB_LABELS = {
   items = "Items", gear = "Gear", spells = "Spells", professions = "Professions", mounts = "Mounts",
-  pets = "Pets", toys = "Toys", emotes = "Emotes",
+  pets = "Pets", toys = "Toys", emotes = "Emotes", macros = "Macros",
 }
--- Forever's Collections tab names, for the three categories it has.
-local TAB_GLOBALS = { mounts = "MOUNTS", pets = "PET_JOURNAL", toys = "TOY_BOX" }
+-- Forever's Collections tab names, and the game menu's name for macros.
+local TAB_GLOBALS = { mounts = "MOUNTS", pets = "PET_JOURNAL", toys = "TOY_BOX", macros = "MACROS" }
 
 --- The name of picker category `name`: the tab's tooltip and the header's title.
 function RingEditor.PickerTabLabel(name)
@@ -106,13 +107,13 @@ local PICKER_WIDGETS = (LIST_H - LIST_H % PICKER_ROW_H) / PICKER_ROW_H + 2
 local PICKER_ROW_W = LIST_W - ns.ScrollList.RESERVED
 local PICKER_NAME_W = PICKER_ROW_W - PICKER.iconSize - PICKER.nameGap - PICKER.nameRight
 
--- Side tabs at scale 0.8 (P3): Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.lua:309-352, .xml:1008-1053, and
--- iconX from Blizzard_SharedXML/Camelot/SharedUIPanelTemplates.lua:11-14. top, inside, gap and keySize are screen
+-- Side tabs at scale 0.75 (spec 042): Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.lua:309-352, .xml:1008-1053,
+-- and iconX from Blizzard_SharedXML/Camelot/SharedUIPanelTemplates.lua:11-14. top, inside, gap and keySize are screen
 -- pixels; icon*, flat* and press are in the tab's own scale, like its anchor offsets (AnchorTab divides by the scale).
--- Down the popup's 456 px: top 32 (LB icon) + 8 x 46 (a 44 px tab and the gap) + 26 (RB icon) = 426.
+-- Down the popup's 456 px: top 32 (LB icon) + 9 tabs x 41.25 + 8 gaps x 2 + 26 (RB icon) = 445.25.
 local TAB = {
-  scale = 0.8, maskWrap = "CLAMPTOBLACKADDITIVE", top = 32, inside = 5, gap = 2, keySize = 26,
-  flatW = 55, flatH = 55, -- unscaled cells without the atlas (44 on screen)
+  scale = 0.75, maskWrap = "CLAMPTOBLACKADDITIVE", top = 32, inside = 5, gap = 2, keySize = 26,
+  flatW = 55, flatH = 55, -- unscaled cells without the atlas (41.25 on screen)
   iconSize = 50, iconX = -4, iconY = 0, flatIconX = 0, press = 1,
   tooltip = { "BOTTOMLEFT", "TOPRIGHT", -4, -4 }, -- Blizzard's ANCHOR_RIGHT (-4, -4)
   atlas = { background = "common-sidetab", selected = "common-sidetab-selected",
@@ -129,6 +130,7 @@ local TAB_ICONS = {
   pets = "Interface/ICONS/INV_ArfusPet_Classic",
   toys = "Interface/ICONS/INV_SideTab_ToyBox_c60",
   emotes = 3750314,
+  macros = "Interface/Icons/INV_Misc_Note_02",
 }
 
 local picker                 -- the popup's "add" content, made by NewPicker
@@ -314,6 +316,8 @@ local function DrawPicker(ring)
   local Popup = ns.RingEditorPopup
   Popup.Open("add", nil, Internal.HEIGHT, true)
   Popup.SetRaised(Internal.Slots()[state.slot])
+  -- This note follows a setting, so it's read at each draw. The others only change with their rows.
+  if state.pickerTab == "macros" then pickerNote = ns.RingPicker.Note("macros") end
   LayoutList(pickerNote ~= nil)
   ScrollToFocus()
   DrawHeader(state, ring)

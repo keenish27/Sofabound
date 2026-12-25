@@ -56,6 +56,10 @@ something as confirmed unless the user saw it.
   `[@player,dead][vehicleui][petbattle]` rings open with a dead mob or dead friendly player targeted (seen by
   the user, out of combat). Closing on the player's death with that string is untested (risk accepted
   2026-12-08). Always give unit conditions an explicit `@unit` in drivers.
+- Running a player's own macro from a secure button (2026-12-25, specs 042 and 043): `type = "macro"` on a button
+  clicked by a key binding set from a snippet ran the macro with no errors reported. By `PAD1`: a name (`/cast` plus an emote) in
+  and out of combat, and an index (macro named `123`) in combat. By a right-stick key: a name, in combat. Untested: an
+  index by stick, a name by stick out of combat, two macros sharing a name, and macros changed in combat.
 
 ## Gamepad sticks: reading, camera and walking
 - Gamepad sticks (2026-11-30, spec 023; replaces spec 008's AC17 result). Plain frames, out of
@@ -163,6 +167,11 @@ something as confirmed unless the user saw it.
 - Calling `GamepadActionBarEditFrame:BindMacro` from addon code **taints** Blizzard's gamepad
   action bar edit frame (spec 011, AC15): placing worked, but Escape afterwards gave "blocked
   from an action only available to the Blizzard UI". Never call, hook or name that frame.
+- `PAD1` and `PAD2` bound from a ring's open snippet with `SetBindingClick` (2026-12-25, spec 043): A used the lit slice in and
+  out of combat, with no jump while standing still. In combat, with a trigger held and abilities on that bar's A and B
+  slots, A ran only the slice, and B only closed the ring. With bags open, A used the slice and no item (bag focus not
+  noted). With the Auction House's Buy dialog open before the ring, A used the slice and bought nothing. Untested: a Blizzard pop-up
+  that comes or goes while the ring is open (risk accepted 2026-12-25), and the held-trigger cases out of combat.
 
 ## Options page and Blizzard menus
 - Blizzard Settings API (`Settings.RegisterVerticalLayoutCategory` etc.) works for an

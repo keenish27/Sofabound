@@ -55,6 +55,23 @@ describe("README", function()
     assert.is_nil(text:lower():find("github.com", 1, true))
   end)
 
+  it("names Press A and its hint setting, and old choice names only in the upgrade note", function()
+    local flat = text:gsub("%s+", " ")
+    assert.truthy(flat:find("Press A", 1, true))
+    assert.truthy(flat:find("Flyout Button Hints", 1, true))
+    -- The section is dropped after three more versions.
+    local section = (text:match("\n## New in 0%.12%.1\n(.-)\n## ") or ""):gsub("%s+", " ")
+    if section ~= "" then
+      assert.truthy(section:find("Tap Only, you now have Press A", 1, true))
+      assert.truthy(section:find("Flick or Tap is now Flick", 1, true))
+    end
+    for _, old in ipairs({ "Tap Only", "Flick or Tap" }) do
+      local _, all = flat:gsub(old, "")
+      local _, inSection = section:gsub(old, "")
+      assert.equal(inSection, all, old)
+    end
+  end)
+
   it("links the CurseForge page", function()
     assert.truthy(text:find("https://www.curseforge.com/wow/addons/sofabound", 1, true))
   end)

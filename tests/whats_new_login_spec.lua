@@ -9,6 +9,7 @@ describe("What's New by itself (spec 041)", function()
   local function F() return _G.SofaboundWhatsNewWindow end
   local function Shown() return Window.IsShown() end
   local function Seen() return _G.SofaboundDB.whatsNew.seen end
+  local function Current() return ns.WhatsNewNotes.NOTES.version end
   local function EnterWorld(login, reload) wow.FireEvent("PLAYER_ENTERING_WORLD", login == true, reload == true) end
 
   -- Loads the addon with `db` as its saved data, up to but not into the world. opts: before() (runs before
@@ -83,6 +84,7 @@ describe("What's New by itself (spec 041)", function()
     local UPDATES = {
       ["data from before What's New"] = function() return { schemaVersion = 1 } end,
       ["an older version seen"] = function() return { whatsNew = { enabled = true, seen = "0.9.10" } } end,
+      ["0.12.0's notes seen"] = function() return { whatsNew = { enabled = true, seen = "0.12.0" } } end,
     }
     for name, NewData in pairs(UPDATES) do
       it(name .. ": opens 2 seconds after login, and never again once closed", function()
@@ -94,7 +96,7 @@ describe("What's New by itself (spec 041)", function()
         assert.is_true(Window.HoldsKeys())
         wow.AdvanceTime(1)
         wow.PressKey("PAD1")
-        assert.equal("0.12.0", Seen())
+        assert.equal(Current(), Seen())
         AssertStaysClosed()
         LoginAgain()
         AssertStaysClosed()
@@ -113,16 +115,19 @@ describe("What's New by itself (spec 041)", function()
 
     it("never on a first install, then or at the next login", function()
       Login(nil)
-      assert.same({ enabled = true, seen = "0.12.0" }, _G.SofaboundDB.whatsNew)
+      assert.same({ enabled = true, seen = Current() }, _G.SofaboundDB.whatsNew)
       AssertStaysClosed()
       LoginAgain()
       AssertStaysClosed()
     end)
 
     it("not for a newer addon version without notes, nor when newer notes were seen", function()
-      for _, seen in ipairs({ "0.12.0", "0.13.0" }) do
+      local current = wow.LoadAddon().WhatsNewNotes.NOTES.version
+      local major, minor, patch = current:match("^(%d+)%.(%d+)%.(%d+)$")
+      local addon = major .. "." .. minor .. "." .. (patch + 1)
+      for _, seen in ipairs({ current, major .. "." .. (minor + 1) .. ".0" }) do
         Login({ whatsNew = { enabled = true, seen = seen } }, { before = function()
-          _G.C_AddOns.GetAddOnMetadata = function() return "0.12.1" end
+          _G.C_AddOns.GetAddOnMetadata = function() return addon end
         end })
         AssertStaysClosed()
         Window.Open()
@@ -161,7 +166,7 @@ describe("What's New by itself (spec 041)", function()
         assert.is_nil(Seen())
         close()
         assert.is_false(Shown())
-        assert.equal("0.12.0", Seen())
+        assert.equal(Current(), Seen())
         ns.SettingsWindow.Close()
         ns.RingEditor.Close()
         AssertStaysClosed()
@@ -209,7 +214,7 @@ describe("What's New by itself (spec 041)", function()
       wow.AdvanceTime(3)
       AssertGuarded(false)
       wow.PressKey("PAD1")
-      assert.equal("0.12.0", Seen())
+      assert.equal(Current(), Seen())
       AssertStaysClosed()
     end)
   end)
@@ -238,7 +243,7 @@ describe("What's New by itself (spec 041)", function()
         AssertGuarded(false)
       end
       wow.PressKey("PAD1")
-      assert.equal("0.12.0", Seen())
+      assert.equal(Current(), Seen())
       AssertStaysClosed()
     end)
 
@@ -310,7 +315,7 @@ describe("What's New by itself (spec 041)", function()
 
     it("off at login: never opens, and the notes count as seen", function()
       Login({ whatsNew = { enabled = false, seen = "0.11.0" } })
-      assert.equal("0.12.0", Seen())
+      assert.equal(Current(), Seen())
       AssertStaysClosed()
       Set(true)
       AssertStaysClosed()
@@ -328,7 +333,7 @@ describe("What's New by itself (spec 041)", function()
           Login({})
         end
         Set(false)
-        assert.equal("0.12.0", Seen())
+        assert.equal(Current(), Seen())
         Set(true)
         AssertStaysClosed()
         LoginAgain()
@@ -353,7 +358,7 @@ describe("What's New by itself (spec 041)", function()
       wow.AdvanceTime(3)
       wow.PressKey("PAD1")
       assert.is_false(Shown())
-      assert.equal("0.12.0", Seen())
+      assert.equal(Current(), Seen())
     end
   end)
 
@@ -718,7 +723,7 @@ describe("What's New by itself (spec 041)", function()
       local ways = { function() F().CloseButton:Click() end, function() wow.CloseSpecialWindows() end }
       for _, close in ipairs(ways) do
         Load({})
-        local notes = { version = "0.12.0" }
+        local notes = { version = Current() }
         for i = 1, 20 do notes[i] = { heading = "Heading " .. i, text = "Text " .. i } end
         ns.WhatsNewNotes.NOTES = notes
         EnterWorld(true)
@@ -728,7 +733,7 @@ describe("What's New by itself (spec 041)", function()
         AssertGuarded(true)
         close()
         assert.is_false(Shown())
-        assert.equal("0.12.0", Seen())
+        assert.equal(Current(), Seen())
       end
     end)
 

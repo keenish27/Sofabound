@@ -2747,10 +2747,11 @@ describe("RingEditor window art (spec 013 T1)", function()
           assert.equal(Editor.EMPTY_TEXTS[tab], W().picker.empty:GetText())
         end
         assert.same({ "No usable items in your bags.", "No spells to add.", "No professions learned.",
-          "No mounts collected.", "No pets collected.", "No toys to show.", "No emotes to show." },
+          "No mounts collected.", "No pets collected.", "No toys to show.", "No emotes to show.",
+          "No macros to show." },
           { Editor.EMPTY_TEXTS.items, Editor.EMPTY_TEXTS.spells, Editor.EMPTY_TEXTS.professions,
             Editor.EMPTY_TEXTS.mounts, Editor.EMPTY_TEXTS.pets, Editor.EMPTY_TEXTS.toys,
-            Editor.EMPTY_TEXTS.emotes })
+            Editor.EMPTY_TEXTS.emotes, Editor.EMPTY_TEXTS.macros })
       end)
 
       it("adding from Mounts, Pets, Toys and Professions saves the slice and returns to browse", function()
@@ -2856,7 +2857,76 @@ describe("RingEditor window art (spec 013 T1)", function()
 
       end)
 
-      it("the note shows on Toys under a filter, and always on Gear", function()
+      describe("Macros tab (spec 042)", function()
+        local MACRO_NOTE = "Macros that open a ring aren't listed."
+        local function Macro(name, icon, body)
+          return { name = name, icon = icon, body = body or "/say hi", perCharacter = false }
+        end
+        local function WithMacros(slices, account)
+          OpenPicker(slices, nil, function()
+            wow.InstallMacros()
+            wow.macros.account = account
+          end)
+          GoTo("macros")
+        end
+        local function RowNames()
+          local out = {}
+          for _, row in ipairs(W().picker.rows) do
+            if row:IsShown() then out[#out + 1] = row.name:GetText() end
+          end
+          return out
+        end
+
+        it("A adds the focused macro and returns to the ring, which shows its icon and name", function()
+          WithMacros({}, { Macro("Heal", 51), Macro("Zap", 52) })
+          assert.same({ "Heal", "Zap" }, RowNames())
+          assert.equal(51, W().picker.rows[1].icon:GetTexture())
+          assert.is_false(W().picker.empty:IsShown())
+          Press("PADDDOWN", "PAD1")
+          assert.equal("browse", State().mode)
+          assert.same({ { kind = "macro", id = "account:Zap" } }, Saved(1).slices)
+          assert.equal(1, State().slot)
+          assert.equal(52, W().slots[1].icon:GetTexture())
+          assert.equal("Zap", W().slots[1].name:GetText())
+          assert.same({}, wow.uiErrors)
+        end)
+
+        it("a macro already in the ring shows In Ring, and A on it is refused in red", function()
+          WithMacros({ { kind = "macro", id = "account:Heal" } }, { Macro("Heal", 51) })
+          assert.is_true(W().picker.rows[1].inRing:IsShown())
+          Press("PAD1")
+          assert.equal("picker", State().mode)
+          assert.equal(1, #Saved(1).slices)
+          AssertDuplicateRed("Heal")
+        end)
+
+        it("shows the same note in both modes, on an empty tab too (spec 043)", function()
+          WithMacros({}, { Macro("Mine", 51, "/click SofaboundRing1") })
+          assert.same({}, RowNames())
+          assert.is_true(W().picker.empty:IsShown())
+          assert.is_true(NoteShown())
+          assert.equal(MACRO_NOTE, W().picker.note:GetText())
+          ns.db.ringFlick = false
+          Editor.Refresh()
+          assert.is_true(NoteShown())
+          assert.equal(MACRO_NOTE, W().picker.note:GetText())
+          assert.equal(2, W().picker.note:GetMaxLines())
+        end)
+
+        it("UPDATE_MACROS rebuilds the open tab on the next frame and keeps the focused macro", function()
+          WithMacros({}, { Macro("Heal", 51), Macro("Zap", 52) })
+          Press("PADDDOWN")
+          wow.macros.account = { Macro("Alpha", 53), Macro("Heal", 51), Macro("Zap", 54) }
+          wow.FireEvent("UPDATE_MACROS")
+          wow.AdvanceTime(0)
+          assert.same({ "Alpha", "Heal", "Zap" }, RowNames())
+          assert.equal(3, State().row)
+          assert.equal(54, W().picker.rows[3].icon:GetTexture())
+          assert.equal("picker", State().mode)
+        end)
+      end)
+
+      it("the note shows on Toys under a filter, and always on Gear and Macros", function()
         OpenPickerOnEmpty()
         Collections()
         wow.toyDefaultFilters = false
@@ -2865,7 +2935,7 @@ describe("RingEditor window art (spec 013 T1)", function()
         local picker = W().picker
         for _, tab in ipairs(ns.RingPicker.TABS) do
           GoTo(tab)
-          assert.equal(tab == "toys" or tab == "gear", NoteShown(), tab)
+          assert.equal(tab == "toys" or tab == "gear" or tab == "macros", NoteShown(), tab)
         end
         GoTo("toys")
         assert.equal(NOTE, picker.note:GetText())
@@ -4765,5 +4835,82 @@ describe("Focus arrow and gray band on the ring rows and Add slice rows (spec 02
         end)
       end
     end)
+  end)
+end)
+
+-- Spec 042 AC9: a macro slice's slot when its macro is gone. Slots are reused, so nothing may stay behind.
+describe("RingEditor macro slots (spec 042)", function()
+  local HEAL = { kind = "macro", id = "account:Heal" }
+
+  local function Look(n)
+    local slot = W().slots[n]
+    return { slot.name:GetText(), slot.icon:GetTexture(), slot.icon:IsDesaturated(), slot.icon.vertexColor[1],
+      slot.name:GetFontObject() }
+  end
+  local function Normal(name, icon) return { name, icon, false, 1, "GameFontHighlightSmall" } end
+  local MISSING = { "Heal", "Interface\\Icons\\INV_Misc_QuestionMark", true, 0.5, "GameFontDisableSmall" }
+
+  local function SetMacros(list)
+    wow.macros.account = list
+    wow.FireEvent("UPDATE_MACROS")
+    wow.AdvanceTime(0)
+  end
+  local function Heal(body, icon) return { name = "Heal", icon = icon or 51, body = body or "/cast Heal" } end
+
+  before_each(function()
+    Init({ "1", "2" }, { ["1"] = { HEAL, Item(111) }, ["2"] = { Item(222) } })
+    wow.InstallMacros()
+    wow.macros.account = { Heal() }
+    wow.InstallGamepadUI()
+    assert.is_true(Editor.Open())
+  end)
+
+  it("a deleted, renamed or ring-opening macro is gray and dark with a gray name, and comes back", function()
+    assert.same(Normal("Heal", 51), Look(1))
+    local renamed = Heal()
+    renamed.name = "Mend"
+    for _, list in ipairs({ {}, { renamed }, { Heal("/click SofaboundRing2") } }) do
+      SetMacros(list)
+      assert.same(MISSING, Look(1))
+      assert.is_true(W().slots[1].icon:IsShown())
+      assert.is_false(W().slots[1].empty:IsShown())
+      assert.same(Normal("Conjured Bread", 1001), Look(2))
+      SetMacros({ Heal() })
+      assert.same(Normal("Heal", 51), Look(1))
+    end
+  end)
+
+  it("leaves nothing on the slot when it shows another slice or is empty", function()
+    SetMacros({})
+    assert.same(MISSING, Look(1))
+    W().tabs[2]:Click()
+    assert.same(Normal("Healing Potion", 1002), Look(1))
+    W().tabs[1]:Click()
+    assert.same(MISSING, Look(1))
+    table.remove(Saved(1).slices, 1)
+    table.remove(Saved(1).slices, 1)
+    Editor.Refresh()
+    local slot = W().slots[1]
+    assert.is_true(slot.empty:IsShown())
+    assert.is_false(slot.icon:IsShown())
+    assert.is_false(slot.icon:IsDesaturated())
+    assert.equal(1, slot.icon.vertexColor[1])
+    assert.equal("GameFontHighlightSmall", slot.name:GetFontObject())
+  end)
+
+  it("held and missing at once stays gray, and stays gray once let go", function()
+    SetMacros({})
+    Press("PADDRIGHT", "PAD1")
+    assert.equal("move", State().mode)
+    assert.same(MISSING, Look(1))
+    assert.is_true(W().slots[1].down:IsShown())
+    Press("PAD2")
+    assert.same(MISSING, Look(1))
+    assert.is_false(W().slots[1].down:IsShown())
+  end)
+
+  it("a working macro whose own icon is the question mark looks normal", function()
+    SetMacros({ Heal(nil, QUESTION_MARK_ICON) })
+    assert.same(Normal("Heal", QUESTION_MARK_ICON), Look(1))
   end)
 end)

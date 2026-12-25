@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.1 — 2026-12-24
+- New: rings can hold your own macros. Add one from the new Macros tab in the Add Slice picker, or drag it from Blizzard's Macro window. Macros that open a Sofabound ring can't be added.
+- New: Use Slices With, on the Rings page of Sofabound Settings, now offers Flick or Press A. With Press A, push the right stick toward a slice and let go: it stays lit. Press A to use it, macros included, in and out of combat. A does nothing when no slice is lit, and B only closes the ring, without doing its usual action.
+- Tapping a ring's button again now only closes it. If you had Tap Only, you now have Press A. Flick or Tap is now Flick: let go of the stick to use a slice.
+- With Press A, an open ring or flyout shows A Use and B Close. Turn off "Flyout Button Hints" to hide the line on flyouts.
+
 ## 0.12.0 — 2026-12-23
 - New: with a controller, a Flight List opens beside the flight master's map, listing the places you can fly to by zone, with their prices. It starts on where you are; go up and down with the D-pad, watch the route on the map, and press A to fly. LB goes to the map and RB back to the list.
 - The list needs Enable Gamepad UI (Beta) on; with it off, and for mouse players, the flight map is as before. It hides in combat. It's on by default; turn off "Flight List" on the Windows page of Sofabound Settings if you don't want it.

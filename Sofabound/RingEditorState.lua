@@ -5,7 +5,8 @@
 -- (selected ring index or nil), slot (focused slot 1..8; the move target in move mode), button (1..3),
 -- styleColumn (1..4, spec 023),
 -- mode ("browse"|"move"|"picker"|"confirm"|"styleList"), held (slot being moved),
--- pickerTab ("items"|"gear"|"spells"|"professions"|"mounts"|"pets"|"toys"|"emotes"), row (focused picker row).
+-- pickerTab ("items"|"gear"|"spells"|"professions"|"mounts"|"pets"|"toys"|"emotes"|"macros"),
+-- row (focused picker row).
 -- Placing a ring isn't a mode: the editor is hidden meanwhile (RingEditorPlace.lua).
 --
 -- The area "tabs" is the ring list (cards, then New Ring). The Style row (spec 023) sits between the
@@ -55,7 +56,7 @@ RingEditorState.PROMPT_KEYS = KEYS
 
 -- The picker's tabs, in order (the same list as RingPicker.TABS; RingPicker loads after this file,
 -- and a test checks they match). LB/RB step through them without wrap.
-local PICKER_TABS = { "items", "gear", "spells", "professions", "mounts", "pets", "toys", "emotes" }
+local PICKER_TABS = { "items", "gear", "spells", "professions", "mounts", "pets", "toys", "emotes", "macros" }
 RingEditorState.PICKER_TABS = PICKER_TABS
 
 local function PickerTabIndex(name)

@@ -33,8 +33,8 @@ local GLOW = { atlas = "gamepad-uiframemetal-focus", scale = 0.5, left = -7, top
 local KINDS = {
   rename = { dialog = true, width = 320, height = 136, open = "IG_MAINMENU_OPEN", close = "IG_MAINMENU_CLOSE" },
   confirm = { dialog = true, width = 320, height = 110, open = "IG_MAINMENU_OPEN", close = "IG_MAINMENU_CLOSE" },
-  -- overhang: room kept on screen for the side tabs outside the popup's right edge. They take 39 px (44 less the
-  -- 5 inside); 50 leaves some to spare and makes PlaceWindow's 410 (360 + 50).
+  -- overhang: room kept on screen for the side tabs outside the popup's right edge. They take 36.25 px (41.25
+  -- less the 5 inside); 50 leaves some to spare and makes PlaceWindow's 410 (360 + 50).
   add = { width = 360, height = Internal.HEIGHT, buttons = true, overhang = 50, -- the editor's full height
     open = "IG_CHARACTER_INFO_OPEN" }, -- as the Macro window's icon popup (Blizzard_MacroIconSelector.lua:11)
 }

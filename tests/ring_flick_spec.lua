@@ -218,9 +218,34 @@ describe("RingFlick (spec 026 T1)", function()
       assert.is_true(ns.RingFlick.IsActive())
     end)
 
+    it("IsOptionOn goes by the option alone, whether or not rings are on (spec 042)", function()
+      local ns = Login()
+      SofaboundDB.rings.enabled = false
+      assert.is_true(ns.RingFlick.IsOptionOn())
+      SofaboundDB.ringFlick = false
+      assert.is_false(ns.RingFlick.IsOptionOn())
+      SofaboundDB.rings.enabled = true
+      assert.is_false(ns.RingFlick.IsOptionOn())
+    end)
+
+    it("IsPressActive needs the option off, rings on and rings available (spec 043)", function()
+      local ns = Login()
+      local rings = ns.Rings
+      assert.is_false(ns.RingFlick.IsPressActive())
+      SofaboundDB.ringFlick = false
+      assert.is_true(ns.RingFlick.IsPressActive())
+      SofaboundDB.rings.enabled = false
+      assert.is_false(ns.RingFlick.IsPressActive())
+      SofaboundDB.rings.enabled = true
+      ns.Rings = { IsEnabled = rings.IsEnabled }
+      assert.is_false(ns.RingFlick.IsPressActive())
+      ns.Rings = rings
+    end)
+
     it("is false before init (rings not set up yet)", function()
       local ns = wow.LoadAddon({ savedVariables = Saved() })
       assert.is_false(ns.RingFlick.IsActive())
+      assert.is_false(ns.RingFlick.IsPressActive())
     end)
   end)
 
@@ -348,9 +373,25 @@ describe("RingFlick (spec 026 T1)", function()
       assert.is_nil(SofaboundDB.flickCVarRestore)
     end)
 
-    it("without flick-enabled (option off, or rings off then on with it off) reads and writes nothing", function()
+    it("with the option off (Press A) opens and closes like Flick, in and out of combat (spec 043)", function()
       local ns = Login({ savedVariables = Saved({ ringFlick = false }) })
       assert.is_false(FlickEnabled(ns))
+      for _, combat in ipairs({ false, true }) do
+        wow.inCombat = combat
+        wow.cvarSets = {}
+        Tap()
+        assert.same({ "1" }, Sets())
+        assert.equal("0", SofaboundDB.flickCVarRestore)
+        assert.is_true(wow.PressKey("PAD2"))
+        assert.same({ "1", "0" }, Sets())
+        assert.is_nil(SofaboundDB.flickCVarRestore)
+      end
+      assert.same({}, wow.errors)
+    end)
+
+    it("with neither flag set reads and writes nothing", function()
+      local ns = Login()
+      ns.Ring.SetFlickEnabled(false)
       reads = {}
       Tap()
       assert.is_true(ns.Rings.Get("1"):IsOpen())
@@ -463,8 +504,8 @@ describe("RingFlick (spec 026 T1)", function()
 
   describe("AC3 (F3): every close path puts the saved value back and clears it", function()
     local paths = {
-      { "centered second tap", function() Center(); Tap() end, true },
-      { "use by second tap", function() AimAt(2); Tap() end, true },
+      { "second tap, centered", function() Center(); Tap() end, true },
+      { "second tap, aimed", function() AimAt(2); Tap() end, true },
       { "use by flick", function()
         AimAt(1)
         assert.is_true(wow.KeyDown("PADRSTICKUP"))
@@ -558,8 +599,8 @@ describe("RingFlick (spec 026 T1)", function()
       Tap()
       assert.same({ "0" }, Sets())
       assert.is_nil(SofaboundDB.flickCVarRestore)
-      Tap() -- the next ring opens without flick: nothing written
-      assert.same({ "0" }, Sets())
+      Tap() -- the next ring opens in Press A mode, which needs the CVar too (spec 043)
+      assert.same({ "0", "1" }, Sets())
     end)
 
     it("a close whose write fails keeps the saved value; the next Refresh with no ring open restores it", function()
@@ -1069,6 +1110,8 @@ describe("RingFlick (spec 026 T1)", function()
         local ns = Login({ savedVariables = Saved({ ringFlick = case[1], rings = { enabled = case[2] } }) })
         assert.equal(case[3], ns.RingFlick.IsActive())
         assert.equal(case[3], FlickEnabled(ns))
+        local press = case[1] == false and case[2] ~= false -- spec 043 AC1: a saved false is Press A
+        assert.equal(press, ns.Ring.IsPressEnabled())
       end
     end)
 
@@ -1089,10 +1132,12 @@ describe("RingFlick (spec 026 T1)", function()
       EnterCombat()
       Set(ns, FLICK, false)
       assert.is_true(FlickEnabled(ns))
+      assert.is_false(ns.Ring.IsPressEnabled())
       wow.FireEvent("PLAYER_ENTERING_WORLD", false, false)
       assert.is_true(FlickEnabled(ns))
       LeaveCombat()
       assert.is_false(FlickEnabled(ns))
+      assert.is_true(ns.Ring.IsPressEnabled())
     end)
 
     it("Ring.SetFlickEnabled returns false in combat and changes nothing", function()
@@ -1115,6 +1160,7 @@ describe("RingFlick (spec 026 T1)", function()
         assert.is_nil(ns.Ring.GetHeader())
         assert.is_true((ns.Rings.Create()))
         assert.equal(on, FlickEnabled(ns))
+        assert.equal(not on, ns.Ring.IsPressEnabled())
       end
     end)
 

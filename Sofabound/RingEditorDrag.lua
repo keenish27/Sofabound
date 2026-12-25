@@ -30,6 +30,9 @@
 --     cursor is left alone. That includes an item with no use (Rings.ItemHasNoUse, spec 018
 --     Behavior 1.6 as changed by 032 F1): not an owned toy, data loaded and no item spell. Toys are
 --     never checked, and an item whose data isn't loaded yet (no name) is accepted.
+--   * A macro (spec 042) is checked by its index before its ID is used, because the ID means the first
+--     usable macro of that name in its list: a ring macro gets Rings.RING_MACRO_TEXT, and a later one of
+--     the same name CANT_HOLD_TEXT.
 --   * Rings.AddEntry adds at the end (a filled slot is never replaced). Added: ClearCursor, focus
 --     on the new slice, redraw, no chat line (as the Add picker). Refused: its message is shown in
 --     red and the cursor is left alone.
@@ -76,15 +79,15 @@
 --     Blizzard frame is called, hooked or named here, and nothing of the gamepad bar's edit UI is.
 --   * The selected ring and the focus don't change. A click or OnReceiveDrag the client may send
 --     to the same tab on that release (with the macro now on the cursor) is swallowed, so it neither
---     selects the ring nor prints the can't-hold text. Dropping the macro on the editor later (any
---     slot, the slot area, another tab) is a normal drop: the can't-hold text, cursor left alone.
+--     selects the ring nor shows red text. Dropping the macro on the editor later (any slot, the slot
+--     area, another tab) is a normal drop: Rings.RING_MACRO_TEXT, cursor left alone.
 --   * Clicking a tab still selects it; Y still starts
 --     placing (RingEditorPlace.lua); /sofa ring macro is unchanged.
 --
 -- What GetCursorInfo returns: "item", itemID; "spell" with the spellID in the 4th return; "mount",
--- mountID; "battlepet", petGUID (as Blizzard's own code reads them, SharedUIPanelTemplates.lua:
--- 1946-1964). Unverified on Forever (check in game): a toy from the toy box is expected to arrive as
--- "item", a profession skill as "spell" with the spellID in the 4th return.
+-- mountID; "battlepet", petGUID; "macro", the macro's index (as Blizzard's own code reads them,
+-- SharedUIPanelTemplates.lua:1946-1964). Unverified on Forever (check in game): a toy from the toy box
+-- is expected to arrive as "item", a profession skill as "spell" with the spellID in the 4th return.
 local _, ns = ...
 
 local type, pcall, tostring, ipairs = type, pcall, tostring, ipairs
@@ -106,8 +109,9 @@ local lastDragEnd = nil             -- GetTime() of the last slice drag's end (T
 local blockedRelease = nil          -- GetTime() of a click that closed the Style list (BlockRelease)
 
 --- Maps a GetCursorInfo() result to a slice (RingData.KINDS): returns `kind, id`, or nil when a ring
---  can't hold it. Pure: `lookups` supplies hasToy(itemID) and petSpecies(petGUID), which the caller
---  wraps around the WoW APIs. `a`, (unused) and `c` are the 2nd to 4th returns of GetCursorInfo.
+--  can't hold it, with a third return for a red text other than CANT_HOLD_TEXT. Pure: `lookups` supplies
+--  hasToy(itemID), petSpecies(petGUID) and macroID(index) (the slice ID, or nil and a red text), which the
+--  caller wraps around the WoW APIs. `a`, (unused) and `c` are the 2nd to 4th returns of GetCursorInfo.
 function RingEditorDrag.SliceFromCursor(lookups, cursorType, a, _, c)
   if type(lookups) ~= "table" then return nil end
   if cursorType == "item" then
@@ -123,6 +127,12 @@ function RingEditorDrag.SliceFromCursor(lookups, cursorType, a, _, c)
     if type(a) == "string" and type(lookups.petSpecies) == "function" then
       local species = lookups.petSpecies(a)
       if type(species) == "number" then return "pet", species end
+    end
+  elseif cursorType == "macro" then
+    if type(a) == "number" and type(lookups.macroID) == "function" then
+      local id, refusal = lookups.macroID(a)
+      if type(id) == "string" then return "macro", id end
+      return nil, nil, refusal
     end
   end
   return nil
@@ -152,6 +162,15 @@ local LOOKUPS = {
   petSpecies = function(petGUID)
     local journal = C_PetJournal
     return SafeFirst(type(journal) == "table" and journal.GetPetInfoByPetID, petGUID)
+  end,
+  macroID = function(index)
+    local macros = ns.RingMacros
+    macros.Reset()
+    local macro = macros.AtIndex(index)
+    if not macro then return nil end
+    if macros.OpensRing(macro.text) then return nil, Internal.Rings().RING_MACRO_TEXT end
+    local meant = macros.Resolve(macro.id)
+    return meant and meant.index == macro.index and macro.id or nil
   end,
 }
 
@@ -218,9 +237,13 @@ end
 
 --- Adds what the cursor holds (`cursorType, a, b, c`) to `ring`, by the drop rules in the header.
 local function AddFromCursor(ring, cursorType, a, b, c)
-  local kind, id = RingEditorDrag.SliceFromCursor(LOOKUPS, cursorType, a, b, c)
+  local kind, id, refusal = RingEditorDrag.SliceFromCursor(LOOKUPS, cursorType, a, b, c)
   local rings = Internal.Rings()
-  if not kind or (kind == "item" and type(rings.ItemHasNoUse) == "function" and rings.ItemHasNoUse(id)) then
+  if not kind then
+    Internal.ShowError(refusal or RingEditorDrag.CANT_HOLD_TEXT)
+    return
+  end
+  if kind == "item" and type(rings.ItemHasNoUse) == "function" and rings.ItemHasNoUse(id) then
     Internal.ShowError(RingEditorDrag.CANT_HOLD_TEXT)
     return
   end

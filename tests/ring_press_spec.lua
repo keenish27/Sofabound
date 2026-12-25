@@ -490,19 +490,13 @@ for _, style in ipairs({ "ring", "flyout" }) do
             Frames()
           end
 
-          it("the opening tap doesn't close it, and the second tap uses its entry once", function()
+          it("the opening tap doesn't close it, and the second tap at a slice only closes it", function()
             TapAction()
             assert.is_true(one:IsOpen())
             wow.SetStick(STICK, 0, 1) -- slice 1
-            local used
-            one.button:HookScript("PostClick", function(button)
-              used = { button:GetAttribute("type"), button:GetAttribute("item") }
-            end)
             TapAction()
             assert.is_false(one:IsOpen())
-            assert.same({ "item", "item:111" }, used)
-            assert.equal(1, #wow.secureActions)
-            assert.equal("item:111", wow.secureActions[1].value)
+            assert.same({}, wow.secureActions)
             assert.equal(2, #wow.secureClicks)
             assert.equal(0, closes)
           end)

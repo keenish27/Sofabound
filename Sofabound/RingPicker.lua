@@ -11,7 +11,8 @@
 -- hidden; kind "mount", id = mountID), Pets (one row per owned, summonable species; kind "pet",
 -- id = speciesID) and Toys (owned toys in the Toy Box's current filtered list; kind "toy",
 -- id = itemID). Note(tab) is the text a tab shows under its list: a warning when the list is incomplete
--- on purpose (the Toys tab while the Toy Box filters hide owned toys), and always on Gear (spec 031).
+-- on purpose (the Toys tab while the Toy Box filters hide owned toys), and always on Gear (spec 031) and
+-- Macros (spec 042).
 --
 -- Spec 030 adds Emotes (kind "emote", id = the token string): one row per token of Blizzard's
 -- EmoteList and TextEmoteSpeechList, which it reads only through ns.RingEmotes (looked up at call time;
@@ -58,7 +59,7 @@ local FALLBACK_TYPE_SPELL = 1
 local MAX_BAG_FALLBACK = 4
 local MAX_LINE_ITEMS = 2000 -- sanity cap on one skill line's item count
 
-RingPicker.TABS = { "items", "gear", "spells", "professions", "mounts", "pets", "toys", "emotes" }
+RingPicker.TABS = { "items", "gear", "spells", "professions", "mounts", "pets", "toys", "emotes", "macros" }
 RingPicker.TOY_FILTER_NOTE = "Some toys are hidden by your Toy Box filters (Collections > Toys)."
 local MAX_TOYS = 5000 -- sanity cap on the filtered toy list
 local MAX_MOUNTS = 5000
@@ -455,9 +456,12 @@ end
 -- does, so it always shows, unlike Toys' warning, which shows only while a filter hides toys.
 RingPicker.GEAR_NOTE = "Only gear with a Use: effect is listed. Using gear you aren't wearing equips it."
 
+RingPicker.MACRO_NOTE = "Macros that open a ring aren't listed." -- specs 042 and 043
+
 -- Per-tab notes: tab -> function returning the note or nil.
 local NOTES = {
   gear = function() return RingPicker.GEAR_NOTE end,
+  macros = function() return RingPicker.MACRO_NOTE end,
   toys = function()
     if RingPicker.ToyFilterHiding() then return RingPicker.TOY_FILTER_NOTE end
     return nil
@@ -486,9 +490,21 @@ function RingPicker.Emotes(slices)
   return Finish(byID, "emote", TakenSet(slices))
 end
 
+--- Macro rows (spec 042), sorted by plain name: ties then go by ID, which puts General before Character.
+function RingPicker.Macros(slices)
+  local byID = {}
+  local macros = ns.RingMacros
+  macros.Reset() -- a macro added since the last scan is only noticed by a new one
+  for _, macro in ipairs(macros.List()) do
+    byID[macro.id] = { kind = "macro", id = macro.id, name = macro.displayName, baseName = macro.name,
+      icon = macro.icon or ns.RingDisplay.QUESTION_MARK }
+  end
+  return Finish(byID, "macro", TakenSet(slices))
+end
+
 local LISTS = {
   gear = "Gear", spells = "Spells", professions = "Professions", mounts = "Mounts", pets = "Pets", toys = "Toys",
-  emotes = "Emotes",
+  emotes = "Emotes", macros = "Macros",
 }
 
 --- The rows for a picker tab (one of RingPicker.TABS; anything else gives the Items list).

@@ -9,16 +9,16 @@ ns.WhatsNewNotes = WhatsNewNotes
 -- `version` is the release these notes are for: a small release can come without new ones, so it may be older than
 -- the addon's. tests/whats_new_spec.lua checks the lengths and characters.
 WhatsNewNotes.NOTES = {
-  version = "0.12.0",
-  { heading = "Flight List",
-    text = "With a controller, the flight map has a list of places you can fly to, with prices. "
-      .. "Press Up or Down to choose, then A to fly. Needs Enable Gamepad UI (Beta)." },
-  { heading = "Thank Players for Buffs",
-    text = "Your character can use the /thank emote when another player gives you a long buff. "
-      .. "It's off by default. Turn it on in Sofabound Settings, on the Social page." },
-  { heading = "What's New",
-    text = "This window opens once after an update. Type /sofa new to see it again. "
-      .. "To stop it opening, go to the General page in Sofabound Settings." },
+  version = "0.12.1",
+  { heading = "Macros in Rings",
+    text = "Rings can now hold your macros. In the ring editor, choose one on the new Macros tab, or "
+      .. "drag it from the Macro window. Macros that open a ring can't be added." },
+  { heading = "Press A to Use a Slice",
+    text = "New choice for Use Slices With, on the Rings page of Sofabound Settings: push the right "
+      .. "stick toward a slice, let go, then press A to use it or B to close the ring." },
+  { heading = "Tapping Again Closes the Ring",
+    text = "Tapping a ring's button again now only closes it. If you had Tap Only, you now have "
+      .. "Press A. Flick or Tap is now Flick: let go of the stick to use a slice." },
 }
 
 --- The three numbers of a version like "0.12.0", or nil.

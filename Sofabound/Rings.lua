@@ -48,11 +48,11 @@
 --  * Rings' on/off and availability changes tell RingFlick.lua (spec 026): RefreshFlick calls
 --    RingFlick.Refresh (looked up at call time, under xpcall) at the end of the applied path of
 --    Rings.SettingsChanged, at the end of Init once rings are ready, and in TurnOff.
---  * Slice kinds (spec 015, 030): item, spell, mount, pet, toy and emote (a token string ID).
---    A pet's GUID is resolved when a ring is built (Ring.lua's SliceAction), so Rings.RefreshActions
---    rebuilds a ring when it changes (pet journal events): out of combat only, and only rings whose
---    actions differ (a rebuild closes an open ring); in combat it marks them for
---    PLAYER_REGEN_ENABLED.
+--  * Slice kinds (spec 015, 030, 042): item, spell, mount, pet, toy, emote and macro (string IDs).
+--    A pet's GUID and a macro's name or index are resolved when a ring is built (Ring.lua's
+--    SliceAction), so Rings.RefreshActions rebuilds a ring when one changes (pet journal events,
+--    UPDATE_MACROS): out of combat only, and only rings whose actions differ (a rebuild closes an open
+--    ring); in combat it marks them for PLAYER_REGEN_ENABLED.
 --  * No window check (spec 025 removed spec 008's): open UI panels, UISpecialFrames frames, bags and
 --    the world map don't close a ring, in or out of combat, like Blizzard's controller flyout. The
 --    old check closed every ring whenever any such window was showing, not when one opened, so a
@@ -234,8 +234,12 @@ end
 -- Closing on another button (spec 023; see the header)
 ---------------------------------------------------------------------------
 -- RingPress's reader: true (down), false (up), or nil when the key can't be used. Always nil in
--- combat, without reading the key.
+-- combat, without reading the key, and for A in a Press A session: there it uses the lit slice, and with
+-- nothing lit the ring must stay open.
 local function ReadKey(key)
+  if key == "PAD1" and ns.Ring.IsPressOpen() then
+    return nil
+  end
   local isKeyDown = IsKeyDown
   if InCombatLockdown() or type(isKeyDown) ~= "function" then
     return nil
@@ -616,14 +620,15 @@ local function OnGamePadChanged()
   end
 end
 
---- Rebuilds every created ring whose secure actions no longer match its saved slices (a pet GUID
--- that changed or became known). Unchanged rings are left alone, so an open one stays open. In
+--- Rebuilds every created ring whose secure actions no longer match its saved slices (a pet GUID or
+-- a macro that changed or became known). Unchanged rings are left alone, so an open one stays open. In
 -- combat nothing is written: the changed rings are marked and RunPendingRebuilds applies them at
 -- PLAYER_REGEN_ENABLED. Returns the number of rings rebuilt or marked.
 function Rings.RefreshActions()
   if status ~= "ready" then
     return 0
   end
+  ns.RingMacros.Reset() -- a new macro of the same name is only noticed by a new scan
   local n = 0
   for _, ring in ipairs(ordered) do
     if not ns.Ring.IsRetired(ring) and ring:ActionsDiffer(ring.record.slices) then
@@ -659,6 +664,13 @@ local function UpdateOpenRings()
   end
 end
 
+-- Never edit a macro or sync the ring's icon here: Sofabound's own macro edits fire this event too.
+local function OnMacrosChanged()
+  ns.RingMacros.Reset()
+  Rings.RefreshActions()
+  UpdateOpenRings()
+end
+
 ns.OnInitialize(Init)
 ns.RegisterEvent("PLAYER_REGEN_ENABLED", OnRegenEnabled)
 ns.RegisterEvent("CINEMATIC_START", OnCinematic)
@@ -685,6 +697,7 @@ for _, event in ipairs({ "PET_JOURNAL_LIST_UPDATE", "COMPANION_LEARNED", "COMPAN
   "PET_JOURNAL_PET_DELETED" }) do
   pcall(ns.RegisterEvent, event, OnPetsChanged)
 end
+pcall(ns.RegisterEvent, "UPDATE_MACROS", OnMacrosChanged)
 -- PLAYER_MOUNT_DISPLAY_CHANGED (UnitDocumentation.lua): Blizzard's action buttons update their
 -- usable state on it. Whether isActive has already changed by then is untested.
 for _, event in ipairs({ "NEW_MOUNT_ADDED", "MOUNT_JOURNAL_USABILITY_CHANGED", "COMPANION_UPDATE",
@@ -1004,8 +1017,22 @@ local function ResolveEmote(token)
   return { kind = "emote", id = token, name = emotes.DisplayName(token) }
 end
 
+Rings.RING_MACRO_TEXT = "Rings can't hold a macro that opens a ring."
+
+local function ResolveMacro(id)
+  local macros = ns.RingMacros
+  macros.Reset()
+  local macro = macros.Resolve(id)
+  if macro then
+    return { kind = "macro", id = id, name = macro.name }
+  end
+  return nil, macros.IsRingMacro(id) and Rings.RING_MACRO_TEXT or "Couldn't add that."
+end
+
 local function ResolveEntry(entry)
-  if entry.kind == "emote" then
+  if entry.kind == "macro" then
+    return ResolveMacro(entry.id)
+  elseif entry.kind == "emote" then
     return ResolveEmote(entry.id)
   elseif entry.kind == "item" then
     return ResolveItem(entry.id)
@@ -1479,8 +1506,9 @@ end
 --- Adds an item (`kind` "item", checked with C_Item.GetItemInfoInstant), a known spell ("spell"), a
 -- collected mount ("mount", id = mountID), an owned pet ("pet", id = speciesID) or an owned toy
 -- ("toy", id = item ID) to the ring, with `/sofa ring add`'s rules and texts. An emote ("emote",
--- id = a token string such as "DANCE", spec 030) is the only kind with a string ID. An item with no
--- use is refused (Rings.ItemHasNoUse); one whose data isn't loaded is added. Returns ok, message.
+-- id = a token such as "DANCE") and a macro ("macro", id = "<scope>:<name>") have string IDs. A macro
+-- that opens a ring is refused, and so is an item with no use (Rings.ItemHasNoUse); an item whose data
+-- isn't loaded is added. Returns ok, message.
 function Rings.AddEntry(ring, kind, id)
   local why = RingRefusal(ring)
   if why then

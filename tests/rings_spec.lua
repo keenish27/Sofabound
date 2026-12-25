@@ -1208,6 +1208,50 @@ describe("Rings: several rings (spec 011 T4)", function()
       end)
     end)
 
+    describe("macro slices (spec 042 AC4)", function()
+      before_each(function()
+        wow.macros.account = {
+          { name = "Heal", icon = 77, body = "/cast Heal" },
+          { name = "Open", icon = 78, body = "/dance\n/click sofaboundring1" },
+        }
+      end)
+
+      it("adds one, by its plain name", function()
+        wow.macros.character[2] = { name = "Heal", icon = 79, body = "/wave", perCharacter = true }
+        assert.same({ true, "Added Heal to Ring 1 (slice 1)." }, { Rings.AddEntry(one, "macro", "account:Heal") })
+        assert.same({ { kind = "macro", id = "account:Heal" } }, SofaboundCharDB.rings.list[1].slices)
+        assert.same({ { "macro", 1 } }, Slices(one.button))
+        assert.equal(77, wow.macros.character[2].icon) -- the ring macro follows slice 1, as for every kind
+        assert.same({ one }, changes)
+      end)
+
+      it("refuses a ring macro, a missing one, a duplicate and a ninth, saving nothing", function()
+        local RING_MACRO = "Rings can't hold a macro that opens a ring."
+        assert.is_true((Rings.AddEntry(one, "macro", "account:Heal")))
+        local before = Copy(SofaboundCharDB)
+        for id, message in pairs({ ["account:Open"] = RING_MACRO, ["character:SB Ring 1"] = RING_MACRO,
+          ["account:Gone"] = "Couldn't add that.", ["character:Heal"] = "Couldn't add that.",
+          ["Heal"] = "Couldn't add that.", ["account:Heal"] = "Heal is already in Ring 1." }) do
+          assert.same({ false, message }, { Rings.AddEntry(one, "macro", id) }, id)
+        end
+        assert.same(before, SofaboundCharDB)
+        for id = 101, 107 do assert.is_true((Rings.AddEntry(one, "item", id))) end
+        wow.macros.account[1] = { name = "Wave", icon = 1, body = "/wave" }
+        before = Copy(SofaboundCharDB)
+        assert.same({ false, "Ring 1 is full (8 slices). Remove one first." },
+          { Rings.AddEntry(one, "macro", "account:Wave") })
+        assert.same(before, SofaboundCharDB)
+      end)
+
+      it("reads the macros again: one edited to open a ring since the last scan is refused", function()
+        assert.equal(1, #ns.RingMacros.List())
+        wow.macros.account[1].body = "/click SofaboundRing1"
+        assert.same({ false, "Rings can't hold a macro that opens a ring." },
+          { Rings.AddEntry(one, "macro", "account:Heal") })
+        assert.same({}, one.record.slices)
+      end)
+    end)
+
     it("refuses garbage, a ring that isn't registered, and combat", function()
       local before = Copy(SofaboundCharDB)
       local garbage = { { "bogus", 1 }, { "mount", 1 }, { "pet", 0 }, { "toy", "5" }, { "item", "101" },
@@ -1462,13 +1506,14 @@ describe("Rings: delete and rename (spec 011 T5)", function()
     return nil
   end
 
-  -- Opens the ring by its button name, aims at slot 1 and taps again; returns the used action.
+  -- Opens the ring by its button name in Press A mode, aims at slot 1 and presses A; returns the used action.
   local function OpenAndUseSlot1(buttonName)
     wow.SetStick(STICK, 0, 0)
     local before = #wow.secureActions
+    assert.is_true(ns.Ring.SetPressEnabled(true))
     wow.RunClickCommand(buttonName)
     wow.SetStick(STICK, 0, 1)
-    wow.RunClickCommand(buttonName)
+    wow.PressKey("PAD1")
     wow.SetStick(STICK, 0, 0)
     local action = wow.secureActions[before + 1]
     return action and { action.type, action.value } or nil
@@ -1477,7 +1522,7 @@ describe("Rings: delete and rename (spec 011 T5)", function()
   local function NoBindingsLeft()
     for _, keys in pairs(wow.overrideBindings) do
       for key in pairs(keys) do
-        if key == "PAD2" or key == "PADLSHOULDER" or key == "PADRSHOULDER" then return false end
+        if key == "PAD1" or key == "PAD2" or key == "PADLSHOULDER" or key == "PADRSHOULDER" then return false end
       end
     end
     return true
@@ -2162,6 +2207,143 @@ describe("Rings: collection rebuilds (spec 015 T2)", function()
     assert.same({}, wow.blocked)
     assert.is_true(ring:IsOpen())
     assert.same({}, wow.collectionWrites)
+  end)
+end)
+
+describe("Rings: macro slices follow their macros (spec 042 T2)", function()
+  local ns, Rings, ring, writes
+
+  local function Macro(name, body, icon) return { name = name, icon = icon or 5, body = body or "/dance" } end
+  local function Value(n) return ring.button:GetAttribute("slice-" .. (n or 1) .. "-value") end
+  local function Set(...)
+    wow.macros.account = { ... }
+    wow.FireEvent("UPDATE_MACROS")
+  end
+
+  -- Slice 1 is an account macro; slice 2 an item.
+  local function Load(...)
+    local macros = { ... }
+    ns = wow.LoadAndInit({
+      savedVariables = SavedWith({ { kind = "macro", id = "account:Heal" }, { kind = "item", id = 111 } }),
+      beforeLoad = function()
+        wow.InstallMacros()
+        wow.macros.account = macros
+      end,
+    })
+    Rings = ns.Rings
+    ring = Rings.Get("1")
+    wow.SetStick(STICK, 0, 0)
+    writes = 0
+    for _, frame in ipairs({ ring.button, ns.Ring.GetHeader() }) do
+      local original = frame.SetAttribute
+      frame.SetAttribute = function(...)
+        writes = writes + 1
+        return original(...)
+      end
+    end
+  end
+
+  after_each(function()
+    assert.same({}, wow.errors)
+    assert.same({}, wow.blocked)
+  end)
+
+  it("deleting, renaming or making it open a ring clears the value; undoing restores it (AC9)", function()
+    Load(Macro("Heal"))
+    assert.equal("Heal", Value())
+    for i, now in ipairs({ {}, { Macro("Heals") }, { Macro("Heal", "/click SofaboundRing1") } }) do
+      Set(unpack(now))
+      assert.is_nil(Value(), i)
+      assert.equal("macro", ring.button:GetAttribute("slice-1-type"))
+      assert.equal(2, ring.button:GetAttribute("slice-count"))
+      Set(Macro("Heal"))
+      assert.equal("Heal", Value(), i)
+    end
+  end)
+
+  it("macros that arrive after login fill the value in", function()
+    Load()
+    assert.is_nil(Value())
+    Set(Macro("Heal"))
+    assert.equal("Heal", Value())
+  end)
+
+  it("other macros move an index and leave a name alone; a second one of the name needs the index (AC9)", function()
+    Load(Macro("Heal"))
+    writes = 0
+    Set(Macro("Bow"), Macro("Heal"))
+    assert.equal("Heal", Value())
+    assert.equal(0, writes)
+    wow.macros.character = { Macro("heal", "/wave") }
+    wow.FireEvent("UPDATE_MACROS")
+    assert.equal(2, Value())
+    Set(Macro("Heal"))
+    assert.equal(1, Value())
+    wow.macros.character = {}
+    wow.FireEvent("UPDATE_MACROS")
+    assert.equal("Heal", Value())
+  end)
+
+  it("a second macro of the name is noticed by RefreshActions without the event", function()
+    Load(Macro("Heal"))
+    wow.macros.character = { Macro("Heal", "/wave") }
+    assert.equal(1, Rings.RefreshActions())
+    assert.equal(1, Value())
+  end)
+
+  it("in combat nothing is written until it ends; the open ring's look follows at once (AC9)", function()
+    Load(Macro("Heal"))
+    Tap()
+    assert.is_false(ring.display.slices[1].greyed)
+    EnterCombat()
+    writes = 0
+    Set()
+    assert.is_true(ring.display.slices[1].greyed)
+    assert.is_true(ring:IsOpen())
+    assert.equal(0, writes)
+    assert.equal("Heal", Value())
+    LeaveCombat()
+    assert.is_nil(Value())
+  end)
+
+  it("with nothing changed, UPDATE_MACROS writes nothing and leaves an open ring open (AC10)", function()
+    Load(Macro("Heal"))
+    wow.macros.character = { Macro("SB Ring 1", "/click SofaboundRing1", 134400) }
+    Tap()
+    writes = 0
+    local sets, original = 0, ring.SetSlices
+    ring.SetSlices = function(...)
+      sets = sets + 1
+      return original(...)
+    end
+    wow.FireEvent("UPDATE_MACROS")
+    assert.is_true(ring:IsOpen())
+    assert.same({ 0, 0 }, { writes, sets })
+    assert.same({}, wow.macroCalls) -- the ring macro's icon isn't synced from here
+  end)
+
+  it("Sofabound's own macro edit, which fires the event, writes nothing more (AC10)", function()
+    Load(Macro("Heal", nil, 77))
+    wow.macros.character = { Macro("SB Ring 1", "/click SofaboundRing1", 134400) }
+    local edit, during = _G.EditMacro, nil
+    _G.EditMacro = function(...)
+      local index = edit(...)
+      local before = writes
+      wow.FireEvent("UPDATE_MACROS")
+      during = writes - before
+      return index
+    end
+    wow.items[111] = { name = "Thing", icon = 88, count = 1 }
+    assert.is_true((Rings.MoveSlot(ring, 1, 2)))
+    assert.is_true((Rings.MoveSlot(ring, 2, 1)))
+    assert.equal(0, during)
+    assert.equal(2, #wow.macroCalls)
+    assert.equal(77, wow.macros.character[1].icon)
+  end)
+
+  it("UPDATE_MACROS before rings are ready does nothing", function()
+    ns = wow.LoadAddon()
+    assert.has_no.errors(function() wow.FireEvent("UPDATE_MACROS") end)
   end)
 end)
 

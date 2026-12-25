@@ -47,6 +47,21 @@ describe("Ring (spec 008 T5)", function()
     return keys and keys[key]
   end
 
+  -- Press A mode (spec 043), for tests that use a slice. Out of combat only.
+  local function PressAMode() assert.is_true(Ring.SetPressEnabled(true)) end
+  -- Opens ring `name` (default ring 1) in that mode, holds the stick at slot `slot` (nil: centered) and
+  -- presses A, without letting it go: the release clears the button. A second tap closes the ring if A
+  -- had nothing to use.
+  local function UseSlot(slot, name)
+    Center()
+    Tap(name)
+    assert.is_true(Ring.IsPressOpen())
+    if slot then AimAt(slot) end
+    assert.is_true(wow.KeyDown("PAD1"))
+    if Ring.IsSessionOpen() then Tap(name) end
+  end
+  local function UseButton() return _G.SofaboundRing_Use end
+
   local function ChatContains(text)
     local n = 0
     for _, line in ipairs(wow.chat) do
@@ -112,8 +127,9 @@ describe("Ring (spec 008 T5)", function()
       assert.equal("[@player,dead][vehicleui][petbattle] block; open", wow.drivers[1].values)
       assert.equal("open", header:GetAttribute("state-ringblock"))
       -- 2 per ring (spec 025 removed the 2 page buttons), and each of the four flick buttons' once (spec 026
-      -- F5).
-      assert.equal(8, #wow.wraps)
+      -- F5), and the A button's (spec 043).
+      assert.equal(9, #wow.wraps)
+      assert.equal(_G.SofaboundRing_Use, header:GetAttribute("frameref-ring-use"))
       assert.equal(_G.SofaboundRing_FlickUp, header:GetAttribute("frameref-ring-flick-KeyUp"))
       assert.equal(_G.SofaboundRing_FlickDown, header:GetAttribute("frameref-ring-flick-KeyDown"))
       assert.equal(_G.SofaboundRing_FlickLeft, header:GetAttribute("frameref-ring-flick-KeyLeft"))
@@ -229,7 +245,7 @@ describe("Ring (spec 008 T5)", function()
     end)
   end)
 
-  describe("open and use (AC2, AC4)", function()
+  describe("open and close (AC2, AC4)", function()
     it("a first tap opens the ring, binds B and uses nothing", function()
       local ring = NewRing("1", THREE)
       Tap()
@@ -242,25 +258,15 @@ describe("Ring (spec 008 T5)", function()
       assert.same({}, wow.secureActions)
     end)
 
-    it("a second tap at slice 2 casts slice 2 and closes", function()
+    it("a second tap at a slice closes and uses nothing (spec 043 AC2)", function()
       local ring = NewRing("1", THREE)
       Tap()
       AimAt(2)
       Tap()
-      assert.equal(1, #wow.secureActions)
-      assert.equal("spell", wow.secureActions[1].type)
-      assert.equal(222, wow.secureActions[1].value)
+      assert.same({}, wow.secureActions)
       assert.is_false(ring:IsOpen())
       assert.is_false(ring.frame:IsGamePadStickEnabled())
       assert.is_false(PAD2Bound(ring.frame))
-    end)
-
-    it("a second tap at an item slice uses that item", function()
-      NewRing("1", THREE)
-      Tap()
-      AimAt(3)
-      Tap()
-      assert.same({ "item", "item:333" }, { wow.secureActions[1].type, wow.secureActions[1].value })
     end)
 
     it("a second tap with the stick centered closes and uses nothing", function()
@@ -282,10 +288,9 @@ describe("Ring (spec 008 T5)", function()
     end)
 
     it("the opening tap never uses a slice left from the last use", function()
+      PressAMode()
       local ring = NewRing("1", THREE)
-      Tap()
-      AimAt(1)
-      Tap()
+      UseSlot(1)
       assert.equal(1, #wow.secureActions)
       Tap() -- opens again with the stick still on slice 1
       assert.equal(1, #wow.secureActions)
@@ -296,23 +301,22 @@ describe("Ring (spec 008 T5)", function()
     it("uses the stick the header's stick-index names", function()
       wow.stickConfigNames = { [0] = "Camera", [1] = "Movement" }
       assert.equal(1, Ring.RefreshStickIndex())
+      PressAMode()
       NewRing("1", THREE)
       Tap()
       wow.SetStick(1, 0.7, 0.7) -- up-right: slot 2
       wow.SetStick(2, 1, 0)     -- right: slot 3 (ignored)
-      Tap()
+      wow.PressKey("PAD1")
       assert.equal(222, wow.secureActions[1].value)
     end)
   end)
 
   describe("combat (AC5)", function()
     it("opens and uses in combat with nothing blocked", function()
+      PressAMode()
       local ring = NewRing("1", THREE)
       wow.inCombat = true
-      Tap()
-      assert.is_true(ring:IsOpen())
-      AimAt(2)
-      Tap()
+      UseSlot(2)
       assert.equal(1, #wow.secureActions)
       assert.is_true(wow.secureActions[1].inCombat)
       assert.is_false(ring:IsOpen())
@@ -320,11 +324,12 @@ describe("Ring (spec 008 T5)", function()
     end)
 
     it("combat starting while open keeps it usable", function()
+      PressAMode()
       local ring = NewRing("1", THREE)
       Tap()
       wow.inCombat = true
       AimAt(1)
-      Tap()
+      wow.PressKey("PAD1")
       assert.equal("item:111", wow.secureActions[1].value)
       assert.is_false(ring:IsOpen())
       assert.same({}, wow.blocked)
@@ -360,19 +365,24 @@ describe("Ring (spec 008 T5)", function()
     -- `flick-key` check, the aim from the held keys far out, and the release only with no other key held.
     -- Spec 030 T2 added `emote-token` to PRE_CLICK_SNIPPET and FLICK_SNIPPET (cleared with the other
     -- action attributes, set by an emote slice; see the tests below for exactly how).
+    -- Spec 042 T2 added `macro-tapped` to PRE_CLICK_SNIPPET and the macro action to FLICK_SNIPPET.
+    -- Spec 043 T1 added USE_SNIPPET and the Press A lines in CLOSE_ALL_SNIPPET, PRE_CLICK_SNIPPET and
+    -- FLICK_SNIPPET (UndoPress below). Its T3 left PRE_CLICK_SNIPPET only its open path and a plain close.
     -- The others are as they were before spec 023.
     local FINGERPRINTS = {
       HIDE_SNIPPET = { 280, 682066349 },
-      CLOSE_ALL_SNIPPET = { 393, 77260199 }, -- spec 026
+      CLOSE_ALL_SNIPPET = { 430, 397535633 }, -- spec 043 T1 (026: { 393, 77260199 })
       CLOSE_SNIPPET = { 208, 482138221 },
       STATE_SNIPPET = { 70, 810292874 },
-      PRE_CLICK_SNIPPET = { 3222, 380847749 }, -- spec 030 T2 (026 F5: { 3041, 836785075 })
+      PRE_CLICK_SNIPPET = { 1844, 521527320 }, -- spec 043 T3 (T1: { 3599, 37673490 })
       BAR_PRE_SNIPPET = { 158, 633202665 },
       BAR_POST_SNIPPET = { 131, 621954591 },
       CLOSE_CLICK_SNIPPET = { 80, 60310876 },
       -- Spec 026; F1 added the push aim rule (Behavior 4.2): { 2837, 990478502 }; F4/F5 as above.
-      -- Spec 030 T2: { 4144, 481733848 } (F4/F5: { 4003, 288203772 }).
-      FLICK_SNIPPET = { 4144, 481733848 },
+      -- Spec 043 T1: { 4574, 603799673 }; 042 T2: { 4255, 735874348 }
+      -- (030 T2: { 4144, 481733848 }; F4/F5: { 4003, 288203772 }).
+      FLICK_SNIPPET = { 4574, 603799673 },
+      USE_SNIPPET = { 1932, 969618567 }, -- spec 043 T1
     }
 
     local function Fingerprint(text)
@@ -396,42 +406,69 @@ describe("Ring (spec 008 T5)", function()
       return text:sub(1, at - 1) .. old .. text:sub(stop + 1)
     end
 
-    -- Spec 026: the flick state CLOSE_ALL_SNIPPET resets, and PRE_CLICK_SNIPPET's open-path bindings.
+    -- Spec 026: the flick state CLOSE_ALL_SNIPPET resets.
     local FLICK_RESET = 'self:SetAttribute("flick-aim", nil)\n'
       .. 'self:SetAttribute("flick-key-KeyUp", nil)\nself:SetAttribute("flick-key-KeyDown", nil)\n'
       .. 'self:SetAttribute("flick-key-KeyLeft", nil)\nself:SetAttribute("flick-key-KeyRight", nil)\n'
-    -- F5: each key to its own flick button, only when all four framerefs exist.
-    local FLICK_BIND = '  if owner:GetAttribute("flick-enabled") then\n'
-      .. '    local flickUp = owner:GetFrameRef("ring-flick-KeyUp")\n'
-      .. '    local flickDown = owner:GetFrameRef("ring-flick-KeyDown")\n'
-      .. '    local flickLeft = owner:GetFrameRef("ring-flick-KeyLeft")\n'
-      .. '    local flickRight = owner:GetFrameRef("ring-flick-KeyRight")\n'
-      .. '    if flickUp and flickDown and flickLeft and flickRight then\n'
-      .. '      owner:SetBindingClick(true, "PADRSTICKUP", flickUp, "KeyUp")\n'
-      .. '      owner:SetBindingClick(true, "PADRSTICKDOWN", flickDown, "KeyDown")\n'
-      .. '      owner:SetBindingClick(true, "PADRSTICKLEFT", flickLeft, "KeyLeft")\n'
-      .. '      owner:SetBindingClick(true, "PADRSTICKRIGHT", flickRight, "KeyRight")\n'
-      .. '    end\n'
-      .. '  end\n'
-    -- Spec 030 T2: the emote lines, in CLEAR_TEXT, the open path and ACTION_TEXT.
-    local EMOTE_CLEAR = 'self:SetAttribute("emote-token", nil)\n'
-    local EMOTE_SET = 'elseif kind == "emote" then\n  self:SetAttribute("type", nil)\n'
-      .. '  self:SetAttribute("emote-token", value)\n'
-    local function UndoEmote(text, openPath)
-      if openPath then
-        text = Undo(text, '  self:SetAttribute("mount-id", nil)\n  ' .. EMOTE_CLEAR,
-          '  self:SetAttribute("mount-id", nil)\n')
-      end
-      text = Undo(text, 'self:SetAttribute("mount-id", nil)\n' .. EMOTE_CLEAR, 'self:SetAttribute("mount-id", nil)\n')
-      text = Undo(text, '  self:SetAttribute("mount-id", value)\n' .. EMOTE_SET,
+    -- Spec 030 T2: the emote lines, in FLICK_SNIPPET's CLEAR_TEXT and ACTION_TEXT.
+    local function UndoEmote(text)
+      text = Undo(text, 'self:SetAttribute("mount-id", nil)\nself:SetAttribute("emote-token", nil)\n',
+        'self:SetAttribute("mount-id", nil)\n')
+      text = Undo(text, '  self:SetAttribute("mount-id", value)\nelseif kind == "emote" then\n'
+        .. '  self:SetAttribute("type", nil)\n  self:SetAttribute("emote-token", value)\n',
         '  self:SetAttribute("mount-id", value)\n')
       assert.is_nil(text:find("emote", 1, true))
       return text
     end
 
-    it("PRE_CLICK_SNIPPET and FLICK_SNIPPET only gained the emote lines (spec 030 T2)", function()
-      assert.same({ 3041, 836785075 }, Fingerprint(UndoEmote(Ring.PRE_CLICK_SNIPPET, true)))
-      assert.same({ 4003, 288203772 }, Fingerprint(UndoEmote(Ring.FLICK_SNIPPET, false)))
+    -- Spec 042 T2: FLICK_SNIPPET's macro action.
+    local function UndoMacro(text)
+      return Undo(text, 'if kind == "macro" and value then\n  self:SetAttribute("type", "macro")\n'
+        .. '  self:SetAttribute("macro", value)\nend\n', '')
+    end
+
+    -- Spec 043 T1: takes the Press A lines out of `text`, the snippet named `name`.
+    local PRESS = {
+      CLOSE_ALL_SNIPPET = { { 'self:SetAttribute("press-open", nil)\n', '' } },
+      FLICK_SNIPPET = {
+        { 'if owner:GetAttribute("press-open") and not push\n'
+          .. '    and not (owner:GetAttribute("flick-key-KeyUp") or owner:GetAttribute("flick-key-KeyDown")\n'
+          .. '      or owner:GetAttribute("flick-key-KeyLeft") or owner:GetAttribute("flick-key-KeyRight")) then\n'
+          .. '  return false\nend\n', '' },
+        { 'if owner:GetAttribute("press-open") then return false end\n', '' },
+      },
+    }
+    local function UndoPress(name)
+      local text = Ring[name]
+      for _, change in ipairs(PRESS[name]) do text = Undo(text, change[1], change[2]) end
+      assert.is_nil(text:find("press", 1, true))
+      return text
+    end
+
+    it("CLOSE_ALL_SNIPPET and FLICK_SNIPPET only gained the Press A lines (spec 043 T1)", function()
+      assert.same({ 393, 77260199 }, Fingerprint(UndoPress("CLOSE_ALL_SNIPPET")))
+      assert.same({ 4255, 735874348 }, Fingerprint(UndoPress("FLICK_SNIPPET")))
+    end)
+
+    it("before that, FLICK_SNIPPET only gained the macro lines, and before them the emote lines (specs 042, 030)",
+      function()
+      local text = UndoMacro(UndoPress("FLICK_SNIPPET"))
+      assert.same({ 4144, 481733848 }, Fingerprint(text))
+      assert.same({ 4003, 288203772 }, Fingerprint(UndoEmote(text)))
+    end)
+
+    it("PRE_CLICK_SNIPPET: the open path is T1's without its clears, and the rest only closes (spec 043 T3)",
+      function()
+      local open = 'if not self:GetAttribute("open") then\n'
+      local text = Ring.PRE_CLICK_SNIPPET
+      local first, start = 'if down then return false end\n', text:find(open, 1, true)
+      assert.equal(first, text:sub(1, start - 1))
+      local stop = select(2, text:find("\nend\n", start, true))
+      assert.equal('owner:RunAttribute("_ring-close", self:GetAttribute("ring-index"))\nreturn false\n',
+        text:sub(stop + 1))
+      assert.same({ 1881, 402209046 }, Fingerprint(Undo(text:sub(start, stop), open, open
+        .. '  self:SetAttribute("type", nil)\n  self:SetAttribute("pet-guid", nil)\n'
+        .. '  self:SetAttribute("mount-id", nil)\n  self:SetAttribute("emote-token", nil)\n')))
     end)
 
     it("CLOSE_SNIPPET and CLOSE_ALL_SNIPPET only lost `shown-index` (spec 025), and CLOSE_ALL_SNIPPET only "
@@ -440,52 +477,12 @@ describe("Ring (spec 008 T5)", function()
         'if index == tonumber(self:GetAttribute("opener-index"))\n'
         .. '    or index == tonumber(self:GetAttribute("shown-index")) then\n')
       assert.same({ 267, 969364390 }, Fingerprint(close)) -- before spec 025
-      local closeAll = Undo(Ring.CLOSE_ALL_SNIPPET, 'self:SetAttribute("opener-index", nil)\n' .. FLICK_RESET,
+      local closeAll = Undo(UndoPress("CLOSE_ALL_SNIPPET"), 'self:SetAttribute("opener-index", nil)\n' .. FLICK_RESET,
         'self:SetAttribute("opener-index", nil)\n')
       assert.same({ 182, 51616749 }, Fingerprint(closeAll)) -- before spec 026
       closeAll = Undo(closeAll, 'self:SetAttribute("opener-index", nil)\n',
         'self:SetAttribute("opener-index", nil)\nself:SetAttribute("shown-index", nil)\n')
       assert.same({ 220, 844903271 }, Fingerprint(closeAll)) -- before spec 025
-    end)
-
-    it("PRE_CLICK_SNIPPET only changed in paging, mounts, how it binds B, numbering the session and the "
-      .. "stick bindings", function()
-      local text = UndoEmote(Ring.PRE_CLICK_SNIPPET, true) -- spec 030 T2, checked above
-      local function Replace(new, old)
-        text = Undo(text, new, old)
-      end
-      -- Spec 026: the open path binds the stick keys after B; nothing else changed (the second tap's text
-      -- is the same, now built from the pieces it shares with FLICK_SNIPPET).
-      Replace('  end\n' .. FLICK_BIND .. '  owner:SetAttribute("opener-index", index)\n',
-        '  end\n  owner:SetAttribute("opener-index", index)\n')
-      assert.same({ 2383, 730632221 }, Fingerprint(text)) -- before spec 026
-      -- Spec 025: no bumper bindings and no `shown-index`; the second tap reads its own button.
-      Replace('  owner:SetAttribute("opener-index", index)\n',
-        '  owner:SetBindingClick(true, "PADLSHOULDER", "SofaboundRing_PagePrev")\n'
-        .. '  owner:SetBindingClick(true, "PADRSHOULDER", "SofaboundRing_PageNext")\n'
-        .. '  owner:SetAttribute("opener-index", index)\n'
-        .. '  owner:SetAttribute("shown-index", index)\n')
-      Replace('local n = tonumber(self:GetAttribute("slice-count")) or 0\n',
-        'local source = self\n'
-        .. 'local shown = tonumber(owner:GetAttribute("shown-index"))\n'
-        .. 'if shown then\n'
-        .. '  source = owner:GetFrameRef("ring-" .. shown) or self\n'
-        .. 'end\n'
-        .. 'local n = tonumber(source:GetAttribute("slice-count")) or 0\n')
-      Replace('local kind = slice and self:GetAttribute(', 'local kind = slice and source:GetAttribute(')
-      Replace('local value = slice and self:GetAttribute(', 'local value = slice and source:GetAttribute(')
-      assert.same({ 2727, 197118771 }, Fingerprint(text)) -- before spec 025
-      -- The mount summon fix: both paths clear `mount-id`, and a mount slice sets it.
-      local clear = 'self:SetAttribute("mount-id", nil)\n'
-      Replace("  " .. clear, "")
-      Replace(clear, "")
-      Replace('elseif kind == "mount" then\n  self:SetAttribute("type", nil)\n'
-        .. '  self:SetAttribute("mount-id", value)\n', "")
-      assert.same({ 2555, 917299575 }, Fingerprint(text)) -- before the mount summon fix
-      local bind = 'owner:SetBindingClick(true, "PAD2", self:GetFrameRef("ring-close"))\n'
-      Replace('  if not owner:GetAttribute("bars-watched") then\n    ' .. bind .. "  end\n", "  " .. bind)
-      Replace('  owner:SetAttribute("session", (tonumber(owner:GetAttribute("session")) or 0) + 1)\n', "")
-      assert.same({ 2414, 279778884 }, Fingerprint(text)) -- before item 7
     end)
 
     -- Loads the addon as at a login, next to Blizzard's bars, and calls `check` after each step until
@@ -551,6 +548,7 @@ describe("Ring (spec 008 T5)", function()
         SofaboundRing_FlickDown = { count = 1, bodies = { FINGERPRINTS.FLICK_SNIPPET, "none" } },
         SofaboundRing_FlickLeft = { count = 1, bodies = { FINGERPRINTS.FLICK_SNIPPET, "none" } },
         SofaboundRing_FlickRight = { count = 1, bodies = { FINGERPRINTS.FLICK_SNIPPET, "none" } },
+        SofaboundRing_Use = { count = 1, bodies = { FINGERPRINTS.USE_SNIPPET, "none" } }, -- spec 043
         ["bar button"] = barButtons and { count = 32,
           bodies = { FINGERPRINTS.BAR_PRE_SNIPPET, FINGERPRINTS.BAR_POST_SNIPPET } } or nil,
       }
@@ -630,26 +628,29 @@ describe("Ring (spec 008 T5)", function()
     end)
   end)
 
-  -- The display doesn't change what a tap uses. Every tap goes through the ring's real button.
+  -- The display doesn't change what A uses.
   describe("picks in both styles (spec 023 AC9)", function()
     local KINDS = {
       { kind = "item", id = 111 }, { kind = "spell", id = 222 }, { kind = "mount", id = 7 },
       { kind = "pet", id = 40 }, { kind = "toy", id = 54452 }, { kind = "item", id = 333 },
-      { kind = "emote", id = "DANCE" }, { kind = "item", id = 555 }, -- emote: spec 030 T2
+      { kind = "emote", id = "DANCE" }, { kind = "macro", id = "account:Heal" }, -- specs 030 and 042
     }
-    -- What each slot's tap leaves on the button: its type, and the attribute holding the value.
+    -- What each slot's use leaves on the A button: its type, and the attribute holding the value.
     local USED = {
       { "item", "item", "item:111" }, { "spell", "spell", 222 }, { nil, "mount-id", 7 },
       { nil, "pet-guid", "BattlePet-0-A" }, { "toy", "toy", 54452 }, { "item", "item", "item:333" },
-      { nil, "emote-token", "DANCE" }, { "item", "item", "item:555" },
+      { nil, "emote-token", "DANCE" }, { "macro", "macro", "Heal" },
     }
     local ATTRS = { "item", "spell", "toy", "macro", "macrotext", "pet-guid", "mount-id", "emote-token" }
 
     before_each(function()
+      PressAMode()
       wow.mounts[7] = { name = "Swift Palomino", spellID = 23227, icon = 3001, isUsable = true, isCollected = true }
       wow.petSpecies[40] = { name = "Bombay Cat", icon = 3002 }
       wow.pets = { { guid = "BattlePet-0-A", speciesID = 40 } }
       wow.toys[54452] = { name = "Toy Train Set", icon = 3003, owned = true }
+      wow.InstallMacros()
+      wow.macros.account = { { name = "Heal", icon = 1, body = "/cast Heal" } }
     end)
 
     after_each(function()
@@ -657,9 +658,10 @@ describe("Ring (spec 008 T5)", function()
       assert.same({}, wow.blocked)
     end)
 
-    -- Opens the ring, points the stick (`aim`), taps again and checks what the tap used (nil: nothing).
+    -- Opens the ring, points the stick (`aim`), presses A and checks what it used (nil: nothing, and the
+    -- ring stays open until a second tap).
     local function Use(ring, style, aim, want, label)
-      local button, display = ring.button, ring.display
+      local button, display = UseButton(), ring.display
       Center()
       Tap()
       assert.is_true(ring:IsOpen(), label)
@@ -668,7 +670,9 @@ describe("Ring (spec 008 T5)", function()
       aim()
       wow.RunOnUpdate(0.1)
       wow.secureActions, wow.petSummons, wow.mountSummons, wow.emotePerforms = {}, {}, {}, {}
-      Tap()
+      wow.KeyDown("PAD1")
+      assert.equal(want == nil, ring:IsOpen(), label)
+      if not want then Tap() end
       want = want or {}
       assert.equal(want[1], button:GetAttribute("type"), label)
       for _, name in ipairs(ATTRS) do
@@ -676,8 +680,8 @@ describe("Ring (spec 008 T5)", function()
         if name == want[2] then value = want[3] end
         assert.equal(value, button:GetAttribute(name), label .. " " .. name)
       end
-      -- The stub runs item, spell and toy actions. PostClick summons pets and mounts, out of combat only.
-      local ran = (want[1] == "item" or want[1] == "spell" or want[1] == "toy") and 1 or 0
+      -- The stub runs item, spell, toy and macro actions. PostClick summons pets and mounts, out of combat only.
+      local ran = want[1] and 1 or 0
       assert.equal(ran, #wow.secureActions, label)
       if ran == 1 then assert.equal(want[3], wow.secureActions[1].value, label) end
       assert.equal(want[2] == "pet-guid" and not wow.inCombat and 1 or 0, #wow.petSummons, label)
@@ -720,13 +724,13 @@ describe("Ring (spec 008 T5)", function()
 
   describe("angle wiring (AC7)", function()
     it("the snippet embeds RingMath.SnippetFragment() verbatim", function()
-      assert.is_truthy(Ring.PRE_CLICK_SNIPPET:find(RingMath.SnippetFragment(), 1, true))
+      assert.is_truthy(Ring.USE_SNIPPET:find(RingMath.SnippetFragment(), 1, true))
     end)
 
     it("no snippet contains the closure keyword or braces", function()
       for _, key in ipairs({ "PRE_CLICK_SNIPPET", "CLOSE_SNIPPET", "CLOSE_ALL_SNIPPET",
         "STATE_SNIPPET", "CLOSE_CLICK_SNIPPET", "HIDE_SNIPPET", "BAR_PRE_SNIPPET", "BAR_POST_SNIPPET",
-        "FLICK_SNIPPET" }) do
+        "FLICK_SNIPPET", "USE_SNIPPET" }) do
         local text = Ring[key]
         assert.is_nil(text:find("function", 1, true), key)
         assert.is_nil(text:find("[{}]"), key)
@@ -737,6 +741,7 @@ describe("Ring (spec 008 T5)", function()
       for n = 1, 8 do
         local slices = {}
         for i = 1, n do slices[i] = { kind = "spell", id = i } end
+        PressAMode()
         local ring = NewRing("1", slices)
         for step = 0, 47 do
           for _, len in ipairs({ 0.3, 0.9 }) do
@@ -749,9 +754,10 @@ describe("Ring (spec 008 T5)", function()
               expected = nil -- empty slot
             end
             wow.secureActions = {}
-            Tap()
+            wow.PressKey("PAD1")
             local used = wow.secureActions[1] and wow.secureActions[1].value
             assert.equal(expected, used, "n=" .. n .. " step=" .. step .. " len=" .. len)
+            if not expected then Tap() end
             assert.is_false(ring:IsOpen())
           end
         end
@@ -764,58 +770,34 @@ describe("Ring (spec 008 T5)", function()
   end)
 
   describe("empty slots (spec 010 AC4)", function()
+    before_each(PressAMode)
+
     for _, combat in ipairs({ false, true }) do
-      it("3 entries: each empty slot 4..8 uses nothing and closes, combat = " .. tostring(combat), function()
+      it("3 entries: A on each empty slot 4..8 uses nothing, combat = " .. tostring(combat), function()
         local ring = NewRing("1", THREE)
         wow.inCombat = combat
+        Tap()
         for slot = 4, 8 do
-          Tap()
-          assert.is_true(ring:IsOpen())
           AimAt(slot)
-          Tap()
+          assert.is_true(wow.KeyDown("PAD1"))
           assert.same({}, wow.secureActions, "slot " .. slot)
-          assert.is_nil(ring.button:GetAttribute("type"), "slot " .. slot)
-          assert.is_nil(ring.button:GetAttribute("item"))
-          assert.is_nil(ring.button:GetAttribute("spell"))
-          assert.is_false(ring:IsOpen())
-          assert.is_false(PAD2Bound(ring.frame))
+          assert.is_nil(UseButton():GetAttribute("type"), "slot " .. slot)
+          assert.is_nil(UseButton():GetAttribute("item"))
+          assert.is_nil(UseButton():GetAttribute("spell"))
+          assert.is_true(ring:IsOpen())
         end
         assert.same({}, wow.blocked)
       end)
-
-      it("3 entries: slot 2 uses slice 2, combat = " .. tostring(combat), function()
-        local ring = NewRing("1", THREE)
-        wow.inCombat = combat
-        Tap()
-        AimAt(2)
-        Tap()
-        assert.equal(1, #wow.secureActions)
-        assert.same({ "spell", 222 }, { wow.secureActions[1].type, wow.secureActions[1].value })
-        assert.is_false(ring:IsOpen())
-        assert.same({}, wow.blocked)
-      end)
     end
-
-    it("the snippet guards slots past slice-count after the shared fragment", function()
-      local text = Ring.PRE_CLICK_SNIPPET
-      local fragmentEnd = select(2, text:find(RingMath.SnippetFragment(), 1, true))
-      local guard = text:find("if slice and slice > n then slice = nil end", 1, true)
-      assert.is_truthy(guard)
-      assert.is_true(guard > fragmentEnd)
-      assert.is_true(guard < text:find('local kind = slice and', 1, true))
-    end)
 
     it("a stale slice attribute past slice-count is never used", function()
       -- Defence in depth: even if slice-5-type were left set, slot 5 of a 3-entry ring is empty.
       local ring = NewRing("1", THREE)
       ring.button:SetAttribute("slice-5-type", "spell")
       ring.button:SetAttribute("slice-5-value", 555)
-      Tap()
-      AimAt(5)
-      Tap()
+      UseSlot(5)
       assert.same({}, wow.secureActions)
-      assert.is_nil(ring.button:GetAttribute("type"))
-      assert.is_false(ring:IsOpen())
+      assert.is_nil(UseButton():GetAttribute("type"))
     end)
   end)
 
@@ -824,6 +806,7 @@ describe("Ring (spec 008 T5)", function()
     local ACTION_ATTRS = { "item", "spell", "toy", "macro", "macrotext", "pet-guid", "mount-id", "emote-token" }
 
     before_each(function()
+      PressAMode()
       wow.mounts[MOUNT] = { name = "Swift Palomino", spellID = 23227, icon = 3001, isUsable = true,
         isCollected = true }
       wow.petSpecies[PET] = { name = "Bombay Cat", icon = 3002 }
@@ -920,7 +903,7 @@ describe("Ring (spec 008 T5)", function()
           { kind = "item", id = 111 }, { kind = "mount", id = MOUNT }, { kind = "toy", id = TOY },
           { kind = "pet", id = PET }, { kind = "pet", id = 41 }, { kind = "spell", id = 222 },
         })
-        local b = ring.button
+        local b = UseButton()
         local expected = {
           { "item", "item", "item:111" }, { nil, "mount-id", MOUNT }, { "toy", "toy", TOY },
           { nil, "pet-guid", "BattlePet-0-B" }, { nil, nil, nil },
@@ -930,11 +913,11 @@ describe("Ring (spec 008 T5)", function()
           wow.inCombat = false
           Tap()
           assert.is_true(ring:IsOpen())
-          -- Leftovers from every kind, set after the open tap, must not leak into this slot.
+          -- Leftovers from every kind must not leak into this slot.
           for _, name in ipairs(ACTION_ATTRS) do b:SetAttribute(name, "stale") end
           wow.inCombat = combat
           AimAt(slot)
-          Tap()
+          wow.KeyDown("PAD1")
           assert.equal(want[1], b:GetAttribute("type"), "slot " .. slot)
           for _, name in ipairs(ACTION_ATTRS) do
             if name == want[2] then
@@ -960,20 +943,58 @@ describe("Ring (spec 008 T5)", function()
     end
 
     it("an empty slot clears every action attribute too", function()
-      local ring = NewRing("1", { { kind = "toy", id = TOY } })
-      Tap()
-      for _, name in ipairs(ACTION_ATTRS) do ring.button:SetAttribute(name, "stale") end
-      AimAt(5)
-      Tap()
-      assert.is_nil(ring.button:GetAttribute("type"))
-      for _, name in ipairs(ACTION_ATTRS) do assert.is_nil(ring.button:GetAttribute(name), name) end
+      NewRing("1", { { kind = "toy", id = TOY } })
+      for _, name in ipairs(ACTION_ATTRS) do UseButton():SetAttribute(name, "stale") end
+      UseSlot(5)
+      assert.is_nil(UseButton():GetAttribute("type"))
+      for _, name in ipairs(ACTION_ATTRS) do assert.is_nil(UseButton():GetAttribute(name), name) end
     end)
 
-    it("the snippet clears every action attribute, pet-guid, mount-id and emote-token included", function()
-      local text = Ring.PRE_CLICK_SNIPPET
-      for _, name in ipairs(ACTION_ATTRS) do
-        assert.is_truthy(text:find('self:SetAttribute("' .. name .. '", nil)', 1, true), name)
+    it("the flick and A snippets clear every action attribute", function()
+      for _, key in ipairs({ "FLICK_SNIPPET", "USE_SNIPPET" }) do
+        for _, name in ipairs(ACTION_ATTRS) do
+          assert.is_truthy(Ring[key]:find('self:SetAttribute("' .. name .. '", nil)', 1, true), key .. name)
+        end
       end
+    end)
+
+    -- The ring button never gets an action attribute. Even if one were there, no tap acts on it: opening,
+    -- the second tap, a refused one (disabled, retired, empty or blocked) and a down click.
+    it("a tap never summons, dismounts or performs what's on the ring's button (spec 043 AC2)", function()
+      local ring = NewRing("1", { { kind = "spell", id = 222 } })
+      local b = ring.button
+      wow.mounts[MOUNT].isActive = true
+      b:SetAttribute("pet-guid", "BattlePet-0-B")
+      b:SetAttribute("mount-id", MOUNT)
+      b:SetAttribute("emote-token", "DANCE")
+      ns.RingEditor = nil
+      for _, combat in ipairs({ false, true }) do
+        for i, setup in ipairs({
+          function() end,
+          function() Ring.SetEnabled(false) end,
+          function() b:SetAttribute("retired", true) end,
+          function() b:SetAttribute("slice-count", 0) end,
+          function() wow.SetMacroConditions({ ["@player"] = { dead = true } }) end,
+        }) do
+          setup()
+          wow.inCombat = combat
+          Tap("SofaboundRing1 LeftButton true")
+          Tap()
+          assert.equal(i == 1, ring:IsOpen())
+          Tap()
+          assert.is_false(ring:IsOpen())
+          wow.inCombat = false
+          Ring.SetEnabled(true)
+          b:SetAttribute("retired", nil)
+          b:SetAttribute("slice-count", 1)
+          wow.SetMacroConditions({})
+        end
+      end
+      assert.same({}, wow.petSummons)
+      assert.same({}, wow.mountSummons)
+      assert.same({}, wow.dismounts)
+      assert.same({}, wow.emotePerforms)
+      assert.same({}, wow.secureActions)
     end)
 
     it("ActionsDiffer is false right after SetSlices and true when a pet pick or the list changes", function()
@@ -995,120 +1016,79 @@ describe("Ring (spec 008 T5)", function()
       assert.is_false(NewRing("2", {}):ActionsDiffer({}))
     end)
 
-    -- Spec 015 T6: pets are summoned by the ring button's insecure PostClick through
+    -- Spec 015 T6: pets are summoned by the A button's insecure PostClick through
     -- C_PetJournal.SummonPetByGUID, not by macro text.
     local function Summoned()
       local list = {}
       for i, call in ipairs(wow.petSummons) do list[i] = call.guid end
       return list
     end
-    local function PickSlot(slot, name)
-      Tap(name)
-      AimAt(slot)
-      Tap(name)
-    end
-
     it("T6: a pet slice has type pet and the GUID; the snippet clears type and sets pet-guid", function()
       local ring = NewRing("1", { { kind = "pet", id = PET }, { kind = "spell", id = 222 } })
       local b = ring.button
       assert.same({ "pet", "BattlePet-0-B", "pet", PET }, Slot(b, 1))
-      Tap()
-      b:SetAttribute("type", "spell")
-      AimAt(1)
-      Tap()
-      assert.is_nil(b:GetAttribute("type"))
-      assert.equal("BattlePet-0-B", b:GetAttribute("pet-guid"))
+      UseButton():SetAttribute("type", "spell")
+      UseSlot(1)
+      assert.is_nil(UseButton():GetAttribute("type"))
+      assert.equal("BattlePet-0-B", UseButton():GetAttribute("pet-guid"))
       assert.same({}, wow.secureActions)
     end)
 
-    it("T6: PostClick summons once on the picking up click, never on the open tap", function()
+    it("T6: PostClick summons once on the picking press, never on the open tap", function()
       NewRing("1", { { kind = "pet", id = PET } })
       Tap()
       assert.same({}, Summoned())
       AimAt(1)
-      Tap()
+      wow.PressKey("PAD1")
       assert.same({ "BattlePet-0-B" }, Summoned())
       assert.is_false(wow.petSummons[1].inCombat)
       assert.is_false(wow.petSummons[1].secure) -- from insecure PostClick, not a snippet
-      Tap() -- opens again: clears pet-guid, no second summon
+      Tap() -- opens again: no second summon
       assert.same({ "BattlePet-0-B" }, Summoned())
       assert.same({}, wow.blocked)
       assert.same({}, wow.collectionWrites)
     end)
 
-    it("T6: PostClick runs after a cancelled click, so the open tap clears pet-guid first", function()
+    it("T6: PostClick runs after a cancelled click, so a press with nothing lit clears pet-guid first", function()
       local ring = NewRing("1", { { kind = "pet", id = PET } })
-      ring.button:SetAttribute("pet-guid", "BattlePet-0-B")
       Tap()
+      UseButton():SetAttribute("pet-guid", "BattlePet-0-B")
+      wow.KeyDown("PAD1")
       assert.is_true(ring:IsOpen())
-      assert.is_nil(ring.button:GetAttribute("pet-guid"))
+      assert.is_nil(UseButton():GetAttribute("pet-guid"))
       assert.same({}, Summoned())
     end)
 
-    it("T6: a refused open tap (disabled, retired, blocked or empty) clears pet-guid and summons nothing", function()
-      local ring = NewRing("1", { { kind = "pet", id = PET } })
-      local b = ring.button
-      local cases = {
-        function() Ring.SetEnabled(false) end,
-        function() b:SetAttribute("retired", true) end,
-        function() b:SetAttribute("slice-count", 0) end,
-      }
-      for i, setup in ipairs(cases) do
-        Ring.SetEnabled(true)
-        b:SetAttribute("retired", nil)
-        b:SetAttribute("slice-count", 1)
-        setup()
-        b:SetAttribute("pet-guid", "BattlePet-0-B")
-        Tap()
-        assert.is_false(ring:IsOpen(), "case " .. i)
-        assert.is_nil(b:GetAttribute("pet-guid"), "case " .. i)
-      end
-      Ring.SetEnabled(true)
-      b:SetAttribute("retired", nil)
-      b:SetAttribute("slice-count", 1)
-      wow.SetMacroConditions({ ["@player"] = { dead = true } })
-      b:SetAttribute("pet-guid", "BattlePet-0-B")
-      Tap()
-      assert.is_false(ring:IsOpen())
-      assert.is_nil(b:GetAttribute("pet-guid"))
-      assert.same({}, Summoned())
-    end)
-
-    it("T6: a down click never summons", function()
+    it("T6: SummonPickedPet does nothing for a down click", function()
       local ring = NewRing("1", { { kind = "pet", id = PET } })
       ring.button:SetAttribute("pet-guid", "BattlePet-0-B")
-      assert.is_true(wow.RunClickCommand("SofaboundRing1 LeftButton true"))
       assert.is_false(Ring.SummonPickedPet(ring.button, true))
       assert.same({}, Summoned())
     end)
 
     it("T6: never summons in combat; the pick still sets pet-guid and writes nothing insecurely", function()
-      local ring = NewRing("1", { { kind = "pet", id = PET } })
-      Tap()
+      NewRing("1", { { kind = "pet", id = PET } })
       wow.inCombat = true
-      AimAt(1)
-      Tap()
-      assert.equal("BattlePet-0-B", ring.button:GetAttribute("pet-guid"))
-      assert.is_false(Ring.SummonPickedPet(ring.button, false))
+      UseSlot(1)
+      assert.equal("BattlePet-0-B", UseButton():GetAttribute("pet-guid"))
+      assert.is_false(Ring.SummonPickedPet(UseButton(), false))
       assert.same({}, Summoned())
       assert.same({}, wow.blocked)
       wow.inCombat = false
-      Tap() -- the next tap opens and clears the leftover GUID without summoning
-      assert.is_nil(ring.button:GetAttribute("pet-guid"))
+      UseSlot() -- the next press clears the leftover GUID without summoning
+      assert.is_nil(UseButton():GetAttribute("pet-guid"))
       assert.same({}, Summoned())
     end)
 
     it("T6: an unowned pet, the dead zone or a later non-pet slice never summons", function()
       NewRing("1", { { kind = "pet", id = 41 }, { kind = "pet", id = PET }, { kind = "spell", id = 222 } })
-      PickSlot(1)
+      UseSlot(1)
       assert.same({}, Summoned())
-      PickSlot(2)
+      UseSlot(2)
       assert.same({ "BattlePet-0-B" }, Summoned())
-      PickSlot(3)
-      Tap()
-      Center()
-      Tap()
-      PickSlot(5) -- past slice-count
+      UseSlot(3)
+      UseSlot()
+      UseSlot(5) -- past slice-count
       assert.same({ "BattlePet-0-B" }, Summoned())
       assert.same({ { "spell", 222 } }, (function()
         local used = {}
@@ -1136,17 +1116,17 @@ describe("Ring (spec 008 T5)", function()
       NewRing("1", { { kind = "pet", id = PET } })
       local journal = _G.C_PetJournal
       rawset(journal, "SummonPetByGUID", nil)
-      PickSlot(1)
+      UseSlot(1)
       rawset(journal, "SummonPetByGUID", function() error("boom") end)
-      PickSlot(1)
+      UseSlot(1)
       _G.C_PetJournal = nil
-      PickSlot(1)
+      UseSlot(1)
       _G.C_PetJournal = journal
       assert.same({}, Summoned())
       assert.same({}, wow.collectionWrites)
     end)
 
-    it("T6: the opener's pet is summoned through its own button, opened after another ring", function()
+    it("T6: the opener's pet is summoned from its own slices, opened after another ring", function()
       local a = NewRing("A", { { kind = "pet", id = PET } })
       local c = NewRing("C", { { kind = "spell", id = 222 } })
       Tap("SofaboundRingC")
@@ -1154,7 +1134,7 @@ describe("Ring (spec 008 T5)", function()
       assert.is_true(a:IsOpen())
       assert.is_false(c:IsOpen())
       AimAt(1)
-      Tap("SofaboundRingA")
+      wow.PressKey("PAD1")
       assert.same({ "BattlePet-0-B" }, Summoned())
       assert.is_nil(c.button:GetAttribute("pet-guid"))
       assert.is_nil(c.button:GetAttribute("type"))
@@ -1169,22 +1149,16 @@ describe("Ring (spec 008 T5)", function()
       return list
     end
 
-    it("mount: summons once on the picking up click with no cast, and again on the next pick", function()
-      local ring = NewRing("1", { { kind = "mount", id = MOUNT } })
-      local b = ring.button
-      Tap()
-      assert.same({}, Mounted())
-      b:SetAttribute("type", "spell")
-      AimAt(1)
-      Tap()
-      assert.is_nil(b:GetAttribute("type"))
-      assert.equal(MOUNT, b:GetAttribute("mount-id"))
+    it("mount: summons once on the picking press with no cast, and again on the next pick", function()
+      NewRing("1", { { kind = "mount", id = MOUNT } })
+      UseButton():SetAttribute("type", "spell")
+      UseSlot(1)
+      assert.is_nil(UseButton():GetAttribute("type"))
+      assert.equal(MOUNT, UseButton():GetAttribute("mount-id"))
       assert.same({ { mountID = MOUNT, inCombat = false, secure = false } }, wow.mountSummons)
-      Tap() -- opens again: clears mount-id and summons nothing
-      assert.is_nil(b:GetAttribute("mount-id"))
+      Tap() -- opens again and summons nothing
       assert.same({ MOUNT }, Mounted())
-      AimAt(1)
-      Tap() -- the same call while mounted; whether it dismounts is checked in game
+      wow.PressKey("PAD1") -- the same call while mounted; whether it dismounts is checked in game
       assert.same({ MOUNT, MOUNT }, Mounted())
       assert.same({}, wow.secureActions)
       assert.same({}, Summoned())
@@ -1192,48 +1166,24 @@ describe("Ring (spec 008 T5)", function()
       assert.same({}, wow.collectionWrites)
     end)
 
-    it("mount: a refused open tap (disabled, retired, empty or blocked) clears mount-id, no summon", function()
-      local ring = NewRing("1", { { kind = "mount", id = MOUNT } })
-      local b = ring.button
-      for i, setup in ipairs({
-        function() Ring.SetEnabled(false) end,
-        function() b:SetAttribute("retired", true) end,
-        function() b:SetAttribute("slice-count", 0) end,
-        function() wow.SetMacroConditions({ ["@player"] = { dead = true } }) end,
-      }) do
-        Ring.SetEnabled(true)
-        b:SetAttribute("retired", nil)
-        b:SetAttribute("slice-count", 1)
-        setup()
-        b:SetAttribute("mount-id", MOUNT)
-        Tap()
-        assert.is_false(ring:IsOpen(), "case " .. i)
-        assert.is_nil(b:GetAttribute("mount-id"), "case " .. i)
-      end
-      assert.same({}, Mounted())
-    end)
-
-    it("mount: a down click never summons", function()
+    it("mount: SummonPickedMount does nothing for a down click", function()
       local ring = NewRing("1", { { kind = "mount", id = MOUNT } })
       ring.button:SetAttribute("mount-id", MOUNT)
-      assert.is_true(wow.RunClickCommand("SofaboundRing1 LeftButton true"))
       assert.is_false(Ring.SummonPickedMount(ring.button, true))
       assert.same({}, Mounted())
     end)
 
     it("mount: a pick in combat summons nothing, and leaving combat doesn't summon it later", function()
-      local ring = NewRing("1", { { kind = "mount", id = MOUNT } })
-      Tap()
+      NewRing("1", { { kind = "mount", id = MOUNT } })
       wow.inCombat = true
-      AimAt(1)
-      Tap()
-      assert.equal(MOUNT, ring.button:GetAttribute("mount-id"))
-      assert.is_false(Ring.SummonPickedMount(ring.button, false))
+      UseSlot(1)
+      assert.equal(MOUNT, UseButton():GetAttribute("mount-id"))
+      assert.is_false(Ring.SummonPickedMount(UseButton(), false))
       wow.inCombat = false
       wow.FireEvent("PLAYER_REGEN_ENABLED")
       assert.same({}, Mounted())
-      Tap()
-      assert.is_nil(ring.button:GetAttribute("mount-id"))
+      UseSlot()
+      assert.is_nil(UseButton():GetAttribute("mount-id"))
       assert.same({}, Mounted())
       assert.same({}, wow.secureActions)
       assert.same({}, wow.blocked)
@@ -1241,13 +1191,11 @@ describe("Ring (spec 008 T5)", function()
 
     it("mount: a later pet, spell, dead-zone or empty pick never summons the last mount", function()
       NewRing("1", { { kind = "mount", id = MOUNT }, { kind = "pet", id = PET }, { kind = "spell", id = 222 } })
-      PickSlot(1)
-      PickSlot(2)
-      PickSlot(3)
-      Tap()
-      Center()
-      Tap()
-      PickSlot(5) -- past slice-count
+      UseSlot(1)
+      UseSlot(2)
+      UseSlot(3)
+      UseSlot()
+      UseSlot(5) -- past slice-count
       assert.same({ MOUNT }, Mounted())
       assert.same({ "BattlePet-0-B" }, Summoned())
       assert.equal(1, #wow.secureActions)
@@ -1273,13 +1221,13 @@ describe("Ring (spec 008 T5)", function()
       NewRing("1", { { kind = "mount", id = MOUNT } })
       local journal = _G.C_MountJournal
       rawset(journal, "SummonByID", false)
-      PickSlot(1)
+      UseSlot(1)
       local raised = 0
       rawset(journal, "SummonByID", function() raised = raised + 1 error("boom") end)
-      PickSlot(1)
+      UseSlot(1)
       assert.equal(1, raised)
       _G.C_MountJournal = nil
-      PickSlot(1)
+      UseSlot(1)
       _G.C_MountJournal = journal
       assert.same({}, Mounted())
       assert.same({}, wow.secureActions)
@@ -1293,19 +1241,17 @@ describe("Ring (spec 008 T5)", function()
       Tap()
       assert.same({}, wow.dismounts)
       AimAt(1)
-      Tap()
+      wow.PressKey("PAD1")
       assert.same({ { inCombat = true, secure = false } }, wow.dismounts)
       wow.mounts[MOUNT].isActive = false -- now on foot: picking it again does nothing, then or later
-      PickSlot(1)
+      UseSlot(1)
       wow.inCombat = false
       wow.FireEvent("PLAYER_REGEN_ENABLED")
       assert.equal(1, #wow.dismounts)
       wow.inCombat = true
       wow.mounts[MOUNT].isActive = true
-      PickSlot(2) -- another slice never dismounts through the addon
-      Tap()
-      Center()
-      Tap()
+      UseSlot(2) -- another slice never dismounts through the addon
+      UseSlot()
       assert.equal(1, #wow.dismounts)
       assert.same({}, Mounted())
       assert.same({}, wow.blocked)
@@ -1314,10 +1260,10 @@ describe("Ring (spec 008 T5)", function()
 
     it("mount: in combat, another mount, an uncached or secret one, or no RingDisplay never dismounts", function()
       wow.mounts[8] = { name = "Other", spellID = 5, icon = 1, isCollected = true, isActive = true }
-      local ring = NewRing("1", { { kind = "mount", id = MOUNT } })
-      local b, mount = ring.button, wow.mounts[MOUNT]
+      NewRing("1", { { kind = "mount", id = MOUNT } })
+      local b, mount = UseButton(), wow.mounts[MOUNT]
       wow.inCombat = true
-      PickSlot(1) -- mount 8 is the one being ridden
+      UseSlot(1) -- mount 8 is the one being ridden
       assert.equal(MOUNT, b:GetAttribute("mount-id"))
       mount.isActive, mount.cached = true, false
       assert.is_false(Ring.DismountPickedMount(b, false))
@@ -1377,12 +1323,12 @@ describe("Ring (spec 008 T5)", function()
     it("mount: out of combat, picking the active mount uses SummonByID, not Dismount()", function()
       NewRing("1", { { kind = "mount", id = MOUNT } })
       wow.mounts[MOUNT].isActive = true
-      PickSlot(1)
+      UseSlot(1)
       assert.same({ MOUNT }, Mounted())
       assert.same({}, wow.dismounts)
     end)
 
-    it("mount: the opener's mount is summoned through its own button, opened after another ring", function()
+    it("mount: the opener's mount is summoned from its own slices, opened after another ring", function()
       local a = NewRing("A", { { kind = "mount", id = MOUNT } })
       local c = NewRing("C", { { kind = "spell", id = 222 } })
       Tap("SofaboundRingC")
@@ -1390,7 +1336,7 @@ describe("Ring (spec 008 T5)", function()
       assert.is_true(a:IsOpen())
       assert.is_false(c:IsOpen())
       AimAt(1)
-      Tap("SofaboundRingA")
+      wow.PressKey("PAD1")
       assert.same({ MOUNT }, Mounted())
       assert.is_nil(c.button:GetAttribute("mount-id"))
       assert.is_nil(c.button:GetAttribute("type"))
@@ -1400,12 +1346,13 @@ describe("Ring (spec 008 T5)", function()
   end)
 
   -- Spec 030 T2: emote slices have no secure action. The snippet clears `type` and puts the token in
-  -- `emote-token`; the ring button's insecure PostClick performs it with C_ChatInfo.PerformEmote, in and
+  -- `emote-token`; the A button's insecure PostClick performs it with C_ChatInfo.PerformEmote, in and
   -- out of combat (spec 030 P1).
   describe("emote slices (spec 030 T2, AC6)", function()
     local MOUNT, PET = 7, 40
 
     before_each(function()
+      PressAMode()
       wow.mounts[MOUNT] = { name = "Swift Palomino", spellID = 23227, icon = 3001, isUsable = true,
         isCollected = true }
       wow.petSpecies[PET] = { name = "Bombay Cat", icon = 3002 }
@@ -1428,23 +1375,18 @@ describe("Ring (spec 008 T5)", function()
       for i, call in ipairs(wow.emotePerforms) do list[i] = { n = call.n, args = call.args } end
       return list
     end
-    local function PickSlot(slot)
-      Tap()
-      AimAt(slot)
-      Tap()
-    end
-    -- Wraps the ring button's PostClick to check it writes no attribute on the button or the header, and
+    -- Wraps the A button's PostClick to check it writes no attribute on the button or the header, and
     -- counts its calls.
-    local function WatchPostClick(ring)
-      local calls = 0
+    local function WatchPostClick()
+      local calls, button = 0, UseButton()
       local function Snapshot()
         local all = { header = {}, button = {} }
         for k, v in pairs(Ring.GetHeader().attributes) do all.header[k] = v end
-        for k, v in pairs(ring.button.attributes) do all.button[k] = v end
+        for k, v in pairs(button.attributes) do all.button[k] = v end
         return all
       end
-      local post = ring.button.scripts.PostClick
-      ring.button.scripts.PostClick = function(...)
+      local post = button.scripts.PostClick
+      button.scripts.PostClick = function(...)
         local before = Snapshot()
         post(...)
         calls = calls + 1
@@ -1488,50 +1430,42 @@ describe("Ring (spec 008 T5)", function()
     end)
 
     for _, combat in ipairs({ false, true }) do
-      it("a second tap on an emote slot clears type, sets emote-token and performs once, combat = "
+      it("A on an emote slot clears type, sets emote-token and performs once, combat = "
         .. tostring(combat), function()
         local ring = NewRing("1", { { kind = "spell", id = 222 }, { kind = "emote", id = "DANCE" } })
-        local b = ring.button
-        local calls = WatchPostClick(ring)
-        Tap()
-        assert.same({}, wow.emotePerforms) -- the open tap performs nothing
+        local b = UseButton()
+        local calls = WatchPostClick()
+        b.attributes.type = "spell" -- left from an earlier pick
         wow.inCombat = combat
-        b.attributes.type = "spell" -- left from an earlier pick (written raw: in combat too)
-        AimAt(2)
-        Tap()
+        UseSlot(2)
         assert.is_nil(b:GetAttribute("type"))
         assert.equal("DANCE", b:GetAttribute("emote-token"))
         assert.same({ { args = { "DANCE" }, n = 1, inCombat = combat, secure = false } }, wow.emotePerforms)
         assert.same({}, wow.secureActions)
         assert.is_false(ring:IsOpen())
-        assert.equal(2, calls())
+        assert.equal(1, calls())
         assert.same({}, wow.chat)
         assert.same({}, wow.petSummons)
         assert.same({}, wow.mountSummons)
         assert.same({}, wow.dismounts)
-        -- Opening again clears emote-token and performs nothing more.
-        Tap()
+        -- Opening again performs nothing more, and the next press clears emote-token.
+        UseSlot()
         assert.is_nil(b:GetAttribute("emote-token"))
         assert.equal(1, #wow.emotePerforms)
       end)
 
-      it("another slot, an empty slot, the dead zone and the open tap clear a stale emote-token and perform "
-        .. "nothing, combat = " .. tostring(combat), function()
+      it("another slot, an empty slot and the dead zone clear a stale emote-token and perform nothing, combat = "
+        .. tostring(combat), function()
         local ring = NewRing("1", { { kind = "spell", id = 222 }, { kind = "pet", id = PET },
           { kind = "mount", id = MOUNT }, { kind = "emote", id = "DANCE" } })
-        local b = ring.button
+        local b = UseButton()
         wow.inCombat = combat
-        local function Stale() b.attributes["emote-token"] = "WAVE" end
-        Stale()
-        Tap() -- the open tap
-        assert.is_true(ring:IsOpen())
-        assert.is_nil(b:GetAttribute("emote-token"))
         for _, aim in ipairs({ function() AimAt(1) end, function() AimAt(2) end, function() AimAt(3) end,
           function() AimAt(6) end, Center, function() Aim(0, 0.49) end }) do
           if not ring:IsOpen() then Tap() end
-          Stale()
+          b.attributes["emote-token"] = "WAVE"
           aim()
-          Tap()
+          wow.KeyDown("PAD1")
           assert.is_nil(b:GetAttribute("emote-token"))
         end
         assert.same({}, wow.emotePerforms)
@@ -1539,31 +1473,9 @@ describe("Ring (spec 008 T5)", function()
       end)
     end
 
-    it("a refused open tap (disabled, retired, blocked or empty) clears emote-token and performs nothing", function()
-      local ring = NewRing("1", { { kind = "emote", id = "DANCE" } })
-      local b = ring.button
-      for i, setup in ipairs({
-        function() Ring.SetEnabled(false) end,
-        function() b:SetAttribute("retired", true) end,
-        function() b:SetAttribute("slice-count", 0) end,
-        function() wow.SetMacroConditions({ ["@player"] = { dead = true } }) end,
-      }) do
-        Ring.SetEnabled(true)
-        b:SetAttribute("retired", nil)
-        b:SetAttribute("slice-count", 1)
-        setup()
-        b:SetAttribute("emote-token", "DANCE")
-        Tap()
-        assert.is_false(ring:IsOpen(), "case " .. i)
-        assert.is_nil(b:GetAttribute("emote-token"), "case " .. i)
-      end
-      assert.same({}, wow.emotePerforms)
-    end)
-
-    it("a down click performs nothing", function()
+    it("PerformPickedEmote does nothing for a down click", function()
       local ring = NewRing("1", { { kind = "emote", id = "DANCE" } })
       ring.button:SetAttribute("emote-token", "DANCE")
-      assert.is_true(wow.RunClickCommand("SofaboundRing1 LeftButton true"))
       assert.is_false(Ring.PerformPickedEmote(ring.button, true))
       assert.same({}, wow.emotePerforms)
     end)
@@ -1586,32 +1498,32 @@ describe("Ring (spec 008 T5)", function()
       NewRing("1", { { kind = "emote", id = "DANCE" } })
       local chat = _G.C_ChatInfo
       _G.C_ChatInfo = { PerformEmote = "x" }
-      PickSlot(1)
+      UseSlot(1)
       _G.C_ChatInfo = {}
-      PickSlot(1)
+      UseSlot(1)
       local raised = 0
       _G.C_ChatInfo = { PerformEmote = function() raised = raised + 1 error("boom") end }
-      PickSlot(1)
+      UseSlot(1)
       assert.equal(1, raised)
       _G.C_ChatInfo = nil
-      PickSlot(1)
+      UseSlot(1)
       _G.C_ChatInfo = chat
       assert.same({}, wow.emotePerforms)
       assert.same({}, wow.chat)
     end)
 
     it("a faction cheer is swapped to the player's own faction's token", function()
-      local ring = NewRing("1", { { kind = "emote", id = "FORTHEHORDE" }, { kind = "emote", id = "FORTHEALLIANCE" } })
-      PickSlot(1)
+      NewRing("1", { { kind = "emote", id = "FORTHEHORDE" }, { kind = "emote", id = "FORTHEALLIANCE" } })
+      UseSlot(1)
       wow.playerFaction = "Horde"
-      PickSlot(2)
-      PickSlot(1)
+      UseSlot(2)
+      UseSlot(1)
       wow.playerFaction = "Neutral"
-      PickSlot(2)
+      UseSlot(2)
       assert.same({ { n = 1, args = { "FORTHEALLIANCE" } }, { n = 1, args = { "FORTHEHORDE" } },
         { n = 1, args = { "FORTHEHORDE" } }, { n = 1, args = { "FORTHEALLIANCE" } } }, Performed())
       -- The button keeps the saved token; only the call is swapped.
-      assert.equal("FORTHEALLIANCE", ring.button:GetAttribute("emote-token"))
+      assert.equal("FORTHEALLIANCE", UseButton():GetAttribute("emote-token"))
     end)
 
     it("a raising, missing or junk-returning PlayerToken passes the read token", function()
@@ -1628,7 +1540,7 @@ describe("Ring (spec 008 T5)", function()
       ns.RingEmotes = {}
       assert.is_true(Ring.PerformPickedEmote(b, false))
       ns.RingEmotes = nil
-      PickSlot(1)
+      UseSlot(1)
       ns.RingEmotes = emotes
       local all = {}
       for i = 1, 5 do all[i] = { n = 1, args = { "FORTHEHORDE" } } end
@@ -1636,17 +1548,28 @@ describe("Ring (spec 008 T5)", function()
     end)
 
     it("a restricted result (false) prints nothing and writes nothing", function()
-      local ring = NewRing("1", { { kind = "emote", id = "DANCE" } })
-      local calls = WatchPostClick(ring)
+      NewRing("1", { { kind = "emote", id = "DANCE" } })
+      local calls = WatchPostClick()
       wow.performEmoteResult = false
       for _, combat in ipairs({ false, true }) do
         wow.inCombat = combat
-        PickSlot(1)
+        UseSlot(1)
       end
       assert.equal(2, #wow.emotePerforms)
-      assert.equal(4, calls())
+      assert.equal(2, calls())
       assert.same({}, wow.chat)
     end)
+  end)
+
+  it("a macro slice: SliceAction gives macro and the action value, nil when it's missing (spec 042 T2)", function()
+    wow.InstallMacros()
+    wow.macros.account = { { name = "Heal", icon = 1, body = "/cast Heal" } }
+    local ring = NewRing("1", { { kind = "macro", id = "account:Heal" }, { kind = "macro", id = "account:Gone" } })
+    assert.same({ "macro", "Heal" }, { Ring.SliceAction({ kind = "macro", id = "account:Heal" }) })
+    assert.same({ "macro" }, { Ring.SliceAction({ kind = "macro", id = "account:Gone" }) })
+    assert.equal(2, ring.button:GetAttribute("slice-count")) -- the missing one keeps its slot
+    assert.equal("macro", ring.button:GetAttribute("slice-2-type"))
+    assert.is_nil(ring.button:GetAttribute("slice-2-value"))
   end)
 
   describe("state driver (AC11)", function()
@@ -1727,11 +1650,13 @@ describe("Ring (spec 008 T5)", function()
     for _, cvar in ipairs({ true, false }) do
       it("open/use works with ActionButtonUseKeyDown = " .. tostring(cvar), function()
         wow.actionButtonUseKeyDown = cvar
+        PressAMode()
         local ring = NewRing("1", THREE)
         Tap()
         assert.is_true(ring:IsOpen())
-        AimAt(2)
-        Tap()
+        Tap() -- closes: a tap is one up click whatever the setting
+        assert.is_false(ring:IsOpen())
+        UseSlot(2)
         assert.equal(1, #wow.secureActions)
         assert.is_false(ring:IsOpen())
       end)
@@ -1778,7 +1703,7 @@ describe("Ring (spec 008 T5)", function()
       assert.equal(0, ChatContains("is empty"))
     end)
 
-    it("a ring with slices prints nothing on open or use", function()
+    it("a ring with slices prints nothing on open or close", function()
       NewRing("1", THREE)
       Tap()
       Tap()
@@ -1830,9 +1755,8 @@ describe("Ring (spec 008 T5)", function()
     end)
 
     it("each uses its own slices", function()
-      Tap("SofaboundRingFood")
-      AimAt(2)
-      Tap("SofaboundRingFood")
+      PressAMode()
+      UseSlot(2, "SofaboundRingFood")
       assert.equal("item:901", wow.secureActions[1].value)
     end)
   end)
@@ -1877,11 +1801,10 @@ describe("Ring (spec 008 T5)", function()
       assert.same({}, wow.secureActions)
     end)
 
-    it("second tap aimed at a slice uses it and closes", function()
+    it("A at a slice uses it and closes", function()
+      PressAMode()
       local ring = NewRing("1", THREE)
-      Tap()
-      AimAt(2)
-      Tap()
+      UseSlot(2)
       assert.equal(222, wow.secureActions[1].value)
       AssertClosed(ring)
     end)
@@ -1987,13 +1910,12 @@ describe("Ring (spec 008 T5)", function()
       assert.equal(1, holds)
     end)
 
-    it("starts when a second tap uses a slice with the stick still pushed", function()
+    it("starts when a second tap closes the ring with the stick still pushed", function()
       local ring = NewRing("1", THREE)
       Tap()
       assert.is_true(Held()) -- an open ring holds the camera too
       AimAt(2)
       Tap()
-      assert.equal(222, wow.secureActions[1].value)
       assert.is_false(ring:IsOpen())
       assert.is_true(Held())
       assert.is_true(Ring.GetCameraHoldFrame():IsGamePadStickEnabled())
@@ -2223,7 +2145,7 @@ describe("Ring (spec 008 T5)", function()
   -- Spec 011 T3, spec 025: one ring per session, one binding owner, retire/reuse, empty-ring tap.
   -- Spec 025 removed paging between rings: no page buttons, and a ring never binds LB or RB.
   -------------------------------------------------------------------------
-  local SESSION_KEYS = { "PAD2", "PADLSHOULDER", "PADRSHOULDER" }
+  local SESSION_KEYS = { "PAD1", "PAD2", "PADLSHOULDER", "PADRSHOULDER" }
 
   local function NoSessionBindings()
     for owner, keys in pairs(wow.overrideBindings) do
@@ -2272,11 +2194,12 @@ describe("Ring (spec 008 T5)", function()
       for name in pairs(header.attributes) do
         assert.is_nil(name:find("^page%-"), name)
       end
-      assert.equal(10, #wow.wraps) -- 2 per ring, and the four flick buttons' (spec 026 F5)
+      assert.equal(11, #wow.wraps) -- 2 per ring, the four flick buttons' (spec 026 F5) and the A button's
       for _, wrap in ipairs(wow.wraps) do
         assert.is_truthy(wrap.pre == Ring.PRE_CLICK_SNIPPET or wrap.pre == Ring.CLOSE_CLICK_SNIPPET
           or (wrap.pre == Ring.FLICK_SNIPPET
-            and wrap.frame == _G[Ring.FLICK_NAMES[wrap.frame:GetAttribute("flick-key")]]))
+            and wrap.frame == _G[Ring.FLICK_NAMES[wrap.frame:GetAttribute("flick-key")]])
+          or (wrap.pre == Ring.USE_SNIPPET and wrap.frame == _G.SofaboundRing_Use))
       end
     end)
 
@@ -2329,6 +2252,7 @@ describe("Ring (spec 008 T5)", function()
           local c = NewRing("C", Entries(4, 300))
           local all = { a, b, c }
           for _, ring in ipairs(all) do assert.is_true(ns.RingDisplay.SetStyle(ring, style)) end
+          PressAMode()
           wow.inCombat = combat
           for _, ring in ipairs(all) do
             Tap("SofaboundRing" .. ring.id)
@@ -2344,7 +2268,7 @@ describe("Ring (spec 008 T5)", function()
           assert.same({}, wow.secureActions)
           -- The last ring opened still uses its own slice.
           AimAt(4)
-          Tap("SofaboundRingC")
+          wow.PressKey("PAD1")
           assert.equal(304, wow.secureActions[1].value)
           NoRingShown(all)
           assert.same({}, wow.blocked)
@@ -2353,7 +2277,9 @@ describe("Ring (spec 008 T5)", function()
     end
   end)
 
-  describe("the second tap uses the opener's own slice (spec 025)", function()
+  describe("A uses the opener's own slice (spec 025)", function()
+    before_each(PressAMode)
+
     for _, combat in ipairs({ false, true }) do
       it("opened after another ring, it uses its own slot, combat = " .. tostring(combat), function()
         local a = NewRing("A", Entries(5, 100))
@@ -2362,7 +2288,7 @@ describe("Ring (spec 008 T5)", function()
         Tap("SofaboundRingC")
         Tap("SofaboundRingA")
         AimAt(3)
-        Tap("SofaboundRingA")
+        wow.PressKey("PAD1")
         assert.equal(1, #wow.secureActions)
         assert.same({ "spell", 103 }, { wow.secureActions[1].type, wow.secureActions[1].value })
         assert.is_nil(c.button:GetAttribute("type"))
@@ -2372,7 +2298,7 @@ describe("Ring (spec 008 T5)", function()
         assert.same({}, wow.blocked)
       end)
 
-      it("its own slice count guards the tap: A has 3, C has 5, slot 4 uses nothing, combat = "
+      it("its own slice count guards A: ring A has 3, C has 5, slot 4 uses nothing, combat = "
           .. tostring(combat), function()
         local a = NewRing("A", Entries(3, 100))
         local c = NewRing("C", Entries(5, 300))
@@ -2380,9 +2306,10 @@ describe("Ring (spec 008 T5)", function()
         Tap("SofaboundRingC")
         Tap("SofaboundRingA")
         AimAt(4)
-        Tap("SofaboundRingA")
+        wow.KeyDown("PAD1")
         assert.same({}, wow.secureActions)
-        assert.is_nil(a.button:GetAttribute("type"))
+        assert.is_nil(UseButton():GetAttribute("type"))
+        Tap("SofaboundRingA")
         NoRingShown({ a, c })
         NoSessionBindings()
         assert.same({}, wow.blocked)
@@ -2402,7 +2329,7 @@ describe("Ring (spec 008 T5)", function()
       assert.equal("SofaboundRingC_Close", HeaderBinding("PAD2").button)
       assert.same({}, wow.secureActions)
       AimAt(1)
-      Tap("SofaboundRingC")
+      wow.PressKey("PAD1")
       assert.equal(301, wow.secureActions[1].value)
     end)
   end)
@@ -2410,6 +2337,7 @@ describe("Ring (spec 008 T5)", function()
   describe("every close path ends the session and clears B (spec 011 AC19, spec 025)", function()
     local a, c, other, all
     before_each(function()
+      PressAMode()
       a = NewRing("A", Entries(2, 100))
       c = NewRing("C", Entries(3, 300))
       other = NewRing("Other", Entries(1, 500))
@@ -2417,10 +2345,10 @@ describe("Ring (spec 008 T5)", function()
     end)
 
     local paths = {
-      { "use", function() AimAt(1); Tap("SofaboundRingA") end },
+      { "use", function() AimAt(1); wow.PressKey("PAD1") end },
       { "B", function() assert.is_true(wow.PressKey("PAD2")) end },
       { "close button", function() assert.is_true(wow.RunClickCommand("SofaboundRingA_Close LeftButton true")) end },
-      { "centered tap", function() Center(); Tap("SofaboundRingA") end },
+      { "second tap", function() AimAt(1); Tap("SofaboundRingA") end },
       { "state driver dead", function() wow.SetMacroConditions({ ["@player"] = { dead = true } }) end },
       { "CloseAll", function() assert.is_true(Ring.CloseAll()) end },
       { "SetSlices on the opener", function() assert.is_true(a:SetSlices(Entries(2, 100))) end },
@@ -2615,8 +2543,9 @@ describe("Ring (spec 008 T5)", function()
       assert.is_true(again:SetSlices(THREE))
       Tap("SofaboundRingFood")
       assert.is_true(again:IsOpen())
-      AimAt(2)
       Tap("SofaboundRingFood")
+      PressAMode()
+      UseSlot(2, "SofaboundRingFood")
       assert.equal(222, wow.secureActions[1].value)
     end)
 

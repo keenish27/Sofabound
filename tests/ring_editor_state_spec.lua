@@ -563,14 +563,14 @@ describe("RingEditorState", function()
       assert.equal("items", st.pickerTab)
     end)
 
-    it("RB steps through the eight tabs, LB steps back, neither wraps", function()
-      local order = { "gear", "spells", "professions", "mounts", "pets", "toys", "emotes" }
+    it("RB steps through the nine tabs, LB steps back, neither wraps", function()
+      local order = { "gear", "spells", "professions", "mounts", "pets", "toys", "emotes", "macros" }
       for _, tab in ipairs(order) do
         assert.same({ name = "pickerTab", tab = tab }, press("RB"))
         assert.equal(tab, st.pickerTab)
       end
       assert.is_nil(press("RB"))
-      assert.equal("emotes", st.pickerTab)
+      assert.equal("macros", st.pickerTab)
       for i = #order - 1, 1, -1 do
         assert.same({ name = "pickerTab", tab = order[i] }, press("LB"))
       end
@@ -594,6 +594,11 @@ describe("RingEditorState", function()
     it("SetPickerTab accepts emotes", function()
       assert.same({ name = "pickerTab", tab = "emotes" }, S.SetPickerTab(st, "emotes"))
       assert.equal("emotes", st.pickerTab)
+    end)
+
+    it("SetPickerTab accepts macros", function()
+      assert.same({ name = "pickerTab", tab = "macros" }, S.SetPickerTab(st, "macros"))
+      assert.equal("macros", st.pickerTab)
     end)
 
     it("SetPickerTab selects a tab directly, once, and ignores unknown names", function()
@@ -829,8 +834,8 @@ describe("RingEditorState", function()
       check(p, "LB", "Category", true)
       check(S.Prompts(st, { rowCount = 0 }), "A", "Add", false)
       check(prompts(), "A", "Add", true)
-      for _ = 1, 7 do press("RB") end
-      assert.equal("emotes", st.pickerTab)
+      for _ = 1, 8 do press("RB") end
+      assert.equal("macros", st.pickerTab)
       check(prompts(), "LB", "Category", true)
     end)
   end)

@@ -11,6 +11,7 @@ ns.SettingsData = SettingsData
 -- Each row's module, looked up at call time.
 local function Rings() return ns.Rings end
 local function RingFlick() return ns.RingFlick end
+local function RingHint() return ns.RingHint end
 local function RingEditor() return ns.RingEditor end
 local function MinimapButton() return ns.MinimapButton end
 local function WhatsNew() return ns.WhatsNew end
@@ -23,7 +24,8 @@ local function StickScroll() return ns.StickScroll end
 local function FlightList() return ns.FlightList end
 local function BuffThanks() return ns.BuffThanks end
 
--- `id` is the saved path in SofaboundDB. A row needs its module's `func`; `parent` is a master's id.
+-- `id` is the saved path in SofaboundDB. A row needs its module's `func`; `parent` is a master's id,
+-- and `parentValue` the value of the master that enables the row (true when missing).
 local GENERAL_ROWS = {
   {
     id = "minimapButton.enabled", path = { "minimapButton", "enabled" }, label = "Minimap Button",
@@ -46,7 +48,7 @@ local GENERAL_ROWS = {
 local RINGS_ROWS = {
   {
     id = "rings.enabled", path = { "rings", "enabled" }, label = "Controller Item Rings",
-    description = "Tap a ring's macro on an action bar to open it.",
+    description = "Tap a ring's macro on an action bar to open it, and again to close it.",
     kind = "checkbox", default = true, module = Rings, func = "SettingsChanged",
   },
   {
@@ -60,12 +62,18 @@ local RINGS_ROWS = {
   },
   {
     id = "ringFlick", path = { "ringFlick" }, label = "Use Slices With",
-    description = "|cffffffffFlick or Tap:|r push the right stick toward a slice and let go to use it, "
-      .. "or tap the ring's button again.\n"
-      .. "|cffffffffTap Only:|r aim with the right stick, then tap the ring's button again.\n"
-      .. "Flick or Tap changes a game controller setting while a ring is open.",
+    description = "|cffffffffFlick:|r push the right stick toward a slice and let go to use it.\n"
+      .. "|cffffffffPress A:|r push the right stick toward a slice, then press A to use it. B closes the ring.\n"
+      .. "Both change a game controller setting while a ring is open.",
     kind = "select", default = true, module = RingFlick, func = "SettingsChanged", parent = "rings.enabled",
-    choices = { { value = true, text = "Flick or Tap" }, { value = false, text = "Tap Only" } },
+    choices = { { value = true, text = "Flick" }, { value = false, text = "Press A" } },
+  },
+  {
+    id = "ringFlyoutHints", path = { "ringFlyoutHints" }, label = "Flyout Button Hints",
+    description = "Show what A and B do beside an open flyout. The Ring style always shows it.\n"
+      .. "Only used when Use Slices With is set to Press A.",
+    kind = "checkbox", default = true, module = RingHint, func = "SettingsChanged", parent = "ringFlick",
+    parentValue = false,
   },
   {
     id = "ringEditor", label = "Ring Editor",
@@ -241,9 +249,12 @@ function SettingsData.Get(row)
   return row.default
 end
 
---- False while the row's master is off.
+--- False while the row's master is greyed itself, or doesn't have the row's `parentValue`.
 function SettingsData.IsEnabled(row)
-  return row.parentRow == nil or SettingsData.Get(row.parentRow) == true
+  local parent, wanted = row.parentRow, row.parentValue
+  if parent == nil then return true end
+  if wanted == nil then wanted = true end
+  return SettingsData.IsEnabled(parent) and SettingsData.Get(parent) == wanted
 end
 
 local function Write(row, value)

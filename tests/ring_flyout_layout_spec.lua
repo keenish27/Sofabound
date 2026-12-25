@@ -217,4 +217,45 @@ describe("RingFlyoutLayout (spec 023 T2)", function()
       assert.is_nil((L.Position(Button(1e308, 0, 1e308), Screen(1e308, 0, 100, 100, 1e308), Flyout())))
     end)
   end)
+
+  describe("HintFitsAbove (spec 043 AC11)", function()
+    local function Fits(y, height, parentScale, flyoutScale, size)
+      return L.HintFitsAbove(y, { height = height, scale = parentScale or 1 },
+        { height = size or 200, scale = flyoutScale or 1 }, 48)
+    end
+
+    it("needs 148 px from the center to UIParent's top", function()
+      for _, case in ipairs({ { 400, true }, { 652, true }, { 652.5, false }, { 700, false } }) do
+        assert.equal(case[2], Fits(case[1], 800), case[1])
+      end
+      assert.is_false(Fits(652, 740)) -- a lowered top
+      assert.is_true(Fits(592, 740))
+      assert.is_false(Fits(652, 800, 1, 1, 210))
+    end)
+
+    it("counts in the flyout's units at other scales", function()
+      for _, scale in ipairs({ 0.5, 2 }) do -- 800 px at 1 is 800 / scale of the flyout's
+        assert.is_true(Fits(800 / scale - 148, 800, 1, scale))
+        assert.is_false(Fits(800 / scale - 147, 800, 1, scale))
+      end
+      assert.is_true(Fits(452, 1200, 0.5, 1))
+      assert.is_false(Fits(453, 1200, 0.5, 1))
+    end)
+
+    it("is above for missing or bad input", function()
+      local parent, flyout = { height = 800, scale = 1 }, { height = 200, scale = 1 }
+      assert.is_false(L.HintFitsAbove(700, parent, flyout, 48))
+      assert.is_true(L.HintFitsAbove())
+      for _, bad in ipairs({ NAN, INF, -INF, "5", {}, false }) do
+        assert.is_true(L.HintFitsAbove(bad, parent, flyout, 48))
+        assert.is_true(L.HintFitsAbove(700, bad, flyout, 48))
+        assert.is_true(L.HintFitsAbove(700, parent, bad, 48))
+        assert.is_true(L.HintFitsAbove(700, parent, flyout, bad))
+        for _, key in ipairs({ "height", "scale" }) do
+          assert.is_true(L.HintFitsAbove(700, { height = 800, scale = 1, [key] = bad }, flyout, 48))
+          assert.is_true(L.HintFitsAbove(700, parent, { height = 200, scale = 1, [key] = bad }, 48))
+        end
+      end
+    end)
+  end)
 end)
