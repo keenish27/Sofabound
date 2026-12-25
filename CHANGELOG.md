@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.2 — 2026-12-25
+- Fixed: spells on rings and flyouts now show their cooldown in combat, and are greyed until it ends, like out of combat.
+- Fixed: using the slice of Stealth, Prowl, a druid form, Ghost Wolf or Shadowform again now turns it off, in and out of combat. These slices cast your highest rank.
+- Fixed: for druids and shamans in a form, picking a mount out of combat now leaves the form and mounts in one go. If you can't mount there, you still leave the form.
+- Slices already on your rings are fixed without adding them again.
+
 ## 0.12.1 — 2026-12-25
 - New: rings can hold your own macros. Add one from the new Macros tab in the Add Slice picker, or drag it from Blizzard's Macro window. Macros that open a Sofabound ring can't be added.
 - New: Use Slices With, on the Rings page of Sofabound Settings, now offers Flick or Press A. With Press A, push the right stick toward a slice and let go: it stays lit. Press A to use it, macros included, in and out of combat. A does nothing when no slice is lit, and B only closes the ring, without doing its usual action.

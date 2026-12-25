@@ -5,7 +5,7 @@ Spec: docs/specs/044-combat-cooldowns-and-forms.md
 |---|---|---|---|---|---|
 | T1 | Show spell cooldowns in combat | none | yes | no | done |
 | T2 | Turn Stealth and forms off, and mount from a form | T1 | yes | no | done |
-| T3 | Update the docs and What's New, and set version 0.12.2 | T2 | no | no | todo |
+| T3 | Update the docs and What's New, and set version 0.12.2 | T2 | no | no | done |
 
 T1 and T2 don't share code. They run in this order because both edit `tests/wow_stubs.lua`. UI is `no` everywhere: the spec has no design work.
 

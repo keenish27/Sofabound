@@ -4,6 +4,16 @@ Sofabound makes World of Warcraft: Forever easier to play from the couch with a 
 
 It targets World of Warcraft: Forever (interface 16001).
 
+## New in 0.12.2
+
+- **Cooldowns in combat.** Spells on rings and flyouts now show their cooldown in combat, and stay
+  greyed until they're ready, like out of combat.
+- **Turn Stealth and forms off.** Use the slice of Stealth, Prowl, a druid form, Ghost Wolf or
+  Shadowform again to turn it off, in and out of combat. Slices already on your rings work without
+  adding them again.
+- **Mount from a form.** Druids and shamans: out of combat, pick a mount while in a form, and you
+  leave the form and mount in one go.
+
 ## New in 0.12.1
 
 - **Macros in rings.** A ring can now hold your macros. Add one from the Add Slice picker's new
@@ -36,40 +46,6 @@ It targets World of Warcraft: Forever (interface 16001).
 - **A General page in the settings.** It's the first page, with Minimap Button, which moved there
   from Rings, and the What's New settings. Your Minimap Button choice stays.
 
-## New in 0.11.0
-
-- **A Sofabound Settings window.** The settings now have their own window, made for the
-  controller, with Rings, Windows and Auction House pages. Changes apply at once. Open it with
-  `/sofa settings`, a right-click on the minimap button, the ring editor's new Settings button, or
-  Open Settings under Options, AddOns, Sofabound. It works out of combat only, and closes when
-  combat starts.
-- **Two new choices.** Default Ring Style (Ring or Flyout) and Use Slices With replace two
-  checkboxes. What you had chosen stays.
-- **Defaults.** The window's Defaults button resets all settings, or only the page you're on. Your
-  rings don't change.
-- **B keeps what you've placed.** When you place a ring on your action bar, B now works as in
-  Blizzard's own window: it goes back to the editor and everything you've placed stays. An action
-  the ring replaced is left off your bar unless you put it on another slot first. Before, B undid
-  all your changes.
-- **Moving a ring that's already on your bar.** Press the ring's own slot first to pick it up, then
-  press where you want it. Only then does the window show X Unbind and B Cancel. B puts what you're
-  holding back on the ring's old slot, so a ring and the action it replaced swap places.
-- **Simpler window.** The line of text under the icon is gone, and the window stays one size, like
-  Blizzard's.
-- **A and B on the buttons.** Confirmations now show the A and B icons on their buttons, like
-  Blizzard's own pop-ups, instead of in a bar below. That's Change Name, Delete and Clear in the
-  ring editor, and the Auction House Buy dialog.
-- **Minimap button.** Click the Sofabound button on the minimap with the mouse to open the ring
-  editor, and drag it to move it around the edge. `/sofa rings` still works. It's on by default:
-  turn off "Minimap Button" in the settings if you don't want it.
-- **In the addon menu too.** Sofabound is now listed in Blizzard's addon menu on the minimap. Choose
-  it to open the ring editor, or right-click it with the mouse to open the settings.
-- **LT and RT reach Sofabound's windows.** They now switch to the ring editor and the settings
-  window too, as they do between Blizzard's own windows. Only the window with focus reacts to your
-  buttons.
-- **Place a ring with other windows open.** You can now put a ring on your action bar while other
-  windows, like your bags, are open.
-
 ## What it does
 
 - **Bumper Tab Switching.** Press LB and RB to switch tabs in the Auction House and Communities
@@ -95,7 +71,9 @@ It targets World of Warcraft: Forever (interface 16001).
   page. Each player is thanked at most once every 5 minutes, and buffs you get in combat are
   skipped.
 - **Controller Item Rings.** A ring has 8 slices. Each can hold an item, spell, mount, battle pet,
-  toy, profession, emote, macro or on-use gear. Emotes play at your target, as `/dance` would. Open
+  toy, profession, emote, macro or on-use gear. Emotes play at your target, as `/dance` would.
+  Spell slices show their cooldown, in combat too, and are greyed until they're ready. The global
+  cooldown alone doesn't grey them. Items, toys and pets may show no cooldown in combat. Open
   it as a radial menu shaped like Blizzard's Start-button menu, or as a flyout around the button you
   tapped. Default Ring Style picks one for every ring whose own Style is Default. If the ring's
   macro isn't on a controller action bar button, the flyout opens in the middle of the screen. Tap
@@ -119,11 +97,12 @@ It targets World of Warcraft: Forever (interface 16001).
   worn or in your bags, is on the Add Slice picker's Gear tab, not on Items. Picking a worn item's
   slice uses it, and picking one you aren't wearing puts it on. When the editor can't do something,
   it says so in red at the top of the screen. What it did shows in chat.
-  Its Settings button opens the settings window.
+  Change Name, Delete and Clear ask first, with the A and B icons on their buttons. Its Settings
+  button opens the settings window.
 - **Settings window.** Every setting is on its General, Rings, Windows, Auction House or Social
   page, and you can turn each feature above on or off there. It opens on General, which has Minimap
-  Button and What's New. Changes apply at once, and Defaults puts settings back without changing
-  your rings.
+  Button and What's New. Changes apply at once. Defaults puts back all settings, or only the page
+  you're on, without changing your rings. The window closes when combat starts.
 - **What's New.** The first time you log in after an update with something new, a window tells you
   what changed. It opens once for your whole account, and waits until you're out of combat. Turn
   off Show What's New on the settings window's General page to stop it. You can still open it there
@@ -175,8 +154,8 @@ Options, AddOns, Sofabound has an Open Settings button for the same window.
   list. B closes the map. The list is hidden in combat and comes back afterwards if the map is
   still open.
 - With several windows open, LT and RT switch between them, including the ring editor and the
-  settings window. Press View to give your buttons back to your character while the windows stay
-  open, and View again to return to them.
+  settings window. Only the window with focus reacts to your buttons. Press View to give your
+  buttons back to your character while the windows stay open, and View again to return to them.
 - To open every ring as a flyout unless you choose otherwise, set "Default Ring Style" to Flyout
   on the settings window's Rings page.
 - While a ring or flyout is open, the left stick still moves your character. Pressing a button on
@@ -203,8 +182,15 @@ Options, AddOns, Sofabound has an Open Settings button for the same window.
   question mark is one Sofabound can't find any more, or one that now opens a ring.
 - Going back to Sofabound 0.9.3 or older removes the emote slices from your rings.
 - Going back to Sofabound 0.12.0 or older removes the macro slices from your rings.
+- To turn off Stealth, Prowl, a druid form, Ghost Wolf or Shadowform, use its slice again, in or out
+  of combat. These slices cast your highest rank. With another form's slice, the game does what it
+  normally does for that cast. Warrior stances, paladin auras and hunter aspects don't turn off.
 - To dismount, pick the mount you're riding in a ring, even in combat. It shows the same glowing
   icon as on your action bar.
+- As a druid or shaman in a form, pick a mount out of combat: you leave the form and mount with one
+  use of the slice. If you can't mount there, indoors for example, you still leave the form. In
+  combat, a mount slice never takes you out of a form. Sofabound never turns off Stealth or
+  Shadowform to mount.
 - On the editor's "Style" row, press Left or Right to change the ring's style, or A to choose it
   from a list. B closes the list without changing the style.
 - In the editor, press Y on a ring to place its macro. Hold a trigger and press a button on your
