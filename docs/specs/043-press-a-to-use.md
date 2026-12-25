@@ -41,7 +41,8 @@ slice by tapping the ring's button a second time, which can't run macros.
 11. **Macros** (changes spec 042, Behavior 4 and 7). They run by flick or A. The red texts about flicking go, and the
     Macros tab's note is only "Macros that open a ring aren't listed."
 12. **Hint.** In Press A mode a line reads "A Use" and "B Close", with button icons, the whole time a ring or flyout is
-    open. Rings always show it. Flyouts show it when the new setting is on. Flick mode never shows it.
+    open. The Ring display always shows it. The flyout display shows it when the new setting is on. (A Flyout ring that
+    had to open in the Ring display counts as Ring.) Flick mode never shows it.
 13. **New setting: Flyout Button Hints,** a checkbox under Use Slices With, on by default. It's greyed, and keeps its
     value, while Use Slices With is Flick or rings are off.
 
@@ -55,9 +56,66 @@ Decided with the user (2026-12-25), after comparing the reference addons:
 - **Look:** Sofabound's existing key icons and footer text style (`ControllerUI`), so it follows the player's
   controller type. No X on the ring's action bar button.
 
-**Still to add before planning:** run ui-designer (consult) for sizes, offsets, background, strings and the
-settings row's wording, and write the result here. Where it offers choices, take its recommendation unless it conflicts
-with this spec, and list it under "Decisions made for the user".
+### Hint line
+- **Built from** `ControllerUI.NewFooter` with keys `PAD1` ("A") and `PAD2` ("B"), drawn with `SetFooterPrompts`: 24 px
+  key icons, gold `GameFontNormal` labels 4 px after them, 15 px between the prompts, 10 px padding, 44 px high.
+- **Background:** the footer's own dark slot and border (`gamepad-footer-slot-bg`, `gamepad-footer-slot-frameneutral`), so
+  it stays readable over the world and action bars. If either is missing: the footer's flat black at 60%.
+- **Strings:** A is `CONTEXT_ACTION_LABEL_USE`, else "Use". B is `FRAME_ACTION_CLOSE`, else `CLOSE`, else "Close": the
+  labels Blizzard's bag footer uses. Both prompts always look enabled, also when nothing is lit.
+- **One per display:** a child of the Ring display's overlay, and a child of the flyout's root. Each is unnamed,
+  mouse-free, unprotected, and anchored only to its parent's art, never to the ring's protected frame, an action bar
+  button or a Blizzard frame. It takes its parent's strata (DIALOG) and scale, one level above the parent.
+- **Drawing:** text and icons are drawn out of combat: when built, and again at each opening out of combat, so a changed
+  controller shows. An opening in combat only shows or hides it and, for a flyout, picks its side. A controller changed
+  during a fight shows its icons at the next opening after it.
+- **Showing:** it appears and goes with the ring, with no fade and no sound. Alt-Z hides it too.
+- **Enable Gamepad UI off:** it still shows, because rings work then too. With no icon for a button, it shows a gold "A" or "B".
+- If it can't be built, the error is reported and the ring works without it.
+
+### Where it goes
+- **Ring style:** centered under the ring, its top 6 px below the wheel art's bottom edge, mirroring the ring's name above.
+  Without the art: 216 px below the ring's center. The bottom slice's label is a fixed box of two lines at most, ending
+  210 px below the center, so a long name can't reach the hint. Nothing is drawn in the ring's center.
+- The ring is always centered on the screen, and the hint ends about 280 px below its center, so it fits. As a safeguard
+  it's clamped to the screen: the hint moves up, never the ring.
+- **Flyout style:** centered above the flyout, its bottom 4 px above the flyout's 200 px box. If the hint's top would pass
+  the top of the screen (the flyout's center is less than 148 px from it), it goes below: its top 4 px under the box.
+- The side is chosen once per opening, right after the flyout is placed, and then stays. If the position can't be read, it
+  goes above. A flyout always opens as a circle around its button, so there's no other direction to handle. One in the
+  middle of the screen has room above.
+- The flyout is already kept on screen and is wider than the hint, so the hint can't pass the left or right edge.
+- **What it can cover:** part of a neighboring action bar while the ring is open, but not the flyout's icons. Flyouts
+  show no slice names. Blizzard's tooltip keeps its normal place and draws in front if they ever meet.
+- **Which rings:** the display in use decides. A Flyout ring that had to open in the Ring display counts as Ring style.
+
+### The lit slice
+- No new art. A slice that stays lit keeps today's look: the wheel highlight, or the flyout's highlight, arrow and pointer.
+- In a flyout, the lit slice's tooltip stays up after the stick is let go, until another slice is lit or the flyout closes.
+- Pointing at an empty flyout slot shows the grey pointer only while the stick points there. After that nothing is lit.
+
+### Settings, Rings page
+- **Controller Item Rings** (new description): "Tap a ring's macro on an action bar to open it, and again to close it."
+- **Use Slices With:** choices **Flick**, then **Press A**. Description (lead-ins in white, as today):
+  - "Flick: push the right stick toward a slice and let go to use it."
+  - "Press A: push the right stick toward a slice, then press A to use it. B closes the ring."
+  - "Both change a game controller setting while a ring is open."
+- **Flyout Button Hints:** a checkbox between Use Slices With and Ring Editor, indented like them. Description:
+  - "Show what A and B do beside an open flyout. The Ring style always shows it."
+  - "Only used when Use Slices With is set to Press A."
+- **Greyed:** as today's dependent rows: grey label and grey tick, the tick keeps its value, the controller skips the row,
+  and a mouse still shows the description. It updates as soon as Use Slices With changes.
+
+### Other texts
+- **Macros tab note,** in both modes: "Macros that open a ring aren't listed."
+- **Removed:** "Flick the right stick to use a macro." and "To use macros, set Use Slices With to Flick or Tap."
+- **What's New, 0.12.1,** three notes in this order:
+  - **Macros in Rings:** "Rings can now hold your macros. In the ring editor, choose one on the new Macros tab, or drag it
+    from the Macro window. Macros that open a ring can't be added."
+  - **Press A to Use a Slice:** "New choice for Use Slices With, on the Rings page of Sofabound Settings: push the right
+    stick toward a slice, let go, then press A to use it or B to close the ring."
+  - **Tapping Again Closes the Ring:** "Tapping a ring's button again now only closes it. If you had Tap Only, you now have
+    Press A. Flick or Tap is now Flick: let go of the stick to use a slice."
 
 ## Data & SavedVariables
 - `SofaboundDB.ringFlick` keeps its name and values: true is Flick, false is Press A. No upgrade step, and an older
@@ -80,6 +138,7 @@ with this spec, and list it under "Decisions made for the user".
   from an earlier slice.
 - The out-of-combat check that closes a ring after a button press (`RingPress`) must not close it for A in Press A mode.
 - The hint is plain, unprotected and mouse-free, built out of combat. Only its visibility and side change in combat.
+  It's anchored to our own unprotected overlay or flyout root, not to the protected ring frame.
 - No stick or gamepad button handlers, and no `RunBinding`.
 
 ## Unproven client behavior
@@ -96,7 +155,8 @@ All accepted untested by the user on 2026-12-25 ("Yes" to building with these ch
 None.
 
 ## Edge cases
-- The mode can only change with no ring open: the settings window closes rings and doesn't work in combat.
+- An open ring keeps the mode it opened with. The settings window closes rings and doesn't work in combat, but without
+  controller focus it doesn't close them, so a mouse click could change the setting with a ring open.
 - Combat starting or ending with a ring open keeps the ring and the lit slice, unless the ring closes as it does today.
 - A slice that can't be used (missing macro, unowned pet) can be lit. A closes the ring and nothing runs, as Flick does.
 - If another addon has taken the flick buttons' names, Press A still works while the stick is held.
@@ -128,8 +188,9 @@ None.
 - [ ] AC9: Every close path clears A, B, the stick keys and the lit slot, and puts `GamePadStickAxisButtons` back (unit
   tests).
 - [ ] AC10: The press that opens a ring from A or B never uses or closes it (unit tests; in-game check).
-- [ ] AC11: The hint shows per Behavior 12 in each mode, style and setting, and the flyout's goes below when there's no
-  room above (unit tests; in-game visual check).
+- [ ] AC11: The hint shows per Behavior 12 in each mode, display and setting. The flyout's goes below when there's no
+  room above, and above when the position can't be read (unit tests; in-game visual check, with a flyout near the top
+  edge and one in the middle of the screen).
 - [ ] AC12: Flyout Button Hints defaults to on, is greyed per Behavior 13, keeps its value, and is reset by Defaults
   (unit tests).
 - [ ] AC13: No text in the addon, README, CHANGELOG or What's New still says to tap again to use a slice, names Flick
@@ -149,6 +210,29 @@ The user asked on 2026-12-25 to have choices made while away, and to review them
 - **The hint line stays bright when nothing is lit.** It's a legend, as in the reference addons.
 - **A ring placed on A is closed with B**, because A means "use" while it's open.
 - **Flyout Button Hints is on by default** and greyed in Flick mode rather than hidden, like the other dependent settings.
+
+From the design consult:
+- **The hint has the footer's dark background.** Plain text would be hard to read over the world or an action bar.
+- **The hint shows with Enable Gamepad UI off.** Rings work then too, and Behavior 12 says "the whole time".
+- **The hint uses Blizzard's own button-prompt words** ("Use", "Close"), so it's translated where the client is.
+- **The hint can cover part of a neighboring action bar.** Further away it would look separate from the ring. It takes no
+  clicks and goes when the ring closes.
+- **The flyout tooltip stays up while a slice is lit,** because it describes what A will use.
+- **Controller Item Rings' description now says a second tap closes the ring,** the button's only other job now.
+- **What's New 0.12.1 is rewritten as three notes,** because the current ones describe rules this spec removes.
+
+From planning:
+- **An open ring keeps the mode it opened with,** because the setting can be changed by mouse while a ring is open.
+- **If another addon owns the A button's name, rings work as Flick,** or slices couldn't be used at all.
+- **Once a slice is lit, only a push the game reports as a stick key moves it,** so a weak diagonal push may not. Following
+  the live stick instead would light a slice that jumps back when the stick is let go.
+- **Letting go of a stick pushed before opening lights nothing,** even on a diagonal, as Behavior 9 says.
+- **The hint is also redrawn at openings where it isn't shown,** so its icons are right if the next opening is in combat.
+- **The new setting is saved as `SofaboundDB.ringFlyoutHints`,** and `SettingsData` itself refuses changes while it's greyed.
+- **README's "New in 0.11.0" loses the old choice names,** and older CHANGELOG entries stay as history. The 0.12.1 entry
+  keeps its date.
+- **A over an open, focused Blizzard window is treated as part of N1 and N3.** Only B is confirmed there (spec 008). It's
+  among the first checks in the test plan.
 
 ## Open questions
 None.
