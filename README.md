@@ -4,6 +4,18 @@ Sofabound makes World of Warcraft: Forever easier to play from the couch with a 
 
 It targets World of Warcraft: Forever (interface 16001).
 
+## New in 0.12.1
+
+- **Macros in rings.** A ring can now hold your macros. Add one from the Add Slice picker's new
+  Macros tab, the last one, or drag it from Blizzard's Macro window onto a slice. Macros that open a
+  Sofabound ring can't be added.
+- **Flick to use a macro.** Open the ring, point the right stick at the macro and let go. A second
+  tap closes the ring without running it and says so in red, so with Use Slices With set to Tap
+  Only, macros don't work.
+- **Greyed macros.** If you delete or rename a macro, or edit it to open a ring, its slice stays,
+  greyed with a question mark, and does nothing. It works again once you have a macro of that name
+  that doesn't open a ring.
+
 ## New in 0.12.0
 
 - **A list beside the flight map.** With a controller, the flight map now has a list of every
@@ -54,36 +66,6 @@ It targets World of Warcraft: Forever (interface 16001).
 - **Place a ring with other windows open.** You can now put a ring on your action bar while other
   windows, like your bags, are open.
 
-## New in 0.10.0
-
-- **A new ring editor look.** The editor now looks like Blizzard's Macro window: your rings are
-  cards on the left, with New Ring below them, and the selected ring's icon, name and slots are on
-  the right. The window stays the same size and sits left of centre, so the Add slice picker opens
-  beside it instead of covering the slots. Change Name, Delete and Clear ask in a dialog in the
-  middle of the screen, like Blizzard's own.
-- **Place with Y on your real action bar.** Press Y on a ring to place its macro, the way
-  Blizzard's spellbook places a spell: hold a trigger and press the button you want on your
-  gamepad action bar. It needs Enable Gamepad UI (Beta) on. If a slot already has an action,
-  you now hold that action: put it on another slot, or let go of the trigger and press X to unbind
-  it, or B to undo all your changes. The editor hides while you place and comes back when you're
-  done. With a mouse, drag the ring card onto any action bar.
-- **Add slice picker.** The categories are icon tabs down the popup's edge, like the Collections
-  tabs: LB and RB step through them, or click one. Rows look like Mount Journal rows, with the name
-  on up to two lines and the stack count on the icon. A row already in the ring is greyed and says
-  "In Ring". Pressing A on it tells you so in red at the top of the screen.
-- **Tap and hold X at the Auction House.** When buying a commodity or selling, tap X to move the
-  cursor to the quantity box. Hold X until the ring around its icon fills, then let go to press Buy, Buyout or
-  Create Auction. A prompt below the window shows what X does. It's on by default: turn off
-  "X Button Shortcuts" in the settings if you don't want it.
-- **Sell slot jump.** Coming to the Sell tab with an item on your cursor now moves the cursor to the
-  Sell slot instead of placing the item. Press A to place it, and the cursor moves to its price.
-  Its setting is "Sell Slot Jump".
-- **Quantity picker removed.** Type the amount in Blizzard's quantity box instead, or use its Max
-  button.
-- **No more "disable Sofabound" popup.** Using the Auction House and then the mailbox no longer
-  brings up Blizzard's popup blaming Sofabound. Sofabound no longer writes into the Auction House's
-  boxes.
-
 ## What it does
 
 - **Bumper Tab Switching.** Press LB and RB to switch tabs in the Auction House and Communities
@@ -109,21 +91,23 @@ It targets World of Warcraft: Forever (interface 16001).
   page. Each player is thanked at most once every 5 minutes, and buffs you get in combat are
   skipped.
 - **Controller Item Rings.** A ring has 8 slices. Each can hold an item, spell, mount, battle pet,
-  toy, profession, emote or on-use gear. Emotes play at your target, as `/dance` would. Open it as
+  toy, profession, emote, macro or on-use gear. Emotes play at your target, as `/dance` would. Open it as
   a radial menu shaped like Blizzard's Start-button menu, or as a flyout around the button you
   tapped. Default Ring Style picks one for every ring whose own Style is Default. If the ring's
   macro isn't on a controller action bar button, the flyout opens in the middle of the screen. Tap
   the ring's action bar button to open
   it, aim with the right stick, then tap again to use that slice, or just let go of the stick to
-  use it (with Use Slices With set to Tap Only, you always tap again). B normally closes the ring
+  use it (with Use Slices With set to Tap Only, you always tap again). Macros are the exception:
+  only letting go of the stick runs one. B normally closes the ring
   and also does its usual action. Opening your bags, a window or the map doesn't close a ring or
   flyout, but opening the ring editor does. Out of combat, letting go of LB, RB, LT, RT, a stick
   click or a menu button also closes it. A trigger you were already holding when the ring opened
   doesn't count. In combat, B and a second tap still close it. LB and RB don't page between rings
   while one is open. Rings and flyouts also open when you're near a dead enemy you can loot, and
   close when you die.
-- **Ring editor.** Keep up to 8 rings and build them with the controller or the mouse. You can
-  also drag items, spells and collections straight onto a slice. To put a ring's macro on an
+- **Ring editor.** Keep up to 8 rings and build them with the controller or the mouse. It looks
+  like Blizzard's Macro window, with your rings as cards on the left and the selected ring's slots
+  on the right. You can also drag items, spells, collections and macros straight onto a slice. To put a ring's macro on an
   action bar, press Y on the ring (Enable Gamepad UI (Beta) on) and press the slot's button on your
   real bar while holding a trigger, as Blizzard's spellbook does. Mouse players drag the ring card
   onto a bar. Rings only hold items with a use, and items already on your rings stay. On-use gear,
@@ -194,11 +178,20 @@ Options, AddOns, Sofabound has an Open Settings button for the same window.
   your main controller action bars closes the ring and normally still does its usual action. In
   combat, LT and RT on their own don't close rings.
 - If the right stick is already pushed when a ring opens, let go and push again. If you'd rather only
-  tap to use a slice, set "Use Slices With" to Tap Only in the settings.
+  tap to use a slice, set "Use Slices With" to Tap Only in the settings. Macros don't work with it.
 - In the ring editor with Enable Gamepad UI (Beta) on (Options, Gamepad), Blizzard's yellow arrow
   points at the control you're on. With it off, the editor shows no controller focus art.
-- In the Add Slice picker, press LB and RB to switch tabs. Rows already in the ring say "In Ring".
+- In the Add Slice picker, the tabs are the icons down its side. Press LB and RB to switch tabs,
+  or click one. Rows already in the ring say "In Ring".
+- The Macros tab lists your general and character macros. A macro opens a ring if its text contains
+  `SofaboundRing`, so those aren't listed, and dropping one on the editor is refused. If a list has
+  two macros with the same name, only the first that doesn't open a ring is listed. If both lists
+  have the name, the slices say General or Character.
+- To use a macro on a ring, flick: point the right stick at it and let go. This needs Use Slices
+  With set to Flick or Tap. A greyed macro with a question mark is one Sofabound can't find any
+  more, or one that now opens a ring.
 - Going back to Sofabound 0.9.3 or older removes the emote slices from your rings.
+- Going back to Sofabound 0.12.0 or older removes the macro slices from your rings.
 - To dismount, pick the mount you're riding in a ring, even in combat. It shows the same glowing
   icon as on your action bar.
 - On the editor's "Style" row, press Left or Right to change the ring's style, or A to choose it
@@ -206,7 +199,8 @@ Options, AddOns, Sofabound has an Open Settings button for the same window.
 - In the editor, press Y on a ring to place its macro. Hold a trigger and press a button on your
   action bar. If the slot already has an action, you hold it: place it on another slot, or let go of
   the trigger and press B to go back and leave it off your bar. Everything you've placed stays.
-  Placing needs Enable Gamepad UI (Beta) on. A ring's macro is named `SB Ring` followed by the
+  The editor hides while you place, and comes back when
+  you're done. Placing needs Enable Gamepad UI (Beta) on. A ring's macro is named `SB Ring` followed by the
   ring's ID.
 - Other windows, like your bags, can stay open while you place a ring. If a pop-up or loot window is
   open, finish with it first.
