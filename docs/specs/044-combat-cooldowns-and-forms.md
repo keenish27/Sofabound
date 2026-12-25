@@ -1,6 +1,6 @@
 # 044: Combat cooldowns, turning forms off, and mounting from a form
 
-Status: Approved (user, 2026-12-25)
+Status: Built
 Client: WoW Forever, Interface 16001
 Version bump: patch (0.12.1 → 0.12.2) (user decision, 2026-12-25)
 Major UI change: no (slices keep their look; the existing swipe and grey now also work in combat)
