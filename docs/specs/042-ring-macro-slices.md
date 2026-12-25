@@ -1,6 +1,6 @@
 # 042: Macro slices in rings
 
-Status: Approved
+Status: Built
 Client: WoW Forever, Interface 16001
 Version bump: patch (0.12.0 → 0.12.1) (user decision, 2026-12-24)
 Major UI change: yes (a ninth side tab in the Add slice picker, which has no room left for it)
