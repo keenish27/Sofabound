@@ -3,7 +3,7 @@ Spec: docs/specs/044-combat-cooldowns-and-forms.md
 
 | Task | Title | Depends on | Sensitive | UI | Status |
 |---|---|---|---|---|---|
-| T1 | Show spell cooldowns in combat | none | yes | no | todo |
+| T1 | Show spell cooldowns in combat | none | yes | no | done |
 | T2 | Turn Stealth and forms off, and mount from a form | T1 | yes | no | todo |
 | T3 | Update the docs and What's New, and set version 0.12.2 | T2 | no | no | todo |
 
@@ -62,6 +62,7 @@ T3 sets the TOC to 0.12.2, so the separate release step is skipped. T1 and T2 le
 - **User, any character (AC11), `/reload` first:** C1, C2, C3, in both styles. For C3 also check a spell whose cooldown ends just after another cast. Then ordinary spell, item and mount slices, by flick and by A.
 - **For the player who reported it (AC12), a separate short section in plain words:** T1, T2 and F1, by flick and by A. Also a slice holding a lower rank (it casts the highest, and note whether it looks greyed); a Bear
   Form slice once Dire Bear is known; Prowl; another form's slice while in a form; a mount picked in combat while in a form (the form stays). Shadowform needs a priest, who should also mount in Shadowform.
+- From T1: in the C1 test, watch for "Interface action failed" too, because a `pcall` can't hide a blocked action.
 - Record the results in the spec, and what other specs need in `docs/client-facts.md`.
 
 ## Gaps

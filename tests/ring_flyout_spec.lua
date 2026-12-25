@@ -471,17 +471,23 @@ describe("RingFlyout (spec 023 T5)", function()
       assert.is_false(bread.cooldown:IsShown())
     end)
 
-    it("shows a secret count as it is, and a secret cooldown draws no swipe and doesn't grey", function()
+    it("shows a secret count as it is; a secret cooldown shows and greys for a spell, but not an item", function()
       -- Ordinary values marked as secret: without the guards, 0 and this cooldown would both grey.
       local secrets = { [0] = true, [777] = true }
       wow.items[WATER].cooldown = { start = 777, duration = 60, enable = true }
+      local object = {}
+      wow.spells[HEAL].cooldown = { startTime = 777, duration = 60, isEnabled = true, isActive = true,
+        modRate = 1, isOnGCD = false }
+      wow.spells[HEAL].cooldownObject = object
       _G.issecretvalue = function(value) return secrets[value] == true end
-      local _, flyout = NewRing({ { kind = "item", id = WATER } })
+      local _, flyout = NewRing({ { kind = "item", id = WATER }, { kind = "spell", id = HEAL } })
       Tap()
       assert.equal(0, flyout.entries[1].count:GetText()) -- not turned into a string
       assert.is_true(flyout.entries[1].count:IsShown())
       assert.is_false(flyout.entries[1].greyed)
       assert.is_nil(flyout.entries[1].cooldown.cooldown)
+      assert.is_true(flyout.entries[2].greyed)
+      assert.equal(object, flyout.entries[2].cooldown.cooldown.object)
     end)
 
     it("redraws an open flyout on the existing update events, in combat too", function()

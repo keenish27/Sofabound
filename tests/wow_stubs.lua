@@ -255,8 +255,9 @@ M.settingsPanelHides = 0 -- times the fake SettingsPanel's OnHide ran (Blizzard'
 M.items = {}
 M.spellLoadRequests = {} -- spell IDs passed to C_Spell.RequestLoadSpellData, in order
 M.itemLoadRequests = {} -- item IDs passed to C_Item.RequestLoadItemDataByID, in order
--- Spell data C_Spell / C_SpellBook read, by spell ID: { name, icon, known, usable, cooldown = info }.
--- `cooldown` is a SpellCooldownInfo table returned as is; missing: an inactive cooldown.
+-- Spell data C_Spell / C_SpellBook read, by spell ID: { name, icon, known, usable, cooldown = info,
+-- cooldownObject }. `cooldown` is a SpellCooldownInfo table returned as is; missing: an inactive
+-- cooldown. `cooldownObject` is what GetSpellCooldownDuration returns.
 M.spells = {}
 -- Bag contents C_Container reads: M.bags[bagIndex] = { size = <slots>, [slot] = itemID }.
 M.bags = {}
@@ -1086,6 +1087,19 @@ function Cooldown:SetCooldown(start, duration, modRate)
   if type(start) == "number" and type(duration) == "number" and start > 0 and duration > 0 then
     self:Show()
   end
+end
+--- SetCooldownFromDurationObject(duration, clearIfZero = true) (FrameAPICooldownDocumentation.lua:305):
+--  protected and refusing secrets like SetCooldown, and `duration` isn't Nilable. Records
+--  `cooldown` = { object } and shows the frame. A zero duration (which clears) isn't modeled.
+function Cooldown:SetCooldownFromDurationObject(duration, clearIfZero)
+  if IsSecretArg(duration) or IsSecretArg(clearIfZero) then
+    error("SetCooldownFromDurationObject: secret values are only allowed from untainted code", 2)
+  end
+  if duration == nil then error("SetCooldownFromDurationObject: duration is required", 2) end
+  if Blocked(self, "SetCooldownFromDurationObject") then return end
+  self.cooldown = { object = duration }
+  self.cooldownCalls[#self.cooldownCalls + 1] = { "object", duration, clearIfZero }
+  self:Show()
 end
 function Cooldown:Clear()
   if Blocked(self, "Clear") then return end
@@ -2627,6 +2641,11 @@ local function NewCSpell()
       local spell = M.spells[spellID]
       if not spell then return nil end
       return spell.cooldown or INACTIVE_COOLDOWN
+    end,
+    -- LuaDurationObject (MayReturnNothing): the spell's `cooldownObject`, or nothing without one.
+    GetSpellCooldownDuration = function(spellID)
+      local spell = M.spells[spellID]
+      if spell and spell.cooldownObject ~= nil then return spell.cooldownObject end
     end,
     -- isUsable, insufficientPower (both booleans, not Nilable).
     IsSpellUsable = function(spellID)
