@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.1 — 2026-12-24
+- New: rings can hold your own macros. Add one from the new Macros tab in the Add Slice picker, or drag it from Blizzard's Macro window. Macros that open a Sofabound ring can't be added.
+- To run a macro, flick the right stick toward it. A second tap won't run one, so macros don't work with Use Slices With set to Tap Only.
+
 ## 0.12.0 — 2026-12-23
 - New: with a controller, a Flight List opens beside the flight master's map, listing the places you can fly to by zone, with their prices. It starts on where you are; go up and down with the D-pad, watch the route on the map, and press A to fly. LB goes to the map and RB back to the list.
 - The list needs Enable Gamepad UI (Beta) on; with it off, and for mouse players, the flight map is as before. It hides in combat. It's on by default; turn off "Flight List" on the Windows page of Sofabound Settings if you don't want it.
