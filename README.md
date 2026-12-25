@@ -9,9 +9,13 @@ It targets World of Warcraft: Forever (interface 16001).
 - **Macros in rings.** A ring can now hold your macros. Add one from the Add Slice picker's new
   Macros tab, the last one, or drag it from Blizzard's Macro window onto a slice. Macros that open a
   Sofabound ring can't be added.
-- **Flick to use a macro.** Open the ring, point the right stick at the macro and let go. A second
-  tap closes the ring without running it and says so in red, so with Use Slices With set to Tap
-  Only, macros don't work.
+- **Press A to use a slice.** Use Slices With now offers Flick or Press A. With Press A, push the
+  right stick toward a slice and let go: it stays lit. Then press A to use it, or B to only close
+  the ring. Macros work with either choice.
+- **A second tap only closes.** Tapping a ring's button again no longer uses a slice. If you had Tap
+  Only, you now have Press A. Flick or Tap is now Flick: let go of the stick to use a slice.
+- **Button hints.** With Press A, an open ring or flyout shows A Use and B Close. To hide the line
+  on flyouts, turn off "Flyout Button Hints".
 - **Greyed macros.** If you delete or rename a macro, or edit it to open a ring, its slice stays,
   greyed with a question mark, and does nothing. It works again once you have a macro of that name
   that doesn't open a ring.
@@ -39,8 +43,8 @@ It targets World of Warcraft: Forever (interface 16001).
   `/sofa settings`, a right-click on the minimap button, the ring editor's new Settings button, or
   Open Settings under Options, AddOns, Sofabound. It works out of combat only, and closes when
   combat starts.
-- **Two new choices.** Default Ring Style (Ring or Flyout) and Use Slices With (Flick or Tap, or
-  Tap Only) replace two checkboxes. What you had chosen stays.
+- **Two new choices.** Default Ring Style (Ring or Flyout) and Use Slices With replace two
+  checkboxes. What you had chosen stays.
 - **Defaults.** The window's Defaults button resets all settings, or only the page you're on. Your
   rings don't change.
 - **B keeps what you've placed.** When you place a ring on your action bar, B now works as in
@@ -91,20 +95,21 @@ It targets World of Warcraft: Forever (interface 16001).
   page. Each player is thanked at most once every 5 minutes, and buffs you get in combat are
   skipped.
 - **Controller Item Rings.** A ring has 8 slices. Each can hold an item, spell, mount, battle pet,
-  toy, profession, emote, macro or on-use gear. Emotes play at your target, as `/dance` would. Open it as
-  a radial menu shaped like Blizzard's Start-button menu, or as a flyout around the button you
+  toy, profession, emote, macro or on-use gear. Emotes play at your target, as `/dance` would. Open
+  it as a radial menu shaped like Blizzard's Start-button menu, or as a flyout around the button you
   tapped. Default Ring Style picks one for every ring whose own Style is Default. If the ring's
   macro isn't on a controller action bar button, the flyout opens in the middle of the screen. Tap
-  the ring's action bar button to open
-  it, aim with the right stick, then tap again to use that slice, or just let go of the stick to
-  use it (with Use Slices With set to Tap Only, you always tap again). Macros are the exception:
-  only letting go of the stick runs one. B normally closes the ring
-  and also does its usual action. Opening your bags, a window or the map doesn't close a ring or
-  flyout, but opening the ring editor does. Out of combat, letting go of LB, RB, LT, RT, a stick
-  click or a menu button also closes it. A trigger you were already holding when the ring opened
-  doesn't count. In combat, B and a second tap still close it. LB and RB don't page between rings
-  while one is open. Rings and flyouts also open when you're near a dead enemy you can loot, and
-  close when you die.
+  the ring's action bar button to open it, and aim with the right stick. Use Slices With sets how
+  you use a slice. With Flick (the default), let go of the stick to use it. With Press A, let go and
+  the slice stays lit, then press A to use it. While a Press A ring is open, it shows A Use and B
+  Close, A does nothing when no slice is lit, and A never does its usual action. In both modes,
+  tapping the ring's button again only closes it. With Flick, B normally closes the ring and also
+  does its usual action. With Press A, B only closes it. Opening your bags, a window or the map
+  doesn't close a ring or flyout, but opening the ring editor does. Out of combat, letting go of LB,
+  RB, LT, RT, a stick click or a menu button also closes it. A trigger you were already holding when
+  the ring opened doesn't count. In combat, B and a second tap still close it. LB and RB don't page
+  between rings while one is open. Rings and flyouts also open when you're near a dead enemy you can
+  loot, and close when you die.
 - **Ring editor.** Keep up to 8 rings and build them with the controller or the mouse. It looks
   like Blizzard's Macro window, with your rings as cards on the left and the selected ring's slots
   on the right. You can also drag items, spells, collections and macros straight onto a slice. To put a ring's macro on an
@@ -175,10 +180,17 @@ Options, AddOns, Sofabound has an Open Settings button for the same window.
 - To open every ring as a flyout unless you choose otherwise, set "Default Ring Style" to Flyout
   on the settings window's Rings page.
 - While a ring or flyout is open, the left stick still moves your character. Pressing a button on
-  your main controller action bars closes the ring and normally still does its usual action. In
-  combat, LT and RT on their own don't close rings.
-- If the right stick is already pushed when a ring opens, let go and push again. If you'd rather only
-  tap to use a slice, set "Use Slices With" to Tap Only in the settings. Macros don't work with it.
+  your main controller action bars closes the ring and normally still does its usual action. With
+  Press A, A and B don't: A uses the lit slice and B only closes. In combat, LT and RT on their own
+  don't close rings.
+- If the right stick is already pushed when a ring opens: with Flick, let go and push again. With
+  Press A, the slice you're pointing at is lit while you hold the stick, and A uses it. If you let
+  go first, nothing is lit until you push again.
+- With Press A, a ring whose button is on A still opens with A. Close it with B, since A uses a
+  slice while it's open.
+- "Flyout Button Hints" is under Use Slices With on the settings window's Rings page. It only
+  affects flyouts, as the Ring style always shows the A Use and B Close line with Press A. It's
+  greyed while Use Slices With is Flick or Controller Item Rings is off.
 - In the ring editor with Enable Gamepad UI (Beta) on (Options, Gamepad), Blizzard's yellow arrow
   points at the control you're on. With it off, the editor shows no controller focus art.
 - In the Add Slice picker, the tabs are the icons down its side. Press LB and RB to switch tabs,
@@ -187,9 +199,8 @@ Options, AddOns, Sofabound has an Open Settings button for the same window.
   `SofaboundRing`, so those aren't listed, and dropping one on the editor is refused. If a list has
   two macros with the same name, only the first that doesn't open a ring is listed. If both lists
   have the name, the slices say General or Character.
-- To use a macro on a ring, flick: point the right stick at it and let go. This needs Use Slices
-  With set to Flick or Tap. A greyed macro with a question mark is one Sofabound can't find any
-  more, or one that now opens a ring.
+- A macro on a ring is used like any other slice, by flick or with A. A greyed macro with a
+  question mark is one Sofabound can't find any more, or one that now opens a ring.
 - Going back to Sofabound 0.9.3 or older removes the emote slices from your rings.
 - Going back to Sofabound 0.12.0 or older removes the macro slices from your rings.
 - To dismount, pick the mount you're riding in a ring, even in combat. It shows the same glowing
@@ -236,11 +247,11 @@ Sofabound's settings page in combat. It comes from Blizzard's code that sets up 
 navigation for the page, and it can appear even if you haven't used a ring. Moving around the page
 with the controller might not work properly in combat, so change your settings after the fight.
 
-**Removing Sofabound.** With "Use Slices With" set to Flick or Tap, Sofabound turns on the game's
-GamePadStickAxisButtons setting while a ring or flyout is open, and puts your own value back when
-it closes. If the game closed with a ring open, Sofabound puts it back at your next login. If
-you've removed Sofabound since then and Blizzard's gamepad spell flyout closes when you push the
-right stick, type `/run C_CVar.SetCVar("GamePadStickAxisButtons", "0")`.
+**Removing Sofabound.** Sofabound turns on the game's GamePadStickAxisButtons setting while a ring
+or flyout is open, with Flick and with Press A, and puts your own value back when it closes. If the
+game closed with a ring open, Sofabound puts it back at your next login. If you've removed Sofabound
+since then and Blizzard's gamepad spell flyout closes when you push the right stick, type
+`/run C_CVar.SetCVar("GamePadStickAxisButtons", "0")`.
 
 ## License
 

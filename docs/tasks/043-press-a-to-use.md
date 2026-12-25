@@ -6,7 +6,7 @@ Spec: docs/specs/043-press-a-to-use.md
 | T1 | Use the lit slice with A, and close with B | none | yes | no | done |
 | T2 | Add the button hint, its setting and the new choice names | T1 | yes | yes | done |
 | T3 | Make a second tap only close the ring | T2 | yes | no | done |
-| T4 | Update the README, CHANGELOG and What's New | T3 | no | yes | todo |
+| T4 | Update the README, CHANGELOG and What's New | T3 | no | yes | done |
 
 Why this order: slices, macros included, can be used in both modes after every task. Until T3 a second tap also still uses a slice,
 so nothing is lost while A arrives. T2 comes before T3 so that no commit offers "Flick or Tap" or "Tap Only" when tapping can't use a slice.

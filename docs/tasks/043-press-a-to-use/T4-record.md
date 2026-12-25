@@ -1,0 +1,12 @@
+# Record: T4: Update the README, CHANGELOG and What's New
+- Completed: 2026-12-25
+- Files: README.md, CHANGELOG.md (0.12.1 entry), Sofabound/WhatsNewNotes.lua, tests/whats_new_spec.lua, tests/release_docs_spec.lua (edits)
+- Review rounds: 2
+  - Round 1: the README said what the hint and A do without naming Press A, which is wrong for Flick. Fixed, with three nits.
+  - Round 2: targeted check (nothing under `Sofabound/` changed), approved.
+- Security: not needed (Sensitive: no)
+- Design: APPROVE (two README nits, both fixed)
+- Tests: the three new notes; README names the old choices only in the upgrade note; luacheck clean, busted 6146 passing, 0 pending
+- Unverified: how the three notes wrap in the What's New window (estimated to fit; the list scrolls if not)
+- Carry to test plan: What's New shows all three notes with nothing cut off. If N5 fails, recheck the README's "A never does its usual action".
+- Carry to release: the user updates the CurseForge description by hand

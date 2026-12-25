@@ -54,12 +54,12 @@ describe("What's New notes (spec 041 AC10)", function()
 
   it("are the 0.12.1 ones", function()
     assert.same({ version = "0.12.1",
-      { heading = "Macros in Rings", text = "Rings can now hold your macros. Open the ring, point the right stick "
-        .. "at a macro and let go. You have to flick like this: a second tap won't run it." },
-      { heading = "Adding a Macro", text = "In the ring editor, choose one on the new Macros tab, or drag it from "
-        .. "the Macro window. Macros that open a ring can't be added." },
-      { heading = "Tap Only", text = "Macros don't work with Use Slices With set to Tap Only. To use them, set it "
-        .. "to Flick or Tap on the Rings page in Sofabound Settings." },
+      { heading = "Macros in Rings", text = "Rings can now hold your macros. In the ring editor, choose one on "
+        .. "the new Macros tab, or drag it from the Macro window. Macros that open a ring can't be added." },
+      { heading = "Press A to Use a Slice", text = "New choice for Use Slices With, on the Rings page of Sofabound "
+        .. "Settings: push the right stick toward a slice, let go, then press A to use it or B to close the ring." },
+      { heading = "Tapping Again Closes the Ring", text = "Tapping a ring's button again now only closes it. If you "
+        .. "had Tap Only, you now have Press A. Flick or Tap is now Flick: let go of the stick to use a slice." },
     }, Notes.NOTES)
   end)
 
