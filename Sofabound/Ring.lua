@@ -1,8 +1,8 @@
 -- One controller item ring (spec 008): a hidden secure button that a macro clicks
 -- (`/click SofaboundRing<ID>`), a protected ring frame, and a close button. B is bound to the close
--- button while the ring is open, unless the action bar buttons are watched (see below). Tap once to
--- open, aim with the right stick, tap again to use the slice the stick points at (or close with the
--- stick centered). Every ring is an instance made by
+-- button while the ring is open, unless the action bar buttons are watched (see below) and the session
+-- isn't a Press A one. Tap once to open, aim with the right stick, tap again to use the slice the stick
+-- points at (or close with the stick centered). Every ring is an instance made by
 -- Ring.New(record); there is no module-level "the ring".
 --
 -- Sessions: one ring is open at a time. The header's `opener-index` is the ring whose button opened
@@ -16,16 +16,22 @@
 -- Watching the action bar buttons (spec 023): RingBarWatch.lua wraps Blizzard's 32 gamepad bar
 -- buttons with BAR_PRE_SNIPPET and BAR_POST_SNIPPET. After a press has run Blizzard's click, they end
 -- the session that was open before it, if it's still open. The header's `bars-watched` attribute
--- turns them on, and the open snippet then doesn't bind B. It's set once all 32 wraps are confirmed,
--- and never cleared. Until then, those two snippets do nothing and B closes the ring through the
--- close button. If it's set while a ring is open, B stays bound to the close button until that
--- session ends.
+-- turns them on, and the open snippet then binds B only in a Press A session. It's set once all 32
+-- wraps are confirmed, and never cleared. Until then, those two snippets do nothing and B closes the
+-- ring through the close button. If it's set while a ring is open, B stays bound to the close button
+-- until that session ends.
+--
+-- Press A (spec 043): one button for all rings, SofaboundRing_Use, uses the lit slice (USE_SNIPPET). The
+-- header's `press-open` marks a session opened in that mode. Everything goes by it, never by the saved
+-- option, which a mouse click can change while a ring is open.
+-- The lit slice is `flick-aim`, else the slot the live stick points at; Ring.GetFlickAim and
+-- RingDisplay.AimedSlot follow the same rule, so A always uses what's lit.
 --
 -- Flicking the right stick (spec 026): four flick buttons, one per stick key (F5; Ring.FLICK_NAMES:
 -- SofaboundRing_FlickUp, _FlickDown, _FlickLeft and _FlickRight), made once with the header. While
--- `flick-enabled` is set, the open snippet binds each of the right stick's four direction keys
--- (PADRSTICKUP, PADRSTICKDOWN, PADRSTICKLEFT and PADRSTICKRIGHT) on the header to its own flick button,
--- with the mouse-button names KeyUp, KeyDown, KeyLeft and KeyRight, so their shared snippet
+-- `flick-enabled` or `press-enabled` is set, the open snippet binds each of the right stick's four
+-- direction keys (PADRSTICKUP, PADRSTICKDOWN, PADRSTICKLEFT and PADRSTICKRIGHT) on the header to its
+-- own flick button, with the mouse-button names KeyUp, KeyDown, KeyLeft and KeyRight, so their shared snippet
 -- (FLICK_SNIPPET) knows which key fired. In game, with all four keys on one button, the last key let go
 -- after a roll usually sent no click; with one button per key every release arrived (spec 026 F5's key
 -- test). The keys fire only while the game's
@@ -74,6 +80,7 @@
 --    bound by name like the close buttons. The "_" means no ring button (SofaboundRing<ID>) can take
 --    one. If a frame already has any of the four names, no flick button is made or wrapped: rings still
 --    work, and the open snippet binds no stick key (it checks all four of the header's framerefs).
+--    SofaboundRing_Use follows the same rules. Without it, a Press A session works as Flick.
 --  * The ring frame and the header stay unnamed.
 --  * The header's OnAttributeChanged hook (spec 026 F3) is insecure and runs inside the snippets'
 --    SetAttribute, in combat too. It only reads (`opener-index`) and calls RingFlick.SessionChanged,
@@ -82,9 +89,10 @@
 --    attributes or bindings. It's set once, when the header is made (out of combat).
 --  * In combat only the restricted environment changes anything: the snippets below set `open`,
 --    `type`, `item`, `spell`, `toy`, `pet-guid`, `mount-id`, `emote-token`, `macro-tapped` (and clear `macro` and
---    `macrotext`), `opener-index` and `session`, show/hide ring frames, and bind or unbind B; the flick snippet sets
---    the same action attributes, `macro` and `useOnKeyDown` on the flick button it runs on, and `flick-aim` and
---    `flick-key-*` on the header; and the open snippet binds the four stick keys.
+--    `macrotext`), `opener-index`, `session` and `press-open`, show/hide ring frames, and bind or unbind A and B;
+--    the flick snippet sets the same action attributes, `macro` and `useOnKeyDown` on the flick button it runs on,
+--    and `flick-aim` and `flick-key-*` on the header; the A button's snippet sets the action attributes and `macro`
+--    on that button; and the open snippet binds the four stick keys.
 --    Insecure code sets attributes and framerefs only out of combat; every insecure API returns
 --    false (or nil) in combat and changes nothing.
 --  * Pets (spec 015 T6): the game doesn't run a secure button's macro text when a macro pressed the
@@ -109,15 +117,17 @@
 --    emote in and out of combat with no errors or blocked actions. A secure `/emote` macro text can't
 --    be used (macro text doesn't run on a button a macro pressed, as for pets). Its result is ignored
 --    and nothing is printed. BuffThanks.lua has the only other C_ChatInfo call.
---  * Macros (spec 042) run by flick only: the ring button is pressed by a macro, and the game won't run
---    one macro from inside another. A second tap sets `macro-tapped`, and PostClick shows red text.
---  * One binding owner per session: the header. Unless `bars-watched` is set, the open snippet binds
---    PAD2 (the opener's close button) on the header, which is never hidden. While `flick-enabled` is
+--  * Macros (spec 042) run by flick or A, never by a second tap: the ring button is pressed by a
+--    macro, and the game won't run one macro from inside another. A second tap sets
+--    `macro-tapped`, and PostClick shows red text.
+--  * One binding owner per session: the header. Unless `bars-watched` is set, or always in a Press A
+--    session, the open snippet binds PAD2 (the opener's close button) on the header, which is never
+--    hidden. A Press A session also binds PAD1 (the A button). While `flick-enabled` or `press-enabled` is
 --    set, it also binds the four stick keys there (each to its flick button). The close-all snippet
---    clears them all and resets the flick state, and every close path ends in it: use (by a second tap
---    or a flick), the close button, a centered tap, a watched press, spec 025's button presses (CloseAll),
---    the state driver, CloseAll, SetSlices, Close or Retire on the ring in the session, and opening a
---    ring.
+--    clears them all and resets the flick state and `press-open`, and every close path ends in it: use
+--    (by a second tap, a flick or A), the close button, a centered tap, a watched press, spec 025's
+--    button presses (CloseAll), the state driver, CloseAll, SetSlices, Close or Retire on the ring in
+--    the session, and opening a ring.
 --  * Flick pets, mounts and emotes: each flick button's insecure PostClick (set once at creation, out
 --    of combat) summons, dismounts or performs exactly like the ring button's, but on either edge,
 --    because a mislabeled release is a down click. The snippet clears `pet-guid`, `mount-id` and
@@ -127,8 +137,10 @@
 --    through SecureHandlerExecute, out of combat.
 --  * One shared header (SecureHandlerStateTemplate) holds every ring's frameref, the
 --    enabled flag, the flick flag (`flick-enabled`, spec 026: whether RingFlick.lua says flick is
---    active; set out of combat only, through Ring.SetFlickEnabled), the flick buttons' framerefs
---    (`ring-flick-<KeyName>`) and the flick state, the stick index, the session's opener and number,
+--    active; set out of combat only, through Ring.SetFlickEnabled), the same for Press A
+--    (`press-enabled`, Ring.SetPressEnabled), the flick buttons' and the A button's framerefs
+--    (`ring-flick-<KeyName>`, `ring-use`), the flick state and `press-open`, the stick
+--    index, the session's opener and number,
 --    the close snippets and the state driver that closes rings on death, vehicle UI or a pet battle. A new ring
 --    only registers itself with it.
 --  * Nothing touches Blizzard's gamepad-mode binding groups, its binding manager or its
@@ -185,6 +197,8 @@ Ring.FLICK_NAMES = {
   KeyRight = "SofaboundRing_FlickRight",
 }
 Ring.FLICK_CENTER = 0.5
+-- The A button's global name (spec 043), bound by name too.
+Ring.USE_NAME = "SofaboundRing_Use"
 -- Spec 026 F4: at least this far from the center, an event other than a push aims from the stick keys
 -- held (one key: its side; two next to each other: the corner between) when that slot is the reading's
 -- or next to it. At full tilt the reading was 1.0 to 1.13 in game; a diagonal flick's first key lets go
@@ -212,14 +226,15 @@ end
 ring:SetAttribute("open", false)
 ]]
 
--- Header attribute: ends the session. Hides every ring, clears every binding the header owns (B and
--- the four stick keys), forgets the opener and resets the flick state (spec 026).
+-- Header attribute: ends the session. Hides every ring, clears every binding the header owns (A, B and
+-- the four stick keys), forgets the opener and resets the flick state and `press-open`.
 Ring.CLOSE_ALL_SNIPPET = [[
 local total = tonumber(self:GetAttribute("ring-count")) or 0
 for i = 1, total do
   self:RunAttribute("_ring-hide", i)
 end
 self:ClearBindings()
+self:SetAttribute("press-open", nil)
 self:SetAttribute("opener-index", nil)
 self:SetAttribute("flick-aim", nil)
 self:SetAttribute("flick-key-KeyUp", nil)
@@ -262,13 +277,14 @@ local FLICK_KEY_SLOT = {
   LeftUp = tostring(RingMath.MAX_SLICES * 7 / 8 + 1),
 }
 
--- Pieces shared by the second tap and the flick snippet, so they're written once (snippet text rules
--- apply). STICK_TEXT reads the camera stick into locals `x` and `y` (0, 0 without one) and sets locals
--- `dead` and `fallback`. CLEAR_TEXT clears every action attribute but `type` on self. ACTION_TEXT
+-- Pieces shared by the second tap, the flick snippet and the A button's, so they're written once
+-- (snippet text rules apply). STICK_TEXT reads the camera stick into locals `x` and `y` (0, 0 without
+-- one) and sets locals `dead` and `fallback`. CLEAR_TEXT clears every action attribute but `type` on self. ACTION_TEXT
 -- sets self's action from locals `kind` and `value` (a slice's `slice-N-type` and `slice-N-value`):
 -- item/spell/toy set `type` and the attribute of that name; pet, mount and emote clear `type` (no
 -- secure action) and set `pet-guid`, `mount-id` or `emote-token` (spec 030), which the insecure
 -- PostClick reads; anything else clears `type`. Macros stay out of it: a second tap must never run one.
+-- MACRO_TEXT, after ACTION_TEXT, sets a macro's action for the flick and A buttons.
 local STICK_TEXT = [[
 local x, y = 0, 0
 local dead = ]] .. tostring(RingMath.DEAD_ZONE) .. "\n" .. [[
@@ -311,10 +327,19 @@ else
 end
 ]]
 
+local MACRO_TEXT = [[
+if kind == "macro" and value then
+  self:SetAttribute("type", "macro")
+  self:SetAttribute("macro", value)
+end
+]]
+
 -- Ring button pre-click (self = ring button, owner = header). Down clicks are ignored, so one tap
 -- toggles once. Closed: open (or refuse) and cancel the click. Opening ends any session, shows
 -- this ring, makes it the opener, starts a new `session` number, and binds B on the header unless
--- the action bar buttons are watched. While `flick-enabled` is set and all four flick buttons exist, it
+-- the action bar buttons are watched. With `press-enabled` and an A button it's a Press A session: it
+-- sets `press-open` before showing the frame, because the OnShow scripts read it, and always binds A
+-- and B. While `flick-enabled` or `press-enabled` is set and all four flick buttons exist, it
 -- also binds each stick key on the header to its own flick button (spec 026, F5; the close-all it runs
 -- first has reset the flick state). Open (the opener's second tap): pick the slot (1..8) from the
 -- stick, set this button's action for it (or clear type), close the session, and let the click
@@ -339,14 +364,21 @@ if not self:GetAttribute("open") then
   if owner:GetAttribute("state-ringblock") == "block" then return false end
   if (tonumber(self:GetAttribute("slice-count")) or 0) < 1 then return false end
   owner:RunAttribute("_ring-closeall")
+  local use = owner:GetAttribute("press-enabled") and owner:GetFrameRef("ring-use")
+  if use then
+    owner:SetAttribute("press-open", true)
+  end
   local index = tonumber(self:GetAttribute("ring-index"))
   local frame = self:GetFrameRef("ring-frame")
   frame:Show()
   frame:EnableGamePadStick(true)
-  if not owner:GetAttribute("bars-watched") then
+  if use or not owner:GetAttribute("bars-watched") then
     owner:SetBindingClick(true, "PAD2", self:GetFrameRef("ring-close"))
   end
-  if owner:GetAttribute("flick-enabled") then
+  if use then
+    owner:SetBindingClick(true, "PAD1", use)
+  end
+  if owner:GetAttribute("flick-enabled") or owner:GetAttribute("press-enabled") then
     local flickUp = owner:GetFrameRef("ring-flick-KeyUp")
     local flickDown = owner:GetFrameRef("ring-flick-KeyDown")
     local flickLeft = owner:GetFrameRef("ring-flick-KeyLeft")
@@ -407,6 +439,9 @@ owner:RunAttribute("_ring-close", self:GetAttribute("ring-index"))
 --     opener's slice-count): clear `flick-aim` and cancel; the ring stays open. Otherwise set self's
 --     action from the opener's slice (ACTION_TEXT, then a macro's), set `useOnKeyDown` to this event's edge, close the
 --     session and let the click run.
+-- In a Press A session (`press-open`) it only aims. An event that isn't a push while no stick key is
+-- marked ends a push from before the opening, so it stores nothing; and the final release keeps the
+-- aim (or clears it on an empty slot) and cancels.
 Ring.FLICK_SNIPPET = [[
 self:SetAttribute("type", nil)
 ]] .. CLEAR_TEXT .. [[
@@ -419,6 +454,11 @@ local slice
 ]] .. RingMath.SnippetFragment() .. [[
 local mark = "flick-key-" .. button
 local push = down and not owner:GetAttribute(mark)
+if owner:GetAttribute("press-open") and not push
+    and not (owner:GetAttribute("flick-key-KeyUp") or owner:GetAttribute("flick-key-KeyDown")
+      or owner:GetAttribute("flick-key-KeyLeft") or owner:GetAttribute("flick-key-KeyRight")) then
+  return false
+end
 if push and not slice then
   dead = ]] .. tostring(Ring.FLICK_PUSH_DEAD) .. "\n" .. RingMath.SnippetFragment() .. [[
   if not slice and not (owner:GetAttribute("flick-key-KeyUp") or owner:GetAttribute("flick-key-KeyDown")
@@ -497,14 +537,32 @@ if aim > (tonumber(ring:GetAttribute("slice-count")) or 0) then
   owner:SetAttribute("flick-aim", nil)
   return false
 end
+if owner:GetAttribute("press-open") then return false end
 local kind = ring:GetAttribute("slice-" .. aim .. "-type")
 local value = ring:GetAttribute("slice-" .. aim .. "-value")
-]] .. ACTION_TEXT .. [[
-if kind == "macro" and value then
-  self:SetAttribute("type", "macro")
-  self:SetAttribute("macro", value)
-end
+]] .. ACTION_TEXT .. MACRO_TEXT .. [[
 self:SetAttribute("useOnKeyDown", down and true or false)
+owner:RunAttribute("_ring-close", index)
+]]
+
+-- The A button's pre-click (spec 043; self = the A button, owner = header). Every event clears the action
+-- first and only a press may use a slice, so the release of the press that opened a ring does nothing.
+-- The slice fragment resets `slice`, so it runs only when no aim is stored.
+Ring.USE_SNIPPET = [[
+self:SetAttribute("type", nil)
+]] .. CLEAR_TEXT .. [[
+if not down or not owner:GetAttribute("press-open") then return false end
+local index = tonumber(owner:GetAttribute("opener-index"))
+local ring = index and owner:GetFrameRef("ring-" .. index)
+if not ring then return false end
+local slice = tonumber(owner:GetAttribute("flick-aim"))
+if not slice then
+]] .. STICK_TEXT .. RingMath.SnippetFragment() .. [[
+end
+if not slice or slice > (tonumber(ring:GetAttribute("slice-count")) or 0) then return false end
+local kind = ring:GetAttribute("slice-" .. slice .. "-type")
+local value = ring:GetAttribute("slice-" .. slice .. "-value")
+]] .. ACTION_TEXT .. MACRO_TEXT .. [[
 owner:RunAttribute("_ring-close", index)
 ]]
 
@@ -541,6 +599,7 @@ local header
 local ringCount = 0
 local wantEnabled = true
 local wantFlick = false -- off until RingFlick.lua applies whether flick is active
+local wantPress = false -- the same for Press A
 local stickIndex = Ring.FALLBACK_STICK_INDEX
 local instances = {}        -- every ring made by Ring.New, in registration order
 local byButton = {}         -- ring button -> instance (for reuse)
@@ -595,6 +654,27 @@ local function NewFlickButtons()
   end
 end
 
+-- Insecure PostClick of the A button. It ignores releases: one that reached a second summon would dismiss
+-- the pet again.
+local function OnUsePostClick(use, _, down)
+  if down then
+    OnFlickPostClick(use)
+  end
+end
+
+-- The A button (spec 043), made once with the header, out of combat. `useOnKeyDown` outranks the player's
+-- ActionButtonUseKeyDown, so it always acts on the press. Nothing is made if another addon has the name.
+local function NewUseButton()
+  if _G[Ring.USE_NAME] ~= nil then
+    return
+  end
+  local use = NewSecureButton(Ring.USE_NAME, "AnyDown", "AnyUp")
+  use:SetAttribute("useOnKeyDown", true)
+  SecureHandlerSetFrameRef(header, "ring-use", use)
+  SecureHandlerWrapScript(use, "OnClick", header, Ring.USE_SNIPPET)
+  use:SetScript("PostClick", OnUsePostClick)
+end
+
 -- xpcall handler for the header hook, like Rings.lua's: reports the error to the error handler (looked up
 -- when it happens), and xpcall returns, so the snippet whose SetAttribute ran the hook carries on.
 local function ReportHookError(err)
@@ -625,10 +705,12 @@ local function EnsureHeader()
   frame:SetAttribute("ring-count", 0)
   frame:SetAttribute("rings-enabled", wantEnabled)
   frame:SetAttribute("flick-enabled", wantFlick)
+  frame:SetAttribute("press-enabled", wantPress)
   frame:SetAttribute("stick-index", stickIndex)
   frame:HookScript("OnAttributeChanged", OnHeaderAttributeChanged)
   header = frame
   NewFlickButtons()
+  NewUseButton()
   RegisterStateDriver(frame, "ringblock", Ring.STATE_DRIVER)
   return frame
 end
@@ -638,13 +720,16 @@ function Ring.GetHeader()
   return header
 end
 
---- The slot a flick's release would use (spec 026, for the display): the header's `flick-aim`, a whole
--- number 1-8, while at least one stick key is marked down (`flick-key-*`); otherwise nil (no header,
--- nothing marked, no aim, or any other value). Read only; safe any time, in combat too.
+--- The slot a flick's release or A would use, for the display: the header's `flick-aim`, a whole number
+-- 1-8, while at least one stick key is marked down (`flick-key-*`) or in a Press A session; otherwise nil.
+-- Read only; safe any time, in combat too.
 function Ring.GetFlickAim()
   local aim = header and header:GetAttribute("flick-aim")
   if type(aim) ~= "number" or aim < 1 or aim > RingMath.MAX_SLICES or aim ~= math_floor(aim) then
     return nil
+  end
+  if header:GetAttribute("press-open") then
+    return aim
   end
   for _, name in ipairs(FLICK_BUTTONS) do
     if header:GetAttribute("flick-key-" .. name) then
@@ -1250,7 +1335,7 @@ function Ring.SetEnabled(enabled)
   return true
 end
 
---- Whether an opening ring binds the right stick's direction keys (spec 026): the header's
+--- Whether an opening ring starts a Flick session (spec 026): the header's
 --  `flick-enabled`, from RingFlick.lua. A header made later gets the value too. Doesn't change an
 --  open ring's bindings.
 function Ring.SetFlickEnabled(enabled)
@@ -1264,16 +1349,41 @@ function Ring.SetFlickEnabled(enabled)
   return true
 end
 
+--- Whether an opening ring starts a Press A session (spec 043): the header's `press-enabled`, with the
+--  same rules as Ring.SetFlickEnabled. An open ring keeps the mode it opened with.
+function Ring.SetPressEnabled(enabled)
+  if InCombatLockdown() then
+    return false
+  end
+  wantPress = enabled and true or false
+  if header then
+    header:SetAttribute("press-enabled", wantPress)
+  end
+  return true
+end
+
 --- Whether a ring session is open: the header's `opener-index` is set (spec 026 F3). False with no
 --  header. Read only; safe any time, in combat too.
 function Ring.IsSessionOpen()
   return header ~= nil and header:GetAttribute("opener-index") ~= nil
 end
 
---- Whether the header's `flick-enabled` is set (spec 026 F3), i.e. an opening ring binds the stick keys.
---  False with no header. Read only; safe any time, in combat too.
+--- Whether the header's `flick-enabled` is set (spec 026 F3), i.e. an opening ring starts a Flick
+--  session. `press-enabled` binds the stick keys too. False with no header. Read only; safe any time, in combat too.
 function Ring.IsFlickEnabled()
   return header ~= nil and header:GetAttribute("flick-enabled") == true
+end
+
+--- Whether the header's `press-enabled` is set. False with no header. Read only; safe any time, in
+--  combat too.
+function Ring.IsPressEnabled()
+  return header ~= nil and header:GetAttribute("press-enabled") == true
+end
+
+--- Whether the open session is a Press A one (`press-open`). False with no header or no ring open. Read
+--  only; safe any time, in combat too.
+function Ring.IsPressOpen()
+  return header ~= nil and header:GetAttribute("press-open") == true
 end
 
 --- Closes every ring.

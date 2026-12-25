@@ -36,7 +36,8 @@
 --  * Both displays use the same code for the data, icon, count, cooldown and greyed look
 --    (EntryInfo, DrawEntry), the aimed slot (AimedSlot) and the stick timer (PollDue).
 --  * The aimed slot (spec 026): while a flick holds a right-stick direction, it's the slot the
---    release will use, read through Ring.GetFlickAim (looked up at call time; it reads the header's
+--    release will use, and in a Press A session (spec 043) the slot A will use, also after the stick is
+--    let go. It's read through Ring.GetFlickAim (looked up at call time; it reads the header's
 --    attributes and never writes one). Otherwise it's the live stick, as above. A missing, raising
 --    or odd Ring.GetFlickAim falls back to the live stick.
 --  * RingFlyout is looked up at call time. If it's missing or can't be built, the overlay is used.
@@ -941,8 +942,8 @@ end
 -- camera hold uses it too.
 RingDisplay.ReadStick = ReadStick
 
--- The flick's remembered aim (spec 026): Ring.GetFlickAim, looked up at call time, while a stick key
--- is held. Nil when the function is missing, raises, or returns anything but a slot. Read only.
+-- The remembered aim (specs 026 and 043): Ring.GetFlickAim, looked up at call time. Nil when the
+-- function is missing, raises, or returns anything but a slot. Read only.
 local function FlickAim()
   local ring = ns.Ring
   local get = type(ring) == "table" and ring.GetFlickAim
@@ -959,9 +960,9 @@ local function FlickAim()
   return nil
 end
 
---- The slot (1 to 8, empty ones included) that using now would pick. While a flick holds a stick
--- direction (spec 026), that's the slot its release will use (Ring.GetFlickAim). Otherwise it's the
--- slot the stick points at, the one a tap picks: nil inside the dead zone or with no readable stick.
+--- The slot (1 to 8, empty ones included) that using now would pick: the remembered aim
+-- (Ring.GetFlickAim), which A or the flick's release will use, else the slot the stick points at: nil
+-- inside the dead zone or with no readable stick.
 -- Read only (no attributes, bindings or protected calls); safe in combat.
 function RingDisplay.AimedSlot()
   local flick = FlickAim()
@@ -972,8 +973,8 @@ function RingDisplay.AimedSlot()
   return RingMath.PickSlice(x, y, RingMath.DEAD_ZONE)
 end
 
---- Moves the highlight to the aimed slice (AimedSlot: a held flick's remembered slot, else the live
--- stick; none inside the dead zone, on an empty slot or with no stick). Never sets attributes. Safe
+--- Moves the highlight to the aimed slice (AimedSlot: the remembered slot, else the live stick;
+-- none inside the dead zone, on an empty slot or with no stick). Never sets attributes. Safe
 -- in combat.
 function RingDisplay.UpdateHighlight(ring)
   local display = ring.display

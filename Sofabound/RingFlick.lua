@@ -1,6 +1,9 @@
 -- The Settings window's "Use Slices With" option (spec 026; on is "Flick or Tap"): whether flick is
 -- active, the game setting it needs, and telling Ring.lua.
 --
+-- With the option off, rings use Press A (spec 043): the stick keys only aim, and the header's
+-- `press-enabled` is set instead of `flick-enabled`. The CVar rules below are the same for both.
+--
 -- What the option does: while flick is active, an open ring or flyout binds the right stick's
 -- direction keys (PADRSTICKUP/DOWN/LEFT/RIGHT) to its flick button, so pushing the stick toward an
 -- entry and letting go uses it (the binding and the snippets are Ring.lua's). Those keys only fire
@@ -15,13 +18,13 @@
 -- it's safe any time.
 --
 -- Two entry points:
---  * RingFlick.Refresh applies "active" to the header's `flick-enabled` (Ring.SetFlickEnabled) and,
---    with no session open, restores a saved value. It never turns the CVar on. It's idempotent, so
---    calling it more often than needed is harmless. It runs on: init, VARIABLES_LOADED,
---    PLAYER_ENTERING_WORLD (login and reload), a changed option (RingFlick.SettingsChanged, called by
---    SettingsData.lua),
---    PLAYER_REGEN_ENABLED when one is pending, and Rings.lua whenever rings' on/off state or
---    availability changes (the applied path of Rings.SettingsChanged, the end of its Init and TurnOff).
+--  * RingFlick.Refresh applies "active" to the header's `flick-enabled` (Ring.SetFlickEnabled) and
+--    Press A's to `press-enabled` (Ring.SetPressEnabled), and, with no session open, restores a
+--    saved value. It never turns the CVar on. It's idempotent, so calling it more often than needed is
+--    harmless. It runs on: init, VARIABLES_LOADED, PLAYER_ENTERING_WORLD (login and reload), a changed
+--    option (RingFlick.SettingsChanged, called by SettingsData.lua), PLAYER_REGEN_ENABLED when one is
+--    pending, and Rings.lua whenever rings' on/off state or availability changes (the applied path of
+--    Rings.SettingsChanged, the end of its Init and TurnOff).
 --    After a login or reload in combat, Rings' deferred Init calls Refresh itself, so the result
 --    doesn't depend on which PLAYER_REGEN_ENABLED listener runs first.
 --  * RingFlick.SessionChanged(open) is called by Ring.lua's insecure post-hook on the header's
@@ -29,14 +32,15 @@
 --    snippets, in and out of combat. Every close path ends in the close-all snippet, which clears it.
 --
 -- The CVar rules (spec 026 section 2, changed by F3):
---  * Open, with the header's `flick-enabled` set: read the CVar. If it isn't "1", save the value read
---    in SofaboundDB.flickCVarRestore only if nothing usable is saved yet, then set it to "1". If it's
---    already "1", set "0" then "1" and save nothing: after a cold start a stored "1" sends no stick keys
---    until the value changes (F2). A failed write saves nothing new; if the "1" after a "0" fails, the
---    value read is written back (once, best effort), so a player's own "1" isn't left at "0".
---    Without `flick-enabled`, nothing.
+--  * Open, with the header's `flick-enabled` or `press-enabled` set: read the CVar. If it isn't "1",
+--    save the value read in SofaboundDB.flickCVarRestore only if nothing usable is saved yet, then set
+--    it to "1". If it's already "1", set "0" then "1" and save nothing: after a cold start a stored
+--    "1" sends no stick keys until the value changes (F2). A failed write saves nothing new; if the
+--    "1" after a "0" fails, the value read is written back (once, best effort), so a player's own "1"
+--    isn't left at "0".
+--    Without either, nothing.
 --  * Closed: if a value is saved, set the CVar to it and clear it (a failed write keeps it for the next
---    try). This doesn't depend on `flick-enabled`, so turning the option off with a ring open still
+--    try). This doesn't depend on either, so turning rings off with a ring open still
 --    restores at the close. Opening a ring while another is open gives a close, then an open.
 --  * Refresh, with no session open (Ring.IsSessionOpen: no header, or its `opener-index` is nil):
 --    restore and clear a saved value the same way. That covers a /reload, logout or crash with a ring
@@ -58,9 +62,9 @@
 --
 -- Combat: SessionChanged reads and sets the CVar in and out of combat (C_CVar.SetCVar from addon code
 -- works in combat, and from the header hook inside a snippet it passed in game, F3 T6). It reads the
--- header only through Ring.IsSessionOpen and Ring.IsFlickEnabled, and never writes an attribute.
--- Refresh and `flick-enabled` stay out of combat only: in combat Refresh only marks itself pending, and
--- PLAYER_REGEN_ENABLED runs it once with the state at that time.
+-- header only through Ring.IsSessionOpen, Ring.IsFlickEnabled and Ring.IsPressEnabled, and never writes
+-- an attribute. Refresh, `flick-enabled` and `press-enabled` stay out of combat only: in combat Refresh
+-- only marks itself pending, and PLAYER_REGEN_ENABLED runs it once with the state at that time.
 --
 -- Saved data is untrusted: an ns.OnBeforeMerge hook removes a ringFlick that isn't a boolean (so
 -- the default, on, applies) and a flickCVarRestore that isn't a usable value
@@ -217,6 +221,13 @@ local function FlickEnabled()
   return ns.Ring.IsFlickEnabled() == true
 end
 
+local function PressEnabled()
+  if type(ns.Ring) ~= "table" or type(ns.Ring.IsPressEnabled) ~= "function" then
+    return false
+  end
+  return ns.Ring.IsPressEnabled() == true
+end
+
 ---------------------------------------------------------------------------
 -- Active and Refresh
 ---------------------------------------------------------------------------
@@ -226,11 +237,7 @@ function RingFlick.IsOptionOn()
   return not (type(db) == "table" and db.ringFlick == false)
 end
 
---- Whether flick is active (see the header). Read only; safe any time.
-function RingFlick.IsActive()
-  if not RingFlick.IsOptionOn() then
-    return false
-  end
+local function RingsActive()
   local rings = ns.Rings
   if type(rings) ~= "table" or type(rings.IsEnabled) ~= "function" or type(rings.IsAvailable) ~= "function" then
     return false
@@ -238,9 +245,19 @@ function RingFlick.IsActive()
   return rings.IsEnabled() == true and rings.IsAvailable() == true
 end
 
---- Applies whether flick is active to the header's `flick-enabled`, and with no session open puts a
---  saved CVar value back (see the header; it never turns the CVar on). Out of combat only; in combat
---  it's marked pending for PLAYER_REGEN_ENABLED. Returns true when it was applied.
+--- Whether flick is active (see the header). Read only; safe any time.
+function RingFlick.IsActive()
+  return RingFlick.IsOptionOn() and RingsActive()
+end
+
+--- Whether Press A is active: the option is off, and rings are on and available. Read only; safe any time.
+function RingFlick.IsPressActive()
+  return not RingFlick.IsOptionOn() and RingsActive()
+end
+
+--- Applies which mode is active to the header's `flick-enabled` and `press-enabled`, and with no
+--  session open puts a saved CVar value back (see the header; it never turns the CVar on). Out of
+--  combat only; in combat it's marked pending for PLAYER_REGEN_ENABLED. Returns true when it was applied.
 function RingFlick.Refresh()
   if InCombatLockdown() then
     pending = true
@@ -253,18 +270,22 @@ function RingFlick.Refresh()
   if type(ns.Ring) == "table" and type(ns.Ring.SetFlickEnabled) == "function" then
     ns.Ring.SetFlickEnabled(RingFlick.IsActive())
   end
+  if type(ns.Ring) == "table" and type(ns.Ring.SetPressEnabled) == "function" then
+    ns.Ring.SetPressEnabled(RingFlick.IsPressActive())
+  end
   return true
 end
 
 --- A ring session opened (`open` true) or closed (false): Ring.lua's header hook calls this when the
---  header's `opener-index` changes. Open turns the CVar on if the header's `flick-enabled` is set;
---  closed puts a saved value back (see the header). In and out of combat; it never writes an attribute.
+--  header's `opener-index` changes. Open turns the CVar on if the header's `flick-enabled` or
+--  `press-enabled` is set; closed puts a saved value back (see the header). In and out of combat; it
+--  never writes an attribute.
 function RingFlick.SessionChanged(open)
   if not open then
     Restore()
     return
   end
-  if FlickEnabled() then
+  if FlickEnabled() or PressEnabled() then
     TurnOn()
   end
 end

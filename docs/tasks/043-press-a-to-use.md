@@ -3,7 +3,7 @@ Spec: docs/specs/043-press-a-to-use.md
 
 | Task | Title | Depends on | Sensitive | UI | Status |
 |---|---|---|---|---|---|
-| T1 | Use the lit slice with A, and close with B | none | yes | no | todo |
+| T1 | Use the lit slice with A, and close with B | none | yes | no | done |
 | T2 | Add the button hint, its setting and the new choice names | T1 | yes | yes | todo |
 | T3 | Make a second tap only close the ring | T2 | yes | no | todo |
 | T4 | Update the README, CHANGELOG and What's New | T3 | no | yes | todo |
@@ -57,6 +57,13 @@ The addon-tester writes `docs/test-plans/043-press-a-to-use.md` in the verify st
 - **First, with a `/reload` before each try:** N1 (A on a spell, in and out of combat), N2 with M1, M2, M3 and M5 (macros by A **and** by flick, by name and
   by index), N3 (no jump and no bar action on A's press or release, with an ability on A and with none), N4 (B with an ability on it).
 - Also under N1 and N3: with the bags open and focused, A uses the slice and doesn't click the bags.
+- Also there: with the Auction House's Buy dialog up (use a cheap item), open a Press A ring, wait a second and press A. The slice is used and nothing is bought.
+- Also there: with a ring open and a slice lit, a second player sends a party invite; press A. Pass: the slice is used and the invite stays. **Not
+  separately accepted by the user:** Blizzard's pop-up may take A from an open ring.
+- The same with the Buy dialog up for a very cheap item: let the invite time out without pressing anything, then `/dump GetBindingAction("PAD1", true)`. Pass: it
+  names `SofaboundRing_Use`, and A buys nothing. **Not separately accepted by the user:** worst case, A buys the item. If it fails: out of combat, close the
+  ring from `Rings.lua`'s watcher when a Press A session no longer owns PAD1.
+- A stick held before the ring opens, then let go: nothing should stay lit (Behavior 9). A rare miss is a known client quirk (see the spec's decisions).
 - **Then:** AC15's seven kinds; M4; a ring placed on A and one placed on B (AC10); A with nothing lit, in and out of combat (AC7); lit after letting go,
   a new push, an empty slot, a stick pushed before opening (AC4, Behavior 9); second tap in both modes (AC2); Flick unchanged (AC3).
 - **Hint:** `/dump CONTEXT_ACTION_LABEL_USE` and `/dump FRAME_ACTION_CLOSE`; both gaps by eye; a two-line name on the bottom slice; a flyout near the top edge and

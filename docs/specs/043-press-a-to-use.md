@@ -234,5 +234,11 @@ From planning:
 - **A over an open, focused Blizzard window is treated as part of N1 and N3.** Only B is confirmed there (spec 008). It's
   among the first checks in the test plan.
 
+From the build:
+- **An open Press A ring keeps A and B from the Auction House's Buy dialog** (spec 006's buttons take them back when the
+  ring closes). Otherwise A would have bought the item instead of using the slice.
+- **A rare stick quirk is left as is.** The client sometimes sends a stick key's release as a press. A slice may then stay
+  lit after a stick pushed before opening is let go, or not move on one push. A still uses exactly what's lit.
+
 ## Open questions
 None.

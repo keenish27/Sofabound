@@ -170,7 +170,7 @@ describe("flick button (spec 026 T2)", function()
         end
         assert.is_nil(taken.scripts.PostClick)
         assert.is_nil(taken:GetAttribute("flick-key"))
-        assert.equal(2, #wow.wraps) -- the ring's button and close button only
+        assert.equal(3, #wow.wraps) -- the ring's button and close button, and the A button's (spec 043)
         for _, wrap in ipairs(wow.wraps) do assert.are_not.equal(taken, wrap.frame) end
         Tap()
         assert.is_true(ring:IsOpen())
@@ -1310,7 +1310,8 @@ describe("flick button (spec 026 T2)", function()
   end)
 
   describe("names and snippet text (AC11)", function()
-    it("the four SofaboundRing_Flick* buttons are the only new globals, made with the first ring", function()
+    it("the four SofaboundRing_Flick* buttons and the A button (spec 043) are the only new globals, made with the "
+      .. "first ring", function()
       local function Globals()
         local set = {}
         for key in pairs(_G) do set[key] = true end
@@ -1325,7 +1326,7 @@ describe("flick button (spec 026 T2)", function()
       local before = Globals()
       NewRing("1", THREE)
       assert.same({ "SofaboundRing1", "SofaboundRing1_Close", FLICK.KeyDown, FLICK.KeyLeft, FLICK.KeyRight,
-        FLICK.KeyUp }, Added(before))
+        FLICK.KeyUp, "SofaboundRing_Use" }, Added(before))
       before = Globals()
       NewRing("2", THREE)
       assert.same({ "SofaboundRing2", "SofaboundRing2_Close" }, Added(before))
@@ -1358,7 +1359,7 @@ describe("flick button (spec 026 T2)", function()
           assert.is_nil(text:find("[{}]"), key)
         end
       end
-      assert.equal(9, count)
+      assert.equal(10, count)
       local text = Ring.FLICK_SNIPPET
       local fragment = ns.RingMath.SnippetFragment()
       assert.is_truthy(text:find(fragment, 1, true))

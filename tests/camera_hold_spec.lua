@@ -687,22 +687,24 @@ describe("Ring.lua's secure snippets (spec 023)", function()
   -- changed PRE_CLICK_SNIPPET, and spec 025 removed PAGE_SNIPPET and paging's parts of PRE_CLICK_SNIPPET,
   -- CLOSE_SNIPPET and CLOSE_ALL_SNIPPET. Spec 026 added FLICK_SNIPPET and changed CLOSE_ALL_SNIPPET and
   -- PRE_CLICK_SNIPPET (its F1 changed FLICK_SNIPPET again, and F4/F5 both). Spec 030 T2 added `emote-token` to
-  -- PRE_CLICK_SNIPPET and FLICK_SNIPPET, and spec 042 T2 the macro lines. ring_spec.lua checks exactly how.
+  -- PRE_CLICK_SNIPPET and FLICK_SNIPPET, and spec 042 T2 the macro lines. Spec 043 T1 added USE_SNIPPET
+  -- and changed CLOSE_ALL_SNIPPET, PRE_CLICK_SNIPPET and FLICK_SNIPPET. ring_spec.lua checks exactly how.
   local SNIPPETS = {
     HIDE_SNIPPET = { 280, 4158425973 },
-    CLOSE_ALL_SNIPPET = { 393, 3518999013 }, -- spec 026 (spec 025: { 182, 3968794004 })
+    CLOSE_ALL_SNIPPET = { 430, 366020934 }, -- spec 043 T1 (spec 026: { 393, 3518999013 })
     CLOSE_SNIPPET = { 208, 2323997937 }, -- spec 025
     STATE_SNIPPET = { 70, 3910961196 },
-    -- Spec 042 T2 (030 T2: { 3222, 2028594098 };
+    -- Spec 043 T1 (042 T2: { 3341, 3268654477 }; 030 T2: { 3222, 2028594098 };
     -- 026 F5: { 3041, 1319619108 }; 026 T2: { 2759, 992953080 }; item 7, which also added the
     -- next two: { 2383, 2102705690 }).
-    PRE_CLICK_SNIPPET = { 3341, 3268654477 },
+    PRE_CLICK_SNIPPET = { 3599, 2326405605 },
     BAR_PRE_SNIPPET = { 158, 2256433630 },
     BAR_POST_SNIPPET = { 131, 724658305 },
     CLOSE_CLICK_SNIPPET = { 80, 1225317359 },
-    -- Spec 042 T2 (030 T2: { 4144, 3475655586 };
+    -- Spec 043 T1 (042 T2: { 4255, 1681592805 }; 030 T2: { 4144, 3475655586 };
     -- 026 F4/F5: { 4003, 263099617 }; F1: { 2837, 1695609357 }; T2: { 2176, 1020354895 }).
-    FLICK_SNIPPET = { 4255, 1681592805 },
+    FLICK_SNIPPET = { 4574, 1940887098 },
+    USE_SNIPPET = { 1932, 2756150045 }, -- spec 043 T1
   }
 
   it("haven't changed, and there are no others", function()

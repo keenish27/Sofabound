@@ -234,8 +234,12 @@ end
 -- Closing on another button (spec 023; see the header)
 ---------------------------------------------------------------------------
 -- RingPress's reader: true (down), false (up), or nil when the key can't be used. Always nil in
--- combat, without reading the key.
+-- combat, without reading the key, and for A in a Press A session: there it uses the lit slice, and with
+-- nothing lit the ring must stay open.
 local function ReadKey(key)
+  if key == "PAD1" and ns.Ring.IsPressOpen() then
+    return nil
+  end
   local isKeyDown = IsKeyDown
   if InCombatLockdown() or type(isKeyDown) ~= "function" then
     return nil

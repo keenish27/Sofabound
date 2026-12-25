@@ -112,8 +112,9 @@ describe("Ring (spec 008 T5)", function()
       assert.equal("[@player,dead][vehicleui][petbattle] block; open", wow.drivers[1].values)
       assert.equal("open", header:GetAttribute("state-ringblock"))
       -- 2 per ring (spec 025 removed the 2 page buttons), and each of the four flick buttons' once (spec 026
-      -- F5).
-      assert.equal(8, #wow.wraps)
+      -- F5), and the A button's (spec 043).
+      assert.equal(9, #wow.wraps)
+      assert.equal(_G.SofaboundRing_Use, header:GetAttribute("frameref-ring-use"))
       assert.equal(_G.SofaboundRing_FlickUp, header:GetAttribute("frameref-ring-flick-KeyUp"))
       assert.equal(_G.SofaboundRing_FlickDown, header:GetAttribute("frameref-ring-flick-KeyDown"))
       assert.equal(_G.SofaboundRing_FlickLeft, header:GetAttribute("frameref-ring-flick-KeyLeft"))
@@ -361,19 +362,23 @@ describe("Ring (spec 008 T5)", function()
     -- Spec 030 T2 added `emote-token` to PRE_CLICK_SNIPPET and FLICK_SNIPPET (cleared with the other
     -- action attributes, set by an emote slice; see the tests below for exactly how).
     -- Spec 042 T2 added `macro-tapped` to PRE_CLICK_SNIPPET and the macro action to FLICK_SNIPPET.
+    -- Spec 043 T1 added USE_SNIPPET and the Press A lines in CLOSE_ALL_SNIPPET, PRE_CLICK_SNIPPET and
+    -- FLICK_SNIPPET (UndoPress below).
     -- The others are as they were before spec 023.
     local FINGERPRINTS = {
       HIDE_SNIPPET = { 280, 682066349 },
-      CLOSE_ALL_SNIPPET = { 393, 77260199 }, -- spec 026
+      CLOSE_ALL_SNIPPET = { 430, 397535633 }, -- spec 043 T1 (026: { 393, 77260199 })
       CLOSE_SNIPPET = { 208, 482138221 },
       STATE_SNIPPET = { 70, 810292874 },
-      PRE_CLICK_SNIPPET = { 3341, 164387355 }, -- spec 042 T2 (030 T2: { 3222, 380847749 })
+      PRE_CLICK_SNIPPET = { 3599, 37673490 }, -- spec 043 T1 (042 T2: { 3341, 164387355 })
       BAR_PRE_SNIPPET = { 158, 633202665 },
       BAR_POST_SNIPPET = { 131, 621954591 },
       CLOSE_CLICK_SNIPPET = { 80, 60310876 },
       -- Spec 026; F1 added the push aim rule (Behavior 4.2): { 2837, 990478502 }; F4/F5 as above.
-      -- Spec 042 T2: { 4255, 735874348 } (030 T2: { 4144, 481733848 }; F4/F5: { 4003, 288203772 }).
-      FLICK_SNIPPET = { 4255, 735874348 },
+      -- Spec 043 T1: { 4574, 603799673 }; 042 T2: { 4255, 735874348 }
+      -- (030 T2: { 4144, 481733848 }; F4/F5: { 4003, 288203772 }).
+      FLICK_SNIPPET = { 4574, 603799673 },
+      USE_SNIPPET = { 1932, 969618567 }, -- spec 043 T1
     }
 
     local function Fingerprint(text)
@@ -441,15 +446,48 @@ describe("Ring (spec 008 T5)", function()
         .. '  self:SetAttribute("macro", value)\nend\n', '')
     end
 
+    -- Spec 043 T1: takes the Press A lines out of `text`, the snippet named `name`.
+    local PRESS = {
+      CLOSE_ALL_SNIPPET = { { 'self:SetAttribute("press-open", nil)\n', '' } },
+      PRE_CLICK_SNIPPET = {
+        { '  local use = owner:GetAttribute("press-enabled") and owner:GetFrameRef("ring-use")\n'
+          .. '  if use then\n    owner:SetAttribute("press-open", true)\n  end\n', '' },
+        { '  if use or not owner:GetAttribute("bars-watched") then\n',
+          '  if not owner:GetAttribute("bars-watched") then\n' },
+        { '  if use then\n    owner:SetBindingClick(true, "PAD1", use)\n  end\n', '' },
+        { 'if owner:GetAttribute("flick-enabled") or owner:GetAttribute("press-enabled") then\n',
+          'if owner:GetAttribute("flick-enabled") then\n' },
+      },
+      FLICK_SNIPPET = {
+        { 'if owner:GetAttribute("press-open") and not push\n'
+          .. '    and not (owner:GetAttribute("flick-key-KeyUp") or owner:GetAttribute("flick-key-KeyDown")\n'
+          .. '      or owner:GetAttribute("flick-key-KeyLeft") or owner:GetAttribute("flick-key-KeyRight")) then\n'
+          .. '  return false\nend\n', '' },
+        { 'if owner:GetAttribute("press-open") then return false end\n', '' },
+      },
+    }
+    local function UndoPress(name)
+      local text = Ring[name]
+      for _, change in ipairs(PRESS[name]) do text = Undo(text, change[1], change[2]) end
+      assert.is_nil(text:find("press", 1, true))
+      return text
+    end
+
+    it("the three snippets it changed only gained the Press A lines (spec 043 T1)", function()
+      assert.same({ 393, 77260199 }, Fingerprint(UndoPress("CLOSE_ALL_SNIPPET")))
+      assert.same({ 3341, 164387355 }, Fingerprint(UndoPress("PRE_CLICK_SNIPPET")))
+      assert.same({ 4255, 735874348 }, Fingerprint(UndoPress("FLICK_SNIPPET")))
+    end)
+
     it("PRE_CLICK_SNIPPET and FLICK_SNIPPET only gained the macro lines (spec 042 T2)", function()
-      assert.same({ 3222, 380847749 }, Fingerprint(UndoMacro(Ring.PRE_CLICK_SNIPPET, true)))
-      assert.same({ 4144, 481733848 }, Fingerprint(UndoMacro(Ring.FLICK_SNIPPET, false)))
+      assert.same({ 3222, 380847749 }, Fingerprint(UndoMacro(UndoPress("PRE_CLICK_SNIPPET"), true)))
+      assert.same({ 4144, 481733848 }, Fingerprint(UndoMacro(UndoPress("FLICK_SNIPPET"), false)))
       assert.is_nil(Ring.PRE_CLICK_SNIPPET:find('SetAttribute("type", "macro")', 1, true)) -- never runs one
     end)
 
     it("before that, they only gained the emote lines (spec 030 T2)", function()
-      assert.same({ 3041, 836785075 }, Fingerprint(UndoEmote(UndoMacro(Ring.PRE_CLICK_SNIPPET, true), true)))
-      assert.same({ 4003, 288203772 }, Fingerprint(UndoEmote(UndoMacro(Ring.FLICK_SNIPPET, false), false)))
+      assert.same({ 3041, 836785075 }, Fingerprint(UndoEmote(UndoMacro(UndoPress("PRE_CLICK_SNIPPET"), true), true)))
+      assert.same({ 4003, 288203772 }, Fingerprint(UndoEmote(UndoMacro(UndoPress("FLICK_SNIPPET"), false), false)))
     end)
 
     it("CLOSE_SNIPPET and CLOSE_ALL_SNIPPET only lost `shown-index` (spec 025), and CLOSE_ALL_SNIPPET only "
@@ -458,7 +496,7 @@ describe("Ring (spec 008 T5)", function()
         'if index == tonumber(self:GetAttribute("opener-index"))\n'
         .. '    or index == tonumber(self:GetAttribute("shown-index")) then\n')
       assert.same({ 267, 969364390 }, Fingerprint(close)) -- before spec 025
-      local closeAll = Undo(Ring.CLOSE_ALL_SNIPPET, 'self:SetAttribute("opener-index", nil)\n' .. FLICK_RESET,
+      local closeAll = Undo(UndoPress("CLOSE_ALL_SNIPPET"), 'self:SetAttribute("opener-index", nil)\n' .. FLICK_RESET,
         'self:SetAttribute("opener-index", nil)\n')
       assert.same({ 182, 51616749 }, Fingerprint(closeAll)) -- before spec 026
       closeAll = Undo(closeAll, 'self:SetAttribute("opener-index", nil)\n',
@@ -468,7 +506,7 @@ describe("Ring (spec 008 T5)", function()
 
     it("PRE_CLICK_SNIPPET only changed in paging, mounts, how it binds B, numbering the session and the "
       .. "stick bindings", function()
-      local text = UndoEmote(UndoMacro(Ring.PRE_CLICK_SNIPPET, true), true) -- specs 042 and 030, checked above
+      local text = UndoEmote(UndoMacro(UndoPress("PRE_CLICK_SNIPPET"), true), true) -- specs 042 and 030, checked above
       local function Replace(new, old)
         text = Undo(text, new, old)
       end
@@ -569,6 +607,7 @@ describe("Ring (spec 008 T5)", function()
         SofaboundRing_FlickDown = { count = 1, bodies = { FINGERPRINTS.FLICK_SNIPPET, "none" } },
         SofaboundRing_FlickLeft = { count = 1, bodies = { FINGERPRINTS.FLICK_SNIPPET, "none" } },
         SofaboundRing_FlickRight = { count = 1, bodies = { FINGERPRINTS.FLICK_SNIPPET, "none" } },
+        SofaboundRing_Use = { count = 1, bodies = { FINGERPRINTS.USE_SNIPPET, "none" } }, -- spec 043
         ["bar button"] = barButtons and { count = 32,
           bodies = { FINGERPRINTS.BAR_PRE_SNIPPET, FINGERPRINTS.BAR_POST_SNIPPET } } or nil,
       }
@@ -2376,11 +2415,12 @@ describe("Ring (spec 008 T5)", function()
       for name in pairs(header.attributes) do
         assert.is_nil(name:find("^page%-"), name)
       end
-      assert.equal(10, #wow.wraps) -- 2 per ring, and the four flick buttons' (spec 026 F5)
+      assert.equal(11, #wow.wraps) -- 2 per ring, the four flick buttons' (spec 026 F5) and the A button's
       for _, wrap in ipairs(wow.wraps) do
         assert.is_truthy(wrap.pre == Ring.PRE_CLICK_SNIPPET or wrap.pre == Ring.CLOSE_CLICK_SNIPPET
           or (wrap.pre == Ring.FLICK_SNIPPET
-            and wrap.frame == _G[Ring.FLICK_NAMES[wrap.frame:GetAttribute("flick-key")]]))
+            and wrap.frame == _G[Ring.FLICK_NAMES[wrap.frame:GetAttribute("flick-key")]])
+          or (wrap.pre == Ring.USE_SNIPPET and wrap.frame == _G.SofaboundRing_Use))
       end
     end)
 
