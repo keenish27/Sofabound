@@ -405,8 +405,8 @@ local ENTRY_READERS = {
 -- C_ToyBox.IsToyUsable says false. Spec 030: an emote's ID is a token string; its info is
 -- { kind, id, name, displayName, icon = RingEmotes.ICON, known = true, usable = true,
 -- onCooldown = false, cooldownSecret = false } from RingEmotes (looked up at call time; with no
--- module the name rule can't run, so it's nil), no API calls. Safe in combat. Returns nil for
--- anything that isn't a valid slice.
+-- module the name rule can't run, so it's nil), no API calls. Spec 042: see MacroInfo for a macro.
+-- Safe in combat. Returns nil for anything that isn't a valid slice.
 local function EmoteInfo(slice)
   local emotes = ns.RingEmotes
   if not emotes or not RingData.IsValidEmoteToken(slice.id) then
@@ -419,9 +419,29 @@ local function EmoteInfo(slice)
   }
 end
 
+-- Always a table for a valid ID, because the editor shows nil as "Empty". A missing macro has
+-- `missing`: its icon can't tell, since a working macro's can be the question mark too.
+local function MacroInfo(slice)
+  local _, name = RingData.SplitMacroID(slice.id)
+  if not name then
+    return nil
+  end
+  local macros = ns.RingMacros
+  local macro = macros and macros.Resolve(slice.id)
+  local found = macro ~= nil
+  return {
+    kind = "macro", id = slice.id, name = name, displayName = found and macro.displayName or name,
+    icon = found and macro.icon or RingDisplay.QUESTION_MARK, known = found, usable = found,
+    missing = not found, onCooldown = false, cooldownSecret = false,
+  }
+end
+
+local STRING_ID_READERS = { emote = EmoteInfo, macro = MacroInfo }
+
 function RingDisplay.EntryInfo(slice)
-  if type(slice) == "table" and slice.kind == "emote" then
-    return EmoteInfo(slice)
+  local readString = type(slice) == "table" and type(slice.kind) == "string" and STRING_ID_READERS[slice.kind]
+  if readString then
+    return readString(slice)
   end
   local reader = type(slice) == "table" and type(slice.kind) == "string" and ENTRY_READERS[slice.kind]
   if not reader then
@@ -723,9 +743,9 @@ local function ButtonEntries(button)
     end
     local kind = button:GetAttribute("slice-" .. i .. "-kind")
     local id = button:GetAttribute("slice-" .. i .. "-id")
-    -- An emote's ID is a token string (spec 030); every other kind's is a number.
+    -- An emote's or a macro's ID is a string (specs 030, 042); every other kind's is a number.
     entries[i] = { kind = type(kind) == "string" and kind or nil,
-      id = kind == "emote" and id or tonumber(id) }
+      id = STRING_ID_READERS[kind] and id or tonumber(id) }
   end
   return entries
 end

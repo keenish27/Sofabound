@@ -145,9 +145,9 @@ describe("RingData", function()
 
   describe("collection kinds (spec 015 AC7)", function()
     it("lists every slice kind", function()
-      assert.same({ "item", "spell", "mount", "pet", "toy", "emote" }, RD.KINDS)
+      assert.same({ "item", "spell", "mount", "pet", "toy", "emote", "macro" }, RD.KINDS)
       for _, kind in ipairs(RD.KINDS) do assert.is_true(RD.IsValidKind(kind), kind) end
-      for _, kind in ipairs({ "macro", "equipset", "Mount", "", 5, {} }) do
+      for _, kind in ipairs({ "Macro", "equipset", "Mount", "", 5, {} }) do
         assert.is_false(RD.IsValidKind(kind), tostring(kind))
       end
       assert.is_false(RD.IsValidKind(nil))
@@ -282,7 +282,7 @@ describe("RingData", function()
     end)
 
     it("greys a mount, pet or toy that isn't known or usable, or is on cooldown (spec 015 AC10)", function()
-      for _, kind in ipairs({ "mount", "pet", "toy" }) do
+      for _, kind in ipairs({ "mount", "pet", "toy", "macro" }) do
         assert.is_true(RD.IsGreyed({ kind = kind, known = false, usable = true }), kind)
         assert.is_true(RD.IsGreyed({ kind = kind, known = true, usable = false }), kind)
         assert.is_true(RD.IsGreyed({ kind = kind }), kind)
@@ -296,7 +296,7 @@ describe("RingData", function()
       assert.is_true(RD.IsGreyed({ kind = "mount", known = true, usable = false, active = false }))
       assert.is_true(RD.IsGreyed({ kind = "mount", known = true, usable = false, active = 1 }))
       assert.is_true(RD.IsGreyed({ kind = "spell", known = true, usable = false, active = true }))
-      assert.is_true(RD.IsGreyed({ kind = "macro", known = true, usable = true }))
+      assert.is_true(RD.IsGreyed({ kind = "equipset", known = true, usable = true }))
     end)
 
     it("doesn't grey a usable, in-stock entry", function()
@@ -805,6 +805,38 @@ describe("RingData", function()
       assert.is_false(RD.IsGreyed({ kind = "emote" }))
       assert.is_false(RD.IsGreyed({ kind = "emote", known = false, usable = false, onCooldown = true }))
       assert.is_false(RD.IsGreyed({ kind = "emote", count = 0 }))
+    end)
+  end)
+
+  describe("macro slices (spec 042)", function()
+    local LONGEST = "account:" .. string.rep("x", 120)
+    local BAD = { 5, "", "account:", ":Heal", "guild:Heal", "Heal", "Account:Heal", LONGEST .. "x", {}, true }
+
+    it("SplitMacroID splits at the first colon and never raises", function()
+      assert.same({ "account", "a:b" }, { RD.SplitMacroID("account:a:b") })
+      assert.same({ "character", " \195\169\n" }, { RD.SplitMacroID("character: \195\169\n") })
+      for _, bad in ipairs(BAD) do assert.is_nil(RD.SplitMacroID(bad), tostring(bad)) end
+      assert.is_nil(RD.SplitMacroID(nil))
+    end)
+
+    it("Normalize keeps valid macro slices unchanged and drops malformed IDs (AC11)", function()
+      local slices = { { kind = "macro", id = "account:Heal" } }
+      for _, bad in ipairs(BAD) do slices[#slices + 1] = { kind = "macro", id = bad } end
+      slices[#slices + 1] = { kind = "macro" }
+      slices[#slices + 1] = { kind = "item", id = "account:Heal" }
+      slices[#slices + 1] = { kind = "macro", id = "character:a:b" }
+      slices[#slices + 1] = { kind = "macro", id = LONGEST }
+      local _, usable = RD.Normalize({ list = { { id = "1", slices = slices } } })
+      assert.same({ { kind = "macro", id = "account:Heal" }, { kind = "macro", id = "character:a:b" },
+        { kind = "macro", id = LONGEST } }, usable[1].slices)
+    end)
+
+    it("AddSlice refuses a bad ID and the same ID twice", function()
+      local record = { slices = {} }
+      assert.is_true(RD.AddSlice(record, "macro", "account:Heal"))
+      assert.is_true(RD.AddSlice(record, "macro", "character:Heal"))
+      assert.same({ false, "duplicate" }, { RD.AddSlice(record, "macro", "account:Heal") })
+      assert.same({ false, "badentry" }, { RD.AddSlice(record, "macro", "Heal") })
     end)
   end)
 end)

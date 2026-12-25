@@ -1716,6 +1716,78 @@ describe("RingDisplay (spec 008 T6)", function()
     end)
   end)
 
+  describe("macro slices (spec 042 T1, AC9)", function()
+    local QUESTION = 134400
+
+    before_each(function()
+      wow.InstallMacros()
+      wow.macros.account = {
+        { name = "Heal", icon = 11, body = "/heal" },
+        { name = "Mystery", icon = QUESTION, body = "/dance" },
+        { name = "Open", icon = 12, body = "/click SofaboundRing1" },
+      }
+      wow.macros.character = { { name = "Heal", icon = 13, body = "/heal" } }
+    end)
+
+    it("EntryInfo gives a working macro's names and icon", function()
+      local info = RingDisplay.EntryInfo({ kind = "macro", id = "account:Heal" })
+      assert.same({
+        kind = "macro", id = "account:Heal", name = "Heal", displayName = "Heal (General)", icon = 11,
+        known = true, usable = true, missing = false, onCooldown = false, cooldownSecret = false,
+      }, info)
+      assert.is_false(RingDisplay.IsGreyed(info))
+      local mystery = RingDisplay.EntryInfo({ kind = "macro", id = "account:Mystery" })
+      assert.equal(QUESTION, mystery.icon)
+      assert.is_false(RingDisplay.IsGreyed(mystery))
+    end)
+
+    it("EntryInfo gives a missing macro, or one that now opens a ring, its plain name, greyed", function()
+      for _, name in ipairs({ "Gone", "Open" }) do
+        local info = RingDisplay.EntryInfo({ kind = "macro", id = "account:" .. name })
+        assert.same({
+          kind = "macro", id = "account:" .. name, name = name, displayName = name,
+          icon = RingDisplay.QUESTION_MARK, known = false, usable = false, missing = true,
+          onCooldown = false, cooldownSecret = false,
+        }, info)
+        assert.is_true(RingDisplay.IsGreyed(info))
+      end
+      ns.RingMacros = nil
+      assert.is_true(RingDisplay.EntryInfo({ kind = "macro", id = "account:Heal" }).missing)
+    end)
+
+    it("EntryInfo is nil for a malformed ID", function()
+      for _, id in ipairs({ "Heal", "account:", 5, "" }) do
+        assert.is_nil(RingDisplay.EntryInfo({ kind = "macro", id = id }), tostring(id))
+      end
+      assert.is_nil(RingDisplay.EntryInfo({ kind = "macro" }))
+    end)
+
+    it("a ring built from attributes keeps the string ID and draws the macro, in combat too", function()
+      local ring = NewRing("1", { { kind = "item", id = BREAD } })
+      local b = ring.button
+      b:SetAttribute("slice-count", 2)
+      for i, id in ipairs({ "account:Heal", "account:Gone" }) do
+        b:SetAttribute("slice-" .. i .. "-kind", "macro")
+        b:SetAttribute("slice-" .. i .. "-id", id)
+      end
+      assert.is_true(RingDisplay.Layout(ring))
+      assert.same({ { kind = "macro", id = "account:Heal" }, { kind = "macro", id = "account:Gone" } },
+        ring.display.entries)
+      for _, combat in ipairs({ false, true }) do
+        wow.inCombat = combat
+        RingDisplay.Update(ring)
+        local d = ring.display
+        local labels = LabelTexts(d)
+        assert.same({ "Heal (General)", "Gone" }, { labels[1], labels[2] })
+        assert.same({ 11, RingDisplay.QUESTION_MARK },
+          { d.slices[1].icon:GetTexture(), d.slices[2].icon:GetTexture() })
+        assert.same({ false, true }, { d.slices[1].greyed, d.slices[2].greyed })
+        assert.is_false(d.slices[1].count:IsShown())
+      end
+      assert.same({}, wow.errors)
+    end)
+  end)
+
   describe("ReadCooldown", function()
     it("applies the GCD rule", function()
       local R = RingDisplay.ReadCooldown

@@ -81,12 +81,13 @@ describe("RingFlyoutTooltip (spec 023 T6)", function()
     assert.equal(pos["RingFlyout.lua"], pos["RingFlyoutTooltip.lua"] + 1)
   end)
 
-  it("shows only the name for an emote entry, with no per-kind call (spec 030)", function()
-    local info = Info({ kind = "emote", id = "DANCE", name = "Dance", displayName = "Dance",
-      icon = 3750314 })
-    Select(info)
+  it("shows only the name for an emote or macro entry, with no per-kind call (specs 030, 042)", function()
+    Select(Info({ kind = "emote", id = "DANCE", name = "Dance", displayName = "Dance", icon = 3750314 }))
     assert.same({ { "anchor", root }, NameCalls("Dance") }, TakeCalls())
     CheckShown("Dance")
+    Select(Info({ kind = "macro", id = "account:Heal", name = "Heal", displayName = "Heal (General)" }))
+    assert.same({ { "anchor", root }, NameCalls("Heal (General)") }, TakeCalls())
+    CheckShown("Heal (General)")
   end)
 
   describe("each entry type (AC12)", function()

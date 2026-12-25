@@ -35,6 +35,7 @@ RingPress.lua
 RingBarReader.lua
 RingData.lua
 RingEmotes.lua
+RingMacros.lua
 RingCommands.lua
 RingEditorState.lua
 RingDisplay.lua

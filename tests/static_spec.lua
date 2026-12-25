@@ -473,8 +473,8 @@ describe("static checks (spec 008)", function()
     -- RingFlyoutTooltip, RingFlyout, Ring, RingBarWatch, Rings, RingFlick, RingBarActions, RingFlyoutButton,
     -- RingPicker, RingEditor, RingEditorAddPicker, RingEditorPlace, RingEditorDrag,
     -- RingEditorStyle, RingEmotes, RingBarReader, RingPlaceSession, RingEditorArt, RingEditorTooltip,
-    -- RingEditorPlacePanel, RingEditorList, RingEditorPopup
-    assert.equal(30, count)
+    -- RingEditorPlacePanel, RingEditorList, RingEditorPopup, RingMacros
+    assert.equal(31, count)
   end)
 
   it("AC15: no file touches Blizzard's controller menu or binding groups", function()
