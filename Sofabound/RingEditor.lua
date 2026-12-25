@@ -209,7 +209,8 @@ local GRID_X, GRID_Y, GRID_W, GRID_H = 216, -120, 416, 180
 local CELL_X, CELL_Y = 224, -128
 -- A slot: the cell, its pitch, the icon from the cell's top, and the name (up to 2 lines) under it.
 local SLOT = { w = 96, h = 84, pitchX = 102, pitchY = 86, icon = 44, iconTop = 6, nameTop = 56, nameW = 92,
-  nameFont = "GameFontHighlightSmall", emptyFont = "GameFontDisableSmall" }
+  nameFont = "GameFontHighlightSmall", emptyFont = "GameFontDisableSmall",
+  missingFont = "GameFontDisableSmall", missingShade = 0.5 }
 Internal.STYLE_ROW_Y = -312
 local BUTTON_H = 22 -- the bottom strip's buttons
 local WINDOW = {
@@ -367,8 +368,10 @@ local function DrawPortrait(rings)
   frame:SetPortraitToAsset(ring and Rings().WantedIcon(ring.record) or FALLBACK_PORTRAIT_ICON)
 end
 
---- A slot's content: the icon and name of its slice, or "Empty" and no icon frame.
-local function DrawSlot(slot, slice)
+--- A slot's content: the icon and name of its slice, or "Empty" and no icon frame. A held slot's icon is
+-- gray, and a missing macro's is gray and dark with a gray name (spec 042). Slots are reused, so every
+-- draw sets each part.
+local function DrawSlot(slot, slice, held)
   local info = slice and ns.RingDisplay.EntryInfo(slice)
   if info then
     slot.icon:SetTexture(info.icon)
@@ -377,6 +380,11 @@ local function DrawSlot(slot, slice)
   slot.artBorder:SetShown(info ~= nil)
   slot.name:SetText(info and (info.displayName or info.name) or "")
   slot.empty:SetShown(info == nil)
+  local missing = info ~= nil and info.missing == true
+  local shade = missing and SLOT.missingShade or 1
+  slot.icon:SetDesaturated(held or missing)
+  slot.icon:SetVertexColor(shade, shade, shade)
+  slot.name:SetFontObject(missing and SLOT.missingFont or SLOT.nameFont)
 end
 
 --- The slots' content and held look. Their glow is drawn by DrawFocusLooks (and their hover).
@@ -386,9 +394,8 @@ local function DrawSlots(ring)
   local dragged = ns.RingEditorDrag.HeldSlot(ring) -- a mouse slice drag (spec 018)
   frame.gridInset:Show()
   for n, slot in ipairs(slots) do
-    DrawSlot(slot, slices[n])
     local held = (moving and state.held == n) or dragged == n
-    slot.icon:SetDesaturated(held)
+    DrawSlot(slot, slices[n], held)
     slot.down:SetShown(held)
     slot.targeted = (state.mode == "picker" and state.slot == n) or nil
     DrawGlow(slot)
@@ -1333,6 +1340,11 @@ pcall(ns.RegisterEvent, "PLAYER_EQUIPMENT_CHANGED", RefreshShown)
 -- Spell rank text arriving after a load request (SpellDocumentation.lua); unverified on Forever.
 pcall(ns.RegisterEvent, "SPELL_DATA_LOAD_RESULT", RefreshShown)
 pcall(ns.RegisterEvent, "SPELL_TEXT_UPDATE", RefreshShown)
+-- Rings.lua's listener drops the macro snapshot too, but this doesn't rely on listener order.
+pcall(ns.RegisterEvent, "UPDATE_MACROS", function()
+  ns.RingMacros.Reset()
+  RefreshShown()
+end)
 -- In the export's generated docs (LoadingScreenDocumentation.lua, InputDocumentation.lua);
 -- unverified on Forever, so an unknown event must not break the rest of the file.
 pcall(ns.RegisterEvent, "LOADING_SCREEN_ENABLED", OnLoadingScreen)

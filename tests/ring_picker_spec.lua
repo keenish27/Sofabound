@@ -254,10 +254,11 @@ describe("RingPicker (spec 011 T8)", function()
       Trinket(20, "Charm")
       wow.inventory[13] = 20
       assert.same({ "Charm" }, Names(Picker.Rows("gear", {})))
-      assert.same({ "items", "gear", "spells", "professions", "mounts", "pets", "toys", "emotes" }, Picker.TABS)
+      assert.same({ "items", "gear", "spells", "professions", "mounts", "pets", "toys", "emotes", "macros" },
+        Picker.TABS)
     end)
 
-    it("Note('gear') is always GEAR_NOTE; other tabs have no note without a filter", function()
+    it("Note('gear') is always GEAR_NOTE; other tabs but Macros have no note without a filter", function()
       assert.equal("Only gear with a Use: effect is listed. Using gear you aren't wearing equips it.",
         Picker.GEAR_NOTE)
       assert.equal(Picker.GEAR_NOTE, Picker.Note("gear"))
@@ -710,15 +711,96 @@ describe("RingPicker (spec 011 T8)", function()
       assert.same(speech, _G.TextEmoteSpeechList)
     end)
 
-    it("TABS ends with emotes", function()
+    it("TABS has emotes last but one, before macros", function()
       Init()
-      assert.equal("emotes", Picker.TABS[#Picker.TABS])
+      assert.equal("emotes", Picker.TABS[#Picker.TABS - 1])
+      assert.equal("macros", Picker.TABS[#Picker.TABS])
     end)
   end)
 
-  it("TABS lists the eight tabs and Rows dispatches every one", function()
+  describe("Macros (spec 042)", function()
+    local function Macro(name, body, icon) return { name = name, icon = icon or 1, body = body or "/say hi" } end
+
+    local function SetUp(account, character)
+      Init()
+      wow.InstallMacros()
+      wow.macros.account, wow.macros.character = account or {}, character or {}
+    end
+
+    local function IDs(rows)
+      local out = {}
+      for i, row in ipairs(rows) do out[i] = row.id end
+      return out
+    end
+
+    it("lists both lists by name, any case, with the macro's icon and text ID", function()
+      SetUp({ Macro("Zap", nil, 11), Macro("mount up", nil, 12) }, { Macro("Alpha", nil, 13) })
+      local rows = Picker.Rows("macros", {})
+      assert.same({ "Alpha", "mount up", "Zap" }, Names(rows))
+      assert.same({ "character:Alpha", "account:mount up", "account:Zap" }, IDs(rows))
+      assert.same({ 13, 12, 11 }, { rows[1].icon, rows[2].icon, rows[3].icon })
+      for _, row in ipairs(rows) do
+        assert.equal("macro", row.kind)
+        assert.is_false(row.disabled)
+      end
+    end)
+
+    it("a name in both lists shows where each comes from, General first", function()
+      SetUp({ Macro("Heal") }, { Macro("Heal"), Macro("Heal 2") })
+      local rows = Picker.Macros({})
+      assert.same({ "Heal (General)", "Heal (Character)", "Heal 2" }, Names(rows))
+      assert.same({ "account:Heal", "character:Heal", "character:Heal 2" }, IDs(rows))
+    end)
+
+    it("a name twice in one list is one row", function()
+      SetUp({ Macro("Heal", "/say 1", 11), Macro("Heal", "/say 2", 12) })
+      local rows = Picker.Macros({})
+      assert.same({ "Heal" }, Names(rows))
+      assert.equal(11, rows[1].icon)
+    end)
+
+    it("hides macros that open a ring, whatever their name (AC4)", function()
+      SetUp({ Macro("Copy", "/say hi\n/click sofaboundRING2"), Macro("Heal") },
+        { Macro("Heal", "/click SofaboundRing1") })
+      assert.same({ "Heal" }, Names(Picker.Macros({})))
+      wow.macros.account = {}
+      assert.same({}, Picker.Macros({}))
+    end)
+
+    it("disables only the macro already in the ring", function()
+      SetUp({ Macro("Heal") }, { Macro("Heal") })
+      local rows = Picker.Macros({ { kind = "macro", id = "character:Heal" }, { kind = "item", id = 1 } })
+      assert.same({ false, true }, { rows[1].disabled, rows[2].disabled })
+    end)
+
+    it("a macro whose icon can't be read has the question mark", function()
+      SetUp({ Macro("Heal") })
+      wow.macros.account[1].icon = nil
+      assert.equal(ns.RingDisplay.QUESTION_MARK, Picker.Macros({})[1].icon)
+    end)
+
+    it("notices an added macro without an event, and gives no rows without the macro API", function()
+      SetUp({ Macro("Heal") })
+      assert.equal(1, #Picker.Macros({}))
+      wow.macros.account[2] = Macro("Zap")
+      assert.same({ "Heal", "Zap" }, Names(Picker.Macros({})))
+      _G.GetNumMacros = nil
+      assert.same({}, Picker.Macros({}))
+    end)
+
+    it("always has the note for the Use Slices With setting (AC5)", function()
+      Init()
+      assert.equal("Macros that open a ring aren't listed. To use a macro, flick the right stick toward it.",
+        Picker.Note("macros"))
+      ns.db.ringFlick = false
+      assert.equal("Macros that open a ring aren't listed. To use macros, set Use Slices With to Flick or Tap.",
+        Picker.Note("macros"))
+    end)
+  end)
+
+  it("TABS lists the nine tabs and Rows dispatches every one", function()
     Init()
-    assert.same({ "items", "gear", "spells", "professions", "mounts", "pets", "toys", "emotes" }, Picker.TABS)
+    assert.same({ "items", "gear", "spells", "professions", "mounts", "pets", "toys", "emotes", "macros" }, Picker.TABS)
     wow.items[10] = { name = "Potion", icon = 1, spell = true }
     wow.bags[0] = { size = 1, 10 }
     wow.spellbook.lines = { { items = { { spellID = 1, name = "Smite" } } } }
@@ -736,6 +818,7 @@ describe("RingPicker (spec 011 T8)", function()
     assert.same({ "Cat" }, Names(Picker.Rows("pets", {})))
     assert.same({ "Whistle" }, Names(Picker.Rows("toys", {})))
     assert.same({}, Names(Picker.Rows("emotes", {})))
+    assert.same({}, Names(Picker.Rows("macros", {})))
     assert.same({ "Potion" }, Names(Picker.Rows("whatever", {})))
     assert.same({}, wow.collectionWrites)
   end)

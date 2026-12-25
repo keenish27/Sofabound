@@ -1,18 +1,19 @@
 -- The Add slice picker in the editor's docked popup (spec 033 T8): the popup, header, list inset, Cancel, the
--- eight side tabs and their LB / RB icons, the category sound, and the category it opens on. The numbers are
+-- nine side tabs and their LB / RB icons, the category sound, and the category it opens on. The numbers are
 -- the spec's Design "Add slice picker" and "Docked popup". The row look is T9's, and
 -- ring_editor_scroll_spec.lua has the scrolling and the right stick.
 local wow = require("tests.wow_stubs")
 
 local OPEN, BUTTON, TABS = 839, 798, 43938 -- IG_CHARACTER_INFO_OPEN, GS_TITLE_OPTION_OK, UI_TOYBOX_TABS
 local SIDE = { "common-sidetab", "common-sidetab-selected", "common-sidetab-hover", "common-sidetab-mask" }
-local ORDER = { "items", "gear", "spells", "professions", "mounts", "pets", "toys", "emotes" }
-local LABELS = { "Items", "Gear", "Spells", "Professions", "Mounts", "Pets", "Toys", "Emotes" }
+local ORDER = { "items", "gear", "spells", "professions", "mounts", "pets", "toys", "emotes", "macros" }
+local LABELS = { "Items", "Gear", "Spells", "Professions", "Mounts", "Pets", "Toys", "Emotes", "Macros" }
 local ICONS = {
   "Interface/Icons/Inv_misc_bag_08", "Interface/ICONS/UI_Transmog_ShowEquippedGear",
   "Interface/Icons/INV_Misc_Book_09", "Interface/ICONS/INV_SideTab_Professions_c60",
   "Interface/ICONS/INV_Horse3Saddle008_Chestnut", "Interface/ICONS/INV_ArfusPet_Classic",
   "Interface/ICONS/INV_SideTab_ToyBox_c60", 3750314,
+  "Interface/Icons/INV_Misc_Note_02",
 }
 
 local function Item(id) return { kind = "item", id = id } end
@@ -64,7 +65,7 @@ describe("Add slice picker in the popup (spec 033 T8)", function()
   end
 
   after_each(function()
-    _G.MOUNTS, _G.PET_JOURNAL, _G.TOY_BOX = nil, nil, nil
+    _G.MOUNTS, _G.PET_JOURNAL, _G.TOY_BOX, _G.MACROS = nil, nil, nil, nil
   end)
 
   local function W() return Editor.GetWidgets() end
@@ -196,12 +197,14 @@ describe("Add slice picker in the popup (spec 033 T8)", function()
       assert.equal("Spells", picker.title:GetText())
     end)
 
-    it("names Mounts, Pets and Toys with Forever's globals and the others with today's labels", function()
+    it("names Mounts, Pets, Toys and Macros with Forever's globals and the others with today's labels", function()
       _G.MOUNTS, _G.PET_JOURNAL, _G.TOY_BOX = "Mount Journal", "Pet Journal", "Toy Box"
+      _G.MACROS = "Macro List"
       Init()
       ToPicker()
       local want = { Items = "Items", Gear = "Gear", Spells = "Spells", Professions = "Professions",
-        Mounts = "Mount Journal", Pets = "Pet Journal", Toys = "Toy Box", Emotes = "Emotes" }
+        Mounts = "Mount Journal", Pets = "Pet Journal", Toys = "Toy Box", Emotes = "Emotes",
+        Macros = "Macro List" }
       for i, name in ipairs(ORDER) do
         ns.RingEditor.SelectPickerTab(name)
         assert.equal(want[LABELS[i]], W().picker.title:GetText(), name)
@@ -414,16 +417,16 @@ describe("Add slice picker in the popup (spec 033 T8)", function()
   end)
 
   describe("the side tabs (AC6, AC10)", function()
-    it("are eight plain buttons at scale 0.8 in order, with the Design's icons, none named or protected", function()
+    it("are nine plain buttons at scale 0.75 in order, with the Design's icons, none named or protected", function()
       Init()
       ToPicker()
       local tabs = W().picker.tabs
-      assert.equal(8, #tabs)
+      assert.equal(9, #tabs)
       for i, tab in ipairs(tabs) do
         assert.equal(ORDER[i], tab.pickerTab)
         assert.equal(tab, W().picker[ORDER[i]])
         assert.equal("Button", tab.frameType)
-        assert.equal(0.8, tab:GetScale())
+        assert.equal(0.75, tab:GetScale())
         assert.is_nil(tab:GetName())
         assert.is_nil(tab.template)
         assert.is_false(tab.protected == true)
@@ -439,9 +442,23 @@ describe("Add slice picker in the popup (spec 033 T8)", function()
       local tabs = W().picker.tabs
       for _, tab in ipairs(tabs) do assert.same({ 55, 55 }, { tab:GetSize() }) end
       -- Anchor offsets are in the tab's own scale: 5 px, 32 px and a 2 px gap on screen.
-      assert.same({ "TOPLEFT", W().picker, "TOPRIGHT", -5 / 0.8, -32 / 0.8 }, { tabs[1]:GetPoint(1) })
-      for i = 2, 8 do
-        assert.same({ "TOPLEFT", tabs[i - 1], "BOTTOMLEFT", 0, -2 / 0.8 }, { tabs[i]:GetPoint(1) }, i)
+      assert.same({ "TOPLEFT", W().picker, "TOPRIGHT", -5 / 0.75, -32 / 0.75 }, { tabs[1]:GetPoint(1) })
+      for i = 2, 9 do
+        assert.same({ "TOPLEFT", tabs[i - 1], "BOTTOMLEFT", 0, -2 / 0.75 }, { tabs[i]:GetPoint(1) }, i)
+      end
+    end)
+
+    it("fit with the RB icon in the popup's height: 445.25 of 456 px (spec 042)", function()
+      for _, noArt in ipairs({ false, true }) do
+        Init({ noArt = noArt })
+        ToPicker()
+        local picker, bottom = W().picker, 0
+        for _, tab in ipairs(picker.tabs) do
+          bottom = bottom + (tab:GetHeight() - select(5, tab:GetPoint(1))) * tab:GetScale()
+        end
+        bottom = bottom + picker.rightIcon:GetHeight()
+        assert.is_true(math.abs(bottom - 445.25) < 0.001, tostring(bottom))
+        assert.is_true(bottom <= W().popup:GetHeight())
       end
     end)
 
@@ -566,14 +583,14 @@ describe("Add slice picker in the popup (spec 033 T8)", function()
       assert.is_nil(tip.owner)
     end)
 
-    it("without the art: flat 55 x 55 cells at 0.8, a gold edge on the open one, no mask, and they still work",
+    it("without the art: flat 55 x 55 cells at 0.75, a gold edge on the open one, no mask, and they still work",
       function()
       Init({ noArt = true })
       ToPicker()
       local tabs = W().picker.tabs
       for i, tab in ipairs(tabs) do
         assert.same({ 55, 55 }, { tab:GetSize() }, i)
-        assert.equal(0.8, tab:GetScale())
+        assert.equal(0.75, tab:GetScale())
         assert.is_nil(tab.mask)
         assert.is_nil(tab.background:GetAtlas())
         assert.is_nil(tab.selectedTexture:GetAtlas())
@@ -600,7 +617,7 @@ describe("Add slice picker in the popup (spec 033 T8)", function()
       assert.same({ 26, 26 }, { picker.leftIcon:GetSize() })
       assert.same({ 26, 26 }, { picker.rightIcon:GetSize() })
       assert.same({ "BOTTOM", picker.items, "TOP", 0, 0 }, { picker.leftIcon:GetPoint(1) })
-      assert.same({ "TOP", picker.emotes, "BOTTOM", 0, 0 }, { picker.rightIcon:GetPoint(1) })
+      assert.same({ "TOP", picker.macros, "BOTTOM", 0, 0 }, { picker.rightIcon:GetPoint(1) })
       assert.equal("PADLSHOULDER", picker.leftIcon.bindingKey)
       assert.equal("PADRSHOULDER", picker.rightIcon.bindingKey)
       assert.is_true(picker.leftIcon:IsVisible())
@@ -608,16 +625,16 @@ describe("Add slice picker in the popup (spec 033 T8)", function()
       assert.is_false(picker.leftIcon:IsMouseEnabled())
     end)
 
-    it("dim at each end: LB on Items, RB on Emotes, both bright between", function()
+    it("dim at each end: LB on Items, RB on Macros, both bright between", function()
       Init()
       ToPicker()
       local picker = W().picker
       assert.same({ false, true }, { picker.leftIcon.lookEnabled, picker.rightIcon.lookEnabled })
       Press("PADRSHOULDER")
       assert.same({ true, true }, { picker.leftIcon.lookEnabled, picker.rightIcon.lookEnabled })
-      ns.RingEditor.SelectPickerTab("emotes")
+      ns.RingEditor.SelectPickerTab("macros")
       assert.same({ true, false }, { picker.leftIcon.lookEnabled, picker.rightIcon.lookEnabled })
-      ns.RingEditor.SelectPickerTab("toys")
+      ns.RingEditor.SelectPickerTab("emotes")
       assert.same({ true, true }, { picker.leftIcon.lookEnabled, picker.rightIcon.lookEnabled })
     end)
 
@@ -659,17 +676,17 @@ describe("Add slice picker in the popup (spec 033 T8)", function()
       Press("PADLSHOULDER") -- Items is the first
       W().picker.items:Click() -- already open
       assert.equal(0, Count(TABS))
-      for _ = 1, 7 do Press("PADRSHOULDER") end
-      assert.equal("emotes", State().pickerTab)
-      assert.equal(7, Count(TABS))
-      Press("PADRSHOULDER") -- Emotes is the last
-      W().picker.emotes:Click()
-      assert.equal(7, Count(TABS))
+      for _ = 1, 8 do Press("PADRSHOULDER") end
+      assert.equal("macros", State().pickerTab)
+      assert.equal(8, Count(TABS))
+      Press("PADRSHOULDER") -- Macros is the last
+      W().picker.macros:Click()
+      assert.equal(8, Count(TABS))
       wow.inCombat = true
       W().picker.items:Click()
       wow.inCombat = false
-      assert.equal(7, Count(TABS))
-      assert.equal("emotes", State().pickerTab)
+      assert.equal(8, Count(TABS))
+      assert.equal("macros", State().pickerTab)
     end)
 
     it("A, B and the tab's own movement keys play no tab sound", function()

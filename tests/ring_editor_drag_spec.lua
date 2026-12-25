@@ -39,10 +39,26 @@ describe("RingEditorDrag.SliceFromCursor (spec 018 T1)", function()
   end)
 
   it("returns nil for types a ring can't hold", function()
-    for _, t in ipairs({ "macro", "equipmentset", "flyout", "petaction", "money", "merchant", "companion" }) do
+    for _, t in ipairs({ "equipmentset", "flyout", "petaction", "money", "merchant", "companion" }) do
       assert.is_nil(Drag.SliceFromCursor(lookups, t, 1, 2, 3), t)
     end
     assert.is_nil(Drag.SliceFromCursor(lookups, nil))
+  end)
+
+  it("maps a macro by its index through the lookup, and passes on the lookup's refusal (spec 042)", function()
+    lookups.macroID = function(index)
+      if index == 3 then return "account:Heal" end
+      if index == 4 then return nil, "Red." end
+    end
+    assert.same({ "macro", "account:Heal" }, { Drag.SliceFromCursor(lookups, "macro", 3) })
+    local kind, id, refusal = Drag.SliceFromCursor(lookups, "macro", 4)
+    assert.is_nil(kind)
+    assert.is_nil(id)
+    assert.equal("Red.", refusal)
+    assert.is_nil(Drag.SliceFromCursor(lookups, "macro", 5))
+    assert.is_nil(Drag.SliceFromCursor(lookups, "macro", "3"))
+    assert.is_nil(Drag.SliceFromCursor(lookups, "macro", nil))
+    assert.is_nil(Drag.SliceFromCursor({}, "macro", 3))
   end)
 
   it("returns nil for missing or non-number ids and missing lookups", function()
@@ -175,7 +191,7 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
       assert.equal(4, Cleared())
     end)
 
-    it("AC3: a macro on the cursor shows the can't-hold text in red and stays on the cursor", function()
+    it("AC3: a macro the game gives nothing for shows the can't-hold text in red and stays on the cursor", function()
       wow.SetCursor("macro", 3)
       assert.is_true(wow.ReceiveDrag(W().slots[1]))
       assert.equal(1, ErrCount(CANT))
@@ -183,6 +199,88 @@ describe("RingEditorDrag drops (spec 018 T2)", function()
       assert.equal(0, Cleared())
       assert.same({ "macro", 3 }, { GetCursorInfo() })
       assert.same({ { "item", 111 } }, Slices(1))
+    end)
+
+    -- Spec 042 AC6: macros from Blizzard's Macro window.
+    describe("macros (spec 042)", function()
+      local function Macros(account, character)
+        wow.InstallMacros()
+        for scope, list in pairs({ account = account, character = character or {} }) do
+          for i, macro in ipairs(list) do
+            wow.macros[scope][i] = { name = macro[1], body = macro[2], icon = 50 + i,
+              perCharacter = scope == "character" }
+          end
+        end
+      end
+      local function DropMacro(index)
+        NextFrame()
+        PickupMacro(index)
+        assert.is_true(wow.ReceiveDrag(W().slots[1]))
+      end
+      local function AssertStays(index) assert.same({ "macro", index }, { GetCursorInfo() }) end
+
+      it("an ordinary macro is added at the end and leaves the cursor", function()
+        Macros({ { "Heal", "/cast Heal" } })
+        DropMacro(1)
+        assert.same({ { "item", 111 }, { "macro", "account:Heal" } }, Slices(1))
+        assert.equal(1, Cleared())
+        assert.is_nil(GetCursorInfo())
+        assert.same({ "slots", 2 }, { State().area, State().slot })
+        assert.equal("Heal", W().slots[2].name:GetText())
+        assert.equal(51, W().slots[2].icon:GetTexture())
+        assert.same({}, wow.uiErrors)
+        assert.equal(0, #wow.chat)
+      end)
+
+      it("a macro that opens a ring is refused in red and stays, also when a usable one has its name", function()
+        Macros({ { "Heal", "/say hi\n/click sofaboundring1" }, { "Heal", "/cast Heal" } })
+        DropMacro(1)
+        assert.equal(1, ErrCount("Rings can't hold a macro that opens a ring."))
+        assert.equal(1, #wow.uiErrors)
+        AssertStays(1)
+        assert.equal(0, Cleared())
+        assert.same({ { "item", 111 } }, Slices(1))
+        DropMacro(2) -- the first usable one of that name
+        assert.same({ { "item", 111 }, { "macro", "account:Heal" } }, Slices(1))
+      end)
+
+      it("a later macro of the same name in the same list is refused; one in the other list is added", function()
+        Macros({ { "Heal", "/cast Heal" }, { "Heal", "/cast Renew" } }, { { "Heal", "/cast Smite" } })
+        DropMacro(2)
+        assert.equal(1, ErrCount(CANT))
+        AssertStays(2)
+        assert.same({ { "item", 111 } }, Slices(1))
+        DropMacro(121)
+        assert.same({ { "item", 111 }, { "macro", "character:Heal" } }, Slices(1))
+        assert.equal("Heal (Character)", W().slots[2].name:GetText())
+      end)
+
+      it("a macro whose text can't be read is refused", function()
+        Macros({ { "Heal", "/cast Heal" } })
+        _G.issecretvalue = function(v) return v == "/cast Heal" end
+        DropMacro(1)
+        _G.issecretvalue = function() return false end
+        assert.equal(1, ErrCount(CANT))
+        assert.same({ { "item", 111 } }, Slices(1))
+      end)
+
+      it("one already in the ring, and any with the ring full, get AddEntry's red text and stay", function()
+        Macros({ { "Heal", "/cast Heal" }, { "Zap", "/cast Zap" } })
+        DropMacro(1)
+        DropMacro(1)
+        assert.equal(1, ErrCount("Heal is already in Ring 1."))
+        AssertStays(1)
+        for _, id in ipairs({ 222, 333, 444, 555, 666, 777 }) do
+          NextFrame()
+          wow.SetCursor("item", id)
+          wow.ReceiveDrag(W().slots[1])
+        end
+        assert.equal(8, #Slices(1))
+        DropMacro(2)
+        assert.equal(1, ErrCount("Ring 1 is full (8 slices). Remove one first."))
+        AssertStays(2)
+        assert.equal(8, #Slices(1))
+      end)
     end)
 
     it("AC3: other types a ring can't hold are refused the same way", function()
@@ -1190,18 +1288,19 @@ describe("RingEditorDrag ring tab drags (spec 018 T4)", function()
       assert.equal(0, Calls("ClearCursor"))
     end)
 
-    it("dropping the macro on the editor later is a normal drop: the can't-hold text", function()
+    it("dropping the macro on the editor later is a normal drop: the ring macro text", function()
       wow.DragStart(Tab(2))
       local index = MacroIndex("2")
       wow.DragStop(Tab(2))
       NextFrame()
       wow.ReceiveDrag(Tab(2))
-      assert.same({ "Rings can't hold that." }, Errors())
+      assert.same({ "Rings can't hold a macro that opens a ring." }, Errors())
       assert.same({}, Chat())
       assert.equal(2, State().selected) -- a drop on a tab selects it (T2 rule)
       NextFrame()
       wow.ReceiveDrag(W().slots[1])
-      assert.same({ "Rings can't hold that.", "Rings can't hold that." }, Errors())
+      assert.same({ "Rings can't hold a macro that opens a ring.", "Rings can't hold a macro that opens a ring." },
+        Errors())
       assert.same({ "macro", index }, { GetCursorInfo() })
       assert.equal(0, Calls("ClearCursor"))
     end)
@@ -1209,7 +1308,7 @@ describe("RingEditorDrag ring tab drags (spec 018 T4)", function()
     it("released over another tab: a normal drop there", function()
       wow.DragStart(Tab(1))
       wow.ReceiveDrag(Tab(2))
-      assert.same({ "Rings can't hold that." }, Errors())
+      assert.same({ "Rings can't hold a macro that opens a ring." }, Errors())
       assert.equal(2, State().selected)
     end)
 
@@ -1219,7 +1318,10 @@ describe("RingEditorDrag ring tab drags (spec 018 T4)", function()
       wow.macros.character[#wow.macros.character + 1] = { name = "Other", icon = 1, body = "", perCharacter = true }
       wow.SetCursor("macro", MacroIndex("2") + 1)
       wow.ReceiveDrag(Tab(2))
-      assert.same({ "Rings can't hold that." }, Errors())
+      assert.same({}, Errors())
+      assert.same({ { kind = "macro", id = "character:Other" } }, SofaboundCharDB.rings.list[2].slices)
+      assert.equal(2, State().selected)
+      assert.is_nil(GetCursorInfo())
     end)
   end)
 
