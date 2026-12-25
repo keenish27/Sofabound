@@ -1,6 +1,6 @@
 # 043: Press A to use a slice
 
-Status: Approved
+Status: Built
 Client: WoW Forever, Interface 16001
 Version bump: none (joins the unreleased 0.12.1 with spec 042; user decision, 2026-12-25)
 Major UI change: yes (a button prompt on rings and flyouts, and a new settings row)
@@ -245,6 +245,13 @@ From the build:
   for that opening and tried again at the next. The ring works either way.
 - **The flyout's hint is kept on screen too,** because Sofabound's footers already are.
 - **After Alt-Z, the flyout's hint picks its side again,** because the flyout itself is placed again then.
+
+From the test plan:
+- **Only part of the in-game test is marked must-do,** about 25-30 minutes with setup: What's New, N1-N5 and M1, M2, M3 and M5. The rest,
+  M4 included, can wait, because time for in-game tests is short.
+- **In the Auction House check, `/dump` comes before pressing A.** A is only pressed if it still belongs to the ring, so a
+  failed check buys nothing.
+- **Using a slice at the open flight map was added as an optional check,** because A there could otherwise buy a flight.
 
 ## Open questions
 None.

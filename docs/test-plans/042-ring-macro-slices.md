@@ -1,5 +1,8 @@
 # Test plan 042: Macro slices in rings
 
+**Replaced by [test plan 043](043-press-a-to-use.md), which covers specs 042 and 043 together. Don't run this one:
+it's kept as history, and its second-tap and Use Slices With steps no longer match the addon.**
+
 Spec: docs/specs/042-ring-macro-slices.md (behavior, texts and layout: see Behavior and Design)
 Tasks: docs/tasks/042-ring-macro-slices.md
 Branch: spec/042-ring-macro-slices
