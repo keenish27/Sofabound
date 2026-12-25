@@ -2689,6 +2689,21 @@ describe("wow_stubs secure handlers (spec 008)", function()
       assert.same({}, wow.secureActions)
     end)
 
+    it("a macro action runs `macro`, or `macrotext` only when that's nil (SecureTemplates.lua:450-464)", function()
+      local button, order = SecureButton("StubMacroText"), {}
+      wow.onSecureAction = function(action) order[#order + 1] = action.type end
+      button:SetScript("PostClick", function() order[#order + 1] = "post" end)
+      button:SetAttribute("type", "macro")
+      button:Click("LeftButton", false)
+      button:SetAttribute("macrotext", "/dance")
+      button:Click("LeftButton", false)
+      button:SetAttribute("macro", "Heal")
+      button:Click("LeftButton", false)
+      assert.same({ "post", "macrotext", "post", "macro", "post" }, order)
+      assert.equal("/dance", wow.secureActions[1].value)
+      assert.equal("Heal", wow.secureActions[2].value)
+    end)
+
     it("the click action still works", function()
       local target = _G.CreateFrame("Button")
       local clicked
@@ -3663,6 +3678,36 @@ describe("wow_stubs picker data (spec 011 T8)", function()
     has(consts, '{ Name = "Spell", Type = "SpellBookItemType", EnumValue = 1 }')
     has(consts, '{ Name = "FutureSpell", Type = "SpellBookItemType", EnumValue = 2 }')
     has(consts, '{ Name = "Flyout", Type = "SpellBookItemType", EnumValue = 4 }')
+  end)
+end)
+
+describe("wow_stubs class and forms (spec 044 T2)", function()
+  before_each(function() wow.Reset() end)
+
+  it("has no class and no forms by default, and answers for the player only", function()
+    assert.equal(0, select("#", _G.UnitClass("player")))
+    assert.equal(0, _G.GetNumShapeshiftForms())
+    assert.equal(0, select("#", _G.GetShapeshiftFormInfo(1)))
+    wow.playerClass, wow.forms, wow.activeForm = "DRUID", { 5487, 768 }, 2
+    assert.same({ "Class DRUID", "DRUID", 1 }, { _G.UnitClass("player") })
+    assert.equal(0, select("#", _G.UnitClass("target")))
+    assert.equal(2, _G.GetNumShapeshiftForms())
+    assert.same({ 134400, false, true, 5487 }, { _G.GetShapeshiftFormInfo(1) })
+    assert.same({ 134400, true, true, 768 }, { _G.GetShapeshiftFormInfo(2) })
+  end)
+
+  it("matches the export", function()
+    if not wow.HasBlizzardUI() then return pending(wow.BLIZZARD_UI_MISSING) end
+    local function Has(file, ...)
+      local f = assert(io.open(wow.BlizzardUIPath() .. "/" .. file, "r"))
+      local text = f:read("*a")
+      f:close()
+      for _, needle in ipairs({ ... }) do assert.is_truthy(text:find(needle, 1, true), needle) end
+    end
+    Has("Blizzard_ActionBar/Shared/StanceBar.lua", "local numForms = GetNumShapeshiftForms();",
+      "texture, isActive, isCastable, button.spellID = GetShapeshiftFormInfo(i);")
+    Has("Blizzard_APIDocumentationGenerated/UnitDocumentation.lua", 'Name = "UnitClass"', 'Name = "classFilename"')
+    Has("Blizzard_APIDocumentationGenerated/SpellBookDocumentation.lua", 'LiteralName = "UPDATE_SHAPESHIFT_FORMS"')
   end)
 end)
 

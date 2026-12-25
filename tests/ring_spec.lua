@@ -368,6 +368,7 @@ describe("Ring (spec 008 T5)", function()
     -- Spec 042 T2 added `macro-tapped` to PRE_CLICK_SNIPPET and the macro action to FLICK_SNIPPET.
     -- Spec 043 T1 added USE_SNIPPET and the Press A lines in CLOSE_ALL_SNIPPET, PRE_CLICK_SNIPPET and
     -- FLICK_SNIPPET (UndoPress below). Its T3 left PRE_CLICK_SNIPPET only its open path and a plain close.
+    -- Spec 044 T2 added the macro text action to FLICK_SNIPPET and USE_SNIPPET (UndoForms below).
     -- The others are as they were before spec 023.
     local FINGERPRINTS = {
       HIDE_SNIPPET = { 280, 682066349 },
@@ -381,8 +382,8 @@ describe("Ring (spec 008 T5)", function()
       -- Spec 026; F1 added the push aim rule (Behavior 4.2): { 2837, 990478502 }; F4/F5 as above.
       -- Spec 043 T1: { 4574, 603799673 }; 042 T2: { 4255, 735874348 }
       -- (030 T2: { 4144, 481733848 }; F4/F5: { 4003, 288203772 }).
-      FLICK_SNIPPET = { 4574, 603799673 },
-      USE_SNIPPET = { 1932, 969618567 }, -- spec 043 T1
+      FLICK_SNIPPET = { 4771, 937291574 }, -- spec 044 T2
+      USE_SNIPPET = { 2129, 635954527 }, -- spec 044 T2 (043 T1: { 1932, 969618567 })
     }
 
     local function Fingerprint(text)
@@ -427,7 +428,21 @@ describe("Ring (spec 008 T5)", function()
         .. '  self:SetAttribute("macro", value)\nend\n', '')
     end
 
-    -- Spec 043 T1: takes the Press A lines out of `text`, the snippet named `name`.
+    -- Spec 044 T2: the macro text action, at the end of ACTION_TEXT.
+    local function UndoForms(text)
+      text = Undo(text, 'local text = kind == "macrotext" and value or kind == "mount" and '
+        .. 'owner:GetAttribute("leave-form-text")\nif text then\n  self:SetAttribute("type", "macro")\n'
+        .. '  self:SetAttribute("macrotext", text)\nend\n', '')
+      assert.equal(1, select(2, text:gsub("macrotext", ""))) -- only its clear is left
+      return text
+    end
+
+    it("FLICK_SNIPPET and USE_SNIPPET only gained the macro text action (spec 044 T2)", function()
+      assert.same({ 4574, 603799673 }, Fingerprint(UndoForms(Ring.FLICK_SNIPPET)))
+      assert.same({ 1932, 969618567 }, Fingerprint(UndoForms(Ring.USE_SNIPPET)))
+    end)
+
+    -- Spec 043 T1: takes the Press A lines out of the snippet named `name`.
     local PRESS = {
       CLOSE_ALL_SNIPPET = { { 'self:SetAttribute("press-open", nil)\n', '' } },
       FLICK_SNIPPET = {
@@ -439,7 +454,7 @@ describe("Ring (spec 008 T5)", function()
       },
     }
     local function UndoPress(name)
-      local text = Ring[name]
+      local text = name == "FLICK_SNIPPET" and UndoForms(Ring[name]) or Ring[name]
       for _, change in ipairs(PRESS[name]) do text = Undo(text, change[1], change[2]) end
       assert.is_nil(text:find("press", 1, true))
       return text

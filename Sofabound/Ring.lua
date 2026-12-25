@@ -93,13 +93,14 @@
 --    false (or nil) in combat and changes nothing.
 --  * Pets (spec 015 T6) have no secure action: the flick and A snippets clear `type` and store the GUID in
 --    `pet-guid`, and that button's insecure PostClick (set once at creation, out of combat) calls
---    C_PetJournal.SummonPetByGUID, out of combat only. PostClick never writes attributes. Macro text
---    was no option while a tap used slices (see below); it's untested on the flick and A buttons.
---  * Mounts work the same way: the snippet stores the mount ID in `mount-id`, and PostClick calls
---    C_MountJournal.SummonByID, out of combat only. Casting a mount's spell isn't reliable
---    (docs/client-facts.md). SummonByID(0) summons a random favorite, so only a positive whole number
---    below 2^31 is ever passed. These two summons are the only collections calls in this file and the only
---    ones in the addon that change anything.
+--    C_PetJournal.SummonPetByGUID, out of combat only. PostClick never writes attributes.
+--  * Mounts are summoned the same way: the snippet stores the mount ID in `mount-id`, and PostClick calls
+--    C_MountJournal.SummonByID, out of combat only. While the header's `leave-form-text` is set (druids and
+--    shamans, spec 044), the snippet also makes that macro text the secure action, which leaves the form.
+--    It runs before PostClick on the same press, and its own conditions make it do nothing in combat.
+--    Casting a mount's spell isn't reliable (docs/client-facts.md). SummonByID(0) summons a
+--    random favorite, so only a positive whole number below 2^31 is ever passed. These two summons are
+--    the only collections calls in this file and the only ones in the addon that change anything.
 --  * In combat a mount pick never summons. If the picked mount is the active one, PostClick calls the
 --    global Dismount() instead (what /dismount calls).
 --  * Emotes (spec 030) work the same way, but in combat too: the snippet stores the token in
@@ -124,7 +125,8 @@
 --  * One shared header (SecureHandlerStateTemplate) holds every ring's frameref, the
 --    enabled flag, the flick flag (`flick-enabled`, spec 026: whether RingFlick.lua says flick is
 --    active; set out of combat only, through Ring.SetFlickEnabled), the same for Press A
---    (`press-enabled`, Ring.SetPressEnabled), the flick buttons' and the A button's framerefs
+--    (`press-enabled`, Ring.SetPressEnabled), `leave-form-text` (Ring.SetLeaveFormText), the flick
+--    buttons' and the A button's framerefs
 --    (`ring-flick-<KeyName>`, `ring-use`), the flick state and `press-open`, the stick
 --    index, the session's opener and number,
 --    the close snippets and the state driver that closes rings on death, vehicle UI or a pet battle. A new ring
@@ -268,7 +270,9 @@ local FLICK_KEY_SLOT = {
 -- clears every action attribute but `type` on self. ACTION_TEXT sets self's action from locals `kind` and
 -- `value` (a slice's `slice-N-type` and `slice-N-value`): item, spell, toy and macro set `type` and the
 -- attribute of that name; pet, mount and emote clear `type` (no secure action) and set `pet-guid`,
--- `mount-id` or `emote-token`, which the insecure PostClick reads; anything else clears `type`.
+-- `mount-id` or `emote-token`, which the insecure PostClick reads; anything else clears `type`. Then
+-- `macrotext`, and a mount while the header has `leave-form-text`, set `type` "macro" and `macrotext`.
+-- `macro` must stay nil there, or Blizzard's action would run it instead.
 local STICK_TEXT = [[
 local x, y = 0, 0
 local dead = ]] .. tostring(RingMath.DEAD_ZONE) .. "\n" .. [[
@@ -312,6 +316,11 @@ end
 if kind == "macro" and value then
   self:SetAttribute("type", "macro")
   self:SetAttribute("macro", value)
+end
+local text = kind == "macrotext" and value or kind == "mount" and owner:GetAttribute("leave-form-text")
+if text then
+  self:SetAttribute("type", "macro")
+  self:SetAttribute("macrotext", text)
 end
 ]]
 
@@ -556,6 +565,7 @@ local ringCount = 0
 local wantEnabled = true
 local wantFlick = false -- off until RingFlick.lua applies whether flick is active
 local wantPress = false -- the same for Press A
+local leaveFormText = nil -- see Ring.SetLeaveFormText
 local stickIndex = Ring.FALLBACK_STICK_INDEX
 local instances = {}        -- every ring made by Ring.New, in registration order
 local byButton = {}         -- ring button -> instance (for reuse)
@@ -662,6 +672,7 @@ local function EnsureHeader()
   frame:SetAttribute("rings-enabled", wantEnabled)
   frame:SetAttribute("flick-enabled", wantFlick)
   frame:SetAttribute("press-enabled", wantPress)
+  frame:SetAttribute("leave-form-text", leaveFormText)
   frame:SetAttribute("stick-index", stickIndex)
   frame:HookScript("OnAttributeChanged", OnHeaderAttributeChanged)
   header = frame
@@ -750,8 +761,15 @@ end
 
 local ACTION_BUILDERS = {
   item = function(id) return "item", "item:" .. id end,
-  spell = function(id) return "spell", id end,
-  -- No secure action: the snippet puts the mount ID in `mount-id` and PostClick summons it.
+  -- Macro text for an ability that using it again turns off (spec 044).
+  spell = function(id)
+    local text = ns.RingForms.MacroText(id)
+    if text then
+      return "macrotext", text
+    end
+    return "spell", id
+  end,
+  -- The snippet puts the mount ID in `mount-id` and PostClick summons it.
   mount = function(id) return "mount", id end,
   toy = function(id) return "toy", id end,
   -- No secure action: the snippet puts the GUID in `pet-guid` and PostClick summons it (spec 015
@@ -1288,6 +1306,19 @@ function Ring.SetPressEnabled(enabled)
   wantPress = enabled and true or false
   if header then
     header:SetAttribute("press-enabled", wantPress)
+  end
+  return true
+end
+
+--- The macro text a mount pick runs before the summon, to leave a form (spec 044), or nil for none. A
+--  header made later gets it too. An open ring stays open.
+function Ring.SetLeaveFormText(text)
+  if InCombatLockdown() then
+    return false
+  end
+  leaveFormText = text
+  if header and header:GetAttribute("leave-form-text") ~= text then
+    header:SetAttribute("leave-form-text", text)
   end
   return true
 end

@@ -49,10 +49,11 @@
 --    RingFlick.Refresh (looked up at call time, under xpcall) at the end of the applied path of
 --    Rings.SettingsChanged, at the end of Init once rings are ready, and in TurnOff.
 --  * Slice kinds (spec 015, 030, 042): item, spell, mount, pet, toy, emote and macro (string IDs).
---    A pet's GUID and a macro's name or index are resolved when a ring is built (Ring.lua's
---    SliceAction), so Rings.RefreshActions rebuilds a ring when one changes (pet journal events,
---    UPDATE_MACROS): out of combat only, and only rings whose actions differ (a rebuild closes an open
---    ring); in combat it marks them for PLAYER_REGEN_ENABLED.
+--    A pet's GUID, a macro's name or index and the text of a form or Stealth slice (RingForms.lua) are
+--    resolved when a ring is built (Ring.lua's SliceAction), so Rings.RefreshActions rebuilds a ring when
+--    one changes (pet journal events, UPDATE_MACROS, OnFormsChanged's events): out of combat only, and
+--    only rings whose actions differ (a rebuild closes an open ring); in combat it marks them for
+--    PLAYER_REGEN_ENABLED.
 --  * No window check (spec 025 removed spec 008's): open UI panels, UISpecialFrames frames, bags and
 --    the world map don't close a ring, in or out of combat, like Blizzard's controller flyout. The
 --    old check closed every ring whenever any such window was showing, not when one opened, so a
@@ -525,6 +526,10 @@ local function TurnOff()
   ns.Print(Rings.UNAVAILABLE_TEXT)
 end
 
+local function SetLeaveFormText()
+  ns.Ring.SetLeaveFormText(ns.RingForms.LeaveText())
+end
+
 -- The first MAX_RINGS usable records, in saved order (spec 011 design decision 4).
 local function CreateAll(usable)
   for _, record in ipairs(RingData.Visible(usable)) do
@@ -555,13 +560,15 @@ local function Init()
   end
   ns.Ring.RefreshStickIndex()
   ns.Ring.SetEnabled(Rings.IsEnabled())
+  SetLeaveFormText()
   RefreshFlick()
 end
 
+-- A ring that changed and changed back in combat is skipped: rebuilding it would close it if it's open.
 local function RunPendingRebuilds()
   for key in pairs(pendingRebuild) do
     local ring = registry[key]
-    if not ring or ring:SetSlices(ring.record.slices) then
+    if not ring or not ring:ActionsDiffer(ring.record.slices) or ring:SetSlices(ring.record.slices) then
       pendingRebuild[key] = nil
     end
   end
@@ -591,6 +598,7 @@ local function OnRegenEnabled()
   if pendingStyle then
     Rings.StyleChanged()
   end
+  SetLeaveFormText()
   RunPendingRebuilds()
   ns.Ring.RefreshStickIndex()
   WatchBars()
@@ -620,8 +628,8 @@ local function OnGamePadChanged()
   end
 end
 
---- Rebuilds every created ring whose secure actions no longer match its saved slices (a pet GUID or
--- a macro that changed or became known). Unchanged rings are left alone, so an open one stays open. In
+--- Rebuilds every created ring whose secure actions no longer match its saved slices (a pet GUID,
+-- a macro or a form that changed or became known). Unchanged rings are left alone, so an open one stays open. In
 -- combat nothing is written: the changed rings are marked and RunPendingRebuilds applies them at
 -- PLAYER_REGEN_ENABLED. Returns the number of rings rebuilt or marked.
 function Rings.RefreshActions()
@@ -671,6 +679,21 @@ local function OnMacrosChanged()
   UpdateOpenRings()
 end
 
+-- The known forms, or the names in their texts, may have changed. Being in another form changes nothing.
+local function OnFormsChanged()
+  if status ~= "ready" or not ns.RingForms.HasForms() then
+    return
+  end
+  SetLeaveFormText()
+  Rings.RefreshActions()
+end
+
+local function OnSpellLoaded(spellID)
+  if ns.RingForms.IsWaitingFor(spellID) then
+    OnFormsChanged()
+  end
+end
+
 ns.OnInitialize(Init)
 ns.RegisterEvent("PLAYER_REGEN_ENABLED", OnRegenEnabled)
 ns.RegisterEvent("CINEMATIC_START", OnCinematic)
@@ -687,6 +710,11 @@ end
 -- so an unknown event can't break the file.
 pcall(ns.RegisterEvent, "SPELL_DATA_LOAD_RESULT", UpdateOpenRings)
 pcall(ns.RegisterEvent, "SPELL_TEXT_UPDATE", UpdateOpenRings)
+-- Forms (spec 044). At Init they may not be ready yet, so entering the world checks them again.
+for _, event in ipairs({ "UPDATE_SHAPESHIFT_FORMS", "SPELLS_CHANGED", "PLAYER_ENTERING_WORLD" }) do
+  pcall(ns.RegisterEvent, event, OnFormsChanged)
+end
+pcall(ns.RegisterEvent, "SPELL_DATA_LOAD_RESULT", OnSpellLoaded)
 -- Spec 031: a worn item's count (C_Item.GetItemCount counts worn items) can change with no bag change
 -- (the item is destroyed, say), and then only PLAYER_EQUIPMENT_CHANGED fires
 -- (PaperDollInfoDocumentation.lua:384-386). Under pcall so an event Forever lacks can't break the file.

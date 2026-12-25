@@ -472,8 +472,8 @@ describe("static checks (spec 008)", function()
     -- RingFlyoutTooltip, RingFlyout, Ring, RingBarWatch, Rings, RingFlick, RingBarActions, RingFlyoutButton,
     -- RingPicker, RingEditor, RingEditorAddPicker, RingEditorPlace, RingEditorDrag,
     -- RingEditorStyle, RingEmotes, RingBarReader, RingPlaceSession, RingEditorArt, RingEditorTooltip,
-    -- RingEditorPlacePanel, RingEditorList, RingEditorPopup, RingMacros, RingHint
-    assert.equal(32, count)
+    -- RingEditorPlacePanel, RingEditorList, RingEditorPopup, RingMacros, RingHint, RingForms
+    assert.equal(33, count)
   end)
 
   it("AC15: no file touches Blizzard's controller menu or binding groups", function()
@@ -1167,6 +1167,16 @@ end
   it("spec 042: no file names RunMacro or RunMacroText: only Blizzard's secure action runs a macro", function()
     for _, file in ipairs(files) do
       assert.is_nil(Read(file):find("RunMacro", 1, true), file .. " names RunMacro")
+    end
+  end)
+
+  it("spec 044: no file names a function that casts or cancels: only Blizzard's macro commands do that", function()
+    for _, file in ipairs(files) do
+      local text = Read(file)
+      for _, name in ipairs({ "CancelShapeshiftForm", "CastSpellByName", "CastSpellByID", "CastShapeshiftForm",
+          "CancelSpellByName" }) do
+        assert.is_nil(text:find(name, 1, true), file .. " names " .. name)
+      end
     end
   end)
 
@@ -3883,6 +3893,7 @@ local function EnsureHeader()
   frame:SetAttribute("rings-enabled", wantEnabled)
   frame:SetAttribute("flick-enabled", wantFlick)
   frame:SetAttribute("press-enabled", wantPress)
+  frame:SetAttribute("leave-form-text", leaveFormText)
   frame:SetAttribute("stick-index", stickIndex)
   frame:HookScript("OnAttributeChanged", OnHeaderAttributeChanged)
   header = frame
@@ -3960,6 +3971,8 @@ end]=]
       '  SecureHandlerSetFrameRef(header, "ring-use", use)', OWN_WRAPS[4],
       '    header:SetAttribute("press-enabled", wantPress)', '  if header:GetAttribute("press-open") then',
       '  return header ~= nil and header:GetAttribute("press-enabled") == true',
+      '  if header and header:GetAttribute("leave-form-text") ~= text then', -- spec 044
+      '    header:SetAttribute("leave-form-text", text)',
       '  return header ~= nil and header:GetAttribute("press-open") == true',
       "  SecureHandlerExecute(header, 'self:RunAttribute(\"_ring-close\", ' .. ring.index .. ')')",
       "    SecureHandlerExecute(header, 'self:RunAttribute(\"_ring-closeall\")')",
