@@ -142,7 +142,8 @@ Decided with the user (2026-12-25), after comparing the reference addons:
 - No stick or gamepad button handlers, and no `RunBinding`.
 
 ## Unproven client behavior
-All accepted untested by the user on 2026-12-25 ("Yes" to building with these checked in the final in-game test).
+N1-N4 were accepted untested by the user on 2026-12-25 ("Yes" to building with these checked in the final in-game test).
+**N5 was found during the build and hasn't been accepted by the user.**
 
 | Behavior the design needs | Why it's uncertain | Smallest in-game test (pass/fail) | Result |
 |---|---|---|---|
@@ -150,6 +151,7 @@ All accepted untested by the user on 2026-12-25 ("Yes" to building with these ch
 | N2: A runs a macro slice | Rests on spec 042's M1, M2 and M5, also untested | The same with a macro slice | risk accepted by the user (2026-12-25) |
 | N3: A doesn't also jump or press its action bar button, on the press or the release | The ring's bindings are gone by the time A is released, so the release may reach what's under it | Use a slice standing still, with an ability on A and with none. Pass: only the slice runs | risk accepted by the user (2026-12-25) |
 | N4: B only closes, though Blizzard's bar buttons are watched | Spec 023 stopped binding B once they are | Press B with an ability on it. Pass: the ring closes and nothing casts | follows from the user's B decision (2026-12-25); B bound this way was confirmed in spec 008 |
+| N5: a Blizzard pop-up (such as a party invite) that comes or goes while a Press A ring is open doesn't take A from it | Blizzard's pop-ups bind A for themselves, and nothing here has shown which binding wins. Worst case, with the Auction House's Buy dialog up, A buys the item | 1. Ring open, slice lit, a second player sends a party invite, press A. Pass: the slice is used and the invite stays. 2. The same with the Buy dialog up for a very cheap item: let the invite time out, then `/dump GetBindingAction("PAD1", true)`. Pass: it names `SofaboundRing_Use`, and A buys nothing. If it fails: out of combat, close the ring from `Rings.lua`'s watcher when a Press A session no longer owns `PAD1` | untested, **not accepted by the user**; to check in the final in-game test |
 
 ## Addon communication
 None.
@@ -239,6 +241,10 @@ From the build:
   ring closes). Otherwise A would have bought the item instead of using the slice.
 - **A rare stick quirk is left as is.** The client sometimes sends a stick key's release as a press. A slice may then stay
   lit after a stick pushed before opening is let go, or not move on one push. A still uses exactly what's lit.
+- **A hint that can't be built is left out until the next `/reload`,** with one error for each display. If it only fails at one opening, it's hidden
+  for that opening and tried again at the next. The ring works either way.
+- **The flyout's hint is kept on screen too,** because Sofabound's footers already are.
+- **After Alt-Z, the flyout's hint picks its side again,** because the flyout itself is placed again then.
 
 ## Open questions
 None.

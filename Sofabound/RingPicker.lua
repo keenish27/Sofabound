@@ -456,18 +456,12 @@ end
 -- does, so it always shows, unlike Toys' warning, which shows only while a filter hides toys.
 RingPicker.GEAR_NOTE = "Only gear with a Use: effect is listed. Using gear you aren't wearing equips it."
 
--- The Macros tab's note (spec 042), by the Use Slices With setting.
-RingPicker.MACRO_FLICK_NOTE =
-  "Macros that open a ring aren't listed. To use a macro, flick the right stick toward it."
-RingPicker.MACRO_TAP_NOTE =
-  "Macros that open a ring aren't listed. To use macros, set Use Slices With to Flick or Tap."
+RingPicker.MACRO_NOTE = "Macros that open a ring aren't listed." -- specs 042 and 043
 
 -- Per-tab notes: tab -> function returning the note or nil.
 local NOTES = {
   gear = function() return RingPicker.GEAR_NOTE end,
-  macros = function()
-    return ns.RingFlick.IsOptionOn() and RingPicker.MACRO_FLICK_NOTE or RingPicker.MACRO_TAP_NOTE
-  end,
+  macros = function() return RingPicker.MACRO_NOTE end,
   toys = function()
     if RingPicker.ToyFilterHiding() then return RingPicker.TOY_FILTER_NOTE end
     return nil

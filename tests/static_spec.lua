@@ -473,8 +473,8 @@ describe("static checks (spec 008)", function()
     -- RingFlyoutTooltip, RingFlyout, Ring, RingBarWatch, Rings, RingFlick, RingBarActions, RingFlyoutButton,
     -- RingPicker, RingEditor, RingEditorAddPicker, RingEditorPlace, RingEditorDrag,
     -- RingEditorStyle, RingEmotes, RingBarReader, RingPlaceSession, RingEditorArt, RingEditorTooltip,
-    -- RingEditorPlacePanel, RingEditorList, RingEditorPopup, RingMacros
-    assert.equal(31, count)
+    -- RingEditorPlacePanel, RingEditorList, RingEditorPopup, RingMacros, RingHint
+    assert.equal(32, count)
   end)
 
   it("AC15: no file touches Blizzard's controller menu or binding groups", function()
@@ -4101,6 +4101,9 @@ end]=]
       "  if TAB_GLOBALS[name] then return ns.RingBarLayout.Text(_G, TAB_GLOBALS[name], fallback) end" },
     ["RingEditorPopup.lua"] = { -- spec 033: Blizzard's OKAY, CANCEL, YES and NO labels
       "local function Text(name, fallback) return RingBarLayout.Text(_G, name, fallback) end" },
+    ["RingHint.lua"] = { -- spec 043: Blizzard's Use and Close prompt labels, read only
+      '  local close = Text(_G, "FRAME_ACTION_CLOSE", Text(_G, "CLOSE", "Close"))',
+      '    { label = Text(_G, "CONTEXT_ACTION_LABEL_USE", "Use"), enabled = true },' },
     ["RingEditorStyle.lua"] = { '  return ns.RingBarLayout.Text(_G, "DEFAULT", "Default")' },
     ["RingPicker.lua"] = { "  local api = _G[space]" },
     ["Rings.lua"] = { { '    if type(_G[name]) ~= "function" then', 2 }, "  local api = _G[space]" },

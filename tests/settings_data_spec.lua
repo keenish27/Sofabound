@@ -13,14 +13,17 @@ local GENERAL = {
 }
 local RINGS = {
   { "rings.enabled", "Controller Item Rings", "checkbox", true, nil,
-    "Tap a ring's macro on an action bar to open it." },
+    "Tap a ring's macro on an action bar to open it, and again to close it." },
   { "rings.style", "Default Ring Style", "select", "ring", "rings.enabled",
     "How rings open when their Style is Default.\nRing: a large ring in the middle of the screen.\n"
     .. "Flyout: icons around the ring's action bar button.\nYou can change each ring's Style in the ring editor." },
   { "ringFlick", "Use Slices With", "select", true, "rings.enabled",
-    "Flick or Tap: push the right stick toward a slice and let go to use it, or tap the ring's button again.\n"
-    .. "Tap Only: aim with the right stick, then tap the ring's button again.\n"
-    .. "Flick or Tap changes a game controller setting while a ring is open." },
+    "Flick: push the right stick toward a slice and let go to use it.\n"
+    .. "Press A: push the right stick toward a slice, then press A to use it. B closes the ring.\n"
+    .. "Both change a game controller setting while a ring is open." },
+  { "ringFlyoutHints", "Flyout Button Hints", "checkbox", true, "ringFlick",
+    "Show what A and B do beside an open flyout. The Ring style always shows it.\n"
+    .. "Only used when Use Slices With is set to Press A." },
   { "ringEditor", "Ring Editor", "button", nil, "rings.enabled",
     "Add rings, fill them with slices and place them on your action bars." },
 }
@@ -66,6 +69,7 @@ local CALLS = {
   ["rings.enabled"] = { "Rings", "SettingsChanged", false },
   ["rings.style"] = { "Rings", "StyleChanged", "flyout" },
   ["ringFlick"] = { "RingFlick", "SettingsChanged", false },
+  ["ringFlyoutHints"] = { "RingHint", "SettingsChanged", false },
   ["minimapButton.enabled"] = { "MinimapButton", "SettingsChanged", false },
   ["whatsNew.enabled"] = { "WhatsNew", "SettingsChanged", false },
   ["tabSwitch.enabled"] = { "TabSwitch", "SettingsChanged", false },
@@ -153,7 +157,7 @@ describe("SettingsData (spec 038 T2)", function()
     local rows = Rows()
     assert.same({ { value = "ring", text = "Ring" }, { value = "flyout", text = "Flyout" } },
       rows["rings.style"].choices)
-    assert.same({ { value = true, text = "Flick or Tap" }, { value = false, text = "Tap Only" } },
+    assert.same({ { value = true, text = "Flick" }, { value = false, text = "Press A" } },
       rows.ringFlick.choices)
     assert.same({ { value = "off", text = "Off" }, { value = "everyone", text = "Everyone" },
       { value = "group", text = "My Group" }, { value = "notGroup", text = "Not in My Group" } },
@@ -163,7 +167,7 @@ describe("SettingsData (spec 038 T2)", function()
     for _, bold in ipairs({ "Ring:", "Flyout:" }) do
       assert.truthy(rows["rings.style"].description:find("|cffffffff" .. bold .. "|r", 1, true), bold)
     end
-    for _, bold in ipairs({ "Flick or Tap:", "Tap Only:" }) do
+    for _, bold in ipairs({ "Flick:", "Press A:" }) do
       assert.truthy(rows.ringFlick.description:find("|cffffffff" .. bold .. "|r", 1, true), bold)
     end
     for _, bold in ipairs({ "My Group:", "Not in My Group:" }) do
@@ -217,13 +221,14 @@ describe("SettingsData (spec 038 T2)", function()
       assert.equal(expected, Ids(), module .. " " .. tostring(func))
       ns[module] = saved
     end
-    local rings = { "page:rings", "rings.enabled", "rings.style", "ringFlick", "ringEditor" }
+    local rings = { "page:rings", "rings.enabled", "rings.style", "ringFlick", "ringFlyoutHints", "ringEditor" }
     local tabs = { "tabSwitch.enabled", "tabSwitch.windows.AuctionHouse", "tabSwitch.windows.Communities" }
     local sticks = { "stickScroll.enabled", "stickScroll.windows.AuctionHouse", "stickScroll.windows.Communities" }
     Without("Rings", nil, rings)
     Without("Rings", "SettingsChanged", rings)
     Without("Rings", "StyleChanged", { "rings.style" })
-    Without("RingFlick", nil, { "ringFlick" })
+    Without("RingFlick", nil, { "ringFlick", "ringFlyoutHints" })
+    Without("RingHint", nil, { "ringFlyoutHints" })
     Without("RingEditor", "Open", { "ringEditor" })
     Without("MinimapButton", "SettingsChanged", { "minimapButton.enabled" })
     Without("WhatsNew", nil, { "whatsNew.enabled", "whatsNew" })
@@ -248,6 +253,7 @@ describe("SettingsData (spec 038 T2)", function()
     for id, call in pairs(CALLS) do
       local row = Rows()[id]
       local default, other = row.default, call[3]
+      _G.SofaboundDB.ringFlick = id ~= "ringFlyoutHints" -- that row is greyed with Flick
       assert.equal(default, Data.Get(row), id)
       for _, value in ipairs({ other, default }) do
         local expected = ns.Util.CopyTable(_G.SofaboundDB)
@@ -307,13 +313,44 @@ describe("SettingsData (spec 038 T2)", function()
             assert.is_false(Data.Set(row, CALLS[id][3]), id)
             assert.equal(row.default, Saved(_G.SofaboundDB, id), id)
           end
-        else
+        elseif id ~= "ringFlyoutHints" then -- greyed by Flick too: see the next test
           assert.is_true(Data.IsEnabled(row), id)
         end
       end
       assert.same({}, calls)
       Data.Set(rows[master], true)
     end
+  end)
+
+  it("Flyout Button Hints is greyed by Flick or rings off, keeps its value, refuses Set (spec 043 AC12)", function()
+    local db, rows = _G.SofaboundDB, Rows()
+    local row = rows.ringFlyoutHints
+    assert.is_true(Data.Get(row))
+    for _, value in ipairs({ true, false }) do
+      db.ringFlyoutHints = value
+      for _, case in ipairs({ { true, true }, { true, false }, { false, true }, { false, false } }) do
+        db.rings.enabled, db.ringFlick = case[1], case[2]
+        local enabled = case[1] and not case[2]
+        assert.equal(enabled, Data.IsEnabled(row))
+        assert.equal(value, Data.Get(row))
+        if not enabled then
+          assert.is_false(Data.Set(row, not value))
+          assert.equal(value, db.ringFlyoutHints)
+        end
+      end
+    end
+    -- At once after the choice changes.
+    db.rings.enabled, db.ringFlick = true, true
+    assert.is_true(Data.Set(rows.ringFlick, false))
+    assert.is_true(Data.IsEnabled(row))
+    assert.is_true(Data.Set(row, true))
+    assert.is_true(Data.Set(row, false))
+    assert.is_true(Data.Set(rows.ringFlick, true))
+    assert.is_false(Data.IsEnabled(row))
+    calls = {}
+    assert.is_true(Data.Reset("rings")) -- while it's greyed
+    assert.is_true(db.ringFlyoutHints)
+    assert.same({ "RingHint.SettingsChanged" }, Names())
   end)
 
   describe("Reset (AC10)", function()
@@ -343,7 +380,8 @@ describe("SettingsData (spec 038 T2)", function()
     end
 
     local GENERAL_CALLS = { "MinimapButton.SettingsChanged", "WhatsNew.SettingsChanged" }
-    local RINGS_CALLS = { "RingFlick.SettingsChanged", "Rings.SettingsChanged", "Rings.StyleChanged" }
+    local RINGS_CALLS = { "RingFlick.SettingsChanged", "RingHint.SettingsChanged", "Rings.SettingsChanged",
+      "Rings.StyleChanged" }
 
     it("resets every setting, greyed ones too, calling each function once after the writes", function()
       ChangeAll()
@@ -352,7 +390,8 @@ describe("SettingsData (spec 038 T2)", function()
       assert.same({
         "AHBuyConfirm.SettingsChanged", "AHSearchShortcuts.SettingsChanged", "AHSellPlace.SettingsChanged",
         "AHXShortcuts.SettingsChanged", "BuffThanks.SettingsChanged", "FlightList.SettingsChanged",
-        "MinimapButton.SettingsChanged", "RingFlick.SettingsChanged", "Rings.SettingsChanged", "Rings.StyleChanged",
+        "MinimapButton.SettingsChanged", "RingFlick.SettingsChanged", "RingHint.SettingsChanged",
+        "Rings.SettingsChanged", "Rings.StyleChanged",
         "StickScroll.SettingsChanged", "TabSwitch.SettingsChanged", "WhatsNew.SettingsChanged",
       }, Names())
       for _, call in ipairs(calls) do assert.same(_G.SofaboundDB, call.saved, call.name) end
@@ -380,7 +419,7 @@ describe("SettingsData (spec 038 T2)", function()
       ns.Rings.SettingsChanged = function() error("broken module") end
       assert.is_true(Data.Reset())
       AssertPages({ true, true, true, true, true })
-      assert.equal(12, #calls)
+      assert.equal(13, #calls)
       assert.equal(1, #wow.errors)
       assert.matches("broken module", tostring(wow.errors[1]))
     end)

@@ -133,7 +133,10 @@ describe("RingDisplay (spec 008 T6)", function()
         assert.is_nil(frame:GetScript("OnClick"))
         assert.is_nil(frame:GetScript("PreClick"))
         assert.is_nil(frame:GetScript("PostClick"))
-        if frame.template ~= nil then assert.equal("CooldownFrameTemplate", frame.template) end
+        local hint = ring.display.hint
+        local isHint = frame == hint or frame:GetParent() == hint
+        assert.equal(isHint and "SmartNavigationIgnoredTemplate"
+          or frame.frameType == "Cooldown" and "CooldownFrameTemplate" or nil, frame.template)
       end
     end)
 
@@ -2209,6 +2212,7 @@ describe("RingDisplay (spec 008 T6)", function()
         NewRing("1", THREE)
         local steps = total()
         assert.is_true(steps > 50)
+        local hintSteps = 0
         for n = 1, steps do
           wow.Reset()
           ns = wow.LoadAddon()
@@ -2218,19 +2222,28 @@ describe("RingDisplay (spec 008 T6)", function()
           FailAt(n)
           local ring = NewRing("1", THREE)
           TakeErrors(1)
+          local flyout = ring.display.flyout
+          if flyout then
+            -- The step was the button hint's: only that is missing (spec 043).
+            hintSteps = hintSteps + 1
+            assert.is_nil(flyout.hint, "step " .. n)
+            assert.is_function(flyout.root:GetScript("OnUpdate"))
+          end
           local partial = 0
           for _, child in ipairs(ring.frame.children) do
             if child ~= ring.display.overlay then
               partial = partial + 1
               assert.is_false(child:IsShown(), "step " .. n)
-              assert.is_nil(child:GetScript("OnUpdate"), "step " .. n)
+              if not flyout then assert.is_nil(child:GetScript("OnUpdate"), "step " .. n) end
             end
           end
           assert.equal(1, partial)
+          if flyout then ring.display.flyout = nil end -- CheckWorks is for a ring without one
           CheckWorks(ring)
           assert.same({}, wow.errors)
           assert.same({}, wow.blocked)
         end
+        assert.is_true(hintSteps > 5 and hintSteps < steps - 50)
       end)
 
       it("a failure to create the first frame is reported too", function()

@@ -76,3 +76,15 @@ function RingFlyoutLayout.Position(button, parent, flyout)
   if not (IsNumber(x) and IsNumber(y)) then return nil end
   return x, y
 end
+
+--- Whether a hint needing `room` above the flyout fits under UIParent's top. `y` is Position's, `parent`
+--  and `flyout` are what it got, and `room` is in the flyout's units. True when anything is missing or
+--  invalid.
+function RingFlyoutLayout.HintFitsAbove(y, parent, flyout, room)
+  if type(parent) ~= "table" or type(flyout) ~= "table" then return true end
+  if not (IsNumber(y) and IsNumber(room) and IsPositive(parent.height) and IsPositive(parent.scale)
+      and IsPositive(flyout.height) and IsPositive(flyout.scale)) then
+    return true
+  end
+  return y + flyout.height / 2 + room <= parent.height * (parent.scale / flyout.scale)
+end

@@ -2858,8 +2858,7 @@ describe("RingEditor window art (spec 013 T1)", function()
       end)
 
       describe("Macros tab (spec 042)", function()
-        local FLICK = "Macros that open a ring aren't listed. To use a macro, flick the right stick toward it."
-        local TAP = "Macros that open a ring aren't listed. To use macros, set Use Slices With to Flick or Tap."
+        local MACRO_NOTE = "Macros that open a ring aren't listed."
         local function Macro(name, icon, body)
           return { name = name, icon = icon, body = body or "/say hi", perCharacter = false }
         end
@@ -2901,16 +2900,16 @@ describe("RingEditor window art (spec 013 T1)", function()
           AssertDuplicateRed("Heal")
         end)
 
-        it("shows the note for the setting at each draw, on an empty tab too (AC5)", function()
+        it("shows the same note in both modes, on an empty tab too (spec 043)", function()
           WithMacros({}, { Macro("Mine", 51, "/click SofaboundRing1") })
           assert.same({}, RowNames())
           assert.is_true(W().picker.empty:IsShown())
           assert.is_true(NoteShown())
-          assert.equal(FLICK, W().picker.note:GetText())
+          assert.equal(MACRO_NOTE, W().picker.note:GetText())
           ns.db.ringFlick = false
           Editor.Refresh()
           assert.is_true(NoteShown())
-          assert.equal(TAP, W().picker.note:GetText())
+          assert.equal(MACRO_NOTE, W().picker.note:GetText())
           assert.equal(2, W().picker.note:GetMaxLines())
         end)
 

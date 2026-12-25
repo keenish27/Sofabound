@@ -4,7 +4,7 @@ Spec: docs/specs/043-press-a-to-use.md
 | Task | Title | Depends on | Sensitive | UI | Status |
 |---|---|---|---|---|---|
 | T1 | Use the lit slice with A, and close with B | none | yes | no | done |
-| T2 | Add the button hint, its setting and the new choice names | T1 | yes | yes | todo |
+| T2 | Add the button hint, its setting and the new choice names | T1 | yes | yes | done |
 | T3 | Make a second tap only close the ring | T2 | yes | no | todo |
 | T4 | Update the README, CHANGELOG and What's New | T3 | no | yes | todo |
 
@@ -68,14 +68,18 @@ The addon-tester writes `docs/test-plans/043-press-a-to-use.md` in the verify st
   a new push, an empty slot, a stick pushed before opening (AC4, Behavior 9); second tap in both modes (AC2); Flick unchanged (AC3).
 - **Hint:** `/dump CONTEXT_ACTION_LABEL_USE` and `/dump FRAME_ACTION_CLOSE`; both gaps by eye; a two-line name on the bottom slice; a flyout near the top edge and
   one in the middle; how much of the bottom bars the Ring hint covers; setting off and on; Gamepad UI off; an opening in combat; Alt-Z.
-- **Settings:** the new row greys as soon as Use Slices With changes, keeps its tick, and Defaults resets it.
+- **Hint in combat:** in one fight, open a flyout mid-screen, then one near the top edge. The hint is above, then below, with no error. If it fails: build one
+  hint above and one below, and show the right one. Then record in `docs/client-facts.md` that our own unprotected frames, anchored to UIParent or each other,
+  can be moved and shown from OnShow during the secure open in combat (also test plan 023, Gate A).
+- **Flyout tooltip:** light a slice and let go of the stick. Its tooltip shouldn't go away by itself in normal play while the slice is lit.
+- **Settings:** the Rings page now has five rows, with Ring Editor last. The new row greys as soon as Use Slices With changes, keeps its tick, and Defaults resets it.
 - **Steps of test plan 042 to replace:** the "Second tap" definition; S1 (three new notes); S3 (set **Flick**); C3 (one note, both modes); all
   of E (a second tap closes, with no red text); G3 (flick each kind, then A on each). Run A, B and F by flick, and repeat A2, A3 and A4 with A.
   The rest of 042's steps carry over.
 - Record N1-N4 and M1-M5 in the two specs, and what other specs need in `docs/client-facts.md`.
 
 ## Gaps
-none (N1-N4, M1-M5 and D1 are accepted untested: user, 2026-12-24 and 2026-12-25)
+N1-N4, M1-M5 and D1 are accepted untested (user, 2026-12-24 and 2026-12-25). N5 (Blizzard pop-ups and A) is untested and **not accepted**.
 
 ## Questions for the user
 none

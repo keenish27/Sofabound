@@ -38,6 +38,7 @@ RingEmotes.lua
 RingMacros.lua
 RingCommands.lua
 RingEditorState.lua
+RingHint.lua
 RingDisplay.lua
 RingFlyoutTooltip.lua
 RingFlyout.lua

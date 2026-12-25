@@ -603,6 +603,7 @@ local function OnShow(ring)
   ring.display.sincePoll = RingDisplay.HIGHLIGHT_POLL -- read the stick on the first frame
   RingDisplay.ResetHighlight(ring)
   RingDisplay.Update(ring)
+  ns.RingHint.ShowRing(ring.display)
 end
 
 --- True when it's time to read the stick again: every HIGHLIGHT_POLL seconds. `state` is the
@@ -663,6 +664,7 @@ function RingDisplay.Attach(ring)
   end
   title:SetJustifyH("CENTER")
   display.title = title
+  display.hint = ns.RingHint.AttachRing(display)
   ring.display = display
   RingDisplay.SetTitle(ring)
   overlay:SetScript("OnShow", function() OnShow(ring) end)

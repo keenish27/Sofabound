@@ -1,4 +1,4 @@
--- The Settings window's "Use Slices With" option (spec 026; on is "Flick or Tap"): whether flick is
+-- The Settings window's "Use Slices With" option (spec 026; on is "Flick", off is "Press A"): whether flick is
 -- active, the game setting it needs, and telling Ring.lua.
 --
 -- With the option off, rings use Press A (spec 043): the stick keys only aim, and the header's
@@ -231,7 +231,7 @@ end
 ---------------------------------------------------------------------------
 -- Active and Refresh
 ---------------------------------------------------------------------------
---- Whether "Use Slices With" is Flick or Tap, whether or not rings are on. Read only; safe any time.
+--- Whether "Use Slices With" is Flick, whether or not rings are on. Read only; safe any time.
 function RingFlick.IsOptionOn()
   local db = ns.db
   return not (type(db) == "table" and db.ringFlick == false)

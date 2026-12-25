@@ -788,13 +788,12 @@ describe("RingPicker (spec 011 T8)", function()
       assert.same({}, Picker.Macros({}))
     end)
 
-    it("always has the note for the Use Slices With setting (AC5)", function()
+    it("always has the same note, whatever Use Slices With is (spec 043)", function()
       Init()
-      assert.equal("Macros that open a ring aren't listed. To use a macro, flick the right stick toward it.",
-        Picker.Note("macros"))
-      ns.db.ringFlick = false
-      assert.equal("Macros that open a ring aren't listed. To use macros, set Use Slices With to Flick or Tap.",
-        Picker.Note("macros"))
+      for _, flick in ipairs({ true, false }) do
+        ns.db.ringFlick = flick
+        assert.equal("Macros that open a ring aren't listed.", Picker.Note("macros"))
+      end
     end)
   end)
 

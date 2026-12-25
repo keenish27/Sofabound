@@ -212,6 +212,9 @@ describe("RingFlyout (spec 023 T5)", function()
     return list
   end
 
+  -- The button hint (spec 043) or one of its icons.
+  local function InHint(flyout, frame) return frame == flyout.hint or frame:GetParent() == flyout.hint end
+
   before_each(function()
     ns = wow.LoadAddon()
     Ring, RingDisplay, RingFlyout = ns.Ring, ns.RingDisplay, ns.RingFlyout
@@ -264,7 +267,7 @@ describe("RingFlyout (spec 023 T5)", function()
     it("are plain, unnamed and unprotected, with no mouse, clicks or attributes", function()
       local _, flyout = NewRing(Entries(8))
       local tree = Tree(flyout.root)
-      assert.equal(27, #tree) -- root, 8 x (entry, cooldown, count frame), center icon, arrow
+      assert.equal(30, #tree) -- root, 8 x (entry, cooldown, count frame), center icon, arrow, hint and its two icons
       for _, frame in ipairs(tree) do
         assert.same({ false, false }, { frame:IsProtected() })
         assert.is_false(frame:IsMouseEnabled())
@@ -273,7 +276,8 @@ describe("RingFlyout (spec 023 T5)", function()
         for _, script in ipairs({ "OnClick", "PreClick", "PostClick", "OnMouseDown", "OnEnter" }) do
           assert.is_nil(frame:GetScript(script))
         end
-        assert.equal(frame.frameType == "Cooldown" and "CooldownFrameTemplate" or nil, frame.template)
+        assert.equal(InHint(flyout, frame) and "SmartNavigationIgnoredTemplate"
+          or frame.frameType == "Cooldown" and "CooldownFrameTemplate" or nil, frame.template)
       end
     end)
 
@@ -349,7 +353,7 @@ describe("RingFlyout (spec 023 T5)", function()
       end
       local texts = 0
       for _, frame in ipairs(Tree(flyout.root)) do
-        for _, text in ipairs(frame.fontStrings) do
+        for _, text in ipairs(InHint(flyout, frame) and {} or frame.fontStrings) do
           assert.equal("NumberFontNormal", text.template)
           texts = texts + 1
         end
@@ -975,7 +979,7 @@ describe("RingFlyout (spec 023 T5)", function()
         CheckArt(flyout, shape)
         local drawn = {}
         for _, frame in ipairs(Tree(flyout.root)) do
-          for _, texture in ipairs(frame.textures or {}) do
+          for _, texture in ipairs(not InHint(flyout, frame) and frame.textures or {}) do
             if texture:GetAtlas() then drawn[texture:GetAtlas()] = true end
           end
         end
@@ -1445,7 +1449,8 @@ describe("RingFlyout (spec 023 T5)", function()
         local list = {}
         for i, frame in ipairs(Tree(flyout.root)) do
           if i > 1 then
-            list[#list + 1] = { frame, frame.parent, frame.points, frame.allPoints, frame.frameLevel, frame.strata }
+            local points = frame ~= flyout.hint and frame.points or nil -- the hint can change sides (spec 043)
+            list[#list + 1] = { frame, frame.parent, points, frame.allPoints, frame.frameLevel, frame.strata }
           end
         end
         for _, texture in ipairs(flyout.root.textures) do list[#list + 1] = { texture, texture.points } end

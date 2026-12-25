@@ -258,8 +258,8 @@ describe("Settings window (spec 038 T3)", function()
       end
       assert.equal("Open What's New", W().rows[3].button:GetText())
       W().categories[2]:Click()
-      for i = 1, 4 do assert.same({ 200, 122 + (i - 1) * 35, 524, 26 }, At(W().rows[i])) end
-      local parent, child = W().rows[1], W().rows[4]
+      for i = 1, 5 do assert.same({ 200, 122 + (i - 1) * 35, 524, 26 }, At(W().rows[i])) end
+      local parent, child = W().rows[1], W().rows[5]
       assert.same({ "LEFT", parent, "LEFT", 37, 0 }, { parent.label:GetPoint(1) })
       assert.same({ "LEFT", child, "LEFT", 52, 0 }, { child.label:GetPoint(1) })
       assert.same({ 193, 178 }, { parent.label:GetWidth(), child.label:GetWidth() })
@@ -333,7 +333,7 @@ describe("Settings window (spec 038 T3)", function()
       assert.is_true(W().defaults.band:IsShown())
       row:Click()
       assert.is_false(row.check.tick:IsShown())
-      local child = W().rows[4]
+      local child = W().rows[5]
       assert.equal("GameFontDisable", child.label.fontObject)
       assert.same({ 0.5, 0.5, 0.5, 1 }, child.label.textColor)
       W().frame.closeButton:Click()
@@ -601,12 +601,12 @@ describe("Settings window (spec 038 T3)", function()
       assert.is_false(list[2].band:IsShown())
       assert.is_true(list[2].selected:IsShown()) -- keeps its gold bar
       Press("PADDDOWN", "PADDDOWN", "PADDDOWN")
-      assert.is_true(rows[4].button.highlightLocked)
+      assert.is_true(rows[5].button.highlightLocked)
       assert.is_false(rows[1].band:IsShown())
       Press("PADDUP", "PADDUP", "PADDUP", "PADDUP")
       assert.equal(W().defaults, ArrowOn())
       assert.is_true(W().defaults.highlightLocked)
-      assert.is_false(rows[4].button.highlightLocked)
+      assert.is_false(rows[5].button.highlightLocked)
       assert.is_true(W().frame.glow:IsShown())
     end)
 
@@ -692,14 +692,14 @@ describe("Settings window (spec 038 T3)", function()
 
     it("the mouse wins over the focus, which comes back when it leaves", function()
       Press("PADDRIGHT")
-      Hover(W().rows[4])
-      AssertTip("ringEditor", 4)
-      assert.is_true(W().rows[4].band:IsShown())
+      Hover(W().rows[5])
+      AssertTip("ringEditor", 5)
+      assert.is_true(W().rows[5].band:IsShown())
       Press("PADDDOWN")
-      AssertTip("ringEditor", 4)
-      Leave(W().rows[4])
+      AssertTip("ringEditor", 5)
+      Leave(W().rows[5])
       AssertTip("rings.style", 2)
-      assert.is_false(W().rows[4].band:IsShown())
+      assert.is_false(W().rows[5].band:IsShown())
       Press("PAD2")
       Hover(W().rows[1])
       AssertTip("rings.enabled", 1)
@@ -708,9 +708,9 @@ describe("Settings window (spec 038 T3)", function()
     end)
 
     it("a row's red button passes its mouse-over on, and keeps the template's own scripts", function()
-      local button = W().rows[4].button
+      local button = W().rows[5].button
       Hover(button)
-      AssertTip("ringEditor", 4)
+      AssertTip("ringEditor", 5)
       assert.equal(1, button.templateEnters)
       Leave(button)
       assert.is_false(GameTooltip:IsShown())
@@ -719,17 +719,17 @@ describe("Settings window (spec 038 T3)", function()
 
     it("a greyed row still shows it on mouse-over", function()
       W().rows[1]:Click()
-      Hover(W().rows[4])
-      AssertTip("ringEditor", 4)
+      Hover(W().rows[5])
+      AssertTip("ringEditor", 5)
     end)
 
     it("a page change drops the old row's mouse-over and shows the new focus", function()
       Press("PADDRIGHT")
-      Hover(W().rows[4])
+      Hover(W().rows[5])
       Press("PADRSHOULDER")
       AssertTip("tabSwitch.enabled", 1)
-      assert.is_false(W().rows[4].band:IsShown())
-      assert.is_nil(W().rows[4].hovered)
+      assert.is_false(W().rows[5].band:IsShown())
+      assert.is_nil(W().rows[5].hovered)
       Press("PADDLEFT", "PADRSHOULDER")
       assert.is_false(GameTooltip:IsShown())
     end)
@@ -771,7 +771,7 @@ describe("Settings window (spec 038 T3)", function()
     -- id, module function, then each choice's value and text.
     local SELECTS = {
       { "rings.style", "StyleChanged", { "ring", "Ring" }, { "flyout", "Flyout" } },
-      { "ringFlick", "FlickChanged", { true, "Flick or Tap" }, { false, "Tap Only" } },
+      { "ringFlick", "FlickChanged", { true, "Flick" }, { false, "Press A" } },
     }
     local calls
 
@@ -888,9 +888,9 @@ describe("Settings window (spec 038 T3)", function()
       assert.equal("A Select, B Cancel", FooterText())
       assert.is_nil(ArrowOn())
       assert.is_false(GameTooltip:IsShown())
-      Hover(W().rows[4])
+      Hover(W().rows[5])
       assert.is_false(GameTooltip:IsShown())
-      Leave(W().rows[4])
+      Leave(W().rows[5])
       Press("PADDDOWN")
       assert.equal("flyout", control:GetHighlighted())
       Press("PADLSHOULDER", "PADRSHOULDER", "PADDLEFT", "PADDRIGHT")
@@ -911,7 +911,7 @@ describe("Settings window (spec 038 T3)", function()
         category = function() W().categories[3]:Click() end,
         checkbox = function() W().rows[1]:Click() end,
         ["the row behind"] = function() W().rows[2]:Click() end,
-        ["Edit Rings"] = function() W().rows[4].button:Click() end,
+        ["Edit Rings"] = function() W().rows[5].button:Click() end,
         Defaults = function() W().defaults:Click() end,
         ["its box"] = function() control.box:Click() end,
         ["the other box"] = function() other.box:Click() end,
@@ -974,6 +974,29 @@ describe("Settings window (spec 038 T3)", function()
       assert.same({}, wow.sounds)
       Row("rings.enabled"):Click()
       assert.equal(DROPDOWN, Select("rings.style").box.bg:GetAtlas())
+    end)
+
+    it("Flyout Button Hints greys once Flick is chosen, keeps its tick and is skipped (spec 043 AC12)", function()
+      Start({ saved = { ringFlick = false } })
+      local row = Row("ringFlyoutHints")
+      local function Look() return { row.check.tick:GetAtlas(), row.check.tick:IsShown(), row.label.textColor[1] } end
+      assert.same({ "LEFT", row, "LEFT", 52, 0 }, { row.label:GetPoint(1) }) -- indented like its neighbors
+      assert.same({ TICK, true, 1 }, Look())
+      FocusWithKeys("ringFlick")
+      Press("PADDLEFT") -- Flick
+      assert.same({ TICK_OFF, true, 0.5 }, Look())
+      row:Click()
+      assert.is_true(SofaboundDB.ringFlyoutHints)
+      Press("PADDDOWN")
+      assert.equal("ringEditor", Focus())
+      Hover(row)
+      assert.is_true(GameTooltip:IsShown())
+      Leave(row)
+      Press("PADDUP", "PADDRIGHT") -- Press A
+      assert.same({ TICK, true, 1 }, Look())
+      Press("PADDDOWN", "PAD1")
+      assert.is_false(SofaboundDB.ringFlyoutHints)
+      assert.is_false(row.check.tick:IsShown())
     end)
 
     it("the master turned off elsewhere closes an open list", function()
@@ -1048,6 +1071,7 @@ describe("Settings window (spec 038 T3)", function()
     local function ChangeAll()
       local db = SofaboundDB
       db.rings.enabled, db.rings.style, db.ringFlick = false, "flyout", false
+      db.ringFlyoutHints = false
       db.minimapButton.enabled, db.minimapButton.angle = false, 12
       db.whatsNew.enabled = false
       for _, key in ipairs({ "tabSwitch", "stickScroll" }) do
@@ -1180,7 +1204,7 @@ describe("Settings window (spec 038 T3)", function()
       W().defaults:Click()
       Press("PAD1")
       assert.equal("Ring", W().rows[2].select.box.text:GetText())
-      assert.equal("Flick or Tap", W().rows[3].select.box.text:GetText())
+      assert.equal("Flick", W().rows[3].select.box.text:GetText())
       assert.is_true(W().rows[2].select.box:IsEnabled())
       assert.same({ 1, 1, 1 }, { styles, flicks, flights })
     end)
@@ -1245,7 +1269,7 @@ describe("Settings window (spec 038 T3)", function()
       Init()
       OpenRings()
       Press("PADDRIGHT", "PADDUP")
-      Hover(W().rows[4].button)
+      Hover(W().rows[5].button)
       wow.sounds = {}
     end)
 
@@ -1339,7 +1363,7 @@ describe("Settings window (spec 038 T3)", function()
       Press(unpack(KEYS))
       W().categories[3]:Click()
       W().rows[1]:Click()
-      W().rows[4].button:Click()
+      W().rows[5].button:Click()
       W().defaults:Click()
       assert.equal("defaults", Focus())
       assert.is_true(SofaboundDB.rings.enabled)
@@ -1486,7 +1510,7 @@ describe("Settings window (spec 038 T3)", function()
       Row("ringEditor").button:Click()
       AssertOnly("settings")
       assert.equal("ringEditor", Focus())
-      assert.equal(W().rows[4], ArrowOn())
+      assert.equal(W().rows[5], ArrowOn())
       AssertRed("No.")
     end)
 

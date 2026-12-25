@@ -7,9 +7,9 @@
 --  * Every frame is a plain, unprotected, unnamed child of the ring's protected frame, with the
 --    mouse off and no click scripts. The root is anchored to UIParent, and only its own children
 --    are anchored or parented to it. Nothing here touches the ring frame after creating the root.
---  * Only Place moves anything in combat, and only the root: ClearAllPoints, then one SetPoint to
---    UIParent using numbers. The root's parent, level, strata and scale never change, and its
---    children move with it.
+--  * In combat only Place moves the root: ClearAllPoints, then one SetPoint to UIParent using numbers.
+--    The root's parent, level, strata and scale never change, and its children move with it. The only
+--    child moved by itself is the button hint, by RingHint.lua, when it changes sides (spec 043).
 --  * Attach creates every frame, texture, mask, font string and cooldown, out of combat. Layout
 --    (called only by RingDisplay.Layout) also runs out of combat only. SetShape, Update,
 --    UpdateSelection and Clear run any time. They change only what's already built, so they work
@@ -488,18 +488,20 @@ local function PlainValues(a, b, c, d)
   return a, b, c, d
 end
 
--- The tapped button's place: the root's center as x, y from UIParent's bottom left, and the button's
--- shape. x is nil when there's no place. Bad data can make this raise, so it's called under pcall.
+-- The tapped button's place: the root's center as x, y from UIParent's bottom left, the button's shape,
+-- and whether the button hint fits above. x is nil when there's no place. Bad data can make
+-- this raise, so it's called under pcall.
 local function FindPlace(ring, root)
   local button = ns.RingFlyoutButton.Find(ring.id)
   local left, bottom, width, height = PlainValues(UIParent:GetRect())
   local parentScale = PlainValues(UIParent:GetEffectiveScale())
   local rootWidth, rootHeight = PlainValues(root:GetSize())
   local rootScale = PlainValues(root:GetEffectiveScale())
-  local x, y = ns.RingFlyoutLayout.Position(button,
-    { left = left, bottom = bottom, width = width, height = height, scale = parentScale },
-    { width = rootWidth, height = rootHeight, scale = rootScale })
-  return x, y, x and button.shape
+  local parent = { left = left, bottom = bottom, width = width, height = height, scale = parentScale }
+  local flyout = { width = rootWidth, height = rootHeight, scale = rootScale }
+  local x, y = ns.RingFlyoutLayout.Position(button, parent, flyout)
+  local above = ns.RingFlyoutLayout.HintFitsAbove(y, parent, flyout, ns.RingHint.FLYOUT_ROOM)
+  return x, y, x and button.shape, above
 end
 
 local function MoveTo(root, x, y)
@@ -517,22 +519,25 @@ local function OpenAt(ring, root, x, y, shape)
   RingFlyout.SetShape(ring, shape)
 end
 
--- Puts the root at the tapped button, or at the center of the screen. Never raises.
+-- Puts the root at the tapped button, or at the center of the screen. Returns whether the
+-- button hint goes above it. Never raises.
 local function Place(ring)
   local root, report = ring.display.flyout.root, RingDisplay.ReportError
-  local found, x, y, shape = pcall(FindPlace, ring, root)
+  local found, x, y, shape, above = pcall(FindPlace, ring, root)
   if found and x and xpcall(OpenAt, report, ring, root, x, y, shape) then
-    return
+    return above
   end
   xpcall(MoveToCenter, report, root)
   xpcall(RingFlyout.SetShape, report, ring, "circular")
+  return true
 end
 
 local function OnShow(ring)
-  Place(ring)
+  local above = Place(ring)
   ring.display.flyout.sincePoll = RingDisplay.HIGHLIGHT_POLL -- read the stick on the first frame
   RingFlyout.Clear(ring)
   RingDisplay.Update(ring)
+  ns.RingHint.ShowFlyout(ring.display.flyout, above)
 end
 
 -- An error in the drawing can't stop the tooltip from being told.
@@ -566,6 +571,7 @@ function RingFlyout.Attach(ring)
   flyout.center:SetPoint("CENTER", root, "CENTER", 0, 0)
   flyout.arrow = NewArrow(root, flyout.entries[1].text)
   ApplyShape(flyout, "circular")
+  flyout.hint = ns.RingHint.AttachFlyout(root)
   root:SetScript("OnShow", function() OnShow(ring) end)
   root:SetScript("OnHide", function() OnHide(flyout) end)
   root:SetScript("OnUpdate", function(_, elapsed)
