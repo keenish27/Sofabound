@@ -96,7 +96,7 @@ RingDisplay.LABEL_OFFSETS = {
 local FALLBACK_NORMAL = { 1, 0.82, 0 }
 local FALLBACK_DISABLED = { 0.5, 0.5, 0.5 }
 RingDisplay.HIGHLIGHT_POLL = 0.025  -- seconds between stick reads while the ring is open
-RingDisplay.COOLDOWN_POLL = 0.2     -- seconds between checks for an ended cooldown (CheckCooldowns)
+RingDisplay.CHANGE_POLL = 0.2       -- seconds between CheckForChanges' looks at an open ring
 RingDisplay.BORDER = 2
 RingDisplay.GCD_MAX = 1.5 -- seconds; a cooldown this short with no isOnGCD field counts as the GCD
 RingDisplay.QUESTION_MARK = RingData.QUESTION_MARK_PATH -- defined once, in RingData (spec 009)
@@ -614,7 +614,7 @@ end
 
 local function OnShow(ring)
   ring.display.sincePoll = RingDisplay.HIGHLIGHT_POLL -- read the stick on the first frame
-  ring.display.sinceCooldowns = 0
+  ring.display.sinceCheck = 0
   RingDisplay.ResetHighlight(ring)
   RingDisplay.Update(ring)
   ns.RingHint.ShowRing(ring.display)
@@ -635,7 +635,7 @@ local function OnUpdate(ring, elapsed)
   if RingDisplay.PollDue(ring.display, elapsed) then
     RingDisplay.UpdateHighlight(ring)
   end
-  RingDisplay.CheckCooldowns(ring, elapsed)
+  RingDisplay.CheckForChanges(ring, elapsed)
 end
 
 -- Builds the flyout (RingFlyout.Attach, hidden). Nil when the module is missing or the build
@@ -932,18 +932,29 @@ local function CooldownEnded(info)
   return type(cd) == "table" and IsPlainFalse(cd.isActive)
 end
 
---- Every COOLDOWN_POLL seconds, redraws an open ring if a spell's cooldown has ended, since no event
--- is certain to fire then. It never starts a swipe or a grey: the game says isOnGCD is only right
--- during SPELL_UPDATE_COOLDOWN. Safe in combat.
-function RingDisplay.CheckCooldowns(ring, elapsed)
+-- True when `info` is a mount whose usable or ridden state isn't what was drawn. No data isn't a
+-- change. MountInfo turns a secret into a fixed value, so one can't cause a redraw every time.
+local function MountChanged(info)
+  if not info or info.kind ~= "mount" then
+    return false
+  end
+  local _, _, _, isUsable, _, _, isActive = RingDisplay.MountInfo(info.id)
+  return isUsable ~= nil and (isUsable ~= info.usable or isActive ~= info.active)
+end
+
+--- Every CHANGE_POLL seconds, redraws an open ring if a spell's cooldown has ended or a mount's state
+-- has changed, since no event is certain to fire then. A cooldown that starts isn't looked for: the
+-- game says isOnGCD is only right during SPELL_UPDATE_COOLDOWN. Safe in combat.
+function RingDisplay.CheckForChanges(ring, elapsed)
   local display = ring.display
-  display.sinceCooldowns = (display.sinceCooldowns or 0) + (type(elapsed) == "number" and elapsed or 0)
-  if display.sinceCooldowns < RingDisplay.COOLDOWN_POLL then
+  display.sinceCheck = (display.sinceCheck or 0) + (type(elapsed) == "number" and elapsed or 0)
+  if display.sinceCheck < RingDisplay.CHANGE_POLL then
     return
   end
-  display.sinceCooldowns = 0
+  display.sinceCheck = 0
   for i = 1, display.count do
-    if CooldownEnded(display.infos[i]) then
+    local info = display.infos[i]
+    if CooldownEnded(info) or MountChanged(info) then
       RingDisplay.Update(ring)
       return
     end

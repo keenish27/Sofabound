@@ -69,6 +69,16 @@ Make a ring with an ordinary spell, a usable item (food will do) and a mount. Ma
   closing it, `/reload` doesn't bring it back.
 - **V2** The AddOns list shows Sofabound 0.12.2.
 
+## A5. Retest for F1: mounts in an open ring
+
+Untested. Use a ring with a mount and a spell, outdoors, `/reload` first.
+
+- **R1** In combat, open the ring and leave it open until combat ends. Pass: the mount is grey, then lights up within about a
+  second of combat ending. Spell slices don't turn grey for no reason. Ring ___ Flyout ___
+- **R2** Out of combat, open the ring and leave it open while an enemy attacks you. Pass: the mount turns grey within about a second,
+  with no error. Ring ___ Flyout ___
+- **R3** After R1, pick the mount. Pass: one use mounts you. Open the ring while riding: that mount isn't grey.
+
 # Part B: message to send
 
 Everything between the two lines is meant to be copied and sent as is.

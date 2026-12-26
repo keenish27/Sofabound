@@ -1987,12 +1987,12 @@ describe("RingDisplay (spec 008 T6)", function()
             Open()
             local heal = slices[2]
             local drawn = #heal.cooldown.cooldownCalls
-            wow.RunOnUpdate(RingDisplay.COOLDOWN_POLL)
+            wow.RunOnUpdate(RingDisplay.CHANGE_POLL)
             wow.spells[HEAL].cooldown = Cooldown(nil, false)
-            wow.RunOnUpdate(RingDisplay.COOLDOWN_POLL)
+            wow.RunOnUpdate(RingDisplay.CHANGE_POLL)
             wow.spells[HEAL].cooldown = Cooldown(false, false)
             MakeSecret(false) -- a secret false isn't an answer
-            wow.RunOnUpdate(RingDisplay.COOLDOWN_POLL)
+            wow.RunOnUpdate(RingDisplay.CHANGE_POLL)
             assert.equal(drawn, #heal.cooldown.cooldownCalls)
             assert.is_true(heal.cooldown:IsShown())
             assert.is_true(heal.greyed)
@@ -2004,7 +2004,7 @@ describe("RingDisplay (spec 008 T6)", function()
             assert.is_false(heal.cooldown:IsShown())
             assert.is_nil(heal.cooldown.cooldown)
             assert.equal(drawn + 1, #heal.cooldown.cooldownCalls)
-            wow.RunOnUpdate(RingDisplay.COOLDOWN_POLL)
+            wow.RunOnUpdate(RingDisplay.CHANGE_POLL)
             assert.equal(drawn + 1, #heal.cooldown.cooldownCalls) -- redrawn once
           end)
         end
@@ -2034,6 +2034,119 @@ describe("RingDisplay (spec 008 T6)", function()
           assert.equal(0, Polled(0.15))
           assert.equal(1, Polled(0.05))
         end)
+    end
+  end)
+
+  describe("a mount's state in an open ring, with no event (spec 044 F1)", function()
+    local MOUNT = 7
+    local mount
+
+    before_each(function()
+      wow.mounts[MOUNT] = { name = "Swift Palomino", spellID = 23227, icon = 3001, isUsable = true,
+        isCollected = true }
+      mount = wow.mounts[MOUNT]
+      Center()
+    end)
+    after_each(function()
+      assert.same({}, wow.errors)
+      assert.same({}, wow.blocked)
+    end)
+
+    for _, style in ipairs({ "ring", "flyout" }) do
+      -- An open ring in `style`: its mount slice, and Poll, which runs one check and returns how
+      -- often it redrew.
+      local function OpenStyled(combat)
+        local ring = NewRing("1", { { kind = "item", id = BREAD }, { kind = "mount", id = MOUNT } })
+        assert.is_true(RingDisplay.SetStyle(ring, style))
+        assert.equal(style, ring.display.style)
+        wow.inCombat = combat
+        Tap()
+        assert.is_true(ring:IsOpen())
+        local slices = style == "flyout" and ring.display.flyout.entries or ring.display.slices
+        local updates, real = 0, RingDisplay.Update
+        RingDisplay.Update = function(...)
+          updates = updates + 1
+          return real(...)
+        end
+        local function Poll(elapsed)
+          local before = updates
+          wow.RunOnUpdate(elapsed or RingDisplay.CHANGE_POLL)
+          return updates - before
+        end
+        return slices[2], Poll, ring
+      end
+
+      it("the " .. style .. " lights up a mount that becomes usable after combat, redrawn once", function()
+        mount.isUsable = false
+        local slice, Poll = OpenStyled(true)
+        assert.is_true(slice.greyed)
+        wow.inCombat = false
+        assert.equal(0, Poll()) -- combat is over, but the game doesn't call it usable yet
+        assert.is_true(slice.greyed)
+        mount.isUsable = true
+        assert.equal(0, Poll(0.1))
+        assert.equal(1, Poll(0.1))
+        assert.is_false(slice.greyed)
+        assert.equal(0, Poll())
+      end)
+
+      it("the " .. style .. " greys a mount that becomes unusable in combat, writing no attribute", function()
+        local slice, Poll, ring = OpenStyled(false)
+        assert.is_false(slice.greyed)
+        wow.inCombat, mount.isUsable = true, false
+        local writes = 0
+        for _, frame in ipairs(Tree(ring.frame, { ring.button })) do
+          local real = frame.SetAttribute
+          frame.SetAttribute = function(...)
+            writes = writes + 1
+            return real(...)
+          end
+        end
+        assert.equal(1, Poll())
+        assert.is_true(slice.greyed)
+        assert.equal(0, Poll())
+        assert.equal(0, writes)
+      end)
+
+      it("the " .. style .. " doesn't grey the ridden mount in combat, and greys it after a dismount", function()
+        mount.isActive = true
+        local slice, Poll = OpenStyled(false)
+        wow.inCombat, mount.isUsable = true, false
+        assert.equal(1, Poll())
+        assert.is_false(slice.greyed)
+        assert.equal(RingDisplay.ACTIVE_MOUNT_ICON, slice.icon:GetTexture())
+        mount.isActive = false
+        assert.equal(1, Poll())
+        assert.is_true(slice.greyed)
+        assert.equal(3001, slice.icon:GetTexture())
+        assert.equal(0, Poll())
+      end)
+
+      it("the " .. style .. " keeps its look while a mount has no data", function()
+        local slice, Poll = OpenStyled(true)
+        mount.cached = false
+        assert.equal(0, Poll())
+        assert.is_false(slice.greyed)
+        mount.cached, mount.isUsable = nil, false
+        assert.equal(1, Poll())
+        assert.is_true(slice.greyed)
+      end)
+
+      it("the " .. style .. " redraws at most once when a mount's flags turn secret", function()
+        mount.isUsable = false
+        local slice, Poll = OpenStyled(true)
+        -- Raises if it's compared with its like, ordered or read.
+        local function Raise() error("a secret was used") end
+        local secret = setmetatable({}, { __eq = Raise, __lt = Raise, __le = Raise, __index = Raise })
+        _G.issecretvalue = function(value) return rawequal(value, secret) end
+        rawset(C_MountJournal, "GetMountInfoByID", function()
+          return "Swift Palomino", 23227, 3001, secret, secret, 0, false, false, nil, false, true, MOUNT, false
+        end)
+        assert.equal(1, Poll())
+        assert.is_false(slice.greyed) -- a secret flag never greys
+        assert.equal(0, Poll())
+        assert.equal(0, Poll())
+      end)
     end
   end)
 
