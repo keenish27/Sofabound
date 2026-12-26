@@ -7,6 +7,12 @@ Other add-ons we read to learn what works in the WoW: Forever client.
 - **Ideas only.** Never copy code or art into this repo, whatever the license.
 - **A clue, not proof.** Another add-on doing something doesn't confirm it. Follow "Unproven client behavior" in
   `CLAUDE.md` before relying on it.
+- **Only code that runs on Forever counts.** Several of these also support Retail or Classic. Skip anything that runs
+  only there: it isn't an idea to use, or evidence for being `confident`.
+  - First check that the `.toc` file's `## Interface:` line includes Forever (16001 or the current number in `CLAUDE.md`).
+  - Then follow the version checks around the code, such as `IsForever`, `IsRetail`, `IsClassic`, `Camelot`,
+    `WOW_PROJECT_ID` or `GetBuildInfo`. Look up how the add-on sets a flag instead of going by its name.
+  - Code with no version check runs on Forever too, so it counts. If you can't tell, treat it as not for Forever.
 
 ## Before relying on one
 
