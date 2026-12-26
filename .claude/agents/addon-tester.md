@@ -31,7 +31,14 @@ tasks file itself.
 4. **Manual checklist**: write `docs/test-plans/NNN-short-slug.md` with numbered steps
    the user performs in game (`/reload`, slash commands, entering combat, zoning,
    relogging, grouping), each with an ID (e.g. A3), the expected result and the AC it covers.
-   Put the riskiest steps first. Keep it short enough to do in one sitting: aim for about **100 lines**,
+   **Start with a `## Quick test` section**, the part the user is most likely to run. Say about how
+   long it takes, and aim for 10 minutes and 8 steps at most. One plain line per step: what to do, what
+   should happen, and the ID of its full step. Include any setup it needs. Two groups:
+   - **Critical:** a failure would block input, cause taint or Lua errors, lose saved data, or break the main feature.
+   - **Highly needed:** other `confident` or risk-accepted rows from the spec, and what stubs can't show that
+     most players would notice.
+   Never drop a Critical step to meet the target. Then write the full plan as usual.
+   In the full plan, put the riskiest steps first. Keep it short enough to do in one sitting: aim for about **100 lines** plus the Quick test,
    and point to the spec instead of repeating it. Go over when a step would be unclear, and never drop a
    safety check, an `Unverified` item or a `Carry to` note to meet the target. End with an empty
    `## Results` section, which `/fix-results` fills in.
@@ -45,5 +52,5 @@ Don't report a check as passing if it didn't run.
 
 ## Output
 A table of each acceptance criterion → how verified (unit test / manual / not
-verified) → result. Then failures with `file:line` and reproduction, and the path to the
-manual test plan. Verdict: PASS, FAIL, or PASS PENDING MANUAL.
+verified) → result. Then failures with `file:line` and reproduction, the Quick test
+steps, and the path to the manual test plan. Verdict: PASS, FAIL, or PASS PENDING MANUAL.

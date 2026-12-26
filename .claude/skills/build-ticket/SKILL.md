@@ -31,8 +31,8 @@ with the question and stop, unless step 2 says other tasks can continue.
   and ask the user.
 - Spec exists and `Status: Approved`. If it's Draft, stop and suggest `/spec`. A spec that's only
   partly built stays `Approved`. If it's `Built`, stop: in-game problems go to `/fix-results`.
-- **Unproven client behavior:** every row in that section of the spec must be `passed`, `risk
-  accepted by the user`, or `failed` with the design changed. If not, stop and list the in-game
+- **Unproven client behavior:** every row in that section of the spec must be `passed`, `confident`,
+  `risk accepted by the user`, or `failed` with the design changed. If not, stop and list the in-game
   tests needed. If the spec has no such section (specs up to 023), check the design against
   `docs/client-facts.md` yourself and ask the user about anything unproven.
 - **Design:** if the spec says `Major UI change: yes`, its `## Design` section must be filled in
@@ -54,7 +54,7 @@ with the question and stop, unless step 2 says other tasks can continue.
 **task-planner** with the spec path.
 - If it reports Gaps or Questions for the user, ask the user (AskUserQuestion), update
   the spec with the answers, and rerun task-planner. Don't guess answers. If a gap is
-  unproven client behavior, stop until it's been tested in game.
+  unproven client behavior, stop until it's `confident`, tested in game or its risk accepted.
 - Show the user the task list (titles + dependency order) in a few lines.
 - Commit the spec, task index and task files: `[NNN] Add spec and task plan`.
 
@@ -158,7 +158,8 @@ what you need from the statuses, records and test plan. Tell the user:
 - Path to the manual test plan in `docs/test-plans/`, and how to install the addon
   (per `.claude/workflow/installing.md`: delete the installed `Sofabound/`, then copy it in;
   offer to do it, never do it unasked).
-- **Next:** do the whole in-game test, then send every result together in a **new session**, e.g.
+- The plan's **Quick test** steps, written out in the report, with about how long they take.
+- **Next:** do the Quick test (the full plan is optional), then send every result together in a **new session**, e.g.
   `/fix-results 024: A3 failed, the camera moved; B2 passed`.
 - Links to any worker sessions, and anything that didn't work (Remote Control, handoffs, the backup task).
 - Once the spec is merged, suggest a **new session** for the next spec.

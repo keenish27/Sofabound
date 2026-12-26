@@ -69,19 +69,24 @@ into this repo.** Re-export after game patches.
 The stubs can't show how the real client behaves. In spec 023, two of the problems found in the
 in-game test came from client behavior nobody had tested before the build: a Settings dropdown
 caused blocked-action messages, and the stick handler stopped the player walking. So
-**test risky behavior in game before building anything that depends on it.**
+**test risky behavior in game before building anything that depends on it**, unless you're confident it works.
 
 - **What counts:** anything the design needs that isn't in `docs/client-facts.md`, especially taint,
   controller input, secure frames and snippets, combat limits, and using Blizzard templates,
   settings controls or helpers in a new way. Reading the Blizzard export or passing unit tests
   doesn't prove it. Check that the confirmed case really matches: the same API, kind of frame, and
   combat state. Ordinary API use that's already confirmed doesn't need a test.
+- **Ask for a test only when you need one.** If you're fairly confident it works, don't ask: record it as
+  `confident (date, why)` and carry on. Confident means real evidence, such as a close match in
+  `docs/client-facts.md`, or clear Blizzard code plus a reference add-on doing the same. For taint, stick or
+  button input, secure frames and lost work, only a close match in `docs/client-facts.md` is enough.
+  Confident isn't confirmed: never add it to `docs/client-facts.md`, and put it in the final test plan.
 - **How to test:** make the smallest throwaway test: a chat command, or a small `SofaboundProbe`
   addon outside the repo. Write down the steps, what would count as a pass or fail, and how to remove
   it. Install it only when the user asks. Never commit it or put it in `Sofabound/`. Offer to
   remove it once the result is recorded.
 - **Result:** record it in the spec, and add facts other specs will need to
-  `docs/client-facts.md` (its top says how). If it fails, change the design. Only the user can accept an untested risk: record it with the date.
+  `docs/client-facts.md` (its top says how). If it fails, change the design. When you aren't confident, only the user can accept an untested risk: record it with the date.
 - **Found during a build or fix:** stop anything that depends on it and write the test. Other work
   can continue. Don't leave it for the final in-game test.
 
@@ -100,6 +105,7 @@ above are fine. If something sensitive is needed locally, put it in `CLAUDE.loca
 | install the addon (**only when the user asks**; delete the old folder, never copy over it) | `.claude/workflow/installing.md` |
 | edit `README.md` or finish a version | `.claude/rules/readme.md` |
 | write or change tests or stubs | `.claude/rules/tests.md` |
+| look at how another add-on does something, or add one to the list | `docs/reference-addons.md` |
 | change the skills, agents or workflow, or run the agents without a skill | `.claude/workflow/pipeline.md` |
 
 Files in `.claude/rules/` also load by themselves when a matching file is read. Don't read one again
@@ -118,6 +124,7 @@ docs/tasks/            NNN-slug.md   task index and statuses (from task-planner 
                        (specs up to 023 have one file for everything: leave them as they are)
 docs/test-plans/       NNN-slug.md   manual in-game checklists and results
 docs/client-facts.md   what the client was seen to do in game, by topic
+docs/reference-addons.md  other add-ons we learn from: licenses, versions, what each is useful for
 .claude/workflow/      pipeline, review loop, sessions and handoffs, installing
 .claude/rules/         rules that load with matching files (README, tests)
 .claude/scripts/       check.sh (lint + tests), snapshot.sh (ID for the current files)

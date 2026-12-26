@@ -92,7 +92,7 @@ on this run's list whose dependencies are all `fixed` or `confirmed`. Check usag
    the fix changes how something looks or reads (art, layout, strings, focus, footer prompts).
 2. **Stop and set `needs-user` if:**
    - the cause or fix depends on unproven client behavior. Follow that section of CLAUDE.md, and
-     write the smallest in-game test in the issue file. **Never build a fix on a guess.** Don't
+     unless you're confident by its rules, write the smallest in-game test in the issue file. **Never build a fix on a guess.** Don't
      install anything.
    - the fix would change what the spec says, accept a risk, or need a choice from the user. Give
      the options and recommend one.
@@ -104,7 +104,7 @@ on this run's list whose dependencies are all `fixed` or `confirmed`. Check usag
    open, and `check.sh` exits 0:
    1. Write `docs/tasks/NNN-slug/F1-record.md`. Set the issue to `fixed`, and update the test plan
       with the steps to retest, including anything else the fix could affect. These steps
-      are untested again, even if they passed before. If the fix corrects a fact in CLAUDE.md,
+      are untested again, even if they passed before. Keep its Quick test up to date. If the fix corrects a fact in CLAUDE.md,
       `docs/client-facts.md` or the spec, update it, but never record
       something as confirmed in game unless the user saw it.
    2. Commit only this issue's files by name (never `git add -A`): `[NNN F1] <what was fixed>`.
@@ -130,7 +130,8 @@ the issue files, records and retest steps. Give **one** report:
 - **Fixed, not yet confirmed in game:** each issue, its commit and review rounds.
 - **Needs you or blocked:** each question, with a recommendation and any `wip/` branch.
 - **Not started:** anything past the limit of 5, or that depends on something else.
-- **One combined in-game checklist:** safety checks first, then any small tests needed, then
+- **One combined in-game checklist,** split into **Critical**, **Highly needed** and **Optional** (as in the
+  test plan's Quick test): safety checks first, then any small tests needed, then
   retests, with steps in the test plan's order and each step listed once. Say where `/reload` is
   allowed. Tell the user to send all the results together in a **new session**.
 - Open nits, release notes still to do, checks that didn't run, links to any worker sessions, and
