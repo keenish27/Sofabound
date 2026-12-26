@@ -24,6 +24,7 @@ something as confirmed unless the user saw it.
 - [Auction house](#auction-house)
 - [Mounts and emotes](#mounts-and-emotes)
 - [Items, gear and keys](#items-gear-and-keys)
+- [Spell cooldowns in combat](#spell-cooldowns-in-combat)
 
 ## General: addon loading, errors and taint signals
 - Font object `GameFontNormalHuge` exists (spec 001).
@@ -377,3 +378,10 @@ something as confirmed unless the user saw it.
   `"item", <itemID>`, is loaded, and `C_Item.GetItemSpell` returns a **hidden** spell ("Opening", 3366) that its
   tooltip doesn't show. `select(6, C_Item.GetItemInfoInstant(id))` gives class 13 (Key). So "has an item spell"
   doesn't mean "has a use" for keys; check the class.
+
+## Spell cooldowns in combat
+- Cooldowns on addon frames (2026-12-26, spec 044, in combat, Ring and Flyout): handing the object from
+  `C_Spell.GetSpellCooldownDuration(id)` unread to `Cooldown:SetCooldownFromDurationObject` shows the swipe.
+  `isActive` and `isOnGCD` from `C_Spell.GetSpellCooldown` told a spell's own cooldown from the global one when the ring
+  opened. Asking every 0.2 s in an open ring cleared the swipe and grey when the cooldown ended. No errors.
+  Not reported: a cooldown ending just after another cast (044 C4).

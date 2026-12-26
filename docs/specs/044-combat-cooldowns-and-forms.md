@@ -81,14 +81,14 @@ in planning and were accepted under the user's standing answer for this run.
 
 | Behavior the design needs | Why it's uncertain | Smallest in-game test (pass/fail) | Result |
 |---|---|---|---|
-| C1: an addon can hand a spell's duration object to its own cooldown frame in combat | Both reference addons do it; not seen by the user | In combat, use a spell with a cooldown over 5 seconds, then open its ring. Pass: the swipe shows, no Lua error | risk accepted by the user (2026-12-25) |
-| C2: `isActive` and `isOnGCD` can be read in combat, and are right when the ring opens | The export warns about `isOnGCD` outside its event | Same test. Pass: that slice is greyed and slices only on the global cooldown aren't | risk accepted by the user (2026-12-25) |
-| C3: the slice refreshes when the cooldown ends | No event may fire at that moment | Keep the ring open until it ends. Pass: swipe and grey go | risk accepted by the user (2026-12-25) |
+| C1: an addon can hand a spell's duration object to its own cooldown frame in combat | Both reference addons do it; not seen by the user | In combat, use a spell with a cooldown over 5 seconds, then open its ring. Pass: the swipe shows, no Lua error | risk accepted by the user (2026-12-25); passed in game (2026-12-26) |
+| C2: `isActive` and `isOnGCD` can be read in combat, and are right when the ring opens | The export warns about `isOnGCD` outside its event | Same test. Pass: that slice is greyed and slices only on the global cooldown aren't | risk accepted by the user (2026-12-25); passed in game (2026-12-26) |
+| C3: the slice refreshes when the cooldown ends | No event may fire at that moment | Keep the ring open until it ends. Pass: swipe and grey go | risk accepted by the user (2026-12-25); passed in game (2026-12-26) |
 | T1: `macrotext` runs from the flick buttons and the A button | Rests on 042's M1, M2 and 043's N2 | Use a Stealth, form, Ghost Wolf or Shadowform slice with each. Pass: it casts, no "Interface action failed" | risk accepted by the user (2026-12-25) |
 | T2: the second use turns it off, in and out of combat | ControllerForever says this works; the user has no such character | Use the slice twice. Pass: on, then off, and it stays off | risk accepted by the user (2026-12-25) |
 | F1: leaving the form and `SummonByID` work on one press | ControllerCompanion does this, with no in-game result noted | In a form, outdoors, pick a mount. Pass: one press mounts. Partial: only the form drops | risk accepted by the user (2026-12-25) |
-| G1: 1784, 2645, 15473 and 5215 are the spell IDs of Stealth, Ghost Wolf, Shadowform and Prowl | The last two are nowhere in the export. A wrong ID is harmless: that slice casts as today | Print the names of the IDs on any character. Pass: the right names | risk accepted under the user's standing answer (2026-12-25) |
-| G2: an open ring can ask for a spell's cooldown every 0.2 s in combat, and `isActive` turns false when it ends | No event is certain to fire at that moment (C3) | Same test as C3 | risk accepted under the user's standing answer (2026-12-25) |
+| G1: 1784, 2645, 15473 and 5215 are the spell IDs of Stealth, Ghost Wolf, Shadowform and Prowl | The last two are nowhere in the export. A wrong ID is harmless: that slice casts as today | Print the names of the IDs on any character. Pass: the right names | risk accepted under the user's standing answer (2026-12-25); passed in game (2026-12-26) |
+| G2: an open ring can ask for a spell's cooldown every 0.2 s in combat, and `isActive` turns false when it ends | No event is certain to fire at that moment (C3) | Same test as C3 | risk accepted under the user's standing answer (2026-12-25); passed in game (2026-12-26) |
 
 **If F1 is only partial,** the summon came too soon. Change the design then, with the user.
 

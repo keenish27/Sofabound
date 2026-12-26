@@ -142,3 +142,13 @@ Part A covers AC1-AC5 (C1-C5), AC7 and AC11 (G1, C, O steps), AC10 (O7) and AC13
 `docs/client-facts.md`. The CurseForge description is updated by hand at release.
 
 ## Results
+
+### 2026-12-26, 0.12.2 (branch `spec/044-combat-cooldowns-and-forms`, build `1067b09`)
+The user ran a shortened list. No step failed; one oddity was seen (F1).
+
+- **Flyout, by flick:** G1, C1, C2, C3 and G2, O1, O2, O4 **P**.
+- **Ring, by A:** C1, C2, C3, O1, O2, O4, O5, O6, O7 **P**. C5, O3, V1, V2 **P** (reported with this group).
+- **C4** **U**: not reported.
+- **Part B** **U**: no answers yet.
+- **F1, seen by the user:** a mount slice was greyed in combat. When combat ended with the ring open, it stayed greyed until the
+  ring was closed and opened again.
