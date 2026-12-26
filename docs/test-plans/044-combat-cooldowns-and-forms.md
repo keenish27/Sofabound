@@ -71,7 +71,7 @@ Make a ring with an ordinary spell, a usable item (food will do) and a mount. Ma
 
 ## A5. Retest for F1: mounts in an open ring
 
-Untested. Use a ring with a mount and a spell, outdoors, `/reload` first.
+Passed 2026-12-26 (see Results). Use a ring with a mount and a spell, outdoors, `/reload` first.
 
 - **R1** In combat, open the ring and leave it open until combat ends. Pass: the mount is grey, then lights up within about a
   second of combat ending. Spell slices don't turn grey for no reason. Ring ___ Flyout ___
@@ -162,3 +162,7 @@ The user ran a shortened list. No step failed; one oddity was seen (F1).
 - **Part B** **U**: no answers yet.
 - **F1, seen by the user:** a mount slice was greyed in combat. When combat ended with the ring open, it stayed greyed until the
   ring was closed and opened again.
+
+### 2026-12-26, retest of F1 (build `0a3d5b9`)
+- **R1**, **R2**, **R3**, **C4** **P**. The ring style wasn't reported.
+- **Part B** **U**: still no answers.

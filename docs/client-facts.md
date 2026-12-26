@@ -356,6 +356,9 @@ something as confirmed unless the user saw it.
   (DANCE, CHEER, and the voice emote CHARGE), with no failed-action message, blocked-action event or Lua
   error. Blizzard's `EmoteList`, `TextEmoteSpeechList` and `EMOTEn_TOKEN` / `EMOTEn_CMD1` globals are
   readable by addons after login, and `SetTexture(3750314)` draws the radial's emote icon.
+- Mounts in combat (2026-12-26, spec 044 F1): a mount reads as not usable in combat. A ring left open as combat ended kept the
+  mount grey, so none of the events it redraws on brought the change. Reading `GetMountInfoByID` again every 0.2 s in the open
+  ring fixed it, both when combat ends and when it starts, with no errors.
 
 ## Items, gear and keys
 - Worn gear (2026-12-08, spec 031, out of combat): `GetInventoryItemID("player", 13)` returns the worn
@@ -384,4 +387,4 @@ something as confirmed unless the user saw it.
   `C_Spell.GetSpellCooldownDuration(id)` unread to `Cooldown:SetCooldownFromDurationObject` shows the swipe.
   `isActive` and `isOnGCD` from `C_Spell.GetSpellCooldown` told a spell's own cooldown from the global one when the ring
   opened. Asking every 0.2 s in an open ring cleared the swipe and grey when the cooldown ended. No errors.
-  Not reported: a cooldown ending just after another cast (044 C4).
+  It also cleared when the cooldown ended just after another cast (044 C4; ring style not reported).
