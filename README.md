@@ -8,11 +8,17 @@ It targets World of Warcraft: Forever (interface 16001).
 
 - **Cooldowns in combat.** Spells on rings and flyouts now show their cooldown in combat, and stay
   greyed until they're ready, like out of combat.
-- **Turn Stealth and forms off.** Use the slice of Stealth, Prowl, a druid form, Ghost Wolf or
-  Shadowform again to turn it off, in and out of combat. Slices already on your rings work without
-  adding them again.
+- **Mounts after combat.** A mount on an open ring or flyout now lights up when combat ends. Before,
+  it stayed greyed until you opened the ring again.
+- **Turn Stealth and forms off.** Using the slice of Stealth, Prowl, a druid form, Ghost Wolf or
+  Shadowform again should now turn it off, in and out of combat. Slices already on your rings work
+  without adding them again.
 - **Mount from a form.** Druids and shamans: out of combat, pick a mount while in a form, and you
-  leave the form and mount in one go.
+  should leave the form and mount in one go.
+- **Tell me if it doesn't work.** I couldn't test the Stealth, form and mount-from-a-form fixes
+  myself. If one doesn't work for you, please leave a comment on the
+  [CurseForge page](https://www.curseforge.com/wow/addons/sofabound) with your class and what
+  happened.
 
 ## New in 0.12.1
 

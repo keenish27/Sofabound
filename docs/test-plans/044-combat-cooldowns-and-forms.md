@@ -64,8 +64,9 @@ Make a ring with an ordinary spell, a usable item (food will do) and a mount. Ma
 
 ## A4. The 0.12.2 update
 
-- **V1** At your first login, or with `/sofa new`: What's New shows "Version 0.12.2" and three notes ("Cooldowns in
-  Combat", "Turn Stealth and Forms Off", "Mount From a Form"), nothing cut off. It opens by itself only once: after
+- **V1** At your first login, or with `/sofa new`: What's New shows "Version 0.12.2" and four notes ("Cooldowns in
+  Combat", "Turn Stealth and Forms Off", "Mount From a Form", "Tell Me if It Doesn't Work"; the last was added after V1 passed),
+  nothing cut off. Scroll down if it doesn't all fit. It opens by itself only once: after
   closing it, `/reload` doesn't bring it back.
 - **V2** The AddOns list shows Sofabound 0.12.2.
 
@@ -86,6 +87,10 @@ Everything between the two lines is meant to be copied and sent as is.
 ---
 
 **Can you try the Sofabound fixes for Stealth, forms and mounts?**
+
+This version should fix them, but I don't have a character that can test it, so I'd really like to know whether it
+works for you. If something doesn't, please leave a comment on Sofabound's CurseForge page:
+https://www.curseforge.com/wow/addons/sofabound
 
 You need Sofabound **0.12.2**. Type `/sofa new` and the window should say "Version 0.12.2". Then type
 `/console scriptErrors 1` so errors show.
