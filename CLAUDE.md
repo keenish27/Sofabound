@@ -100,6 +100,7 @@ above are fine. If something sensitive is needed locally, put it in `CLAUDE.loca
 | install the addon (**only when the user asks**; delete the old folder, never copy over it) | `.claude/workflow/installing.md` |
 | edit `README.md` or finish a version | `.claude/rules/readme.md` |
 | write or change tests or stubs | `.claude/rules/tests.md` |
+| look at how another add-on does something, or add one to the list | `docs/reference-addons.md` |
 | change the skills, agents or workflow, or run the agents without a skill | `.claude/workflow/pipeline.md` |
 
 Files in `.claude/rules/` also load by themselves when a matching file is read. Don't read one again
@@ -118,6 +119,7 @@ docs/tasks/            NNN-slug.md   task index and statuses (from task-planner 
                        (specs up to 023 have one file for everything: leave them as they are)
 docs/test-plans/       NNN-slug.md   manual in-game checklists and results
 docs/client-facts.md   what the client was seen to do in game, by topic
+docs/reference-addons.md  other add-ons we learn from: licenses, versions, what each is useful for
 .claude/workflow/      pipeline, review loop, sessions and handoffs, installing
 .claude/rules/         rules that load with matching files (README, tests)
 .claude/scripts/       check.sh (lint + tests), snapshot.sh (ID for the current files)
