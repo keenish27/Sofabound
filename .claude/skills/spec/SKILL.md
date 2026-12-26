@@ -74,7 +74,7 @@ Major UI change: yes | no (<why>)
 ## Unproven client behavior
 | Behavior the design needs | Why it's uncertain | Smallest in-game test (pass/fail) | Result |
 |---|---|---|---|
-<Result: untested | passed (date, what was seen) | failed (date, what changed) | risk accepted by
+<Result: untested | confident (date, why) | passed (date, what was seen) | failed (date, what changed) | risk accepted by
 the user (date). If there's nothing to list, write "None" and what the design relies on instead.>
 ## Addon communication
 ## Edge cases
@@ -106,12 +106,13 @@ design can add Blizzard templates, Settings controls or focus behavior that need
 ## 5. Test the risks first
 
 Do this **before approval and planning**, while a change of design is still cheap. For each
-`untested` row, follow "Unproven client behavior" in CLAUDE.md. Give the user all the tests as one
-short checklist. Keep the spec as Draft until every row has been tested or its risk accepted. If one
+`untested` row, follow "Unproven client behavior" in CLAUDE.md. Mark the rows you're confident about, and tell
+the user which and why in a line each. Give them the tests for the rest as one short checklist. Keep the spec as
+Draft until every row is `confident`, tested or its risk accepted. If one
 fails, change the design with the user, and test anything new it depends on.
 
 **Once a row is settled,** shrink its result to one line: what was tested, the result and the date. First move any
-details other specs need to `docs/client-facts.md`. Keep accepted risks, and anything still to check in
+details other specs need to `docs/client-facts.md`. Keep accepted risks, `confident` rows, and anything still to check in
 game. Never shorten acceptance criteria, design measurements, safety rules or the reasons behind decisions.
 
 If the user will test later, save the spec, the tests and the next step, then suggest continuing in a

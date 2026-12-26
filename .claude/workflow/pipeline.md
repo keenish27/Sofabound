@@ -46,5 +46,5 @@ larger runs (add `attended` to turn that off). The details are in `.claude/workf
       in total, then the task is blocked and needs the user.
 4. **addon-tester** — verifies the whole spec's acceptance criteria, writes the manual
    in-game test plan.
-5. User runs the manual test plan in game and reports **all the results together** with
+5. User runs at least the plan's Quick test in game and reports **all the results together** with
    `/fix-results NNN <results>`, in a new session.

@@ -46,7 +46,8 @@ Reviewers label each finding `code`, `test` or `risk`.
   update the spec. Don't send them to lua-coder until the user has decided. In an unattended run,
   the item is `needs-user`.
 - **`risk` findings** (unproven client behavior): follow "Unproven client behavior" in CLAUDE.md.
-  Don't build anything that depends on it until it's tested or the user accepts the risk.
+  Don't build anything that depends on it until it's tested, `confident` by those rules, or
+  the user accepts the risk. The session running the work decides that, not the lua-coder.
 - **`conflict` findings** (ui-designer: an existing Sofabound pattern differs from Blizzard's): don't
   loop. Put them in the record's `Pattern conflicts` line and in the final report for the user.
 - **Nits and low findings:** record them, don't loop.

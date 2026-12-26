@@ -69,19 +69,24 @@ into this repo.** Re-export after game patches.
 The stubs can't show how the real client behaves. In spec 023, two of the problems found in the
 in-game test came from client behavior nobody had tested before the build: a Settings dropdown
 caused blocked-action messages, and the stick handler stopped the player walking. So
-**test risky behavior in game before building anything that depends on it.**
+**test risky behavior in game before building anything that depends on it**, unless you're confident it works.
 
 - **What counts:** anything the design needs that isn't in `docs/client-facts.md`, especially taint,
   controller input, secure frames and snippets, combat limits, and using Blizzard templates,
   settings controls or helpers in a new way. Reading the Blizzard export or passing unit tests
   doesn't prove it. Check that the confirmed case really matches: the same API, kind of frame, and
   combat state. Ordinary API use that's already confirmed doesn't need a test.
+- **Ask for a test only when you need one.** If you're fairly confident it works, don't ask: record it as
+  `confident (date, why)` and carry on. Confident means real evidence, such as a close match in
+  `docs/client-facts.md`, or clear Blizzard code plus a reference add-on doing the same. For taint, stick or
+  button input, secure frames and lost work, only a close match in `docs/client-facts.md` is enough.
+  Confident isn't confirmed: never add it to `docs/client-facts.md`, and put it in the final test plan.
 - **How to test:** make the smallest throwaway test: a chat command, or a small `SofaboundProbe`
   addon outside the repo. Write down the steps, what would count as a pass or fail, and how to remove
   it. Install it only when the user asks. Never commit it or put it in `Sofabound/`. Offer to
   remove it once the result is recorded.
 - **Result:** record it in the spec, and add facts other specs will need to
-  `docs/client-facts.md` (its top says how). If it fails, change the design. Only the user can accept an untested risk: record it with the date.
+  `docs/client-facts.md` (its top says how). If it fails, change the design. When you aren't confident, only the user can accept an untested risk: record it with the date.
 - **Found during a build or fix:** stop anything that depends on it and write the test. Other work
   can continue. Don't leave it for the final in-game test.
 
