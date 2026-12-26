@@ -149,6 +149,10 @@ read_globals = {
   "GetProfessionInfo",
   "GetMacroInfo",
   "GetNumMacros",
+  -- The player's known druid forms and their spell IDs (Blizzard_ActionBar/Shared/StanceBar.lua:62-70). With
+  -- UnitClass, read only in RingForms.lua, at call time, under pcall (spec 044).
+  "GetNumShapeshiftForms",
+  "GetShapeshiftFormInfo",
   "GetTime",
   -- HideUIPanel(SettingsPanel): the "Open Settings" button closes the Options window before opening
   -- the Settings window (specs 011, 038, user decisions). Only Settings.lua calls it.
@@ -324,6 +328,7 @@ read_globals = {
   "C_UnitAuras",
   "canaccesstable",
   "GetPlayerInfoByGUID",
+  "UnitClass", -- RingForms.lua (spec 044)
   "UnitGUID",
   "wipe",
 }

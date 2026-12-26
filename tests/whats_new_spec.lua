@@ -52,14 +52,16 @@ describe("What's New notes (spec 041 AC10)", function()
     end
   end)
 
-  it("are the 0.12.1 ones", function()
-    assert.same({ version = "0.12.1",
-      { heading = "Macros in Rings", text = "Rings can now hold your macros. In the ring editor, choose one on "
-        .. "the new Macros tab, or drag it from the Macro window. Macros that open a ring can't be added." },
-      { heading = "Press A to Use a Slice", text = "New choice for Use Slices With, on the Rings page of Sofabound "
-        .. "Settings: push the right stick toward a slice, let go, then press A to use it or B to close the ring." },
-      { heading = "Tapping Again Closes the Ring", text = "Tapping a ring's button again now only closes it. If you "
-        .. "had Tap Only, you now have Press A. Flick or Tap is now Flick: let go of the stick to use a slice." },
+  it("are the 0.12.2 ones", function()
+    assert.same({ version = "0.12.2",
+      { heading = "Cooldowns in Combat", text = "Spells on your rings and flyouts now show their cooldown in "
+        .. "combat too, and stay greyed until they're ready." },
+      { heading = "Turn Stealth and Forms Off", text = "Using the slice again should now turn it off, in combat "
+        .. "too. This is for Stealth, Prowl, druid forms, Ghost Wolf and Shadowform." },
+      { heading = "Mount From a Form", text = "Druids and shamans: out of combat, pick a mount on a ring while in a "
+        .. "form. You should leave the form and mount up in one go." },
+      { heading = "Tell Me if It Doesn't Work", text = "I couldn't test the Stealth, form and mount fixes myself. If "
+        .. "one doesn't work for you, please leave a comment on Sofabound's CurseForge page." },
     }, Notes.NOTES)
   end)
 

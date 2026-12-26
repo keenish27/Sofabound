@@ -994,7 +994,7 @@ describe("RingDisplay (spec 008 T6)", function()
       assert.is_nil(ring.display.slices[1].cooldown.cooldown)
     end)
 
-    it("a secret cooldown doesn't raise, isn't compared, doesn't grey and clears the swipe", function()
+    it("a secret cooldown with no duration object doesn't raise and clears the swipe; only the spell greys", function()
       local SECRET = setmetatable({}, { __tostring = function() return "<secret>" end })
       _G.issecretvalue = function(value) return value == SECRET end
       wow.spells[HEAL].cooldown = { startTime = SECRET, duration = SECRET, isEnabled = true, isActive = true,
@@ -1004,7 +1004,7 @@ describe("RingDisplay (spec 008 T6)", function()
       wow.inCombat = true
       assert.has_no.errors(function() RingDisplay.Update(ring) end)
       local slices = ring.display.slices
-      assert.is_false(slices[2].greyed)
+      assert.is_true(slices[2].greyed)
       assert.is_false(slices[3].greyed)
       assert.is_nil(slices[2].cooldown.cooldown)
       assert.is_nil(slices[3].cooldown.cooldown)
@@ -1818,6 +1818,336 @@ describe("RingDisplay (spec 008 T6)", function()
       assert.same({ nil, nil, false, false }, { R(5, 30, true, false) })
       assert.same({ nil, nil, false, false }, { R(nil, nil) })
     end)
+  end)
+
+  describe("spell cooldowns with secret times (spec 044)", function()
+    local MOUSE, TRAIN = 40, 54452 -- a pet species and a toy
+    local STYLES = { "ring", "flyout" }
+
+    -- A value that raises if it's compared with its like, ordered, calculated with, joined or read.
+    local guard = {}
+    for _, event in ipairs({ "__eq", "__lt", "__le", "__add", "__sub", "__mul", "__div", "__mod", "__unm",
+      "__concat", "__index", "__newindex", "__call" }) do
+      guard[event] = function() error("a guarded value was used: " .. event) end
+    end
+    local function Guarded() return setmetatable({}, guard) end
+    local START, DURATION, RATE, OBJECT
+
+    -- `flag` (a boolean) reads as secret too, so an unguarded comparison would still match it.
+    local function MakeSecret(flag)
+      _G.issecretvalue = function(value)
+        return rawequal(value, START) or rawequal(value, DURATION) or rawequal(value, RATE)
+          or (flag ~= nil and rawequal(value, flag))
+      end
+    end
+    local function SecretCooldown(isActive, isOnGCD)
+      return { startTime = START, duration = DURATION, modRate = RATE, isEnabled = true, isActive = isActive,
+        isOnGCD = isOnGCD }
+    end
+    local function PlainCooldown(isActive, isOnGCD)
+      return { startTime = 50, duration = 8, modRate = 1, isEnabled = true, isActive = isActive, isOnGCD = isOnGCD }
+    end
+
+    local made = 0
+    -- A ring in `style`, and its drawn entries.
+    local function StyledRing(style, slices)
+      made = made + 1
+      local ring = NewRing("S" .. made, slices)
+      assert.is_true(RingDisplay.SetStyle(ring, style))
+      assert.equal(style, ring.display.style)
+      RingDisplay.Update(ring) -- a closed flyout isn't drawn by SetStyle
+      return ring, style == "flyout" and ring.display.flyout.entries or ring.display.slices
+    end
+    local function Open() Tap("SofaboundRingS" .. made) end
+    local function CountCalls(name)
+      local calls, real = {}, _G.C_Spell[name]
+      _G.C_Spell[name] = function(...)
+        calls[#calls + 1] = { ... }
+        return real(...)
+      end
+      return calls
+    end
+
+    before_each(function()
+      START, DURATION, RATE, OBJECT = Guarded(), Guarded(), Guarded(), Guarded()
+      MakeSecret()
+      wow.spells[HEAL].cooldownObject = OBJECT
+      Center()
+    end)
+    after_each(function()
+      assert.same({}, wow.errors)
+      assert.same({}, wow.blocked)
+    end)
+
+    it("hands the spell's own duration object to the cooldown frame, in combat (AC1)", function()
+      wow.spells[HEAL].cooldown = SecretCooldown(true, false)
+      for _, style in ipairs(STYLES) do
+        wow.inCombat = false
+        local _, slices = StyledRing(style, { { kind = "spell", id = HEAL } })
+        wow.inCombat = true
+        local calls = CountCalls("GetSpellCooldownDuration")
+        Open()
+        local cooldown = slices[1].cooldown
+        assert.is_true(rawequal(OBJECT, cooldown.cooldown.object), style)
+        assert.is_true(cooldown:IsShown(), style)
+        assert.is_true(slices[1].greyed, style)
+        assert.equal(2, #cooldown.cooldownCalls[#cooldown.cooldownCalls], style) -- the object only
+        assert.is_true(#calls >= 1)
+        for _, args in ipairs(calls) do assert.same({ HEAL }, args) end -- ignoreGCD left at its default
+      end
+    end)
+
+    it("greys only for a plain isActive true with a plain isOnGCD false (AC2)", function()
+      local secret = "secret"
+      local FLAGS = { true, false, "missing", secret }
+      for _, style in ipairs(STYLES) do
+        for _, active in ipairs(FLAGS) do
+          for _, gcd in ipairs(FLAGS) do
+            local label = style .. " " .. tostring(active) .. " " .. tostring(gcd)
+            -- The secret flags hold the values that would grey if they were read.
+            local isActive, isOnGCD = active, gcd
+            if active == "missing" then isActive = nil elseif active == secret then isActive = true end
+            if gcd == "missing" then isOnGCD = nil elseif gcd == secret then isOnGCD = false end
+            local hidden
+            if active == secret then hidden = true elseif gcd == secret then hidden = false end
+            MakeSecret(hidden)
+            wow.spells[HEAL].cooldown = SecretCooldown(isActive, isOnGCD)
+            local _, slices = StyledRing(style, { { kind = "spell", id = HEAL } })
+            assert.equal(active == true and gcd == false, slices[1].greyed, label)
+            if active == false and gcd ~= secret then
+              assert.is_nil(slices[1].cooldown.cooldown, label)
+            else
+              assert.is_true(rawequal(OBJECT, slices[1].cooldown.cooldown.object), label)
+            end
+          end
+        end
+      end
+    end)
+
+    it("clears an earlier swipe quietly when the object can't be had or shown, and still greys (AC3)", function()
+      local BREAKS = {
+        ["no API"] = function() _G.C_Spell.GetSpellCooldownDuration = nil end,
+        ["the API raises"] = function() _G.C_Spell.GetSpellCooldownDuration = function() error("boom") end end,
+        ["no object"] = function() _G.C_Spell.GetSpellCooldownDuration = function() end end,
+        ["no method"] = function(cooldown) cooldown.SetCooldownFromDurationObject = false end,
+        ["the method raises"] = function(cooldown)
+          cooldown.SetCooldownFromDurationObject = function() error("boom") end
+        end,
+      }
+      local realAPI = _G.C_Spell.GetSpellCooldownDuration
+      for _, style in ipairs(STYLES) do
+        for label, Break in pairs(BREAKS) do
+          _G.C_Spell.GetSpellCooldownDuration = realAPI
+          wow.inCombat = false
+          wow.spells[HEAL].cooldown = SecretCooldown(true, false)
+          local ring, slices = StyledRing(style, { { kind = "spell", id = HEAL } })
+          assert.is_table(slices[1].cooldown.cooldown, label)
+          wow.inCombat = true
+          Break(slices[1].cooldown)
+          assert.has_no.errors(function() RingDisplay.Update(ring) end)
+          assert.is_nil(slices[1].cooldown.cooldown, label)
+          assert.is_false(slices[1].cooldown:IsShown(), label)
+          assert.is_true(slices[1].greyed, label)
+          wow.spells[HEAL].cooldown = SecretCooldown(true, true)
+          RingDisplay.Update(ring)
+          assert.is_false(slices[1].greyed, label)
+        end
+      end
+    end)
+
+    it("items, toys and pets show no swipe and no grey, and ask for no duration object (AC4)", function()
+      wow.items[POTION].cooldown = { start = START, duration = DURATION, enable = true }
+      wow.items[TRAIN] = { cooldown = { start = START, duration = DURATION, enable = true } }
+      wow.toys[TRAIN] = { name = "Toy Train Set", icon = 3003, owned = true }
+      wow.petSpecies[MOUSE] = { name = "Mouse", icon = 3002 }
+      wow.pets = { { guid = "BattlePet-0-A", speciesID = MOUSE,
+        cooldown = { start = START, duration = DURATION, enable = 1 } } }
+      RingDisplay.ResetPetCache()
+      local calls = CountCalls("GetSpellCooldownDuration")
+      for _, style in ipairs(STYLES) do
+        local _, slices = StyledRing(style, { { kind = "item", id = POTION }, { kind = "toy", id = TRAIN },
+          { kind = "pet", id = MOUSE } })
+        Open()
+        for i = 1, 3 do
+          assert.is_nil(slices[i].cooldown.cooldown, style .. i)
+          assert.is_false(slices[i].greyed, style .. i)
+        end
+      end
+      assert.same({}, calls)
+    end)
+
+    for _, style in ipairs(STYLES) do
+      for _, combat in ipairs({ false, true }) do
+        for times, Cooldown in pairs({ readable = PlainCooldown, secret = SecretCooldown }) do
+          it("with no event, a cooldown's end clears the open " .. style .. ", combat = " .. tostring(combat)
+            .. ", " .. times .. " times (AC5)", function()
+            wow.spells[HEAL].cooldown = Cooldown(true, false)
+            local _, slices = StyledRing(style, { { kind = "item", id = BREAD }, { kind = "spell", id = HEAL } })
+            wow.inCombat = combat
+            Open()
+            local heal = slices[2]
+            local drawn = #heal.cooldown.cooldownCalls
+            wow.RunOnUpdate(RingDisplay.CHANGE_POLL)
+            wow.spells[HEAL].cooldown = Cooldown(nil, false)
+            wow.RunOnUpdate(RingDisplay.CHANGE_POLL)
+            wow.spells[HEAL].cooldown = Cooldown(false, false)
+            MakeSecret(false) -- a secret false isn't an answer
+            wow.RunOnUpdate(RingDisplay.CHANGE_POLL)
+            assert.equal(drawn, #heal.cooldown.cooldownCalls)
+            assert.is_true(heal.cooldown:IsShown())
+            assert.is_true(heal.greyed)
+            MakeSecret()
+            wow.RunOnUpdate(0.1)
+            assert.is_true(heal.greyed)
+            wow.RunOnUpdate(0.1)
+            assert.is_false(heal.greyed)
+            assert.is_false(heal.cooldown:IsShown())
+            assert.is_nil(heal.cooldown.cooldown)
+            assert.equal(drawn + 1, #heal.cooldown.cooldownCalls)
+            wow.RunOnUpdate(RingDisplay.CHANGE_POLL)
+            assert.equal(drawn + 1, #heal.cooldown.cooldownCalls) -- redrawn once
+          end)
+        end
+      end
+
+      it("a " .. style .. " asks only while it's open and shows a spell's cooldown, on a timer from its opening (AC5)",
+        function()
+          wow.items[POTION].cooldown = { start = 100, duration = 60, enable = true }
+          local ring = StyledRing(style, THREE)
+          local calls = CountCalls("GetSpellCooldown")
+          local function Polled(elapsed)
+            local before = #calls
+            wow.RunOnUpdate(elapsed)
+            return #calls - before
+          end
+          Open()
+          assert.equal(0, Polled(1)) -- only an item is on cooldown
+          wow.spells[HEAL].cooldown = SecretCooldown(true, true)
+          RingDisplay.Update(ring)
+          assert.equal(1, Polled(0.2)) -- a global cooldown's swipe ends this way too
+          assert.equal(0, Polled(0.15))
+          wow.PressKey("PAD2")
+          assert.is_false(ring:IsOpen())
+          assert.equal(0, Polled(1))
+          Open()
+          assert.is_true(ring:IsOpen())
+          assert.equal(0, Polled(0.15))
+          assert.equal(1, Polled(0.05))
+        end)
+    end
+  end)
+
+  describe("a mount's state in an open ring, with no event (spec 044 F1)", function()
+    local MOUNT = 7
+    local mount
+
+    before_each(function()
+      wow.mounts[MOUNT] = { name = "Swift Palomino", spellID = 23227, icon = 3001, isUsable = true,
+        isCollected = true }
+      mount = wow.mounts[MOUNT]
+      Center()
+    end)
+    after_each(function()
+      assert.same({}, wow.errors)
+      assert.same({}, wow.blocked)
+    end)
+
+    for _, style in ipairs({ "ring", "flyout" }) do
+      -- An open ring in `style`: its mount slice, and Poll, which runs one check and returns how
+      -- often it redrew.
+      local function OpenStyled(combat)
+        local ring = NewRing("1", { { kind = "item", id = BREAD }, { kind = "mount", id = MOUNT } })
+        assert.is_true(RingDisplay.SetStyle(ring, style))
+        assert.equal(style, ring.display.style)
+        wow.inCombat = combat
+        Tap()
+        assert.is_true(ring:IsOpen())
+        local slices = style == "flyout" and ring.display.flyout.entries or ring.display.slices
+        local updates, real = 0, RingDisplay.Update
+        RingDisplay.Update = function(...)
+          updates = updates + 1
+          return real(...)
+        end
+        local function Poll(elapsed)
+          local before = updates
+          wow.RunOnUpdate(elapsed or RingDisplay.CHANGE_POLL)
+          return updates - before
+        end
+        return slices[2], Poll, ring
+      end
+
+      it("the " .. style .. " lights up a mount that becomes usable after combat, redrawn once", function()
+        mount.isUsable = false
+        local slice, Poll = OpenStyled(true)
+        assert.is_true(slice.greyed)
+        wow.inCombat = false
+        assert.equal(0, Poll()) -- combat is over, but the game doesn't call it usable yet
+        assert.is_true(slice.greyed)
+        mount.isUsable = true
+        assert.equal(0, Poll(0.1))
+        assert.equal(1, Poll(0.1))
+        assert.is_false(slice.greyed)
+        assert.equal(0, Poll())
+      end)
+
+      it("the " .. style .. " greys a mount that becomes unusable in combat, writing no attribute", function()
+        local slice, Poll, ring = OpenStyled(false)
+        assert.is_false(slice.greyed)
+        wow.inCombat, mount.isUsable = true, false
+        local writes = 0
+        for _, frame in ipairs(Tree(ring.frame, { ring.button })) do
+          local real = frame.SetAttribute
+          frame.SetAttribute = function(...)
+            writes = writes + 1
+            return real(...)
+          end
+        end
+        assert.equal(1, Poll())
+        assert.is_true(slice.greyed)
+        assert.equal(0, Poll())
+        assert.equal(0, writes)
+      end)
+
+      it("the " .. style .. " doesn't grey the ridden mount in combat, and greys it after a dismount", function()
+        mount.isActive = true
+        local slice, Poll = OpenStyled(false)
+        wow.inCombat, mount.isUsable = true, false
+        assert.equal(1, Poll())
+        assert.is_false(slice.greyed)
+        assert.equal(RingDisplay.ACTIVE_MOUNT_ICON, slice.icon:GetTexture())
+        mount.isActive = false
+        assert.equal(1, Poll())
+        assert.is_true(slice.greyed)
+        assert.equal(3001, slice.icon:GetTexture())
+        assert.equal(0, Poll())
+      end)
+
+      it("the " .. style .. " keeps its look while a mount has no data", function()
+        local slice, Poll = OpenStyled(true)
+        mount.cached = false
+        assert.equal(0, Poll())
+        assert.is_false(slice.greyed)
+        mount.cached, mount.isUsable = nil, false
+        assert.equal(1, Poll())
+        assert.is_true(slice.greyed)
+      end)
+
+      it("the " .. style .. " redraws at most once when a mount's flags turn secret", function()
+        mount.isUsable = false
+        local slice, Poll = OpenStyled(true)
+        -- Raises if it's compared with its like, ordered or read.
+        local function Raise() error("a secret was used") end
+        local secret = setmetatable({}, { __eq = Raise, __lt = Raise, __le = Raise, __index = Raise })
+        _G.issecretvalue = function(value) return rawequal(value, secret) end
+        rawset(C_MountJournal, "GetMountInfoByID", function()
+          return "Swift Palomino", 23227, 3001, secret, secret, 0, false, false, nil, false, true, MOUNT, false
+        end)
+        assert.equal(1, Poll())
+        assert.is_false(slice.greyed) -- a secret flag never greys
+        assert.equal(0, Poll())
+        assert.equal(0, Poll())
+      end)
+    end
   end)
 
   -- Spec 023 T5. The flyout's own drawing is in ring_flyout_spec.lua.

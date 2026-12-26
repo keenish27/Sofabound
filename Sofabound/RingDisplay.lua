@@ -18,10 +18,10 @@
 --    the saved kind/id that Ring.SetSlices writes per slot).
 --    The stick picks one of 8 fixed slots; a slot past the entry count is empty and shows no
 --    highlight, the same as the snippet using nothing there (spec 010).
---  * Cooldown values that are secret are never compared or used for arithmetic. The cooldown
---    widget's setters refuse secret values from addon code (`SecretArguments =
---    "AllowedWhenUntainted"` in the export's FrameAPICooldownDocumentation.lua), so a secret
---    cooldown clears the swipe and doesn't grey the slice.
+--  * Cooldown values that are secret are never compared or used for arithmetic, and SetCooldown
+--    refuses them from addon code. A spell with secret times hands its duration object, unread, to
+--    the cooldown widget instead, and is greyed by its isActive and isOnGCD flags. Any other
+--    secret cooldown clears the swipe and doesn't grey (spec 044).
 --  * The only Blizzard art used is the atlas names in the ART table, checked with
 --    ControllerUI.HasAtlas. No Blizzard menu templates are loaded or inherited.
 --
@@ -96,6 +96,7 @@ RingDisplay.LABEL_OFFSETS = {
 local FALLBACK_NORMAL = { 1, 0.82, 0 }
 local FALLBACK_DISABLED = { 0.5, 0.5, 0.5 }
 RingDisplay.HIGHLIGHT_POLL = 0.025  -- seconds between stick reads while the ring is open
+RingDisplay.CHANGE_POLL = 0.2       -- seconds between CheckForChanges' looks at an open ring
 RingDisplay.BORDER = 2
 RingDisplay.GCD_MAX = 1.5 -- seconds; a cooldown this short with no isOnGCD field counts as the GCD
 RingDisplay.QUESTION_MARK = RingData.QUESTION_MARK_PATH -- defined once, in RingData (spec 009)
@@ -146,6 +147,11 @@ local function Flag(value, secretAs)
   return value == true
 end
 
+-- True only for a plain false: not for nil or a secret.
+local function IsPlainFalse(value)
+  return not IsSecret(value) and value == false
+end
+
 --- xpcall handler that passes an error in our own code to the client's error handler (looked up
 -- when it happens, as in Core.lua).
 function RingDisplay.ReportError(err)
@@ -172,10 +178,12 @@ end
 
 --- Cooldown reading from plain API values. Returns start, duration (nil: nothing to show),
 -- onCooldown (a real cooldown, not the GCD) and secret (true when a value was secret).
--- The GCD: `isOnGCD` true, or `isOnGCD` absent and the duration at most GCD_MAX.
+-- The GCD: `isOnGCD` true, or `isOnGCD` absent and the duration at most GCD_MAX. With secret times
+-- only the flags can tell: it's a real cooldown when isActive is true and isOnGCD is false, both plain.
 function RingDisplay.ReadCooldown(start, duration, enabled, isActive, isOnGCD)
   if IsSecret(start) or IsSecret(duration) or IsSecret(enabled) then
-    return nil, nil, false, true
+    local ownCooldown = Flag(isActive, false) and not IsSecret(isOnGCD) and isOnGCD == false
+    return nil, nil, ownCooldown, true
   end
   if type(start) ~= "number" or type(duration) ~= "number" or enabled == false or enabled == 0
       or isActive == false or start <= 0 or duration <= 0 then
@@ -230,6 +238,9 @@ local function SpellInfo(id, info)
   if type(cd) == "table" then
     info.start, info.duration, info.onCooldown, info.cooldownSecret =
       RingDisplay.ReadCooldown(cd.startTime, cd.duration, cd.isEnabled, cd.isActive, cd.isOnGCD)
+    if info.cooldownSecret and not IsPlainFalse(cd.isActive) then
+      info.cooldownObject = CallAPI("C_Spell", "GetSpellCooldownDuration", id)
+    end
   else
     info.onCooldown, info.cooldownSecret = false, false
   end
@@ -394,11 +405,13 @@ local ENTRY_READERS = {
 
 --- What one saved slice ({ kind = "item" | "spell" | "mount" | "pet" | "toy", id }) looks like right now:
 -- { kind, id, name, displayName, icon, count, countSecret, start, duration, onCooldown,
--- cooldownSecret, known, usable, active, spellID, guid }. `name` is the plain name (chat output);
--- `displayName` adds a spell's rank, "Fireball (Rank 3)" (editor slot names and ring labels,
--- spec 014). `count` is set for items only, `spellID` (the mount's spell) for mounts, `guid` (the
--- pet PetForSpecies picks, or nil) for pets. Every API is looked up at call time; missing data
--- gives safe defaults (name "<kind>:<id>", a question-mark icon, count 0, known/usable false).
+-- cooldownSecret, cooldownObject, known, usable, active, spellID, guid }. `name` is the plain name
+-- (chat output); `displayName` adds a spell's rank, "Fireball (Rank 3)" (editor slot names and
+-- ring labels, spec 014). `cooldownObject` (spells with secret times only) may only be passed to the cooldown
+-- widget, never read, compared or saved. `count` is set for items only, `spellID` (the mount's
+-- spell) for mounts, `guid` (the pet PetForSpecies picks, or nil) for pets. Every API is
+-- looked up at call time; missing data gives safe defaults (name "<kind>:<id>", a question-mark
+-- icon, count 0, known/usable false).
 -- Uncached item and toy data is requested. Known / usable per kind (spec 015): a mount is known
 -- when collected and not hidden for this character, usable per isUsable, and `active` while it's
 -- being ridden (then it's never greyed, in combat too); a pet is known and usable when an owned
@@ -466,7 +479,7 @@ function RingDisplay.EntryInfo(slice)
   return info
 end
 
---- RingData.IsGreyed for an EntryInfo result. Secret values don't grey (they're never compared).
+--- RingData.IsGreyed for an EntryInfo result. A secret count doesn't grey (it's never compared).
 function RingDisplay.IsGreyed(info)
   if type(info) ~= "table" then
     return true
@@ -477,7 +490,7 @@ function RingDisplay.IsGreyed(info)
   end
   return RingData.IsGreyed({
     kind = info.kind, count = count, known = info.known, usable = info.usable,
-    active = info.active, onCooldown = info.onCooldown and not info.cooldownSecret,
+    active = info.active, onCooldown = info.onCooldown,
   })
 end
 
@@ -601,6 +614,7 @@ end
 
 local function OnShow(ring)
   ring.display.sincePoll = RingDisplay.HIGHLIGHT_POLL -- read the stick on the first frame
+  ring.display.sinceCheck = 0
   RingDisplay.ResetHighlight(ring)
   RingDisplay.Update(ring)
   ns.RingHint.ShowRing(ring.display)
@@ -621,6 +635,7 @@ local function OnUpdate(ring, elapsed)
   if RingDisplay.PollDue(ring.display, elapsed) then
     RingDisplay.UpdateHighlight(ring)
   end
+  RingDisplay.CheckForChanges(ring, elapsed)
 end
 
 -- Builds the flyout (RingFlyout.Attach, hidden). Nil when the module is missing or the build
@@ -819,10 +834,18 @@ local function ShowCount(slice, info)
   end
 end
 
+-- Hands a duration object to the cooldown widget. False when there's none, or the client can't take it.
+local function ShowDurationObject(cooldown, object)
+  if IsMissing(object) or type(cooldown.SetCooldownFromDurationObject) ~= "function" then
+    return false
+  end
+  return (pcall(cooldown.SetCooldownFromDurationObject, cooldown, object))
+end
+
 local function ShowCooldown(slice, info)
   if info and info.start then
     slice.cooldown:SetCooldown(info.start, info.duration)
-  else
+  elseif not (info and ShowDurationObject(slice.cooldown, info.cooldownObject)) then
     slice.cooldown:Clear()
   end
 end
@@ -896,6 +919,45 @@ function RingDisplay.Update(ring)
   for i = 1, display.count do
     local greyed = RingDisplay.DrawEntry(display.slices[i], display.infos[i])
     ShowLabel(display.labels[i], display.infos[i], greyed)
+  end
+end
+
+-- True when `info` is a spell shown on cooldown and the game now says it has none.
+local function CooldownEnded(info)
+  if not info or info.kind ~= "spell"
+      or not (info.start or info.onCooldown or not IsMissing(info.cooldownObject)) then
+    return false
+  end
+  local cd = CallAPI("C_Spell", "GetSpellCooldown", info.id)
+  return type(cd) == "table" and IsPlainFalse(cd.isActive)
+end
+
+-- True when `info` is a mount whose usable or ridden state isn't what was drawn. No data isn't a
+-- change. MountInfo turns a secret into a fixed value, so one can't cause a redraw every time.
+local function MountChanged(info)
+  if not info or info.kind ~= "mount" then
+    return false
+  end
+  local _, _, _, isUsable, _, _, isActive = RingDisplay.MountInfo(info.id)
+  return isUsable ~= nil and (isUsable ~= info.usable or isActive ~= info.active)
+end
+
+--- Every CHANGE_POLL seconds, redraws an open ring if a spell's cooldown has ended or a mount's state
+-- has changed, since no event is certain to fire then. A cooldown that starts isn't looked for: the
+-- game says isOnGCD is only right during SPELL_UPDATE_COOLDOWN. Safe in combat.
+function RingDisplay.CheckForChanges(ring, elapsed)
+  local display = ring.display
+  display.sinceCheck = (display.sinceCheck or 0) + (type(elapsed) == "number" and elapsed or 0)
+  if display.sinceCheck < RingDisplay.CHANGE_POLL then
+    return
+  end
+  display.sinceCheck = 0
+  for i = 1, display.count do
+    local info = display.infos[i]
+    if CooldownEnded(info) or MountChanged(info) then
+      RingDisplay.Update(ring)
+      return
+    end
   end
 end
 

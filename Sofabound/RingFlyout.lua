@@ -536,6 +536,7 @@ end
 local function OnShow(ring)
   local above = Place(ring)
   ring.display.flyout.sincePoll = RingDisplay.HIGHLIGHT_POLL -- read the stick on the first frame
+  ring.display.sinceCheck = 0
   RingFlyout.Clear(ring)
   RingDisplay.Update(ring)
   ns.RingHint.ShowFlyout(ring.display.flyout, above)
@@ -579,6 +580,7 @@ function RingFlyout.Attach(ring)
     if RingDisplay.PollDue(flyout, elapsed) then
       RingFlyout.UpdateSelection(ring)
     end
+    RingDisplay.CheckForChanges(ring, elapsed)
   end)
   return flyout
 end

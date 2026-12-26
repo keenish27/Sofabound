@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.2 — 2026-12-26
+- Fixed: spells on rings and flyouts now show their cooldown in combat, and are greyed until it ends, like out of combat.
+- Fixed: a mount on an open ring or flyout now lights up when combat ends, and is greyed when combat starts. Before, it stayed greyed until you opened the ring again.
+- Fixed: using the slice of Stealth, Prowl, a druid form, Ghost Wolf or Shadowform again should now turn it off, in and out of combat. These slices cast your highest rank.
+- Fixed: for druids and shamans in a form, picking a mount out of combat should now leave the form and mount in one go. If you can't mount there, you still leave the form.
+- I couldn't test the Stealth, form and mount-from-a-form fixes myself. If one doesn't work for you, please leave a comment on the CurseForge page with your class and what happened.
+- Slices already on your rings are updated without adding them again.
+
 ## 0.12.1 — 2026-12-25
 - New: rings can hold your own macros. Add one from the new Macros tab in the Add Slice picker, or drag it from Blizzard's Macro window. Macros that open a Sofabound ring can't be added.
 - New: Use Slices With, on the Rings page of Sofabound Settings, now offers Flick or Press A. With Press A, push the right stick toward a slice and let go: it stays lit. Press A to use it, macros included, in and out of combat. A does nothing when no slice is lit, and B only closes the ring, without doing its usual action.

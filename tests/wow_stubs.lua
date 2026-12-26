@@ -63,6 +63,7 @@
 --                             -- drivers evaluate; a bare unit condition (dead, exists, ...) is the target's
 --   wow.items[123] = { name = "Bread", icon = 1, count = 5 }   -- C_Item data (see M.items)
 --   wow.spells[456] = { name = "Heal", icon = 2, known = true, usable = true, subtext = "Rank 2" } -- C_Spell data
+--   wow.playerClass = "DRUID"; wow.forms = { 5487, 768 } -- class token (nil by default) and known forms' spell IDs
 --   wow.bags[0] = { size = 16, [1] = 123 }  -- C_Container bag contents (item IDs by slot)
 --   wow.mounts[7] = { name = "Swift Palomino", spellID = 23227, icon = 3, isCollected = true, isUsable = true }
 --   wow.pets[1] = { guid = "BattlePet-0-1", speciesID = 40 }; wow.petSpecies[40] = { name = "Cat", icon = 4 }
@@ -103,7 +104,8 @@
 --   frame.stubCenter = { x, y } / frame.stubRect = { left, bottom, width, height } -- GetCenter / GetRect
 --   wow.uiPanels.center = frame / wow.bagsOpen = true  -- window-open signals (GetUIPanel, IsAnyBagOpen)
 --   wow.wraps / wow.secureActions / wow.drivers -- recorded SecureHandlerWrapScript calls, item/spell/toy/macro
---                             -- secure actions and registered state drivers (spec 008)
+--                             -- secure actions and registered state drivers (spec 008);
+--                             -- macro text is recorded with type "macrotext"
 --
 -- Extend these stubs as features use more of the API. Keep them faithful to how
 -- the real client behaves (e.g. return nil where the client can return nil).
@@ -124,6 +126,7 @@ local INSTALLED = {
   "NORMAL_FONT_COLOR", "DISABLED_FONT_COLOR",
   -- Never installed, because their values aren't in the export. Tests set them, and Reset clears them.
   "HIGHLIGHT_FONT_COLOR", "VERY_LIGHT_GRAY_COLOR", "GAMEPAD_SMARTNAV_CURSOR_COLOR",
+  "UnitClass", "GetNumShapeshiftForms", "GetShapeshiftFormInfo",
   "issecretvalue", "UnitFactionGroup", "C_ChatInfo", "GetTime", "GetBuildInfo", "UnitName", "hooksecurefunc",
   "wipe", "strsplit", "strtrim", "tinsert", "tremove", "C_Timer", "C_AddOns", "UIParent",
   -- Atlas lookup and the Buy dialog button-text globals (spec 007).
@@ -255,8 +258,9 @@ M.settingsPanelHides = 0 -- times the fake SettingsPanel's OnHide ran (Blizzard'
 M.items = {}
 M.spellLoadRequests = {} -- spell IDs passed to C_Spell.RequestLoadSpellData, in order
 M.itemLoadRequests = {} -- item IDs passed to C_Item.RequestLoadItemDataByID, in order
--- Spell data C_Spell / C_SpellBook read, by spell ID: { name, icon, known, usable, cooldown = info }.
--- `cooldown` is a SpellCooldownInfo table returned as is; missing: an inactive cooldown.
+-- Spell data C_Spell / C_SpellBook read, by spell ID: { name, icon, known, usable, cooldown = info,
+-- cooldownObject }. `cooldown` is a SpellCooldownInfo table returned as is; missing: an inactive
+-- cooldown. `cooldownObject` is what GetSpellCooldownDuration returns.
 M.spells = {}
 -- Bag contents C_Container reads: M.bags[bagIndex] = { size = <slots>, [slot] = itemID }.
 M.bags = {}
@@ -1087,6 +1091,19 @@ function Cooldown:SetCooldown(start, duration, modRate)
     self:Show()
   end
 end
+--- SetCooldownFromDurationObject(duration, clearIfZero = true) (FrameAPICooldownDocumentation.lua:305):
+--  protected and refusing secrets like SetCooldown, and `duration` isn't Nilable. Records
+--  `cooldown` = { object } and shows the frame. A zero duration (which clears) isn't modeled.
+function Cooldown:SetCooldownFromDurationObject(duration, clearIfZero)
+  if IsSecretArg(duration) or IsSecretArg(clearIfZero) then
+    error("SetCooldownFromDurationObject: secret values are only allowed from untainted code", 2)
+  end
+  if duration == nil then error("SetCooldownFromDurationObject: duration is required", 2) end
+  if Blocked(self, "SetCooldownFromDurationObject") then return end
+  self.cooldown = { object = duration }
+  self.cooldownCalls[#self.cooldownCalls + 1] = { "object", duration, clearIfZero }
+  self:Show()
+end
 function Cooldown:Clear()
   if Blocked(self, "Clear") then return end
   self.cooldown = nil
@@ -1267,7 +1284,8 @@ end
 --  - type "item" / "spell" / "toy" / "macro": record { type, value, button, down, inCombat } in
 --    M.secureActions, with the value of the attribute of that name (nothing happens when
 --    it's nil; the client's toy action calls UseToy or UseToyByName with it, spec 026; its macro action
---    calls RunMacro, or runs `macrotext` when `macro` is nil, which isn't faked).
+--    calls RunMacro, or runs `macrotext` when `macro` is nil: recorded with type "macrotext").
+--    M.onSecureAction, when set, is then called with the record.
 --  - no type, or any other type: nothing.
 local function SecureActionOnClick(self, mouseButton, down)
   local useOnKeyDown = self.attributes.useOnKeyDown
@@ -1277,11 +1295,16 @@ local function SecureActionOnClick(self, mouseButton, down)
   if not acts or actionType == nil then return end
   if actionType == "item" or actionType == "spell" or actionType == "toy" or actionType == "macro" then
     local value = self.attributes[actionType]
+    if value == nil and actionType == "macro" then
+      actionType, value = "macrotext", self.attributes.macrotext
+    end
     if value == nil then return end
-    M.secureActions[#M.secureActions + 1] = {
+    local action = {
       type = actionType, value = value, button = mouseButton, down = down and true or false,
       inCombat = M.inCombat,
     }
+    M.secureActions[#M.secureActions + 1] = action
+    if M.onSecureAction then M.onSecureAction(action) end
     return
   end
   if actionType ~= "click" then return end
@@ -2628,6 +2651,11 @@ local function NewCSpell()
       if not spell then return nil end
       return spell.cooldown or INACTIVE_COOLDOWN
     end,
+    -- LuaDurationObject (MayReturnNothing): the spell's `cooldownObject`, or nothing without one.
+    GetSpellCooldownDuration = function(spellID)
+      local spell = M.spells[spellID]
+      if spell and spell.cooldownObject ~= nil then return spell.cooldownObject end
+    end,
     -- isUsable, insufficientPower (both booleans, not Nilable).
     IsSpellUsable = function(spellID)
       local spell = M.spells[spellID]
@@ -3703,6 +3731,7 @@ function M.Reset()
   for name in pairs(M.emoteGlobals or {}) do _G[name] = nil end
   M.emoteGlobals = {}
   M.playerFaction = "Alliance"
+  M.playerClass, M.forms, M.activeForm, M.onSecureAction = nil, {}, nil, nil
   table.wipe = nil -- installed by InstallGamepadUI
   for _, name in ipairs(namedGlobals) do _G[name] = nil end
   namedGlobals = {}
@@ -3849,6 +3878,17 @@ function M.Reset()
   _G.UnitFactionGroup = function(unit)
     if unit ~= "player" then return nil end
     return M.playerFaction, M.playerFaction
+  end
+  -- UnitClass(unit) returns the localized class name, its token and its ID, or nothing
+  -- (UnitDocumentation.lua:910-928). Only "player" is faked: wow.playerClass is the token.
+  _G.UnitClass = function(unit)
+    if unit == "player" and M.playerClass then return "Class " .. M.playerClass, M.playerClass, 1 end
+  end
+  -- Old globals, not in the generated docs: StanceBar.lua:62-70 reads the number of known forms, then texture,
+  -- isActive, isCastable and spellID for each. wow.forms holds the spell IDs; wow.activeForm the active index.
+  _G.GetNumShapeshiftForms = function() return #M.forms end
+  _G.GetShapeshiftFormInfo = function(index)
+    if M.forms[index] then return 134400, index == M.activeForm, true, M.forms[index] end
   end
   -- C_ChatInfo.PerformEmote(emoteName [, targetName, suppressMoveError]) returns success, a bool
   -- (Blizzard_APIDocumentationGenerated/ChatInfoDocumentation.lua:450-467; HasRestrictions, so it

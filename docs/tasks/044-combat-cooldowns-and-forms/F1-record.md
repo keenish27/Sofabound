@@ -1,0 +1,12 @@
+# Record: F1: A mount stays grey in an open ring after combat ends
+- Completed: 2026-12-26
+- Files: Sofabound/RingDisplay.lua, Sofabound/RingFlyout.lua, tests/ring_display_spec.lua (edits)
+- Review rounds: 1 (approved, no findings)
+- Coder model: opus (Sensitive: yes)
+- Security: PASS (no findings)
+- Design: not needed (UI: no)
+- Decision: a mount change redraws the whole ring, not just its slice. It's the redraw that opening a ring and other events already do.
+- Renamed: `CheckCooldowns` is now `CheckForChanges`, `COOLDOWN_POLL` is `CHANGE_POLL`. T1's files use the old names.
+- Tests: 10 added in `ring_display_spec.lua`, all failing without the fix; luacheck clean, busted 6277 passing, 0 pending
+- Unverified: in game, R1-R3. If combat ends during a global cooldown, a spell slice could briefly show the wrong grey (R1).
+- Carry to release: CHANGELOG has no line for this fix yet.

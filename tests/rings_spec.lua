@@ -678,6 +678,21 @@ describe("Rings (spec 008 T7)", function()
       assert.same({}, wow.blocked)
     end)
 
+    it("a marked ring that no longer differs is skipped, and stays open (spec 044)", function()
+      local ring = Rings.Get("1")
+      wow.SetStick(STICK, 0, 0)
+      Tap()
+      EnterCombat()
+      Rings.MarkRebuild("1")
+      LeaveCombat()
+      assert.is_true(ring:IsOpen())
+      -- The mark is gone: a later change isn't applied without a new one.
+      table.remove(ring.record.slices, 2)
+      LeaveCombat()
+      assert.equal(3, ring.button:GetAttribute("slice-count"))
+      assert.is_true(ring:IsOpen())
+    end)
+
     it("refreshes the stick index at PLAYER_REGEN_ENABLED and on controller events out of combat", function()
       local header = ns.Ring.GetHeader()
       wow.stickConfigNames = { [0] = "Movement", [1] = "Other", [2] = "Camera" }
@@ -3040,6 +3055,7 @@ describe("Rings: styles (spec 023 T1)", function()
       SofaboundDB.rings.enabled = false
       Rings.SettingsChanged()
       SetMain("flyout")
+      Rings.Get("B").record.slices = { { kind = "item", id = 999 } }
       Rings.MarkRebuild("B")
       local setEnabled, layout = ns.Ring.SetEnabled, ns.RingDisplay.Layout
       ns.Ring.SetEnabled = function(enabled)

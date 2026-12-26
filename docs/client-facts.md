@@ -24,6 +24,7 @@ something as confirmed unless the user saw it.
 - [Auction house](#auction-house)
 - [Mounts and emotes](#mounts-and-emotes)
 - [Items, gear and keys](#items-gear-and-keys)
+- [Spell cooldowns in combat](#spell-cooldowns-in-combat)
 
 ## General: addon loading, errors and taint signals
 - Font object `GameFontNormalHuge` exists (spec 001).
@@ -355,6 +356,9 @@ something as confirmed unless the user saw it.
   (DANCE, CHEER, and the voice emote CHARGE), with no failed-action message, blocked-action event or Lua
   error. Blizzard's `EmoteList`, `TextEmoteSpeechList` and `EMOTEn_TOKEN` / `EMOTEn_CMD1` globals are
   readable by addons after login, and `SetTexture(3750314)` draws the radial's emote icon.
+- Mounts in combat (2026-12-26, spec 044 F1): a mount reads as not usable in combat. A ring left open as combat ended kept the
+  mount grey, so none of the events it redraws on brought the change. Reading `GetMountInfoByID` again every 0.2 s in the open
+  ring fixed it, both when combat ends and when it starts, with no errors.
 
 ## Items, gear and keys
 - Worn gear (2026-12-08, spec 031, out of combat): `GetInventoryItemID("player", 13)` returns the worn
@@ -377,3 +381,10 @@ something as confirmed unless the user saw it.
   `"item", <itemID>`, is loaded, and `C_Item.GetItemSpell` returns a **hidden** spell ("Opening", 3366) that its
   tooltip doesn't show. `select(6, C_Item.GetItemInfoInstant(id))` gives class 13 (Key). So "has an item spell"
   doesn't mean "has a use" for keys; check the class.
+
+## Spell cooldowns in combat
+- Cooldowns on addon frames (2026-12-26, spec 044, in combat, Ring and Flyout): handing the object from
+  `C_Spell.GetSpellCooldownDuration(id)` unread to `Cooldown:SetCooldownFromDurationObject` shows the swipe.
+  `isActive` and `isOnGCD` from `C_Spell.GetSpellCooldown` told a spell's own cooldown from the global one when the ring
+  opened. Asking every 0.2 s in an open ring cleared the swipe and grey when the cooldown ended. No errors.
+  It also cleared when the cooldown ended just after another cast (044 C4; ring style not reported).
