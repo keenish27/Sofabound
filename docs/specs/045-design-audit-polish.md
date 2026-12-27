@@ -1,6 +1,6 @@
 # 045: Ring sounds and design audit polish
 
-Status: Approved (user, 2026-12-27)
+Status: Built (2026-12-27, v0.12.3; approved by the user 2026-12-27)
 Client: WoW Forever, Interface 16001
 Version bump: patch (0.12.2 → 0.12.3) (user decision, 2026-12-27)
 Major UI change: no (sounds, wording and one highlight colour; footers only leave out prompts, which they can already do)
