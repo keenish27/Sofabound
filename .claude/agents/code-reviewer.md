@@ -45,6 +45,8 @@ them, and two snapshot IDs. Start with what changed between them, then:
 **Supportability**
 - Clear module boundaries via the addon namespace; pure logic separated from UI/API calls.
 - Small functions, meaningful names, no copy-paste duplication.
+- Follows `.claude/rules/code-reuse.md` (read it if it isn't loaded).
+  A new copy of a shared helper is a should-fix. Don't flag older copies in code the change didn't touch.
 - Consistent with existing code style and the conventions in `CLAUDE.md`.
 - New or changed comments follow its comment rule. Long or history-telling ones are a nit. Don't flag
   older ones the change didn't touch. A comment that's wrong, or a removed warning, is a should-fix.

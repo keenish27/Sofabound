@@ -45,7 +45,7 @@ new files) and the rules behind the findings, so a fix doesn't undo something th
   unit-tested.
 
 ## Keep it small
-- Before writing a helper, look for an existing one in `Sofabound/` and use it the way the code around it does.
+- Follow `.claude/rules/code-reuse.md` (read it if it isn't loaded): reuse shared helpers, and tidy only what you touch.
 - Add no option, setting, wrapper or "for later" code that the spec or task doesn't ask for.
 - Never remove or simplify a client workaround, guard or safety check just to make the code shorter. If one
   looks unneeded, check `docs/client-facts.md` and the spec, and report it instead of removing it.
