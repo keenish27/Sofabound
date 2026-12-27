@@ -48,3 +48,9 @@ larger runs (add `attended` to turn that off). The details are in `.claude/workf
    in-game test plan.
 5. User runs at least the plan's Quick test in game and reports **all the results together** with
    `/fix-results NNN <results>`, in a new session.
+
+## Outside the pipeline
+**addon-architect** reviews the structure of the existing code: redundancy, tangled modules, missing
+shared helpers and readability. Run it **only when the user asks**, on the whole addon or the area they
+name. It's read-only: pass on its report and let the user choose what to fix. Small fixes with no behavior
+change go on a `refactor/` branch. Anything larger, or that changes behavior, starts with `/spec`.
