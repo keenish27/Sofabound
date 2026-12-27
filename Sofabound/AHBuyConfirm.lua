@@ -38,6 +38,8 @@ local InCombatLockdown = InCombatLockdown
 -- functions, GetBindingAction) are read at call time, not cached, so a missing one skips quietly
 -- and tests can swap them.
 local ControllerUI = ns.ControllerUI -- stateless; loaded before this file (TOC order)
+local AHShared = ns.AHShared
+local IsFunction = AHShared.IsFunction
 
 local AHBuyConfirm = {}
 ns.AHBuyConfirm = AHBuyConfirm
@@ -75,8 +77,6 @@ local callbackOwner = {}   -- private owner for the EventRegistry callback
 local function InCombat()
   return combat or InCombatLockdown()
 end
-
-local function IsFunction(value) return type(value) == "function" end
 
 ---------------------------------------------------------------------------
 -- Settings and status (read at call time)
@@ -182,14 +182,6 @@ local function OwnsKeys()
   return getAction(KEY_A, true) == ACTION_A and getAction(KEY_B, true) == ACTION_B
 end
 
---- Whether one of Sofabound's own windows holds the keys (open and focused, or placing). A missing module
---  counts as no, a read that raises as yes (the keys are then left alone).
-local function WindowHoldsKeys(module)
-  if type(module) ~= "table" or not IsFunction(module.HoldsKeys) then return false end
-  local ok, holds = pcall(module.HoldsKeys)
-  return not ok or holds == true
-end
-
 --- Whether an open Press A ring has the keys (spec 043). Missing and raising count as for a window.
 local function RingHoldsKeys()
   if type(ns.Ring) ~= "table" or not IsFunction(ns.Ring.IsPressOpen) then return false end
@@ -210,8 +202,7 @@ local function Bind(fromPoll)
   UpdateIcons(state, not fromPoll)
   -- Never take PAD1/PAD2 from a Sofabound window or ring over the dialog: A there would buy. The poll
   -- takes them once it closes or loses focus.
-  local held = WindowHoldsKeys(ns.RingEditor) or WindowHoldsKeys(ns.SettingsWindow)
-    or WindowHoldsKeys(ns.WhatsNew) or RingHoldsKeys()
+  local held = AHShared.OwnWindowHoldsKeys() or RingHoldsKeys()
   if not (held or (fromPoll and keysSet and OwnsKeys())) then
     -- Other UI can set the same keys on its own owner while the dialog stays up. Both keys stay bound
     -- even without a target, so a press then does nothing instead of reaching the cursor behind the
@@ -379,17 +370,11 @@ local function TrySetup()
   Evaluate()
 end
 
-local function IsAddOnLoaded(name)
-  local api = C_AddOns
-  if type(api) ~= "table" or not IsFunction(api.IsAddOnLoaded) then return false end
-  return api.IsAddOnLoaded(name) and true or false
-end
-
 ---------------------------------------------------------------------------
 -- Events
 ---------------------------------------------------------------------------
 ns.OnInitialize(function()
-  if status == nil and IsAddOnLoaded(BLIZZARD_ADDON) then TrySetup() end
+  if status == nil and AHShared.IsAddOnLoaded(BLIZZARD_ADDON) then TrySetup() end
 end)
 
 ns.RegisterEvent("ADDON_LOADED", function(name)

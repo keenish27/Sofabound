@@ -758,7 +758,7 @@ describe("Settings window (spec 038 T3)", function()
 
     it("a window without a description shows only its name", function()
       ns.StickScroll.RegisterWindow({ key = "Mail", displayName = "Mail", frameName = "SofaboundTestMail",
-        focusKey = "Mail", dbKey = "stickScroll", IsEnabled = function() return true end,
+        focusKey = "Mail", IsEnabled = function() return true end,
         Lists = function() return { main = {} } end })
       Window.Close()
       Window.Open()

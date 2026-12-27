@@ -6,18 +6,6 @@ local type, pairs = type, pairs
 local Util = {}
 ns.Util = Util
 
---- Deep-copies a table (values that aren't tables are returned as-is).
-function Util.CopyTable(value)
-  if type(value) ~= "table" then
-    return value
-  end
-  local copy = {}
-  for k, v in pairs(value) do
-    copy[k] = Util.CopyTable(v)
-  end
-  return copy
-end
-
 --- Fills in any keys missing from `saved` using `defaults`, recursively.
 -- Existing values are kept. A saved value whose type doesn't match its default
 -- (e.g. corrupted or from an old schema) is replaced with the default.

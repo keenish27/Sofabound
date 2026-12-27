@@ -200,7 +200,6 @@ local function ValidateEntry(entry)
   if keys[entry.key] then return "duplicate key " .. entry.key end
   if type(entry.frameName) ~= "string" or entry.frameName == "" then return "frameName must be a string" end
   if type(entry.focusKey) ~= "string" or entry.focusKey == "" then return "focusKey must be a string" end
-  if type(entry.dbKey) ~= "string" or entry.dbKey == "" then return "dbKey must be a string" end
   if entry.addon ~= nil and type(entry.addon) ~= "string" then return "addon must be a string" end
   if not IsOptionalString(entry.openEvent) then return "openEvent must be a string" end
   if not IsOptionalString(entry.closeEvent) then return "closeEvent must be a string" end
@@ -213,8 +212,8 @@ end
 local RegisterWindowEvents -- defined with the events below
 
 --- Adds a window. Entries are Sofabound's own constants, so a bad one raises at load time.
---  Fields: key, frameName (Blizzard's global frame name), focusKey (its TabSwitch focus key), dbKey
---  (its SofaboundDB table), optional addon (the load-on-demand Blizzard addon that creates the
+--  Fields: key, frameName (Blizzard's global frame name), focusKey (its TabSwitch focus key),
+--  optional addon (the load-on-demand Blizzard addon that creates the
 --  frame; setup waits for it), optional openEvent / closeEvent (game events for the window opening
 --  and closing; without an openEvent the window's visibility is watched instead), IsEnabled(),
 --  Lists(window) -> { main = { target, ... }, extra = { target, ... } } (scroll targets, see the
@@ -278,25 +277,10 @@ local function ActiveFrame()
   return nil
 end
 
---- True when Blizzard's SecureHelper would refuse an insecure call: the Combat addon restriction is
---  exactly true. False when the API or the enum value is missing, or the read raises.
-local function ReadCombatRestriction()
-  local api = C_RestrictedActions
-  local types = type(Enum) == "table" and Enum.AddOnRestrictionType
-  local combatType = type(types) == "table" and types.Combat
-  if type(api) ~= "table" or not IsFunction(api.IsAddOnRestrictionActive) or combatType == nil
-    or combatType == false then
-    return false
-  end
-  return api.IsAddOnRestrictionActive(combatType) == true
-end
-
 --- No smart-navigation call may be made now: combat (PLAYER_REGEN_DISABLED or lockdown) or the
---  Combat addon restriction (read only when the combat check passes).
+--  Combat addon restriction (read only when the combat check passes; unreadable counts as off).
 local function CallBlocked()
-  if InCombat() then return true end
-  local ok, active = pcall(ReadCombatRestriction)
-  return ok and active == true
+  return InCombat() or ns.CombatRestriction() == true
 end
 
 ---------------------------------------------------------------------------

@@ -1,5 +1,6 @@
 -- SettingsData (spec 038 T2): the pages and rows, and reading, writing and resetting their values.
 local wow = require("tests.wow_stubs")
+local deepcopy = require("pl.tablex").deepcopy
 
 -- id, label, kind, default, parent, description (bold marks removed), per page, as in the spec.
 local GENERAL = {
@@ -95,7 +96,7 @@ describe("SettingsData (spec 038 T2)", function()
     for _, call in pairs(CALLS) do
       local name = call[1] .. "." .. call[2]
       ns[call[1]][call[2]] = function()
-        calls[#calls + 1] = { name = name, saved = ns.Util.CopyTable(_G.SofaboundDB) }
+        calls[#calls + 1] = { name = name, saved = deepcopy(_G.SofaboundDB) }
       end
     end
   end
@@ -256,7 +257,7 @@ describe("SettingsData (spec 038 T2)", function()
       _G.SofaboundDB.ringFlick = id ~= "ringFlyoutHints" -- that row is greyed with Flick
       assert.equal(default, Data.Get(row), id)
       for _, value in ipairs({ other, default }) do
-        local expected = ns.Util.CopyTable(_G.SofaboundDB)
+        local expected = deepcopy(_G.SofaboundDB)
         Put(expected, id, value)
         calls = {}
         assert.is_true(Data.Set(row, value), id)
@@ -277,7 +278,7 @@ describe("SettingsData (spec 038 T2)", function()
       local row = Rows()[id]
       for i = 0, #invalid do
         Put(_G.SofaboundDB, id, invalid[i]) -- invalid[0] is nil: missing
-        local before = ns.Util.CopyTable(_G.SofaboundDB)
+        local before = deepcopy(_G.SofaboundDB)
         assert.equal(row.default, Data.Get(row), id)
         assert.is_false(Data.Set(row, row.default), id)
         assert.is_false(Data.Set(row, "other"), id)
@@ -425,7 +426,7 @@ describe("SettingsData (spec 038 T2)", function()
     end)
 
     it("calls nothing when nothing changed", function()
-      local before = ns.Util.CopyTable(_G.SofaboundDB)
+      local before = deepcopy(_G.SofaboundDB)
       assert.is_false(Data.Reset())
       assert.is_false(Data.Reset("rings"))
       assert.same(before, _G.SofaboundDB)

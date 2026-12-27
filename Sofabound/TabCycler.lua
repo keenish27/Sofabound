@@ -35,11 +35,6 @@ function TabCycler.FindTarget(states, offset)
   return nil
 end
 
---- Returns canPrev, canNext, used to grey the LB/RB icons.
-function TabCycler.CanMove(states)
-  return TabCycler.FindTarget(states, -1) ~= nil, TabCycler.FindTarget(states, 1) ~= nil
-end
-
 local function DefaultEnabled(tab)
   if tab.isDisabled then
     return false

@@ -5,7 +5,7 @@ local _, ns = ...
 
 local type, pairs, ipairs, pcall, tremove = type, pairs, ipairs, pcall, table.remove
 local InCombatLockdown = InCombatLockdown
--- GamepadMode, EventRegistry, C_RestrictedActions, Enum, C_Timer and UIParent are read at call time.
+-- GamepadMode, EventRegistry, C_Timer and UIParent are read at call time.
 
 local WindowFocus = {}
 ns.WindowFocus = WindowFocus
@@ -23,20 +23,9 @@ local listening = false
 -- Blizzard's windows taken off the list, in the order they go back: the first had focus. waiting: Unpark was refused.
 local parked
 
---- Whether the Combat addon restriction is on, which isn't the same as lockdown. False when it's missing, nil when
--- it can't be read.
-local function CombatRestriction()
-  local api, types = C_RestrictedActions, type(Enum) == "table" and Enum.AddOnRestrictionType
-  local combat = type(types) == "table" and types.Combat
-  if type(api) ~= "table" or type(api.IsAddOnRestrictionActive) ~= "function" or not combat then return false end
-  local ok, active = pcall(api.IsAddOnRestrictionActive, combat)
-  if not ok then return nil end
-  return active and true or false
-end
-
 --- Whether Blizzard would refuse the calls, which shows "Interface action failed". Unreadable counts as refused.
 local function Locked()
-  return InCombatLockdown() or CombatRestriction() ~= false
+  return InCombatLockdown() or ns.CombatRestriction() ~= false
 end
 WindowFocus.Locked = Locked
 
@@ -44,7 +33,7 @@ WindowFocus.Locked = Locked
 -- Blizzard hook the window's OnHide for good, and closing it then would show "Interface action failed". Unreadable
 -- doesn't count: it would keep the windows closed for good.
 function WindowFocus.InCombat()
-  return InCombatLockdown() or CombatRestriction() == true
+  return InCombatLockdown() or ns.CombatRestriction() == true
 end
 
 local function Manager()

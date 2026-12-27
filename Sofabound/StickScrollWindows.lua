@@ -165,9 +165,6 @@ RegisterWindow({
   frameName = "AuctionHouseFrame",
   focusKey = "AuctionHouse", -- the Auction House entry in TabSwitchWindows.lua
   displayName = "Auction House", -- its child checkbox in the Settings window
-  -- The SofaboundDB table holding the setting; this window's own switch is stickScroll.windows[key]
-  -- under the master stickScroll.enabled.
-  dbKey = "stickScroll",
   --- The setting: master and this window's switch both on. True before SavedVariables are loaded or
   --  when the tables are missing.
   IsEnabled = function()
@@ -231,7 +228,6 @@ RegisterWindow({
   -- No openEvent / closeEvent: the window has no game events, so StickScroll watches its visibility.
   frameName = "CommunitiesFrame",
   focusKey = "Communities", -- the Communities entry in TabSwitchWindows.lua
-  dbKey = "stickScroll", -- this window's own switch is stickScroll.windows.Communities
   --- The setting: master and this window's switch both on. True before SavedVariables are loaded or
   --  when the tables are missing.
   IsEnabled = function()

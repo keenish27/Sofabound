@@ -368,6 +368,7 @@ describe("AHSellPlace (specs 029, 034)", function()
       { "a failing restriction read", function() wow.restrictionRaises = true end },
       { "the Buy dialog shown", function() ah.BuyDialog:Show() end },
       { "an AH popup shown", function() wow.SetStaticPopupShown("BUYOUT_AUCTION", true) end },
+      { "the unique-item popup shown", function() wow.SetStaticPopupShown("PURCHASE_AUCTION_UNIQUE", true) end },
       { "the multisell frame shown", function() _G.AuctionHouseMultisellProgressFrame:Show() end },
       { "a failing popup read", function() _G.StaticPopup_Visible = function() error("read failed") end end },
       { "the popup list missing", function() _G.AUCTION_HOUSE_STATIC_POPUPS = nil end },

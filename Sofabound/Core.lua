@@ -10,7 +10,7 @@
 -- A hook treats the table as untrusted and must leave it a table.
 local addonName, ns = ...
 
--- Enum is read at call time.
+-- Enum and C_RestrictedActions are read at call time.
 local CreateFrame, DEFAULT_CHAT_FRAME = CreateFrame, DEFAULT_CHAT_FRAME
 local geterrorhandler, xpcall = geterrorhandler, xpcall
 local ipairs, pairs, pcall, tostring, type = ipairs, pairs, pcall, tostring, type
@@ -54,6 +54,21 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
     xpcall(fn, ReportError, ...)
   end
 end)
+
+local function ReadCombatRestriction()
+  local api, types = C_RestrictedActions, type(Enum) == "table" and Enum.AddOnRestrictionType
+  local combat = type(types) == "table" and types.Combat
+  if type(api) ~= "table" or type(api.IsAddOnRestrictionActive) ~= "function" or not combat then return false end
+  return api.IsAddOnRestrictionActive(combat) and true or false
+end
+
+--- Whether the Combat addon restriction is on, which isn't the same as lockdown: Blizzard's wrapped calls are
+-- refused while it is. False when it's missing, nil when it can't be read: each caller decides what nil means.
+function ns.CombatRestriction()
+  local ok, active = pcall(ReadCombatRestriction)
+  if ok then return active end
+  return nil
+end
 
 --- Runs `fn()` when the Combat addon restriction changes to `stateName`, a key of Enum.AddOnRestrictionState.
 local function OnCombatRestriction(stateName, fn)
