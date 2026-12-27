@@ -412,7 +412,8 @@ for _, real in ipairs({ false, true }) do
           if inCombat then button.macro = { Macro("Empty") } end
           Press("Right", "PAD1")
           Closed()
-          assert.equal(inCombat and 1 or 0, #wow.chat) -- the empty ring's message
+          assert.equal(inCombat and 1 or 0, #wow.uiErrors) -- the empty ring's message
+          assert.same({}, wow.chat)
           if not inCombat then
             Open("1")
             Press("Left", "PADDDOWN")
@@ -428,7 +429,8 @@ for _, real in ipairs({ false, true }) do
           Press("Left", "PADDLEFT")
           Closed()
           assert.same(inCombat and {} or { "Empty" }, edited)
-          assert.equal(inCombat and 1 or 0, #wow.chat)
+          assert.equal(inCombat and 1 or 0, #wow.uiErrors)
+          assert.same({}, wow.chat)
         end)
 
         test("the session closing inside the click for another reason isn't closed again", function()

@@ -361,6 +361,16 @@ describe("ns.IsSecret and ns.CallAPI", function()
   end)
 end)
 
+describe("ns.PlaySound (spec 045)", function()
+  it("plays the named sound, and does nothing for a missing one", function()
+    local ns = wow.LoadAddon()
+    ns.PlaySound("IG_MAINMENU_OPEN")
+    ns.PlaySound("NO_SUCH_SOUND")
+    assert.same({ { id = 850, inCombat = false } }, wow.sounds)
+    assert.equal(ns.PlaySound, ns.RingEditorArt.PlaySound)
+  end)
+end)
+
 describe("ns.ShowError (spec 016 AC16, spec 032 AC1)", function()
   local ns
   before_each(function() ns = wow.LoadAddon() end)

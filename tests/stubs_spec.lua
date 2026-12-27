@@ -6865,6 +6865,10 @@ describe("wow_stubs sounds (spec 023 T4)", function()
       has(kit, "SOUNDKIT = {")
       has(kit, "IG_MAINMENU_OPTION_CHECKBOX_ON = 856,")
       has(kit, "IG_MAINMENU_OPTION_CHECKBOX_OFF = 857,")
+      for _, name in ipairs({ "OPEN", "HIGHLIGHT", "CLOSE" }) do
+        name = "GAMEPAD_RADIAL_MENU_" .. name
+        has(kit, name .. " = " .. SOUNDKIT[name] .. ",")
+      end
       -- Forever loads the "Family" (Mainline) folder of Blizzard_SharedXML.
       has(Read("Blizzard_SharedXML/Blizzard_SharedXML.toc"), "[Family]\\SoundKitConstants.lua")
       local docs = Read("Blizzard_APIDocumentationGenerated/SoundDocumentation.lua")

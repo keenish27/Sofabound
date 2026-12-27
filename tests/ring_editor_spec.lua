@@ -336,14 +336,26 @@ describe("RingEditor (spec 011 T7)", function()
       assert.equal(0, ChatCount("is empty"))
     end)
 
-    it("AC17: in combat an empty ring's tap prints the message and opens nothing", function()
-      Init({ "1", "Food" }, { ["1"] = { Item(111) } })
-      EnterCombat()
-      wow.RunClickCommand("SofaboundRingFood")
-      assert.is_false(Editor.IsShown())
-      assert.equal(1, ChatCount("Ring Food is empty. Add items with /sofa rings."))
-      assert.same({}, wow.blocked)
-    end)
+    -- The Combat addon restriction can be on outside lockdown; Open alone would print to chat then.
+    for name, Begin in pairs({
+      ["in combat"] = function() EnterCombat() end,
+      ["with only the Combat restriction on"] = function()
+        wow.InstallRestrictedActions()
+        wow.SetAddOnRestriction(0, true)
+      end,
+    }) do
+      it("AC17: " .. name .. " an empty ring's tap shows the message in red and opens nothing", function()
+        Init({ "1", "Food" }, { ["1"] = { Item(111) } })
+        Begin()
+        local chat = #wow.chat
+        wow.RunClickCommand("SofaboundRingFood")
+        assert.is_false(Editor.IsShown())
+        assert.equal(1, #wow.uiErrors)
+        assert.equal("Ring Food is empty. Add slices with /sofa rings.", wow.uiErrors[1].text)
+        assert.equal(chat, #wow.chat)
+        assert.same({}, wow.blocked)
+      end)
+    end
 
     it("adds its window to UISpecialFrames once", function()
       Init({ "1" })

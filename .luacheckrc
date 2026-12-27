@@ -205,9 +205,8 @@ read_globals = {
   -- checks it before a pet action is unbound. Only in RingBarActions.lua (spec 033), under pcall.
   "PetHasActionBar",
   "PickupMacro",
-  -- PlaySound(SOUNDKIT.<name>): the ring editor's and the Settings window's sounds, only in RingEditorArt.lua
-  -- (IG_MAINMENU_OPTION_CHECKBOX_ON and _OFF, the windows' IG_CHARACTER_INFO_OPEN and _CLOSE). Both are read at
-  -- call time and checked to exist.
+  -- PlaySound(SOUNDKIT.<name>): the windows' and the rings' sounds, only through ns.PlaySound in Core.lua.
+  -- Both are read at call time and checked to exist.
   "PlaySound",
   -- Dismount(): PlayerScriptDocumentation.lua, what /dismount calls. Only in Ring.lua, read at call time.
   "Dismount",

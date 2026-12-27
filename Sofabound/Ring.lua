@@ -1027,7 +1027,7 @@ local function OnRingFrameHidden()
   end
 end
 
-Ring.EMPTY_TEXT = "%s is empty. Add items with /sofa rings."
+Ring.EMPTY_TEXT = "%s is empty. Add slices with /sofa rings."
 
 --- Insecure, from the PostClick of the flick buttons and the A button (OnFlickPostClick, which always
 -- passes `false` for `down`): summons the pet the snippet picked on this click (the button's `pet-guid`,
@@ -1149,9 +1149,10 @@ function Ring.PerformPickedEmote(button, down)
 end
 
 --- Insecure, after the click (up clicks only, once per tap). A tap on an empty ring that the snippet
--- refused opens the editor on that ring out of combat (ns.RingEditor, looked up at call time), or prints
--- the empty-ring message in combat or without an editor. Nothing protected happens here; the editor's own
--- Open refuses in combat too. A retired, disabled, blocked or open ring does nothing.
+-- refused opens the editor on that ring (ns.RingEditor, looked up at call time), or shows the empty-ring
+-- message in red when the editor can't open. Its Refusal is asked first, because Open prints its reason to
+-- chat, and combat rules can apply outside lockdown. Nothing protected happens here. A retired, disabled,
+-- blocked or open ring does nothing.
 local function OnPostClick(ring, _, down)
   if down then
     return
@@ -1166,10 +1167,11 @@ local function OnPostClick(ring, _, down)
     return
   end
   local editor = ns.RingEditor
-  if not InCombatLockdown() and type(editor) == "table" and type(editor.Open) == "function" then
-    editor.Open(ring.id)
+  if InCombatLockdown() or type(editor) ~= "table" or type(editor.Open) ~= "function"
+      or (type(editor.Refusal) == "function" and editor.Refusal()) then
+    ns.ShowError(Ring.EMPTY_TEXT:format(ring.names.display))
   else
-    ns.Print(Ring.EMPTY_TEXT:format(ring.names.display))
+    editor.Open(ring.id)
   end
 end
 

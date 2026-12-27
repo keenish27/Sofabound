@@ -167,7 +167,7 @@ end)
 describe("/sofa ring commands (spec 008 T8)", function()
   local UNKNOWN = function(id) return "No ring named " .. id .. ". /sofa ring list shows your rings." end
   local COMBAT = "Can't change rings in combat."
-  local EMPTY = "Ring 1 is empty. Add items with /sofa rings." -- spec 011: points at the editor
+  local EMPTY = "Ring 1 is empty. Add slices with /sofa rings." -- spec 011: points at the editor
   local ns, loaded
 
   local function Copy(value)
@@ -232,6 +232,7 @@ describe("/sofa ring commands (spec 008 T8)", function()
 
     it("SlashCmdList.SOFABOUND(\"ring list\") runs the ring command", function()
       Has(Run("1 list"), EMPTY)
+      assert.same({}, wow.uiErrors)
     end)
 
     it("ring alone (without an editor), ring help and an unknown subcommand print the usage", function()
@@ -691,6 +692,7 @@ describe("/sofa ring commands (spec 008 T8)", function()
       assert.equal(0, Attrs().count)
       assert.same({}, Attrs()[1])
       Has(Run("remove 1"), EMPTY)
+      assert.same({}, wow.uiErrors)
     end)
 
     it("list prints each slice's number, name and kind, in and out of combat", function()
@@ -1524,6 +1526,7 @@ describe("/sofa ring commands (spec 008 T8)", function()
     it("move on an empty ring prints the empty text", function()
       InitRings({ "1" })
       Has(Run("1 move 1 2"), EMPTY)
+      assert.same({}, wow.uiErrors)
     end)
 
     it("delete drives Rings.Delete and prints its message", function()

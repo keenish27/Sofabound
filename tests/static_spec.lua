@@ -499,6 +499,12 @@ describe("static checks (spec 008)", function()
     end
   end)
 
+  it("no file has the empty-ring message's old wording (spec 045 AC7)", function()
+    for _, file in ipairs(files) do
+      assert.is_nil(Read(file):find("Add items with", 1, true), file)
+    end
+  end)
+
   it("AC20: the atlas-name literals live only in RingDisplay.lua's ART table", function()
     for _, file in ipairs(files) do
       local text = Read(file)
@@ -5492,7 +5498,7 @@ describe("ring editor chat lines (spec 032 AC8)", function()
       "if message ~= nil then ns.Print(message) end", -- the Print helper's own body
       "Print(message)", -- Delete success ("Deleted ...")
       "Print(message)", -- rename success ("Renamed ...")
-      "Print(why)", -- Open's chat refusal (slash and empty-ring click)
+      "Print(why)", -- Open's chat refusal (slash commands)
     },
     ["RingEditorAddPicker.lua"] = {},
     ["RingEditorPlace.lua"] = {
