@@ -20,10 +20,7 @@ local BUTTONS = {
   { key = "PAD3", input = "X", name = "CURRENT_SETTINGS", fallback = "These Settings" },
   { key = "PAD2", input = "B", name = "CANCEL", fallback = "Cancel" },
 }
--- The window's contents: under the title bar (and its close X), inside the border.
-local DIM = { color = { 0, 0, 0, 0.45 }, left = 5, top = -58, right = -5, bottom = 5 }
--- Above the window's border (500), glow (505) and controls. The Defaults button is raised, so it stays bright.
-local LEVELS = { dim = 510, raised = 511, dialog = 520 }
+local LEVELS = WindowParts.POPUP_LEVELS -- the Defaults button is raised, so it stays bright
 local SOUNDS = { open = "IG_MAINMENU_OPEN", close = "IG_MAINMENU_CLOSE" } -- as the ring editor's dialogs
 
 local dialog, dim, keys
@@ -34,18 +31,6 @@ local function Text(name, fallback) return ns.RingBarLayout.Text(_G, name, fallb
 ---------------------------------------------------------------------------
 -- Making it (once, at the first open)
 ---------------------------------------------------------------------------
-local function NewDim(frame)
-  dim = CreateFrame("Frame", nil, frame)
-  dim:Hide()
-  dim:SetFrameLevel(LEVELS.dim)
-  dim:SetPoint("TOPLEFT", frame, "TOPLEFT", DIM.left, DIM.top)
-  dim:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", DIM.right, DIM.bottom)
-  dim:EnableMouse(true)
-  dim.shade = dim:CreateTexture(nil, "BACKGROUND")
-  dim.shade:SetAllPoints()
-  WindowParts.SetColor(dim.shade, DIM.color)
-end
-
 local function NewButton(index, spec)
   local button = WindowParts.NewRedButton(dialog, BUTTON_W, BUTTON_H, Text(spec.name, spec.fallback))
   local fromMiddle = index - (#BUTTONS + 1) / 2
@@ -67,11 +52,11 @@ local function NewKeys()
 end
 
 local function Create(frame)
-  NewDim(frame)
+  dim = WindowParts.NewDim(frame)
   dialog = CreateFrame("Frame", nil, frame)
   dialog:Hide()
   dialog:SetFrameStrata("DIALOG")
-  dialog:SetFrameLevel(LEVELS.dialog) -- before the children, so they are made above it
+  dialog:SetFrameLevel(LEVELS.popup) -- before the children, so they are made above it
   dialog:SetSize(WIDTH, HEIGHT)
   dialog:SetPoint("CENTER", frame:GetParent(), "CENTER", 0, 0)
   dialog:SetClampedToScreen(true)

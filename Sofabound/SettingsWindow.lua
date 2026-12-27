@@ -21,7 +21,6 @@ ns.SettingsWindowInternal = Internal
 local NAME, FOOTER_NAME = "SofaboundSettingsWindow", "SofaboundSettingsFooter"
 local TITLE = "Sofabound Settings"
 local COMBAT_TEXT = "Settings can be opened after combat."
-local PORTRAIT = "Interface\\AddOns\\Sofabound\\Media\\Icon"
 
 -- UI units from the window's top left, y down.
 local WIDTH, HEIGHT = 740, 424
@@ -52,16 +51,7 @@ local DARK = { 0.05, 0.05, 0.07, 1 }
 local SOUNDS = { open = "IG_CHARACTER_INFO_OPEN", close = "IG_CHARACTER_INFO_CLOSE",
   on = "IG_MAINMENU_OPTION_CHECKBOX_ON", off = "IG_MAINMENU_OPTION_CHECKBOX_OFF" }
 
-local BINDINGS = {
-  { key = "PAD1", input = "A", suffix = "A" },
-  { key = "PAD2", input = "B", suffix = "B" },
-  { key = "PADLSHOULDER", input = "LB", suffix = "LB" },
-  { key = "PADRSHOULDER", input = "RB", suffix = "RB" },
-  { key = "PADDUP", input = "UP", suffix = "Up" },
-  { key = "PADDDOWN", input = "DOWN", suffix = "Down" },
-  { key = "PADDLEFT", input = "LEFT", suffix = "Left" },
-  { key = "PADDRIGHT", input = "RIGHT", suffix = "Right" },
-}
+local BINDINGS = ns.WindowKeys.STANDARD_BINDINGS
 
 -- In SettingsState.PROMPT_KEYS order.
 local FOOTER_KEYS = {
@@ -517,13 +507,6 @@ local function OnHide()
   Tooltip.Hide(frame)
 end
 
-local function DrawPortrait()
-  if not frame.templated then return end
-  if not pcall(frame.SetPortraitToAsset, frame, PORTRAIT) then
-    frame:SetPortraitToAsset(ns.RingEditor.FALLBACK_PORTRAIT_ICON)
-  end
-end
-
 local function NewPageTitle()
   local known = type(GameFontHighlightHuge) == "table"
   frame.pageTitle = frame:CreateFontString(nil, "ARTWORK", known and "GameFontHighlightHuge" or "GameFontNormalHuge")
@@ -558,17 +541,8 @@ local function NewKeys()
 end
 
 local function CreateWindow()
-  local parent = type(UIParent) == "table" and UIParent or nil
-  frame = WindowParts.NewFromTemplate("Frame", NAME, parent, WindowParts.WINDOW_TEMPLATE)
-  frame:Hide()
-  frame:SetSize(WIDTH, HEIGHT)
-  frame:SetPoint("CENTER", parent, "CENTER", 0, 0)
-  WindowParts.RaiseWindow(frame)
-  frame:SetClampedToScreen(true)
-  frame:EnableMouse(true)
-  WindowParts.DrawWindow(frame, TITLE, function() SettingsWindow.Close() end)
-  DrawPortrait()
-  WindowParts.AddFocusGlow(frame)
+  frame = WindowParts.NewWindow(NAME, WIDTH, HEIGHT, TITLE, function() SettingsWindow.Close() end)
+  WindowParts.DrawAddonPortrait(frame)
   frame.listInset = WindowParts.NewInset(frame, 8, -60, 180, 356)
   frame.pageInset = WindowParts.NewInset(frame, 192, -60, 540, 356)
   NewPageTitle()
@@ -582,7 +556,6 @@ local function CreateWindow()
   frame:SetScript("OnShow", OnShow)
   frame:SetScript("OnHide", OnHide)
   frame:SetScript("OnMouseUp", Internal.TakesClick) -- closes an open list
-  WindowParts.AddToSpecialFrames(NAME)
 end
 
 ---------------------------------------------------------------------------
@@ -600,8 +573,7 @@ end
 function SettingsWindow.Open(fromEditor, rowID)
   if SettingsWindow.Refusal() then return false end
   if SettingsWindow.IsShown() then return true end
-  if ns.RingEditor then ns.RingEditor.Close() end
-  if ns.WhatsNew then ns.WhatsNew.Close() end
+  ns.OwnWindows.CloseOthers("SettingsWindow")
   ns.Ring.CloseAll()
   if not frame then CreateWindow() end
   state = SettingsState.New(ReadPages())

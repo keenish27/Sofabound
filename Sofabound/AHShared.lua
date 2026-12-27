@@ -43,22 +43,13 @@ local function ModuleSays(module, fnName, ...)
   return ok and answer == true
 end
 
---- Whether `module`'s window holds the keys. Missing counts as no, raising as yes (the keys are then left alone).
-local function HoldsKeys(module)
-  if type(module) ~= "table" or not IsFunction(module.HoldsKeys) then return false end
-  local ok, holds = pcall(module.HoldsKeys)
-  return not ok or holds == true
-end
-
 function AHShared.IsGamepadStyle() return ModuleSays(ns.ControllerUI, "IsGamepadStyle") end
 
 --- The Auction House has controller focus.
 function AHShared.IsFocused() return ModuleSays(ns.TabSwitch, "IsControllerFocused", TABSWITCH_KEY) end
 
---- One of Sofabound's own windows holds the keys (open and focused, or placing).
-local function OwnWindowHoldsKeys()
-  return HoldsKeys(ns.RingEditor) or HoldsKeys(ns.SettingsWindow) or HoldsKeys(ns.WhatsNew)
-end
+--- One of Sofabound's own windows holds the keys, or can't be read (the keys are then left alone).
+local function OwnWindowHoldsKeys() return ns.OwnWindows.AnyHoldsKeys() ~= false end
 AHShared.OwnWindowHoldsKeys = OwnWindowHoldsKeys
 
 --- A failing read counts as shown.

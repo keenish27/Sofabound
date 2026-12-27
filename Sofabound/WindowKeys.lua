@@ -13,6 +13,18 @@ ns.WindowKeys = WindowKeys
 local POLL_INTERVAL = 0.2
 WindowKeys.POLL_INTERVAL = POLL_INTERVAL
 
+-- The keys a window takes, for `bindings`. The ring editor has its own list, with X and Y.
+WindowKeys.STANDARD_BINDINGS = {
+  { key = "PAD1", input = "A", suffix = "A" },
+  { key = "PAD2", input = "B", suffix = "B" },
+  { key = "PADLSHOULDER", input = "LB", suffix = "LB" },
+  { key = "PADRSHOULDER", input = "RB", suffix = "RB" },
+  { key = "PADDUP", input = "UP", suffix = "Up" },
+  { key = "PADDDOWN", input = "DOWN", suffix = "Down" },
+  { key = "PADDLEFT", input = "LEFT", suffix = "Left" },
+  { key = "PADDRIGHT", input = "RIGHT", suffix = "Right" },
+}
+
 local sets = {} -- owner frame -> its key set
 
 --- The button a key clicks. `onRelease` inputs act on the release, so a key that closes the window doesn't

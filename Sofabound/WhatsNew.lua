@@ -3,7 +3,7 @@
 -- scrolling here: its handler stops the player walking.
 local _, ns = ...
 
-local ipairs, pairs, pcall, type = ipairs, pairs, pcall, type
+local ipairs, pairs, pcall = ipairs, pairs, pcall
 local InCombatLockdown, CreateFrame, GetTime = InCombatLockdown, CreateFrame, GetTime
 -- UIParent, C_Timer and IsKeyDown are read at call time.
 
@@ -16,7 +16,6 @@ ns.WhatsNew = WhatsNew
 local NAME = "SofaboundWhatsNewWindow"
 local TITLE = "What's New in Sofabound"
 local COMBAT_TEXT = "What's New can be opened after combat."
-local PORTRAIT = "Interface\\AddOns\\Sofabound\\Media\\Icon"
 
 -- UI units from the window's top left, y down.
 local WIDTH, HEIGHT = 460, 380
@@ -32,16 +31,7 @@ local GUARD_KEYS = { A = "PAD1", B = "PAD2" }
 local SOUNDS = { open = "IG_CHARACTER_INFO_OPEN", close = "IG_CHARACTER_INFO_CLOSE" }
 
 -- LB, RB, Left and Right do nothing, but are taken so they don't reach the action bar.
-local BINDINGS = {
-  { key = "PAD1", input = "A", suffix = "A" },
-  { key = "PAD2", input = "B", suffix = "B" },
-  { key = "PADLSHOULDER", input = "LB", suffix = "LB" },
-  { key = "PADRSHOULDER", input = "RB", suffix = "RB" },
-  { key = "PADDUP", input = "UP", suffix = "Up" },
-  { key = "PADDDOWN", input = "DOWN", suffix = "Down" },
-  { key = "PADDLEFT", input = "LEFT", suffix = "Left" },
-  { key = "PADDRIGHT", input = "RIGHT", suffix = "Right" },
-}
+local BINDINGS = ns.WindowKeys.STANDARD_BINDINGS
 
 local frame, keys, list, content
 local notes = {} -- { heading, text } font strings, made when first needed, then reused
@@ -212,13 +202,6 @@ local function Place(region, at)
   region:SetPoint("TOPLEFT", frame, "TOPLEFT", at.x, -at.y)
 end
 
-local function DrawPortrait()
-  if not frame.templated then return end
-  if not pcall(frame.SetPortraitToAsset, frame, PORTRAIT) then
-    frame:SetPortraitToAsset(ns.RingEditor.FALLBACK_PORTRAIT_ICON)
-  end
-end
-
 local function NewVersionLine()
   frame.version = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
   frame.version:SetJustifyH("LEFT")
@@ -262,17 +245,8 @@ local function NewKeys()
 end
 
 local function CreateWindow()
-  local parent = type(UIParent) == "table" and UIParent or nil
-  frame = WindowParts.NewFromTemplate("Frame", NAME, parent, WindowParts.WINDOW_TEMPLATE)
-  frame:Hide()
-  frame:SetSize(WIDTH, HEIGHT)
-  frame:SetPoint("CENTER", parent, "CENTER", 0, 0)
-  WindowParts.RaiseWindow(frame)
-  frame:SetClampedToScreen(true)
-  frame:EnableMouse(true)
-  WindowParts.DrawWindow(frame, TITLE, function() WhatsNew.Close() end)
-  DrawPortrait()
-  WindowParts.AddFocusGlow(frame)
+  frame = WindowParts.NewWindow(NAME, WIDTH, HEIGHT, TITLE, function() WhatsNew.Close() end)
+  WindowParts.DrawAddonPortrait(frame)
   frame.notesInset = WindowParts.NewInset(frame, 8, -60, 444, 288)
   NewVersionLine()
   NewList()
@@ -280,7 +254,6 @@ local function CreateWindow()
   NewKeys()
   frame:SetScript("OnShow", OnShow)
   frame:SetScript("OnHide", OnHide)
-  WindowParts.AddToSpecialFrames(NAME)
 end
 
 ---------------------------------------------------------------------------
@@ -297,9 +270,7 @@ end
 function WhatsNew.Open(byItself)
   if WhatsNew.Refusal() then return false end
   if WhatsNew.IsShown() then return true end
-  -- Before this window shows: two visible key sets would take the keys from each other.
-  if ns.RingEditor then ns.RingEditor.Close() end
-  if ns.SettingsWindow then ns.SettingsWindow.Close() end
+  ns.OwnWindows.CloseOthers("WhatsNew")
   ns.Ring.CloseAll()
   if not frame then CreateWindow() end
   opening = { byItself = byItself == true, guarded = false } -- before OnShow, which draws the button

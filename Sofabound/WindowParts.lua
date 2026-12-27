@@ -3,9 +3,9 @@
 -- Needs ControllerUI.lua, ChoiceBox.lua and RingEditorArt.lua.
 local _, ns = ...
 
-local type, ipairs, min = type, ipairs, math.min
+local type, ipairs, pcall, min = type, ipairs, pcall, math.min
 local CreateFrame = CreateFrame
--- UISpecialFrames is read at call time.
+-- UIParent and UISpecialFrames are read at call time.
 
 local ControllerUI, Art = ns.ControllerUI, ns.RingEditorArt
 
@@ -25,6 +25,11 @@ local ARROW_LEVEL_OFFSET = 4
 local WINDOW_GLOW = { atlas = "gamepad-uiframemetal-largeportrait-focus", scale = 0.5,
   left = -20, top = 24, right = 14, bottom = -14, level = 505 }
 local HINT_LEVEL = 515 -- the LT/RT hints' level in Blizzard's XML
+-- Above a window's border (500), glow (505), arrow (506) and controls. `raised` is for a control that stays bright.
+WindowParts.POPUP_LEVELS = { dim = 510, raised = 511, popup = 520 }
+-- A window's contents: under the title bar (and its close X), inside the border.
+local DIM = { color = { 0, 0, 0, 0.45 }, left = 5, top = -58, right = -5, bottom = 5 }
+local ADDON_ICON = "Interface\\AddOns\\Sofabound\\Media\\Icon"
 
 ---------------------------------------------------------------------------
 -- Textures
@@ -221,6 +226,45 @@ function WindowParts.AddToSpecialFrames(name)
   end
   -- The one write into a Blizzard table in the window files (the documented way to get Escape).
   list[#list + 1] = name -- luacheck: ignore 122
+end
+
+--- A hidden window in the middle of the screen, with its title, close button (it runs `onClose`), focus glow and
+-- Escape. The window adds its contents, keys and OnShow / OnHide.
+function WindowParts.NewWindow(name, width, height, titleText, onClose)
+  local parent = type(UIParent) == "table" and UIParent or nil
+  local frame = WindowParts.NewFromTemplate("Frame", name, parent, WindowParts.WINDOW_TEMPLATE)
+  frame:Hide()
+  frame:SetSize(width, height)
+  frame:SetPoint("CENTER", parent, "CENTER", 0, 0)
+  WindowParts.RaiseWindow(frame)
+  frame:SetClampedToScreen(true)
+  frame:EnableMouse(true)
+  WindowParts.DrawWindow(frame, titleText, onClose)
+  WindowParts.AddFocusGlow(frame)
+  WindowParts.AddToSpecialFrames(name)
+  return frame
+end
+
+--- Sofabound's icon as the window's portrait.
+function WindowParts.DrawAddonPortrait(frame)
+  if not frame.templated then return end
+  if not pcall(frame.SetPortraitToAsset, frame, ADDON_ICON) then
+    frame:SetPortraitToAsset(ns.RingEditor.FALLBACK_PORTRAIT_ICON)
+  end
+end
+
+--- A hidden shade over the window's contents, for while a popup or dialog is open. It takes the mouse.
+function WindowParts.NewDim(frame)
+  local dim = CreateFrame("Frame", nil, frame)
+  dim:Hide()
+  dim:SetFrameLevel(WindowParts.POPUP_LEVELS.dim)
+  dim:SetPoint("TOPLEFT", frame, "TOPLEFT", DIM.left, DIM.top)
+  dim:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", DIM.right, DIM.bottom)
+  dim:EnableMouse(true)
+  dim.shade = dim:CreateTexture(nil, "BACKGROUND")
+  dim.shade:SetAllPoints()
+  SetColor(dim.shade, DIM.color)
+  return dim
 end
 
 --- The frame level for a focus arrow on `frame`. With `overBorder`: one above the higher of the border's level

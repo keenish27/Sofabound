@@ -23,10 +23,7 @@ local BORDER = {
 local CORNER = { buttons = "macropopup-bottomright", bare = "macropopup-bottomright-nobuttons" }
 local BLACK = { 0, 0, 0, 0.8 } -- SharedUIPanelTemplates.xml:1725-1732
 local BLACK_INSET = 7
--- The popup is above the editor's border (500), glow (505) and arrow (506), and the dim above all its controls.
-local LEVELS = { dim = 510, raised = 511, popup = 520 }
--- The editor's contents: under the title bar (and its close X), inside the border.
-local DIM = { color = { 0, 0, 0, 0.45 }, left = 5, top = -58, right = -5, bottom = 5 }
+local LEVELS = WindowParts.POPUP_LEVELS
 -- Measured in game (spec 033, "Focus glow").
 local GLOW = { atlas = "gamepad-uiframemetal-focus", scale = 0.5, left = -7, top = 3, right = 6, bottom = -3 }
 -- IG_MAINMENU_OPEN / _CLOSE as Blizzard's popups (GameDialog.lua:758, :769).
@@ -93,7 +90,7 @@ local function NewDialog(editor)
   dialog = CreateFrame("Frame", nil, editor)
   dialog:SetFrameStrata("DIALOG")
   dialog:SetFrameLevel(LEVELS.popup) -- before the children, so they are made above it
-  dialog:SetPoint("CENTER", editor.anchorParent or editor, "CENTER", 0, 0)
+  dialog:SetPoint("CENTER", editor:GetParent() or editor, "CENTER", 0, 0)
   dialog:SetClampedToScreen(true)
   dialog:EnableMouse(true)
   Art.DecorateDialog(dialog, Art.DIALOG_BACKGROUND_DARK)
@@ -134,17 +131,9 @@ local function DimClicked(mayDrop)
 end
 
 local function NewDim(editor)
-  dim = CreateFrame("Frame", nil, editor)
-  dim:SetFrameLevel(LEVELS.dim)
-  dim:SetPoint("TOPLEFT", editor, "TOPLEFT", DIM.left, DIM.top)
-  dim:SetPoint("BOTTOMRIGHT", editor, "BOTTOMRIGHT", DIM.right, DIM.bottom)
-  dim:EnableMouse(true)
-  dim.shade = dim:CreateTexture(nil, "BACKGROUND")
-  dim.shade:SetAllPoints()
-  dim.shade:SetColorTexture(DIM.color[1], DIM.color[2], DIM.color[3], DIM.color[4])
+  dim = WindowParts.NewDim(editor)
   dim:SetScript("OnMouseUp", function(_, button) DimClicked(button == "LeftButton") end)
   dim:SetScript("OnReceiveDrag", function() DimClicked(true) end)
-  dim:Hide()
 end
 
 local function NewContent(parent)

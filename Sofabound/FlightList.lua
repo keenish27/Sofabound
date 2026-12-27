@@ -58,16 +58,10 @@ local function CanShow()
     and type(TaxiFrame) == "table" and TaxiFrame:IsVisible() and HasFunctions()
 end
 
---- Whether a Sofabound window has the controller keys. A read that raises counts.
-local function HoldsKeys(window)
-  local ok, holds = pcall(window.HoldsKeys)
-  return not ok or holds
-end
-
+-- A Sofabound window that can't be read counts as holding the keys.
 local function IsFocused()
   local ok, focused = pcall(WindowFocus.ManagerFocuses, TaxiFrame)
-  return ok and focused and not HoldsKeys(ns.RingEditor) and not HoldsKeys(ns.SettingsWindow)
-    and not HoldsKeys(ns.WhatsNew)
+  return ok and focused and ns.OwnWindows.AnyHoldsKeys() == false
 end
 
 --- Read live: keys still bound can arrive late, or before the next update.
