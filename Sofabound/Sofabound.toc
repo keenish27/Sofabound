@@ -66,6 +66,7 @@ RingEditorPlacePanel.lua
 RingEditorPlace.lua
 RingEditorDrag.lua
 RingEditorStyle.lua
+RingCommandHandler.lua
 FlightListData.lua
 FlightListState.lua
 FlightListPanel.lua

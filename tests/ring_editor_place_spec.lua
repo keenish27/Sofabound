@@ -230,7 +230,7 @@ describe("placing a ring (spec 033 T3)", function()
 
     it("a macro refusal is red and comes before its chat note; an unreadable macro is refused too", function()
       local log = {}
-      ns.RingBarActions.ShowError = function(text) log[#log + 1] = "red: " .. text end
+      ns.ShowError = function(text) log[#log + 1] = "red: " .. text end
       ns.Print = function(text) log[#log + 1] = "chat: " .. text end
       ns.Rings.EnsureMacro = function() return nil, "Macro trouble.", "A note." end
       Press("PAD4")

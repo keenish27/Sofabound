@@ -172,8 +172,7 @@ function ACTIONS.press(action)
   local module = data.module()
   local why = module.Refusal() -- first, because the editor's Open prints its refusal to chat
   if not why then return module[data.func]() end
-  local actions = ns.RingBarActions
-  if actions then actions.ShowError(why) else ns.Print(why) end
+  ns.ShowError(why)
   Internal.Redraw()
 end
 
@@ -516,7 +515,7 @@ local function NewPageTitle()
 end
 
 local function NewDefaults()
-  local text = ns.RingBarLayout.Text(_G, "SETTINGS_DEFAULTS", "Defaults")
+  local text = ns.Util.Text(_G, "SETTINGS_DEFAULTS", "Defaults")
   defaults = WindowParts.NewRedButton(frame, DEFAULTS.w, DEFAULTS.h, text)
   Place(defaults, DEFAULTS)
   AddFlatBand(defaults)

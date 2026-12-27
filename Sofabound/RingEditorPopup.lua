@@ -7,7 +7,7 @@ local _, ns = ...
 local ipairs, pairs = ipairs, pairs
 local CreateFrame, InCombatLockdown = CreateFrame, InCombatLockdown
 
-local ControllerUI, RingBarLayout, Art = ns.ControllerUI, ns.RingBarLayout, ns.RingEditorArt
+local ControllerUI, Art = ns.ControllerUI, ns.RingEditorArt
 local Internal, WindowParts = ns.RingEditorInternal, ns.WindowParts
 
 local RingEditorPopup = {}
@@ -56,7 +56,7 @@ local contents = {}   -- kind -> its content frame
 local current = nil   -- the kind shown, or nil
 local raised = nil    -- { control, level } while a control is drawn above the dim
 
-local function Text(name, fallback) return RingBarLayout.Text(_G, name, fallback) end
+local function Text(name, fallback) return ns.Util.Text(_G, name, fallback) end
 
 --- The labels of the OK and cancel buttons of a dialog kind.
 local function Labels(kind)
@@ -145,7 +145,7 @@ end
 
 --- A red button of `size` that acts as `input` ("A" or "B") in the editor.
 local function NewButton(parent, text, input, size)
-  local button = Internal.NewRedButton(parent, size.w, size.h, text)
+  local button = WindowParts.NewRedButton(parent, size.w, size.h, text)
   button:SetScript("OnClick", function() Internal.OnPopupButton(input) end)
   return button
 end
@@ -168,7 +168,7 @@ local function NewEditBox(content)
     box:SetFontObject("GameFontHighlight")
     local bg = box:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
-    Internal.SetColor(bg, CELL_COLOR)
+    WindowParts.SetColor(bg, CELL_COLOR)
   end
   box:SetScript("OnTextChanged", function(_, userInput)
     if userInput then content.message:SetText("") end

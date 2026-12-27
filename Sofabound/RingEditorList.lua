@@ -11,7 +11,7 @@ local RingEditorState, ChoiceBox = ns.RingEditorState, ns.ChoiceBox
 
 local RingEditorList = {}
 ns.RingEditorList = RingEditorList
-local Internal = ns.RingEditorInternal
+local Internal, WindowParts = ns.RingEditorInternal, ns.WindowParts
 
 RingEditorList.NEW_RING_TEXT = "New Ring"
 
@@ -39,7 +39,7 @@ local cards, newRing = {}, nil
 --- A texture on `parent` with `atlas` (flat `color` when this client lacks it), in `layer` at `sublevel`.
 local function NewArt(parent, layer, sublevel, atlas, color)
   local texture = parent:CreateTexture(nil, layer, nil, sublevel)
-  Internal.SetArt(texture, atlas, color)
+  WindowParts.SetArt(texture, atlas, color)
   return texture
 end
 
@@ -65,7 +65,7 @@ local function NewCardArt(card)
     art:SetPoint("TOPLEFT", card, "TOPLEFT", CARD.artX, 0)
   end
   card.selected:Hide()
-  card.band = NewHover(card) -- Internal.DrawBand shows it for focus or the mouse
+  card.band = NewHover(card) -- WindowParts.DrawBand shows it for focus or the mouse
 end
 
 -- The icon, with its frame outside the card art.
@@ -90,7 +90,7 @@ local function NewCard(i)
   card.label:SetPoint("LEFT", card, "LEFT", CARD.textX, 0)
   card.label:SetSize(CARD.textW, CARD.textH)
   card.label:SetMaxLines(CARD.textLines)
-  Internal.AddHover(card, Internal.DrawBand)
+  WindowParts.AddHover(card, WindowParts.DrawBand)
   card:SetScript("OnClick", function() Internal.OnMouseClick("tabs", i) end)
   card:SetScript("OnReceiveDrag", function() ns.RingEditorDrag.Drop("tabs", i) end)
   card:RegisterForDrag("LeftButton") -- a card drag puts the ring's macro on the cursor (spec 018)
@@ -112,7 +112,7 @@ end
 --- New Ring's background for its state: the tertiary art, or a flat cell.
 local function DrawNewRing(button)
   local name = NewRingState(button)
-  Internal.SetArt(button.stateArt, NEW_RING.atlas[name], NEW_RING.flat[name])
+  WindowParts.SetArt(button.stateArt, NEW_RING.atlas[name], NEW_RING.flat[name])
 end
 
 local function SetPressed(button, pressed)
@@ -145,7 +145,7 @@ local function NewNewRing()
   button.label:SetJustifyH("LEFT")
   button.label:SetMaxLines(1)
   button.label:SetText(RingEditorList.NEW_RING_TEXT)
-  Internal.AddHover(button, DrawNewRing)
+  WindowParts.AddHover(button, DrawNewRing)
   button:SetScript("OnMouseDown", function() SetPressed(button, true) end)
   button:SetScript("OnMouseUp", function() SetPressed(button, false) end)
   -- Not a drop target (the drag code leaves the cursor alone) and never dragged.
@@ -178,7 +178,7 @@ function RingEditorList.Draw(rings, selected, ctx)
       card:Show()
     else
       card:Hide()
-      Internal.ClearHover(card, Internal.DrawBand) -- whether or not the client runs its OnHide
+      WindowParts.ClearHover(card, WindowParts.DrawBand) -- whether or not the client runs its OnHide
     end
     card.selected:SetShown(i <= count and i == selected)
   end
@@ -186,7 +186,7 @@ function RingEditorList.Draw(rings, selected, ctx)
   newRing:SetShown(showNew)
   if not showNew then
     newRing.pressed = nil
-    Internal.ClearHover(newRing, DrawNewRing)
+    WindowParts.ClearHover(newRing, DrawNewRing)
   end
 end
 
@@ -201,7 +201,7 @@ end
 function RingEditorList.SetFocus(target)
   for _, card in ipairs(cards) do
     card.focusLook = card == target or nil
-    Internal.DrawBand(card)
+    WindowParts.DrawBand(card)
   end
   newRing.focusLook = newRing == target or nil
   DrawNewRing(newRing)
@@ -209,7 +209,7 @@ end
 
 --- Forgets every focus look, hover and press. For the window's OnHide.
 function RingEditorList.ClearLooks()
-  for _, card in ipairs(cards) do Internal.ClearLook(card, Internal.DrawBand) end
+  for _, card in ipairs(cards) do WindowParts.ClearLook(card, WindowParts.DrawBand) end
   newRing.pressed = nil
-  Internal.ClearLook(newRing, DrawNewRing)
+  WindowParts.ClearLook(newRing, DrawNewRing)
 end

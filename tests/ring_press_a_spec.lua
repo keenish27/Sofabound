@@ -590,7 +590,7 @@ describe("Press A (spec 043 T1)", function()
             if watched then bar.buttons.Left.Left[2].macro = { "/click SofaboundRing1" } end
             local opens, reds = 0, {}
             ring.frame:HookScript("OnShow", function() opens = opens + 1 end)
-            ns.RingBarActions.ShowError = function(text) reds[#reds + 1] = text end
+            ns.ShowError = function(text) reds[#reds + 1] = text end
             wow.inCombat = combat
             local expected = 0
             local function Check(label, aim)

@@ -472,8 +472,9 @@ describe("static checks (spec 008)", function()
     -- RingFlyoutTooltip, RingFlyout, Ring, RingBarWatch, Rings, RingFlick, RingBarActions, RingFlyoutButton,
     -- RingPicker, RingEditor, RingEditorAddPicker, RingEditorPlace, RingEditorDrag,
     -- RingEditorStyle, RingEmotes, RingBarReader, RingPlaceSession, RingEditorArt, RingEditorTooltip,
-    -- RingEditorPlacePanel, RingEditorList, RingEditorPopup, RingMacros, RingHint, RingForms
-    assert.equal(33, count)
+    -- RingEditorPlacePanel, RingEditorList, RingEditorPopup, RingMacros, RingHint, RingForms,
+    -- RingCommandHandler
+    assert.equal(34, count)
   end)
 
   it("AC15: no file touches Blizzard's controller menu or binding groups", function()
@@ -519,7 +520,7 @@ describe("static checks (spec 008)", function()
     for _, key in ipairs({ "button", "frame", "close", "macro", "display" }) do
       assert.truthy(names[key]:find("Ring", 1, true), key)
     end
-    for _, text in ipairs({ ns.Rings.UNAVAILABLE_TEXT, ns.Rings.COMBAT_TEXT, ns.Rings.NO_RINGS_TEXT,
+    for _, text in ipairs({ ns.Rings.UNAVAILABLE_TEXT, ns.Rings.COMBAT_TEXT, ns.RingCommandHandler.NO_RINGS_TEXT,
       ns.RingData.ID_RULES_TEXT, ns.RingCommands.SPACES_NOTE }) do
       assert.truthy(text:lower():find("ring", 1, true), text)
     end
@@ -972,12 +973,17 @@ end
         assert.is_nil(outside:find("PickupMacro", 1, true),
           "RingBarActions.lua names PickupMacro outside RepickMacro")
       elseif file == "Rings.lua" then
+        local _, total = text:gsub("PickupMacro", "")
+        assert.equal(1, total, "Rings.lua names PickupMacro only in MACRO_APIS")
+        assert.truthy(text:find('\nRings.MACRO_APIS = { "CreateMacro", "EditMacro", "GetNumMacros", "PickupMacro" }\n',
+          1, true))
+      elseif file == "RingCommandHandler.lua" then
         local macro = FunctionBody(text, "local function Macro(ring)")
-        assert.truthy(macro, "Rings.lua Macro() not found")
+        assert.truthy(macro, "RingCommandHandler.lua Macro() not found")
         local _, inside = macro:gsub("PickupMacro%(", "")
         local _, total = text:gsub("PickupMacro%(", "")
-        assert.equal(1, inside, "Rings.lua Macro() calls PickupMacro once")
-        assert.equal(1, total, "Rings.lua calls PickupMacro only in Macro()")
+        assert.equal(1, inside, "RingCommandHandler.lua Macro() calls PickupMacro once")
+        assert.equal(1, total, "RingCommandHandler.lua calls PickupMacro only in Macro()")
       else
         assert.is_nil(text:find("PickupMacro", 1, true), file .. " names PickupMacro")
       end
@@ -4077,7 +4083,7 @@ end]=]
   end
 
   -- Lines that may use _G in any way but `_G.Name` and `local _G = _G`. Most look up a name from our own
-  -- tables and fixed names, or RingData.Names. The rest pass _G to RingBarLayout, which only reads
+  -- tables and fixed names, or RingData.Names. The rest pass _G to Util.Text or RingBarLayout, which only read
   -- Blizzard's text.
   local GLOBAL_LINES = {
     ["AHBuyConfirm.lua"] = { "  local ah = _G[AH_FRAME_NAME]" },
@@ -4086,7 +4092,7 @@ end]=]
     ["AHXShortcuts.lua"] = { "  local ah = _G[AH_FRAME_NAME]" }, -- spec 034: ResolveSetup
     ["FlightList.lua"] = { '  return _G["TaxiButton" .. index]' }, -- spec 039: Blizzard's flight points
     ["FlightListPanel.lua"] = { -- spec 039: Blizzard's flight map and footer texts, read only
-      "local function Text(name, fallback) return ns.RingBarLayout.Text(_G, name, fallback) end" },
+      "local function Text(name, fallback) return ns.Util.Text(_G, name, fallback) end" },
     ["Ring.lua"] = {
       "  local ring = byButton[_G[names.button]]",
       "      and _G[names.close] == ring.closeButton then",
@@ -4095,20 +4101,20 @@ end]=]
       "  if _G[Ring.USE_NAME] ~= nil then", -- spec 043
     },
     ["RingBarActions.lua"] = {
-      '  return Layout.Text(_G, "UNKNOWN", RingBarActions.UNKNOWN_FALLBACK)',
-      'local function CombatText() return Layout.Text(_G, "ERR_NOT_IN_COMBAT", RingBarActions.COMBAT_FALLBACK) end',
+      '  return ns.Util.Text(_G, "UNKNOWN", RingBarActions.UNKNOWN_FALLBACK)',
+      'local function CombatText() return ns.Util.Text(_G, "ERR_NOT_IN_COMBAT", RingBarActions.COMBAT_FALLBACK) end',
       "  if Layout.IsBindableID(id) then return Layout.InvalidSlotText(_G) end",
       "  return Layout.LockedText(id, _G) or Layout.InvalidSlotText(_G)",
       "  if thing.ringID then return Layout.FailureText(thing.ringID, _G) end",
       "  return Layout.ActionFailureText(thing.name, _G)",
-      '  return Layout.Text(_G, "ERR_GAMEPAD_CANNOT_CLEAR_ACTION", RingBarActions.CANT_UNBIND_FALLBACK)',
+      '  return ns.Util.Text(_G, "ERR_GAMEPAD_CANNOT_CLEAR_ACTION", RingBarActions.CANT_UNBIND_FALLBACK)',
     },
     ["RingDisplay.lua"] = { "  local api = _G[space]", "  local color = _G[name]" },
     ["RingEditor.lua"] = { -- Blizzard's DELETE, EMPTY and SETTINGS labels, read only
-      '  slot.empty:SetText(ns.RingBarLayout.Text(_G, "EMPTY", "Empty"))',
-      '  local label = name == "delete" and ns.RingBarLayout.Text(_G, "DELETE", RingEditor.BUTTON_LABELS.delete)',
+      '  slot.empty:SetText(ns.Util.Text(_G, "EMPTY", "Empty"))',
+      '  local label = name == "delete" and ns.Util.Text(_G, "DELETE", RingEditor.BUTTON_LABELS.delete)',
       '  local button = WindowParts.NewRedButton(frame, at.w, BUTTON_H, '
-        .. 'ns.RingBarLayout.Text(_G, "SETTINGS", "Settings"))',
+        .. 'ns.Util.Text(_G, "SETTINGS", "Settings"))',
     },
     ["RingEmotes.lua"] = { -- spec 030: the walk over Blizzard's EMOTEn globals, read only
       '    local token = PlainString(_G["EMOTE" .. i .. "_TOKEN"])',
@@ -4118,25 +4124,26 @@ end]=]
       "  Internal.Print(text(ring.id, page, id, _G))",
     },
     ["RingEditorPlacePanel.lua"] = { -- spec 033: Blizzard's dialog and footer text
-      "local function Text(entry) return RingBarLayout.Text(_G, entry[1], entry[2]) end" },
+      "local function Text(entry) return ns.Util.Text(_G, entry[1], entry[2]) end" },
     ["RingEditorAddPicker.lua"] = { -- spec 033 T8: Forever's MOUNTS, PET_JOURNAL and TOY_BOX tab names, read only
-      "  if TAB_GLOBALS[name] then return ns.RingBarLayout.Text(_G, TAB_GLOBALS[name], fallback) end" },
+      "  if TAB_GLOBALS[name] then return ns.Util.Text(_G, TAB_GLOBALS[name], fallback) end" },
     ["RingEditorPopup.lua"] = { -- spec 033: Blizzard's OKAY, CANCEL, YES and NO labels
-      "local function Text(name, fallback) return RingBarLayout.Text(_G, name, fallback) end" },
+      "local function Text(name, fallback) return ns.Util.Text(_G, name, fallback) end" },
     ["RingHint.lua"] = { -- spec 043: Blizzard's Use and Close prompt labels, read only
       '  local close = Text(_G, "FRAME_ACTION_CLOSE", Text(_G, "CLOSE", "Close"))',
       '    { label = Text(_G, "CONTEXT_ACTION_LABEL_USE", "Use"), enabled = true },' },
-    ["RingEditorStyle.lua"] = { '  return ns.RingBarLayout.Text(_G, "DEFAULT", "Default")' },
+    ["RingEditorStyle.lua"] = { '  return ns.Util.Text(_G, "DEFAULT", "Default")' },
     ["RingPicker.lua"] = { "  local api = _G[space]" },
-    ["Rings.lua"] = { { '    if type(_G[name]) ~= "function" then', 2 }, "  local api = _G[space]" },
+    ["Core.lua"] = { "  local api = _G[space]" }, -- ns.CallAPI
+    ["Rings.lua"] = { { '    if type(_G[name]) ~= "function" then', 2 } },
     ["SettingsDefaults.lua"] = { -- spec 038: Blizzard's dialog button labels, read only
-      "local function Text(name, fallback) return ns.RingBarLayout.Text(_G, name, fallback) end" },
+      "local function Text(name, fallback) return ns.Util.Text(_G, name, fallback) end" },
     ["SettingsWindow.lua"] = { -- spec 038: Blizzard's SETTINGS_DEFAULTS label, read only
-      '  local text = ns.RingBarLayout.Text(_G, "SETTINGS_DEFAULTS", "Defaults")' },
+      '  local text = ns.Util.Text(_G, "SETTINGS_DEFAULTS", "Defaults")' },
     ["StickScroll.lua"] = { "  local window = _G[entry.frameName]", "  local window = _G[rec.entry.frameName]" },
     ["TabSwitch.lua"] = { "  local window = _G[entry.frameName]" },
     ["WhatsNew.lua"] = { -- spec 041: Blizzard's CLOSE label, read only
-      '  local text = ns.RingBarLayout.Text(_G, "CLOSE", "Close")' },
+      '  local text = ns.Util.Text(_G, "CLOSE", "Close")' },
   }
   -- Strings that may contain a secure handler or wrapping name, each once: the header's template, and
   -- Rings.lua's check that the functions exist.
@@ -4421,7 +4428,7 @@ end)
           assert.truthy(at, line)
           assert.equal("missing: " .. line, DisguiseUse(file, code:sub(1, at) .. code:sub(stop)))
           assert.is_truthy(DisguiseUse(file, code:sub(1, stop) .. line .. code:sub(stop)), line)
-          assert.is_truthy(DisguiseUse("Core.lua", line), line)
+          assert.is_truthy(DisguiseUse("Util.lua", line), line) -- a file with no listed lines
         end
       end
     end)
@@ -5153,11 +5160,11 @@ describe("ring editor focus art static checks (spec 024 AC14)", function()
   end)
 end)
 
--- Spec 025 AC6: paging between rings is gone. The code of Ring.lua and Rings.lua (strings and snippet text
+-- Spec 025 AC6: paging between rings is gone. The code of the PAGING_FILES (strings and snippet text
 -- included, comments not) names none of what only paging used: the bumper keys, the page buttons, their
 -- snippet and step, the page order and the shown ring.
 describe("no paging between rings (spec 025 AC6)", function()
-  local PAGING_FILES = { "Ring.lua", "Rings.lua" }
+  local PAGING_FILES = { "Ring.lua", "Rings.lua", "RingCommandHandler.lua" }
   local PAGING_WORDS = { "PADLSHOULDER", "PADRSHOULDER", "PagePrev", "PageNext", "page-count", '"page-',
     "page-step", "SetPageOrder", "PAGE_SNIPPET", "shown-index" }
 
@@ -5170,7 +5177,7 @@ describe("no paging between rings (spec 025 AC6)", function()
     return nil
   end
 
-  it("Ring.lua and Rings.lua name nothing that only paging used", function()
+  it("the rings' files name nothing that only paging used", function()
     for _, file in ipairs(PAGING_FILES) do
       assert.is_nil(PagingUse(file, Read(file)), file)
     end
@@ -5213,8 +5220,9 @@ describe("no window check in Rings.lua (spec 025 AC3)", function()
     return nil
   end
 
-  it("Rings.lua reads no window signal", function()
+  it("Rings.lua and RingCommandHandler.lua read no window signal", function()
     assert.is_nil(WindowUse(Read("Rings.lua")))
+    assert.is_nil(WindowUse(Read("RingCommandHandler.lua")))
   end)
 
   it("the check catches each signal in code and strings, and ignores comments", function()
@@ -5417,15 +5425,16 @@ describe("flick static checks (spec 026 T2, F5)", function()
 end)
 
 describe("UIErrorsFrame static checks (spec 032)", function()
-  -- Only RingBarActions.ShowError may name the shared error frame, and only with these lines: call-only
+  -- Only ns.ShowError (Core.lua) may name the shared error frame, and only with these lines: call-only
   -- use of AddExternalErrorMessage, else AddMessage, each guarded (no hooks, field writes, suppression).
-  local OWNER = "RingBarActions.lua"
+  local OWNER = "Core.lua"
   local LISTED = {
     "  local frame, color = UIErrorsFrame, RED_FONT_COLOR",
     "  if type(frame) == \"table\" then",
-    "    if Fn(frame.AddExternalErrorMessage) then",
+    "    if type(frame.AddExternalErrorMessage) == \"function\" then",
     "      local ok = pcall(function() frame:AddExternalErrorMessage(text) end)",
-    "    if Fn(frame.AddMessage) and type(color) == \"table\" and Fn(color.GetRGB) then",
+    "    if type(frame.AddMessage) == \"function\" and type(color) == \"table\" and type(color.GetRGB) == "
+      .. "\"function\" then",
     "      local ok = pcall(function() frame:AddMessage(text, color:GetRGB()) end)",
   }
   local BANNED = { "UIErrorsMixin", "SetMessagesSuppressed", "SuppressMessagesThisFrame",
@@ -5448,13 +5457,13 @@ describe("UIErrorsFrame static checks (spec 032)", function()
     return LineWith(code, "%f[%w_]UIErrorsFrame%f[^%w_]")
   end
 
-  it("only RingBarActions.ShowError names UIErrorsFrame, with its listed calls only", function()
+  it("only ns.ShowError names UIErrorsFrame, with its listed calls only", function()
     for file, text in pairs(AddonFiles()) do
       assert.is_nil(ErrorFrameUse(file, text), file)
     end
   end)
 
-  it("flags another use anywhere, and a missing or extra use in RingBarActions.lua", function()
+  it("flags another use anywhere, and a missing or extra use in Core.lua", function()
     local real = Read(OWNER)
     local bads = { "UIErrorsFrame:AddMessage(\"x\")", "hooksecurefunc(UIErrorsFrame, \"AddMessage\", f)",
       "UIErrorsFrame.flag = true", "local f = _G[\"UIErrors\" .. \"Frame\"]", "x:SetMessagesSuppressed(true)",
@@ -5481,7 +5490,6 @@ describe("ring editor chat lines (spec 032 AC8)", function()
   local PINNED = {
     ["RingEditor.lua"] = {
       "if message ~= nil then ns.Print(message) end", -- the Print helper's own body
-      "Print(message)", -- ShowError's fallback when RingBarActions.ShowError isn't there
       "Print(message)", -- Delete success ("Deleted ...")
       "Print(message)", -- rename success ("Renamed ...")
       "Print(why)", -- Open's chat refusal (slash and empty-ring click)
@@ -5493,7 +5501,7 @@ describe("ring editor chat lines (spec 032 AC8)", function()
       "Internal.Print(Layout.UnboundText(thing))", -- another held action was unbound
     },
     ["RingEditorDrag.lua"] = {
-      "if ok then Internal.Print(message) else Internal.ShowError(message) end", -- drag-out: success only
+      "if ok then Internal.Print(message) else ns.ShowError(message) end", -- drag-out: success only
       "Internal.Print(note)", -- the old account macro note, on a refusal (after the red line)
       "Internal.Print(note)", -- the same note on success
     },
@@ -5504,9 +5512,7 @@ describe("ring editor chat lines (spec 032 AC8)", function()
     ["RingEditorList.lua"] = {},
     ["WindowParts.lua"] = {},
     ["WindowKeys.lua"] = {},
-    ["SettingsWindow.lua"] = {
-      "if actions then actions.ShowError(why) else ns.Print(why) end", -- Edit Rings, with RingBarActions missing
-    },
+    ["SettingsWindow.lua"] = {},
     ["SettingsSelect.lua"] = {},
     ["SettingsDefaults.lua"] = {},
     ["WhatsNew.lua"] = {
@@ -5515,7 +5521,6 @@ describe("ring editor chat lines (spec 032 AC8)", function()
   }
   -- Settings.lua: the lines that may call ns.Print (none of them is in OnOpenSettings).
   local SETTINGS_PRINTS = {
-    "ns.Print(text)", -- the "Open Settings" button's ShowError fallback
     "ns.Print(why)", -- slash output
   }
 

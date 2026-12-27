@@ -131,13 +131,6 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Wording
 
---- `globals[name]` when it is a string, else `fallback`. The caller passes `_G`.
-function RingBarLayout.Text(globals, name, fallback)
-  local value = type(globals) == "table" and globals[name] or nil
-  if type(value) == "string" and value ~= "" then return value end
-  return fallback
-end
-
 RingBarLayout.TEXT = {
   PLACED = "Ring %s placed on %s.",
   REMOVED = "Removed Ring %s from %s.",
@@ -154,7 +147,7 @@ RingBarLayout.TEXT = {
 function RingBarLayout.BarName(bar, globals)
   local entry = RingBarLayout.BARS[bar]
   if not entry then return nil end
-  return RingBarLayout.Text(globals, entry.global, entry.fallback)
+  return ns.Util.Text(globals, entry.global, entry.fallback)
 end
 
 --- `Page 1 · LT · D-pad Up`, or nil for an unknown slot.
@@ -170,7 +163,7 @@ end
 function RingBarLayout.LockedName(id, globals)
   local locked = RingBarLayout.LOCKED[id]
   if not locked then return RingBarLayout.LOCKED_FALLBACK end
-  if locked.global then return RingBarLayout.Text(globals, locked.global, locked.name) end
+  if locked.global then return ns.Util.Text(globals, locked.global, locked.name) end
   return locked.name
 end
 
@@ -193,7 +186,7 @@ end
 
 --- Blizzard's generic bind failure when it is a string, else Sofabound's line.
 function RingBarLayout.FailureText(ringID, globals)
-  return RingBarLayout.Text(globals, "GAMEPAD_BIND_FAILURE_GENERIC_FAIL",
+  return ns.Util.Text(globals, "GAMEPAD_BIND_FAILURE_GENERIC_FAIL",
     RingBarLayout.TEXT.FAILURE:format(tostring(ringID)))
 end
 
@@ -216,7 +209,7 @@ end
 
 --- FailureText for an action that isn't a ring.
 function RingBarLayout.ActionFailureText(name, globals)
-  return RingBarLayout.Text(globals, "GAMEPAD_BIND_FAILURE_GENERIC_FAIL",
+  return ns.Util.Text(globals, "GAMEPAD_BIND_FAILURE_GENERIC_FAIL",
     RingBarLayout.TEXT.ACTION_FAILURE:format(RingBarLayout.EscapeName(name)))
 end
 
@@ -228,6 +221,6 @@ function RingBarLayout.NotPutBackText(names)
 end
 
 function RingBarLayout.InvalidSlotText(globals)
-  return RingBarLayout.Text(globals, "GAMEPAD_BIND_FAILURE_INVALID_STANDARD_SLOT",
+  return ns.Util.Text(globals, "GAMEPAD_BIND_FAILURE_INVALID_STANDARD_SLOT",
     RingBarLayout.TEXT.INVALID_SLOT)
 end

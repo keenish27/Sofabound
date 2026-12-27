@@ -8,7 +8,7 @@
 -- (state.pickerTab), on the first row not already in the ring.
 -- When RingPicker.Note(tab) has text (the Toys tab under a Toy Box filter, and always on Gear and
 -- Macros), the note shows under the header and the list inset starts below it; it is never a row. Adding
--- goes through Rings.AddEntry; a refusal shows red (Internal.ShowError, spec 032) and keeps the picker.
+-- goes through Rings.AddEntry; a refusal shows red (ns.ShowError, spec 032) and keeps the picker.
 --
 -- Scrolling (spec 020): the rows are children of a ScrollList's clip frame (ScrollList.lua owns all
 -- the scroll maths, the bar and the mouse scroll). The list position is a pixel offset, so a row can
@@ -52,7 +52,7 @@ local RingEditorState = ns.RingEditorState
 local RingEditor = ns.RingEditor
 local Internal = ns.RingEditorInternal
 local ControllerUI, ChoiceBox = ns.ControllerUI, ns.ChoiceBox
-local Art, Tooltip = ns.RingEditorArt, ns.RingEditorTooltip
+local Art, Tooltip, WindowParts = ns.RingEditorArt, ns.RingEditorTooltip, ns.WindowParts
 
 RingEditor.NO_ITEMS_TEXT = "No usable items in your bags."
 RingEditor.NO_SPELLS_TEXT = "No spells to add."
@@ -78,7 +78,7 @@ local TAB_GLOBALS = { mounts = "MOUNTS", pets = "PET_JOURNAL", toys = "TOY_BOX",
 --- The name of picker category `name`: the tab's tooltip and the header's title.
 function RingEditor.PickerTabLabel(name)
   local fallback = RingEditor.PICKER_TAB_LABELS[name]
-  if TAB_GLOBALS[name] then return ns.RingBarLayout.Text(_G, TAB_GLOBALS[name], fallback) end
+  if TAB_GLOBALS[name] then return ns.Util.Text(_G, TAB_GLOBALS[name], fallback) end
   return fallback
 end
 
@@ -215,7 +215,7 @@ local function DrawPickerRow(widget, row, index)
   if not row then
     widget.rowIndex = nil
     widget:Hide()
-    Internal.ClearHover(widget, Internal.DrawBand) -- whether or not the client runs its OnHide
+    WindowParts.ClearHover(widget, WindowParts.DrawBand) -- whether or not the client runs its OnHide
     return
   end
   widget.rowIndex = index
@@ -239,7 +239,7 @@ local function DrawPickerFocus()
   end
   for _, widget in ipairs(picker.rows) do
     widget.focusLook = widget == target or nil
-    Internal.DrawBand(widget)
+    WindowParts.DrawBand(widget)
   end
   if target then
     picker.arrow:ClearAllPoints()
@@ -253,7 +253,7 @@ end
 local function ClearPickerLooks()
   if not picker then return end
   ChoiceBox.ShowPointer(picker.arrow, false)
-  for _, widget in ipairs(picker.rows) do Internal.ClearLook(widget, Internal.DrawBand) end
+  for _, widget in ipairs(picker.rows) do WindowParts.ClearLook(widget, WindowParts.DrawBand) end
   for _, tab in ipairs(picker.tabs) do Tooltip.Hide(tab) end
 end
 
@@ -359,7 +359,7 @@ function ACTIONS.pickerAdd(action, rings)
     RingEditorState.FocusSlot(state, Internal.SliceCount(ring))
     return
   end
-  Internal.ShowError(message)
+  ns.ShowError(message)
   -- Stay in the picker, on the same tab and row (the state left it for browse).
   state.mode = "picker"
   RebuildPickerRows(ring)
@@ -408,7 +408,7 @@ local function NewRowArt(row)
   row.bg = row:CreateTexture(nil, "BACKGROUND", nil, 0)
   row.bg:SetPoint("TOPLEFT", row, "TOPLEFT", PICKER.bgX, 0)
   row.bg:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 0)
-  Internal.SetArt(row.bg, PICKER.rowArt, Internal.CELL_COLOR)
+  WindowParts.SetArt(row.bg, PICKER.rowArt, Internal.CELL_COLOR)
   if ControllerUI.HasAtlas(PICKER.rowHighlight) then
     row.band = row:CreateTexture(nil, "BACKGROUND", nil, 1)
     row.band:SetAtlas(PICKER.rowHighlight)
@@ -440,7 +440,7 @@ local function NewPickerRow(i)
   row:SetSize(list:GetRowWidth(), PICKER_ROW_H)
   row:SetPoint("TOPLEFT", list:GetClip(), "TOPLEFT", 0, -(i - 1) * PICKER_ROW_H)
   NewRowArt(row)
-  Internal.AddHover(row, Internal.DrawBand)
+  WindowParts.AddHover(row, WindowParts.DrawBand)
   row.icon = row:CreateTexture(nil, "ARTWORK")
   row.icon:SetSize(PICKER.iconSize, PICKER.iconSize)
   row.icon:SetPoint("LEFT", row, "LEFT", 0, 0)
@@ -592,7 +592,7 @@ local function NewInset(content)
   if not inset.templated then
     inset.bg = inset:CreateTexture(nil, "BACKGROUND")
     inset.bg:SetAllPoints()
-    Internal.SetColor(inset.bg, Internal.CELL_COLOR)
+    WindowParts.SetColor(inset.bg, Internal.CELL_COLOR)
   end
   return inset
 end

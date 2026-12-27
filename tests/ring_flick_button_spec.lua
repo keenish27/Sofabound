@@ -765,7 +765,7 @@ describe("flick button (spec 026 T2)", function()
           local ring = NewRing("1", { { kind = "macro", id = "account:Heal" }, { kind = "spell", id = 222 },
             { kind = "macro", id = "character:Bow" } })
           local shown = 0
-          ns.RingBarActions.ShowError = function() shown = shown + 1 end
+          ns.ShowError = function() shown = shown + 1 end
           wow.inCombat = combat
           for i, case in ipairs({ { 1, "UP", "Heal" }, { 3, "RIGHT", 121 } }) do
             Tap()
@@ -787,7 +787,7 @@ describe("flick button (spec 026 T2)", function()
         it("a missing macro closes the ring, runs nothing and shows nothing (spec 042 rule 8)", function()
           Macros()
           local ring = NewRing("1", { { kind = "macro", id = "account:Gone" } })
-          ns.RingBarActions.ShowError = function(text) error(text) end
+          ns.ShowError = function(text) error(text) end
           wow.inCombat = combat
           Tap()
           AimAt(1)

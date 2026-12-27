@@ -1,5 +1,5 @@
 -- Ring command parsing (no WoW API calls): `/sofa ring [id] <sub> [rest]` and add-entry text.
--- The `ring` slash command itself lives in Rings.lua; this file is only the parser and the help.
+-- The `ring` slash command itself lives in RingCommandHandler.lua; this file is only the parser and the help.
 local _, ns = ...
 
 local tonumber, type = tonumber, type

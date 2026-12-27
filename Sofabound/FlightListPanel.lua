@@ -42,7 +42,7 @@ local rows = {}
 local drawn -- { state, focused } of the last Draw, for redraws on scroll
 local ownLevel -- the panel's level from before it came to the front; nil while it isn't
 
-local function Text(name, fallback) return ns.RingBarLayout.Text(_G, name, fallback) end
+local function Text(name, fallback) return ns.Util.Text(_G, name, fallback) end
 
 --- The heading for names with no zone, for FlightListState.New.
 function FlightListPanel.OtherText() return Text("OTHER", "Other") end

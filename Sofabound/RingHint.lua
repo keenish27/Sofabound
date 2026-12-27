@@ -29,7 +29,7 @@ local function ReportError(err)
 end
 
 local function Draw(hint)
-  local Text = ns.RingBarLayout.Text
+  local Text = ns.Util.Text
   local close = Text(_G, "FRAME_ACTION_CLOSE", Text(_G, "CLOSE", "Close"))
   ns.ControllerUI.SetFooterPrompts(hint, {
     { label = Text(_G, "CONTEXT_ACTION_LABEL_USE", "Use"), enabled = true },

@@ -22,7 +22,6 @@ local InCombatLockdown, CreateFrame = InCombatLockdown, CreateFrame
 local RingEditor, Internal = ns.RingEditor, ns.RingEditorInternal
 local Panel, Actions, Layout = ns.RingEditorPlacePanel, ns.RingBarActions, ns.RingBarLayout
 local Reader = ns.RingBarReader
-local ShowError = Internal.ShowError
 
 local PANEL_NAME = "SofaboundRing_PlacePanel"
 local BUTTON_NAME = "SofaboundRing_Place_"
@@ -177,7 +176,7 @@ end
 local function GoBack()
   local lost = placing.session:GoBack()
   EndPlacing()
-  if lost then ShowError(Layout.NotPutBackText({ lost })) end
+  if lost then ns.ShowError(Layout.NotPutBackText({ lost })) end
 end
 
 --- Ends placing, if a ring is being placed, and leaves the editor hidden.
@@ -204,7 +203,7 @@ local function CheckRing()
     EndPlacing()
   elseif not Actions.HasMacro(placing.thing) then
     EndPlacing()
-    ShowError(RingEditor.MACRO_GONE_TEXT(ring))
+    ns.ShowError(RingEditor.MACRO_GONE_TEXT(ring))
   end
   return placing ~= nil
 end
@@ -222,7 +221,7 @@ local function Unbind()
   local session, ring = placing.session, placing.ring
   local thing, from = session:Unbind()
   if not thing then
-    ShowError(from) -- Blizzard doesn't let this one be unbound
+    ns.ShowError(from) -- Blizzard doesn't let this one be unbound
     return
   end
   EndPlacing()
@@ -238,7 +237,7 @@ local function PressSlot(slot)
   local result, text = session:Press(slot)
   if not placing then return end
   if result == "refused" then
-    ShowError(text)
+    ns.ShowError(text)
     if session:IsOver() then EndPlacing() end -- the held action is gone
   elseif result == "placedRing" then
     EndPlacing()
@@ -262,7 +261,7 @@ local function PressKey(index)
   elseif noTrigger and key == UNBIND_KEY and placing.session:IsMoving() then
     Unbind()
   else
-    ShowError(refusal)
+    ns.ShowError(refusal)
   end
 end
 
@@ -281,7 +280,7 @@ local function CreateKeyButtons()
     button:SetScript("OnClick", function() PressKey(i) end)
   end
   Panel.SetOnHide(Internal.ClosePlacing)
-  Internal.AddToSpecialFrames(PANEL_NAME)
+  ns.WindowParts.AddToSpecialFrames(PANEL_NAME)
 end
 
 -- The ring's macro as a held thing, or nil after the refusal is shown.
@@ -289,7 +288,7 @@ local function MacroThing(ring)
   local rings = Internal.Rings()
   local index, message, note = rings.EnsureMacro(ring)
   local thing = index and Actions.RingThing(index)
-  if not thing then ShowError(message or rings.MACRO_FAILED_TEXT) end
+  if not thing then ns.ShowError(message or rings.MACRO_FAILED_TEXT) end
   Internal.Print(note)
   return thing
 end
@@ -298,11 +297,11 @@ end
 function Internal.StartPlacing(ring)
   if not ring or placing or InCombatLockdown() then return end
   if not (Actions.Available() and ns.ControllerUI.IsGamepadStyle()) then
-    ShowError(DRAG_HINT)
+    ns.ShowError(DRAG_HINT)
     return
   end
   if ns.WindowFocus.HasPopup() or ns.AHBuyConfirm.IsDialogVisible() then
-    ShowError(POPUP_OPEN)
+    ns.ShowError(POPUP_OPEN)
     return
   end
   local thing = MacroThing(ring)

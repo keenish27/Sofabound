@@ -26,7 +26,7 @@ local SOUNDS = { open = "IG_MAINMENU_OPEN", close = "IG_MAINMENU_CLOSE" } -- as 
 local dialog, dim, keys
 local defaultsLevel -- the Defaults button's own frame level, while it's raised
 
-local function Text(name, fallback) return ns.RingBarLayout.Text(_G, name, fallback) end
+local function Text(name, fallback) return ns.Util.Text(_G, name, fallback) end
 
 ---------------------------------------------------------------------------
 -- Making it (once, at the first open)

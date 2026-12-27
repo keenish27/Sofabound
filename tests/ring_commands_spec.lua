@@ -532,11 +532,11 @@ describe("/sofa ring commands (spec 008 T8)", function()
 
       it("polls running out with the item still unloaded add it unchecked, with its message", function()
         assert.equal("", Run("add 666"))
-        local seconds = ns.Rings.ITEM_POLL_SECONDS * ns.Rings.ITEM_POLL_COUNT
+        local seconds = ns.RingCommandHandler.ITEM_POLL_SECONDS * ns.RingCommandHandler.ITEM_POLL_COUNT
         assert.is_true(seconds >= 5 and seconds <= 15) -- about 10 s
-        assert.same({}, Advance(seconds - ns.Rings.ITEM_POLL_SECONDS))
+        assert.same({}, Advance(seconds - ns.RingCommandHandler.ITEM_POLL_SECONDS))
         assert.same({}, Slices())
-        local out = Advance(ns.Rings.ITEM_POLL_SECONDS)
+        local out = Advance(ns.RingCommandHandler.ITEM_POLL_SECONDS)
         assert.equal(1, #out)
         Has(out[1], "Added item:666 to Ring 1 (slice 1).")
         assert.same({ { kind = "item", id = 666 } }, Slices())
@@ -546,7 +546,7 @@ describe("/sofa ring commands (spec 008 T8)", function()
       it("an unloaded no-use item is added when the polls run out (it can't be checked)", function()
         wow.items[LINEN].cached = false
         Run("add 2589")
-        local out = Advance(ns.Rings.ITEM_POLL_SECONDS * ns.Rings.ITEM_POLL_COUNT)
+        local out = Advance(ns.RingCommandHandler.ITEM_POLL_SECONDS * ns.RingCommandHandler.ITEM_POLL_COUNT)
         assert.equal(1, #out)
         Has(out[1], "Added item:2589")
         assert.same({ { kind = "item", id = LINEN } }, Slices())
@@ -649,7 +649,7 @@ describe("/sofa ring commands (spec 008 T8)", function()
       assert.equal("", Run("add 267089"))
       wow.items[KEY].cached = true
       local mark = #wow.chat
-      wow.AdvanceTime(ns.Rings.ITEM_POLL_SECONDS)
+      wow.AdvanceTime(ns.RingCommandHandler.ITEM_POLL_SECONDS)
       assert.equal(mark + 1, #wow.chat)
       Has(wow.chat[mark + 1], "Rings can't hold Krol'dok Compound Key.")
       assert.same({}, Slices())
@@ -1438,7 +1438,7 @@ describe("/sofa ring commands (spec 008 T8)", function()
     it("with no rings, ID-less commands print the no-rings text and save nothing", function()
       InitRings({})
       for _, text in ipairs({ "add 111", "remove 1", "clear", "macro", "delete", "rename Food", "move 1 2", "list" }) do
-        Has(Run(text), ns.Rings.NO_RINGS_TEXT)
+        Has(Run(text), ns.RingCommandHandler.NO_RINGS_TEXT)
       end
       assert.same({}, Saved())
       assert.same({}, wow.macroCalls)
@@ -1452,8 +1452,8 @@ describe("/sofa ring commands (spec 008 T8)", function()
         Has(Run(text), UNKNOWN("Food"))
         assert.same(before, SofaboundCharDB)
       end
-      assert.equal("", ns.Rings.UNKNOWN_RING_TEXT("a"):gsub("[^|]", ""))
-      assert.truthy(ns.Rings.UNKNOWN_RING_TEXT("a|b"):find("a||b", 1, true))
+      assert.equal("", ns.RingCommandHandler.UNKNOWN_RING_TEXT("a"):gsub("[^|]", ""))
+      assert.truthy(ns.RingCommandHandler.UNKNOWN_RING_TEXT("a|b"):find("a||b", 1, true))
     end)
 
     it("list without an ID shows every ring with its slice count, in combat too", function()
@@ -1573,7 +1573,7 @@ describe("/sofa ring commands (spec 008 T8)", function()
     it("a ring past the first 8 prints the hidden-ring text for every edit, list still works", function()
       local ids = { "1", "2", "3", "4", "5", "6", "7", "8", "R9" }
       InitRings(ids, { R9 = { { kind = "item", id = 111 } } })
-      local text = ns.Rings.HIDDEN_RING_TEXT("R9")
+      local text = ns.RingCommandHandler.HIDDEN_RING_TEXT("R9")
       Has(text, "Ring R9 isn't shown (only the first 8 rings are). Delete a ring to show it.")
       for _, cmd in ipairs({ "add 222", "remove 1", "clear", "macro", "delete", "rename X", "move 1 2" }) do
         local before = Copy(SofaboundCharDB)

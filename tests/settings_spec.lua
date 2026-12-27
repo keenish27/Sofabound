@@ -223,9 +223,9 @@ describe("Settings.lua (spec 038 T6)", function()
         AssertRefused(COMBAT)
       end)
 
-      it("without RingBarActions the refusal goes to chat", function()
+      it("without Blizzard's error frame the refusal goes to chat", function()
         wow.inCombat = true
-        ns.RingBarActions = nil
+        _G.UIErrorsFrame = nil
         OptionsRow().Click()
         assert.equal(1, #wow.chat)
         assert.truthy(wow.chat[1]:find(COMBAT, 1, true))

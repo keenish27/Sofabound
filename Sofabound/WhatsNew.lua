@@ -222,7 +222,7 @@ local function NewList()
 end
 
 local function NewBottomClose()
-  local text = ns.RingBarLayout.Text(_G, "CLOSE", "Close")
+  local text = ns.Util.Text(_G, "CLOSE", "Close")
   frame.bottomClose = WindowParts.NewRedButton(frame, CLOSE.w, CLOSE.h, text)
   Place(frame.bottomClose, CLOSE)
   WindowParts.AddKeyIcon(frame.bottomClose, "PAD1", "A")

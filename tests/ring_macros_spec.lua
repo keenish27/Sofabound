@@ -49,6 +49,56 @@ describe("RingMacros (spec 042 T1)", function()
     assert.is_false(M.OpensRing(nil))
   end)
 
+  describe("Limits, Counts and Read", function()
+    it("Limits gives the game's numbers, or 120 and 30 for one that's missing, secret or unusable", function()
+      _G.Constants.MacroConsts = { MAX_ACCOUNT_MACROS = 3, MAX_CHARACTER_MACROS = 1 }
+      assert.same({ 3, 1 }, { M.Limits() })
+      for _, bad in ipairs({ "5", 0, -1, 2.5, math.huge, 0 / 0 }) do
+        _G.Constants.MacroConsts = { MAX_ACCOUNT_MACROS = bad, MAX_CHARACTER_MACROS = bad }
+        assert.same({ 120, 30 }, { M.Limits() }, tostring(bad))
+      end
+      _G.Constants.MacroConsts = { MAX_ACCOUNT_MACROS = 7, MAX_CHARACTER_MACROS = 8 }
+      _G.issecretvalue = function(value) return value == 7 end
+      assert.same({ 120, 8 }, { M.Limits() })
+      _G.Constants = nil
+      assert.same({ 120, 30 }, { M.Limits() })
+    end)
+
+    it("Counts gives both counts, and nil for one that can't be read", function()
+      Fill("account", { "Heal" }, { "Bow" })
+      Fill("character", { "Wave" })
+      assert.same({ 2, 1 }, { M.Counts() })
+      _G.issecretvalue = function(value) return value == 2 end
+      local account, character = M.Counts()
+      assert.is_nil(account)
+      assert.equal(1, character)
+      _G.GetNumMacros = function() error("boom") end
+      assert.is_nil((M.Counts()))
+      _G.GetNumMacros = nil
+      assert.is_nil((M.Counts()))
+    end)
+
+    it("Read sees a change at once, with no Reset", function()
+      Fill("account", { "Heal", "/heal", 11 })
+      assert.equal("Heal", M.List()[1].name)
+      wow.macros.account[1].name, wow.macros.account[1].body = "Bow", "/bow"
+      assert.same({ "Bow", 11, "/bow" }, { M.Read(1) })
+    end)
+
+    it("Read is nil for a missing macro, a bad or secret index, and an API that's missing or raises", function()
+      Fill("account", { "Heal" })
+      for _, index in ipairs({ 2, "1", {} }) do assert.is_nil((M.Read(index))) end
+      assert.is_nil((M.Read(nil)))
+      _G.issecretvalue = function(value) return value == 1 end
+      assert.is_nil((M.Read(1)))
+      _G.issecretvalue = nil
+      _G.GetMacroInfo = function() error("boom") end
+      assert.is_nil((M.Read(1)))
+      _G.GetMacroInfo = nil
+      assert.is_nil((M.Read(1)))
+    end)
+  end)
+
   describe("List", function()
     it("gives both lists' macros with ID, names, icon and index", function()
       Fill("account", { "Dance", "/dance", 11 })

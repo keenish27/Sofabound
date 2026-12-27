@@ -14,22 +14,12 @@ local UNAPPLIED_TEXT = "Apply or cancel your Options changes first."
 ---------------------------------------------------------------------------
 -- The Options page
 ---------------------------------------------------------------------------
---- Red text; chat without RingBarActions.
-local function ShowError(text)
-  local actions = ns.RingBarActions
-  if type(actions) == "table" and type(actions.ShowError) == "function" then
-    actions.ShowError(text)
-  else
-    ns.Print(text)
-  end
-end
-
 --- The button's click, called by Blizzard's Options window. In combat it only shows the refusal; every
 -- refusal leaves Options open.
 local function OnOpenSettings()
   local window = ns.SettingsWindow
   if InCombatLockdown() then
-    ShowError(window.Refusal())
+    ns.ShowError(window.Refusal())
     return
   end
   local panel = SettingsPanel
@@ -37,12 +27,12 @@ local function OnOpenSettings()
     and panel:IsShown()
   -- Blizzard's own Close asks about unapplied changes; hiding the panel would drop them silently.
   if shown and type(panel.HasUnappliedSettings) == "function" and panel:HasUnappliedSettings() then
-    ShowError(UNAPPLIED_TEXT)
+    ns.ShowError(UNAPPLIED_TEXT)
     return
   end
   local why = window.Refusal()
   if why then
-    ShowError(why)
+    ns.ShowError(why)
     return
   end
   -- Out of combat only: Blizzard's own OnHide, which flushes the panel and saves key bindings, runs

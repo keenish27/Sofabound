@@ -192,9 +192,11 @@ describe("RingEditor (spec 011 T7)", function()
     assert.equal(pos["RingEditorPlace.lua"] + 1, pos["RingEditorDrag.lua"])
     -- Spec 023 T4: the Style row's file follows the drag file.
     assert.equal(pos["RingEditorDrag.lua"] + 1, pos["RingEditorStyle.lua"])
+    -- The chat commands need Rings.lua when they load.
+    assert.equal(pos["RingEditorStyle.lua"] + 1, pos["RingCommandHandler.lua"])
     -- Spec 037: the minimap button comes between the editor's files and the Settings window's.
     -- Spec 039: the flight list's files follow the editor's.
-    assert.equal(pos["RingEditorStyle.lua"] + 1, pos["FlightListData.lua"])
+    assert.equal(pos["RingCommandHandler.lua"] + 1, pos["FlightListData.lua"])
     assert.equal(pos["FlightListData.lua"] + 1, pos["FlightListState.lua"])
     assert.equal(pos["FlightListState.lua"] + 1, pos["FlightListPanel.lua"])
     assert.equal(pos["FlightListPanel.lua"] + 1, pos["FlightList.lua"])

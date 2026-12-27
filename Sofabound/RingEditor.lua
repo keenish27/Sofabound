@@ -44,9 +44,9 @@
 -- while it is open the keys only mean A and B. Any change to the ring a confirm or rename is for (by record
 -- and key) closes it. The PAD override bindings are not touched while the box has focus.
 --
--- Messages (spec 032): a refusal from an edit (a false from a Rings.* call) goes to ShowError, red text
--- through RingBarActions.ShowError; successes and notes go to chat through Print. The rename box's
--- refusal stays in the panel, and Open's refusal stays in chat (it also serves the slash commands).
+-- Messages (spec 032): a refusal from an edit (a false from a Rings.* call) goes to ns.ShowError, red
+-- text; successes and notes go to chat through Print. The rename box's refusal stays in the panel, and
+-- Open's refusal stays in chat (it also serves the slash commands).
 --
 -- Focus and mouse-over looks (spec 024): in controller mode (ControllerUI.IsGamepadStyle, asked at every
 -- draw), the window's one focus arrow (ChoiceBox's pointer, a child of the window) points at the
@@ -316,18 +316,6 @@ end
 
 local function Print(message)
   if message ~= nil then ns.Print(message) end
-end
-
---- A refusal from the editor (spec 032): red text through RingBarActions.ShowError (read at call
--- time), else chat. A nil message does nothing, as with Print.
-local function ShowError(message)
-  if message == nil then return end
-  local actions = ns.RingBarActions
-  if type(actions) == "table" and type(actions.ShowError) == "function" then
-    actions.ShowError(message)
-  else
-    Print(message)
-  end
 end
 
 --- Closes the rename box (no change). Safe when it isn't open.
@@ -670,7 +658,7 @@ end
 function ACTIONS.createRing()
   local ok, result = Rings().Create()
   if not ok then
-    ShowError(result)
+    ns.ShowError(result)
     return
   end
   local rings = LiveRings()
@@ -692,7 +680,7 @@ function ACTIONS.swap(action, rings)
   if ok then
     RingEditorState.FocusSlot(state, action.b)
   else
-    ShowError(message)
+    ns.ShowError(message)
   end
 end
 
@@ -702,7 +690,7 @@ function ACTIONS.moveToEnd(action, rings)
   if action.from ~= last then
     local ok, message = Rings().MoveSlot(ring, action.from, last)
     if not ok then
-      ShowError(message)
+      ns.ShowError(message)
       return
     end
   end
@@ -715,7 +703,7 @@ end
 
 function ACTIONS.remove(action, rings)
   local ok, message = Rings().RemoveSlot(SelectedRing(rings), action.slot)
-  if not ok then ShowError(message) end
+  if not ok then ns.ShowError(message) end
 end
 
 function ACTIONS.close()
@@ -725,7 +713,7 @@ end
 -- Opening Settings closes the editor.
 function ACTIONS.openSettings()
   local why = ns.SettingsWindow.Refusal()
-  if why then ShowError(why) else ns.SettingsWindow.Open(true) end
+  if why then ns.ShowError(why) else ns.SettingsWindow.Open(true) end
 end
 
 -- Clear, Delete and Rename (T9). The state has already switched to confirm mode for clear and
@@ -759,7 +747,7 @@ function ACTIONS.confirm(_, rings)
   if not ring then return end
   if kind == "clear" then
     local ok, message = Rings().ClearRing(ring)
-    if not ok then ShowError(message) end
+    if not ok then ns.ShowError(message) end
   elseif kind == "delete" then
     -- The ring's tab goes; Sync then selects the next ring, or the previous, or none.
     local ok, message = Rings().Delete(ring.id)
@@ -767,7 +755,7 @@ function ACTIONS.confirm(_, rings)
       Print(message)
       state.area, state.tab = "tabs", state.selected or 1 -- the card now selected, else New Ring
     else
-      ShowError(message)
+      ns.ShowError(message)
     end
   end
 end
@@ -916,30 +904,19 @@ Internal.ToBrowse = ToBrowse
 Internal.SetModeTarget = SetModeTarget
 Internal.ModeTarget = function() return modeRecord, modeKey end -- for tests
 Internal.Print = Print
-Internal.ShowError = ShowError
 Internal.RunAction = RunAction
 --- Whether the controller's looks and key icons show: in the gamepad style, while the window has focus.
 Internal.ShowsFocus = function() return ControllerUI.IsGamepadStyle() and ns.WindowFocus.HasFocus(frame) end
-Internal.NewArt = NewArt
-Internal.NewCell = WindowParts.NewCell
 Internal.OnPopupButton = OnConfirmClick
 Internal.ClosePopup = ClosePopup
-Internal.SetColor = WindowParts.SetColor
 Internal.ACTIONS = ACTIONS
 Internal.HEIGHT, Internal.GRID_X = HEIGHT, GRID_X
 Internal.CELL_X, Internal.CELL_Y = CELL_X, CELL_Y
 Internal.SLOT = SLOT
-Internal.NewRedButton = WindowParts.NewRedButton
-Internal.AddToSpecialFrames = WindowParts.AddToSpecialFrames
 Internal.INSET_X, Internal.INSET_Y = INSET_X, INSET_Y
-Internal.SetArt = WindowParts.SetArt
 Internal.CELL_COLOR, Internal.SELECTED_COLOR = CELL_COLOR, SELECTED_COLOR
 -- Focus and mouse-over looks (spec 024, see "Focus and mouse-over looks" above).
 Internal.ROW_ARROW_X = ROW_ARROW_X
-Internal.DrawBand = WindowParts.DrawBand
-Internal.AddHover = AddHover
-Internal.ClearHover = WindowParts.ClearHover
-Internal.ClearLook = ClearLook
 
 ---------------------------------------------------------------------------
 -- Frames (created once, on the first Open, out of combat)
@@ -962,7 +939,7 @@ local function NewSlotText(slot)
   slot.name:SetJustifyV("TOP")
   slot.empty = slot:CreateFontString(nil, "ARTWORK", SLOT.emptyFont)
   slot.empty:SetPoint("TOP", slot, "TOP", 0, -SLOT.nameTop)
-  slot.empty:SetText(ns.RingBarLayout.Text(_G, "EMPTY", "Empty"))
+  slot.empty:SetText(ns.Util.Text(_G, "EMPTY", "Empty"))
 end
 
 -- A slot is a plain Button (no action-button template) with Blizzard slot art around its icon: the
@@ -998,7 +975,7 @@ local function NewSlot(n)
 end
 
 local function NewPanelButton(i, name)
-  local label = name == "delete" and ns.RingBarLayout.Text(_G, "DELETE", RingEditor.BUTTON_LABELS.delete)
+  local label = name == "delete" and ns.Util.Text(_G, "DELETE", RingEditor.BUTTON_LABELS.delete)
     or RingEditor.BUTTON_LABELS[name]
   local button = WindowParts.NewRedButton(frame, nil, BUTTON_H, label)
   local strip = WINDOW.strip
@@ -1032,7 +1009,7 @@ end
 
 local function NewSettingsButton()
   local at = WINDOW.settings
-  local button = WindowParts.NewRedButton(frame, at.w, BUTTON_H, ns.RingBarLayout.Text(_G, "SETTINGS", "Settings"))
+  local button = WindowParts.NewRedButton(frame, at.w, BUTTON_H, ns.Util.Text(_G, "SETTINGS", "Settings"))
   button:SetPoint("TOPRIGHT", frame, "TOPRIGHT", at.x, at.y)
   if not button.templated then button.band = ChoiceBox.NewBand(button, "BACKGROUND", 1) end
   button:SetScript("OnClick", function() OnMouseClick("settings") end)

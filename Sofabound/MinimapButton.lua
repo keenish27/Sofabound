@@ -82,12 +82,6 @@ local function FollowCursor()
   Place()
 end
 
--- Red text; chat without RingBarActions.
-local function ShowRefusal(why)
-  local actions = ns.RingBarActions
-  if actions then actions.ShowError(why) else ns.Print(why) end
-end
-
 local function ToggleEditor()
   local editor = ns.RingEditor
   if editor.IsShown() then
@@ -95,13 +89,13 @@ local function ToggleEditor()
     return
   end
   local why = editor.Refusal() -- first, because Open prints its refusal to chat
-  if why then ShowRefusal(why) else editor.Open() end
+  if why then ns.ShowError(why) else editor.Open() end
 end
 
 local function ToggleSettings()
   local window = ns.SettingsWindow
   local why = not window.IsShown() and window.Refusal()
-  if why then ShowRefusal(why) else window.Toggle() end
+  if why then ns.ShowError(why) else window.Toggle() end
 end
 
 local function OnClick(_, mouseButton)

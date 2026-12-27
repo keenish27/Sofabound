@@ -7,8 +7,6 @@
 --  * Every function that changes a slot refuses in combat and on a slot the client rejects before any
 --    cursor or action call, and leaves the cursor empty.
 --  * An action that comes off a slot is returned as a held thing, put back, or named in the refusal.
---  * UIErrorsFrame is only called with AddExternalErrorMessage, else AddMessage (spec 032): no hooks,
---    no field writes, no other methods. This file is the only one that names it.
 --  * Client APIs are looked up at call time and called under pcall where they can raise. A secret value
 --    is never compared or joined: it counts as unknown.
 local _, ns = ...
@@ -122,17 +120,6 @@ function RingBarActions.RingIDFromMacroName(name)
   return id
 end
 
--- The macro's name and body, each nil when it can't be read.
-local function MacroNameAndBody(index)
-  local getMacro = Fn(GetMacroInfo)
-  if not getMacro or Plain(index, "number") == nil then return nil end
-  local ok, name, _, body = pcall(getMacro, index)
-  if not ok then return nil end
-  return Plain(name, "string"), Plain(body, "string")
-end
-
-local function MacroName(index) return (MacroNameAndBody(index)) end
-
 local function SpellName(spellID)
   local spell = C_Spell
   if type(spell) ~= "table" or not Fn(spell.GetSpellName) then return nil end
@@ -178,7 +165,7 @@ local function ReadSlot(slot)
     if (read.subType == nil or read.subType == "") and type(read.actionID) == "number" and read.actionID > 0 then
       read.macroIndex = read.actionID
     end
-    read.macroName = ActionText(slot) or (read.macroIndex and MacroName(read.macroIndex)) or nil
+    read.macroName = ActionText(slot) or (read.macroIndex and ns.RingMacros.Read(read.macroIndex)) or nil
   end
   return read
 end
@@ -293,7 +280,7 @@ local function KnownName(read)
 end
 
 local function UnknownName()
-  return Layout.Text(_G, "UNKNOWN", RingBarActions.UNKNOWN_FALLBACK)
+  return ns.Util.Text(_G, "UNKNOWN", RingBarActions.UNKNOWN_FALLBACK)
 end
 
 local function ActionName(read) return KnownName(read) or UnknownName() end
@@ -312,7 +299,7 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Changing slots
 
-local function CombatText() return Layout.Text(_G, "ERR_NOT_IN_COMBAT", RingBarActions.COMBAT_FALLBACK) end
+local function CombatText() return ns.Util.Text(_G, "ERR_NOT_IN_COMBAT", RingBarActions.COMBAT_FALLBACK) end
 
 local function InCombat()
   local check = InCombatLockdown
@@ -399,14 +386,8 @@ end
 
 local function PlainIcon(icon) return Plain(icon, "number") or Plain(icon, "string") end
 
-local function MacroLimit(name, fallback)
-  local consts = type(Constants) == "table" and Constants.MacroConsts or nil
-  local value = type(consts) == "table" and consts[name] or nil
-  return IsSlotNumber(value) and value or fallback
-end
-
 local function IsHeldMacro(thing, index)
-  local name, body = MacroNameAndBody(index)
+  local name, _, body = ns.RingMacros.Read(index)
   return name == thing.name and body == thing.body
 end
 
@@ -414,10 +395,10 @@ end
 -- can repeat, so the body must match too. nil when it's gone or can't be told from another.
 local function MacroIndex(thing)
   if IsHeldMacro(thing, thing.arg) then return thing.arg end
-  local account = MacroLimit("MAX_ACCOUNT_MACROS", ns.Rings.MACRO_FALLBACK_MAX)
+  local account, character = ns.RingMacros.Limits()
   local first, last = 1, account
   if thing.arg > account then
-    first, last = account + 1, account + MacroLimit("MAX_CHARACTER_MACROS", ns.Rings.MACRO_CHAR_FALLBACK_MAX)
+    first, last = account + 1, account + character
   end
   local found
   for index = first, last do
@@ -509,7 +490,7 @@ local function ThingFromCursor(info, read, icon)
     return nil -- a pet action the pet doesn't know has slot 0
   end
   if kind == "macro" then
-    local name, body = MacroNameAndBody(thing.arg)
+    local name, _, body = ns.RingMacros.Read(thing.arg)
     thing.name, thing.body, thing.icon = PlainName(read.macroName) or PlainName(name), body, icon
     if not thing.name or not body or not MacroIndex(thing) then return nil end
     thing.ringID = RingBarActions.RingIDFromMacroName(thing.name)
@@ -525,12 +506,10 @@ end
 
 --- The held thing for the ring macro at `macroIndex`, or nil when that isn't a ring's macro or can't be read.
 function RingBarActions.RingThing(macroIndex)
-  local name, body = MacroNameAndBody(macroIndex)
+  local name, icon, body = ns.RingMacros.Read(macroIndex)
   local ringID = RingBarActions.RingIDFromMacroName(name)
   if not ringID or not body then return nil end
-  local ok, _, icon = pcall(GetMacroInfo, macroIndex)
-  return { kind = "macro", arg = macroIndex, name = name, body = body, icon = ok and PlainIcon(icon) or nil,
-    ringID = ringID }
+  return { kind = "macro", arg = macroIndex, name = name, body = body, icon = icon, ringID = ringID }
 end
 
 --- True while a held macro still exists, at any index.
@@ -618,25 +597,5 @@ function RingBarActions.UnbindRefusal(thing)
     refused = ok and not IsSecret(shown) and shown and true or false
   end
   if not refused then return nil end
-  return Layout.Text(_G, "ERR_GAMEPAD_CANNOT_CLEAR_ACTION", RingBarActions.CANT_UNBIND_FALLBACK)
-end
-
---- A refusal or failure the way Blizzard's UI shows one: red text in UIErrorsFrame. First through
---  AddExternalErrorMessage, Blizzard's own path for UI-side errors (red, and a repeat of the same text
---  flashes the existing line instead of stacking a copy; spec 032), else red AddMessage (spec 016),
---  else a chat line. Each call is guarded; an error falls through to the next. A non-string does nothing.
-function RingBarActions.ShowError(text)
-  if type(text) ~= "string" then return end
-  local frame, color = UIErrorsFrame, RED_FONT_COLOR
-  if type(frame) == "table" then
-    if Fn(frame.AddExternalErrorMessage) then
-      local ok = pcall(function() frame:AddExternalErrorMessage(text) end)
-      if ok then return end
-    end
-    if Fn(frame.AddMessage) and type(color) == "table" and Fn(color.GetRGB) then
-      local ok = pcall(function() frame:AddMessage(text, color:GetRGB()) end)
-      if ok then return end
-    end
-  end
-  ns.Print(text)
+  return ns.Util.Text(_G, "ERR_GAMEPAD_CANNOT_CLEAR_ACTION", RingBarActions.CANT_UNBIND_FALLBACK)
 end

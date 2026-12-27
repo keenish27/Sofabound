@@ -96,16 +96,11 @@
 --    (Blizzard_SettingsRegistrar.lua:11-22).
 --  * If any API the secure core needs is missing, rings turn off with one chat message and
 --    nothing else here runs. A missing macro API doesn't count (only `/sofa ring macro` needs it).
---  * `/sofa ring` (the bottom of this file): `list` works any time; edits and `macro` are refused
---    in combat. Edits go through the edit API above, which rebuilds the ring through
---    ring:SetSlices; a rebuild that can't run is marked for PLAYER_REGEN_ENABLED. Chat input (and
---    the editor's picks) are untrusted: the pure parser (RingCommands.lua) classifies chat text,
---    item IDs are checked with C_Item.GetItemInfoInstant and spells must be known before
---    anything is saved. An item with no use is refused (Rings.ItemHasNoUse, 032 F1; after the ring
---    refusals). A loaded key (item class Key) counts as no use too: the client gives keys a hidden
---    use spell ("Opening", seen in game 032 F2), so GetItemSpell alone can't tell them apart.
---    `add <item>` with an item whose data isn't loaded waits for it (WaitForItem: load events,
---    or C_Timer polls for about 10 s and then added unchecked).
+--  * `/sofa ring` is in RingCommandHandler.lua and uses the edit API above. What it and the editor's
+--    picks pass in is untrusted: item IDs are checked with C_Item.GetItemInfoInstant and spells must be
+--    known before anything is saved. An item with no use is refused (Rings.ItemHasNoUse, 032 F1; after
+--    the ring refusals). A loaded key (item class Key) counts as no use too: the client gives keys a
+--    hidden use spell ("Opening", seen in game 032 F2), so GetItemSpell alone can't tell them apart.
 --    Slices already saved are never checked again.
 --  * The macro only ever contains `/click <ring button name>` and is a character macro (spec
 --    009). Macro APIs are looked up at call time; when one is missing only `/sofa ring macro` and
@@ -120,10 +115,8 @@
 --    an index.
 local _, ns = ...
 
-local type, ipairs, pairs, pcall, xpcall, tonumber, select =
-  type, ipairs, pairs, pcall, xpcall, tonumber, select
+local type, ipairs, pairs, pcall, xpcall, select = type, ipairs, pairs, pcall, xpcall, select
 local geterrorhandler = geterrorhandler
-local string_lower, string_match = string.lower, string.match
 local table_remove = table.remove
 local math_min = math.min
 local CreateFrame, InCombatLockdown = CreateFrame, InCombatLockdown
@@ -132,6 +125,7 @@ local _G = _G
 -- C_Container, C_Item, C_Spell and C_SpellBook are read at call time: any of them may be missing.
 
 local RingData, RingPress = ns.RingData, ns.RingPress
+local CallAPI, IsSecret = ns.CallAPI, ns.IsSecret
 
 local Rings = {}
 ns.Rings = Rings
@@ -224,11 +218,6 @@ local function ApplyStyle(ring)
   if display and type(display.SetStyle) == "function" then
     xpcall(display.SetStyle, ReportError, ring, ring.style)
   end
-end
-
-local function IsSecret(value)
-  local check = issecretvalue
-  return type(check) == "function" and check(value) == true
 end
 
 ---------------------------------------------------------------------------
@@ -720,41 +709,20 @@ for _, event in ipairs({ "NEW_MOUNT_ADDED", "MOUNT_JOURNAL_USABILITY_CHANGED", "
 end
 
 ---------------------------------------------------------------------------
--- `/sofa ring [ID] <subcommand> [args]`
+-- Texts and checks for the edit API and the ring macro
 ---------------------------------------------------------------------------
 Rings.COMBAT_TEXT = "Can't change rings in combat."
 Rings.MAX_RINGS_TEXT = "You already have " .. RingData.MAX_RINGS .. " rings."
 Rings.NO_SUCH_RING_TEXT = "That ring no longer exists."
-Rings.NO_RINGS_TEXT = "You have no rings. Create one with /sofa ring new or /sofa rings."
 function Rings.UNKNOWN_ITEM_TEXT(id)
   return "No item with ID " .. id .. " exists."
 end
 Rings.NO_MACROS_TEXT = "Macros aren't available on this client."
 Rings.CHAR_MACROS_FULL_TEXT = "All character macro slots are full. Delete one and try again."
 Rings.MACRO_FAILED_TEXT = "Couldn't create the macro. Try again out of combat."
-Rings.MACRO_FALLBACK_MAX = 120 -- Constants.MacroConsts.MAX_ACCOUNT_MACROS in the export
-Rings.MACRO_CHAR_FALLBACK_MAX = 30 -- Constants.MacroConsts.MAX_CHARACTER_MACROS in the export
-Rings.FALLBACK_BAG_SLOTS = 4   -- NUM_BAG_SLOTS on Mainline (bags 0..4)
 -- Required for `/sofa ring macro`. Finding the existing macro also needs GetMacroIndexByName (not in
 -- the export, unverified on Forever) or GetMacroInfo (used by Blizzard's macro UI).
 Rings.MACRO_APIS = { "CreateMacro", "EditMacro", "GetNumMacros", "PickupMacro" }
-
--- Calls _G[space][name](...) when it exists; nothing when it's missing or raises.
-local function PassResults(ok, ...)
-  if ok then
-    return ...
-  end
-  return nil
-end
-
-local function CallAPI(space, name, ...)
-  local api = _G[space]
-  local fn = type(api) == "table" and api[name]
-  if type(fn) ~= "function" then
-    return nil
-  end
-  return PassResults(pcall(fn, ...))
-end
 
 local function IsPlainString(value)
   return type(value) == "string" and not IsSecret(value)
@@ -843,27 +811,13 @@ function Rings.CANT_HOLD_ITEM_TEXT(name)
   return "Rings can't hold " .. name .. "."
 end
 
--- Player-typed text echoed to chat: `|` doubled so it can't start an escape sequence.
-local function EscapeTyped(text)
-  return (text:gsub("|", "||"))
-end
-
 -- The same wording as an empty ring's tap (Ring.lua).
 local function EmptyText(display)
   return ns.Ring.EMPTY_TEXT:format(display)
 end
 
-local function PrintUsage(note)
-  for _, line in ipairs(ns.RingCommands.UsageLines()) do
-    ns.Print(line)
-  end
-  if note then
-    ns.Print(note)
-  end
-end
-
--- The name `list`, `remove` and the add messages show for one saved slice.
-local function SliceName(slice)
+--- The name shown in messages for one saved slice.
+function Rings.SliceName(slice)
   local display = ns.RingDisplay
   local info = display and display.EntryInfo(slice)
   if info and IsPlainString(info.name) and info.name ~= "" then
@@ -880,7 +834,7 @@ local function Rebuild(ring)
 end
 
 ---------------------------------------------------------------------------
--- add: resolving the entry text to { kind, id, name }
+-- add: checking a kind and ID, and resolving them to { kind, id, name }
 ---------------------------------------------------------------------------
 local function IsSpellKnown(id)
   if CallAPI("C_SpellBook", "IsSpellKnown", id) == true then
@@ -902,79 +856,15 @@ local function ResolveItem(id)
   return { kind = "item", id = itemID, name = name }
 end
 
-local function ResolveSpell(id, typedName)
+local function ResolveSpell(id, fallbackName)
   local name = CallAPI("C_Spell", "GetSpellName", id)
   if not IsPlainString(name) then
-    name = typedName and EscapeTyped(typedName) or ("spell:" .. id)
+    name = fallbackName or ("spell:" .. id)
   end
   if not IsSpellKnown(id) then
     return nil, "You don't know " .. name .. "."
   end
   return { kind = "spell", id = id, name = name }
-end
-
--- Bags 0 (backpack) to NUM_BAG_SLOTS only: a reagent bag (Mainline's bag 5) would be skipped.
--- Whether Forever has one is unverified.
-local function BagCount()
-  local count = NUM_BAG_SLOTS
-  if type(count) ~= "number" or count < 0 or count > 20 then
-    count = Rings.FALLBACK_BAG_SLOTS
-  end
-  return count
-end
-
--- Bag item whose full name matches `wanted` (lowercased). Returns item ID and name, or nil plus
--- whether some bag item's name wasn't cached yet (those are requested and skipped).
-local function FindBagItem(wanted)
-  local uncached, seen = false, {}
-  for bag = 0, BagCount() do
-    local slots = tonumber(CallAPI("C_Container", "GetContainerNumSlots", bag)) or 0
-    for slot = 1, slots do
-      local id = CallAPI("C_Container", "GetContainerItemID", bag, slot)
-      if type(id) == "number" and not seen[id] then
-        seen[id] = true
-        local name = CallAPI("C_Item", "GetItemNameByID", id)
-        if IsPlainString(name) then
-          if string_lower(name) == wanted then
-            return id, name
-          end
-        else
-          uncached = true
-          CallAPI("C_Item", "RequestLoadItemDataByID", id)
-        end
-      end
-    end
-  end
-  return nil, uncached
-end
-
-local function FindSpellByName(name)
-  local id = CallAPI("C_Spell", "GetSpellIDForSpellIdentifier", name)
-  if type(id) ~= "number" then
-    local info = CallAPI("C_Spell", "GetSpellInfo", name)
-    id = type(info) == "table" and info.spellID or nil
-  end
-  if type(id) == "number" and id > 0 then
-    return id
-  end
-  return nil
-end
-
-local function ResolveName(name)
-  local itemID, itemNameOrLoading = FindBagItem(string_lower(name))
-  if itemID then
-    return { kind = "item", id = itemID, name = itemNameOrLoading }
-  end
-  local stillLoading = itemNameOrLoading == true
-  local spellID = FindSpellByName(name)
-  if spellID then
-    return ResolveSpell(spellID, name)
-  end
-  local text = "Nothing called \"" .. EscapeTyped(name) .. "\" is in your bags or spellbook."
-  if stillLoading then
-    text = text .. " Some bag items are still loading; try again in a moment."
-  end
-  return nil, text
 end
 
 -- Spec 015: mounts, pets and toys are checked by ID (read-only collection calls). The name is
@@ -1042,7 +932,7 @@ local function ResolveMacro(id)
   return nil, macros.IsRingMacro(id) and Rings.RING_MACRO_TEXT or "Couldn't add that."
 end
 
-local function ResolveEntry(entry)
+local function ResolveEntry(entry, fallbackName)
   if entry.kind == "macro" then
     return ResolveMacro(entry.id)
   elseif entry.kind == "emote" then
@@ -1050,7 +940,7 @@ local function ResolveEntry(entry)
   elseif entry.kind == "item" then
     return ResolveItem(entry.id)
   elseif entry.kind == "spell" then
-    return ResolveSpell(entry.id)
+    return ResolveSpell(entry.id, fallbackName)
   elseif entry.kind == "mount" then
     return ResolveMount(entry.id)
   elseif entry.kind == "pet" then
@@ -1058,61 +948,7 @@ local function ResolveEntry(entry)
   elseif entry.kind == "toy" then
     return ResolveToy(entry.id)
   end
-  return ResolveName(entry.name)
-end
-
--- The picker lists that name lookups reuse (RingPicker.lua), by add keyword.
-local COLLECTION_LISTS = { mount = "Mounts", pet = "Pets", toy = "Toys" }
-local COLLECTION_UNKNOWN = { mount = "collected mount", pet = "pet", toy = "toy" }
-
--- ID of the listed row whose name is `name` (case-insensitive), or nil. Placeholder rows have no
--- real name yet and never match.
-local function FindListed(kind, name)
-  local picker = ns.RingPicker
-  local list = picker and picker[COLLECTION_LISTS[kind]]
-  if type(list) ~= "function" then
-    return nil
-  end
-  local ok, rows = pcall(list, {})
-  if not ok or type(rows) ~= "table" then
-    return nil
-  end
-  local wanted = string_lower(name)
-  for _, row in ipairs(rows) do
-    if not row.loading and IsPlainString(row.name) and string_lower(row.name) == wanted then
-      return row.id
-    end
-  end
-  return nil
-end
-
-local function ToyFilterNote()
-  local picker = ns.RingPicker
-  local hiding = picker and picker.ToyFilterHiding
-  if type(hiding) == "function" and select(2, pcall(hiding)) == true then
-    return " Your Toy Box filters hide some toys (Collections > Toys)."
-  end
-  return ""
-end
-
--- `add mount|pet|toy ...` text to a collection ID: id, or nil plus the message.
-local function CollectionID(entry)
-  local kind = entry.kind
-  if entry.id then
-    return entry.id
-  elseif entry.spellID then
-    local id = CallAPI("C_MountJournal", "GetMountFromSpell", entry.spellID)
-    if type(id) == "number" and not IsSecret(id) and id > 0 then
-      return id
-    end
-    return nil, "That isn't a mount."
-  end
-  local id = FindListed(kind, entry.name)
-  if id then
-    return id
-  end
-  local text = "No " .. COLLECTION_UNKNOWN[kind] .. " named " .. EscapeTyped(entry.name) .. "."
-  return nil, kind == "toy" and (text .. ToyFilterNote()) or text
+  return nil, "Couldn't add that."
 end
 
 ---------------------------------------------------------------------------
@@ -1132,50 +968,18 @@ local function HasMacroAPIs()
   return type(GetMacroIndexByName) == "function" or type(GetMacroInfo) == "function"
 end
 
-local function MacroLimit(key, fallback)
-  local consts = type(Constants) == "table" and Constants.MacroConsts
-  local max = type(consts) == "table" and consts[key]
-  if type(max) ~= "number" or max < 1 then
-    max = fallback
-  end
-  return max
-end
-
-local function MaxAccountMacros()
-  return MacroLimit("MAX_ACCOUNT_MACROS", Rings.MACRO_FALLBACK_MAX)
-end
-
-local function MaxCharacterMacros()
-  return MacroLimit("MAX_CHARACTER_MACROS", Rings.MACRO_CHAR_FALLBACK_MAX)
-end
-
--- Account and character macro counts (0 when unreadable).
-local function MacroCounts()
-  local account, character = PassResults(pcall(GetNumMacros))
-  return tonumber(account) or 0, tonumber(character) or 0
-end
-
--- name, icon, body of the macro at `index`; nothing when GetMacroInfo is missing or raises.
-local function MacroInfo(index)
-  if type(GetMacroInfo) ~= "function" then
-    return nil
-  end
-  return PassResults(pcall(GetMacroInfo, index))
-end
-
 -- Index of the macro called `name` among first..last, where `count` macros are in use. Uses
 -- GetMacroIndexByName only when it answers inside that range (it returns the first match, which
 -- may be in the other list); otherwise scans with GetMacroInfo.
 local function FindMacro(name, first, last, count)
   if type(GetMacroIndexByName) == "function" then
-    local index = PassResults(pcall(GetMacroIndexByName, name))
-    if type(index) == "number" and not IsSecret(index) and index >= first and index <= last then
+    local ok, index = pcall(GetMacroIndexByName, name)
+    if ok and type(index) == "number" and not IsSecret(index) and index >= first and index <= last then
       return index
     end
   end
   for index = first, math_min(first + count - 1, last) do
-    local found = MacroInfo(index)
-    if IsPlainString(found) and found == name then
+    if ns.RingMacros.Read(index) == name then
       return index
     end
   end
@@ -1184,15 +988,15 @@ end
 
 -- Index of this character's macro called `name`, or nil (spec 009 rule 2).
 local function FindCharacterMacro(name)
-  local base = MaxAccountMacros()
-  local _, count = MacroCounts()
-  return FindMacro(name, base + 1, base + MaxCharacterMacros(), count)
+  local base, max = ns.RingMacros.Limits()
+  local _, count = ns.RingMacros.Counts()
+  return FindMacro(name, base + 1, base + max, count or 0)
 end
 
 -- Index of an account macro called `name`, or nil. Read only: nothing ever writes to it.
 local function FindAccountMacro(name)
-  local count = MacroCounts()
-  return FindMacro(name, 1, MaxAccountMacros(), count)
+  local max = ns.RingMacros.Limits()
+  return FindMacro(name, 1, max, ns.RingMacros.Counts() or 0)
 end
 
 local ICON_LOOKUPS = {
@@ -1238,11 +1042,10 @@ Rings.WantedIcon = WantedIcon
 -- The macro's chosen icon (spec 009 rule 6), or nil when it can't be read or is secret.
 local function CurrentIcon(index)
   local icon
-  local api = C_Macro
-  if type(api) == "table" and type(api.GetSelectedMacroIcon) == "function" then
-    icon = PassResults(pcall(api.GetSelectedMacroIcon, index))
+  if type(C_Macro) == "table" and type(C_Macro.GetSelectedMacroIcon) == "function" then
+    icon = CallAPI("C_Macro", "GetSelectedMacroIcon", index)
   else
-    icon = select(2, MacroInfo(index))
+    icon = select(2, ns.RingMacros.Read(index))
   end
   if IsSecret(icon) then
     return nil
@@ -1289,9 +1092,9 @@ end
 -- rewritten and a Sofabound icon gets the wanted one. Returns the index to pick up, or false when
 -- the edit raised.
 local function UpdateMacro(index, record, body, wanted)
-  local oldBody = select(3, MacroInfo(index))
+  local oldBody = select(3, ns.RingMacros.Read(index))
   local newBody = nil
-  if not IsPlainString(oldBody) or oldBody ~= body then
+  if oldBody ~= body then -- also when it can't be read
     newBody = body
   end
   local icon = IconToSet(index, record, wanted)
@@ -1312,8 +1115,9 @@ end
 -- Creates the character macro with the wanted icon. Returns its index, nil when every character
 -- slot is taken, or false when CreateMacro raised or gave no index.
 local function CreateCharacterMacro(record, name, body, wanted)
-  local _, count = MacroCounts()
-  if count >= MaxCharacterMacros() then
+  local _, count = ns.RingMacros.Counts()
+  local _, max = ns.RingMacros.Limits()
+  if (count or 0) >= max then
     return nil
   end
   local index = WrittenIndex(pcall(CreateMacro, name, wanted, body, true))
@@ -1351,19 +1155,6 @@ function Rings.EnsureMacro(ring)
     return nil, Rings.MACRO_FAILED_TEXT, note
   end
   return index, nil, note
-end
-
-local function Macro(ring)
-  local index, message, note = Rings.EnsureMacro(ring)
-  if index then
-    PickupMacro(index)
-    ns.Print("The " .. ring.names.macro .. " macro is on your cursor. Drop it on an action bar slot.")
-  else
-    ns.Print(message)
-  end
-  if note then
-    ns.Print(note)
-  end
 end
 
 -- After a ring edit that changed the saved record: the attributes, then the macro's icon.
@@ -1409,6 +1200,15 @@ local function Usable()
   local rings, usable = RingData.Normalize(ns.charDB.rings)
   ns.charDB.rings = rings
   return rings, usable
+end
+
+--- The saved records the player can see: the first MAX_RINGS usable ones (empty without saved data).
+function Rings.VisibleRecords()
+  if type(ns.charDB) ~= "table" then
+    return {}
+  end
+  local _, usable = Usable()
+  return RingData.Visible(usable)
 end
 
 -- Takes a ring out of the registry and the list order. Its frames stay (retired or idle).
@@ -1521,8 +1321,9 @@ end
 -- ("toy", id = item ID) to the ring, with `/sofa ring add`'s rules and texts. An emote ("emote",
 -- id = a token such as "DANCE") and a macro ("macro", id = "<scope>:<name>") have string IDs. A macro
 -- that opens a ring is refused, and so is an item with no use (Rings.ItemHasNoUse); an item whose data
--- isn't loaded is added. Returns ok, message.
-function Rings.AddEntry(ring, kind, id)
+-- isn't loaded is added. `fallbackName` (optional) names a spell in the message when the client doesn't.
+-- Returns ok, message.
+function Rings.AddEntry(ring, kind, id, fallbackName)
   local why = RingRefusal(ring)
   if why then
     return false, why
@@ -1530,133 +1331,15 @@ function Rings.AddEntry(ring, kind, id)
   if not RingData.IsValidSliceID(kind, id) then
     return false, "Couldn't add that."
   end
-  local resolved, failed = ResolveEntry({ kind = kind, id = id })
+  local resolved, failed = ResolveEntry({ kind = kind, id = id }, fallbackName)
   if not resolved then
     return false, failed
   end
   return AddResolved(ring, resolved)
 end
 
----------------------------------------------------------------------------
--- `add <item>` with an item whose data isn't loaded yet (032 F1, probe P1: it has no name and no
--- spell until it loads, so the no-use rule can't be checked). The data is requested, nothing is
--- printed yet, and { ring ID, item ID } waits here (one per ring and item, not saved: a reload drops
--- it, silently). GET_ITEM_INFO_RECEIVED or ITEM_DATA_LOAD_RESULT for the item runs the add again
--- through Rings.AddEntry and prints its message once; a failed load prints the unknown-item text.
--- Whether those events fire on Forever after RequestLoadItemDataByID is unconfirmed (P1 only saw the
--- data by polling), so a C_Timer.After chain also checks every ITEM_POLL_SECONDS while anything waits:
--- a poll that sees the name finishes the add the same way, and after ITEM_POLL_COUNT polls the add
--- goes ahead unloaded, through Rings.AddEntry as before 032 F1 (not refused, since it can't be
--- checked), so the command is never silent. Event or poll, whichever comes first, prints once.
--- C_Timer is read at call time; without it only the events finish an add.
----------------------------------------------------------------------------
-Rings.ITEM_POLL_SECONDS = 1
-Rings.ITEM_POLL_COUNT = 10
-
-local pendingItemAdds = {} -- { ringID, key, itemID, polls }, in request order
-local polling = false -- a poll is queued
-local SchedulePoll -- forward
-
-local function IsPendingItemAdd(key, itemID)
-  for _, pending in ipairs(pendingItemAdds) do
-    if pending.key == key and pending.itemID == itemID then
-      return true
-    end
-  end
-  return false
-end
-
--- True when `id` is a real item whose name isn't loaded: its data is requested and the add waits
--- (a repeat while it waits prints nothing either). False when the add can run now.
-local function WaitForItem(ring, id)
-  if not RingData.IsValidSliceID("item", id) then
-    return false
-  end
-  local itemID = CallAPI("C_Item", "GetItemInfoInstant", id)
-  if type(itemID) ~= "number" or IsSecret(itemID) or itemID <= 0 then
-    return false
-  end
-  if IsPlainString(CallAPI("C_Item", "GetItemNameByID", itemID)) then
-    return false
-  end
-  CallAPI("C_Item", "RequestLoadItemDataByID", itemID)
-  if not IsPendingItemAdd(ring.key, itemID) then
-    pendingItemAdds[#pendingItemAdds + 1] = {
-      ringID = ring.id, key = ring.key, itemID = itemID, polls = Rings.ITEM_POLL_COUNT,
-    }
-  end
-  SchedulePoll()
-  return true
-end
-
--- Runs a waiting add again (its data loaded, or the polls ran out) and prints its message.
-local function FinishItemAdd(pending)
-  local _, message = Rings.AddEntry(Rings.Get(pending.ringID), "item", pending.itemID)
-  ns.Print(message)
-end
-
--- One poll: finishes each waiting add whose name is now loaded, or whose polls ran out.
-local function PollPendingItems()
-  polling = false
-  local due, kept = {}, {}
-  for _, pending in ipairs(pendingItemAdds) do
-    pending.polls = pending.polls - 1
-    if pending.polls <= 0 or IsPlainString(CallAPI("C_Item", "GetItemNameByID", pending.itemID)) then
-      due[#due + 1] = pending
-    else
-      kept[#kept + 1] = pending
-    end
-  end
-  pendingItemAdds = kept
-  for _, pending in ipairs(due) do
-    FinishItemAdd(pending)
-  end
-  SchedulePoll()
-end
-
--- Queues the next poll while anything waits (one at a time); nothing without C_Timer.
-SchedulePoll = function()
-  local after = C_Timer and C_Timer.After
-  if polling or #pendingItemAdds == 0 or type(after) ~= "function" then
-    return
-  end
-  polling = true
-  after(Rings.ITEM_POLL_SECONDS, PollPendingItems)
-end
-
--- The pending adds for `itemID`, taken out of the list (so the second load event finds none).
-local function TakePendingItemAdds(itemID)
-  local taken, kept = {}, {}
-  for _, pending in ipairs(pendingItemAdds) do
-    if pending.itemID == itemID then
-      taken[#taken + 1] = pending
-    else
-      kept[#kept + 1] = pending
-    end
-  end
-  pendingItemAdds = kept
-  return taken
-end
-
-local function OnItemLoaded(itemID, success)
-  if #pendingItemAdds == 0 or type(itemID) ~= "number" or IsSecret(itemID) then
-    return
-  end
-  local failed = success == false
-  for _, pending in ipairs(TakePendingItemAdds(itemID)) do
-    if failed then
-      ns.Print(Rings.UNKNOWN_ITEM_TEXT(itemID))
-    else
-      FinishItemAdd(pending)
-    end
-  end
-end
-
-ns.RegisterEvent("GET_ITEM_INFO_RECEIVED", OnItemLoaded)
-ns.RegisterEvent("ITEM_DATA_LOAD_RESULT", OnItemLoaded)
-
--- The "no such slice" text for a ring with `count` slices.
-local function NoSuchSlice(display, count)
+--- The refusal for a slot that isn't one of the ring's `count` slices.
+function Rings.NO_SUCH_SLICE_TEXT(display, count)
   return display .. " has no such slice. Pick 1 to " .. count .. " (see /sofa ring list)."
 end
 
@@ -1683,9 +1366,9 @@ function Rings.RemoveSlot(ring, slot)
     return false, why
   end
   local display, slices = ring.names.display, ring.record.slices
-  local name = IsSlot(slices, slot) and SliceName(slices[slot])
+  local name = IsSlot(slices, slot) and Rings.SliceName(slices[slot])
   if not name or not RingData.RemoveSlice(ring.record, slot) then
-    return false, NoSuchSlice(display, #slices)
+    return false, Rings.NO_SUCH_SLICE_TEXT(display, #slices)
   end
   Changed(ring)
   return true, "Removed " .. name .. " from " .. display .. "."
@@ -1700,10 +1383,10 @@ function Rings.MoveSlot(ring, from, to)
   local display, slices = ring.names.display, ring.record.slices
   local slice = IsSlot(slices, from) and slices[from]
   if not slice or not RingData.MoveSlice(ring.record, from, to) then
-    return false, NoSuchSlice(display, #slices)
+    return false, Rings.NO_SUCH_SLICE_TEXT(display, #slices)
   end
   Changed(ring)
-  return true, "Moved " .. SliceName(slice) .. " to slot " .. to .. " of " .. display .. "."
+  return true, "Moved " .. Rings.SliceName(slice) .. " to slot " .. to .. " of " .. display .. "."
 end
 
 --- Swaps slots `a` and `b`. Returns ok, message.
@@ -1714,7 +1397,7 @@ function Rings.SwapSlots(ring, a, b)
   end
   local display, slices = ring.names.display, ring.record.slices
   if not RingData.SwapSlices(ring.record, a, b) then
-    return false, NoSuchSlice(display, #slices)
+    return false, Rings.NO_SUCH_SLICE_TEXT(display, #slices)
   end
   Changed(ring)
   return true, "Swapped slots " .. a .. " and " .. b .. " of " .. display .. "."
@@ -1781,8 +1464,8 @@ function Rings.RING_EXISTS_TEXT(newID)
 end
 
 local function IsCharacterIndex(index)
-  local base = MaxAccountMacros()
-  return type(index) == "number" and index > base and index <= base + MaxCharacterMacros()
+  local base, max = ns.RingMacros.Limits()
+  return type(index) == "number" and index > base and index <= base + max
 end
 
 -- Deletes this character's macro with the ring's name. Returns "deleted", "none" (no such
@@ -1928,245 +1611,3 @@ function Rings.Rename(id, newID)
   NotifyChange(moved)
   return true, "Renamed " .. oldNames.display .. " to " .. newNames.display .. "." .. macroText
 end
-
----------------------------------------------------------------------------
--- Subcommands
----------------------------------------------------------------------------
-local function List(record, display)
-  local slices = record.slices
-  if #slices == 0 then
-    ns.Print(EmptyText(display))
-    return
-  end
-  ns.Print(display .. ":")
-  for i, slice in ipairs(slices) do
-    ns.Print("  " .. i .. ". " .. SliceName(slice) .. " (" .. slice.kind .. ")")
-  end
-end
-
-local function Add(ring, rest)
-  local entry = ns.RingCommands.ParseEntry(rest)
-  if not entry then
-    ns.Print("Add what? /sofa ring add <item or spell>, or add mount|pet|toy <name or link>")
-    return
-  end
-  if entry.kind == "usage" then
-    ns.Print(ns.RingCommands.COLLECTION_USAGE[entry.word])
-    return
-  end
-  local _, message
-  if COLLECTION_LISTS[entry.kind] then
-    local refusal = RingRefusal(ring)
-    local id, why
-    if not refusal then
-      id, why = CollectionID(entry)
-    end
-    if id then
-      _, message = Rings.AddEntry(ring, entry.kind, id)
-    else
-      message = refusal or why
-    end
-  elseif entry.kind == "name" then
-    -- Names resolve here (bags, then spellbook); the save goes through the same checks.
-    local resolved, why = ResolveName(entry.name)
-    if resolved then
-      local refusal = RingRefusal(ring)
-      if refusal then
-        message = refusal
-      else
-        _, message = AddResolved(ring, resolved)
-      end
-    else
-      message = why
-    end
-  elseif entry.kind == "item" and not RingRefusal(ring) and WaitForItem(ring, entry.id) then
-    return -- printed once the item's data loads (see WaitForItem)
-  else
-    _, message = Rings.AddEntry(ring, entry.kind, entry.id)
-  end
-  ns.Print(message)
-end
-
-local function Remove(ring, rest)
-  local index = string_match(rest, "^%d+$") and tonumber(rest)
-  local _, message = Rings.RemoveSlot(ring, index or 0)
-  ns.Print(message)
-end
-
-local function Clear(ring)
-  local _, message = Rings.ClearRing(ring)
-  ns.Print(message)
-end
-
-local function ParseSlot(text)
-  local a, b = string_match(text, "^(%d+)%s+(%d+)$")
-  if a then
-    return tonumber(a), tonumber(b)
-  end
-  return nil
-end
-
-local function Move(ring, rest)
-  local display, count = ring.names.display, #ring.record.slices
-  if count == 0 then
-    ns.Print(EmptyText(display))
-    return
-  end
-  local from, to = ParseSlot(rest)
-  if not from or from < 1 or from > count or to < 1 or to > count then
-    ns.Print(NoSuchSlice(display, count) .. " Use /sofa ring move <from> <to>.")
-    return
-  end
-  local _, message = Rings.MoveSlot(ring, from, to)
-  ns.Print(message)
-end
-
-local function Delete(ring)
-  local _, message = Rings.Delete(ring.id)
-  ns.Print(message)
-end
-
-local function Rename(ring, rest)
-  if rest == "" then
-    ns.Print(ns.RingCommands.RENAME_USAGE)
-    return
-  end
-  local _, message = Rings.Rename(ring.id, rest)
-  ns.Print(message)
-end
-
-local EDITS = {
-  add = Add, remove = Remove, clear = Clear, macro = Macro, move = Move, delete = Delete,
-  rename = Rename,
-}
-
---- The text for a saved ring past the first MAX_RINGS, which has no frames this session.
-function Rings.HIDDEN_RING_TEXT(id)
-  return RingData.Names(id).display .. " isn't shown (only the first " .. RingData.MAX_RINGS
-    .. " rings are). Delete a ring to show it."
-end
-
---- The text for an ID that isn't a saved ring (the typed ID's `|` doubled).
-function Rings.UNKNOWN_RING_TEXT(typed)
-  return "No ring named " .. EscapeTyped(typed) .. ". /sofa ring list shows your rings."
-end
-
--- The saved records the player can see: the first MAX_RINGS usable ones (empty without saved data).
-local function VisibleRecords()
-  if type(ns.charDB) ~= "table" then
-    return {}
-  end
-  local _, usable = Usable()
-  return RingData.Visible(usable)
-end
-
-local function IsVisible(record)
-  for _, visible in ipairs(VisibleRecords()) do
-    if visible == record then
-      return true
-    end
-  end
-  return false
-end
-
-local function ListAll()
-  local records = VisibleRecords()
-  if #records == 0 then
-    ns.Print(Rings.NO_RINGS_TEXT)
-    return
-  end
-  for _, record in ipairs(records) do
-    local count = #record.slices
-    ns.Print(RingData.Names(record.id).display .. ": " .. count .. (count == 1 and " slice" or " slices"))
-  end
-end
-
-local function OpenEditor()
-  local editor = ns.RingEditor
-  if type(editor) == "table" and type(editor.Open) == "function" then
-    editor.Open()
-  else
-    PrintUsage()
-  end
-end
-
-local function NewRing()
-  local ok, result = Rings.Create()
-  ns.Print(ok and ("Created " .. result.names.display .. ".") or result)
-end
-
--- Handles the subcommands that take no ring. Returns true when it did.
-local function HandleNoRing(parsed)
-  if parsed.sub == "open" then
-    OpenEditor()
-  elseif parsed.sub == "new" then
-    if InCombatLockdown() then
-      ns.Print(Rings.COMBAT_TEXT)
-    else
-      NewRing()
-    end
-  elseif parsed.sub == "list" and not parsed.id then
-    ListAll()
-  else
-    return false
-  end
-  return true
-end
-
--- The saved record a command without an ID means: the first visible ring.
-local function DefaultRecord()
-  return VisibleRecords()[1]
-end
-
---- `/sofa ring ...` handler. `list` works in combat; every edit is refused there.
-function Rings.HandleCommand(args)
-  local parsed = ns.RingCommands.Parse(args)
-  if not parsed.ok then
-    if parsed.reason == "badid" then
-      ns.Print(RingData.ID_RULES_TEXT)
-    elseif parsed.reason == "spaces" then
-      PrintUsage(ns.RingCommands.SPACES_NOTE)
-    else
-      PrintUsage()
-    end
-    return
-  end
-  if HandleNoRing(parsed) then
-    return
-  end
-  local record
-  if parsed.id then
-    record = Rings.Record(parsed.id)
-    if not record then
-      ns.Print(Rings.UNKNOWN_RING_TEXT(parsed.id))
-      return
-    end
-  else
-    record = DefaultRecord()
-    if not record then
-      ns.Print(Rings.NO_RINGS_TEXT)
-      return
-    end
-  end
-  if parsed.sub == "list" then
-    List(record, RingData.Names(record.id).display)
-    return
-  end
-  if InCombatLockdown() then
-    ns.Print(Rings.COMBAT_TEXT)
-    return
-  end
-  local ring = Rings.Get(record.id)
-  if not ring then
-    ns.Print(IsVisible(record) and Rings.UNAVAILABLE_TEXT or Rings.HIDDEN_RING_TEXT(record.id))
-    return
-  end
-  local edit = EDITS[parsed.sub]
-  if edit then
-    edit(ring, parsed.rest)
-  else
-    PrintUsage()
-  end
-end
-
-ns.RegisterSlashCommand("ring", Rings.HandleCommand, "Manage your controller item rings (see /sofa ring help)")

@@ -33,11 +33,16 @@ end
 local function Limit(key, fallback)
   local consts = type(Constants) == "table" and Constants.MacroConsts
   local max = type(consts) == "table" and Plain(consts[key], "number")
-  return max and max >= 1 and max or fallback
+  return max and max >= 1 and max % 1 == 0 and max or fallback
 end
 
--- The number of account and character macros; each is nil when it can't be read.
-local function Counts()
+--- The most account and character macros the game allows. Character macros' indexes follow the account limit.
+function RingMacros.Limits()
+  return Limit("MAX_ACCOUNT_MACROS", 120), Limit("MAX_CHARACTER_MACROS", 30)
+end
+
+--- The number of account and character macros; each is nil when it can't be read.
+function RingMacros.Counts()
   if type(GetNumMacros) ~= "function" then
     return nil
   end
@@ -48,9 +53,9 @@ local function Counts()
   return Plain(account, "number"), Plain(character, "number")
 end
 
--- The macro's name, icon and text; each is nil when it can't be read.
-local function ReadMacro(index)
-  if type(GetMacroInfo) ~= "function" then
+--- The macro's name, icon and text now, not from the snapshot; each is nil when it can't be read.
+function RingMacros.Read(index)
+  if type(GetMacroInfo) ~= "function" or not Plain(index, "number") then
     return nil
   end
   local ok, name, icon, text = pcall(GetMacroInfo, index)
@@ -67,7 +72,7 @@ local function Fold(name)
 end
 
 local function AddMacro(snap, scope, index)
-  local name, icon, text = ReadMacro(index)
+  local name, icon, text = RingMacros.Read(index)
   if not name then
     snap.unread = true
     return
@@ -100,11 +105,11 @@ end
 -- name or a count couldn't be read).
 local function Scan()
   local snap = { byIndex = {}, byID = {}, listed = {}, holders = {}, ringIDs = {} }
-  local account, character = Counts()
+  local account, character = RingMacros.Counts()
   snap.unread = not account or not character
-  local accountMax = Limit("MAX_ACCOUNT_MACROS", 120)
+  local accountMax, characterMax = RingMacros.Limits()
   AddList(snap, "account", 0, account or 0, accountMax)
-  AddList(snap, "character", accountMax, character or 0, Limit("MAX_CHARACTER_MACROS", 30))
+  AddList(snap, "character", accountMax, character or 0, characterMax)
   for _, macro in ipairs(snap.listed) do
     if snap.byID[OTHER_SCOPE[macro.scope] .. ":" .. macro.name] then
       macro.displayName = macro.name .. SUFFIXES[macro.scope]
@@ -138,7 +143,7 @@ local function Fresh(map, key)
   if not macro then
     return nil
   end
-  local name, icon, text = ReadMacro(macro.index)
+  local name, icon, text = RingMacros.Read(macro.index)
   if name == macro.name and text == macro.text then
     macro.icon = icon
     return macro

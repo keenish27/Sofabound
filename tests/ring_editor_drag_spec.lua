@@ -1118,11 +1118,11 @@ describe("RingEditorDrag ring tab drags (spec 018 T4)", function()
   end
   -- Runs `fn` with ShowError and ns.Print logged in call order; returns the log.
   local function CallLog(fn)
-    local log, showError, print = {}, ns.RingBarActions.ShowError, ns.Print
-    ns.RingBarActions.ShowError = function(text) log[#log + 1] = "red:" .. text end
+    local log, showError, print = {}, ns.ShowError, ns.Print
+    ns.ShowError = function(text) log[#log + 1] = "red:" .. text end
     ns.Print = function(text) log[#log + 1] = "chat:" .. text end
     fn()
-    ns.RingBarActions.ShowError, ns.Print = showError, print
+    ns.ShowError, ns.Print = showError, print
     return log
   end
 

@@ -39,7 +39,7 @@ local RING_NAME = "Ring %s"
 
 local panel, onHide, view
 
-local function Text(entry) return RingBarLayout.Text(_G, entry[1], entry[2]) end
+local function Text(entry) return ns.Util.Text(_G, entry[1], entry[2]) end
 
 ---------------------------------------------------------------------------
 -- Making it
