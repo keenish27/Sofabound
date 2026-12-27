@@ -52,16 +52,14 @@ describe("What's New notes (spec 041 AC10)", function()
     end
   end)
 
-  it("are the 0.12.2 ones", function()
-    assert.same({ version = "0.12.2",
-      { heading = "Cooldowns in Combat", text = "Spells on your rings and flyouts now show their cooldown in "
-        .. "combat too, and stay greyed until they're ready." },
-      { heading = "Turn Stealth and Forms Off", text = "Using the slice again should now turn it off, in combat "
-        .. "too. This is for Stealth, Prowl, druid forms, Ghost Wolf and Shadowform." },
-      { heading = "Mount From a Form", text = "Druids and shamans: out of combat, pick a mount on a ring while in a "
-        .. "form. You should leave the form and mount up in one go." },
-      { heading = "Tell Me if It Doesn't Work", text = "I couldn't test the Stealth, form and mount fixes myself. If "
-        .. "one doesn't work for you, please leave a comment on Sofabound's CurseForge page." },
+  it("are the 0.12.3 ones", function()
+    assert.same({ version = "0.12.3",
+      { heading = "Ring Sounds", text = "Rings now sound like Blizzard's Start menu when they open, close and "
+        .. "move between slices. Flyouts stay silent." },
+      { heading = "Clearer Button Hints", text = "The ring editor and the settings now only show X, Y, LB and RB "
+        .. "when they do something." },
+      { heading = "Tell Me if It Doesn't Work", text = "I couldn't test 0.12.2's Stealth, form and mount fixes "
+        .. "myself. If one doesn't work for you, please leave a comment on Sofabound's CurseForge page." },
     }, Notes.NOTES)
   end)
 
