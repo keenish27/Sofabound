@@ -320,7 +320,61 @@ describe("SettingsState (spec 038 T2)", function()
       State.SetMode(state, "dialog")
       assert.equal("", Footer(canGoBack))
     end
-    state = State.New({ Pages()[1] })
-    assert.is_false(State.Prompts(state, false)[2].enabled) -- nowhere for LB/RB to go
+  end)
+
+  it("LB/RB is there only when it can change the page; A and B stay (spec 045 AC8)", function()
+    for _, pages in ipairs({ { Pages()[1] }, Pages() }) do
+      for index = 1, #pages do
+        for _, area in ipairs({ "list", "rows", "defaults" }) do
+          for _, mode in ipairs({ "browse", "choices", "dialog" }) do
+            local function Make()
+              local s = State.New(pages)
+              State.SelectPage(s, index)
+              if area == "rows" then State.FocusRow(s, pages[index].rows[1].id) end
+              if area == "defaults" then State.FocusDefaults(s) end
+              State.SetMode(s, mode)
+              return s
+            end
+            local p = State.Prompts(Make(), false)
+            local where = table.concat({ #pages, index, area, mode }, " ")
+            if mode == "dialog" then
+              assert.same({}, p, where) -- the dialog's buttons show its keys
+            else
+              local acts = State.Handle(Make(), "LB") ~= nil or State.Handle(Make(), "RB") ~= nil
+              assert.equal(acts, p[2] ~= nil, where)
+              assert.is_true(p[1].enabled, where)
+              assert.is_true(p[3].enabled, where)
+              if p[2] then assert.is_true(p[2].enabled, where) end
+            end
+          end
+        end
+      end
+    end
+  end)
+
+  it("uses Blizzard's Select, Back, Close and Cancel, else the English words (spec 045 AC9)", function()
+    local ALL = { ACTION_LABEL_SELECT = "Wahl", FRAME_ACTION_BACK = "Zur", FRAME_ACTION_CLOSE = "Zu",
+      FRAME_ACTION_CANCEL = "Abbruch" }
+    local function Words(globals)
+      local out = {}
+      local function Add(canGoBack)
+        local p = State.Prompts(state, canGoBack, globals)
+        out[#out + 1] = p[1].label .. "/" .. p[3].label
+      end
+      State.SetMode(state, "browse")
+      Add(false)
+      Add(true)
+      State.SetMode(state, "choices")
+      Add(false)
+      return out
+    end
+    local english = { "Select/Close", "Select/Back", "Select/Cancel" }
+    assert.same({ "Wahl/Zu", "Wahl/Zur", "Wahl/Abbruch" }, Words(ALL))
+    assert.same(english, Words(nil))
+    assert.same(english, Words({}))
+    assert.same(english, Words({ ACTION_LABEL_SELECT = 5, FRAME_ACTION_BACK = {}, FRAME_ACTION_CLOSE = false,
+      FRAME_ACTION_CANCEL = "" }))
+    ALL.FRAME_ACTION_CLOSE = nil
+    assert.same({ "Wahl/Close", "Wahl/Zur", "Wahl/Abbruch" }, Words(ALL))
   end)
 end)

@@ -31,3 +31,13 @@ function Util.Text(globals, name, fallback)
   if type(value) == "string" and value ~= "" then return value end
   return fallback
 end
+
+local BUTTON_WORDS = {
+  Select = "ACTION_LABEL_SELECT", Back = "FRAME_ACTION_BACK",
+  Close = "FRAME_ACTION_CLOSE", Cancel = "FRAME_ACTION_CANCEL",
+}
+
+--- Blizzard's footer word for "Select", "Back", "Close" or "Cancel", else that English word.
+function Util.ButtonText(globals, word)
+  return Util.Text(globals, BUTTON_WORDS[word], word)
+end

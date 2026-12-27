@@ -39,6 +39,18 @@ describe("Util.Text", function()
   end)
 end)
 
+describe("Util.ButtonText", function()
+  it("reads each word's Blizzard global, else gives the word", function()
+    local ButtonText = wow.LoadAddon().Util.ButtonText
+    local names = { Select = "ACTION_LABEL_SELECT", Back = "FRAME_ACTION_BACK", Close = "FRAME_ACTION_CLOSE",
+      Cancel = "FRAME_ACTION_CANCEL" }
+    for word, name in pairs(names) do
+      assert.equal("x", ButtonText({ [name] = "x" }, word))
+      assert.equal(word, ButtonText({}, word))
+    end
+  end)
+end)
+
 describe("Core", function()
   it("TOC lists every addon .lua file", function()
     local listed = {}
@@ -248,7 +260,7 @@ describe("Core", function()
     assert.truthy(table.concat(wow.chat, "\n"):find("/sofa echo", 1, true))
   end)
 
-  it("old slash names are gone and the help carries the Sofabound prefix (spec 019 AC4)", function()
+  it("old slash names are gone and only the help's first line has the prefix (spec 019 AC4, 045 AC11)", function()
     local OLD = "Couch" .. "craft"
     wow.LoadAndInit()
     assert.is_nil(_G["SLASH_" .. OLD:upper() .. "1"])
@@ -257,10 +269,16 @@ describe("Core", function()
     assert.is_nil(_G["SLASH_" .. OLD:upper() .. "3"])
     wow.chat = {}
     _G.SlashCmdList.SOFABOUND("help")
-    assert.is_true(#wow.chat > 0)
-    for _, line in ipairs(wow.chat) do
+    assert.is_true(#wow.chat > 2)
+    for i, line in ipairs(wow.chat) do
       local plain = line:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
-      assert.is_truthy(plain:find("^Sofabound: "), plain)
+      if i == 1 then
+        assert.equal("Sofabound: Commands:", plain)
+      elseif i == #wow.chat then
+        assert.equal("/sofabound works too.", plain)
+      else
+        assert.is_truthy(plain:find("^/sofa .- %- %u%l+"), plain)
+      end
       assert.is_nil(plain:find("/" .. "cc[^%a]"), plain)
       assert.is_nil(plain:find("/" .. "cc$"), plain)
     end

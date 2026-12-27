@@ -688,8 +688,6 @@ describe("RingDisplay (spec 008 T6)", function()
     end)
   end)
 
-  -- Spec 026 T3 (AC10): while a flick holds a stick direction, the highlight shows the slot the
-  -- release will use (the header's flick-aim, through Ring.GetFlickAim); otherwise the live stick.
   describe("sounds and the grey highlight (spec 045)", function()
     local NAMES = { [370991] = "open", [370996] = "highlight", [371001] = "close" }
 
@@ -918,6 +916,8 @@ describe("RingDisplay (spec 008 T6)", function()
     end)
   end)
 
+  -- Spec 026 T3 (AC10): while a flick holds a stick direction, the highlight shows the slot the
+  -- release will use (the header's flick-aim, through Ring.GetFlickAim); otherwise the live stick.
   describe("flick aim (spec 026 AC10)", function()
     local function Push(key) assert.is_true(wow.KeyDown(key)) end
     local function Release(key) assert.is_true(wow.ReleaseKey(key)) end

@@ -26,11 +26,12 @@ local function EscapeTyped(text)
 end
 
 local function PrintUsage(note)
-  for _, line in ipairs(ns.RingCommands.UsageLines()) do
-    ns.Print(line)
+  for i, line in ipairs(ns.RingCommands.UsageLines()) do
+    local say = i == 1 and ns.Print or ns.PrintRaw
+    say(line)
   end
   if note then
-    ns.Print(note)
+    ns.PrintRaw(note)
   end
 end
 
@@ -488,4 +489,4 @@ function RingCommandHandler.Handle(args)
   end
 end
 
-ns.RegisterSlashCommand("ring", RingCommandHandler.Handle, "Manage your controller item rings (see /sofa ring help)")
+ns.RegisterSlashCommand("ring", RingCommandHandler.Handle, "Manage your rings from chat (see /sofa ring help)")

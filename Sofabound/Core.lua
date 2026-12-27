@@ -214,9 +214,9 @@ local function PrintHelp()
   end
   sort(names)
   for _, name in ipairs(names) do
-    ns.Print("  /sofa " .. name .. " - " .. commands[name].help)
+    ns.PrintRaw("/sofa " .. name .. " - " .. commands[name].help)
   end
-  ns.Print("/sofabound works too.")
+  ns.PrintRaw("/sofabound works too.")
 end
 
 ns.RegisterSlashCommand("help", PrintHelp, "Show this list")

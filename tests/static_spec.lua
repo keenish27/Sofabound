@@ -4116,7 +4116,8 @@ end]=]
       '  return ns.Util.Text(_G, "ERR_GAMEPAD_CANNOT_CLEAR_ACTION", RingBarActions.CANT_UNBIND_FALLBACK)',
     },
     ["RingDisplay.lua"] = { "  local api = _G[space]", "  local color = _G[name]" },
-    ["RingEditor.lua"] = { -- Blizzard's DELETE, EMPTY and SETTINGS labels, read only
+    ["RingEditor.lua"] = { -- Blizzard's DELETE, EMPTY, SETTINGS and footer labels, read only
+      "  ControllerUI.SetFooterPrompts(footer, RingEditorState.Prompts(state, Context(rings), _G), refreshLook)",
       '  slot.empty:SetText(ns.Util.Text(_G, "EMPTY", "Empty"))',
       '  local label = name == "delete" and ns.Util.Text(_G, "DELETE", RingEditor.BUTTON_LABELS.delete)',
       '  local button = WindowParts.NewRedButton(frame, at.w, BUTTON_H, '
@@ -4144,7 +4145,8 @@ end]=]
     ["Rings.lua"] = { { '    if type(_G[name]) ~= "function" then', 2 } },
     ["SettingsDefaults.lua"] = { -- spec 038: Blizzard's dialog button labels, read only
       "local function Text(name, fallback) return ns.Util.Text(_G, name, fallback) end" },
-    ["SettingsWindow.lua"] = { -- spec 038: Blizzard's SETTINGS_DEFAULTS label, read only
+    ["SettingsWindow.lua"] = { -- spec 038: Blizzard's SETTINGS_DEFAULTS and footer labels, read only
+      "    ControllerUI.SetFooterPrompts(footer, SettingsState.Prompts(state, CanGoBack(), _G), refreshLook)",
       '  local text = ns.Util.Text(_G, "SETTINGS_DEFAULTS", "Defaults")' },
     ["StickScroll.lua"] = { "  local window = _G[entry.frameName]", "  local window = _G[rec.entry.frameName]" },
     ["TabSwitch.lua"] = { "  local window = _G[entry.frameName]" },
@@ -5622,5 +5624,20 @@ describe("string literal characters (spec 033 F5)", function()
   it("allows comments with other characters and the two allowed characters", function()
     assert.is_nil(BadLiteral('-- Page \226\134\146 \194\183 \226\128\166\nlocal a = "x"'))
     assert.is_nil(BadLiteral('local a = "Page 1 \194\183 LT \194\177 \\194\\183 \\194\\177"'))
+  end)
+end)
+
+describe("wording (spec 045 AC10)", function()
+  it("no string in the addon says Blizzard doesn't allow something", function()
+    local found = {}
+    for _, file in ipairs(wow.TocFiles()) do
+      if file:find("%.lua$") then
+        local _, _, values = ReadCode(file, Read(file))
+        for _, value in ipairs(values) do
+          if value:find("Blizzard") and value:find("allow") then found[#found + 1] = file .. ": " .. value end
+        end
+      end
+    end
+    assert.same({}, found)
   end)
 end)

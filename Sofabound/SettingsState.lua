@@ -235,16 +235,16 @@ local function Item(key, label, enabled)
 end
 
 --- The footer, one entry per PROMPT_KEYS (nil for no prompt, so don't use #). `canGoBack` is whether
---  B in the category list returns to the ring editor.
-function SettingsState.Prompts(state, canGoBack)
+--  B in the category list returns to the ring editor. `globals` is `_G`, for Blizzard's button words.
+function SettingsState.Prompts(state, canGoBack, globals)
   if state.mode == "dialog" then return {} end
+  local function Word(word) return ns.Util.ButtonText(globals, word) end
+  local out = { [1] = Item("A", Word("Select"), true) }
   if state.mode == "choices" then
-    return { [1] = Item("A", "Select", true), [3] = Item("B", "Cancel", true) }
+    out[3] = Item("B", Word("Cancel"), true)
+    return out
   end
-  local back = state.area ~= "list" or canGoBack
-  return {
-    Item("A", "Select", true),
-    Item("LB", "Category", #state.pages > 1),
-    Item("B", back and "Back" or "Close", true),
-  }
+  if #state.pages > 1 then out[2] = Item("LB", "Category", true) end
+  out[3] = Item("B", Word((state.area ~= "list" or canGoBack) and "Back" or "Close"), true)
+  return out
 end

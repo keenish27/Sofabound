@@ -965,6 +965,17 @@ describe("RingEditor (spec 011 T7)", function()
       }, FooterLabels())
     end)
 
+    it("uses Blizzard's words from _G (spec 045 AC9)", function()
+      Init({ "1" })
+      wow.InstallGamepadUI()
+      wow.SetInputStyle("Gamepad")
+      _G.ACTION_LABEL_SELECT, _G.FRAME_ACTION_CLOSE = "Wahl", "Zu"
+      Editor.Open()
+      local labels = FooterLabels()
+      _G.ACTION_LABEL_SELECT, _G.FRAME_ACTION_CLOSE = nil, nil
+      assert.same({ { 1, "Wahl", true }, { 3, "Place on Action Bar", true }, { 5, "Zu", true } }, labels)
+    end)
+
     -- Blizzard's order is A, X, Y, LB/RB, B (spec 033 F1): read it from where the icons are drawn.
     local function DrawnKeys()
       local drawn = {}

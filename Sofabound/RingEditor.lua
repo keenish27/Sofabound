@@ -455,7 +455,7 @@ local function DrawFooter(rings, refreshLook)
     ControllerUI.HideFooter(footer)
     return
   end
-  ControllerUI.SetFooterPrompts(footer, RingEditorState.Prompts(state, Context(rings)), refreshLook)
+  ControllerUI.SetFooterPrompts(footer, RingEditorState.Prompts(state, Context(rings), _G), refreshLook)
 end
 
 --- The header: the selected ring's icon in slot art, its name on one line and "n/8 Slots Used". Hidden

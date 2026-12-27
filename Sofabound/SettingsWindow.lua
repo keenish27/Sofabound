@@ -450,7 +450,7 @@ end
 
 local function DrawFooter(refreshLook)
   if Internal.ShowsFocus() then
-    ControllerUI.SetFooterPrompts(footer, SettingsState.Prompts(state, CanGoBack()), refreshLook)
+    ControllerUI.SetFooterPrompts(footer, SettingsState.Prompts(state, CanGoBack(), _G), refreshLook)
   else
     ControllerUI.HideFooter(footer)
   end

@@ -751,23 +751,23 @@ describe("RingEditorState", function()
         st.tab = tab
         local p = S.Prompts(st, full)
         check(p, "A", "Select", true)
-        check(p, "Y", "Place on Action Bar", true)
+        if tab <= 8 then check(p, "Y", "Place on Action Bar", true) else check(p, "Y") end
         for n = 1, 5 do
           if p[n] then assert.not_equal("New Ring", p[n].label) end
         end
       end
     end)
 
-    it("no rings: A New Ring, no Y, LB/RB disabled", function()
+    it("no rings: A New Ring, no Y or LB/RB", function()
       local p = S.Prompts(st, { ringCount = 0 })
       check(p, "A", "New Ring", true)
       check(p, "Y")
-      check(p, "LB", "Ring", false)
+      check(p, "LB")
     end)
 
-    it("LB/RB is disabled with one ring and enabled with two", function()
+    it("LB/RB is left out with one ring and shown with two", function()
       S.SetSelected(st, 1)
-      check(S.Prompts(st, { ringCount = 1, maxRings = 8 }), "LB", "Ring", false)
+      check(S.Prompts(st, { ringCount = 1, maxRings = 8 }), "LB")
       check(S.Prompts(st, { ringCount = 2, maxRings = 8 }), "LB", "Ring", true)
       S.SetSelected(st, 2)
       check(S.Prompts(st, { ringCount = 2, maxRings = 8 }), "LB", "Ring", true)
@@ -837,6 +837,108 @@ describe("RingEditorState", function()
       for _ = 1, 8 do press("RB") end
       assert.equal("macros", st.pickerTab)
       check(prompts(), "LB", "Category", true)
+    end)
+
+    local function Copy(extra)
+      local c = {}
+      for k, v in pairs(st) do c[k] = v end
+      for k, v in pairs(extra) do c[k] = v end
+      return c
+    end
+
+    -- Every mode, area, selection, tab and slot the ring count allows.
+    local function EachState(count, visit)
+      local base = Copy({})
+      local selections = count == 0 and { false }
+        or { 1, math.ceil(count / 2), count }
+      local areas = count == 0 and { "tabs", "settings" } or { "tabs", "slots", "style", "buttons", "settings" }
+      local function With(t)
+        local s = {}
+        for k, v in pairs(base) do s[k] = v end
+        for k, v in pairs(t) do s[k] = v end
+        visit(s)
+      end
+      for _, selected in ipairs(selections) do
+        local sel = selected or nil
+        for _, area in ipairs(areas) do
+          for tab = 1, math.max(count + 1, 1) do
+            for _, slot in ipairs({ 2, 7 }) do
+              for button = 1, 3 do
+                With({ selected = sel, area = area, tab = tab, slot = slot, button = button })
+              end
+            end
+          end
+        end
+        if sel then
+          for _, slot in ipairs({ 1, 2, 7 }) do
+            With({ selected = sel, area = "slots", mode = "move", held = 1, slot = slot })
+          end
+          for _, name in ipairs({ "items", "mounts", "macros" }) do
+            With({ selected = sel, area = "slots", mode = "picker", pickerTab = name })
+          end
+          With({ selected = sel, area = "style", mode = "styleList" })
+          With({ selected = sel, area = "buttons", mode = "confirm" })
+        end
+      end
+    end
+
+    it("X, Y and LB/RB are there only when pressing them does something; A and B stay (spec 045 AC8)", function()
+      for _, count in ipairs({ 0, 1, 2, 8 }) do
+        for _, contents in ipairs({ { filled = 0, rowCount = 0 }, { filled = 3, rowCount = 3 } }) do
+          local c = { ringCount = count, maxRings = 8, filled = contents.filled, rowCount = contents.rowCount }
+          EachState(count, function(s)
+            local function Acts(key)
+              local copy = {}
+              for k, v in pairs(s) do copy[k] = v end
+              return S.Handle(copy, key, c) ~= nil
+            end
+            local p = S.Prompts(s, c)
+            local where = table.concat({ s.mode, s.area, count, tostring(s.selected), s.tab, s.slot,
+              s.button, c.filled }, " ")
+            if s.mode == "confirm" then
+              assert.same({}, p, where)
+              return
+            end
+            for i, acts in pairs({ [2] = Acts("X"), [3] = Acts("Y"), [4] = Acts("LB") or Acts("RB") }) do
+              assert.equal(acts, p[i] ~= nil, where .. " prompt " .. i)
+              if acts then assert.is_true(p[i].enabled, where) end
+            end
+            assert.is_table(p[1], where)
+            assert.is_table(p[5], where)
+            local greyed = (s.mode == "picker" and c.rowCount == 0)
+              or (s.mode == "browse" and s.area == "buttons" and s.button == 2 and c.filled == 0)
+            assert.equal(not greyed, p[1].enabled, where)
+            assert.is_true(p[5].enabled, where)
+          end)
+        end
+      end
+    end)
+
+    it("uses Blizzard's Select, Back, Close and Cancel, else the English words (spec 045 AC9)", function()
+      local ALL = { ACTION_LABEL_SELECT = "Wahl", FRAME_ACTION_BACK = "Zur", FRAME_ACTION_CLOSE = "Zu",
+        FRAME_ACTION_CANCEL = "Abbruch" }
+      local function Words(globals)
+        local function Pair(s)
+          local p = S.Prompts(s, ctx(), globals)
+          return p[1].label .. "/" .. p[5].label
+        end
+        S.SetSelected(st, 1)
+        return {
+          Pair(Copy({ area = "tabs" })),
+          Pair(Copy({ area = "buttons" })),
+          Pair(Copy({ area = "style", mode = "styleList" })),
+          Pair(Copy({ area = "slots", slot = 2, held = 2, mode = "move" })),
+          Pair(Copy({ area = "slots", mode = "picker" })),
+        }
+      end
+      local english = { "Select/Close", "Select/Back", "Select/Cancel", "Cancel/Cancel", "Add/Back" }
+      assert.same({ "Wahl/Zu", "Wahl/Zur", "Wahl/Abbruch", "Abbruch/Abbruch", "Add/Zur" }, Words(ALL))
+      assert.same(english, Words(nil))
+      assert.same(english, Words({}))
+      assert.same(english, Words({ ACTION_LABEL_SELECT = 5, FRAME_ACTION_BACK = {}, FRAME_ACTION_CLOSE = false,
+        FRAME_ACTION_CANCEL = "" }))
+      ALL.FRAME_ACTION_BACK = nil
+      assert.same({ "Wahl/Zu", "Wahl/Back", "Wahl/Abbruch", "Abbruch/Abbruch", "Add/Back" }, Words(ALL))
     end)
   end)
 

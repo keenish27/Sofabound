@@ -4,7 +4,7 @@ Spec: docs/specs/045-design-audit-polish.md
 | Task | Title | Depends on | Sensitive | UI | Status |
 |---|---|---|---|---|---|
 | T1 | Add ring sounds, the grey highlight and the red empty-ring message | none | yes | no | done |
-| T2 | Hide footer prompts that can't act, and update the wording and help | T1 | no | no | todo |
+| T2 | Hide footer prompts that can't act, and update the wording and help | T1 | no | no | done |
 | T3 | Describe 0.12.3 in the README and What's New | T2 | no | no | todo |
 
 T1 and T2 don't share add-on code. They run in this order because both edit `tests/ring_commands_spec.lua` and `tests/static_spec.lua`.
