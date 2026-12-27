@@ -330,6 +330,37 @@ describe("ns.CombatRestriction", function()
   end)
 end)
 
+describe("ns.IsSecret and ns.CallAPI", function()
+  local ns
+  before_each(function() ns = wow.LoadAddon() end)
+  after_each(function() _G.C_SofaboundTest = nil end)
+
+  it("IsSecret is true only when the client says so", function()
+    _G.issecretvalue = nil
+    assert.is_false(ns.IsSecret(5))
+    _G.issecretvalue = function(value) return value == 5 end
+    assert.is_true(ns.IsSecret(5))
+    assert.is_false(ns.IsSecret(6))
+  end)
+
+  it("CallAPI passes arguments and every result, nils included", function()
+    _G.C_SofaboundTest = { Get = function(a, b) return b, nil, a end }
+    assert.equal(3, select("#", ns.CallAPI("C_SofaboundTest", "Get", 1, 2)))
+    local first, second, third = ns.CallAPI("C_SofaboundTest", "Get", 1, 2)
+    assert.equal(2, first)
+    assert.is_nil(second)
+    assert.equal(1, third)
+  end)
+
+  it("CallAPI gives nil when the table or function is missing, or it raises", function()
+    assert.is_nil((ns.CallAPI("C_SofaboundTest", "Get")))
+    for _, bad in ipairs({ 5, {}, { Get = 5 }, { Get = function() error("boom") end } }) do
+      _G.C_SofaboundTest = bad
+      assert.is_nil((ns.CallAPI("C_SofaboundTest", "Get")))
+    end
+  end)
+end)
+
 describe("ns.ShowError (spec 016 AC16, spec 032 AC1)", function()
   local ns
   before_each(function() ns = wow.LoadAddon() end)

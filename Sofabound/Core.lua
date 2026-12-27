@@ -149,6 +149,25 @@ function ns.PrintRaw(message)
   DEFAULT_CHAT_FRAME:AddMessage(tostring(message))
 end
 
+--- True when the client marks `value` as secret, so it can't be compared or joined.
+function ns.IsSecret(value)
+  local check = issecretvalue
+  return type(check) == "function" and check(value) == true
+end
+
+local function PassResults(ok, ...)
+  if ok then return ... end
+  return nil
+end
+
+--- Calls _G[space][name](...), e.g. ns.CallAPI("C_Item", "GetItemCount", id). Nil when it's missing or raises.
+function ns.CallAPI(space, name, ...)
+  local api = _G[space]
+  local fn = type(api) == "table" and api[name]
+  if type(fn) ~= "function" then return nil end
+  return PassResults(pcall(fn, ...))
+end
+
 --- A refusal or failure the way Blizzard's UI shows one: red text in UIErrorsFrame. First through
 --  AddExternalErrorMessage, Blizzard's own path for UI-side errors (red, and a repeat of the same text
 --  flashes the existing line instead of stacking a copy; spec 032), else red AddMessage (spec 016),

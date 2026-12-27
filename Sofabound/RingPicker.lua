@@ -91,10 +91,12 @@ local function PlainNumber(value)
   return type(value) == "number" and not IsSecret(value) and value == value
 end
 
-local function BagLast()
+--- The last bag to look in: bags 0 (backpack) to NUM_BAG_SLOTS. A reagent bag (Mainline's bag 5) would be
+-- skipped; whether Forever has one is unverified.
+function RingPicker.BagLast()
   local count = _G.NUM_BAG_SLOTS
   if type(count) ~= "number" or count < 0 or count > 20 then
-    count = ns.Rings and ns.Rings.FALLBACK_BAG_SLOTS or MAX_BAG_FALLBACK
+    count = MAX_BAG_FALLBACK
   end
   return count
 end
@@ -195,7 +197,7 @@ end
 
 -- Scans the bags; `keep(id)` picks which items are added.
 local function ScanBags(byID, skip, keep)
-  for bag = 0, BagLast() do
+  for bag = 0, RingPicker.BagLast() do
     local numSlots = tonumber(CallAPI("C_Container", "GetContainerNumSlots", bag)) or 0
     for slot = 1, numSlots do
       local info = CallAPI("C_Container", "GetContainerItemInfo", bag, slot)

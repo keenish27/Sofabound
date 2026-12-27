@@ -884,13 +884,15 @@ describe("Rings (spec 008 T7)", function()
     end)
   end)
 
-  it("Rings.lua never names Blizzard's controller menu or binding state", function()
-    local handle = assert(io.open("Sofabound/Rings.lua", "r"))
-    local text = handle:read("*a")
-    handle:close()
-    assert.is_nil(text:find("[Ww]heel"))
-    assert.is_nil(text:find("[Rr]adial"))
-    assert.is_nil(text:find("GamepadMode", 1, true))
+  it("Rings.lua and RingCommandHandler.lua never name Blizzard's controller menu or binding state", function()
+    for _, file in ipairs({ "Rings.lua", "RingCommandHandler.lua" }) do
+      local handle = assert(io.open("Sofabound/" .. file, "r"))
+      local text = handle:read("*a")
+      handle:close()
+      assert.is_nil(text:find("[Ww]heel"), file)
+      assert.is_nil(text:find("[Rr]adial"), file)
+      assert.is_nil(text:find("GamepadMode", 1, true), file)
+    end
   end)
 end)
 

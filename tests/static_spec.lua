@@ -472,8 +472,9 @@ describe("static checks (spec 008)", function()
     -- RingFlyoutTooltip, RingFlyout, Ring, RingBarWatch, Rings, RingFlick, RingBarActions, RingFlyoutButton,
     -- RingPicker, RingEditor, RingEditorAddPicker, RingEditorPlace, RingEditorDrag,
     -- RingEditorStyle, RingEmotes, RingBarReader, RingPlaceSession, RingEditorArt, RingEditorTooltip,
-    -- RingEditorPlacePanel, RingEditorList, RingEditorPopup, RingMacros, RingHint, RingForms
-    assert.equal(33, count)
+    -- RingEditorPlacePanel, RingEditorList, RingEditorPopup, RingMacros, RingHint, RingForms,
+    -- RingCommandHandler
+    assert.equal(34, count)
   end)
 
   it("AC15: no file touches Blizzard's controller menu or binding groups", function()
@@ -519,7 +520,7 @@ describe("static checks (spec 008)", function()
     for _, key in ipairs({ "button", "frame", "close", "macro", "display" }) do
       assert.truthy(names[key]:find("Ring", 1, true), key)
     end
-    for _, text in ipairs({ ns.Rings.UNAVAILABLE_TEXT, ns.Rings.COMBAT_TEXT, ns.Rings.NO_RINGS_TEXT,
+    for _, text in ipairs({ ns.Rings.UNAVAILABLE_TEXT, ns.Rings.COMBAT_TEXT, ns.RingCommandHandler.NO_RINGS_TEXT,
       ns.RingData.ID_RULES_TEXT, ns.RingCommands.SPACES_NOTE }) do
       assert.truthy(text:lower():find("ring", 1, true), text)
     end
@@ -972,12 +973,17 @@ end
         assert.is_nil(outside:find("PickupMacro", 1, true),
           "RingBarActions.lua names PickupMacro outside RepickMacro")
       elseif file == "Rings.lua" then
+        local _, total = text:gsub("PickupMacro", "")
+        assert.equal(1, total, "Rings.lua names PickupMacro only in MACRO_APIS")
+        assert.truthy(text:find('\nRings.MACRO_APIS = { "CreateMacro", "EditMacro", "GetNumMacros", "PickupMacro" }\n',
+          1, true))
+      elseif file == "RingCommandHandler.lua" then
         local macro = FunctionBody(text, "local function Macro(ring)")
-        assert.truthy(macro, "Rings.lua Macro() not found")
+        assert.truthy(macro, "RingCommandHandler.lua Macro() not found")
         local _, inside = macro:gsub("PickupMacro%(", "")
         local _, total = text:gsub("PickupMacro%(", "")
-        assert.equal(1, inside, "Rings.lua Macro() calls PickupMacro once")
-        assert.equal(1, total, "Rings.lua calls PickupMacro only in Macro()")
+        assert.equal(1, inside, "RingCommandHandler.lua Macro() calls PickupMacro once")
+        assert.equal(1, total, "RingCommandHandler.lua calls PickupMacro only in Macro()")
       else
         assert.is_nil(text:find("PickupMacro", 1, true), file .. " names PickupMacro")
       end
@@ -4128,7 +4134,8 @@ end]=]
       '    { label = Text(_G, "CONTEXT_ACTION_LABEL_USE", "Use"), enabled = true },' },
     ["RingEditorStyle.lua"] = { '  return ns.Util.Text(_G, "DEFAULT", "Default")' },
     ["RingPicker.lua"] = { "  local api = _G[space]" },
-    ["Rings.lua"] = { { '    if type(_G[name]) ~= "function" then', 2 }, "  local api = _G[space]" },
+    ["Core.lua"] = { "  local api = _G[space]" }, -- ns.CallAPI
+    ["Rings.lua"] = { { '    if type(_G[name]) ~= "function" then', 2 } },
     ["SettingsDefaults.lua"] = { -- spec 038: Blizzard's dialog button labels, read only
       "local function Text(name, fallback) return ns.Util.Text(_G, name, fallback) end" },
     ["SettingsWindow.lua"] = { -- spec 038: Blizzard's SETTINGS_DEFAULTS label, read only
@@ -4421,7 +4428,7 @@ end)
           assert.truthy(at, line)
           assert.equal("missing: " .. line, DisguiseUse(file, code:sub(1, at) .. code:sub(stop)))
           assert.is_truthy(DisguiseUse(file, code:sub(1, stop) .. line .. code:sub(stop)), line)
-          assert.is_truthy(DisguiseUse("Core.lua", line), line)
+          assert.is_truthy(DisguiseUse("Util.lua", line), line) -- a file with no listed lines
         end
       end
     end)
@@ -5153,11 +5160,11 @@ describe("ring editor focus art static checks (spec 024 AC14)", function()
   end)
 end)
 
--- Spec 025 AC6: paging between rings is gone. The code of Ring.lua and Rings.lua (strings and snippet text
+-- Spec 025 AC6: paging between rings is gone. The code of the PAGING_FILES (strings and snippet text
 -- included, comments not) names none of what only paging used: the bumper keys, the page buttons, their
 -- snippet and step, the page order and the shown ring.
 describe("no paging between rings (spec 025 AC6)", function()
-  local PAGING_FILES = { "Ring.lua", "Rings.lua" }
+  local PAGING_FILES = { "Ring.lua", "Rings.lua", "RingCommandHandler.lua" }
   local PAGING_WORDS = { "PADLSHOULDER", "PADRSHOULDER", "PagePrev", "PageNext", "page-count", '"page-',
     "page-step", "SetPageOrder", "PAGE_SNIPPET", "shown-index" }
 
@@ -5170,7 +5177,7 @@ describe("no paging between rings (spec 025 AC6)", function()
     return nil
   end
 
-  it("Ring.lua and Rings.lua name nothing that only paging used", function()
+  it("the rings' files name nothing that only paging used", function()
     for _, file in ipairs(PAGING_FILES) do
       assert.is_nil(PagingUse(file, Read(file)), file)
     end
@@ -5213,8 +5220,9 @@ describe("no window check in Rings.lua (spec 025 AC3)", function()
     return nil
   end
 
-  it("Rings.lua reads no window signal", function()
+  it("Rings.lua and RingCommandHandler.lua read no window signal", function()
     assert.is_nil(WindowUse(Read("Rings.lua")))
+    assert.is_nil(WindowUse(Read("RingCommandHandler.lua")))
   end)
 
   it("the check catches each signal in code and strings, and ignores comments", function()
