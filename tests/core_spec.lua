@@ -284,3 +284,36 @@ describe("Core", function()
     assert.truthy(text:find("/sofabound works too.", 1, true))
   end)
 end)
+
+describe("ns.CombatRestriction", function()
+  local COMBAT = 0
+  local ns
+  before_each(function()
+    ns = wow.LoadAddon()
+    wow.InstallRestrictedActions()
+  end)
+
+  it("says whether the Combat restriction is on", function()
+    wow.SetAddOnRestriction(COMBAT, false)
+    assert.is_false(ns.CombatRestriction())
+    wow.SetAddOnRestriction(COMBAT, true)
+    assert.is_true(ns.CombatRestriction())
+  end)
+
+  it("is nil when the read raises", function()
+    wow.restrictionRaises = true
+    assert.is_nil(ns.CombatRestriction())
+  end)
+
+  it("is false when the API, its function or the enum is missing", function()
+    wow.SetAddOnRestriction(COMBAT, true)
+    local api = _G.C_RestrictedActions
+    _G.C_RestrictedActions = nil
+    assert.is_false(ns.CombatRestriction())
+    _G.C_RestrictedActions = { IsAddOnRestrictionActive = "no" }
+    assert.is_false(ns.CombatRestriction())
+    _G.C_RestrictedActions = api
+    _G.Enum.AddOnRestrictionType = nil
+    assert.is_false(ns.CombatRestriction())
+  end)
+end)

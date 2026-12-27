@@ -7,6 +7,10 @@ local format, ipairs, pcall, rawequal, type = string.format, ipairs, pcall, rawe
 local InCombatLockdown = InCombatLockdown
 -- Blizzard-side APIs are read at call time, not cached, so a missing one skips quietly and tests can swap them.
 
+local AHShared = ns.AHShared -- loaded before this file (TOC order)
+local IsFunction, HasMethods, IsVisibleFrame = AHShared.IsFunction, AHShared.HasMethods, AHShared.IsVisibleFrame
+local IsGamepadStyle, IsFocused = AHShared.IsGamepadStyle, AHShared.IsFocused
+
 local AHXShortcuts = {}
 ns.AHXShortcuts = AHXShortcuts
 
@@ -19,12 +23,9 @@ end)
 
 local AH_FRAME_NAME = "AuctionHouseFrame"
 local BLIZZARD_ADDON = "Blizzard_AuctionHouseUI"
-local TABSWITCH_KEY = "AuctionHouse" -- the Auction House entry in TabSwitchWindows.lua
 local FOCUS_EVENT = "Gamepad.RefreshFrameFocus"
 local X_KEY, BUTTON_NAME = "PAD3", "SofaboundAHX"
 local X_ACTION = "CLICK " .. BUTTON_NAME .. ":LeftButton"
--- Shown by Blizzard's gear buyout and not in its AH popup list (Blizzard_AuctionHouseFrame.lua:59, 131-137).
-local UNIQUE_POPUP = "PURCHASE_AUCTION_UNIQUE"
 local SECURE_TEMPLATE = "SecureActionButtonTemplate"
 local NAV_IGNORED_TEMPLATE = "SmartNavigationIgnoredTemplate"
 local TAP_TIME = 0.5
@@ -60,12 +61,6 @@ local function InCombat()
   return combat or InCombatLockdown()
 end
 
-local function IsFunction(value) return type(value) == "function" end
-
-local function HasMethods(object, a, b)
-  return type(object) == "table" and IsFunction(object[a]) and (b == nil or IsFunction(object[b]))
-end
-
 ---------------------------------------------------------------------------
 -- Settings (read at call time)
 ---------------------------------------------------------------------------
@@ -80,62 +75,6 @@ end
 ---------------------------------------------------------------------------
 -- Reading the state (read only, at call time)
 ---------------------------------------------------------------------------
-local function IsVisibleFrame(frame)
-  if not HasMethods(frame, "IsVisible") then return false end
-  local ok, visible = pcall(frame.IsVisible, frame)
-  return ok and visible == true
-end
-
---- module.<fnName>(...) is exactly true, read under pcall. A missing module or function counts as false.
-local function ModuleSays(module, fnName, ...)
-  if type(module) ~= "table" or not IsFunction(module[fnName]) then return false end
-  local ok, answer = pcall(module[fnName], ...)
-  return ok and answer == true
-end
-
---- Whether module.<fnName>() reports something blocking: a missing module or function counts as not
---  blocking, a read that raises as blocking.
-local function ModuleBlocks(module, fnName)
-  if type(module) ~= "table" or not IsFunction(module[fnName]) then return false end
-  local ok, answer = pcall(module[fnName])
-  return not ok or answer == true
-end
-
--- Other modules are looked up through ns at call time.
-local function IsGamepadStyle() return ModuleSays(ns.ControllerUI, "IsGamepadStyle") end
-local function IsFocused() return ModuleSays(ns.TabSwitch, "IsControllerFocused", TABSWITCH_KEY) end
-local function OwnWindowHoldsKeys()
-  return ModuleBlocks(ns.RingEditor, "HoldsKeys") or ModuleBlocks(ns.SettingsWindow, "HoldsKeys")
-    or ModuleBlocks(ns.WhatsNew, "HoldsKeys")
-end
-
---- Whether one popup is shown. A failing read counts as shown.
-local function PopupVisible(visible, name)
-  local ok, shown = pcall(visible, name)
-  if not ok or shown then return true end
-  return false
-end
-
---- One of Blizzard's AH popups, the unique-item popup or the multisell progress frame is shown. A
---  missing or failing read counts as shown.
-local function PopupShown()
-  local names, visible = AUCTION_HOUSE_STATIC_POPUPS, StaticPopup_Visible
-  if type(names) ~= "table" or not IsFunction(visible) then return true end
-  for _, name in ipairs(names) do
-    if type(name) == "string" and PopupVisible(visible, name) then return true end
-  end
-  if PopupVisible(visible, UNIQUE_POPUP) then return true end
-  local multisell = AuctionHouseMultisellProgressFrame
-  if not HasMethods(multisell, "IsShown") then return true end
-  local ok, shown = pcall(multisell.IsShown, multisell)
-  return not ok or shown == true
-end
-
---- Something that takes the window or X is up (the popup reads run last).
-local function Blocked()
-  return IsVisibleFrame(buyDialog) or OwnWindowHoldsKeys() or PopupShown()
-end
-
 --- The only visible panel's record, or nil when none or more than one is visible.
 local function OnlyPanel()
   local found
@@ -168,29 +107,14 @@ local function LivePanel()
   if status ~= "done" or not AHXShortcuts.IsEnabled() or not IsGamepadStyle() or InCombat() then return nil end
   if not IsVisibleFrame(auctionHouse) or not IsFocused() then return nil end
   local panel = OnlyPanel()
-  if not panel or (panel.sell and not HasItem(panel)) or Blocked() then return nil end
+  if not panel or (panel.sell and not HasItem(panel)) or AHShared.Blocked(buyDialog) then return nil end
   return panel
-end
-
---- True when the Combat addon restriction (the check SecureHelper's validator makes) is exactly true.
---  False when the API or the enum value is missing. May raise; the caller pcalls.
-local function ReadCombatRestriction()
-  local api = C_RestrictedActions
-  local types = type(Enum) == "table" and Enum.AddOnRestrictionType
-  local combatType = type(types) == "table" and types.Combat
-  if type(api) ~= "table" or not IsFunction(api.IsAddOnRestrictionActive) or combatType == nil
-    or combatType == false then
-    return false
-  end
-  return api.IsAddOnRestrictionActive(combatType) == true
 end
 
 --- No cursor call may be made now: combat, lockdown, the Combat restriction, or a restriction read
 --  that raised (skipping is always safe).
 local function CombatBlocked()
-  if InCombat() then return true end
-  local ok, active = pcall(ReadCombatRestriction)
-  return not ok or active == true
+  return InCombat() or ns.CombatRestriction() ~= false
 end
 
 --- GetTime(), or nil when it's missing or fails.
@@ -666,17 +590,11 @@ local function TrySetup()
   Evaluate(true)
 end
 
-local function IsAddOnLoaded(name)
-  local api = C_AddOns
-  if type(api) ~= "table" or not IsFunction(api.IsAddOnLoaded) then return false end
-  return api.IsAddOnLoaded(name) and true or false
-end
-
 ---------------------------------------------------------------------------
 -- Events
 ---------------------------------------------------------------------------
 ns.OnInitialize(function()
-  if status == nil and IsAddOnLoaded(BLIZZARD_ADDON) then TrySetup() end
+  if status == nil and AHShared.IsAddOnLoaded(BLIZZARD_ADDON) then TrySetup() end
 end)
 
 ns.RegisterEvent("ADDON_LOADED", function(name)

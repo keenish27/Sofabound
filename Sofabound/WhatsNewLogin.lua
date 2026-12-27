@@ -50,7 +50,7 @@ end
 local function CanOpen()
   if loading or inCombat or WhatsNew.Refusal() or BlizzardBlocks() then return false end
   if ns.Ring.IsSessionOpen() then return false end -- opening would close the ring
-  return not (WhatsNew.IsShown() or ns.RingEditor.IsShown() or ns.SettingsWindow.IsShown())
+  return not ns.OwnWindows.AnyShown()
 end
 
 --- Opens the window after `seconds`, or as soon after that as it can.

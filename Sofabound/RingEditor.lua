@@ -1129,7 +1129,7 @@ end
 --- Puts the window's top left left of the screen's centre, or at the screen's left edge on a narrower
 -- screen. Worked out from the parent's width at each open.
 local function PlaceWindow()
-  local parent = frame.anchorParent
+  local parent = frame:GetParent()
   local width = parent and parent:GetWidth()
   local offset = (WIDTH + 410) / 2 -- the 410 px popup fits beside the window
   if type(width) == "number" and width > 0 and width / 2 < offset then offset = width / 2 end
@@ -1138,17 +1138,7 @@ local function PlaceWindow()
 end
 
 local function CreateWindow()
-  local parent = type(UIParent) == "table" and UIParent or nil
-  frame = WindowParts.NewFromTemplate("Frame", EDITOR_NAME, parent, WindowParts.WINDOW_TEMPLATE)
-  frame:Hide()
-  frame:SetSize(WIDTH, HEIGHT)
-  frame.anchorParent = parent
-  PlaceWindow()
-  WindowParts.RaiseWindow(frame)
-  frame:SetClampedToScreen(true)
-  frame:EnableMouse(true)
-  WindowParts.DrawWindow(frame, RingEditor.TITLE, CloseClicked)
-  WindowParts.AddFocusGlow(frame)
+  frame = WindowParts.NewWindow(EDITOR_NAME, WIDTH, HEIGHT, RingEditor.TITLE, CloseClicked)
   frame.tabInset = WindowParts.NewInset(frame, INSET_X, INSET_Y, INSET_W, INSET_H)
   frame.gridInset = WindowParts.NewInset(frame, GRID_X, GRID_Y, GRID_W, GRID_H)
   frame.gridInset:Hide()
@@ -1171,7 +1161,6 @@ local function CreateWindow()
   frame.focusArrow = ChoiceBox.NewPointer(frame, "LEFT")
   frame:SetScript("OnShow", OnShow)
   frame:SetScript("OnHide", OnHide)
-  WindowParts.AddToSpecialFrames(EDITOR_NAME)
 end
 
 ---------------------------------------------------------------------------
@@ -1201,9 +1190,7 @@ function RingEditor.Open(id)
     return false
   end
   Internal.ClosePlacing()
-  -- Before this window shows: two visible key sets would take the keys from each other.
-  if ns.SettingsWindow then ns.SettingsWindow.Close() end
-  if ns.WhatsNew then ns.WhatsNew.Close() end
+  ns.OwnWindows.CloseOthers("RingEditor")
   ns.Ring.CloseAll()
   if not frame then CreateWindow() end
   if not frame:IsShown() then state = RingEditorState.New() end

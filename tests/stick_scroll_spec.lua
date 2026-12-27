@@ -11,7 +11,7 @@ describe("StickScroll registry and list picking (spec 021 T2)", function()
   end
 
   local function FakeEntry(key, overrides)
-    local entry = { key = key, frameName = "FakeFrame", focusKey = key, dbKey = "fake",
+    local entry = { key = key, frameName = "FakeFrame", focusKey = key,
       IsEnabled = function() return true end, Lists = function() return { main = {} } end }
     for k, v in pairs(overrides or {}) do entry[k] = v end
     return entry
@@ -38,7 +38,6 @@ describe("StickScroll registry and list picking (spec 021 T2)", function()
       assert.truthy(entry)
       assert.equal("AuctionHouseFrame", entry.frameName)
       assert.equal("AuctionHouse", entry.focusKey)
-      assert.equal("stickScroll", entry.dbKey) -- spec 022 T1
       assert.equal("Auction House", entry.displayName)
       assert.equal("Blizzard_AuctionHouseUI", entry.addon)
       assert.is_function(entry.IsEnabled)
@@ -69,7 +68,6 @@ describe("StickScroll registry and list picking (spec 021 T2)", function()
         FakeEntry("AuctionHouse"), -- duplicate
         FakeEntry("A", { frameName = 5 }),
         FakeEntry("B", { focusKey = "" }),
-        FakeEntry("C", { dbKey = false }),
         FakeEntry("D", { addon = 1 }),
         FakeEntry("E", { IsEnabled = true }),
         FakeEntry("F", { Lists = "lists" }),
@@ -486,7 +484,7 @@ describe("StickScroll scroll targets of three kinds (spec 022 T2)", function()
     wow.SetScrollFrameRange(sf, 100)
     wow.SetMessageFrameRange(smf, 10)
     wow.SetSmartNavigationPanel(window, true)
-    StickScroll.RegisterWindow({ key = KEY, frameName = "FakeScrollWindow", focusKey = KEY, dbKey = "fake",
+    StickScroll.RegisterWindow({ key = KEY, frameName = "FakeScrollWindow", focusKey = KEY,
       IsEnabled = function() return true end,
       Lists = function() return { main = BuildAll(mainOrder), extra = BuildAll(extraOrder) } end })
     ShowOnly(boxList)

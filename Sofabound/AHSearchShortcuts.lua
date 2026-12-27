@@ -26,8 +26,7 @@
 --    opening the Filter menu from addon code failed probe R3 (taint). The player opens it with A.
 --  * Blizzard frames are otherwise only read (IsVisible) and post-hooked: HookScript("OnShow"/"OnHide")
 --    on AuctionHouseFrame.SearchBar and on AuctionHouseFrame.BuyDialog, each just re-evaluating. The
---    AH popups are only read (each name in AUCTION_HOUSE_STATIC_POPUPS through StaticPopup_Visible, and
---    whether AuctionHouseMultisellProgressFrame is shown); a missing or failing read counts as shown.
+--    AH popups are only read (AHShared.lua); a missing or failing read counts as shown.
 --    Nothing is assigned on Blizzard frames.
 --  * Nothing is written into Blizzard's shared controller state (the gamepad mode's binding groups, the
 --    binding manager, Blizzard's prompted-binding or footer code); focus is read through
@@ -51,11 +50,14 @@
 -- never cached or replaced.
 local _, ns = ...
 
-local ipairs, pcall, type = ipairs, pcall, type
+local pcall, type = pcall, type
 local InCombatLockdown = InCombatLockdown
--- Blizzard-side APIs (CreateFrame, the binding functions, GetBindingAction, C_AddOns, EventRegistry,
--- the popup reader and list, the multisell frame, the restriction read) are read at call time, not
--- cached, so a missing one skips quietly and tests can swap them.
+-- Blizzard-side APIs (CreateFrame, the binding functions, GetBindingAction, EventRegistry) are read at
+-- call time, not cached, so a missing one skips quietly and tests can swap them.
+
+local AHShared = ns.AHShared -- loaded before this file (TOC order)
+local IsFunction, HasMethods, IsVisibleFrame = AHShared.IsFunction, AHShared.HasMethods, AHShared.IsVisibleFrame
+local IsGamepadStyle, IsFocused = AHShared.IsGamepadStyle, AHShared.IsFocused
 
 local AHSearchShortcuts = {}
 ns.AHSearchShortcuts = AHSearchShortcuts
@@ -64,7 +66,6 @@ ns.DB_DEFAULTS.ahSearchShortcuts = { enabled = true }
 
 local AH_FRAME_NAME = "AuctionHouseFrame"
 local BLIZZARD_ADDON = "Blizzard_AuctionHouseUI"
-local TABSWITCH_KEY = "AuctionHouse" -- the Auction House entry in TabSwitchWindows.lua
 local FOCUS_EVENT = "Gamepad.RefreshFrameFocus"
 local SELECT_KEY, SELECT_NAME = "PADBACK", "SofaboundAHSearch_Select"
 local START_KEY, START_NAME = "PADFORWARD", "SofaboundAHSearch_Start"
@@ -93,12 +94,6 @@ local function InCombat()
   return combat or InCombatLockdown()
 end
 
-local function IsFunction(value) return type(value) == "function" end
-
-local function HasMethods(object, a, b)
-  return type(object) == "table" and IsFunction(object[a]) and (b == nil or IsFunction(object[b]))
-end
-
 ---------------------------------------------------------------------------
 -- Settings (read at call time)
 ---------------------------------------------------------------------------
@@ -113,62 +108,11 @@ end
 ---------------------------------------------------------------------------
 -- Reading the state (read only, at call time)
 ---------------------------------------------------------------------------
-local function IsVisibleFrame(frame)
-  if not HasMethods(frame, "IsVisible") then return false end
-  local ok, visible = pcall(frame.IsVisible, frame)
-  return ok and visible == true
-end
-
---- module.<fnName>(...) is exactly true, read under pcall. A missing module or function counts as false.
-local function ModuleSays(module, fnName, ...)
-  if type(module) ~= "table" or not IsFunction(module[fnName]) then return false end
-  local ok, answer = pcall(module[fnName], ...)
-  return ok and answer == true
-end
-
---- Whether module.<fnName>() reports something blocking: a missing module or function counts as not
---  blocking, a read that raises as blocking (the shortcuts stay off).
-local function ModuleBlocks(module, fnName)
-  if type(module) ~= "table" or not IsFunction(module[fnName]) then return false end
-  local ok, answer = pcall(module[fnName])
-  return not ok or answer == true
-end
-
--- Other modules are looked up through ns at call time.
-local function IsGamepadStyle() return ModuleSays(ns.ControllerUI, "IsGamepadStyle") end
-local function IsFocused() return ModuleSays(ns.TabSwitch, "IsControllerFocused", TABSWITCH_KEY) end
-local function OwnWindowHoldsKeys()
-  return ModuleBlocks(ns.RingEditor, "HoldsKeys") or ModuleBlocks(ns.SettingsWindow, "HoldsKeys")
-    or ModuleBlocks(ns.WhatsNew, "HoldsKeys")
-end
-
---- Whether one of Blizzard's AH popups or the multisell progress frame is shown. Read only. A
---  missing or failing read counts as shown (the shortcuts stay off).
-local function PopupShown()
-  local names, visible = AUCTION_HOUSE_STATIC_POPUPS, StaticPopup_Visible
-  if type(names) ~= "table" or not IsFunction(visible) then return true end
-  for _, name in ipairs(names) do
-    if type(name) == "string" then
-      local ok, shown = pcall(visible, name)
-      if not ok or shown then return true end
-    end
-  end
-  local multisell = AuctionHouseMultisellProgressFrame
-  if not HasMethods(multisell, "IsShown") then return true end
-  local ok, shown = pcall(multisell.IsShown, multisell)
-  return not ok or shown == true
-end
-
---- Something that takes the keys or the window is up (the popup reads run last).
-local function Blocked()
-  return IsVisibleFrame(buyDialog) or OwnWindowHoldsKeys() or PopupShown()
-end
-
 --- Whether the shortcuts should be live now. Stops at the first condition that fails.
 local function IsLiveNow()
   if status ~= "done" or not AHSearchShortcuts.IsEnabled() or not IsGamepadStyle() then return false end
   if InCombat() or not IsVisibleFrame(searchBar) or not IsFocused() then return false end
-  return not Blocked()
+  return not AHShared.Blocked(buyDialog)
 end
 
 --- Blizzard's controller cursor button, or nil (no StickScroll, no cursor, or an unreadable one).
@@ -180,25 +124,10 @@ local function CursorButton()
   return nil
 end
 
---- True when the Combat addon restriction (the check SecureHelper's validator makes) is exactly true.
---  False when the API or the enum value is missing. May raise; the caller pcalls.
-local function ReadCombatRestriction()
-  local api = C_RestrictedActions
-  local types = type(Enum) == "table" and Enum.AddOnRestrictionType
-  local combatType = type(types) == "table" and types.Combat
-  if type(api) ~= "table" or not IsFunction(api.IsAddOnRestrictionActive) or combatType == nil
-    or combatType == false then
-    return false
-  end
-  return api.IsAddOnRestrictionActive(combatType) == true
-end
-
 --- No cursor call may be made now: combat, lockdown, the Combat restriction, or a restriction read
 --  that raised (skipping is always safe).
 local function CursorBlocked()
-  if InCombat() then return true end
-  local ok, active = pcall(ReadCombatRestriction)
-  return not ok or active == true
+  return InCombat() or ns.CombatRestriction() ~= false
 end
 
 ---------------------------------------------------------------------------
@@ -456,17 +385,11 @@ local function TrySetup()
   Evaluate()
 end
 
-local function IsAddOnLoaded(name)
-  local api = C_AddOns
-  if type(api) ~= "table" or not IsFunction(api.IsAddOnLoaded) then return false end
-  return api.IsAddOnLoaded(name) and true or false
-end
-
 ---------------------------------------------------------------------------
 -- Events
 ---------------------------------------------------------------------------
 ns.OnInitialize(function()
-  if status == nil and IsAddOnLoaded(BLIZZARD_ADDON) then TrySetup() end
+  if status == nil and AHShared.IsAddOnLoaded(BLIZZARD_ADDON) then TrySetup() end
 end)
 
 ns.RegisterEvent("ADDON_LOADED", function(name)

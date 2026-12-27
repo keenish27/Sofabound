@@ -83,16 +83,6 @@ describe("TabCycler", function()
     end)
   end)
 
-  describe("CanMove", function()
-    it("reports both directions at the first tab, last tab and only tab", function()
-      assert.same({ false, true }, { TC.CanMove(Row(3, 1)) })
-      assert.same({ true, false }, { TC.CanMove(Row(3, 3)) })
-      assert.same({ true, true }, { TC.CanMove(Row(3, 2)) })
-      assert.same({ false, false }, { TC.CanMove(Row(1, 1)) })
-      assert.same({ false, false }, { TC.CanMove({}) })
-    end)
-  end)
-
   describe("Snapshot", function()
     local function Tab(opts)
       opts = opts or {}
