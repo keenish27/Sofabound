@@ -73,8 +73,8 @@ Take a new snapshot. Start from `git diff <last reviewed> <new>`, which includes
 - **Targeted check:** check the named findings and that the fixes didn't weaken other tests.
 
 ## Models
-Defaults are in `.claude/agents/`: opus for task-planner, code-reviewer, security-reviewer and
-ui-designer;
+Defaults are in `.claude/agents/`: opus for task-planner, code-reviewer, security-reviewer,
+ui-designer and addon-architect;
 sonnet for lua-coder and addon-tester. Change **lua-coder's** model only in these cases, and say so:
 - `Sensitive: yes` → `opus` for every round.
 - The item failed review twice (any model) → `fable` for the third round, the last one before `blocked`.
