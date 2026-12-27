@@ -184,10 +184,10 @@ describe("minimap button (spec 037)", function()
       assert.is_false(ns.SettingsWindow.IsShown())
     end)
 
-    it("without RingBarActions a refusal goes to chat", function()
+    it("without Blizzard's error frame a refusal goes to chat", function()
       Init()
       wow.inCombat = true
-      ns.RingBarActions = nil
+      _G.UIErrorsFrame = nil
       for _, mouse in ipairs({ "LeftButton", "RightButton" }) do Button():Click(mouse) end
       assert.equal(2, #wow.chat)
     end)

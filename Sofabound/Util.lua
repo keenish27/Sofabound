@@ -24,3 +24,10 @@ function Util.MergeDefaults(saved, defaults)
   end
   return saved
 end
+
+--- Blizzard's own wording: `globals[name]` when it is a string, else `fallback`. The caller passes `_G`.
+function Util.Text(globals, name, fallback)
+  local value = type(globals) == "table" and globals[name] or nil
+  if type(value) == "string" and value ~= "" then return value end
+  return fallback
+end

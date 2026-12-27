@@ -1,7 +1,8 @@
 -- Addon bootstrap: event dispatch, SavedVariables, slash commands, chat output.
 --
 -- Module hooks: ns.RegisterEvent(event, fn), ns.OnCombatStart(fn), ns.OnCombatEnd(fn), ns.OnBeforeMerge(fn),
--- ns.OnInitialize(fn), ns.RegisterSlashCommand(name, fn, help), ns.Print(msg).
+-- ns.OnInitialize(fn), ns.RegisterSlashCommand(name, fn, help), ns.Print(msg),
+-- ns.ShowError(msg).
 -- ns.OnBeforeMerge(fn) is for one-time SavedVariables upgrades (spec 022): on this addon's
 -- ADDON_LOADED, before the defaults are merged, each fn gets the raw SofaboundDB table, so it can
 -- still see which keys the player's saved data really had. It runs only when SofaboundDB is a
@@ -10,7 +11,7 @@
 -- A hook treats the table as untrusted and must leave it a table.
 local addonName, ns = ...
 
--- Enum and C_RestrictedActions are read at call time.
+-- Enum, C_RestrictedActions and UIErrorsFrame are read at call time.
 local CreateFrame, DEFAULT_CHAT_FRAME = CreateFrame, DEFAULT_CHAT_FRAME
 local geterrorhandler, xpcall = geterrorhandler, xpcall
 local ipairs, pairs, pcall, tostring, type = ipairs, pairs, pcall, tostring, type
@@ -146,6 +147,27 @@ end
 --- Like ns.Print but without the "Sofabound: " prefix.
 function ns.PrintRaw(message)
   DEFAULT_CHAT_FRAME:AddMessage(tostring(message))
+end
+
+--- A refusal or failure the way Blizzard's UI shows one: red text in UIErrorsFrame. First through
+--  AddExternalErrorMessage, Blizzard's own path for UI-side errors (red, and a repeat of the same text
+--  flashes the existing line instead of stacking a copy; spec 032), else red AddMessage (spec 016),
+--  else a chat line. Each call is guarded; an error falls through to the next. A non-string does nothing.
+--  The only code that names UIErrorsFrame: no hooks, no field writes, no other methods.
+function ns.ShowError(text)
+  if type(text) ~= "string" then return end
+  local frame, color = UIErrorsFrame, RED_FONT_COLOR
+  if type(frame) == "table" then
+    if type(frame.AddExternalErrorMessage) == "function" then
+      local ok = pcall(function() frame:AddExternalErrorMessage(text) end)
+      if ok then return end
+    end
+    if type(frame.AddMessage) == "function" and type(color) == "table" and type(color.GetRGB) == "function" then
+      local ok = pcall(function() frame:AddMessage(text, color:GetRGB()) end)
+      if ok then return end
+    end
+  end
+  ns.Print(text)
 end
 
 ---------------------------------------------------------------------------

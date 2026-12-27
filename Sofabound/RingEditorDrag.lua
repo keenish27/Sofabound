@@ -1,5 +1,5 @@
 -- Mouse drag and drop in the ring editor (spec 018). Refusals show in red (spec 032, through
--- Internal.ShowError); successes and notes stay in chat. This file holds: drops from the game's cursor
+-- ns.ShowError); successes and notes stay in chat. This file holds: drops from the game's cursor
 -- onto slots, the slot area and ring tabs (T2); slice drags inside the editor (swap, move to the
 -- end, remove off the window; T3); and a ring tab drag that puts the ring's macro on the cursor (the
 -- one cursor path, T4). The rules it follows:
@@ -240,16 +240,16 @@ local function AddFromCursor(ring, cursorType, a, b, c)
   local kind, id, refusal = RingEditorDrag.SliceFromCursor(LOOKUPS, cursorType, a, b, c)
   local rings = Internal.Rings()
   if not kind then
-    Internal.ShowError(refusal or RingEditorDrag.CANT_HOLD_TEXT)
+    ns.ShowError(refusal or RingEditorDrag.CANT_HOLD_TEXT)
     return
   end
   if kind == "item" and type(rings.ItemHasNoUse) == "function" and rings.ItemHasNoUse(id) then
-    Internal.ShowError(RingEditorDrag.CANT_HOLD_TEXT)
+    ns.ShowError(RingEditorDrag.CANT_HOLD_TEXT)
     return
   end
   local ok, message = rings.AddEntry(ring, kind, id)
   if not ok then
-    Internal.ShowError(message)
+    ns.ShowError(message)
     return
   end
   local clear = ClearCursor
@@ -497,7 +497,7 @@ local function ApplySliceDrop(rings, ring, from)
   -- Outside the window (the footer hangs below it, so it counts as outside): remove, as X does,
   -- and show RemoveSlot's message: chat for the success, red for a refusal (spec 032).
   local ok, message = Internal.Rings().RemoveSlot(ring, from)
-  if ok then Internal.Print(message) else Internal.ShowError(message) end
+  if ok then Internal.Print(message) else ns.ShowError(message) end
 end
 
 --- OnDragStop on the source slot: ends the slice drag by the rules in the header (swap, move to the
@@ -536,7 +536,7 @@ local tabDrag = nil
 local function PickUpRingMacro(ring)
   local index, message, note = Internal.Rings().EnsureMacro(ring)
   if not index then
-    Internal.ShowError(message)
+    ns.ShowError(message)
     Internal.Print(note)
     return nil
   end

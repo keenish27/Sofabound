@@ -27,6 +27,18 @@ describe("Util.MergeDefaults", function()
   end)
 end)
 
+describe("Util.Text", function()
+  it("uses the global when it is a string, else the fallback", function()
+    local Text = wow.LoadAddon().Util.Text
+    assert.equal("Gesprungen", Text({ X = "Gesprungen" }, "X", "Jump"))
+    assert.equal("Jump", Text({}, "X", "Jump"))
+    assert.equal("Jump", Text({ X = 5 }, "X", "Jump"))
+    assert.equal("Jump", Text({ X = {} }, "X", "Jump"))
+    assert.equal("Jump", Text({ X = "" }, "X", "Jump"))
+    assert.equal("Jump", Text(nil, "X", "Jump"))
+  end)
+end)
+
 describe("Core", function()
   it("TOC lists every addon .lua file", function()
     local listed = {}
@@ -315,5 +327,69 @@ describe("ns.CombatRestriction", function()
     _G.C_RestrictedActions = api
     _G.Enum.AddOnRestrictionType = nil
     assert.is_false(ns.CombatRestriction())
+  end)
+end)
+
+describe("ns.ShowError (spec 016 AC16, spec 032 AC1)", function()
+  local ns
+  before_each(function() ns = wow.LoadAddon() end)
+
+  local RED = { text = "Nope.", r = 1, g = 0.125, b = 0.125, a = 1, external = true }
+
+  it("adds red text through AddExternalErrorMessage", function()
+    ns.ShowError("Nope.")
+    assert.same({ RED }, wow.uiErrors)
+    assert.same({}, wow.chat)
+  end)
+
+  it("falls back to red AddMessage without AddExternalErrorMessage", function()
+    _G.UIErrorsFrame.AddExternalErrorMessage = nil
+    ns.ShowError("Nope.")
+    assert.same({ { text = "Nope.", r = 1, g = 0.125, b = 0.125 } }, wow.uiErrors)
+    assert.same({}, wow.chat)
+  end)
+
+  it("falls back to red AddMessage when AddExternalErrorMessage raises", function()
+    _G.UIErrorsFrame.AddExternalErrorMessage = function() error("boom") end
+    ns.ShowError("Nope.")
+    assert.same({ { text = "Nope.", r = 1, g = 0.125, b = 0.125 } }, wow.uiErrors)
+    assert.same({}, wow.chat)
+  end)
+
+  it("falls back to chat when both methods raise", function()
+    _G.UIErrorsFrame = {
+      AddExternalErrorMessage = function() error("boom") end,
+      AddMessage = function() error("boom") end,
+    }
+    ns.ShowError("Both.")
+    assert.equal(1, #wow.chat)
+    assert.truthy(wow.chat[1]:find("Both.", 1, true))
+  end)
+
+  it("falls back to chat without the frame, with a non-table frame, or with no colour for AddMessage", function()
+    _G.UIErrorsFrame = nil
+    ns.ShowError("One.")
+    _G.UIErrorsFrame = "frame"
+    ns.ShowError("Two.")
+    _G.UIErrorsFrame = { AddMessage = function() error("not reached") end }
+    _G.RED_FONT_COLOR = nil
+    ns.ShowError("Three.")
+    assert.equal(3, #wow.chat)
+    assert.truthy(wow.chat[1]:find("One.", 1, true))
+    assert.truthy(wow.chat[2]:find("Two.", 1, true))
+    assert.truthy(wow.chat[3]:find("Three.", 1, true))
+    assert.same({}, wow.uiErrors)
+  end)
+
+  it("ignores a non-string, also with no UIErrorsFrame", function()
+    ns.ShowError(nil)
+    ns.ShowError(5)
+    ns.ShowError({ "x" })
+    _G.UIErrorsFrame = nil
+    ns.ShowError(nil)
+    ns.ShowError(5)
+    ns.ShowError({ "x" })
+    assert.same({}, wow.uiErrors)
+    assert.same({}, wow.chat)
   end)
 end)

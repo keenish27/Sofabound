@@ -732,8 +732,6 @@ end
 Rings.NO_MACROS_TEXT = "Macros aren't available on this client."
 Rings.CHAR_MACROS_FULL_TEXT = "All character macro slots are full. Delete one and try again."
 Rings.MACRO_FAILED_TEXT = "Couldn't create the macro. Try again out of combat."
-Rings.MACRO_FALLBACK_MAX = 120 -- Constants.MacroConsts.MAX_ACCOUNT_MACROS in the export
-Rings.MACRO_CHAR_FALLBACK_MAX = 30 -- Constants.MacroConsts.MAX_CHARACTER_MACROS in the export
 Rings.FALLBACK_BAG_SLOTS = 4   -- NUM_BAG_SLOTS on Mainline (bags 0..4)
 -- Required for `/sofa ring macro`. Finding the existing macro also needs GetMacroIndexByName (not in
 -- the export, unverified on Forever) or GetMacroInfo (used by Blizzard's macro UI).
@@ -1132,37 +1130,6 @@ local function HasMacroAPIs()
   return type(GetMacroIndexByName) == "function" or type(GetMacroInfo) == "function"
 end
 
-local function MacroLimit(key, fallback)
-  local consts = type(Constants) == "table" and Constants.MacroConsts
-  local max = type(consts) == "table" and consts[key]
-  if type(max) ~= "number" or max < 1 then
-    max = fallback
-  end
-  return max
-end
-
-local function MaxAccountMacros()
-  return MacroLimit("MAX_ACCOUNT_MACROS", Rings.MACRO_FALLBACK_MAX)
-end
-
-local function MaxCharacterMacros()
-  return MacroLimit("MAX_CHARACTER_MACROS", Rings.MACRO_CHAR_FALLBACK_MAX)
-end
-
--- Account and character macro counts (0 when unreadable).
-local function MacroCounts()
-  local account, character = PassResults(pcall(GetNumMacros))
-  return tonumber(account) or 0, tonumber(character) or 0
-end
-
--- name, icon, body of the macro at `index`; nothing when GetMacroInfo is missing or raises.
-local function MacroInfo(index)
-  if type(GetMacroInfo) ~= "function" then
-    return nil
-  end
-  return PassResults(pcall(GetMacroInfo, index))
-end
-
 -- Index of the macro called `name` among first..last, where `count` macros are in use. Uses
 -- GetMacroIndexByName only when it answers inside that range (it returns the first match, which
 -- may be in the other list); otherwise scans with GetMacroInfo.
@@ -1174,8 +1141,7 @@ local function FindMacro(name, first, last, count)
     end
   end
   for index = first, math_min(first + count - 1, last) do
-    local found = MacroInfo(index)
-    if IsPlainString(found) and found == name then
+    if ns.RingMacros.Read(index) == name then
       return index
     end
   end
@@ -1184,15 +1150,15 @@ end
 
 -- Index of this character's macro called `name`, or nil (spec 009 rule 2).
 local function FindCharacterMacro(name)
-  local base = MaxAccountMacros()
-  local _, count = MacroCounts()
-  return FindMacro(name, base + 1, base + MaxCharacterMacros(), count)
+  local base, max = ns.RingMacros.Limits()
+  local _, count = ns.RingMacros.Counts()
+  return FindMacro(name, base + 1, base + max, count or 0)
 end
 
 -- Index of an account macro called `name`, or nil. Read only: nothing ever writes to it.
 local function FindAccountMacro(name)
-  local count = MacroCounts()
-  return FindMacro(name, 1, MaxAccountMacros(), count)
+  local max = ns.RingMacros.Limits()
+  return FindMacro(name, 1, max, ns.RingMacros.Counts() or 0)
 end
 
 local ICON_LOOKUPS = {
@@ -1242,7 +1208,7 @@ local function CurrentIcon(index)
   if type(api) == "table" and type(api.GetSelectedMacroIcon) == "function" then
     icon = PassResults(pcall(api.GetSelectedMacroIcon, index))
   else
-    icon = select(2, MacroInfo(index))
+    icon = select(2, ns.RingMacros.Read(index))
   end
   if IsSecret(icon) then
     return nil
@@ -1289,9 +1255,9 @@ end
 -- rewritten and a Sofabound icon gets the wanted one. Returns the index to pick up, or false when
 -- the edit raised.
 local function UpdateMacro(index, record, body, wanted)
-  local oldBody = select(3, MacroInfo(index))
+  local oldBody = select(3, ns.RingMacros.Read(index))
   local newBody = nil
-  if not IsPlainString(oldBody) or oldBody ~= body then
+  if oldBody ~= body then -- also when it can't be read
     newBody = body
   end
   local icon = IconToSet(index, record, wanted)
@@ -1312,8 +1278,9 @@ end
 -- Creates the character macro with the wanted icon. Returns its index, nil when every character
 -- slot is taken, or false when CreateMacro raised or gave no index.
 local function CreateCharacterMacro(record, name, body, wanted)
-  local _, count = MacroCounts()
-  if count >= MaxCharacterMacros() then
+  local _, count = ns.RingMacros.Counts()
+  local _, max = ns.RingMacros.Limits()
+  if (count or 0) >= max then
     return nil
   end
   local index = WrittenIndex(pcall(CreateMacro, name, wanted, body, true))
@@ -1781,8 +1748,8 @@ function Rings.RING_EXISTS_TEXT(newID)
 end
 
 local function IsCharacterIndex(index)
-  local base = MaxAccountMacros()
-  return type(index) == "number" and index > base and index <= base + MaxCharacterMacros()
+  local base, max = ns.RingMacros.Limits()
+  return type(index) == "number" and index > base and index <= base + max
 end
 
 -- Deletes this character's macro with the ring's name. Returns "deleted", "none" (no such

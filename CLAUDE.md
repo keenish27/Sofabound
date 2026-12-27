@@ -201,7 +201,7 @@ Never build on `main`. Lowercase, hyphen-separated: `<prefix>/<short-name>`.
   Shorten older long comments only in code you're already changing, and keep any warning they hold.
 - Pure logic in modules that don't call WoW APIs, so it's unit-testable.
 - Modules hook in via `ns.OnInitialize(fn)`, `ns.RegisterEvent(event, fn)`,
-  `ns.RegisterSlashCommand(name, fn, help)` and `ns.Print(msg)` (see `Sofabound/Core.lua`), plus
+  `ns.RegisterSlashCommand(name, fn, help)` and `ns.Print(msg)` (see `Sofabound/Core.lua`), `ns.ShowError(msg)` for a refusal in red, plus
   `ns.OnBeforeMerge(fn)`, which runs on the raw `SofaboundDB` before defaults are merged, for one-time upgrades.
 
 ## Tooling
