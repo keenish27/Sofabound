@@ -3767,6 +3767,22 @@ describe("wow_stubs Place on action bar and Edit rings (spec 011 T10)", function
       assert.is_true(panel:HasUnappliedSettings())
     end)
 
+    it("SettingsPanel's tabs are a radio group starting on GameTab, with a hidden InputBlocker", function()
+      wow.InstallSettings()
+      local panel = _G.SettingsPanel
+      local function Selected() return { panel.GameTab:IsSelected(), panel.AddOnsTab:IsSelected() } end
+      assert.same({ true, false }, Selected())
+      assert.is_false(panel.InputBlocker:IsShown())
+      panel.AddOnsTab:Click()
+      assert.same({ false, true }, Selected())
+      panel.AddOnsTab:Click() -- already selected: stays so
+      assert.same({ false, true }, Selected())
+      panel.GameTab:Click()
+      assert.same({ true, false }, Selected())
+      assert.same({ "AddOnsTab", "AddOnsTab", "GameTab" }, panel.clicks)
+      assert.equal(3, panel.insecureClicks)
+    end)
+
     it("ReleaseKey delivers only the up click, and only to a button registered for it", function()
       local clicks = {}
       local up = _G.CreateFrame("Button", "StubUpButton")
@@ -3826,6 +3842,29 @@ describe("wow_stubs Place on action bar and Edit rings (spec 011 T10)", function
       -- SettingsPanel isn't a UI panel with an area, so HideUIPanel just hides it.
       local windows = Read("Blizzard_UIParentPanelManager/Mainline/UIPanelWindows.lua")
       assert.is_nil(windows:find("SettingsPanel", 1, true))
+    end)
+
+    it("SettingsPanel: two radio-group tabs, and an InputBlocker shown while a key is awaited", function()
+      if not wow.HasBlizzardUI() then pending(wow.BLIZZARD_UI_MISSING) end
+      local xml = Read("Blizzard_Settings_Shared/Blizzard_SettingsPanel.xml")
+      has(xml, '<Button parentKey="GameTab" inherits="MinimalTabTemplate">')
+      has(xml, '<Button parentKey="AddOnsTab" inherits="MinimalTabTemplate">')
+      has(xml, '<Frame parentKey="InputBlocker" setAllPoints="true" hidden="true">')
+      local panel = Read("Blizzard_Settings_Shared/Blizzard_SettingsPanel.lua")
+      has(panel, "self.tabsGroup = CreateRadioButtonGroup()")
+      has(panel, "self.tabsGroup:AddButtons({self.GameTab, self.AddOnsTab})")
+      has(panel, "self.tabsGroup:SelectAtIndex(1)")
+      has(panel, '"KeybindListener.StartedListening", self.OnKeybindStartedListening, self)')
+      has(panel, '"KeybindListener.StoppedListening", self.OnKeybindStoppedListening, self)')
+      local started = panel:match("function SettingsPanelMixin:OnKeybindStartedListening%(.-%)(.-)\nend")
+      has(started, "self.InputBlocker:Show()")
+      local stopped = panel:match("function SettingsPanelMixin:OnKeybindStoppedListening%(.-%)(.-)\nend")
+      has(stopped, "self.InputBlocker:Hide()")
+      has(Read("Blizzard_SharedXML/Shared/Tabs/MinimalTab.xml"),
+        '<Button name="MinimalTabTemplate" inherits="SelectableButtonTemplate"')
+      has(Read("Blizzard_SharedXML/SelectableButton.lua"), "function SelectableButtonMixin:IsSelected()")
+      local group = Read("Blizzard_SharedXML/ButtonGroup.lua")
+      has(group, "return not (not newSelected and #self:GetSelectedButtons() == 1)")
     end)
   end)
 end)

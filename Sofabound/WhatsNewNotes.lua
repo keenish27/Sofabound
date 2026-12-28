@@ -18,6 +18,9 @@ WhatsNewNotes.NOTES = {
   { heading = "Thank-You Delay",
     text = "If your character thanks players for buffs, they now wait 2 seconds first. Pick another "
       .. "delay, or none, on the Social page of Sofabound Settings." },
+  { heading = "Bumpers in Options",
+    text = "With a controller, press LB and RB in Blizzard's Options window to switch between the "
+      .. "game's options and AddOns." },
   { heading = "Tell Me if It Doesn't Work",
     text = "I couldn't test 0.12.2's Stealth, form and mount fixes myself. If one doesn't work for "
       .. "you, please leave a comment on Sofabound's CurseForge page." },

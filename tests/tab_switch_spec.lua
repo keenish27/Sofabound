@@ -1104,8 +1104,8 @@ describe("TabSwitch", function()
       it("a fresh DB gets the master and every registered window, all on", function()
         Register(ns, Entry("Win", "FakeWin"))
         Init()
-        assert.same({ enabled = true, windows = { AuctionHouse = true, Communities = true, Win = true } },
-          Settings())
+        assert.same({ enabled = true,
+          windows = { AuctionHouse = true, Communities = true, Options = true, Win = true } }, Settings())
         assert.equal(1, ns.db.schemaVersion)
       end)
 
@@ -1114,7 +1114,7 @@ describe("TabSwitch", function()
         local loaded = wow.LoadAndInit({ savedVariables = { SofaboundDB = saved } })
         assert.equal(saved, loaded.db)
         assert.same({ schemaVersion = 1,
-          tabSwitch = { enabled = true, windows = { AuctionHouse = true, Communities = true } },
+          tabSwitch = { enabled = true, windows = { AuctionHouse = true, Communities = true, Options = true } },
           ahBuyConfirm = { enabled = true },
           ahXShortcuts = { enabled = true },
           ahSearchShortcuts = { enabled = true },
@@ -1138,7 +1138,8 @@ describe("TabSwitch", function()
           SofaboundDB = { schemaVersion = 1, tabSwitch = tabSwitch } } })
         assert.equal(tabSwitch, loaded.db.tabSwitch)
         assert.equal(windows, loaded.db.tabSwitch.windows)
-        assert.same({ enabled = false, windows = { AuctionHouse = false, Communities = true } }, tabSwitch)
+        assert.same({ enabled = false, windows = { AuctionHouse = false, Communities = true, Options = true } },
+          tabSwitch)
         assert.is_false(loaded.TabSwitch.IsEnabled())
         assert.is_false(loaded.TabSwitch.IsWindowEnabled("Communities"))
         tabSwitch.enabled = true
@@ -1146,17 +1147,30 @@ describe("TabSwitch", function()
         assert.is_true(loaded.TabSwitch.IsWindowEnabled("Communities"))
       end)
 
+      it("a save from before Options gets it on; a saved false is kept (spec 047 AC7)", function()
+        local windows = { AuctionHouse = true, Communities = false }
+        local db = { schemaVersion = 1, tabSwitch = { enabled = true, windows = windows } }
+        wow.LoadAndInit({ savedVariables = { SofaboundDB = db } })
+        assert.same({ AuctionHouse = true, Communities = false, Options = true }, windows)
+        windows.Options = false
+        local loaded = wow.LoadAndInit({ savedVariables = { SofaboundDB = db } })
+        assert.same({ AuctionHouse = true, Communities = false, Options = false }, windows)
+        assert.is_false(loaded.TabSwitch.IsWindowEnabled("Options"))
+      end)
+
       it("corrupted values are replaced with defaults", function()
+        local ALL_ON = { AuctionHouse = true, Communities = true, Options = true }
         local loaded = wow.LoadAndInit({ savedVariables = { SofaboundDB = { schemaVersion = 1, tabSwitch = "x" } } })
-        assert.same({ enabled = true, windows = { AuctionHouse = true, Communities = true } }, loaded.db.tabSwitch)
+        assert.same({ enabled = true, windows = ALL_ON }, loaded.db.tabSwitch)
 
         loaded = wow.LoadAndInit({ savedVariables = { SofaboundDB = { schemaVersion = 1,
           tabSwitch = { enabled = "yes", windows = 5 } } } })
-        assert.same({ enabled = true, windows = { AuctionHouse = true, Communities = true } }, loaded.db.tabSwitch)
+        assert.same({ enabled = true, windows = ALL_ON }, loaded.db.tabSwitch)
 
         loaded = wow.LoadAndInit({ savedVariables = { SofaboundDB = { schemaVersion = 1,
           tabSwitch = { enabled = true, windows = { AuctionHouse = "off", Communities = false } } } } })
-        assert.same({ enabled = true, windows = { AuctionHouse = true, Communities = false } }, loaded.db.tabSwitch)
+        assert.same({ enabled = true, windows = { AuctionHouse = true, Communities = false, Options = true } },
+          loaded.db.tabSwitch)
       end)
     end)
 
@@ -1201,6 +1215,7 @@ describe("TabSwitch", function()
         assert.same({
           { key = "AuctionHouse", displayName = "Auction House" },
           { key = "Communities", displayName = "Communities" },
+          { key = "Options", displayName = "Options" },
           { key = "Win", displayName = "Fake Win" },
         }, list)
         list[1].key = "Changed"
@@ -1208,6 +1223,7 @@ describe("TabSwitch", function()
         assert.same({
           { key = "AuctionHouse", displayName = "Auction House" },
           { key = "Communities", displayName = "Communities" },
+          { key = "Options", displayName = "Options" },
           { key = "Win", displayName = "Fake Win" },
         }, ns.TabSwitch.GetWindows())
         assert.not_equal(list, ns.TabSwitch.GetWindows())
@@ -1247,8 +1263,8 @@ describe("TabSwitch", function()
         assert.is_false(IsShowing("Meth"))
         assert.is_false(wow.PressBumper("RIGHT"))
         assert.equal(1, fcm.selectedTab)
-        assert.same({ enabled = false, windows = { AuctionHouse = true, Communities = true, Fcm = true, Meth = true } },
-          Settings())
+        assert.same({ enabled = false, windows = { AuctionHouse = true, Communities = true, Options = true,
+          Fcm = true, Meth = true } }, Settings())
         AssertNothingBlocked()
       end)
 

@@ -3,7 +3,7 @@ Spec: docs/specs/047-options-tab-bumpers.md
 
 | Task | Title | Depends on | Sensitive | UI | Status |
 |---|---|---|---|---|---|
-| T1 | Add the Options window to Bumper Tab Switching | none | yes | no | todo |
+| T1 | Add the Options window to Bumper Tab Switching | none | yes | no | done |
 
 There's no release step: the TOC and `CHANGELOG.md` already say 0.12.3, which isn't released. T1 adds to the **existing** 0.12.3 sections.
 

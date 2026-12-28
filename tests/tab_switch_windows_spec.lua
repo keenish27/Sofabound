@@ -110,29 +110,29 @@ local function Fields(object)
   return copy
 end
 
---- A snapshot of everything Sofabound must not change on the AH: the window's and each tab's
+--- A snapshot of everything Sofabound must not change on a window: its own and each of its `tabs`'
 --  fields (methods included) and their script handlers.
-local function SnapshotAuctionHouse(frame)
+local function SnapshotWindow(frame, tabs)
   local snap = { window = Fields(frame), scripts = Fields(frame.scripts), tabs = {} }
-  for i, tab in ipairs(frame.Tabs) do
+  for i, tab in ipairs(tabs) do
     snap.tabs[i] = { fields = Fields(tab), scripts = Fields(tab.scripts) }
   end
   return snap
 end
 
--- Fields the fake itself changes as tabs switch and the window shows/hides; the stub's own
+-- Fields the fakes themselves change as tabs switch and the window shows/hides; the stub's own
 -- bookkeeping of children is updated when Sofabound parents its container to the window.
-local AH_STATE = { selectedTab = true, displayMode = true, shown = true, enabled = true, children = true,
-  insecureClicks = true }
+local WINDOW_STATE = { selectedTab = true, selected = true, displayMode = true, shown = true, enabled = true,
+  children = true, insecureClicks = true }
 
 local function AssertFieldsUnchanged(before, after, what)
   for k, v in pairs(after) do
-    if not AH_STATE[k] then
+    if not WINDOW_STATE[k] then
       assert.equal(before[k], v, what .. "." .. tostring(k) .. " was added or changed")
     end
   end
   for k in pairs(before) do
-    if not AH_STATE[k] then assert.is_not_nil(after[k], what .. "." .. tostring(k) .. " was removed") end
+    if not WINDOW_STATE[k] then assert.is_not_nil(after[k], what .. "." .. tostring(k) .. " was removed") end
   end
 end
 
@@ -393,7 +393,7 @@ describe("TabSwitchWindows", function()
     it("wraps, replaces or adds nothing on the AH or its tabs, and uses no Blizzard component (AC6, AC14)", function()
       wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
       ah = MakeAuctionHouse()
-      local before = SnapshotAuctionHouse(ah)
+      local before = SnapshotWindow(ah, ah.Tabs)
       wow.loadedAddOns.Blizzard_AuctionHouseUI = true
       wow.FireEvent("ADDON_LOADED", "Blizzard_AuctionHouseUI")
       Focus()
@@ -405,7 +405,7 @@ describe("TabSwitchWindows", function()
       wow.SetGamepadFocus(nil, false)
       ah:Hide()
 
-      local after = SnapshotAuctionHouse(ah)
+      local after = SnapshotWindow(ah, ah.Tabs)
       AssertFieldsUnchanged(before.window, after.window, "AuctionHouseFrame")
       for name, fn in pairs(after.scripts) do
         -- TabSwitch's documented OnHide HookScript (T2) is the only script change allowed.
@@ -867,6 +867,218 @@ describe("TabSwitchWindows", function()
     end)
   end)
 
+  describe("Options (spec 047)", function()
+    local panel
+
+    --- Blizzard's Options window is loaded before Sofabound. `change(panel)` edits it before the setup.
+    local function LoadOptions(change)
+      wow.InstallSettings()
+      panel = _G.SettingsPanel
+      panel:Show()
+      if change then change(panel) end
+      wow.loadedAddOns.Blizzard_Settings_Shared = true
+      wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
+    end
+
+    local function Focus() wow.SetGamepadFocus(panel, true) end
+
+    local function LoadAuctionHouse()
+      local ah = MakeAuctionHouse()
+      wow.loadedAddOns.Blizzard_AuctionHouseUI = true
+      wow.FireEvent("ADDON_LOADED", "Blizzard_AuctionHouseUI")
+      return ah
+    end
+
+    --- Checks both sides' click targets (nil for none), and that a side is grey exactly when it has none.
+    local function AssertTargets(left, right)
+      assert.equal(left, LeftClick("Options"):GetAttribute("clickbutton"))
+      assert.equal(right, RightClick("Options"):GetAttribute("clickbutton"))
+      assert.equal(left == nil, IsGreyed(Left("Options")))
+      assert.equal(right == nil, IsGreyed(Right("Options")))
+    end
+
+    local function AssertGone()
+      AssertUnbound()
+      assert.is_false(IsShowing("Options"))
+    end
+
+    local function AssertBack()
+      AssertBoundTo("Options")
+      assert.is_true(IsShowing("Options"))
+    end
+
+    it("RB clicks AddOns and LB the first tab, securely, and each stops at its end (AC1)", function()
+      LoadOptions()
+      assert.equal("done", ns.TabSwitch.GetStatus("Options"))
+      AssertGone()
+      Focus()
+      AssertBack()
+      AssertTargets(nil, panel.AddOnsTab)
+      wow.PressBumper("LEFT") -- at the start: nothing
+      assert.same({}, panel.clicks)
+      wow.PressBumper("RIGHT")
+      assert.is_true(panel.AddOnsTab:IsSelected())
+      AssertTargets(panel.GameTab, nil)
+      wow.PressBumper("RIGHT") -- at the end: nothing
+      assert.same({ "AddOnsTab" }, panel.clicks)
+      wow.PressBumper("LEFT")
+      assert.is_true(panel.GameTab:IsSelected())
+      AssertTargets(nil, panel.AddOnsTab)
+      assert.same({ "AddOnsTab", "GameTab" }, panel.clicks)
+      assert.equal(0, panel.insecureClicks)
+      AssertNoBlizzardComponent()
+    end)
+
+    it("anchors LB left of the first tab and RB right of AddOns (AC1)", function()
+      LoadOptions()
+      Focus()
+      assert.same({ "RIGHT", "LEFT" }, { Left("Options").points[1][1], Left("Options").points[1][3] })
+      assert.equal(panel.GameTab, Left("Options").points[1][2])
+      assert.same({ "LEFT", "RIGHT" }, { Right("Options").points[1][1], Right("Options").points[1][3] })
+      assert.equal(panel.AddOnsTab, Right("Options").points[1][2])
+    end)
+
+    it("starts from AddOns when Options opens there (AC1)", function()
+      LoadOptions(function() panel.GameTab.selected, panel.AddOnsTab.selected = false, true end)
+      Focus()
+      AssertTargets(panel.GameTab, nil)
+      wow.PressBumper("LEFT")
+      assert.same({ "GameTab" }, panel.clicks)
+    end)
+
+    it("unfocus, close and another frame taking focus each unbind and hide (AC3)", function()
+      LoadOptions()
+      local other = _G.CreateFrame("Frame", nil, _G.UIParent)
+      for name, leave in pairs({
+        unfocus = function() wow.SetGamepadFocus(panel, false) end,
+        close = function() panel:Hide() end,
+        other = function() wow.SetGamepadFocus(other, true) end,
+      }) do
+        panel:Show()
+        wow.SetGamepadFocus(nil, false)
+        Focus()
+        AssertBack()
+        leave()
+        AssertGone()
+        assert.is_false(wow.PressBumper("RIGHT"), name)
+      end
+      assert.same({}, panel.clicks)
+    end)
+
+    it("combat unbinds and hides; afterwards it's back only if Options still has focus (AC3)", function()
+      LoadOptions()
+      Focus()
+      EnterCombat()
+      AssertGone()
+      assert.is_false(wow.PressBumper("RIGHT"))
+      LeaveCombat()
+      AssertBack()
+      EnterCombat()
+      wow.SetGamepadFocus(panel, false)
+      LeaveCombat()
+      AssertGone()
+      for _, call in ipairs(wow.overrideCalls) do assert.is_false(call.inCombat) end
+      AssertNoBlizzardComponent()
+    end)
+
+    it("while a key is awaited neither side has a target; afterwards both are back (AC4)", function()
+      LoadOptions()
+      Focus()
+      -- From each tab, so both sides are seen losing their target.
+      for _, side in ipairs({ "RIGHT", "LEFT" }) do
+        local clicks = #panel.clicks
+        panel.InputBlocker:Show()
+        wow.AdvanceTime(0.25)
+        AssertTargets(nil, nil)
+        wow.PressBumper("LEFT")
+        wow.PressBumper("RIGHT")
+        assert.equal(clicks, #panel.clicks)
+        panel.InputBlocker:Hide()
+        wow.AdvanceTime(0.25)
+        if side == "RIGHT" then AssertTargets(nil, panel.AddOnsTab) else AssertTargets(panel.GameTab, nil) end
+        wow.PressBumper(side)
+        assert.equal(clicks + 1, #panel.clicks)
+      end
+      assert.same({ "AddOnsTab", "GameTab" }, panel.clicks)
+    end)
+
+    it("with both tabs hidden there are no icons and no targets (AC5)", function()
+      LoadOptions()
+      panel.GameTab:Hide()
+      panel.AddOnsTab:Hide()
+      Focus()
+      assert.is_false(Left("Options"):IsVisible())
+      assert.is_false(Right("Options"):IsVisible())
+      AssertTargets(nil, nil)
+      wow.PressBumper("RIGHT")
+      wow.PressBumper("LEFT")
+      assert.same({}, panel.clicks)
+    end)
+
+    it("off stops only this window; on again while focused binds at once (AC7)", function()
+      LoadOptions()
+      local ah = LoadAuctionHouse()
+      Focus()
+      ns.db.tabSwitch.windows.Options = false
+      ns.TabSwitch.SettingsChanged()
+      AssertGone()
+      assert.is_false(wow.PressBumper("RIGHT"))
+      wow.SetGamepadFocus(ah, true)
+      AssertBoundTo("AuctionHouse")
+      Focus()
+      AssertGone()
+      ns.db.tabSwitch.windows.Options = true
+      ns.TabSwitch.SettingsChanged()
+      AssertBack()
+      AssertTargets(nil, panel.AddOnsTab)
+    end)
+
+    for name, change in pairs({
+      ["the window"] = function() _G.SettingsPanel = nil end,
+      ["the first tab"] = function(window) window.GameTab = nil end,
+      ["the AddOns tab"] = function(window) window.AddOnsTab = nil end,
+      ["a tab's IsSelected"] = function(window) window.AddOnsTab.IsSelected = nil end,
+      ["the input blocker"] = function(window) window.InputBlocker = nil end,
+    }) do
+      it("is skipped quietly without " .. name .. ", and the Auction House still sets up (AC8)", function()
+        assert.has_no.errors(function() LoadOptions(change) end)
+        assert.equal("skipped", ns.TabSwitch.GetStatus("Options"))
+        for _, suffix in ipairs({ "", "Left", "Right", "LeftIcon", "RightIcon" }) do
+          assert.equal(0, CountNamed(PREFIX .. "Options" .. suffix), suffix)
+        end
+        wow.SetGamepadFocus(LoadAuctionHouse(), true)
+        AssertBoundTo("AuctionHouse")
+      end)
+    end
+
+    it("changes nothing on the window, its tabs or its blocker but TabSwitch's OnHide hook (AC9)", function()
+      local before
+      local function Snapshot() return SnapshotWindow(panel, { panel.GameTab, panel.AddOnsTab, panel.InputBlocker }) end
+      LoadOptions(function() before = Snapshot() end)
+      Focus()
+      wow.PressBumper("RIGHT")
+      wow.PressBumper("LEFT")
+      panel.InputBlocker:Show()
+      wow.AdvanceTime(0.25)
+      panel.InputBlocker:Hide()
+      EnterCombat()
+      LeaveCombat()
+      wow.SetGamepadFocus(nil, false)
+      panel:Hide()
+
+      local after = Snapshot()
+      AssertFieldsUnchanged(before.window, after.window, "Options")
+      before.scripts.OnHide, after.scripts.OnHide = nil, nil
+      assert.same(before.scripts, after.scripts)
+      for i, tab in ipairs(after.tabs) do
+        AssertFieldsUnchanged(before.tabs[i].fields, tab.fields, "Options part " .. i)
+        assert.same(before.tabs[i].scripts, tab.scripts)
+      end
+      assert.equal(0, panel.insecureClicks)
+      AssertNoBlizzardComponent()
+    end)
+  end)
+
   describe("settings (spec 005)", function()
     local ah, comm
 
@@ -901,12 +1113,13 @@ describe("TabSwitchWindows", function()
       assert.same({
         { key = "AuctionHouse", displayName = "Auction House" },
         { key = "Communities", displayName = "Communities" },
+        { key = "Options", displayName = "Options" },
       }, ns.TabSwitch.GetWindows())
     end)
 
-    it("both default to on", function()
+    it("all default to on", function()
       wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
-      assert.same({ enabled = true, windows = { AuctionHouse = true, Communities = true } }, Settings())
+      assert.same({ enabled = true, windows = { AuctionHouse = true, Communities = true, Options = true } }, Settings())
     end)
 
     it("master off: a focused AH and a focused Communities are unbound and hidden; values kept (AC3)", function()
@@ -936,7 +1149,7 @@ describe("TabSwitchWindows", function()
       assert.is_false(IsShowing("Communities"))
       assert.equal("ChatTab", CheckedTab())
       assert.equal(1, ah.selectedTab)
-      assert.same({ AuctionHouse = true, Communities = true }, Settings().windows)
+      assert.same({ AuctionHouse = true, Communities = true, Options = true }, Settings().windows)
 
       -- On again, with the AH's own box off in between: each window follows its own value.
       Settings().windows.AuctionHouse = false

@@ -21,6 +21,8 @@ It targets World of Warcraft: Forever (interface 16001).
 - **Don't Show After Updates.** The What's New window now has this checkbox in its bottom left corner.
   Press X or click it to stop the window opening by itself after an update. It's the same choice as
   Show What's New on the settings window's General page.
+- **Bumpers in Options.** With a controller, press LB and RB in Blizzard's Options window to switch
+  between the game's options and AddOns.
 
 ## New in 0.12.2
 
@@ -56,8 +58,8 @@ It targets World of Warcraft: Forever (interface 16001).
 
 ## What it does
 
-- **Bumper Tab Switching.** Press LB and RB to switch tabs in the Auction House and Communities
-  windows.
+- **Bumper Tab Switching.** Press LB and RB to switch tabs in the Auction House, Communities and
+  Options windows.
 - **Buy Confirmation.** When the Auction House Buy dialog is open, press A to buy or B to cancel.
   The icons on its buttons show when they work.
 - **X Button Shortcuts.** When buying or selling at the Auction House, hold X until the ring fills

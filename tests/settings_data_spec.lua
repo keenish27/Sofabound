@@ -35,6 +35,8 @@ local WINDOWS = {
     "Switch between Buy, Sell and Auctions." },
   { "tabSwitch.windows.Communities", "Communities", "checkbox", true, "tabSwitch.enabled",
     "Switch between Chat, Roster and the guild tabs." },
+  { "tabSwitch.windows.Options", "Options", "checkbox", true, "tabSwitch.enabled",
+    "Switch between the game's options and AddOns." },
   { "stickScroll.enabled", "Right Stick Scrolling", "checkbox", true, nil,
     "While using a controller, the right stick scrolls the list your cursor is in, or the main list, in the "
     .. "windows below." },
@@ -80,6 +82,7 @@ local CALLS = {
   ["tabSwitch.enabled"] = { "TabSwitch", "SettingsChanged", false },
   ["tabSwitch.windows.AuctionHouse"] = { "TabSwitch", "SettingsChanged", false },
   ["tabSwitch.windows.Communities"] = { "TabSwitch", "SettingsChanged", false },
+  ["tabSwitch.windows.Options"] = { "TabSwitch", "SettingsChanged", false },
   ["stickScroll.enabled"] = { "StickScroll", "SettingsChanged", false },
   ["stickScroll.windows.AuctionHouse"] = { "StickScroll", "SettingsChanged", false },
   ["stickScroll.windows.Communities"] = { "StickScroll", "SettingsChanged", false },
@@ -209,8 +212,9 @@ describe("SettingsData (spec 038 T2)", function()
     for i, row in ipairs(Data.Pages()[3].rows) do ids[i] = row.id end
     assert.same({
       "tabSwitch.enabled", "tabSwitch.windows.Extra", "tabSwitch.windows.AuctionHouse",
-      "tabSwitch.windows.Communities", "stickScroll.enabled", "stickScroll.windows.Extra",
-      "stickScroll.windows.AuctionHouse", "stickScroll.windows.Communities", "flightList.enabled",
+      "tabSwitch.windows.Communities", "tabSwitch.windows.Options", "stickScroll.enabled",
+      "stickScroll.windows.Extra", "stickScroll.windows.AuctionHouse", "stickScroll.windows.Communities",
+      "flightList.enabled",
     }, ids)
     assert.equal("Extra Window", Rows()["tabSwitch.windows.Extra"].label)
   end)
@@ -245,7 +249,8 @@ describe("SettingsData (spec 038 T2)", function()
       ns[module] = saved
     end
     local rings = { "page:rings", "rings.enabled", "rings.style", "ringFlick", "ringFlyoutHints", "ringEditor" }
-    local tabs = { "tabSwitch.enabled", "tabSwitch.windows.AuctionHouse", "tabSwitch.windows.Communities" }
+    local tabs = { "tabSwitch.enabled", "tabSwitch.windows.AuctionHouse", "tabSwitch.windows.Communities",
+      "tabSwitch.windows.Options" }
     local sticks = { "stickScroll.enabled", "stickScroll.windows.AuctionHouse", "stickScroll.windows.Communities" }
     Without("Rings", nil, rings)
     Without("Rings", "SettingsChanged", rings)
@@ -258,7 +263,7 @@ describe("SettingsData (spec 038 T2)", function()
     Without("WhatsNew", "SettingsChanged", { "whatsNew.enabled" })
     Without("WhatsNew", "OpenFromSettings", { "whatsNew" })
     Without("TabSwitch", nil, tabs)
-    Without("TabSwitch", "GetWindows", { tabs[2], tabs[3] })
+    Without("TabSwitch", "GetWindows", { tabs[2], tabs[3], tabs[4] })
     Without("StickScroll", "SettingsChanged", sticks)
     Without("FlightList", nil, { "flightList.enabled" })
     Without("FlightList", "SettingsChanged", { "flightList.enabled" })

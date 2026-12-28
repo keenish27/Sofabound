@@ -6,6 +6,7 @@
 - The ring editor and Settings window footers now hide Y and LB/RB prompts that can't do anything, and Select, Back, Close and Cancel there use Blizzard's own words. Some messages and the `/sofa help` lists are worded more clearly.
 - New: Thank-You Delay, on the Social page of the settings, sets how long your character waits before thanking a player for a buff: No Delay, 1 Second, 2 Seconds, 3 Seconds or Random (1 to 3 seconds). It's 2 Seconds by default, also if you already had thanking turned on. If combat starts during the wait, the thank-you is skipped.
 - New: the What's New window has a Don't Show After Updates checkbox. Press X or click it to stop the window opening by itself after an update. It's the same choice as "Show What's New" on the General page of the settings. Close is now at the bottom right.
+- New: with a controller, press LB and RB in Blizzard's Options window to switch between the game's options and AddOns. It's on by default; turn it off with Options, under Bumper Tab Switching on the Windows page of the settings.
 
 ## 0.12.2 — 2026-12-26
 - Fixed: spells on rings and flyouts now show their cooldown in combat, and are greyed until it ends, like out of combat.
