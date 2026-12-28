@@ -1,6 +1,6 @@
 # 047: LB and RB for the Options window's tabs
 
-Status: Approved (user, 2026-12-28)
+Status: Built (2026-12-28; approved by the user 2026-12-28)
 Client: WoW Forever, Interface 16001
 Version bump: none (0.12.3 → 0.12.3). Joins the unreleased 0.12.3 (user decision, 2026-12-28)
 Major UI change: no (one more window in the bumper tab switching of spec 004, with the same icons, and one more checkbox like the two
