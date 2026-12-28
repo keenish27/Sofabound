@@ -26,6 +26,9 @@ describe("What's New by itself (spec 041)", function()
     wow.InstallActionBar()
     wow.MakeGamepadActionBar()
     wow.AllowBarReads()
+    for _, atlas in ipairs({ "checkbox-minimal", "checkmark-minimal", "checkmark-minimal-disabled" }) do
+      wow.knownAtlases[atlas] = true
+    end
     if opts.before then opts.before() end
     wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
     wow.MakeGameTooltip()
@@ -65,14 +68,21 @@ describe("What's New by itself (spec 041)", function()
     wow.FireEvent("PLAYER_REGEN_ENABLED")
   end
 
-  -- `waiting`: Close is still grey.
+  local function Ticked() return F().checkbox.check.tick:IsShown() end
+
+  -- `waiting`: Close and the checkbox are still grey.
   local function AssertGuarded(waiting)
     local button = F().bottomClose
     assert.is_true(Shown())
     assert.equal(not waiting, button:IsEnabled())
     assert.equal(not waiting, button.keyIcon:IsShown())
+    assert.equal(not waiting, F().checkIcon:IsShown())
+    assert.same(waiting and { 0.5, 0.5, 0.5, 1 } or { 1, 0.82, 0, 1 }, F().checkbox.label.textColor)
+    assert.equal(waiting and "checkmark-minimal-disabled" or "checkmark-minimal", F().checkbox.check.tick:GetAtlas())
+    assert.same({ "TOPLEFT", F(), "TOPLEFT", 32, -352 }, { F().checkbox:GetPoint(1) })
     if waiting then assert.same({ "CENTER", button, "CENTER", 0, 0 }, { button.label:GetPoint(1) }) end
     assert.equal("CLICK SofaboundWhatsNew_KeyA:LeftButton", GetBindingAction("PAD1", true)) -- taken either way
+    assert.equal("CLICK SofaboundWhatsNew_KeyX:LeftButton", GetBindingAction("PAD3", true))
   end
 
   after_each(function()
@@ -349,6 +359,57 @@ describe("What's New by itself (spec 041)", function()
     end)
   end)
 
+  describe("ticked in a window that opened by itself (spec 046 AC3)", function()
+    -- Until the window is open and its checkbox ticked.
+    local function Tick()
+      OpenByItself(true)
+      wow.PressKey("PAD3")
+      assert.is_true(Ticked())
+      assert.is_false(_G.SofaboundDB.whatsNew.enabled)
+    end
+
+    local AWAY = {
+      combat = function()
+        EnterCombat()
+        LeaveCombat()
+      end,
+      ["a loading screen"] = function()
+        wow.FireEvent("LOADING_SCREEN_ENABLED")
+        EnterWorld()
+        wow.FireEvent("LOADING_SCREEN_DISABLED")
+      end,
+      ["/reload"] = function()
+        Load(_G.SofaboundDB)
+        EnterWorld(false, true)
+      end,
+      ["a login with newer notes"] = function()
+        Login(_G.SofaboundDB, { before = function() ns.WhatsNewNotes.NOTES.version = "99.0.0" end })
+      end,
+    }
+    for name, away in pairs(AWAY) do
+      it("stays away after " .. name .. ", but the player can still open it", function()
+        Tick()
+        away()
+        AssertStaysClosed()
+        SlashCmdList.SOFABOUND("new")
+        assert.is_true(Shown() and Ticked())
+        ns.SettingsWindow.Open()
+        Window.OpenFromSettings()
+        assert.is_true(Shown() and Ticked())
+      end)
+    end
+
+    it("cleared again before combat, it comes back after it", function()
+      Tick()
+      wow.PressKey("PAD3")
+      assert.is_false(Ticked())
+      EnterCombat()
+      LeaveCombat()
+      wow.AdvanceTime(0.5)
+      AssertGuarded(true)
+    end)
+  end)
+
   it("junk in the saved data raises nothing, and the window opens (AC9)", function()
     local JUNK = { "junk", 5, true, {}, { enabled = "no" }, { enabled = 0, seen = 12 }, { seen = {} }, { seen = true },
       { seen = "" }, { seen = "0.13" }, { seen = "newest" } }
@@ -603,14 +664,14 @@ describe("What's New by itself (spec 041)", function()
     assert.equal(1, #wow.timers)
   end)
 
-  describe("until A and B are left alone for a second (AC14)", function()
+  describe("until A, B and X are left alone for a second (AC14, spec 046 AC4)", function()
     it("mashing keeps it grey, with one timer, then a fresh press closes it", function()
       for _, key in ipairs({ "PAD1", "PAD2" }) do
         OpenByItself()
         AssertGuarded(true)
         local timers = #wow.timers
         for i = 1, 20 do
-          wow.PressKey(i % 2 == 0 and "PAD1" or "PAD2")
+          wow.PressKey("PAD" .. (i % 3 + 1))
           assert.equal(timers, #wow.timers)
           wow.AdvanceTime(0.3)
           AssertGuarded(true)
@@ -624,17 +685,50 @@ describe("What's New by itself (spec 041)", function()
       end
     end)
 
-    it("a click on the grey Close does nothing, and doesn't start the second over", function()
+    it("X alone, mashed, keeps it grey and changes nothing, then a fresh press ticks the box", function()
       OpenByItself()
-      wow.AdvanceTime(0.5)
-      F().bottomClose:Click()
-      AssertGuarded(true)
-      wow.AdvanceTime(0.5)
+      for _ = 1, 10 do
+        wow.PressKey("PAD3")
+        wow.AdvanceTime(0.9)
+        AssertGuarded(true)
+        assert.is_false(Ticked())
+      end
+      wow.AdvanceTime(0.1)
       AssertGuarded(false)
+      wow.PressKey("PAD3")
+      AssertGuarded(false)
+      assert.is_true(Ticked())
     end)
 
+    it("a click on the grey Close or checkbox does nothing, and doesn't start the second over", function()
+      for _, name in ipairs({ "bottomClose", "checkbox" }) do
+        OpenByItself()
+        wow.AdvanceTime(0.5)
+        F()[name]:Click()
+        AssertGuarded(true)
+        assert.is_false(Ticked())
+        assert.is_true(_G.SofaboundDB.whatsNew.enabled)
+        wow.AdvanceTime(0.5)
+        AssertGuarded(false)
+      end
+    end)
+
+    it("the grey checkbox still shows a saved tick", function()
+      Load({ whatsNew = { enabled = false } })
+      Window.Open(true)
+      AssertGuarded(true)
+      assert.is_true(Ticked())
+    end)
+
+    -- What a fresh press of `key` does once the second is over.
+    local function AssertWorks(key)
+      wow.PressKey(key)
+      assert.equal(key == "PAD3", Shown())
+      assert.equal(key == "PAD3", Ticked())
+    end
+
     it("a held button keeps it grey, and its release starts the second", function()
-      for _, key in ipairs({ "PAD1", "PAD2" }) do
+      for _, key in ipairs({ "PAD1", "PAD2", "PAD3" }) do
         for _, readable in ipairs({ true, false }) do
           OpenByItself()
           if not readable then _G.IsKeyDown = nil end
@@ -649,14 +743,13 @@ describe("What's New by itself (spec 041)", function()
           AssertGuarded(true)
           wow.AdvanceTime(0.1)
           AssertGuarded(false)
-          wow.PressKey(key)
-          assert.is_false(Shown())
+          AssertWorks(key)
         end
       end
     end)
 
-    it("a button held since before the window doesn't close it on release, during the wait or after", function()
-      for _, key in ipairs({ "PAD1", "PAD2" }) do
+    it("a button held since before the window does nothing on release, during the wait or after", function()
+      for _, key in ipairs({ "PAD1", "PAD2", "PAD3" }) do
         for _, during in ipairs({ true, false }) do
           OpenByItself()
           wow.AdvanceTime(during and 0.9 or 1)
@@ -667,8 +760,8 @@ describe("What's New by itself (spec 041)", function()
             wow.AdvanceTime(0.1)
           end
           AssertGuarded(false)
-          wow.PressKey(key)
-          assert.is_false(Shown())
+          assert.is_false(Ticked())
+          AssertWorks(key)
         end
       end
     end)
@@ -695,13 +788,18 @@ describe("What's New by itself (spec 041)", function()
       end)
 
       it("when other UI took the key for a moment", function()
-        OpenByItself()
-        HoldA()
-        wow.SetKeyDown("PAD1", false)
-        wow.AdvanceTime(1)
-        AssertGuarded(false)
-        wow.ReleaseKey("PAD1") -- a late one closes nothing
-        assert.is_true(Shown())
+        for _, key in ipairs({ "PAD1", "PAD3" }) do
+          OpenByItself()
+          wow.KeyDown(key)
+          wow.SetKeyDown(key, true)
+          wow.AdvanceTime(0.5)
+          wow.SetKeyDown(key, false)
+          wow.AdvanceTime(0.5)
+          AssertGuarded(false)
+          wow.ReleaseKey(key) -- a late one does nothing
+          assert.is_true(Shown())
+          assert.is_false(Ticked())
+        end
       end)
 
       it("when combat or the player closes the window: the next opening starts afresh", function()
@@ -767,6 +865,7 @@ describe("What's New by itself (spec 041)", function()
       wow.AdvanceTime(1)
       assert.is_true(F().bottomClose:IsEnabled())
       assert.is_false(F().bottomClose.keyIcon:IsShown())
+      assert.is_false(F().checkIcon:IsShown())
       assert.is_nil(wow.overrideBindings[F().keyOwner])
     end)
 

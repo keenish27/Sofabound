@@ -15,6 +15,9 @@ WhatsNewNotes.NOTES = {
       .. "slices. Flyouts stay silent." },
   { heading = "Clearer Button Hints",
     text = "The ring editor and the settings now only show X, Y, LB and RB when they do something." },
+  { heading = "Thank-You Delay",
+    text = "If your character thanks players for buffs, they now wait 2 seconds first. Pick another "
+      .. "delay, or none, on the Social page of Sofabound Settings." },
   { heading = "Tell Me if It Doesn't Work",
     text = "I couldn't test 0.12.2's Stealth, form and mount fixes myself. If one doesn't work for "
       .. "you, please leave a comment on Sofabound's CurseForge page." },

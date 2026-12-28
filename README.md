@@ -14,6 +14,13 @@ It targets World of Warcraft: Forever (interface 16001).
   it's empty, instead of a chat line.
 - **Clearer button hints.** The ring editor and the settings window now only show X, Y, LB and RB
   when they do something.
+- **Thank-You Delay.** If your character thanks players for buffs, they now wait 2 seconds first,
+  also if you turned thanking on before this version. On the settings window's Social page you can
+  pick No Delay, 1, 2 or 3 Seconds, or Random. If combat starts during the wait, the thank-you is
+  skipped.
+- **Don't Show After Updates.** The What's New window now has this checkbox in its bottom left corner.
+  Press X or click it to stop the window opening by itself after an update. It's the same choice as
+  Show What's New on the settings window's General page.
 
 ## New in 0.12.2
 
@@ -70,7 +77,9 @@ It targets World of Warcraft: Forever (interface 16001).
   your character thanks them with the `/thank` emote, whoever you have targeted. It's off until you
   choose Everyone, My Group (your party or raid) or Not in My Group on the settings window's Social
   page. Each player is thanked at most once every 5 minutes, and buffs you get in combat are
-  skipped.
+  skipped. Thank-You Delay, on the same page, sets how long your character waits first: No Delay,
+  1, 2 or 3 Seconds, or Random (1 to 3 seconds, different each time). The default is 2 Seconds. If
+  combat starts during the wait, the thank-you is skipped.
 - **Controller Item Rings.** A ring has 8 slices. Each can hold an item, spell, mount, battle pet,
   toy, profession, emote, macro or on-use gear. Emotes play at your target, as `/dance` would. Spell
   slices show their cooldown, in combat too, and are greyed until they're ready. The global cooldown
@@ -106,9 +115,10 @@ It targets World of Warcraft: Forever (interface 16001).
   Button and What's New. Changes apply at once. Defaults puts back all settings, or only the page
   you're on, without changing your rings. The window closes when combat starts.
 - **What's New.** The first time you log in after an update with something new, a window tells you
-  what changed. It opens once for your whole account, and waits until you're out of combat. Turn
-  off Show What's New on the settings window's General page to stop it. You can still open it there
-  with Open What's New, or with `/sofa new`, out of combat.
+  what changed. It opens once for your whole account, and waits until you're out of combat. Tick
+  Don't Show After Updates in the window, or turn off Show What's New on the settings window's
+  General page, to stop it. You can still open it there with Open What's New, or with `/sofa new`,
+  out of combat.
 - **Minimap button.** Left-click it with the mouse to open or close the ring editor, right-click it
   to open or close the settings window, or drag it around the minimap's edge. The controller's
   cursor can't reach the minimap, so use `/sofa settings` instead, and `/sofa rings` or Edit Rings
@@ -150,9 +160,10 @@ Options, AddOns, Sofabound has an Open Settings button for the same window.
   B goes back to the page list, then closes the window, or returns to the ring editor if you
   opened it from there.
 - In the What's New window, press Up or Down to scroll if there's more to read, and A or B to close
-  it. If it opened by itself, A and B start working once you've left them alone for a second, so you
-  don't close it by accident. If you opened it from the settings, they take you back there. To see it again, type
-  `/sofa new` or press Open What's New on the settings window's General page.
+  it. X ticks or clears Don't Show After Updates. If the window opened by itself, A, B and X start
+  working once you've left all three alone for a second, so you don't press one by accident. If you
+  opened it from the settings, A and B take you back there. To see it again, type `/sofa new` or press
+  Open What's New on the settings window's General page.
 - In the Flight List, press Up or Down to choose a flight (hold to keep moving), then A to fly
   there. LB goes to the map, where the D-pad moves between points as usual, and RB goes back to the
   list. B closes the map. The list is hidden in combat and comes back afterwards if the map is

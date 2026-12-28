@@ -340,6 +340,22 @@ describe("Settings window (spec 038 T3)", function()
       assert.is_false(Window.IsShown())
     end)
 
+    it("keeps its checkbox at 30x29, with the flat box and edge at 20 and 22 (spec 046 AC7)", function()
+      for _, flat in ipairs({ false, true }) do
+        Init({ flat = flat })
+        Window.Open()
+        local row = W().rows[1]
+        assert.same({ 30, 29 }, { row.check:GetWidth(), row.check:GetHeight() })
+        assert.same({ "LEFT", row, "LEFT", 235, 0 }, { row.check:GetPoint(1) })
+        assert.equal(flat, row.check.flat)
+        if flat then
+          for size, square in pairs({ [20] = row.check.box, [22] = row.check.edge }) do
+            assert.same({ size, size }, { square:GetWidth(), square:GetHeight() })
+          end
+        end
+      end
+    end)
+
     it("uses the question mark when the portrait can't be set, and only the ring editor's templates", function()
       Init()
       local new = ns.WindowParts.NewFromTemplate
@@ -1042,6 +1058,41 @@ describe("Settings window (spec 038 T3)", function()
       assert.is_false(Select("buffThanks.who"):IsOpen())
     end)
 
+    it("Thank-You Delay is skipped while thanking is Off, then steps and opens its list (spec 046 AC13)", function()
+      Start({ saved = { buffThanks = { delay = "3" } } })
+      Row("buffThanks.who")
+      Press("PADDRIGHT", "PADDDOWN")
+      assert.equal("buffThanks.who", Focus())
+      local control = Select("buffThanks.delay")
+      assert.is_false(control.box:IsEnabled())
+      assert.equal(DROPDOWN .. "-disabled", control.box.bg:GetAtlas())
+      assert.equal("3 Seconds", Text("buffThanks.delay"))
+      Press("PADDRIGHT") -- Everyone
+      assert.is_true(control.box:IsEnabled())
+      Press("PADDDOWN")
+      assert.equal("buffThanks.delay", Focus())
+      local shown = {}
+      for _, key in ipairs({ "PADDRIGHT", "PADDRIGHT", "PADDLEFT", "PADDLEFT", "PADDLEFT", "PADDLEFT", "PADDLEFT" }) do
+        Press(key)
+        shown[#shown + 1] = Text("buffThanks.delay")
+      end
+      assert.same({ "Random", "Random", "3 Seconds", "2 Seconds", "1 Second", "No Delay", "No Delay" }, shown)
+      Press("PAD1")
+      assert.is_true(control.list:IsVisible())
+      for i, text in ipairs({ "No Delay", "1 Second", "2 Seconds", "3 Seconds", "Random" }) do
+        assert.equal(text, control.list.rows[i].text:GetText())
+      end
+      Press("PADDDOWN", "PAD1")
+      assert.equal("1", SofaboundDB.buffThanks.delay)
+      assert.is_false(control:IsOpen())
+      -- The Rings page's second row is a select too, with two choices.
+      local style = Select("rings.style")
+      assert.equal("Ring", Text("rings.style"))
+      assert.same({ true, false }, { style.parent:IsVisible(), control.parent:IsVisible() })
+      assert.equal("1 Second", Text("buffThanks.delay"))
+      assert.same({ false, true }, { style.parent:IsVisible(), control.parent:IsVisible() })
+    end)
+
     it("outside the gamepad style the list has no pointer, and a style change shows it", function()
       Start()
       wow.SetInputStyle("Mkb")
@@ -1089,7 +1140,7 @@ describe("Settings window (spec 038 T3)", function()
         db[key].enabled = false
       end
       db.flightList.enabled = false
-      db.buffThanks.who = "notGroup"
+      db.buffThanks.who, db.buffThanks.delay = "notGroup", "random"
     end
 
     -- Per page: true when every setting has its default, false when none has.
@@ -1191,6 +1242,7 @@ describe("Settings window (spec 038 T3)", function()
             end
             if page == "social" then
               assert.equal(expected[i] and "Off" or "Not in My Group", W().rows[1].select.box.text:GetText())
+              assert.equal(expected[i] and "2 Seconds" or "Random", W().rows[2].select.box.text:GetText())
             end
             -- Never touched.
             assert.equal(12, SofaboundDB.minimapButton.angle)

@@ -49,14 +49,21 @@ local function NewSelect(row, data)
   return select
 end
 
+--- The row's select for this many choices: the pages share the rows, and a ChoiceBox can't change its number
+--  of choices.
+local function SelectFor(row, data)
+  local count = #data.choices
+  row.selects = row.selects or {}
+  row.selects[count] = row.selects[count] or NewSelect(row, data)
+  return row.selects[count]
+end
+
 --- Draws the row's select from its saved value, or hides it on any other kind of row.
 function Internal.DrawSelect(row, data)
-  if data.kind ~= "select" then
-    if row.select then row.select.parent:Hide() end
-    return
-  end
-  row.select = row.select or NewSelect(row, data)
-  local select = row.select
+  local select = data.kind == "select" and SelectFor(row, data) or nil
+  if row.select and row.select ~= select then row.select.parent:Hide() end
+  if not select then return end
+  row.select = select
   select:SetChoices(data.choices)
   select:SetValue(SettingsData.Get(data))
   select:SetEnabled(data.enabled)

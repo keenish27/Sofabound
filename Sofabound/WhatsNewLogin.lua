@@ -71,7 +71,7 @@ function WhatsNew.OnClosed(reason, byItself)
   if reason == nil then
     MarkSeen()
     waiting = nil
-  elseif reason == "combat" and byItself then
+  elseif reason == "combat" and byItself and ns.db.whatsNew.enabled then -- its checkbox can turn it off
     Wait(RETRY)
   end
 end

@@ -4,8 +4,9 @@
 local _, ns = ...
 
 local ipairs, pairs, pcall = ipairs, pairs, pcall
+local min = math.min
 local InCombatLockdown, CreateFrame, GetTime = InCombatLockdown, CreateFrame, GetTime
--- UIParent, C_Timer and IsKeyDown are read at call time.
+-- UIParent, C_Timer, IsKeyDown and ns.SettingsData (it loads later) are read at call time.
 
 local ControllerUI, ScrollList, Art = ns.ControllerUI, ns.ScrollList, ns.RingEditorArt
 local WindowParts = ns.WindowParts
@@ -21,17 +22,27 @@ local COMBAT_TEXT = "What's New can be opened after combat."
 local WIDTH, HEIGHT = 460, 380
 local VERSION = { x = 66, y = 34, w = 380, h = 16 }
 local LIST = { x = 24, y = 72, w = 420, h = 264 }
-local CLOSE = { x = 170, y = 353, w = 120, h = 22 }
+local CLOSE = { x = 324, y = 353, w = 120, h = 22 }
+local X_ICON = { x = 14, y = 355.5, w = ControllerUI.BUTTON_ICON_SIZE, h = ControllerUI.BUTTON_ICON_SIZE }
+-- The checkbox's mouse area, as wide as its text needs. boxX and textX are from its left edge.
+local CHECK = { x = 32, y = 352, h = 24, boxX = 2, boxW = 24, boxH = 23, textX = 29, maxTextW = 251, padRight = 4 }
+local CHECK_TEXT, CHECK_FONT = "Don't Show After Updates", "GameFontNormal"
+local BAND_COLOR = { 1, 1, 1, 0.1 } -- as Settings' rows
 local TEXT_GAP, NOTE_GAP = 4, 14 -- from a heading to its text, and from that to the next heading
 local TEXT_SPACING = 2
 local SCROLL_STEP = 60
 local SETTINGS_ROW = "whatsNew" -- the button row in SettingsData.lua that opens this window
-local GUARD = 1 -- seconds A and B must be left alone before they and Close work, when it opens by itself
-local GUARD_KEYS = { A = "PAD1", B = "PAD2" }
-local SOUNDS = { open = "IG_CHARACTER_INFO_OPEN", close = "IG_CHARACTER_INFO_CLOSE" }
+local SHOW_SETTING = "whatsNew.enabled" -- the setting's row there. The checkbox shows its opposite.
+-- Seconds A, B and X must be left alone before they, Close and the checkbox work, when it opens by itself.
+local GUARD = 1
+local GUARD_KEYS = { A = "PAD1", B = "PAD2", X = "PAD3" }
+local SOUNDS = { open = "IG_CHARACTER_INFO_OPEN", close = "IG_CHARACTER_INFO_CLOSE",
+  on = "IG_MAINMENU_OPTION_CHECKBOX_ON", off = "IG_MAINMENU_OPTION_CHECKBOX_OFF" }
 
 -- LB, RB, Left and Right do nothing, but are taken so they don't reach the action bar.
-local BINDINGS = ns.WindowKeys.STANDARD_BINDINGS
+-- X is added to a copy: Settings uses the shared list too.
+local BINDINGS = { { key = "PAD3", input = "X", suffix = "X" } }
+for _, binding in ipairs(ns.WindowKeys.STANDARD_BINDINGS) do BINDINGS[#BINDINGS + 1] = binding end
 
 local frame, keys, list, content
 local notes = {} -- { heading, text } font strings, made when first needed, then reused
@@ -44,13 +55,30 @@ local opening
 ---------------------------------------------------------------------------
 local function IsGuarded() return opening ~= nil and opening.guarded end
 
---- The glow, and the Close button with its A icon.
+--- Whether Show What's New is off.
+local function IsTicked()
+  local data = ns.SettingsData
+  return not data.Get(data.Row(SHOW_SETTING))
+end
+
+--- The checkbox and its X icon. The icon isn't part of the checkbox, so hiding it moves nothing.
+local function DrawCheckbox(enabled, iconShown)
+  local checkbox, icon = frame.checkbox, frame.checkIcon
+  WindowParts.DrawCheck(checkbox.check, IsTicked(), enabled)
+  WindowParts.DrawLabel(checkbox.label, CHECK_FONT, enabled)
+  checkbox:SetWidth(CHECK.textX + min(checkbox.label:GetStringWidth(), CHECK.maxTextW) + CHECK.padRight)
+  icon:SetShown(iconShown)
+  if iconShown then ControllerUI.SetIconLook(icon, true) end -- re-read: the controller may have changed
+end
+
+--- The glow, and Close and the checkbox with their key icons.
 local function DrawFocus(focused)
   if frame.glow then Art.ShowGlow(frame.glow, focused) end
   local button, enabled = frame.bottomClose, not IsGuarded()
   button:SetEnabled(enabled)
   if not button.templated then button.label:SetAlpha(enabled and 1 or 0.4) end
   WindowParts.DrawButtonIcon(button, focused and enabled)
+  DrawCheckbox(enabled, focused and enabled)
 end
 
 --- Takes the keys back and redraws the looks. Does nothing while hidden.
@@ -108,11 +136,21 @@ local function CloseAndGoBack()
   if from and from.fromSettings then ns.SettingsWindow.Open(from.fromEditor, SETTINGS_ROW) end
 end
 
---- A controller key, or the Close button. Keys bound in lockdown still arrive, also after the window hid.
+--- Turns Show What's New off or on. The window stays open.
+local function Toggle()
+  local data = ns.SettingsData
+  local row = data.Row(SHOW_SETTING)
+  if data.Set(row, not data.Get(row)) then Art.PlaySound(IsTicked() and SOUNDS.on or SOUNDS.off) end
+  Redraw()
+end
+
+--- A controller key, Close or the checkbox. Keys bound in lockdown still arrive, also after the window hid.
 local function OnInput(input)
   if not WhatsNew.IsShown() or InCombatLockdown() then return end
   if input == "A" or input == "B" then
     if not IsGuarded() then CloseAndGoBack() end
+  elseif input == "X" then
+    if not IsGuarded() then Toggle() end
   elseif input == "UP" then
     list:StepRows(-1)
   elseif input == "DOWN" then
@@ -124,7 +162,7 @@ local function OnTouch()
   if opening then opening.touchedAt = GetTime() end
 end
 
---- Whether A or B is down. The key itself is read too: a release can go elsewhere, and Close would stay grey.
+--- Whether A, B or X is down. The key itself is read too: a release can go elsewhere, and Close would stay grey.
 local function IsHeld()
   for input, key in pairs(GUARD_KEYS) do
     if keys.IsPressed(input) then
@@ -135,7 +173,8 @@ local function IsHeld()
   return false
 end
 
---- Greys Close until A and B have been left alone for GUARD seconds, so mashing can't close the window unread.
+--- Greys Close and the checkbox until A, B and X have been left alone for GUARD seconds, so mashing can't close the
+-- window unread or change the setting.
 -- Called again while it's grey, it only starts that time over: one timer per opening.
 local function StartGuard()
   local mine = opening
@@ -229,13 +268,36 @@ local function NewBottomClose()
   frame.bottomClose:SetScript("OnClick", function() OnInput("A") end)
 end
 
+local function NewCheckbox()
+  local checkbox = CreateFrame("Button", nil, frame)
+  checkbox:SetHeight(CHECK.h) -- its width follows the text, in DrawCheckbox
+  checkbox:SetPoint("TOPLEFT", frame, "TOPLEFT", CHECK.x, -CHECK.y)
+  checkbox.band = checkbox:CreateTexture(nil, "BACKGROUND")
+  checkbox.band:SetAllPoints()
+  WindowParts.SetColor(checkbox.band, BAND_COLOR)
+  checkbox.band:Hide()
+  checkbox.check = WindowParts.NewCheck(checkbox, CHECK.boxW, CHECK.boxH)
+  checkbox.check:SetPoint("LEFT", checkbox, "LEFT", CHECK.boxX, 0)
+  checkbox.label = checkbox:CreateFontString(nil, "ARTWORK", CHECK_FONT)
+  checkbox.label:SetPoint("LEFT", checkbox, "LEFT", CHECK.textX, 0)
+  checkbox.label:SetJustifyH("LEFT")
+  checkbox.label:SetMaxLines(1)
+  checkbox.label:SetWidth(CHECK.maxTextW)
+  checkbox.label:SetText(CHECK_TEXT)
+  WindowParts.AddHover(checkbox, WindowParts.DrawBand)
+  checkbox:SetScript("OnClick", function() OnInput("X") end)
+  frame.checkbox = checkbox
+  frame.checkIcon = ControllerUI.NewKeyIcon(nil, frame, "PAD3", "X", ControllerUI.BUTTON_ICON_SIZE, true)
+  Place(frame.checkIcon, X_ICON)
+end
+
 local function NewKeys()
   local owner = CreateFrame("Frame", nil, frame)
   owner:EnableMouse(false)
   frame.keyOwner = owner
   keys = ns.WindowKeys.New({
-    owner = owner, prefix = "SofaboundWhatsNew_Key", bindings = BINDINGS, release = { A = true, B = true },
-    onInput = OnInput, onTouch = OnTouch, window = frame,
+    owner = owner, prefix = "SofaboundWhatsNew_Key", bindings = BINDINGS,
+    release = { A = true, B = true, X = true }, onInput = OnInput, onTouch = OnTouch, window = frame,
   })
   ns.WindowFocus.Register(frame, function(focused)
     keys.ClearPressed()
@@ -251,6 +313,7 @@ local function CreateWindow()
   NewVersionLine()
   NewList()
   NewBottomClose()
+  NewCheckbox()
   NewKeys()
   frame:SetScript("OnShow", OnShow)
   frame:SetScript("OnHide", OnHide)
@@ -266,7 +329,7 @@ function WhatsNew.Refusal()
 end
 
 --- Opens at the top of the notes, or leaves an open window as it is. Returns true when the window is shown.
--- `byItself`: not opened by the player, so A, B and Close wait (StartGuard).
+-- `byItself`: not opened by the player, so A, B, X, Close and the checkbox wait (StartGuard).
 function WhatsNew.Open(byItself)
   if WhatsNew.Refusal() then return false end
   if WhatsNew.IsShown() then return true end

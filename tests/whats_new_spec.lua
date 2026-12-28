@@ -3,9 +3,11 @@
 local wow = require("tests.wow_stubs")
 
 local GLOW = "gamepad-uiframemetal-largeportrait-focus"
+local BOX, TICK, TICK_OFF = "checkbox-minimal", "checkmark-minimal", "checkmark-minimal-disabled"
 local OPEN, CLOSE = 839, 840
+local ON, OFF = 856, 857 -- the checkbox sounds
 local COMBAT = "What's New can be opened after combat."
-local KEYS = { "PAD1", "PAD2", "PADLSHOULDER", "PADRSHOULDER", "PADDUP", "PADDDOWN", "PADDLEFT", "PADDRIGHT" }
+local KEYS = { "PAD1", "PAD2", "PAD3", "PADLSHOULDER", "PADRSHOULDER", "PADDUP", "PADDDOWN", "PADDLEFT", "PADDRIGHT" }
 local COMBAT_RESTRICTION = 0 -- Enum.AddOnRestrictionType.Combat
 
 describe("What's New notes (spec 041 AC10)", function()
@@ -58,6 +60,8 @@ describe("What's New notes (spec 041 AC10)", function()
         .. "move between slices. Flyouts stay silent." },
       { heading = "Clearer Button Hints", text = "The ring editor and the settings now only show X, Y, LB and RB "
         .. "when they do something." },
+      { heading = "Thank-You Delay", text = "If your character thanks players for buffs, they now wait 2 seconds "
+        .. "first. Pick another delay, or none, on the Social page of Sofabound Settings." },
       { heading = "Tell Me if It Doesn't Work", text = "I couldn't test 0.12.2's Stealth, form and mount fixes "
         .. "myself. If one doesn't work for you, please leave a comment on Sofabound's CurseForge page." },
     }, Notes.NOTES)
@@ -94,7 +98,9 @@ describe("What's New window (spec 041)", function()
     wow.InstallActionBar()
     wow.MakeGamepadActionBar()
     wow.AllowBarReads()
-    if not opts.flat then wow.knownAtlases[GLOW] = true end
+    if not opts.flat then
+      for _, atlas in ipairs({ GLOW, BOX, TICK, TICK_OFF }) do wow.knownAtlases[atlas] = true end
+    end
     if opts.before then opts.before() end
     wow.FireEvent("ADDON_LOADED", wow.ADDON_NAME)
     wow.MakeGameTooltip()
@@ -109,6 +115,19 @@ describe("What's New window (spec 041)", function()
   local function F() return _G.SofaboundWhatsNewWindow end
   local function Bound() return wow.overrideBindings[F().keyOwner] ~= nil end
   local function Action(key) return GetBindingAction(key, true) end
+
+  local function Enabled() return _G.SofaboundDB.whatsNew.enabled end
+
+  -- The checkbox shows `ticked`, where it always is, and the setting is the opposite.
+  local function AssertTicked(ticked)
+    local checkbox = F().checkbox
+    assert.is_true(Window.IsShown())
+    assert.equal(ticked, checkbox.check.tick:IsShown())
+    assert.equal(not ticked, Enabled())
+    assert.same({ "TOPLEFT", F(), "TOPLEFT", 32, -352 }, { checkbox:GetPoint(1) })
+    assert.same({ "LEFT", checkbox, "LEFT", 2, 0 }, { checkbox.check:GetPoint(1) })
+    assert.same({ "LEFT", checkbox, "LEFT", 29, 0 }, { checkbox.label:GetPoint(1) })
+  end
 
   local function Sounds()
     local out = {}
@@ -127,16 +146,20 @@ describe("What's New window (spec 041)", function()
     assert.is_true(Window.IsShown())
     assert.equal(held, F().glow:IsShown())
     assert.equal(held, F().bottomClose.keyIcon:IsShown())
+    assert.equal(held, F().checkIcon:IsShown())
+    AssertTicked(not Enabled())
     assert.equal(held, Bound())
     assert.equal(held, Window.HoldsKeys())
     assert.is_false(F().FrameGlow:IsShown()) -- the template's own
     assert.equal(held and "CLICK SofaboundWhatsNew_KeyA:LeftButton" or "CLICK BlizzardNavigation:LeftButton",
       Action("PAD1"))
+    assert.equal(held and "CLICK SofaboundWhatsNew_KeyX:LeftButton" or "", Action("PAD3"))
   end
 
   local function AssertNoLooks()
     assert.is_false(F().glow:IsShown())
     assert.is_false(F().bottomClose.keyIcon:IsShown())
+    assert.is_false(F().checkIcon:IsShown())
   end
 
   local function EnterCombat()
@@ -176,8 +199,34 @@ describe("What's New window (spec 041)", function()
       local clip = frame.list:GetClip()
       assert.same({ 24, 72, 420 - ns.ScrollList.RESERVED, 264 }, At(clip)) -- the bar takes the rest
       assert.is_true(clip:GetClipsChildren())
-      assert.same({ 170, 353, 120, 22 }, At(frame.bottomClose))
+      assert.same({ 324, 353, 120, 22 }, At(frame.bottomClose))
       assert.equal("Close", frame.bottomClose:GetText())
+      assert.same({ 14, 355.5, 17, 17 }, At(frame.checkIcon))
+      assert.equal(frame, frame.checkIcon:GetParent()) -- not the checkbox's: hiding it moves nothing
+    end)
+
+    it("draws the checkbox as the spec's table, as wide as its text needs (spec 046)", function()
+      Init()
+      Window.Open()
+      local checkbox = F().checkbox
+      local check, label = checkbox.check, checkbox.label
+      AssertTicked(false)
+      assert.equal("Don't Show After Updates", label:GetText())
+      assert.same({ "GameFontNormal", "LEFT", 1, 251 },
+        { label.fontObject, label:GetJustifyH(), label:GetMaxLines(), label:GetWidth() })
+      assert.same({ 1, 0.82, 0, 1 }, label.textColor)
+      assert.same({ 24, 23 }, { check:GetWidth(), check:GetHeight() })
+      assert.same({ BOX, TICK }, { check.box:GetAtlas(), check.tick:GetAtlas() })
+      assert.same({ 29 + 6 * #label:GetText() + 4, 24 }, { checkbox:GetWidth(), checkbox:GetHeight() })
+      assert.same({ 1, 1, 1, 0.1 }, checkbox.band.colorTexture)
+      assert.is_false(checkbox.band:IsShown())
+      checkbox:GetScript("OnEnter")(checkbox)
+      assert.is_true(checkbox.band:IsShown())
+      checkbox:GetScript("OnLeave")(checkbox)
+      assert.is_false(checkbox.band:IsShown())
+      label:SetText(("x"):rep(60)) -- longer than there's room for
+      wow.FireEvent("GAME_PAD_ACTIVE_CHANGED", true)
+      assert.equal(29 + 251 + 4, checkbox:GetWidth())
     end)
 
     it("draws the version, headings and texts of NOTES, 4 and 14 apart, again at each open", function()
@@ -254,6 +303,16 @@ describe("What's New window (spec 041)", function()
       Window.Open()
       assert.equal("Close", F().bottomClose.label:GetText())
       assert.is_true(F().bottomClose.keyIcon:IsShown())
+      local check = F().checkbox.check
+      for size, square in pairs({ [16] = check.box, [17.6] = check.edge }) do
+        assert.near(size, square:GetWidth(), 0.001)
+        assert.near(size, square:GetHeight(), 0.001)
+      end
+      assert.equal("X", check.tick:GetText())
+      for _, ticked in ipairs({ true, false }) do
+        wow.PressKey("PAD3")
+        AssertTicked(ticked)
+      end
       wow.PressKey("PADDDOWN")
       assert.equal(60, F().list:GetOffset())
       F().closeButton:Click()
@@ -261,6 +320,86 @@ describe("What's New window (spec 041)", function()
       Window.Open()
       F().bottomClose:Click()
       assert.is_false(Window.IsShown())
+    end)
+  end)
+
+  describe("the checkbox (spec 046)", function()
+    before_each(function() Init() end)
+
+    -- Whether Settings shows Show What's New ticked.
+    local function SettingsShows()
+      ns.SettingsWindow.Open()
+      local row = ns.SettingsWindowInternal.Widgets().rows[2]
+      assert.equal("whatsNew.enabled", row.data.id)
+      local shown = row.check.tick:IsShown()
+      ns.SettingsWindow.Close()
+      return shown
+    end
+
+    it("is ticked at each opening exactly when the setting is off, also after Defaults (AC1)", function()
+      local ways = {
+        function() Window.Open(true) end,
+        function() SlashCmdList.SOFABOUND("new") end,
+        function()
+          ns.SettingsWindow.Open()
+          ns.SettingsWindowInternal.Widgets().rows[3].button:Click()
+        end,
+      }
+      for _, open in ipairs(ways) do
+        for _, enabled in ipairs({ false, true, false }) do
+          _G.SofaboundDB.whatsNew.enabled = enabled
+          open()
+          AssertTicked(not enabled)
+          Window.Close()
+        end
+        ns.SettingsData.Reset("general")
+        open()
+        AssertTicked(false)
+        Window.Close()
+      end
+    end)
+
+    it("X and a click toggle it: saved at once, with its sound, still open, and as in Settings (AC2)", function()
+      local ways = { function() wow.PressKey("PAD3") end, function() F().checkbox:Click() end }
+      for _, toggle in ipairs(ways) do
+        for _, ticked in ipairs({ true, false }) do
+          Window.Open()
+          assert.is_false(F().checkbox.check:IsMouseEnabled()) -- a click on the box is the button's
+          wow.sounds = {}
+          toggle()
+          AssertTicked(ticked)
+          AssertHeld(true)
+          assert.same({ ticked and ON or OFF }, Sounds())
+          assert.equal(not ticked, SettingsShows())
+        end
+      end
+    end)
+
+    it("makes no sound when the setting can't be saved", function()
+      Window.Open()
+      wow.sounds = {}
+      ns.SettingsData.Set = function() return false end
+      wow.PressKey("PAD3")
+      assert.same({}, wow.sounds)
+      AssertTicked(false)
+    end)
+
+    it("X acts on the release, and only when the window got the press", function()
+      Window.Open()
+      wow.ReleaseKey("PAD3")
+      AssertTicked(false)
+      wow.KeyDown("PAD3")
+      AssertTicked(false)
+      wow.ReleaseKey("PAD3")
+      AssertTicked(true)
+    end)
+
+    it("leaves X out of the shared keys: Settings doesn't take it (AC7)", function()
+      Window.Open()
+      for _, binding in ipairs(ns.WindowKeys.STANDARD_BINDINGS) do assert.are_not.equal("PAD3", binding.key) end
+      ns.SettingsWindow.Open()
+      assert.equal("CLICK SofaboundSettings_KeyA:LeftButton", Action("PAD1"))
+      assert.equal("", Action("PAD3"))
     end)
   end)
 
@@ -382,20 +521,21 @@ describe("What's New window (spec 041)", function()
       end
     end)
 
-    it("LB, RB, Left, Right and a click on the window do nothing, and X and Y are left alone", function()
+    it("LB, RB, Left, Right and a click on the window do nothing, and Y is left alone", function()
       for _, key in ipairs({ "PADLSHOULDER", "PADRSHOULDER", "PADDLEFT", "PADDRIGHT" }) do
         assert.is_true(wow.PressKey(key))
       end
       assert.is_nil(F():GetScript("OnMouseUp"))
       AssertHeld(true)
-      assert.same({ "", "" }, { Action("PAD3"), Action("PAD4") })
+      assert.equal("", Action("PAD4"))
     end)
 
     it("in lockdown the keys and the button do nothing while it's still shown", function()
       wow.inCombat = true
       for _, key in ipairs(KEYS) do wow.PressKey(key) end
       F().bottomClose:Click()
-      assert.is_true(Window.IsShown())
+      F().checkbox:Click()
+      AssertTicked(false)
       wow.inCombat = false
     end)
 
@@ -409,6 +549,7 @@ describe("What's New window (spec 041)", function()
       assert.is_true(Bound())
       for _, key in ipairs(KEYS) do wow.PressKey(key) end
       assert.is_false(Window.IsShown())
+      assert.is_true(Enabled())
       LeaveCombat()
       assert.is_false(Bound())
       for _, call in ipairs(wow.overrideCalls) do assert.is_not_true(call.inCombat) end
@@ -691,14 +832,16 @@ describe("What's New window (spec 041)", function()
     end)
 
     it("forgets a press when the focus changes", function()
-      wow.KeyDown("PAD1")
-      wow.SetGamepadFocus(bags, true)
-      wow.SetGamepadFocus(F(), true)
-      wow.ReleaseKey("PAD1")
-      assert.is_true(Window.IsShown())
+      for _, key in ipairs({ "PAD1", "PAD3" }) do
+        wow.KeyDown(key)
+        wow.SetGamepadFocus(bags, true)
+        wow.SetGamepadFocus(F(), true)
+        wow.ReleaseKey(key)
+        AssertTicked(false)
+      end
     end)
 
-    it("with Gamepad UI off shows no glow or icon and centres the text, and A and B still close it", function()
+    it("with Gamepad UI off shows no glow or icon and centres the text, and A, B and X still work", function()
       Window.Close()
       wow.SetInputStyle("Mkb")
       for _, key in ipairs({ "PAD1", "PAD2" }) do
@@ -706,6 +849,10 @@ describe("What's New window (spec 041)", function()
         AssertNoLooks()
         assert.same({ "CENTER", F().bottomClose, "CENTER", 0, 0 }, { F().bottomClose.label:GetPoint(1) })
         assert.is_true(Bound())
+        local ticked = not Enabled()
+        wow.PressKey("PAD3")
+        AssertTicked(not ticked)
+        AssertNoLooks()
         wow.PressKey(key)
         assert.is_false(Window.IsShown())
       end

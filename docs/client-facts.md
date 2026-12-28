@@ -263,7 +263,8 @@ something as confirmed unless the user saw it.
 - **A Sofabound window can open by itself just after login or `/reload` and take controller focus** (spec 041, 2026-12-23, out of
   combat): it kept focus, one fresh A closed it, then A jumped, LT/RT reached the action bars and abilities worked, with no "Interface
   action failed". It opens about 2 seconds after the loading screen, using `LOADING_SCREEN_DISABLED` with `PLAYER_ENTERING_WORLD` as the
-  fallback. Untested: the event's own timing, and zoning (C5, C6).
+  fallback. Untested: the event's own timing, and zoning (C5, C6). X also works there: it ticked the window's checkbox, the window
+  stayed open, and X did nothing else (spec 046, 2026-12-28, out of combat).
 
 ## Smart navigation: D-pad cursor and scrolling
 - `SmartNavigation:SetScrollFrameForFrame(AuctionHouseFrame, <list>.ScrollBox)` called from addon
@@ -362,7 +363,8 @@ something as confirmed unless the user saw it.
 - Emotes with no button press (2026-12-27, spec 040, normal play): `C_ChatInfo.PerformEmote("THANK", name, true)` from a
   `UNIT_AURA` handler thanked players who buffed the user, in and out of their group, so `C_UnitAuras.GetAuraCasterGUID` gives
   the caster for both. Not reported: whether the caster was targeted, or what happens with someone else targeted. Untested
-  in combat: the add-on skips it there.
+  in combat: the add-on skips it there. The same call from a `C_Timer` callback 2 seconds after the buff also thanked the player
+  by name, with no error (2026-12-28, spec 046, out of combat). Untested: combat starting during the wait.
 - Mounts in combat (2026-12-26, spec 044 F1): a mount reads as not usable in combat. A ring left open as combat ended kept the
   mount grey, so none of the events it redraws on brought the change. Reading `GetMountInfoByID` again every 0.2 s in the open
   ring fixed it, both when combat ends and when it starts, with no errors.
