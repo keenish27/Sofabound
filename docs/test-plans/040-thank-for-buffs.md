@@ -95,7 +95,6 @@ settings as they play, and act on what they see or on bug reports.
 - **P1** **P**: the automatic thanks worked.
 - **P2** **P**: it worked for players in the user's group.
 - **P3** **P** for players outside the group. Whether they were targeted wasn't reported.
-- **P4**, **P5**, **P6**, **A1-A4**, **B1-B7** **U**: not reported.
-- **Combat, unconfirmed:** the user thinks, about 90% sure, that it also worked in combat. AC8 says it shouldn't, and
-  `BuffThanks.lua` returns early in combat and skips those buffs afterwards. A buff just before or after a fight, or a caster
-  who was the one fighting, would look the same. Watch for it: a thank-you while the user is in combat is a fail of P6.
+- **P4**, **P5**, **A1-A4**, **B1-B7** **U**: not reported.
+- **P6, combat part:** no thank-you for a buff received in combat, as designed (AC8). The user is about 90% sure, so it's
+  likely but not confirmed. The loading screen part wasn't reported.
