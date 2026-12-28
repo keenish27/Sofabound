@@ -75,9 +75,9 @@ None.
 ## Unproven client behavior
 | Behavior the design needs | Why it's uncertain | Smallest in-game test (pass/fail) | Result |
 |---|---|---|---|
-| The three sounds play in combat from the ring display's scripts, with no blocked action | Sounds from our code have only been used in windows, out of combat | In combat: open a Ring-style ring, sweep the stick, use a slice. Pass: sounds, and no error or "Interface action failed" | risk accepted by the user (2026-12-27): checked in the final in-game test, and the sounds are easy to remove |
-| Quick stick sweeps don't sound too busy | Only listening can tell | Sweep fast round a full ring. Pass: it sounds like Blizzard's Start menu radial | confident (2026-12-27: same sounds and rule as Blizzard's radial); listen in the final test |
-| The four Blizzard labels exist and suit our footers | Their values aren't in the export | `/dump ACTION_LABEL_SELECT`, and the other three | confident (2026-12-27: Blizzard's own footers use all four, and English fallbacks cover a missing one); read them in the final test |
+| The three sounds play in combat from the ring display's scripts, with no blocked action | Sounds from our code have only been used in windows, out of combat | In combat: open a Ring-style ring, sweep the stick, use a slice. Pass: sounds, and no error or "Interface action failed" | risk accepted by the user (2026-12-27): checked in the final in-game test, and the sounds are easy to remove; passed in game with Flick (2026-12-27), Press A in combat not reported |
+| Quick stick sweeps don't sound too busy | Only listening can tell | Sweep fast round a full ring. Pass: it sounds like Blizzard's Start menu radial | confident (2026-12-27: same sounds and rule as Blizzard's radial); listen in the final test; passed in game (2026-12-27) |
+| The four Blizzard labels exist and suit our footers | Their values aren't in the export | `/dump ACTION_LABEL_SELECT`, and the other three | confident (2026-12-27: Blizzard's own footers use all four, and English fallbacks cover a missing one); read them in the final test; passed in game (2026-12-27) |
 
 ## Addon communication
 None.

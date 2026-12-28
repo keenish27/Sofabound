@@ -42,6 +42,9 @@ something as confirmed unless the user saw it.
   `UIErrorsFrame:AddExternalErrorMessage(text)` from addon code showed red text in the error area; a
   repeat flashed the same line instead of stacking; no Lua errors, failed-action messages or blocked
   actions, and abilities still cast afterwards.
+- Sounds played from a ring display's own scripts (open, slice highlight, close) are heard in combat, with no
+  blocked action or error, and the spell still casts (spec 045, 2026-12-27; Ring style, Flick). Untested in combat:
+  Press A, and closing with B or a second tap.
 
 ## Secure snippets, bindings, clicks and state drivers
 - Secure-click buttons + `SetOverrideBindingClick` on gamepad bumpers work for addons (spec 004).

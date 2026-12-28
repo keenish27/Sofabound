@@ -106,3 +106,10 @@ Record the results in the spec's "Unproven client behavior" table. If A1-A3 pass
 sounds play from a ring's scripts in combat. The CurseForge description is updated by hand at release.
 
 ## Results
+
+### 2026-12-27, 0.12.3 (branch `spec/045-design-audit-polish`, build `9c7e68a`)
+The user ran the Quick test and reported each number as passed, with no other notes.
+
+- **Quick test 1-7** **P**. These are short versions of A1, D1, B3, C1, B5, E1-E5, E6 and E7.
+- **Everything else** **U**: not reported (A2, A3, B1, B2, B4, B6-B8, C2, C3, D2, D3, E8, F1-F4). So sounds in combat were
+  only checked in the Flick setup: Press A, and closing with B or a second tap in combat, are untested.
