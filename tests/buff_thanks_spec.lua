@@ -1,4 +1,4 @@
--- BuffThanks (spec 040): who is thanked for a long buff, and when.
+-- BuffThanks (specs 040 and 046): who is thanked for a long buff, and when.
 local wow = require("tests.wow_stubs")
 
 local FRIEND, STRANGER, PET = "Player-1-0000000A", "Player-2-0000000B", "Pet-0-1-2-3-4-C"
@@ -7,10 +7,11 @@ local START = 1000 -- when the world loads; tests begin 100 seconds later
 describe("BuffThanks (spec 040)", function()
   local ns, nextID
 
+  -- opts: beforeLoad, delay ("none" when missing), saved (the whole SofaboundDB, without `who`).
   local function Load(who, opts)
     opts = opts or {}
-    ns = wow.LoadAndInit({ beforeLoad = opts.beforeLoad,
-      savedVariables = { SofaboundDB = who and { buffThanks = { who = who } } or opts.saved } })
+    ns = wow.LoadAndInit({ beforeLoad = opts.beforeLoad, savedVariables = {
+      SofaboundDB = who and { buffThanks = { who = who, delay = opts.delay or "none" } } or opts.saved } })
     nextID = 0
     wow.players[FRIEND], wow.players[STRANGER] = { "Aldis", "" }, { "Brenna", "ArgentDawn" }
     wow.groupGUIDs[FRIEND] = true
@@ -356,6 +357,152 @@ describe("BuffThanks (spec 040)", function()
     assert.is_true(ns.SettingsData.Reset("social"))
     assert.equal("off", SofaboundDB.buffThanks.who)
     assert.is_false(Listening())
+  end)
+
+  describe("the wait before thanking (spec 046)", function()
+    local function SetWho(who) assert.is_true(wow.SetSetting(ns, "buffThanks.who", who)) end
+    local function SetDelay(delay) assert.is_true(wow.SetSetting(ns, "buffThanks.delay", delay)) end
+
+    -- Expects the only emote `seconds` from now, by name.
+    local function AssertThanksAt(seconds, what)
+      assert.same({}, Thanked(), what)
+      wow.AdvanceTime(seconds - 0.01)
+      assert.same({}, Thanked(), what)
+      wow.AdvanceTime(0.01)
+      assert.same({ "Aldis" }, Thanked(), what)
+      assert.same({ "THANK", "Aldis", true }, wow.emotePerforms[1].args, what)
+      wow.AdvanceTime(10)
+      assert.equal(1, #wow.emotePerforms, what)
+    end
+
+    it("No Delay thanks at once with no timer; 1, 2 and 3 Seconds once, at that time (AC8)", function()
+      Load("everyone", { delay = "none" })
+      local timers = #wow.timers
+      Buff(FRIEND)
+      assert.same({ "Aldis" }, Thanked())
+      assert.equal(timers, #wow.timers)
+      for seconds = 1, 3 do
+        Load("everyone", { delay = tostring(seconds) })
+        Buff(FRIEND)
+        AssertThanksAt(seconds, seconds)
+      end
+    end)
+
+    it("Random draws a time from 1 to 3 seconds for each thank-you (AC8)", function()
+      local original, draws = math.random, nil
+      finally(function() math.random = original end)
+      math.random = function(...)
+        assert.equal(0, select("#", ...))
+        return table.remove(draws, 1)
+      end
+      for draw, seconds in pairs({ [0] = 1, [0.35] = 1.7, [0.999999] = 3 }) do
+        draws = { draw }
+        Load("everyone", { delay = "random" })
+        Buff(FRIEND)
+        AssertThanksAt(seconds, draw)
+      end
+      draws = { 0.5, 0 }
+      Load("everyone", { delay = "random" })
+      Add(Aura(FRIEND), Aura(STRANGER))
+      wow.AdvanceTime(1)
+      assert.same({ "Brenna-ArgentDawn" }, Thanked())
+      wow.AdvanceTime(1)
+      assert.same({ "Brenna-ArgentDawn", "Aldis" }, Thanked())
+    end)
+
+    it("is 2 seconds for a new save, one with only `who`, and an invalid value (AC9)", function()
+      Load(nil)
+      assert.equal("2", SofaboundDB.buffThanks.delay)
+      SetWho("everyone")
+      Buff(FRIEND)
+      AssertThanksAt(2, "new")
+      Load(nil, { saved = { buffThanks = { who = "everyone" } } })
+      assert.equal("2", SofaboundDB.buffThanks.delay)
+      Buff(FRIEND)
+      AssertThanksAt(2, "only who")
+      for _, delay in ipairs({ "junk", 5, {} }) do
+        Load("everyone", { delay = delay })
+        Buff(FRIEND)
+        AssertThanksAt(2, tostring(delay))
+      end
+    end)
+
+    it("combat, a loading screen or Off drops it for good, also when over within the wait (AC10)", function()
+      local drops = {
+        combat = EnterCombat,
+        ["combat that ends"] = function() EnterCombat() LeaveCombat() end,
+        ["the Combat restriction"] = function() wow.ChangeCombatRestriction(true) end,
+        ["the Combat restriction that ends"] = function()
+          wow.ChangeCombatRestriction(true)
+          wow.ChangeCombatRestriction(false)
+        end,
+        ["lockdown alone"] = function() wow.inCombat = true end,
+        ["entering the world"] = function() wow.FireEvent("PLAYER_ENTERING_WORLD", false, false) end,
+        ["a loading screen"] = function() wow.FireEvent("LOADING_SCREEN_ENABLED") end,
+        Off = function() SetWho("off") end,
+        ["Off and on again"] = function() SetWho("off") SetWho("everyone") end,
+        Defaults = function() assert.is_true(ns.SettingsData.Reset("social")) end,
+      }
+      for name, drop in pairs(drops) do
+        Load("everyone", { delay = "3" })
+        wow.InstallRestrictedActions()
+        Buff(FRIEND)
+        wow.AdvanceTime(1)
+        drop()
+        wow.AdvanceTime(10)
+        assert.same({}, Thanked(), name)
+        LeaveCombat()
+        if SofaboundDB.buffThanks.who == "off" then SetWho("everyone") end
+        SofaboundDB.buffThanks.delay = "3"
+        wow.AdvanceTime(1)
+        Buff(FRIEND) -- the dropped one still counts for the 5 minutes
+        Buff(STRANGER)
+        wow.AdvanceTime(10)
+        assert.same({ "Brenna-ArgentDawn" }, Thanked(), name)
+      end
+    end)
+
+    it("each player is thanked at their own time; a second buff adds nothing (AC11)", function()
+      Load("everyone", { delay = "2" })
+      Buff(FRIEND)
+      wow.AdvanceTime(1)
+      Buff(STRANGER)
+      Buff(FRIEND)
+      wow.AdvanceTime(0.99)
+      assert.same({}, Thanked())
+      wow.AdvanceTime(0.01)
+      assert.same({ "Aldis" }, Thanked())
+      wow.AdvanceTime(0.99)
+      assert.same({ "Aldis" }, Thanked())
+      wow.AdvanceTime(0.01)
+      assert.same({ "Aldis", "Brenna-ArgentDawn" }, Thanked())
+      wow.AdvanceTime(10)
+      assert.equal(2, #wow.emotePerforms)
+    end)
+
+    it("a changed delay is for the next buff; one that's waiting keeps its time (AC12)", function()
+      Load("everyone", { delay = "2" })
+      Buff(FRIEND)
+      wow.AdvanceTime(1)
+      SetDelay("none")
+      assert.same({}, Thanked())
+      Buff(STRANGER)
+      assert.same({ "Brenna-ArgentDawn" }, Thanked())
+      wow.AdvanceTime(1)
+      assert.same({ "Brenna-ArgentDawn", "Aldis" }, Thanked())
+
+      Load("everyone", { delay = "1" })
+      Buff(FRIEND)
+      SetDelay("3")
+      SetWho("notGroup") -- not Off, so it drops nothing
+      Buff(STRANGER)
+      wow.AdvanceTime(1)
+      assert.same({ "Aldis" }, Thanked())
+      wow.AdvanceTime(1.99)
+      assert.same({ "Aldis" }, Thanked())
+      wow.AdvanceTime(0.01)
+      assert.same({ "Aldis", "Brenna-ArgentDawn" }, Thanked())
+    end)
   end)
 
   it("combat and loading screens count with the setting Off too (AC8, AC9)", function()

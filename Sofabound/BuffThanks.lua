@@ -1,8 +1,8 @@
--- Thanks players who give you a long buff (spec 040).
+-- Thanks players who give you a long buff, after a short wait (specs 040, 046).
 -- Aura data can be secret: every value from the event or an API goes through Plain or ReadableTable before use.
 local _, ns = ...
 
-local abs, huge = math.abs, math.huge
+local abs, huge, random = math.abs, math.huge, math.random
 local ipairs, pcall, type = ipairs, pcall, type
 local C_ChatInfo, C_PartyInfo, C_UnitAuras = C_ChatInfo, C_PartyInfo, C_UnitAuras
 local CreateFrame, GetPlayerInfoByGUID, GetTime, UnitGUID = CreateFrame, GetPlayerInfoByGUID, GetTime, UnitGUID
@@ -11,12 +11,13 @@ local InCombatLockdown = InCombatLockdown
 local BuffThanks = {}
 ns.BuffThanks = BuffThanks
 
-ns.DB_DEFAULTS.buffThanks = { who = "off" }
+ns.DB_DEFAULTS.buffThanks = { who = "off", delay = "2" }
 
 local MIN_DURATION = 300 -- seconds a buff must last
 local THANK_AGAIN = 300 -- seconds before the same player is thanked again
 local JUST_CAST = 3 -- seconds since the cast, for the event's delay
 local LISTENS = { everyone = true, group = true, notGroup = true }
+local WAITS = { none = 0, ["1"] = 1, ["2"] = 2, ["3"] = 3 } -- seconds before the emote; "random" is drawn each time
 
 local function Function(owner, name)
   local fn = type(owner) == "table" and owner[name]
@@ -35,6 +36,7 @@ local frame = CreateFrame("Frame")
 local inCombat = false
 local quietTime = huge -- a buff cast at or before this isn't thanked; nothing is until the world has loaded
 local thanked = {} -- GUID -> when
+local waiting = {} -- the token of the thank-yous that are waiting; replaced to drop them all
 
 ---------------------------------------------------------------------------
 -- Reading values that can be secret
@@ -107,6 +109,29 @@ end
 ---------------------------------------------------------------------------
 -- Thanking
 ---------------------------------------------------------------------------
+local function Thank(name)
+  -- Never without a name: the emote would go to the player's target. `true` stops red error text.
+  pcall(performEmote, "THANK", name, true)
+end
+
+--- Timers can't be cancelled, and a flag would be cleared again if combat or Off ended within the wait.
+local function DropWaiting() waiting = {} end
+
+local function WaitTime()
+  local delay = ns.db.buffThanks.delay
+  if delay == "random" then return 1 + 2 * random() end
+  return WAITS[delay] or WAITS["2"]
+end
+
+local function ThankAfterWait(name)
+  local seconds = WaitTime()
+  if seconds == 0 then return Thank(name) end
+  local token = waiting
+  C_Timer.After(seconds, function()
+    if token == waiting and not inCombat and not InCombatLockdown() then Thank(name) end
+  end)
+end
+
 local function CheckAura(value)
   local aura = ReadableTable(value)
   if not aura or not IsNewLongBuff(aura) then return end
@@ -116,9 +141,8 @@ local function CheckAura(value)
   if thanked[guid] and now - thanked[guid] < THANK_AGAIN then return end
   local name = PlayerName(guid)
   if not name then return end
-  thanked[guid] = now -- before the emote, so a refused one isn't tried again
-  -- Never without a name: the emote would go to the player's target. `true` stops red error text.
-  pcall(performEmote, "THANK", name, true)
+  thanked[guid] = now -- before the emote, so a refused or dropped one isn't tried again
+  ThankAfterWait(name)
 end
 
 local function OnAuraEvent(_, _, _, updateInfo)
@@ -132,19 +156,29 @@ local function OnAuraEvent(_, _, _, updateInfo)
   end
 end
 
---- Listens for the player's buffs, unless the setting is Off or unknown.
+--- Listens for the player's buffs, unless the setting is Off or unknown. Also runs when only the delay changed,
+--  which must not drop anything.
 function BuffThanks.SettingsChanged()
   if LISTENS[Who()] then
     frame:RegisterUnitEvent("UNIT_AURA", "player")
   else
     frame:UnregisterEvent("UNIT_AURA")
+    DropWaiting()
   end
 end
 
 frame:SetScript("OnEvent", OnAuraEvent)
 
-ns.RegisterEvent("PLAYER_ENTERING_WORLD", function() quietTime = GetTime() end)
-ns.OnCombatStart(function() inCombat = true end)
+ns.RegisterEvent("PLAYER_ENTERING_WORLD", function()
+  quietTime = GetTime()
+  DropWaiting()
+end)
+-- Unverified on Forever: an unknown event must not break the rest of the file.
+pcall(ns.RegisterEvent, "LOADING_SCREEN_ENABLED", DropWaiting)
+ns.OnCombatStart(function()
+  inCombat = true
+  DropWaiting()
+end)
 ns.OnCombatEnd(function()
   if InCombatLockdown() then return end
   inCombat, quietTime = false, GetTime()

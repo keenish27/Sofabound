@@ -63,6 +63,10 @@ local SOCIAL = {
     "Your character uses the /thank emote when another player gives you a buff that lasts 5 minutes or more.\n"
     .. "My Group: players in your party or raid.\nNot in My Group: all other players.\n"
     .. "Each player is thanked at most once every 5 minutes. Buffs you get in combat are skipped." },
+  { "buffThanks.delay", "Thank-You Delay", "select", "2", "buffThanks.who",
+    "How long your character waits after the buff before using the /thank emote.\n"
+    .. "Random: 1 to 3 seconds, different each time.\n"
+    .. "If combat starts during the wait, the thank-you is skipped." },
 }
 
 -- Each setting: the module function it calls, and a value that isn't its default.
@@ -85,6 +89,7 @@ local CALLS = {
   ["ahSellPlace.enabled"] = { "AHSellPlace", "SettingsChanged", false },
   ["flightList.enabled"] = { "FlightList", "SettingsChanged", false },
   ["buffThanks.who"] = { "BuffThanks", "SettingsChanged", "notGroup" },
+  ["buffThanks.delay"] = { "BuffThanks", "SettingsChanged", "random" },
 }
 
 describe("SettingsData (spec 038 T2)", function()
@@ -134,6 +139,12 @@ describe("SettingsData (spec 038 T2)", function()
     db[keys[#keys]] = value
   end
 
+  -- Gives the parents of `id` the values that enable it, and the others their defaults.
+  local function Ungrey(id)
+    _G.SofaboundDB.ringFlick = id ~= "ringFlyoutHints"
+    _G.SofaboundDB.buffThanks.who = id == "buffThanks.delay" and "everyone" or "off"
+  end
+
   before_each(function()
     ns = wow.LoadAndInit()
     Data = ns.SettingsData
@@ -163,6 +174,9 @@ describe("SettingsData (spec 038 T2)", function()
     assert.same({ { value = "off", text = "Off" }, { value = "everyone", text = "Everyone" },
       { value = "group", text = "My Group" }, { value = "notGroup", text = "Not in My Group" } },
       rows["buffThanks.who"].choices)
+    assert.same({ { value = "none", text = "No Delay" }, { value = "1", text = "1 Second" },
+      { value = "2", text = "2 Seconds" }, { value = "3", text = "3 Seconds" },
+      { value = "random", text = "Random" } }, rows["buffThanks.delay"].choices)
     assert.equal("Edit Rings", rows.ringEditor.button)
     assert.equal("Open What's New", rows.whatsNew.button)
     for _, bold in ipairs({ "Ring:", "Flyout:" }) do
@@ -174,6 +188,7 @@ describe("SettingsData (spec 038 T2)", function()
     for _, bold in ipairs({ "My Group:", "Not in My Group:" }) do
       assert.truthy(rows["buffThanks.who"].description:find("|cffffffff" .. bold .. "|r", 1, true), bold)
     end
+    assert.truthy(rows["buffThanks.delay"].description:find("|cffffffffRandom:|r", 1, true))
   end)
 
   it("lists the window children in GetWindows() order, an extra window included (AC1)", function()
@@ -240,8 +255,8 @@ describe("SettingsData (spec 038 T2)", function()
     Without("StickScroll", "SettingsChanged", sticks)
     Without("FlightList", nil, { "flightList.enabled" })
     Without("FlightList", "SettingsChanged", { "flightList.enabled" })
-    Without("BuffThanks", nil, { "page:social", "buffThanks.who" })
-    Without("BuffThanks", "SettingsChanged", { "page:social", "buffThanks.who" })
+    Without("BuffThanks", nil, { "page:social", "buffThanks.who", "buffThanks.delay" })
+    Without("BuffThanks", "SettingsChanged", { "page:social", "buffThanks.who", "buffThanks.delay" })
     for _, row in ipairs(AUCTION) do
       local module = CALLS[row[1]][1]
       Without(module, "SettingsChanged", { row[1] })
@@ -254,7 +269,7 @@ describe("SettingsData (spec 038 T2)", function()
     for id, call in pairs(CALLS) do
       local row = Rows()[id]
       local default, other = row.default, call[3]
-      _G.SofaboundDB.ringFlick = id ~= "ringFlyoutHints" -- that row is greyed with Flick
+      Ungrey(id)
       assert.equal(default, Data.Get(row), id)
       for _, value in ipairs({ other, default }) do
         local expected = deepcopy(_G.SofaboundDB)
@@ -276,6 +291,7 @@ describe("SettingsData (spec 038 T2)", function()
     local invalid = { "junk", 1, {}, "false" }
     for id in pairs(CALLS) do
       local row = Rows()[id]
+      Ungrey(id)
       for i = 0, #invalid do
         Put(_G.SofaboundDB, id, invalid[i]) -- invalid[0] is nil: missing
         local before = deepcopy(_G.SofaboundDB)
@@ -302,6 +318,7 @@ describe("SettingsData (spec 038 T2)", function()
   end)
 
   it("greys a master's children, which keep their values and refuse Set (AC3)", function()
+    Ungrey("buffThanks.delay")
     for _, master in ipairs({ "rings.enabled", "tabSwitch.enabled", "stickScroll.enabled" }) do
       local rows = Rows()
       Data.Set(rows[master], false)
@@ -352,6 +369,25 @@ describe("SettingsData (spec 038 T2)", function()
     assert.is_true(Data.Reset("rings")) -- while it's greyed
     assert.is_true(db.ringFlyoutHints)
     assert.same({ "RingHint.SettingsChanged" }, Names())
+  end)
+
+  it("Thank-You Delay is greyed only while thanking is Off or invalid, and keeps its value (spec 046 AC13)", function()
+    local db, rows = _G.SofaboundDB, Rows()
+    local row = rows["buffThanks.delay"]
+    for _, who in ipairs({ "off", "junk", 5, "everyone", "group", "notGroup" }) do
+      db.buffThanks.who, db.buffThanks.delay = who, "3"
+      local enabled = who == "everyone" or who == "group" or who == "notGroup"
+      assert.equal(enabled, Data.IsEnabled(row), who)
+      assert.equal("3", Data.Get(row), who)
+      assert.equal(enabled, Data.Set(row, "none"), who)
+      assert.equal(enabled and "none" or "3", db.buffThanks.delay, who)
+    end
+    assert.is_true(Data.Set(rows["buffThanks.who"], "off"))
+    assert.is_false(Data.IsEnabled(row))
+    calls = {}
+    assert.is_true(Data.Reset("social")) -- while it's greyed
+    assert.equal("2", db.buffThanks.delay)
+    assert.same({ "BuffThanks.SettingsChanged" }, Names())
   end)
 
   describe("Reset (AC10)", function()

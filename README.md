@@ -14,6 +14,10 @@ It targets World of Warcraft: Forever (interface 16001).
   it's empty, instead of a chat line.
 - **Clearer button hints.** The ring editor and the settings window now only show X, Y, LB and RB
   when they do something.
+- **Thank-You Delay.** If your character thanks players for buffs, they now wait 2 seconds first,
+  also if you turned thanking on before this version. On the settings window's Social page you can
+  pick No Delay, 1, 2 or 3 Seconds, or Random. If combat starts during the wait, the thank-you is
+  skipped.
 
 ## New in 0.12.2
 
@@ -70,7 +74,9 @@ It targets World of Warcraft: Forever (interface 16001).
   your character thanks them with the `/thank` emote, whoever you have targeted. It's off until you
   choose Everyone, My Group (your party or raid) or Not in My Group on the settings window's Social
   page. Each player is thanked at most once every 5 minutes, and buffs you get in combat are
-  skipped.
+  skipped. Thank-You Delay, on the same page, sets how long your character waits first: No Delay,
+  1, 2 or 3 Seconds, or Random (1 to 3 seconds, different each time). The default is 2 Seconds. If
+  combat starts during the wait, the thank-you is skipped.
 - **Controller Item Rings.** A ring has 8 slices. Each can hold an item, spell, mount, battle pet,
   toy, profession, emote, macro or on-use gear. Emotes play at your target, as `/dance` would. Spell
   slices show their cooldown, in combat too, and are greyed until they're ready. The global cooldown

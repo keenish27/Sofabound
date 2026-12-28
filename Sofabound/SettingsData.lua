@@ -25,7 +25,8 @@ local function FlightList() return ns.FlightList end
 local function BuffThanks() return ns.BuffThanks end
 
 -- `id` is the saved path in SofaboundDB. A row needs its module's `func`; `parent` is a master's id,
--- and `parentValue` the value of the master that enables the row (true when missing).
+-- and `parentValue` the value of the master that enables the row (true when missing). With `parentNot`
+-- instead, every value of the master but that one enables it.
 local GENERAL_ROWS = {
   {
     id = "minimapButton.enabled", path = { "minimapButton", "enabled" }, label = "Minimap Button",
@@ -120,6 +121,19 @@ local SOCIAL_ROWS = {
     choices = {
       { value = "off", text = "Off" }, { value = "everyone", text = "Everyone" },
       { value = "group", text = "My Group" }, { value = "notGroup", text = "Not in My Group" },
+    },
+  },
+  {
+    id = "buffThanks.delay", path = { "buffThanks", "delay" }, label = "Thank-You Delay",
+    description = "How long your character waits after the buff before using the /thank emote.\n"
+      .. "|cffffffffRandom:|r 1 to 3 seconds, different each time.\n"
+      .. "If combat starts during the wait, the thank-you is skipped.",
+    kind = "select", default = "2", module = BuffThanks, func = "SettingsChanged",
+    parent = "buffThanks.who", parentNot = "off",
+    choices = {
+      { value = "none", text = "No Delay" }, { value = "1", text = "1 Second" },
+      { value = "2", text = "2 Seconds" }, { value = "3", text = "3 Seconds" },
+      { value = "random", text = "Random" },
     },
   },
 }
@@ -249,12 +263,15 @@ function SettingsData.Get(row)
   return row.default
 end
 
---- False while the row's master is greyed itself, or doesn't have the row's `parentValue`.
+--- False while the row's master is greyed itself, or its value doesn't fit the row's `parentValue` or `parentNot`.
 function SettingsData.IsEnabled(row)
   local parent, wanted = row.parentRow, row.parentValue
   if parent == nil then return true end
+  if not SettingsData.IsEnabled(parent) then return false end
+  local value = SettingsData.Get(parent)
+  if row.parentNot ~= nil then return value ~= row.parentNot end
   if wanted == nil then wanted = true end
-  return SettingsData.IsEnabled(parent) and SettingsData.Get(parent) == wanted
+  return value == wanted
 end
 
 local function Write(row, value)
