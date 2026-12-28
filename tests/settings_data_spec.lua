@@ -191,6 +191,13 @@ describe("SettingsData (spec 038 T2)", function()
     assert.truthy(rows["buffThanks.delay"].description:find("|cffffffffRandom:|r", 1, true))
   end)
 
+  it("finds a row by its id, on any page, and gives nil without its module", function()
+    for id in pairs(CALLS) do assert.equal(id, Data.Row(id).id) end
+    assert.is_nil(Data.Row("nothing"))
+    ns.WhatsNew.SettingsChanged = nil
+    assert.is_nil(Data.Row("whatsNew.enabled"))
+  end)
+
   it("lists the window children in GetWindows() order, an extra window included (AC1)", function()
     local extra = { key = "Extra", displayName = "Extra Window" }
     for _, module in ipairs({ "TabSwitch", "StickScroll" }) do

@@ -42,12 +42,8 @@ local ARROW_X = { list = 7, rows = 30, defaults = 12 }
 
 local SELECTED_ATLAS, HOVER_ATLAS = "Options_List_Active", "Options_List_Hover"
 local DIVIDER_ATLAS = "Options_HorizontalDivider"
-local BOX_ATLAS, TICK_ATLAS, TICK_DISABLED_ATLAS =
-  "checkbox-minimal", "checkmark-minimal", "checkmark-minimal-disabled"
 local SELECTED_COLOR, HOVER_COLOR = { 1, 1, 1, 0.12 }, { 1, 1, 1, 0.08 }
 local DIVIDER_COLOR, BAND_COLOR = { 1, 1, 1, 0.15 }, { 1, 1, 1, 0.1 }
-local GOLD, GRAY = { 1, 0.82, 0 }, { 0.5, 0.5, 0.5 }
-local DARK = { 0.05, 0.05, 0.07, 1 }
 local SOUNDS = { open = "IG_CHARACTER_INFO_OPEN", close = "IG_CHARACTER_INFO_CLOSE",
   on = "IG_MAINMENU_OPTION_CHECKBOX_ON", off = "IG_MAINMENU_OPTION_CHECKBOX_OFF" }
 
@@ -88,17 +84,6 @@ local function ReadPages()
     for _, row in ipairs(page.rows) do row.enabled = SettingsData.IsEnabled(row) end
   end
   return pages
-end
-
-local function GetRGB(color) return color:GetRGB() end
-
---- Colors `label` with a Blizzard color object, or `fallback` when it isn't usable.
-local function SetLabelColor(label, color, fallback)
-  local ok, r, g, b = pcall(GetRGB, color)
-  if not (ok and type(r) == "number" and type(g) == "number" and type(b) == "number") then
-    r, g, b = fallback[1], fallback[2], fallback[3]
-  end
-  label:SetTextColor(r, g, b, 1)
 end
 
 ---------------------------------------------------------------------------
@@ -248,35 +233,6 @@ local function NewCategory(index)
   return button
 end
 
---- The checkbox's art, a mouse-off frame so that every click goes to the row. Flat when an atlas is missing.
-local function NewCheck(row)
-  local check = CreateFrame("Frame", nil, row)
-  check:EnableMouse(false)
-  check:SetSize(CHECK_W, CHECK_H)
-  check:SetPoint("LEFT", row, "LEFT", CONTROL_X, 0)
-  check.flat = not (ControllerUI.HasAtlas(BOX_ATLAS) and ControllerUI.HasAtlas(TICK_ATLAS)
-    and ControllerUI.HasAtlas(TICK_DISABLED_ATLAS))
-  check.box = check:CreateTexture(nil, "BORDER")
-  if check.flat then
-    check.edge = check:CreateTexture(nil, "BACKGROUND")
-    check.edge:SetSize(22, 22)
-    check.edge:SetPoint("CENTER", check, "CENTER", 0, 0)
-    check.edge:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 1)
-    check.box:SetSize(20, 20)
-    check.box:SetPoint("CENTER", check, "CENTER", 0, 0)
-    WindowParts.SetColor(check.box, DARK)
-    check.tick = check:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    check.tick:SetPoint("CENTER", check, "CENTER", 0, 0)
-    check.tick:SetText("X")
-  else
-    check.box:SetAllPoints()
-    check.box:SetAtlas(BOX_ATLAS)
-    check.tick = check:CreateTexture(nil, "ARTWORK")
-    check.tick:SetAllPoints()
-  end
-  return check
-end
-
 local function DrawRowHover(row)
   WindowParts.DrawBand(row)
   DrawTooltip()
@@ -318,7 +274,8 @@ local function NewRow(index)
   row.label = row:CreateFontString(nil, "ARTWORK", LABEL.font)
   row.label:SetJustifyH("LEFT")
   row.label:SetMaxLines(1)
-  row.check = NewCheck(row)
+  row.check = WindowParts.NewCheck(row, CHECK_W, CHECK_H)
+  row.check:SetPoint("LEFT", row, "LEFT", CONTROL_X, 0)
   WindowParts.AddHover(row, DrawRowHover)
   row:SetScript("OnClick", function() OnRowClick(row) end)
   return row
@@ -349,25 +306,12 @@ local function DrawLabel(row, data)
   label:SetPoint("LEFT", row, "LEFT", at.x, 0)
   label:SetWidth(at.w)
   label:SetText(data.label)
-  if data.enabled then
-    label:SetFontObject(at.font)
-    SetLabelColor(label, NORMAL_FONT_COLOR, GOLD)
-  else
-    label:SetFontObject(GRAY_FONT_COLOR and at.font or "GameFontDisable")
-    SetLabelColor(label, GRAY_FONT_COLOR, GRAY)
-  end
+  WindowParts.DrawLabel(label, at.font, data.enabled)
 end
 
 local function DrawCheck(check, data)
   check:SetShown(data.kind == "checkbox")
-  if data.kind ~= "checkbox" then return end
-  if check.flat then
-    local color = data.enabled and GOLD or GRAY
-    check.tick:SetTextColor(color[1], color[2], color[3], 1)
-  else
-    check.tick:SetAtlas(data.enabled and TICK_ATLAS or TICK_DISABLED_ATLAS)
-  end
-  check.tick:SetShown(SettingsData.Get(data))
+  if data.kind == "checkbox" then WindowParts.DrawCheck(check, SettingsData.Get(data), data.enabled) end
 end
 
 local function DrawRowButton(row, data)

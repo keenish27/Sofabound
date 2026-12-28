@@ -340,6 +340,22 @@ describe("Settings window (spec 038 T3)", function()
       assert.is_false(Window.IsShown())
     end)
 
+    it("keeps its checkbox at 30x29, with the flat box and edge at 20 and 22 (spec 046 AC7)", function()
+      for _, flat in ipairs({ false, true }) do
+        Init({ flat = flat })
+        Window.Open()
+        local row = W().rows[1]
+        assert.same({ 30, 29 }, { row.check:GetWidth(), row.check:GetHeight() })
+        assert.same({ "LEFT", row, "LEFT", 235, 0 }, { row.check:GetPoint(1) })
+        assert.equal(flat, row.check.flat)
+        if flat then
+          for size, square in pairs({ [20] = row.check.box, [22] = row.check.edge }) do
+            assert.same({ size, size }, { square:GetWidth(), square:GetHeight() })
+          end
+        end
+      end
+    end)
+
     it("uses the question mark when the portrait can't be set, and only the ring editor's templates", function()
       Init()
       local new = ns.WindowParts.NewFromTemplate

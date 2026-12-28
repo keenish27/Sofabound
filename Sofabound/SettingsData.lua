@@ -232,6 +232,16 @@ function SettingsData.Pages()
   return pages
 end
 
+--- The row with this `id`, or nil when its module is missing.
+function SettingsData.Row(id)
+  for _, page in ipairs(SettingsData.Pages()) do
+    for _, row in ipairs(page.rows) do
+      if row.id == id then return row end
+    end
+  end
+  return nil
+end
+
 local function IsValid(row, value)
   if row.kind == "checkbox" then return type(value) == "boolean" end
   for _, choice in ipairs(row.choices) do

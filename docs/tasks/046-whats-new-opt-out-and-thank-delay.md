@@ -4,7 +4,7 @@ Spec: docs/specs/046-whats-new-opt-out-and-thank-delay.md
 | Task | Title | Depends on | Sensitive | UI | Status |
 |---|---|---|---|---|---|
 | T1 | Wait before thanking, with a Thank-You Delay setting | none | yes | yes | done |
-| T2 | Add Don't Show After Updates to the What's New window | T1 | yes | yes | todo |
+| T2 | Add Don't Show After Updates to the What's New window | T1 | yes | yes | done |
 
 The two features don't depend on each other. T2 comes second because both edit `SettingsData.lua`, `README.md` and `CHANGELOG.md`.
 

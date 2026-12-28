@@ -1,11 +1,11 @@
--- Frames and art Sofabound's windows share: the window, insets, red buttons and their hover, focus and key-icon
--- looks. Only our own unprotected frames, and no state: anything a window owns is passed in.
+-- Frames and art Sofabound's windows share: the window, insets, checkboxes, red buttons and their hover, focus and
+-- key-icon looks. Only our own unprotected frames, and no state: anything a window owns is passed in.
 -- Needs ControllerUI.lua, ChoiceBox.lua and RingEditorArt.lua.
 local _, ns = ...
 
 local type, ipairs, pcall, min = type, ipairs, pcall, math.min
 local CreateFrame = CreateFrame
--- UIParent and UISpecialFrames are read at call time.
+-- UIParent, UISpecialFrames and the font colors are read at call time.
 
 local ControllerUI, Art = ns.ControllerUI, ns.RingEditorArt
 
@@ -29,6 +29,12 @@ local HINT_LEVEL = 515 -- the LT/RT hints' level in Blizzard's XML
 WindowParts.POPUP_LEVELS = { dim = 510, raised = 511, popup = 520 }
 -- A window's contents: under the title bar (and its close X), inside the border.
 local DIM = { color = { 0, 0, 0, 0.45 }, left = 5, top = -58, right = -5, bottom = 5 }
+local BOX_ATLAS, TICK_ATLAS, TICK_DISABLED_ATLAS =
+  "checkbox-minimal", "checkmark-minimal", "checkmark-minimal-disabled"
+local CHECK_ART_W = 30 -- the checkbox art's own width, which the flat sizes are for
+local FLAT_BOX, FLAT_EDGE = 20, 22
+local GOLD, GRAY = { 1, 0.82, 0, 1 }, { 0.5, 0.5, 0.5, 1 }
+local DARK = { 0.05, 0.05, 0.07, 1 }
 local ADDON_ICON = "Interface\\AddOns\\Sofabound\\Media\\Icon"
 
 ---------------------------------------------------------------------------
@@ -125,6 +131,76 @@ function WindowParts.NewInset(frame, x, y, width, height)
     SetColor(inset.bg, CELL_COLOR)
   end
   return inset
+end
+
+---------------------------------------------------------------------------
+-- Checkboxes and their labels
+---------------------------------------------------------------------------
+--- A flat square in the middle of `check`.
+local function NewSquare(check, layer, size, color)
+  local square = check:CreateTexture(nil, layer)
+  square:SetSize(size, size)
+  square:SetPoint("CENTER", check, "CENTER", 0, 0)
+  SetColor(square, color)
+  return square
+end
+
+--- A checkbox's art, a mouse-off frame so that every click goes to `parent`. The caller places it. Flat when an
+-- atlas is missing.
+function WindowParts.NewCheck(parent, width, height)
+  local check = CreateFrame("Frame", nil, parent)
+  check:EnableMouse(false)
+  check:SetSize(width, height)
+  check.flat = not (ControllerUI.HasAtlas(BOX_ATLAS) and ControllerUI.HasAtlas(TICK_ATLAS)
+    and ControllerUI.HasAtlas(TICK_DISABLED_ATLAS))
+  if check.flat then
+    local scale = width / CHECK_ART_W
+    check.edge = NewSquare(check, "BACKGROUND", FLAT_EDGE * scale, GOLD)
+    check.box = NewSquare(check, "BORDER", FLAT_BOX * scale, DARK)
+    check.tick = check:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    check.tick:SetPoint("CENTER", check, "CENTER", 0, 0)
+    check.tick:SetText("X")
+  else
+    check.box = check:CreateTexture(nil, "BORDER")
+    check.box:SetAllPoints()
+    check.box:SetAtlas(BOX_ATLAS)
+    check.tick = check:CreateTexture(nil, "ARTWORK")
+    check.tick:SetAllPoints()
+  end
+  return check
+end
+
+--- Draws a NewCheck: ticked or not, and greyed when not `enabled`.
+function WindowParts.DrawCheck(check, ticked, enabled)
+  if check.flat then
+    local color = enabled and GOLD or GRAY
+    check.tick:SetTextColor(color[1], color[2], color[3], color[4])
+  else
+    check.tick:SetAtlas(enabled and TICK_ATLAS or TICK_DISABLED_ATLAS)
+  end
+  check.tick:SetShown(ticked)
+end
+
+local function GetRGB(color) return color:GetRGB() end
+
+--- Colors `label` with a Blizzard color object, or `fallback` when it isn't usable.
+local function SetLabelColor(label, color, fallback)
+  local ok, r, g, b = pcall(GetRGB, color)
+  if not (ok and type(r) == "number" and type(g) == "number" and type(b) == "number") then
+    r, g, b = fallback[1], fallback[2], fallback[3]
+  end
+  label:SetTextColor(r, g, b, 1)
+end
+
+--- A control's label in `font`: gold, or grey when not `enabled`.
+function WindowParts.DrawLabel(label, font, enabled)
+  if enabled then
+    label:SetFontObject(font)
+    SetLabelColor(label, NORMAL_FONT_COLOR, GOLD)
+  else
+    label:SetFontObject(GRAY_FONT_COLOR and font or "GameFontDisable")
+    SetLabelColor(label, GRAY_FONT_COLOR, GRAY)
+  end
 end
 
 ---------------------------------------------------------------------------
