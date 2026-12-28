@@ -168,6 +168,13 @@ function ns.CallAPI(space, name, ...)
   return PassResults(pcall(fn, ...))
 end
 
+--- Plays the SOUNDKIT sound called `name`. Does nothing without PlaySound or that sound, and never raises.
+function ns.PlaySound(name)
+  local play, kit = PlaySound, SOUNDKIT
+  local id = type(kit) == "table" and kit[name] or nil
+  if type(play) == "function" and id ~= nil then pcall(play, id) end
+end
+
 --- A refusal or failure the way Blizzard's UI shows one: red text in UIErrorsFrame. First through
 --  AddExternalErrorMessage, Blizzard's own path for UI-side errors (red, and a repeat of the same text
 --  flashes the existing line instead of stacking a copy; spec 032), else red AddMessage (spec 016),
@@ -207,9 +214,9 @@ local function PrintHelp()
   end
   sort(names)
   for _, name in ipairs(names) do
-    ns.Print("  /sofa " .. name .. " - " .. commands[name].help)
+    ns.PrintRaw("/sofa " .. name .. " - " .. commands[name].help)
   end
-  ns.Print("/sofabound works too.")
+  ns.PrintRaw("/sofabound works too.")
 end
 
 ns.RegisterSlashCommand("help", PrintHelp, "Show this list")

@@ -42,6 +42,9 @@ something as confirmed unless the user saw it.
   `UIErrorsFrame:AddExternalErrorMessage(text)` from addon code showed red text in the error area; a
   repeat flashed the same line instead of stacking; no Lua errors, failed-action messages or blocked
   actions, and abilities still cast afterwards.
+- Sounds played from a ring display's own scripts (open, slice highlight, close) are heard in combat, with no
+  blocked action or error, and the spell still casts (spec 045, 2026-12-27; Ring style, Flick). Untested in combat:
+  Press A, and closing with B or a second tap.
 
 ## Secure snippets, bindings, clicks and state drivers
 - Secure-click buttons + `SetOverrideBindingClick` on gamepad bumpers work for addons (spec 004).
@@ -356,6 +359,10 @@ something as confirmed unless the user saw it.
   (DANCE, CHEER, and the voice emote CHARGE), with no failed-action message, blocked-action event or Lua
   error. Blizzard's `EmoteList`, `TextEmoteSpeechList` and `EMOTEn_TOKEN` / `EMOTEn_CMD1` globals are
   readable by addons after login, and `SetTexture(3750314)` draws the radial's emote icon.
+- Emotes with no button press (2026-12-27, spec 040, normal play): `C_ChatInfo.PerformEmote("THANK", name, true)` from a
+  `UNIT_AURA` handler thanked players who buffed the user, in and out of their group, so `C_UnitAuras.GetAuraCasterGUID` gives
+  the caster for both. Not reported: whether the caster was targeted, or what happens with someone else targeted. Untested
+  in combat: the add-on skips it there.
 - Mounts in combat (2026-12-26, spec 044 F1): a mount reads as not usable in combat. A ring left open as combat ended kept the
   mount grey, so none of the events it redraws on brought the change. Reading `GetMountInfoByID` again every 0.2 s in the open
   ring fixed it, both when combat ends and when it starts, with no errors.

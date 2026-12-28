@@ -455,7 +455,7 @@ local function DrawFooter(rings, refreshLook)
     ControllerUI.HideFooter(footer)
     return
   end
-  ControllerUI.SetFooterPrompts(footer, RingEditorState.Prompts(state, Context(rings)), refreshLook)
+  ControllerUI.SetFooterPrompts(footer, RingEditorState.Prompts(state, Context(rings), _G), refreshLook)
 end
 
 --- The header: the selected ring's icon in slot art, its name on one line and "n/8 Slots Used". Hidden
@@ -1152,14 +1152,14 @@ local function Refusal()
   return nil
 end
 
---- Why the editor can't open now (combat, rings off, rings unavailable), or nil. Settings'
--- Edit Rings and the minimap button check it first, to show the reason red instead of in chat (spec 032).
+--- Why the editor can't open now (combat, rings off, rings unavailable), or nil. Settings' Edit Rings,
+-- the minimap button and an empty ring's click check it first, to show red text instead of Open's chat line.
 RingEditor.Refusal = Refusal
 
 --- Opens the editor on ring `id` (case-insensitive; the first ring when nil or unknown). Out of
--- combat only, with rings on and available; otherwise prints why to chat (slash commands and an empty
--- ring's click; spec 032 keeps them in chat). Closes the Settings window, What's New and any open ring first, and
--- cancels placing. Returns true when the editor is shown.
+-- combat only, with rings on and available; otherwise prints why to chat (for the slash
+-- commands; spec 032). Closes the Settings window, What's New and any open ring first, and cancels
+-- placing. Returns true when the editor is shown.
 function RingEditor.Open(id)
   local why = Refusal()
   if why then

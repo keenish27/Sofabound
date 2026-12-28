@@ -33,9 +33,9 @@
 -- confirm; every other mode action returns to browse, except the list's (see above). The frame can
 -- override with SetMode.
 --
--- Prompts(state, ctx) returns an array of five entries in footer order: A, X, Y, the LB/RB pair (key "LB",
--- enabled when either direction can move), B. An entry is `{ key, label, enabled }`, or nil when the key
--- means nothing in that mode (so iterate 1..5, don't use #).
+-- Prompts(state, ctx, globals) returns an array of five entries in footer order: A, X, Y, the LB/RB pair
+-- (key "LB"), B. An entry is `{ key, label, enabled }`, or nil when the key can't act (so iterate 1..5,
+-- don't use #). Only A is greyed instead. `globals` is `_G`, for Blizzard's button words.
 local _, ns = ...
 
 local type, floor, ipairs = type, math.floor, ipairs
@@ -411,56 +411,62 @@ end
 
 local PLACE_LABEL = "Place on Action Bar"
 
-local function BumperPrompts(state, c, out)
-  local sel = state.selected
-  out[4] = Item("LB", "Ring", sel ~= nil and (sel > 1 or sel < c.ringCount))
+local function Word(globals, word)
+  return ns.Util.ButtonText(globals, word)
 end
 
-local function BrowsePrompts(state, c, out)
-  out[5] = Item("B", state.area == "tabs" and "Close" or "Back", true)
+local function PlacePrompt(canPlace, out)
+  if canPlace then out[3] = Item("Y", PLACE_LABEL, true) end
+end
+
+local function BumperPrompts(state, c, out)
+  local sel = state.selected
+  if sel and (sel > 1 or sel < c.ringCount) then out[4] = Item("LB", "Ring", true) end
+end
+
+local function BrowsePrompts(state, c, out, globals)
+  out[5] = Item("B", Word(globals, state.area == "tabs" and "Close" or "Back"), true)
   BumperPrompts(state, c, out)
+  local select = Word(globals, "Select")
   if state.area == "tabs" then
     local onRing = not (HasAddTab(c) and state.tab > c.ringCount)
-    out[1] = Item("A", onRing and "Select" or "New Ring", true)
-    if onRing then out[3] = Item("Y", PLACE_LABEL, true) end
-  elseif state.area == "slots" then
+    out[1] = Item("A", onRing and select or "New Ring", true)
+    PlacePrompt(state.tab <= c.ringCount, out)
+    return
+  end
+  PlacePrompt(state.selected, out)
+  if state.area == "slots" then
     local filled = state.slot <= c.filled
     out[1] = Item("A", filled and "Move" or "Add", filled or c.filled < SLOTS)
     if filled then out[2] = Item("X", "Remove", true) end
-    out[3] = Item("Y", PLACE_LABEL, state.selected ~= nil)
-  elseif state.area == "style" then
-    out[1] = Item("A", "Select", true)
-    out[3] = Item("Y", PLACE_LABEL, state.selected ~= nil)
-  elseif state.area == "settings" then
-    out[1] = Item("A", "Select", true)
-    if state.selected then out[3] = Item("Y", PLACE_LABEL, true) end
+  elseif state.area == "buttons" then
+    out[1] = Item("A", select, not (BUTTONS[state.button] == "clear" and c.filled == 0))
   else
-    out[1] = Item("A", "Select", not (BUTTONS[state.button] == "clear" and c.filled == 0))
-    out[3] = Item("Y", PLACE_LABEL, state.selected ~= nil)
+    out[1] = Item("A", select, true)
   end
 end
 
-local function MovePrompts(state, c, out)
+local function MovePrompts(state, c, out, globals)
+  local cancel = Word(globals, "Cancel")
   local label = "Move to End"
   if state.slot == state.held then
-    label = "Cancel"
+    label = cancel
   elseif state.slot <= c.filled then
     label = "Swap"
   end
   out[1] = Item("A", label, true)
-  out[5] = Item("B", "Cancel", true)
+  out[5] = Item("B", cancel, true)
 end
 
-local function PickerPrompts(state, c, out)
+local function PickerPrompts(state, c, out, globals)
   out[1] = Item("A", "Add", c.rowCount > 0 and state.row <= c.rowCount)
-  out[5] = Item("B", "Back", true)
-  local index = PickerTabIndex(state.pickerTab) or 1
-  out[4] = Item("LB", "Category", index > 1 or index < #PICKER_TABS)
+  out[4] = Item("LB", "Category", true) -- with several categories, one direction can always move
+  out[5] = Item("B", Word(globals, "Back"), true)
 end
 
-local function StyleListPrompts(_, _, out)
-  out[1] = Item("A", "Select", true)
-  out[5] = Item("B", "Cancel", true)
+local function StyleListPrompts(_, _, out, globals)
+  out[1] = Item("A", Word(globals, "Select"), true)
+  out[5] = Item("B", Word(globals, "Cancel"), true)
 end
 
 -- No confirm here: the editor labels it with the popup buttons' words.
@@ -468,9 +474,9 @@ local PROMPTS = {
   browse = BrowsePrompts, move = MovePrompts, picker = PickerPrompts, styleList = StyleListPrompts,
 }
 
-function RingEditorState.Prompts(state, ctx)
+function RingEditorState.Prompts(state, ctx, globals)
   local out = {}
   local builder = type(state) == "table" and PROMPTS[state.mode]
-  if builder then builder(state, Context(ctx), out) end
+  if builder then builder(state, Context(ctx), out, globals) end
   return out
 end

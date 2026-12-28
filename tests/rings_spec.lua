@@ -1369,7 +1369,7 @@ describe("Rings: several rings (spec 011 T4)", function()
         assert.same({ false, NO_SLICE }, { Rings.SwapSlots(one, bad, 1) })
         assert.same({ false, NO_SLICE }, { Rings.SwapSlots(one, 1, bad) })
       end
-      local EMPTY = "Ring Food is empty. Add items with /sofa rings."
+      local EMPTY = "Ring Food is empty. Add slices with /sofa rings."
       assert.same({ false, EMPTY }, { Rings.RemoveSlot(food, 1) })
       assert.same({ false, EMPTY }, { Rings.MoveSlot(food, 1, 1) })
       assert.same({ false, EMPTY }, { Rings.SwapSlots(food, 1, 1) })

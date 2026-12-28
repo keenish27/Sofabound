@@ -688,6 +688,234 @@ describe("RingDisplay (spec 008 T6)", function()
     end)
   end)
 
+  describe("sounds and the grey highlight (spec 045)", function()
+    local NAMES = { [370991] = "open", [370996] = "highlight", [371001] = "close" }
+
+    -- The sounds played since the last call, by name.
+    local function Heard()
+      local list = {}
+      for i, sound in ipairs(wow.sounds) do list[i] = NAMES[sound.id] or sound.id end
+      wow.sounds = {}
+      return list
+    end
+    local function Poll() wow.RunOnUpdate(RingDisplay.HIGHLIGHT_POLL) end
+    local function PointAt(slot)
+      AimAt(slot)
+      Poll()
+    end
+
+    before_each(function() Center() end)
+    after_each(function()
+      assert.same({}, wow.errors)
+      assert.same({}, wow.blocked)
+    end)
+
+    for _, combat in ipairs({ false, true }) do
+      it("opening and closing play one sound each, combat = " .. tostring(combat), function()
+        local ring = NewRing("1", THREE)
+        local ways = {
+          ["a used slice"] = function()
+            PointAt(2)
+            assert.same({ "highlight" }, Heard())
+            wow.PressKey("PAD1")
+            assert.equal(1, #wow.secureActions)
+          end,
+          B = function() wow.PressKey("PAD2") end,
+          ["a second tap"] = function() Tap() end,
+        }
+        if not combat then -- both refuse in combat
+          ways.CloseAll = function() Ring.CloseAll() end
+          ways.SetSlices = function() ring:SetSlices(THREE) end
+        end
+        assert.same({}, Heard())
+        for way, Close in pairs(ways) do
+          Center()
+          wow.inCombat = combat
+          OpenPressA()
+          Poll()
+          assert.same({ "open" }, Heard(), way)
+          Close()
+          assert.is_false(ring:IsOpen(), way)
+          assert.same({ "close" }, Heard(), way)
+          wow.inCombat = false
+        end
+      end)
+    end
+
+    it("opening another ring plays the close and the open sound once each", function()
+      NewRing("1", THREE)
+      NewRing("Food", THREE)
+      Tap()
+      Heard()
+      Tap("SofaboundRingFood")
+      local heard = Heard()
+      table.sort(heard)
+      assert.same({ "close", "open" }, heard)
+    end)
+
+    it("a slice plays once each time it lights up, greyed or not; an empty slot and the center don't", function()
+      wow.items[POTION].count = 0 -- slot 3 is greyed
+      local ring = NewRing("1", THREE)
+      Tap()
+      Heard()
+      for _, slot in ipairs({ 1, 3, 1 }) do
+        PointAt(slot)
+        Poll()
+        Poll()
+        assert.same({ slot }, Highlighted(ring.display))
+        assert.same({ "highlight" }, Heard())
+      end
+      PointAt(6)
+      assert.same({}, Heard())
+      Center()
+      Poll()
+      assert.same({}, Heard())
+      PointAt(1)
+      assert.same({ "highlight" }, Heard())
+    end)
+
+    it("in Press A, a slice that stays lit after the stick is let go plays nothing more", function()
+      local ring = NewRing("1", THREE)
+      OpenPressA()
+      Heard()
+      AimAt(3)
+      wow.KeyDown("PADRSTICKRIGHT")
+      Poll()
+      assert.same({ "highlight" }, Heard())
+      Center()
+      wow.ReleaseKey("PADRSTICKRIGHT")
+      Poll()
+      Poll()
+      assert.same({ 3 }, Highlighted(ring.display))
+      assert.same({}, Heard())
+    end)
+
+    it("a flyout opened, aimed and closed is silent", function()
+      local ring = NewRing("1", THREE)
+      RingDisplay.SetStyle(ring, "flyout")
+      Tap()
+      PointAt(2)
+      assert.equal(2, ring.display.flyout.selected)
+      wow.PressKey("PAD2")
+      assert.is_false(ring:IsOpen())
+      assert.same({}, Heard())
+    end)
+
+    it("a style change is silent, closed or open", function()
+      local ring = NewRing("1", THREE)
+      for _, open in ipairs({ false, true }) do
+        if open then
+          Tap()
+          assert.same({ "open" }, Heard())
+        end
+        for _, style in ipairs({ "flyout", "ring" }) do
+          assert.is_true(RingDisplay.SetStyle(ring, style))
+          assert.same({}, Heard())
+        end
+      end
+      Tap()
+      assert.same({ "close" }, Heard())
+      Tap()
+      assert.same({ "open" }, Heard())
+    end)
+
+    for _, from in ipairs({ "ring", "flyout" }) do
+      it("a failed change from an open " .. from .. " is silent, and later sounds still play", function()
+        local ring = NewRing("1", THREE)
+        RingDisplay.SetStyle(ring, from)
+        Tap()
+        Heard()
+        local display = ring.display
+        local new = from == "ring" and display.flyout.root or display.overlay
+        local show = new.Show
+        new.Show = function(self) -- raises after its work, so both displays' scripts run
+          new.Show = nil
+          show(self)
+          error("boom")
+        end
+        assert.is_false((pcall(RingDisplay.SetStyle, ring, from == "ring" and "flyout" or "ring")))
+        assert.equal(from, display.style)
+        assert.same({}, Heard())
+        wow.PressKey("PAD2")
+        RingDisplay.SetStyle(ring, "ring")
+        Heard()
+        Tap()
+        Tap()
+        assert.same({ "open", "close" }, Heard())
+      end)
+    end
+
+    it("loading with rings in both styles is silent", function()
+      ns = wow.LoadAndInit({ savedVariables = {
+        SofaboundCharDB = { rings = { list = {
+          { id = "1", slices = THREE, style = "ring" }, { id = "2", slices = THREE, style = "flyout" },
+        } } },
+      } })
+      assert.equal("ring", ns.Rings.Get("1").display.style)
+      assert.equal("flyout", ns.Rings.Get("2").display.style)
+      assert.same({}, wow.sounds)
+    end)
+
+    local BROKEN = {
+      ["no PlaySound"] = function() _G.PlaySound = nil end,
+      ["PlaySound not a function"] = function() _G.PlaySound = "x" end,
+      ["PlaySound raising"] = function() _G.PlaySound = function() error("no sound") end end,
+      ["no SOUNDKIT"] = function() _G.SOUNDKIT = nil end,
+      ["an empty SOUNDKIT"] = function() _G.SOUNDKIT = {} end,
+      ["no open sound"] = function() SOUNDKIT.GAMEPAD_RADIAL_MENU_OPEN = nil end,
+      ["no highlight sound"] = function() SOUNDKIT.GAMEPAD_RADIAL_MENU_HIGHLIGHT = nil end,
+      ["no close sound"] = function() SOUNDKIT.GAMEPAD_RADIAL_MENU_CLOSE = nil end,
+    }
+    for name, Break in pairs(BROKEN) do
+      for _, combat in ipairs({ false, true }) do
+        it("a ring works with " .. name .. ", combat = " .. tostring(combat), function()
+          local ring = NewRing("1", THREE)
+          Break()
+          wow.inCombat = combat
+          OpenPressA()
+          PointAt(2)
+          assert.same({ 2 }, Highlighted(ring.display))
+          wow.PressKey("PAD1")
+          assert.equal(HEAL, wow.secureActions[1].value)
+          assert.is_false(ring:IsOpen())
+        end)
+      end
+    end
+
+    it("with the art, the lit highlight is grey exactly while its slice is", function()
+      KnowAll()
+      wow.items[POTION].count = 0
+      local ring = NewRing("1", THREE)
+      local slices = ring.display.slices
+      wow.inCombat = true
+      Tap()
+      PointAt(3)
+      assert.is_true(slices[3].highlight:IsDesaturated())
+      PointAt(1)
+      assert.is_false(slices[1].highlight:IsDesaturated())
+      Heard()
+      for _, count in ipairs({ 0, 5 }) do
+        wow.items[BREAD].count = count
+        RingDisplay.Update(ring)
+        assert.same({ 1 }, Highlighted(ring.display))
+        assert.equal(count == 0, slices[1].highlight:IsDesaturated())
+      end
+      assert.same({}, Heard())
+    end)
+
+    it("without the art, the highlight is never desaturated", function()
+      wow.items[POTION].count = 0
+      local ring = NewRing("1", THREE)
+      local highlight = ring.display.slices[3].highlight
+      highlight.SetDesaturated = function() error("called") end
+      Tap()
+      PointAt(3)
+      RingDisplay.Update(ring)
+      assert.is_true(ring.display.slices[3].greyed)
+      assert.is_true(highlight:IsShown())
+    end)
+  end)
+
   -- Spec 026 T3 (AC10): while a flick holds a stick direction, the highlight shows the slot the
   -- release will use (the header's flick-aim, through Ring.GetFlickAim); otherwise the live stick.
   describe("flick aim (spec 026 AC10)", function()

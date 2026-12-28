@@ -628,6 +628,14 @@ describe("Settings window (spec 038 T3)", function()
       assert.equal("A Select, LB/RB Category, B Close", FooterText())
     end)
 
+    it("the footer uses Blizzard's words from _G (spec 045 AC9)", function()
+      _G.ACTION_LABEL_SELECT, _G.FRAME_ACTION_BACK = "Wahl", "Zur"
+      Press("PADDRIGHT")
+      local text = FooterText()
+      _G.ACTION_LABEL_SELECT, _G.FRAME_ACTION_BACK = nil, nil
+      assert.equal("A Wahl, LB/RB Category, B Zur", text)
+    end)
+
     it("outside the gamepad style none of them show, and the keys still work; a style change shows them", function()
       local function AssertPlain()
         assert.is_nil(ArrowOn())

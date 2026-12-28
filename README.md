@@ -4,6 +4,17 @@ Sofabound makes World of Warcraft: Forever easier to play from the couch with a 
 
 It targets World of Warcraft: Forever (interface 16001).
 
+## New in 0.12.3
+
+- **Ring sounds.** A ring in the Ring style now sounds like Blizzard's Start menu when it opens,
+  closes and moves between slices. Flyouts stay silent. There's no setting of its own: the game's
+  sound options apply.
+- **Grey highlight.** In the Ring style, the highlight on a greyed slice is now grey too.
+- **Empty rings in combat.** Tap an empty ring in combat and red text at the top of the screen says
+  it's empty, instead of a chat line.
+- **Clearer button hints.** The ring editor and the settings window now only show X, Y, LB and RB
+  when they do something.
+
 ## New in 0.12.2
 
 - **Cooldowns in combat.** Spells on rings and flyouts now show their cooldown in combat, and stay
@@ -36,22 +47,6 @@ It targets World of Warcraft: Forever (interface 16001).
   greyed with a question mark, and does nothing. It works again once you have a macro of that name
   that doesn't open a ring.
 
-## New in 0.12.0
-
-- **A list beside the flight map.** With a controller, the flight map now has a list of every
-  flight you can take from here, grouped by zone, with prices. Go up and down it instead of
-  steering between points, and the map shows each flight's route before you press A. LB goes to the
-  map and RB goes back to the list. It's on by default: turn off "Flight List" in the settings if
-  you don't want it.
-- **Thank players for buffs.** Your character can use the `/thank` emote when another player gives
-  you a buff that lasts 5 minutes or more. It's off by default: choose who to thank with "Thank
-  Players for Buffs" on the settings window's new Social page.
-- **What's New.** After an update, a window tells you once what changed. To see it again, type
-  `/sofa new` or press Open What's New in the settings. If you don't want it to open by itself,
-  turn off "Show What's New".
-- **A General page in the settings.** It's the first page, with Minimap Button, which moved there
-  from Rings, and the What's New settings. Your Minimap Button choice stays.
-
 ## What it does
 
 - **Bumper Tab Switching.** Press LB and RB to switch tabs in the Auction House and Communities
@@ -77,23 +72,24 @@ It targets World of Warcraft: Forever (interface 16001).
   page. Each player is thanked at most once every 5 minutes, and buffs you get in combat are
   skipped.
 - **Controller Item Rings.** A ring has 8 slices. Each can hold an item, spell, mount, battle pet,
-  toy, profession, emote, macro or on-use gear. Emotes play at your target, as `/dance` would.
-  Spell slices show their cooldown, in combat too, and are greyed until they're ready. The global
-  cooldown alone doesn't grey them. Items, toys and pets may show no cooldown in combat. Open
-  it as a radial menu shaped like Blizzard's Start-button menu, or as a flyout around the button you
-  tapped. Default Ring Style picks one for every ring whose own Style is Default. If the ring's
-  macro isn't on a controller action bar button, the flyout opens in the middle of the screen. Tap
-  the ring's action bar button to open it, and aim with the right stick. Use Slices With sets how
-  you use a slice. With Flick (the default), let go of the stick to use it. With Press A, let go and
-  the slice stays lit, then press A to use it. While a Press A ring is open, it shows A Use and B
-  Close, A does nothing when no slice is lit, and A never does its usual action. In both modes,
-  tapping the ring's button again only closes it. With Flick, B normally closes the ring and also
-  does its usual action. With Press A, B only closes it. Opening your bags, a window or the map
-  doesn't close a ring or flyout, but opening the ring editor does. Out of combat, letting go of LB,
-  RB, LT, RT, a stick click or a menu button also closes it. A trigger you were already holding when
-  the ring opened doesn't count. In combat, B and a second tap still close it. LB and RB don't page
-  between rings while one is open. Rings and flyouts also open when you're near a dead enemy you can
-  loot, and close when you die.
+  toy, profession, emote, macro or on-use gear. Emotes play at your target, as `/dance` would. Spell
+  slices show their cooldown, in combat too, and are greyed until they're ready. The global cooldown
+  alone doesn't grey them. Items, toys and pets may show no cooldown in combat. Open it as a radial
+  menu shaped like Blizzard's Start-button menu, or as a flyout around the button you tapped. The
+  radial menu (the Ring style) sounds like Blizzard's when it opens, closes and moves between
+  slices, and its highlight is grey on a greyed slice. A flyout is silent. Default Ring Style picks
+  one for every ring whose own Style is Default. If the ring's macro isn't on a controller action
+  bar button, the flyout opens in the middle of the screen. Tap the ring's action bar button to open
+  it, and aim with the right stick. Use Slices With sets how you use a slice. With Flick (the
+  default), let go of the stick to use it. With Press A, let go and the slice stays lit, then press
+  A to use it. While a Press A ring is open, it shows A Use and B Close, A does nothing when no
+  slice is lit, and A never does its usual action. In both modes, tapping the ring's button again
+  only closes it. With Flick, B normally closes the ring and also does its usual action. With Press
+  A, B only closes it. Opening your bags, a window or the map doesn't close a ring or flyout, but
+  opening the ring editor does. Out of combat, letting go of LB, RB, LT, RT, a stick click or a menu
+  button also closes it. A trigger you were already holding when the ring opened doesn't count. In
+  combat, B and a second tap still close it. LB and RB don't page between rings while one is open.
+  Rings and flyouts also open when you're near a dead enemy you can loot, and close when you die.
 - **Ring editor.** Keep up to 8 rings and build them with the controller or the mouse. It looks
   like Blizzard's Macro window, with your rings as cards on the left and the selected ring's slots
   on the right. You can also drag items, spells, collections and macros straight onto a slice. To put a ring's macro on an
@@ -136,7 +132,7 @@ Type `/sofa` followed by a command. `/sofabound` works too.
 
 - `/sofa help` - Show this list
 - `/sofa new` - Open the What's New window
-- `/sofa ring` - Manage your controller item rings (see `/sofa ring help`)
+- `/sofa ring` - Manage your rings from chat (see `/sofa ring help`)
 - `/sofa rings` - Open the ring editor
 - `/sofa settings` - Open the Sofabound settings window
 - `/sofa version` - Show the addon version
@@ -147,6 +143,8 @@ Options, AddOns, Sofabound has an Open Settings button for the same window.
 
 - Open the ring editor with `/sofa rings`. In the editor, use LB and RB to page between your
   rings. In the Add Slice picker, scroll the list with the right stick.
+- Tapping an empty ring's button opens the editor on that ring. In combat, red text says the ring is
+  empty instead.
 - In the settings window, press Up or Down to pick a page and Right or A to enter it. LB and RB
   change page too. On a choice row, press Left or Right to change it, or A to choose from a list.
   B goes back to the page list, then closes the window, or returns to the ring editor if you

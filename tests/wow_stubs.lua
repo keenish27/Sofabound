@@ -3954,9 +3954,11 @@ function M.Reset()
   -- UI_TOYBOX_TABS = 43938 (SoundKitConstants.lua:153; the Add picker's side tabs).
   -- IG_MAINMENU_OPEN = 850, IG_MAINMENU_CLOSE = 851 (:42-43; the centred dialog, GameDialog.lua:758, :769).
   -- IG_MAINMENU_OPTION_CHECKBOX_OFF = 857 (:49).
+  -- GAMEPAD_RADIAL_MENU_OPEN, _HIGHLIGHT and _CLOSE (:993-997; GamepadRadial.lua:533, 973, 573).
   _G.SOUNDKIT = { IG_MAINMENU_OPTION_CHECKBOX_ON = 856, IG_MAINMENU_OPTION_CHECKBOX_OFF = 857,
     IG_CHARACTER_INFO_OPEN = 839, IG_CHARACTER_INFO_CLOSE = 840, GS_TITLE_OPTION_OK = 798, UI_TOYBOX_TABS = 43938,
-    IG_MAINMENU_OPEN = 850, IG_MAINMENU_CLOSE = 851 }
+    IG_MAINMENU_OPEN = 850, IG_MAINMENU_CLOSE = 851,
+    GAMEPAD_RADIAL_MENU_OPEN = 370991, GAMEPAD_RADIAL_MENU_HIGHLIGHT = 370996, GAMEPAD_RADIAL_MENU_CLOSE = 371001 }
   _G.PlaySound = function(soundKitID)
     assert(type(soundKitID) == "number", "PlaySound: soundKitID must be a number")
     M.sounds[#M.sounds + 1] = { id = soundKitID, inCombat = M.inCombat }

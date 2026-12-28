@@ -139,7 +139,7 @@ RingBarLayout.TEXT = {
   ACTION_FAILURE = "Couldn't place %s on that slot.",
   NOT_PUT_BACK = "Couldn't put %s back on your action bar.",
   INVALID_SLOT = "That slot can't be changed.",
-  LOCKED = "Blizzard doesn't allow changing %s (%s).",
+  LOCKED = "%s (%s) can't be changed.",
   SEPARATOR = " \194\183 ", -- middle dot
 }
 
@@ -167,7 +167,7 @@ function RingBarLayout.LockedName(id, globals)
   return locked.name
 end
 
---- `Blizzard doesn't allow changing Jump (A).`
+--- `Jump (A) can't be changed.`
 function RingBarLayout.LockedText(id, globals)
   local info = RingBarLayout.Describe(id)
   if not info then return nil end

@@ -62,6 +62,12 @@ describe("Ring (spec 008 T5)", function()
   end
   local function UseButton() return _G.SofaboundRing_Use end
 
+  local function RedTexts()
+    local list = {}
+    for i, entry in ipairs(wow.uiErrors) do list[i] = entry.text end
+    return list
+  end
+
   local function ChatContains(text)
     local n = 0
     for _, line in ipairs(wow.chat) do
@@ -1693,36 +1699,38 @@ describe("Ring (spec 008 T5)", function()
   describe("empty ring (AC16)", function()
     -- These cover the message path; the editor path (spec 011) is tested below with a fake Open.
     before_each(function() ns.RingEditor = nil end)
+    -- The message is red error text, never a chat line (spec 045).
+    after_each(function() assert.equal(0, ChatContains("is empty")) end)
 
-    it("doesn't open, and one tap prints the message once", function()
+    it("doesn't open, and one tap shows the message once, in red", function()
       local ring = NewRing("1")
       Tap()
       assert.is_false(ring:IsOpen())
-      assert.equal(1, ChatContains("Ring 1 is empty. Add items with /sofa rings."))
+      assert.same({ "Ring 1 is empty. Add slices with /sofa rings." }, RedTexts())
       Tap("SofaboundRing1 LeftButton true") -- down click: no message
-      assert.equal(1, ChatContains("is empty"))
+      assert.equal(1, #wow.uiErrors)
       Tap()
-      assert.equal(2, ChatContains("is empty"))
+      assert.equal(2, #wow.uiErrors)
     end)
 
     it("uses the ring's own display name", function()
       NewRing("Food")
       Tap("SofaboundRingFood")
-      assert.equal(1, ChatContains("Ring Food is empty."))
+      assert.same({ "Ring Food is empty. Add slices with /sofa rings." }, RedTexts())
     end)
 
-    it("prints nothing while the state driver blocks rings", function()
+    it("shows nothing while the state driver blocks rings", function()
       NewRing("1")
       wow.SetMacroConditions({ ["@player"] = { dead = true } })
       Tap()
-      assert.equal(0, ChatContains("is empty"))
+      assert.same({}, wow.uiErrors)
     end)
 
-    it("a ring with slices prints nothing on open or close", function()
+    it("a ring with slices shows nothing on open or close", function()
       NewRing("1", THREE)
       Tap()
       Tap()
-      assert.equal(0, ChatContains("is empty"))
+      assert.same({}, wow.uiErrors)
     end)
   end)
 
@@ -2458,26 +2466,42 @@ describe("Ring (spec 008 T5)", function()
       Tap("SofaboundRingFood")
       assert.same({ "Food", "Food" }, calls)
       assert.equal(chat, #wow.chat)
+      assert.same({}, wow.uiErrors)
       assert.is_false(ring:IsOpen())
     end)
 
-    it("in combat: prints the message once and doesn't call Open", function()
+    it("in combat: shows the message once in red and doesn't call Open", function()
       NewRing("Food")
       wow.inCombat = true
       Tap("SofaboundRingFood")
       assert.same({}, calls)
-      assert.equal(1, ChatContains("Ring Food is empty. Add items with /sofa rings."))
+      assert.same({ "Ring Food is empty. Add slices with /sofa rings." }, RedTexts())
+      assert.equal(0, ChatContains("is empty"))
       assert.same({}, wow.blocked)
     end)
 
-    it("looks the editor up at call time; without one it prints the message", function()
+    it("looks the editor up at call time; without one it shows the message in red", function()
       NewRing("Food")
       ns.RingEditor = nil
       Tap("SofaboundRingFood")
-      assert.equal(1, ChatContains("Ring Food is empty. Add items with /sofa rings."))
+      assert.same({ "Ring Food is empty. Add slices with /sofa rings." }, RedTexts())
+      assert.equal(0, ChatContains("is empty"))
       ns.RingEditor = { Open = function(id) calls[#calls + 1] = id end }
       Tap("SofaboundRingFood")
       assert.same({ "Food" }, calls)
+    end)
+
+    it("a refusing editor: the message in red, and no Open", function()
+      NewRing("Food")
+      ns.RingEditor.Refusal = function() return "No." end
+      Tap("SofaboundRingFood")
+      assert.same({}, calls)
+      assert.same({ "Ring Food is empty. Add slices with /sofa rings." }, RedTexts())
+      assert.equal(0, ChatContains("is empty"))
+      ns.RingEditor.Refusal = function() return nil end
+      Tap("SofaboundRingFood")
+      assert.same({ "Food" }, calls)
+      assert.equal(1, #wow.uiErrors)
     end)
 
     it("disabled, blocked, or a ring with slices: no Open", function()

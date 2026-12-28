@@ -869,7 +869,7 @@ describe("RingBarActions (spec 016 T2)", function()
       it("takes a stance bar's slot when the client accepts it", function()
         bar.buttons.Stance.Right[1]:SetID(300)
         wow.SetGamepadActiveBar("Stance")
-        assert.same({ nil, "Blizzard doesn't allow changing Interact (X)." }, { A.ResolvePress(5) })
+        assert.same({ nil, "Interact (X) can\'t be changed." }, { A.ResolvePress(5) })
         _G.C_GamepadUI.IsValidGamepadActionStorageSlotIndex = function(slot) return slot == 300 end
         assert.equal(300, A.ResolvePress(5))
       end)
@@ -883,7 +883,7 @@ describe("RingBarActions (spec 016 T2)", function()
           assert.equal(Slot(2, index + 24), A.ResolvePress(index, true, true))
         end
         assert.equal(Slot(2, 4), A.ResolvePress(4))
-        assert.same({ nil, "Blizzard doesn't allow changing Jump (A)." }, { A.ResolvePress(8) })
+        assert.same({ nil, "Jump (A) can\'t be changed." }, { A.ResolvePress(8) })
         wow.SetGamepadPage(4)
         assert.same({ nil, "That slot can't be changed." }, { A.ResolvePress(1) })
         _G.GamepadMainActionBarFrame = nil
@@ -892,7 +892,7 @@ describe("RingBarActions (spec 016 T2)", function()
 
       it("a slot read as 0 is locked, not worked out from the triggers", function()
         for i, name in ipairs({ "Interact (X)", "Inspect (Y)", "Back (B)", "Jump (A)" }) do
-          assert.same({ nil, "Blizzard doesn't allow changing " .. name .. "." }, { A.ResolvePress(i + 4) })
+          assert.same({ nil, name .. " can't be changed." }, { A.ResolvePress(i + 4) })
         end
       end)
 

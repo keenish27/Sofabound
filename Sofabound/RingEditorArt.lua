@@ -3,7 +3,7 @@
 -- Needs ControllerUI.lua and ChoiceBox.lua.
 local _, ns = ...
 
-local pairs, type, pcall, max = pairs, type, pcall, math.max
+local pairs, type, max = pairs, type, math.max
 local CreateFrame = CreateFrame
 
 local ControllerUI, ChoiceBox = ns.ControllerUI, ns.ChoiceBox
@@ -153,9 +153,4 @@ function RingEditorArt.ButtonWidth(textWidth)
   return max(80, (type(textWidth) == "number" and textWidth or 0) + 40)
 end
 
---- Plays the SOUNDKIT sound called `name`. Does nothing without PlaySound or that sound, and never raises.
-function RingEditorArt.PlaySound(name)
-  local play, kit = PlaySound, SOUNDKIT
-  local id = type(kit) == "table" and kit[name] or nil
-  if type(play) == "function" and id ~= nil then pcall(play, id) end
-end
+RingEditorArt.PlaySound = ns.PlaySound

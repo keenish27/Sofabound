@@ -91,4 +91,10 @@ settings as they play, and act on what they see or on bug reports.
 | A1-A4, B1-B7 | U, risk accepted by the user (2026-12-23) |
 | P1-P6, AC13 | U, risk accepted by the user (2026-12-23) |
 
-Nothing here is confirmed client behavior: don't add it to `docs/client-facts.md` until it's seen.
+### 2026-12-27, seen in normal play (version, setting and target not reported)
+- **P1** **P**: the automatic thanks worked.
+- **P2** **P**: it worked for players in the user's group.
+- **P3** **P** for players outside the group. Whether they were targeted wasn't reported.
+- **P4**, **P5**, **A1-A4**, **B1-B7** **U**: not reported.
+- **P6, combat part:** no thank-you for a buff received in combat, as designed (AC8). The user is about 90% sure, so it's
+  likely but not confirmed. The loading screen part wasn't reported.

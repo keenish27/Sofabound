@@ -13,11 +13,14 @@
 --  * Update and the highlight run any time, in combat too: they only change textures, font
 --    strings and the (unprotected) cooldown widgets. They never show or hide the ring frame and
 --    never set attributes; the secure snippets alone decide what a flick or A uses.
+--  * Only the Ring style has sounds (spec 045): opening, closing and a slice lighting up. They play
+--    from scripts that run inside the secure snippets, so they go through ns.PlaySound, which never raises.
 --  * The highlight uses RingMath.PickSlice, the same source the snippet embeds, with the same
 --    stick index (Ring.GetStickIndex) and the same slice list (read from the button's attributes:
 --    the saved kind/id that Ring.SetSlices writes per slot).
 --    The stick picks one of 8 fixed slots; a slot past the entry count is empty and shows no
---    highlight, the same as the snippet using nothing there (spec 010).
+--    highlight, the same as the snippet using nothing there (spec 010). On a greyed slice the
+--    highlight art is grey too; the colour fallback isn't.
 --  * Cooldown values that are secret are never compared or used for arithmetic, and SetCooldown
 --    refuses them from addon code. A spell with secret times hands its duration object, unread, to
 --    the cooldown widget instead, and is greyed by its isActive and isOnGCD flags. Any other
@@ -114,6 +117,13 @@ local ART = {
   background = "gamepad-radial-menu-wheelbg",
   highlight = "gamepad-radial-menu-selected",
   disabled = "gamepad-radial-menu-disabled",
+}
+
+-- SOUNDKIT names: the sounds of the same Blizzard menu.
+local SOUNDS = {
+  open = "GAMEPAD_RADIAL_MENU_OPEN",
+  close = "GAMEPAD_RADIAL_MENU_CLOSE",
+  highlight = "GAMEPAD_RADIAL_MENU_HIGHLIGHT",
 }
 
 ---------------------------------------------------------------------------
@@ -612,7 +622,15 @@ local function SetBackground(display, overlay)
   display.background, display.border = background, border
 end
 
+-- SetStyle on an open ring runs the overlay's OnShow or OnHide too; `switching` keeps those silent.
+local function PlayUnlessSwitching(display, name)
+  if not display.switching then
+    ns.PlaySound(name)
+  end
+end
+
 local function OnShow(ring)
+  PlayUnlessSwitching(ring.display, SOUNDS.open)
   ring.display.sincePoll = RingDisplay.HIGHLIGHT_POLL -- read the stick on the first frame
   ring.display.sinceCheck = 0
   RingDisplay.ResetHighlight(ring)
@@ -683,6 +701,7 @@ function RingDisplay.Attach(ring)
   ring.display = display
   RingDisplay.SetTitle(ring)
   overlay:SetScript("OnShow", function() OnShow(ring) end)
+  overlay:SetScript("OnHide", function() PlayUnlessSwitching(display, SOUNDS.close) end)
   overlay:SetScript("OnUpdate", function(_, elapsed) OnUpdate(ring, elapsed) end)
   display.flyout = BuildFlyout(ring)
   return display
@@ -719,11 +738,15 @@ function RingDisplay.SetStyle(ring, style)
   local old, new = StyleFrame(display, before), StyleFrame(display, wanted)
   RingDisplay.ResetHighlight(ring)
   ns.RingFlyout.Clear(ring)
+  display.switching = true
   local ok, err = pcall(SwitchDisplay, display, wanted, old, new)
   if not ok then
     display.style = before
     pcall(new.Hide, new)
     pcall(old.Show, old)
+  end
+  display.switching = nil
+  if not ok then
     error(err, 0)
   end
   return true
@@ -904,8 +927,8 @@ local function ReadInfos(display)
 end
 
 --- Reads the entry data once and redraws the display in use: icons, counts, cooldowns and the
--- greyed look, plus the name labels (Ring style) or the center icon (Flyout style). Safe in combat
--- (textures, font strings and cooldown widgets only).
+-- greyed look, plus the name labels and the highlight's grey (Ring style) or the center icon (Flyout
+-- style). Safe in combat (textures, font strings and cooldown widgets only).
 function RingDisplay.Update(ring)
   local display = ring.display
   if not display then
@@ -919,6 +942,9 @@ function RingDisplay.Update(ring)
   for i = 1, display.count do
     local greyed = RingDisplay.DrawEntry(display.slices[i], display.infos[i])
     ShowLabel(display.labels[i], display.infos[i], greyed)
+    if display.usesArt then
+      display.slices[i].highlight:SetDesaturated(greyed)
+    end
   end
 end
 
@@ -970,6 +996,7 @@ local function Select(display, index)
   local new = index and display.slices[index]
   if new then
     new.highlight:Show()
+    ns.PlaySound(SOUNDS.highlight)
   end
 end
 
