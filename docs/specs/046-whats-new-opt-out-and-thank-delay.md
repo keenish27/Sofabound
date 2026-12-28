@@ -1,6 +1,6 @@
 # 046: What's New opt-out and thank-you delay
 
-Status: Approved (user, 2026-12-27)
+Status: Built (2026-12-27; approved by the user, 2026-12-27)
 Client: WoW Forever, Interface 16001
 Version bump: none (0.12.3 → 0.12.3). Joins the unreleased 0.12.3 (user decision, 2026-12-27)
 Major UI change: yes (a new control in the What's New window that the controller must reach, and a new Settings row)
