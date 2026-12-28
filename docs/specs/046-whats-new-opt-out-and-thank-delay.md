@@ -128,9 +128,9 @@ A new note in the 0.12.3 What's New text:
 ## Unproven client behavior
 | Behavior the design needs | Why it's uncertain | Smallest in-game test (pass/fail) | Result |
 |---|---|---|---|
-| D1: `PerformEmote` with a name works from a `C_Timer` callback | Only seen from a `UNIT_AURA` handler | Final in-game test: a player buffs you with the delay at 2 Seconds. Pass: the emote names them 2 seconds later, with no blocked-action message | confident (2026-12-27: it already works with no button press, from an insecure handler, in `docs/client-facts.md`, "Mounts and emotes"; a timer callback is the same insecure code) |
+| D1: `PerformEmote` with a name works from a `C_Timer` callback | Only seen from a `UNIT_AURA` handler | Final in-game test: a player buffs you with the delay at 2 Seconds. Pass: the emote names them 2 seconds later, with no blocked-action message | confident (2026-12-27: it already works with no button press, from an insecure handler, in `docs/client-facts.md`, "Mounts and emotes"; a timer callback is the same insecure code). **Passed in game 2026-12-28**, out of combat |
 
-| D2: X in a window that opened by itself after login | Only A and B were seen there | Final in-game test: after an update, wait for the icons, then press X. Pass: the box ticks, and X does nothing else | confident (2026-12-27: `docs/client-facts.md` covers X on our own buttons in our own window (spec 033 P8-P11), and the keys and focus of this window (spec 041)) |
+| D2: X in a window that opened by itself after login | Only A and B were seen there | Final in-game test: after an update, wait for the icons, then press X. Pass: the box ticks, and X does nothing else | confident (2026-12-27: `docs/client-facts.md` covers X on our own buttons in our own window (spec 033 P8-P11), and the keys and focus of this window (spec 041)). **Passed in game 2026-12-28**, out of combat |
 
 The final in-game test also checks the look: the label's width, the box at 24x23, and the X icon near the window's left border.
 

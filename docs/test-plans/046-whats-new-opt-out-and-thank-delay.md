@@ -96,3 +96,11 @@ Record the results in the spec's "Unproven client behavior" table. If A1 passes,
 `PerformEmote` with a name works from a `C_Timer` callback; if B2 passes, that X works in a window that opened by itself.
 
 ## Results
+
+### 2026-12-28, 0.12.3 (branch `spec/046-whats-new-opt-out-and-thank-delay`, build `4fafefb`)
+The user ran the Quick test and reported 1-7 as passed, except that they couldn't test being buffed during combat.
+
+- **Quick test 1-5 and 7** **P**. These are short versions of A1, B2, B5, B1, B6, S1 and S3.
+- **Quick test 6 (A2)** **U**: no chance to be buffed around a fight. **Risk accepted by the user, 2026-12-28**; they'll report
+  back if anything is wrong.
+- **Everything else** **U**: not reported (A3-A6, B3, B4, B7, C1-C3, S2, S4, S5, V1).
