@@ -91,4 +91,11 @@ settings as they play, and act on what they see or on bug reports.
 | A1-A4, B1-B7 | U, risk accepted by the user (2026-12-23) |
 | P1-P6, AC13 | U, risk accepted by the user (2026-12-23) |
 
-Nothing here is confirmed client behavior: don't add it to `docs/client-facts.md` until it's seen.
+### 2026-12-27, seen in normal play (version, setting and target not reported)
+- **P1** **P**: the automatic thanks worked.
+- **P2** **P**: it worked for players in the user's group.
+- **P3** **P** for players outside the group. Whether they were targeted wasn't reported.
+- **P4**, **P5**, **P6**, **A1-A4**, **B1-B7** **U**: not reported.
+- **Combat, unconfirmed:** the user thinks, about 90% sure, that it also worked in combat. AC8 says it shouldn't, and
+  `BuffThanks.lua` returns early in combat and skips those buffs afterwards. A buff just before or after a fight, or a caster
+  who was the one fighting, would look the same. Watch for it: a thank-you while the user is in combat is a fail of P6.

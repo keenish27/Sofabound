@@ -81,15 +81,15 @@ From the export; see P1-P4 for what's unproven.
 ## Unproven client behavior
 | Behavior the design needs | Why it's uncertain | Smallest in-game test (pass/fail) | Result |
 |---|---|---|---|
-| P1: an addon can emote with no button press | `PerformEmote` is marked `HasRestrictions`; spec 030 only proved it from a click | `/sbthank timer`, then touch nothing for 5 seconds. Pass: your character thanks, with no blocked-action message | risk accepted by the user (2026-12-23), untested |
-| P2: the caster of a buff from a **group member** can be read, and the emote names them | `GetAuraCasterGUID` was never used in game | A group member casts a long buff on you. Pass: the probe prints their name, and chat says you thank **them** | risk accepted by the user (2026-12-23), untested |
-| P3: the same for a **stranger** you haven't targeted | The client may hide casters it has no unit for. Everyone and Not in My Group need this | A player outside your group buffs you while you target nothing. Pass: as P2 | risk accepted by the user (2026-12-23), untested |
+| P1: an addon can emote with no button press | `PerformEmote` is marked `HasRestrictions`; spec 030 only proved it from a click | `/sbthank timer`, then touch nothing for 5 seconds. Pass: your character thanks, with no blocked-action message | risk accepted by the user (2026-12-23); passed in normal play (2026-12-27) |
+| P2: the caster of a buff from a **group member** can be read, and the emote names them | `GetAuraCasterGUID` was never used in game | A group member casts a long buff on you. Pass: the probe prints their name, and chat says you thank **them** | risk accepted by the user (2026-12-23); passed in normal play (2026-12-27) |
+| P3: the same for a **stranger** you haven't targeted | The client may hide casters it has no unit for. Everyone and Not in My Group need this | A player outside your group buffs you while you target nothing. Pass: as P2 | risk accepted by the user (2026-12-23); worked outside the group in normal play (2026-12-27), target not reported |
 | P4: with someone else targeted, the emote still goes to the caster | An unknown name may fall back to the target | Repeat P2 or P3 with another player or an NPC targeted. Pass: chat names the caster, not the target | risk accepted by the user (2026-12-23), untested |
 | P5: renewing a buff can be told apart | It may arrive as an update or as a new buff | The same player casts the same buff again. Pass: the probe prints "renewed" or "new" | risk accepted by the user (2026-12-23), untested |
 | P6: loading screens and combat are quiet | Buffs may be reported again after a loading screen; combat values are secret | With a long buff on, `/reload` and use a portal or boat; then fight something. Pass: no thank-you and no Lua error | risk accepted by the user (2026-12-23), untested |
 
 The user has no reliable way to get buffed on demand, so they'll use the finished feature in normal play and report anything that goes
-wrong (2026-12-23). None of this is confirmed client behavior: don't add it to `docs/client-facts.md` until it's seen.
+wrong (2026-12-23). P4-P6 aren't confirmed client behavior: don't add them to `docs/client-facts.md` until they're seen.
 
 If P1 fails, the feature can't be automatic: drop it, or make it a "thank the last player who buffed me" ring slice. If only P3
 fails, keep Off and My Group.
