@@ -207,8 +207,11 @@ something as confirmed unless the user saw it.
 - LB/RB on the Options window's tabs (2026-12-29, spec 047, out of combat, controller): secure clicks on `SettingsPanel.GameTab` and
   `AddOnsTab` from override-bound LB/RB switched the left list with no failed-action message, blocked action or error, and an option and
   key bindings changed afterwards were kept after `/reload`. The D-pad, A and B worked after the switch, from the list and from a page.
-  LB and RB could still be bound on Keybindings, even pressed at once. The page on the right and the yellow arrow stay where they were.
-  Seen once, cause unknown: after opening an addon's page with A, then B and Up, the arrow and the page's tooltip stayed behind (047 N2).
+  LB and RB could still be bound on Keybindings, even pressed at once. The page on the right stays until an entry is picked.
+- Entering an addon's **canvas** page (`Settings.RegisterCanvasLayoutCategory`, seen with BagSmith) from the Options list with the
+  controller put the arrow on a hidden control of the page shown before, with its tooltip (2026-12-29, spec 047 N2, video, out of combat).
+  The export explains it: `SettingsPanelMixin:FocusContainer` only looks in the standard settings list. A vertical-layout page like
+  Sofabound's was fine. Untested: whether A presses the hidden control.
 
 ## Window art, focus and visibility
 - Focus art (2026-12-01, spec 024, out of combat): `gamepad-largecursor-white` is 42×70, so Blizzard's

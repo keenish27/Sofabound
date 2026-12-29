@@ -88,12 +88,13 @@ The user ran the Quick test and reported all of it as passed.
 
 Also seen, reported as an oddity and not as a failure:
 
-- **N1: the page and the arrow stay after RB.** In Options, RB showed the AddOns list, but the page on the right stayed as it was and the
-  yellow arrow stayed on Sticky Targeting. This is Behavior 2 and 4: in the export, `SettingsPanelMixin:OnTabSelected` only changes the
-  left list, however the tab is clicked.
-- **N2: the arrow stays behind after B.** RB to AddOns, Down to Sofabound, A, B, then Up to BagSmith. BagSmith was highlighted and its page
-  showed, but the yellow arrow stayed where Sofabound's page had been, and that page's "Sofabound Settings" tooltip was still up
-  (screenshot). **Cause not known.** Sofabound's bumper code isn't involved in A, B, Up or the arrow, so Blizzard's navigation is likely, but
-  whether the bumper switch before it, or Sofabound's own page, plays a part is untested. To tell: untick **Options** in `/sofa settings`,
-  `/reload`, open Options, move up to the AddOns tab and press A, then repeat the same steps. If the arrow still stays behind, the bumpers
-  aren't the cause. Tick **Options** again afterwards.
+- **N1: the page stays after RB.** RB showed the AddOns list, but the Controls page stayed on the right. This is Behavior 2: in the export,
+  `SettingsPanelMixin:OnTabSelected` only changes the left list, however the tab is clicked. The arrow stayed in the left list, on BagSmith.
+- **N2: the arrow and a tooltip from the previous page show on BagSmith's page.** From the user's video (same day): the arrow is right after
+  RB, B and Up. It jumps only when BagSmith's page is **entered** from the list, once onto Sticky Targeting (Controls was the page
+  before) and once onto Sofabound's button (Sofabound was the page before, with no bumper press in between).
+  **Cause, from the export: Blizzard's.** Entering a page calls `SettingsPanelMixin:FocusContainer`, whose
+  `GetFirstSmartNavFocusableSettingFrame` always looks in Blizzard's standard settings list. BagSmith's page is a canvas page
+  (`RegisterCanvasLayoutCategory`), so that list is hidden but still holds the previous page's rows, and nothing checks that they're
+  visible. Any addon's canvas page should do this. Sofabound's page is a standard one, so it isn't affected. No change to Sofabound.
+  Untested: whether A then presses the hidden control (the export's `SmartNavigationMixin:Click` doesn't check that it's visible).
