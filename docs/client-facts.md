@@ -204,6 +204,12 @@ something as confirmed unless the user saw it.
   footer (`ControllerUI.IsGamepadStyle()`) is hidden with it off and shown with it on. It's the only way the
   user knows to switch modes, so switching with a window open is untested (2026-12-01, spec 024).
 
+- LB/RB on the Options window's tabs (2026-12-29, spec 047, out of combat, controller): secure clicks on `SettingsPanel.GameTab` and
+  `AddOnsTab` from override-bound LB/RB switched the left list with no failed-action message, blocked action or error, and an option and
+  key bindings changed afterwards were kept after `/reload`. The D-pad, A and B worked after the switch, from the list and from a page.
+  LB and RB could still be bound on Keybindings, even pressed at once. The page on the right and the yellow arrow stay where they were.
+  Seen once, cause unknown: after opening an addon's page with A, then B and Up, the arrow and the page's tooltip stayed behind (047 N2).
+
 ## Window art, focus and visibility
 - Focus art (2026-12-01, spec 024, out of combat): `gamepad-largecursor-white` is 42×70, so Blizzard's
   0.8 scale draws it at about 34×56 (the visible part was about 17×40 in a screenshot, with

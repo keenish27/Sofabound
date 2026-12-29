@@ -79,3 +79,21 @@ Record the results in the spec's "Unproven client behavior" table (O1-O3), and a
 secure tab clicks in Options are clean, whether the D-pad survives the switch, and whether LB and RB can be bound there.
 
 ## Results
+
+### 2026-12-29, 0.12.3 (branch `spec/047-options-tab-bumpers`, build `ff1aaba`)
+The user ran the Quick test and reported all of it as passed.
+
+- **A1-A6, B1, B2, C1, C4** **P**.
+- **B3-B6, C2, C3, C5** **U**: not reported.
+
+Also seen, reported as an oddity and not as a failure:
+
+- **N1: the page and the arrow stay after RB.** In Options, RB showed the AddOns list, but the page on the right stayed as it was and the
+  yellow arrow stayed on Sticky Targeting. This is Behavior 2 and 4: in the export, `SettingsPanelMixin:OnTabSelected` only changes the
+  left list, however the tab is clicked.
+- **N2: the arrow stays behind after B.** RB to AddOns, Down to Sofabound, A, B, then Up to BagSmith. BagSmith was highlighted and its page
+  showed, but the yellow arrow stayed where Sofabound's page had been, and that page's "Sofabound Settings" tooltip was still up
+  (screenshot). **Cause not known.** Sofabound's bumper code isn't involved in A, B, Up or the arrow, so Blizzard's navigation is likely, but
+  whether the bumper switch before it, or Sofabound's own page, plays a part is untested. To tell: untick **Options** in `/sofa settings`,
+  `/reload`, open Options, move up to the AddOns tab and press A, then repeat the same steps. If the arrow still stays behind, the bumpers
+  aren't the cause. Tick **Options** again afterwards.

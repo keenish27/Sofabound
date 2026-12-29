@@ -57,9 +57,9 @@ None. The icons and the row reuse the existing styles.
 ## Unproven client behavior
 | Behavior the design needs | Why it's uncertain | Smallest in-game test (pass/fail) | Result |
 |---|---|---|---|
-| O1: a secure click from LB/RB switches the Options tabs, and changing and saving an option afterwards is clean | Not tried in this window, which saves settings and key bindings | Final in-game test, steps 1 and 4 | confident (2026-12-28: `docs/client-facts.md`, "Secure snippets, bindings, clicks and state drivers": the same buttons, bindings and kind of tab, out of combat, at the Auction House and Communities) |
-| O2: the D-pad still works after the switch | Blizzard rebuilds the left list and reuses its buttons while the cursor may be on one. With an A press the cursor is on the tab instead | Final in-game test, steps 2-3 | risk accepted by the user (2026-12-28) |
-| O3: LB and RB can be bound in Options while our bindings are set | Read from the export only: Blizzard's listener takes the button itself. Behavior 6 is a second guard | Final in-game test, step 4 | risk accepted by the user (2026-12-28) |
+| O1: a secure click from LB/RB switches the Options tabs, and changing and saving an option afterwards is clean | Not tried in this window, which saves settings and key bindings | Final in-game test, steps 1 and 4 | confident (2026-12-28: `docs/client-facts.md`, "Secure snippets, bindings, clicks and state drivers": the same buttons, bindings and kind of tab, out of combat, at the Auction House and Communities). **Passed in game 2026-12-29**, out of combat |
+| O2: the D-pad still works after the switch | Blizzard rebuilds the left list and reuses its buttons while the cursor may be on one. With an A press the cursor is on the tab instead | Final in-game test, steps 2-3 | risk accepted by the user (2026-12-28). **Passed in game 2026-12-29**, with a leftover arrow noted in the test plan's Results |
+| O3: LB and RB can be bound in Options while our bindings are set | Read from the export only: Blizzard's listener takes the button itself. Behavior 6 is a second guard | Final in-game test, step 4 | risk accepted by the user (2026-12-28). **Passed in game 2026-12-29** |
 
 ### Final in-game test
 Out of combat, with the controller, after a `/reload`.
