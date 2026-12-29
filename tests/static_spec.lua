@@ -456,6 +456,25 @@ local function QuantityPickerUse(text, file)
   return text:lower():match("quantity ?picker")
 end
 
+-- Spec 047: the one place outside Settings.lua that may name Blizzard's Options window, and what its file never uses.
+local OPTIONS_ENTRY = 'frameName = "SettingsPanel",'
+local OPTIONS_WORDS = { "SettingsPanel", "HideUIPanel", "ShowUIPanel" }
+local OPTIONS_TAB_BANNED = { "tabsGroup", "KeybindListener", "SetSelected", ":Click(" }
+
+local function FindWord(text, words)
+  for _, word in ipairs(words) do
+    if text:find(word, 1, true) then return word end
+  end
+  return nil
+end
+
+--- The first banned name in `text` (TabSwitchWindows.lua, comments included), apart from one OPTIONS_ENTRY.
+local function OptionsTabUse(text)
+  local first, last = text:find(OPTIONS_ENTRY, 1, true)
+  if first then text = text:sub(1, first - 1) .. text:sub(last + 1) end
+  return FindWord(text, OPTIONS_WORDS) or FindWord(text, OPTIONS_TAB_BANNED)
+end
+
 describe("static checks (spec 008)", function()
   local files
 
@@ -578,16 +597,29 @@ describe("static checks (spec 008)", function()
     end
   end)
 
-  it("the Options window and UI panel calls appear only in Settings.lua", function()
+  it("the Options window and UI panel calls appear only in Settings.lua, but for its tab entry", function()
+    local entryFile = false
     for _, file in ipairs(files) do
-      if file ~= "Settings.lua" then
-        local text = Read(file)
-        for _, word in ipairs({ "SettingsPanel", "HideUIPanel", "ShowUIPanel" }) do
-          assert.is_nil(text:find(word, 1, true), file .. " contains " .. word)
-        end
+      if file == "TabSwitchWindows.lua" then
+        entryFile = true
+        assert.is_truthy(Read(file):find(OPTIONS_ENTRY, 1, true))
+        assert.is_nil(OptionsTabUse(Read(file)), file)
+      elseif file ~= "Settings.lua" then
+        assert.is_nil(FindWord(Read(file), OPTIONS_WORDS), file)
       end
     end
+    assert.is_true(entryFile, "TabSwitchWindows.lua is in the TOC")
     assert.is_nil(Read("Settings.lua"):find("ShowUIPanel", 1, true))
+  end)
+
+  it("the Options tab entry's check catches a second name, a call and a write (spec 047 AC9)", function()
+    local entry = "  " .. OPTIONS_ENTRY .. "\n"
+    assert.is_nil(OptionsTabUse(entry))
+    for _, bad in ipairs({ OPTIONS_ENTRY, 'local name = "SettingsPanel"', '_G["SettingsPanel"]',
+      "SettingsPanel:Open()", "SettingsPanel.x = 1", "-- SettingsPanel", "window.tabsGroup:SelectAtIndex(2)",
+      "KeybindListener:StopListening()", "tab:SetSelected(true)", "tab:Click()", "HideUIPanel(window)" }) do
+      assert.is_truthy(OptionsTabUse(entry .. bad), bad)
+    end
   end)
 
   it("no editor file names the UI panel manager's window table (spec 013)", function()

@@ -270,9 +270,11 @@ describe("Settings window (spec 038 T3)", function()
       assert.same({ 200, 22 }, { child.button:GetSize() })
       assert.equal("Edit Rings", child.button:GetText())
       W().categories[3]:Click()
-      local flights = W().rows[7]
+      local flights = W().rows[8]
       assert.equal("Flight List", flights.label:GetText())
-      assert.same({ 200, 332, 524, 26 }, At(flights))
+      assert.same({ 200, 367, 524, 26 }, At(flights))
+      local inset, last = At(frame.pageInset), At(flights)
+      assert.is_true(last[2] + last[4] <= inset[2] + inset[4]) -- the longest page fits
       assert.same({ "LEFT", flights, "LEFT", 37, 0 }, { flights.label:GetPoint(1) })
       assert.same({ 193, "GameFontNormal" }, { flights.label:GetWidth(), flights.label.fontObject })
     end)
@@ -386,7 +388,8 @@ describe("Settings window (spec 038 T3)", function()
     local CHECKBOXES = {
       { "rings.enabled", "Rings" }, { "minimapButton.enabled", "MinimapButton" },
       { "tabSwitch.enabled", "TabSwitch" }, { "tabSwitch.windows.AuctionHouse", "TabSwitch" },
-      { "tabSwitch.windows.Communities", "TabSwitch" }, { "stickScroll.enabled", "StickScroll" },
+      { "tabSwitch.windows.Communities", "TabSwitch" }, { "tabSwitch.windows.Options", "TabSwitch" },
+      { "stickScroll.enabled", "StickScroll" },
       { "stickScroll.windows.AuctionHouse", "StickScroll" }, { "stickScroll.windows.Communities", "StickScroll" },
       { "ahBuyConfirm.enabled", "AHBuyConfirm" }, { "ahXShortcuts.enabled", "AHXShortcuts" },
       { "ahSearchShortcuts.enabled", "AHSearchShortcuts" }, { "ahSellPlace.enabled", "AHSellPlace" },
@@ -414,7 +417,7 @@ describe("Settings window (spec 038 T3)", function()
     local function FocusWithKeys(id)
       Row(id)
       Press("PADDRIGHT")
-      for _ = 1, 6 do
+      for _ = 1, 7 do
         if Focus() ~= id then Press("PADDDOWN") end
       end
       assert.equal(id, Focus())
@@ -1136,6 +1139,7 @@ describe("Settings window (spec 038 T3)", function()
       for _, key in ipairs({ "tabSwitch", "stickScroll" }) do
         db[key].enabled, db[key].windows.AuctionHouse, db[key].windows.Communities = false, false, false
       end
+      db.tabSwitch.windows.Options = false
       for _, key in ipairs({ "ahBuyConfirm", "ahXShortcuts", "ahSearchShortcuts", "ahSellPlace" }) do
         db[key].enabled = false
       end

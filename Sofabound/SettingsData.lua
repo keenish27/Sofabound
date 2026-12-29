@@ -146,6 +146,7 @@ local WINDOW_GROUPS = {
     windows = {
       AuctionHouse = "Switch between Buy, Sell and Auctions.",
       Communities = "Switch between Chat, Roster and the guild tabs.",
+      Options = "Switch between the game's options and AddOns.",
     },
   },
   {

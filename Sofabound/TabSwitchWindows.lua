@@ -111,3 +111,36 @@ RegisterWindow({
     end
   end,
 })
+
+---------------------------------------------------------------------------
+-- Options (Blizzard_Settings_Shared, loaded before Sofabound)
+---------------------------------------------------------------------------
+-- While the window waits for a key to bind, its input blocker is shown and neither side has a click
+-- target, so LB and RB can be bound. Without a readable blocker that can't be kept: skip the window.
+local function CanRead(frame, method)
+  return type(frame) == "table" and type(frame[method]) == "function"
+end
+
+RegisterWindow({
+  key = "Options",
+  displayName = "Options",
+  addon = "Blizzard_Settings_Shared",
+  frameName = "SettingsPanel",
+  focus = "fcm",
+  vertical = false,
+  getTabs = function(window)
+    local game, addOns = window.GameTab, window.AddOnsTab
+    if not (CanRead(game, "IsSelected") and CanRead(addOns, "IsSelected")
+      and CanRead(window.InputBlocker, "IsShown")) then
+      return nil
+    end
+    return { game, addOns }
+  end,
+  isSelected = function(_, tab)
+    return tab:IsSelected()
+  end,
+  clickTarget = function(window, tab)
+    if window.InputBlocker:IsShown() then return nil end
+    return tab
+  end,
+})

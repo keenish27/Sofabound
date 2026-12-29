@@ -6867,6 +6867,24 @@ function M.InstallSettings()
   function panel:HasUnappliedSettings() return self.unapplied == true end
   panel:SetFrameStrata("HIGH")
   panel.scripts.OnHide = function() M.settingsPanelHides = M.settingsPanelHides + 1 end
+  -- Its two tabs are a radio group starting on GameTab: a click selects the tab and deselects the other, and a click
+  -- on the selected one changes nothing. Clicks are logged in panel.clicks (the tab's key), and those outside a
+  -- secure click counted in panel.insecureClicks. InputBlocker is shown only while a key binding is awaited.
+  panel.clicks, panel.insecureClicks = {}, 0
+  local tabKeys = { "GameTab", "AddOnsTab" }
+  for _, key in ipairs(tabKeys) do
+    local tab = RawFrame("Button", nil, panel)
+    tab.selected = key == "GameTab"
+    function tab:IsSelected() return self.selected end
+    tab.scripts.OnClick = function(self)
+      panel.clicks[#panel.clicks + 1] = key
+      if not M.inSecureClick then panel.insecureClicks = panel.insecureClicks + 1 end
+      for _, other in ipairs(tabKeys) do panel[other].selected = panel[other] == self end
+    end
+    panel[key] = tab
+  end
+  panel.InputBlocker = RawFrame("Frame", nil, panel)
+  panel.InputBlocker.shown = false
 end
 
 --- Resets stubs and loads every TOC file. Does NOT fire ADDON_LOADED.
