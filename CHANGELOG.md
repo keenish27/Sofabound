@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.12.3 — 2026-12-27
+## 0.12.3 — 2026-12-29
 - New: rings in the Ring style now play the sounds of Blizzard's radial menu when they open, close and light up a slice. Flyouts stay silent. The highlight on a greyed slice is now grey too.
 - Tapping an empty ring when the editor can't open, such as in combat, now shows red error text that says to add slices with `/sofa rings`.
 - The ring editor and Settings window footers now hide Y and LB/RB prompts that can't do anything, and Select, Back, Close and Cancel there use Blizzard's own words. Some messages and the `/sofa help` lists are worded more clearly.
